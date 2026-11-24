@@ -48,6 +48,7 @@ class Scene {
 	}
 
 	public function dispose():Void {
+		content.surface.dispose();
 		picture.dispose();
 		renderer.dispose();
 	}

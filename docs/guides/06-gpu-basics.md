@@ -313,6 +313,9 @@ public function draw(tick:FrameTick, frame:SurfaceFrame, overlay:UiOverlay):Void
 
 `content.invalidate()` tells the viewport its image changed, and `overlay.invalidate()` asks the UI to draw again.
 
+The UI's `GraphicsSurface` and `picture` each hold a reference to the image, and the window's surface cannot close while
+one remains. `Scene.dispose` releases the UI's surface, then `picture`, then the renderer.
+
 ## Next
 
 - [Writing shaders](../reference/WRITING_SHADERS.md): uniforms, textures, includes, variants and compute.
