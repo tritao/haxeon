@@ -110,17 +110,17 @@ fi
         "$platform_dir/src/haxeon/platform/event/EventPump.hx"
 )
 
-set +e
 runtime_library_path="$native_build_dir:$haxeon_dir/out:$("$haxeon_dir/scripts/hashlink-path.sh")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-if command -v xvfb-run >/dev/null; then
-    xvfb-run -a env NATIVEKIT_HTTP_FIXTURE_PORT="$http_fixture_port" LD_LIBRARY_PATH="$runtime_library_path" \
-        "$hashlink_runtime" "$test_root/nativekit-smoke.hl"
-else
-    NATIVEKIT_HTTP_FIXTURE_PORT="$http_fixture_port" LD_LIBRARY_PATH="$runtime_library_path" \
-        "$hashlink_runtime" "$test_root/nativekit-smoke.hl"
-fi
-status=$?
-set -e
+run_smoke() {
+    local -a display=()
+    if command -v xvfb-run >/dev/null; then
+        display=(xvfb-run -a)
+    fi
+    "${display[@]}" env NATIVEKIT_HTTP_FIXTURE_PORT="$http_fixture_port" LD_LIBRARY_PATH="$runtime_library_path" \
+        "$hashlink_runtime" "$test_root/nativekit-smoke.hl" "$@"
+}
+status=0
+run_smoke || status=$?
 if [[ $status -ne 42 ]]; then
     echo "test-haxeon: smoke test returned $status, expected 42" >&2
     exit 1
@@ -131,3 +131,6 @@ if ((http_fixture_port > 0)); then
 else
     echo "PASS: platform smoke exercised NativeKit lifecycle, request outcomes, UTF-8, handles, and output buffers (loopback HTTP test skipped)"
 fi
+
+run_smoke --frames=3
+echo "PASS: platform frame limit presented three frames and shut down normally"

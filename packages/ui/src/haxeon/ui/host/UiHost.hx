@@ -5,6 +5,7 @@ import haxeon.gpu.SurfaceOptions;
 import haxeon.platform.App;
 import haxeon.platform.AppLaunch;
 import haxeon.platform.BindingError;
+import haxeon.platform.FrameLimit;
 import haxeon.platform.FrameTick;
 import haxeon.async.Future;
 import haxeon.platform.NativeKitError;
@@ -78,6 +79,8 @@ class HostedUiApp implements App {
 	var recorder:DesktopFrameRecorder;
 	var script:ScriptedInput;
 	var capturePending = false;
+	var captureReady = false;
+	var frameLimit:Null<FrameLimit>;
 	var captureToken:Null<haxe.Int64>;
 	var captureSubscription:EventSubscription;
 	var traceSubscription:EventSubscription;
@@ -120,6 +123,9 @@ class HostedUiApp implements App {
 		var desktop = new DesktopUiHostOptions(options).withArguments(Sys.args());
 		desktop.validate();
 		recorder = new DesktopFrameRecorder(desktop);
+		var frames = desktop.captureFrameLimit(runtime.frameLimit);
+		// A capture counts only the frames the recorder can write.
+		frameLimit = new FrameLimit(frames, recorder.enabled ? () -> captureReady : null);
 		traceSubscription = recorder.attach(runtime.events, context.window);
 		if (desktop.inputScriptPath != null)
 			script = new ScriptedInput(desktop.inputScriptPath);
@@ -138,7 +144,11 @@ class HostedUiApp implements App {
 				surface.requestFrame();
 			}
 		});
+		#if !wasm
+		runtime.drive(surface, null, poll, frameLimit);
+		#else
 		runtime.drive(surface, null, poll);
+		#end
 		initialized = true;
 	}
 
@@ -187,11 +197,11 @@ class HostedUiApp implements App {
 		animationAt = animationWait < 0 ? -1.0 : now + animationWait;
 		caretAt = appContext.textInput.takeCaretFrameAt();
 		#if !wasm
-		if (recorder.ready() && script != null) script.start(now);
+		captureReady = recorder.ready();
+		if (captureReady && script != null) script.start(now);
 		recorder.finishFrame(ui, false, recorder.finishedAt());
-		if (recorder.reachedFrameLimit() || (recorder.elapsed() && (script == null || script.complete)))
+		if (recorder.elapsed() && (script == null || script.complete))
 			captureToken = acquired.token();
-		else if (recorder.needsFrames()) surface.requestFrame();
 		#end
 		if (appContext.needsAnimationFrame) surface.requestFrame();
 	}
@@ -230,7 +240,7 @@ class HostedUiApp implements App {
 		if (nextInput != null) wake = Math.min(wake, nextInput);
 		if (nextFrame >= 0.0) wake = Math.min(wake, Math.max(0.0, nextFrame - now));
 		#if !wasm
-		if (nextFrame < 0.0 && nextInput == null && !recorder.needsFrames()) frameGc.idle();
+		if (nextFrame < 0.0 && nextInput == null && (frameLimit == null || !frameLimit.needsFrames())) frameGc.idle();
 		#end
 		return wake;
 	}
@@ -279,7 +289,10 @@ class HostedUiApp implements App {
 		#if !wasm
 		defer if (captureSubscription != null) captureSubscription.dispose();
 		defer if (traceSubscription != null) traceSubscription.dispose();
-		if (recorder != null) recorder.stopCensus();
+		if (recorder != null) {
+			defer recorder.stopCensus();
+			if (recorder.enabled && frameLimit != null && frameLimit.reached) recorder.write(context.window, ui);
+		}
 		#else
 		if (context != null) NativeKitUIBrowser.nkui_browser_pointer_events(context.window.rawValue, 0);
 		#end

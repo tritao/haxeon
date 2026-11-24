@@ -157,8 +157,8 @@ class CliHelp {
 						"Usage: haxeon run [options] [-- PROGRAM ARGUMENTS]",
 						"       haxeon run SCRIPT.hx [ARGUMENTS]",
 						"",
-						"  Desktop UI app arguments after --: --frames=N (stop after N rendered frames, even while idle),",
-						"  --capture=DIR (write diagnostics and, on X11, an image of the app window).",
+						"  Desktop app arguments after --: --frames=N (stop after N presented frames, even while idle).",
+						"  Desktop UI: --capture=DIR (write diagnostics and, on X11, an image of the app window).",
 						""
 					].concat(BUILD_OPTIONS).concat([
 						"  --quiet                      Print the build only if it fails",

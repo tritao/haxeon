@@ -28,7 +28,6 @@ class DesktopFrameRecorder {
 	final timingRecorder = new FrameRecorder();
 	var allocationCensusStarted = false;
 	var startedAt = -1.0;
-	var readyFrames = 0;
 	var callbackSeconds = 0.0;
 	var requestReason = "none";
 	var requestSerial = 0;
@@ -171,7 +170,6 @@ class DesktopFrameRecorder {
 	public function ready():Bool {
 		var check = options.captureReady;
 		if (check != null && !check()) return false;
-		readyFrames++;
 		if (enabled) {
 			if (options.captureSeconds > 0.0 && startedAt < 0.0) startedAt = frameStartedAt;
 		}
@@ -259,8 +257,6 @@ class DesktopFrameRecorder {
 		record.gcSeconds = record.gcSecondsTotal - gcMicrosBefore / 1000000.0;
 	}
 
-	public function needsFrames():Bool return options.frameLimit > 0;
-	public function reachedFrameLimit():Bool return needsFrames() && readyFrames >= options.frameLimit;
 	public function elapsed():Bool
 		return startedAt >= 0.0 && options.captureSeconds > 0.0 && Sys.time() - startedAt >= options.captureSeconds;
 

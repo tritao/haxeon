@@ -122,8 +122,8 @@ function main() {
 		}
 		var log = Path.join([project, "build.log"]);
 		expectStatus(haxeon(["build"], project, log), 0, log, '${example.slug}: haxeon build');
-		if (app && OWN_FRAME_LOOP.indexOf(example.slug) >= 0)
-			drawFor(project);
+		if (app && WITHOUT_UI_HOST.indexOf(example.slug) >= 0)
+			presentFrames(project);
 		else if (app)
 			openWindow(project, ["run", "--"], "run");
 		else
@@ -398,24 +398,20 @@ function openWindow(project:String, arguments:Array<String>, name:String, ?execu
 		Script.fail('FAIL: ${Path.withoutDirectory(project)} ($name) wrote no frame.png; its log:\n${File.getContent(log)}');
 }
 
-/**
- * Guides whose apps run their own frame loop through Runtime.launch instead of the UI host, so they take no `--frames`
- * or `--capture`: each runs for a few seconds and passes if it is still drawing when the time is up.
- */
-final OWN_FRAME_LOOP = ["06-gpu-basics"];
+/** Guides whose apps run on Runtime.launch without the UI host: they take `--frames` but not `--capture`. */
+final WITHOUT_UI_HOST = ["06-gpu-basics"];
 
-function drawFor(project:String):Void {
-	var log = Path.join([project, "run.log"]), seconds = "8";
-	var command = [Script.haxeon(), "run"];
+function presentFrames(project:String):Void {
+	// The app exits by itself after ten frames; the timeout only turns a hang into a failure (status 124).
+	var log = Path.join([project, "run.log"]), seconds = "60";
+	var command = [Script.haxeon(), "run", "--", "--frames=10"];
 	var status = hasXvfb() ? Script.run("xvfb-run", ["-a", "timeout", seconds].concat(command),
 		{cwd: project, log: log}) : Script.run(command[0], command.slice(1), {
 			cwd: project,
 			log: log,
 			timeout: Std.parseFloat(seconds)
 		});
-	if (status != 124)
-		Script.fail('FAIL: ${Path.withoutDirectory(project)} stopped with status $status within ${seconds}s; its log:\n'
-			+ File.getContent(log));
+	expectStatus(status, 0, log, 'running ${Path.withoutDirectory(project)} for ten frames');
 }
 
 /** This machine's platform, as `[app].platforms` and the runners name it. */

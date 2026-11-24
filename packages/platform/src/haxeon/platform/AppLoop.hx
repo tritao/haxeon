@@ -13,6 +13,7 @@ class AppLoop implements Disposable {
 	final surface:Surface;
 	final app:App;
 	final recorder:Null<FrameRecorder>;
+	final limit:FrameLimit;
 	final poll:Null<Void->Null<Float>>;
 	final readySubscription:EventSubscription;
 	final lostSubscription:EventSubscription;
@@ -36,12 +37,13 @@ class AppLoop implements Disposable {
 
 	@:allow(haxeon.platform.Runtime)
 	private function new(events:EventPump, surface:Surface, app:App, recorder:Null<FrameRecorder>,
-			?poll:Void->Null<Float>) {
+			?poll:Void->Null<Float>, ?limit:FrameLimit) {
 		loop = new EventLoop(events);
 		this.surface = surface;
 		this.app = app;
 		this.recorder = recorder;
 		this.poll = poll;
+		this.limit = limit ?? new FrameLimit(0);
 		readySubscription = surface.onReady(() -> {
 			var wasLost = surfaceLost;
 			surfaceLost = false;
@@ -55,14 +57,14 @@ class AppLoop implements Disposable {
 					pending = null;
 					switch outcome {
 						case Ok(_):
-							firstFramePresented = true;
+							presented();
 						// A frame cancelled or lost with its surface is drawn again; anything else stops the loop.
 						case Err(Cancelled | SurfaceLost):
 							if (!stopped && !app.shouldQuit()) surface.requestFrame();
 						case Err(error):
 							fail(new NativeKitException(error, "AppLoop.frame", 0));
 					}
-					requestDeferredRedraw();
+					requestRedraw();
 				}
 			});
 		} catch (error:haxe.Exception) {
@@ -125,7 +127,7 @@ class AppLoop implements Disposable {
 				frameRan = false;
 				if (failure == null)
 					app.afterFrame();
-				requestDeferredRedraw();
+				requestRedraw();
 			}
 			stopped = stopped || app.shouldQuit();
 		} catch (error:haxe.Exception) {
@@ -148,7 +150,10 @@ class AppLoop implements Disposable {
 				return;
 			app.ready();
 			started = true;
-			if (!manualFrames) frameSubscription = surface.onFrame((w, h) -> draw(w, h));
+			if (!manualFrames) {
+				frameSubscription = surface.onFrame((w, h) -> draw(w, h));
+				if (limit.needsFrames()) surface.requestFrame();
+			}
 		} catch (error:haxe.Exception) fail(error);
 	}
 
@@ -172,7 +177,7 @@ class AppLoop implements Disposable {
 				if (frame.wasSubmitted())
 					pending = frame.token();
 				else if (frame.wasPresented())
-					firstFramePresented = true;
+					presented();
 				else if (!frame.isFinished())
 					frame.cancel();
 				if (timing != null && (frame.wasSubmitted() || frame.wasPresented())) {
@@ -186,11 +191,18 @@ class AppLoop implements Disposable {
 		} catch (error:haxe.Exception) fail(error);
 	}
 
-	function requestDeferredRedraw():Void {
-		if (redrawDeferred && pending == null && !stopped && !surfaceLost && !app.shouldQuit()) {
+	function requestRedraw():Void {
+		if ((redrawDeferred || limit.needsFrames()) && pending == null && !stopped && !surfaceLost
+			&& !app.shouldQuit()) {
 			redrawDeferred = false;
 			surface.requestFrame();
 		}
+	}
+
+	function presented():Void {
+		firstFramePresented = true;
+		limit.presented();
+		if (limit.reached) stopped = true;
 	}
 
 	function fail(error:haxe.Exception):Void {

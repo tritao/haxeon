@@ -1,6 +1,11 @@
 import haxeon.async.Outcome;
 import haxeon.async.Promise;
+import haxeon.platform.App;
+import haxeon.platform.FrameTick;
 import haxeon.platform.Runtime;
+import haxeon.platform.SurfaceFrame;
+import haxeon.platform.SurfaceOptions;
+import haxeon.platform.WindowOptions;
 import haxeon.platform.event.EventBytes;
 import haxeon.platform.event.PlatformEvent;
 import nativekit.ffi.NativeKitTypes.FileDialogOptions as NativeFileDialogOptions;
@@ -19,6 +24,14 @@ import nativekit.ffi.NativeKitTypes;
 
 class Smoke {
 	static function main():Int {
+		if (Sys.args().contains("--frames=3")) {
+			var app:FrameLimitApp = null;
+			Runtime.launch(runtime -> app = new FrameLimitApp(runtime));
+			if (app == null || !app.disposed || app.presented != 3)
+				throw "Expected shutdown after exactly three presented frames";
+			return 0;
+		}
+
 		var graphicsApi:GraphicsApi = GraphicsApi.Opengl;
 		if (graphicsApi != GraphicsApi.Opengl)
 			return 17;
@@ -312,4 +325,40 @@ class Smoke {
 		value.set_flags(ResourceFlags.empty());
 		return value;
 	}
+}
+
+private class FrameLimitApp implements App {
+	public var presented(default, null) = 0;
+	public var disposed(default, null) = false;
+	var cancelled = false;
+
+	public function new(runtime:Runtime) {
+		var window = runtime.createWindow(new WindowOptions(160, 120));
+		var options = new SurfaceOptions(160, 120);
+		options.api = GraphicsApi.Opengl;
+		var surface = window.createSurface(options);
+		surface.setFrameMode(SurfaceFrameMode.OnDemand);
+		runtime.drive(surface);
+	}
+
+	public function ready():Void {}
+
+	public function frame(tick:FrameTick, frame:SurfaceFrame):Void {
+		// The cancelled frame must leave the presentation count unchanged.
+		if (!cancelled) {
+			cancelled = true;
+			frame.cancel();
+			return;
+		}
+		frame.present();
+		presented++;
+	}
+
+	public function afterFrame():Void {}
+
+	public function shouldQuit():Bool
+		return false;
+
+	public function dispose():Void
+		disposed = true;
 }

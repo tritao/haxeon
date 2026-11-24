@@ -18,7 +18,11 @@ class Runtime implements Disposable {
 
 	var drivingSurface:Null<Surface>;
 	var frameRecorder:Null<FrameRecorder>;
+	var presentationLimit:Null<FrameLimit>;
 	var pollWork:Null<Void->Null<Float>>;
+
+	/** Requested diagnostic frame count, or zero when no limit was supplied. */
+	public var frameLimit(default, null):Int = 0;
 
 	private function new() {
 		events = new EventPump();
@@ -67,7 +71,9 @@ class Runtime implements Disposable {
 	public static function openApp(create:Runtime->App, ?options:RuntimeOptions):AppLaunch {
 		if (create == null)
 			throw BindingError.invalidArgument("Runtime.openApp", "An application factory is required");
+		var frameLimit = #if wasm 0 #else FrameLimit.fromArguments(Sys.args()) #end;
 		var runtime = start(options);
+		runtime.frameLimit = frameLimit;
 		var app:Null<App> = null;
 		var opened = false;
 		defer if (!opened) {
@@ -80,7 +86,8 @@ class Runtime implements Disposable {
 			throw BindingError.invalidArgument("Runtime.launch",
 				"The application must register a frame-driving surface");
 		var launch = new AppLaunch(runtime, app,
-			new AppLoop(runtime.events, surface, app, runtime.frameRecorder, runtime.pollWork));
+			new AppLoop(runtime.events, surface, app, runtime.frameRecorder, runtime.pollWork,
+			runtime.presentationLimit ?? new FrameLimit(frameLimit)));
 		opened = true;
 		return launch;
 	}
@@ -88,14 +95,16 @@ class Runtime implements Disposable {
 	/**
 	 * Registers the surface that schedules application frames. Other windows can own their own surfaces.
 	 * Optional poll work runs after native events and can return a shorter desktop wait in seconds.
+	 * A custom limit lets hosts restrict which presentations count toward a capture.
 	 */
-	public function drive(surface:Surface, ?recorder:FrameRecorder, ?poll:Void->Null<Float>):Void {
+	public function drive(surface:Surface, ?recorder:FrameRecorder, ?poll:Void->Null<Float>, ?limit:FrameLimit):Void {
 		ensureLive();
 		if (surface == null || !surface.usesEventPump(events) || drivingSurface != null)
 			throw BindingError.invalidArgument("Runtime.drive", "An unused frame driver from this runtime is required");
 		drivingSurface = surface;
 		frameRecorder = recorder;
 		pollWork = poll;
+		presentationLimit = limit;
 	}
 
 	/** Destroys owned children, then ends the NativeKit generation. */

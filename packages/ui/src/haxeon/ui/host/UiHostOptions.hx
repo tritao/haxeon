@@ -59,12 +59,11 @@ class DesktopUiHostOptions extends UiHostOptions {
 	/** Append-only JSONL trace of native events and host failures. */
 	public var recordPath:Null<String> = null;
 	public var recordMetadata:Dynamic = null;
-	public var frameLimit:Int = 0;
 	/** Capture after this wall-clock interval while preserving normal frame scheduling. */
 	public var captureSeconds:Float = 0.0;
 	/**
 	 * Holds capture until the application says its content is loaded. Frames rendered while this
-	 * returns false do not count toward `frameLimit` or start the `captureSeconds` timer, so a capture of
+	 * returns false do not count toward the capture frame limit or start the `captureSeconds` timer, so a capture of
 	 * an application that opens its document in the background shows the document, not its loading state.
 	 */
 	public var captureReady:Null<Void->Bool> = null;
@@ -76,9 +75,8 @@ class DesktopUiHostOptions extends UiHostOptions {
 	public function new(?source:UiHostOptions) super(source);
 
 	/**
-	 * Applies the host's standard command-line flags, so any app can be run for a number of frames, captured or driven by a
-	 * script without code of its own, and returns the options: `--frames=N` (stop after N rendered frames, requesting
-	 * redraws while idle), `--capture=DIR` (write diagnostics and, on X11, a window image to DIR),
+	 * Applies the host's capture and scripted input flags and returns the options.
+	 * `--capture=DIR` (write diagnostics and, on X11, a window image to DIR),
 	 * `--capture-seconds=S` (capture after S seconds instead) and
 	 * `--input-script=PATH` (timed input, `ScriptedInput`). Other arguments are the app's and are left alone.
 	 */
@@ -89,11 +87,6 @@ class DesktopUiHostOptions extends UiHostOptions {
 				continue;
 			var value = argument.substr(separator + 1);
 			switch argument.substr(0, separator) {
-				case "--frames":
-					var frames = Std.parseInt(value);
-					if (frames == null || frames < 0)
-						throw 'Invalid --frames value "$value"';
-					frameLimit = frames;
 				case "--capture":
 					captureDirectory = value;
 				case "--capture-seconds":
@@ -111,17 +104,23 @@ class DesktopUiHostOptions extends UiHostOptions {
 
 	override public function validate():Void {
 		super.validate();
-		if (minimumWidth < 0 || minimumHeight < 0 || targetFps <= 0.0 || frameLimit < 0 || captureSeconds < 0.0
+		if (minimumWidth < 0 || minimumHeight < 0 || targetFps <= 0.0 || captureSeconds < 0.0
 			|| !Math.isFinite(captureSeconds) || eventHistoryLimit < 0)
 			throw "Desktop UI host options are invalid";
 		if (captureDirectory != null && captureDirectory.length == 0)
 			throw "Desktop UI capture directory cannot be empty";
 		if (recordPath != null && recordPath.length == 0)
 			throw "Desktop UI recording path cannot be empty";
-		if (captureDirectory != null && frameLimit == 0 && captureSeconds == 0.0)
-			frameLimit = 3;
-		if (captureSeconds > 0.0 && (captureDirectory == null || frameLimit > 0))
-			throw "Timed desktop captures require a directory and no frame limit";
+		if (captureSeconds > 0.0 && captureDirectory == null)
+			throw "Timed desktop captures require a directory";
+	}
+
+	@:allow(haxeon.ui.host.DesktopUiHost)
+	@:allow(haxeon.ui.host.HostedUiApp)
+	function captureFrameLimit(frames:Int):Int {
+		if (captureSeconds > 0.0 && frames > 0)
+			throw "Timed desktop captures cannot also use --frames";
+		return captureDirectory != null && captureSeconds == 0.0 && frames == 0 ? 3 : frames;
 	}
 }
 

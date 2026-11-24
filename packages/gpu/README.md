@@ -46,8 +46,12 @@ particle fountain moved by a compute shader, and that fountain in a
 `GpuViewport` beside UI controls. Its projects are in
 [docs/guides/examples/06-gpu-basics](../../docs/guides/examples/06-gpu-basics/).
 
-[Circuit Run](examples/circuit-run/) is a Linux and WebGL2 maze-chase sample
+[Circuit Run](examples/circuit-run/) is a desktop and WebGL2 maze-chase sample
 that submits a GPU maze and a retained UI HUD to one platform surface.
+
+`tools/test-examples.sh` runs Circuit Run for 120 frames (`--frames=120`). CI
+runs it on Linux (OpenGL), Windows (D3D11, with WARP when there is no GPU) and
+macOS (Metal).
 
 ## License
 

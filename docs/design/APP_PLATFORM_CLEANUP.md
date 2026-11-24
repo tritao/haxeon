@@ -1,9 +1,9 @@
 # App platform cleanup
 
 Status: implemented, except the remaining shader work in step 7. Circuit Run
-(`packages/gpu/examples/circuit-run`) and the Triangle example have no target
-conditionals and no custom defines: what differs between desktop and web
-belongs to the platform, UI and GPU packages.
+(`packages/gpu/examples/circuit-run`) has no target conditionals and no custom
+defines: what differs between desktop and web belongs to the platform, UI and
+GPU packages.
 
 ## 1. Frames that fail without breaking the surface
 
@@ -138,15 +138,15 @@ running anything clever:
   we need do we carry that patch on the pinned commit and build `sokol-shdc`
   in CI.
 
+CI runs Circuit Run on Linux (OpenGL), Windows (D3D11 with WARP fallback),
+and macOS (Metal).
+
 ### Remaining
 
-- **Windows and macOS.** Run the GPU examples on D3D11 and Metal in CI. The
-  generated `hlsl5` and Metal sources have not run yet.
 - **`sokol-shdc` upstream.** Offer the declared uniform layout and `bare_json`
   patches. Once a release with them is pinned, the driver drops its YAML and
   SPIR-V parsing.
-- **Later.** Shader hot reload in `haxeon dev`; precompiled DXBC and metallib
-  once the Windows and macOS jobs exist.
+- **Later.** Shader hot reload in `haxeon dev`; precompiled DXBC and metallib.
 
 ## Rejected
 
