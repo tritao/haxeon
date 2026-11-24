@@ -37,6 +37,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -47,6 +48,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -67,6 +69,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -88,6 +91,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -140,6 +144,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -150,6 +155,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -170,6 +176,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -191,6 +198,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -243,6 +251,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -253,6 +262,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -273,6 +283,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -288,6 +299,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -334,6 +346,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -344,6 +357,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -364,6 +378,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -379,6 +394,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -425,6 +441,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -435,6 +452,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -455,6 +473,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -470,6 +489,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -534,6 +554,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -555,6 +576,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 4,
@@ -616,6 +638,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -637,6 +660,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 4,
@@ -698,6 +722,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -713,6 +738,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -768,6 +794,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -783,6 +810,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -838,6 +866,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -853,6 +882,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -910,6 +940,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -920,6 +951,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -940,6 +972,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -961,6 +994,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -1013,6 +1047,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -1023,6 +1058,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -1043,6 +1079,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -1064,6 +1101,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -1116,6 +1154,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -1126,6 +1165,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -1146,6 +1186,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1161,6 +1202,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1207,6 +1249,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -1217,6 +1260,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -1237,6 +1281,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1252,6 +1297,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1298,6 +1344,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -1308,6 +1355,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -1328,6 +1376,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1343,6 +1392,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1399,6 +1449,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -1409,6 +1460,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -1429,6 +1481,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -1450,6 +1503,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 3,
@@ -1503,6 +1557,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -1513,6 +1568,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -1533,6 +1589,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -1554,6 +1611,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 3,
@@ -1607,6 +1665,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -1617,6 +1676,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -1637,6 +1697,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1652,6 +1713,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1699,6 +1761,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -1709,6 +1772,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -1729,6 +1793,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1744,6 +1809,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1791,6 +1857,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -1801,6 +1868,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -1821,6 +1889,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1836,6 +1905,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -1893,6 +1963,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -1903,6 +1974,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -1923,6 +1995,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -1944,6 +2017,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 5,
@@ -1997,6 +2071,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -2007,6 +2082,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -2027,6 +2103,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -2048,6 +2125,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 5,
@@ -2101,6 +2179,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -2111,6 +2190,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -2131,6 +2211,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2146,6 +2227,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2193,6 +2275,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -2203,6 +2286,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -2223,6 +2307,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2238,6 +2323,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2285,6 +2371,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -2295,6 +2382,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -2315,6 +2403,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2330,6 +2419,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2392,6 +2482,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -2400,6 +2491,7 @@
                 "type": "2d"
               },
               {
+                "binding": 1,
                 "multisampled": false,
                 "name": "mask_tex",
                 "sample_type": "float",
@@ -2410,12 +2502,14 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
                 "type": "filtering"
               },
               {
+                "binding": 1,
                 "name": "mask_smp",
                 "slot": 1,
                 "stage": "fragment",
@@ -2436,6 +2530,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -2457,6 +2552,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 3,
@@ -2515,6 +2611,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -2523,6 +2620,7 @@
                 "type": "2d"
               },
               {
+                "binding": 1,
                 "multisampled": false,
                 "name": "mask_tex",
                 "sample_type": "float",
@@ -2533,12 +2631,14 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
                 "type": "filtering"
               },
               {
+                "binding": 1,
                 "name": "mask_smp",
                 "slot": 1,
                 "stage": "fragment",
@@ -2559,6 +2659,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -2580,6 +2681,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 3,
@@ -2638,6 +2740,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -2646,6 +2749,7 @@
                 "type": "2d"
               },
               {
+                "binding": 1,
                 "multisampled": false,
                 "name": "mask_tex",
                 "sample_type": "float",
@@ -2656,12 +2760,14 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
                 "type": "filtering"
               },
               {
+                "binding": 1,
                 "name": "mask_smp",
                 "slot": 1,
                 "stage": "fragment",
@@ -2682,6 +2788,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2697,6 +2804,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2749,6 +2857,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -2757,6 +2866,7 @@
                 "type": "2d"
               },
               {
+                "binding": 1,
                 "multisampled": false,
                 "name": "mask_tex",
                 "sample_type": "float",
@@ -2767,12 +2877,14 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
                 "type": "filtering"
               },
               {
+                "binding": 1,
                 "name": "mask_smp",
                 "slot": 1,
                 "stage": "fragment",
@@ -2793,6 +2905,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2808,6 +2921,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2860,6 +2974,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -2868,6 +2983,7 @@
                 "type": "2d"
               },
               {
+                "binding": 1,
                 "multisampled": false,
                 "name": "mask_tex",
                 "sample_type": "float",
@@ -2878,12 +2994,14 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
                 "type": "filtering"
               },
               {
+                "binding": 1,
                 "name": "mask_smp",
                 "slot": 1,
                 "stage": "fragment",
@@ -2904,6 +3022,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2919,6 +3038,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -2976,6 +3096,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -2986,6 +3107,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -3006,6 +3128,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -3027,6 +3150,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 24,
@@ -3080,6 +3204,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -3090,6 +3215,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -3110,6 +3236,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -3131,6 +3258,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 24,
@@ -3184,6 +3312,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -3194,6 +3323,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -3214,6 +3344,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3229,6 +3360,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3276,6 +3408,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -3286,6 +3419,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -3306,6 +3440,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3321,6 +3456,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3368,6 +3504,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -3378,6 +3515,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -3398,6 +3536,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3413,6 +3552,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3469,6 +3609,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -3490,6 +3631,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -3541,6 +3683,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -3562,6 +3705,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -3613,6 +3757,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3628,6 +3773,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3673,6 +3819,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3688,6 +3835,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3733,6 +3881,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3748,6 +3897,7 @@
                 "stage": "vertex"
               },
               {
+                "binding": 1,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3812,6 +3962,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 4,
@@ -3873,6 +4024,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 4,
@@ -3934,6 +4086,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -3989,6 +4142,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -4044,6 +4198,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -4110,6 +4265,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -4120,6 +4276,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -4140,6 +4297,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -4201,6 +4359,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -4211,6 +4370,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -4231,6 +4391,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -4292,6 +4453,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -4302,6 +4464,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -4322,6 +4485,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -4377,6 +4541,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -4387,6 +4552,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -4407,6 +4573,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -4462,6 +4629,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -4472,6 +4640,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -4492,6 +4661,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -4557,6 +4727,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -4567,6 +4738,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -4587,6 +4759,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -4648,6 +4821,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -4658,6 +4832,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -4678,6 +4853,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -4739,6 +4915,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -4749,6 +4926,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -4769,6 +4947,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -4824,6 +5003,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -4834,6 +5014,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -4854,6 +5035,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -4909,6 +5091,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -4919,6 +5102,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -4939,6 +5123,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -5004,6 +5189,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -5014,6 +5200,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -5034,6 +5221,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -5095,6 +5283,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -5105,6 +5294,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -5125,6 +5315,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [
                   {
                     "array_count": 1,
@@ -5186,6 +5377,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -5196,6 +5388,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -5216,6 +5409,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -5271,6 +5465,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -5281,6 +5476,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -5301,6 +5497,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {
@@ -5356,6 +5553,7 @@
             ],
             "images": [
               {
+                "binding": 0,
                 "multisampled": false,
                 "name": "tex",
                 "sample_type": "float",
@@ -5366,6 +5564,7 @@
             ],
             "samplers": [
               {
+                "binding": 0,
                 "name": "smp",
                 "slot": 0,
                 "stage": "fragment",
@@ -5386,6 +5585,7 @@
             "threads": {},
             "uniform_blocks": [
               {
+                "binding": 0,
                 "gl_uniforms": [],
                 "members": [
                   {

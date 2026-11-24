@@ -105,7 +105,7 @@ class ShaderModule {
 			'{slot: ${attr.slot}, name: ${Json.stringify(attr.name)}, semantic: ${Json.stringify(attr.semantic)}, semanticIndex: ${attr.semanticIndex}}'];
 		var blocks:Array<String> = [], uniforms:Array<String> = [], textures:Array<String> = [];
 		for (block in program.blocks) {
-			blocks.push('{slot: ${block.slot}, stage: ShaderStage.${pascal(block.stage)}, size: ${block.size}}');
+			blocks.push('{slot: ${block.slot}, binding: ${block.binding}, stage: ShaderStage.${pascal(block.stage)}, size: ${block.size}}');
 			for (index => member in block.uniforms)
 				uniforms.push('{block: ${block.slot}, member: $index, name: ${Json.stringify(member.name)}, type: UniformType.${types.get(member.type)}, count: ${member.arrayCount}}');
 		}
@@ -116,7 +116,7 @@ class ShaderModule {
 			var image = views.get(pair.image);
 			if (image == null || image.sampleType != "float" || image.multisampled || !images.exists(image.type))
 				throw new UsageError("Unsupported shader texture type");
-			textures.push('{view: ${image.slot}, sampler: ${pair.sampler}, stage: ShaderStage.${pascal(image.stage)}, type: ImageType.${images.get(image.type)}, name: ${Json.stringify(pair.name)}}');
+			textures.push('{view: ${image.slot}, sampler: ${pair.sampler}, viewBinding: ${image.binding}, samplerBinding: ${pair.samplerBinding}, stage: ShaderStage.${pascal(image.stage)}, type: ImageType.${images.get(image.type)}, name: ${Json.stringify(pair.name)}}');
 		}
 		var storage = [for (buffer in program.storage)
 			'{view: ${buffer.slot}, stage: ShaderStage.${pascal(buffer.stage)}, readonly: ${buffer.readonly}, name: ${Json.stringify(buffer.name)}}'];

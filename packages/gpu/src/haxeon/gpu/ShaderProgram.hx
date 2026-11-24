@@ -38,6 +38,7 @@ typedef ShaderAttribute = {
 /** A uniform block a program declares. */
 typedef ShaderBlock = {
 	final slot:Int;
+	final binding:Int;
 	final stage:ShaderStage;
 	final size:Int;
 }
@@ -55,6 +56,8 @@ typedef ShaderUniform = {
 typedef ShaderTexture = {
 	final view:Int;
 	final sampler:Int;
+	final viewBinding:Int;
+	final samplerBinding:Int;
 	final stage:ShaderStage;
 	final type:ImageType;
 	final name:String;
@@ -133,6 +136,7 @@ class ShaderProgram {
 			entry.set_blocks([for (block in target.blocks) {
 				var row = new nkgpu_shader_table_block();
 				row.slot = block.slot;
+				row.binding = block.binding;
 				row.stage = block.stage;
 				row.size = block.size;
 				row;
@@ -150,6 +154,8 @@ class ShaderProgram {
 				var row = new nkgpu_shader_table_texture();
 				row.view = texture.view;
 				row.sampler = texture.sampler;
+				row.view_binding = texture.viewBinding;
+				row.sampler_binding = texture.samplerBinding;
 				row.stage = texture.stage;
 				row.type = texture.type;
 				row.name = texture.name;

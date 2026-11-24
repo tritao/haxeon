@@ -28,7 +28,10 @@ cat > haxeon.json <<'JSON'
 }
 JSON
 
-cp "$root/templates/app/shaders/Quad.glsl" src/shaders/Second.glsl
+sed -e 's/binding=0) uniform vs_params/binding=3) uniform vs_params/' \
+    -e 's/binding=0) uniform texture2D/binding=4) uniform texture2D/' \
+    -e 's/binding=0) uniform sampler/binding=5) uniform sampler/' \
+    "$root/templates/app/shaders/Quad.glsl" > src/shaders/Second.glsl
 cp src/shaders/Second.glsl library/src/shaders/LibraryQuad.glsl
 cat > library/haxeon.json <<'JSON'
 {"version":1,"package":{"name":"shader-library"},"scopeSourceRoots":false,"shaderVariants":{"shaders.LibraryQuad":{"default":[],"preview":["PREVIEW"]}}}
@@ -102,6 +105,18 @@ rg -qF "$project/includes/Colors.glsl" "$output/shaders.dependencies"
 rg -q '^enum LibraryQuadVariant \{' "$output/shaders/LibraryQuad.hx"
 
 sdk_bin=$("$root/scripts/hashlink-path.sh")
+for target in glsl410 glsl300es hlsl5 metal_macos metal_ios; do
+    "$sdk_bin/haxeon" __generate-shaders "$project" "$work/$target" "$target" short '{}' \
+        '["src/shaders"]'
+    module="$work/$target/shaders/Second.hx"
+    view_binding=0
+    case $target in
+        glsl*) view_binding=4 ;;
+    esac
+    rg -qF 'slot: 3, binding: 3, stage: ShaderStage.Vertex' "$module"
+    rg -qF "view: 4, sampler: 5, viewBinding: $view_binding, samplerBinding: 5, stage: ShaderStage.Fragment" "$module"
+    echo "PASS: $target generated sparse slots and backend bindings"
+done
 mkdir -p "$work/sdk/bin"
 cp "$sdk_bin/haxeon" "$work/sdk/bin/"
 ln -s "$sdk_bin/haxeon-cli.hl" "$work/sdk/bin/"

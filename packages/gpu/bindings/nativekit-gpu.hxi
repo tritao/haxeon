@@ -1958,6 +1958,7 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 	}
 	struct nkgpu_shader_table_block {
 		slot: u32;
+		binding: u32;
 		stage: nkgpu_shader_stage;
 		size: u32;
 	}
@@ -1993,6 +1994,8 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 	struct nkgpu_shader_table_texture {
 		view: u32;
 		sampler: u32;
+		view_binding: u32;
+		sampler_binding: u32;
 		stage: nkgpu_shader_stage;
 		type: nkgpu_image_type;
 		name: utf8;

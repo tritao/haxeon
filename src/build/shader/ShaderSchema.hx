@@ -22,6 +22,7 @@ typedef Member = {
 
 typedef Block = {
 	final slot:Int;
+	final binding:Int;
 	final size:Int;
 	final stage:String;
 	final name:String;
@@ -31,6 +32,7 @@ typedef Block = {
 
 typedef ShaderImage = {
 	final slot:Int;
+	final binding:Int;
 	final stage:String;
 	final type:String;
 	final sampleType:String;
@@ -40,6 +42,7 @@ typedef ShaderImage = {
 typedef ImageSampler = {
 	final image:Int;
 	final sampler:Int;
+	final samplerBinding:Int;
 	final name:String;
 }
 
@@ -104,8 +107,9 @@ class ShaderSchema {
 		if (compute == null ? vertex == null || fragment == null : vertex != null || fragment != null)
 			throw new UsageError('$name needs @vs and @fs stages or one @cs stage');
 		var threads = object(data, "threads");
+		var samplerBindings:Map<Int, Int> = [];
 		for (sampler in array(data, "samplers")) {
-			integer(sampler, "slot");
+			samplerBindings.set(integer(sampler, "slot"), integer(sampler, "binding"));
 			string(sampler, "stage");
 			string(sampler, "name");
 			string(sampler, "type");
@@ -117,16 +121,13 @@ class ShaderSchema {
 			blocks: array(data, "uniform_blocks").map(block),
 			images: [for (image in array(data, "images")) {
 				slot: integer(image, "slot"),
+				binding: integer(image, "binding"),
 				stage: string(image, "stage"),
 				type: string(image, "type"),
 				sampleType: string(image, "sample_type"),
 				multisampled: boolean(image, "multisampled")
 			}],
-			pairs: [for (pair in array(data, "image_sampler_pairs")) {
-				image: integer(pair, "image_slot"),
-				sampler: integer(pair, "sampler_slot"),
-				name: string(pair, "name")
-			}],
+			pairs: [for (pair in array(data, "image_sampler_pairs")) imageSampler(pair, samplerBindings, name)],
 			storage: [for (buffer in array(data, "storage_buffers")) {
 				slot: integer(buffer, "slot"),
 				stage: string(buffer, "stage"),
@@ -141,6 +142,18 @@ class ShaderSchema {
 				y: integer(threads, "y"),
 				z: integer(threads, "z")
 			} : null
+		};
+	}
+
+	static function imageSampler(data:Dynamic, samplerBindings:Map<Int, Int>, program:String):ImageSampler {
+		var sampler = integer(data, "sampler_slot"), binding = samplerBindings.get(sampler);
+		if (binding == null)
+			throw new UsageError("Missing shader table sampler in " + program);
+		return {
+			image: integer(data, "image_slot"),
+			sampler: sampler,
+			samplerBinding: binding,
+			name: string(data, "name")
 		};
 	}
 
@@ -165,6 +178,7 @@ class ShaderSchema {
 	static function block(data:Dynamic):Block {
 		return {
 			slot: integer(data, "slot"),
+			binding: integer(data, "binding"),
 			size: integer(data, "size"),
 			stage: string(data, "stage"),
 			name: string(data, "name"),
