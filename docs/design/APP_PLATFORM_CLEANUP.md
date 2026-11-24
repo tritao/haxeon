@@ -1,20 +1,9 @@
 # App platform cleanup
 
-Status: planned. Remaining work after the shared surface-frame queue,
-`AppLoop` and `UiOverlay` landed. The goal is that a sample such as Circuit
-Run (`packages/gpu/examples/circuit-run`) has no target conditionals and no
-custom defines: what differs between desktop and web belongs to the
-platform, UI and GPU packages.
-
-Circuit Run's remaining target conditionals, and the step that
-removes each:
-
-| Site | Removed by |
-| --- | --- |
-| Static `app`/`loop`, exported `poll` and `shutdown` | 5 |
-| Web font file passed to `UiOverlay.attach` | 4 |
-| Desktop-only `window.onResize` → `surface.setBounds` | 3 |
-| `maze-web.*.glsl` chosen in `CircuitRenderer` | 7 |
+Status: implemented, except the remaining shader work in step 7. Circuit Run
+(`packages/gpu/examples/circuit-run`) and the Triangle example have no target
+conditionals and no custom defines: what differs between desktop and web
+belongs to the platform, UI and GPU packages.
 
 ## 1. Frames that fail without breaking the surface
 
@@ -149,33 +138,15 @@ running anything clever:
   we need do we carry that patch on the pinned commit and build `sokol-shdc`
   in CI.
 
-### Implementation order
+### Remaining
 
-1. **NativeKit driver.** The reflection becomes a NativeKit-defined schema
-   (attributes with format and HLSL semantic, uniform blocks with std140
-   offsets, images with sample type, samplers), not `sokol-shdc`'s YAML keys
-   passed through. Table entries name one `nkgpu_shader_target`
-   (`GLSL410`, `GLSL300ES`, `HLSL5`, `METAL_MACOS`, `METAL_IOS`) instead of
-   backend, language and a `metal_ios` flag. Pin `sokol-shdc` and
-   `glslangValidator` by SHA-256. Record the distribution and no-fork policy
-   above in ADR 0021.
-2. **Haxe creation through the C table.** `Shader.create(renderer, program)`
-   calls `nkgpu_shader_create_from_table`; add struct-array passing to the
-   bindings if they lack it. The generated `switch` goes, and so does the
-   public `Renderer.backend()` returning the FFI enum.
-3. **Generator output.** Uniform records with `@:repr("C")` and compile-time
-   `sizeof`/`offsetof` checks, `Vertex.layout` from the attributes, the fixed
-   names above. Tested against the UI reflection, since the maze has no
-   uniforms.
-4. **Build integration.** Shader discovery, the cached build step, per-target
-   embedding, diagnostics mapping, the generated source root.
-5. **Circuit Run on it.** `Maze.glsl` and an import; delete `MazeShader.hx`,
-   `maze.reflection.json`, `maze.shader.h` and `shaders.json`. Run it on Windows and macOS
-   (D3D11 and Metal), which its GLSL-only shaders never supported.
-6. **Docs.** The "Writing shaders" guide and the template shader.
-7. **Later.** `bare_json` upstream,
-   shader hot reload in `haxeon dev`, precompiled DXBC and metallib once
-   Windows and macOS CI hosts exist.
+- **Windows and macOS.** Run the GPU examples on D3D11 and Metal in CI. The
+  generated `hlsl5` and Metal sources have not run yet.
+- **`sokol-shdc` upstream.** Offer the declared uniform layout and `bare_json`
+  patches. Once a release with them is pinned, the driver drops its YAML and
+  SPIR-V parsing.
+- **Later.** Shader hot reload in `haxeon dev`; precompiled DXBC and metallib
+  once the Windows and macOS jobs exist.
 
 ## Rejected
 
@@ -183,7 +154,7 @@ running anything clever:
   `#version` line). It keeps both headers visible, but it is not valid GLSL for
   validators and editors, and covers only GL and GLES.
 - **`#cfg` for the remaining conditionals.** It is a design in
-  [FUTURE_LANGUAGE.md](FUTURE_LANGUAGE.md) §16, not implemented, and the sites
-  above are library responsibilities whatever the condition syntax. Library
-  branches that remain test the target (`#if wasm`), not custom defines, so
-  they convert mechanically later.
+  [FUTURE_LANGUAGE.md](FUTURE_LANGUAGE.md) §16, not implemented, and the
+  conditionals it would have replaced were library responsibilities whatever
+  the syntax. Library branches that remain test the target (`#if wasm`), not
+  custom defines, so they convert mechanically later.
