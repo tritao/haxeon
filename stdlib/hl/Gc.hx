@@ -34,6 +34,9 @@ extern class Gc {
 	/** Bytes the heap holds in pages now. */
 	@:hlNative("std", "gc_heap_bytes") public static function heapBytes():Float;
 
+	/** The bytes outside the heap that live heap objects own, such as Bytes data; they count toward starting a collection. */
+	@:hlNative("std", "gc_external_live_bytes") public static function externalBytes():Float;
+
 	/** Bytes allocated since the last collection. */
 	@:hlNative("std", "gc_allocated_since_collection") public static function allocatedSinceCollection():Float;
 
@@ -136,6 +139,9 @@ class Gc {
 
 	/** Bytes the heap holds in pages now. */
 	public static function heapBytes():Float
+		return 0.0;
+
+	public static function externalBytes():Float
 		return 0.0;
 
 	/** Bytes allocated since the last collection. */

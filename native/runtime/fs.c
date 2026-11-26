@@ -92,12 +92,14 @@ HL_PRIM realtime_bytes *HL_NAME(__fs_read)( realtime_fs_root *root, vstring *pat
 	bool read = realtime_fs_read(realtime_fs_resolver(root),native,&data,&length);
 	REALTIME_FS_PATH_END(native);
 	if( !read ) return NULL;
-	/* The bytes adopt the buffer, which they free with free() as they do their own. */
+	/* The bytes adopt the buffer, which they free with free() as they do their own, and count it as their own (the
+	   finalizer takes their length back off hl_gc_external_bytes). */
 	realtime_bytes *result = realtime_bytes_make(0);
 	if( length == 0 ) free(data);
 	else {
 		result->data = data;
 		result->length = length;
+		hl_gc_external_bytes(length);
 	}
 	return result;
 }
