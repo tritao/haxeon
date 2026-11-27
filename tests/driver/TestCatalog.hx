@@ -408,6 +408,7 @@ class TestCatalog {
 		"FormatterGoldenMain",
 		"UnusedImportsMain",
 		"ImportOrderMain",
+		"LayeringMain",
 		"CompilerStaticsMain",
 		"LintProjectRootsMain",
 		"LintRedundantArgumentNameMain",

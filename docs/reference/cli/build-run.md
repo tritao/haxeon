@@ -489,6 +489,8 @@ The workspace file lists the member projects. Paths are relative to the file:
 ```
 
 - `tags` let a run skip projects that need something the machine may lack (`--skip-tag TAG`, `--only NAME`).
+- An optional `layering` key holds the policy `haxeon lint --only layering` checks
+  ([lint](test-quality.md#lint)); the workspace commands ignore it.
 - CMake packages are identified by (source, target), not package name, so projects that request the same native
   tree share one configure, one build, and one set of runtime libraries.
 - `--jobs N` (default: CPU count) sets the total job limit and `--compilers N` (default 3) bounds simultaneous

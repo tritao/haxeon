@@ -1,0 +1,549 @@
+package cli.lint;
+
+import build.WorkspaceManifest;
+import compiler.core.InternalError;
+import compiler.core.Source.SourceFile;
+import compiler.syntax.ConditionalCompilation;
+import compiler.syntax.Lexer;
+import compiler.syntax.Token;
+import haxe.Json;
+import haxe.io.Path;
+import project.PackageManifest;
+import sys.FileSystem;
+import sys.io.File;
+
+/** A manifest the workspace reaches: one project of the workspace or a path dependency of one, however deep. */
+private class LayeringUnit {
+	/** Absolute path of the manifest, which names the unit: two manifests may share a package name. */
+	public final manifest:String;
+
+	public final name:String;
+
+	/** A manifest without an `entry` is a library; one with an entry is a program (an application, a test, an example). */
+	public final library:Bool;
+
+	/** Absolute, normalized, each with a trailing slash. */
+	public final roots:Array<String>;
+
+	/** The path dependencies it declares, sorted by name. */
+	public final dependencies:Array<{name:String, manifest:String}> = [];
+
+	/** Index into the policy's layers, -1 when no layer names the unit. */
+	public var layer = -1;
+
+	public function new(manifest:String, name:String, library:Bool, roots:Array<String>) {
+		this.manifest = manifest;
+		this.name = name;
+		this.library = library;
+		this.roots = roots;
+	}
+
+	public function declares(other:LayeringUnit):Bool {
+		for (dependency in dependencies)
+			if (dependency.manifest == other.manifest)
+				return true;
+		return false;
+	}
+}
+
+/**
+ * What one source file says about other units: the modules it imports or names in full in its code (`verb` says which), and the
+ * names its `@:allow` and `@:access` grant.
+ */
+private typedef LayeringReferences = {
+	final imports:Array<{path:Array<String>, line:Int, verb:String}>;
+	final grants:Array<{name:String, metadata:String, line:Int}>;
+}
+
+/**
+ * Rule `layering` of `haxeon lint --only layering --workspace FILE [--layering FILE]`: checks that the units of a workspace depend
+ * on each other only downwards. A unit is a manifest the workspace's projects reach through path dependencies. The policy is the
+ * `layering` key of the workspace file, or of the file `--layering` names:
+ * `"layering": {"layers": [["projectkit", "scenekit"], ["robotkit-*"]], "applicationOnly": ["robotkit"]}`. Layers come lowest
+ * first and name units by package name, a trailing `*` matching any suffix; a unit no layer names is unconstrained. A name that
+ * matches no unit, or a unit two layers match, is an error in the policy.
+ *
+ * Each `.hx` file under a unit's source roots belongs to one unit: a library before a program, then the longest source root, then
+ * the first manifest by path. A reference is an import, a `using`, or a full name in code (`pkg.sub.Type`, lower-case words up
+ * to the first capitalized one, not after a dot); it resolves as the compiler resolves an import, to the longest prefix that is a
+ * module, against the unit's own source roots and then those of its path dependencies, however deep. Only libraries are checked: a program (an application, a test, an example) reaches what its
+ * subject does and more, so a layer may name one, by a `*` pattern say, without constraining it. It reports a library's
+ * - declared dependency, or reference, that reaches a higher layer than its own;
+ * - reference to a unit it does not declare as a dependency, which the compiler accepts, as every source root of a project's
+ *   dependency graph is visible to all of the project's sources;
+ * - `@:allow` or `@:access` naming a module or package of a unit outside its dependency closure (a bare name is in the file's
+ *   own package);
+ * - declared dependency on a unit `applicationOnly` names;
+ * and each package (a directory holding sources, relative to a source root) whose sources belong to more than one library. Reads
+ * syntax only, a file the lexer rejects is skipped; conditional compilation keeps every branch, so an import under any `#if` counts.
+ */
+class LayeringLint {
+	final units:Array<LayeringUnit> = [];
+	final unitByManifest:Map<String, LayeringUnit> = [];
+
+	/** Each source file and the unit it belongs to. */
+	final owners:Map<String, LayeringUnit> = [];
+
+	/** Each source directory, slash-terminated, and the units whose sources it holds. */
+	final directoryOwners:Map<String, Array<LayeringUnit>> = [];
+
+	/** Each module by dotted path relative to its source root, and the units with a file of that path. */
+	final modules:Map<String, Array<LayeringUnit>> = [];
+
+	/** Each package by dotted path, and the libraries with a source directly in it, with the first such source of each. */
+	final packages:Map<String, Array<{unit:LayeringUnit, file:String}>> = [];
+
+	final visibleRoots:Map<String, Array<String>> = [];
+	final closures:Map<String, Map<String, Bool>> = [];
+	final findings:Array<{path:String, line:Int, message:String}> = [];
+
+	function new() {}
+
+	/** Checks the workspace at `workspacePath` against the policy in `policyPath`, prints each finding, and returns 1 if any. */
+	public static function run(workspacePath:String, policyPath:String):Int {
+		var findings = check(workspacePath, policyPath);
+		for (finding in findings)
+			Sys.println(finding);
+		return findings.length > 0 ? 1 : 0;
+	}
+
+	/** Each finding as `path:line: message`, by path and line. */
+	public static function check(workspacePath:String, policyPath:String):Array<String> {
+		var lint = new LayeringLint(), workspace = WorkspaceManifest.load(workspacePath);
+		for (project in workspace.projects)
+			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
+		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
+		var applicationOnly = lint.applyPolicy(policyPath);
+		lint.assignFiles();
+		lint.checkDependencies(applicationOnly);
+		lint.checkSplitPackages();
+		for (file => unit in lint.owners)
+			lint.checkFile(file, unit);
+		lint.findings.sort((left, right) -> {
+			if (left.path != right.path)
+				return Reflect.compare(left.path, right.path);
+			return left.line != right.line ? left.line - right.line : Reflect.compare(left.message, right.message);
+		});
+		return [for (finding in lint.findings) '${finding.path}:${finding.line}: ${finding.message}'];
+	}
+
+	function addUnit(manifest:String):LayeringUnit {
+		var known = unitByManifest.get(manifest);
+		if (known != null)
+			return known;
+		var parsed = PackageManifest.parse(manifest, File.getContent(manifest)),
+			directory = Path.directory(manifest),
+			unit = new LayeringUnit(manifest, parsed.packageName, parsed.entry == null, [
+				for (root in parsed.sourceRoots)
+					Path.addTrailingSlash(Path.normalize(Path.join([directory, root])))
+			]);
+		unitByManifest.set(manifest, unit);
+		units.push(unit);
+		var names = [for (name in parsed.dependencies.keys()) name];
+		names.sort(Reflect.compare);
+		for (name in names) {
+			var location = switch parsed.dependencies.get(name).source {
+				case project.sources.PackageSource.Path(path) | project.sources.PackageSource.Workspace(path): path;
+				default: null;
+			}
+			if (location == null)
+				continue;
+			var found = PackageManifest.find(Path.isAbsolute(location) ? location : Path.join([directory, location]));
+			if (found != null)
+				unit.dependencies.push({
+					name: name,
+					manifest: addUnit(Path.normalize(FileSystem.absolutePath(found))).manifest
+				});
+		}
+		return unit;
+	}
+
+	/** Gives each unit its layer and returns the `applicationOnly` units; throws on a policy that names a unit wrongly. */
+	function applyPolicy(policyPath:String):Array<LayeringUnit> {
+		var document:Dynamic = try Json.parse(File.getContent(policyPath)) catch (error:Dynamic)
+			throw new InternalError('Invalid layering policy $policyPath: $error'),
+			policy:Dynamic = Reflect.field(document, "layering");
+		if (policy == null)
+			throw new InternalError('$policyPath has no "layering" key');
+		var layers:Null<Array<Array<String>>> = Reflect.field(policy, "layers"),
+			applicationNames:Null<Array<String>> = Reflect.field(policy, "applicationOnly");
+		if (layers == null)
+			throw new InternalError('$policyPath "layering" must list its "layers"');
+		for (index in 0...layers.length)
+			for (pattern in layers[index])
+				for (unit in matching(pattern, policyPath)) {
+					if (unit.layer >= 0 && unit.layer != index)
+						throw new InternalError('Unit ${unit.name} (${unit.manifest}) is in layer ${unit.layer + 1} and layer ${index + 1}');
+					unit.layer = index;
+				}
+		var applicationOnly:Array<LayeringUnit> = [];
+		for (pattern in applicationNames ?? [])
+			for (unit in matching(pattern, policyPath))
+				applicationOnly.push(unit);
+		return applicationOnly;
+	}
+
+	/** The units a policy name matches: the package name, or any name with the prefix before a trailing `*`. */
+	function matching(pattern:String, policyPath:String):Array<LayeringUnit> {
+		var star = pattern.indexOf("*");
+		if (star >= 0 && star != pattern.length - 1)
+			throw new InternalError('$policyPath: "$pattern" may hold "*" only at its end');
+		var prefix = pattern.substr(0, star),
+			found = [
+				for (unit in units)
+					if (star < 0 ? unit.name == pattern : StringTools.startsWith(unit.name, prefix)) unit
+			];
+		if (found.length == 0)
+			throw new InternalError('$policyPath: "$pattern" matches no unit of the workspace');
+		return found;
+	}
+
+	/** Gives each source file its unit, libraries first, then the longest source root, then the first manifest. */
+	function assignFiles():Void {
+		for (pass in [true, false]) {
+			var best:Map<String, {unit:LayeringUnit, root:String}> = [];
+			for (unit in units)
+				if (unit.library == pass)
+					for (root in unit.roots)
+						for (file in sources(root))
+							if (!owners.exists(file)) {
+								var current = best.get(file);
+								if (current == null || root.length > current.root.length)
+									best.set(file, {unit: unit, root: root});
+							}
+			for (file => owner in best) {
+				owners.set(file, owner.unit);
+				var directory = Path.addTrailingSlash(Path.directory(file)),
+					inDirectory = directoryOwners.get(directory);
+				if (inDirectory == null)
+					directoryOwners.set(directory, inDirectory = []);
+				if (inDirectory.indexOf(owner.unit) < 0)
+					inDirectory.push(owner.unit);
+				var relative = Path.withoutExtension(file.substr(owner.root.length)).split("/"),
+					module = relative.join("."),
+					withModule = modules.get(module);
+				if (withModule == null)
+					modules.set(module, withModule = []);
+				if (withModule.indexOf(owner.unit) < 0)
+					withModule.push(owner.unit);
+				if (pass && relative.length > 1) {
+					var name = relative.slice(0, relative.length - 1).join("."), inPackage = packages.get(name);
+					if (inPackage == null)
+						packages.set(name, inPackage = []);
+					var entry = Lambda.find(inPackage, entry -> entry.unit == owner.unit);
+					if (entry == null)
+						inPackage.push({unit: owner.unit, file: file});
+					else if (file < entry.file)
+						entry.file = file;
+				}
+			}
+		}
+	}
+
+	final sourceLists:Map<String, Array<String>> = [];
+
+	/** The `.hx` files under `root`, skipping hidden directories. */
+	function sources(root:String):Array<String> {
+		var cached = sourceLists.get(root);
+		if (cached != null)
+			return cached;
+		var files:Array<String> = [];
+		if (FileSystem.exists(root) && FileSystem.isDirectory(root))
+			collect(Path.removeTrailingSlashes(root), files);
+		sourceLists.set(root, files);
+		return files;
+	}
+
+	static function collect(directory:String, into:Array<String>):Void {
+		for (name in FileSystem.readDirectory(directory)) {
+			var path = directory + "/" + name;
+			if (FileSystem.isDirectory(path)) {
+				if (!StringTools.startsWith(name, "."))
+					collect(path, into);
+			} else if (StringTools.endsWith(name, ".hx"))
+				into.push(path);
+		}
+	}
+
+	/** Layer order and `applicationOnly` on the dependencies each manifest declares. */
+	function checkDependencies(applicationOnly:Array<LayeringUnit>):Void {
+		for (unit in units)
+			for (dependency in unit.dependencies) {
+				var target = unitAt(dependency.manifest);
+				if (unit.library && unit.layer >= 0 && target.layer > unit.layer)
+					report(unit.manifest, dependencyLine(unit.manifest, dependency.name),
+						'${describe(unit)} depends on ${describe(target)}, a higher layer');
+				if (unit.library && applicationOnly.indexOf(target) >= 0)
+					report(unit.manifest, dependencyLine(unit.manifest, dependency.name),
+						'library ${unit.name} depends on ${target.name}, which only applications may depend on: declare the units it uses');
+			}
+	}
+
+	function checkSplitPackages():Void {
+		for (name => entries in packages)
+			if (entries.length > 1) {
+				entries.sort((left, right) -> Reflect.compare(left.unit.manifest, right.unit.manifest));
+				report(entries[1].file, 1,
+					'package $name is split across '
+					+ [for (entry in entries) '${entry.unit.name} (${entry.unit.manifest})'].join(", "));
+			}
+	}
+
+	function checkFile(file:String, unit:LayeringUnit):Void {
+		if (!unit.library)
+			return;
+		var references = read(file);
+		if (references == null)
+			return;
+		for (reference in references.imports) {
+			var target = resolveImport(unit, reference.path);
+			if (target == null || target == unit)
+				continue;
+			var path = reference.path.join(".");
+			if (unit.layer >= 0 && target.layer > unit.layer)
+				report(file, reference.line,
+					'${describe(unit)} ${reference.verb} $path from ${describe(target)}, a higher layer');
+			if (!unit.declares(target))
+				report(file, reference.line,
+					'${unit.name} ${reference.verb} $path from ${target.name}, which it does not declare as a dependency');
+		}
+		for (grant in references.grants) {
+			var target = grantTarget(unit, grant.name);
+			if (target != null)
+				report(file, grant.line,
+					'@:${grant.metadata}(${grant.name}) in ${unit.name} names ${target.name}, which ${unit.name} does not depend on');
+		}
+	}
+
+	/** The unit an import reaches, found as the compiler finds it: the unit's own roots, then its dependencies'. */
+	function resolveImport(unit:LayeringUnit, path:Array<String>):Null<LayeringUnit> {
+		var roots = visible(unit);
+		if (path[path.length - 1] == "*") {
+			var directory = path.slice(0, path.length - 1).join("/") + "/";
+			for (root in roots) {
+				var owners = directoryOwners.get(root + directory);
+				if (owners != null)
+					return unit.roots.indexOf(root) >= 0 ? unit : owners[0];
+			}
+			return null;
+		}
+		var count = path.length;
+		while (count > 0) {
+			var module = path.slice(0, count).join("/") + ".hx";
+			for (root in roots) {
+				var owner = owners.get(root + module);
+				if (owner != null)
+					return unit.roots.indexOf(root) >= 0 ? unit : owner;
+			}
+			count--;
+		}
+		return null;
+	}
+
+	/**
+	 * The unit outside `unit`'s dependency closure that an `@:allow` or `@:access` name points at, or null when the name is the
+	 * unit's own, in its closure, or nothing the workspace defines. The longest prefix that is a module or a package decides.
+	 */
+	function grantTarget(unit:LayeringUnit, name:String):Null<LayeringUnit> {
+		var parts = name.split("."), reach = closure(unit);
+		var count = parts.length;
+		while (count > 0) {
+			var prefix = parts.slice(0, count).join("."),
+				candidates = modules.get(prefix) ?? [for (entry in packages.get(prefix) ?? []) entry.unit];
+			if (candidates.length > 0) {
+				for (candidate in candidates)
+					if (reach.exists(candidate.manifest))
+						return null;
+				return candidates[0];
+			}
+			count--;
+		}
+		return null;
+	}
+
+	/** The unit of a manifest the workspace reaches: every dependency's manifest is one, as loading the units made them. */
+	function unitAt(manifest:String):LayeringUnit {
+		var unit = unitByManifest.get(manifest);
+		if (unit == null)
+			throw new InternalError('Layering found no unit for $manifest');
+		return unit;
+	}
+
+	/** The source roots `unit`'s imports resolve against: its own, then each dependency's, breadth first. */
+	function visible(unit:LayeringUnit):Array<String> {
+		var cached = visibleRoots.get(unit.manifest);
+		if (cached != null)
+			return cached;
+		var roots:Array<String> = [], queue = [unit], seen = [unit.manifest => true];
+		while (queue.length > 0) {
+			var next = queue.splice(0, 1)[0];
+			for (root in next.roots)
+				if (roots.indexOf(root) < 0)
+					roots.push(root);
+			for (dependency in next.dependencies)
+				if (!seen.exists(dependency.manifest)) {
+					seen.set(dependency.manifest, true);
+					queue.push(unitAt(dependency.manifest));
+				}
+		}
+		visibleRoots.set(unit.manifest, roots);
+		return roots;
+	}
+
+	/** `unit` and every unit it depends on, directly or not, by manifest. */
+	function closure(unit:LayeringUnit):Map<String, Bool> {
+		var cached = closures.get(unit.manifest);
+		if (cached != null)
+			return cached;
+		var reach = [unit.manifest => true], queue = [unit];
+		while (queue.length > 0)
+			for (dependency in queue.splice(0, 1)[0].dependencies)
+				if (!reach.exists(dependency.manifest)) {
+					reach.set(dependency.manifest, true);
+					queue.push(unitAt(dependency.manifest));
+				}
+		closures.set(unit.manifest, reach);
+		return reach;
+	}
+
+	/**
+	 * The file's tokens, lexed again with its conditional-compilation directives blanked when the lexer rejects it as written.
+	 * Null when the lexer rejects it either way.
+	 */
+	static function tokenize(path:String, file:SourceFile):Null<Array<Token>> {
+		try {
+			return new Lexer(file).tokenize();
+		} catch (_:Dynamic) {}
+		var bytes = file.bytes.sub(0, file.bytes.length);
+		try {
+			for (offset in 0...bytes.length)
+				if (bytes.get(offset) == "#".code)
+					for (index in offset...ConditionalCompilation.directiveEnd(file, offset))
+						bytes.set(index, " ".code);
+			return new Lexer(new SourceFile(path, bytes.toString())).tokenize();
+		} catch (_:Dynamic) {
+			return null;
+		}
+	}
+
+	/**
+	 * A file's imports, `using`s and access grants, with every conditional-compilation branch kept: the directives are blanked,
+	 * not evaluated. Null when the lexer rejects the file.
+	 */
+	static function read(path:String):Null<LayeringReferences> {
+		var source = File.getContent(path), file = new SourceFile(path, source);
+		final lexed = tokenize(path, file);
+		if (lexed == null)
+			return null;
+		final tokens:Array<Token> = lexed;
+		var references:LayeringReferences = {imports: [], grants: []}, packageName:Array<String> = [], index = 0;
+		if (tokens.length > 0 && tokens[0].kind == TokenKind.Package)
+			while (++index < tokens.length && tokens[index].kind != TokenKind.Semicolon)
+				if (tokens[index].kind != TokenKind.Dot)
+					packageName.push(tokens[index].text);
+		while (index < tokens.length) {
+			var token = tokens[index++];
+			if (token.kind == TokenKind.Import || isUsing(tokens, index - 1)) {
+				var path:Array<String> = [];
+				while (index < tokens.length && (isWord(tokens[index].text) || tokens[index].kind == TokenKind.Star)) {
+					path.push(tokens[index++].text);
+					if (index < tokens.length && tokens[index].kind == TokenKind.Dot)
+						index++;
+					else
+						break;
+				}
+				if (path.length > 0)
+					references.imports.push({path: path, line: file.lineAt(token.offset), verb: "imports"});
+			} else if (token.kind == TokenKind.Identifier && (index == 1 || tokens[index - 2].kind != TokenKind.Dot)) {
+				var path = qualifiedPath(tokens, index - 1), line = file.lineAt(token.offset);
+				if (path != null && !Lambda.exists(references.imports, reference -> reference.line == line
+					&& reference.path.join(".") == path.join(".")))
+					references.imports.push({path: path, line: line, verb: "names"});
+			} else if (token.kind == TokenKind.At && index + 2 < tokens.length && tokens[index].kind == TokenKind.Colon
+				&& (tokens[index + 1].text == "allow" || tokens[index + 1].text == "access")
+				&& tokens[index + 2].kind == TokenKind.LeftParen) {
+				var metadata = tokens[index + 1].text, name = "";
+				index += 3;
+				while (index < tokens.length && tokens[index].kind != TokenKind.RightParen) {
+					if (tokens[index].kind == TokenKind.Comma) {
+						addGrant(references, name, metadata, packageName, file.lineAt(token.offset));
+						name = "";
+					} else
+						name += tokens[index].text;
+					index++;
+				}
+				addGrant(references, name, metadata, packageName, file.lineAt(token.offset));
+			}
+		}
+		return references;
+	}
+
+	/**
+	 * The full name that starts at `index` in code, as `pkg.sub.Type`: lower-case words joined by dots up to the first capitalized
+	 * one. Null when the tokens there are not one, such as a field access `value.field` or a lone `Type`.
+	 */
+	static function qualifiedPath(tokens:Array<Token>, index:Int):Null<Array<String>> {
+		var path:Array<String> = [];
+		while (index < tokens.length && tokens[index].kind == TokenKind.Identifier && isWord(tokens[index].text)) {
+			var word = tokens[index].text, first = word.charCodeAt(0);
+			path.push(word);
+			if (first >= "A".code && first <= "Z".code)
+				return path.length > 1 ? path : null;
+			if (index + 1 >= tokens.length || tokens[index + 1].kind != TokenKind.Dot)
+				return null;
+			index += 2;
+		}
+		return null;
+	}
+
+	/** Whether the token at `index` starts a `using` statement: the word `using` where a statement may start. */
+	static function isUsing(tokens:Array<Token>, index:Int):Bool {
+		if (tokens[index].kind != TokenKind.Identifier || tokens[index].text != "using")
+			return false;
+		return index == 0 || tokens[index - 1].kind == TokenKind.Semicolon
+			|| tokens[index - 1].kind == TokenKind.RightBrace;
+	}
+
+	static function addGrant(references:LayeringReferences, name:String, metadata:String, packageName:Array<String>,
+			line:Int):Void {
+		if (name == "")
+			return;
+		var qualified = name.indexOf(".") < 0 && packageName.length > 0 ? packageName.join(".") + "." + name : name;
+		references.grants.push({name: qualified, metadata: metadata, line: line});
+	}
+
+	static function isWord(text:String):Bool {
+		if (text.length == 0)
+			return false;
+		for (index in 0...text.length) {
+			var code = text.charCodeAt(index);
+			if (!(code == "_".code || code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code
+				|| index > 0 && code >= "0".code && code <= "9".code))
+				return false;
+		}
+		return true;
+	}
+
+	/** The line of the manifest that declares dependency `name`: its key after the `dependencies` key, else line 1. */
+	static function dependencyLine(manifest:String, name:String):Int {
+		var lines = File.getContent(manifest).split("\n"), inDependencies = false;
+		for (index in 0...lines.length) {
+			var line = StringTools.trim(lines[index]);
+			if (line.indexOf("dependencies") >= 0) {
+				if (line.indexOf('dependencies.$name]') >= 0)
+					return index + 1;
+				inDependencies = true;
+			} else if (inDependencies
+				&& (StringTools.startsWith(line, '"$name"') || StringTools.startsWith(line, '$name ')
+				|| StringTools.startsWith(line, '$name=')))
+				return index + 1;
+		}
+		return 1;
+	}
+
+	static function describe(unit:LayeringUnit):String
+		return '${unit.name} (layer ${unit.layer + 1})';
+
+	function report(path:String, line:Int, message:String):Void
+		findings.push({path: path, line: line, message: message});
+}
