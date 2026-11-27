@@ -8,8 +8,11 @@ class SurfaceFrameStep implements Disposable {
 	final handle:SurfaceFrameStepHandle;
 	var consumed = false;
 
-	@:allow(haxeon.gpu.Batch, haxeon.canvas.Renderer, haxeon.ui.LayoutSession, haxeon.ui.Renderer)
-	function new(handle:SurfaceFrameStepHandle) this.handle = handle;
+	/**
+	 * Takes ownership of `handle`, frame work a module (a GPU batch, a UI renderer) prepared, until SurfaceFrame.submit
+	 * consumes it or it is disposed.
+	 */
+	public function new(handle:SurfaceFrameStepHandle) this.handle = handle;
 
 	@:allow(haxeon.platform.SurfaceFrame)
 	function nativeHandle():SurfaceFrameStepHandle {
