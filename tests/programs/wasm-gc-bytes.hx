@@ -29,12 +29,12 @@ function main():Int {
 		return 1;
 	if (doubleWord.getDouble(0) != 2.25)
 		return 2;
-	// As Haxe's HashLink Bytes: a read outside the range gives 0, a write there throws OutsideBounds.
+	// As std.bytes.Bytes on every backend: a write outside the bytes throws, a read of a byte there is still 0.
 	var boundsCaught = false;
 	try {
 		bytes.set(bytes.length, 1);
-	} catch (error:haxe.io.Error) {
-		boundsCaught = error == haxe.io.Error.OutsideBounds;
+	} catch (error:haxe.Exception) {
+		boundsCaught = error.message.indexOf("outside the bytes") >= 0;
 	}
 	return bytes.length == 6 && bytes.get(2) == 7 && bytes.get(3) == 42 && copy.get(0) == 9
 		&& copy.compare(expected) == 0
