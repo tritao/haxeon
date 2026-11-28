@@ -1566,7 +1566,7 @@ class ExpressionTyper {
 		// The condition and value are a loop's body, whose `break` and `continue` are the comprehension's own.
 		session.currentContext.loopDepth++;
 		var typedCondition = predicate == null
-			? null : plain(bodyTyper.typeExpression(predicate, loopScope, TBool), Condition("if"));
+			? null : boolValue(bodyTyper.typeExpression(predicate, loopScope, TBool), Condition("if"));
 		if (typedCondition != null && (switch (typedCondition.type) {
 			case TBool: false;
 			default: true;
@@ -1699,7 +1699,7 @@ class ExpressionTyper {
 		// The condition, key and value are a loop's body, whose `break` and `continue` are the comprehension's own.
 		session.currentContext.loopDepth++;
 		var typedCondition = predicate == null
-			? null : plain(bodyTyper.typeExpression(predicate, loopScope, TBool), Condition("if"));
+			? null : boolValue(bodyTyper.typeExpression(predicate, loopScope, TBool), Condition("if"));
 		if (typedCondition != null && (switch (typedCondition.type) {
 			case TBool: false;
 			default: true;
@@ -2065,7 +2065,7 @@ class ExpressionTyper {
 	public function typeConditional(predicate:AstExpression, whenTrue:AstExpression, whenFalse:AstExpression,
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExpression {
-		var typedCondition = plain(bodyTyper.typeExpression(predicate, scope, TBool), Condition("if"));
+		var typedCondition = boolValue(bodyTyper.typeExpression(predicate, scope, TBool), Condition("if"));
 		if (!sameType(typedCondition.type, TBool))
 			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Conditional expression requires a Bool condition", span);
 		var trueScope = FlowAnalysis.narrowedScope(scope, typedCondition, true, session.isPureCall),
@@ -2246,11 +2246,15 @@ class ExpressionTyper {
 	}
 
 	public function logicalNot(value:AstExpression, span:SourceSpan, scope:Scope):TypedExpression {
-		var typedValue = plain(bodyTyper.typeExpression(value, scope), UnaryOperand(span));
+		var typedValue = boolValue(bodyTyper.typeExpression(value, scope), UnaryOperand(span));
 		if (!sameType(typedValue.type, TBool))
 			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical negation requires a Bool operand", span);
 		return new TypedExpression(TNot(typedValue), TBool, span);
 	}
+
+	/** See ConversionResolver.boolValue. */
+	inline function boolValue(value:TypedExpression, ?use:NullSafetyUse):TypedExpression
+		return ConversionResolver.boolValue(value, bodyTyper, use);
 
 	/** See ConversionResolver.plainValue. */
 	inline function plain(value:TypedExpression, ?use:NullSafetyUse):TypedExpression
@@ -2728,9 +2732,9 @@ class ExpressionTyper {
 	}
 
 	public function logical(a:AstExpression, b:AstExpression, scope:Scope, and:Bool, span:SourceSpan):TypedExpression {
-		var left = plain(bodyTyper.typeExpression(a, scope)),
+		var left = boolValue(bodyTyper.typeExpression(a, scope)),
 			rightScope = FlowAnalysis.narrowedScope(scope, left, and, session.isPureCall),
-			right = plain(bodyTyper.typeExpression(b, rightScope));
+			right = boolValue(bodyTyper.typeExpression(b, rightScope));
 		if (!sameType(left.type, TBool) || !sameType(right.type, TBool))
 			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Logical operators require Bool operands", span);
 		// Control continues either without the right operand (the scope after the left) or after it.

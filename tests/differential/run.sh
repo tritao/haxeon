@@ -39,17 +39,27 @@ realtime_compile() {
 }
 
 # The source Haxeon compiles for a case: the realtime file as it is, or, for a case whose source names its own module (`using
-# Main.Tools`, `@:using(Main.ShapeTools)`, which is how Haxe names a type of the file it is in), a copy named Main.hx as Haxe's is.
+# Main.Tools`, `@:using(Main.ShapeTools)`, which is how Haxe names a type of the file it is in) or that has modules beside it, a
+# copy named Main.hx as Haxe's is.
 realtime_case_source() {
 	local name=$1
 	local module=${2:-}
-	if [[ "$module" == main ]]; then
+	if [[ "$module" == main || -d "$root_dir/tests/differential/$name.modules" ]]; then
 		local realtime_dir
 		realtime_dir=$(mktemp -d "$out_dir/realtime.XXXXXX")
 		cp "$root_dir/tests/differential/$name.realtime.hx" "$realtime_dir/Main.hx"
 		echo "$realtime_dir/Main.hx"
 	else
 		echo "tests/differential/$name.realtime.hx"
+	fi
+}
+
+# The modules in `name.modules/`, if any, beside both compilers' copies of the case, packages in their folders.
+copy_case_modules() {
+	local name=$1 official_dir=$2 realtime_source=$3
+	if [[ -d "$root_dir/tests/differential/$name.modules" ]]; then
+		cp -R "$root_dir/tests/differential/$name.modules/." "$official_dir/"
+		cp -R "$root_dir/tests/differential/$name.modules/." "$(dirname "$realtime_source")/"
 	fi
 }
 
@@ -67,6 +77,7 @@ run_case() {
 	official_dir=$(mktemp -d "$out_dir/official.XXXXXX")
 	trap 'rm -rf "$official_dir"' RETURN
 	cp "$official_source" "$official_dir/Main.hx"
+	copy_case_modules "$name" "$official_dir" "$realtime_source"
 
 	"$haxe" -cp "$official_dir" -main Main -hl "$official_output"
 	realtime_compile "$realtime_source" "$realtime_output" >/dev/null
@@ -83,6 +94,7 @@ run_case() {
 	run_hl "$root_dir/out:$hashlink_dir" "$realtime_output" >"$realtime_log" 2>&1
 	local realtime_status=$?
 	set -e
+	[[ "$realtime_source" == tests/differential/* ]] || rm -rf "$(dirname "$realtime_source")"
 
 	if [[ -n "$expected_status" && $official_status -ne $expected_status ]]; then
 		echo "$name: reference fixture expected exit $expected_status, got $official_status" >&2
@@ -164,10 +176,7 @@ run_error_case() {
 	official_dir=$(mktemp -d "$out_dir/official-error.XXXXXX")
 	trap 'rm -rf "$official_dir"' RETURN
 	cp "$root_dir/tests/differential/$name.official.hx" "$official_dir/Main.hx"
-	if [[ -d "$root_dir/tests/differential/$name.modules" ]]; then
-		cp "$root_dir/tests/differential/$name.modules/"*.hx "$official_dir/"
-		cp "$root_dir/tests/differential/$name.modules/"*.hx "$(dirname "$realtime_source")/"
-	fi
+	copy_case_modules "$name" "$official_dir" "$realtime_source"
 	# Both compilers fail, so their status is not checked here (pipefail).
 	local official_error realtime_error
 	official_error=$(cd "$official_dir" && "$haxe" -cp . -main Main -hl "$out_dir/$name.error.official.hl" 2>&1 |
@@ -454,6 +463,12 @@ in_background run_compile_failure extractor-tuple-whole
 # Extractors nested in a pattern match under it, sharing their evaluation as Haxe does.
 in_background run_case extractor-nested 0
 in_background run_compile_failure extractor-nested-missing
+# A structure pattern below a constructor or an array matches as an extractor of that part (`_ => {...}`).
+in_background run_case nested-structure-patterns 0
+in_background run_compile_failure nested-structure-pattern-missing
+in_background run_case nested-structure-qualified-constructor 0
+# A Dynamic value reads as a Bool in a condition and under `!`, `&&` and `||` (ConversionResolver.boolValue).
+in_background run_case dynamic-conditions 0
 # Indexing a Dynamic value reads and writes the array it holds (haxeon.DynamicOps.index, setIndex).
 in_background run_case dynamic-index 0
 in_background run_case dynamic-index-storage 0

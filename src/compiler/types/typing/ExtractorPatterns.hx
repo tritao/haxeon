@@ -65,10 +65,36 @@ class ExtractorPatterns {
 	/** Whether a case of the switch has an extractor, as the whole case or in its pattern. */
 	public static function present(values:Array<AstExpression>):Bool {
 		for (value in values)
-			if (contains(value))
+			if (contains(nestedStructures(value, true)))
 				return true;
 		return false;
 	}
+
+	/**
+	 * `pattern` with each structure pattern below a constructor or an array (`case Some({name: n}):`, `case [{x: 0}]:`) as the
+	 * extractor of the part it stands for, `_ => {name: n}`: the part is matched by a switch of its own, where the structure is the
+	 * whole pattern (`StructurePatterns`). A structure at the root, or in a structure's field, is the structure switch's.
+	 */
+	static function nestedStructures(pattern:AstExpression, root:Bool):AstExpression
+		return switch pattern {
+			case ObjectLiteral(_, span) if (!root):
+				Extractor(Variable("_", span), pattern, span);
+			case Capture(name, structure = ObjectLiteral(_, span), captureSpan) if (!root):
+				Capture(name, Extractor(Variable("_", span), structure, span), captureSpan);
+			case Call(name, arguments, span):
+				Call(name, [for (argument in arguments) nestedStructures(argument, false)], span);
+			case MethodCall(object, name, arguments, span):
+				MethodCall(object, name, [for (argument in arguments) nestedStructures(argument, false)], span);
+			case ArrayLiteral(values, span):
+				ArrayLiteral([for (value in values) nestedStructures(value, false)], span);
+			case Capture(name, inner, span):
+				Capture(name, nestedStructures(inner, root), span);
+			default: pattern;
+		};
+
+	/** `_ => pattern`: an extractor that reads the matched value itself. */
+	static function isIdentity(expression:AstExpression):Bool
+		return expression.match(Variable("_", _));
 
 	/** The spans of the names that capture what an extractor reads (`name = expression => pattern`), whole or nested. */
 	public static function captures(values:Array<AstExpression>):Array<SourceSpan> {
@@ -175,6 +201,7 @@ class ExtractorPatterns {
 
 	/** The first run of cases that share an extractor, whole or nested, in a switch over `subject`. */
 	static function plan(subject:AstExpression, values:Array<AstExpression>, span:SourceSpan):ExtractorStep {
+		values = [for (value in values) nestedStructures(value, true)];
 		rejectTupleExtractors(subject, values);
 		var held = hold(subject, span), first = -1;
 		for (index in 0...values.length)
@@ -282,7 +309,8 @@ class ExtractorPatterns {
 
 	/** The step's expression with `_` the value it reads: a block that declares `_` for it, at the first extractor's span. */
 	static function evaluated(step:ExtractorStep, span:SourceSpan):AstExpression
-		return BlockExpression([VarDeclaration("_", null, step.extracted, step.inner[0].span)], step.expression, span);
+		return isIdentity(step.expression) ? step.extracted
+			: BlockExpression([VarDeclaration("_", null, step.extracted, step.inner[0].span)], step.expression, span);
 
 	/** A guard that reads the capture: in a block that binds it, as the body is. */
 	static function bound(parts:ExtractorParts, value:AstExpression, guard:Null<AstExpression>,
@@ -384,7 +412,8 @@ class ExtractorPatterns {
 	 */
 	static function holeKey(pattern:AstExpression, hole:{parts:ExtractorParts, span:SourceSpan}):String {
 		var span = patternSpan(pattern), text = span.file;
-		return text.slice(span.start, hole.span.start) + "\u0001" + sourceText(hole.parts.expression) + "\u0001"
+		return text.slice(span.start, hole.span.start) + "\u0001"
+			+ (isIdentity(hole.parts.expression) ? "_" : sourceText(hole.parts.expression)) + "\u0001"
 			+ text.slice(hole.span.end, span.end);
 	}
 
@@ -416,9 +445,16 @@ class ExtractorPatterns {
 	/** A pattern every value matches: `_` or a lower-case name, after which no further case of the run can match. */
 	static function isIrrefutable(pattern:AstExpression):Bool
 		return switch pattern {
-			case Variable(name, _):
-				var first = name.charCodeAt(0);
-				name == "_" || first != null && first >= "a".code && first <= "z".code;
+			// A constructor the resolver qualified (`Direction.Out`) is no capture, whatever its first letter.
+			case Variable(name, span):
+				name == "_" || compiler.syntax.AstPredicates.patternCaptureName(name, span) != null;
+			// A structure has the fields its type gives it, so one whose fields all match anything matches anything too.
+			case ObjectLiteral(fields, _):
+				var all = true;
+				for (field in fields)
+					if (!isIrrefutable(field.value))
+						all = false;
+				all;
 			default: false;
 		};
 }

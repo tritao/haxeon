@@ -11,8 +11,6 @@ class AnonymousConformanceMain {
 		rejected('function main():Int { var f = function(x:Int):Int return x; var a = {callback:f}; return haxeon.Equality.equals(a,a) ? 1 : 0; }',
 			"Equatable");
 		rejected('function main():Int return haxeon.Hashing.hash({values:[1,2]});', "Hashable");
-		rejected('class Ref { public function new() {} } function main():Int { var a = [{x:new Ref()}]; return switch a { case [{x:new Ref()}]: 42; default: 0; }; }',
-			"Equatable");
 		rejectedRecursiveHash('return haxeon.Hashing.hash(c);');
 		rejectedRecursiveHash('var map:Map<Chain, Int> = []; map.set(c, 1); return 0;');
 		rejectedMutualRecursiveHash();

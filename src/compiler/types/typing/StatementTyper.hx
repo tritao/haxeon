@@ -1027,7 +1027,7 @@ class StatementTyper {
 	public function typeIf(predicate:AstExpression, thenBranch:Array<AstStatement>, elseBranch:Array<AstStatement>,
 			span:SourceSpan, scope:Scope,
 			result:Null<CompilerType>):TypedStatement {
-		var typedCondition = ConversionResolver.plainValue(bodyTyper.typeExpression(predicate, scope),
+		var typedCondition = ConversionResolver.boolValue(bodyTyper.typeExpression(predicate, scope),
 			bodyTyper, Condition("if"));
 		if (!TypeRelations.equals(typedCondition.type, TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "If condition must be Bool", span);
@@ -1069,7 +1069,7 @@ class StatementTyper {
 	public function typeWhile(predicate:AstExpression, body:Array<AstStatement>, span:SourceSpan, scope:Scope,
 			result:Null<CompilerType>):TypedStatement {
 		LoopFlow.enter(session, scope, body.concat([Expression(predicate, span)]), null, span);
-		var typedCondition = ConversionResolver.plainValue(bodyTyper.typeExpression(predicate, scope),
+		var typedCondition = ConversionResolver.boolValue(bodyTyper.typeExpression(predicate, scope),
 			bodyTyper, Condition("while"));
 		if (!TypeRelations.equals(typedCondition.type, TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "While condition must be Bool", span);
@@ -1092,7 +1092,7 @@ class StatementTyper {
 		context.loopDepth++;
 		var typedBody = bodyTyper.typeStatements(body, bodyScope, result);
 		context.loopDepth--;
-		var typedCondition = ConversionResolver.plainValue(bodyTyper.typeExpression(predicate, bodyScope),
+		var typedCondition = ConversionResolver.boolValue(bodyTyper.typeExpression(predicate, bodyScope),
 			bodyTyper, Condition("while"));
 		if (!TypeRelations.equals(typedCondition.type, TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "Do-while condition must be Bool", span);

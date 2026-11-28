@@ -353,6 +353,12 @@ The Haxe code Haxeon rejects or runs differently is listed in
   fields instead of its name (`Point`): `TFunction` carries no argument names
   and a typedef resolves to its structure. Needs a decision on carrying
   display names in `CompilerType`.
+- **Any expression is a structure field's pattern.** `case {x: new Ref()}:`
+  (and the same below a constructor or in an array) compiles as a comparison
+  with the value; Haxe rejects it ("Unrecognized pattern"). A field pattern
+  should be what a case pattern can be: a constant, an enum pattern, a name,
+  `_`, a capture, an extractor or a nested structure
+  (`StructurePatterns.collect` keeps any other expression as a value).
 - **Function type syntax.** The parser rejects Haxe's `?Int->Int` (an
   optional argument in the old syntax) and a parenthesized result
   (`Int->(Int->Int)`).

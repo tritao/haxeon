@@ -61,6 +61,16 @@ class ConversionResolver {
 			default: value;
 		};
 
+	/**
+	 * `value` where Haxe needs a Bool (a condition, the operand of `!`, `&&` or `||`): `plainValue`, and a Dynamic value read as
+	 * a Bool, as Haxe reads `if (json.ok)`. Anything else is returned as it is, for the caller's own message.
+	 */
+	public static function boolValue(value:TypedExpression, bodyTyper:BodyTyping, ?use:NullSafetyUse):TypedExpression {
+		var plain = plainValue(value, bodyTyper, use);
+		return plain.type.match(TDynamic) ? bodyTyper.coerce(plain, TBool, "condition",
+			DiagnosticCode.BOOLEAN_CONDITION, use) : plain;
+	}
+
 	/** `value ?? default`: a nullable scalar read as its element type, null giving the type's Haxe default. Evaluates `value` once. */
 	function nullableWithDefault(value:TypedExpression, expected:CompilerType, context:String, position:Int,
 			code:DiagnosticCode):TypedExpression {

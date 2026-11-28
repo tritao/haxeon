@@ -344,9 +344,10 @@ class HxiParserMain {
 			'interface derived @target("x86_64-linux-gnu") @library("derived") @depends("base") { extern fn use_handle(value: nk_handle) -> void; }');
 		mappedDependencyCompiler.addFfiProjection("derived.hxmap",
 			'{"interface":"derived","dependencyModules":{"base":"library.base"},"dependencyTypeModules":{"base":"library.base.Types"},"typeNames":{"nk_handle":"Base.Handle"}}');
-		expect(mappedDependencyCompiler.modules.get("derived").source.text.indexOf("import library.base as base;") >= 0
-			&& mappedDependencyCompiler.modules.get("derived").source.text.indexOf("import library.base.Types;") >= 0
-			&& mappedDependencyCompiler.modules.get("derived").source.text.indexOf("Base.Handle") >= 0,
+		var derived = mappedDependencyCompiler.modules.get("derived");
+		expect(derived != null && derived.source.text.indexOf("import library.base as base;") >= 0
+			&& derived.source.text.indexOf("import library.base.Types;") >= 0
+			&& derived.source.text.indexOf("Base.Handle") >= 0,
 			"dependency type mappings should accept qualified Haxe type paths");
 		expectProfileError(() -> {
 			var compiler = newCompiler();

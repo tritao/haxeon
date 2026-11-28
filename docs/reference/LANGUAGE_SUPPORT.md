@@ -50,8 +50,9 @@ The current subset includes:
   values in scope, so a value named `Type` or `Array` there hides nothing.
 - A switch over an enum without a default covers it through patterns nested at any depth: `Err(Unreadable(Empty))`,
   `Err(Unreadable(BadDigit(_)))` and `Err(OutOfRange(_))` cover `Err`, each payload position split into its values (an
-  enum's constructors, `true` and `false`, a closed enum abstract's values; any other type only by `_`). An array or
-  structure pattern inside a constructor covers no value for certain.
+  enum's constructors, `true` and `false`, a closed enum abstract's values; any other type only by `_`). An array pattern
+  inside a constructor covers no value for certain, nor does a structure pattern that tests a field; one whose fields are
+  only names and `_` (`Named({name: n})`) covers what the constructor around it covers.
 - A case with a payload named without a call is its constructor as a function, as in Haxe: `Shape.Circle`, or a bare
   `Circle` where a function returning its enum is expected or where it is the one case of that name in sight
   (`[1.0, 2.0].map(Circle)`, `result.mapErr(ConfigError.Unreadable)`). A generic enum's case takes its type arguments
@@ -93,7 +94,9 @@ The current subset includes:
   switch's over the fields the cases name (above): an enum field is covered constructor by constructor, an Int field only
   by `_` (or, in a statement, not at all). A case of such a switch is a structure pattern, a capture, `_` or `null`:
   `case null:` matches a null subject before any field is read (the first case that matches null runs: `null`, `_` or a
-  name). `E1021` names a missing case as a structure of the fields the cases read (`{shape: Square}`).
+  name). `E1021` names a missing case as a structure of the fields the cases read (`{shape: Square}`). A structure
+  pattern below a constructor or in an array (`case Some({name: n}):`, `case [{x: 0}, _]:`) matches that part as the whole
+  subject of a switch of its own, as an extractor of it would (`_ => {name: n}`, below).
 - A switch over any other value (a class instance, a structure, a function) whose cases are only `_`, names, captures of
   them, or `null`, as Haxe allows (`switch point { case null: ...; case p: ... }`).
 - Extractor patterns, `case expression => pattern:`, as Haxe matches them: `expression`, in which `_` is the value
@@ -299,6 +302,8 @@ The current subset includes:
   or spreads an array (`sum(...numbers)`, which the rest then shares, as on Haxe's targets); a generic rest infers its type
   from them. On HashLink and Wasm the rest is the array itself. A function type writes one as Haxe does, `(...Int)->Int`
   or `(...values:Int)->Int`, which is `haxe.Rest<Int> -> Int`: a call through such a value packs its arguments too.
+- A `Dynamic` value where a Bool is needed (`if (json.ok)`, `!json.ok`, `json.ok && ready`, a loop or comprehension
+  condition) reads as a Bool, as on HashLink: null is false.
 - Indexing a `Dynamic` value (`json.items[0]`, `value[i] = v`, `value[i] += 1`, `value[i]++`), as Haxe does on HashLink:
   the index is an Int, a read gives the element of the array the value holds as Dynamic, or null past its end, and a
   write stores there, growing the array. A null value is a null access, and a negative index or a value that holds no array
