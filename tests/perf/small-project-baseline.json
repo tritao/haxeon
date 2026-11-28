@@ -24,15 +24,15 @@
 			"why": "What the compile server on the VM allocated for the check: deterministic for a given compiler and project."
 		},
 		"vm_build_empty_store_instructions": {
-			"value": 15214633215,
+			"value": 13818367498,
 			"tolerance": 0.03,
-			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard.",
-			"raise_reason": "Measured on the baseline's own commit 295885ed1 it is +3.2% over its recorded value on this machine now, with every other metric there within 0.6%: the rise is in what the empty-store build hashes outside the tracked tree, not in a commit; main is +0.6% over 295885ed1."
+			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard."
 		},
 		"aot_build_instructions": {
-			"value": 1462119613,
+			"value": 1551627376,
 			"tolerance": 0.03,
-			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed."
+			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed.",
+			"raise_reason": "37ff985c3 recorded 1.462G, but on this machine 37ff985c3 itself measures 1.542G, 9a505e084 1.544G, 5bf393696 1.553G and 99de41d01 1.550G: the recorded value was never this tree's, and no commit since raised it"
 		},
 		"aot_build_allocated_bytes": {
 			"value": 37709520,
@@ -50,10 +50,9 @@
 			"why": "What the compile server with haxeon-aot allocated for the check: deterministic for a given compiler and project."
 		},
 		"aot_build_empty_store_instructions": {
-			"value": 6651895150,
+			"value": 5226517295,
 			"tolerance": 0.03,
-			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard.",
-			"raise_reason": "an empty digest store now hashes the installed compiler executable, so a replaced binary with the same source stamp selects a new compile worker"
+			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard."
 		}
 	}
 }
