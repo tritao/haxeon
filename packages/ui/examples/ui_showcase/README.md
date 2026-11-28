@@ -29,6 +29,12 @@ Build and run the desktop explorer with:
 tools/showcase.sh
 ```
 
+The example's `haxeon.json` describes the same desktop program as a package of
+its own, with its native cube interface (`bindings/nativekit-ui-showcase.hxi`),
+so `haxeon build` here and the editor and `haxeon lint` type its sources as
+the script compiles them. It is a friend of `haxeon-ui`, whose internals it
+reads.
+
 The two smoke modes exercise the UI Explorer and the focused Graphics Lab,
 respectively. `--static-frame` renders one canonical Graphics Lab frame, and
 `--stats` prints its retained-list and path-cache counters:

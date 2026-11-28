@@ -130,7 +130,7 @@ class UiExplorer implements Disposable {
 		this.ownsFonts = ownsFonts != false;
 		state = new ExplorerState();
 		this.platformLabel = platformLabel == null ? "NativeKit runtime" : platformLabel;
-		this.onOpenGraphics = onOpenGraphics == null ? function() {} : onOpenGraphics;
+		this.onOpenGraphics = onOpenGraphics == null ? () -> {} : onOpenGraphics;
 		this.onOpenWindowDemo = onOpenWindowDemo;
 		this.onThemeChanged = onThemeChanged;
 		this.staticSubmitReuse = staticSubmitReuse == true;
@@ -148,11 +148,11 @@ class UiExplorer implements Disposable {
 		frame = new LayoutFrame(width, height);
 		frameInfo = new FrameInfo(width, height, framebufferWidth, framebufferHeight, pixelScale);
 		listView = ListsPage.createListView(this);
-		tweenController = new AnimationController(context.animations, function(value) {
+		tweenController = new AnimationController(context.animations, value -> {
 			state.gestures.tweenValue = value;
 		});
 		springController = new SpringController(state.gestures.springValue, 180.0, 24.0, 1.0, 0.001,
-			context.animations, function(value) {
+			context.animations, value -> {
 				state.gestures.springValue = value;
 			});
 		demoImage = createDemoImage(160, 96);
@@ -296,7 +296,7 @@ class UiExplorer implements Disposable {
 		diagnosticStage = 3;
 		try {
 			if (staticSubmitReuse)
-				context.submitCached(function() return buildRoot(), frame, "showcase-static-controls");
+				context.submitCached(() -> buildRoot(), frame, "showcase-static-controls");
 			else
 				context.submit(buildRoot(), frame);
 			var metrics = context.frameMetrics;
@@ -329,7 +329,7 @@ class UiExplorer implements Disposable {
 		diagnosticStage = 3;
 		var root = buildRoot();
 		var submitted = staticSubmitReuse
-			? context.submitCached(function() return root, hostFrame, "showcase-static-controls")
+			? context.submitCached(() -> root, hostFrame, "showcase-static-controls")
 			: context.submit(root, hostFrame);
 		var metrics = context.frameMetrics;
 		if (metrics == null || !metrics.reusedSubmission) attachInspectorEvents();
@@ -559,7 +559,7 @@ class UiExplorer implements Disposable {
 	function findCombo():Null<WidgetId> {
 		var result:Null<WidgetId> = null;
 		if (context.root != null)
-			context.root.walk(function(node) {
+			context.root.walk(node -> {
 				var semantics:Semantics = cast node.semantics;
 				if (result != null || semantics == null || semantics.role != AccessibilityRole.ComboBox)
 					return;
@@ -571,7 +571,7 @@ class UiExplorer implements Disposable {
 	function findExpandedCombo():Null<WidgetId> {
 		var result:Null<WidgetId> = null;
 		if (context.root != null)
-			context.root.walk(function(node) {
+			context.root.walk(node -> {
 				if (result != null || node.semantics == null)
 					return;
 				var semantics:Semantics = cast node.semantics;

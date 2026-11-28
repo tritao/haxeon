@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "package": {
+    "name": "haxeon-ui-showcase"
+  },
+  "entry": "ShowcaseDesktop",
+  "sourceRoots": [
+    "."
+  ],
+  "scopeSourceRoots": false,
+  "dependencies": {
+    "haxeon-ui": {
+      "path": "../.."
+    }
+  },
+  "ffi": {
+    "interfaces": [
+      "../../bindings/nativekit-ui-showcase.hxi"
+    ],
+    "projections": [
+      "../../bindings/nativekit-ui-showcase.hxmap"
+    ]
+  },
+  "target": "host",
+  "outputDir": "build"
+}
