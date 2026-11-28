@@ -1198,6 +1198,83 @@ from the first no-op on, which the other two did not repeat). The cold self-comp
 Lines in `src/`: 20 deleted and 250 added: the comparisons by parts (`ProgramFacts.difference` about 110 lines, the table entries
 about 100) and the check that holds them to the encodings.
 
+### The program index as built
+
+A warm build made maps of the whole program in pass after pass: each per-function stage a column of its input by function number
+(`IrFunctionIndex`, allocated afresh per stage), and some twenty passes a map of the objects by name (and of the globals,
+interfaces, natives or enums) of the same tables, made from scratch on every build, before the target program (the assembly's
+stages) and after it; the HashLink backend a map of every function by name for the typed interface tables, a copy of the slot
+layout, an object map of every lowered function's validation mark, and a map of the function indices the validator checks.
+
+- **By number: one column the session keeps.** `IrFunctionColumn` holds functions by the number of their names (`IrSymbol.functionKey`)
+  for one list at a time: each entry carries the fill that wrote it, so a new list forgets the last one without clearing, and its
+  storage is kept from list to list and build to build. The session's (`IrStageMemos.functions`, given to `HlFunctionQueries`) is what
+  every stage's view of its input (`IrFunctionIndex`, the `names` of `prepare`), the static initialization order, the method
+  references, generic owner erasure, the typed interface dispatch and the HashLink typed interface tables write. A view writes its list
+  on its first lookup and again whenever another view filled the column since, so no view can read another's list. A column that only
+  ever holds one list keeps no fills, so a pass's own costs what the per-stage array did. The column holds at most one function per
+  number, of the lists last written, which the stages' memos hold anyway; dropping each run's entries when it ended cost the body edit
+  about 9M instructions, for nothing the live data showed.
+- **By name: the index of the tables, shared.** `IrProgramIndex` indexes the tables of a program (`IrProgramIndex.of`) or, before
+  there is one, of the assembly (`ofAssembly`), each when first asked and again when the program or assembly holds another array for it
+  or the array grew (a name table per table, `IrNameTable`): the objects and interfaces, with the subclasses, subtypes and implementors
+  derived from them, the enums, the static fields, the natives and C natives. The passes take the index as their input instead of the
+  arrays and read its maps: before the target program the override bridges, generic owner erasure, method references, value interface
+  boxes, value dynamic dispatch, typed interface calls and dispatch, checked casts, optional scalar flow, static null checks and
+  initialization calls, nullable scalar fields; after it the scalar ABI and closures, value constructors and joins, the value array
+  rewrite, inline enum eligibility and lowering, the tag escapes, scalar replacement's object table, the non-null fields. A pass run by
+  itself on declarations that are no program's indexes them alone (`ofTables`). `IrMethodResolution.of` is kept on the index while its
+  objects map is the same object and reads its objects and subclasses, where it copied the objects and compared them one by one on
+  every call. A table given later gets a map of its own, so a pass that took a map keeps reading the table it was made from.
+- **HashLink.** The typed interface tables find the adapters through the session's column; lowering takes the slot layout the
+  assembler made for it instead of copying it; a lowered function carries its own validation mark (`HlFunction.validated`: a function
+  never changes), so the section cache keeps only the snapshots' marks and no build makes a map of every function to retain marks;
+  the validator's set of function indices is an array by index.
+
+Not done, with the reasons:
+
+- **The name maps are not kept across builds.** A table at a point of the pipeline is a new array every build, and after the stages
+  that rewrite declarations (enum tags, inline enums, closed enum tags, scalar closures) its entries are new objects too. A kept map
+  could only be brought up to date in place, under the passes that hold it, or kept per table, about 1 MB of live data for a few hundred
+  kB of allocation a build. One map per table per build, shared by the passes that read it, takes most of the cost away and keeps nothing.
+- **The HashLink slot layout.** A plain build lays out a fresh module each build by design (`HashLinkBackendSession`: the result
+  depends only on the source), so its function cache, slot layout and the names of the program's functions are made per build. A plain
+  build's slot is the function's position after the natives, which the column could give, but the layout is a map lowering extends and
+  the artifact publishes; making it a view of the column is a change to lowering's interface of its own.
+- **Two passes keep tables of their own.** The inline enum layout adds the case objects it plans to its map, and the verifier makes its
+  maps as it checks the tables for duplicates.
+- **Columns read beside a stage's view.** The views over lists a pass makes inside a stage's run while the stage's view is read too
+  (the optional flows' inputs, the interface boxes and checked casts over existing functions, the value array place methods, the enum
+  tag lowering's whole-program step) keep columns of their own: one shared column would be written again on every alternation.
+
+Per pass, sampled by the allocation census on the body edit (MB, origin/main → this change): the tag escapes' tables 2.0 → 0 (the
+index's now), the scalar ABI's maps 1.9 → 0, lowering's layout copy 2.1 → 0.1, the typed interface tables 1.7 → 0, the stages' input
+columns 1.6 → 0.3 (the passes' own columns), the validation marks 1.5 → 0, the validator's index set 1.1 → 0, the method resolution
+0.8 → 0, the typed interface dispatch 0.8 → 0.2, the value array rewrite 0.8 → 0.1, the joins 0.6 → 0, and some fifteen maps of 0.3 to
+0.4 each → 0 (override bridges, generic owner erasure, method references, value interface boxes and dynamic dispatch, checked casts,
+optional scalar flow, nullable scalar fields, initialization calls, value constructors, scalar closures, inline enum eligibility,
+scalar replacement's table); the index itself 4.0 (its name tables and subclasses, made once per table where every pass made its own).
+
+Measured on the compiler's own sources (perf-guard, origin/main and this change built in two worktrees and run back to back on one
+machine, two pairs for the incremental part): allocation of the body edit 155.1 → 138.4 MB (−10.8%), of the late body edit 164.0 →
+147.3 MB (−10.2%), of the signature edit 966.7 → 947.7 MB (−2.0%), of the cold build 3,324 → 3,300 MB, of the no-op 42.55 → 42.38 MB;
+main-thread instructions of the body edit 1.5894G → 1.5784G (−0.7%), of the signature edit 19.170G → 19.155G (−0.1%); the server's
+live data 893.5 → 892.7 MB, the UI app's live session 300.6 → 299.4 MB, the small project's 7.86 → 7.76 MB. The cold self-compile
+63.16G → 63.05G to 63.13G instructions, 2,887 → 2,865 MB allocated, byte-identical; the small project's builds and checks lower (VM
+build 11.40G → 11.38G, check 10.93G → 10.93G, ahead of time 1.486G → 1.481G and 1.287G → 1.286G).
+
+The no-op rebuild costs 0.4102G → 0.4125G instructions (+0.6%, in six runs of each 0.4101G to 0.4103G against 0.4124G to 0.4127G),
+and none of it is code the no-op runs: of what this change touches, a no-op only writes one view (the static initialization order's),
+and taking that view off the session's column leaves the no-op at 0.4124G. What moves it is how much the builds before it left to
+collect. Four unused arrays the size of a stage's old column allocated in each stage run (garbage, read by nothing; on the no-op no
+stage runs) bring this change's no-op to 0.4100G, below origin/main's, and the same arrays added to origin/main bring its no-op from
+0.4102G to 0.4067G; an array of 40,000 numbers kept from the session's start moves origin/main's by +0.6M. A profile of 80 no-ops of
+each (hlprof-live) shows the compile thread's own code alike and the difference in the allocator's free-list work
+(`flush_free_list`, `freelist_append`), which depends on the heap the earlier builds left. The no-op allocates no more than before.
+
+Lines in `src/`: 393 deleted and 654 added: the column and its views (about 100), the index's tables over a program or an assembly
+and their name tables (about 190), and the passes moved onto them.
+
 ## Prior art
 
 - salsa (rust-analyzer): revisions, red-green verification, early cutoff, durability.

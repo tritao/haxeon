@@ -1,6 +1,7 @@
 package compiler.ir.passes.objects;
 
 import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.model.IrFunction;
@@ -49,14 +50,19 @@ class IrOverrideBridges extends IrFunctionPass {
 	var rewrittenByName:Map<String, IrObject> = [];
 	var adapters:Map<String, IrFunction> = [];
 
-	public function new(objects:Array<IrObject>)
-		this.objects = objects;
+	final declarations:IrProgramIndex;
+
+	public function new(declarations:IrProgramIndex) {
+		this.declarations = declarations;
+		objects = declarations.objects();
+	}
 
 	public static function apply(functions:Array<IrFunction>, objects:Array<IrObject>):{
 		functions:Array<IrFunction>,
 		objects:Array<IrObject>
 	} {
-		var pass = new IrOverrideBridges(objects), result = IrFunctionStages.apply("override-bridges", pass, functions);
+		var pass = new IrOverrideBridges(IrProgramIndex.ofTables(objects)),
+			result = IrFunctionStages.apply("override-bridges", pass, functions);
 		return {functions: result, objects: pass.objects};
 	}
 
@@ -78,7 +84,7 @@ class IrOverrideBridges extends IrFunctionPass {
 		return 0;
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
-		byName = [for (object in objects) object.name => object];
+		byName = declarations.objectsByName();
 		var functionIndex = names, bridged:Map<String, Bool> = [];
 		index = functionIndex;
 		var rewritten = [for (object in objects) {

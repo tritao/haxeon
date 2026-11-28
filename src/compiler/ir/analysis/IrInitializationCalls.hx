@@ -47,12 +47,12 @@ class IrInitializationCalls {
 	 * asked only for the functions the walk reaches or asks about.
 	 */
 	public function new(functions:Array<IrFunction>, stores:Array<Null<IrInitCalls>>, detail:IrFunction->IrInitCalls,
-			find:String->Null<IrFunction>, ?objects:Array<IrObject>) {
+			find:String->Null<IrFunction>, ?declarations:compiler.ir.model.IrProgramIndex) {
 		this.functions = functions;
 		this.find = find;
 		this.detail = detail;
-		this.objects = objects == null ? [] : [for (object in objects) object.name => object];
-		objectList = objects == null ? [] : objects;
+		objects = declarations == null ? [] : declarations.objectsByName();
+		objectList = declarations == null ? [] : declarations.objects();
 		var relevant:Array<Int> = [], flows:Array<Array<IrInitFlow>> = [];
 		for (index in 0...functions.length) {
 			var stored = stores[index];

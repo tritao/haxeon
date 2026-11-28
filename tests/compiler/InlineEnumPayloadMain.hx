@@ -165,7 +165,8 @@ class InlineEnumPayloadMain {
 			"forward"))));
 		compiler.ir.verify.IrVerifier.verify(p);
 		// Raw host pointers are intentionally not interpreted in target-independent IR.
-		p.functions = new compiler.ir.passes.nullability.IrOptionalScalarFlow(p.objects).rewrite(p.functions);
+		p.functions = new compiler.ir.passes.nullability.IrOptionalScalarFlow(compiler.ir.model.IrProgramIndex.of(p))
+			.rewrite(p.functions);
 		compiler.ir.passes.values.IrValueConstructors.rewrite(p);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(p);
 		compiler.ir.passes.scalars.IrScalarArguments.rewrite(p, target != HashLink);

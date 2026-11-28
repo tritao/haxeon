@@ -158,7 +158,7 @@ class IteratorTypeDescriptorMain {
 		write.returnValue(write.constInt(1));
 		program.functions.push(new IrFunction("erasedWrite", [], I32, write.blocks, Ordinary));
 		compiler.ir.passes.objects.IrGenericOwnerErasure.generate(compiler.ir.pipeline.ProgramFacts.empty(),
-			program.functions, program.objects);
+			program.functions, compiler.ir.model.IrProgramIndex.of(program));
 		IrVerifier.verify(program);
 		if (new IrInterpreter(program).run() != 42) throw "interpreter lost an iterator element type";
 		if (new IrInterpreter(program).run("erasedWrite") != 42)

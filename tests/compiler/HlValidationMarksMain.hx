@@ -5,20 +5,20 @@ import compiler.hl.HlValidator;
 import compiler.hl.HlWriter;
 import compiler.hl.lower.HlLower;
 
-/** The validator marks what it checked, keeps the marks of the module just written, and checks a snapshot section against its model. */
+/** The validator marks the functions it checked when it keeps marks, and checks a snapshot section against its model. */
 class HlValidationMarksMain {
 	static function main():Void {
 		var code =
 			HlLower.lower(Frontend.compile("function add(a:Int, b:Int):Int return a + b; function main():Int return add(40, 2);")),
 			marks = new HlValidationMarks();
+		var unmarked = HlLower.lower(Frontend.compile("function main():Int return 1;"));
+		HlValidator.validate(unmarked);
+		for (fn in unmarked.functions)
+			expect(!fn.validated, "a validation that keeps no marks marks nothing");
 		HlValidator.validate(code, marks);
 		for (fn in code.functions)
-			expect(marks.isValidated(fn), "a validated function is marked");
-		var kept = code.functions[0];
-		marks.retainFunctions([kept]);
-		expect(marks.isValidated(kept), "the marks of the functions kept stay");
-		expect(!marks.isValidated(code.functions[1]), "the marks of the functions left out go");
-		Sys.println("PASS: validation marks follow the functions written");
+			expect(fn.validated, "a validated function is marked");
+		Sys.println("PASS: validation marks the functions it checked");
 
 		// The snapshot section is compared with its model only when the compile checks its reuse (both come from the same model otherwise).
 		var content = haxe.io.Bytes.ofString("class A {}"),

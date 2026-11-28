@@ -97,7 +97,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		var table = objects;
 		if (table == null) objects = table = [for (object in program.objects) object.name => object];
 		var resolution = methods;
-		if (resolution == null) methods = resolution = IrMethodResolution.of(program);
+		if (resolution == null) methods = resolution = IrMethodResolution.ofProgram(program);
 		var root = table.get(name);
 		if (root == null)
 			return null;

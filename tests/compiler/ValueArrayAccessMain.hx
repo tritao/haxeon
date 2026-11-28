@@ -1948,7 +1948,8 @@ class ValueArrayAccessMain {
 		program.objects = optionalStorage.physicalObjects(program.objects);
 		objects = [for (object in program.objects) object.name => object];
 		program.functions =
-			new compiler.ir.passes.nullability.IrNullableScalarFields(program.objects).rewrite(program.functions);
+			new compiler.ir.passes.nullability.IrNullableScalarFields(compiler.ir.model.IrProgramIndex.of(program))
+			.rewrite(program.functions);
 		program.functions = [
 			for (fn in program.functions)
 				compiler.ir.passes.arrays.IrValueArrayOptionalRewrite.rewrite(fn, optionalPairType,

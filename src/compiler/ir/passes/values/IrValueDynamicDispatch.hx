@@ -6,6 +6,7 @@ import compiler.core.StdlibNames;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
@@ -50,15 +51,19 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		};
 
 	/** With `unreached` (the functions a plain build's walk did not reach) and `createdClasses`, only reached equality helpers and structs that can exist register; otherwise every one does. */
-	public function new(objects:Array<IrObject>, ?unreached:Map<String, Bool>, ?createdClasses:Map<String, Bool>) {
-		this.objects = objects;
+	final declarations:IrProgramIndex;
+
+	public function new(declarations:IrProgramIndex, ?unreached:Map<String, Bool>, ?createdClasses:Map<String, Bool>) {
+		this.declarations = declarations;
+		objects = declarations.objects();
 		this.unreached = unreached;
 		this.createdClasses = createdClasses;
 	}
 
 	public static function rewrite(functions:Array<IrFunction>, objects:Array<IrObject>, ?unreached:Map<String, Bool>,
 			?createdClasses:Map<String, Bool>):Array<IrFunction>
-		return IrFunctionStages.apply("value-dynamic-dispatch", new IrValueDynamicDispatch(objects, unreached,
+		return IrFunctionStages.apply("value-dynamic-dispatch",
+			new IrValueDynamicDispatch(IrProgramIndex.ofTables(objects), unreached,
 			createdClasses), functions);
 
 	override public function summarize(fn:IrFunction):Int {
@@ -75,7 +80,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
 		this.names = names;
-		objectsByName = [for (object in objects) object.name => object];
+		objectsByName = declarations.objectsByName();
 		var registeredValues:Map<String, Bool> = [];
 		function valueType(type:IrType):Null<IrType> return switch type {
 			case Nullable(inner): valueType(inner);

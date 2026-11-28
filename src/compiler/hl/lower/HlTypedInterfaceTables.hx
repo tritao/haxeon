@@ -16,8 +16,9 @@ class HlTypedInterfaceTables {
 	public final keys:Map<String, String> = [];
 	public final entries:Map<String, Array<IrObjectMethod>> = [];
 
-	public function new(program:IrProgram) {
-		var functions = [for (fn in program.functions) fn.name => fn];
+	/** The tables of `program`, whose functions are found by number in `column`, the session's when it keeps one. */
+	public function new(program:IrProgram, ?column:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn) {
+		var functions = new compiler.ir.pipeline.IrFunctionIndex("hl-typed-interfaces", program.functions, column);
 		for (fn in program.functions) if (IrTypedInterfaceDispatch.isDispatchEntry(fn.name)) {
 			if (fn.arguments.length == 0) throw new InternalError("Typed interface dispatcher has no receiver");
 			var logical = IrTypedInterfaceDispatch.originalEntryName(fn.name);
@@ -30,7 +31,7 @@ class HlTypedInterfaceTables {
 				found = false;
 			for (object in program.objects) if (!object.isValue) {
 				var name = prefix + IrTypedInterfaceDispatch.adapterName(logical, object.name),
-					entry = functions.get(name);
+					entry = functions.find(name);
 				if (entry == null) continue;
 				if (!IrVerifier.sameType(entry.result, fn.result) || entry.arguments.length != fn.arguments.length
 					|| !IrVerifier.sameType(entry.arguments[0].type, Dyn))

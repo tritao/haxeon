@@ -6,6 +6,7 @@ import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.TypeKey;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
@@ -61,7 +62,7 @@ class IrMethodReferences {
 	 * Gives each method reference the program makes its function, before value-field lowering and generic owner erasure. Each is
 	 * made through `helpers` (`IrDerivedHelpers`), reading what it calls.
 	 */
-	public static function generate(functions:Array<IrFunction>, objects:Array<IrObject>,
+	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex,
 			?stageMemos:compiler.ir.reuse.IrStageMemos, ?helpers:IrDerivedHelpers):Void {
 		var requests:Map<String, {receiver:IrType, closure:IrType}> = [];
 		for (request in IrGenericOwnerErasure.requests(functions, stageMemos, STAGE))
@@ -74,8 +75,8 @@ class IrMethodReferences {
 				requests.set(name, {receiver: receiver, closure: request.result});
 			}
 		var derived = helpers ?? new IrDerivedHelpers(STAGE),
-			byName = [for (object in objects) object.name => object],
-			byFunction = new IrFunctionIndex(STAGE, functions),
+			byName = declarations.objectsByName(),
+			byFunction = new IrFunctionIndex(STAGE, functions, stageMemos == null ? null : stageMemos.functions),
 			targets:Map<String, Null<IrFunction>> = [],
 			names = [for (name in requests.keys()) name];
 		derived.print = (kind, key) -> {

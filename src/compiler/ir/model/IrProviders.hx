@@ -38,11 +38,12 @@ class IrProviders {
 		};
 
 	/** Whether `fn` is the equality helper of a value type, or a copy of one made for the scalar call ABI. */
-	public static function isValueEquality(fn:IrFunction, byName:Map<String, IrFunction>):Bool
+	public static function isValueEquality(fn:IrFunction, byName:compiler.ir.pipeline.IrFunctionIndex):Bool
 		return isValueEqualityNamed(fn.name, fn.kind, byName);
 
 	/** `isValueEquality` of the function named `name` of kind `kind`, which `byName` need not hold. */
-	public static function isValueEqualityNamed(name:String, kind:IrFunctionKind, byName:Map<String, IrFunction>):Bool {
+	public static function isValueEqualityNamed(name:String, kind:IrFunctionKind,
+			byName:compiler.ir.pipeline.IrFunctionIndex):Bool {
 		while (true) {
 			switch kind {
 				case Provider(subject, operation):
@@ -52,7 +53,7 @@ class IrProviders {
 					return false;
 			}
 			var original = IrScalarArguments.originalName(name),
-				current = original == null ? null : byName.get(original);
+				current = original == null ? null : byName.find(original);
 			if (current == null)
 				return false;
 			name = current.name;

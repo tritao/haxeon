@@ -1,53 +1,58 @@
 package compiler.ir.pipeline;
 
 import compiler.ir.analysis.IrEntryPrune;
-import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrSymbol;
 
 /**
- * A pass's by-name view of the function list. After the early prune (`IrEntryPrune`) a lookup of a name the prune removed is a
- * decision made on a function that is no longer there; with `--check-reuse` it throws, naming the pass and the name. A pass that
- * needs a function the prune would remove must ask for it by (type, operation) through `IrProviders` instead, so the walk reaches it.
+ * A by-name view of a list of functions, a stage's input or a pass's own, kept in a column by the number of each function's name
+ * (`IrSymbol.functionKey`): no table of names is made per pass. After the early prune (`IrEntryPrune`) a lookup of a name the prune
+ * removed is a decision made on a function that is no longer there; with `--check-reuse` it throws, naming the pass and the name. A
+ * pass that needs a function the prune would remove must ask for it by (type, operation) through `IrProviders` instead, so the walk
+ * reaches it.
  */
 class IrFunctionIndex {
 	final pass:String;
+	final column:IrFunctionColumn;
 
-	/** By the number of each function's name (`IrSymbol.functionKey`), the function: no table of names is made per pass. */
-	final byKey:Array<Null<IrFunction>> = [];
+	/** The functions this view indexes, written into the column on the first lookup. */
+	final functions:Array<IrFunction>;
 
-	/** The functions to index on the first lookup. */
-	var pending:Null<Array<IrFunction>>;
+	/** What `add` gave besides `functions`, written with them. */
+	var added:Null<Array<IrFunction>> = null;
 
-	public function new(pass:String, functions:Array<IrFunction>) {
+	/** The column's fill this view wrote (`IrFunctionColumn.fill`); 0 before the first lookup. */
+	var fill = 0;
+
+	/** A view of `functions` in `column`, the session's (`IrStageMemos.functions`), or in a column of its own. */
+	public function new(pass:String, functions:Array<IrFunction>, ?column:IrFunctionColumn) {
 		this.pass = pass;
-		pending = functions;
+		this.functions = functions;
+		this.column = column == null ? new IrFunctionColumn() : column;
 	}
 
-	/** Indexes the functions given at construction, when that is still to do. */
-	function flush():Void {
-		var waiting = pending;
-		if (waiting != null) {
-			pending = null;
-			// Every function's key is below the count of keys given: one allocation, not one per growth.
-			if (byKey.length == 0)
-				byKey.resize(IrSymbol.functionKeysGiven());
-			for (fn in waiting)
-				put(fn.symbol.functionKey(), fn);
-		}
+	/** The column as this view sees it: written again when another view filled it since, so a view never reads another's list. */
+	inline function current():IrFunctionColumn {
+		if (fill == 0 || column.fill != fill)
+			write();
+		return column;
 	}
 
-	inline function put(key:Int, fn:IrFunction):Void {
-		if (key >= byKey.length)
-			byKey.resize(key + 1 + (key >> 1));
-		byKey[key] = fn;
+	function write():Void {
+		fill = column.start();
+		for (fn in functions)
+			column.put(fn.symbol.functionKey(), fn);
+		var extra = added;
+		if (extra != null)
+			for (fn in extra)
+				column.put(fn.symbol.functionKey(), fn);
 	}
 
-	function find(name:String):Null<IrFunction> {
-		flush();
-		var symbol = IrSymbol.known(name);
-		var key = symbol == null ? -1 : symbol.givenFunctionKey();
-		return key >= 0 && key < byKey.length ? byKey[key] : null;
+	/** The function `name`, without the prune's check (`get`). */
+	public function find(name:String):Null<IrFunction> {
+		// Written first: writing gives the functions' names their symbols and numbers.
+		var column = current(), symbol = IrSymbol.known(name);
+		return symbol == null ? null : column.at(symbol.givenFunctionKey());
 	}
 
 	public function get(name:String):Null<IrFunction> {
@@ -64,8 +69,66 @@ class IrFunctionIndex {
 		return found;
 	}
 
-	public function set(name:String, fn:IrFunction):Void {
-		flush();
-		put(IrSymbol.of(name).functionKey(), fn);
+	/** Indexes `fn` too, by its name. */
+	public function add(fn:IrFunction):Void {
+		var extra = added;
+		if (extra == null)
+			added = extra = [];
+		extra.push(fn);
+		current().put(fn.symbol.functionKey(), fn);
+	}
+}
+
+/**
+ * Functions by the number of their names, for one list at a time. From the second list on, each entry carries the fill that wrote
+ * it, so starting a fill forgets every earlier entry without clearing it, and the storage is kept from one list to the next; a
+ * column that only ever holds one list (a pass's own) has no fills. A session keeps one (`IrStageMemos.functions`) that the stages'
+ * views and the HashLink backend's share, so a warm build allocates none. It holds at most one function per number, of the lists
+ * last written, which the stages' memos hold too.
+ */
+class IrFunctionColumn {
+	final byKey:Array<Null<IrFunction>> = [];
+
+	/** The fill that wrote each entry, once a second list was written; entries an earlier fill wrote read as absent. */
+	var fills:Null<Array<Int>> = null;
+
+	public var fill(default, null) = 0;
+
+	public function new() {}
+
+	/** Starts a fill, sized to every number given so far; returns its number. */
+	public function start():Int {
+		var count = IrSymbol.functionKeysGiven();
+		if (byKey.length < count)
+			byKey.resize(count);
+		if (fill > 0) {
+			var known = fills;
+			if (known == null)
+				fills = known = [];
+			if (known.length < byKey.length)
+				known.resize(byKey.length);
+		}
+		return ++fill;
+	}
+
+	public inline function put(key:Int, fn:IrFunction):Void {
+		if (key >= byKey.length)
+			grow(key + 1 + (key >> 1));
+		byKey[key] = fn;
+		var known = fills;
+		if (known != null)
+			known[key] = fill;
+	}
+
+	function grow(size:Int):Void {
+		byKey.resize(size);
+		var known = fills;
+		if (known != null)
+			known.resize(size);
+	}
+
+	public inline function at(key:Int):Null<IrFunction> {
+		var known = fills;
+		return key < 0 || key >= byKey.length ? null : known == null || known[key] == fill ? byKey[key] : null;
 	}
 }

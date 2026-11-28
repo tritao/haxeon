@@ -1,28 +1,41 @@
 package compiler.ir.model;
 
 import compiler.ir.analysis.IrEntryPrune;
+import compiler.ir.model.Ir.IrCNative;
+import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrInterface;
+import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrProgram;
+import compiler.ir.model.Ir.IrStaticField;
 
 /**
- * Name lookups over one IR program, for reachability and the backends.
+ * Name lookups over one IR program, which the passes and the backends share instead of each making maps of its tables: the objects
+ * and interfaces with what is derived from them (virtual dispatch and reachability ask, for each call site, which classes extend or
+ * implement a type), the enums, the static fields, the natives, and the functions by the number of their names (`IrFunctionIndex`).
  *
- * Virtual dispatch and reachability ask, for each call site, which classes
- * extend or implement a type. Answering that by scanning `program.objects`
- * made those passes quadratic in the number of classes; this index answers
- * each lookup by name and remembers the subtype sets it has computed.
+ * Each table is indexed when first asked about, and again when the program holds another array for it or the array grew: a pass
+ * that adds declarations or gives the program new tables needs no index of its own, and none can read a table the program no longer
+ * holds. A pass that edits an entry of a table in place gives the program the edited table instead.
  */
 @:nullSafety(Strict)
 class IrProgramIndex {
-	final program:IrProgram;
-	final functionCount:Int;
-	final objectCount:Int;
-	final interfaceCount:Int;
-	final functions:Map<String, IrFunction> = [];
-	final objects:Map<String, IrObject> = [];
-	final interfaces:Map<String, IrInterface> = [];
-	final subtypes:Map<String, Array<IrObject>> = [];
+	/** The program whose tables are indexed, or the assembly's (`IrAssembly`) before there is one: one of the two. */
+	final program:Null<IrProgram>;
+
+	final assembly:Null<compiler.ir.pipeline.IrAssembly>;
+
+	/** What an assembly without a table reads as it, the same array each time. */
+	final none = new IrNoTables();
+
+	final objectTable = new IrNameTable<IrObject>(object -> object.name);
+	final interfaceTable = new IrNameTable<IrInterface>(entry -> entry.name);
+
+	/** The tables' maps the derived lookups below were made from. */
+	var objectMap:Map<String, IrObject> = [];
+
+	var interfaceMap:Map<String, IrInterface> = [];
+	var subtypes:Map<String, Array<IrObject>> = [];
 
 	/**
 	 * For each class name, the names whose class extends it directly, and where each name's classes are in `program.objects`;
@@ -38,59 +51,203 @@ class IrProgramIndex {
 	 */
 	var implementors:Null<Map<String, Array<IrObject>>> = null;
 
-	/** The index for `program`, kept on it and rebuilt when its declaration arrays change. */
+	final enums = new IrNameTable<IrEnum>(entry -> entry.name);
+	final staticFields = new IrNameTable<IrStaticField>(field -> field.name);
+	final natives = new IrNameTable<IrNative>(entry -> entry.name);
+	final cNatives = new IrNameTable<IrCNative>(entry -> entry.name);
+
+	/** Which function a method call reaches, over these objects (`IrMethodResolution.of`). */
+	public var methodResolution:Null<compiler.ir.analysis.IrMethodResolution> = null;
+
+	var functionIndex:Null<compiler.ir.pipeline.IrFunctionIndex> = null;
+	var functionsOf:Null<Array<IrFunction>> = null;
+	var functionCount = -1;
+
+	/** The index for `program`, kept on it. */
 	public static function of(program:IrProgram):IrProgramIndex {
 		var index = program.index;
-		if (index == null || !index.matches(program)) {
+		if (index == null) {
 			index = new IrProgramIndex(program);
 			program.index = index;
 		}
 		return index;
 	}
 
-	function new(program:IrProgram) {
-		this.program = program;
-		functionCount = program.functions.length;
-		objectCount = program.objects.length;
-		interfaceCount = program.interfaces.length;
-		// Later declarations win, matching the scans this replaces.
-		for (fn in program.functions)
-			functions.set(fn.name, fn);
-		for (object in program.objects)
-			if (!objects.exists(object.name))
-				objects.set(object.name, object);
-		for (interfaceDecl in program.interfaces)
-			if (!interfaces.exists(interfaceDecl.name))
-				interfaces.set(interfaceDecl.name, interfaceDecl);
+	/** The index for the tables of `assembly`, kept on it. */
+	public static function ofAssembly(assembly:compiler.ir.pipeline.IrAssembly):IrProgramIndex {
+		var index = assembly.index;
+		if (index == null) {
+			index = new IrProgramIndex(null, assembly);
+			assembly.index = index;
+		}
+		return index;
 	}
 
-	function matches(program:IrProgram):Bool
-		return this.program == program
-			&& functionCount == program.functions.length
-			&& objectCount == program.objects.length
-			&& interfaceCount == program.interfaces.length;
+	/** An index of `objects` and `interfaces` alone, for a pass run by itself on declarations that are no program's. */
+	public static function ofTables(objects:Array<IrObject>, ?interfaces:Array<IrInterface>):IrProgramIndex {
+		var tables = new IrProgram("");
+		tables.objects = objects;
+		if (interfaces != null)
+			tables.interfaces = interfaces;
+		return of(tables);
+	}
 
-	public function func(name:String):Null<IrFunction>
-		return functions.get(name);
+	function new(program:Null<IrProgram>, ?assembly:compiler.ir.pipeline.IrAssembly) {
+		this.program = program;
+		this.assembly = assembly;
+	}
 
-	public function object(name:String):Null<IrObject>
-		return objects.get(name);
+	/** The objects as the program or assembly holds them now. */
+	public function objects():Array<IrObject> {
+		var source = program;
+		if (source != null)
+			return source.objects;
+		var tables = assembly;
+		return tables == null ? none.objects : tables.objects ?? none.objects;
+	}
+
+	/** The interfaces as the program or assembly holds them now. */
+	public function interfaces():Array<IrInterface> {
+		var source = program;
+		if (source != null)
+			return source.interfaces;
+		var tables = assembly;
+		return tables == null ? none.interfaces : tables.interfaces ?? none.interfaces;
+	}
+
+	function functionList():Array<IrFunction> {
+		var source = program;
+		if (source != null)
+			return source.functions;
+		var tables = assembly;
+		return tables == null ? none.functions : tables.functions;
+	}
+
+	function enumList():Array<IrEnum> {
+		var source = program;
+		if (source != null)
+			return source.enums;
+		var tables = assembly;
+		return tables == null ? none.enums : tables.enums ?? none.enums;
+	}
+
+	function staticFieldList():Array<IrStaticField> {
+		var source = program;
+		if (source != null)
+			return source.staticFields;
+		var tables = assembly;
+		return tables == null ? none.staticFields : tables.staticFields ?? none.staticFields;
+	}
+
+	function nativeList():Array<IrNative> {
+		var source = program;
+		if (source != null)
+			return source.natives;
+		var tables = assembly;
+		return tables == null ? none.natives : tables.natives ?? none.natives;
+	}
+
+	function cNativeList():Array<IrCNative> {
+		var source = program;
+		if (source != null)
+			return source.cNatives;
+		var tables = assembly;
+		return tables == null ? none.cNatives : tables.cNatives ?? none.cNatives;
+	}
+
+	/** The objects and interfaces indexed as the program holds them now; what was derived from older ones is dropped. */
+	function classes():Void {
+		var objectsNow = objectTable.over(objects()), interfacesNow = interfaceTable.over(interfaces());
+		if (objectsNow == objectMap && interfacesNow == interfaceMap)
+			return;
+		objectMap = objectsNow;
+		interfaceMap = interfacesNow;
+		subtypes = [];
+		subclassNames = null;
+		positionsByName = [];
+		implementors = null;
+	}
+
+	/** The function `name`, the program's last of that name. */
+	public function func(name:String):Null<IrFunction> {
+		var list = functionList(), index = functionIndex;
+		// A view reads its list as it stands when first asked, so one the program grew since is made again.
+		if (index == null || list != functionsOf || list.length != functionCount) {
+			index = new compiler.ir.pipeline.IrFunctionIndex("program-index", list);
+			functionIndex = index;
+			functionsOf = list;
+			functionCount = list.length;
+		}
+		return index.find(name);
+	}
+
+	/**
+	 * The objects by name, the first of each name, for what reads them as a map (`IrObjectTable`); nothing may write it. A table the
+	 * program is given later gets a map of its own, so this one stays the objects as they were when asked for.
+	 */
+	public function objectsByName():Map<String, IrObject> {
+		classes();
+		return objectMap;
+	}
+
+	public function object(name:String):Null<IrObject> {
+		classes();
+		return objectMap.get(name);
+	}
+
+	public function interfaceOf(name:String):Null<IrInterface> {
+		classes();
+		return interfaceMap.get(name);
+	}
+
+	/** The interfaces by name, as `objectsByName`. */
+	public function interfacesByName():Map<String, IrInterface> {
+		classes();
+		return interfaceMap;
+	}
+
+	/** The enums by name, the first of each name, as `objectsByName`. */
+	public function enumsByName():Map<String, IrEnum>
+		return enums.over(enumList());
+
+	/** The static fields by name, as `enumsByName`. */
+	public function staticFieldsByName():Map<String, IrStaticField>
+		return staticFields.over(staticFieldList());
+
+	public function staticField(name:String):Null<IrStaticField>
+		return staticFieldsByName().get(name);
+
+	/** The runtime natives by name, as `enumsByName`. */
+	public function nativesByName():Map<String, IrNative>
+		return natives.over(nativeList());
+
+	public function native(name:String):Null<IrNative>
+		return nativesByName().get(name);
+
+	/** The C natives by name, as `enumsByName`. */
+	public function cNativesByName():Map<String, IrCNative>
+		return cNatives.over(cNativeList());
+
+	public function cNative(name:String):Null<IrCNative>
+		return cNativesByName().get(name);
 
 	public function isObjectSubtype(actual:String, expected:String):Bool {
+		classes();
 		var current:Null<String> = actual;
 		while (current != null) {
 			if (current == expected)
 				return true;
-			var object = objects.get(current);
+			var object = objectMap.get(current);
 			current = object == null ? null : object.base;
 		}
 		return false;
 	}
 
 	public function implementsInterface(objectName:String, interfaceName:String):Bool {
+		classes();
 		var current:Null<String> = objectName;
 		while (current != null) {
-			var object = objects.get(current);
+			var object = objectMap.get(current);
 			if (object == null)
 				return false;
 			for (implemented in object.interfaces)
@@ -104,7 +261,8 @@ class IrProgramIndex {
 	public function interfaceExtends(actual:String, expected:String):Bool {
 		if (actual == expected)
 			return true;
-		var interfaceDecl = interfaces.get(actual);
+		classes();
+		var interfaceDecl = interfaceMap.get(actual);
 		if (interfaceDecl != null)
 			for (base in interfaceDecl.bases)
 				if (interfaceExtends(base, expected))
@@ -113,18 +271,20 @@ class IrProgramIndex {
 	}
 
 	public function inheritanceDepth(typeName:String):Int {
-		var depth = 0, object = objects.get(typeName);
+		classes();
+		var depth = 0, object = objectMap.get(typeName);
 		while (object != null && object.base != null) {
 			depth++;
-			object = objects.get(object.base);
+			object = objectMap.get(object.base);
 		}
 		return depth;
 	}
 
 	public function findMethod(objectName:String, methodName:String):Null<String> {
+		classes();
 		var current:Null<String> = objectName;
 		while (current != null) {
-			var object = objects.get(current);
+			var object = objectMap.get(current);
 			if (object == null)
 				return null;
 			for (method in object.methods)
@@ -136,32 +296,41 @@ class IrProgramIndex {
 		return null;
 	}
 
+	/** For each class name, the names whose class extends it directly, in declaration order; nothing may write it. */
+	public function subclasses():Map<String, Array<String>> {
+		classes();
+		var children = subclassNames;
+		if (children == null) {
+			children = [];
+			var list = objects();
+			for (position in 0...list.length) {
+				var name = list[position].name, positions = positionsByName.get(name);
+				if (positions == null) {
+					positions = [];
+					positionsByName.set(name, positions);
+					var first = objectMap.get(name), base = first == null ? null : first.base;
+					if (base != null) {
+						var names = children.get(base);
+						if (names == null) {
+							names = [];
+							children.set(base, names);
+						}
+						names.push(name);
+					}
+				}
+				positions.push(position);
+			}
+			subclassNames = children;
+		}
+		return children;
+	}
+
 	/** Classes that are `typeName` or extend it, in declaration order. */
 	public function subtypesOf(typeName:String):Array<IrObject> {
+		classes();
 		var result = subtypes.get(typeName);
 		if (result == null) {
-			var children = subclassNames;
-			if (children == null) {
-				children = [];
-				for (position in 0...program.objects.length) {
-					var name = program.objects[position].name, positions = positionsByName.get(name);
-					if (positions == null) {
-						positions = [];
-						positionsByName.set(name, positions);
-						var first = objects.get(name), base = first == null ? null : first.base;
-						if (base != null) {
-							var names = children.get(base);
-							if (names == null) {
-								names = [];
-								children.set(base, names);
-							}
-							names.push(name);
-						}
-					}
-					positions.push(position);
-				}
-				subclassNames = children;
-			}
+			var children = subclasses();
 			// The names below `typeName` in the class tree, then their classes in declaration order.
 			var found:Array<Int> = [], seen:Map<String, Bool> = [typeName => true], pending = [typeName];
 			while (pending.length > 0) {
@@ -180,7 +349,8 @@ class IrProgramIndex {
 						}
 			}
 			found.sort((a, b) -> a - b);
-			result = [for (position in found) program.objects[position]];
+			var list = objects();
+			result = [for (position in found) list[position]];
 			subtypes.set(typeName, result);
 		}
 		return result;
@@ -188,19 +358,20 @@ class IrProgramIndex {
 
 	/** Classes implementing `interfaceName` directly or through a base, in declaration order. */
 	public function implementorsOf(interfaceName:String):Array<IrObject> {
+		classes();
 		var byInterface = implementors;
 		if (byInterface == null) {
 			byInterface = [];
 			// Each class is added under every interface its name implements: through its bases, and the interfaces those extend.
 			var closures:Map<String, Array<String>> = [], implementedByName:Map<String, Array<String>> = [];
-			for (object in program.objects) {
+			for (object in objects()) {
 				var implemented = implementedByName.get(object.name);
 				if (implemented == null) {
 					implemented = [];
 					implementedByName.set(object.name, implemented);
 					var seen:Map<String, Bool> = [], current:Null<String> = object.name;
 					while (current != null) {
-						var declared = objects.get(current);
+						var declared = objectMap.get(current);
 						if (declared == null)
 							break;
 						for (direct in declared.interfaces)
@@ -241,7 +412,7 @@ class IrProgramIndex {
 				var next = pending.pop();
 				if (next == null)
 					break;
-				var interfaceDecl = interfaces.get(next);
+				var interfaceDecl = interfaceMap.get(next);
 				result.push(next);
 				if (interfaceDecl != null)
 					for (base in interfaceDecl.bases)
@@ -254,4 +425,42 @@ class IrProgramIndex {
 		}
 		return result;
 	}
+}
+
+/** One table of a program by name, the first entry of each name, made again when the program holds another array or it grew. */
+private class IrNameTable<T> {
+	final nameOf:T->String;
+	var source:Null<Array<T>> = null;
+	var count = -1;
+	var byName:Map<String, T> = [];
+
+	public function new(nameOf:T->String)
+		this.nameOf = nameOf;
+
+	public function over(list:Array<T>):Map<String, T> {
+		if (list != source || list.length != count) {
+			source = list;
+			count = list.length;
+			byName = [];
+			for (entry in list) {
+				var name = nameOf(entry);
+				if (!byName.exists(name))
+					byName.set(name, entry);
+			}
+		}
+		return byName;
+	}
+}
+
+/** The tables of an assembly that has none of a kind, kept by the index so they read as the same array each time. */
+private class IrNoTables {
+	public final objects:Array<IrObject> = [];
+	public final interfaces:Array<IrInterface> = [];
+	public final functions:Array<IrFunction> = [];
+	public final enums:Array<IrEnum> = [];
+	public final staticFields:Array<IrStaticField> = [];
+	public final natives:Array<IrNative> = [];
+	public final cNatives:Array<IrCNative> = [];
+
+	public function new() {}
 }

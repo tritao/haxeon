@@ -2077,7 +2077,8 @@ class FrontendCompilation {
 		var state = context.state, queries = state.queries, generation = state.irGeneration;
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
 			build.cached, generationWarnings, fn -> staticReferencesOf(state, fn),
-			(name, from, make) -> bootFunction(state, name, from, make)).concat(liveInitializers);
+			(name, from, make) -> bootFunction(state, name, from, make),
+			context.options.keepSession ? state.stageMemos.functions : null).concat(liveInitializers);
 		// `__init`, made from names alone, and the live initializers are made every build: one made the same is last build's.
 		for (index in 0...initializers.length)
 			initializers[index] = generation.put(queries, initializers[index].symbol.id, initializers[index]);

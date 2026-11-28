@@ -2,6 +2,7 @@ package compiler.ir.passes.scalars;
 
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.model.IrObjectTable;
@@ -93,7 +94,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	final resolution:IrMethodResolution;
 	final scratch:IrPassScratch;
 	final argumentsOnly:Bool;
-	final byName:Map<String, IrFunction>;
+	/** The stage's input by name, given in `prepare`. */
+	var byName:Null<compiler.ir.pipeline.IrFunctionIndex> = null;
 	final candidates:Map<String, IrBody> = [];
 	final pinnedCandidates:Map<String, IrBody> = [];
 	final freshOnly:Map<String, Bool> = [];
@@ -138,11 +140,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		this.stageMemos = stageMemos;
 		this.argumentsOnly = argumentsOnly;
 		this.scratch = scratch;
-		objects = [for (object in program.objects) object.name => object];
+		objects = IrProgramIndex.of(program).objectsByName();
 		table = IrObjectTable.of(objects);
 		layouts = new IrInlineValueLayout(table);
-		resolution = IrMethodResolution.of(program);
-		byName = [for (fn in program.functions) fn.name => fn];
+		resolution = IrMethodResolution.ofProgram(program);
 		declarations = IrInlineValueLayout.declarationsFact(program.objects, stageMemos);
 	}
 
@@ -155,6 +156,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {
 		originals = functions;
+		byName = names;
 		var known = stageMemos;
 		if (known == null) {
 			choose(functions, summaries, null);
@@ -190,10 +192,18 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/** The body of the function `name` of the program. */
 	function bodyNamed(name:String):IrBody {
-		var fn = byName.get(name);
+		var fn = functionNamed(name);
 		if (fn == null)
 			throw new InternalError('Missing scalar ABI candidate "$name"');
 		return fn.encodedBody(scratch.bodyBuilder);
+	}
+
+	/** The function `name` of the stage's input, or null. */
+	function functionNamed(name:String):Null<IrFunction> {
+		var names = byName;
+		if (names == null)
+			throw new InternalError("The scalar ABI reads its input's functions only once prepared");
+		return names.find(name);
 	}
 
 	/** What `choose` chose, as names. */
@@ -635,7 +645,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * version and what the clone read hold, and made only otherwise.
 	 */
 	function publish(name:String, pinned:Bool):IrFunction {
-		var known = stageMemos, candidate = byName.get(name);
+		var known = stageMemos, candidate = functionNamed(name);
 		if (candidate == null)
 			throw new InternalError('Missing scalar ABI candidate "$name"');
 		var source = candidate.encodedBody(scratch.bodyBuilder);
@@ -1289,7 +1299,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		return StringTools.startsWith(name, PREFIX) ? name.substr(PREFIX.length) : null;
 
 	function safeArrayEquality(provenance:SourceProvenance, body:IrBody):Bool {
-		if (IrProviders.isValueEqualityNamed(body.name, body.kind, byName))
+		var names = byName;
+		if (names != null && IrProviders.isValueEqualityNamed(body.name, body.kind, names))
 			return true;
 		return switch provenance.origin {
 			case CompilerGenerated("value-array-index-equality"): true;

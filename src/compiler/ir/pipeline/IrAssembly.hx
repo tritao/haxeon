@@ -44,6 +44,9 @@ class IrAssembly {
 	/** The program with its enum storage chosen, for the inline enum lowering. */
 	public var enumInput:Null<IrProgram> = null;
 
+	/** Lookups the assembly stages share over the tables as they stand (`IrProgramIndex.ofAssembly`). */
+	public var index:Null<compiler.ir.model.IrProgramIndex> = null;
+
 	/** The finished program. */
 	public var program:Null<IrProgram> = null;
 

@@ -7,6 +7,7 @@ import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
@@ -48,8 +49,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 
 	static inline final STORES = 2;
 
-	final objects:Null<Array<IrObject>>;
-	final valueTypes:Map<String, Bool> = [];
+	final declarations:Null<IrProgramIndex>;
 	final builder:Null<IrBodyBuilder>;
 	final stageMemos:Null<IrStageMemos>;
 
@@ -58,13 +58,9 @@ class IrStaticNullChecks extends IrFunctionPass {
 
 	var reached:Map<String, Bool> = [];
 
-	/** A run over functions with `objects`; in a session with `stageMemos`. */
-	public function new(objects:Null<Array<IrObject>>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos) {
-		this.objects = objects;
-		if (objects != null)
-			for (object in objects)
-				if (object.isValue)
-					valueTypes.set(object.name, true);
+	/** A run over functions with the objects `declarations` indexes; in a session with `stageMemos`. */
+	public function new(declarations:Null<IrProgramIndex>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos) {
+		this.declarations = declarations;
 		this.builder = builder;
 		this.stageMemos = stageMemos;
 	}
@@ -72,7 +68,9 @@ class IrStaticNullChecks extends IrFunctionPass {
 	/** `functions` with the checks, without a memo: read as their bodies. */
 	public static function run(functions:Array<IrFunction>, ?objects:Array<IrObject>,
 			?builder:IrBodyBuilder):Array<IrFunction>
-		return IrFunctionStages.apply(STAGE, new IrStaticNullChecks(objects, builder), functions);
+		return IrFunctionStages.apply(STAGE,
+			new IrStaticNullChecks(objects == null ? null : IrProgramIndex.ofTables(objects),
+			builder), functions);
 
 	override public function summarize(fn:IrFunction):Int {
 		var body = fn.encodedBody(builder),
@@ -95,14 +93,16 @@ class IrStaticNullChecks extends IrFunctionPass {
 				summaries[index] & STORES != 0 ? IrInitCalls.stores(functions[index], builder, stageMemos) : null
 		];
 		var calls = new IrInitializationCalls(functions, stores, fn -> IrInitCalls.calls(fn, builder, stageMemos),
-			names.get, objects);
+			names.get, declarations);
 		reached = calls.reachable("__init", names.exists);
 	}
 
 	override public function fact(kind:Int, key:String):Int
 		return switch kind {
 			case REACHED: reached.exists(key) ? 1 : 0;
-			case _: valueTypes.exists(key) ? 1 : 0;
+			case _:
+				var index = declarations, object = index == null ? null : index.object(key);
+				object != null && object.isValue ? 1 : 0;
 		};
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {

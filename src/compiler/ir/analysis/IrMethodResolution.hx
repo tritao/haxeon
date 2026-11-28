@@ -8,14 +8,13 @@ import compiler.ir.model.Ir.IrObject;
  * The passes that resolve a call on a class receiver (the optional-scalar flow, the scalar call ABI, the inliner) each used to walk
  * the base chain and the subclasses through string maps on every call, one of them without remembering the answer. This holds the
  * answers: each class's methods with its bases resolved, its direct subclasses, and for a (class, method) pair whether every class
- * that extends it runs the same function. A table is valid for one list of objects; `of` hands back the cached table while the
- * objects are the same instances in the same order, and builds a new one when a pass has replaced or added a class.
+ * that extends it runs the same function. A table is kept on the index of the objects it answers for while they are the same
+ * (`IrProgramIndex`), whose maps it reads, kept on it.
  */
 @:nullSafety(Strict)
 class IrMethodResolution {
-	final source:Array<IrObject>;
-	final objects:Map<String, IrObject> = [];
-	final children:Map<String, Array<String>> = [];
+	final objects:Map<String, IrObject>;
+	final children:Map<String, Array<String>>;
 	final tables:Map<String, Map<String, String>> = [];
 	final uniform:Map<String, Map<String, String>> = [];
 	final subtree:Map<String, Array<String>> = [];
@@ -23,42 +22,23 @@ class IrMethodResolution {
 	/** Marks an answer of "no single function" in a memo, since a map cannot hold null for a missing key apart from absence. */
 	static inline final NONE = "";
 
-	/** The table for `program`'s objects, kept on it and rebuilt when a pass has replaced or added a class. */
-	public static function of(program:compiler.ir.model.Ir.IrProgram):IrMethodResolution {
-		var table = program.methodResolution;
-		if (table == null || !table.sameObjects(program.objects)) {
-			table = new IrMethodResolution(program.objects);
-			program.methodResolution = table;
+	/** The table for `program`'s objects: that of its index (`of`). */
+	public static inline function ofProgram(program:compiler.ir.model.Ir.IrProgram):IrMethodResolution
+		return of(compiler.ir.model.IrProgramIndex.of(program));
+
+	/** The table for the objects `index` indexes, kept on it and made again when the objects are another table. */
+	public static function of(index:compiler.ir.model.IrProgramIndex):IrMethodResolution {
+		var table = index.methodResolution, objects = index.objectsByName();
+		if (table == null || table.objects != objects) {
+			table = new IrMethodResolution(objects, index.subclasses());
+			index.methodResolution = table;
 		}
 		return table;
 	}
 
-	/** A table for `declarations`, for a pass over declarations that are not yet a program's. */
-	public static function over(declarations:Array<IrObject>):IrMethodResolution
-		return new IrMethodResolution(declarations);
-
-	function new(declarations:Array<IrObject>) {
-		source = declarations.copy();
-		for (object in declarations) {
-			objects.set(object.name, object);
-			if (object.base != null) {
-				var base = Std.string(object.base), list = children.get(base);
-				if (list == null) {
-					list = [];
-					children.set(base, list);
-				}
-				list.push(object.name);
-			}
-		}
-	}
-
-	function sameObjects(declarations:Array<IrObject>):Bool {
-		if (declarations.length != source.length)
-			return false;
-		for (index in 0...source.length)
-			if (source[index] != declarations[index])
-				return false;
-		return true;
+	function new(objects:Map<String, IrObject>, children:Map<String, Array<String>>) {
+		this.objects = objects;
+		this.children = children;
 	}
 
 	/** The class named `name`, or null. */

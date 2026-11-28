@@ -8,6 +8,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
@@ -348,7 +349,7 @@ class IrValueArrayProgramRewrite {
 				IrEnumTagStorage.request(program, name);
 			default:
 		}
-		var declarations:Map<String, IrObject> = [for (object in program.objects) object.name => object],
+		var declarations = IrProgramIndex.of(program).objectsByName(),
 			tagUnboxes:Map<String, IrType> = [],
 			objects = IrObjectTable.of(declarations),
 			factory = new IrValueArrayFactory(objects, element, pointerBits, target, slotNamespace, program.enums),

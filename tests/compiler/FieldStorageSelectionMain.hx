@@ -62,7 +62,7 @@ class FieldStorageSelectionMain {
 				var optional = new IrOptionalFieldStorage(p.objects);
 				p.functions = optional.rewrite(p.functions);
 				p.objects = optional.physicalObjects(p.objects);
-				p.functions = new IrNullableScalarFields(p.objects).rewrite(p.functions);
+				p.functions = new IrNullableScalarFields(compiler.ir.model.IrProgramIndex.of(p)).rewrite(p.functions);
 				var bytes = AllocationMeter.sample().bytes - before.bytes;
 				if (bytes > 1024 * 1024)
 					throw 'Unrelated field rewrites allocated $bytes bytes, expected less than 1 MiB';
@@ -119,7 +119,7 @@ class FieldStorageSelectionMain {
 		b.returnValue(b.constInt(42));
 		caught = false;
 		try {
-			new IrNullableScalarFields(declarations)
+			new IrNullableScalarFields(compiler.ir.model.IrProgramIndex.ofTables(declarations))
 				.rewrite([new IrFunction("badWidth", b.arguments, I32, b.blocks, Ordinary)]);
 		} catch (error:Dynamic) {
 			if (Std.string(error).indexOf("Invalid nullable scalar width") < 0)

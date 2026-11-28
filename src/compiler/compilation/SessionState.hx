@@ -361,7 +361,7 @@ class SessionState {
 		stageMemos = sharing == null ? new compiler.ir.reuse.IrStageMemos(queries,
 			irGeneration) : sharing.stageMemos;
 		hlFunctions = sharing == null ? new compiler.hl.incremental.HlFunctionQueries(queries,
-			stageMemos.stageFacts) : sharing.hlFunctions;
+			stageMemos.stageFacts, stageMemos.functions) : sharing.hlFunctions;
 		this.types = types;
 		this.genericSpecializations = genericSpecializations;
 		this.backend = backend;

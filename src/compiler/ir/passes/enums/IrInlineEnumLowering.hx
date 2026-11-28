@@ -12,6 +12,7 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
@@ -157,7 +158,7 @@ class IrInlineEnumLowering {
 					}]
 			}];
 		result.objects = rewrittenObjects.concat(planner.generatedObjects());
-		var table = IrObjectTable.of([for (object in result.objects) object.name => object]);
+		var table = IrObjectTable.of(IrProgramIndex.of(result).objectsByName());
 		// The helper `name` for `enumName`'s `constructor` and `field`; negative ones name the null value and tag reads (`lower`).
 		function helper(name:String, enumName:String, constructor:Int, field:Int):IrFunction {
 			var shape = storage(enumName),
@@ -228,7 +229,7 @@ class IrInlineEnumLowering {
 		// The functions lowered here call their typed dispatchers already (`lower`); the others did before.
 		var dispatched = result.functions.length;
 		result.functions = result.functions.concat(made);
-		IrTypedInterfaceDispatch.generate(result.functions, result.objects, result.interfaces, "inline-enum-lowering",
+		IrTypedInterfaceDispatch.generate(result.functions, IrProgramIndex.of(result), "inline-enum-lowering",
 			stageMemos);
 		made = made.concat(result.functions.slice(dispatched + made.length));
 		// Lane-array reflection bridges use the logical enum adapter even when this source has no escape.

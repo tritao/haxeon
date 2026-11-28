@@ -63,7 +63,9 @@ typedef MeasuredHlCode = {
 class HlLower {
 	final code:HlCode;
 	final symbols:HlSymbolTable;
-	final functionIndices:Map<String, Int> = [];
+	/** Every function's index by name: the layout the assembler gave, which lowering extends with the natives it lacks. */
+	final functionIndices:Map<String, Int>;
+
 	final objectTypeIndices:Map<String, Int> = [];
 
 	/** Everything lowering a function may learn about an object type; see `HlLoweringView`. */
@@ -285,10 +287,8 @@ class HlLower {
 		code.ints = symbols.ints;
 		code.floats = symbols.floats;
 		code.types = symbols.types;
-		if (indices != null)
-			for (name => index in indices)
-				functionIndices.set(name, index);
-		typedInterfaces = new HlTypedInterfaceTables(program);
+		functionIndices = indices == null ? [] : indices;
+		typedInterfaces = new HlTypedInterfaceTables(program, queries == null ? null : queries.functions);
 		view = new HlLoweringView(typedInterfaces.keys, null, relocatable ? queries : null, settings, checkingLinks);
 		// A live build keeps the code of the functions it does not regenerate without asking whether their facts still hold, so
 		// it reads none about fields, which an edit elsewhere can change.
@@ -465,10 +465,7 @@ class HlLower {
 	function lowerProgramWithNatives(program:IrProgram, runtimeNatives:Array<IrNative>):Void {
 		var startedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
-		var hasFunctionIndices = false;
-		for (_ in functionIndices)
-			hasFunctionIndices = true;
-		if (!hasFunctionIndices) {
+		if (!functionIndices.iterator().hasNext()) {
 			var nextFunction = 0;
 			for (native in runtimeNatives)
 				addFunctionName(native.name, nextFunction++);

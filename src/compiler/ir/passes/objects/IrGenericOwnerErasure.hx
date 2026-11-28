@@ -8,6 +8,7 @@ import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.TypeKey;
@@ -133,10 +134,11 @@ class IrGenericOwnerErasure {
 	 * Generate only the operations that occur in typed code, before value-field lowering. Each is made through `helpers`
 	 * (`IrDerivedHelpers`), reading what it dispatches to, so a session's operation whose classes are unchanged is last build's.
 	 */
-	public static function generate(facts:ProgramFacts, functions:Array<IrFunction>, objects:Array<IrObject>,
+	public static function generate(facts:ProgramFacts, functions:Array<IrFunction>, declarations:IrProgramIndex,
 			?stageMemos:compiler.ir.reuse.IrStageMemos, ?helpers:IrDerivedHelpers):Void {
-		var derived = helpers ?? new IrDerivedHelpers(STAGE),
-			byName = [for (object in objects) object.name => object],
+		var objects = declarations.objects(),
+			derived = helpers ?? new IrDerivedHelpers(STAGE),
+			byName = declarations.objectsByName(),
 			plans:Map<String, ErasedPlan> = [],
 			tested:Map<String, Array<String>> = [];
 		derived.print = (kind, key) -> switch kind {
@@ -159,7 +161,7 @@ class IrGenericOwnerErasure {
 					throw new InternalError('Conflicting erased generic operation "$name"');
 				requests.set(name, signature);
 			}
-		var byFunction = new IrFunctionIndex(STAGE, functions);
+		var byFunction = new IrFunctionIndex(STAGE, functions, stageMemos == null ? null : stageMemos.functions);
 		var sorted = [for (name => signature in requests) {
 			name: name, signature: signature
 		}];

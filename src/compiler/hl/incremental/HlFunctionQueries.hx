@@ -59,9 +59,14 @@ class HlFunctionQueries {
 	/** The numbers of the requests the lowered functions made (`HlLoweredFunction.keys`), which only grow. */
 	public final requestKeys = new HlRequestKeys();
 
-	public function new(database:QueryDatabase, facts:compiler.ir.reuse.IrStageFacts) {
+	/** The program's functions by number, the column the IR stages' views write too (`IrStageMemos.functions`). */
+	public final functions:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn;
+
+	public function new(database:QueryDatabase, facts:compiler.ir.reuse.IrStageFacts,
+			functions:compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn) {
 		this.database = database;
 		this.facts = facts;
+		this.functions = functions;
 		lowered = database.register(new ComputedQueryKind<HlLoweredFunction>("hl-lowered",
 			(left, right) -> left == right,
 			null, key -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name));

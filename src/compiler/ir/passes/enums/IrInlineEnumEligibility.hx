@@ -6,6 +6,7 @@ import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIds;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
@@ -72,9 +73,10 @@ class IrInlineEnumEligibility {
 		this.planner = planner;
 		this.stageMemos = stageMemos;
 		reflectionReach = new IrEnumEscapeReach(program, _ -> false);
-		declarations = [for (declaration in program.enums) declaration.name => declaration];
-		objects = [for (object in program.objects) object.name => object];
-		contracts = [for (contract in program.interfaces) contract.name => contract];
+		var index = IrProgramIndex.of(program);
+		declarations = index.enumsByName();
+		objects = index.objectsByName();
+		contracts = index.interfacesByName();
 		// Tag enums have no payload storage to classify. Exclude them before allocating graph bitsets.
 		names = [for (declaration in program.enums) if (!IrEnumTagStorage.eligible(declaration)) declaration.name];
 		words = (names.length + 31) >> 5;

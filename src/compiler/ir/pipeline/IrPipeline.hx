@@ -1,5 +1,6 @@
 package compiler.ir.pipeline;
 
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.passes.objects.IrTypedInterfaceDispatch.IrTypedInterfaceCalls;
 import compiler.ir.model.IrFunction.IrRetention;
 import compiler.ir.passes.enums.IrEnumTagLowering.IrEnumTagLoweringPass;
@@ -308,15 +309,16 @@ class IrPipeline {
 
 	static function valueDynamicDispatch(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass {
 		var walk = assembly.dispatchWalk;
-		return new IrValueDynamicDispatch(assembly.objects, assembly.unreached,
+		return new IrValueDynamicDispatch(IrProgramIndex.ofAssembly(assembly), assembly.unreached,
 			walk == null || !context.pruneFromEntry ? null : walk.createdClasses);
 	}
 
 	static function genericOwnerErasure(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		// Method values first: a bound method of an erased generic owner calls an erased operation, which erasure then makes.
-		IrMethodReferences.generate(assembly.functions, assembly.objects, context.stageMemos,
+		var declarations = IrProgramIndex.ofAssembly(assembly);
+		IrMethodReferences.generate(assembly.functions, declarations, context.stageMemos,
 			derivedHelpers(IrMethodReferences.STAGE, context));
-		IrGenericOwnerErasure.generate(assembly.generator.facts, assembly.functions, assembly.objects,
+		IrGenericOwnerErasure.generate(assembly.generator.facts, assembly.functions, declarations,
 			context.stageMemos,
 			derivedHelpers(IrGenericOwnerErasure.STAGE, context));
 		return assembly;
@@ -324,7 +326,7 @@ class IrPipeline {
 
 	/** Every method slot keeps its topmost declaration's signature; overrides that lower to another get a bridge in the slot. */
 	static function overrideBridges(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrOverrideBridges(assembly.objects);
+		return new IrOverrideBridges(IrProgramIndex.ofAssembly(assembly));
 
 	static function bridgedObjects(assembly:IrAssembly, pass:IrFunctionPass):Void
 		assembly.objects = cast(pass, IrOverrideBridges).objects;
@@ -357,7 +359,7 @@ class IrPipeline {
 	}
 
 	static function valueInterfaceBoxes(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrValueInterfaceBoxes(assembly.objects, assembly.interfaces, null,
+		return new IrValueInterfaceBoxes(IrProgramIndex.ofAssembly(assembly), null,
 			derivedHelpers(IrValueInterfaceBoxes.STAGE, context));
 
 	/** The box objects the value interface boxes made join the program's objects. */
@@ -369,15 +371,16 @@ class IrPipeline {
 	}
 
 	static function typedInterfaceCalls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrTypedInterfaceCalls(assembly.objects, assembly.interfaces);
+		return new IrTypedInterfaceCalls(IrProgramIndex.ofAssembly(assembly));
 
 	/** The functions a later stage generates start after the program as it stands. */
 	static function generatedFromHere(assembly:IrAssembly, pass:IrFunctionPass):Void
 		assembly.generatedStart = assembly.functions.length;
 
 	static function typedInterfaceGenerate(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
-		IrTypedInterfaceDispatch.generate(assembly.functions, assembly.objects, assembly.interfaces,
-			"typed-interface-generate", context.stageMemos);
+		IrTypedInterfaceDispatch.generate(assembly.functions, IrProgramIndex.ofAssembly(assembly),
+			"typed-interface-generate",
+			context.stageMemos);
 		return assembly;
 	}
 
@@ -393,7 +396,9 @@ class IrPipeline {
 
 	/** HashLink checks object casts itself, but interface casts need checks on every target. */
 	static function checkedDynamicCasts(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrCheckedDynamicCasts(assembly.objects, assembly.generator.profile.nativeReflectionDispatch, null,
+		return new IrCheckedDynamicCasts(IrProgramIndex.ofAssembly(assembly),
+			assembly.generator.profile.nativeReflectionDispatch,
+			null,
 			false,
 			false, IrCheckedDynamicCasts.STAGE, context.stageMemos,
 			context.passScratch.bodyBuilder);
@@ -465,10 +470,12 @@ class IrPipeline {
 	}
 
 	static function optionalScalarFlow(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrOptionalScalarFlow(assembly.objects, context.passScratch.bodyBuilder, context.stageMemos);
+		return new IrOptionalScalarFlow(IrProgramIndex.ofAssembly(assembly), context.passScratch.bodyBuilder,
+			context.stageMemos);
 
 	static function staticNullChecks(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrStaticNullChecks(assembly.objects, context.passScratch.bodyBuilder, context.stageMemos);
+		return new IrStaticNullChecks(IrProgramIndex.ofAssembly(assembly), context.passScratch.bodyBuilder,
+			context.stageMemos);
 
 	/** Value objects, interface boxes and anonymous records are reflectable too, besides the classes the typed program lists. */
 	static function reflectableObjects(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
@@ -527,7 +534,9 @@ class IrPipeline {
 		if (functions.length > start) {
 			var existing = functions.slice(0, start);
 			assembly.functions = existing.concat(IrCheckedDynamicCasts.rewriteBodies("reflection-casts",
-				functions.slice(start), assembly.objects, assembly.generator.profile.nativeReflectionDispatch, existing,
+				functions.slice(start), IrProgramIndex.ofAssembly(assembly),
+				assembly.generator.profile.nativeReflectionDispatch,
+				existing,
 				true,
 				true, context.passScratch.bodyBuilder, context.stageMemos));
 		}
@@ -555,7 +564,7 @@ class IrPipeline {
 	}
 
 	static function nullFields(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrNullableScalarFieldsPass(new IrNullableScalarFields(assembly.objects),
+		return new IrNullableScalarFieldsPass(new IrNullableScalarFields(IrProgramIndex.ofAssembly(assembly)),
 			context.passScratch.bodyBuilder);
 
 	static function runtimeSurface(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
@@ -620,7 +629,7 @@ class IrPipeline {
 		return new IrScalarClosures(program, context.passScratch, context.stageMemos);
 
 	static function scalarReplacementObjects(program:IrProgram, context:IrPipelineContext):IrProgram {
-		context.scalarObjects = IrObjectTable.of([for (object in program.objects) object.name => object]);
+		context.scalarObjects = IrObjectTable.of(IrProgramIndex.of(program).objectsByName());
 		return program;
 	}
 

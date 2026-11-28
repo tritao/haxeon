@@ -92,7 +92,9 @@ class HlValidator {
 		for (global in code.globals)
 			requireType(code, global, "global");
 
-		var functionIndices = new Map<Int, Bool>();
+		// Indices are dense, so which are taken is an array by index, not a map.
+		var functionIndices:Array<Bool> = [];
+		functionIndices.resize(code.natives.length + code.functions.length);
 		for (native in code.natives) {
 			requireType(code, native.type, 'native', native.functionIndex);
 			requireString(code, native.library, 'native library');
@@ -111,7 +113,7 @@ class HlValidator {
 		}
 		for (position in 0...code.functions.length) {
 			var kept = code.functions[position];
-			if (cache != null && cache.isValidated(kept))
+			if (cache != null && kept.validated)
 				continue;
 			var fn = relocations == null || remap == null ? kept : relocations.materialize(position, remap);
 			if (fn.debugLocations.length != 0 && fn.debugLocations.length != fn.opcodes.length)
@@ -123,9 +125,9 @@ class HlValidator {
 				requireType(code, registerType, 'register in function', fn.functionIndex);
 			validateInstructions(code, fn, functionIndices);
 			if (cache != null)
-				cache.markValidated(kept);
+				kept.validated = true;
 		}
-		if (!functionIndices.exists(code.entryPoint))
+		if (!isFunctionIndex(functionIndices, code.entryPoint))
 			throw new InternalError('Entry point ${code.entryPoint} is not a function');
 		var debugSections:Map<String, Bool> = [];
 		for (section in code.debugSections) {
@@ -175,15 +177,20 @@ class HlValidator {
 		return hash;
 	}
 
-	static function addFunctionIndex(indices:Map<Int, Bool>, index:Int):Void {
+	static function addFunctionIndex(indices:Array<Bool>, index:Int):Void {
 		if (index < 0)
 			throw new InternalError('Negative function index $index');
-		if (indices.exists(index))
+		if (isFunctionIndex(indices, index))
 			throw new InternalError('Duplicate function index $index');
-		indices.set(index, true);
+		if (index >= indices.length)
+			indices.resize(index + 1);
+		indices[index] = true;
 	}
 
-	static function validateInstructions(code:HlCode, fn:HlFunction, functionIndices:Map<Int, Bool>):Void {
+	static inline function isFunctionIndex(indices:Array<Bool>, index:Int):Bool
+		return index >= 0 && index < indices.length && indices[index];
+
+	static function validateInstructions(code:HlCode, fn:HlFunction, functionIndices:Array<Bool>):Void {
 		var labels = collectLabels(fn);
 		for (position in 0...fn.opcodes.length) {
 			var instruction = fn.opcodes[position];
@@ -451,8 +458,8 @@ class HlValidator {
 		return labels;
 	}
 
-	static function requireCallable(indices:Map<Int, Bool>, callee:Int, caller:Int):Void {
-		if (!indices.exists(callee))
+	static function requireCallable(indices:Array<Bool>, callee:Int, caller:Int):Void {
+		if (!isFunctionIndex(indices, callee))
 			throw new InternalError('Function $caller calls unknown function $callee');
 	}
 

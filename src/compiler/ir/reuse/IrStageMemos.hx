@@ -69,6 +69,12 @@ class IrStageMemos {
 	public final runSummaries:Array<Int> = [];
 	public var columnsTaken = false;
 
+	/**
+	 * The program's functions by the number of each name, as the stage under way sees them: the column the stages' views of their
+	 * input (`IrFunctionIndex`) and the HashLink backend's view of the final program write, the session's so no build allocates one.
+	 */
+	public final functions = new compiler.ir.pipeline.IrFunctionIndex.IrFunctionColumn();
+
 	public function new(database:compiler.query.QueryDatabase, inputs:compiler.query.ComputedQueryKind<IrFunction>) {
 		this.database = database;
 		this.inputs = inputs;

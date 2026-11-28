@@ -287,7 +287,7 @@ class IrNonNullFields {
 			var base = object.base, parent = base == null ? null : indices.get(base);
 			bases.push(parent == null ? -1 : parent);
 		}
-		var byName:Map<String, IrObject> = [for (object in objects) object.name => object];
+		var byName = compiler.ir.model.IrProgramIndex.of(program).objectsByName();
 		var stores = [for (fn in functions) storesOf(fn, byName, kept, keys, checks)];
 		for (_ in 0...slotCount)
 			candidates.push(false);

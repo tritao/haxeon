@@ -5,6 +5,7 @@ import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
@@ -34,6 +35,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	/** The fact of an object name: whether it is declared and a value object, with the flags of which casts are checked. */
 	static inline final DECLARATION = 0;
 
+	/** The objects by name (`IrProgramIndex`), which nothing here writes. */
 	final declarations:Map<String, IrObject>;
 	final helpers:Map<String, String> = [];
 	final generated:Array<IrFunction> = [];
@@ -49,10 +51,10 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	public static inline final STAGE = "checked-dynamic-casts";
 
 	/** With `stageMemos` (and the `builder` of its bodies), the helpers are derived in the memo of `stage`. */
-	public function new(objects:Array<IrObject>, checkObjects:Bool, existingFunctions:Null<Array<IrFunction>>,
+	public function new(index:IrProgramIndex, checkObjects:Bool, existingFunctions:Null<Array<IrFunction>>,
 			checkValueObjects:Bool, checkFunctionCasts:Bool, stage = STAGE, ?stageMemos:IrStageMemos,
 			?builder:IrBodyBuilder) {
-		declarations = [for (object in objects) object.name => object];
+		declarations = index.objectsByName();
 		this.existingFunctions = existingFunctions;
 		this.checkObjects = checkObjects;
 		this.checkValueObjects = checkValueObjects;
@@ -65,7 +67,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	public static function rewrite(functions:Array<IrFunction>, objects:Array<IrObject>, checkObjects:Bool,
 			?existingFunctions:Array<IrFunction>,
 			checkValueObjects:Bool = false, checkFunctionCasts:Bool = false):Array<IrFunction>
-		return IrFunctionStages.apply(STAGE, new IrCheckedDynamicCasts(objects, checkObjects,
+		return IrFunctionStages.apply(STAGE, new IrCheckedDynamicCasts(IrProgramIndex.ofTables(objects), checkObjects,
 			existingFunctions, checkValueObjects, checkFunctionCasts), functions);
 
 	/** The functions the helpers must not be made again for: `functions`, after the existing ones. */
@@ -126,10 +128,10 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	 * functions and encoded. With `stageMemos` each function's rewrite is derived from its version and the declarations it read
 	 * (`IrFunctionStages.derived`), and so are the helpers.
 	 */
-	public static function rewriteBodies(stage:String, functions:Array<IrFunction>, objects:Array<IrObject>,
+	public static function rewriteBodies(stage:String, functions:Array<IrFunction>, index:IrProgramIndex,
 			checkObjects:Bool, existingFunctions:Null<Array<IrFunction>>, checkValueObjects:Bool,
 			checkFunctionCasts:Bool, builder:IrBodyBuilder, ?stageMemos:IrStageMemos):Array<IrFunction> {
-		var pass = new IrCheckedDynamicCasts(objects, checkObjects, existingFunctions, checkValueObjects,
+		var pass = new IrCheckedDynamicCasts(index, checkObjects, existingFunctions, checkValueObjects,
 			checkFunctionCasts, stage, stageMemos, builder);
 		pass.index(functions);
 		if (stageMemos != null)

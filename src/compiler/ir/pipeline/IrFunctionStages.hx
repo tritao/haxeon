@@ -93,7 +93,8 @@ class IrFunctionStages {
 			slots[index] = slot;
 			summaries[index] = stage.summary(slot, fn, pass, checks, name);
 		}
-		pass.prepare(functions, summaries, new IrFunctionIndex(name, functions));
+		var names = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
+		pass.prepare(functions, summaries, names);
 		// A held key whose memo was verified in the stage's last run and read no fact that changed since is taken without verifying
 		// it: the run brings the facts its memos read up to date first, and marks the readers of those that changed.
 		facts.markReaders(database, space, stage);

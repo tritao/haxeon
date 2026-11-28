@@ -9,6 +9,7 @@ import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.TypeKey;
 
@@ -21,8 +22,8 @@ class IrNullableScalarFields {
 	final objects:Map<String, IrObject>;
 	final helpers:Map<String, IrFunction> = [];
 
-	public function new(declarations:Array<IrObject>)
-		objects = [for (object in declarations) object.name => object];
+	public function new(declarations:IrProgramIndex)
+		objects = declarations.objectsByName();
 
 	/**
 	 * `functions` with their stores normalized, read as their bodies: a function that changes becomes its edited body, owned by

@@ -124,7 +124,8 @@ class IrProgramAssembler {
 			program:Array<IrFunction>, ?warnings:Array<compiler.core.Diagnostic>,
 			?references:IrFunction->StaticInitializationOrder.IrStaticReferences,
 			?generated:(String, Array<compiler.types.TypedAst.TypedField>,
-		() -> IrFunction) -> IrFunction):Array<IrFunction> {
+		() -> IrFunction) -> IrFunction,
+			?column:IrFunctionIndex.IrFunctionColumn):Array<IrFunction> {
 		function made(key:String, from:Array<compiler.types.TypedAst.TypedField>, make:() -> IrFunction):IrFunction
 			return generated == null ? make() : generated(key, from, make);
 		function assign(classDecl:compiler.types.TypedAst.TypedClass,
@@ -140,7 +141,7 @@ class IrProgramAssembler {
 					probes.set(global, made(probe, [field],
 						() -> initializerFunction(generator, probe, [assign(classDecl, field)], field.span)));
 				}
-		var defined = new IrFunctionIndex("static-initialization", program),
+		var defined = new IrFunctionIndex("static-initialization", program, column),
 			initialization = StaticInitializationOrder.of(orderedClasses(typed.classes, classOrder), probes, defined,
 				references),
 			classes = initialization.order,

@@ -525,7 +525,7 @@ class IrInliner extends IrFactSource {
 			}
 		}
 		table = new IrObjectTable(objects, subclasses);
-		resolution = IrMethodResolution.of(program);
+		resolution = IrMethodResolution.ofProgram(program);
 		copyElisionCallbacks = {bodyOf: pristineBody, resolve: resolveMethod, consult: consultName};
 		computeComponents(program);
 		var known = facts;

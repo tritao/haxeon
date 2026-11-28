@@ -6,6 +6,7 @@ import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.SourceProvenance.Located;
@@ -60,6 +61,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 
 	final objects:Array<IrObject>;
 	final existingFunctions:Null<Array<IrFunction>>;
+	/** The declarations' maps (`IrProgramIndex`), which nothing here writes. */
 	final objectMap:Map<String, IrObject>;
 	final interfaceMap:Map<String, IrInterface>;
 	var functionMap:Null<IrFunctionIndex> = null;
@@ -80,12 +82,11 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	public final made:Array<IrObject> = [];
 
 	/** In a session `helpers` derives the helpers (`IrDerivedHelpers`); without, they are made. */
-	public function new(objects:Array<IrObject>, interfaces:Array<IrInterface>, ?existingFunctions:Array<IrFunction>,
-			?helpers:IrDerivedHelpers) {
-		this.objects = objects;
+	public function new(declarations:IrProgramIndex, ?existingFunctions:Array<IrFunction>, ?helpers:IrDerivedHelpers) {
+		objects = declarations.objects();
 		this.existingFunctions = existingFunctions;
-		objectMap = [for (object in objects) object.name => object];
-		interfaceMap = [for (entry in interfaces) entry.name => entry];
+		objectMap = declarations.objectsByName();
+		interfaceMap = declarations.interfacesByName();
 		derived = helpers ?? new IrDerivedHelpers(STAGE);
 		derived.print = print;
 	}
@@ -106,7 +107,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	/** Rewrites `functions` and adds the box objects it makes to `objects`. */
 	public static function rewrite(functions:Array<IrFunction>, objects:Array<IrObject>, interfaces:Array<IrInterface>,
 			?existingFunctions:Array<IrFunction>):Array<IrFunction> {
-		var pass = new IrValueInterfaceBoxes(objects, interfaces, existingFunctions),
+		var pass = new IrValueInterfaceBoxes(IrProgramIndex.ofTables(objects, interfaces), existingFunctions),
 			result = IrFunctionStages.apply(STAGE, pass, functions);
 		for (box in pass.made)
 			objects.push(box);
@@ -114,15 +115,15 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	}
 
 	/**
-	 * `rewrite` of functions a stage generated besides `existing`, in the stage `stage`: with `stageMemos` each function's rewrite is
+	 * `rewrite` of functions a stage generated besides `existing`, in the stage `stage`, adding the boxes to the declarations' objects: with `stageMemos` each function's rewrite is
 	 * derived from its version and what it read (`IrFunctionStages.derived`), and so are the helpers, made with `builder`
 	 * past the encode point.
 	 */
-	public static function rewriteDerived(stage:String, functions:Array<IrFunction>, objects:Array<IrObject>,
-			interfaces:Array<IrInterface>, existing:Array<IrFunction>,
-			stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
+	public static function rewriteDerived(stage:String, functions:Array<IrFunction>, declarations:IrProgramIndex,
+			existing:Array<IrFunction>, stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
 			builder:compiler.ir.model.IrBodyBuilder):Array<IrFunction> {
-		var pass = new IrValueInterfaceBoxes(objects, interfaces, existing,
+		var objects = declarations.objects();
+		var pass = new IrValueInterfaceBoxes(declarations, existing,
 			new IrDerivedHelpers(stage, stageMemos, builder));
 		pass.functionMap = new IrFunctionIndex(stage, existing.concat(functions));
 		if (stageMemos != null)
@@ -350,8 +351,8 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			fields: [{name: "value", type: Obj(valueName)}],
 			methods: methods
 		};
+		// `boxes` keeps the run from making it again; the program's objects gain it from `made`.
 		made.push(box);
-		objectMap.set(boxName, box);
 		return boxName;
 	}
 

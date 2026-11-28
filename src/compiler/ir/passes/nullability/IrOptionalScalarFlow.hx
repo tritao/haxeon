@@ -4,6 +4,7 @@ import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.gen.IrGenerator;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.inlining.IrInliner;
 import compiler.ir.analysis.IrMethodResolution;
@@ -119,12 +120,12 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	var askedNow:Map<String, Bool> = [];
 
 	/** With `stageMemos`, the session's memo derives the scalar forms and helpers (`IrFunctionStages.derived`). */
-	public function new(declarations:Array<IrObject>, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos) {
-		this.declarations = declarations;
+	public function new(index:IrProgramIndex, ?builder:IrBodyBuilder, ?stageMemos:IrStageMemos) {
+		declarations = index.objects();
 		this.builder = builder;
 		this.stageMemos = stageMemos;
-		objects = [for (object in declarations) object.name => object];
-		resolution = IrMethodResolution.over(declarations);
+		objects = index.objectsByName();
+		resolution = IrMethodResolution.of(index);
 		layouts = new IrInlineValueLayout(IrObjectTable.of(objects));
 	}
 

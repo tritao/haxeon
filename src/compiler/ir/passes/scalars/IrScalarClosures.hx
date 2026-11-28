@@ -6,6 +6,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeIds;
@@ -104,7 +105,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		this.program = program;
 		this.stageMemos = stageMemos;
 		this.scratch = scratch;
-		objects = [for (object in program.objects) object.name => object];
+		objects = IrProgramIndex.of(program).objectsByName();
 		for (declaration in program.enums)
 			if (declaration.inlineStorage != null)
 				inlineEnums.set(declaration.inlineStorage, declaration.name);
@@ -393,9 +394,11 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				name: field.name, type: mapType(field.type)
 			}];
 		// The adapters' interface boxes and checked casts are derived from each adapter's version, so a kept adapter keeps them.
-		generated = IrValueInterfaceBoxes.rewriteDerived(BOX_STAGE, generated.concat(generatedMakers), program.objects,
-			program.interfaces, rewritten, stageMemos, scratch.bodyBuilder);
-		generated = IrCheckedDynamicCasts.rewriteBodies(CAST_STAGE, generated, program.objects, false, rewritten, false,
+		generated = IrValueInterfaceBoxes.rewriteDerived(BOX_STAGE, generated.concat(generatedMakers),
+			IrProgramIndex.of(program), rewritten, stageMemos, scratch.bodyBuilder);
+		generated = IrCheckedDynamicCasts.rewriteBodies(CAST_STAGE, generated, IrProgramIndex.of(program), false,
+			rewritten,
+			false,
 			false, scratch.bodyBuilder, stageMemos);
 		var result = rewritten.concat(generated);
 		program.functions = result;

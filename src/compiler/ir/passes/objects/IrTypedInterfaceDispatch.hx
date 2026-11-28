@@ -5,6 +5,7 @@ import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.TypeKey;
@@ -62,7 +63,8 @@ class IrTypedInterfaceDispatch {
 	/** Select the value ABI after physical value layouts are known, including nongeneric contracts. */
 	public static function rewriteValueCalls(functions:Array<IrFunction>, objects:Array<IrObject>,
 			interfaces:Array<IrInterface>):Array<IrFunction>
-		return IrFunctionStages.apply("typed-interface-calls", new IrTypedInterfaceCalls(objects, interfaces),
+		return IrFunctionStages.apply("typed-interface-calls",
+			new IrTypedInterfaceCalls(IrProgramIndex.ofTables(objects, interfaces)),
 			functions);
 
 	/**
@@ -188,8 +190,9 @@ class IrTypedInterfaceDispatch {
 	}
 
 	/** The dispatchers `functions` ask for; `site` names the place in the pipeline it runs at (`requests`). */
-	public static function generate(functions:Array<IrFunction>, objects:Array<IrObject>,
-			interfaces:Array<IrInterface>, site:String, ?stageMemos:compiler.ir.reuse.IrStageMemos):Void {
+	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex, site:String,
+			?stageMemos:compiler.ir.reuse.IrStageMemos):Void {
+		var objects = declarations.objects();
 		var requests:Map<String, {arguments:Array<IrType>, result:IrType}> = [];
 		function request(name:String, signature:{arguments:Array<IrType>, result:IrType}):Void {
 			var previous = requests.get(name);
@@ -203,9 +206,10 @@ class IrTypedInterfaceDispatch {
 		}
 		for (found in IrTypedInterfaceDispatch.requests(functions, stageMemos, site))
 			request(found.name, {arguments: found.arguments, result: found.result});
-		var byName:Map<String, IrObject> = [for (object in objects) object.name => object],
-			byInterface:Map<String, IrInterface> = [for (entry in interfaces) entry.name => entry],
-			byFunction = new IrFunctionIndex("typed-interface-dispatch", functions),
+		var byName = declarations.objectsByName(),
+			byInterface = declarations.interfacesByName(),
+			byFunction = new IrFunctionIndex("typed-interface-dispatch", functions,
+				stageMemos == null ? null : stageMemos.functions),
 			// By the number of each function's name (`IrSymbol.functionKey`), its position plus one: no table of names.
 			positions:Array<Int> = [];
 		positions.resize(IrSymbol.functionKeysGiven());
@@ -370,12 +374,14 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 	static inline final VALUE = 0;
 	static inline final CONTRACT = 1;
 
-	final values:Map<String, Bool>;
-	final contracts:Map<String, Bool>;
+	/** The declarations' maps (`IrProgramIndex`), which nothing here writes. */
+	final objects:Map<String, IrObject>;
 
-	public function new(objects:Array<IrObject>, interfaces:Array<IrInterface>) {
-		values = [for (object in objects) if (object.isValue) object.name => true];
-		contracts = [for (entry in interfaces) entry.name => true];
+	final contracts:Map<String, IrInterface>;
+
+	public function new(declarations:IrProgramIndex) {
+		objects = declarations.objectsByName();
+		contracts = declarations.interfacesByName();
 	}
 
 	override public function summarize(fn:IrFunction):Int
@@ -383,8 +389,12 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {}
 
-	override public function fact(kind:Int, key:String):Int
-		return (kind == VALUE ? values : contracts).exists(key) ? 1 : 0;
+	override public function fact(kind:Int, key:String):Int {
+		if (kind == CONTRACT)
+			return contracts.exists(key) ? 1 : 0;
+		var object = objects.get(key);
+		return object != null && object.isValue ? 1 : 0;
+	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		function isValue(type:IrType):Bool return switch type {

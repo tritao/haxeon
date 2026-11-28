@@ -4,29 +4,13 @@ import haxe.ds.ObjectMap;
 import haxe.io.Bytes;
 
 /**
- * The functions and source snapshots `HlValidator` has checked, by object: a build that keeps them (`HlSectionCache`) does not
- * check them again while they are the same objects.
+ * The source snapshots `HlValidator` has checked, by object: a build that keeps them (`HlSectionCache`) does not check them again
+ * while they are the same objects. A function's mark is its own (`HlFunction.validated`), as a function never changes.
  */
 class HlValidationMarks {
-	var functions:ObjectMap<HlFunction, Bool> = new ObjectMap();
 	var snapshots:ObjectMap<Bytes, Int> = new ObjectMap();
 
 	public function new() {}
-
-	public function isValidated(fn:HlFunction):Bool
-		return functions.exists(fn);
-
-	public function markValidated(fn:HlFunction):Void
-		functions.set(fn, true);
-
-	/** Keeps the marks of the functions of the module just written only, so a long-lived session releases the ones an edit replaced. */
-	public function retainFunctions(active:Array<HlFunction>):Void {
-		var kept = new ObjectMap<HlFunction, Bool>();
-		for (fn in active)
-			if (functions.exists(fn))
-				kept.set(fn, true);
-		functions = kept;
-	}
 
 	/** Keeps the marks of the snapshots of the module just validated only. */
 	public function retainSnapshots(active:Array<Bytes>):Void {

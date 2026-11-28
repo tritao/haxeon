@@ -123,7 +123,6 @@ class HlSectionWriter {
 		var writer = new HlSectionWriter(code, compression, patchable),
 			cache = HlSectionCache.following(previous, writer.format(), modules, declarations);
 		HlValidator.validate(code, cache.validation, checkReuse);
-		cache.validation.retainFunctions(code.functions);
 		var output = writer.encode(cache, modules, declarations, checkReuse, memoize);
 		if (checkReuse)
 			HlStaticLink.link(output.bytes.flatten());
@@ -1315,7 +1314,7 @@ class HlSectionCache {
 	/** The sections, by path. */
 	final entries:Map<String, HlSectionEntry>;
 
-	/** The marks of the functions and snapshots validated (`HlValidator`), which hold while they are the same objects. */
+	/** The marks of the snapshots validated (`HlValidator`), which hold while they are the same objects. */
 	final validation:HlValidationMarks;
 
 	/** What the sections were encoded with besides their content (`HlSectionWriter.format`). */

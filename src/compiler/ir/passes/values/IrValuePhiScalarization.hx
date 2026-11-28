@@ -8,6 +8,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.SourceProvenance;
@@ -35,7 +36,7 @@ class IrValuePhiScalarization {
 	/** `rewriteBodies` per function (`IrValueObjectRows`): a function with a value phi is rewritten. */
 	public static function pass(program:IrProgram, scratch:IrPassScratch,
 			?stageMemos:compiler.ir.reuse.IrStageMemos):IrValueObjectRows {
-		var objects:Map<String, IrObject> = [for (object in program.objects) object.name => object];
+		var objects = IrProgramIndex.of(program).objectsByName();
 		var table = IrObjectTable.of(objects),
 			layouts = new IrInlineValueLayout(table),
 			packets = [

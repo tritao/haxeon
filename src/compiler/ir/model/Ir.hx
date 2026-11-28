@@ -456,12 +456,10 @@ class IrProgram {
 	public var stubbedFunctions:Map<String, Bool> = [];
 
 	/**
-	 * Lookups the passes share over this program (`IrProgramIndex.of`, `IrMethodResolution.of`), each rebuilt when the declaration
-	 * arrays it was made from change. They are the program's own, so they go with it, and a copy starts without them.
+	 * Lookups the passes share over this program (`IrProgramIndex.of`, and `IrMethodResolution.of` on it), each made again when the
+	 * declaration arrays it was made from change. They are the program's own, so they go with it, and a copy starts without them.
 	 */
 	public var index:Null<compiler.ir.model.IrProgramIndex> = null;
-
-	public var methodResolution:Null<compiler.ir.analysis.IrMethodResolution> = null;
 
 	/** The fields of the final program never null once constructed (`IrNonNullFields.of`). */
 	public var nonNullFields:Null<compiler.ir.analysis.IrNonNullFields> = null;

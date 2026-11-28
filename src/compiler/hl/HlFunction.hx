@@ -68,6 +68,12 @@ class HlFunction {
 		this.debugAssignments = debugAssignments == null ? [] : debugAssignments;
 	}
 
+	/**
+	 * Whether a validation that keeps its marks (`HlValidator.validate` with marks) checked this function: a function never changes,
+	 * so a later module that holds it is not checked for it again.
+	 */
+	public var validated = false;
+
 	var distinctAnchors:Null<Array<Int>> = null;
 
 	/**

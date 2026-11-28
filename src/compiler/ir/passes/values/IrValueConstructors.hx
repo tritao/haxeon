@@ -6,6 +6,7 @@ import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -74,7 +75,7 @@ class IrValueConstructors extends IrFunctionPass {
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		var builder = scratch.bodyBuilder;
-		var objects:Map<String, IrObject> = [for (object in program.objects) object.name => object];
+		var objects = IrProgramIndex.of(program).objectsByName();
 		// Callees are frozen, or copies: the functions they were made from are edited in place below.
 		var constructors:Map<String, IrBody> = [],
 			straight:Map<String, IrBody> = [],

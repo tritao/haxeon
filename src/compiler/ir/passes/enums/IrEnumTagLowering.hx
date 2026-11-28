@@ -7,6 +7,7 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrOperands;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIds;
@@ -72,7 +73,7 @@ class IrEnumTagLowering {
 			if (!existing.exists(box) || !existing.exists(unbox))
 				for (helper in IrEnumTagStorage.adapters(declaration, box, unbox))
 					if (!existing.exists(helper.name)) {
-						existing.set(helper.name, helper);
+						existing.add(helper);
 						program.functions.push(helper);
 					}
 		}
@@ -647,10 +648,10 @@ class IrTagEscapeSignatures {
 	/** The argument types of a function by name, when given: in place of the functions' own (`IrEnumTagLoweringPass`). */
 	final argumentsOf:Null<String->Null<Array<IrType>>>;
 
+	/** The argument types of the functions asked about. */
 	final signatures:Map<String, Array<IrType>> = [];
-	final objects:Map<String, IrObject>;
-	final globals:Map<String, IrType>;
-	final contracts:Map<String, IrInterface>;
+
+	final declarations:IrProgramIndex;
 	final fieldTypes:Map<String, Map<String, Null<IrType>>> = [];
 	final interfaceMethods:Map<String, Map<String, Null<Array<IrType>>>> = [];
 	final objectMethods:Map<String, Map<String, Null<Array<IrType>>>> = [];
@@ -659,17 +660,17 @@ class IrTagEscapeSignatures {
 	public function new(program:IrProgram, functions:IrFunctionIndex, ?argumentsOf:String->Null<Array<IrType>>) {
 		this.functions = functions;
 		this.argumentsOf = argumentsOf;
-		objects = [for (object in program.objects) object.name => object];
-		globals = [for (field in program.staticFields) field.name => field.type];
-		contracts = [for (entry in program.interfaces) entry.name => entry];
-		for (native in program.natives)
-			signatures.set(native.name, native.arguments);
-		for (native in program.cNatives)
-			signatures.set(native.name, native.arguments);
+		declarations = IrProgramIndex.of(program);
 	}
 
 	/** The argument types of the function or native `name`, or null when there is none. */
 	public function signature(name:String):Null<Array<IrType>> {
+		var cNative = declarations.cNative(name);
+		if (cNative != null)
+			return cNative.arguments;
+		var native = declarations.native(name);
+		if (native != null)
+			return native.arguments;
 		if (signatures.exists(name))
 			return signatures.get(name);
 		var resolve = argumentsOf;
@@ -687,14 +688,16 @@ class IrTagEscapeSignatures {
 		return arguments;
 	}
 
-	public function global(name:String):Null<IrType>
-		return globals.get(name);
+	public function global(name:String):Null<IrType> {
+		var field = declarations.staticField(name);
+		return field == null ? null : field.type;
+	}
 
 	function fieldIndex(name:String):Null<Map<String, Null<IrType>>> {
 		var known = fieldTypes.get(name);
 		if (known != null)
 			return known;
-		var object = objects.get(name);
+		var object = declarations.object(name);
 		if (object == null)
 			return null;
 		var index:Map<String, Null<IrType>> = [for (field in object.fields) field.name => field.type];
@@ -714,7 +717,7 @@ class IrTagEscapeSignatures {
 			return null;
 		if (cache.exists(field))
 			return cache.get(field);
-		var object = objects.get(name),
+		var object = declarations.object(name),
 			owner = object == null ? null : object.base;
 		while (owner != null) {
 			var inherited = fieldIndex(owner);
@@ -723,7 +726,7 @@ class IrTagEscapeSignatures {
 				cache.set(field, type);
 				return type;
 			}
-			var parent = objects.get(owner);
+			var parent = declarations.object(owner);
 			owner = parent == null ? null : parent.base;
 		}
 		cache.set(field, null);
@@ -731,7 +734,7 @@ class IrTagEscapeSignatures {
 	}
 
 	function interfaceArguments(name:String, method:String):Null<Array<IrType>> {
-		var declaration = contracts.get(name);
+		var declaration = declarations.interfaceOf(name);
 		if (declaration == null)
 			return null;
 		var cache = interfaceMethods.get(name);
@@ -756,7 +759,7 @@ class IrTagEscapeSignatures {
 		var known = methodNames.get(name);
 		if (known != null)
 			return known;
-		var object = objects.get(name);
+		var object = declarations.object(name);
 		if (object == null)
 			return null;
 		var index = [for (entry in object.methods) entry.name => entry.functionName.name];
@@ -790,7 +793,7 @@ class IrTagEscapeSignatures {
 					result = arguments.slice(1);
 				break;
 			}
-			var object = objects.get(owner);
+			var object = declarations.object(owner);
 			owner = object == null ? null : object.base;
 		}
 		cache.set(method, result);
