@@ -265,7 +265,7 @@ class Monomorphs {
 				if (a1.length == a2.length) {
 					for (index in 0...a1.length)
 						unifyWithin(a2[index], a1[index], meeting);
-					unifyWithin(r1, r2, meeting);
+					unifyResults(r1, r2, meeting);
 				}
 			case [TInstance(k1, n1, a1), TInstance(k2, n2, a2)] if (k1 == k2 && (n1:String) == (n2:String)
 				&& a1.length == a2.length):
@@ -297,6 +297,18 @@ class Monomorphs {
 			case TMonomorph(cell):
 				cell.bound = value;
 			default:
+		}
+
+	/**
+	 * Two function results meet as `unify` meets values, except that a result declared `Void` fills a variable: a callback
+	 * written `function():Void` fixes the `T` of `Void->T` as one whose body is statements does (`ClosureTyper`).
+	 */
+	static function unifyResults(actual:CompilerType, expected:CompilerType, meeting:Array<Array<AnonymousField>>):Void
+		switch [follow(actual), follow(expected)] {
+			case [TVoid, TMonomorph(cell)], [TMonomorph(cell), TVoid]:
+				cell.bound = TVoid;
+			default:
+				unifyWithin(actual, expected, meeting);
 		}
 
 	static function fill(cell:MonomorphCell, type:CompilerType):Void {

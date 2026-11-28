@@ -4429,11 +4429,10 @@ class FrameworkSmoke {
 		var failed = false;
 		try ReactiveRuntime.withTracking(otherCapture, () -> other.update(4)) catch (_:Dynamic) failed = true;
 		var fresh:Signal<Int> = null, freshSignalRejected = false, freshStateRejected = false;
-		var createFresh:Void->Void = () -> {
+		ReactiveRuntime.withTracking(openCapture, function():Void {
 			fresh = new Signal<Int>(1);
 			try fresh.update(2) catch (_:Dynamic) freshSignalRejected = true;
-		};
-		ReactiveRuntime.withTracking(openCapture, createFresh);
+		});
 		var freshState:State<Int> = context.state(context.id("fresh"), 0);
 		try ReactiveRuntime.withTracking(openCapture,
 			() -> freshState.update(1)) catch (_:Dynamic) freshStateRejected = true;
