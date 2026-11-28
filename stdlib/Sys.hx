@@ -127,29 +127,6 @@ internal function sysPrint(value:String):Void
 internal extern function sysPrint(value:String):Void;
 #end
 
-#if wasm
-internal function sysStdout():sys.io.FileOutput
-	return sys.io.FileOutput.host(false);
-
-internal function sysStderr():sys.io.FileOutput
-	return sys.io.FileOutput.host(true);
-#else
-@:hlNative("haxeon_runtime", "__sys_stdout")
-internal extern function sysStdoutHandle():hl.Abstract<"realtime_file_output">;
-
-@:hlNative("haxeon_runtime", "__sys_stderr")
-internal extern function sysStderrHandle():hl.Abstract<"realtime_file_output">;
-
-internal function sysStdout():sys.io.FileOutput
-	return new sys.io.FileOutput(sysStdoutHandle());
-
-internal function sysStderr():sys.io.FileOutput
-	return new sys.io.FileOutput(sysStderrHandle());
-
-@:hlNative("haxeon_runtime", "__sys_stdin")
-internal extern function sysStdinHandle():hl.Abstract<"realtime_file_input">;
-#end
-
 /** The process and its host: time, environment, files and directories, the console, and running commands. */
 class Sys {
 	/**
@@ -285,20 +262,26 @@ class Sys {
 	public static inline function println(value:Dynamic):Void
 		sysPrint(Std.string(value) + "\n");
 
-	/** The standard output, to write to as a stream. */
-	public static inline function stdout():sys.io.FileOutput
-		return sysStdout();
+	/** The standard output, to write to as a stream: `std.io.Standard.output()` as Haxe's API has it. */
+	public static function stdout():haxe.io.Output
+		return new sys.io.FileOutput(std.io.Standard.output(), null);
 
-	/** The standard error output, to write to as a stream. */
-	public static inline function stderr():sys.io.FileOutput
-		return sysStderr();
+	/** The standard error output, to write to as a stream: `std.io.Standard.error()` as Haxe's API has it. */
+	public static function stderr():haxe.io.Output
+		return new sys.io.FileOutput(std.io.Standard.error(), null);
 
-	/** The standard input, to read from as a stream. */
-	public static function stdin():sys.io.FileInput {
-		#if wasm
-		return new sys.io.FileInput();
-		#else
-		return new sys.io.FileInput(sysStdinHandle());
-		#end
+	/**
+	 * The standard input, to read from as a stream: `std.io.Standard.input()` as Haxe's API has it. It is one stream for the
+	 * whole program, since it holds what it has read ahead.
+	 */
+	public static function stdin():haxe.io.Input {
+		var stream = stdinStream;
+		if (stream == null) {
+			stream = new sys.io.FileInput(std.io.Standard.input(), null);
+			stdinStream = stream;
+		}
+		return stream;
 	}
+
+	static var stdinStream:Null<sys.io.FileInput>;
 }

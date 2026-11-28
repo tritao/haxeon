@@ -4,8 +4,8 @@ import std.bytes.Bytes;
 
 /**
  * A sink of bytes, written a part at a time: a file (`FileHandle.writer`), a child's input (`ChildInput`). `E` is what a
- * write fails with, the sink's own error (`FileError`, `ProcessError`). A subclass writes `writeRange`; `write` and
- * `writeText` are the same for every sink.
+ * write fails with, the sink's own error (`FileError`, `ProcessError`). A subclass writes `writeRange`, and a sink that
+ * holds bytes back overrides `flush`; `write` and `writeText` are the same for every sink.
  */
 abstract class Writer<E> {
 	/** Writes all `length` bytes of `buffer` from `offset`, a range `write` has checked is inside it and is not empty. */
@@ -21,4 +21,8 @@ abstract class Writer<E> {
 	/** Writes `text` as UTF-8. */
 	public function writeText(text:String):Result<Void, E>
 		return write(Bytes.ofString(text));
+
+	/** Hands on what the sink holds back, such as standard output's buffer; most sinks hold nothing, and answer `Ok`. */
+	public function flush():Result<Void, E>
+		return Ok();
 }

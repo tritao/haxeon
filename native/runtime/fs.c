@@ -390,6 +390,56 @@ HL_PRIM bool HL_NAME(__fs_stream_close)( realtime_fs_handle *handle ) {
 }
 DEFINE_PRIM(_BOOL,__fs_stream_close,_ABSTRACT(realtime_fs_handle));
 
+/*
+ * The process's standard streams (std.io.Standard). Output goes through C's stdout and stderr, which Sys.print, trace and
+ * native libraries write to as well, so everything arrives in the order it was written. Input is read from the descriptor
+ * as a pipe or terminal delivers it, where C's fread would wait for a full buffer.
+ */
+static bool realtime_fs_standard_failed( void ) {
+#ifdef HL_WIN
+	return realtime_fs_fail(_doserrno != 0 ? (DWORD)_doserrno : ERROR_WRITE_FAULT);
+#else
+	return realtime_fs_fail(errno);
+#endif
+}
+
+/* Reads up to `length` bytes of standard input into `buffer` at `offset`: how many, 0 at its end, -1 on failure. */
+HL_PRIM int HL_NAME(__fs_standard_read)( realtime_bytes *buffer, int offset, int length ) {
+	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("read outside the buffer");
+	if( length == 0 ) return 0;
+	realtime_fs_stream input;
+#ifdef HL_WIN
+	input.handle = GetStdHandle(STD_INPUT_HANDLE);
+#else
+	input.fd = 0;
+#endif
+	hl_blocking(true);
+	int read = realtime_fs_stream_read(&input,buffer->data + offset,length);
+	hl_blocking(false);
+	return read;
+}
+DEFINE_PRIM(_I32,__fs_standard_read,_ABSTRACT(realtime_bytes) _I32 _I32);
+
+/* Writes `length` bytes of `buffer` from `offset` to standard output (`stream` 1) or error (2), or answers false. */
+HL_PRIM bool HL_NAME(__fs_standard_write)( int stream, realtime_bytes *buffer, int offset, int length ) {
+	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("write outside the buffer");
+	if( length == 0 ) return realtime_fs_succeed();
+	hl_blocking(true);
+	size_t written = fwrite(buffer->data + offset,1,(size_t)length,stream == 2 ? stderr : stdout);
+	hl_blocking(false);
+	return written == (size_t)length ? realtime_fs_succeed() : realtime_fs_standard_failed();
+}
+DEFINE_PRIM(_BOOL,__fs_standard_write,_I32 _ABSTRACT(realtime_bytes) _I32 _I32);
+
+/* Hands what C holds for standard output (`stream` 1) or error (2) to the system. */
+HL_PRIM bool HL_NAME(__fs_standard_flush)( int stream ) {
+	hl_blocking(true);
+	bool flushed = fflush(stream == 2 ? stderr : stdout) == 0;
+	hl_blocking(false);
+	return flushed ? realtime_fs_succeed() : realtime_fs_standard_failed();
+}
+DEFINE_PRIM(_BOOL,__fs_standard_flush,_I32);
+
 /* Makes `path` the process's working directory. */
 HL_PRIM bool HL_NAME(__fs_set_working_directory)( vstring *path ) {
 	REALTIME_FS_PATH(native,path);

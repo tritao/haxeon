@@ -144,16 +144,66 @@ internal class MemoryFileSystem {
 		if (entry == null)
 			return null;
 		var time = entry.modified;
-		var size = entry.content == null ? 0 : entry.content.length;
+		var size = entry.length;
 		var mode = entry.content == null ? 0x41ED : 0x81A4;
 		return [0, 0, time, time, time, size, 0, 0, 1, 0, mode];
 	}
 
 	public static function getBytes(path:String):Bytes {
-		var content = fileAt(normalize(path));
-		if (content == null)
+		var entry = fileAt(normalize(path));
+		if (entry == null)
 			throw "Could not open source file";
-		return content.sub(0, content.length);
+		return entry.bytes();
+	}
+
+	/**
+	 * Copies up to `length` bytes of the file at `path` from `position` into `into` at `offset`, without copying the rest
+	 * of the file: how many, 0 at or past its end.
+	 */
+	public static function readAt(path:String, position:Int, into:Bytes, offset:Int, length:Int):Int {
+		var entry = fileAt(normalize(path));
+		if (entry == null)
+			throw "Could not open source file";
+		var count = position >= entry.length ? 0 : entry.length - position < length ? entry.length - position : length;
+		if (count > 0)
+			into.blit(offset, entry.held(), position, count);
+		return count;
+	}
+
+	/**
+	 * Writes `length` bytes of `source` from `offset` into the file at `path` from `position`, past its end too, where the
+	 * gap reads as zero bytes. The file keeps room to grow, so a run of small writes costs what they write.
+	 */
+	public static function writeAt(path:String, position:Int, source:Bytes, offset:Int, length:Int):Void {
+		var target = normalize(path), entry = fileAt(target);
+		if (entry == null)
+			throw "Could not open output file";
+		var end = position + length;
+		entry.reserve(end);
+		entry.held().blit(position, source, offset, length);
+		if (end > entry.length)
+			entry.length = end;
+		changed(target, entry);
+	}
+
+	/** How many bytes the file at `path` holds. */
+	public static function lengthOf(path:String):Int {
+		var entry = fileAt(normalize(path));
+		if (entry == null)
+			throw "Could not open source file";
+		return entry.length;
+	}
+
+	/** Makes the file at `path` `length` bytes long, cutting it or adding zero bytes at its end. */
+	public static function resize(path:String, length:Int):Void {
+		var target = normalize(path), entry = fileAt(target);
+		if (entry == null)
+			throw "Could not open output file";
+		entry.reserve(length);
+		if (length < entry.length)
+			entry.held().fill(length, entry.length - length, 0);
+		entry.length = length;
+		changed(target, entry);
 	}
 
 	public static function saveBytes(path:String, content:Bytes):Void {
@@ -170,14 +220,20 @@ internal class MemoryFileSystem {
 		return true;
 	}
 
+	static function changed(target:String, entry:MemoryEntry):Void {
+		entry.modified = ++clock;
+		if (observer != null)
+			observer.fileWritten(target, entry.bytes());
+	}
+
 	static function isDirectoryAt(target:String):Bool {
 		var entry = entries.get(target);
 		return entry != null && entry.content == null;
 	}
 
-	static function fileAt(target:String):Null<Bytes> {
+	static function fileAt(target:String):Null<MemoryEntry> {
 		var entry = entries.get(target);
-		return entry == null ? null : entry.content;
+		return entry == null || entry.content == null ? null : entry;
 	}
 
 	static function hasChildren(directory:String):Bool {
@@ -205,14 +261,44 @@ internal interface MemoryFileSystemObserver {
 	function renamed(path:String, newPath:String):Void;
 }
 
-/** A file's bytes, or null content for a directory, with its last modification stamp. */
+/**
+ * A file's bytes, the first `length` of `content`, which has room to grow; or null content for a directory. With its last
+ * modification stamp.
+ */
 private class MemoryEntry {
-	public final content:Null<Bytes>;
-	public final modified:Int;
+	public var content:Null<Bytes>;
+	public var length:Int;
+	public var modified:Int;
 
 	public function new(content:Null<Bytes>, modified:Int) {
 		this.content = content;
+		this.length = content == null ? 0 : content.length;
 		this.modified = modified;
+	}
+
+	/** The file's bytes, a copy. */
+	public function bytes():Bytes
+		return held().sub(0, length);
+
+	/** The bytes the file holds, room to grow included. */
+	public function held():Bytes {
+		var bytes = content;
+		if (bytes == null)
+			throw "A directory has no bytes";
+		return bytes;
+	}
+
+	/** Room for `size` bytes, growing by doubling; what is past `length` stays zero. */
+	public function reserve(size:Int):Void {
+		var bytes = held();
+		if (size <= bytes.length)
+			return;
+		var capacity = bytes.length < 64 ? 64 : bytes.length;
+		while (capacity < size)
+			capacity *= 2;
+		var grown = Bytes.alloc(capacity);
+		grown.blit(0, bytes, 0, length);
+		content = grown;
 	}
 }
 #end

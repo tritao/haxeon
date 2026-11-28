@@ -96,11 +96,9 @@ class FileHandle implements Disposable {
 		var count = length < 0 ? buffer.length - offset : length;
 		checkRange(buffer, offset, count);
 		#if wasm
-		var content = Memory.getBytes(live());
-		var available = Std.int(Math.max(0, Math.min(count, content.length - at)));
-		buffer.blit(offset, content, at, available);
-		at += available;
-		return Ok(available);
+		var read = Memory.readAt(live(), at, buffer, offset, count);
+		at += read;
+		return Ok(read);
 		#else
 		var read = streamRead(live(), buffer, offset, count);
 		return read < 0 ? Err(FileNatives.lastError()) : Ok(read);
@@ -115,12 +113,8 @@ class FileHandle implements Disposable {
 		var full = live();
 		if (mode == Read)
 			return Err(PermissionDenied);
-		var content = Memory.getBytes(full);
-		var start = mode == Append ? content.length : at;
-		var grown = Bytes.alloc(Std.int(Math.max(content.length, start + count)));
-		grown.blit(0, content, 0, content.length);
-		grown.blit(start, buffer, offset, count);
-		Memory.saveBytes(full, grown);
+		var start = mode == Append ? Memory.lengthOf(full) : at;
+		Memory.writeAt(full, start, buffer, offset, count);
 		at = start + count;
 		return Ok();
 		#else
@@ -146,7 +140,7 @@ class FileHandle implements Disposable {
 		var base = switch from {
 			case Start: 0;
 			case Current: at;
-			case End: Memory.getBytes(live()).length;
+			case End: Memory.lengthOf(live());
 		};
 		var target = Int64.add(Int64.ofInt(base), offset);
 		if (target < 0 || target > Int64.ofInt(0x7fffffff))
@@ -166,7 +160,7 @@ class FileHandle implements Disposable {
 	/** How long the file is, in bytes. */
 	public function size():Result<Int64, FileError> {
 		#if wasm
-		return Ok(Int64.ofInt(Memory.getBytes(live()).length));
+		return Ok(Int64.ofInt(Memory.lengthOf(live())));
 		#else
 		return streamSize(live(), scratch) ? Ok(scratch.getInt64(0)) : Err(FileNatives.lastError());
 		#end
@@ -180,9 +174,7 @@ class FileHandle implements Disposable {
 			return Err(PermissionDenied);
 		if (length < 0 || length > Int64.ofInt(0x7fffffff))
 			return Err(Io(22, "the length is outside what a file can hold here"));
-		var content = Memory.getBytes(full), resized = Bytes.alloc(length.low);
-		resized.blit(0, content, 0, Std.int(Math.min(content.length, length.low)));
-		Memory.saveBytes(full, resized);
+		Memory.resize(full, length.low);
 		return Ok();
 		#else
 		scratch.setInt64(0, length);

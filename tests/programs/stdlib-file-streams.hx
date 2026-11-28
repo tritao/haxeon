@@ -70,5 +70,20 @@ function main():Int {
 		File.update("out/stdlib-file-streams-missing.txt");
 		return 13;
 	} catch (_:Dynamic) {}
+	// A read reads ahead; the position, seeking from it, and a line longer than what it reads ahead all hold.
+	var long = StringTools.rpad("", "x", 40000);
+	File.saveContent(path, "ab" + long + "\ntail");
+	var ahead = File.read(path);
+	if (ahead.readByte() != "a".code || ahead.tell() != 1)
+		return 14;
+	ahead.seek(1, SeekCur);
+	if (ahead.tell() != 2 || ahead.readLine() != long || ahead.tell() != 40003 || ahead.eof())
+		return 15;
+	if (ahead.readLine() != "tail" || !ahead.eof())
+		return 16;
+	ahead.seek(-2, SeekCur);
+	if (ahead.eof() || ahead.readString(2) != "il")
+		return 17;
+	ahead.close();
 	return 42;
 }

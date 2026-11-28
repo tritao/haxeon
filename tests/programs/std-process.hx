@@ -36,6 +36,34 @@ function child(mode:String, rest:Array<String>):Int {
 			var input = Sys.stdin().readAll();
 			Sys.print("[" + input.toString() + "]");
 			return 0;
+		case "order":
+			// Sys.print, Sys.stdout() and std.io.Standard write one stream, in the order written; a character split across
+			// writes arrives whole.
+			var output = std.io.Standard.output(), e = Bytes.ofString("é");
+			Sys.print("a");
+			output.writeText("b").unwrap();
+			Sys.stdout().writeString("c");
+			output.write(e, 0, 1).unwrap();
+			output.write(e, 1, 1).unwrap();
+			Sys.print("d");
+			std.io.Standard.error().writeText("e").unwrap();
+			Sys.stderr().writeString("f");
+			output.flush().unwrap();
+			return 0;
+		case "lines":
+			// Lines read through the input's buffer, one longer than it, and a last line without its newline.
+			var input = Sys.stdin(), lengths = [];
+			if (Sys.stdin() != input)
+				return 98;
+			try {
+				while (true)
+					lengths.push(input.readLine().length);
+			} catch (_:haxe.io.Eof) {}
+			Sys.print(lengths.join(","));
+			return 0;
+		case "reader":
+			Sys.print("[" + std.io.Standard.input().readText().unwrap() + "]");
+			return 0;
 		case "env":
 			var value = Environment.variable(rest[0]);
 			Sys.print(value == null ? "<unset>" : value);
@@ -88,6 +116,27 @@ function input():Int {
 	if (stdout.readText().unwrap() != "[line one;two]" || !child.wait().unwrap().succeeded())
 		return 11;
 	child.close();
+	var lines = self("lines").stdin(Pipe).stdout(Pipe).spawn().unwrap(), linesIn = lines.stdin, linesOut = lines.stdout;
+	if (linesIn == null || linesOut == null)
+		return 13;
+	linesIn.writeText("short\r\n" + StringTools.rpad("", "x", 20000) + "\n\nend").unwrap();
+	linesIn.close();
+	if (linesOut.readText().unwrap() != "5,20000,0,3" || !lines.wait().unwrap().succeeded())
+		return 14;
+	lines.close();
+	var order = self("order").output().unwrap();
+	if (order.stdoutText() != "abcéd" || order.stderrText() != "ef")
+		return 15;
+	var reader = self("reader").stdin(Pipe).stdout(Pipe).spawn().unwrap(),
+		readerIn = reader.stdin,
+		readerOut = reader.stdout;
+	if (readerIn == null || readerOut == null)
+		return 16;
+	readerIn.writeText("whole").unwrap();
+	readerIn.close();
+	if (readerOut.readText().unwrap() != "[whole]" || !reader.wait().unwrap().succeeded())
+		return 17;
+	reader.close();
 	// Output()'s input is empty unless set otherwise.
 	if (self("echo-input").output().unwrap().stdoutText() != "[]")
 		return 12;

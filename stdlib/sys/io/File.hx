@@ -23,16 +23,10 @@
 package sys.io;
 
 import haxe.io.Bytes;
+import std.fs.FileHandle;
 import std.fs.FileNatives;
 import std.fs.FileNatives.WriteMode;
-
-#if !wasm
-@:hlNative("haxeon_runtime", "__file_input_open")
-internal extern function fileInputOpen(path:String, binary:Bool):hl.Abstract<"realtime_file_input">;
-
-@:hlNative("haxeon_runtime", "__file_output_open")
-internal extern function fileOutputOpen(path:String, mode:Int, binary:Bool):hl.Abstract<"realtime_file_output">;
-#end
+import std.fs.OpenMode;
 
 /**
  * Files read and written whole, or opened as streams (`read`, `write`, `append`, `update`), as Haxe's API has them,
@@ -62,7 +56,7 @@ class File {
 
 	/** Adds `content`, in UTF-8, at the end of the file `path`, creating it when missing. */
 	public static function appendContent(path:String, content:String):Void
-		if (!FileNatives.write(null, path, Bytes.ofString(content == null ? "" : content), Append))
+		if (!FileNatives.write(null, path, Bytes.ofString(content == null ? "" : content), WriteMode.Append))
 			throw failed("append to", path);
 
 	/** Writes `bytes` as the file `path`, replacing what it held. */
@@ -70,53 +64,40 @@ class File {
 		if (!FileNatives.write(null, path, bytes, Replace)) throw failed("write", path);
 
 	/**
-	 * Opens `path` to read it as a stream; throws when it cannot be opened. `binary` matters only on Windows, where text
-	 * mode converts line ends.
+	 * Opens `path` to read it as a stream; throws when it cannot be opened. Files are read as their bytes on every
+	 * system: `binary` is Haxe's, and Windows' text mode, which converts line ends, is not offered.
 	 */
 	public static function read(path:String, binary:Bool = true):FileInput {
-		#if wasm
-		return new FileInput(getBytes(path));
-		#else
-		return new FileInput(fileInputOpen(path, binary));
-		#end
+		var file = open(path, OpenMode.Read, "open");
+		return new FileInput(file.reader(), file);
 	}
 
 	/** Creates or truncates `path` and opens it to write. */
-	public static function write(path:String, binary:Bool = true):FileOutput {
-		#if wasm
-		saveBytes(path, Bytes.alloc(0));
-		return new FileOutput(path, Bytes.alloc(0), 0, false);
-		#else
-		return new FileOutput(fileOutputOpen(path, 0, binary));
-		#end
-	}
+	public static function write(path:String, binary:Bool = true):FileOutput
+		return output(path, OpenMode.Write);
 
 	/** Opens `path` to write at its end, creating it when missing. */
-	public static function append(path:String, binary:Bool = true):FileOutput {
-		#if wasm
-		var existing = FileNatives.read(null, path);
-		if (existing == null) {
-			existing = Bytes.alloc(0);
-			saveBytes(path, existing);
-		}
-		return new FileOutput(path, existing, existing.length, true);
-		#else
-		return new FileOutput(fileOutputOpen(path, 1, binary));
-		#end
-	}
+	public static function append(path:String, binary:Bool = true):FileOutput
+		return output(path, OpenMode.Append);
 
 	/** Opens the existing file at `path` to write over it from its start, keeping what is not overwritten, as Haxe's. */
-	public static function update(path:String, binary:Bool = true):FileOutput {
-		#if wasm
-		return new FileOutput(path, getBytes(path), 0, false);
-		#else
-		return new FileOutput(fileOutputOpen(path, 2, binary));
-		#end
-	}
+	public static function update(path:String, binary:Bool = true):FileOutput
+		return output(path, OpenMode.ReadWrite);
 
 	/** Copies the file at `srcPath` to `dstPath`, as Haxe's `File.copy`. */
 	public static function copy(srcPath:String, dstPath:String):Void
 		saveBytes(dstPath, getBytes(srcPath));
+
+	static function output(path:String, mode:OpenMode):FileOutput {
+		var file = open(path, mode, "open");
+		return new FileOutput(file.writer(), file);
+	}
+
+	static function open(path:String, mode:OpenMode, operation:String):FileHandle
+		return switch FileHandle.open(path, mode) {
+			case Ok(file): file;
+			case Err(error): throw 'Could not $operation "$path": ${error.describe()}';
+		}
 
 	/** What a failed operation throws: `Could not read "a.txt": not found`. */
 	static function failed(operation:String, path:String):String
