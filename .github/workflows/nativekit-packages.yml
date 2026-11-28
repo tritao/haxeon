@@ -67,6 +67,9 @@ jobs:
           -DCMAKE_BUILD_TYPE=Debug -DNK_BUILD_SHARED=ON
           -DNK_BUILD_TESTS=OFF -DNK_BUILD_EXAMPLES=OFF
       - name: Run managed UI framework coverage
+        # Every retained layout solve is also laid out from scratch and compared (ADR 0009).
+        env:
+          HAXEON_UI_VERIFY_LAYOUT: '1'
         run: ./packages/ui/tools/test-haxeon-framework.sh
       - name: Test project shader generation
         run: ./packages/gpu/tools/test-shader-build.sh
