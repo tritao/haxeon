@@ -33,6 +33,19 @@ class Credentials {
 			() -> (loaded.secret:Null<Bytes>));
 	}
 
+	/**
+	 * `get`, but the OS never shows the user a prompt: an item it would ask for (on macOS, a keychain item whose access
+	 * list does not name this program, or a locked keychain) is a `PermissionDenied` error instead. Unsupported (an
+	 * error) on Linux, whose Secret Service cannot be told not to ask.
+	 */
+	public static function getWithoutAsking(service:String, account:String):Result<Null<Bytes>, NativeKitError> {
+		var loaded = NativeKitCredentials.nk_credentials_get_without_ui(service, account);
+		if (loaded.status == NativeResult.ErrorNotFound)
+			return Ok(null);
+		return NativeKitStatus.made(loaded.status, "credentials.getWithoutAsking", NativeKitCredentials.nk_credentials_last_error(),
+			() -> (loaded.secret:Null<Bytes>));
+	}
+
 	/** Deletes the secret for `service` and `account`; `NotFound` when there is none. */
 	public static function delete(service:String, account:String):Result<Void, NativeKitError>
 		return NativeKitStatus.result(NativeKitCredentials.nk_credentials_delete(service, account),
