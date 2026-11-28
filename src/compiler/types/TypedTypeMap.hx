@@ -279,7 +279,6 @@ class TypedTypeMap {
 			{
 				type: map(element.type),
 				value: optional(element.value),
-				equalityFunction: element.equalityFunction,
 				subjectBinding: element.subjectBinding,
 				isCatchAll: element.isCatchAll,
 				constructorIndex: element.constructorIndex,

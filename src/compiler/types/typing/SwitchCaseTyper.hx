@@ -135,8 +135,8 @@ class SwitchCaseTyper {
 			scope:Scope):TypedExpression {
 		var type = constantType == null
 			|| compiler.syntax.AstPredicates.isNullExpression(value) ? subjectType : constantType;
-		return bodyTyper.coerce(bodyTyper.typePatternValue(value, scope, type), type, "switch case",
-			DiagnosticCode.PATTERN_OR_DEFER);
+		return bodyTyper.requireCaseConstant(bodyTyper.coerce(bodyTyper.typePatternValue(value, scope, type), type,
+			"switch case", DiagnosticCode.PATTERN_OR_DEFER));
 	}
 
 	/**
@@ -185,7 +185,6 @@ class SwitchCaseTyper {
 				{
 					type: element.type,
 					value: element.value,
-					equalityFunction: element.equalityFunction,
 					subjectBinding: local(element.subjectBinding),
 					isCatchAll: element.isCatchAll,
 					constructorIndex: element.constructorIndex,

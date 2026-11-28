@@ -25,14 +25,14 @@ class ObservableSwitchEditor implements Observable {
 	}
 	public function branchCase():Int {
 		return switch 2 {
-			case this.selectionStart: 42;
+			case value if (value == this.selectionStart): 42;
 			case _: 0;
 		};
 	}
 	public function statement():Int {
 		var result = 0;
 		switch gesture.granularity {
-			case this.selectionStart: result = 40;
+			case value if (value == this.selectionStart): result = 40;
 			case _: result = 1;
 		}
 		return result;

@@ -74,7 +74,7 @@ function main():Int {
 	if (!(choiceA == choiceB) || !Equality.equals(choiceA, choiceB)) return 26;
 	if (choiceA == new EqualityArrayWrappedChoice(Item(4))) return 27;
 	var matched = switch structsA {
-		case [new EqualityArrayValue(7)]:
+		case [value] if (value == new EqualityArrayValue(7)):
 			true;
 		default:
 			false;

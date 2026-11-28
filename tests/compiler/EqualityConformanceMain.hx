@@ -15,8 +15,6 @@ class EqualityConformanceMain {
 			"Hashable");
 		rejected('struct S { public final value:Int; public function new(value:Int) this.value = value; } function main():Int return new S(1) == new S(1) ? 1 : 0;',
 			"Equatable");
-		rejected('struct S { public final value:Int; public function new(value:Int) this.value = value; } function main():Int { var a:Array<S> = [new S(1)]; return switch a { case [new S(1)]: 42; default: 0; }; }',
-			"Equatable");
 		rejected('function main():Int { var map:Map<Array<Int>, Int> = []; return 0; }', "Hashable");
 		rejected('class Ref { public function new() {} } abstract Wrapped(Ref) { public inline function new(value:Ref) this = value; } function main():Int return haxeon.Equality.equals(new Wrapped(new Ref()), new Wrapped(new Ref())) ? 42 : 0;',
 			"Equatable");

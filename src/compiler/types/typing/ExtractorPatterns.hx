@@ -41,6 +41,13 @@ typedef ExtractorStep = {
 	final span:SourceSpan;
 }
 
+/** Where a part of a case pattern stands: the pattern itself, a constructor's argument or an array's element. */
+enum PatternParent {
+	Root;
+	Payload;
+	ArrayElement;
+}
+
 /**
  * Haxe's extractor patterns, `case expression => pattern:`, as the nested switches Haxe's matcher makes of them.
  *
@@ -65,30 +72,33 @@ class ExtractorPatterns {
 	/** Whether a case of the switch has an extractor, as the whole case or in its pattern. */
 	public static function present(values:Array<AstExpression>):Bool {
 		for (value in values)
-			if (contains(nestedStructures(value, true)))
+			if (contains(nestedPatterns(value, Root)))
 				return true;
 		return false;
 	}
 
 	/**
-	 * `pattern` with each structure pattern below a constructor or an array (`case Some({name: n}):`, `case [{x: 0}]:`) as the
-	 * extractor of the part it stands for, `_ => {name: n}`: the part is matched by a switch of its own, where the structure is the
-	 * whole pattern (`StructurePatterns`). A structure at the root, or in a structure's field, is the structure switch's.
+	 * `pattern` with each part a switch of its own matches as the extractor of that part, `_ => part`: a structure pattern below
+	 * a constructor or an array (`case Some({name: n}):`, `case [{x: 0}]:`), and an array pattern in an array (`case [[1, x]]:`,
+	 * an element of a tuple). That switch has the part as its whole subject, where a structure is a structure switch
+	 * (`StructurePatterns`) and an array an array switch. A structure at the root or in a structure's field is the structure
+	 * switch's, and an array below a constructor its payload's.
 	 */
-	static function nestedStructures(pattern:AstExpression, root:Bool):AstExpression
+	static function nestedPatterns(pattern:AstExpression, parent:PatternParent):AstExpression
 		return switch pattern {
-			case ObjectLiteral(_, span) if (!root):
+			case ObjectLiteral(_, span) if (parent != Root):
 				Extractor(Variable("_", span), pattern, span);
-			case Capture(name, structure = ObjectLiteral(_, span), captureSpan) if (!root):
-				Capture(name, Extractor(Variable("_", span), structure, span), captureSpan);
-			case Call(name, arguments, span):
-				Call(name, [for (argument in arguments) nestedStructures(argument, false)], span);
-			case MethodCall(object, name, arguments, span):
-				MethodCall(object, name, [for (argument in arguments) nestedStructures(argument, false)], span);
-			case ArrayLiteral(values, span):
-				ArrayLiteral([for (value in values) nestedStructures(value, false)], span);
+			case ArrayLiteral(_, span) if (parent == ArrayElement):
+				Extractor(Variable("_", span), nestedPatterns(pattern, Root), span);
+			// A captured part becomes a named extractor, `name = _ => part`, which binds the part to the name.
 			case Capture(name, inner, span):
-				Capture(name, nestedStructures(inner, root), span);
+				Capture(name, nestedPatterns(inner, parent), span);
+			case Call(name, arguments, span):
+				Call(name, [for (argument in arguments) nestedPatterns(argument, Payload)], span);
+			case MethodCall(object, name, arguments, span):
+				MethodCall(object, name, [for (argument in arguments) nestedPatterns(argument, Payload)], span);
+			case ArrayLiteral(values, span):
+				ArrayLiteral([for (value in values) nestedPatterns(value, ArrayElement)], span);
 			default: pattern;
 		};
 
@@ -201,7 +211,7 @@ class ExtractorPatterns {
 
 	/** The first run of cases that share an extractor, whole or nested, in a switch over `subject`. */
 	static function plan(subject:AstExpression, values:Array<AstExpression>, span:SourceSpan):ExtractorStep {
-		values = [for (value in values) nestedStructures(value, true)];
+		values = [for (value in values) nestedPatterns(value, Root)];
 		rejectTupleExtractors(subject, values);
 		var held = hold(subject, span), first = -1;
 		for (index in 0...values.length)

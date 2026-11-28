@@ -1162,7 +1162,6 @@ class BodyTyper implements BodyTyping {
 				isCatchAll = isWildcard || capture == null && subjectBinding != null,
 				enumPattern = isCatchAll ? null : typeEnumPattern(elementPattern, elementType, scope),
 				typedValue:Null<TypedExpression> = null,
-				equalityFunction:Null<String> = null,
 				constructorIndex = -1,
 				bindings:Array<TypedSwitchBinding> = [],
 				predicates:Array<TypedSwitchPredicate> = [];
@@ -1172,35 +1171,16 @@ class BodyTyper implements BodyTyping {
 				bindings = enumPattern.bindings;
 				predicates = enumPattern.predicates;
 			} else if (!isCatchAll) {
-				typedValue = coerce(typePatternValue(elementPattern, scope, elementType), elementType,
-					"array switch pattern", DiagnosticCode.PATTERN_OR_DEFER);
+				typedValue = requireCaseConstant(coerce(typePatternValue(elementPattern, scope, elementType),
+					elementType,
+					"array switch pattern", DiagnosticCode.PATTERN_OR_DEFER));
 				var literal = enumLiteral(typedValue);
 				if (literal != null)
 					constructorIndex = literal.index;
-				if (literal == null && !AstPredicates.isNullExpression(elementPattern)) {
-					var valueType = switch elementType {
-						case TNullable(inner): inner;
-						default: elementType;
-					};
-					var needsConformance = session.relations.isStruct(valueType) || (switch valueType {
-						case TArray(_) | TAnonymous(_, _): true;
-						default: false;
-					});
-					if (needsConformance && !DeclaredConformance.supportsEquality(session, elementType))
-						fail(DiagnosticCode.CONFORMANCE,
-							'Type "${compiler.semantic.SemanticSignature.display(elementType)}" does not conform to Equatable',
-							typedValue.span);
-					if (DeclaredConformance.usesEquality(session, elementType)) {
-						var keyed = ValueEqualityGenerator.request(session, elementType, session.currentContext.name,
-							typedValue.span);
-						equalityFunction = ValueEqualityGenerator.equalsName(keyed);
-					}
-				}
 			}
 			elements.push({
 				type: elementType,
 				value: typedValue,
-				equalityFunction: equalityFunction,
 				subjectBinding: subjectBinding,
 				isCatchAll: isCatchAll,
 				constructorIndex: constructorIndex,
@@ -1667,6 +1647,18 @@ class BodyTyper implements BodyTyping {
 	}
 
 	/**
+	 * A case value as Haxe allows one: a constant (an inline one folded), an enum constructor or `null`. Any other value is
+	 * compared in a guard, `case v if (v == value)`, which says the comparison is the case's.
+	 */
+	public function requireCaseConstant(value:TypedExpression):TypedExpression {
+		if (constantPatternKey(value) == null)
+			fail(DiagnosticCode.PATTERN_OR_DEFER,
+				'A case value is a constant, an enum constructor or null; compare any other value in a guard ("case v if (v == value)")',
+				value.span);
+		return value;
+	}
+
+	/**
 	 * The enum constructor a case pattern names, resolved as Haxe's matcher resolves it: a bare name is first looked up
 	 * among the constructors of the enum the subject holds, so it wins over a constructor of the same name in another
 	 * enum; otherwise the name resolves as in any expression, where a local or a static field shadows a constructor.
@@ -1772,11 +1764,8 @@ class BodyTyper implements BodyTyping {
 			case Variable(_, span) if (constantName != null): Variable(Std.string(constantName), span);
 			default: value;
 		};
-		var typed = coerce(typePatternValue(resolvedValue, new Scope(), type), type, "enum payload pattern",
-			DiagnosticCode.PATTERN_OR_DEFER);
-		if (constantPatternKey(typed) == null)
-			fail(DiagnosticCode.PATTERN_OR_DEFER, "Enum switch payload patterns must be constants, local names, or '_'",
-				typed.span);
+		var typed = requireCaseConstant(coerce(typePatternValue(resolvedValue, new Scope(), type), type,
+			"enum payload pattern", DiagnosticCode.PATTERN_OR_DEFER));
 		return {
 			value: typed,
 			arrayLength: -1,

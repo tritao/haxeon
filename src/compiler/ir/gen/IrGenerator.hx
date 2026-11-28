@@ -4057,11 +4057,6 @@ class IrGenerator {
 					else if (isStringPatternType(value.type)) builder.call("__string_equal",
 						[elementValue, expected],
 						Bool);
-					else if (elementPattern.equalityFunction != null) builder.call(elementPattern.equalityFunction, [
-						elementValue,
-						expected
-					],
-						Bool);
 					else builder.equal(elementValue, expected);
 					builder.branch(matches, successBlock, nextBlock);
 				}

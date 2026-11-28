@@ -467,6 +467,10 @@ in_background run_compile_failure extractor-nested-missing
 in_background run_case nested-structure-patterns 0
 in_background run_compile_failure nested-structure-pattern-missing
 in_background run_case nested-structure-qualified-constructor 0
+in_background run_case nested-array-patterns 0
+# A case value is a constant, an enum constructor or null in every position (BodyTyper.requireCaseConstant).
+in_background run_compile_failure case-value-expression
+in_background run_compile_failure case-value-object
 # A Dynamic value reads as a Bool in a condition and under `!`, `&&` and `||` (ConversionResolver.boolValue).
 in_background run_case dynamic-conditions 0
 # Indexing a Dynamic value reads and writes the array it holds (haxeon.DynamicOps.index, setIndex).

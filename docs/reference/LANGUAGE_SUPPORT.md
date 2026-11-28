@@ -84,6 +84,11 @@ The current subset includes:
   not match `null`, as one over a `Null<Enum>` need not: a null its arms leave throws "Null access" (Haxe 4.3.7 on
   HashLink leaves it unmatched and goes on past the switch). A value pattern matches a nullable enum abstract argument
   by name (`case Maybe(A):`), and naming every value there covers the constructor, as naming every constructor does.
+- A case value, at the top of a case, in an array or tuple element, in a structure field or in a constructor's payload,
+  is what Haxe allows: a constant (an inline constant folds to one: `Limits.MAX`, `-1`), an enum constructor or an enum
+  abstract's value, or `null`. Any other expression (`case 1 + 1:`, `case [origin]:` with `origin` a value) is `E1019`;
+  compare it in a guard, `case v if (v == origin):`. An array pattern in an array (`case [[1, x], _]:`) matches that
+  element as an array, binding its names, as Haxe's does.
 - A tuple switch (`switch [a, b]`) without a default covers every tuple when it is used as a value. As a statement it follows
   Haxe's matcher: the first element it decides on may leave values of an Int or String unmatched (such a tuple runs no case),
   but the values its cases name must each be covered in the later elements, and an enum or Bool element must be covered
@@ -96,7 +101,8 @@ The current subset includes:
   `case null:` matches a null subject before any field is read (the first case that matches null runs: `null`, `_` or a
   name). `E1021` names a missing case as a structure of the fields the cases read (`{shape: Square}`). A structure
   pattern below a constructor or in an array (`case Some({name: n}):`, `case [{x: 0}, _]:`) matches that part as the whole
-  subject of a switch of its own, as an extractor of it would (`_ => {name: n}`, below).
+  subject of a switch of its own, as an extractor of it would (`_ => {name: n}`, below); so does an array pattern in an
+  array.
 - A switch over any other value (a class instance, a structure, a function) whose cases are only `_`, names, captures of
   them, or `null`, as Haxe allows (`switch point { case null: ...; case p: ... }`).
 - Extractor patterns, `case expression => pattern:`, as Haxe matches them: `expression`, in which `_` is the value
