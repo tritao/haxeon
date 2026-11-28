@@ -1,5 +1,6 @@
 package compiler.ir.passes.nullability;
 
+import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
@@ -9,6 +10,7 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
+import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -30,7 +32,9 @@ import compiler.ir.model.IrFunction;
  *
  * The candidates, functions whose nullable scalar arguments every caller can pass split, are chosen over the whole program. The
  * rewrite of a function reads, for each function it calls, whether it is a candidate and with which arguments (`CANDIDATE`), and
- * asks for the require and equality helpers it calls. The candidates' specializations and the helpers are made in `finish`
+ * asks for the require and equality helpers it calls. A method call whose receiver's class and every subclass run one method
+ * (`RESOLVE`) calls it as a function does: a method with value defaults is reached through its dispatch entry, which takes
+ * them nullable (`DefaultArguments`), and an explicit argument there would otherwise be boxed. The candidates' specializations and the helpers are made in `finish`
  * (`IrFunctionStages.derived`), so a session reuses them too.
  */
 /** The candidates `IrNullableScalarFlow` chose, by name, and the helpers their analysis called for. */
@@ -59,6 +63,9 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	/** The fact of a function by name: 0 when it is not a candidate, else its arity and nullable scalar arguments. */
 	public static inline final CANDIDATE = 0;
 
+	/** The fact of a method call, keyed by its receiver's class and the method: the function every such receiver runs. */
+	public static inline final RESOLVE = 1;
+
 	// The helper kinds (`request`).
 	public static inline final REQUIRE = 0;
 	public static inline final EQUAL = 1;
@@ -80,6 +87,21 @@ class IrNullableScalarFlow extends IrFunctionPass {
 		this.scratch = scratch;
 		this.stageMemos = stageMemos;
 		this.checks = checks;
+	}
+
+	var methods:Null<IrMethodResolution> = null;
+	var objects:Null<Map<String, IrObject>> = null;
+
+	/** The function a call of `method` runs on every receiver of class `name`, or null when subclasses differ. */
+	function resolveMethod(name:String, method:String):Null<String> {
+		var table = objects;
+		if (table == null) objects = table = [for (object in program.objects) object.name => object];
+		var resolution = methods;
+		if (resolution == null) methods = resolution = IrMethodResolution.of(program);
+		var root = table.get(name);
+		if (root == null)
+			return null;
+		return root.isValue ? resolution.find(name, method) : resolution.uniqueImplementation(name, method);
 	}
 
 	/**
@@ -124,7 +146,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			kept = step.kept(known.database, program, functions, [], [], candidateRead);
 			memo = step;
 		}
-		var made = new IrBodyNullableScalars(scratch, candidates, helpers);
+		var made = new IrBodyNullableScalars(scratch, candidates, helpers, resolveMethod);
 		flow = made;
 		if (kept != null) {
 			var chosen = [for (name in kept.candidates) name => true];
@@ -169,7 +191,9 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			if (summaries[index] & MAY_BE_CANDIDATE != 0)
 				chosen.set(functions[index].name, functions[index]);
 		}
-		var analysis = new IrBodyNullableScalars(scratch, chosen, needs), builder = scratch.bodyBuilder, changed = true;
+		var analysis = new IrBodyNullableScalars(scratch, chosen, needs, resolveMethod),
+			builder = scratch.bodyBuilder,
+			changed = true;
 		while (changed) {
 			changed = false;
 			for (fn in [for (fn in chosen) fn])
@@ -192,6 +216,11 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	}
 
 	override public function fact(kind:Int, key:String):Int {
+		if (kind == RESOLVE) {
+			var known = stageMemos, split = key.indexOf("\u0001");
+			return known == null ? 0 : known.stageFacts.intern(resolveMethod(key.substr(0, split),
+				key.substr(split + 1)) ?? "");
+		}
 		var called = candidates.get(key);
 		if (called == null)
 			return 0;
@@ -323,6 +352,7 @@ class IrBodyNullableScalars {
 	final scratch:IrPassScratch;
 	final functions:Map<String, IrFunction>;
 	final checks:Map<String, IrType>;
+	final resolve:(String, String) -> Null<String>;
 
 	/** The reader of the rewrite being made, through which it reads the candidates and asks for helpers; null to only analyze. */
 	public var reader:Null<IrFactReader> = null;
@@ -339,10 +369,12 @@ class IrBodyNullableScalars {
 	var substitutions:Array<Int>;
 	var changed = false;
 
-	public function new(scratch:IrPassScratch, functions:Map<String, IrFunction>, checks:Map<String, IrType>) {
+	public function new(scratch:IrPassScratch, functions:Map<String, IrFunction>, checks:Map<String, IrType>,
+			resolve:(String, String) -> Null<String>) {
 		this.scratch = scratch;
 		this.functions = functions;
 		this.checks = checks;
+		this.resolve = resolve;
 		states = scratch.firstInts;
 		order = scratch.pendingIds;
 		parts = scratch.secondInts;
@@ -437,6 +469,25 @@ class IrBodyNullableScalars {
 		return called != null && called.arguments.length == body.operandCount(row) ? called : null;
 	}
 
+	/**
+	 * The candidate a method call row runs, when every receiver of its class runs the same function and the call passes
+	 * the receiver and as many arguments as that function takes, or null.
+	 */
+	function methodCandidate(body:IrBody, row:Int):Null<IrFunction> {
+		var receiver = switch body.valueType(body.operand(row, 0)) {
+			case Obj(name): name;
+			default: return null;
+		};
+		var method = body.symbol(row).name, current = reader;
+		if (current != null)
+			current.read(IrNullableScalarFlow.RESOLVE, receiver + "\u0001" + method);
+		var name = resolve(receiver, method);
+		if (name == null)
+			return null;
+		var called = candidate(name);
+		return called != null && called.arguments.length == body.operandCount(row) ? called : null;
+	}
+
 	/** The candidate `name`, read as a fact while a function is rewritten. */
 	function candidate(name:String):Null<IrFunction> {
 		var current = reader;
@@ -474,6 +525,16 @@ class IrBodyNullableScalars {
 					for (index in 0...count)
 						reject(body.operand(row, index));
 				}
+			case IrOpcode.MethodCall if (methodCandidate(body, row) != null):
+				var called = methodCandidate(body, row), eligible = called != null;
+				if (called != null)
+					for (index in 0...count)
+						if (IrNullableScalarFlow.inner(called.arguments[index].type) != null
+							&& !isCandidate(body.operand(row, index)))
+							eligible = false;
+				if (!eligible)
+					for (index in 0...count)
+						reject(body.operand(row, index));
 			case IrOpcode.Call if (candidate(body.symbol(row).name) != null):
 				var called = calledCandidate(body, row), eligible = called != null;
 				if (called != null)
@@ -594,6 +655,27 @@ class IrBodyNullableScalars {
 	function buildRow(body:IrBody, builder:IrBodyBuilder, row:Int, next:Int, boolType:Int):Int {
 		var where = body.provenance(row), out = body.output(row);
 		switch body.opcode(row) {
+			case IrOpcode.MethodCall if (methodCandidate(body, row) != null):
+				var called = methodCandidate(body, row);
+				if (called == null || !expands(body, row, called)) {
+					builder.copyRow(body, row);
+					return next;
+				}
+				// The method runs directly, so the receiver is checked as the method call would have checked it.
+				var checked = IrValueId.of(next++);
+				builder.defineValue(checked, "$nullable-receiver-check", body.typeId(Void));
+				builder.operandId(body.operand(row, 0));
+				builder.row(IrOpcode.Call, checked, IrReceiverCheck.symbol(), where);
+				for (index in 0...body.operandCount(row)) {
+					var argument = body.operand(row, index);
+					if (IrNullableScalarFlow.inner(called.arguments[index].type) != null) {
+						builder.operandId(present(argument));
+						builder.operandId(payload(argument));
+					} else
+						builder.operandId(argument);
+				}
+				builder.row(IrOpcode.Call, out, IrSymbol.of(IrNullableScalarFlow.specializationName(called.name)).id,
+					where);
 			case IrOpcode.Call if (candidate(body.symbol(row).name) != null):
 				var called = calledCandidate(body, row), name = body.symbol(row).name;
 				if (called == null || !expands(body, row, called)) {
