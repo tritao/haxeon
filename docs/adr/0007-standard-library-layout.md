@@ -57,7 +57,7 @@ A program uses the prelude without an import. It holds exactly the declarations 
 | `Equatable`, `Hashable` | structural `==` and map keys check them |
 | `Diffable`, `Observable`, `Flags` | the compiler generates their implementations |
 | `Disposable` | a scoped binding requires it, and disposes of it at the end of its scope |
-| `Exception` | the base of what code throws ([ERROR_MODEL.md](../design/ERROR_MODEL.md)) |
+| `Exception`, `ValueException` | the base of what code throws, and what a catch of it sees of a thrown value that is no exception ([ERROR_MODEL.md](../design/ERROR_MODEL.md)) |
 | `PosInfos` | the compiler fills a `?pos:PosInfos` argument |
 | `Display`, `Debug`, `Formatter` | interpolation, concatenation and `trace` resolve to them ([TEXT_FORMATTING.md](../design/TEXT_FORMATTING.md)) |
 | `trace` | the compiler fills its position |
@@ -103,7 +103,7 @@ rename.
 | `std.collections` | `HashMap`, `List`, `ReadOnlyArray`, sorting | `haxeon.collections`, `haxe.ds`, root |
 | `std.text` | `StringBuf`, regular expressions, character codes, number formatting | root, `haxe` |
 | `std.bytes` | `Bytes`, `BytesBuffer`, hex, encodings | `haxe.io` |
-| `std.io` | `Input`, `Output`, their errors | `haxe.io` |
+| `std.io` | `Reader`, `Writer`, the standard input, output and error (`Standard`) | `haxe.io`, `Sys` |
 | `std.math` | `Int64`, `Int32`, functions of `Math` that are not methods | root, `haxe` |
 | `std.time` | `Date`, `Timer`, monotonic and CPU time | root, `haxe`, `Sys` |
 | `std.json`, `std.xml` | parsing and printing | `haxe` |
@@ -130,7 +130,15 @@ needs from them (`hl.Gc`'s counters, for one) gets a public home such as `std.pr
 ### 6. Errors follow ERROR_MODEL.md everywhere
 
 An expected failure returns `Result<T, E>` with an error enum of the module (`FileError`, `ProcessError`, `NetError`);
-a misuse throws an `Exception` subclass. No function answers a failure with `Bool`, `null` or a thrown string.
+a misuse throws an `Exception`. No function answers a failure with `Bool`, `null` or a thrown string.
+
+`Exception` is the prelude's, not `haxe.Exception`: the standard library must not depend on the compatibility package
+(section 9), where `haxe.Exception` becomes a typedef of it. It holds a `message`, the exception it was thrown for
+(`previous`) and the stack where it was thrown. The standard library throws `Exception` itself for a misuse, with no
+family of subclasses: a misuse is a bug in the caller, which a family of types would invite catching and carrying on
+from. A package adds a subclass where its callers tell failures apart (`CompileError`, `GpuException`); until then, it
+is the message that differs. Until the prelude is an implicit import (migration step 5), `Exception` is declared in the
+root package, as `Result` is.
 
 ### 7. Methods instead of helper classes
 
@@ -171,6 +179,27 @@ Haxe's, so the divergences recorded in `stdlib/UPSTREAM.md` go with it.
 
 It ships in the SDK, beside the standard library, at the same version (decided 2026-11-28): ported code adds it without
 fetching anything, and the compiler, which builds against it until ADR 0006's gates hold, needs no registry to build.
+
+### 10. `std.io`
+
+Decided 2026-11-28, after `std.fs`, `std.process` and the first `std.io` had shown what streams need.
+
+- **`Reader` and `Writer` are interfaces with default methods.** A stream implements `readRange` or `writeRange`, and
+  `read`, `readAll`, `readText`, `write`, `writeText` and `flush` come from the interface, which may give a method a
+  body (a default) that an implementing class can override. A stream that is both, such as an open file or a socket,
+  implements both: a class extends one class but implements any number of interfaces. Abstract classes stay for what
+  shares state.
+- **One stream error.** A read or a write fails the same ways whatever the stream, so `Reader` and `Writer` are not
+  generic, and every operation on an open stream answers `std.io.IoError`: `Closed` (the other end is gone: a pipe, a
+  socket, a child's input), `TimedOut`, `Unsupported`, and `Io(code, message)` for the rest. Code that copies a file
+  to a socket handles one error. What opens a stream keeps its package's error, where the cases matter: a file is
+  `NotFound` or `PermissionDenied` (`FileError`), a program cannot be started (`ProcessError`).
+- **Buffering is a stream of its own.** `BufferedReader` wraps a `Reader` and reads ahead, adding `readLine` and
+  `readUntil`; `BufferedWriter` wraps a `Writer` and holds bytes until `flush`, which disposing of it (`scoped`) does.
+  A stream holds nothing back unless it is wrapped, so a file left unclosed loses nothing.
+- **The standard streams are `std.io.Stdio`'s `stdin()`, `stdout()` and `stderr()`,** the names every system uses,
+  as a child's are (`child.stdin`). How a child's streams are connected is `std.process.Redirect` (`Pipe`, `Inherit`,
+  `Discard`), which was `Stdio`.
 
 ## Migration
 
