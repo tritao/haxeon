@@ -1,8 +1,7 @@
 # Networking
 
 `std.net` opens TCP connections, listens for them, and sends and receives UDP datagrams, over IPv4 and IPv6, on
-HashLink and the C backend ([ADR 0007](../adr/0007-standard-library-layout.md) section 11). It is not available on Wasm,
-which has no sockets until its host offers them.
+HashLink and the C backend. It is not available on Wasm, which has no sockets until its host offers them.
 
 ```haxe
 import std.net.TcpStream;
