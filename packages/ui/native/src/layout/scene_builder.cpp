@@ -134,6 +134,18 @@ struct SceneBuilder::Impl {
     std::vector<int32_t> layers;
     std::vector<std::size_t> node_text_layouts;
     std::vector<TextLayoutId> retained_text_layouts;
+    /* Each text node's layout with what it was shaped from, so a node whose text, width, options and fonts are as
+       before keeps it without asking the text engine again. */
+    struct KeptTextLayout {
+        std::string text;
+        float width = 0.0f;
+        TextLayoutOptions options;
+        uint64_t font_generation = 0;
+        uint64_t used = 0;
+        LayoutTextLayout layout;
+    };
+    std::unordered_map<uint32_t, KeptTextLayout> kept_text_layouts;
+    uint64_t text_build = 0;
 };
 
 bool SceneBuilder::Impl::build(const LayoutNodeView &nodes, float width, float height, LayoutSnapshot &out,
@@ -296,10 +308,11 @@ bool SceneBuilder::Impl::build(const LayoutNodeView &nodes, float width, float h
     for (std::size_t index = 0; index < nodes.size(); ++index)
         node_bounds[index] = nodes[index].placement.bounds;
 
-    // Text is shaped at the width its node gave it; the text engine keeps recent layouts, so unchanged text is not
-    // shaped again.
+    // Text is shaped at the width its node gave it. A node keeps its layout while what it was shaped from holds, and
+    // the text engine keeps recent layouts for the rest.
     node_text_layouts.assign(nodes.size(), std::numeric_limits<std::size_t>::max());
     retained_text_layouts.clear();
+    ++text_build;
     for (std::size_t index = 0; index < nodes.size(); ++index) {
         const LayoutNode &node = nodes[index];
         if (node.visual_kind != LayoutVisualKind::Text || node.text.empty() ||
@@ -315,6 +328,10 @@ bool SceneBuilder::Impl::build(const LayoutNodeView &nodes, float width, float h
         node_text_layouts[index] = out.text_layouts.size() - 1;
         retained_text_layouts.push_back(out.text_layouts.back().id);
     }
+    // Nodes only leave in a topology change; their kept layouts go with them.
+    if (topology_changed)
+        for (auto kept = kept_text_layouts.begin(); kept != kept_text_layouts.end();)
+            kept = kept->second.used == text_build ? std::next(kept) : kept_text_layouts.erase(kept);
     const double snapshot_started = layout_cost_time();
 
     out.items.resize(nodes.size());
@@ -465,6 +482,17 @@ bool SceneBuilder::Impl::build(const LayoutNodeView &nodes, float width, float h
 bool SceneBuilder::Impl::shape_text(const LayoutNode &node, LayoutSnapshot &out) {
     const LayoutPlacement &placement = node.placement;
     const TextLayoutOptions options = text_options_for_node(node);
+    const uint64_t font_generation = text.font_collection_generation();
+    auto &kept = kept_text_layouts[node.id];
+    kept.used = text_build;
+    if (kept.layout.id != 0 && kept.font_generation == font_generation && kept.width == placement.text_width &&
+        kept.options == options && kept.text == node.text) {
+        // Colour and decoration are not shaped; they come from the node as it is now.
+        kept.layout.text_style = node.text_style;
+        kept.layout.paragraph_style = node.paragraph_style;
+        out.text_layouts.push_back(kept.layout);
+        return true;
+    }
     TextLayoutResult shaped;
     if (!text.layout_utf8(node.text.c_str(), placement.text_width, options, &shaped) || shaped.id == 0)
         return false;
@@ -486,6 +514,11 @@ bool SceneBuilder::Impl::shape_text(const LayoutNode &node, LayoutSnapshot &out)
         layout.lines.push_back(
             {line.text_offset, line.text_length, {line.bounds.x, line.bounds.y, line.bounds.width, line.bounds.height}});
     }
+    kept.text = node.text;
+    kept.width = placement.text_width;
+    kept.options = options;
+    kept.font_generation = font_generation;
+    kept.layout = layout;
     out.text_layouts.push_back(std::move(layout));
     return true;
 }

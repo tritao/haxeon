@@ -42,6 +42,7 @@ enum class AtlasTextureFormat : uint8_t {
 };
 
 struct TextLayoutOptions {
+    bool operator==(const TextLayoutOptions &) const = default;
     float font_size = 16.0f;
     float letter_spacing = 0.0f;
     float line_height = 0.0f;

@@ -4,7 +4,7 @@ Date: 2026-11-29
 
 ## Status
 
-Proposed. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
+Proposed; step 1 (kept text layouts) has landed. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
 has landed, and it builds on [ADR 0009](0009-retained-layout-engine.md), which moved layout into Haxe.
 
 ## Context
@@ -52,7 +52,7 @@ layer's own coordinates so that moving a layer changes one record.
 
 The scene builder keeps each text node's shaped layout with the inputs it was shaped from (text, style, wrap width,
 font generation). A submit shapes only the text nodes the patch changed, or whose inputs differ; the others keep their
-layout. Font changes drop them all. This needs no change to coordinates, and is the largest single cost above.
+layout. Font changes drop them all. This needs no change to coordinates, and is the largest single cost above. (Landed: on the large scene the text step fell from 8.5 to 1.5 ms a frame.)
 
 ### 2. The snapshot is patched, not rebuilt
 
