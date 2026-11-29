@@ -89,10 +89,9 @@ A build pays for what changed, not for the program:
 1. **Record**: count, per build, the bodies typed and the bodies the walk reaches (the report above), on the corpus, the
    self-hosting project and the app.
 2. **Demand**: the walk before typing selects the library bodies; the closure while typing completes them.
-3. **Check whole**: a CI step that types the standard library and each first-party package whole, so a body no test
-   reaches still has its errors reported. The standard library's `std` and prelude modules: `stdlib-whole`
-   (tests/integration/test-stdlib-whole.sh), every module a root of an API description, which types its bodies. The
-   first-party packages' whole check is still to come.
+3. **Check whole**: every module of the standard library and of each first-party package is typed with all its bodies, so
+   a body no test reaches still has its errors reported: `package-modules` (tests/integration/test-package-modules.sh,
+   which the pre-push hook runs too), through `haxeon doc`, whose modules are roots.
 
 The small project, measured with both steps: 153 functions typed (416 before, 348 before the standard streams moved),
 18.9 MB allocated while typing and lowering (35.8 MB, 27.1 MB).
