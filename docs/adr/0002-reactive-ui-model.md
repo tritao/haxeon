@@ -1641,8 +1641,9 @@ retention scenarios, budgets that may only go down, memory runs, compiler suites
    0.30 and primitive assembly 0.25, hashing the whole snapshot 0.11), so the native half of stage 7 should retain the
    snapshot and patch it by changed node, as it should the render plan. Pruning (about 0.4 ms) is the walk over every
    cached key-scope path: a list's rows cache IDs and come and go every frame, so the exact prune runs every frame.
-   Pruning those paths by growth instead would make it constant per path, at the price of keeping up to twice the live
-   paths; it is left exact for now. A `ListView` row is a render scope too, holding what it shows (item key,
+   It stays exact but no longer searches: each cached ID remembers the key scope that made its path and takes the path
+   out of it when dropped, so the scopes hold just the cached paths, and the walk left only drops scopes holding none,
+   when an ID was dropped or widgetless scopes have collected (0.39 → 0.08 ms a frame, same cache sizes). A `ListView` row is a render scope too, holding what it shows (item key,
    index, extent, selection, label, enabled) rather than closures, and building its item in its own body. Slot
    recycling (`VirtualizationPolicy.recycleSlots`) is gone from every collection: keyed by slot, every row showed
    another item whenever the window shifted and was built again, three frames in four on the scroll measurement; keyed

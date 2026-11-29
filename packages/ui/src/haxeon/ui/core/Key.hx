@@ -74,6 +74,13 @@ class KeyScope {
 		return result;
 	}
 
+	/** Drops the path made for `localKey`, as the widget ID cache does when it drops its entry. */
+	internal function forget(localKey:String):Void {
+		if (widgetPaths == null || !widgetPaths.remove(localKey)) return;
+		widgetKeys.remove(localKey);
+		root.entries--;
+	}
+
 	/** Number of retained child scopes and widget paths in this scope tree. */
 	public inline function cachedEntries():Int return root.entries;
 

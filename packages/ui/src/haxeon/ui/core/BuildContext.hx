@@ -510,7 +510,7 @@ class BuildContext implements Disposable {
 				idsByPath.clear();
 			}
 			id = stateStore.resolveWidgetId(path);
-			idsByPath.set(path, id);
+			idsByPath.set(path, id, scope, localKey);
 		}
 		stateStore.rememberPath(id, path);
 		return id;
@@ -720,12 +720,20 @@ class BuildContext implements Disposable {
 		if (mountedHash == prunedMountedHash && idsByPath.count == prunedIdCount
 			&& scopeEntries >= prunedScopeEntries && scopeEntries - prunedScopeEntries < SCOPE_GROWTH_PRUNE) return;
 		keyCachePrunes++;
+		var idsBefore = idsByPath.count;
 		idsByPath.prune(mounted, stateStore);
-		rootScope.prune(path -> idsByPath.exists(path));
+		// Dropping a cached ID took its path out of its scope, so the scopes hold just the cached paths; what is left to
+		// drop is the scopes holding none. Only a dropped ID can empty a scope, besides the widgetless scopes builds make.
+		if (idsByPath.count < idsBefore || idsByPath.count < prunedIdCount || scopeEntries < prunedScopeEntries
+			|| scopeEntries - prunedScopeEntries >= SCOPE_GROWTH_PRUNE) {
+			rootScope.prune(keepPath);
+			prunedScopeEntries = rootScope.cachedEntries();
+		}
 		prunedMountedHash = mountedHash;
 		prunedIdCount = idsByPath.count;
-		prunedScopeEntries = rootScope.cachedEntries();
 	}
+
+	static function keepPath(_:String):Bool return true;
 
 	/** Drops the component bodies, which hold the build closures of the retained tree; the next frame builds afresh. */
 	public function releaseRetained():Void {

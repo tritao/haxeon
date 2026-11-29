@@ -41,10 +41,16 @@ internal abstract ResourceId(Int) {
 	@:allow(haxeon.ui.core.StateStore) inline function scopeId():ScopeResourceId return new ScopeResourceId(this >>> 1);
 }
 
-/** Sorted path/ID pairs. Removing recycled rows compacts live pairs without growing a map freelist. */
+/**
+ * Sorted path/ID pairs. Removing rows that left compacts live pairs without growing a map freelist. Each entry
+ * remembers the key scope that made its path, and an entry dropped takes its path out of that scope, so the scopes
+ * hold exactly the paths cached here.
+ */
 internal class WidgetIdCache {
 	final paths:Array<Null<String>> = [];
 	final ids:Array<Null<WidgetId>> = [];
+	final owners:Array<Null<KeyScope>> = [];
+	final localKeys:Array<Null<String>> = [];
 	public var count(default, null):Int = 0;
 	/** High-water storage slots, retained across prune and clear rather than trimmed and regrown. */
 	public var storageSlots(get, never):Int;
@@ -59,35 +65,53 @@ internal class WidgetIdCache {
 
 	public function exists(path:String):Bool return find(path) >= 0;
 
-	public function set(path:String, id:WidgetId):Void {
-		if (path == null || id == null) throw "A widget ID cache entry needs a path and identity";
+	/** Caches `id` for `path`, the path `owner` made for `localKey`. */
+	public function set(path:String, id:WidgetId, owner:KeyScope, localKey:String):Void {
+		if (path == null || id == null || owner == null || localKey == null)
+			throw "A widget ID cache entry needs a path, identity and owning scope";
 		var position = find(path);
 		if (position >= 0) {
 			ids[position] = id;
+			owners[position] = owner;
+			localKeys[position] = localKey;
 			return;
 		}
 		position = -position - 1;
 		if (count == paths.length) {
 			paths.push(null);
 			ids.push(null);
+			owners.push(null);
+			localKeys.push(null);
 		}
 		var index = count;
 		while (index > position) {
 			paths[index] = paths[index - 1];
 			ids[index] = ids[index - 1];
+			owners[index] = owners[index - 1];
+			localKeys[index] = localKeys[index - 1];
 			index--;
 		}
 		paths[position] = path;
 		ids[position] = id;
+		owners[position] = owner;
+		localKeys[position] = localKey;
 		count++;
 	}
 
 	public function clear():Void {
 		for (index in 0...count) {
+			forget(index);
 			paths[index] = null;
 			ids[index] = null;
+			owners[index] = null;
+			localKeys[index] = null;
 		}
 		count = 0;
+	}
+
+	inline function forget(index:Int):Void {
+		var owner = owners[index];
+		if (owner != null) owner.forget(localKeys[index]);
 	}
 
 	/** Preserve sorted order and release stale references without resizing either backing array. */
@@ -100,13 +124,17 @@ internal class WidgetIdCache {
 				if (write != read) {
 					paths[write] = paths[read];
 					ids[write] = id;
+					owners[write] = owners[read];
+					localKeys[write] = localKeys[read];
 				}
 				write++;
-			}
+			} else forget(read);
 		}
 		for (index in write...previous) {
 			paths[index] = null;
 			ids[index] = null;
+			owners[index] = null;
+			localKeys[index] = null;
 		}
 		count = write;
 	}
