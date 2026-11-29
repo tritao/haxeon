@@ -48,6 +48,12 @@ import compiler.core.StdlibNames;
  * (`DeclarationTypeTable.seedFunctions`). With `check` (`--check-reuse`), the keys are compared with keys made from the whole
  * program, and each seeded signature is typed again on its first read and compared.
  */
+/** An interface's default method a build checks (`ProgramTyper.checkDefaults`), from the build's own declaration of the interface. */
+typedef SelectedDefault = {
+	final contract:compiler.syntax.Ast.AstInterface;
+	final method:AstFunction;
+}
+
 typedef KeptDeclarations = {
 	/** The declaration keys the session keeps for each module of the program (`SessionState.declarationKeys`). */
 	final moduleKeys:Array<DeclarationKeys.ModuleDeclarationKeys>;
@@ -134,10 +140,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			entryPoint:Null<String>,
 			?cachedMetadata:TypedProgram, ?facts:compiler.semantic.ProgramFacts,
 			?retained:RetainedFromPrevious, ?kept:KeptDeclarations,
-			?entrySpan:SourceSpan, ?editorDefaults:Array<compiler.syntax.Ast.AstInterface>):MeasuredTypedProgram {
+			?entrySpan:SourceSpan, ?defaults:Array<SelectedDefault>, keepDefaults:Bool = false):MeasuredTypedProgram {
 		try {
 			var typed = typeProgramPhases(semantic, selected, requireMain, entryPoint, cachedMetadata, facts, retained,
-				kept, entrySpan, editorDefaults);
+				kept, entrySpan, defaults ?? [], keepDefaults);
 			session.failIfRecovered([]);
 			return typed;
 		} catch (error:CompileError) {
@@ -156,7 +162,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			entryPoint:Null<String>, cachedMetadata:Null<TypedProgram>, facts:Null<compiler.semantic.ProgramFacts>,
 			retained:Null<RetainedFromPrevious>, kept:Null<KeptDeclarations>,
 			entrySpan:Null<SourceSpan>,
-			editorDefaults:Null<Array<compiler.syntax.Ast.AstInterface>>):MeasuredTypedProgram {
+			defaults:Array<SelectedDefault>, keepDefaults:Bool):MeasuredTypedProgram {
 		var allocationAtStart = AllocationMeter.sample();
 		var startedAt = Sys.time() * 1000.0;
 		semantic.lifecycle.requireAtLeast(SignatureTyped);
@@ -432,7 +438,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			abstractFunctions = typeAbstractFunctions(program.abstracts, selected, abstractUnits);
 		}
 		checkNativeBoundBodies(program, selected);
-		var defaultBodies = editorDefaults == null ? [] : typeDefaultsForEditor(editorDefaults);
+		var defaultBodies = checkDefaults(defaults, keepDefaults);
 		session.mergeUnits(classUnits.concat(functionUnits).concat(abstractUnits));
 		for (fn in moduleFunctions)
 			typedFunctions.push(fn);
@@ -1805,34 +1811,39 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	/**
-	 * The default methods of `interfaces`, the build's own declarations of them (a program kept from the last build keeps the
-	 * bodies it had), typed in the interfaces' own terms for the editor alone: `this` is the interface, and its type parameters
-	 * stand for themselves. Each is typed for its errors alone (`TypingSession.beginCheckUnit`), with the lambdas written in it, and
-	 * an error drops it unrecorded: each class's copy of a default is its code, and reports the body's errors where the class gives
-	 * them (`compiler.semantic.InterfaceDefaults`).
+	 * Checks each of `defaults` in its interface's own terms (ADR 0007 section 10): `this` is the interface, and its type
+	 * parameters stand for themselves, so a default may use what the interface declares and nothing a class adds. A default is
+	 * typed for its errors alone (`TypingSession.beginCheckUnit`), as no code is made from it: each class's copy is its code
+	 * (`compiler.semantic.InterfaceDefaults`). A default that fails is reported in the interface's terms, in place of what its
+	 * copies report at the same places in the classes' terms. With `keep`, the defaults that typed are returned with the lambdas
+	 * written in them, for the editor to index.
 	 */
-	function typeDefaultsForEditor(interfaces:Array<compiler.syntax.Ast.AstInterface>):Array<DefaultBody> {
+	function checkDefaults(defaults:Array<SelectedDefault>, keep:Bool):Array<DefaultBody> {
 		var typed:Array<DefaultBody> = [];
-		for (contract in interfaces)
-			for (method in contract.methods)
-				if (method.isDefault == true) {
-					var key = contract.name + "." + method.name,
-						mark = session.checkpoint(),
-						unit = session.beginCheckUnit();
-					try {
-						var body = signatureOnly(key, () -> bodyTyper.typeFunction(method, contract.name, false,
-							BodyTyper.ownSubstitutions(contract.name, contract.typeParameters, key, method))).typed;
-						session.endUnit(unit);
-						typed.push({owner: contract.name, typed: body});
-						// The unit is the default's alone, so each lambda it made is written in the default.
-						for (index in 0...unit.closureConversion.generatedFunctionCount()) {
-							var made = unit.closureConversion.generatedFunction(index);
-							if (made.originKind == compiler.types.TypedAst.FunctionOriginKind.Lambda)
-								typed.push({owner: contract.name, typed: made});
-						}
-					} catch (error:CompileError)
-						session.rewind(mark);
+		for (selected in defaults) {
+			var contract = selected.contract,
+				method = selected.method,
+				key = contract.name + "." + method.name,
+				mark = session.checkpoint(),
+				unit = session.beginCheckUnit();
+			try {
+				var body = signatureOnly(key, () -> bodyTyper.typeFunction(method, contract.name, false,
+					BodyTyper.ownSubstitutions(contract.name, contract.typeParameters, key, method))).typed;
+				session.endUnit(unit);
+				if (!keep)
+					continue;
+				typed.push({owner: contract.name, typed: body});
+				// The unit is the default's alone, so each lambda it made is written in the default.
+				for (index in 0...unit.closureConversion.generatedFunctionCount()) {
+					var made = unit.closureConversion.generatedFunction(index);
+					if (made.originKind == compiler.types.TypedAst.FunctionOriginKind.Lambda)
+						typed.push({owner: contract.name, typed: made});
 				}
+			} catch (error:CompileError) {
+				session.dropRecoveredWithin(method.span);
+				session.recover(mark, error);
+			}
+		}
 		return typed;
 	}
 

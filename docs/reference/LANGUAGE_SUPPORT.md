@@ -271,13 +271,15 @@ The current subset includes:
   backend; a `null` side cannot be accessed through the interface, even inside an implementing class (Haxe allows that).
 - Default methods in an interface, which Haxe has not: a method written with a body
   (`function count():Int return drain().length;`) is a default, which a class implementing the interface has unless it
-  declares or inherits the method itself, and which a subclass can `override`. The class's copy is typed as its own
-  method: `this` is the class, the interface's type parameters are what the class implements it with, and what the body
-  names is resolved where the interface is written. An interface extending another keeps its defaults, and redeclaring
-  the method without a body takes the default away. Two different defaults of one method reaching a class are an error
-  until the class declares the method. A `dynamic` interface method cannot have a default. The editor types a default's
-  body in the interface's own terms (`this` is the interface, its type parameters stand for themselves) for hover,
-  navigation and completion inside it, also where no class implements it; its errors are reported from the classes' copies.
+  declares or inherits the method itself, and which a subclass can `override`. A default is checked once, in the
+  interface's own terms: `this` is the interface and its type parameters stand for themselves, so the body may use what
+  the interface declares and nothing a class adds, its errors are reported in the interface, also where no class
+  implements it, and the editor gives hover, navigation and completion inside it. What the body names is resolved where
+  the interface is written. Each class runs its own copy, with the interface's type parameters as the class implements
+  them. An interface extending another keeps its defaults, and redeclaring the method without a body takes the default
+  away. Two different defaults of one method reaching a class are an error until the class declares the method. A
+  `dynamic` interface method cannot have a default. A library's defaults are checked when a class reaches them, as its
+  bodies are typed when the program reaches them.
 - An assignment used as a value (`(item.label = "x")`, `(item.count += 1)`, `++item.count`, `a = b = 0`) has Haxe's
   value: the result of the setter where a property's setter stores it, else the value stored, as the target's type.
 - An abstract's implicit conversions, as Haxe casts them: through the expected abstract's `from` conversions, else the

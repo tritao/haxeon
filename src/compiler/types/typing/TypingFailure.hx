@@ -39,7 +39,7 @@ class TypingFailure extends CompileError {
 	/** The signatures the table gave the unannotated functions that typed, by key (`DeclarationTypeTable.typedSignatures`). */
 	public final inferredSignatures:Map<String, InferredSignature>;
 
-	/** The interface defaults typed for the editor that typed (`TypingMetrics.MeasuredTypedProgram.defaultBodies`). */
+	/** The interface defaults that typed, kept for the editor (`TypingMetrics.MeasuredTypedProgram.defaultBodies`). */
 	public final defaultBodies:Array<compiler.types.typing.TypingMetrics.DefaultBody>;
 
 	public function new(diagnostics:Array<Diagnostic>, typed:Array<TypedFunction>, unboundLocals:Array<UnboundLocal>,

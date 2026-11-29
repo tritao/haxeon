@@ -456,6 +456,19 @@ class TypingSession {
 		for (finding in nullSafety.takeFindings())
 			recordRecovered(finding);
 
+	/**
+	 * Drops the recovered errors inside `span`: what an interface default's copies reported in their classes' terms, which the
+	 * default's own error stands for (`ProgramTyper.checkDefaults`).
+	 */
+	public function dropRecoveredWithin(span:compiler.core.Source.SourceSpan):Void {
+		var index = recoveredErrors.length;
+		while (index-- > 0) {
+			var found = recoveredErrors[index].span;
+			if (found.file.path == span.file.path && found.start >= span.start && found.end <= span.end)
+				recoveredErrors.splice(index, 1);
+		}
+	}
+
 	function recordRecovered(diagnostic:Diagnostic):Void {
 		// A shared unit (an inline constant) that fails is typed again, and fails again, in each body that uses it: report it once.
 		for (existing in recoveredErrors)

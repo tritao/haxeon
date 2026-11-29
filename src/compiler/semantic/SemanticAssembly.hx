@@ -36,10 +36,17 @@ typedef SemanticAssemblyResult = {
 	final generatedByModule:Map<String, Map<String, Bool>>;
 
 	/**
-	 * The classes' copies of interface default methods (`InterfaceDefaults`), by name, each with its interface: written in the
-	 * interface's file and typed in a class's terms, they are no part of either module's semantic index.
+	 * The classes' copies of interface default methods (`InterfaceDefaults`), by name, each with the default it copies
+	 * (`Interface.method`): written in the interface's file and typed in a class's terms, they are no part of either module's
+	 * semantic index.
 	 */
 	final defaultCopies:Map<String, String>;
+
+	/**
+	 * The interfaces' default methods (`Interface.method`), each with its interface's module: units of that module, checked in the
+	 * interface's own terms (`ProgramTyper.checkDefaults`), which no code is made from. One is selected as a body is.
+	 */
+	final defaultUnits:Map<String, String>;
 
 	/** The module of each interface, by its canonical name. */
 	final interfaceModules:Map<String, String>;
@@ -526,7 +533,7 @@ class SemanticAssembly {
 		for (copy in InterfaceDefaults.add(classes, interfaces)) {
 			var qualified = copy.owner + "." + copy.method.name, source = copy.method.interfaceDefault;
 			if (source != null)
-				defaultCopies.set(qualified, source.owner);
+				defaultCopies.set(qualified, source.owner + "." + copy.method.name);
 			derivedClasses.set(copy.owner, copy.declaration);
 			functions.push(AstFunctions.withName(copy.method, qualified));
 			owners.set(qualified, owners.get(copy.owner + ".new"));
@@ -536,6 +543,11 @@ class SemanticAssembly {
 				dependencies.push(facts.id(FactAspect.Shape, source.owner));
 			facts.setDependencies(facts.id(FactAspect.Signature, qualified), dependencies);
 		}
+		var defaultUnits:Map<String, String> = [];
+		for (declaration in interfaces)
+			for (method in declaration.methods)
+				if (method.isDefault == true)
+					defaultUnits.set(declaration.name + "." + method.name, interfaceModules.get(declaration.name));
 
 		// Purity and no-return are whole-program facts over the canonical program, kept up to date with it: each answer a typed body
 		// read (`FactAspect.Purity`, `FactAspect.NoReturn`) that moves moves its readers, which are typed again.
@@ -598,7 +610,7 @@ class SemanticAssembly {
 					return;
 				var unit = facts.name(id);
 				// A unit the program no longer has keeps no record.
-				if (!unitExists(unit, owners, state)) {
+				if (!unitExists(unit, owners, state) && !defaultUnits.exists(unit)) {
 					facts.removeUnit(id);
 					return;
 				}
@@ -724,6 +736,22 @@ class SemanticAssembly {
 		for (name in demanded.keys())
 			if (!selected.exists(name) && !typedBody(name))
 				selected.set(name, true);
+		// A default is checked in its interface's terms when it is new, when what it read changed (above), or when its module's
+		// snapshot is refreshed; a library's when a copy of it is reached, as its bodies are typed when the program reaches them.
+		var reachedDefaults:Map<String, Bool> = [];
+		for (name in selected.keys()) {
+			var copied = defaultCopies.get(name);
+			if (copied != null)
+				reachedDefaults.set(copied, true);
+		}
+		for (unit => module in defaultUnits) {
+			var state = modules.get(module);
+			if (state == null || selected.exists(unit) || state.packageCode && !reachedDefaults.exists(unit))
+				continue;
+			if (initialBuild || !hasUnitRecord(facts, unit, module)
+				|| refreshUnchangedModules && invalidModules.exists(module))
+				selected.set(unit, true);
+		}
 		var invalidatedAt = Sys.time() * 1000.0;
 		return {
 			canonicalProgram: canonicalProgram,
@@ -733,6 +761,7 @@ class SemanticAssembly {
 			staticExtensions: staticExtensions,
 			generatedByModule: generatedByModule,
 			defaultCopies: defaultCopies,
+			defaultUnits: defaultUnits,
 			interfaceModules: interfaceModules,
 			staleModules: invalidModules,
 			invalidated: invalidated,

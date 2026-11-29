@@ -96,7 +96,42 @@ function main():Int {
 		// A dynamic interface method has no default.
 		reject('interface A { dynamic function f():Int return 1; } function main():Int return 0;',
 			'cannot have a default body');
-		Sys.println("PASS: interface default methods: copies, bound type parameters, overrides, conflicts, edits, Wasm");
+		// A default is checked in its interface's terms: it may use what the interface declares and nothing a class adds, and a
+		// mistake is reported once, in the interface, not again for each class's copy.
+		var classOnly = compiler();
+		classOnly.update("Main.hx",
+			'interface A { function a():Int; function b():Int return this.extra(); }
+			class C implements A { public function new() {} public function a():Int return 1; public function extra():Int return 2; }
+			class D implements A { public function new() {} public function a():Int return 1; public function extra():Int return 3; }
+			function main():Int return new C().b() + new D().b();');
+		var reported = failures(classOnly);
+		if (reported.length != 1 || reported[0].indexOf("extra") < 0 || reported[0].indexOf("A") < 0)
+			throw 'A default using a member only its classes have was not reported once in the interface: $reported';
+		// A default no class implements is checked too.
+		reject('interface A { function a():Int; function b():Int return "text"; } function main():Int return 0;',
+			"String");
+		// A default is checked again when what it reads changes, also where no class implements it.
+		var reads = compiler();
+		reads.update("values/Value.hx", "package values; function value():Int return 1;");
+		reads.update("Main.hx",
+			"import values.Value; interface A { function b():Int return Value.value(); } function main():Int return 42;");
+		execute(reads.compile("Main"), 42);
+		reads.update("values/Value.hx", 'package values; function value():String return "x";');
+		if (failures(reads).length != 1)
+			throw "A default was not checked again when a function it calls changed its result";
+		reads.update("values/Value.hx", "package values; function value():Int return 2;");
+		execute(reads.compile("Main"), 42);
+		Sys.println("PASS: interface default methods: copies, bound type parameters, overrides, conflicts, edits, checks, Wasm");
+	}
+
+	/** The messages of the errors compiling `Main` with `c` fails with; empty when it compiles. */
+	static function failures(c:Compiler):Array<String> {
+		try {
+			c.compile("Main");
+		} catch (error:CompileError) {
+			return [for (diagnostic in error.diagnostics) diagnostic.message];
+		}
+		return [];
 	}
 
 	static function reject(source:String, message:String):Void {

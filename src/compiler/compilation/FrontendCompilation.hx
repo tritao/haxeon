@@ -166,8 +166,8 @@ private class FrontendBuild {
 	public var reads:Null<compiler.semantic.DeclarationReads>;
 
 	/**
-	 * The default methods of the interfaces of the modules this build indexes, typed in the interfaces' own terms for the editor
-	 * (`ProgramTyper.typeDefaultsForEditor`): `publishIndex` indexes them in their interfaces' modules.
+	 * The interface defaults this build checked, in the interfaces' own terms (`ProgramTyper.checkDefaults`), kept in a build that
+	 * indexes semantics: `publishIndex` indexes them in their interfaces' modules.
 	 */
 	public var defaultBodies:Array<compiler.types.typing.TypingMetrics.DefaultBody> = [];
 
@@ -701,7 +701,7 @@ class FrontendCompilation {
 				previousSemantic), context.options.reverseTypingOrder,
 				keptDeclarations(context, names, semanticAssembly.owners, typeUses),
 				context.options.elaborateGenerics, semanticAssembly.entrySpan, context.options.nullSafety,
-				context.options.lambdaTrailingValues, build.indexSemantics ? editorDefaults(build) : null);
+				context.options.lambdaTrailingValues, selectedDefaults(build), build.indexSemantics);
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
@@ -883,20 +883,15 @@ class FrontendCompilation {
 
 	/**
 	 * The modules whose semantic models this build rebuilds before typing tells it of more (`rebuildSemanticIndex`): those that own
-	 * a function it selects; in a build that indexes semantics, also the program's own (not package code) whose snapshot is stale
-	 * (`SemanticAssemblyResult.staleModules`), which may declare only types, and those whose interface has a default whose copy
-	 * it selects, as what the default reads may have changed.
+	 * a function or an interface default it selects; in a build that indexes semantics, also the program's own (not package code)
+	 * whose snapshot is stale (`SemanticAssemblyResult.staleModules`), which may declare only types.
 	 */
 	static function indexedModules(build:FrontendBuild):Map<String, Bool> {
 		var assembly = build.semanticAssembly, owners = assembly.owners, modules:Map<String, Bool> = [];
-		for (functionName in assembly.selected.keys()) {
-			var module = owners.get(functionName);
+		for (name in assembly.selected.keys()) {
+			var module = owners.get(name) ?? assembly.defaultUnits.get(name);
 			if (module != null)
 				modules.set(module, true);
-			var contract = build.indexSemantics ? assembly.defaultCopies.get(functionName) : null,
-				declaring = contract == null ? null : assembly.interfaceModules.get(contract);
-			if (declaring != null)
-				modules.set(declaring, true);
 		}
 		if (build.indexSemantics)
 			for (module in assembly.staleModules.keys()) {
@@ -908,26 +903,15 @@ class FrontendCompilation {
 	}
 
 	/**
-	 * The interfaces with default methods of the modules whose semantic models this build rebuilds, for the typer to type the
-	 * defaults in the interfaces' own terms (`ProgramTyper.typeDefaultsForEditor`). A class's copy of a default is typed in the
-	 * class's terms, so it is not what the editor shows in the interface. As a library's bodies are typed when the program reaches
-	 * them (docs/design/DEMAND_TYPING.md), so are its defaults: one of package code is typed when this build selects a copy of it.
+	 * The interface defaults this build selects (`SemanticAssemblyResult.defaultUnits`), from its own declarations of them: a program
+	 * kept from the last build (`SemanticProgram.replaceBodies`) keeps the bodies its interfaces had.
 	 */
-	static function editorDefaults(build:FrontendBuild):Array<compiler.syntax.Ast.AstInterface> {
-		var assembly = build.semanticAssembly, modules = indexedModules(build), reached:Map<String, Bool> = [];
-		for (name in assembly.selected.keys()) {
-			var contract = assembly.defaultCopies.get(name);
-			if (contract != null)
-				reached.set(contract, true);
-		}
-		var result:Array<compiler.syntax.Ast.AstInterface> = [];
-		for (declaration in assembly.canonicalProgram.interfaces) {
-			var module = assembly.interfaceModules.get(declaration.name),
-				state = module == null || !modules.exists(module) ? null : build.context.state.modules.get(module);
-			if (state != null && (!state.packageCode || reached.exists(declaration.name))
-				&& Lambda.exists(declaration.methods, method -> method.isDefault == true))
-				result.push(declaration);
-		}
+	static function selectedDefaults(build:FrontendBuild):Array<compiler.types.typing.ProgramTyper.SelectedDefault> {
+		var assembly = build.semanticAssembly, result:Array<compiler.types.typing.ProgramTyper.SelectedDefault> = [];
+		for (declaration in assembly.canonicalProgram.interfaces)
+			for (method in declaration.methods)
+				if (method.isDefault == true && assembly.selected.exists(declaration.name + "." + method.name))
+					result.push({contract: declaration, method: method});
 		return result;
 	}
 
@@ -1333,8 +1317,10 @@ class FrontendCompilation {
 		];
 		for (unit => read in reads.units) {
 			var method = specializationMethods.get(unit),
-				module = unitModule(method ?? unit, owners, build.typedByName);
-			// A unit no function holds (a generic body typed for its errors alone) is read by nothing.
+				module = unitModule(method ?? unit, owners, build.typedByName)
+					?? build.semanticAssembly.defaultUnits.get(unit);
+			// A unit no function holds (a generic body typed for its errors alone) is read by nothing; an interface's default is
+			// its module's.
 			if (module == null)
 				continue;
 			var specializations:Null<Array<Int>> = null;
@@ -1611,7 +1597,7 @@ class FrontendCompilation {
 				record(name, false);
 	}
 
-	/** Indexes the interface defaults typed for the editor (`FrontendBuild.defaultBodies`) in their interfaces' modules. */
+	/** Indexes the interface defaults this build checked (`FrontendBuild.defaultBodies`) in their interfaces' modules. */
 	static function indexDefaultBodies(build:FrontendBuild,
 			bodies:Array<compiler.types.typing.TypingMetrics.DefaultBody>):Void {
 		var context = build.context;

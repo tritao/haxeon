@@ -12,10 +12,12 @@ import compiler.syntax.Ast.AstType;
 
 /**
  * The default methods of interfaces (`interface Reader { function readAll():Bytes { ... } }`, ADR 0007 section 10), given to
- * the classes that implement them. A class that neither declares a default's method nor inherits it from a base class gets a
- * copy of it, typed as its own method: `this` is the class, the interface's type parameters are bound as the class implements
- * the interface (`AstFunction.interfaceDefault`), and the copy keeps the interface's positions, so what the body may name is
- * what the interface's module may. A base class's copy is inherited like any of its methods, and an override replaces it.
+ * the classes that implement them. A default is checked once, in its interface's own terms (`ProgramTyper.checkDefaults`): it
+ * may use what the interface declares, and its errors are reported there. A class that neither declares a default's method nor
+ * inherits it from a base class gets a copy of it, which is the default's code for the class: typed as the class's own method,
+ * with `this` the class and the interface's type parameters bound as the class implements the interface
+ * (`AstFunction.interfaceDefault`). The copy keeps the interface's positions, so what the body may name is what the interface's
+ * module may. A base class's copy is inherited like any of its methods, and an override replaces it.
  *
  * Two defaults of one method from different interfaces reaching a class are an error unless the class declares the method:
  * which one runs would otherwise depend on the order of `implements`.

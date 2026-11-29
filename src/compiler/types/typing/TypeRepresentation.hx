@@ -204,7 +204,7 @@ class TypeRepresentation {
 	/** Build the receiver type used while typing a generic class body. */
 	public function receiverType(owner:String, substitutions:Map<String, CompilerType>):CompilerType {
 		var declaration = session.classDecls.get(owner);
-		// An interface's own default method is typed with the interface as `this` (`ProgramTyper.typeDefaultsForEditor`).
+		// An interface's own default method is typed with the interface as `this` (`ProgramTyper.checkDefaults`).
 		var contract = declaration == null ? session.interfaceDecls.get(owner) : null;
 		var parameters = declaration != null ? declaration.typeParameters : [];
 		if (contract != null)
