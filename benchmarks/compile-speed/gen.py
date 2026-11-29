@@ -8,7 +8,17 @@ string building and a call into the previous unit. Each package has a `runAll` t
 `main` calls the packages and prints a checksum. All arithmetic stays below 2^31 and every `%` has non-negative
 operands, so the checksum is the same in every language; `expected(units)` computes it here.
 
-  ./benchmarks/compile-speed/gen.py --units 1000 --out out/compile-speed/gen-1000 [--langs haxe,go]
+`edit`, a (kind, n) pair, writes the program as the benchmark's edit mode leaves it after its n-th edit, which differs
+from the unedited program in one or two files and prints the checksum `expected(units, edit)`:
+
+  body       the literal `k` is given in the middle unit's `run` goes up by n: a change to one function's body
+  signature  the shared `Holder<T>` gains a public field named after n, which changes the declaration every unit uses,
+             and the middle unit's `k` goes up by n
+
+Each n gives a program no earlier edit of a session built, so no toolchain can answer an edit from a cache of outputs it
+built before, and the checksum tells each build's output from every other's.
+
+  ./benchmarks/compile-speed/gen.py --units 1000 --out out/compile-speed/gen-1000 [--langs haxe,go] [--edit body:1]
 """
 import argparse, json, shutil
 from pathlib import Path
@@ -16,9 +26,24 @@ from pathlib import Path
 M = 1000003
 GROUP = 50
 LANGS = ["haxe", "go", "rust", "java", "csharp", "dart", "kotlin", "swift", "typescript"]
+EDITS = ["body", "signature"]
 
 
-def expected(units):
+def middle(units):
+    return units // 2
+
+
+def k_literal(i, units, edit):
+    """The value unit i gives `k`: its edited value in the middle unit."""
+    return i % 97 + (edit[1] if edit and i == middle(units) else 0)
+
+
+def holder_field(edit, text):
+    """A signature edit's new Holder field, written as `text` in each language with {n} for the edit's number."""
+    return text.format(n=edit[1]) if edit and edit[0] == "signature" else ""
+
+
+def expected(units, edit=None):
     acc = 0
     for i in range(units):
         seed = acc
@@ -29,7 +54,7 @@ def expected(units):
             acc = (acc * 31 + area + len(label)) % M
             areas[label] = area
         acc = (acc + sum(areas.values())) % M
-        b = acc + i % 97
+        b = acc + k_literal(i, units, edit)
         acc = (b + len("v" + str(b))) % M
         acc = acc if acc % 2 == 0 else seed
         acc = (acc + (acc % 100 + (i % 10) * -3) + M) % M
@@ -40,7 +65,8 @@ def expected(units):
 
 
 def subst(template, i, **extra):
-    values = dict(I=str(i), H=str(i % 5 + 1), K=str(i % 97), D=str(i % 10), C=str(i % 3), G=str(i // GROUP), **extra)
+    values = dict(I=str(i), H=str(i % 5 + 1), K=str(i % 97), D=str(i % 10), C=str(i % 3), G=str(i // GROUP))
+    values.update(extra)
     # Longest keys first so $PREV is not read as $P + REV.
     for key in sorted(values, key=len, reverse=True):
         template = template.replace("$" + key, values[key])
@@ -180,29 +206,29 @@ enum Expr$I {
     return "".join(parts)
 
 
-def gen_haxe(units, out, features=tuple(FEATURES), per_file=1):
+def gen_haxe(units, out, features=tuple(FEATURES), per_file=1, edit=None):
     """per_file > 1 puts that many units' declarations in one module (M<n>.hx), for fewer, larger modules."""
     if GROUP % per_file:
         raise SystemExit(f"--units-per-file must divide {GROUP}")
-    write(out / "src/Holder.hx", """
-class Holder<T> {
+    write(out / "src/Holder.hx", f"""
+class Holder<T> {{
 	public var value:T;
-
-	public function new(value:T) {
+{holder_field(edit, "	public var revision{n}:Int = 0;\n")}
+	public function new(value:T) {{
 		this.value = value;
-	}
+	}}
 
-	public function map<U>(f:T->U):Holder<U> {
+	public function map<U>(f:T->U):Holder<U> {{
 		return new Holder(f(value));
-	}
-}
+	}}
+}}
 """)
     module = (lambda i: f"U{i}") if per_file == 1 else (lambda i: f"M{i // per_file}")
     template = haxe_unit_types(features)
     files = {}
     for i in range(units):
         prev = f"\t\tacc = g{(i - 1) // GROUP}.{module(i - 1)}.U{i - 1}.helper(acc);\n" if i else ""
-        files.setdefault(module(i), [i // GROUP]).append(subst(template, i, PREV=prev))
+        files.setdefault(module(i), [i // GROUP]).append(subst(template, i, K=str(k_literal(i, units, edit)), PREV=prev))
     for name, (group, *bodies) in files.items():
         write(out / f"src/g{group}/{name}.hx", f"package g{group};\n" + "".join(bodies))
     for g, members in enumerate(groups(units)):
@@ -337,22 +363,22 @@ $PREV	return acc
 """
 
 
-def gen_go(units, out):
+def gen_go(units, out, edit=None):
     write(out / "go.mod", "module bench\n\ngo 1.22\n")
-    write(out / "common/holder.go", """
+    write(out / "common/holder.go", f"""
 package common
 
-type Holder[T any] struct {
+type Holder[T any] struct {{
 	Value T
-}
+{holder_field(edit, "	Revision{n} int\n")}}}
 
-func NewHolder[T any](value T) Holder[T] {
-	return Holder[T]{value}
-}
+func NewHolder[T any](value T) Holder[T] {{
+	return Holder[T]{{Value: value}}
+}}
 
-func Map[T, U any](h Holder[T], f func(T) U) Holder[U] {
-	return Holder[U]{f(h.Value)}
-}
+func Map[T, U any](h Holder[T], f func(T) U) Holder[U] {{
+	return Holder[U]{{Value: f(h.Value)}}
+}}
 """)
     for i in range(units):
         imports, prev = "", ""
@@ -363,7 +389,7 @@ func Map[T, U any](h Holder[T], f func(T) U) Holder[U] {
                 prev = f"\tacc = g{pg}.Helper{i - 1}(acc)\n"
             else:
                 prev = f"\tacc = Helper{i - 1}(acc)\n"
-        write(out / f"g{i // GROUP}/u{i}.go", subst(GO_UNIT, i, IMPORTS=imports, PREV=prev))
+        write(out / f"g{i // GROUP}/u{i}.go", subst(GO_UNIT, i, K=str(k_literal(i, units, edit)), IMPORTS=imports, PREV=prev))
     for g, members in enumerate(groups(units)):
         body = "".join(f"\tacc = Run{i}(acc)\n" for i in members)
         write(out / f"g{g}/group.go", f"package g{g}\n\nfunc RunAll(acc int) int {{\n{body}\treturn acc\n}}\n")
@@ -478,26 +504,27 @@ $PREV    acc
 """
 
 
-def gen_rust(units, out):
+def gen_rust(units, out, edit=None):
     write(out / "Cargo.toml", '[package]\nname = "bench"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n')
-    write(out / "src/common.rs", """
-pub struct Holder<T> {
+    init = holder_field(edit, ", revision{n}: 0")
+    write(out / "src/common.rs", f"""
+pub struct Holder<T> {{
     pub value: T,
-}
+{holder_field(edit, "    pub revision{n}: i64,\n")}}}
 
-impl<T> Holder<T> {
-    pub fn new(value: T) -> Self {
-        Holder { value }
-    }
+impl<T> Holder<T> {{
+    pub fn new(value: T) -> Self {{
+        Holder {{ value{init} }}
+    }}
 
-    pub fn map<U>(&self, f: impl Fn(&T) -> U) -> Holder<U> {
-        Holder { value: f(&self.value) }
-    }
-}
+    pub fn map<U>(&self, f: impl Fn(&T) -> U) -> Holder<U> {{
+        Holder {{ value: f(&self.value){init} }}
+    }}
+}}
 """)
     for i in range(units):
         prev = f"    acc = crate::g{(i - 1) // GROUP}::u{i - 1}::helper(acc);\n" if i else ""
-        write(out / f"src/g{i // GROUP}/u{i}.rs", subst(RUST_UNIT, i, PREV=prev))
+        write(out / f"src/g{i // GROUP}/u{i}.rs", subst(RUST_UNIT, i, K=str(k_literal(i, units, edit)), PREV=prev))
     for g, members in enumerate(groups(units)):
         mods = "".join(f"pub mod u{i};\n" for i in members)
         body = "".join(f"    acc = u{i}::run(acc);\n" for i in members)
@@ -617,27 +644,27 @@ $PREV        return acc;
 """
 
 
-def gen_java(units, out):
-    write(out / "src/common/Holder.java", """
+def gen_java(units, out, edit=None):
+    write(out / "src/common/Holder.java", f"""
 package common;
 
 import java.util.function.Function;
 
-public final class Holder<T> {
+public final class Holder<T> {{
     public final T value;
-
-    public Holder(T value) {
+{holder_field(edit, "    public final int revision{n} = 0;\n")}
+    public Holder(T value) {{
         this.value = value;
-    }
+    }}
 
-    public <U> Holder<U> map(Function<T, U> f) {
+    public <U> Holder<U> map(Function<T, U> f) {{
         return new Holder<>(f.apply(value));
-    }
-}
+    }}
+}}
 """)
     for i in range(units):
         prev = f"        acc = g{(i - 1) // GROUP}.U{i - 1}.helper(acc);\n" if i else ""
-        write(out / f"src/g{i // GROUP}/U{i}.java", subst(JAVA_UNIT, i, PREV=prev))
+        write(out / f"src/g{i // GROUP}/U{i}.java", subst(JAVA_UNIT, i, K=str(k_literal(i, units, edit)), PREV=prev))
     for g, members in enumerate(groups(units)):
         body = "".join(f"        acc = U{i}.run(acc);\n" for i in members)
         write(out / f"src/g{g}/Group.java",
@@ -766,7 +793,7 @@ $PREV        return acc;
 """
 
 
-def gen_csharp(units, out):
+def gen_csharp(units, out, edit=None):
     write(out / "bench.csproj", """
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -779,24 +806,24 @@ def gen_csharp(units, out):
   </PropertyGroup>
 </Project>
 """)
-    write(out / "src/Common/Holder.cs", """
+    write(out / "src/Common/Holder.cs", f"""
 namespace Common;
 
 public sealed class Holder<T>
-{
+{{
     public readonly T Value;
-
+{holder_field(edit, "    public readonly int Revision{n} = 0;\n")}
     public Holder(T value)
-    {
+    {{
         Value = value;
-    }
+    }}
 
     public Holder<U> Map<U>(Func<T, U> f) => new Holder<U>(f(Value));
-}
+}}
 """)
     for i in range(units):
         prev = f"        acc = G{(i - 1) // GROUP}.U{i - 1}.Helper(acc);\n" if i else ""
-        write(out / f"src/G{i // GROUP}/U{i}.cs", subst(CSHARP_UNIT, i, PREV=prev))
+        write(out / f"src/G{i // GROUP}/U{i}.cs", subst(CSHARP_UNIT, i, K=str(k_literal(i, units, edit)), PREV=prev))
     for g, members in enumerate(groups(units)):
         body = "".join(f"        acc = U{i}.Run(acc);\n" for i in members)
         write(out / f"src/G{g}/Group.cs",
@@ -904,22 +931,22 @@ $PREV  return acc;
 """
 
 
-def gen_dart(units, out):
-    write(out / "lib/common.dart", """
-final class Holder<T> {
+def gen_dart(units, out, edit=None):
+    write(out / "lib/common.dart", f"""
+final class Holder<T> {{
   final T value;
-
+{holder_field(edit, "  final int revision{n} = 0;\n")}
   Holder(this.value);
 
   Holder<U> map<U>(U Function(T) f) => Holder(f(value));
-}
+}}
 """)
     for i in range(units):
         imports, prev = "", ""
         if i:
             imports = f"import '../g{(i - 1) // GROUP}/u{i - 1}.dart' as prev;\n"
             prev = f"  acc = prev.helper{i - 1}(acc);\n"
-        write(out / f"lib/g{i // GROUP}/u{i}.dart", subst(DART_UNIT, i, IMPORTS=imports, PREV=prev))
+        write(out / f"lib/g{i // GROUP}/u{i}.dart", subst(DART_UNIT, i, K=str(k_literal(i, units, edit)), IMPORTS=imports, PREV=prev))
     for g, members in enumerate(groups(units)):
         imports = "".join(f"import 'u{i}.dart';\n" for i in members)
         body = "".join(f"  acc = run{i}(acc);\n" for i in members)
@@ -1009,17 +1036,17 @@ $PREV        return acc
 """
 
 
-def gen_kotlin(units, out):
-    write(out / "src/common/Holder.kt", """
+def gen_kotlin(units, out, edit=None):
+    write(out / "src/common/Holder.kt", f"""
 package common
 
-class Holder<T>(val value: T) {
-    fun <U> map(f: (T) -> U): Holder<U> = Holder(f(value))
-}
+class Holder<T>(val value: T) {{
+{holder_field(edit, "    val revision{n}: Int = 0\n\n")}    fun <U> map(f: (T) -> U): Holder<U> = Holder(f(value))
+}}
 """)
     for i in range(units):
         prev = f"        acc = g{(i - 1) // GROUP}.U{i - 1}.helper(acc)\n" if i else ""
-        write(out / f"src/g{i // GROUP}/U{i}.kt", subst(KOTLIN_UNIT, i, PREV=prev))
+        write(out / f"src/g{i // GROUP}/U{i}.kt", subst(KOTLIN_UNIT, i, K=str(k_literal(i, units, edit)), PREV=prev))
     for g, members in enumerate(groups(units)):
         body = "".join(f"    acc = U{i}.run(acc)\n" for i in members)
         write(out / f"src/g{g}/Group.kt", f"package g{g}\n\nfun runAll(start: Int): Int {{\n    var acc = start\n{body}    return acc\n}}\n")
@@ -1125,23 +1152,23 @@ $PREV    return acc
 """
 
 
-def gen_swift(units, out):
-    write(out / "src/Holder.swift", """
-final class Holder<T> {
+def gen_swift(units, out, edit=None):
+    write(out / "src/Holder.swift", f"""
+final class Holder<T> {{
     let value: T
-
-    init(_ value: T) {
+{holder_field(edit, "    let revision{n}: Int = 0\n")}
+    init(_ value: T) {{
         self.value = value
-    }
+    }}
 
-    func map<U>(_ f: (T) -> U) -> Holder<U> {
+    func map<U>(_ f: (T) -> U) -> Holder<U> {{
         return Holder<U>(f(value))
-    }
-}
+    }}
+}}
 """)
     for i in range(units):
         prev = f"    acc = helper{i - 1}(acc)\n" if i else ""
-        write(out / f"src/g{i // GROUP}/u{i}.swift", subst(SWIFT_UNIT, i, PREV=prev))
+        write(out / f"src/g{i // GROUP}/u{i}.swift", subst(SWIFT_UNIT, i, K=str(k_literal(i, units, edit)), PREV=prev))
     for g, members in enumerate(groups(units)):
         body = "".join(f"    acc = run{i}(acc)\n" for i in members)
         write(out / f"src/g{g}/group{g}.swift", f"func runAll{g}(_ start: Int) -> Int {{\n    var acc = start\n{body}    return acc\n}}\n")
@@ -1246,26 +1273,26 @@ $PREV  return acc;
 """
 
 
-def gen_typescript(units, out):
+def gen_typescript(units, out, edit=None):
     write(out / "package.json", '{ "type": "module", "private": true }\n')
     write(out / "tsconfig.json", json.dumps(dict(compilerOptions=dict(
         target="es2022", module="nodenext", moduleResolution="nodenext", strict=True, lib=["es2022"],
         outDir="out", rootDir="src", skipLibCheck=True, types=[]), include=["src"]), indent=2) + "\n")
-    write(out / "src/common.ts", """
-export class Holder<T> {
-  constructor(readonly value: T) {}
+    write(out / "src/common.ts", f"""
+export class Holder<T> {{
+{holder_field(edit, "  readonly revision{n}: number = 0;\n\n")}  constructor(readonly value: T) {{}}
 
-  map<U>(f: (value: T) => U): Holder<U> {
+  map<U>(f: (value: T) => U): Holder<U> {{
     return new Holder(f(this.value));
-  }
-}
+  }}
+}}
 """)
     for i in range(units):
         imports, prev = "", ""
         if i:
             imports = f'import {{ helper{i - 1} }} from "../g{(i - 1) // GROUP}/u{i - 1}.js";\n'
             prev = f"  acc = helper{i - 1}(acc);\n"
-        write(out / f"src/g{i // GROUP}/u{i}.ts", subst(TS_UNIT, i, IMPORTS=imports, PREV=prev))
+        write(out / f"src/g{i // GROUP}/u{i}.ts", subst(TS_UNIT, i, K=str(k_literal(i, units, edit)), IMPORTS=imports, PREV=prev))
     for g, members in enumerate(groups(units)):
         imports = "".join(f'import {{ run{i} }} from "./u{i}.js";\n' for i in members)
         body = "".join(f"  acc = run{i}(acc);\n" for i in members)
@@ -1288,27 +1315,30 @@ def source_lines(directory):
     return count
 
 
-def generate(units, out, langs=LANGS, without=(), per_file=1):
+def generate(units, out, langs=LANGS, without=(), per_file=1, edit=None):
     """Writes out/<lang>/ for each language (replacing an earlier copy) and out/expected.txt; returns line counts.
 
     `without` (feature names from FEATURES) and `per_file` vary the Haxe program only, to find what a Haxe compiler's
-    time goes to; every variant computes the same checksum."""
+    time goes to; every variant computes the same checksum. `edit`, a (kind, n) pair with a kind from EDITS and n >= 1,
+    writes the program after that edit."""
     if (without or per_file != 1) and set(langs) != {"haxe"}:
         raise SystemExit("feature variants exist only for the Haxe sources")
+    if edit and (edit[0] not in EDITS or edit[1] < 1 or units < 2):
+        raise SystemExit(f"edit {edit!r}: an edit is one of {', '.join(EDITS)} with a number from 1, on 2 units or more")
     unknown = set(without) - set(FEATURES)
     if unknown:
         raise SystemExit(f"unknown features: {', '.join(sorted(unknown))} (known: {', '.join(FEATURES)})")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "expected.txt").write_text(f"{expected(units)}\n")
+    (out / "expected.txt").write_text(f"{expected(units, edit)}\n")
     lines = {}
     for lang in langs:
         target = out / lang
         if target.exists():
             shutil.rmtree(target)
         if lang == "haxe":
-            gen_haxe(units, target, [f for f in FEATURES if f not in without], per_file)
+            gen_haxe(units, target, [f for f in FEATURES if f not in without], per_file, edit)
         else:
-            GENERATORS[lang](units, target)
+            GENERATORS[lang](units, target, edit)
         lines[lang] = source_lines(target)
     return lines
 
@@ -1320,9 +1350,15 @@ def main():
     ap.add_argument("--langs", default=",".join(LANGS))
     ap.add_argument("--without", default="", help=f"Haxe only: features to replace with plain code ({','.join(FEATURES)})")
     ap.add_argument("--units-per-file", type=int, default=1, help="Haxe only: units per module")
+    ap.add_argument("--edit", help="KIND[:N]: the program after the edit mode's N-th edit, a body or signature edit")
     a = ap.parse_args()
-    lines = generate(a.units, Path(a.out), a.langs.split(","), [f for f in a.without.split(",") if f], a.units_per_file)
-    print(f"expected checksum {expected(a.units)}")
+    edit = None
+    if a.edit:
+        kind, _, n = a.edit.partition(":")
+        edit = (kind, int(n or 1))
+    lines = generate(a.units, Path(a.out), a.langs.split(","), [f for f in a.without.split(",") if f], a.units_per_file,
+                     edit)
+    print(f"expected checksum {expected(a.units, edit)}")
     for lang, count in lines.items():
         print(f"{lang:12}{count:>10} lines")
 

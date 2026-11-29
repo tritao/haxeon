@@ -1,17 +1,27 @@
 # Compile-speed benchmark
 
 Compile time and peak memory of Haxeon against stock Haxe and other languages' compilers, on the same synthetic
-program written in each language.
+program written in each language: cold builds, and rebuilds after an edit in each toolchain's resident or incremental
+mode.
 
 ```sh
 ./benchmarks/compile-speed/install-toolchains.sh       # once: Go, .NET 9, Dart, Kotlin, Swift, TypeScript 7 and 6 into .tools/
-./benchmarks/compile-speed/run.py                      # 100 and 1000 units, every installed toolchain, 3 runs each
+scripts/haxeon dev aot                                 # once: the CLI and compile server built ahead of time, as users run them
+./benchmarks/compile-speed/run.py                      # 100, 1000 and 3000 units, every installed toolchain, 3 runs each
+./benchmarks/compile-speed/run.py --edits              # the same, then the edit sessions
+./benchmarks/compile-speed/run.py --edits --no-cold --sizes 3000 --only haxeon,csharp,rust,rust-check,dart-kernel,go
 ./benchmarks/compile-speed/run.py --sizes 2000 --only haxeon,haxe-hl,go,csharp --runs 5
-./benchmarks/compile-speed/gen.py --units 200 --out /tmp/cs   # just the sources, to read or build by hand
+./benchmarks/compile-speed/run.py --list               # entry names and edit modes
+./benchmarks/compile-speed/gen.py --units 200 --out /tmp/cs [--edit body]   # just the sources, to read or build by hand
 ```
 
-Results go to `out/compile-speed.json` (per-run samples, medians, toolchain versions, machine, load). Rust and Java
-come from the system; a toolchain that is missing is skipped.
+Results go to `out/compile-speed.json` (per-run samples, medians, toolchain versions, machine, date, load; the edit
+sessions under `edits`). Rust and Java come from the system; a toolchain that is missing is skipped. 3000 units is
+about the size of Haxeon's own sources (about 245,000 lines of Haxe).
+
+The [Compile speed workflow](../../.github/workflows/compile-speed.yml) runs the cold builds and the edit sessions at
+1000 units on a hosted runner, weekly and on demand (`gh workflow run compile-speed.yml -f sizes=1000 -f runs=3`), and
+uploads the JSON as the `compile-speed` artifact.
 
 ## The program
 
@@ -70,6 +80,62 @@ Columns:
   JSON includes it).
 - **klines/s**: the language's non-blank source lines divided by wall time.
 
-Caveats: this is a cold, whole-project build. Warm compile servers and incremental rebuilds after an edit are not
-measured yet. The machine should be otherwise idle; the load average is printed and saved, and a warning is given
-above a quarter of the cores.
+Caveats: the cold builds are whole-project builds; the edit sessions below measure warm servers and incremental
+rebuilds. The machine should be otherwise idle; the load average is printed and saved, and a warning is given above a
+quarter of the cores.
+
+## Edit mode
+
+`--edits` runs one session per edit mode and size on a fresh copy of the program, all of it in one transient systemd
+scope, so the servers a session starts stay alive between its builds and are counted with them:
+
+1. the first build of the session (reported as `first`, not compared: the cold table covers cold builds);
+2. one no-op rebuild, discarded;
+3. `--runs` no-op rebuilds: nothing changed;
+4. `--runs` body edits: the literal `k` is given in the middle unit's `run` changes;
+5. `--runs` signature edits: the shared `Holder<T>`, which every unit uses, gains a public field (written in each
+   language's idiom, in that one file), and the middle unit's `k` changes too.
+
+The edits come from `gen.py --edit body:N|signature:N`, so they are the same in every language and deterministic; an
+edit writes only the files it changes (one for a body edit, two for a signature edit). The n-th edit of a session moves
+`k` by n and names its field after n, so every edit makes a program the session has not built before: a toolchain with
+a content-addressed cache (Go's) cannot answer an edit from outputs it built earlier, as it could if an edit were taken
+back. After every build its output is run (untimed) and must print the checksum `gen.py` predicts for that edit, which
+differs from every other state's, so a build that missed an edit fails the session. Edits are at least 1.1 s apart, as
+a user's are: stock Haxe's compile server reads modification times to the second and misses a file written twice
+within one.
+
+Columns, per build (medians in the table, every sample in the JSON):
+
+- **wall**: from writing the edit's files to having the new output: the build command's exit, or the server's answer.
+- **cpu**: user + system time of every process in the scope over the build, servers included.
+- **peak MiB**: peak anonymous memory of the scope over the build: the servers and the build command together.
+- **resident MiB**: the scope's anonymous memory after the session's last build: what the servers keep between
+  builds; near zero for the incremental tools, which keep no process.
+- **instructions** (Haxeon only, where perf can count): the compile server's main-thread `instructions:u`, counted as
+  `scripts/perf-guard.py` counts its edit-cost session: the server settled first (a ping it answers once its work
+  between requests is done), then `perf stat --per-thread` attached to it around the build. On a hybrid CPU every
+  session runs on the performance cores, as perf-guard pins its server, since the counter it reads is that core type's.
+
+What each mode measures, and where it stops:
+
+| entry | kind | the timed build | stops at |
+|---|---|---|---|
+| haxeon | resident | `scripts/haxeon build` with the project's compile server (`haxeon-aot serve`) kept alive and its digest store with the project | `build/host/main.hl`, the whole program's bytecode, written by the server; a no-op is answered by the CLI from its digest store without asking the server (0 server instructions) |
+| haxe-hl | resident | `haxe --connect PORT ...` against a `haxe --wait PORT` server kept alive | `out.hl`, the whole program's bytecode |
+| go | incremental | `go build -o app .` with the build cache kept | the linked executable; packages whose sources and dependencies' export data are unchanged come from the cache |
+| rust | incremental | `cargo build` (debug, incremental compilation on) | the linked debug executable |
+| rust-check | incremental | `cargo check` | diagnostics and metadata only, no code generated |
+| csharp | resident | `dotnet build --no-restore` with the .NET build servers kept alive: the MSBuild server (`DOTNET_CLI_USE_MSBUILD_SERVER=1`, which keeps the project evaluated) and the Roslyn compiler server (VBCSCompiler) | `bin/Debug/net9.0/bench.dll`; MSBuild skips the compile on a no-op, and any edit recompiles the whole project, on a warm compiler |
+| dart-kernel | resident | the Dart frontend server (`frontend_server_aot.dart.snapshot`, what `dart run` and Flutter's hot reload use) in incremental mode: `recompile` naming the changed files, then `accept` | a kernel delta of the recompiled libraries (`out/delta.dill`), not a runnable program: the step before the VM hot-reloads it. To check it, an untimed `reset` and empty `recompile` write the server's whole program as a full kernel, which is run |
+| tsc, tsc6 | incremental | `tsc -p . --incremental`: TypeScript 7 (native) and 6 (JavaScript), each a new process reading `tsconfig.tsbuildinfo` | JavaScript emitted for the changed files; every file is still read and hashed |
+
+Not measured, so the comparison stays like for like:
+
+- Kotlin (`kotlinc`), Java (`javac`) and Swift (`swiftc`) have no resident or incremental mode short of a build
+  system (Gradle's daemon, the Swift driver's output file maps), so they have no edit rows.
+- `dotnet watch` hot reload applies edit-and-continue deltas to a running process; the benchmark's program runs for
+  milliseconds and exits, and a delta produces no assembly to check, so there is nothing comparable to time. A Roslyn
+  workspace harness would time what an IDE does in memory, not a build.
+- `tsc --watch` would keep the TypeScript program in memory; its rebuilds wait out a fixed debounce after a change,
+  which would dominate an edit's time here.

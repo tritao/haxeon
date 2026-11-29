@@ -1,0 +1,99 @@
+name: Compile speed
+
+# benchmarks/compile-speed: cold builds and edit rebuilds of the same program in each language, on a hosted runner.
+# Weekly and on demand only: it takes most of an hour, and a shared runner's numbers are for trends, not for gating.
+on:
+  workflow_dispatch:
+    inputs:
+      sizes:
+        description: Comma list of unit counts (about 80 lines each)
+        default: '1000'
+      runs:
+        description: Measured runs per build
+        default: '3'
+  schedule:
+    - cron: '41 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compile-speed-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compile-speed:
+    name: compile speed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      SIZES: ${{ inputs.sizes || '1000' }}
+      RUNS: ${{ inputs.runs || '3' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/setup-host
+
+      # The Java sources use sealed interfaces and pattern switches; TypeScript 6 runs on Node.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: site/.nvmrc
+
+      - name: Native build
+        run: scripts/build-native.sh
+
+      # The compiler built ahead of time: the CLI and compile server a user's builds and edits run on.
+      - name: Haxeon ahead of time
+        run: scripts/haxeon dev aot
+
+      - name: Toolchains
+        run: benchmarks/compile-speed/install-toolchains.sh
+
+      # Every build runs in a transient scope of the user's systemd manager, which a runner's session does not start.
+      - name: User systemd manager
+        run: |
+          sudo loginctl enable-linger "$USER"
+          runtime=/run/user/$(id -u)
+          for _ in $(seq 50); do [[ -S $runtime/bus ]] && break; sleep 0.2; done
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR=$runtime systemd-run --user --scope --quiet -- true
+
+      # Haxeon's edits also count the compile server's instructions, as scripts/perf-guard.py does, where perf can.
+      - name: Allow perf to count instructions
+        run: |
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" >/dev/null \
+            || echo "::warning::no perf for kernel $(uname -r): Haxeon's edit instructions are not measured"
+          sudo sysctl -w kernel.perf_event_paranoid=2
+
+      - name: Cold builds and edits
+        run: |
+          python3 -u benchmarks/compile-speed/run.py --edits --sizes "$SIZES" --runs "$RUNS" \
+            --json out/compile-speed.json 2>&1 | tee "$RUNNER_TEMP/compile-speed.txt"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '```'
+            cat "$RUNNER_TEMP/compile-speed.txt" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-speed
+          path: out/compile-speed.json
+          if-no-files-found: ignore

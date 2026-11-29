@@ -21,7 +21,7 @@ whole-process-tree numbers that a parent-process measurement misses, since those
 Builds run unpinned on all cores, because several of these compilers are parallel. Compare runs only on a quiet
 machine; the load average is printed and saved.
 """
-import argparse, itertools, json, os, platform, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, importlib.util, itertools, json, os, platform, select, shlex, shutil, socket, statistics, subprocess, sys, tempfile, time
 from pathlib import Path
 
 import gen
@@ -62,8 +62,9 @@ def base_env(**extra):
     return env
 
 
-def hl_env():
-    return base_env(LD_LIBRARY_PATH=":".join([str(HASHLINK_DIR), str(ROOT / "out"), os.environ.get("LD_LIBRARY_PATH", "")]))
+def hl_env(**extra):
+    return base_env(LD_LIBRARY_PATH=":".join([str(HASHLINK_DIR), str(ROOT / "out"), os.environ.get("LD_LIBRARY_PATH", "")]),
+                    **extra)
 
 
 def remove(*paths):
@@ -122,13 +123,14 @@ class Haxeon(Entry):
             raise Skip("run scripts/build-native.sh")
 
     def clean(self, work):
-        remove(work / "build")
+        remove(work / "build", work / ".digests")
 
     def command(self, work):
         return [str(ROOT / "scripts" / "haxeon"), "build", "--timings"] + (["--self-hosted"] if self.self_hosted else [])
 
     def env(self, work):
-        return hl_env()
+        # The CLI's store of file digests, which a user's next build reuses, kept with the project instead of the user's.
+        return hl_env(HAXEON_DIGEST_STORE=str(work / ".digests"))
 
     def run_command(self, work):
         return [str(HL), "build/host/main.hl"]
@@ -396,51 +398,105 @@ def read_kv(path):
         return {}
 
 
-def measure(cmd, cwd, env, timeout):
-    """Runs cmd in its own systemd scope; returns wall/cpu seconds and peak memory of the whole scope."""
-    unit = f"compile-bench-{os.getpid()}-{next(SCOPES)}"
-    status, log = cwd / ".bench-status", cwd / ".bench-log"
-    remove(status)
-    # The shell stays in the scope after the build so the cgroup's counters can be read before it is torn down.
-    script = ('s=$EPOCHREALTIME; "$@" > "$BENCH_LOG" 2>&1; rc=$?; e=$EPOCHREALTIME; '
-              'echo "$rc $s $e" > "$BENCH_STATUS.tmp"; mv "$BENCH_STATUS.tmp" "$BENCH_STATUS"; exec sleep 86400')
-    proc = subprocess.Popen(["systemd-run", "--user", "--scope", "--quiet", f"--unit={unit}",
-                             "-p", "MemoryAccounting=yes", "-p", "CPUAccounting=yes",
-                             "--", "bash", "-c", script, "bench", *cmd],
-                            cwd=cwd, env=dict(env, BENCH_LOG=str(log), BENCH_STATUS=str(status)),
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    cgroup, peak_anon, deadline = None, 0, time.monotonic() + timeout
-    try:
-        while not status.exists():
-            if cgroup is None:
-                try:
-                    path = Path("/sys/fs/cgroup" + Path(f"/proc/{proc.pid}/cgroup").read_text().strip().split("::", 1)[1])
-                    if path.name == unit + ".scope":
-                        cgroup = path
-                except (OSError, IndexError):
-                    pass
-            else:
-                peak_anon = max(peak_anon, read_kv(cgroup / "memory.stat").get("anon", 0))
-            if proc.poll() is not None and not status.exists():
-                raise RuntimeError("systemd-run failed: " + proc.stderr.read().decode(errors="replace")[-400:])
+class Scope:
+    """A transient systemd scope (its own cgroup) holding a shell that runs the commands it is given one at a time, so that a
+    server one command starts is still there, and still counted, for the next; stopping the scope stops all of it.
+
+    Each command's sample: wall from its start (or from `prepare`, the edit it times, when given) to its end; cpu as the user
+    and system time of every process in the scope over it; peak anonymous memory of the scope over it, polled every 5 ms; and
+    the scope's anonymous memory once it ended, which is what the servers it kept hold (`resident`)."""
+
+    def __init__(self, cwd, env, pin=()):
+        self.unit = f"compile-bench-{os.getpid()}-{next(SCOPES)}"
+        self.status, self.log = cwd / ".bench-status", cwd / ".bench-log"
+        script = ('while IFS= read -r line; do s=$EPOCHREALTIME; eval "$line" > "$BENCH_LOG" 2>&1 < /dev/null; rc=$?; '
+                  'e=$EPOCHREALTIME; echo "$rc $s $e" > "$BENCH_STATUS.tmp"; mv "$BENCH_STATUS.tmp" "$BENCH_STATUS"; done')
+        self.proc = subprocess.Popen(["systemd-run", "--user", "--scope", "--quiet", f"--unit={self.unit}",
+                                      "-p", "MemoryAccounting=yes", "-p", "CPUAccounting=yes",
+                                      "--", *pin, "bash", "-c", script],
+                                     cwd=cwd, env=dict(env, BENCH_LOG=str(self.log), BENCH_STATUS=str(self.status)),
+                                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        self.cgroup, deadline = None, time.monotonic() + 30
+        while self.cgroup is None:
+            try:
+                path = Path("/sys/fs/cgroup" + Path(f"/proc/{self.proc.pid}/cgroup").read_text().strip().split("::", 1)[1])
+                if path.name == self.unit + ".scope":
+                    self.cgroup = path
+            except (OSError, IndexError):
+                pass
+            if self.proc.poll() is not None:
+                raise RuntimeError("systemd-run failed: " + self.proc.stderr.read()[-400:])
+            if time.monotonic() > deadline:
+                self.stop()
+                raise RuntimeError("the scope's cgroup did not appear")
+            time.sleep(0.005)
+
+    def anon(self):
+        return read_kv(self.cgroup / "memory.stat").get("anon", 0)
+
+    def wait(self, done, timeout):
+        """Polls the scope's memory until done() holds; returns the peak anonymous bytes seen."""
+        peak, deadline = 0, time.monotonic() + timeout
+        while True:
+            peak = max(peak, self.anon())
+            if done():
+                return max(peak, self.anon())
+            if self.proc.poll() is not None:
+                raise RuntimeError("the scope's shell left: " + self.proc.stderr.read()[-400:])
             if time.monotonic() > deadline:
                 raise RuntimeError(f"timed out after {timeout}s")
             time.sleep(0.005)
-        if cgroup is None:
-            raise RuntimeError("build finished before its cgroup was seen")
-        peak_anon = max(peak_anon, read_kv(cgroup / "memory.stat").get("anon", 0))
-        cpu = read_kv(cgroup / "cpu.stat")
-        peak_total = int((cgroup / "memory.peak").read_text())
+
+    def run(self, cmd, timeout, prepare=None, line=None):
+        """Runs cmd (or a shell `line`) in the scope; returns its sample. Raises on a non-zero exit."""
+        remove(self.status)
+        before = read_kv(self.cgroup / "cpu.stat")
+        started = time.time()
+        if prepare:
+            prepare()
+        self.proc.stdin.write((line or shlex.join(cmd)) + "\n")
+        self.proc.stdin.flush()
+        peak = self.wait(self.status.exists, timeout)
+        after = read_kv(self.cgroup / "cpu.stat")
+        # $EPOCHREALTIME follows the locale's decimal separator.
+        rc, start, end = self.status.read_text().replace(",", ".").split()
+        if rc != "0":
+            raise RuntimeError(f"exit status {rc}: " + self.log.read_text(errors="replace")[-1500:])
+        return self.sample(started if prepare else float(start), float(end), before, after, peak)
+
+    def sample(self, start, end, before, after, peak):
+        cpu = {k: (after.get(k, 0) - before.get(k, 0)) / 1e6 for k in ("usage_usec", "user_usec", "system_usec")}
+        return dict(wall=end - start, cpu=cpu["usage_usec"], user=cpu["user_usec"], sys=cpu["system_usec"],
+                    peak_anon_mib=peak / 2**20, resident_anon_mib=self.anon() / 2**20)
+
+    def processes(self):
+        """The programs running in the scope besides its shell, the servers a session kept: each executable's name, and for
+        a runtime that runs a program file (dotnet, java, node, dartaotruntime) that file's too."""
+        names = set()
+        for pid in (self.cgroup / "cgroup.procs").read_text().split():
+            try:
+                args = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+            except OSError:
+                continue
+            name = Path(args[0]).name
+            program = next((Path(a).name for a in args[1:] if Path(a).suffix in (".dll", ".jar", ".js", ".snapshot")), "")
+            names.add(f"{name} {program}".strip())
+        return sorted(names - {"bash", "taskset", "sleep"})
+
+    def stop(self):
+        subprocess.run(["systemctl", "--user", "stop", self.unit + ".scope"], capture_output=True)
+        self.proc.wait()
+
+
+def measure(cmd, cwd, env, timeout):
+    """Runs cmd in its own systemd scope; returns wall/cpu seconds and peak memory of the whole scope."""
+    scope = Scope(cwd, env)
+    try:
+        result = scope.run(cmd, timeout)
+        result["peak_total_mib"] = int((scope.cgroup / "memory.peak").read_text()) / 2**20
     finally:
-        subprocess.run(["systemctl", "--user", "stop", unit + ".scope"], capture_output=True)
-        proc.wait()
-    # $EPOCHREALTIME follows the locale's decimal separator.
-    rc, start, end = status.read_text().replace(",", ".").split()
-    result = dict(wall=float(end) - float(start), cpu=cpu.get("usage_usec", 0) / 1e6,
-                  user=cpu.get("user_usec", 0) / 1e6, sys=cpu.get("system_usec", 0) / 1e6,
-                  peak_anon_mib=peak_anon / 2**20, peak_total_mib=peak_total / 2**20)
-    if rc != "0":
-        raise RuntimeError(f"exit status {rc}: " + log.read_text(errors="replace")[-1500:])
+        scope.stop()
+    del result["resident_anon_mib"]
     return result
 
 
@@ -453,46 +509,399 @@ def verify(entry, work, want):
         raise RuntimeError(f"program printed {r.stdout.strip()!r} (exit {r.returncode}), expected {want!r}: {r.stderr[-400:]}")
 
 
+# --- Edit mode: resident and incremental rebuilds ---
+
+def perf_guard():
+    """scripts/perf-guard.py as a module: Haxeon's edits are counted with its compile-server instrumentation."""
+    spec = importlib.util.spec_from_file_location("perf_guard", ROOT / "scripts" / "perf-guard.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class EditMode:
+    """One toolchain's way of rebuilding after an edit. `kind` is "resident" (a server process kept between builds) or
+    "incremental" (state kept on disk, a new process per build); `stops_at` is what the timed build hands back. It builds the
+    sources of `entry`, the cold-build entry it shares setup, environment, version and checks with."""
+
+    def __init__(self, entry, kind, stops_at, name=None):
+        self.entry, self.kind, self.stops_at = entry, kind, stops_at
+        self.name, self.source = name or entry.name, entry.source
+
+    def setup(self, work):
+        self.entry.setup(work)
+        self.entry.clean(work)
+
+    def env(self, work):
+        return self.entry.env(work)
+
+    def start(self, scope, work, timeout):
+        """Untimed, once per session: the servers the mode keeps."""
+
+    def build(self, scope, work, timeout, prepare=None):
+        return scope.run(self.command(work), timeout, prepare)
+
+    def command(self, work):
+        return self.entry.command(work)
+
+    def verify(self, scope, work, want, timeout):
+        verify(self.entry, work, want)
+
+
+class HaxeonServer(EditMode):
+    """`scripts/haxeon build` with the project's compile server kept alive between builds, as a user's is. Each build also
+    counts the server's main-thread instructions:u the way scripts/perf-guard.py does: the server settled first (its work
+    between requests done), then perf --per-thread attached to it around the build."""
+
+    def __init__(self):
+        super().__init__(Haxeon(), "resident", "HashLink bytecode written by the compile server")
+        self.guard = None
+
+    def env(self, work):
+        return dict(self.entry.env(work), HAXEON_COMPILER_SESSION_DIR=str(work / ".session"),
+                    HAXEON_COMPILER_IDLE_SECONDS="86400")
+
+    def server(self, work):
+        states = sorted((work / ".session").glob("*.json"))
+        return json.loads(states[0].read_text()) if states else None
+
+    def build(self, scope, work, timeout, prepare=None):
+        if self.guard is None:
+            self.guard = perf_guard()
+        state, counter = self.server(work), None
+        if state:
+            self.guard.server_request(state, {"ping": True})
+            if self.guard.perf_unavailable() is None:
+                counter = self.guard.ThreadCounter(state["pid"], self.guard.performance_cores()[1], work)
+                counter.command("enable")
+        try:
+            sample = scope.run(self.command(work), timeout, prepare)
+        finally:
+            try:
+                counts = counter.counts() if counter else {}
+            except SystemExit as e:
+                # A thread that never ran while counted reads `<not counted>`: the CLI found the build current from its
+                # digest store and sent the server nothing.
+                if "<not counted>" not in str(e):
+                    raise RuntimeError(str(e))
+                counts = dict(instructions=0, cycles=0)
+        sample.update(counts)
+        log = scope.log.read_text(errors="replace")
+        compiled = next((line for line in log.splitlines() if line.startswith("compiler: ")), "")
+        if compiled:
+            sample["server_compile"] = int(compiled.split()[1]) / 1000
+        return sample
+
+
+class HaxeServer(EditMode):
+    """Stock Haxe's compile server: `haxe --wait PORT` kept running, each build `haxe --connect PORT ...`."""
+
+    def __init__(self):
+        super().__init__(Haxe("hl", "build"), "resident", "HashLink bytecode written by the compile server")
+
+    def start(self, scope, work, timeout):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        scope.run(None, timeout, line=f"{shlex.quote(tool(HAXE, 'haxe'))} --wait {self.port} > haxe-server.log 2>&1 &")
+
+        def listening():
+            try:
+                socket.create_connection(("127.0.0.1", self.port), timeout=1).close()
+                return True
+            except OSError:
+                return False
+        scope.wait(listening, 30)
+
+    def command(self, work):
+        return [tool(HAXE, "haxe"), "--connect", str(self.port), "-cp", "src", "-m", "Main", "--hl", "out.hl"]
+
+
+class Incremental(EditMode):
+    """A command whose rebuild reads state an earlier build left on disk (`extra` appended to the cold entry's command)."""
+
+    def __init__(self, entry, stops_at, extra=()):
+        super().__init__(entry, "incremental", stops_at)
+        self.extra = list(extra)
+
+    def command(self, work):
+        return self.entry.command(work) + self.extra
+
+
+class CSharpServers(EditMode):
+    """`dotnet build --no-restore` with the .NET build servers kept between builds: the MSBuild server (opt-in through
+    DOTNET_CLI_USE_MSBUILD_SERVER), which keeps the project evaluated, and the Roslyn compiler server (VBCSCompiler)."""
+
+    def __init__(self):
+        super().__init__(CSharp(), "resident", "a debug assembly (bin/Debug/net9.0/bench.dll), from MSBuild's incremental "
+                         "build on the MSBuild server and the Roslyn server")
+
+    def env(self, work):
+        return dict(self.entry.env(work), DOTNET_CLI_USE_MSBUILD_SERVER="1")
+
+
+class DartFrontendServer(EditMode):
+    """The Dart frontend server (the compiler behind `dart run`, `dart compile kernel` and Flutter's hot reload) in incremental
+    mode: `compile` once, then for each edit `recompile` with the changed files and `accept`. Each recompile writes a kernel
+    delta holding the changed libraries; to check it, a `reset` and an empty `recompile`, untimed, write the server's whole
+    program as a full kernel, which is run."""
+
+    def __init__(self):
+        super().__init__(Dart("kernel"), "resident", "a kernel delta of the changed libraries (out/delta.dill)")
+        self.keys = itertools.count()
+
+    def start(self, scope, work, timeout):
+        sdk = Path(tool(DART, "dart")).resolve().parent.parent
+        (work / "out").mkdir(exist_ok=True)
+        fifo_in, fifo_out = work / "fs-in.fifo", work / "fs-out.fifo"
+        for fifo in (fifo_in, fifo_out):
+            remove(fifo)
+            os.mkfifo(fifo)
+        # Both opened for reading and writing, so neither side waits for the other to open.
+        self.stdin, self.stdout = os.open(fifo_in, os.O_RDWR), os.open(fifo_out, os.O_RDWR)
+        self.buffer, self.compiled = b"", False
+        cmd = [str(sdk / "bin" / "dartaotruntime"), str(sdk / "bin" / "snapshots" / "frontend_server_aot.dart.snapshot"),
+               "--sdk-root", str(sdk / "lib" / "_internal") + "/", "--platform", str(sdk / "lib" / "_internal" / "vm_platform_strong.dill"),
+               "--target=vm", "--incremental", "--output-dill", "out/main.dill", "--output-incremental-dill", "out/delta.dill"]
+        scope.run(None, timeout, line=f"{shlex.join(cmd)} < fs-in.fifo > fs-out.fifo 2> frontend-server.log &")
+
+    def request(self, scope, text, timeout, prepare=None):
+        """Sends one request, `text` given what `prepare` (the edit) wrote; returns the sample up to its result line
+        (`<key> <dill> <errors>`)."""
+        before = read_kv(scope.cgroup / "cpu.stat")
+        started = time.time()
+        written = prepare() if prepare else []
+        os.write(self.stdin, text(written).encode())
+        result = {}
+
+        def answered():
+            while select.select([self.stdout], [], [], 0)[0]:
+                self.buffer += os.read(self.stdout, 1 << 16)
+            while b"\n" in self.buffer:
+                line, self.buffer = self.buffer.split(b"\n", 1)
+                words = line.decode(errors="replace").split()
+                if "key" not in result and len(words) == 2 and words[0] == "result":
+                    result["key"] = words[1]
+                elif "key" in result and len(words) == 3 and words[0] == result["key"]:
+                    result["errors"] = int(words[2])
+                    return True
+            return False
+        peak = scope.wait(answered, timeout)
+        end = time.time()
+        if result["errors"]:
+            raise RuntimeError(f"the frontend server reported {result['errors']} errors: "
+                               + (scope.log.parent / "frontend-server.log").read_text(errors="replace")[-1500:])
+        os.write(self.stdin, b"accept\n")
+        return scope.sample(started, end, before, read_kv(scope.cgroup / "cpu.stat"), peak)
+
+    def build(self, scope, work, timeout, prepare=None):
+        if not self.compiled:
+            self.compiled = True
+            return self.request(scope, lambda written: "compile lib/main.dart\n", timeout, prepare)
+        key = f"k{next(self.keys)}"
+        # The files the edit wrote, named in the request as an editor integration (an IDE, Flutter's tool) names them.
+        return self.request(scope, lambda written: f"recompile {key}\n" + "".join(f"{w}\n" for w in written) + f"{key}\n",
+                            timeout, prepare)
+
+    def verify(self, scope, work, want, timeout):
+        key = f"k{next(self.keys)}"
+        os.write(self.stdin, b"reset\n")
+        self.request(scope, lambda written: f"recompile {key}\n{key}\n", timeout)
+        r = subprocess.run([tool(DART, "dart"), "out/main.dill"], cwd=work, capture_output=True, text=True, timeout=600)
+        if r.returncode or r.stdout.strip() != want:
+            raise RuntimeError(f"program printed {r.stdout.strip()!r} (exit {r.returncode}), expected {want!r}: {r.stderr[-400:]}")
+
+
+EDIT_MODES = [HaxeonServer(), HaxeServer(),
+              Incremental(Go(), "an executable linked from the warm build cache"),
+              Incremental(Rust("build"), "a debug executable, from cargo's incremental compilation"),
+              Incremental(Rust("check"), "diagnostics only (cargo check, incremental)"),
+              CSharpServers(), DartFrontendServer(),
+              Incremental(TypeScript("tsc", "build"), "JavaScript for the changed files (--incremental, .tsbuildinfo)",
+                          ["--incremental"]),
+              Incremental(TypeScript("tsc6", "build"), "JavaScript for the changed files (--incremental, .tsbuildinfo)",
+                          ["--incremental"])]
+# Kotlin (kotlinc), Java (javac) and Swift (swiftc) have no resident or incremental mode short of a build system
+# (Gradle's daemon, the Swift driver's output file maps), so the edit mode leaves them out.
+
+
+def edit_states(base, edited, source):
+    """The text of each file an edit writes, in the unedited program ("base") and after each edit, by edit name."""
+    paths = set()
+    for tree in edited.values():
+        for path in (tree / source).rglob("*"):
+            if path.is_file():
+                rel = path.relative_to(tree / source)
+                if path.read_bytes() != (base / source / rel).read_bytes():
+                    paths.add(rel)
+    states = {"base": {rel: (base / source / rel).read_text() for rel in paths}}
+    for name, tree in edited.items():
+        states[name] = {rel: (tree / source / rel).read_text() for rel in paths}
+    return states
+
+
+def session_edits(runs):
+    """The edits of a session in order: `runs` body edits, then `runs` signature edits, numbered from 1 across both."""
+    return [("body", n) for n in range(1, runs + 1)] + [("signature", n) for n in range(runs + 1, 2 * runs + 1)]
+
+
+def edit_name(edit):
+    return f"{edit[0]}-{edit[1]}"
+
+
+def summary(samples):
+    keys = [k for k in samples[0] if all(k in s for s in samples)]
+    return dict(samples=samples, **{k: statistics.median(s[k] for s in samples) for k in keys})
+
+
+# Each edit comes at least this long after the build before it ended, as a user's do; stock Haxe's compile server reads
+# modification times to the second, so it misses a file written twice within one.
+EDIT_GAP = 1.1
+
+
+def edit_session(mode, work, states, wants, runs, timeout, pin):
+    """One session of `mode` on a fresh copy of the program: a first build, an unmeasured no-op, then `runs` no-op rebuilds,
+    `runs` body edits and `runs` signature edits (session_edits), each checked by running what it built. Returns the
+    samples."""
+    mode.setup(work)
+    scope = Scope(work, mode.env(work), pin)
+    current, ended = "base", 0
+
+    def build(state):
+        nonlocal current, ended
+        time.sleep(max(0, ended + EDIT_GAP - time.monotonic()))
+
+        def prepare():
+            nonlocal current
+            written = [rel for rel, text in states[state].items() if text != states[current][rel]]
+            for rel in written:
+                (work / rel).write_text(states[state][rel])
+            current = state
+            return [str(rel) for rel in written]
+        sample = mode.build(scope, work, timeout, prepare)
+        ended = time.monotonic()
+        mode.verify(scope, work, wants[current], timeout)
+        return sample
+
+    try:
+        mode.start(scope, work, timeout)
+        first = build("base")
+        build("base")
+        noop = [build("base") for _ in range(runs)]
+        edits = {edit: build(edit_name(edit)) for edit in session_edits(runs)}
+        servers = scope.processes()
+    finally:
+        scope.stop()
+    return dict(first=first, noop=summary(noop), body=summary([s for e, s in edits.items() if e[0] == "body"]),
+                signature=summary([s for e, s in edits.items() if e[0] == "signature"]), servers=servers)
+
+
+def cpu_model():
+    try:
+        return next(line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
+                    if line.startswith("model name"))
+    except (OSError, StopIteration):
+        return platform.processor() or platform.machine()
+
+
+def run_edits(modes, size, gen_dir, lines, work_root, report, a):
+    """The edit sessions of one size; appends their rows to the report and returns whether any failed."""
+    edits = session_edits(a.runs)
+    edited = {edit_name(edit): work_root / f"gen-{size}-{edit_name(edit)}" for edit in edits}
+    sources = sorted({m.source for m in modes})
+    for edit in edits:
+        gen.generate(size, edited[edit_name(edit)], sources, edit=edit)
+    wants = {"base": str(gen.expected(size)), **{edit_name(edit): str(gen.expected(size, edit)) for edit in edits}}
+    # On a hybrid CPU the sessions run on its performance cores, as perf-guard runs Haxeon's server: its per-thread
+    # instruction count reads that core type's counter only.
+    pin = perf_guard().performance_cores()[0]
+    print(f"\n{size} units, edit mode{' on cpus ' + pin[-1] if pin else ''}, load {os.getloadavg()[0]:.1f}")
+    print(f"{'entry':16}{'kind':12}{'lines':>8}{'first s':>9}{'no-op s':>9}{'body s':>9}{'sig s':>9}{'peak MiB':>10}"
+          f"{'resident':>10}  status")
+    failed = False
+    for mode in modes:
+        row = dict(entry=mode.name, units=size, lines=lines[mode.source], kind=mode.kind, stops_at=mode.stops_at)
+        work = work_root / f"edit-{size}" / mode.name
+        remove(work)
+        shutil.copytree(gen_dir / mode.source, work)
+        try:
+            states = edit_states(gen_dir, edited, mode.source)
+            if mode.name not in report["versions"]:
+                mode.entry.setup(work)
+                report["versions"][mode.name] = mode.entry.version()
+            row.update(edit_session(mode, work, states, wants, a.runs, a.timeout, pin))
+        except Skip as e:
+            row.update(status="skip", detail=str(e))
+        except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+            row.update(status="fail", detail=str(e))
+            failed = True
+        else:
+            row["status"] = "ok"
+        report["edits"].append(row)
+        if row["status"] == "ok":
+            builds = [row["noop"], row["body"], row["signature"]]
+            peak = max(s["peak_anon_mib"] for b in builds for s in b["samples"])
+            print(f"{mode.name:16}{mode.kind:12}{row['lines']:>8}{row['first']['wall']:>9.2f}{row['noop']['wall']:>9.3f}"
+                  f"{row['body']['wall']:>9.3f}{row['signature']['wall']:>9.3f}{peak:>10.0f}"
+                  f"{row['signature']['samples'][-1]['resident_anon_mib']:>10.0f}  ok"
+                  + (f" (servers: {', '.join(row['servers'])})" if row["servers"] else ""), flush=True)
+        else:
+            detail = row["detail"].strip().splitlines()
+            print(f"{mode.name:16}{mode.kind:12}{row['lines']:>8}{'':>55}  {row['status']}: {detail[-1] if detail else ''}",
+                  flush=True)
+            if row["status"] == "fail":
+                print("    " + "\n    ".join(detail[-12:]), file=sys.stderr)
+        if not a.work:
+            remove(work)
+    return failed
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--sizes", default="100,1000", help="comma list of unit counts (about 80 lines per unit)")
+    ap.add_argument("--sizes", default="100,1000,3000", help="comma list of unit counts (about 80 lines per unit)")
     ap.add_argument("--only", help="comma list of entry names; default every installed one")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--warmup", type=int, default=1, help="discarded runs first (file cache, tool caches)")
     ap.add_argument("--timeout", type=int, default=1800)
     ap.add_argument("--work", help="directory for generated projects (default: a temporary one, removed after)")
     ap.add_argument("--json", default=str(ROOT / "out" / "compile-speed.json"))
-    ap.add_argument("--list", action="store_true", help="list entry names")
+    ap.add_argument("--edits", action="store_true", help="also time no-op, body and signature rebuilds in each edit mode")
+    ap.add_argument("--no-cold", action="store_true", help="skip the cold builds")
+    ap.add_argument("--list", action="store_true", help="list entry names and edit modes")
     a = ap.parse_args()
     if a.list:
         print("\n".join(e.name for e in ENTRIES))
+        print("\nedit modes:\n" + "\n".join(f"{m.name:16}{m.kind:12}{m.stops_at}" for m in EDIT_MODES))
         return
-    entries = ENTRIES
+    entries = [] if a.no_cold else ENTRIES
+    modes = EDIT_MODES if a.edits else []
     if a.only:
         names = a.only.split(",")
-        unknown = set(names) - {e.name for e in ENTRIES}
+        unknown = set(names) - {e.name for e in ENTRIES + EDIT_MODES}
         if unknown:
             sys.exit(f"unknown entries: {', '.join(sorted(unknown))} (see --list)")
-        entries = [e for e in ENTRIES if e.name in names]
+        entries = [e for e in entries if e.name in names]
+        modes = [m for m in modes if m.name in names]
 
     cores = os.cpu_count() or 1
     load = os.getloadavg()[0]
     if load > cores / 4:
         print(f"warning: load average {load:.1f} on {cores} cpus; other work will skew these numbers", file=sys.stderr)
     work_root = Path(a.work) if a.work else Path(tempfile.mkdtemp(prefix="compile-speed-"))
-    report = dict(machine=dict(cpu=platform.processor() or platform.machine(), cores=cores,
+    report = dict(machine=dict(cpu=cpu_model(), cores=cores,
                                mem_gib=round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1),
                                kernel=platform.release()),
-                  load_start=load, runs=a.runs, versions={}, results=[])
+                  date=time.strftime("%Y-%m-%d"), load_start=load, runs=a.runs, versions={}, results=[], edits=[])
     failed = False
     try:
         for size in map(int, a.sizes.split(",")):
             gen_dir = work_root / f"gen-{size}"
-            sources = sorted({e.source for e in entries})
+            sources = sorted({e.source for e in entries + modes})
             lines = gen.generate(size, gen_dir, sources)
             want = gen.expected(size)
             print(f"\n{size} units (checksum {want}), load {os.getloadavg()[0]:.1f}")
-            print(f"{'entry':16}{'lines':>9}{'wall s':>9}{'cpu s':>9}{'anon MiB':>10}{'klines/s':>10}  status")
+            if entries:
+                print(f"{'entry':16}{'lines':>9}{'wall s':>9}{'cpu s':>9}{'anon MiB':>10}{'klines/s':>10}  status")
             for entry in entries:
                 row = dict(entry=entry.name, units=size, lines=lines[entry.source], mode=entry.mode)
                 work = work_root / f"run-{size}" / entry.name
@@ -528,6 +937,8 @@ def main():
                         print("    " + "\n    ".join(detail[-12:]), file=sys.stderr)
                 if not a.work:
                     remove(work)
+            if modes:
+                failed |= run_edits(modes, size, gen_dir, lines, work_root, report, a)
     finally:
         report["load_end"] = os.getloadavg()[0]
         Path(a.json).parent.mkdir(parents=True, exist_ok=True)
