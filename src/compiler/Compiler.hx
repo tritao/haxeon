@@ -550,6 +550,7 @@ class Compiler {
 		var name = ModulePath.fromFile(path);
 		if (!modules.exists(name))
 			return false;
+		state.removedModules.set(name, modules.get(name));
 		modules.remove(name);
 		state.moduleSetChanges.push(name);
 		state.declarationOwners.release(name);

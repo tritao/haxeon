@@ -205,6 +205,13 @@ class SessionState {
 	 * again the modules whose dependencies read them (`ModuleState.resolutionReads`, `FrontendCompilation.resolveAgainAfterModuleSetChanges`).
 	 */
 	public var moduleSetChanges:Array<String> = [];
+
+	/**
+	 * The modules `Compiler.remove` took out since a build last moved the facts of what they declared, by name: what leaves the
+	 * program with them (`SemanticAssembly.moduleSetFacts`).
+	 */
+	public var removedModules:Map<String, ModuleState> = [];
+
 	public var declarationOwners(default, null):DeclarationOwners = new DeclarationOwners();
 
 	/**
@@ -396,6 +403,7 @@ class SessionState {
 		result.programTypeUses = programTypeUses;
 		result.reachabilityCache = reachabilityCache.copy();
 		result.moduleSetChanges = moduleSetChanges.copy();
+		result.removedModules = removedModules.copy();
 		result.declarationOwners = declarationOwners.copy();
 		return result;
 	}

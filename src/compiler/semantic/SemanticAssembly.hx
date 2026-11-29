@@ -102,7 +102,8 @@ class SemanticAssembly {
 			interfaceModules:Map<String, String> = [],
 			generatedByModule:Map<String, Map<String, Bool>> = [];
 		// The names every module sees, kept while the modules give the same (`ProgramNames`).
-		var programNames = programNames(context, names, entryModule),
+		var previousNames = context.state.programNames.kept(0),
+			programNames = programNames(context, names, entryModule),
 			sourceTypeAliases = programNames.sourceTypeAliases,
 			aliasesByModule = programNames.aliasesByModule,
 			enumCasesByType = programNames.enumCasesByType,
@@ -114,6 +115,7 @@ class SemanticAssembly {
 			session.aliasUniverseRevision = facts.revision;
 		}
 		var aliasRevision = session.aliasUniverseRevision;
+		var arriving = moduleSetFacts(session, facts, previousNames, programNames);
 		// What canonicalizing a module reads besides the names' maps, indexed the first time a module is canonicalized again.
 		var nameIndex:Null<ProgramNames.ProgramNameIndex> = null;
 		function index():ProgramNames.ProgramNameIndex {
@@ -189,11 +191,15 @@ class SemanticAssembly {
 				if (state.canonicalGeneratedFunctions.length > 0)
 					generatedByModule.set(name,
 						[for (functionName in state.canonicalGeneratedFunctions) functionName => true]);
+				if (arriving != null && arriving.exists(name))
+					DeclarationPrints.update(facts, null, canonicalContribution(state), false);
 				contributionReuseMs += Sys.time() * 1000.0 - contributionStartedAt;
 				continue;
 			}
-			// The facts of the module's declarations are moved by what changed since they were last made (`DeclarationPrints`).
-			var before = state.canonicalRevision > 0 ? canonicalContribution(state) : null,
+			// The facts of the module's declarations are moved by what changed since they were last made (`DeclarationPrints`), or,
+			// for a module entering the program, as declared anew.
+			var before = state.canonicalRevision > 0 && (arriving == null || !arriving.exists(name))
+				? canonicalContribution(state) : null,
 				scope = scopeKey(ast),
 				sameScope = state.canonicalScope == scope && state.canonicalAliasRevision == aliasRevision;
 			var importedTypes = followOtherNames(context.moduleAnalyzer.importAliases(ast.imports),
@@ -817,6 +823,40 @@ class SemanticAssembly {
 					+ '(${facts.aspect(changed)}, changed at ${facts.changedRevision(changed)}, typed at ${record.revision}), '
 					+ "which changed but which the changes since the last check do not lead to");
 		}
+	}
+
+	/**
+	 * Moves the facts of what each module that left the program since `previous` (the last build's names) declares, as for
+	 * declarations removed (`DeclarationPrints`), and returns the modules that entered it, whose declarations the facts take as
+	 * new; null when the program has the modules it had. A module leaves when its file is removed (`SessionState.removedModules`)
+	 * or the entry no longer reaches it, and enters when it is added or reached again, with or without the declarations it kept.
+	 */
+	static function moduleSetFacts(session:compiler.compilation.SessionState, facts:DeclarationFacts,
+			previous:Null<ProgramNames>, current:ProgramNames):Null<Map<String, Bool>> {
+		var removed = session.removedModules;
+		if (removed.iterator().hasNext())
+			session.removedModules = [];
+		if (previous == null || previous.sameModules(current))
+			return null;
+		var now:Map<String, Bool> = [for (name in current.moduleOrder) name => true],
+			before:Map<String, Bool> = [],
+			none:DeclarationPrints.CanonicalContribution = {
+				aliases: [],
+				enums: [],
+				abstracts: [],
+				interfaces: [],
+				classes: [],
+				functions: []
+			};
+		for (name in previous.moduleOrder) {
+			before.set(name, true);
+			if (now.exists(name))
+				continue;
+			var state = session.modules.get(name) ?? removed.get(name);
+			if (state != null && state.canonicalRevision > 0)
+				DeclarationPrints.update(facts, canonicalContribution(state), none, false);
+		}
+		return [for (name in current.moduleOrder) if (!before.exists(name)) name => true];
 	}
 
 	/** A module's canonical declarations as its state holds them, which `DeclarationPrints` compares. */

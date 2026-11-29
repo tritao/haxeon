@@ -394,7 +394,7 @@ class ProgramNames {
 
 
 	/** What this was made from: the program's modules, in order, and their names. */
-	final moduleOrder:Array<String>;
+	public final moduleOrder:Array<String>;
 
 	final contributions:Array<ModuleNames>;
 
@@ -526,6 +526,19 @@ class ProgramNames {
 				&& (!ModuleNames.same(now, before) || resolved.exists(name) && !ModuleNames.sameOffered(now, before)))
 				return false;
 		}
+		return true;
+	}
+
+	/** Whether `other` was made from the same modules, in the same order. */
+	public function sameModules(other:ProgramNames):Bool {
+		if (other == this)
+			return true;
+		var order = other.moduleOrder;
+		if (order.length != moduleOrder.length)
+			return false;
+		for (index in 0...order.length)
+			if (order[index] != moduleOrder[index])
+				return false;
 		return true;
 	}
 

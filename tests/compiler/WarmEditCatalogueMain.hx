@@ -40,6 +40,14 @@ class WarmEditCatalogueMain {
 		var base = "class Base { public function new() {} public function speak():Int return 1; }";
 		var child =
 			"class Child extends Base { public function new() super(); override public function speak():Int return 2; }";
+		var shape = "class Shape { public function new() {} public function sides():Int return 0; }";
+		var impureSides = " override public function sides():Int { drawn++; return 4; }";
+		var square = "class Square extends Shape { public static var drawn = 0; public function new() super();"
+			+ impureSides
+			+ " }";
+		var countSides = "class Count { public static function of(s:Shape):Int return s.sides() + s.sides(); }";
+		var shapeMain =
+			"class Main { static function main():Int return Count.of(new Square()) + Count.of(new Shape()); }";
 		var point = "class Point { public var x:Int; public var y:Int = 7; public var z:Int; "
 			+ "public function new(x:Int, z:Int) { this.x = x; this.z = z; } }";
 		var shapes =
@@ -108,6 +116,71 @@ class WarmEditCatalogueMain {
 						=> "class Main { static function main():Int { var b:Base = new Child(); return Talk.of(b) + Talk.of(new Base()); } }"
 				],
 				edit: ["Child.hx" => swap(child, " override public function speak():Int return 2;", "")]
+			},
+			{
+				kind: "remove a subclass's override that made its base method impure",
+				files: [
+					"Shape.hx" => shape,
+					"Square.hx" => square,
+					"Count.hx" => countSides,
+					"Main.hx" => shapeMain
+				],
+				edit: ["Square.hx" => swap(square, impureSides, "")]
+			},
+			{
+				kind: "remove the module of the only subclass that overrides a method an unchanged module calls",
+				files: [
+					"Shape.hx" => shape,
+					"Tri.hx"
+						=> "class Tri extends Shape { public function new() super(); override public function sides():Int return 3; }",
+					"Count.hx" => countSides,
+					"Main.hx"
+						=> "class Main { static function main():Int return Count.of(new Tri()) + Count.of(new Shape()); }"
+				],
+				edit: [
+					"Tri.hx" => null,
+					"Main.hx" => "class Main { static function main():Int return Count.of(new Shape()); }"
+				]
+			},
+			{
+				kind: "reach a module whose subclass overrides a method an unchanged module calls, impurely",
+				files: [
+					"Shape.hx" => shape,
+					"Square.hx" => square,
+					"Count.hx" => countSides,
+					"Main.hx" => "class Main { static function main():Int return Count.of(new Shape()); }"
+				],
+				edit: ["Main.hx" => shapeMain]
+			},
+			{
+				kind: "stop reaching a module whose subclass overrides a method an unchanged module calls, impurely",
+				files: [
+					"Shape.hx" => shape,
+					"Square.hx" => square,
+					"Count.hx" => countSides,
+					"Main.hx" => shapeMain
+				],
+				edit: ["Main.hx" => "class Main { static function main():Int return Count.of(new Shape()); }"]
+			},
+			{
+				kind: "add an impure override to a subclass",
+				files: [
+					"Shape.hx" => shape,
+					"Square.hx" => swap(square, impureSides, ""),
+					"Count.hx" => countSides,
+					"Main.hx" => shapeMain
+				],
+				edit: ["Square.hx" => square]
+			},
+			{
+				kind: "make a subclass's pure override impure",
+				files: [
+					"Shape.hx" => shape,
+					"Square.hx" => swap(square, impureSides, " override public function sides():Int return 4;"),
+					"Count.hx" => countSides,
+					"Main.hx" => shapeMain
+				],
+				edit: ["Square.hx" => square]
 			},
 			{
 				kind: "remove an initialized field before one an unchanged module reads",
