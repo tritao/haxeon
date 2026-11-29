@@ -248,9 +248,13 @@ class UiExplorer implements Disposable {
 		ExplorerSmokeSequence.apply(state, frame);
 	}
 
-	/** Shows the lists page scrolled `frame` steps of 24 px down its long list, for measuring scroll frames. */
-	public function setScrollMeasureFrame(frame:Int):Void {
+	/**
+	 * Shows the lists page scrolled `frame` steps of 24 px down its long list, for measuring scroll frames, with
+	 * `fillerRows` rows of static labels below it.
+	 */
+	public function setScrollMeasureFrame(frame:Int, fillerRows:Int):Void {
 		state.selectedPage = "lists";
+		state.scrollMeasureFillerRows = fillerRows;
 		state.inspector.open = false;
 		state.listController.jumpTo(0.0, frame * 24.0);
 	}

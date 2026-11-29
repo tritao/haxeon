@@ -63,7 +63,8 @@ class ShowcaseDesktop {
 		var uiSmoke = has(args, "--ui-smoke-test");
 		// Scrolls the lists page a little every frame, to measure what a scroll frame costs. It submits through the
 		// retained path, as a static frame does: after the first frame only the list's controller changes, and that is tracked.
-		var uiScrollMeasure = has(args, "--ui-scroll-measure");
+		var uiScrollMeasureLarge = has(args, "--ui-scroll-measure-large");
+		var uiScrollMeasure = uiScrollMeasureLarge || has(args, "--ui-scroll-measure");
 		var uiStaticFrame = has(args, "--ui-static-frame");
 		var uiWindowChromeTest = has(args, "--ui-window-chrome-test");
 		var staticFrame = has(args, "--static-frame");
@@ -90,6 +91,7 @@ class ShowcaseDesktop {
 		var initialHeight = graphicsMode ? 650 : UiExplorer.INITIAL_HEIGHT;
 		for (arg in args)
 			if (arg != "--smoke-test" && arg != "--ui-smoke-test" && arg != "--ui-scroll-measure"
+				&& arg != "--ui-scroll-measure-large"
 				&& arg != "--ui-static-frame"
 				&& arg != "--ui-window-chrome-test" && arg != "--static-frame" && arg != "--stats"
 				&& arg.indexOf("--ui-visual-case=") != 0 && arg.indexOf("--ui-visual-frames=") != 0
@@ -247,7 +249,7 @@ class ShowcaseDesktop {
 					if (uiSmoke)
 						frameState.explorer.setSmokeFrame(frameState.rendered);
 					else if (uiScrollMeasure)
-						frameState.explorer.setScrollMeasureFrame(frameState.rendered);
+						frameState.explorer.setScrollMeasureFrame(frameState.rendered, uiScrollMeasureLarge ? 260 : 0);
 					else if (uiStaticFrame)
 						frameState.explorer.setSmokeFrame(1);
 					frameState.explorer.setViewport(frameState.logicalWidth, frameState.logicalHeight,

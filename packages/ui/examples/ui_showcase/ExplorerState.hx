@@ -14,6 +14,8 @@ class ExplorerState {
 	public final listController:ScrollController;
 	public var lightTheme:Bool = true;
 	public var selectedPage:String = "overview";
+	/** Rows of static labels the lists page shows below its list, for measuring scrolling within a larger scene. */
+	public var scrollMeasureFillerRows:Int = 0;
 	public var searchText:String = "";
 	/** User override; a non-positive value selects the responsive default. */
 	public var catalogWidth:Float = -1.0;

@@ -10,6 +10,8 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.collections.ListView;
+import haxeon.ui.widgets.layout.Column;
+import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
 
 /** Model-backed virtualized scrolling and visible-range reporting. */
@@ -34,6 +36,20 @@ class ListsPage {
 				explorer.listView.scrollTo(414);
 			}))])));
 		items.push(explorer.keyed("list-view", explorer.listView));
+		var fillerRows = explorer.state.scrollMeasureFillerRows;
+		if (fillerRows > 0) items.push(explorer.keyed("measure-filler", filler(fillerRows)));
+	}
+
+	/** `rows` rows of five labels each: content that stays still while the list scrolls. */
+	static function filler(rows:Int):View {
+		var lines:Array<KeyedView> = [];
+		for (row in 0...rows) {
+			var cells:Array<KeyedView> = [
+				for (cell in 0...5) new KeyedView('cell-$cell', new Text('Item ${row * 5 + cell}'))
+			];
+			lines.push(new KeyedView('row-$row', new Row('filler-row-$row', cells)));
+		}
+		return new Column("measure-filler", lines);
 	}
 }
 
