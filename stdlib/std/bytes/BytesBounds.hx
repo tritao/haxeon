@@ -8,8 +8,8 @@ internal extern function copyRange(bytes:Bytes, pos:Int, len:Int):Bytes;
 @:hlNative("haxeon_runtime", "__bytes_get_string")
 internal extern function decodeRange(bytes:Bytes, pos:Int, len:Int):String;
 
-// The runtime's reads, which every backend inlines; outside the bytes they answer 0, which the checked reads below never let
-// them see.
+// The runtime's reads, which every backend inlines. Outside the bytes `byteAt` answers -1, which no byte is, so `get` checks
+// only its answer; the others answer 0 there, and their readers check the range first.
 @:hlNative("haxeon_runtime", "__bytes_get")
 internal extern function byteAt(bytes:Bytes, pos:Int):Int;
 
@@ -28,9 +28,10 @@ internal extern function doubleAt(bytes:Bytes, pos:Int):Float;
 
 /** The byte at `pos`; outside the bytes, throws. */
 inline function get(bytes:Bytes, pos:Int):Int {
-	if (pos < 0 || pos >= bytes.length)
+	var value = byteAt(bytes, pos);
+	if (value < 0)
 		outsideBounds();
-	return byteAt(bytes, pos);
+	return value;
 }
 
 /** The 32-bit integer at `pos`, little-endian; outside the bytes, throws. */

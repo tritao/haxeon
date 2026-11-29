@@ -541,7 +541,8 @@ class WasmLinearRuntime {
 			case "__string_utf8_length": addBytesLength(module, native.name);
 			case "__bytes_set_utf8": addBytesSetUtf8(module, native.name, bytesDataPointer());
 			case "__bytes_compare": addBytesCompare(module, native.name, bytesDataPointer());
-			case "__bytes_get": addBytesLoad(module, native.name, I32, I32Load8U(0), bytesDataPointer(), null, 1);
+			// -1 outside the bytes, which no byte is: std.bytes.BytesBounds.get throws on it.
+			case "__bytes_get": addBytesLoad(module, native.name, I32, I32Load8U(0), bytesDataPointer(), null, 1, -1);
 			case "getU8": addBytesLoad(module, native.name, I32, I32Load8U(0), bytesDataPointer());
 			case "__bytes_try_blit": addBytesBlit(module, native.name, bytesDataPointer());
 			case "getI8": addBytesLoad(module, native.name, I32, I32Load8S(0), bytesDataPointer());
@@ -905,10 +906,10 @@ class WasmLinearRuntime {
 		return module.addFunction(builder.finish());
 	}
 
-	/** A load at an offset; with a `checkedWidth`, one that reads 0 outside the bytes, as Haxe's Bytes getters do. */
+	/** A load at an offset; with a `checkedWidth`, one that reads 0 outside the bytes, or `outsideI32` for an I32 load. */
 	static function addBytesLoad(module:WasmModule, name:String, result:WasmValueType, instruction:WasmInstruction,
 			bytesDataPointer:Int,
-			?after:Array<WasmInstruction>, checkedWidth:Int = 0):Int {
+			?after:Array<WasmInstruction>, checkedWidth:Int = 0, outsideI32:Int = 0):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [result]}),
 			bytes = builder.parameter("bytes", 0),
 			offset = builder.parameter("offset", 1);
@@ -918,7 +919,7 @@ class WasmLinearRuntime {
 				builder.emit(switch result {
 					case F64: F64Const(0);
 					case I64: I64Const(0);
-					default: I32Const(0);
+					default: I32Const(outsideI32);
 				});
 				builder.return_();
 			});

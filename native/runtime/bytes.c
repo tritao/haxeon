@@ -198,9 +198,9 @@ static bool realtime_bytes_in_range( realtime_bytes *bytes, int position, int le
 	return position >= 0 && length >= 0 && position <= bytes->length - length;
 }
 
-/* Haxe's Bytes reads 0 outside the bytes. */
+/* The byte at `position`, or -1 outside the bytes, which no byte is: std.bytes.BytesBounds.get throws on it. */
 HL_PRIM int HL_NAME(__bytes_get)( realtime_bytes *bytes, int position ) {
-	return realtime_bytes_in_range(bytes, position, 1) ? bytes->data[position] : 0;
+	return realtime_bytes_in_range(bytes, position, 1) ? bytes->data[position] : -1;
 }
 DEFINE_PRIM(_I32,__bytes_get,_ABSTRACT(realtime_bytes) _I32);
 

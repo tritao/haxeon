@@ -2936,8 +2936,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			})
 				|| argumentLocals.length != 2)
 				throw new InternalError("Invalid Wasm GC Bytes.get signature");
+			// -1 outside the bytes, which no byte is: std.bytes.BytesBounds.get throws on it.
 			return insideBytes(argumentLocals[0], argumentLocals[1], 1,
-				managedByteGet(argumentLocals[0], argumentLocals[1], outputLocal), I32Const(0), outputLocal);
+				managedByteGet(argumentLocals[0], argumentLocals[1], outputLocal), I32Const(-1), outputLocal);
 		}
 		if (name == "__bytes_try_set") {
 			if ((switch (output.type) {
