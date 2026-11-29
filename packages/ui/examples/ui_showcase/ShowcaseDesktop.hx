@@ -61,6 +61,8 @@ class ShowcaseDesktop {
 		var args = Sys.args();
 		var smoke = has(args, "--smoke-test");
 		var uiSmoke = has(args, "--ui-smoke-test");
+		// Scrolls the lists page a little every frame, to measure what a scroll frame costs.
+		var uiScrollMeasure = has(args, "--ui-scroll-measure");
 		var uiStaticFrame = has(args, "--ui-static-frame");
 		var uiWindowChromeTest = has(args, "--ui-window-chrome-test");
 		var staticFrame = has(args, "--static-frame");
@@ -86,7 +88,8 @@ class ShowcaseDesktop {
 		var initialWidth = graphicsMode ? 900 : UiExplorer.INITIAL_WIDTH;
 		var initialHeight = graphicsMode ? 650 : UiExplorer.INITIAL_HEIGHT;
 		for (arg in args)
-			if (arg != "--smoke-test" && arg != "--ui-smoke-test" && arg != "--ui-static-frame"
+			if (arg != "--smoke-test" && arg != "--ui-smoke-test" && arg != "--ui-scroll-measure"
+				&& arg != "--ui-static-frame"
 				&& arg != "--ui-window-chrome-test" && arg != "--static-frame" && arg != "--stats"
 				&& arg.indexOf("--ui-visual-case=") != 0 && arg.indexOf("--ui-visual-frames=") != 0
 				&& arg.indexOf("--page=") != 0 && arg.indexOf("--theme=") != 0)
@@ -242,6 +245,8 @@ class ShowcaseDesktop {
 				} else if (frameState.explorer != null) {
 					if (uiSmoke)
 						frameState.explorer.setSmokeFrame(frameState.rendered);
+					else if (uiScrollMeasure)
+						frameState.explorer.setScrollMeasureFrame(frameState.rendered);
 					else if (uiStaticFrame)
 						frameState.explorer.setSmokeFrame(1);
 					frameState.explorer.setViewport(frameState.logicalWidth, frameState.logicalHeight,
@@ -250,7 +255,8 @@ class ShowcaseDesktop {
 				}
 				frameState.rendered++;
 				if (staticFrame || (uiVisualCase >= 0 && frameState.rendered >= uiVisualFrameLimit)
-					|| ((smoke || uiSmoke || uiStaticFrame) && frameState.rendered >= 30))
+					|| ((smoke || uiSmoke || uiStaticFrame) && frameState.rendered >= 30)
+					|| (uiScrollMeasure && frameState.rendered >= 60))
 					frameState.running = false;
 			};
 

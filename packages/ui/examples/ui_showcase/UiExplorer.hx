@@ -248,6 +248,13 @@ class UiExplorer implements Disposable {
 		ExplorerSmokeSequence.apply(state, frame);
 	}
 
+	/** Shows the lists page scrolled `frame` steps of 24 px down its long list, for measuring scroll frames. */
+	public function setScrollMeasureFrame(frame:Int):Void {
+		state.selectedPage = "lists";
+		state.inspector.open = false;
+		state.listController.jumpTo(0.0, frame * 24.0);
+	}
+
 	/** Selects one of the deterministic browser screenshot states, 0-34. */
 	/** Shows catalog page `id`, as its navigation entry does; false when the catalog has no such page. */
 	public function openPage(id:String):Bool {
