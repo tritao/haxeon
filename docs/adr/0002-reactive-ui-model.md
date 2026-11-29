@@ -1648,7 +1648,8 @@ retention scenarios, budgets that may only go down, memory runs, compiler suites
    NativeKit's accessibility backends rebuilt the platform tree on every update, quadratically on GTK (39 of a 46 ms
    frame). They now keep a shared core tree (`core/accessibility_tree.hpp`) and mirror only what changed into ATK, the
    macOS elements and the web DOM (2 ms on the same frames). What is left of that frame is publishing, about 15 ms,
-   NativeKit rebuilding its layout snapshot from every node, which the native half of stage 7 retains. A `ListView` row is a render scope too, holding what it shows (item key,
+   NativeKit rebuilding its layout snapshot from every node, which the native half of stage 7 retains:
+   [ADR 0010](0010-native-retained-scene.md) designs it. A `ListView` row is a render scope too, holding what it shows (item key,
    index, extent, selection, label, enabled) rather than closures, and building its item in its own body. Slot
    recycling (`VirtualizationPolicy.recycleSlots`) is gone from every collection: keyed by slot, every row showed
    another item whenever the window shifted and was built again, three frames in four on the scroll measurement; keyed
