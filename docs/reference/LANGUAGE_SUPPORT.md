@@ -275,8 +275,9 @@ The current subset includes:
   method: `this` is the class, the interface's type parameters are what the class implements it with, and what the body
   names is resolved where the interface is written. An interface extending another keeps its defaults, and redeclaring
   the method without a body takes the default away. Two different defaults of one method reaching a class are an error
-  until the class declares the method. A `dynamic` interface method cannot have a default. The editor gives no hover or
-  navigation inside a default's body yet: the body is typed only as each class's copy.
+  until the class declares the method. A `dynamic` interface method cannot have a default. The editor types a default's
+  body in the interface's own terms (`this` is the interface, its type parameters stand for themselves) for hover,
+  navigation and completion inside it, also where no class implements it; its errors are reported from the classes' copies.
 - An assignment used as a value (`(item.label = "x")`, `(item.count += 1)`, `++item.count`, `a = b = 0`) has Haxe's
   value: the result of the setter where a property's setter stores it, else the value stored, as the target's type.
 - An abstract's implicit conversions, as Haxe casts them: through the expected abstract's `from` conversions, else the

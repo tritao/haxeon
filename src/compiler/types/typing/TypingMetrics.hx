@@ -53,4 +53,18 @@ typedef MeasuredTypedProgram = {
 
 	/** The signatures of the unannotated functions whose bodies this typing typed, by key (`DeclarationTypeTable.typedSignatures`). */
 	final inferredSignatures:Map<String, compiler.types.DeclarationTypes.InferredSignature>;
+
+	/**
+	 * The default methods of interfaces, typed in the interfaces' own terms for the editor alone
+	 * (`ProgramTyper.typeDefaultsForEditor`): no code is made from them.
+	 */
+	final defaultBodies:Array<DefaultBody>;
+}
+
+/** A default method of an interface, or a lambda written in one, typed in the interface's terms for the editor. */
+typedef DefaultBody = {
+	/** The interface. */
+	final owner:String;
+
+	final typed:compiler.types.TypedAst.TypedFunction;
 }

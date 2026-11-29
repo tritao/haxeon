@@ -165,6 +165,12 @@ private class FrontendBuild {
 	/** What the units typed in this build read (`DeclarationReads`), which `publishUnitReads` keeps in their modules. */
 	public var reads:Null<compiler.semantic.DeclarationReads>;
 
+	/**
+	 * The default methods of the interfaces of the modules this build indexes, typed in the interfaces' own terms for the editor
+	 * (`ProgramTyper.typeDefaultsForEditor`): `publishIndex` indexes them in their interfaces' modules.
+	 */
+	public var defaultBodies:Array<compiler.types.typing.TypingMetrics.DefaultBody> = [];
+
 	// Publication of the typed program, pruning and IR generation.
 	public var reindexedModules:Map<String, Bool>;
 	public var allocationAfterIndexRebuild:AllocationSnapshot;
@@ -695,7 +701,7 @@ class FrontendCompilation {
 				previousSemantic), context.options.reverseTypingOrder,
 				keptDeclarations(context, names, semanticAssembly.owners, typeUses),
 				context.options.elaborateGenerics, semanticAssembly.entrySpan, context.options.nullSafety,
-				context.options.lambdaTrailingValues);
+				context.options.lambdaTrailingValues, build.indexSemantics ? editorDefaults(build) : null);
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
@@ -716,6 +722,7 @@ class FrontendCompilation {
 					context.state.ownerSpecializations.put(context.state.queries,
 						IrSymbol.of(specialization.typed.name).id, specialization);
 			build.inferredSignatures = typedResult.inferredSignatures;
+			build.defaultBodies = typedResult.defaultBodies;
 			checkTypedRuntimeDependencies(context, runtimeDependencies, names);
 			context.state.semanticProgram = semantic;
 			semantic.declarations.bindReads(null);
@@ -768,6 +775,7 @@ class FrontendCompilation {
 			}
 			spans.set(fn.span.start, true);
 		}
+		indexDefaultBodies(build, failure.defaultBodies);
 		for (module in build.reindexedModules.keys()) {
 			var state = context.state.modules.get(module),
 				model = state == null ? null : state.semanticModel;
@@ -831,14 +839,8 @@ class FrontendCompilation {
 	 * another type than `fieldTypes` (the types typing gave, by key), with their type references indexed.
 	 */
 	static function rebuildSemanticIndex(build:FrontendBuild, fieldTypes:Map<String, CompilerType>):Void {
-		var context = build.context,
-			owners = build.semanticAssembly.owners;
-		var reindexedModules:Map<String, Bool> = [];
-		for (functionName in build.semanticAssembly.selected.keys()) {
-			var module = owners.get(functionName);
-			if (module != null)
-				reindexedModules.set(module, true);
-		}
+		var context = build.context;
+		var reindexedModules = indexedModules(build);
 		if (build.indexSemantics) {
 			var classModules:Map<String, String> = [];
 			for (name in build.names) {
@@ -877,6 +879,56 @@ class FrontendCompilation {
 			}
 		}
 		build.allocationAfterIndexRebuild = AllocationMeter.sample();
+	}
+
+	/**
+	 * The modules whose semantic models this build rebuilds before typing tells it of more (`rebuildSemanticIndex`): those that own
+	 * a function it selects; in a build that indexes semantics, also the program's own (not package code) whose snapshot is stale
+	 * (`SemanticAssemblyResult.staleModules`), which may declare only types, and those whose interface has a default whose copy
+	 * it selects, as what the default reads may have changed.
+	 */
+	static function indexedModules(build:FrontendBuild):Map<String, Bool> {
+		var assembly = build.semanticAssembly, owners = assembly.owners, modules:Map<String, Bool> = [];
+		for (functionName in assembly.selected.keys()) {
+			var module = owners.get(functionName);
+			if (module != null)
+				modules.set(module, true);
+			var contract = build.indexSemantics ? assembly.defaultCopies.get(functionName) : null,
+				declaring = contract == null ? null : assembly.interfaceModules.get(contract);
+			if (declaring != null)
+				modules.set(declaring, true);
+		}
+		if (build.indexSemantics)
+			for (module in assembly.staleModules.keys()) {
+				var state = build.context.state.modules.get(module);
+				if (state != null && !state.packageCode)
+					modules.set(module, true);
+			}
+		return modules;
+	}
+
+	/**
+	 * The interfaces with default methods of the modules whose semantic models this build rebuilds, for the typer to type the
+	 * defaults in the interfaces' own terms (`ProgramTyper.typeDefaultsForEditor`). A class's copy of a default is typed in the
+	 * class's terms, so it is not what the editor shows in the interface. As a library's bodies are typed when the program reaches
+	 * them (docs/design/DEMAND_TYPING.md), so are its defaults: one of package code is typed when this build selects a copy of it.
+	 */
+	static function editorDefaults(build:FrontendBuild):Array<compiler.syntax.Ast.AstInterface> {
+		var assembly = build.semanticAssembly, modules = indexedModules(build), reached:Map<String, Bool> = [];
+		for (name in assembly.selected.keys()) {
+			var contract = assembly.defaultCopies.get(name);
+			if (contract != null)
+				reached.set(contract, true);
+		}
+		var result:Array<compiler.syntax.Ast.AstInterface> = [];
+		for (declaration in assembly.canonicalProgram.interfaces) {
+			var module = assembly.interfaceModules.get(declaration.name),
+				state = module == null || !modules.exists(module) ? null : build.context.state.modules.get(module);
+			if (state != null && (!state.packageCode || reached.exists(declaration.name))
+				&& Lambda.exists(declaration.methods, method -> method.isDefault == true))
+				result.push(declaration);
+		}
+		return result;
 	}
 
 	/**
@@ -1501,16 +1553,16 @@ class FrontendCompilation {
 				declares: name -> owners.exists(name)};
 	}
 
-	/**
-	 * Keeps the signature of each unannotated function this build typed in its module, for the next build to seed. A function this
-	 * build selected but did not type (a generic one nothing read) loses its entry, which its edit may have made wrong.
-	 */
 	/** Whether `fn` is a class's copy of an interface default, or made from one (a lambda in it). */
 	static function defaultCopy(build:FrontendBuild, fn:compiler.types.TypedAst.TypedFunction):Bool {
 		var copies = build.semanticAssembly.defaultCopies, origin = fn.origin;
 		return copies.exists(fn.name) || origin != null && copies.exists(origin);
 	}
 
+	/**
+	 * Keeps the signature of each unannotated function this build typed in its module, for the next build to seed. A function this
+	 * build selected but did not type (a generic one nothing read) loses its entry, which its edit may have made wrong.
+	 */
 	static function publishInferredSignatures(build:FrontendBuild):Void {
 		var context = build.context,
 			owners = build.semanticAssembly.owners,
@@ -1559,9 +1611,26 @@ class FrontendCompilation {
 				record(name, false);
 	}
 
+	/** Indexes the interface defaults typed for the editor (`FrontendBuild.defaultBodies`) in their interfaces' modules. */
+	static function indexDefaultBodies(build:FrontendBuild,
+			bodies:Array<compiler.types.typing.TypingMetrics.DefaultBody>):Void {
+		var context = build.context;
+		for (body in bodies) {
+			var module = build.semanticAssembly.interfaceModules.get(body.owner);
+			if (module == null || !build.reindexedModules.exists(module))
+				continue;
+			var state = context.state.modules.get(module), model = state == null ? null : state.semanticModel;
+			if (model != null)
+				model.index.indexTypedFunction(body.typed, context.state.semanticWorkspace.resolveSymbolId,
+					context.state.semanticWorkspace.resolveEnumCaseId, build.token,
+					compiler.types.Type.NominalKind.Interface);
+		}
+	}
+
 	static function publishIndex(build:FrontendBuild):Void {
 		if (build.indexSemantics) {
 			indexTypedInitializers(build.context, build.typed(), build.reindexedModules);
+			indexDefaultBodies(build, build.defaultBodies);
 			// An unannotated function's signature, as the table gave it, also where this build did not index its body.
 			for (module in build.reindexedModules.keys()) {
 				var state = build.context.state.modules.get(module);

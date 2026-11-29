@@ -203,13 +203,17 @@ class TypeRepresentation {
 
 	/** Build the receiver type used while typing a generic class body. */
 	public function receiverType(owner:String, substitutions:Map<String, CompilerType>):CompilerType {
-		var arguments:Array<CompilerType> = [],
-			declaration = session.classDecls.get(owner);
-		if (declaration != null)
-			for (parameter in declaration.typeParameters)
-				arguments.push(substitutions != null
-					&& substitutions.exists(parameter) ? substitutions.get(parameter) : TDynamic);
-		return TInstance(NominalKind.Class, owner, arguments);
+		var declaration = session.classDecls.get(owner);
+		// An interface's own default method is typed with the interface as `this` (`ProgramTyper.typeDefaultsForEditor`).
+		var contract = declaration == null ? session.interfaceDecls.get(owner) : null;
+		var parameters = declaration != null ? declaration.typeParameters : [];
+		if (contract != null)
+			parameters = contract.typeParameters;
+		var arguments:Array<CompilerType> = [
+			for (parameter in parameters)
+				substitutions != null && substitutions.exists(parameter) ? substitutions.get(parameter) : TDynamic
+		];
+		return TInstance(contract != null ? NominalKind.Interface : NominalKind.Class, owner, arguments);
 	}
 
 	/**

@@ -372,6 +372,61 @@ class LanguageServiceMain {
 			|| aliasDefinition == null
 			|| aliasDefinition.span.start > hierarchySource.indexOf("class Parent"))
 			throw "language service did not resolve inheritance and alias navigation";
+		// A default method's body is typed in its interface's own terms for the editor: `this` is the interface and its type
+		// parameter is itself, in an interface-only module, also where no class implements the interface, and after an edit.
+		var defaultService = new LanguageService(),
+			defaultSource = "package lib; interface Source<T> { function next():T; "
+				+ "function twice():Array<T> { var first = next(); return [first, this.next()]; } "
+				+ "function each(visit:T->Void):Void { var call = (value:T) -> visit(value); call(next()); } }",
+			lonelySource = "package lib; interface Lonely { function size():Int; "
+				+ "function doubled():Int { var twice = size() * 2; return twice; } }",
+			defaultMain = "package app; import lib.Source; import lib.Lonely; "
+				+ "class Counter implements Source<Int> { var count = 0; public function new() {} "
+				+ "public function next():Int return count++; } "
+				+ "function size(value:Lonely):Int return value.size(); "
+				+ "function main():Int return new Counter().twice().length;";
+		defaultService.update("lib/Source.hx", defaultSource);
+		defaultService.update("lib/Lonely.hx", lonelySource);
+		defaultService.update("app/Main.hx", defaultMain);
+		defaultService.compile("app.Main");
+		function defaultHover(path:String, source:String, needle:String, offset:Int):Null<String>
+			return defaultService.hover(path, source.indexOf(needle) + offset);
+		// Whether the definition at `needle` + `offset` is the declaration written at `declaration`.
+		function definesAt(path:String, source:String, needle:String, offset:Int, declaration:Int):Bool {
+			var found = defaultService.definition(path, source.indexOf(needle) + offset);
+			return found != null && found.path == path && found.span.start <= declaration
+				&& declaration < found.span.end;
+		}
+		var nextDeclaration = defaultSource.indexOf("next"),
+			firstDeclaration = defaultSource.indexOf("first"),
+			firstCompletion = defaultService.complete("lib/Source.hx", defaultSource.indexOf("first, this") + 5);
+		if (defaultHover("lib/Source.hx", defaultSource, "first, this", 1) != "first:T"
+			|| !definesAt("lib/Source.hx", defaultSource, "first, this", 1, firstDeclaration)
+			|| defaultHover("lib/Source.hx", defaultSource, "this.next", 6) != "function next():T"
+			|| !definesAt("lib/Source.hx", defaultSource, "this.next", 6, nextDeclaration)
+			|| !definesAt("lib/Source.hx", defaultSource, "next(); return", 1, nextDeclaration)
+			|| defaultHover("lib/Source.hx", defaultSource, "visit(value)", 7) != "value:T"
+			|| defaultHover("lib/Lonely.hx", lonelySource, "return twice", 8) != "twice:Int"
+			|| !Lambda.exists(firstCompletion, item -> item.label == "first" && item.detail == "first:T"))
+			throw "language service did not index interface default bodies in the interface's terms";
+		var editedDefault = StringTools.replace(defaultSource, "var first = next();",
+			"var first = next(); var second = first;");
+		defaultService.update("lib/Source.hx", editedDefault);
+		defaultService.compile("app.Main");
+		if (defaultHover("lib/Source.hx", editedDefault, "first;", 1) != "first:T"
+			|| !definesAt("lib/Source.hx", editedDefault, "this.next", 6, nextDeclaration))
+			throw "language service did not index an edited interface default body";
+		// A type error elsewhere in the interface's module leaves its default typed and indexed.
+		var brokenService = new LanguageService(),
+			brokenSource = "function broken():Int return \"text\";\n" + StringTools.replace(lonelySource,
+				"package lib; ", "");
+		brokenService.update("Broken.hx", brokenSource);
+		try {
+			brokenService.analyze("Broken");
+			throw "a module with a type error analyzed";
+		} catch (_:CompileError) {}
+		if (brokenService.hover("Broken.hx", brokenSource.indexOf("return twice") + 8) != "twice:Int")
+			throw "language service did not index an interface default body beside an error";
 		var implementationService = new LanguageService(),
 			contractSource = "package api; interface Plugin { function run():Int; }",
 			baseSource =

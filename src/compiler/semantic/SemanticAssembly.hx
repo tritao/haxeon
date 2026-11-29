@@ -36,10 +36,19 @@ typedef SemanticAssemblyResult = {
 	final generatedByModule:Map<String, Map<String, Bool>>;
 
 	/**
-	 * The classes' copies of interface default methods (`InterfaceDefaults`), by name: written in the interface's file and typed
-	 * in a class's terms, they are no part of either module's semantic index.
+	 * The classes' copies of interface default methods (`InterfaceDefaults`), by name, each with its interface: written in the
+	 * interface's file and typed in a class's terms, they are no part of either module's semantic index.
 	 */
-	final defaultCopies:Map<String, Bool>;
+	final defaultCopies:Map<String, String>;
+
+	/** The module of each interface, by its canonical name. */
+	final interfaceModules:Map<String, String>;
+
+	/**
+	 * The modules whose semantic snapshot is stale: a function of theirs changed meaning, or their source changed since their last
+	 * good build. In a build that indexes semantics, their functions are all typed again.
+	 */
+	final staleModules:Map<String, Bool>;
 
 	final invalidated:Map<String, Bool>;
 	final selected:Map<String, Bool>;
@@ -90,6 +99,7 @@ class SemanticAssembly {
 			interfaces:Array<compiler.syntax.Ast.AstInterface> = [],
 			classes:Array<compiler.syntax.Ast.AstClass> = [],
 			owners:Map<String, String> = [],
+			interfaceModules:Map<String, String> = [],
 			generatedByModule:Map<String, Map<String, Bool>> = [];
 		// The names every module sees, kept while the modules give the same (`ProgramNames`).
 		var programNames = programNames(context, names, entryModule),
@@ -162,8 +172,10 @@ class SemanticAssembly {
 					enums.push(value);
 				for (value in state.canonicalAbstracts)
 					abstracts.push(value);
-				for (value in state.canonicalInterfaces)
+				for (value in state.canonicalInterfaces) {
 					interfaces.push(value);
+					interfaceModules.set(value.name, name);
+				}
 				for (value in state.canonicalClasses) {
 					classes.push(value);
 					owners.set(value.name + ".new", name);
@@ -290,9 +302,12 @@ class SemanticAssembly {
 			if (ast.fields != null)
 				for (field in ast.fields)
 					locals.set(field.name, true);
-			for (interfaceDecl in ast.interfaces)
-				interfaces.push(ModuleCanonicalizer.canonicalInterface(interfaceDecl, aliases, ast.packageName,
-					name, entryModule, locals));
+			for (interfaceDecl in ast.interfaces) {
+				var canonical = ModuleCanonicalizer.canonicalInterface(interfaceDecl, aliases, ast.packageName, name,
+					entryModule, locals);
+				interfaces.push(canonical);
+				interfaceModules.set(canonical.name, name);
+			}
 			for (alias in ast.aliases)
 				typeAliases.push(ModuleCanonicalizer.canonicalAlias(alias, aliases, ast.packageName));
 			for (enumDecl in ast.enums)
@@ -501,10 +516,11 @@ class SemanticAssembly {
 		// A class that implements an interface with default methods has a copy of each it neither declares nor inherits
 		// (`InterfaceDefaults`): typed, tracked and invalidated as its own method. Its signature is the default's, in the class's
 		// terms; its body reads the default's.
-		var defaultCopies:Map<String, Bool> = [];
+		var defaultCopies:Map<String, String> = [];
 		for (copy in InterfaceDefaults.add(classes, interfaces)) {
 			var qualified = copy.owner + "." + copy.method.name, source = copy.method.interfaceDefault;
-			defaultCopies.set(qualified, true);
+			if (source != null)
+				defaultCopies.set(qualified, source.owner);
 			derivedClasses.set(copy.owner, copy.declaration);
 			functions.push(AstFunctions.withName(copy.method, qualified));
 			owners.set(qualified, owners.get(copy.owner + ".new"));
@@ -711,6 +727,8 @@ class SemanticAssembly {
 			staticExtensions: staticExtensions,
 			generatedByModule: generatedByModule,
 			defaultCopies: defaultCopies,
+			interfaceModules: interfaceModules,
+			staleModules: invalidModules,
 			invalidated: invalidated,
 			selected: selected,
 			invalidations: orderedInvalidations(invalidationReasons),

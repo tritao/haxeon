@@ -39,10 +39,14 @@ class TypingFailure extends CompileError {
 	/** The signatures the table gave the unannotated functions that typed, by key (`DeclarationTypeTable.typedSignatures`). */
 	public final inferredSignatures:Map<String, InferredSignature>;
 
+	/** The interface defaults typed for the editor that typed (`TypingMetrics.MeasuredTypedProgram.defaultBodies`). */
+	public final defaultBodies:Array<compiler.types.typing.TypingMetrics.DefaultBody>;
+
 	public function new(diagnostics:Array<Diagnostic>, typed:Array<TypedFunction>, unboundLocals:Array<UnboundLocal>,
 			nonExceptionThrows:Array<NonExceptionThrow>, lambdaTrailingValues:Array<LambdaTrailingValue>,
 			inferredFieldTypes:Map<String, CompilerType>,
-			inferredSignatures:Map<String, InferredSignature>) {
+			inferredSignatures:Map<String, InferredSignature>,
+			?defaultBodies:Array<compiler.types.typing.TypingMetrics.DefaultBody>) {
 		super(diagnostics[0], diagnostics.slice(1));
 		this.typed = typed;
 		this.inferredFieldTypes = inferredFieldTypes;
@@ -50,5 +54,6 @@ class TypingFailure extends CompileError {
 		this.unboundLocals = unboundLocals;
 		this.nonExceptionThrows = nonExceptionThrows;
 		this.lambdaTrailingValues = lambdaTrailingValues;
+		this.defaultBodies = defaultBodies ?? [];
 	}
 }

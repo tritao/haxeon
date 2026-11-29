@@ -38,6 +38,7 @@ import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.analysis.AbstractConstructorNormalizer;
 import compiler.types.analysis.Scope;
+import compiler.types.typing.TypingMetrics.DefaultBody;
 import compiler.types.typing.TypingMetrics.MeasuredTypedProgram;
 import compiler.core.StdlibNames;
 
@@ -133,10 +134,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			entryPoint:Null<String>,
 			?cachedMetadata:TypedProgram, ?facts:compiler.semantic.ProgramFacts,
 			?retained:RetainedFromPrevious, ?kept:KeptDeclarations,
-			?entrySpan:SourceSpan):MeasuredTypedProgram {
+			?entrySpan:SourceSpan, ?editorDefaults:Array<compiler.syntax.Ast.AstInterface>):MeasuredTypedProgram {
 		try {
 			var typed = typeProgramPhases(semantic, selected, requireMain, entryPoint, cachedMetadata, facts, retained,
-				kept, entrySpan);
+				kept, entrySpan, editorDefaults);
 			session.failIfRecovered([]);
 			return typed;
 		} catch (error:CompileError) {
@@ -154,7 +155,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	function typeProgramPhases(semantic:SemanticProgram, selected:Null<Map<String, Bool>>, requireMain:Bool,
 			entryPoint:Null<String>, cachedMetadata:Null<TypedProgram>, facts:Null<compiler.semantic.ProgramFacts>,
 			retained:Null<RetainedFromPrevious>, kept:Null<KeptDeclarations>,
-			entrySpan:Null<SourceSpan>):MeasuredTypedProgram {
+			entrySpan:Null<SourceSpan>,
+			editorDefaults:Null<Array<compiler.syntax.Ast.AstInterface>>):MeasuredTypedProgram {
 		var allocationAtStart = AllocationMeter.sample();
 		var startedAt = Sys.time() * 1000.0;
 		semantic.lifecycle.requireAtLeast(SignatureTyped);
@@ -430,6 +432,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			abstractFunctions = typeAbstractFunctions(program.abstracts, selected, abstractUnits);
 		}
 		checkNativeBoundBodies(program, selected);
+		var defaultBodies = editorDefaults == null ? [] : typeDefaultsForEditor(editorDefaults);
 		session.mergeUnits(classUnits.concat(functionUnits).concat(abstractUnits));
 		for (fn in moduleFunctions)
 			typedFunctions.push(fn);
@@ -440,13 +443,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		for (fn in abstractFunctions)
 			typedFunctions.push(fn);
 		// What the bodies ask for is generated next: not from a program some of whose bodies failed. The ones that typed go with
-		// the failure, with the lambdas and specializations they made, for the editor.
+		// the failure, with the lambdas and specializations they made and the defaults typed for the editor.
 		if (session.recoveredErrors.length > 0) {
 			var conversion = session.programOutput.closureConversion;
 			session.failIfRecovered(typedFunctions.concat([
 				for (index in 0...conversion.generatedFunctionCount())
 					conversion.generatedFunction(index)
-			]));
+			]), defaultBodies);
 		}
 		var functionBodiesDoneAt = Sys.time() * 1000.0;
 		var allocationAfterFunctionBodies = AllocationMeter.sample();
@@ -668,6 +671,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			anonymousUnits: session.programOutput.records.orderedAnonymousUnits(),
 			ownerSpecializations: ownerSpecializations,
 			inferredSignatures: inferredSignatures,
+			defaultBodies: defaultBodies,
 			keyPathUses: session.programOutput.records.keyPathUsesByUnit(),
 			metrics: {
 				allocationPhases: [
@@ -1798,6 +1802,38 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		} catch (error:CompileError) {
 			session.recover(mark, reword == null ? error : reword(error));
 		}
+	}
+
+	/**
+	 * The default methods of `interfaces`, the build's own declarations of them (a program kept from the last build keeps the
+	 * bodies it had), typed in the interfaces' own terms for the editor alone: `this` is the interface, and its type parameters
+	 * stand for themselves. Each is typed for its errors alone (`TypingSession.beginCheckUnit`), with the lambdas written in it, and
+	 * an error drops it unrecorded: each class's copy of a default is its code, and reports the body's errors where the class gives
+	 * them (`compiler.semantic.InterfaceDefaults`).
+	 */
+	function typeDefaultsForEditor(interfaces:Array<compiler.syntax.Ast.AstInterface>):Array<DefaultBody> {
+		var typed:Array<DefaultBody> = [];
+		for (contract in interfaces)
+			for (method in contract.methods)
+				if (method.isDefault == true) {
+					var key = contract.name + "." + method.name,
+						mark = session.checkpoint(),
+						unit = session.beginCheckUnit();
+					try {
+						var body = signatureOnly(key, () -> bodyTyper.typeFunction(method, contract.name, false,
+							BodyTyper.ownSubstitutions(contract.name, contract.typeParameters, key, method))).typed;
+						session.endUnit(unit);
+						typed.push({owner: contract.name, typed: body});
+						// The unit is the default's alone, so each lambda it made is written in the default.
+						for (index in 0...unit.closureConversion.generatedFunctionCount()) {
+							var made = unit.closureConversion.generatedFunction(index);
+							if (made.originKind == compiler.types.TypedAst.FunctionOriginKind.Lambda)
+								typed.push({owner: contract.name, typed: made});
+						}
+					} catch (error:CompileError)
+						session.rewind(mark);
+				}
+		return typed;
 	}
 
 	/**

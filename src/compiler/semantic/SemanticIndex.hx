@@ -259,9 +259,10 @@ class SemanticIndex {
 	static function specializationOrigin(name:String):String
 		return GeneratedNames.specializationOrigin(name);
 
+	/** Indexes the typed body `fn`, whose `this` is an instance of its owner, of kind `ownerKind` (an interface's for a default). */
 	public function indexTypedFunction(fn:TypedFunction, resolve:String->Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>,
-			?token:CancellationToken):Void {
+			?token:CancellationToken, ownerKind:compiler.types.Type.NominalKind = Class):Void {
 		var started = Sys.time();
 		if (token != null)
 			token.check();
@@ -272,8 +273,7 @@ class SemanticIndex {
 			addCompletionLocal(argument.name, argument.type, fn.span, fn.span, 0);
 		}
 		if (fn.owner != null)
-			functionReceivers.push({span: fn.span,
-				type: TInstance(compiler.types.Type.NominalKind.Class, fn.owner, [])});
+			functionReceivers.push({span: fn.span, type: TInstance(ownerKind, fn.owner, [])});
 		var functionId = resolve(fn.name);
 		if (functionId == null && fn.isConstructor && fn.owner != null)
 			// A constructor the class inherits is not written anywhere in the module, so the class stands for it.
@@ -1000,7 +1000,7 @@ class SemanticIndex {
 			case TEnumDynamicBox(value, _), TEnumDynamicView(value, _), TCopy(value, _), TNullableWrap(value),
 				TIntToFloat(value), TIntToInt64(value), TFloatToInt(value), TToDynamic(value), TNegate(value),
 				TNot(value), TThrowExpression(value), TNoReturn(value), TCast(value), TAbiCast(value),
-				TToInterface(value, _), TArrayLength(value),
+				TToInterface(value, _), TParameterConversion(value, _), TArrayLength(value),
 				TStringLength(value):
 				indexExpression(fn, value, resolve, resolveEnumCase);
 			case TAdd(left, right), TSub(left, right), TMul(left, right), TDiv(left, right), TMod(left, right),

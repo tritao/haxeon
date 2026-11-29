@@ -48,11 +48,12 @@ class Typer {
 			?kept:compiler.types.typing.ProgramTyper.KeptDeclarations,
 			elaborateGenerics:Bool = false,
 			?entrySpan:compiler.core.Source.SourceSpan, ?nullSafety:Array<compiler.NullSafetyRule>,
-			lambdaTrailingValues:Bool = false):MeasuredTypedProgram
+			lambdaTrailingValues:Bool = false,
+			?editorDefaults:Array<compiler.syntax.Ast.AstInterface>):MeasuredTypedProgram
 		return new ProgramTyper(new BodyTyper(externals, specializations, nativeAbiTarget),
 			reverseTypingOrder, elaborateGenerics, nullSafety, lambdaTrailingValues).typeProgramMeasured(semantic,
 			selected, requireMain,
 			entryPoint,
 			cachedMetadata, facts,
-			retained, kept, entrySpan);
+			retained, kept, entrySpan, editorDefaults);
 }
