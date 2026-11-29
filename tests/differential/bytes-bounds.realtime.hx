@@ -1,5 +1,6 @@
-// Bytes outside its range as Haxe's HashLink Bytes has it: getters read 0, and writers, `sub` and `getString` throw,
-// catchably, without changing the bytes. What they throw differs (haxe.io.Error.OutsideBounds in Haxe; stdlib/UPSTREAM.md).
+// Bytes outside its range as Haxe's HashLink Bytes has it: writers, `sub` and `getString` throw, catchably, without
+// changing the bytes. What they throw differs (haxe.io.Error.OutsideBounds in Haxe). A read outside the bytes reads 0 in
+// Haxe and throws in Haxeon, so it is not compared here (stdlib/UPSTREAM.md; tests/programs/bytes-bounds.hx).
 import haxe.io.Bytes;
 
 class Main {
@@ -16,15 +17,6 @@ class Main {
 		var bytes = Bytes.alloc(8);
 		for (index in 0...8)
 			bytes.set(index, index + 1);
-		Sys.println([
-			bytes.get(-1),
-			bytes.get(8),
-			bytes.get(0x7FFFFFFF),
-			bytes.getInt32(5),
-			bytes.getInt32(8),
-			bytes.getInt32(-4)
-		]);
-		Sys.println([bytes.getFloat(5), bytes.getDouble(1), bytes.getDouble(-8)]);
 		rejects("set -1", () -> bytes.set(-1, 0));
 		rejects("set 8", () -> bytes.set(8, 0));
 		rejects("setInt32", () -> bytes.setInt32(5, 0));
