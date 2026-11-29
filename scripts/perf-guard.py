@@ -7,8 +7,9 @@ compile server, and building a small project from a cold start.
     scripts/perf-guard.py --raise=METRIC=REASON    also write METRIC's measured value though it is higher, with REASON beside it in
                                                    the baseline (`raise_reason`); repeat it for each metric raised
     scripts/perf-guard.py --only=incremental       only one part (self-compile, incremental, small-project or live)
-    scripts/perf-guard.py --quick                  only the edit-cost session, without its signature edit (see below): a few
-                                                   minutes, for a change to the IR, the backends or the typer
+    scripts/perf-guard.py --quick                  only the edit-cost session, without its signature edit, and the edit-scaling
+                                                   session (see below): a few minutes, for a change to the IR, the backends or
+                                                   the typer
     scripts/perf-guard.py --machine-independent    on a machine other than the baselines' (CI): fail only on the metrics any
                                                    machine measures alike; compare and print instructions and times
     scripts/perf-guard.py --live-owners            also print the live part's live data by owner (a full census: slower)
@@ -55,6 +56,10 @@ the collector's mark threads; these count it. The server compiles on a thread of
 counters, so the main thread's row holds the build's work. Each build starts once the server has settled from the one before
 (its collection between requests), and reports, never compares, its wall and the server's peak resident set over it. The
 instructions are skipped where perf is not available; the collections are not.
+
+The edit-scaling session (measure_edit_scaling) runs that server in development mode on the compile-speed benchmark's
+generated program at two sizes (SCALING_UNITS) and gates the body edit's main-thread instructions at each and the slope between
+them, per unit: the per-build work over the whole program, which the frozen input, one size, cannot tell from the edit's own.
 
 A third session reports edit wall, never compared: the no-op rebuild, the body edit and the signature edit on the compile
 server built ahead of time (haxeon-aot `serve`), the server a user's edits run on, with the collector marking on its threads
@@ -308,8 +313,10 @@ class CompileServer:
     leaves it; the runtime marks serially only with one mark thread (HL_GC_THREADS=1), which no session sets, so marking runs on
     the collector's mark threads, outside the main thread's counters."""
 
-    def __init__(self, command, tree, log_path, reports=True, serial_mark=True):
+    def __init__(self, command, tree, log_path, reports=True, serial_mark=True, arguments=None):
         self.tree, self.log_path, self.reports = tree, log_path, reports
+        # What each build asks for: the frozen input's compile unless the session compiles another program.
+        self.arguments = arguments or compile_arguments("sources.txt", "out.hl")
         state = os.path.join(tree, "server.json")
         env = dict(os.environ, HAXEON_COMPILER_IDLE_SECONDS="900")
         if serial_mark:
@@ -347,7 +354,7 @@ class CompileServer:
         with open(f"/proc/{self.process.pid}/clear_refs", "w") as refs:
             refs.write("5")
         started = time.monotonic()
-        responses = self.request({"arguments": compile_arguments("sources.txt", "out.hl")})
+        responses = self.request({"arguments": self.arguments})
         wall = time.monotonic() - started
         with open(f"/proc/{self.process.pid}/status") as status:
             peak = next(int(row.split()[1]) * 1024 for row in status if row.startswith("VmHWM:"))
@@ -453,6 +460,7 @@ def measure_incremental(hl, compiler, out, frozen):
     metrics["server_live_bytes"] = settled[-1]["live_bytes"]
     metrics["server_live_growth_bytes"] = settled[-1]["live_bytes"] - settled[0]["live_bytes"]
     metrics.update(measure_edit_cost(hl, server, frozen, out))
+    metrics.update(measure_edit_scaling(hl, server, out))
     reported = measure_edit_wall(os.path.join(os.path.dirname(hl), "haxeon-aot"), frozen, out)
     return metrics, reported
 
@@ -530,6 +538,17 @@ def median(values):
     return sorted(values)[len(values) // 2]
 
 
+def counted_build(session, label, prefix, out):
+    """One build of `session` with its main-thread counts (ThreadCounter), from a server settled first, so that what it does
+    after the last request is not counted."""
+    session.settle()
+    counter = ThreadCounter(session.process.pid, prefix, out)
+    counter.command("enable")
+    build = session.compile(label, settle=False)
+    build.update(counter.counts())
+    return build
+
+
 def measure_edit_cost(hl, server, frozen, out, signature_edit=True):
     """What an edit costs as a user's edit pays it, in a session of its own, without the incremental part's census and
     invalidation reports, whose work would count: main-thread instructions of a no-op rebuild (the floor every build pays), of a
@@ -541,15 +560,7 @@ def measure_edit_cost(hl, server, frozen, out, signature_edit=True):
     session = CompileServer(pin + [hl, server], tree, os.path.join(out, "edit-cost-server.log"), reports=False)
 
     def counted(label):
-        if skip is not None:
-            return session.compile(label)
-        # Settled first, so that what the server does after the last request is not counted.
-        session.settle()
-        counter = ThreadCounter(session.process.pid, prefix, out)
-        counter.command("enable")
-        build = session.compile(label, settle=False)
-        build.update(counter.counts())
-        return build
+        return session.compile(label) if skip is not None else counted_build(session, label, prefix, out)
 
     try:
         session.compile("edit cost cold")
@@ -579,6 +590,74 @@ def measure_edit_cost(hl, server, frozen, out, signature_edit=True):
                    body_edit_instructions=median([build["instructions"] for build in body]))
     if signature:
         metrics["signature_edit_instructions"] = signature[0]["instructions"]
+    return metrics
+
+
+# The edit-scaling session's program: the compile-speed benchmark's generator (benchmarks/compile-speed/gen.py, the checkout's: it
+# is deterministic, so a checkout measures what its generator writes), at two sizes in units, and its body edit, which changes one
+# function's body in the middle unit.
+GENERATOR = os.path.join(ROOT, "benchmarks", "compile-speed", "gen.py")
+SCALING_UNITS = (300, 1200)
+
+
+def generated_program(units, tree, edit=None):
+    """The generated program of `units` units, or its form after `edit` (gen.py's `--edit`), written afresh at `tree`."""
+    shutil.rmtree(tree, ignore_errors=True)
+    subprocess.run([sys.executable, GENERATOR, "--units", str(units), "--out", tree, "--langs", "haxe"]
+                   + (["--edit", edit] if edit else []), check=True, stdout=subprocess.DEVNULL)
+    return os.path.join(tree, "haxe")
+
+
+def measure_edit_scaling(hl, server, out):
+    """How a body edit's cost grows with the program, which the frozen input, one size, cannot show: main-thread instructions of
+    a body edit (the median of LATENCY_REPEATS, made and taken back) in a development-mode session, the mode `haxeon build` asks
+    for, on the generated program at each of SCALING_UNITS, and what each unit more adds (the slope between the two). An edit
+    retypes and regenerates the same few functions at every size, so the slope is the per-build work over the whole program."""
+    skip = perf_unavailable()
+    if skip is not None:
+        print(f"perf-guard: edit scaling skipped: {skip}")
+        return {}
+    pin, prefix = performance_cores()
+    metrics = {}
+    for units in SCALING_UNITS:
+        tree = generated_program(units, os.path.join(out, f"scaling-{units}"))
+        edited = generated_program(units, os.path.join(out, f"scaling-{units}-edited"), "body:1")
+        # The files the edit changes, as (path, before, after).
+        changed = []
+        for directory, _, names in os.walk(os.path.join(tree, "src")):
+            for name in names:
+                path = os.path.relpath(os.path.join(directory, name), tree)
+                with open(os.path.join(tree, path)) as left, open(os.path.join(edited, path)) as right:
+                    before, after = left.read(), right.read()
+                if before != after:
+                    changed.append((path, before, after))
+        # The checkout's standard library, copied into the tree as the frozen input's is, so that the build sees no path outside
+        # the guard's output directory.
+        shutil.copytree(os.path.join(ROOT, "stdlib"), os.path.join(tree, "stdlib"))
+        with open(os.path.join(tree, "sources.txt"), "w") as listing:
+            listing.write("src/Main.hx\n")
+        arguments = ["--build-mode=development", "--verbosity=diagnostic", "--entry=Main", "--root=src", "--stdlib=stdlib",
+                     "--sources-file=sources.txt", "--output=out.hl"]
+        session = CompileServer(pin + [hl, server], tree, os.path.join(out, f"scaling-{units}-server.log"), reports=False,
+                                arguments=arguments)
+        body = []
+        try:
+            session.compile(f"scaling {units} cold")
+            session.compile(f"scaling {units} first no-op")
+            for index in range(LATENCY_REPEATS):
+                for path, original, after in changed:
+                    with open(os.path.join(tree, path), "w") as target:
+                        target.write(after if index % 2 == 0 else original)
+                body.append(counted_build(session, f"scaling {units} body edit {index + 1}", prefix, out))
+        finally:
+            session.stop()
+        for build in body:
+            report_build(build)
+        metrics[f"generated_{units}_body_edit_instructions"] = median([build["instructions"] for build in body])
+    small, large = SCALING_UNITS
+    metrics["generated_body_edit_per_unit_instructions"] = round(
+        (metrics[f"generated_{large}_body_edit_instructions"] - metrics[f"generated_{small}_body_edit_instructions"])
+        / (large - small))
     return metrics
 
 
@@ -1322,6 +1401,7 @@ def measure_live_edits(out, owners=False):
 PRIMARY = [(INCREMENTAL_BASELINE, "noop_instructions", "no-op"),
            (INCREMENTAL_BASELINE, "body_edit_instructions", "body edit"),
            (INCREMENTAL_BASELINE, "signature_edit_instructions", "signature edit"),
+           (INCREMENTAL_BASELINE, "generated_body_edit_per_unit_instructions", "body edit per generated unit"),
            (SMALL_PROJECT_BASELINE, "vm_build_instructions", "small-project cold build on the VM"),
            (SMALL_PROJECT_BASELINE, "vm_check_instructions", "check on the VM"),
            (SMALL_PROJECT_BASELINE, "aot_build_instructions", "cold build ahead of time"),
@@ -1336,7 +1416,8 @@ def summary(heading, metrics, compared):
     for path, name, label in metrics:
         if (path, name) in compared:
             value, change = compared[(path, name)]
-            amount = f"{value / 1e9:.2f}G instructions" if name.endswith("instructions") else f"{value / 1048576.0:.0f} MB"
+            amount = (f"{value / 1e9:.2f}G instructions" if value >= 1e8 else f"{value / 1e6:.2f}M instructions") \
+                if name.endswith("instructions") else f"{value / 1048576.0:.0f} MB"
             parts.append(f"{label} {amount} ({change:+.1f}%)")
     if parts:
         print(f"perf-guard: {heading}: " + ", ".join(parts))
@@ -1492,7 +1573,9 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
         gather(compare(INCREMENTAL_BASELINE, metrics, update, raises, compared, machine_independent))
     if "edit-cost" in parts:
         started = time.monotonic()
-        metrics = measure_edit_cost(hl, build_server(hl, compiler, out), frozen, out, signature_edit=False)
+        server = build_server(hl, compiler, out)
+        metrics = measure_edit_cost(hl, server, frozen, out, signature_edit=False)
+        metrics.update(measure_edit_scaling(hl, server, out))
         print(f"perf-guard: edit-cost builds wall {time.monotonic() - started:.1f} s (not compared)")
         gather(compare(INCREMENTAL_BASELINE, metrics, update, raises, compared, machine_independent))
     if "small-project" in parts:

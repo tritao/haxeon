@@ -111,12 +111,24 @@ a body edit and their milliseconds (`body_edit_collections`, `body_edit_collecti
 collection count and mark time), which the instructions leave out; per build it prints wall and the server's peak resident set.
 A third session prints edit wall on the server built ahead of time, with the collector marking on its threads as a user's does,
 never compared. The guard builds `haxeon-aot` for it and for the small project's aot mode when it is not current
-(`haxeon dev aot`), and removes it again at the end, so a checkout that had none current is left without one. This part adds
-about three minutes, and a stale `haxeon-aot` its build.
+(`haxeon dev aot`), and removes it again at the end, so a checkout that had none current is left without one.
 
-`--quick` runs only that second session, without its signature edit: the cold build, the no-ops and the three body edits,
-compared on the same metrics and tolerances (the no-op and body-edit instructions, the body edit's collections). It takes a
-few minutes, and is the check for a change to the IR, the backends or the typer between full runs.
+The frozen input has one size, so it cannot tell a body edit's cost that follows what changed from one that follows the program.
+The edit-scaling session can: the same server in development mode (what `haxeon build` asks for, with the IR verifier) on the
+compile-speed benchmark's generated program (`benchmarks/compile-speed/gen.py`, `SCALING_UNITS`: 300 and 1,200 units), its body
+edit (`--edit body:1`, one function's body in the middle unit) made and taken back three times at each size. It gates the median
+body edit's main-thread instructions at each size (`generated_300_body_edit_instructions`, `generated_1200_body_edit_instructions`)
+and the slope between them, the instructions each unit more adds (`generated_body_edit_per_unit_instructions`, a primary metric):
+the edit retypes and regenerates the same few functions at every size, so the slope is the per-build work over the whole program,
+which a change that makes a whole-program floor follow what changed lowers. The program is the checkout's generator's, which is
+deterministic, with the checkout's standard library; a change to what the generator writes for Haxe re-records the three metrics
+in its commit. The session is skipped where perf is not available. This part adds about three minutes, and a stale `haxeon-aot`
+its build.
+
+`--quick` runs only that second session, without its signature edit, and the edit-scaling session: the cold build, the no-ops
+and the three body edits, compared on the same metrics and tolerances (the no-op and body-edit instructions, the body edit's
+collections), and the slope. It takes a few minutes, and is the check for a change to the IR, the backends or the typer between
+full runs.
 
 The small-project part runs the CLI as a user does: a cold `haxeon build` and `haxeon check` of `tests/perf/small-project`, from
 no compile server running to the server's exit, so the CLI's start, the server's start and the compile all count. It gates the
@@ -171,7 +183,10 @@ metrics that improved beyond their tolerance, so a metric that got worse within 
 cannot ratchet it up. A cost taken on purpose (a feature that costs memory) is raised by name, with its reason, which the
 baseline keeps beside the value (`raise_reason`) until the metric improves again. Moving `input_revision` (when the old sources
 no longer compile, or to follow the compiler's growth) re-baselines in the same commit: `--update`, and `--raise` for each metric
-that went up, with the move as its reason. Measure from a quiet Linux x86-64 machine, and commit the baseline with the change:
+that went up, with the move as its reason. Instructions move a little with the length of the paths a build sees, which are under
+the guard's output directory: compare two checkouts with `HAXEON_SUITE_OUT` set to directories whose paths are as long as each
+other (and as `out/perf-guard` of the checkout the baselines were taken in). Measure from a quiet Linux x86-64 machine, and commit
+the baseline with the change:
 
 ```sh
 python3 scripts/perf-guard.py                                   # measure and compare
