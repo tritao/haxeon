@@ -65,8 +65,10 @@ class StdlibMain {
 		for (native in compiler.nativeConfiguration())
 			if (sourceOwnedNatives.indexOf(native.name) >= 0)
 				throw 'source-owned native "${native.name}" remained in the host registry';
+		// The prelude's names the compiler binds itself (ADR 0007 section 2) are the only ones without the intrinsic prefix.
+		var preludeNatives = ["trace", "print", "println"];
 		for (native in compiler.nativeConfiguration())
-			if (native.name != "trace" && !StringTools.startsWith(native.name, "__"))
+			if (preludeNatives.indexOf(native.name) < 0 && !StringTools.startsWith(native.name, "__"))
 				throw 'ordinary API native "${native.name}" remained in the compiler intrinsic registry';
 		for (module in [
 			"Std",
