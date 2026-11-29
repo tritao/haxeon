@@ -149,3 +149,90 @@ Not measured, so the comparison stays like for like:
   workspace harness would time what an IDE does in memory, not a build.
 - `tsc --watch` would keep the TypeScript program in memory; its rebuilds wait out a fixed debounce after a change,
   which would dominate an edit's time here.
+
+## Results
+
+The first run of the Compile speed workflow (https://github.com/tritao/haxeon/actions/runs/46286144105), on 2026-11-29
+at Haxeon be3d120: a GitHub-hosted ubuntu-24.04 runner, AMD EPYC 7763 with 4 cores, 15.6 GiB, Linux 7.0 (Azure), load
+average 3.4 at the start and 2.1 at the end; 1000 and 3000 units, every toolchain, medians of 3 runs. The website's
+/benchmarks/ page shows this run. Versions: Haxe 4.3.7, Go 1.27.4, rustc 1.100.0, javac 21.0.13, .NET SDK 9.0.321, Dart
+3.14.1, Kotlin 2.4.21, Swift 6.4.3, TypeScript 7.0.2 and 6.0.3. perf counted nothing on the runner, so Haxeon's
+instructions are missing from this run.
+
+Cold, 1000 units:
+
+| entry | lines | wall | cpu | anon MiB |
+|---|---:|---:|---:|---:|
+| tsc-check | 82,127 | 702 ms | 2.34 s | 198 |
+| tsc | 82,127 | 901 ms | 3.24 s | 279 |
+| haxe-hl-check | 82,158 | 1.81 s | 1.81 s | 199 |
+| haxe-js | 82,158 | 1.94 s | 1.94 s | 187 |
+| dart-kernel | 78,107 | 2.33 s | 3.41 s | 280 |
+| haxe-hl | 82,158 | 2.87 s | 2.87 s | 214 |
+| tsc6-check | 82,127 | 3.69 s | 6.80 s | 415 |
+| tsc6 | 82,127 | 4.88 s | 8.76 s | 468 |
+| rust-check | 90,116 | 5.59 s | 5.60 s | 524 |
+| haxeon | 82,158 | 5.99 s | 7.65 s | 953 |
+| go | 91,156 | 7.40 s | 15.67 s | 90 |
+| java | 85,156 | 10.42 s | 32.38 s | 432 |
+| rust | 90,116 | 13.24 s | 22.92 s | 1120 |
+| csharp | 95,191 | 13.88 s | 40.96 s | 557 |
+| dart-exe | 78,107 | 14.98 s | 17.12 s | 376 |
+| kotlin | 59,127 | 55.04 s | 166.62 s | 1732 |
+| swift | 80,110 | 101.81 s | 389.56 s | 476 |
+
+Cold, 3000 units:
+
+| entry | lines | wall | cpu | anon MiB |
+|---|---:|---:|---:|---:|
+| tsc-check | 246,367 | 1.79 s | 6.63 s | 533 |
+| tsc | 246,367 | 2.44 s | 9.06 s | 779 |
+| haxe-hl-check | 246,438 | 5.25 s | 5.25 s | 549 |
+| haxe-js | 246,438 | 5.86 s | 5.87 s | 549 |
+| dart-kernel | 234,307 | 6.78 s | 9.93 s | 611 |
+| tsc6-check | 246,367 | 8.05 s | 12.50 s | 830 |
+| haxe-hl | 246,438 | 9.40 s | 9.40 s | 587 |
+| tsc6 | 246,367 | 10.85 s | 16.40 s | 1003 |
+| rust-check | 270,316 | 17.48 s | 17.48 s | 1528 |
+| haxeon | 246,438 | 20.58 s | 27.03 s | 2886 |
+| java | 255,436 | 21.12 s | 56.03 s | 866 |
+| go | 273,436 | 21.89 s | 46.17 s | 156 |
+| csharp | 285,551 | 31.73 s | 105.29 s | 1551 |
+| rust | 270,316 | 41.79 s | 71.87 s | 3263 |
+| dart-exe | 234,307 | 48.72 s | 56.11 s | 786 |
+| kotlin | 177,367 | 96.76 s | 250.21 s | 3168 |
+| swift | 240,310 | 557.20 s | 2167.61 s | 1540 |
+
+Edits, 1000 units:
+
+| entry | kind | no-op | body edit | signature edit | peak MiB | resident MiB |
+|---|---|---:|---:|---:|---:|---:|
+| dart-kernel | resident | 6 ms | 22 ms | 2.34 s | 362 | 345 |
+| tsc | incremental | 308 ms | 329 ms | 1.29 s | 313 | 0 |
+| haxeon-server | resident | 148 ms | 443 ms | 3.67 s | 1389 | 1128 |
+| haxeon | resident | 110 ms | 666 ms | 3.80 s | 1436 | 1135 |
+| go | incremental | 71 ms | 1.21 s | 8.18 s | 91 | 0 |
+| tsc6 | incremental | 1.24 s | 1.38 s | 5.16 s | 479 | 0 |
+| haxe-hl | resident | 271 ms | 3.46 s | 2.56 s | 422 | 413 |
+| csharp | resident | 297 ms | 5.05 s | 4.29 s | 945 | 928 |
+| rust-check | incremental | 23 ms | 5.91 s | 5.89 s | 524 | 0 |
+| rust | incremental | 24 ms | 14.29 s | 14.35 s | 1149 | 0 |
+
+Edits, 3000 units:
+
+| entry | kind | no-op | body edit | signature edit | peak MiB | resident MiB |
+|---|---|---:|---:|---:|---:|---:|
+| dart-kernel | resident | 11 ms | 53 ms | 6.87 s | 964 | 887 |
+| tsc | incremental | 768 ms | 855 ms | 3.37 s | 853 | 0 |
+| haxeon-server | resident | 429 ms | 1.53 s | 12.65 s | 4221 | 3104 |
+| go | incremental | 113 ms | 1.63 s | 21.94 s | 161 | 0 |
+| haxeon | resident | 141 ms | 1.68 s | 12.86 s | 4273 | 3102 |
+| csharp | resident | 320 ms | 12.64 s | 12.21 s | 2116 | 1712 |
+| rust-check | incremental | 33 ms | 17.58 s | 17.22 s | 1529 | 0 |
+| rust | incremental | 32 ms | 42.51 s | 42.66 s | 3470 | 0 |
+| haxe-hl | resident | 687 ms | 58.11 s | 8.04 s | 1258 | 1249 |
+
+Three rows failed, and the job with them. `haxeon-self-hosted` failed at both sizes: `bootstrap/compiler.hl` calls a
+runtime function the VM lacks (`haxeon_runtime@__sys_stderr`). `tsc6`'s edit session at 3000 units crashed inside
+TypeScript 6's incremental rebuild, with a stack overflow in `handleDtsMayChangeOfFileAndExportsOfFile`. The website
+shows each failed row with its reason.

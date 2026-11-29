@@ -1,0 +1,280 @@
+---
+import SplashPage from '../layouts/SplashPage.astro';
+import { projectRepo, sourceRef } from '../../docs.mjs';
+// Written by benchmarks/compile-speed/to-site.py from one run of benchmarks/compile-speed/run.py.
+import run from '../data/compile-speed.json';
+
+const readme = `${projectRepo}/blob/${encodeURIComponent(sourceRef)}/benchmarks/compile-speed/README.md`;
+
+const names: Record<string, string> = {
+  haxeon: 'Haxeon',
+  'haxeon-server': 'Haxeon, direct to the server',
+  'haxeon-self-hosted': 'Haxeon, self-hosted',
+  'haxe-hl': 'Haxe (HashLink)',
+  'haxe-hl-check': 'Haxe (HashLink), check only',
+  'haxe-js': 'Haxe (JavaScript)',
+  go: 'Go',
+  rust: 'Rust',
+  'rust-check': 'Rust, cargo check',
+  java: 'Java',
+  csharp: 'C#',
+  'dart-kernel': 'Dart (kernel)',
+  'dart-exe': 'Dart (AOT executable)',
+  kotlin: 'Kotlin',
+  swift: 'Swift',
+  'swift-check': 'Swift, type check only',
+  tsc: 'TypeScript 7',
+  'tsc-check': 'TypeScript 7, no emit',
+  tsc6: 'TypeScript 6',
+  'tsc6-check': 'TypeScript 6, no emit',
+};
+const name = (entry: string) => names[entry] ?? entry;
+
+const seconds = (value: number) => (value < 1 ? `${Math.round(value * 1000)} ms` : `${value.toFixed(2)} s`);
+const thousands = (value: number) => value.toLocaleString('en-US');
+
+const sizes = (rows: { units: number }[]) => [...new Set(rows.map((row) => row.units))].sort((a, b) => a - b);
+const failed = (table: string, units: number) => run.failed.filter((row) => row.table === table && row.units === units);
+const coldSizes = sizes([...run.cold, ...run.failed.filter((row) => row.table === 'cold')]);
+const editSizes = sizes([...run.edits, ...run.failed.filter((row) => row.table === 'edits')]);
+const modes = [...new Map(run.edits.map((row) => [row.entry, row])).values()];
+const load = run.load.filter((value) => value != null).map((value) => value.toFixed(1)).join(' to ');
+---
+
+<SplashPage
+  title="Compile speed"
+  description="How long Haxeon and other languages' compilers take to build the same program, from scratch and after an edit."
+>
+  <section class="page-intro">
+    <div class="wrap">
+      <div class="intro">
+        <h1 id="_top" tabindex="-1">Compile speed</h1>
+        <p class="lede">
+          How long Haxeon and other languages’ compilers take to build the same program, from scratch and after an
+          edit, on one machine.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="prose">
+        <p>
+          The program is generated in each language with the same structure: units of an interface with two
+          classes, an algebraic data type with a recursive evaluator, generics, closures, a hash map and string
+          building, about 80 lines each. Every build runs and must print the same checksum. The <a href={readme}
+            >benchmark’s README</a
+          > describes what each compiler is asked to do and how it is measured.
+        </p>
+        {run.note && <p class="note"><strong>Preliminary.</strong> {run.note}</p>}
+        <dl class="facts">
+          <dt>Machine</dt>
+          <dd>
+            {run.label}: {run.machine.cpu}, {run.machine.cores} cores, {run.machine.mem_gib} GiB, Linux {
+              run.machine.kernel
+            }
+          </dd>
+          <dt>Date</dt>
+          <dd>{run.date}</dd>
+          {
+            run.url && (
+              <>
+                <dt>Run</dt>
+                <dd>
+                  <a href={run.url}>{run.url.replace(/^https:\/\//, '')}</a>
+                </dd>
+              </>
+            )
+          }
+          <dt>Load average</dt>
+          <dd>{load}</dd>
+          <dt>Samples</dt>
+          <dd>Medians of {run.runs} runs</dd>
+        </dl>
+
+        <h2 id="cold">Cold builds</h2>
+        <p>
+          A whole-project build from no outputs and no project caches. Wall is elapsed time; CPU counts every
+          process the build started; memory is the peak anonymous memory of all of them together.
+        </p>
+      </div>
+      {
+        coldSizes.map((units) => {
+          const rows = run.cold.filter((row) => row.units === units);
+          return (
+            <div class="size">
+              <h3 id={`cold-${units}`}>{thousands(units)} units</h3>
+              <div class="table-scroll">
+                <table aria-label={`Cold builds of ${units} units`}>
+                  <thead>
+                    <tr>
+                      <th scope="col">Compiler</th>
+                      <th scope="col" class="num">Lines</th>
+                      <th scope="col" class="num">Wall</th>
+                      <th scope="col" class="num">CPU</th>
+                      <th scope="col" class="num">Memory</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <tr>
+                        <th scope="row">{name(row.entry)}</th>
+                        <td class="num">{thousands(row.lines)}</td>
+                        <td class="num">{seconds(row.wall)}</td>
+                        <td class="num">{seconds(row.cpu)}</td>
+                        <td class="num">{thousands(row.anon_mib)} MiB</td>
+                      </tr>
+                    ))}
+                    {failed('cold', units).map((row) => (
+                      <tr>
+                        <th scope="row">{name(row.entry)}</th>
+                        <td colspan="4" class="failed">Failed: {row.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })
+      }
+
+      <div class="prose">
+        <h2 id="edits">After an edit</h2>
+        <p>
+          Each compiler in its own resident or incremental mode, in one session per size: a no-op rebuild, a body
+          edit (a literal in one function of the middle unit) and a signature edit (a new public field in the generic
+          class every unit uses). Wall runs from writing the edit to having the new output. Peak is the memory of the
+          servers and the build together during the build; resident is what the servers keep afterwards. Haxeon has two
+          rows: through its CLI, as <code>haxeon build</code> runs, and direct to its compile server, which compares with
+          the Dart frontend server’s open connection.
+        </p>
+      </div>
+      {
+        editSizes.map((units) => {
+          const rows = run.edits.filter((row) => row.units === units);
+          return (
+            <div class="size">
+              <h3 id={`edits-${units}`}>{thousands(units)} units</h3>
+              <div class="table-scroll">
+                <table aria-label={`Rebuilds after an edit, ${units} units`}>
+                  <thead>
+                    <tr>
+                      <th scope="col">Compiler</th>
+                      <th scope="col" class="num">No-op</th>
+                      <th scope="col" class="num">Body edit</th>
+                      <th scope="col" class="num">Signature edit</th>
+                      <th scope="col" class="num">Peak</th>
+                      <th scope="col" class="num">Resident</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <tr>
+                        <th scope="row">
+                          {name(row.entry)}
+                          <small>{row.kind}</small>
+                        </th>
+                        <td class="num">{seconds(row.noop.wall)}</td>
+                        <td class="num">{seconds(row.body.wall)}</td>
+                        <td class="num">{seconds(row.signature.wall)}</td>
+                        <td class="num">{thousands(row.peak_mib)} MiB</td>
+                        <td class="num">{thousands(row.resident_mib)} MiB</td>
+                      </tr>
+                    ))}
+                    {failed('edits', units).map((row) => (
+                      <tr>
+                        <th scope="row">{name(row.entry)}</th>
+                        <td colspan="5" class="failed">Failed: {row.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })
+      }
+
+      <div class="prose">
+        <h3 id="modes">Where each mode stops</h3>
+        <p>
+          The modes do not all hand back the same thing, so compare them with what each one produces in mind.
+          Kotlin, Java and Swift have no resident or incremental mode outside a build system and are left out.
+        </p>
+        <dl class="facts">
+          {
+            modes.map((row) => (
+              <>
+                <dt>{name(row.entry)}</dt>
+                <dd>{row.stops_at}</dd>
+              </>
+            ))
+          }
+        </dl>
+
+        <h2 id="versions">Versions</h2>
+        <dl class="facts">
+          {
+            Object.entries(run.versions).map(([entry, version]) => (
+              <>
+                <dt>{name(entry)}</dt>
+                <dd>{version}</dd>
+              </>
+            ))
+          }
+        </dl>
+      </div>
+    </div>
+  </section>
+</SplashPage>
+
+<style>
+  .size {
+    margin-top: var(--hx-space-5);
+  }
+  .size h3 {
+    margin-bottom: var(--hx-space-2);
+  }
+  .prose + .size,
+  .size + .prose {
+    margin-top: var(--hx-space-6);
+  }
+  .note {
+    padding: var(--hx-space-3) var(--hx-space-4);
+    border: 1px solid var(--sl-color-gray-5);
+    border-left: 4px solid var(--sl-color-accent);
+    border-radius: var(--hx-radius-m);
+  }
+  .failed {
+    color: var(--sl-color-gray-3);
+    overflow-wrap: anywhere;
+  }
+  .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--hx-space-1) var(--hx-space-4);
+    font-size: var(--sl-text-sm);
+  }
+  .facts dt {
+    font-weight: 600;
+  }
+  .facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 30rem) {
+    .facts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .facts dd {
+      margin-bottom: var(--hx-space-2);
+    }
+  }
+</style>
