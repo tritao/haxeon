@@ -24,6 +24,7 @@ Look up Haxeon language features, commands, libraries and target behavior.
 - [Files and directories](FILES.md) explains how to read, write and remove files with `std.fs`.
 - [Streams](IO.md) explains how to read and write a source or sink of bytes a part at a time with `std.io`, the standard input, output and error included.
 - [Processes](PROCESSES.md) explains how to run programs and read what they write with `std.process`.
+- [Networking](NET.md) explains how to open TCP connections and listeners and send UDP datagrams with `std.net`.
 - [Threads](THREADS.md) explains how to run work on threads and share state between them with `std.thread`.
 - [Futures and promises](ASYNC.md) explains how to publish, observe and cancel an eventual result.
 - [JSON wire format](JSON_WIRE.md) explains how to encode and decode typed values as JSON.

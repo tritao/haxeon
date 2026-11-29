@@ -207,6 +207,35 @@ Decided 2026-11-28, after `std.fs`, `std.process` and the first `std.io` had sho
   as a child's are (`child.stdin`). How a child's streams are connected is `std.process.Redirect` (`Pipe`, `Inherit`,
   `Discard`), which was `Stdio`.
 
+### 11. `std.net`
+
+Decided 2026-11-29, on the model `std.fs`, `std.process` and `std.io` set.
+
+- **A connection is a stream.** `TcpStream` implements `std.io.Reader` and `Writer` (and `Disposable`): reads and writes
+  fail with `IoError` like any stream's, `Closed` when the peer closed or reset the connection and `TimedOut` past the
+  stream's read or write timeout (`setReadTimeout`, `setWriteTimeout`, none by default). It adds `shutdown(Read | Write |
+  Both)`, `localAddress()`, `peerAddress()` and `close()`. Code that copies a file to a socket handles one error.
+- **Opening keeps its own error.** `TcpStream.connect(address, timeoutSeconds)`, `TcpListener.bind(address)` and
+  `UdpSocket.bind(address)` answer a `NetError`, where the cases matter: `NotFound` (a name that does not resolve),
+  `ConnectionRefused`, `Unreachable`, `AddressInUse`, `AddressNotAvailable`, `PermissionDenied`, `TimedOut`,
+  `Unsupported`, and `Io(code, message)` for the rest. `TcpListener.accept()` answers a `TcpStream` or an `IoError`.
+- **Addresses are values.** `IpAddress` is IPv4 or IPv6 (`parse`, `toString`, `isLoopback`, `V4`/`V6` constants for
+  loopback and any); `SocketAddress` is an address and a port. `Dns.resolve(name)` answers every address a name has
+  (`Result<Array<IpAddress>, NetError>`), and `connect` to a name tries each in turn, as systems do. Binding port 0 picks
+  a free one, which `localAddress()` reports.
+- **Datagrams are not streams.** `UdpSocket` has `sendTo(buffer, offset, length, address)` and
+  `receiveFrom(buffer, offset, length)` (the count and the sender), and `connect` for a fixed peer.
+- **Synchronous first,** as `std.fs`: blocking calls with timeouts. `Future` forms come with the async I/O work, for code
+  on a UI thread.
+- **Where it runs.** On HashLink and the C backend, over a runtime module of its own (`native/runtime/net.c`:
+  `getaddrinfo`, IPv6, `connect` with a timeout through `poll`); the IPv4-only socket natives `sys.net` uses today move
+  under it. On Wasm `std.net` is not available, as `std.process` is not, until a host offers sockets.
+- **Haxe's `sys.net.Socket` and `Host`** become adapters over `std.net` in the compatibility package (section 9), with
+  Haxe's behaviour.
+
+The names are `TcpStream`, `TcpListener` and `UdpSocket`, for what each is (`Socket` stays Haxe's). TLS is not part of
+`std.net`: it is a package of its own, over a `TcpStream`, when one is made.
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of

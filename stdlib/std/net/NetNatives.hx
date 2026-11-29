@@ -1,0 +1,105 @@
+package std.net;
+
+#if wasm
+#error "std.net is not available on Wasm: a Wasm module has no sockets until its host offers them"
+#end
+import std.bytes.Bytes;
+import std.io.IoError;
+
+// The runtime's sockets (native/runtime/net.c). An address crosses as ADDRESS bytes: the family (4 or 6) and the port as
+// 32-bit integers, then the 16 address bytes. A failure is recorded on its thread and read back as a NetError or an IoError.
+
+/** A socket the runtime holds open. */
+internal typedef SocketHandle = hl.Abstract<"realtime_net_socket">;
+
+/** The size of an address as it crosses to the runtime. */
+internal inline final ADDRESS = 24;
+
+@:hlNative("haxeon_runtime", "__net_parse_address")
+internal extern function parseAddress(text:String, out:Bytes):Bool;
+
+@:hlNative("haxeon_runtime", "__net_format_address")
+internal extern function formatAddress(address:Bytes):String;
+
+@:hlNative("haxeon_runtime", "__net_resolve")
+internal extern function resolve(name:String):Null<Bytes>;
+
+@:hlNative("haxeon_runtime", "__net_connect")
+internal extern function connect(address:Bytes, milliseconds:Int):Null<SocketHandle>;
+
+@:hlNative("haxeon_runtime", "__net_bind")
+internal extern function bind(address:Bytes, stream:Bool, backlog:Int):Null<SocketHandle>;
+
+@:hlNative("haxeon_runtime", "__net_accept")
+internal extern function accept(listener:SocketHandle):Null<SocketHandle>;
+
+@:hlNative("haxeon_runtime", "__net_receive")
+internal extern function receive(socket:SocketHandle, buffer:Bytes, offset:Int, length:Int):Int;
+
+@:hlNative("haxeon_runtime", "__net_send")
+internal extern function send(socket:SocketHandle, buffer:Bytes, offset:Int, length:Int):Bool;
+
+@:hlNative("haxeon_runtime", "__net_send_to")
+internal extern function sendTo(socket:SocketHandle, buffer:Bytes, offset:Int, length:Int, address:Bytes):Bool;
+
+@:hlNative("haxeon_runtime", "__net_receive_from")
+internal extern function receiveFrom(socket:SocketHandle, buffer:Bytes, offset:Int, length:Int, from:Bytes):Int;
+
+@:hlNative("haxeon_runtime", "__net_connect_datagrams")
+internal extern function connectDatagrams(socket:SocketHandle, address:Bytes):Bool;
+
+@:hlNative("haxeon_runtime", "__net_set_timeout")
+internal extern function setTimeout(socket:SocketHandle, receive:Bool, milliseconds:Int):Bool;
+
+@:hlNative("haxeon_runtime", "__net_shutdown")
+internal extern function shutdown(socket:SocketHandle, how:Int):Bool;
+
+@:hlNative("haxeon_runtime", "__net_address")
+internal extern function address(socket:SocketHandle, peer:Bool, out:Bytes):Bool;
+
+@:hlNative("haxeon_runtime", "__net_close")
+internal extern function close(socket:SocketHandle):Bool;
+
+@:hlNative("haxeon_runtime", "__net_error")
+internal extern function nativeError():Int;
+
+@:hlNative("haxeon_runtime", "__net_error_code")
+internal extern function nativeErrorCode():Int;
+
+@:hlNative("haxeon_runtime", "__net_error_message")
+internal extern function nativeErrorMessage():String;
+
+@:hlNative("haxeon_runtime", "__net_stream_error")
+internal extern function nativeStreamError():Int;
+
+/** Why the last opening on this thread failed. */
+internal function lastError():NetError
+	return switch nativeError() {
+		case 0: NotFound;
+		case 1: ConnectionRefused;
+		case 2: Unreachable;
+		case 3: AddressInUse;
+		case 4: AddressNotAvailable;
+		case 5: PermissionDenied;
+		case 6: TimedOut;
+		case 7: Unsupported;
+		case _: Io(nativeErrorCode(), nativeErrorMessage());
+	}
+
+/** Why the last read or write of an open socket on this thread failed, as every stream fails. */
+internal function lastStreamError():IoError
+	return switch nativeStreamError() {
+		case 0: Closed;
+		case 1: IoError.TimedOut;
+		case 2: IoError.Unsupported;
+		case _: IoError.Io(nativeErrorCode(), nativeErrorMessage());
+	}
+
+/** Seconds as the natives take them: negative waits without limit. */
+internal function milliseconds(seconds:Float):Int
+	return seconds < 0 ? -1 : seconds > 2147483 ? 2147483647 : Std.int(Math.ceil(seconds * 1000));
+
+/** Throws unless the range is inside `buffer`: a misuse. */
+internal function checkRange(buffer:Bytes, offset:Int, length:Int, owner:String):Void
+	if (buffer == null || offset < 0 || length < 0 || offset > buffer.length - length)
+		throw new Exception('$owner: the range is outside the buffer');

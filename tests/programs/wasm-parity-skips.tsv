@@ -26,3 +26,4 @@ std-thread	native-only	std.thread starts threads, and a Wasm module runs on one
 gc-stats	skip	Wasm has no collector: hl.Gc.stats reports zeros
 nested-call-stack	skip	haxe.CallStack natives are not implemented on Wasm
 package-stack-trace	skip	haxe.CallStack natives are not implemented on Wasm
+std-net	native-only	std.net opens host sockets, which a Wasm module cannot
