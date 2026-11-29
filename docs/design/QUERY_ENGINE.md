@@ -1255,25 +1255,31 @@ columns 1.6 → 0.3 (the passes' own columns), the validation marks 1.5 → 0, t
 optional scalar flow, nullable scalar fields, initialization calls, value constructors, scalar closures, inline enum eligibility,
 scalar replacement's table); the index itself 4.0 (its name tables and subclasses, made once per table where every pass made its own).
 
-Measured on the compiler's own sources (perf-guard, origin/main and this change built in two worktrees and run back to back on one
-machine, two pairs for the incremental part): allocation of the body edit 155.1 → 138.4 MB (−10.8%), of the late body edit 164.0 →
-147.3 MB (−10.2%), of the signature edit 966.7 → 947.7 MB (−2.0%), of the cold build 3,324 → 3,300 MB, of the no-op 42.55 → 42.38 MB;
-main-thread instructions of the body edit 1.5894G → 1.5784G (−0.7%), of the signature edit 19.170G → 19.155G (−0.1%); the server's
-live data 893.5 → 892.7 MB, the UI app's live session 300.6 → 299.4 MB, the small project's 7.86 → 7.76 MB. The cold self-compile
-63.16G → 63.05G to 63.13G instructions, 2,887 → 2,865 MB allocated, byte-identical; the small project's builds and checks lower (VM
-build 11.40G → 11.38G, check 10.93G → 10.93G, ahead of time 1.486G → 1.481G and 1.287G → 1.286G).
+Measured on the compiler's own sources (perf-guard, origin/main and this change with the kept order below built in two worktrees
+and run back to back on one machine, two pairs for the incremental part): allocation of the body edit 158.9 → 142.9 MB (−10.1%), of
+the late body edit 168.7 → 152.7 MB (−9.5%), of the signature edit 1,001.2 → 983.0 MB (−1.8%), of the cold build 3,417 → 3,395 MB,
+of the no-op 40.75 → 37.83 MB (−7.2%); main-thread instructions of the no-op 0.3803G → 0.3649G (−4.0%), of the body edit 1.6060G →
+1.5970G (−0.6%), of the signature edit 20.284G → 20.275G; the server's live data 915.1 → 914.1 MB, the UI app's live session 266.9 →
+266.2 MB, the small project's 7.44 → 7.44 MB. The cold self-compile 66.14G → 66.19G instructions (within the runs' spread),
+2,978 → 2,956 MB allocated, peak 1,553 → 1,536 MB; the small project's builds and checks the same (VM build 11.44G → 11.45G, check
+10.95G → 10.95G, ahead of time 1.471G → 1.475G and 1.269G → 1.269G).
 
-The no-op rebuild costs 0.4102G → 0.4125G instructions (+0.6%, in six runs of each 0.4101G to 0.4103G against 0.4124G to 0.4127G),
-and none of it is code the no-op runs: of what this change touches, a no-op only writes one view (the static initialization order's),
-and taking that view off the session's column leaves the no-op at 0.4124G. What moves it is how much the builds before it left to
-collect. Four unused arrays the size of a stage's old column allocated in each stage run (garbage, read by nothing; on the no-op no
-stage runs) bring this change's no-op to 0.4100G, below origin/main's, and the same arrays added to origin/main bring its no-op from
-0.4102G to 0.4067G; an array of 40,000 numbers kept from the session's start moves origin/main's by +0.6M. A profile of 80 no-ops of
-each (hlprof-live) shows the compile thread's own code alike and the difference in the allocator's free-list work
-(`flush_free_list`, `freelist_append`), which depends on the heap the earlier builds left. The no-op allocates no more than before.
+**The static initialization order is kept.** Every build worked out again the order Haxe runs static initialization in: maps of
+every class's statics and methods and a walk of what each initializer reaches, the largest part of IR assembly a no-op still did.
+The session keeps the last order (`StaticInitializationKept`, on `IrStageMemos`) with the classes, initializers and functions it was
+worked out from; it holds while the functions and initializers are the same objects and each class is the same object or reads the
+same to the walk (a few classes are made again each build), and keeps the order as places in the class list, so a build takes its
+own class objects. `--check-reuse` works it out afresh and compares.
 
-Lines in `src/`: 393 deleted and 654 added: the column and its views (about 100), the index's tables over a program or an assembly
-and their name tables (about 190), and the passes moved onto them.
+Without it the index alone made the no-op cost 0.6% more instructions though no code of the index runs there but one view: the
+no-op allocates the same bytes whatever the earlier builds left (42.07 MB with or without garbage arrays added to the stage runs),
+yet its instructions follow that history (the same garbage arrays move it by 2.4M to 3.5M), spread over the frontend's maps, strings
+and allocation rather than in any function: a profile of 60 no-ops with the JIT's functions named (`HL_PERF_MAP=1`, the HashLink
+fork's perf map) shows no function that accounts for it. With the order kept, the no-op does no IR assembly work of its own beyond
+checking that the order holds, and lands 4% below origin/main, a margin larger than that history effect.
+
+Lines in `src/`: 325 deleted and 779 added: the column and its views (about 100), the index's tables over a program or an assembly
+and their name tables (about 210), the kept static initialization order (about 130), and the passes moved onto them.
 
 ## Prior art
 

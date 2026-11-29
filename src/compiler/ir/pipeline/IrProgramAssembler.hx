@@ -125,7 +125,8 @@ class IrProgramAssembler {
 			?references:IrFunction->StaticInitializationOrder.IrStaticReferences,
 			?generated:(String, Array<compiler.types.TypedAst.TypedField>,
 		() -> IrFunction) -> IrFunction,
-			?column:IrFunctionIndex.IrFunctionColumn):Array<IrFunction> {
+			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
+			checks:Bool = false):Array<IrFunction> {
 		function made(key:String, from:Array<compiler.types.TypedAst.TypedField>, make:() -> IrFunction):IrFunction
 			return generated == null ? make() : generated(key, from, make);
 		function assign(classDecl:compiler.types.TypedAst.TypedClass,
@@ -141,18 +142,37 @@ class IrProgramAssembler {
 					probes.set(global, made(probe, [field],
 						() -> initializerFunction(generator, probe, [assign(classDecl, field)], field.span)));
 				}
-		var defined = new IrFunctionIndex("static-initialization", program, column),
-			initialization = StaticInitializationOrder.of(orderedClasses(typed.classes, classOrder), probes, defined,
-				references),
-			classes = initialization.order,
+		var ordered = orderedClasses(typed.classes, classOrder),
+			classes:Array<compiler.types.TypedAst.TypedClass> = [],
+			loops:Array<compiler.types.TypedAst.TypedClass> = [],
 			inits:Array<IrFunction> = [];
-		for (classDecl in classes) {
-			var init = defined.get(StaticInitializationOrder.initFunction(classDecl.name));
-			if (init != null)
-				inits.push(init);
+		function work():Void {
+			var defined = new IrFunctionIndex("static-initialization", program, column),
+				initialization = StaticInitializationOrder.of(ordered, probes, defined, references);
+			classes = initialization.order;
+			loops = initialization.loops;
+			inits = [];
+			for (classDecl in classes) {
+				var init = defined.get(StaticInitializationOrder.initFunction(classDecl.name));
+				if (init != null)
+					inits.push(init);
+			}
+		}
+		if (kept != null && kept.holds(ordered, probes, program)) {
+			if (checks) {
+				work();
+				kept.check(ordered, classes, loops, inits);
+			}
+			classes = kept.orderOf(ordered);
+			loops = kept.loopsOf(ordered);
+			inits = kept.inits;
+		} else {
+			work();
+			if (kept != null)
+				kept.keep(ordered, probes, program, classes, loops, inits);
 		}
 		if (warnings != null)
-			for (classDecl in initialization.loops)
+			for (classDecl in loops)
 				warnings.push(StaticInitializationOrder.loopWarning(classDecl));
 		var functions:Array<IrFunction> = [],
 			statements:Array<TypedStatement> = [],

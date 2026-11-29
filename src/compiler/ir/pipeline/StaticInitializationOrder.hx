@@ -159,7 +159,7 @@ class StaticInitializationOrder {
 		order.push(classDecl);
 	}
 
-	static function isFunctionExpression(initializer:Null<TypedExpression>):Bool
+	public static function isFunctionExpression(initializer:Null<TypedExpression>):Bool
 		return initializer != null && switch initializer.expression {
 			case TLambda(_, _, _): true;
 			case TToDynamic(value), TNullableWrap(value): isFunctionExpression(value);
@@ -279,5 +279,111 @@ class IrStaticReferences {
 	inline function add(kind:Int, name:String):Void {
 		kinds.push(kind);
 		names.push(name);
+	}
+}
+
+/**
+ * A session's last static initialization order (`IrProgramAssembler.staticInitializersFrom`), with what it was worked out from: the
+ * classes in module order, the initializers and the program's functions. The walk reads nothing else, and every input that is the
+ * same object reads the same (a function's references are kept by the function), so the order holds while each is. A class made
+ * again each build holds while what the walk reads of it is the same (`sameForOrder`); the order is kept as places in the class
+ * list, so a build that takes it gets its own class objects.
+ */
+class StaticInitializationKept {
+	var classes:Array<TypedClass> = [];
+	var initializerNames:Array<String> = [];
+	var initializers:Array<IrFunction> = [];
+	var functions:Array<IrFunction> = [];
+	var order:Array<Int> = [];
+	var loops:Array<Int> = [];
+
+	/** The functions each class of the order initializes itself with, in that order. */
+	public var inits(default, null):Array<IrFunction> = [];
+
+	var kept = false;
+
+	public function new() {}
+
+	/** Whether the order kept was worked out from these inputs. */
+	public function holds(classes:Array<TypedClass>, initializers:Map<String, IrFunction>,
+			functions:Array<IrFunction>):Bool {
+		if (!kept || classes.length != this.classes.length || functions.length != this.functions.length)
+			return false;
+		for (index in 0...functions.length)
+			if (functions[index] != this.functions[index])
+				return false;
+		var index = 0;
+		for (name => fn in initializers) {
+			if (index >= initializerNames.length || initializerNames[index] != name || this.initializers[index] != fn)
+				return false;
+			index++;
+		}
+		if (index != initializerNames.length)
+			return false;
+		for (index in 0...classes.length)
+			if (!sameForOrder(classes[index], this.classes[index]))
+				return false;
+		return true;
+	}
+
+	/** The order kept, of `classes`, which `holds`. */
+	public function orderOf(classes:Array<TypedClass>):Array<TypedClass>
+		return [for (index in order) classes[index]];
+
+	public function loopsOf(classes:Array<TypedClass>):Array<TypedClass>
+		return [for (index in loops) classes[index]];
+
+	public function keep(classes:Array<TypedClass>, initializers:Map<String, IrFunction>, functions:Array<IrFunction>,
+			order:Array<TypedClass>, loops:Array<TypedClass>, inits:Array<IrFunction>):Void {
+		var places:Map<String, Int> = [];
+		for (index in 0...classes.length)
+			places.set(classes[index].name, index);
+		this.classes = classes.copy();
+		initializerNames = [for (name in initializers.keys()) name];
+		this.initializers = [for (fn in initializers) fn];
+		this.functions = functions.copy();
+		this.order = [for (classDecl in order) places.get(classDecl.name) ?? -1];
+		this.loops = [for (classDecl in loops) places.get(classDecl.name) ?? -1];
+		this.inits = inits;
+		kept = !this.order.contains(-1) && !this.loops.contains(-1);
+	}
+
+	/** What the walk reads of a class (`StaticInitializationOrder.new`, `place`) is the same in both. */
+	static function sameForOrder(left:TypedClass, right:TypedClass):Bool {
+		if (left == right)
+			return true;
+		if (left.name != right.name || left.base != right.base || left.fields.length != right.fields.length
+			|| left.methods.length != right.methods.length)
+			return false;
+		for (index in 0...left.fields.length) {
+			var a = left.fields[index], b = right.fields[index];
+			if (a.name != b.name || a.isStatic != b.isStatic || a.isDynamicMethod != b.isDynamicMethod
+				|| StaticInitializationOrder.isFunctionExpression(a.initializer)
+				!= StaticInitializationOrder.isFunctionExpression(b.initializer))
+				return false;
+		}
+		for (index in 0...left.methods.length) {
+			var a = left.methods[index], b = right.methods[index];
+			if (a.name != b.name || a.isStatic != b.isStatic || a.isConstructor != b.isConstructor
+				|| a.dispatchEntry != b.dispatchEntry)
+				return false;
+		}
+		return true;
+	}
+
+	/** `--check-reuse`: the order kept is the order worked out afresh. */
+	public function check(classes:Array<TypedClass>, order:Array<TypedClass>, loops:Array<TypedClass>,
+			inits:Array<IrFunction>):Void {
+		function same<T>(left:Array<T>, right:Array<T>):Bool {
+			if (left.length != right.length)
+				return false;
+			for (index in 0...left.length)
+				if (left[index] != right[index])
+					return false;
+			return true;
+		}
+		if (!same(orderOf(classes), order) || !same(loopsOf(classes), loops) || !same(this.inits, inits))
+			throw new compiler.core
+				.InternalError("--check-reuse: the static initialization order kept differs from the one worked out afresh");
 	}
 }
