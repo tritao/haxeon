@@ -269,6 +269,12 @@ The current subset includes:
   its places. An access through the interface calls a method of the interface, the property's accessor or, for a
   variable, a hidden accessor each implementing class is given, so it reaches the object's variable or accessor on every
   backend; a `null` side cannot be accessed through the interface, even inside an implementing class (Haxe allows that).
+- `print(value)` and `println(value)` everywhere without an import (a Haxeon extension): any value to the standard
+  output, `println` ending the line. The value converts at compile time as interpolation converts it, so `println(x)`
+  prints what `println('$x')` does: a class's or abstract's `toString`, an enum's case, an array's elements, `null`.
+  One value per call; interpolation formats several (`println('total = $total')`). A failed write is ignored, as a
+  terminal print's is, and `std.io.Stdio.stdout()` is for code that handles it. A program's own `print` or `println` is
+  the one its code calls.
 - Default methods in an interface, which Haxe has not: a method written with a body
   (`function count():Int return drain().length;`) is a default, which a class implementing the interface has unless it
   declares or inherits the method itself, and which a subclass can `override`. A default is checked once, in the

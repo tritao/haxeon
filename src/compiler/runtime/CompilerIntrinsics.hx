@@ -53,6 +53,9 @@ class CompilerIntrinsics {
 		var definitions:Array<NativeFunction> = [];
 		// Language primitives.
 		definitions.push(native("trace", "haxeon_runtime", "__sys_print", [TString], TVoid));
+		// The prelude's printing (ADR 0007 section 2): text to the standard output, println with a newline (`CallResolver`).
+		definitions.push(native("print", "haxeon_runtime", "__sys_print", [TString], TVoid));
+		definitions.push(native("println", "haxeon_runtime", "__sys_print", [TString], TVoid));
 		definitions.push(native("__std_int_f64", "haxeon_runtime", "__std_int_f64", [TFloat], TInt));
 		definitions.push(native("__std_int_dynamic", "haxeon_runtime", "__std_int_dynamic", [TDynamic], TInt));
 		definitions.push(native("__std_string", "haxeon_runtime", "__std_string", [TDynamic], TString, [

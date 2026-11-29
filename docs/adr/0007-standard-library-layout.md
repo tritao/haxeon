@@ -61,6 +61,7 @@ A program uses the prelude without an import. It holds exactly the declarations 
 | `PosInfos` | the compiler fills a `?pos:PosInfos` argument |
 | `Display`, `Debug`, `Formatter` | interpolation, concatenation and `trace` resolve to them ([TEXT_FORMATTING.md](../design/TEXT_FORMATTING.md)) |
 | `trace` | the compiler fills its position |
+| `print`, `println` | the compiler binds them to the runtime's standard output, as it binds `trace`, and converts their value as interpolation does; nearly every program prints, and `std.io.Stdio.stdout()` is for code that handles a failed write |
 
 A declaration the compiler does not name is imported from its package, however often it is used: the rule decides, not
 taste. A name the compiler comes to know joins the prelude in the same change.

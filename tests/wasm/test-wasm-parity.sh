@@ -579,6 +579,8 @@ const std = {
 // The Observable fixture links optional output paths through reflection. A parity fixture must
 // never write output; keep the imports explicit and fail if either path becomes active.
 const haxeonHost = {
+  // What a program prints (print, println, trace) is not compared: parity compares exit codes.
+  print: () => {},
   write_output: () => { throw new Error("Unexpected Wasm parity output"); },
   flush_output: () => { throw new Error("Unexpected Wasm parity flush"); },
   // The host's own time zone, as HashLink's localtime uses the process's.

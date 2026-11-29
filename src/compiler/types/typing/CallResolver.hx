@@ -1996,13 +1996,25 @@ class CallResolver {
 			fail(DiagnosticCode.CALL_FORM,
 				'Function "$name" expects ${expectedArguments.length} arguments, got ${arguments.length}',
 				span);
-		var typed = traced ? [traceLine(arguments, scope, span)] : hasSignature ? typeDeclaredCallArguments(arguments,
-			session.signatures.required(name), scope, name,
+		// The prelude's print and println take any value, converted as interpolation converts it (`'$value'`), and println ends
+		// the line, which a host that prints by line needs to show it at once.
+		var printed = (name == "print" || name == "println") && !hasSignature;
+		var typed = traced ? [traceLine(arguments, scope, span)] : printed ? [printedText(name, arguments[0], scope,
+			span)] : hasSignature ? typeDeclaredCallArguments(arguments, session.signatures.required(name), scope, name,
 			span) : typeCallArguments(arguments, expectedArguments, scope, name, span);
 		var call = new TypedExpression(session.cNativeFunctions.exists(name) ? TCNativeCall(name, typed) : TCall(name,
 			typed), result, span);
 		session.invalidateCallEffects(name, scope);
 		return session.isNoReturnCall(name) ? new TypedExpression(TNoReturn(call), TNever, call.span) : call;
+	}
+
+	/** The text `print(value)` or `println(value)` writes: `value` converted as interpolation converts it, with a newline for println. */
+	function printedText(name:String, value:AstExpression, scope:Scope, span:SourceSpan):TypedExpression {
+		var text = StringConversion.convert(session, bodyTyper.typeExpression(value, scope, TDynamic), bodyTyper,
+			scope);
+		return name == "println"
+			? new TypedExpression(TAdd(text, new TypedExpression(TStringLiteral("\n"), TString, span)), TString, span)
+			: text;
 	}
 
 	/** The line `trace(v, p1, ...)` prints: its location, then each value converted as Std.string converts it, joined by ", ". */
