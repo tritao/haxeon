@@ -30,7 +30,7 @@ class InlinerSession {
 
 	/** Inlines `program` as the next build. */
 	public function run(program:IrProgram, ?profile:TargetProfile, ?options:compiler.CompileOptions):Array<String> {
-		memos.database.newRevision();
+		memos.database.newRevision(options != null && options.checkReuse);
 		memos.startBuild(program.functions, false);
 		memos.bodies = true;
 		return IrInliner.run(program, cache, profile != null ? profile : TargetProfile.wasm, options, null, memos);

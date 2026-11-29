@@ -54,7 +54,7 @@ class IrVerifyStageMain {
 		var program = new IrProgram("f");
 		program.functions = functions.copy();
 		program.enums = enums ?? [];
-		database.newRevision();
+		database.newRevision(false);
 		memos.bodies = true;
 		IrFunctionStages.run("verifier", new IrVerifyStage(program, memos.verifyAnswers, false), program.functions,
 			memos);

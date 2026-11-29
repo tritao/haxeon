@@ -28,7 +28,7 @@ class StaticNullCheckReuseMain {
 			fn.freezeBody();
 		}
 		var input = functions.copy();
-		database.newRevision();
+		database.newRevision(true);
 		memos.startBuild(input, true);
 		memos.bodies = true;
 		return IrFunctionStages.run(IrStaticNullChecks.STAGE, new IrStaticNullChecks(objects == null

@@ -24,8 +24,11 @@ class QueryDatabase {
 	/** The revision the build in progress started (`newRevision`): what a build used was verified at it or later (`sweep`). */
 	public var buildRevision(default, null) = 1;
 
-	/** Check mode (ADR 0003 decision 10): every reused result is computed again and must be equal. */
-	public var checkReuse:Bool;
+	/**
+	 * Check mode (ADR 0003 decision 10): every reused result is computed again and must be equal. Each build states it as it
+	 * starts (`newRevision`), from its compile options, as a session's options can change between its builds.
+	 */
+	public var checkReuse(default, null) = false;
 
 	/** How many derived results were computed since the database was made; reuses and check mode do not count. */
 	public var computations(default, null) = 0;
@@ -61,9 +64,7 @@ class QueryDatabase {
 	/** How many reads were recorded since the database was made. */
 	var marks = 0;
 
-	public function new(checkReuse = false) {
-		this.checkReuse = checkReuse;
-	}
+	public function new() {}
 
 	public function register<K:QueryKindBase>(kind:K):K {
 		kind.register(kinds.length);
@@ -84,10 +85,12 @@ class QueryDatabase {
 		kind.remove(this, key);
 
 	/**
-	 * Starts a revision of its own, for a build: what changes from here on changes after everything recorded before. A build
-	 * that stopped on an error left its stage's frames open; they are dropped, with what they read.
+	 * Starts a revision of its own, for a build that checks its reuse or not (`checkReuse`): what changes from here on changes
+	 * after everything recorded before. A build that stopped on an error left its stage's frames open; they are dropped, with
+	 * what they read.
 	 */
-	public function newRevision():Int {
+	public function newRevision(checkReuse:Bool):Int {
+		this.checkReuse = checkReuse;
 		frames.resize(0);
 		reads.resize(0);
 		buildRevision = ++revision;

@@ -154,9 +154,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		unitGroupCount = 0;
 	}
 
-	/** Starts a build: facts changed from here on change at the new revision. */
-	public function beginBuild():Int
-		return database.newRevision();
+	/** Starts a build, which checks its reuse or not: facts changed from here on change at the new revision. */
+	public function beginBuild(checkReuse:Bool):Int
+		return database.newRevision(checkReuse);
 
 	/** The fact `aspect` of `name`, made the first time it is named. */
 	public function id(aspect:FactAspect, name:String):Int {

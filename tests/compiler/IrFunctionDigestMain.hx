@@ -38,7 +38,8 @@ class IrFunctionDigestMain {
 			expect(!IrFunctionDigest.same(variant.fn, base), "changing " + variant.what + " changes the value");
 		}
 
-		var database = new QueryDatabase(true);
+		var database = new QueryDatabase();
+		database.newRevision(true);
 		var functions = database.register(QueryKind.input("function", IrFunctionDigest.feed, IrFunctionDigest.same));
 		var blockCount = database.register(QueryKind.derived("block-count", (db, key) -> db.get(functions,
 			key).blocks.length, (value:Int, digest:Digest) -> digest.int(value),

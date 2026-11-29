@@ -150,7 +150,7 @@ class QueryEngineMain {
 		expect(database.get(recovering, 0) == 102, "a read closing a cycle takes the kind's recovery value");
 
 		// Sweep drops what the build did not use.
-		database.newRevision();
+		database.newRevision(false);
 		database.set(source, 0, 5);
 		database.get(total, 0);
 		expect(database.sweep() > 0, "unused results are dropped");
@@ -158,7 +158,8 @@ class QueryEngineMain {
 		expect(database.get(total, 0) == 9 && database.computations == computations, "used results are kept");
 
 		// Check mode catches a query that reads something it did not record.
-		var checked = new QueryDatabase(true);
+		var checked = new QueryDatabase();
+		checked.newRevision(true);
 		var input = checked.register(QueryKind.input("input", digestInt, sameInt));
 		var leaky = checked.register(QueryKind.derived("leaky", (db, _) -> db.get(input, 0) + hidden,
 			digestInt,
@@ -206,7 +207,7 @@ class QueryEngineMain {
 		var outside = database.register(QueryKind.input("outside", digestInt, sameInt));
 		database.set(outside, 0, 1);
 		var outsideRead = QueryRead.of(outside.index, 0);
-		var start = database.newRevision();
+		var start = database.newRevision(false);
 		// a reads b; b and c read each other; c reads d; e is read by a only in part; f reads the outside input.
 		var d = recorded.node(start), e = recorded.node(start);
 		var b = recorded.node(start), c = recorded.node(start);
@@ -217,13 +218,13 @@ class QueryEngineMain {
 		expect(recorded.latestChange(a) == start, "nothing changed after the start");
 		expect(recorded.currentSince([QueryRead.of(recorded.index, a)], start), "a is current");
 
-		var later = database.newRevision();
+		var later = database.newRevision(false);
 		recorded.own[d] = later;
 		expect(recorded.latestChange(c) == later && recorded.latestChange(b) == later, "a component changes as one");
 		expect(recorded.latestChange(a) == later, "through the component");
 		expect(!recorded.currentSince([QueryRead.of(recorded.index, a)], start), "a is no longer current");
 
-		var partial = database.newRevision();
+		var partial = database.newRevision(false);
 		recorded.own[d] = start;
 		recorded.own[e] = partial;
 		recorded.partOf[e] = start;
@@ -231,7 +232,7 @@ class QueryEngineMain {
 		expect(recorded.latestChange(a) == start, "a reads only the part of e that did not change");
 		recorded.partOf[e] = partial;
 		expect(recorded.latestChange(a) == start, "memoized for the revision");
-		database.newRevision();
+		database.newRevision(false);
 		expect(recorded.latestChange(a) == partial, "a new revision walks again");
 
 		expect(recorded.latestChange(f) == start, "an input read before the start");
@@ -270,7 +271,7 @@ class QueryEngineMain {
 		expect(thrown, "ending a frame that was not begun is an error");
 		database.beginRecording();
 		database.record(recorded, 0);
-		database.newRevision();
+		database.newRevision(false);
 		expect(!database.recording && database.depth == 0, "a new build drops the frames a stopped one left open");
 	}
 
@@ -280,7 +281,7 @@ class QueryEngineMain {
 		var source = database.register(QueryKind.input("source", digestInt, sameInt));
 		database.set(source, 0, 1);
 		var inputs = database.inputRevision;
-		database.newRevision();
+		database.newRevision(false);
 		expect(database.inputRevision == inputs && database.revision > inputs, "a build's revision is no input change");
 		database.set(source, 0, 1);
 		expect(database.inputRevision == inputs, "an equal input changes nothing");
@@ -299,13 +300,13 @@ class QueryEngineMain {
 		var written = new TestWritten(database);
 		for (_ in 0...3)
 			written.own.push(0);
-		var start = database.newRevision();
+		var start = database.newRevision(false);
 		written.write(0, new RecordedResult(start, [QueryRead.of(written.index, 1)]));
 		expect(written.result(0) != null && written.result(1) == null, "a write is read back before it is committed");
 		var first = database.commit();
 		expect(first == database.lastCommit && written.result(0) != null, "a commit keeps the writes");
 
-		var later = database.newRevision();
+		var later = database.newRevision(false);
 		written.own[1] = later;
 		expect(written.latestChange(0) == later, "a result changes with what its reads name");
 		written.write(0, null);
@@ -315,7 +316,7 @@ class QueryEngineMain {
 		expect(database.revision > later, "undoing starts a revision, as what was found for the old one is stale");
 		database.rollBack(first);
 
-		database.newRevision();
+		database.newRevision(false);
 		written.write(1, new RecordedResult(database.revision, []));
 		var second = database.commit();
 		written.write(1, null);
@@ -329,7 +330,7 @@ class QueryEngineMain {
 			"returning to a commit undoes the ones after it");
 		expect(third > second, "commits are numbered on");
 
-		database.newRevision();
+		database.newRevision(false);
 		written.write(0, null);
 		var fourth = database.commit();
 		database.keepRollbackTo(fourth);
@@ -365,7 +366,7 @@ class QueryEngineMain {
 			readers++;
 			return new Box(magnitude.get(db, key).value + 1);
 		}));
-		database.newRevision();
+		database.newRevision(false);
 		database.set(source, 0, 3);
 		database.set(source, 1, 5);
 		var first = reader.get(database, 0);
@@ -401,7 +402,8 @@ class QueryEngineMain {
 			"a cycle is an error naming its path");
 
 		// Check mode computes what held again: a computation that read state it did not record differs.
-		var checked = new QueryDatabase(true);
+		var checked = new QueryDatabase();
+		checked.newRevision(true);
 		var input = checked.register(QueryKind.input("input", digestInt, sameInt));
 		var leaky = checked.register(new ComputedQueryKind<Box>("leaky", Box.same,
 			(db, key) -> new Box(db.get(input, key) + hidden)));
@@ -455,8 +457,9 @@ class QueryEngineMain {
 					kind.end(database, slot, transform(database, key));
 				}
 			}];
+		var checking = false;
 		function build(values:Array<Int>):Array<Box> {
-			database.newRevision();
+			database.newRevision(checking);
 			for (key in 0...values.length)
 				database.set(functions, key, values[key]);
 			stage(first, values.length, absolute);
@@ -474,7 +477,7 @@ class QueryEngineMain {
 		expect(firstRuns == 5 && secondRuns == 4 && changed[2].value == 5 && changed[0] == output[0],
 			"a change recomputes only its own function");
 
-		database.newRevision();
+		database.newRevision(false);
 		database.set(functions, 0, 9);
 		expect(!second.current(database, second.slotOf(0)),
 			"a read its stage has not brought up to date counts as changed");
@@ -493,8 +496,9 @@ class QueryEngineMain {
 		first.end(database, slot, new Box(9));
 		expect(first.get(database, 0).value == 9, "a computed key is read back");
 
-		var checked = new QueryDatabase(true);
+		var checked = new QueryDatabase();
 		database = checked;
+		checking = true;
 		functions = checked.register(QueryKind.input("function", digestInt, sameInt));
 		first = checked.register(new ComputedQueryKind<Box>("first", Box.same));
 		second = checked.register(new ComputedQueryKind<Box>("second", Box.same));
@@ -534,7 +538,7 @@ class QueryEngineMain {
 			return new Box(summary.keys(db).length);
 		}));
 		function build(bits:Array<Int>):Void {
-			database.newRevision();
+			database.newRevision(false);
 			for (key in 0...bits.length)
 				database.set(functions, key, bits[key]);
 			summary.open(database);
@@ -577,7 +581,8 @@ class QueryEngineMain {
 		summary.close(database);
 		expect(summary.has(database, 1) && !summary.has(database, 0), "a run left open is started again");
 
-		var checked = new QueryDatabase(true);
+		var checked = new QueryDatabase();
+		checked.newRevision(true);
 		var counted = checked.register(new QuerySummary("counted"));
 		var given = [1, 2];
 		counted.open(checked);
@@ -602,7 +607,7 @@ class QueryEngineMain {
 		var made = 0, rewritten = 0;
 		// Input k's contribution names its value, and its rewrite reads whether the value after it is named.
 		function build(values:Array<Int>):Void {
-			database.newRevision();
+			database.newRevision(false);
 			for (key in 0...values.length)
 				inputs.put(database, key, new Box(values[key]));
 			summary.open(database);
@@ -641,7 +646,7 @@ class QueryEngineMain {
 		expect(throwsInternal(() -> summary.holds(database, 0, inputs)),
 			"a contributor kept twice in a run is an error");
 		summary.close(database);
-		database.newRevision();
+		database.newRevision(false);
 		summary.open(database);
 		expect(throwsInternal(() -> rewrites.current(database, rewrites.slotOf(1))),
 			"a rewrite verified while its summary is open reads it through a call, which finds it open");
@@ -661,13 +666,13 @@ class QueryEngineMain {
 			(db, key) -> new Box(db.get(source, key))));
 		var idle = database.register(new ComputedQueryKind<Box>("idle", Box.same,
 			(db, key) -> new Box(db.get(source, key))));
-		database.newRevision();
+		database.newRevision(false);
 		for (key in 0...3)
 			database.set(source, key, key);
 		for (key in 0...3)
 			used.get(database, key);
 		idle.get(database, 0);
-		database.newRevision();
+		database.newRevision(false);
 		used.get(database, 0);
 		expect(database.sweep() == 2,
 			"the keys the build did not use are dropped, and a kind it did not use is left alone");
@@ -677,11 +682,11 @@ class QueryEngineMain {
 		expect(database.computations == computations, "what is kept holds");
 		used.get(database, 1);
 		expect(database.computations == computations + 1, "what was dropped is computed again");
-		database.newRevision();
+		database.newRevision(false);
 		used.get(database, 0);
 		used.get(database, 1);
 		expect(database.sweep() == 0, "a sweep drops nothing the build used");
-		database.newRevision();
+		database.newRevision(false);
 		used.get(database, 0);
 		expect(database.sweep() == 0, "a kind that gained no memo since its last sweep is left alone");
 		used.get(database, 1);
@@ -702,16 +707,16 @@ class QueryEngineMain {
 			runs++;
 			return new Box(middle.get(db, 1).value * 10);
 		}));
-		database.newRevision();
+		database.newRevision(false);
 		for (key in 0...6)
 			database.set(source, key, key);
 		middle.get(database, 0);
 		expect(reader.get(database, 0).value == 10 && runs == 1, "a first build computes the reader");
 		var dropped = middle.slotOf(1);
-		database.newRevision();
+		database.newRevision(false);
 		middle.get(database, 0);
 		expect(database.sweep() == 1 && middle.slotOf(1) < 0, "the key the build did not use is dropped with its slot");
-		database.newRevision();
+		database.newRevision(false);
 		middle.get(database, 5);
 		expect(middle.slotOf(5) == dropped, "a new key takes the slot given back");
 		expect(reader.get(database, 0).value == 10 && runs == 2,
@@ -736,7 +741,7 @@ class QueryEngineMain {
 			db.record(written, key);
 			return new Box(db.get(source, key) + written.latestChange(key));
 		}));
-		var start = database.newRevision();
+		var start = database.newRevision(false);
 		database.set(source, 0, 1);
 		database.set(source, 1, 1);
 		written.write(0, new RecordedResult(start, [QueryRead.of(written.index, 1)]));
@@ -745,7 +750,7 @@ class QueryEngineMain {
 		var taken = database.commit();
 		expect(runs == 2, "computed in the build that is taken");
 
-		var later = database.newRevision();
+		var later = database.newRevision(false);
 		written.own[1] = later;
 		written.write(0, new RecordedResult(later, []));
 		written.own[0] = later;
@@ -775,24 +780,24 @@ class QueryEngineMain {
 			runs++;
 			return new Box(given.get(db, key).value * 10);
 		}));
-		database.newRevision();
+		database.newRevision(false);
 		var first = new Box(1);
 		expect(given.put(database, 0, first) == first, "a new key takes the value put");
 		expect(reader.get(database, 0).value == 10 && runs == 1, "a reader computes over it");
 
-		database.newRevision();
+		database.newRevision(false);
 		expect(given.put(database, 0, first) == first, "the same object is kept");
 		expect(given.put(database, 0, new Box(1)) == first, "an equal value keeps the object");
 		reader.get(database, 0);
 		expect(runs == 1, "a reader of a value put equal holds");
 
-		database.newRevision();
+		database.newRevision(false);
 		var revision = database.revision;
 		reader.get(database, 0);
 		var second = new Box(2);
 		expect(given.put(database, 0, second) == second && database.revision > revision,
 			"a key read in the revision changes in a later one");
-		database.newRevision();
+		database.newRevision(false);
 		given.put(database, 0, second);
 		expect(reader.get(database, 0).value == 20 && runs == 2, "its reader computes again");
 
@@ -809,12 +814,12 @@ class QueryEngineMain {
 		var database = new QueryDatabase();
 		var state = database.register(new ComputedQueryKind<Box>("state", Box.same, null, null, true));
 		var other = database.register(new ComputedQueryKind<Box>("other", Box.same));
-		database.newRevision();
+		database.newRevision(false);
 		var kept = new Box(1);
 		state.put(database, 0, kept);
 		state.put(database, 1, new Box(5));
 		var taken = database.commit();
-		database.newRevision();
+		database.newRevision(false);
 		state.put(database, 0, new Box(2));
 		state.put(database, 1, new Box(5));
 		other.put(database, 0, new Box(2));
@@ -822,7 +827,7 @@ class QueryEngineMain {
 		expect(state.kept(0) == null, "a value the undone build put is dropped");
 		expect(state.kept(1) != null && state.kept(1).value == 5, "one it put equal keeps the one put before");
 		expect(other.kept(0) != null, "a kind of values not of the state keeps them when nothing was undone");
-		database.newRevision();
+		database.newRevision(false);
 		state.put(database, 0, kept);
 		database.rollBack(database.commit());
 		expect(state.kept(0) == kept, "a value put before the commit returned to stays");

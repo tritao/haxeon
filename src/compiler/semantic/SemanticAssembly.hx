@@ -83,7 +83,7 @@ class SemanticAssembly {
 			refreshUnchangedModules:Bool = true):SemanticAssemblyResult {
 		var startedAt = Sys.time() * 1000.0;
 		var facts = context.state.declarationFacts;
-		facts.beginBuild();
+		facts.beginBuild(context.options.checkReuse);
 		#if haxeon
 		var allocatedAtStart = hl.Gc.totalAllocated();
 		#elseif hl
