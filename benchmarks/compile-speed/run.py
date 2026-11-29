@@ -21,7 +21,7 @@ whole-process-tree numbers that a parent-process measurement misses, since those
 Builds run unpinned on all cores, because several of these compilers are parallel. Compare runs only on a quiet
 machine; the load average is printed and saved.
 """
-import argparse, importlib.util, itertools, json, os, platform, select, shlex, shutil, socket, statistics, subprocess, sys, tempfile, time
+import argparse, importlib.util, itertools, json, os, platform, select, shlex, shutil, socket, statistics, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 import gen
@@ -553,8 +553,8 @@ class HaxeonServer(EditMode):
     counts the server's main-thread instructions:u the way scripts/perf-guard.py does: the server settled first (its work
     between requests done), then perf --per-thread attached to it around the build."""
 
-    def __init__(self):
-        super().__init__(Haxeon(), "resident", "HashLink bytecode written by the compile server")
+    def __init__(self, name=None, stops_at="HashLink bytecode written by the compile server, behind the CLI"):
+        super().__init__(Haxeon(), "resident", stops_at, name)
         self.guard = None
 
     def env(self, work):
@@ -565,7 +565,8 @@ class HaxeonServer(EditMode):
         states = sorted((work / ".session").glob("*.json"))
         return json.loads(states[0].read_text()) if states else None
 
-    def build(self, scope, work, timeout, prepare=None):
+    def counted(self, work, timed):
+        """timed()'s sample, with the server's instructions over it where perf can count them."""
         if self.guard is None:
             self.guard = perf_guard()
         state, counter = self.server(work), None
@@ -575,7 +576,7 @@ class HaxeonServer(EditMode):
                 counter = self.guard.ThreadCounter(state["pid"], self.guard.performance_cores()[1], work)
                 counter.command("enable")
         try:
-            sample = scope.run(self.command(work), timeout, prepare)
+            sample = timed()
         finally:
             try:
                 counts = counter.counts() if counter else {}
@@ -586,11 +587,68 @@ class HaxeonServer(EditMode):
                     raise RuntimeError(str(e))
                 counts = dict(instructions=0, cycles=0)
         sample.update(counts)
+        return sample
+
+    def build(self, scope, work, timeout, prepare=None):
+        sample = self.counted(work, lambda: scope.run(self.command(work), timeout, prepare))
         log = scope.log.read_text(errors="replace")
         compiled = next((line for line in log.splitlines() if line.startswith("compiler: ")), "")
         if compiled:
             sample["server_compile"] = int(compiled.split()[1]) / 1000
         return sample
+
+
+class HaxeonDirect(HaxeonServer):
+    """Haxeon's compile server without the CLI: `haxeon-aot serve`, the server `haxeon build` starts, kept running, and each
+    build the compile request the CLI sends for this project, over the server's protocol (CompilerServerProtocol: one local
+    connection per request), so no process starts per edit, as none does for the Dart frontend server's open pipe."""
+
+    def __init__(self):
+        super().__init__("haxeon-server", "build/host/main.hl, the whole program's bytecode, written by the compile server "
+                         "on a direct request")
+
+    def env(self, work):
+        return hl_env(HAXEON_COMPILER_IDLE_SECONDS="86400")
+
+    def server(self, work):
+        state = work / ".server.json"
+        return json.loads(state.read_text()) if state.exists() else None
+
+    def start(self, scope, work, timeout):
+        server = HASHLINK_DIR / "haxeon-aot"
+        if not server.exists():
+            raise Skip("run scripts/haxeon dev aot")
+        output = work / "build" / "host" / "main.hl"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        (work / ".sources.txt").write_text(f"{work / 'src' / 'Main.hx'}\n")
+        # The arguments `haxeon build` sends for this project.
+        self.arguments = ["--target=hl", "--build-mode=development", f"--output={output}", "--entry=Main",
+                          f"--inputs-output={output}.inputs.json", f"--source-package=bench={work}", f"--root={work / 'src'}",
+                          f"--sources-file={work / '.sources.txt'}", f"--stdlib={ROOT / 'stdlib'}", "--verbosity=minimal",
+                          "--diagnostic-format=full", "--color=never", f"--diagnostic-directory={work}"]
+        scope.run(None, timeout, line=f"{shlex.quote(str(server))} serve .server.json > haxeon-server.log 2>&1 &")
+        scope.wait(lambda: (work / ".server.json").exists(), 60)
+
+    def build(self, scope, work, timeout, prepare=None):
+        state = self.server(work)
+
+        def timed():
+            before = read_kv(scope.cgroup / "cpu.stat")
+            started = time.time()
+            if prepare:
+                prepare()
+            answer = {}
+            request = threading.Thread(target=lambda: answer.update(
+                responses=self.guard.server_request(state, {"arguments": self.arguments})))
+            request.start()
+            peak = scope.wait(lambda: not request.is_alive(), timeout)
+            end = time.time()
+            statuses = [r.get("status") for r in answer.get("responses", []) if "status" in r]
+            if statuses != [0]:
+                messages = [r.get("message", "") + r.get("diagnostics", "") for r in answer.get("responses", [])]
+                raise RuntimeError(f"the compile server answered {statuses}: " + "\n".join(messages)[-1500:])
+            return scope.sample(started, end, before, read_kv(scope.cgroup / "cpu.stat"), peak)
+        return self.counted(work, timed)
 
 
 class HaxeServer(EditMode):
@@ -712,7 +770,7 @@ class DartFrontendServer(EditMode):
             raise RuntimeError(f"program printed {r.stdout.strip()!r} (exit {r.returncode}), expected {want!r}: {r.stderr[-400:]}")
 
 
-EDIT_MODES = [HaxeonServer(), HaxeServer(),
+EDIT_MODES = [HaxeonServer(), HaxeonDirect(), HaxeServer(),
               Incremental(Go(), "an executable linked from the warm build cache"),
               Incremental(Rust("build"), "a debug executable, from cargo's incremental compilation"),
               Incremental(Rust("check"), "diagnostics only (cargo check, incremental)"),
@@ -820,14 +878,14 @@ def run_edits(modes, size, gen_dir, lines, work_root, report, a):
           f"{'resident':>10}  status")
     failed = False
     for mode in modes:
-        row = dict(entry=mode.name, units=size, lines=lines[mode.source], kind=mode.kind, stops_at=mode.stops_at)
+        row = dict(entry=mode.name, units=size, lines=lines[mode.source], kind=mode.kind, stops_at=mode.stops_at,
+                   load=os.getloadavg()[0])
         work = work_root / f"edit-{size}" / mode.name
         remove(work)
         shutil.copytree(gen_dir / mode.source, work)
         try:
             states = edit_states(gen_dir, edited, mode.source)
             if mode.name not in report["versions"]:
-                mode.entry.setup(work)
                 report["versions"][mode.name] = mode.entry.version()
             row.update(edit_session(mode, work, states, wants, a.runs, a.timeout, pin))
         except Skip as e:
@@ -903,7 +961,7 @@ def main():
             if entries:
                 print(f"{'entry':16}{'lines':>9}{'wall s':>9}{'cpu s':>9}{'anon MiB':>10}{'klines/s':>10}  status")
             for entry in entries:
-                row = dict(entry=entry.name, units=size, lines=lines[entry.source], mode=entry.mode)
+                row = dict(entry=entry.name, units=size, lines=lines[entry.source], mode=entry.mode, load=os.getloadavg()[0])
                 work = work_root / f"run-{size}" / entry.name
                 remove(work)
                 shutil.copytree(gen_dir / entry.source, work)

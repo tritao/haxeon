@@ -9,10 +9,11 @@ mode.
 scripts/haxeon dev aot                                 # once: the CLI and compile server built ahead of time, as users run them
 ./benchmarks/compile-speed/run.py                      # 100, 1000 and 3000 units, every installed toolchain, 3 runs each
 ./benchmarks/compile-speed/run.py --edits              # the same, then the edit sessions
-./benchmarks/compile-speed/run.py --edits --no-cold --sizes 3000 --only haxeon,csharp,rust,rust-check,dart-kernel,go
+./benchmarks/compile-speed/run.py --edits --no-cold --sizes 3000 --only haxeon,haxeon-server,csharp,rust,rust-check,dart-kernel,go
 ./benchmarks/compile-speed/run.py --sizes 2000 --only haxeon,haxe-hl,go,csharp --runs 5
 ./benchmarks/compile-speed/run.py --list               # entry names and edit modes
 ./benchmarks/compile-speed/gen.py --units 200 --out /tmp/cs [--edit body]   # just the sources, to read or build by hand
+./benchmarks/compile-speed/to-site.py --label "the machine"                 # the website's data file from out/compile-speed.json
 ```
 
 Results go to `out/compile-speed.json` (per-run samples, medians, toolchain versions, machine, date, load; the edit
@@ -21,7 +22,9 @@ about the size of Haxeon's own sources (about 245,000 lines of Haxe).
 
 The [Compile speed workflow](../../.github/workflows/compile-speed.yml) runs the cold builds and the edit sessions at
 1000 units on a hosted runner, weekly and on demand (`gh workflow run compile-speed.yml -f sizes=1000 -f runs=3`), and
-uploads the JSON as the `compile-speed` artifact.
+uploads the JSON as the `compile-speed` artifact. `to-site.py` turns a chosen run (this machine's or a downloaded
+artifact) into `site/src/data/compile-speed.json`, which the website's `/benchmarks/` page renders; label it with the
+machine it ran on.
 
 ## The program
 
@@ -119,9 +122,16 @@ Columns, per build (medians in the table, every sample in the JSON):
 
 What each mode measures, and where it stops:
 
+Haxeon has two rows. `haxeon` is what `haxeon build` feels like: each build starts the CLI, which fingerprints the
+inputs and asks the server. `haxeon-server` leaves the CLI out and talks to the server directly, which compares like for
+like with the Dart frontend server's open pipe; the Go, Rust and TypeScript rows start a compiler process per build
+because those tools work that way. perf-guard's edit-cost session times the server the same way, on the compiler's own
+sources.
+
 | entry | kind | the timed build | stops at |
 |---|---|---|---|
 | haxeon | resident | `scripts/haxeon build` with the project's compile server (`haxeon-aot serve`) kept alive and its digest store with the project | `build/host/main.hl`, the whole program's bytecode, written by the server; a no-op is answered by the CLI from its digest store without asking the server (0 server instructions) |
+| haxeon-server | resident | the same server (`haxeon-aot serve`), started by the benchmark and sent the compile request `haxeon build` sends for this project, over the server's protocol (one local connection per request, as the protocol has it): no process starts per edit | `build/host/main.hl`, as above; a no-op is a real request, which the server answers from what it kept |
 | haxe-hl | resident | `haxe --connect PORT ...` against a `haxe --wait PORT` server kept alive | `out.hl`, the whole program's bytecode |
 | go | incremental | `go build -o app .` with the build cache kept | the linked executable; packages whose sources and dependencies' export data are unchanged come from the cache |
 | rust | incremental | `cargo build` (debug, incremental compilation on) | the linked debug executable |
