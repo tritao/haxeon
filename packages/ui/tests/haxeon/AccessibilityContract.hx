@@ -71,14 +71,14 @@ class AccessibilityContract {
 		var selectedTab:Null<Semantics> = cast findAccessibleNode(tabsRoot, AccessibilityRole.Tab, "Second").semantics;
 		if (selectedTab == null || !selectedTab.states.contains(AccessibilityState.Selected)) return 3;
 
-		var parents:Map<Int, Int> = new Map();
-		for (item in tabsSnapshot) parents.set(item.id, item.parentId);
+		var sent:Map<Int, haxeon.ui.semantics.AccessibilityBridge.AccessibilitySnapshotNode> = new Map();
+		for (item in tabsSnapshot) sent.set(item.id, item);
 		var atomic = AccessibilityBridge.buildUpdate(tabsSnapshot, new Map(), secondTabNode.id.value);
 		if (atomic.nativeUpdate.get_struct_size() != AccessibilityUpdate.byteSize()
 			|| atomic.nativeUpdate.get_node_count() != tabsSnapshot.length
 			|| atomic.removedNodeCount != 0 || atomic.nativeUpdate.get_focus() != secondTabNode.id.value
 			|| !atomic.nativeUpdate.get_flags().contains(AccessibilityUpdateFlags.Focus)) return 4;
-		var allRemoved = AccessibilityBridge.buildUpdate([], parents, NativeKitConstants.NK_ACCESSIBILITY_ROOT);
+		var allRemoved = AccessibilityBridge.buildUpdate([], sent, NativeKitConstants.NK_ACCESSIBILITY_ROOT);
 		var removedId = tabsSnapshot[0].id;
 		if (allRemoved.nativeUpdate.get_node_count() != 0 || allRemoved.removedNodeCount != 1
 			|| allRemoved.removedNodeIds.length != 4 || allRemoved.removedNodeIds.get(0) != (removedId & 0xff)
@@ -90,6 +90,24 @@ class AccessibilityContract {
 		if (nativeNodes.length != tabsSnapshot.length
 			|| nativeNodes[0].get_struct_size() != AccessibilityNode.byteSize()
 			|| firstNativeRole != nativekit.ffi.NativeKitTypes.NativeAccessibilityRole.TabList) return 6;
+		// The native tree keeps what it is not sent: an unchanged tree sends no node, a changed label just its node.
+		var shown:Map<Int, haxeon.ui.semantics.AccessibilityBridge.AccessibilitySnapshotNode> = new Map();
+		for (item in AccessibilityBridge.project(tabsRoot, secondTabNode.id)) shown.set(item.id, item);
+		var again = AccessibilityBridge.project(tabsRoot, secondTabNode.id);
+		if (AccessibilityBridge.buildUpdate(again, shown, secondTabNode.id.value).nativeUpdate.get_node_count() != 0
+			|| AccessibilityBridge.buildUpdate(again, shown, secondTabNode.id.value, 2.0,
+			true).nativeUpdate.get_node_count()
+			!= again.length) return 48;
+		var shownTab:Null<RenderNode> = null;
+		tabsRoot.walk(node -> if (node.id.equals(secondTabNode.id)) shownTab = node);
+		if (shownTab == null) return 49;
+		var relabelled:Semantics = cast shownTab.semantics;
+		var labelBefore = relabelled.label;
+		relabelled.label = "Renamed";
+		var changed = AccessibilityBridge.project(tabsRoot, secondTabNode.id);
+		relabelled.label = labelBefore;
+		var changedUpdate = AccessibilityBridge.buildUpdate(changed, shown, secondTabNode.id.value);
+		if (changedUpdate.nativeUpdate.get_node_count() != 1 || changedUpdate.removedNodeCount != 0) return 49;
 
 		var dismissals = 0;
 		var dialog = new Dialog("accessibility-dialog", "Preferences", new Button("Apply"), () -> {

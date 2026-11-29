@@ -20,7 +20,10 @@ internal class AccessibilityBridge implements Disposable {
 	/** Multiplies bounds into the surface's native coordinates. */
 	public var coordinateScale:Float = 1.0;
 	final surface:Surface;
-	var previousParents:Map<Int, Int>;
+	/** What the native tree holds: the last snapshot sent, by node. */
+	var previous:Map<Int, AccessibilitySnapshotNode>;
+	/** The scale `previous` was sent with; another scale moves every node's native bounds. */
+	var sentScale:Float = 1.0;
 	var disposed:Bool;
 
 	/** A bridge publishing to `surface`'s accessibility tree. */
@@ -29,7 +32,7 @@ internal class AccessibilityBridge implements Disposable {
 			throw "Accessibility projection requires a live NativeKit surface";
 		this.surface = surface;
 		NativeKit.nk_surface_accessibility_clear_checked(surface.nativeHandle());
-		previousParents = new Map();
+		previous = new Map();
 		disposed = false;
 	}
 
@@ -47,31 +50,46 @@ internal class AccessibilityBridge implements Disposable {
 		return result;
 	}
 
-	/** Sends one atomic snapshot replacement, removals, and focus update. */
+	/**
+	 * Sends what changed since the last update, atomically: the nodes that are new or differ, removals, and focus. The
+	 * native tree keeps the nodes it is not sent.
+	 */
 	public function update(root:Null<RenderNode>, focused:Null<WidgetId>):Void {
 		ensureLive();
 		var snapshot = project(root, focused);
-		var currentParents:Map<Int, Int> = new Map();
-		for (item in snapshot)
-			currentParents.set(item.id, item.parentId);
 		var requestedFocus = focused == null ? NativeKitConstants.NK_ACCESSIBILITY_ROOT : focused.value;
-		var batch = buildUpdate(snapshot, previousParents, requestedFocus, coordinateScale);
+		var batch = buildUpdate(snapshot, previous, requestedFocus, coordinateScale, coordinateScale != sentScale);
 		NativeKit.nk_surface_accessibility_update_with_removed_ids_checked(surface.nativeHandle(),
 			batch.nativeUpdate, batch.removedNodeIds);
-		previousParents = currentParents;
+		var current:Map<Int, AccessibilitySnapshotNode> = new Map();
+		for (item in snapshot)
+			current.set(item.id, item);
+		previous = current;
+		sentScale = coordinateScale;
 	}
 
-	/** Builds a platform-neutral atomic NativeKit update from a complete semantic snapshot. */
+	/**
+	 * Builds the atomic NativeKit update that takes a tree holding `previous` to `snapshot`: the records that are new or
+	 * differ (every record with `sendAll`), in the snapshot's parent-first order, and the removal of every subtree root
+	 * that is gone.
+	 */
 	public static function buildUpdate(snapshot:Array<AccessibilitySnapshotNode>,
-			previousParents:Map<Int, Int>, focus:Int, coordinateScale:Float = 1.0):AccessibilityUpdateBatch {
+			previous:Map<Int, AccessibilitySnapshotNode>, focus:Int, coordinateScale:Float = 1.0,
+			sendAll:Bool = false):AccessibilityUpdateBatch {
 		var currentIds:Map<Int, Bool> = new Map();
 		for (item in snapshot)
 			currentIds.set(item.id, true);
-		var nodes = buildNodes(snapshot, coordinateScale);
+		var nodes:Array<AccessibilityNode> = [];
+		for (item in snapshot) {
+			var before = previous.get(item.id);
+			if (sendAll || before == null || !before.sameAs(item))
+				nodes.push(toNativeNode(item, coordinateScale));
+		}
 		var removed:Array<Int> = [];
-		for (id in previousParents.keys()) {
+		for (id => item in previous) {
 			if (!currentIds.exists(id)) {
-				var parentId = previousParents.get(id);
+				// Removal is recursive: a node whose parent goes too leaves with it.
+				var parentId = item.parentId;
 				if (parentId == NativeKitConstants.NK_ACCESSIBILITY_ROOT || currentIds.exists(parentId))
 					removed.push(id);
 			}
@@ -119,11 +137,10 @@ internal class AccessibilityBridge implements Disposable {
 		if (!surface.isDisposed())
 			NativeKit.nk_surface_accessibility_clear_checked(surface.nativeHandle());
 		disposed = true;
-		previousParents = new Map();
+		previous = new Map();
 	}
 
 	static function toNativeNode(item:AccessibilitySnapshotNode, coordinateScale:Float = 1.0):AccessibilityNode {
-		var value = item.semantics;
 		var node = new AccessibilityNode();
 		node.struct_size = AccessibilityNode.byteSize();
 		node.id = item.id;
@@ -137,15 +154,15 @@ internal class AccessibilityBridge implements Disposable {
 		node.y = item.bounds.y * coordinateScale;
 		node.width = item.bounds.width * coordinateScale;
 		node.height = item.bounds.height * coordinateScale;
-		node.label = value.label;
-		node.value = value.value;
-		node.numeric_value = value.numericValue;
-		node.numeric_minimum = value.numericMinimum;
-		node.numeric_maximum = value.numericMaximum;
-		node.text_start = value.textStart;
-		node.document_length = value.documentLength;
-		node.selection_start = value.selectionStart;
-		node.selection_end = value.selectionEnd;
+		node.label = item.label;
+		node.value = item.value;
+		node.numeric_value = item.numericValue;
+		node.numeric_minimum = item.numericMinimum;
+		node.numeric_maximum = item.numericMaximum;
+		node.text_start = item.textStart;
+		node.document_length = item.documentLength;
+		node.selection_start = item.selectionStart;
+		node.selection_end = item.selectionEnd;
 		node.set_size = item.setSize;
 		node.position_in_set = item.positionInSet;
 		node.row_count = item.rowCount;
@@ -276,6 +293,28 @@ internal class AccessibilitySnapshotNode {
 	/** Its orientation. */
 	public final orientation:AccessibilityOrientation;
 
+	/** Its label, as projected. */
+	public final label:Null<String>;
+
+	/** Its value, as projected. */
+	public final value:Null<String>;
+
+	/** Its numeric value and range. */
+	public final numericValue:Float;
+
+	public final numericMinimum:Float;
+	public final numericMaximum:Float;
+
+	/** Where its value starts in its document, and the document's length. */
+	public final textStart:Int;
+
+	public final documentLength:Int;
+
+	/** Its selection in the value. */
+	public final selectionStart:Int;
+
+	public final selectionEnd:Int;
+
 	/** A projected node. */
 	public function new(id:Int, parentId:Int, childIndex:Int, role:AccessibilityRole,
 			states:AccessibilityState, actions:AccessibilityAction, bounds:Rect, semantics:Semantics) {
@@ -297,7 +336,34 @@ internal class AccessibilitySnapshotNode {
 		columnSpan = semantics.columnSpan;
 		hierarchyLevel = semantics.hierarchyLevel;
 		orientation = semantics.orientation;
+		// Copied: a semantics object can change in place, and the record must keep what was sent.
+		label = semantics.label;
+		value = semantics.value;
+		numericValue = semantics.numericValue;
+		numericMinimum = semantics.numericMinimum;
+		numericMaximum = semantics.numericMaximum;
+		textStart = semantics.textStart;
+		documentLength = semantics.documentLength;
+		selectionStart = semantics.selectionStart;
+		selectionEnd = semantics.selectionEnd;
 	}
+
+	/** Whether the native node for `other` would be this one's: then it need not be sent again. */
+	public function sameAs(other:AccessibilitySnapshotNode):Bool {
+		return id == other.id && parentId == other.parentId && childIndex == other.childIndex && role == other.role
+			&& states == other.states && actions == other.actions && haxeon.Equality.equals(bounds, other.bounds)
+			&& label == other.label && value == other.value && sameFloat(numericValue, other.numericValue)
+			&& sameFloat(numericMinimum, other.numericMinimum) && sameFloat(numericMaximum, other.numericMaximum)
+			&& textStart == other.textStart && documentLength == other.documentLength
+			&& selectionStart == other.selectionStart && selectionEnd == other.selectionEnd && setSize == other.setSize
+			&& positionInSet == other.positionInSet && rowCount == other.rowCount && columnCount == other.columnCount
+			&& rowIndex == other.rowIndex && columnIndex == other.columnIndex && rowSpan == other.rowSpan
+			&& columnSpan == other.columnSpan && hierarchyLevel == other.hierarchyLevel
+			&& orientation == other.orientation;
+	}
+
+	/** NaN, which unset numeric values hold, equals itself here. */
+	static inline function sameFloat(a:Float, b:Float):Bool return a == b || Math.isNaN(a) && Math.isNaN(b);
 }
 
 /** Complete Haxe-owned input for one native accessibility update call. */
