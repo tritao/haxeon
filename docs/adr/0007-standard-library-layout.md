@@ -236,6 +236,28 @@ Decided 2026-11-29, on the model `std.fs`, `std.process` and `std.io` set.
 The names are `TcpStream`, `TcpListener` and `UdpSocket`, for what each is (`Socket` stays Haxe's). TLS is not part of
 `std.net`: it is a package of its own, over a `TcpStream`, when one is made.
 
+### 12. `std.time`
+
+Decided 2026-11-29, for the clocks `Sys` and `haxe.Timer` read.
+
+- **Two clocks, two kinds of value.** An `Instant` is a point on the monotonic clock: it never goes back, so it measures
+  elapsed time and keeps deadlines (`Instant.now()`, `elapsed()`, `secondsSince(earlier)`, `after(seconds)`,
+  `isBefore(other)`), and it means nothing across processes. The wall clock is `Clock.unixTime()`, seconds since the
+  Unix epoch, which the system can set back or forward: for timestamps, not for measuring.
+- **A span of time is `Float` seconds,** as every timeout in `std` already is (`Thread.wait(timeoutSeconds)`,
+  `TcpStream.connect(address, timeoutSeconds)`). A `Duration` type would be one only if every timeout took it, and
+  operators on it (`a + b`, `a < b`) need operator overloading on abstracts, which Haxeon does not have; it is
+  reconsidered with that, for all of `std` at once.
+- **CPU time and sleeping** are `Clock.processCpuTime()`, `Clock.threadCpuTime()` and `Clock.sleep(seconds)`.
+- **Where it runs.** Everywhere: on HashLink and the C backend over the runtime's clocks, on both Wasm targets over the
+  host's (`performance.now()` for the monotonic clock). On Wasm the CPU times are the time elapsed, as the host has no CPU
+  clock, and `sleep` returns at once, as a module must not block its host's thread.
+- **Calendars are not part of it.** Dates, time zones and formatting are a package of their own when one is made; Haxe's
+  `Date` and `DateTools` stay in the compatibility package.
+- **Haxe's `Sys.time`, `Sys.cpuTime`, `Sys.sleep` and `haxe.Timer.stamp`** keep binding the same natives themselves, as
+  `Sys` does for what it shares with `std.fs` and `std.process`: importing `std` modules from `Sys` would load them into
+  every program that prints.
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of

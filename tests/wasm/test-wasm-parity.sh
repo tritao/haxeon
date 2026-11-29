@@ -547,6 +547,7 @@ for (const name of modes.keys())
 
 // Host functions of the haxeon_runtime ABI, matching native/runtime/core.c.
 const runtime = {
+  __sys_monotonic_time: () => performance.now() / 1000,
   __math_ceil: Math.ceil,
   __math_floor: Math.floor,
   __math_round: value => Math.floor(value + 0.5) | 0,
@@ -566,7 +567,15 @@ const runtime = {
 class ExitSignal {
   constructor(code) { this.code = code; }
 }
-const std = {sys_exit: code => { throw new ExitSignal(code); }};
+// The clocks, as the shipped host gives them (stdlib/haxeon/wasm/haxeon-host.js): no CPU clock, and a sleep that cannot
+// block the host's thread.
+const std = {
+  sys_exit: code => { throw new ExitSignal(code); },
+  sys_time: () => Date.now() / 1000,
+  sys_cpu_time: () => performance.now() / 1000,
+  sys_thread_cpu_time: () => performance.now() / 1000,
+  sys_sleep: () => {}
+};
 // The Observable fixture links optional output paths through reflection. A parity fixture must
 // never write output; keep the imports explicit and fail if either path becomes active.
 const haxeonHost = {

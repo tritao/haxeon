@@ -490,6 +490,10 @@ Where Haxeon differs from Haxe's checker:
   `write` (`getContent` and `saveContent` work), and the `Type` API on a class or enum held as a value (`typeof`, `getClass`,
   `getSuperClass`, `resolveClass`), with Haxe's `EnumValue` type: it needs class and enum values (`Class<T>`, `Enum<T>`), which Haxeon
   does not have yet.
+- Operator overloading on abstracts (`@:op(A + B)`, `@:op(-A)`, `@:op(A += B)`): an abstract's `@:op` functions are not
+  used for its operators, so a vector, unit or matrix type is written with methods (`a.add(b)`). It
+  waits for demand from ported code or the packages' math types; `std` takes spans of time as `Float` seconds meanwhile
+  (ADR 0007 section 12).
 - `@:structInit` classes: an object literal where such a class is expected (`var style:LayoutStyle = {childGap: 12};`)
   is a type mismatch.
 - A method whose return type would be inferred from `++field` (`function next() return ++i;`): `E1020`. Declare the
