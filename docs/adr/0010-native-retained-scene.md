@@ -1,4 +1,4 @@
-# 10. A retained native scene: layer-local coordinates, a patched snapshot, kept text layouts
+# 10. A retained native scene: kept text layouts, translation-independent rendering, a patched snapshot
 
 Date: 2026-11-29
 
@@ -16,9 +16,11 @@ Since ADR 0009, Haxe lays the scene out and publishes only the scene records tha
   `SceneBuilder::build` makes a fresh `LayoutSnapshot` (`out = {}`): it recomputes each node's world geometry, looks
   up every text node's shaped layout again, and assembles every primitive, each with its own copy of its text. The
   result is then hashed whole (`hash_layout_snapshot`) to decide the frame epoch.
-- **Geometry is in world coordinates, from Haxe down.** The solver publishes each node's world placement, so a scroll
-  changes the placement of every node under the scrolled content: about 30 records a frame on the showcase's lists page,
-  where one offset and the rows entering the window changed.
+- **Haxe already publishes scroll content in its own coordinates.** A node's placement is in its parent's content
+  space and a scroll container carries its offset (`scroll_x`, `scroll_y`), which native composes into its
+  descendants' transforms. A scroll frame on the lists page republishes about 6 records (the container's offset, the
+  window's spacers, the status text, the scrollbar thumb, the row entering) and removes 1.5. Native then resolves every
+  node's world transform, clip and bounds into the snapshot.
 - **The render compiler matches segments on world geometry.** A display-list segment is reused when its node's
   revisions, its world transform and its world clip are unchanged (`matches_segment` in
   `layout/layout_render_compiler.cpp`), so every row a scroll moves is compiled again: a third of the segments and
@@ -64,31 +66,38 @@ frame on the large scene.)
 The session then keeps its `LayoutSnapshot` and updates it from the patch's changed nodes (`LayoutInputChanges.nodes`),
 with an index from node to its items and primitives. A topology change (nodes added, removed or reordered) rebuilds the
 affected parent's run of primitives, not the whole list. Primitives refer to their node's text instead of copying it.
-This waits for section 3: with world geometry a scroll changes every node under the scrolled content, so patching by
-changed node saves little on the frames that matter until a layer's offset is one record.
+This waits for section 3: the snapshot holds each node's resolved world geometry, so a scroll still changes every node
+under the scrolled content there, and patching saves little on the frames that matter until the snapshot keeps
+geometry relative to the scroll container and the translation-independent compiler composes it.
 
 Verification follows ADR 0009's: under `HAXEON_UI_VERIFY_LAYOUT=1` (and so in the `ui-verified` suite) each patched
 snapshot is compared with a full rebuild of the same input, and a difference fails the frame.
 
-### 3. Geometry is layer-local
+### 3. Rendering is translation-independent
 
-A **layer** is a node whose subtree moves or is composited as a unit: a scroll viewport's content, a node with a
-transform, and a raster root, which becomes one kind of layer rather than a separate mechanism. Every node's geometry
-is stored relative to its nearest enclosing layer, and each layer carries its offset or transform relative to its own
-enclosing layer.
+A scroll moves a layer by a translation. Two places bake that translation into what they keep, so every row a
+scroll moves is prepared again:
 
-- **Haxe** publishes layer-local placements. The solver already keeps positions relative to parents (`relX`,
-  `relY`); a node's record changes only when its position within its layer does. A scroll publishes the content
-  layer's offset and the rows entering or leaving the window.
-- **The native snapshot** keeps layer-local bounds and clips, and composes world geometry when it compiles a layer's
-  draw, by walking layers rather than every node.
-- **Clips** are kept per layer, and the compose step intersects a layer's clip with its ancestors' at draw time, where
-  today they are pre-intersected in world space (`clip_bounds`, `primitive_clip`).
-- **The render compiler** keys segments in layer-local terms (revisions, local transform, local clip). Moving a layer
-  reuses all its segments, and only the layer's composed transform is new.
+- **The render compiler** tessellates paths with the world transform (`params.transform`) and keys segments, and each
+  command's `content_generation`, on the full transform and clip. Glyph batches are already prepared at the origin
+  and placed by the command's transform; they miss only because of the key.
+- **The renderer's retained GPU geometry** is keyed on the full command transform, and its meshes hold device-space
+  vertices transformed on the CPU when prepared (`drawPath`, `drawGlyphs` in preparing mode), so a moved command
+  prepares and uploads its mesh again.
 
-Hit testing stays in Haxe, which keeps world rectangles from its own solve; nothing reads world geometry back from
-native.
+The decision, in two halves:
+
+- **3a, the compiler.** Paths are tessellated with the transform's linear part only, and the translation goes in the
+  command's transform, which the renderer already applies; glyph batches keep doing so. Segments and
+  `content_generation` are keyed without the translation, and a reused segment gets its command transform and scissor
+  from this frame. The full compile uses the same representation, so the compiler's verify mode (incremental against
+  full, byte for byte) still holds.
+- **3b, the renderer.** Retained meshes are prepared without the command's translation and keyed without it; the draw
+  applies the translation as a per-draw offset in the vertex stage. This changes the UI shaders and the pipelines on
+  nkgpu's backends, with the renderer's own verification (retained against full preparation) kept.
+
+Raster roots stay as they are: they already composite a cached subtree with a transform. Hit testing stays in Haxe,
+which keeps world rectangles from its own solve; nothing reads world geometry back from native.
 
 ### 4. Accessibility bounds are relative
 
@@ -105,24 +114,19 @@ suites, and NativeKit's tests where it changes NativeKit:
 
 1. Kept text layouts (section 1). Landed.
 2. The epoch from the patch, the hash deleted (section 2, first part). Landed.
-3. Layer-local geometry: Haxe records and the transaction format first (an encoding change, with the transaction
-   verification it has), then the native snapshot and compiler (section 3). Raster roots fold into layers here.
+3. Translation-independent rendering: the compiler (3a), then the renderer's retained meshes (3b) (section 3).
 4. The patched snapshot, with the verify-mode comparison (section 2, second part).
 5. Relative accessibility bounds, across the five NativeKit backends (section 4).
 
 What each should reach, from the measurements above: step 1 most of the 8.5 ms of text lookups (it reached 1.5); step
-2 the hash's 1.4; step 3 the 30 records a scroll publishes down to a few, and the recompiled third of segments down to
-the rows entering the window; step 4 the snapshot's 3.6 down to what the patch touched; step 5 the accessibility nodes
+2 the hash's 1.4; step 3 the recompiled third of segments (3a) and of meshes (3b) down to the rows entering the window; step 4 the snapshot's 3.6 down to what the patch touched; step 5 the accessibility nodes
 a scroll sends down likewise.
 
 ## Consequences
 
 - A scroll's cost becomes proportional to the rows entering the window and the layers that moved, on both sides of
   the boundary, where today the native half grows with the whole scene.
-- The transaction format changes (step 3) for every NativeKit UI host, desktop and web, in one step; no old format is
-  kept.
 - The native side gains state between submits (text layouts, the snapshot's index), released with the session.
-- Raster roots stop being a special case; anything that composites as a unit is a layer.
 - What this leaves: execution on software GL (about 4.8 ms a frame here) is the rasteriser, not the scene, and is to be
   judged on a real GPU; and the render plan is still walked every frame, which layer-level command reuse could remove
   later if measurement on a large scene says it matters.
