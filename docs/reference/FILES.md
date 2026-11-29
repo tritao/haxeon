@@ -100,18 +100,25 @@ confined as the root's other operations are.
 ```haxe
 import std.fs.FileHandle;
 
-function header(path:String):Result<std.bytes.Bytes, std.fs.FileError> {
-	scoped var file = try FileHandle.open(path, Read);
+/** The first 16 bytes of the file at `path`, or why it could not be opened or read. */
+function header(path:String):Result<std.bytes.Bytes, String> {
+	scoped var file = switch FileHandle.open(path, Read) {
+		case Ok(opened): opened;
+		case Err(error): return Err('cannot open $path: ${error.describe()}');
+	};
 	var bytes = std.bytes.Bytes.alloc(16);
-	var read = try file.read(bytes);
-	return Ok(bytes.sub(0, read));
+	return switch file.read(bytes) {
+		case Ok(read): Ok(bytes.sub(0, read));
+		case Err(error): Err('cannot read $path: ${error.describe()}');
+	};
 }
 ```
 
+- Opening fails with a `FileError`, as the table says; once open, the handle fails as every stream does, with a
+  `std.io.IoError` (`Unsupported` for a write to a file opened to read, for instance). A `FileHandle` is a `Reader` and
+  a `Writer` ([Streams](IO.md)), so code that takes any source or sink takes it.
 - `read(buffer, offset, length)` answers how many bytes it read: fewer than asked is no failure, and 0 is the end of
-  the file. `write` writes every byte, or fails. `reader()` and `writer()` are the file as a `Reader` and a `Writer`
-  ([Streams](IO.md)), for code that takes any source or sink; they move the handle's position as its own reads and
-  writes do.
+  the file. `write` writes every byte, or fails; `readAll`, `readText` and `writeText` come with the stream interfaces.
 - `seek(offset, from)` moves from the `Start`, the `Current` position or the `End`, and answers the new position;
   `position()` and `size()` answer without moving. Positions and sizes are `Int64`.
 - `setLength(length)` cuts the file or pads it with zero bytes; `sync()` waits until what was written is on the disk.
