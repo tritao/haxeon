@@ -1625,12 +1625,12 @@ retention scenarios, budgets that may only go down, memory runs, compiler suites
    the native half, layer properties the compositor keeps between frames, so a scroll or fade re-records nothing.
 
    Measured for the native half (2026-11-29, `tools/showcase.sh --ui-scroll-measure` with `HAXEON_UI_RENDER_COST=1`: the
-   lists page scrolled 24 px a frame for 60 frames, warm frames): rendering took 14.7 ms a frame, of which the layout
-   plan (compiling the scene into a render plan) 4.4 ms and drawing 8.6 ms, and a third of the display-list segments
-   and meshes were compiled again each frame (1,624 of 4,759 segments, 1,679 of 4,924 meshes), where a scroll changes
-   only an offset and the rows that come into view. Layer offsets kept by the compositor would save most of that.
-   The Haxe side of the same frames took more: 16.6 ms a submit, 2.8 building, 5.3 laying out (the list's new rows),
-   8.5 the rest (publishing among it), which is to be profiled first.
+   lists page scrolled 24 px a frame for 60 frames; warm frames, three runs agreeing within 10%): rendering took about
+   6.5 ms a frame, of which the layout plan (compiling the scene into a render plan) about 1.4 ms and executing it about
+   4.8 ms, and a third of the display-list segments and meshes were compiled again each frame, where a scroll changes
+   only an offset and the rows that come into view. Layer offsets kept by the compositor would save most of that
+   recompiling. The Haxe submit of the same frames took about 6 ms: 1.7 building, 1.4 laying out, and 2.9 after
+   layout, of which publishing to NativeKit 1.2, projecting the accessibility tree 1.1 and pruning retained state 0.4.
 
    **Survey of in-place edits (2026-11-28).** Every `willEditRetained` call and every `RetainedAnimation`, by what replaces it:
 
