@@ -114,7 +114,7 @@ class TreeDiff {
 		if (frame != null && !frame.preserveRevisions && (prior == null || !frame.topology.sameChildren(node)))
 			frame.changes.children.set(node.id.value, 0);
 		var diff = StyleDiff.compare(prior == null ? null : prior.computedStyle, node.computedStyle);
-		if (frame == null || !frame.preserveRevisions) node.syncRevisions(prior, diff);
+		if (frame == null || !frame.preserveRevisions) node.syncRevisions(prior, diff, false);
 		var flags = node.invalidationFlags;
 		if (diff.changed)
 			result.styleChangedNodes++;

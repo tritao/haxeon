@@ -58,6 +58,14 @@ Longer-term direction is in `ROADMAP.md`.
   3. `resolveClass`, `resolveEnum`, `createInstance`, `createEmptyInstance`, and `createEnum`, `createEnumIndex` and
      `allEnums` on an enum held as a value (on an enum named at the call they are written out by `EnumCreation`), once
      a port needs them. A type named only by a string defeats pruning: the note proposes Haxe's `-dce std` rule.
+- **Overridden methods with value defaults box their explicit arguments on Wasm.** A method with a value
+  default (`x:Bool = false`) is called through its dispatch entry, which takes the argument as `Null<T>`, a box
+  on wasm32 and wasm-gc. `IrNullableScalarFlow` calls the unboxed specialization instead when every receiver of
+  the call's class runs one method, so only a method with an override still boxes. The general fix is a second
+  vtable slot per such method, holding each override's specialization (a presence flag and a value per default),
+  which a call with explicit arguments dispatches to; method values and reflection keep the boxed entry. Taken
+  when a hot path needs it: on 2026-11-29 the UI showcase's Wasm build had none left, once
+  `RenderNode.syncRevisions` took its flag as a required argument.
 - **A `Dynamic` cast straight to an array of structures fails at run time.**
   `var points:Array<{x:Int}> = dynamicValue;` throws "Array element type
   mismatch" when the array holds records of another anonymous type; Haxe

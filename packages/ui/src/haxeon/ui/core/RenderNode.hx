@@ -742,7 +742,7 @@ class RenderNode {
 	 */
 	@:allow(haxeon.ui.core.TreeDiff) function syncRevisions(previous:Null<RenderNode>,
 			diff:StyleDiff,
-			accumulate:Bool = false):Void {
+			accumulate:Bool):Void {
 		var preserved = accumulate ? invalidationFlags : UiDirtyFlag.None;
 		if (previous == null) {
 			invalidationFlags = UiDirtyFlag.NeedsBuild

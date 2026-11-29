@@ -4784,7 +4784,7 @@ class FrameworkSmoke {
 		var decorated = new ComputedStyle();
 		decorated.setDecorations(DecorationChain.of([new BorderDecoration(Color.fromBytes(255, 0, 0), 2)]), null);
 		node.computedStyle = decorated;
-		node.syncRevisions(node, haxeon.ui.style.ComputedStyle.StyleDiff.compare(before, decorated));
+		node.syncRevisions(node, haxeon.ui.style.ComputedStyle.StyleDiff.compare(before, decorated), false);
 		var styled = node.retainedPaintKey();
 		if (styled == normal) return false;
 		node.onPaint((_, _) -> {}, "second");

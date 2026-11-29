@@ -135,7 +135,7 @@ internal class LiveTextNode extends RenderNode {
 		return fingerprintText(submittedText, semantics == null ? null : submittedText);
 	}
 
-	override function syncRevisions(previous:Null<RenderNode>, diff:StyleDiff, accumulate:Bool = false):Void {
+	override function syncRevisions(previous:Null<RenderNode>, diff:StyleDiff, accumulate:Bool):Void {
 		var beforeText = previous == null ? layout.text : Std.isOfType(previous, LiveTextNode)
 			? (cast previous:LiveTextNode).submittedText : previous.layout.text;
 		var beforeContent = previous == null ? contentRevision : previous.contentRevision;
