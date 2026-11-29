@@ -15,6 +15,10 @@ class StdlibNamesMain {
 		}
 		if (names.length == 0)
 			fail('$TABLE declares no names');
+		var listed:Map<String, Bool> = [for (name in compiler.core.StdlibNames.ALL) name => true],
+			unlisted = [for (name in names) if (!listed.exists(name)) name];
+		if (unlisted.length > 0 || compiler.core.StdlibNames.ALL.length != names.length)
+			fail('StdlibNames.ALL must list every name of $TABLE once; it leaves out: ${unlisted.join(", ")}');
 		var missing = [for (name in names) if (!declared(name)) name];
 		if (missing.length > 0)
 			fail('Names in $TABLE that the standard library does not declare: ${missing.join(", ")}');

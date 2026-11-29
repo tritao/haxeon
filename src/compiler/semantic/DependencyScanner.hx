@@ -31,8 +31,10 @@ class DependencyScanner {
 					scanAnnotation(type, dependencies, parameters);
 				}
 				scanExpression(e, dependencies, typeParameters);
-			case Assignment(_, e, _), TemporaryAssignment(_, e, _), DeclaredAssignment(_, _, e, _), Return(e, _),
-				Throw(e, _):
+			case Assignment(name, e, _):
+				referenced(name, dependencies);
+				scanExpression(e, dependencies, typeParameters);
+			case TemporaryAssignment(_, e, _), DeclaredAssignment(_, _, e, _), Return(e, _), Throw(e, _):
 				scanExpression(e, dependencies, typeParameters);
 			case Defer(body, _):
 				for (statement in body)
@@ -53,12 +55,13 @@ class DependencyScanner {
 				scanExpression(array, dependencies, typeParameters);
 				scanExpression(offset, dependencies, typeParameters);
 				scanExpression(e, dependencies, typeParameters);
-			case FieldAssignment(object, _, e, _):
-				scanExpression(object, dependencies, typeParameters);
+			case FieldAssignment(object, member, e, _):
+				scanOwner(object, member, dependencies, typeParameters);
 				scanExpression(e, dependencies, typeParameters);
 			case ReturnVoid(_):
 			case Break(_), Continue(_):
-			case Increment(_, _, _):
+			case Increment(name, _, _):
+				referenced(name, dependencies);
 			case If(c, y, n, _):
 				scanExpression(c, dependencies, typeParameters);
 				for (x in y)
@@ -192,13 +195,17 @@ class DependencyScanner {
 				scanExpression(offset, dependencies, typeParameters);
 			case PostfixIncrement(target, _, _):
 				scanExpression(target, dependencies, typeParameters);
-			case Member(object, _, _):
-				scanExpression(object, dependencies, typeParameters);
+			case Member(object, member, _):
+				scanOwner(object, member, dependencies, typeParameters);
 			case Variable(name, _):
+				referenced(name, dependencies);
 				scanQualifiedDependency(name, dependencies);
 			case MethodCall(object, name, args, _):
+				var references = dependencies.references;
+				if (references != null)
+					references.methods.set(name, true);
 				scanLibraryMethod(name, dependencies);
-				scanExpression(object, dependencies, typeParameters);
+				scanOwner(object, name, dependencies, typeParameters);
 				for (a in args)
 					scanExpression(a, dependencies, typeParameters);
 			case Call(name, args, _):
@@ -209,6 +216,7 @@ class DependencyScanner {
 				// The stdlib may implement it in Haxe (`haxe.StringCodes.fromCharCode`).
 				if (name == "String.fromCharCode")
 					dependencies.optional.set(StdlibNames.STRING_CODES, true);
+				referenced(name, dependencies);
 				addQualifiedOwner(name, dependencies);
 				for (a in args)
 					scanExpression(a, dependencies, typeParameters);
@@ -224,6 +232,9 @@ class DependencyScanner {
 					scanExpression(a, dependencies, typeParameters);
 			case New(typeName, args, _), NewGeneric(typeName, _, args, _):
 				dependencies.required.set(typeName, true);
+				var references = dependencies.references;
+				if (references != null)
+					references.types.set(typeName, true);
 				switch e {
 					case NewGeneric(_, typeArguments, _, _):
 						for (type in typeArguments)
@@ -236,7 +247,8 @@ class DependencyScanner {
 				scanAnnotation(element, dependencies, typeParameters);
 				scanExpression(length, dependencies, typeParameters);
 			case NativeLayoutQuery(_, type, _, _):
-				scanType(type, dependencies.required, dependencies.companionOwners, typeParameters);
+				scanType(type, dependencies.required, dependencies.companionOwners, typeParameters,
+					mentionedIn(dependencies));
 			case KeyPathLiteral(root, _, _):
 				// The parser cannot yet distinguish a qualified root from its field suffix.
 				// Load existing source prefixes; the typer diagnoses an unresolved root.
@@ -247,7 +259,8 @@ class DependencyScanner {
 							dependencies.optional.set(candidate, true);
 							candidate = compiler.core.QualifiedName.parentOrEmpty(candidate);
 						}
-					default: scanType(root, dependencies.required, dependencies.companionOwners, typeParameters);
+					default: scanType(root, dependencies.required, dependencies.companionOwners, typeParameters,
+						mentionedIn(dependencies));
 				}
 			case NewMap(key, value, _):
 				if (mayUseObjectMap(key, null))
@@ -265,11 +278,31 @@ class DependencyScanner {
 				// referenced only inside their bodies are dependencies too.
 				for (argument in arguments)
 					if (argument.type != null)
-						scanType(argument.type, dependencies.required, dependencies.companionOwners, typeParameters);
+						scanType(argument.type, dependencies.required, dependencies.companionOwners, typeParameters,
+							mentionedIn(dependencies));
 				for (statement in statements)
 					scanStatement(statement, dependencies, typeParameters);
 			default:
 		}
+
+	/**
+	 * The object of `object.member`: a qualified name there is a type whose static `member` is read or called (`File.read`),
+	 * which is a reference to the member, not a use of the type as a value.
+	 */
+	static function scanOwner(object:AstExpression, member:String, dependencies:ScannedDependencies,
+			typeParameters:Null<Array<String>>):Void
+		switch object {
+			case Variable(owner, _) if (owner.indexOf(".") > 0 || isTypeName(owner)):
+				referenced(owner + "." + member, dependencies);
+				scanQualifiedDependency(owner, dependencies);
+			default:
+				scanExpression(object, dependencies, typeParameters);
+		}
+
+	static inline function isTypeName(name:String):Bool {
+		var first = name.charCodeAt(0);
+		return first >= 65 && first <= 90;
+	}
 
 	/** A call that may be an array or map method implemented in the stdlib needs that module loaded. */
 	static function scanLibraryMethod(methodName:String, dependencies:ScannedDependencies):Void {
@@ -285,39 +318,58 @@ class DependencyScanner {
 
 	/** Like `scanType`, for names that count as dependencies only when they name a source module. */
 	static function scanAnnotation(type:AstType, dependencies:ScannedDependencies, ?typeParameters:Array<String>):Void {
-		scanType(type, dependencies.optional, dependencies.companionOwners, typeParameters);
+		scanType(type, dependencies.optional, dependencies.companionOwners, typeParameters, mentionedIn(dependencies));
 	}
 
-	static function scanType(type:AstType, names:Map<String, Bool>, companionOwners:Map<String, Bool>,
-			?typeParameters:Array<String>):Void
+	static inline function mentionedIn(dependencies:ScannedDependencies):Null<Map<String, Bool>> {
+		var references = dependencies.references;
+		return references == null ? null : references.types;
+	}
+
+	/** Records a qualified name a body calls or reads, when its references are asked for. */
+	static inline function referenced(name:String, dependencies:ScannedDependencies):Void {
+		var references = dependencies.references;
+		if (references != null)
+			references.names.set(name, true);
+	}
+
+	/** Records the types `type` names in `names`, and in `mentioned` too when a body's references are asked for. */
+	public static function scanType(type:AstType, names:Map<String, Bool>, companionOwners:Map<String, Bool>,
+			?typeParameters:Array<String>, ?mentioned:Map<String, Bool>):Void
 		switch type {
 			case NamedType(name):
-				if (typeParameters == null || typeParameters.indexOf(name) < 0)
+				if (typeParameters == null || typeParameters.indexOf(name) < 0) {
 					names.set(name, true);
+					if (mentioned != null)
+						mentioned.set(name, true);
+				}
 			case AppliedType(name, arguments):
 				if (name == "KeyValueIterable")
 					companionOwners.set(name, true);
 				if (name != "KeyPath" && name != "WritableKeyPath"
-					&& (typeParameters == null || typeParameters.indexOf(name) < 0))
+					&& (typeParameters == null || typeParameters.indexOf(name) < 0)) {
 					names.set(name, true);
+					if (mentioned != null)
+						mentioned.set(name, true);
+				}
 				for (argument in arguments)
-					scanType(argument, names, companionOwners, typeParameters);
+					scanType(argument, names, companionOwners, typeParameters, mentioned);
 			case ArrayType(element) | NullableType(element):
-				scanType(element, names, companionOwners, typeParameters);
+				scanType(element, names, companionOwners, typeParameters, mentioned);
 			case MapType(key, value):
 				if (mayUseObjectMap(key, typeParameters))
 					companionOwners.set("Map", true);
-				scanType(key, names, companionOwners, typeParameters);
-				scanType(value, names, companionOwners, typeParameters);
+				scanType(key, names, companionOwners, typeParameters, mentioned);
+				scanType(value, names, companionOwners, typeParameters, mentioned);
 			case FunctionType(arguments, result, _):
 				for (argument in arguments)
-					scanType(argument, names, companionOwners, typeParameters);
-				scanType(result, names, companionOwners, typeParameters);
+					scanType(argument, names, companionOwners, typeParameters, mentioned);
+				scanType(result, names, companionOwners, typeParameters, mentioned);
 			case AnonymousType(fields):
 				for (field in fields) {
 					if (field.name == "keyValueIterator")
 						companionOwners.set("KeyValueIterable", true);
-					scanType(field.type, names, companionOwners, typeParameters);
+					scanType(field.type, names, companionOwners, typeParameters, mentioned);
 				}
 			case _:
 		}

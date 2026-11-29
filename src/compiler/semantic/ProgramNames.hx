@@ -319,6 +319,9 @@ class ProgramNames {
 	/** The alias universe: every name a canonicalization can resolve differently, sorted and joined. */
 	public final universe:String;
 
+	/** The module declaring each type, by its canonical name: made the first time it is asked (`declarationModule`). */
+	var declarationModules:Null<Map<String, String>> = null;
+
 
 	/** What this was made from: the program's modules, in order, and their names. */
 	final moduleOrder:Array<String>;
@@ -374,6 +377,20 @@ class ProgramNames {
 		names.sort(Reflect.compare);
 		universe = names.join(";");
 		staticExtensions = StaticExtensionTable.build(states, moduleOrder);
+	}
+
+	/** The module that declares the type `name` (a canonical name), or null when none does. */
+	public function declarationModule(name:String):Null<String> {
+		var made = declarationModules;
+		if (made == null) {
+			made = [];
+			for (module => aliases in aliasesByModule)
+				for (alias in aliases)
+					if (!made.exists(alias.declarationName))
+						made.set(alias.declarationName, module);
+			declarationModules = made;
+		}
+		return made.get(name);
 	}
 
 	/**

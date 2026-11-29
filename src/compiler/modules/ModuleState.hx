@@ -98,6 +98,12 @@ class ModuleState {
 	public var typedFunctions:Map<String, TypedFunction> = [];
 	public var typedSourceRevisions:Map<String, Int> = [];
 
+	/**
+	 * The module's bodies a build typed since they last changed, whether the program kept them or pruned them: demand typing
+	 * selects one again only once it changes, and walks past it (docs/design/DEMAND_TYPING.md).
+	 */
+	public var typedBodies:Map<String, Bool> = [];
+
 	/** The key path literals each typed function uses; a literal's helpers stay only while one is used. */
 	public var keyPathUses:Map<String, Map<String, Bool>> = [];
 
@@ -230,6 +236,7 @@ class ModuleState {
 		result.inferredSignatures = copyMap(inferredSignatures);
 		result.typedFunctions = copyMap(typedFunctions);
 		result.typedSourceRevisions = copyMap(typedSourceRevisions);
+		result.typedBodies = copyMap(typedBodies);
 		result.keyPathUses = copyNestedMap(keyPathUses);
 		result.structures = structures == null ? null : structures.copy();
 		result.pendingIrFunctions = copyMap(pendingIrFunctions);

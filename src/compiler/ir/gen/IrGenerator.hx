@@ -3112,7 +3112,7 @@ class IrGenerator {
 					localTypes.set(objectName, objectType);
 					builder.store(objectName, object);
 					if (facts.observableStateOwner(physicalName) != null)
-						builder.call(StdlibNames.REACTIVE_RUNTIME + ".recordObservableCreation",
+						builder.call(StdlibNames.RECORD_OBSERVABLE_CREATION,
 							[builder.toDyn(builder.load(objectName, objectType))], Void);
 					if (hasConstructor) {
 						var loweredArguments = lowerOperands(args, builder, localTypes),
@@ -3172,7 +3172,7 @@ class IrGenerator {
 						builder.fieldSet(builder.load(objectName, objectType), field.name, fieldValue);
 					}
 					if (facts.observableStateOwner(physicalName) != null)
-						builder.call(StdlibNames.REACTIVE_RUNTIME + ".recordObservableCreation",
+						builder.call(StdlibNames.RECORD_OBSERVABLE_CREATION,
 							[builder.toDyn(builder.load(objectName, objectType))], Void);
 					builder.load(objectName, objectType);
 				}
@@ -4785,7 +4785,7 @@ class IrGenerator {
 		builder.store(receiverName, receiverValue);
 		var trackingBlock = builder.createBlock(),
 			readBlock = builder.createBlock();
-		builder.branch(builder.call(StdlibNames.REACTIVE_RUNTIME + ".isTracking", [], Bool), trackingBlock, readBlock);
+		builder.branch(builder.call(StdlibNames.IS_TRACKING, [], Bool), trackingBlock, readBlock);
 		builder.select(trackingBlock);
 		builder.store(sourceName,
 			builder.fieldGet(builder.load(receiverName, receiverValue.type), ObservableStateField, sourceType));
@@ -4797,12 +4797,12 @@ class IrGenerator {
 		var count = builder.methodCall(builder.load(receiverName, receiverValue.type), "$haxeonObservableFieldCount",
 			[], I32);
 		builder.store(sourceName,
-			builder.call(StdlibNames.REACTIVE_RUNTIME + ".createObservableSource", [count], sourceType));
+			builder.call(StdlibNames.CREATE_OBSERVABLE_SOURCE, [count], sourceType));
 		builder.fieldSet(builder.load(receiverName, receiverValue.type), ObservableStateField,
 			builder.load(sourceName, sourceType));
 		builder.jump(recordBlock);
 		builder.select(recordBlock);
-		builder.call(StdlibNames.REACTIVE_RUNTIME + ".recordObservableRead", [
+		builder.call(StdlibNames.RECORD_OBSERVABLE_READ, [
 			builder.load(sourceName, sourceType),
 			builder.constInt(fieldBit)
 		], Void);
@@ -4879,7 +4879,7 @@ class IrGenerator {
 			builder.fieldGet(builder.load(receiverName, receiver.type), ObservableStateField, sourceType));
 		var statusName = '$' + 'observable-write-status:$serial';
 		localTypes.set(statusName, I32);
-		builder.store(statusName, builder.call(StdlibNames.REACTIVE_RUNTIME + ".observableWriteStatus", [
+		builder.store(statusName, builder.call(StdlibNames.OBSERVABLE_WRITE_STATUS, [
 			builder.load(sourceName, sourceType),
 			builder.constInt(fieldBit),
 			builder.toDyn(builder.load(receiverName, receiver.type))
@@ -4907,7 +4907,7 @@ class IrGenerator {
 		var invalidateBlock = builder.createBlock();
 		builder.branch(builder.load(changedName, Bool), invalidateBlock, doneBlock);
 		builder.select(invalidateBlock);
-		builder.call(StdlibNames.REACTIVE_RUNTIME + ".invalidateObservable", [
+		builder.call(StdlibNames.INVALIDATE_OBSERVABLE, [
 			builder.load(sourceName, sourceType),
 			builder.constInt(fieldBit)
 		], Void);

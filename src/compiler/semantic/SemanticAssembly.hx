@@ -458,7 +458,7 @@ class SemanticAssembly {
 		// A class without a constructor has its base class's: give it one, so it is typed, tracked and invalidated like any other.
 		// Its signature is its base constructor's, so its signature fact goes through that one.
 		// The functions made from other declarations, which appear and go with them, in a module no edit touched.
-		var derived:Array<String> = [], derivedClasses:Map<String, AstClass> = [];
+		var derived:Array<String> = [], derivedClasses:Map<String, AstClass> = [], derivedStart = functions.length;
 		for (constructor in ImplicitConstructors.add(classes)) {
 			var qualified = constructor.owner + ".new";
 			derivedClasses.set(constructor.owner, constructor.declaration);
@@ -632,9 +632,6 @@ class SemanticAssembly {
 				invalidate(invalid, invalidationReasons, fn.name, ModuleSemanticSnapshot, owner);
 			}
 		}
-		var selected:Map<String, Bool> = [];
-		for (name in invalid.keys())
-			selected.set(name, true);
 		var entryPoint = context.state.executableEntryPoint(entryModule);
 		var canonicalProgram:AstProgram = {
 			packageName: null,
@@ -646,6 +643,33 @@ class SemanticAssembly {
 			classes: classes,
 			functions: programFunctions
 		};
+		// A library's body is typed when the program reaches it (docs/design/DEMAND_TYPING.md): one is selected when it is
+		// reached and no build typed it since it last changed (`ModuleState.typedBodies`), and left out when nothing reaches it.
+		// One the program keeps is typed again when it changes, as every body was before; one a build typed and the prune
+		// dropped is typed again when typed code reaches it (`ProgramTyper.typeReachedBodies`).
+		function kept(name:String):Bool {
+			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
+			return state != null && state.typedFunctions.exists(name);
+		}
+		function typedBody(name:String):Bool {
+			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
+			return state != null && state.typedBodies.exists(name);
+		}
+		function settledModule(name:String):Bool {
+			var state = modules.get(name);
+			return state != null && state.lastGoodRevision == state.revision && !invalidModules.exists(name);
+		}
+		var demanded = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
+			programNames, entryPoint, context.rootModules, [for (name in invalid.keys()) if (kept(name)) name],
+			name -> typedBody(name) && !invalid.exists(name), settledModule),
+			selected:Map<String, Bool> = [];
+		var declared:Map<String, Bool> = invalid.keys().hasNext() ? [for (fn in functions) fn.name => true] : [];
+		for (name in invalid.keys())
+			if (!declared.exists(name) || demanded.exists(name) || kept(name))
+				selected.set(name, true);
+		for (name in demanded.keys())
+			if (!selected.exists(name) && !typedBody(name))
+				selected.set(name, true);
 		var invalidatedAt = Sys.time() * 1000.0;
 		return {
 			canonicalProgram: canonicalProgram,

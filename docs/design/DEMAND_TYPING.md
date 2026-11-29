@@ -29,28 +29,51 @@ A build types a library function's body when the program reaches it, not when it
 
 ## Reached
 
-A body is reached by the rules of the type-aware walk, applied while typing instead of after it, so typing and the prune
-agree by construction:
+Two steps, the first fast and the second complete.
 
-1. **Roots**: the entry; every function of the project's own sources; the static initializers of every class whose
-   statics are read; `@:keep` and `@:expose` functions; native callbacks; the functions the compiler itself names
-   (`StdlibNames`), which lowering may call without the source naming them.
-2. **Direct edges**: a call, a closure or a field read of a static, by name.
-3. **Created classes keep all their methods**: a class is created when a reached function constructs it or mentions its
-   type, as the walk counts it. Its methods, instance initializers and those of its bases are reached, since dispatch,
-   `toString` and reflection reach a method by name.
-4. **Generated functions** (wire codecs, flags, enum providers) are reached through what reached their subject.
+**Before typing** (`compiler.semantic.DemandedBodies`), a walk over the canonical program, with `DependencyScanner`
+recording what each body names member by member:
 
-The walk runs over each function's IR as it is generated: a typed body is lowered, its edges added to the worklist, and
-the worklist typed until it is empty. A function typed in an earlier build and kept contributes its recorded edges
-without being typed again.
+1. **Roots**: every function of the project's own sources (a module that is not package code, `ModuleState.packageCode`);
+   the entry; `@:keep` and `@:expose` declarations; every static initializer; the functions the compiler names
+   (`StdlibNames.ALL`), and every function of a module of functions it names (`haxeon.DynamicOps`), which lowering calls
+   without the source naming them.
+2. **Direct edges**: a call, a function taken as a value, a static read, by its qualified name; an unqualified name in a
+   class's or module's body is also its own static or function. The owner of a static access (`File.read`) is not a use of
+   the type as a value.
+3. **Created types keep all their members**: a type a reached body or signature writes (an annotation, a `new`, a cast or
+   type test), the type of a static field once it is read, a type used as a value. Its methods, its fields' types and
+   initializers and its bases are reached, since dispatch, `toString` and reflection reach a method by name. A static
+   field's type matters only once the field is read.
+4. **Static extensions**: a method called on a value reaches the statics of that name its module's `using`s and the created
+   types' `@:using` bring in.
+
+**While typing** (`ProgramTyper.typeReachedBodies`), a closure over typed code: typing makes calls no source names, such
+as a specialization calling its class's private static or a generated wire codec constructing its reader. After each
+round of bodies and generated functions, every typed function added is walked for the declared bodies it calls, takes as a
+value, or constructs (a constructed class whole), and those this build left out are typed, until none is. What the first
+step misses costs a round, never a failed build; the IR verifier still rejects a call to a function nothing typed.
 
 ## Incremental builds
 
-What is typed is a function of the program, not of the build's history: an edit that reaches a new library function
-types it; one that stops reaching a function drops it, as the prune does now. `--check-reuse` (a warm build equals a
-cold one) and the warm-edit sweep must hold with demand typing on. A live module's layout keeps every declared method as
-a stub ([LIVE_PRUNING.md](LIVE_PRUNING.md)), so reaching a body later fills a stub and moves no layout.
+What the output holds is a function of the program, not of the build's history: an edit that reaches a new library
+function types it; one that stops reaching a function drops it, as the prune does now. `--check-reuse` (a warm build
+equals a cold one) and the warm-edit sweep must hold with demand typing on. A live module's layout keeps every declared
+method as a stub ([LIVE_PRUNING.md](LIVE_PRUNING.md)), so reaching a body later fills a stub and moves no layout.
+
+A build pays for what changed, not for the program:
+
+- **Typed bodies are recorded.** Each module keeps the bodies a build typed since they last changed, whether the prune
+  kept them or dropped them (`ModuleState.typedBodies`). A reached body is selected only when it is not among them: one
+  typed and pruned is not typed again on every build that reaches it the same way. If an edit makes typed code call it,
+  the closure types it.
+- **Settled bodies are not walked.** A recorded body that did not change had what it reaches typed with it, so the walk
+  passes it without scanning it, and a type all of whose members are settled, in a module unchanged since, is not
+  scanned either. The walk starts from what changed: the project's changed bodies and the kept library bodies that
+  changed. It looks names up through the module that declares them and indexes only the modules it looks into.
+- **The closure runs only when the build types a body.** It does not walk a specialization the build keeps, nor, while
+  the declarations are kept, a generated function the last build also had: each is the same function, with the same
+  callees, typed then.
 
 ## Gates
 
@@ -65,6 +88,11 @@ a stub ([LIVE_PRUNING.md](LIVE_PRUNING.md)), so reaching a body later fills a st
 
 1. **Record**: count, per build, the bodies typed and the bodies the walk reaches (the report above), on the corpus, the
    self-hosting project and the app.
-2. **Demand**: type library bodies through the worklist; the project's own bodies are roots.
+2. **Demand**: the walk before typing selects the library bodies; the closure while typing completes them.
 3. **Check whole**: a CI step that types the standard library and each first-party package whole, so a body no test
-   reaches still has its errors reported.
+   reaches still has its errors reported. The standard library's `std` and prelude modules: `stdlib-whole`
+   (tests/integration/test-stdlib-whole.sh), every module a root of an API description, which types its bodies. The
+   first-party packages' whole check is still to come.
+
+The small project, measured with both steps: 153 functions typed (416 before, 348 before the standard streams moved),
+18.9 MB allocated while typing and lowering (35.8 MB, 27.1 MB).

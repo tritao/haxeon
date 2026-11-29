@@ -23,6 +23,8 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.NativeConvention;
+import compiler.types.TypedAst.TypedStatement;
+import compiler.types.TypedChildren;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
 import compiler.types.TypedAst.TypedExpression;
@@ -62,6 +64,12 @@ typedef KeptDeclarations = {
 	final typeUses:Null<String->Null<ProgramTypeUses>>;
 
 	final keepTypeUses:Null<(String, ProgramTypeUses) -> Void>;
+
+	/** The body `name` as an earlier build of the session typed it, which this build keeps without typing it; null if none. */
+	final keptFunction:String->Null<TypedFunction>;
+
+	/** Whether the program declares the function `name` (a body or an extern), which the build's own tables answer. */
+	final declares:String->Bool;
 }
 
 /** Coordinates the program-level typing phases and their lifecycle transitions. */
@@ -76,6 +84,27 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 
 	/** The bodies the program being typed types again (null: all), which `typeInferredFunction` keeps for their slots. */
 	var selectedBodies:Null<Map<String, Bool>> = null;
+
+	/** The bodies an earlier build typed that this one keeps (`KeptDeclarations.keptFunction`); null in a compile without one. */
+	var keptFunction:Null<String->Null<TypedFunction>> = null;
+
+	/** `KeptDeclarations.declares`; null in a compile without kept declarations, where `ReachedBodies` indexes the program. */
+	var declaresFunction:Null<String->Bool> = null;
+
+	/**
+	 * The methods of the specializations this build keeps as the last one typed them: what they reach was typed with them, so
+	 * `typeReachedBodies` does not walk them.
+	 */
+	final keptSpecializationMethods:Map<String, Bool> = [];
+
+	/**
+	 * Whether this build types any declared body. One that types none reaches nothing new: what the code it keeps and
+	 * generates again reaches was typed when that code was first made, so `typeReachedBodies` has nothing to look for.
+	 */
+	var typesBodies = false;
+
+	/** Whether this build keeps the last one's declarations (`cachedMetadata`), from which the generators make their functions. */
+	var declarationsKept = false;
 
 	/** Make a generic class's erased code by elaborating its own-parameter typing; see `CompileOptions.elaborateGenerics`. */
 	final elaborateGenerics:Bool;
@@ -130,6 +159,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var startedAt = Sys.time() * 1000.0;
 		semantic.lifecycle.requireAtLeast(SignatureTyped);
 		selectedBodies = selected;
+		keptFunction = kept == null ? null : kept.keptFunction;
+		declaresFunction = kept == null ? null : kept.declares;
+		keptSpecializationMethods.clear();
+		typesBodies = selected != null && selected.keys().hasNext();
+		declarationsKept = cachedMetadata != null;
 		session.keptHelpers = retained == null ? null : retained.helpers;
 		assembler.bindKeptUses(kept == null ? null : kept.typeUses, kept == null ? null : kept.keepTypeUses,
 			kept != null && kept.check);
@@ -466,6 +500,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					&& kept.typed.specializationOrigin == request.origin) {
 					session.keepOwnerSpecialization(keptOutput, previousAliases);
 					specialization = kept;
+					for (method in kept.typed.methods)
+						keptSpecializationMethods.set(method.name, true);
 				} else
 					specialization = session.typeOwnerSpecialization(request.name, declaration,
 						() -> typeClass(declaration, null, false, request));
@@ -515,9 +551,16 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				+ session.representation.genericOwnerRequestCount()
 				+ session.programOutput.closureConversion.generatedFunctionCount()
 				+ session.enumRepresentations.count();
+		var reached = new ReachedBodies(program, declaresFunction, name -> session.classDecls.exists(name)
+			? session.classDecls.get(name) : null);
+		function generatedNow():Array<Map<String, TypedFunction>>
+			return [flagMethods, rawMethods, codecs, hashes, equalities, enumMethods, dynamicStructures];
 		while (true) {
 			drainRuntimeTypes();
 			reflectNewClasses();
+			typeReachedBodies(reached, program, typedClasses, typedFunctions,
+				[flagMethods, rawMethods, codecs, hashes, equalities, enumMethods, dynamicStructures], enumAdapters);
+			drainRuntimeTypes();
 			var before = requestCount();
 			for (method in FlagsGenerator.generate(session, bodyTyper, flagMethods))
 				assembler.registerProgramTypes([method], [], [], [], []);
@@ -553,7 +596,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				assembler.registerProgramTypes([copy], [], [], [], []);
 			drainRuntimeTypes();
 			reflectNewClasses();
-			if (before == requestCount())
+			if (before == requestCount()
+				&& (selectedBodies == null || !typesBodies
+				|| !reached.pending(typedFunctions, generatedNow(), enumAdapters)))
 				break;
 		}
 		var flagNames = [for (name in flagMethods.keys()) name];
@@ -650,6 +695,74 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				finalizationMs: finalizationDoneAt - assemblyDoneAt
 			}
 		};
+	}
+
+	/**
+	 * Types the bodies of the program's own declarations that typed code calls and this build left out
+	 * (docs/design/DEMAND_TYPING.md): what demand selection did not foresee, such as a static a specialization calls or a class a
+	 * generated codec constructs. A body an earlier build typed is kept, not typed again.
+	 */
+	function typeReachedBodies(reached:ReachedBodies, program:compiler.syntax.Ast.AstProgram,
+			typedClasses:Array<TypedClass>, typedFunctions:Array<TypedFunction>,
+			generated:Array<Map<String, TypedFunction>>, adapters:Map<String, TypedClass>):Void {
+		var selected = selectedBodies;
+		if (selected == null || !typesBodies)
+			return;
+		while (true) {
+			var keptFunction = this.keptFunction;
+			var missing = reached.missing(
+				typedFunctions,
+				generated,
+				adapters,
+				name -> !selected.exists(name) && (keptFunction == null || keptFunction(name) == null),
+				fn -> keptSpecializationMethods.exists(fn.name) || keptFunction != null && keptFunction(fn.name) == fn,
+				// Made from the same declarations, a generated function the last build had is the one it made.
+				fn -> declarationsKept && keptFunction != null && keptFunction(fn.name) != null
+			);
+			if (!missing.keys().hasNext())
+				return;
+			for (name in missing.keys())
+				selected.set(name, true);
+			var units:Array<TypingOutput> = [], made:Array<TypedFunction> = [];
+			for (fn in typeModuleFunctions(program.functions, missing, units))
+				made.push(fn);
+			for (fn in typeAbstractFunctions(program.abstracts, missing, units))
+				made.push(fn);
+			var changedClasses:Array<TypedClass> = [];
+			for (index in 0...typedClasses.length) {
+				var typed = typedClasses[index], declaration = reached.classNamed(typed.name);
+				if (declaration == null || typed.specializationOrigin != null
+					|| !reached.declaresAny(declaration, missing))
+					continue;
+				var methods = typeClassMethods(declaration, typed.fields, missing, false,
+					session.representation.erasedNominalSubstitutions(declaration.name), null, units, typed.methods);
+				for (method in methods)
+					if (missing.exists(method.name))
+						made.push(method);
+				var replaced:TypedClass = {
+					name: typed.name,
+					genericParameters: typed.genericParameters,
+					isValue: typed.isValue,
+					isFlat: typed.isFlat,
+					isPortable: typed.isPortable,
+					isNativeValue: typed.isNativeValue,
+					nativeLayouts: typed.nativeLayouts,
+					base: typed.base,
+					interfaces: typed.interfaces,
+					fields: typed.fields,
+					methods: methods,
+					span: typed.span
+				};
+				typedClasses[index] = replaced;
+				changedClasses.push(replaced);
+			}
+			session.mergeUnits(units);
+			if (session.recoveredErrors.length > 0)
+				session.failIfRecovered(typedFunctions.concat(made));
+			for (fn in made)
+				typedFunctions.push(fn);
+			assembler.registerProgramTypes(made, changedClasses, [], [], []);
+		}
 	}
 
 	/**
@@ -2559,5 +2672,167 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					BodyTyper.fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 						'@:${entry.name} binds only an extern function; "$name" has a body, which would run instead',
 						entry.span);
+	}
+}
+
+/**
+ * What typed code reaches of the program's declared bodies: the functions it calls or takes as values, the statics it reads,
+ * the constructors it calls, and every method of a class it constructs and of that class's bases, as the reachability walk
+ * keeps a created class whole.
+ */
+private class ReachedBodies {
+	final created:Map<String, Bool> = [];
+	final walkedGenerated:Map<String, Bool> = [];
+	final program:compiler.syntax.Ast.AstProgram;
+	final declares:Null<String->Bool>;
+	final classOf:String->Null<compiler.syntax.Ast.AstClass>;
+	var walked = 0;
+
+	/** The program's bodies, without `declares` to ask: made when first needed. */
+	var bodies:Null<Map<String, Bool>> = null;
+
+	public function new(program:compiler.syntax.Ast.AstProgram, declares:Null<String->Bool>,
+			classOf:String->Null<compiler.syntax.Ast.AstClass>) {
+		this.program = program;
+		this.declares = declares;
+		this.classOf = classOf;
+	}
+
+	/** Whether `name` is a body the program declares: not an extern, nor a method of an extern class. */
+	function declaredBody(name:String):Bool {
+		var declares = this.declares;
+		if (declares == null) {
+			var made = bodies;
+			if (made == null) {
+				made = [];
+				for (fn in program.functions)
+					if (fn.isExtern != true)
+						made.set(fn.name, true);
+				for (declaration in program.abstracts)
+					if (declaration.isExtern != true)
+						for (method in declaration.methods)
+							if (method.isExtern != true)
+								made.set(declaration.name + "." + method.name, true);
+				for (declaration in program.classes)
+					if (declaration.isExtern != true)
+						for (method in declaration.methods)
+							if (method.isExtern != true)
+								made.set(declaration.name + "." + method.name, true);
+				bodies = made;
+			}
+			return made.exists(name);
+		}
+		if (!declares(name))
+			return false;
+		var dot = name.lastIndexOf("."), owner = dot > 0 ? classOf(name.substr(0, dot)) : null;
+		if (owner == null)
+			return true;
+		if (owner.isExtern == true)
+			return false;
+		var method = name.substr(dot + 1);
+		for (candidate in owner.methods)
+			if (candidate.name == method)
+				return candidate.isExtern != true;
+		return true;
+	}
+
+	public function classNamed(name:String):Null<compiler.syntax.Ast.AstClass>
+		return classOf(name);
+
+	public function declaresAny(declaration:compiler.syntax.Ast.AstClass, names:Map<String, Bool>):Bool {
+		for (method in declaration.methods)
+			if (names.exists(declaration.name + "." + method.name))
+				return true;
+		return false;
+	}
+
+	/** Whether typed functions, generated ones (by name) or adapters were added since the last walk. */
+	public function pending(functions:Array<TypedFunction>, generated:Array<Map<String, TypedFunction>>,
+			adapters:Map<String, TypedClass>):Bool {
+		if (walked < functions.length)
+			return true;
+		for (made in generated)
+			for (name in made.keys())
+				if (!walkedGenerated.exists(name))
+					return true;
+		for (name in adapters.keys())
+			if (!walkedGenerated.exists(name))
+				return true;
+		return false;
+	}
+
+	/**
+	 * The declared bodies `absent` says this build lacks that the functions added since the last walk reach: those typed, and
+	 * those the generators made, which the program lists once they are all made. A function `unchanged` says an earlier build
+	 * made as it is had what it reaches typed then, and is not walked; nor is a generated one `unchangedGenerated` says the
+	 * last build made the same.
+	 */
+	public function missing(functions:Array<TypedFunction>, generated:Array<Map<String, TypedFunction>>,
+			adapters:Map<String, TypedClass>, absent:String->Bool, unchanged:TypedFunction->Bool,
+			unchangedGenerated:TypedFunction->Bool):Map<String, Bool> {
+		var result:Map<String, Bool> = [];
+		function note(name:String):Void
+			if (!result.exists(name) && absent(name) && declaredBody(name))
+				result.set(name, true);
+		function create(name:String):Void {
+			var seen = 0;
+			var current:Null<String> = name;
+			while (current != null && !created.exists(current) && seen++ < 64) {
+				created.set(current, true);
+				var declaration = classOf(current);
+				if (declaration == null)
+					return;
+				for (method in declaration.methods)
+					note(current + "." + method.name);
+				current = switch declaration.base {
+					case NamedType(base), AppliedType(base, _): base;
+					default: null;
+				};
+			}
+		}
+		var statements:Array<TypedStatement>->Void = null;
+		function expression(value:TypedExpression):Void {
+			switch value.expression {
+				case TCall(name, _), TFunctionRef(name), TMethodCall(_, name, _):
+					note(name);
+				case TSuperCall(owner, _):
+					note(owner + ".new");
+				case TNew(typeName, _, _):
+					create(typeName);
+				case TStaticField(owner, field):
+					note(owner + ".get_" + field);
+					note(owner + ".set_" + field);
+				default:
+			}
+			TypedChildren.ofExpression(value.expression, expression, statements);
+		}
+		statements = list -> for (statement in list)
+			TypedChildren.ofStatement(statement, expression, statements);
+		while (walked < functions.length) {
+			var fn = functions[walked++];
+			if (!unchanged(fn))
+				statements(fn.statements);
+		}
+		for (made in generated)
+			for (name => fn in made)
+				if (!walkedGenerated.exists(name)) {
+					walkedGenerated.set(name, true);
+					if (!unchangedGenerated(fn))
+						statements(fn.statements);
+				}
+		for (name => adapter in adapters)
+			if (!walkedGenerated.exists(name)) {
+				walkedGenerated.set(name, true);
+				for (method in adapter.methods)
+					statements(method.statements);
+			}
+		// A class constructed before this walk began still reaches the methods a later build left out.
+		for (name in created.keys()) {
+			var declaration = classOf(name);
+			if (declaration != null)
+				for (method in declaration.methods)
+					note(name + "." + method.name);
+		}
+		return result;
 	}
 }

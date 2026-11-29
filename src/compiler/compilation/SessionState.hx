@@ -210,6 +210,7 @@ class SessionState {
 		releaseGeneratedIr();
 		for (state in modules) {
 			state.typedFunctions = [];
+			state.typedBodies = [];
 			state.madeObjects = null;
 			state.functionEdges = null;
 		}

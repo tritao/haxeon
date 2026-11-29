@@ -1054,6 +1054,7 @@ class FrontendCompilation {
 		publishStructures(build);
 		publishDeclarationTypeDigests(build);
 		publishInferredSignatures(build);
+		publishTypedBodies(build);
 		build.allocationAfterFunctions = AllocationMeter.sample();
 	}
 
@@ -1329,13 +1330,16 @@ class FrontendCompilation {
 			return module == null ? null : module.inferredSignatures.get(key);
 		}
 		var previous = state.programTypeUses, keepsSession = context.options.keepSession;
-		return {
-			moduleKeys: moduleKeys,
+		return {moduleKeys: moduleKeys,
 			signature: signature,
 			check: context.options.checkReuse,
 			typeUses: keepsSession ? name -> previous.get(name) : null,
-			keepTypeUses: keepsSession ? (name, uses) -> typeUses.set(name, uses) : null
-		};
+			keepTypeUses: keepsSession ? (name, uses) -> typeUses.set(name, uses) : null,
+			keptFunction: name -> {
+				var owner = owners.get(name), module = owner == null ? null : modules.get(owner);
+				module == null ? null : module.typedFunctions.get(name);
+			},
+				declares: name -> owners.exists(name)};
 	}
 
 	/**
@@ -1365,6 +1369,29 @@ class FrontendCompilation {
 			if (module != null && context.state.modules.exists(module))
 				context.state.writableState(module, build.rollbackModules).inferredSignatures.set(key, signature);
 		}
+	}
+
+	/**
+	 * Records in each module the bodies this build typed, kept or pruned, and forgets those that changed and that it did not
+	 * type: the next build selects and walks by them (`ModuleState.typedBodies`).
+	 */
+	static function publishTypedBodies(build:FrontendBuild):Void {
+		var context = build.context, owners = build.semanticAssembly.owners, selected = build.semanticAssembly.selected;
+		function record(name:String, typed:Bool):Void {
+			var module = owners.get(name), state = module == null ? null : context.state.modules.get(module);
+			if (state == null || state.typedBodies.exists(name) == typed)
+				return;
+			var writable = context.state.writableState(module, build.rollbackModules);
+			if (typed)
+				writable.typedBodies.set(name, true);
+			else
+				writable.typedBodies.remove(name);
+		}
+		for (name in selected.keys())
+			record(name, true);
+		for (name in build.semanticAssembly.invalidated.keys())
+			if (!selected.exists(name))
+				record(name, false);
 	}
 
 	static function publishIndex(build:FrontendBuild):Void {
