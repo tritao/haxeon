@@ -49,10 +49,10 @@ function enumRead(value:Payload):Int
 
 function check():Bool {
 	var checks:Array<Void->Int> = [
-		function() return resolveTarget(null), function() return writeTarget(null),
-		function() return callTarget(null), function() return bindTarget(null),
-		function() return arrayLength(null), function() return arrayRead(null),
-		function() return arrayWrite(null), function() return enumRead(null)
+		() -> resolveTarget(null), () -> writeTarget(null),
+		() -> callTarget(null), () -> bindTarget(null),
+		() -> arrayLength(null), () -> arrayRead(null),
+		() -> arrayWrite(null), () -> enumRead(null)
 	];
 	for (index in 0...checks.length) {
 		var caught = false;
@@ -93,7 +93,7 @@ function main():Int {
 		completions.push(done);
 		results.push(false);
 		var slot = index;
-		Thread.create(function() {
+		Thread.create(() -> {
 			var passed = true;
 			for (repeat in 0...8)
 				if (!check())

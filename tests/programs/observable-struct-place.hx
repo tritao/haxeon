@@ -40,7 +40,7 @@ class ObservablePlaceCensus {
 	static var observed:Int;
 	public static function prepare():Void {
 		model = new ObservablePlaceModel(new ObservablePlaceAnchor(7));
-		effect = new Effect(function() observed = model.value.number);
+		effect = new Effect(() -> observed = model.value.number);
 	}
 	public static function perform(n:Int):Int {
 		var total = 0;
@@ -57,7 +57,7 @@ class ObservablePlaceCensus {
 function makeObservablePoint():ObservablePoint return new ObservablePoint(1);
 function main():Int {
 	var model = new ObservablePointModel(), runs = 0, last = 0;
-	var effect = new Effect(function() {
+	var effect = new Effect(() -> {
 		last = model.pos.x;
 		runs++;
 	});

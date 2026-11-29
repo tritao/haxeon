@@ -42,15 +42,15 @@ class AppLoop implements Disposable {
 		this.app = app;
 		this.recorder = recorder;
 		this.poll = poll;
-		readySubscription = surface.onReady(function() {
+		readySubscription = surface.onReady(() -> {
 			var wasLost = surfaceLost;
 			surfaceLost = false;
 			startFrames();
 			if (wasLost && !stopped && !app.shouldQuit()) surface.requestFrame();
 		});
 		try {
-			lostSubscription = surface.onLost(function() surfaceLost = true);
-			completionSubscription = surface.onFrameComplete(function(token, outcome) {
+			lostSubscription = surface.onLost(() -> surfaceLost = true);
+			completionSubscription = surface.onFrameComplete((token, outcome) -> {
 				if (pending != null && token == pending) {
 					pending = null;
 					switch outcome {
@@ -84,7 +84,7 @@ class AppLoop implements Disposable {
 
 	@:allow(haxeon.platform.AppLaunch)
 	function run():Void
-		EventLoop.run(function() return advance(true));
+		EventLoop.run(() -> advance(true));
 
 	@:allow(haxeon.platform.AppLaunch)
 	function stepFrame(timeSeconds:Float):Bool {
@@ -109,7 +109,7 @@ class AppLoop implements Disposable {
 		if (disposed)
 			return false;
 		try {
-			loop.step(function(hadEvent) {
+			loop.step(hadEvent -> {
 				stopped = stopped || app.shouldQuit();
 				var wake = stopped || poll == null ? null : poll();
 				return wait && !hadEvent && !frameRan && (!stopped || pending != null)
@@ -148,7 +148,7 @@ class AppLoop implements Disposable {
 				return;
 			app.ready();
 			started = true;
-			if (!manualFrames) frameSubscription = surface.onFrame(function(w, h) draw(w, h));
+			if (!manualFrames) frameSubscription = surface.onFrame((w, h) -> draw(w, h));
 		} catch (error:haxe.Exception) fail(error);
 	}
 

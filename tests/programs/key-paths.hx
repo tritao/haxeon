@@ -180,7 +180,7 @@ function extraChecks():Int {
 	if (inherited.get(new PathDerived()) != 4) return 6;
 	if (genericRead(\PathRect.point.x, rect) != 11) return 7;
 	var local = new PathPoint(0), path = \PathPoint.x;
-	var update = function() {
+	var update = () -> {
 		path.set(local, 15);
 	};
 	update();

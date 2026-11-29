@@ -17,9 +17,9 @@ function main():Int {
 	#if !wasm
 	var earlyDone = new Lock();
 	#end
-	Thread.create(function() {
+	Thread.create(() -> {
 		try {
-			new Effect(function() {
+			new Effect(() -> {
 				earlyRuns[0]++;
 				earlySource.value;
 			});
@@ -36,7 +36,7 @@ function main():Int {
 	var signal = new Signal<Int>(0);
 	var unobserved = new Signal<String>("zero");
 	var observedModel = 0, observedSignal = 0;
-	var effect = new Effect(function() {
+	var effect = new Effect(() -> {
 		observedModel = model.count;
 		observedSignal = signal.value;
 	});
@@ -44,11 +44,11 @@ function main():Int {
 	#if !wasm
 	var done = new Lock();
 	#end
-	Thread.create(function() {
+	Thread.create(() -> {
 		try model.count = 1 catch (error:Dynamic) failures[0] = Std.string(error);
 		try signal.value = 1 catch (error:Dynamic) failures[1] = Std.string(error);
 		try {
-			new Effect(function() {
+			new Effect(() -> {
 				workerRuns[0]++;
 				model.count;
 			});

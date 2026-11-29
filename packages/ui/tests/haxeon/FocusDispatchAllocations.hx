@@ -34,9 +34,9 @@ import haxeon.ui.core.WidgetId;
 				0);
 		}
 		for (kind in [UiEventKind.Focus, UiEventKind.Blur]) {
-			root.on(kind, function(_) deliveries++, UiEventPhase.Capture);
-			wrapper.on(kind, function(_) deliveries++, UiEventPhase.Capture);
-			target.on(kind, function(_) deliveries++);
+			root.on(kind, _ -> deliveries++, UiEventPhase.Capture);
+			wrapper.on(kind, _ -> deliveries++, UiEventPhase.Capture);
+			target.on(kind, _ -> deliveries++);
 		}
 		focused = new UiEvent(UiEventKind.Focus, target.id);
 		blurred = new UiEvent(UiEventKind.Blur, target.id);

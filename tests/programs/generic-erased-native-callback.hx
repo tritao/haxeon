@@ -65,7 +65,7 @@ function main():Int {
 		catch (_:Dynamic) castRejected = true;
 	if (!castRejected) return 9;
 	#else
-	var callback = createCallback(haxe.io.Bytes.ofString(">0"), null, null, function() {});
+	var callback = createCallback(haxe.io.Bytes.ofString(">0"), null, null, () -> {});
 	if (checkCallback(callback) != 42) return 10;
 	CallbackCensus.prepare(callback);
 	var before = hl.Gc.totalAllocated();

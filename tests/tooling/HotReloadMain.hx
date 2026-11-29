@@ -204,7 +204,7 @@ class HotReloadMain {
 
 		var started = new sys.thread.Lock(), finished = new sys.thread.Lock();
 		var workerResult = 0;
-		sys.thread.Thread.create(function() {
+		sys.thread.Thread.create(() -> {
 			started.release();
 			workerResult = Runtime.callInt(loaded, workIndex);
 			finished.release();
@@ -230,13 +230,13 @@ class HotReloadMain {
 			doneB = new sys.thread.Lock(),
 			outcomeA = "",
 			outcomeB = "";
-		sys.thread.Thread.create(function() {
+		sys.thread.Thread.create(() -> {
 			ready.release();
 			gate.wait();
 			outcomeA = applyCompetingPatch(loaded, competingPatch, liveRevision);
 			doneA.release();
 		});
-		sys.thread.Thread.create(function() {
+		sys.thread.Thread.create(() -> {
 			ready.release();
 			gate.wait();
 			outcomeB = applyCompetingPatch(loaded, competingPatch, liveRevision);

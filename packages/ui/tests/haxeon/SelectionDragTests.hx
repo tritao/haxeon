@@ -180,8 +180,8 @@ class SelectionDragTests {
 		var selectedScroll = -1;
 		var canScroll = true;
 		edgeEditor.draggingSelection = true;
-		delayedDrag.configure(delayedScheduler, edgeEditor, function() return edgeRoot.resolved,
-			function(_, _) selectedScroll = resolvedScroll, function(_) return canScroll);
+		delayedDrag.configure(delayedScheduler, edgeEditor, () -> edgeRoot.resolved,
+			(_, _) -> selectedScroll = resolvedScroll, _ -> canScroll);
 		delayedDrag.update(edgeBounds.x + 15.0, edgeBounds.y - 20.0);
 		delayedScheduler.advance(0.05);
 		resolvedScroll = 0;

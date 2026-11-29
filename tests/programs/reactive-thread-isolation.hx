@@ -33,11 +33,11 @@ function main():Int {
 	var mainFresh:ThreadScopeModel = null, workerRejectedMain = [false], workerFreshAllowed = [false];
 	#if !wasm
 	var ready = new Lock(), done = new Lock();
-	Thread.create(function() {
+	Thread.create(() -> {
 		ready.wait();
 		workerStartedTracked[0] = ReactiveRuntime.isTracking();
 		workerSource.recordFieldRead(2);
-		ReactiveRuntime.withTracking(workerCollector, function() {
+		ReactiveRuntime.withTracking(workerCollector, () -> {
 			workerSource.recordFieldRead(1);
 			var fresh = new ThreadScopeModel();
 			fresh.value = 2;
@@ -48,7 +48,7 @@ function main():Int {
 		done.release();
 	});
 	#end
-	ReactiveRuntime.withTracking(mainCollector, function() {
+	ReactiveRuntime.withTracking(mainCollector, () -> {
 		mainFresh = new ThreadScopeModel();
 		mainSource.recordFieldRead(0);
 		#if !wasm
@@ -83,10 +83,10 @@ function main():Int {
 	if (workerCollector.pendingCount() != 1 || workerCollector.pendingSourceAt(0) != workerSource
 		|| workerCollector.pendingFieldBitAt(0) != 1) return 3;
 	var restored = [false, false];
-	ReactiveRuntime.withTracking(mainCollector, function() {
-		try ReactiveRuntime.withTracking(workerCollector, function() return fail("nested")) catch (_:Dynamic) {}
+	ReactiveRuntime.withTracking(mainCollector, () -> {
+		try ReactiveRuntime.withTracking(workerCollector, () -> fail("nested")) catch (_:Dynamic) {}
 		restored[0] = ReactiveRuntime.isTracking();
-		try ReactiveRuntime.withoutTracking(function() {
+		try ReactiveRuntime.withoutTracking(() -> {
 			if (ReactiveRuntime.isTracking()) throw "tracked";
 			return fail("untracked");
 		})

@@ -181,7 +181,7 @@ function invokeSideEffect(callback:Void->Void):Int {
 }
 function snapshotBeforeLaterArgument(v:Null<Value>):Int {
 	if (v == null) return 0;
-	return plainWithIgnored(v, invokeSideEffect(function() {
+	return plainWithIgnored(v, invokeSideEffect(() -> {
 		v.n = 9;
 	}));
 }
@@ -197,13 +197,13 @@ function main():Int {
 	if (mergedTotal != 420000 || hl.Gc.totalAllocated() - mergedBefore > 4096) return 45;
 	if (mergedChoice(null, chooser.fallback).n != 1) return 46;
 	var choiceBox = new ChoiceBox(choice);
-	var mergedSnapshot = mergedChoiceAround(choiceBox.value, chooser.fallback, function() {
+	var mergedSnapshot = mergedChoiceAround(choiceBox.value, chooser.fallback, () -> {
 		choiceBox.value = null;
 		hl.Gc.major();
 	});
 	if (mergedSnapshot.n != 42 || mergedSnapshot.text != "managed" || choiceBox.value != null) return 47;
 	try {
-		mergedChoiceAround(choice, chooser.fallback, function() {
+		mergedChoiceAround(choice, chooser.fallback, () -> {
 			throw "expected";
 		});
 		return 48;
@@ -236,7 +236,7 @@ function main():Int {
 	}
 	if (nativeTotal != 10000 || hl.Gc.totalAllocated() - nativeBefore > 4096) return 27;
 	if (nativeHolder.value == null || (cast nativeHolder.value.narrow:Int) != 1) return 28;
-	var nativeSnapshot = changeNativeAround(nativeHolder.value, function() {
+	var nativeSnapshot = changeNativeAround(nativeHolder.value, () -> {
 		nativeHolder.value = null;
 		hl.Gc.major();
 		throw "expected";
@@ -257,7 +257,7 @@ function main():Int {
 	}
 	if (equalityTotal != 850000 || hl.Gc.totalAllocated() - equalityBefore > 4096) return 33;
 	if (sameValue(null, expectedValue) || relayValue(null) != 0 || relayTypedValue(null) != 0) return 34;
-	var valueSnapshot = relaySnapshot(a.value, function() {
+	var valueSnapshot = relaySnapshot(a.value, () -> {
 		a.value = null;
 		hl.Gc.major();
 	});
@@ -319,14 +319,14 @@ function main():Int {
 	for (i in 0...10000) b.value = changeChild(a.value, changedLabel);
 	allocated = hl.Gc.totalAllocated() - before;
 	if (allocated > 4096 || text(b.value) != "changed" || text(a.value) != "managed") return 18;
-	var noop:Void->Void = function() {};
+	var noop:Void->Void = () -> {};
 	before = hl.Gc.totalAllocated();
 	total = 0;
 	for (i in 0...10000) total += number(catchAfterWrite(a.value, noop));
 	allocated = hl.Gc.totalAllocated() - before;
 	if (total != 430000 || allocated > 4096) return 11;
 	var thrownError = "expected";
-	var raiser:Void->Void = function() {
+	var raiser:Void->Void = () -> {
 		throw thrownError;
 	};
 	before = hl.Gc.totalAllocated();
@@ -364,21 +364,21 @@ function main():Int {
 	var absentDynamic:Dynamic = null;
 	var absentBack:Null<Value> = cast absentDynamic;
 	if (absentBack != null || number(absentBack) != 0) return 19;
-	var afterCatch = catchAfterWrite(a.value, function() {
+	var afterCatch = catchAfterWrite(a.value, () -> {
 		a.value = null;
 		hl.Gc.major();
 		throw "expected";
 	});
 	if (number(afterCatch) != 43 || text(afterCatch) != "managed" || a.value != null) return 10;
 	a.value = new Value(42, "managed");
-	var afterMethod = methodAfterWrite(a.value, function() {
+	var afterMethod = methodAfterWrite(a.value, () -> {
 		a.value = null;
 		hl.Gc.major();
 		throw "expected";
 	});
 	if (number(afterMethod) != 43 || text(afterMethod) != "managed" || a.value != null) return 26;
 	a.value = afterCatch;
-	var snapshot = around(a.value, function() {
+	var snapshot = around(a.value, () -> {
 		a.value = null;
 		hl.Gc.major();
 	});
@@ -386,7 +386,7 @@ function main():Int {
 		|| recurse(snapshot, 5) != 43) return 4;
 	a.value = snapshot;
 	try {
-		around(a.value, function() {
+		around(a.value, () -> {
 			a.value = null;
 			throw "expected";
 		});

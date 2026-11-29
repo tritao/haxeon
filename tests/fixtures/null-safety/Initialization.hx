@@ -32,12 +32,12 @@ class Main {
 		var arr3:Array<String> = arr2;
 		var e:{f:String} = {f: null};
 		@:nullSafety(Off) var y:String = null;
-		var fn:String->Void = function(s:Null<String>) {};
-		var fn2:Null<String>->Void = function(s:String) {};
+		var fn:String->Void = (s:Null<String>) -> {};
+		var fn2:Null<String>->Void = (s:String) -> {};
 		var it:String = [for (i in 0...1) null][0];
 		var n:Null<Int> = null;
 		var i:Int = n;
-		Unsafe2.cb(function(s:String) trace(s.length)); // callback from unsafe passes null
+		Unsafe2.cb((s:String) -> trace(s.length)); // callback from unsafe passes null
 		var sw:String = switch (n) {
 			case null: null;
 			case _: "a";

@@ -27,7 +27,7 @@ class EffectAllocationCensus {
 		var noise = new EffectAllocationNoise();
 		model = new EffectAllocationModel();
 		var base:EffectAllocationBase = model;
-		effect = new Effect(function() observed = base.value + model.extra + noise.a);
+		effect = new Effect(() -> observed = base.value + model.extra + noise.a);
 	}
 	public static function perform(n:Int):Int {
 		var total = 0;

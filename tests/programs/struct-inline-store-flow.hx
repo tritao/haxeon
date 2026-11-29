@@ -27,13 +27,13 @@ function save(holder:Holder, flag:Bool, number:Int):Int {
 }
 function capture(flag:Bool):Void->Int {
 	var value = make(1), extra = value.number;
-	if (flag) return function() return value.number + value.child.text.length + extra;
-	return function() return value.number + value.child.text.length + extra;
+	if (flag) return () -> value.number + value.child.text.length + extra;
+	return () -> value.number + value.child.text.length + extra;
 }
 function captureControl(flag:Bool):Void->Int {
 	var number = 1, text = "managed", extra = number;
-	if (flag) return function() return number + text.length + extra;
-	return function() return number + text.length + extra;
+	if (flag) return () -> number + text.length + extra;
+	return () -> number + text.length + extra;
 }
 struct Mutable {
 	public var text:String;
@@ -63,13 +63,13 @@ class Events {
 }
 function reentrant(depth:Int):Void->Int {
 	var value = make(depth), extra = value.number;
-	if (depth > 0) return function() return value.number + value.child.text.length + extra + reentrant(depth - 1)();
-	return function() return value.number + value.child.text.length + extra;
+	if (depth > 0) return () -> value.number + value.child.text.length + extra + reentrant(depth - 1)();
+	return () -> value.number + value.child.text.length + extra;
 }
 function ordered():Void->Int {
 	var value = make(Events.mark(1)), extra = value.number;
-	if (Events.mark(2) == 2) return function() return value.number + value.child.text.length + extra;
-	return function() return 0;
+	if (Events.mark(2) == 2) return () -> value.number + value.child.text.length + extra;
+	return () -> 0;
 }
 function main():Int {
 	var holder = new Holder(), before = hl.Gc.totalAllocated(), total = 0;

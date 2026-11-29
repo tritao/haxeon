@@ -39,13 +39,13 @@ class SnapshotEvents {
 	}
 	public static function reenter():Void {
 		calls++;
-		if (calls == 1 && makeValue(3).inspect(function() {}) != 9) throw "reentry";
+		if (calls == 1 && makeValue(3).inspect(() -> {}) != 9) throw "reentry";
 	}
 }
 function makeValue(number:Int):SnapshotValue return new SnapshotValue(number, "abc");
 function copyValue(value:SnapshotValue):SnapshotValue return value;
 function absentBox():SnapshotBox return null;
-function makeReader(box:SnapshotBox):Void->SnapshotValue return function() return box.value;
+function makeReader(box:SnapshotBox):Void->SnapshotValue return () -> box.value;
 function main():Int {
 	var callback:Void->Void = noEffect, total = 0;
 	var before = hl.Gc.totalAllocated();
@@ -61,22 +61,22 @@ function main():Int {
 	for (i in 0...10000) total += makeValue(5).inspect(callback);
 	if (total != 130000 || hl.Gc.totalAllocated() - before > 4096) return 10;
 	var box = new SnapshotBox(makeValue(4));
-	var temporary = makeValue(5).inspect(function() {
+	var temporary = makeValue(5).inspect(() -> {
 		box.value = makeValue(9);
 	});
 	if (temporary != 13 || box.value.number != 9) return 1;
 	var reader:Void->SnapshotValue = makeReader(box);
-	var indirect = reader().inspect(function() {
+	var indirect = reader().inspect(() -> {
 		box.value = makeValue(6);
 	});
 	if (indirect != 21 || box.value.number != 6) return 2;
-	var place = box.value.inspect(function() {
+	var place = box.value.inspect(() -> {
 		box.value = makeValue(8);
 	});
 	if (place != 19 || box.value.number != 8) return 3;
 	if (makeValue(4).inspect(SnapshotEvents.reenter) != 11 || SnapshotEvents.calls != 1) return 4;
 	try {
-		makeValue(1).inspect(function() {
+		makeValue(1).inspect(() -> {
 			throw "expected";
 		});
 		return 5;

@@ -249,14 +249,14 @@ function main():Int {
 	};
 	var called = closure(direct(holder.value, 1));
 	if (called.inner.count != 11 || called.extra != 6 || holder.value.extra != 4) return 3;
-	var observed = around(holder.value, function() {
+	var observed = around(holder.value, () -> {
 		holder.value.inner.count = 33;
 		hl.Gc.major();
 	});
 	if (observed.inner.count != 12 || observed.inner.label != "managed" || holder.value.inner.count != 33) return 10;
 	holder.value = new Value(10, "managed", 4);
 	try {
-		callThenThrow(holder.value, function() {
+		callThenThrow(holder.value, () -> {
 			if (holder.value.inner.count != 10) throw "snapshot changed";
 			holder.value.inner.count = 20;
 		});

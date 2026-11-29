@@ -240,7 +240,7 @@ function main():Int {
 	var observed = new SpecThrowModel(), observedValue = 0, runs = 0;
 	var read = observedRead(\SpecThrowModel.part, \SpecThrowPart.x);
 	if (read != \SpecThrowModel.part.x) return 26;
-	var effect = new Effect(function() {
+	var effect = new Effect(() -> {
 		observedValue = read.get(observed);
 		runs++;
 	});
@@ -266,7 +266,7 @@ function main():Int {
 	granted.set(second, 39);
 	if (granted.get(first) != 38 || granted.get(second) != 39) return 29;
 	var captured = new SpecPoint(1, 2);
-	var update = function() p.set(captured, 40);
+	var update = () -> p.set(captured, 40);
 	update();
 	if (captured.x != 40 || captured.y != 2) return 30;
 	return 42;

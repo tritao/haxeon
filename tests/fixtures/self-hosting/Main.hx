@@ -32,7 +32,7 @@ function main():Int {
 	compiler.update("Probe.hx",
 		"class Box { public static function answer():Int return 43; } function main():Int return Box.answer() + Helper.answer(0);");
 	var completion = new Completion();
-	Thread.create(function() {
+	Thread.create(() -> {
 		try {
 			var generated = compiler.compile("Probe");
 			completion.mutex.acquire();

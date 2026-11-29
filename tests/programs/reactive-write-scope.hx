@@ -21,7 +21,7 @@ class ScopeCreationCensus {
 	static var sink:ScopeModel;
 	public static function prepare():Void {
 		runs = 0;
-		effect = new Effect(function() {
+		effect = new Effect(() -> {
 			var fresh = new ScopeModel();
 			fresh.value = 1;
 			sink = fresh;
@@ -41,7 +41,7 @@ function main():Int {
 	var signal = new Signal<Int>(0), old = new ScopeModel();
 	var signalRejected = false, oldRejected = false, freshAllowed = false;
 	var freshSignalRejected = false, cacheAllowed = false;
-	var effect = new Effect(function() {
+	var effect = new Effect(() -> {
 		try signal.value = 1 catch (_:Dynamic) signalRejected = true;
 		var freshSignal = new Signal<Int>(0);
 		try freshSignal.value = 1 catch (_:Dynamic) freshSignalRejected = true;
@@ -63,9 +63,9 @@ function main():Int {
 
 	var outerFresh:ScopeModel = null, innerFresh:ScopeModel = null;
 	var innerRejectedOuter = false, outerRejectedInner = false, outerStillAllowed = false;
-	var nested = new Effect(function() {
+	var nested = new Effect(() -> {
 		outerFresh = new ScopeModel();
-		var inner = new Effect(function() {
+		var inner = new Effect(() -> {
 			try outerFresh.value = 3 catch (_:Dynamic) innerRejectedOuter = true;
 			innerFresh = new ScopeModel();
 			innerFresh.value = 4;
@@ -81,7 +81,7 @@ function main():Int {
 	if (!innerRejectedOuter || !outerRejectedInner || !outerStillAllowed) return 8;
 
 	var previous:ScopeModel = null, rerunRejected = false, runs = 0;
-	var repeated = new Effect(function() {
+	var repeated = new Effect(() -> {
 		runs++;
 		if (runs == 1) previous = new ScopeModel();
 		else try previous.value = 7 catch (_:Dynamic) rerunRejected = true;
@@ -91,15 +91,15 @@ function main():Int {
 	if (!rerunRejected) return 9;
 
 	var restored = false, untrackedCreationRejected = false;
-	var exceptionScope = new Effect(function() {
+	var exceptionScope = new Effect(() -> {
 		var created = new ScopeModel();
-		try new Effect(function() throw "nested") catch (_:Dynamic) {}
+		try new Effect(() -> throw "nested") catch (_:Dynamic) {}
 		try {
 			created.value = 8;
 			restored = created.value == 8;
 		} catch (_:Dynamic) {}
 		var untracked:ScopeModel = null;
-		ReactiveRuntime.withoutTracking(function() {
+		ReactiveRuntime.withoutTracking(() -> {
 			old.value = 9;
 			untracked = new ScopeModel();
 		});
@@ -109,7 +109,7 @@ function main():Int {
 	if (!restored || !untrackedCreationRejected || old.value != 9) return 10;
 
 	var copiedAllowed = false;
-	var copyEffect = new Effect(function() {
+	var copyEffect = new Effect(() -> {
 		var copy:ScopeModel = cast Reflect.copy(old);
 		try {
 			Reflect.setField(copy, "value", 11);
@@ -119,19 +119,19 @@ function main():Int {
 	copyEffect.dispose();
 	if (!copiedAllowed) return 11;
 	var reflectedRejected = false;
-	var reflectionEffect = new Effect(function() {
+	var reflectionEffect = new Effect(() -> {
 		try Reflect.setField(old, "value", 12) catch (_:Dynamic) reflectedRejected = true;
 	});
 	reflectionEffect.dispose();
 	if (!reflectedRejected) return 12;
 	var child = new ScopeChild(), inheritedRejected = false;
-	var inheritedEffect = new Effect(function() {
+	var inheritedEffect = new Effect(() -> {
 		try Reflect.setField(child, "value", 13) catch (_:Dynamic) inheritedRejected = true;
 	});
 	inheritedEffect.dispose();
 	if (!inheritedRejected) return 13;
 	var equalOld = new EqualScopeModel(), identityRejected = false;
-	var identityEffect = new Effect(function() {
+	var identityEffect = new Effect(() -> {
 		var equalFresh = new EqualScopeModel();
 		equalFresh.value = 1;
 		try equalOld.value = 2 catch (_:Dynamic) identityRejected = true;

@@ -5,7 +5,7 @@ import haxeon.reactive.Signal;
 import sys.thread.Lock;
 import sys.thread.Thread;
 function launch(sources:Array<ReactiveSource>, ready:Lock, go:Lock, done:Lock):Void {
-	Thread.create(function() {
+	Thread.create(() -> {
 		ready.release();
 		go.wait();
 		for (i in 0...2000) sources.push(new Signal<Int>(0));

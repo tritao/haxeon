@@ -99,7 +99,7 @@ class HostedUiApp implements App {
 		var initialized = false;
 		defer if (!initialized) dispose();
 		fonts.addDefaultFonts();
-		session = new UiHostSession(function() {});
+		session = new UiHostSession(() -> {});
 		context = new DesktopUiHostContext(fonts, runtime.events, window.nativeHandle(), surface.nativeHandle(),
 			session.stop, surface.requestFrame);
 		ui = new UiHostRuntime(session, context, window.nativeHandle(), surface.nativeHandle(), options.width,
@@ -123,7 +123,7 @@ class HostedUiApp implements App {
 		traceSubscription = recorder.attach(runtime.events, context.window);
 		if (desktop.inputScriptPath != null)
 			script = new ScriptedInput(desktop.inputScriptPath);
-		captureSubscription = surface.onFrameComplete(function(token, outcome) {
+		captureSubscription = surface.onFrameComplete((token, outcome) -> {
 			if (captureToken == token) {
 				captureToken = null;
 				capturePending = outcome.isOk();
@@ -131,7 +131,7 @@ class HostedUiApp implements App {
 		});
 		#end
 		window.onClose(context.requestClose);
-		resize = surface.onResize(function(width, height, _, _) {
+		resize = surface.onResize((width, height, _, _) -> {
 			if (width > 0 && height > 0) {
 				logicalWidth = width;
 				logicalHeight = height;
@@ -214,8 +214,8 @@ class HostedUiApp implements App {
 			var active = ScriptedInput.backHandler;
 			defer ScriptedInput.backHandler = active;
 			ScriptedInput.backHandler = context.handleBack;
-			while (script.tick(now, context.events, context.window, function(label) {}, function(at) {},
-				function(seconds) {})) {}
+			while (script.tick(now, context.events, context.window, label -> {}, at -> {},
+				seconds -> {})) {}
 			nextInput = script.secondsUntilNext(now);
 		}
 		if (recorder.elapsed() && (script == null || script.complete)) surface.requestFrame();

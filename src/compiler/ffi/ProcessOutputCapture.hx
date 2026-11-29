@@ -44,7 +44,7 @@ class ProcessOutputCapture {
 			stdoutError:Dynamic = null,
 			stderrError:Dynamic = null;
 
-		Thread.create(function() {
+		Thread.create(() -> {
 			runtime.ThreadName.setCurrent("haxeon.capture.stdout");
 			try
 				stdoutBytes = process.stdout.readAll()
@@ -54,7 +54,7 @@ class ProcessOutputCapture {
 			}
 			stdoutDone.release();
 		});
-		Thread.create(function() {
+		Thread.create(() -> {
 			runtime.ThreadName.setCurrent("haxeon.capture.stderr");
 			try
 				stderrResult = read(process.stderr, stderrLimit)

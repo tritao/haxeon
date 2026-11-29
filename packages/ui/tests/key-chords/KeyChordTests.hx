@@ -36,7 +36,7 @@ class KeyChordTests {
 
 	static function rowY(root:RenderNode, key:String):Float {
 		var y = -1.0;
-		root.walk(function(node) {
+		root.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.TreeItem
 				&& node.semantics.label == key)
 				y = node.globalBounds().y + 12;
@@ -47,7 +47,7 @@ class KeyChordTests {
 
 	static function fieldValue(root:RenderNode):String {
 		var value:Null<String> = null;
-		root.walk(function(node) {
+		root.walk(node -> {
 			var s = node.semantics;
 			if (value == null && s != null) {
 				var v = s.value;
@@ -94,7 +94,7 @@ class KeyChordTests {
 		var consume = true;
 		function enterOn(key:String):Void {
 			var id:Null<WidgetId> = null;
-			root.walk(function(node) {
+			root.walk(node -> {
 				var s = node.semantics;
 				if (s != null && s.role == AccessibilityRole.TreeItem && s.label == key) id = node.id;
 			});
@@ -106,7 +106,7 @@ class KeyChordTests {
 		enterOn("item-0");
 		check(tree.isExpanded("item-0"), "Enter without a handler no longer toggles a branch");
 		tree.setExpanded("item-0", false);
-		tree = new TreeView("items", items, style, onActivate: function(key, _) {
+		tree = new TreeView("items", items, style, onActivate: (key, _) -> {
 			activated.push(key);
 			return consume;
 		});

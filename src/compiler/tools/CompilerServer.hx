@@ -246,7 +246,7 @@ class CompilerServer {
 		var output = request.output;
 		// A live patch is published mid-request, ahead of the module: the destination marker goes first so no host reloads
 		// the previous module against the new description, and the patch, description and stamp follow in the host's order.
-		var publishEarly = function() {
+		var publishEarly = () -> {
 			if (output == null)
 				return;
 			if (FileSystem.exists(output + ".live.full"))
@@ -259,7 +259,7 @@ class CompilerServer {
 				}
 			}
 		};
-		Thread.create(function() {
+		Thread.create(() -> {
 			runtime.ThreadName.setCurrent("haxeon.compile");
 			var counting = AllocationCensus.begin();
 			function progress(message:String):Void {
@@ -313,7 +313,7 @@ class CompilerServer {
 		}
 		CompilerMemoryLog.record(request.output, session);
 		if (Sys.getEnv("HAXEON_COMPILER_CENSUS") != null)
-			sys.thread.Thread.create(function() CompilerMemoryCensus.run(session));
+			sys.thread.Thread.create(() -> CompilerMemoryCensus.run(session));
 		// A check builds nothing: what it can publish is its API description (`--api-json`).
 		if (request.noOutput) {
 			var description = request.apiJsonOutput;

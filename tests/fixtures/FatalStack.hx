@@ -14,7 +14,7 @@ function main():Int {
 	if (mode == "main")
 		runPlanner();
 	else if (mode == "worker") {
-		Thread.create(function() {
+		Thread.create(() -> {
 			try {
 				runPlanner();
 			} catch (error:Dynamic) {
