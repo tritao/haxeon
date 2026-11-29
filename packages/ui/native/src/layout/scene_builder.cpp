@@ -16,7 +16,9 @@
 namespace nkui {
 namespace {
 
-constexpr std::size_t kAutomaticTextLayoutCacheEntries = 128;
+// Layouts kept across scenes, the painted ones included: room for the texts of the pages a user moves between, so
+// coming back to one shapes nothing again.
+constexpr std::size_t kAutomaticTextLayoutCacheEntries = 512;
 
 TextLayoutOptions text_options_for_node(const LayoutNode &node) {
     TextLayoutOptions options;
