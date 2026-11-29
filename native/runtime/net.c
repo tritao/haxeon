@@ -327,21 +327,16 @@ HL_PRIM realtime_bytes *HL_NAME(__net_resolve)( vstring *name ) {
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),__net_resolve,_STRING);
 
-/* A TCP connection to `address`, waiting up to `milliseconds` (negative: as long as the system does), or null. */
-HL_PRIM realtime_net_socket *HL_NAME(__net_connect)( realtime_bytes *address, int milliseconds ) {
-	struct sockaddr_storage target;
-	socklen_t length = realtime_net_sockaddr(address,&target);
-	if( length == 0 ) { realtime_net_fail_kind(REALTIME_NET_UNSUPPORTED,0); return NULL; }
-	realtime_net_fd fd = realtime_net_open(target.ss_family,SOCK_STREAM);
-	if( fd == REALTIME_NET_INVALID ) return NULL;
+/* Connects `fd` to `target`, waiting up to `milliseconds` (negative: as the descriptor's mode and the system do). */
+static bool realtime_net_connect_fd( realtime_net_fd fd, struct sockaddr *target, socklen_t length, int milliseconds ) {
 	hl_blocking(true);
 	bool connected;
 	if( milliseconds < 0 )
-		connected = connect(fd,(struct sockaddr *)&target,length) == 0 || realtime_net_fail();
+		connected = connect(fd,target,length) == 0 || realtime_net_fail();
 	else {
 		connected = false;
 		if( !realtime_net_set_blocking(fd,false) ) realtime_net_fail();
-		else if( connect(fd,(struct sockaddr *)&target,length) == 0 ) connected = true;
+		else if( connect(fd,target,length) == 0 ) connected = true;
 		else {
 			int error = realtime_net_last_error();
 #ifdef HL_WIN
@@ -370,12 +365,76 @@ HL_PRIM realtime_net_socket *HL_NAME(__net_connect)( realtime_bytes *address, in
 		if( connected && !realtime_net_set_blocking(fd,true) ) connected = realtime_net_fail();
 	}
 	hl_blocking(false);
-	if( !connected ) {
+	return connected;
+}
+
+/* Binds `fd` to `local`; a stream socket may bind again at once to a port a listener just left (not on Windows, where the
+   option would let another process take it). */
+static bool realtime_net_bind_fd( realtime_net_fd fd, struct sockaddr *local, socklen_t length, bool stream ) {
+#ifndef HL_WIN
+	if( stream ) {
+		int on = 1;
+		setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&on,sizeof(on));
+	}
+#else
+	(void)stream;
+#endif
+	return bind(fd,local,length) == 0 || realtime_net_fail();
+}
+
+static void realtime_net_no_delay( realtime_net_fd fd, bool on ) {
+	int value = on ? 1 : 0;
+	setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,(const char *)&value,sizeof(value));
+}
+
+/* A new socket of `family` (4 or 6), TCP (`stream`) or UDP, not yet bound or connected, or null. */
+HL_PRIM realtime_net_socket *HL_NAME(__net_open)( int family, bool stream ) {
+	if( family != 4 && family != 6 ) { realtime_net_fail_kind(REALTIME_NET_UNSUPPORTED,0); return NULL; }
+	realtime_net_fd fd = realtime_net_open(family == 4 ? AF_INET : AF_INET6,stream ? SOCK_STREAM : SOCK_DGRAM);
+	return fd == REALTIME_NET_INVALID ? NULL : realtime_net_wrap(fd);
+}
+DEFINE_PRIM(_ABSTRACT(realtime_net_socket),__net_open,_I32 _BOOL);
+
+/* Connects a TCP socket to `address`, waiting up to `milliseconds` (negative: as its mode and the system do), or false. */
+HL_PRIM bool HL_NAME(__net_connect_socket)( realtime_net_socket *socket, realtime_bytes *address, int milliseconds ) {
+	realtime_net_fd fd = realtime_net_live(socket);
+	struct sockaddr_storage target;
+	socklen_t length = realtime_net_sockaddr(address,&target);
+	if( length == 0 ) return realtime_net_fail_kind(REALTIME_NET_UNSUPPORTED,0);
+	if( !realtime_net_connect_fd(fd,(struct sockaddr *)&target,length,milliseconds) ) return false;
+	realtime_net_no_delay(fd,true);
+	return true;
+}
+DEFINE_PRIM(_BOOL,__net_connect_socket,_ABSTRACT(realtime_net_socket) _ABSTRACT(realtime_bytes) _I32);
+
+/* Binds a socket to `address`, or false. */
+HL_PRIM bool HL_NAME(__net_bind_socket)( realtime_net_socket *socket, realtime_bytes *address, bool stream ) {
+	realtime_net_fd fd = realtime_net_live(socket);
+	struct sockaddr_storage local;
+	socklen_t length = realtime_net_sockaddr(address,&local);
+	if( length == 0 ) return realtime_net_fail_kind(REALTIME_NET_UNSUPPORTED,0);
+	return realtime_net_bind_fd(fd,(struct sockaddr *)&local,length,stream);
+}
+DEFINE_PRIM(_BOOL,__net_bind_socket,_ABSTRACT(realtime_net_socket) _ABSTRACT(realtime_bytes) _BOOL);
+
+/* Makes a bound TCP socket listen, holding up to `backlog` connections not yet accepted, or false. */
+HL_PRIM bool HL_NAME(__net_listen)( realtime_net_socket *socket, int backlog ) {
+	return listen(realtime_net_live(socket),backlog) == 0 || realtime_net_fail();
+}
+DEFINE_PRIM(_BOOL,__net_listen,_ABSTRACT(realtime_net_socket) _I32);
+
+/* A TCP connection to `address`, waiting up to `milliseconds` (negative: as long as the system does), or null. */
+HL_PRIM realtime_net_socket *HL_NAME(__net_connect)( realtime_bytes *address, int milliseconds ) {
+	struct sockaddr_storage target;
+	socklen_t length = realtime_net_sockaddr(address,&target);
+	if( length == 0 ) { realtime_net_fail_kind(REALTIME_NET_UNSUPPORTED,0); return NULL; }
+	realtime_net_fd fd = realtime_net_open(target.ss_family,SOCK_STREAM);
+	if( fd == REALTIME_NET_INVALID ) return NULL;
+	if( !realtime_net_connect_fd(fd,(struct sockaddr *)&target,length,milliseconds) ) {
 		realtime_net_close_fd(fd);
 		return NULL;
 	}
-	int on = 1;
-	setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,(const char *)&on,sizeof(on));
+	realtime_net_no_delay(fd,true);
 	return realtime_net_wrap(fd);
 }
 DEFINE_PRIM(_ABSTRACT(realtime_net_socket),__net_connect,_ABSTRACT(realtime_bytes) _I32);
@@ -387,21 +446,105 @@ HL_PRIM realtime_net_socket *HL_NAME(__net_bind)( realtime_bytes *address, bool 
 	if( length == 0 ) { realtime_net_fail_kind(REALTIME_NET_UNSUPPORTED,0); return NULL; }
 	realtime_net_fd fd = realtime_net_open(local.ss_family,stream ? SOCK_STREAM : SOCK_DGRAM);
 	if( fd == REALTIME_NET_INVALID ) return NULL;
-#ifndef HL_WIN
-	/* A listener restarted on its port binds again at once; on Windows the option would let another process take it. */
-	if( stream ) {
-		int on = 1;
-		setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&on,sizeof(on));
-	}
-#endif
-	if( bind(fd,(struct sockaddr *)&local,length) != 0 || (stream && listen(fd,backlog) != 0) ) {
-		realtime_net_fail();
+	if( !realtime_net_bind_fd(fd,(struct sockaddr *)&local,length,stream)
+		|| (stream && listen(fd,backlog) != 0 && !realtime_net_fail()) ) {
 		realtime_net_close_fd(fd);
 		return NULL;
 	}
 	return realtime_net_wrap(fd);
 }
 DEFINE_PRIM(_ABSTRACT(realtime_net_socket),__net_bind,_ABSTRACT(realtime_bytes) _BOOL _I32);
+
+/* Whether reads, writes, connects and accepts wait: without, one that would wait fails as timed out (EWOULDBLOCK). */
+HL_PRIM bool HL_NAME(__net_set_blocking)( realtime_net_socket *socket, bool blocking ) {
+	return realtime_net_set_blocking(realtime_net_live(socket),blocking) || realtime_net_fail();
+}
+DEFINE_PRIM(_BOOL,__net_set_blocking,_ABSTRACT(realtime_net_socket) _BOOL);
+
+/* Whether a TCP socket sends small writes at once (TCP_NODELAY), or false. */
+HL_PRIM bool HL_NAME(__net_set_no_delay)( realtime_net_socket *socket, bool on ) {
+	realtime_net_fd fd = realtime_net_live(socket);
+	int value = on ? 1 : 0;
+	return setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,(const char *)&value,sizeof(value)) == 0 || realtime_net_fail();
+}
+DEFINE_PRIM(_BOOL,__net_set_no_delay,_ABSTRACT(realtime_net_socket) _BOOL);
+
+/* Keeps, in each array, the sockets ready to read, to write, or with an exceptional condition, ready ones first and then
+   a null, waiting up to `milliseconds` (negative: until one is); false when the wait itself failed. */
+HL_PRIM bool HL_NAME(__net_poll)( varray *read, varray *write, varray *others, int milliseconds ) {
+	varray *lists[3] = { read, write, others };
+#ifdef HL_WIN
+	/* Winsock's WSAPoll does not take POLLPRI: no exceptional condition is reported there. */
+	short events[3] = { POLLIN, POLLOUT, 0 };
+#else
+	short events[3] = { POLLIN, POLLOUT, POLLPRI };
+#endif
+	int total = 0;
+	for( int list = 0; list < 3; list++ ) if( lists[list] != NULL ) total += lists[list]->size;
+	struct pollfd *wanted = total == 0 ? NULL : (struct pollfd *)calloc((size_t)total,sizeof(struct pollfd));
+	if( total > 0 && wanted == NULL ) hl_error("std.net: could not allocate a poll");
+	int at = 0;
+	for( int list = 0; list < 3; list++ ) {
+		if( lists[list] == NULL ) continue;
+		realtime_net_socket **sockets = hl_aptr(lists[list],realtime_net_socket *);
+		for( int index = 0; index < lists[list]->size; index++, at++ ) {
+			realtime_net_socket *socket = sockets[index];
+			wanted[at].fd = socket != NULL && socket->open ? socket->fd : REALTIME_NET_INVALID;
+			wanted[at].events = events[list];
+			wanted[at].revents = 0;
+		}
+	}
+	hl_blocking(true);
+	int ready = total == 0 ? 0 : realtime_net_poll(wanted,(unsigned)total,milliseconds);
+	hl_blocking(false);
+	if( ready < 0 ) { free(wanted); return realtime_net_fail(); }
+	at = 0;
+	for( int list = 0; list < 3; list++ ) {
+		if( lists[list] == NULL ) continue;
+		realtime_net_socket **sockets = hl_aptr(lists[list],realtime_net_socket *);
+		int kept = 0, size = lists[list]->size;
+		for( int index = 0; index < size; index++, at++ ) {
+			short happened = wanted[at].revents;
+			bool hit = list == 2 ? events[2] != 0 && (happened & events[2]) != 0
+				: (happened & (events[list] | POLLHUP | POLLERR)) != 0;
+			if( hit && wanted[at].fd != REALTIME_NET_INVALID ) sockets[kept++] = sockets[index];
+		}
+		if( kept < size ) sockets[kept] = NULL;
+	}
+	free(wanted);
+	return true;
+}
+DEFINE_PRIM(_BOOL,__net_poll,_ARR _ARR _ARR _I32);
+
+/* The name `address` (REALTIME_NET_ADDRESS bytes) resolves back to, or null. */
+HL_PRIM vstring *HL_NAME(__net_reverse)( realtime_bytes *address ) {
+	struct sockaddr_storage target;
+	socklen_t length = realtime_net_sockaddr(address,&target);
+	if( length == 0 ) { realtime_net_fail_kind(REALTIME_NET_UNSUPPORTED,0); return NULL; }
+	realtime_net_init();
+	char name[1025];
+	hl_blocking(true);
+	int status = getnameinfo((struct sockaddr *)&target,length,name,sizeof(name),NULL,0,NI_NAMEREQD);
+	hl_blocking(false);
+	if( status != 0 ) {
+		realtime_net_resolving = true;
+		realtime_net_code = status;
+		realtime_net_kind = status == EAI_NONAME ? REALTIME_NET_NOT_FOUND : REALTIME_NET_IO;
+		return NULL;
+	}
+	return realtime_string_from_utf8(name);
+}
+DEFINE_PRIM(_STRING,__net_reverse,_ABSTRACT(realtime_bytes));
+
+/* The name of the machine running the program, or null. */
+HL_PRIM vstring *HL_NAME(__net_host_name)( void ) {
+	realtime_net_init();
+	char name[256];
+	if( gethostname(name,sizeof(name)) != 0 ) { realtime_net_fail(); return NULL; }
+	name[sizeof(name) - 1] = 0;
+	return realtime_string_from_utf8(name);
+}
+DEFINE_PRIM(_STRING,__net_host_name,_NO_ARG);
 
 /* The next connection to a listener, waiting for one, or null. */
 HL_PRIM realtime_net_socket *HL_NAME(__net_accept)( realtime_net_socket *listener ) {

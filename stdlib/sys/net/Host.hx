@@ -1,20 +1,11 @@
 package sys.net;
 
 #if !wasm
-@:hlNative("haxeon_runtime", "__host_resolve")
-internal extern function hostResolve(name:String):Int;
-
-@:hlNative("haxeon_runtime", "__host_to_string")
-internal extern function hostToString(ip:Int):String;
-
-@:hlNative("haxeon_runtime", "__host_reverse")
-internal extern function hostReverse(ip:Int):Null<String>;
-
-@:hlNative("haxeon_runtime", "__host_local")
-internal extern function hostLocal():Null<String>;
+import std.net.Dns;
+import std.net.IpAddress;
 #end
 
-/** An IPv4 host, as in Haxe: its name and the address it resolves to. */
+/** An IPv4 host, as in Haxe: its name and the address it resolves to (over `std.net`). */
 class Host {
 	/** The name the host was made with. */
 	public var host(default, null):String;
@@ -22,34 +13,44 @@ class Host {
 	/** The IPv4 address, in network byte order. */
 	public var ip(default, null):Int;
 
-	/** Resolves `name`, a host name or a dotted address; throws when it does not resolve. */
+	#if !wasm
+	/** The address, as `std.net` has it. */
+	internal final address:IpAddress;
+	#end
+
+	/** Resolves `name`, a host name or a dotted address, to its first IPv4 address; throws when it has none. */
 	public function new(name:String) {
 		#if wasm
 		throw "Hosts are not available on Wasm";
 		#else
 		host = name;
-		ip = hostResolve(name);
-		if (ip == -1)
+		var found:Null<IpAddress> = null;
+		switch Dns.resolve(name) {
+			case Ok(addresses):
+				for (candidate in addresses)
+					if (found == null && !candidate.isV6())
+						found = candidate;
+			case Err(_):
+		}
+		if (found == null)
 			throw 'Unresolved host $name';
+		address = found;
+		ip = found.byteAt(0) | (found.byteAt(1) << 8) | (found.byteAt(2) << 16) | (found.byteAt(3) << 24);
 		#end
 	}
 
+	#if !wasm
 	/** The host for an address a socket reports, named by the address: resolving a dotted address only parses it. */
-	@:allow(sys.net.Socket)
-	static function ofIp(ip:Int):Host {
-		#if wasm
-		throw "Hosts are not available on Wasm";
-		#else
-		return new Host(hostToString(ip));
-		#end
-	}
+	internal static function ofAddress(address:IpAddress):Host
+		return new Host(address.toString());
+	#end
 
 	/** The address in dotted form. */
 	public function toString():String {
 		#if wasm
 		return host;
 		#else
-		return hostToString(ip);
+		return address.toString();
 		#end
 	}
 
@@ -58,10 +59,10 @@ class Host {
 		#if wasm
 		throw "Hosts are not available on Wasm";
 		#else
-		var name = hostReverse(ip);
-		if (name == null)
-			throw 'No name for ${toString()}';
-		return name;
+		return switch Dns.reverse(address) {
+			case Ok(name): name;
+			case Err(_): throw 'No name for ${toString()}';
+		}
 		#end
 	}
 
@@ -70,10 +71,10 @@ class Host {
 		#if wasm
 		throw "Hosts are not available on Wasm";
 		#else
-		var name = hostLocal();
-		if (name == null)
-			throw "No local host name";
-		return name;
+		return switch Dns.hostName() {
+			case Ok(name): name;
+			case Err(_): throw "No local host name";
+		}
 		#end
 	}
 }

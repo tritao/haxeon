@@ -5,133 +5,82 @@ import haxe.io.Eof;
 import haxe.io.Error;
 
 #if !wasm
-private typedef SocketHandle = hl.Abstract<"hl_socket">;
+import std.io.IoError;
+import std.net.NetNatives;
+import std.net.NetNatives.SocketHandle;
+import std.net.SocketAddress;
 
-@:hlNative("haxeon_runtime", "__socket_new")
-internal extern function socketNew(udp:Bool):Null<SocketHandle>;
-
-@:hlNative("haxeon_runtime", "__socket_close")
-internal extern function socketClose(s:SocketHandle):Void;
-
-@:hlNative("haxeon_runtime", "__socket_send_byte")
-internal extern function socketSendByte(s:SocketHandle, c:Int):Int;
-
-@:hlNative("haxeon_runtime", "__socket_recv_byte")
-internal extern function socketRecvByte(s:SocketHandle):Int;
-
-@:hlNative("haxeon_runtime", "__socket_send")
-internal extern function socketSend(s:SocketHandle, bytes:Bytes, pos:Int, len:Int):Int;
-
-@:hlNative("haxeon_runtime", "__socket_recv")
-internal extern function socketRecv(s:SocketHandle, bytes:Bytes, pos:Int, len:Int):Int;
-
-@:hlNative("haxeon_runtime", "__socket_connect")
-internal extern function socketConnect(s:SocketHandle, host:Int, port:Int):Bool;
-
-@:hlNative("haxeon_runtime", "__socket_listen")
-internal extern function socketListen(s:SocketHandle, n:Int):Bool;
-
-@:hlNative("haxeon_runtime", "__socket_bind")
-internal extern function socketBind(s:SocketHandle, host:Int, port:Int):Bool;
-
-@:hlNative("haxeon_runtime", "__socket_accept")
-internal extern function socketAccept(s:SocketHandle):Null<SocketHandle>;
-
-@:hlNative("haxeon_runtime", "__socket_set_timeout")
-internal extern function socketSetTimeout(s:SocketHandle, timeout:Float):Bool;
-
-@:hlNative("haxeon_runtime", "__socket_shutdown")
-internal extern function socketShutdown(s:SocketHandle, read:Bool, write:Bool):Bool;
-
-@:hlNative("haxeon_runtime", "__socket_set_blocking")
-internal extern function socketSetBlocking(s:SocketHandle, blocking:Bool):Bool;
-
-@:hlNative("haxeon_runtime", "__socket_select")
-internal extern function socketSelect(read:Array<Null<SocketHandle>>, write:Array<Null<SocketHandle>>,
-		others:Array<Null<SocketHandle>>,
-		timeout:Float):Bool;
-
-@:hlNative("haxeon_runtime", "__socket_set_fast_send")
-internal extern function socketSetFastSend(s:SocketHandle, fast:Bool):Bool;
-
-@:hlNative("haxeon_runtime", "__socket_host_ip")
-internal extern function socketHostIp(s:SocketHandle):Int;
-
-@:hlNative("haxeon_runtime", "__socket_host_port")
-internal extern function socketHostPort(s:SocketHandle):Int;
-
-@:hlNative("haxeon_runtime", "__socket_peer_ip")
-internal extern function socketPeerIp(s:SocketHandle):Int;
-
-@:hlNative("haxeon_runtime", "__socket_peer_port")
-internal extern function socketPeerPort(s:SocketHandle):Int;
+/** Throws for a read or a write that failed: one that would block or timed out is `Blocked`, as Haxe's is; any other is the end. */
+internal function failed(error:IoError):Void
+	switch error {
+		case TimedOut:
+			throw Error.Blocked;
+		case _:
+			throw new Eof();
+	}
 
 /** What a socket receives. A closed connection is the end of the input. */
 private class SocketInput extends haxe.io.Input {
-	final handle:SocketHandle;
+	final socket:Socket;
+	final single = Bytes.alloc(1);
 
-	public function new(handle:SocketHandle)
-		this.handle = handle;
+	public function new(socket:Socket)
+		this.socket = socket;
 
 	override public function readByte():Int {
-		var c = socketRecvByte(handle);
-		if (c < 0) {
-			if (c == -1)
-				throw Error.Blocked;
+		var got = NetNatives.receive(socket.live(), single, 0, 1);
+		if (got < 0)
+			failed(NetNatives.lastStreamError());
+		if (got == 0)
 			throw new Eof();
-		}
-		return c;
+		return single.get(0);
 	}
 
 	override public function readBytes(s:Bytes, pos:Int, len:Int):Int {
-		if (pos < 0 || len < 0 || pos + len > s.length)
+		if (pos < 0 || len < 0 || pos > s.length - len)
 			throw Error.OutsideBounds;
 		if (len == 0)
 			return 0;
-		var count = socketRecv(handle, s, pos, len);
-		if (count <= 0) {
-			if (count == -1)
-				throw Error.Blocked;
+		var count = NetNatives.receive(socket.live(), s, pos, len);
+		if (count < 0)
+			failed(NetNatives.lastStreamError());
+		if (count == 0)
 			throw new Eof();
-		}
 		return count;
 	}
 }
 
 /** What a socket sends. */
 private class SocketOutput extends haxe.io.Output {
-	final handle:SocketHandle;
+	final socket:Socket;
+	final single = Bytes.alloc(1);
 
-	public function new(handle:SocketHandle)
-		this.handle = handle;
+	public function new(socket:Socket)
+		this.socket = socket;
 
 	override public function writeByte(c:Int):Void {
-		var sent = socketSendByte(handle, c);
-		if (sent < 0) {
-			if (sent == -1)
-				throw Error.Blocked;
-			throw new Eof();
-		}
+		single.set(0, c);
+		if (!NetNatives.send(socket.live(), single, 0, 1))
+			failed(NetNatives.lastStreamError());
 	}
 
 	override public function writeBytes(s:Bytes, pos:Int, len:Int):Int {
-		if (pos < 0 || len < 0 || pos + len > s.length)
+		if (pos < 0 || len < 0 || pos > s.length - len)
 			throw Error.OutsideBounds;
-		var sent = socketSend(handle, s, pos, len);
-		if (sent < 0) {
-			if (sent == -1)
-				throw Error.Blocked;
-			throw new Eof();
-		}
-		return sent;
+		if (!NetNatives.send(socket.live(), s, pos, len))
+			failed(NetNatives.lastStreamError());
+		return len;
 	}
 }
 #end
 
-/** A TCP socket, as in Haxe's sys.net.Socket (without `waitForRead`). */
+/**
+ * A TCP socket, as in Haxe's sys.net.Socket (without `waitForRead`), over `std.net`'s sockets: an IPv4 socket, opened
+ * when it is first used, then bound and listened on, or connected, with its options set at any point as Haxe's are.
+ */
 class Socket {
 	#if !wasm
-	final handle:SocketHandle;
+	var handle:Null<SocketHandle> = null;
 	#end
 
 	/**
@@ -146,27 +95,22 @@ class Socket {
 	/** Free for the program's own use. */
 	public var custom:Dynamic;
 
-	/**
-	 * A new TCP socket, as Haxe's `new Socket()`. `accepted` is internal to this module, for `accept` to wrap the connection it
-	 * takes: its type is private, so other code can only leave it out.
-	 */
-	public function new(#if !wasm ?accepted:SocketHandle #end) {
+	/** A new TCP socket, as Haxe's `new Socket()`. */
+	public function new() {
 		#if wasm
 		throw "Sockets are not available on Wasm";
 		#else
-		var created = accepted != null ? accepted : socketNew(false);
-		if (created == null)
-			throw "Socket creation failed";
-		handle = created;
-		input = new SocketInput(handle);
-		output = new SocketOutput(handle);
+		input = new SocketInput(this);
+		output = new SocketOutput(this);
 		#end
 	}
 
 	/** Closes the socket, and its connection. */
 	public function close():Void {
 		#if !wasm
-		socketClose(handle);
+		var held = handle;
+		if (held != null)
+			NetNatives.close(held);
 		#end
 	}
 
@@ -181,7 +125,7 @@ class Socket {
 	/** Connects to `port` of `host`. Throws when it cannot. */
 	public function connect(host:Host, port:Int):Void {
 		#if !wasm
-		if (!socketConnect(handle, host.ip, port))
+		if (!NetNatives.connectSocket(live(), new SocketAddress(host.address, port).encode(), -1))
 			throw 'Failed to connect on ${host.toString()}:$port';
 		#end
 	}
@@ -191,7 +135,7 @@ class Socket {
 	 */
 	public function listen(connections:Int):Void {
 		#if !wasm
-		if (!socketListen(handle, connections))
+		if (!NetNatives.listen(live(), connections))
 			throw "listen() failure";
 		#end
 	}
@@ -202,7 +146,7 @@ class Socket {
 	 */
 	public function shutdown(read:Bool, write:Bool):Void {
 		#if !wasm
-		if (!socketShutdown(handle, read, write))
+		if ((read || write) && !NetNatives.shutdown(live(), read && write ? 2 : read ? 0 : 1))
 			throw "shutdown() failure";
 		#end
 	}
@@ -210,7 +154,7 @@ class Socket {
 	/** Binds the socket to `port` of the local address `host`, to `listen` on. Throws when it cannot. */
 	public function bind(host:Host, port:Int):Void {
 		#if !wasm
-		if (!socketBind(handle, host.ip, port))
+		if (!NetNatives.bindSocket(live(), new SocketAddress(host.address, port).encode(), true))
 			throw 'Cannot bind socket on ${host.toString()}:$port';
 		#end
 	}
@@ -220,10 +164,12 @@ class Socket {
 		#if wasm
 		throw "Sockets are not available on Wasm";
 		#else
-		var accepted = socketAccept(handle);
+		var accepted = NetNatives.accept(live());
 		if (accepted == null)
 			throw "accept() failure";
-		return new Socket(accepted);
+		var socket = new Socket();
+		socket.handle = accepted;
+		return socket;
 		#end
 	}
 
@@ -232,7 +178,7 @@ class Socket {
 		#if wasm
 		throw "Sockets are not available on Wasm";
 		#else
-		return {host: Host.ofIp(socketPeerIp(handle)), port: socketPeerPort(handle)};
+		return addressOf(true);
 		#end
 	}
 
@@ -241,14 +187,15 @@ class Socket {
 		#if wasm
 		throw "Sockets are not available on Wasm";
 		#else
-		return {host: Host.ofIp(socketHostIp(handle)), port: socketHostPort(handle)};
+		return addressOf(false);
 		#end
 	}
 
 	/** Makes reads and writes fail after waiting `timeout` seconds. Throws when it cannot. */
 	public function setTimeout(timeout:Float):Void {
 		#if !wasm
-		if (!socketSetTimeout(handle, timeout))
+		var milliseconds = NetNatives.milliseconds(timeout);
+		if (!NetNatives.setTimeout(live(), true, milliseconds) || !NetNatives.setTimeout(live(), false, milliseconds))
 			throw "setTimeout() failure";
 		#end
 	}
@@ -259,7 +206,7 @@ class Socket {
 	 */
 	public function setBlocking(blocking:Bool):Void {
 		#if !wasm
-		if (!socketSetBlocking(handle, blocking))
+		if (!NetNatives.setBlocking(live(), blocking))
 			throw "setBlocking() failure";
 		#end
 	}
@@ -278,22 +225,43 @@ class Socket {
 		throw "Sockets are not available on Wasm";
 		#else
 		var readHandles = handlesOf(read), writeHandles = handlesOf(write), otherHandles = handlesOf(others);
-		if (!socketSelect(readHandles, writeHandles, otherHandles, timeout == null ? -1.0 : timeout))
+		if (!NetNatives.poll(readHandles, writeHandles, otherHandles,
+			timeout == null ? -1 : NetNatives.milliseconds(timeout)))
 			throw "select() failure";
 		return {read: ready(read, readHandles), write: ready(write, writeHandles), others: ready(others, otherHandles)};
 		#end
 	}
 
 	#if !wasm
+	/** The socket's handle, opened as an IPv4 TCP socket the first time it is needed. */
+	internal function live():SocketHandle {
+		var held = handle;
+		if (held == null) {
+			held = NetNatives.open(4, true);
+			if (held == null)
+				throw "Socket creation failed";
+			handle = held;
+		}
+		return held;
+	}
+
+	function addressOf(peer:Bool):{host:Host, port:Int} {
+		var out = Bytes.alloc(NetNatives.ADDRESS);
+		if (!NetNatives.address(live(), peer, out))
+			throw peer ? "peer() failure" : "host() failure";
+		var address = SocketAddress.decode(out);
+		return {host: Host.ofAddress(address.ip), port: address.port};
+	}
+
 	static function handlesOf(sockets:Null<Array<Socket>>):Array<Null<SocketHandle>> {
 		var handles:Array<Null<SocketHandle>> = [];
 		if (sockets != null)
 			for (socket in sockets)
-				handles.push(socket.handle);
+				handles.push(socket.live());
 		return handles;
 	}
 
-	/** The sockets whose handles select kept, in the order it left them (ready ones first, then a null). */
+	/** The sockets whose handles the poll kept, in the order it left them (ready ones first, then a null). */
 	static function ready(sockets:Null<Array<Socket>>, handles:Array<Null<SocketHandle>>):Array<Socket> {
 		var result:Array<Socket> = [];
 		if (sockets == null)
@@ -314,7 +282,7 @@ class Socket {
 	/** Whether small writes are sent at once, without waiting to join them (TCP_NODELAY). Throws when it cannot. */
 	public function setFastSend(fast:Bool):Void {
 		#if !wasm
-		if (!socketSetFastSend(handle, fast))
+		if (!NetNatives.setNoDelay(live(), fast))
 			throw "setFastSend() failure";
 		#end
 	}

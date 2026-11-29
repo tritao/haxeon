@@ -55,6 +55,10 @@ class IpAddress {
 	public function toString():String
 		return NetNatives.formatAddress(encode(0));
 
+	/** The address's byte `index`, in network order. */
+	internal function byteAt(index:Int):Int
+		return raw.get(index);
+
 	/** The address with `port`, as it crosses to the runtime. */
 	internal function encode(port:Int):Bytes {
 		var out = Bytes.alloc(NetNatives.ADDRESS);

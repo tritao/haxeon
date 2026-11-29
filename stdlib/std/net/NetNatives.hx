@@ -60,6 +60,36 @@ internal extern function address(socket:SocketHandle, peer:Bool, out:Bytes):Bool
 @:hlNative("haxeon_runtime", "__net_close")
 internal extern function close(socket:SocketHandle):Bool;
 
+// A socket opened before it is bound or connected, as Haxe's sys.net.Socket has it, and what that API adds.
+@:hlNative("haxeon_runtime", "__net_open")
+internal extern function open(family:Int, stream:Bool):Null<SocketHandle>;
+
+@:hlNative("haxeon_runtime", "__net_connect_socket")
+internal extern function connectSocket(socket:SocketHandle, address:Bytes, milliseconds:Int):Bool;
+
+@:hlNative("haxeon_runtime", "__net_bind_socket")
+internal extern function bindSocket(socket:SocketHandle, address:Bytes, stream:Bool):Bool;
+
+@:hlNative("haxeon_runtime", "__net_listen")
+internal extern function listen(socket:SocketHandle, backlog:Int):Bool;
+
+@:hlNative("haxeon_runtime", "__net_set_blocking")
+internal extern function setBlocking(socket:SocketHandle, blocking:Bool):Bool;
+
+@:hlNative("haxeon_runtime", "__net_set_no_delay")
+internal extern function setNoDelay(socket:SocketHandle, on:Bool):Bool;
+
+/** Keeps in each array the sockets that are ready, ready ones first and then a null; false when the wait failed. */
+@:hlNative("haxeon_runtime", "__net_poll")
+internal extern function poll(read:Array<Null<SocketHandle>>, write:Array<Null<SocketHandle>>,
+		others:Array<Null<SocketHandle>>, milliseconds:Int):Bool;
+
+@:hlNative("haxeon_runtime", "__net_reverse")
+internal extern function reverse(address:Bytes):Null<String>;
+
+@:hlNative("haxeon_runtime", "__net_host_name")
+internal extern function hostName():Null<String>;
+
 @:hlNative("haxeon_runtime", "__net_error")
 internal extern function nativeError():Int;
 

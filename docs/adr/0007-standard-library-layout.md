@@ -228,8 +228,8 @@ Decided 2026-11-29, on the model `std.fs`, `std.process` and `std.io` set.
 - **Synchronous first,** as `std.fs`: blocking calls with timeouts. `Future` forms come with the async I/O work, for code
   on a UI thread.
 - **Where it runs.** On HashLink and the C backend, over a runtime module of its own (`native/runtime/net.c`:
-  `getaddrinfo`, IPv6, `connect` with a timeout through `poll`); the IPv4-only socket natives `sys.net` uses today move
-  under it. On Wasm `std.net` is not available, as `std.process` is not, until a host offers sockets.
+  `getaddrinfo`, IPv6, `connect` with a timeout through `poll`), which replaced the IPv4-only socket natives. On Wasm
+  `std.net` is not available, as `std.process` is not, until a host offers sockets.
 - **Haxe's `sys.net.Socket` and `Host`** become adapters over `std.net` in the compatibility package (section 9), with
   Haxe's behaviour.
 

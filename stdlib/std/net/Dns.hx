@@ -22,4 +22,16 @@ class Dns {
 			return Err(NotFound);
 		return Ok([for (index in 0...count) IpAddress.decode(found, index * NetNatives.ADDRESS)]);
 	}
+
+	/** The name `ip` resolves back to, as the system looks it up. `NotFound` when it has none. */
+	public static function reverse(ip:IpAddress):Result<String, NetError> {
+		var name = NetNatives.reverse(ip.encode(0));
+		return name == null ? Err(NetNatives.lastError()) : Ok(name);
+	}
+
+	/** The name of the machine running the program. */
+	public static function hostName():Result<String, NetError> {
+		var name = NetNatives.hostName();
+		return name == null ? Err(NetNatives.lastError()) : Ok(name);
+	}
 }

@@ -34,7 +34,7 @@ Opening fails with a `NetError`, where the cases matter: `NotFound` (a name with
   addresses. `isV6`, `isLoopback` and `equals` answer for an address.
 - `new SocketAddress(ip, port)` is an address and a port, written `127.0.0.1:80` or `[::1]:80`.
 - `Dns.resolve(name)` answers every address a name has, in the order the system prefers; an address written as text is
-  itself.
+  itself. `Dns.reverse(ip)` answers the name an address resolves back to, and `Dns.hostName()` the machine's own.
 
 ## TCP
 
@@ -56,5 +56,5 @@ Opening fails with a `NetError`, where the cases matter: `NotFound` (a name with
 
 Every socket closes with `close()`, a `scoped` binding or the collector; using a closed one throws.
 
-Haxe's `sys.net.Socket` and `sys.net.Host` are still Haxe's own, over the runtime's IPv4 sockets, until they become
-adapters over `std.net` in the compatibility package.
+Haxe's `sys.net.Socket` and `sys.net.Host` are adapters over `std.net`, with Haxe's behaviour: an IPv4 TCP socket, and
+the first IPv4 address of a name (stdlib/UPSTREAM.md).

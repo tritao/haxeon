@@ -89,6 +89,26 @@ function sockets():Int {
 		return 13;
 	if (accepted.peer().host.toString() != "127.0.0.1" || client.peer().port != port)
 		return 14;
+	// Nothing to read: a socket that is not blocking says Blocked at once, and so does a read past its timeout.
+	accepted.setBlocking(false);
+	if (!blocked(() -> accepted.input.readByte()))
+		return 17;
+	accepted.setBlocking(true);
+	accepted.setTimeout(0.05);
+	if (!blocked(() -> accepted.input.readByte()))
+		return 18;
+	client.setFastSend(true);
+	client.setFastSend(false);
+	// The client's half shutdown is the end of what the accepted side reads; the other half still works.
+	client.shutdown(false, true);
+	accepted.setTimeout(5);
+	try {
+		accepted.input.readByte();
+		return 19;
+	} catch (_:Eof) {}
+	accepted.output.writeString("!");
+	if (client.input.readByte() != "!".code)
+		return 20;
 	accepted.close();
 	try {
 		client.input.readByte();
@@ -96,7 +116,19 @@ function sockets():Int {
 	} catch (_:Eof) {}
 	client.close();
 	server.close();
+	// Hosts: the IPv4 address in network byte order, as Haxe has it, and the machine's own name.
+	if (loopback.ip != 0x0100007F || new Host("localhost").toString() != "127.0.0.1" || Host.localhost().length == 0)
+		return 21;
 	return 0;
+}
+
+function blocked(read:() -> Void):Bool {
+	try {
+		read();
+		return false;
+	} catch (error:haxe.io.Error) {
+		return error.match(Blocked);
+	}
 }
 
 function main():Int {
