@@ -786,6 +786,10 @@ class CanonicalComparison {
 					case NullSafetyOff: true;
 					default: false;
 				};
+			case NullableOnly: switch right {
+					case NullableOnly: true;
+					default: false;
+				};
 		};
 
 	function nativeLayoutQueryKind(left:NativeLayoutQueryKind, right:NativeLayoutQueryKind):Bool

@@ -103,6 +103,7 @@ class TypingContext {
 				privateAccessDepth += delta;
 			case NullSafetyOff:
 				nullSafetyOffDepth += delta;
+			case NullableOnly:
 		}
 
 	/** The scope of the expression being typed, whose flow facts the null-safety checker reads. */

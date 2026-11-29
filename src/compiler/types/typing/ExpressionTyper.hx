@@ -20,6 +20,7 @@ import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationValue.*;
 import compiler.syntax.AssignmentTarget;
 import compiler.syntax.Ast.AstMetadata;
 import compiler.syntax.Ast.AstProgram;
+import compiler.syntax.Ast.ScopeMetadata;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstAbstract;
@@ -92,6 +93,9 @@ class ExpressionTyper {
 		if (expectedType != null && session.monomorphs.active())
 			expectedType = compiler.types.Monomorphs.expectation(expectedType);
 		var result = switch expression {
+			case AnnotatedExpression(NullableOnly, Conditional(Equal(value, NullLiteral(_), _), _, otherwise, _), _)
+				if (!StructurePatterns.keepsNullBranch(bodyTyper.typeExpression(value, scope).type)):
+				bodyTyper.typeExpression(otherwise, scope, expectedType, inferDynamicLambdaResult);
 			case AnnotatedExpression(metadata, inner, _):
 				session.currentContext.scopeMetadata(metadata, 1);
 				var value:TypedExpression;

@@ -9,6 +9,7 @@ import compiler.syntax.Ast.AstObjectField;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstSwitchCase;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
+import compiler.syntax.Ast.ScopeMetadata;
 import compiler.syntax.Ast.TemporaryLocal;
 
 /**
@@ -102,6 +103,17 @@ class ExtractorPatterns {
 			default: pattern;
 		};
 
+	/**
+	 * Whether a run that `closing` closes ends on a structure the part itself matches (`case Some({name: n}):`): a structure
+	 * matches anything but null, so a part that may be null goes on to the cases after the run, which the closed run leaves to
+	 * the outer switch (`NullableOnly`, kept for a part whose type can be null).
+	 */
+	static function closesOnStructure(step:ExtractorStep, closing:AstExpression):Bool
+		return step.outer != null && isIdentity(step.expression) && switch closing {
+			case ObjectLiteral(_, _), Capture(_, ObjectLiteral(_, _), _): true;
+			default: false;
+		};
+
 	/** `_ => pattern`: an extractor that reads the matched value itself. */
 	static function isIdentity(expression:AstExpression):Bool
 		return expression.match(Variable("_", _));
@@ -119,7 +131,8 @@ class ExtractorPatterns {
 			defaultBranch:Array<AstStatement>, hasDefault:Bool, span:SourceSpan):Array<AstStatement> {
 		var step = plan(subject, compiler.syntax.SwitchCases.patterns(cases), span),
 			inner:Array<AstSwitchCase> = [],
-			open = true;
+			open = true,
+			nullable = false;
 		for (index in step.first...step.end) {
 			var switchCase = cases[index], parts = step.inner[index - step.first];
 			inner.push({
@@ -132,6 +145,7 @@ class ExtractorPatterns {
 			});
 			if (switchCase.guard == null && isIrrefutable(parts.pattern)) {
 				open = false;
+				nullable = closesOnStructure(step, parts.pattern);
 				break;
 			}
 		}
@@ -147,6 +161,9 @@ class ExtractorPatterns {
 			open && hasAfter, step.span),
 			before = cases.slice(0, step.first),
 			statements = step.declarations.copy();
+		if (nullable)
+			matched = AnnotatedStatement(NullableOnly,
+				If(Equal(step.extracted, NullLiteral(span), span), after, [matched], span), span);
 		if (step.outer == null)
 			statements.push(step.first == 0 ? matched : Switch(step.subject, before, [matched], true, span));
 		else {
@@ -168,7 +185,8 @@ class ExtractorPatterns {
 			fallback:Null<AstExpression>, span:SourceSpan):AstExpression {
 		var step = plan(subject, compiler.syntax.SwitchCases.expressionPatterns(cases), span),
 			inner:Array<AstSwitchExpressionCase> = [],
-			open = true;
+			open = true,
+			nullable = false;
 		for (index in step.first...step.end) {
 			var switchCase = cases[index], parts = step.inner[index - step.first];
 			inner.push({
@@ -181,6 +199,7 @@ class ExtractorPatterns {
 			});
 			if (switchCase.guard == null && isIrrefutable(parts.pattern)) {
 				open = false;
+				nullable = closesOnStructure(step, parts.pattern);
 				break;
 			}
 		}
@@ -193,6 +212,14 @@ class ExtractorPatterns {
 			step.span),
 			before = cases.slice(0, step.first),
 			result:AstExpression;
+		if (nullable) {
+			// What a null no case after the run matches does: the default, else what a root switch does with it.
+			var otherwise = fallback ?? ThrowExpression(StructurePatterns.nullAccess(span), span);
+			matched = AnnotatedExpression(NullableOnly, Conditional(Equal(step.extracted, NullLiteral(span), span),
+				rest.length > 0 ? SwitchExpression(step.subject, rest, otherwise,
+				patternSpan(compiler.syntax.SwitchCases.only(rest[0].patterns))) : otherwise,
+				matched, span), span);
+		}
 		if (step.outer == null)
 			result = step.first == 0 ? matched : SwitchExpression(step.subject, before, matched, span);
 		else {

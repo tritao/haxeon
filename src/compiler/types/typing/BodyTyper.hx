@@ -949,6 +949,10 @@ class BodyTyper implements BodyTyping {
 				continue;
 			}
 			switch statement {
+				case AnnotatedStatement(NullableOnly, If(Equal(value, NullLiteral(_), _), _, otherwise, _), _)
+					if (!StructurePatterns.keepsNullBranch(typeExpression(value, scope).type)):
+					for (typed in typeStatements(otherwise, scope, result))
+						output.push(typed);
 				case AnnotatedStatement(metadata, inner, _):
 					session.currentContext.scopeMetadata(metadata, 1);
 					try {

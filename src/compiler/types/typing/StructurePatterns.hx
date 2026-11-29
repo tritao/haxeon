@@ -8,6 +8,7 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstSwitchCase;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
+import compiler.syntax.Ast.ScopeMetadata;
 import compiler.syntax.Ast.TemporaryLocal;
 
 /** A switch whose structure patterns were rewritten: `subject` is the tuple of the fields they read, `values` the cases' patterns. */
@@ -33,10 +34,10 @@ typedef StructureRewrite<T> = {
  * tuple switch then gives each field pattern its own type and the exhaustiveness rules of a tuple (`TupleSwitch`): a field of an
  * enum type is covered constructor by constructor, an Int field only by `_`.
  *
- * A structure pattern never matches null, which has no fields to read. When a case can match null (`case null:`, `_` or a
- * name) or the switch has a default, the switch first tests the subject for null and runs the first case that matches null,
- * else the default, and otherwise matches the fields of the cases that are not `null`. A nullable value nested in a
- * constructor or a tuple reaches this switch as its whole subject (`ExtractorPatterns`), so it is matched the same way.
+ * A structure pattern never matches null, which has no fields to read. The switch first tests the subject for null and runs
+ * the first case that matches null (`case null:`, `_` or a name), else the default, else fails with "Null access", and
+ * otherwise matches the fields of the cases that are not `null`. Without a `case null` the test is kept only for a subject
+ * whose type can be null (`keepsNullBranch`).
  */
 class StructurePatterns {
 	/** Whether a case of the switch is a structure pattern: an object literal, whole or captured. */
@@ -84,16 +85,14 @@ class StructurePatterns {
 				if (covered)
 					break;
 			}
-		if (nullCases.length == 0 && !hasDefault)
-			statements.push(fieldSwitch);
-		else {
-			// A null no case matches reaches the default, or else reads the fields it has not, as Haxe's matcher does.
-			var nullBranch = nullCases.length == 0 ? defaultBranch : [
-				Switch(held.value, nullCases, covered ? [] : hasDefault ? defaultBranch : [fieldSwitch], !covered,
+		// A null no case matches reaches the default, or else fails as reading the fields it has not does in Haxe.
+		var otherwise = hasDefault ? defaultBranch : [Throw(nullAccess(span), span)],
+			nullBranch = nullCases.length == 0 ? otherwise : [
+				Switch(held.value, nullCases, covered ? [] : otherwise, !covered,
 					nullSpan(compiler.syntax.SwitchCases.patterns(cases)))
-			];
-			statements.push(If(Equal(held.value, NullLiteral(span), span), nullBranch, [fieldSwitch], span));
-		}
+			],
+			test = If(Equal(held.value, NullLiteral(span), span), nullBranch, [fieldSwitch], span);
+		statements.push(fieldCases.length == cases.length ? AnnotatedStatement(NullableOnly, test, span) : test);
 		return {rewritten: statements, columns: tuple.columns};
 	}
 
@@ -111,8 +110,7 @@ class StructurePatterns {
 				guard: fieldCases[index].guard,
 				result: fieldCases[index].result,
 				span: fieldCases[index].span
-			}], fallback, span),
-			result = fieldSwitch;
+			}], fallback, span);
 		var nullCases:Array<AstSwitchExpressionCase> = [], covered = false;
 		for (switchCase in cases)
 			if (matchesNull(compiler.syntax.SwitchCases.only(switchCase.patterns))) {
@@ -127,18 +125,31 @@ class StructurePatterns {
 				if (covered)
 					break;
 			}
-		if (nullCases.length > 0 || fallback != null) {
-			// A null no case matches reaches the default, or else reads the fields it has not, as Haxe's matcher does.
-			var nullResult = nullCases.length == 0 ? fallback : SwitchExpression(held.value, nullCases,
-				covered ? null : fallback == null ? fieldSwitch : fallback,
-				nullSpan(compiler.syntax.SwitchCases.expressionPatterns(cases)));
-			result = Conditional(Equal(held.value, NullLiteral(span), span), nullResult, fieldSwitch, span);
-		}
+		// A null no case matches reaches the default, or else fails as reading the fields it has not does in Haxe.
+		var otherwise = fallback ?? ThrowExpression(nullAccess(span), span),
+			nullResult = nullCases.length == 0 ? otherwise : SwitchExpression(held.value, nullCases,
+				covered ? null : otherwise, nullSpan(compiler.syntax.SwitchCases.expressionPatterns(cases))),
+			test = Conditional(Equal(held.value, NullLiteral(span), span), nullResult, fieldSwitch, span);
+		var result = fieldCases.length == cases.length ? AnnotatedExpression(NullableOnly, test, span) : test;
 		return {
 			rewritten: held.temporary == null ? result : BlockExpression([held.temporary], result, span),
 			columns: tuple.columns
 		};
 	}
+
+	/**
+	 * Whether a value of `type` can be null, so that the null test of a switch nobody wrote `case null` in keeps its null
+	 * branch (`NullableOnly`): for any other type the switch is its field switch alone.
+	 */
+	public static function keepsNullBranch(type:compiler.types.Type.CompilerType):Bool
+		return switch type {
+			case TNullable(_), TDynamic: true;
+			default: false;
+		};
+
+	/** What a null that no case matches throws, as a root switch over a nullable enum does (`SwitchNullCoverage.nullAccess`). */
+	public static function nullAccess(span:SourceSpan):AstExpression
+		return StringLiteral("Null access", span);
 
 	/** `case null:`, or a capture of it. */
 	static function isNullPattern(value:AstExpression):Bool

@@ -97,12 +97,16 @@ The current subset includes:
   fields it names, each against its own pattern (a constant, an enum pattern, a capture, `_`, or a nested structure,
   `{at: {x: 1}}`), and `p = {x: 0}` or `{at: inner = {y: 1}}` captures the value or a field. Their coverage is a tuple
   switch's over the fields the cases name (above): an enum field is covered constructor by constructor, an Int field only
-  by `_` (or, in a statement, not at all). A case of such a switch is a structure pattern, a capture, `_` or `null`:
-  `case null:` matches a null subject before any field is read (the first case that matches null runs: `null`, `_` or a
-  name). `E1021` names a missing case as a structure of the fields the cases read (`{shape: Square}`). A structure
-  pattern below a constructor or in an array (`case Some({name: n}):`, `case [{x: 0}, _]:`) matches that part as the whole
-  subject of a switch of its own, as an extractor of it would (`_ => {name: n}`, below); so does an array pattern in an
-  array.
+  by `_` (or, in a statement, not at all). A case of such a switch is a structure pattern, a capture, `_` or `null`. A
+  structure pattern never matches null: a null subject reaches the first case that matches null (`null`, `_` or a name),
+  else the default, before any field is read. `E1021` names a missing case as a structure of the fields the cases read
+  (`{shape: Square}`). A structure pattern below a constructor or in an array (`case Some({name: n}):`,
+  `case [{x: 0}, _]:`) matches that part as the whole subject of a switch of its own, as an extractor of it would
+  (`_ => {name: n}`, below); so does an array pattern in an array. A null part matches no structure there either, and goes
+  on to the later cases (`case Labeled(null, size):`). Coverage does not ask for a null part: one no case matches
+  reaches the default, or else fails with "Null access", as a null subject does at the root. Haxe 4.3.7 instead reports a
+  nullable constructor argument a structure leaves (`Unmatched patterns: Some(null)`), but not a tuple element, so Haxeon
+  takes the root's rule for both.
 - A switch over any other value (a class instance, a structure, a function) whose cases are only `_`, names, captures of
   them, or `null`, as Haxe allows (`switch point { case null: ...; case p: ... }`).
 - Extractor patterns, `case expression => pattern:`, as Haxe matches them: `expression`, in which `_` is the value
