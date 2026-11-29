@@ -128,12 +128,8 @@ class LayoutSolver {
 			} else place(index++);
 		}
 		for (first in placedLater) for (each in first...first + boxes[first].size) place(each);
-		for (index in 0...count) {
-			var box = boxes[index];
-			box.laidOut = true;
-			box.lastWidth = box.width;
-			box.lastHeight = box.height;
-		}
+		for (index in 0...count)
+			boxes[index].laidOut = true;
 		solveSeconds = Sys.time() - started - textSeconds;
 	}
 
@@ -236,7 +232,7 @@ class LayoutSolver {
 				child += childBox.size;
 			}
 			var flags = (box.visible ? 1 : 0) | (box.ownBaseline ? 2 : 0);
-			var baseline = box.ownBaseline ? box.y + box.baseline : 0.0;
+			var baseline = box.ownBaseline ? single(box.y + box.baseline) : 0.0;
 			var text = box.text;
 			var shown = text == null ? null : text.shown;
 			var previous = previousItems.get(box.node.id);
@@ -643,7 +639,9 @@ class LayoutSolver {
 		var inner = Math.max(0.0, box.width - style.padding.left - style.padding.right);
 		var size = box.text;
 		if (size == null) return;
-		box.textWidth = style.direction == LayoutDirection.TopToBottom ? inner : Math.min(size.unwrappedWidth, inner);
+		// At the precision the scene record gives NativeKit, which shapes the text at it.
+		box.textWidth = single(style.direction == LayoutDirection.TopToBottom ? inner : Math.min(size.unwrappedWidth,
+			inner));
 		if (size.laidOutAt != box.textWidth) {
 			var started = Sys.time();
 			var before = size.shown;
@@ -1247,6 +1245,7 @@ class LayoutSolver {
 			box.x += parent.x;
 			box.y += parent.y;
 		}
+		settleOutputs(box);
 		box.scrollX = box.scrollY = 0.0;
 		var scroll = box.node.scroll;
 		if (scroll != null && box.parent >= 0) {
@@ -1263,13 +1262,33 @@ class LayoutSolver {
 			}
 			locatingIn = index;
 			scroll.settle(parent.width, parent.height, right, bottom, locator);
-			box.scrollX = scroll.scrollX();
-			box.scrollY = scroll.scrollY();
+			box.scrollX = single(scroll.scrollX());
+			box.scrollY = single(scroll.scrollY());
 		}
 		box.composeWorld(box.parent < 0 ? null : boxes[box.parent]);
 		var anchor = box.node.anchor;
 		if (anchor != null) placeAnchored(index, anchor);
 	}
+
+	/**
+	 * Fixes a placed box's outputs: the size it was given, which the next solve compares (`lastWidth`, `lastHeight`), and
+	 * its position, size and text placement as 32-bit floats, the precision NativeKit's scene records and painting have,
+	 * so hit testing and painting agree on every edge.
+	 */
+	static function settleOutputs(box:LayoutBox):Void {
+		box.lastWidth = box.width;
+		box.lastHeight = box.height;
+		box.x = single(box.x);
+		box.y = single(box.y);
+		box.width = single(box.width);
+		box.height = single(box.height);
+		box.textX = single(box.textX);
+		box.textY = single(box.textY);
+		box.baseline = single(box.baseline);
+	}
+
+	static inline function single(value:Float):Float
+		return haxe.io.FPHelper.i32ToFloat(haxe.io.FPHelper.floatToI32(value));
 
 	final placement:LayoutPlacement = new LayoutPlacement();
 	/** The scroll content being settled, whose descendants `locator` finds; their positions are still relative there. */
@@ -1324,6 +1343,7 @@ class LayoutSolver {
 		if (sizedWidth != w || sizedHeight != h) {
 			layOut(index, Math.max(0.0, box.width + sizedWidth - w), Math.max(0.0, box.height + sizedHeight - h),
 				false);
+			settleOutputs(box);
 			box.composeWorld(box.parent < 0 ? null : boxes[box.parent]);
 			worldBounds(index, current);
 			w = current.width;
@@ -1368,8 +1388,8 @@ class LayoutSolver {
 		}
 		if (dx == 0.0 && dy == 0.0) return;
 		// Its descendants are placed after it, from its new position.
-		box.x += dx;
-		box.y += dy;
+		box.x = single(box.x + dx);
+		box.y = single(box.y + dy);
 		box.composeWorld(box.parent < 0 ? null : boxes[box.parent]);
 	}
 
