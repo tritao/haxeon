@@ -82,6 +82,10 @@ class StdlibNames {
 
 	public static inline final BYTES_ALLOC = "std.bytes.Bytes.alloc";
 	public static inline final BYTES_SUB = "std.bytes.BytesBounds.sub";
+	public static inline final BYTES_GET = "std.bytes.BytesBounds.get";
+	public static inline final BYTES_GET_INT32 = "std.bytes.BytesBounds.getInt32";
+	public static inline final BYTES_GET_FLOAT = "std.bytes.BytesBounds.getFloat";
+	public static inline final BYTES_GET_DOUBLE = "std.bytes.BytesBounds.getDouble";
 	public static inline final BYTES_GET_STRING = "std.bytes.BytesBounds.getString";
 
 	/** The function that throws for a position or range outside the bytes. */
@@ -320,6 +324,10 @@ class StdlibNames {
 		BYTES,
 		BYTES_ALLOC,
 		BYTES_SUB,
+		BYTES_GET,
+		BYTES_GET_INT32,
+		BYTES_GET_FLOAT,
+		BYTES_GET_DOUBLE,
 		BYTES_GET_STRING,
 		BYTES_OUTSIDE_BOUNDS,
 		BYTES_FILL,

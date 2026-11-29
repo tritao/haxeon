@@ -8,11 +8,52 @@ internal extern function copyRange(bytes:Bytes, pos:Int, len:Int):Bytes;
 @:hlNative("haxeon_runtime", "__bytes_get_string")
 internal extern function decodeRange(bytes:Bytes, pos:Int, len:Int):String;
 
-/**
- * The Bytes methods that check a range, written in Haxe once for every target: `sub`, `getString`, and the throw of the
- * writers the runtime checks. The compiler maps each method to its function here (`PlatformAbi`) and loads this module with
- * `std.bytes.Bytes`, as almost every use of Bytes calls one.
- */
+// The runtime's reads, which every backend inlines; outside the bytes they answer 0, which the checked reads below never let
+// them see.
+@:hlNative("haxeon_runtime", "__bytes_get")
+internal extern function byteAt(bytes:Bytes, pos:Int):Int;
+
+@:hlNative("haxeon_runtime", "__bytes_get_i32")
+internal extern function int32At(bytes:Bytes, pos:Int):Int;
+
+@:hlNative("haxeon_runtime", "__bytes_get_float")
+internal extern function floatAt(bytes:Bytes, pos:Int):Float;
+
+@:hlNative("haxeon_runtime", "__bytes_get_double")
+internal extern function doubleAt(bytes:Bytes, pos:Int):Float;
+
+// The Bytes methods that check a range, written in Haxe once for every target: the reads (`get`, `getInt32`, `getFloat`,
+// `getDouble`), `sub`, `getString`, and the throw of the writers the runtime checks. The compiler maps each method to its
+// function here (`PlatformAbi`) and loads this module with `std.bytes.Bytes`, as almost every use of Bytes calls one.
+
+/** The byte at `pos`; outside the bytes, throws. */
+inline function get(bytes:Bytes, pos:Int):Int {
+	if (pos < 0 || pos >= bytes.length)
+		outsideBounds();
+	return byteAt(bytes, pos);
+}
+
+/** The 32-bit integer at `pos`, little-endian; outside the bytes, throws. */
+inline function getInt32(bytes:Bytes, pos:Int):Int {
+	if (pos < 0 || pos > bytes.length - 4)
+		outsideBounds();
+	return int32At(bytes, pos);
+}
+
+/** The 32-bit float at `pos`, little-endian; outside the bytes, throws. */
+inline function getFloat(bytes:Bytes, pos:Int):Float {
+	if (pos < 0 || pos > bytes.length - 4)
+		outsideBounds();
+	return floatAt(bytes, pos);
+}
+
+/** The 64-bit float at `pos`, little-endian; outside the bytes, throws. */
+inline function getDouble(bytes:Bytes, pos:Int):Float {
+	if (pos < 0 || pos > bytes.length - 8)
+		outsideBounds();
+	return doubleAt(bytes, pos);
+}
+/** A copy of the `len` bytes at `pos`; outside the bytes, throws. */
 function sub(bytes:Bytes, pos:Int, len:Int):Bytes {
 	// `len > length - pos` rather than `pos + len > length`, which overflows for a large len.
 	if (pos < 0 || len < 0 || len > bytes.length - pos)
@@ -65,7 +106,7 @@ internal function codeUnit(bytes:Bytes, pos:Int, len:Int, index:Int):Int
 
 /**
  * What a method throws for a position or range outside the bytes, a misuse: the writers the runtime checks (`set`,
- * `setInt32`, `setFloat`, `setDouble`, `blit`) and the methods here.
+ * `setInt32`, `setFloat`, `setDouble`, `blit`), the reads and the other methods here.
  */
 function outsideBounds():Void
 	throw new Exception("std.bytes.Bytes: the position or range is outside the bytes");

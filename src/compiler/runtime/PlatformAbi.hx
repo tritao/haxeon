@@ -100,10 +100,11 @@ class PlatformAbi {
 	/** The methods of `std.bytes.Bytes` the platform implements, by name. */
 	static final bytesMethods:Map<String, PlatformMethod> = [
 		"getData" => platformMethod([], THlBytes, "__bytes_get_data"),
-		"get" => platformMethod([TInt], TInt, "__bytes_get"),
-		"getInt32" => platformMethod([TInt], TInt, "__bytes_get_i32"),
-		"getFloat" => platformMethod([TInt], TFloat, "__bytes_get_float"),
-		"getDouble" => platformMethod([TInt], TFloat, "__bytes_get_double"),
+		// Haxe source in the stdlib (std/bytes/BytesBounds.hx): the check, then the runtime's read.
+		"get" => platformMethod([TInt], TInt, StdlibNames.BYTES_GET),
+		"getInt32" => platformMethod([TInt], TInt, StdlibNames.BYTES_GET_INT32),
+		"getFloat" => platformMethod([TInt], TFloat, StdlibNames.BYTES_GET_FLOAT),
+		"getDouble" => platformMethod([TInt], TFloat, StdlibNames.BYTES_GET_DOUBLE),
 		"set" => platformMethod([TInt, TInt], TVoid, "__bytes_try_set"),
 		"setInt32" => platformMethod([TInt, TInt], TVoid, "__bytes_try_set_i32"),
 		"setFloat" => platformMethod([TInt, TFloat], TVoid, "__bytes_try_set_float"),

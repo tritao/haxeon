@@ -1,5 +1,5 @@
-// Bytes outside its range, on every target: getters read 0, and writers, `sub` and `getString` throw, catchable, without
-// changing the bytes.
+// Bytes outside its range, on every target: readers, writers, `sub` and `getString` throw, catchable, without changing the
+// bytes.
 import haxe.io.Bytes;
 
 function rejects(action:() -> Void):Bool {
@@ -15,11 +15,15 @@ function main():Int {
 	var bytes = Bytes.alloc(8);
 	for (index in 0...8)
 		bytes.set(index, index + 1);
-	if (bytes.get(-1) != 0 || bytes.get(8) != 0 || bytes.get(0x7FFFFFFF) != 0 || bytes.get(7) != 8)
+	if (!rejects(() -> _ = bytes.get(-1)) || !rejects(() -> _ = bytes.get(8))
+		|| !rejects(() -> _ = bytes.get(0x7FFFFFFF))
+		|| bytes.get(7) != 8)
 		return 1;
-	if (bytes.getInt32(5) != 0 || bytes.getInt32(-1) != 0 || bytes.getInt32(4) != 0x08070605)
+	if (!rejects(() -> _ = bytes.getInt32(5)) || !rejects(() -> _ = bytes.getInt32(-1))
+		|| bytes.getInt32(4) != 0x08070605)
 		return 2;
-	if (bytes.getFloat(5) != 0 || bytes.getDouble(1) != 0 || bytes.getDouble(-8) != 0)
+	if (!rejects(() -> _ = bytes.getFloat(5)) || !rejects(() -> _ = bytes.getDouble(1))
+		|| !rejects(() -> _ = bytes.getDouble(-8)))
 		return 3;
 	if (!rejects(() -> bytes.set(-1, 0)) || !rejects(() -> bytes.set(8, 0)) || !rejects(() -> bytes.setInt32(5, 0))
 		|| !rejects(() -> bytes.setFloat(5, 0)) || !rejects(() -> bytes.setDouble(1, 0)))

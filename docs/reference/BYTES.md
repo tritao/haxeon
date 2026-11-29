@@ -31,7 +31,7 @@ setters. `blit` copies a range from other bytes, `fill` sets a range to one valu
 orders two by their bytes, `getString(pos, length, encoding)` decodes a range, and `toHex` spells the bytes in lowercase
 hexadecimal.
 
-A write, `sub` or `getString` outside the bytes is a misuse, and throws. A read of a number outside them answers 0.
+A read, a write, `sub` or `getString` outside the bytes is a misuse, and throws.
 
 ## Buffers
 

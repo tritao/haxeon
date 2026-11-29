@@ -44,7 +44,7 @@ internal function digit(text:String, at:Int):Int {
 /**
  * A fixed-length sequence of bytes, read and written in place: `get`/`set` a byte, `getInt32`, `getUInt16`, `getInt64`,
  * `getFloat`, `getDouble` and their setters (little-endian), `blit`, `fill`, `sub`, `compare`, `getString` and `toHex`.
- * A write, `sub` or `getString` outside the bytes is a misuse, and throws; a read of a number there answers 0.
+ * A read or a write outside the bytes is a misuse, and throws, as `sub` and `getString` do.
  * `alloc`, `ofString` and `ofHex` make one.
  */
 extern class Bytes {
