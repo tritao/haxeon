@@ -45,10 +45,7 @@ class Main {
 		Sys.println(tuple);
 		var person = {name: "bob", age: 3};
 		Sys.println(switch person {
-			case {
-				name:_.length => 3, age:age
-			}
-			: "three letters, " + age;
+			case {name: _.length => 3, age: age}: "three letters, " + age;
 			case _: "other";
 		});
 		Sys.println(switch [Some("ab")] {

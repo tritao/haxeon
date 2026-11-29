@@ -273,10 +273,11 @@ class SyntaxAnnotator {
 		// So is a brace after a name that starts with `name:`: an enum case's constant values (`Pair {components: 2};`).
 		if (previous == TokenKind.Identifier && startsObjectLiteral(tokens, syntaxIndexes, position))
 			return false;
+		// A brace after `case` or between a case's alternatives is a structure pattern (`case {x: 0} | {y: 1}:`), never a block.
 		return switch previous {
 			case TokenKind.Assign, TokenKind.Colon, TokenKind.Comma, TokenKind.LeftParen, TokenKind.LeftBracket,
 				TokenKind.Arrow, TokenKind.Return, TokenKind.Question, TokenKind.RightParen, TokenKind.Else,
-				TokenKind.Less: false;
+				TokenKind.Less, TokenKind.Case, TokenKind.Pipe: false;
 			default: true;
 		};
 	}

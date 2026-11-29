@@ -3,10 +3,7 @@ class Main {
 	static function main():Void {
 		var item = {count: 1};
 		var label = switch item {
-			case {
-				count:1
-			}
-			: "one";
+			case {count: 1}: "one";
 		};
 		Sys.println(label);
 	}

@@ -32,10 +32,7 @@ class HxiAbiMain {
 			'interface sample @target("x86_64-linux-gnu") @library("sample") { enum result : i32 { OK = 0; ERROR = -1; } extern fn check(value: result) -> result; }'),
 			enumAbi = HxiAbi.forInterface(enumModel);
 		switch enumAbi.functions()[0] {
-			case {
-				arguments:[EnumerationValue("result", 32, Signed)], result:EnumerationValue("result", 32, Signed)
-			}
-			:
+			case {arguments: [EnumerationValue("result", 32, Signed)], result: EnumerationValue("result", 32, Signed)}:
 			case _:
 				throw "enum ABI did not retain its nominal type";
 		}
@@ -51,10 +48,7 @@ class HxiAbiMain {
 			'interface sample @target("x86_64-linux-gnu") @library("sample") { handle resource : u32; extern fn use(value: resource) -> resource; }'),
 			handleAbi = HxiAbi.forInterface(handleModel);
 		switch handleAbi.functions()[0] {
-			case {
-				arguments:[HandleValue("resource")], result:HandleValue("resource")
-			}
-			:
+			case {arguments: [HandleValue("resource")], result: HandleValue("resource")}:
 			case _:
 				throw "handle ABI did not retain its nominal type";
 		}
@@ -114,13 +108,12 @@ class HxiAbiMain {
 			"handles should project as opaque value abstracts");
 		switch linux.functions()[0] {
 			case {
-				name:"open",
-					symbol:"open_v1",
-					library:"sample",
-					arguments:[PointerValue(64, false, "context", null)],
-					result:IntegerValue(32, Signed)
-			}
-			:
+				name: "open",
+				symbol: "open_v1",
+				library: "sample",
+				arguments: [PointerValue(64, false, "context", null)],
+				result: IntegerValue(32, Signed)
+			}:
 			case _:
 				throw "function ABI did not resolve";
 		}

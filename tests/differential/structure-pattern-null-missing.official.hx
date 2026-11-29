@@ -9,10 +9,7 @@ class Main {
 		var item:Null<{shape:Shape}> = {shape: Square};
 		var label = switch item {
 			case null: "missing";
-			case {
-				shape:Circle(_)
-			}
-			: "circle";
+			case {shape: Circle(_)}: "circle";
 		};
 		Sys.println(label);
 	}

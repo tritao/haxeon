@@ -32,10 +32,7 @@ class Main {
 		var options:Array<Null<{label:String}>> = [{label: "on"}, null];
 		for (option in options)
 			switch option {
-				case {
-					label:label
-				}
-				: Sys.println(label);
+				case {label: label}: Sys.println(label);
 				case null: Sys.println("null");
 			}
 	}

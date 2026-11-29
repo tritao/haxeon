@@ -27,29 +27,17 @@ class Main {
 
 	static function describe(value:Null<Item>):String {
 		return switch value {
-			case {
-				count:0
-			}
-			: "empty";
+			case {count: 0}: "empty";
 			case null: "missing";
-			case {
-				shape:Circle(radius)
-			}
-			: "circle " + radius;
-			case {
-				shape:Square, count:count
-			}
-			: "square " + count;
+			case {shape: Circle(radius)}: "circle " + radius;
+			case {shape: Square, count: count}: "square " + count;
 		};
 	}
 
 	static function guarded(value:Null<Item>, allow:Bool):String {
 		return switch item(value) {
 			case null if (allow): "allowed null";
-			case {
-				count:1
-			}
-			: "one";
+			case {count: 1}: "one";
 			case other: other == null ? "other null" : "other " + other.count;
 		};
 	}
@@ -65,10 +53,7 @@ class Main {
 			switch point {
 				case null:
 					Sys.println("no point");
-				case {
-					x:0, y:0
-				}
-				: Sys.println("origin");
+				case {x: 0, y: 0}: Sys.println("origin");
 				case whole = {x: x}:
 					Sys.println("x " + x + " y " + whole.y);
 			}

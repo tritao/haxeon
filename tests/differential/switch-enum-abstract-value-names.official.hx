@@ -48,10 +48,7 @@ class Main {
 		Sys.println(shape(Greater) + shape(Less) + shape(Circle(3)));
 		var pair:{a:Op, b:Shape} = {a: Less, b: Greater};
 		Sys.println(switch pair {
-			case {
-				a:Less, b:Greater
-			}
-			: "pair";
+			case {a: Less, b: Greater}: "pair";
 			default: "no";
 		});
 	}
