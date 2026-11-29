@@ -1,5 +1,7 @@
 package haxeon.ui.style;
 
+import haxeon.reactive.Signal;
+
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -20,7 +22,11 @@ internal class StyleResolver {
 
 	final frameworkSource:StyleSource;
 	final scheduler:Null<AnimationScheduler>;
-	final animatedValues:Map<String, StyleValue>;
+	/**
+	 * Each transitioning value, as a signal: a resolution reads it, so a transition's step rebuilds only what resolved
+	 * that style, and nothing else.
+	 */
+	final animatedValues:Map<String, Signal<StyleValue>>;
 	final targets:Map<String, StyleValue>;
 	final activeAnimations:Map<String, StyleTransitionAnimation>;
 	final cache:Map<Int, Array<StyleResolverCacheEntry>>;
@@ -35,9 +41,6 @@ internal class StyleResolver {
 	var stringHashCount:Int;
 
 	/** Number of cacheable resolutions served from the computed-style cache. */
-	/** Changes each time a running transition moves a value, so the styles it reaches are resolved again. */
-	public var transitionRevision(default, null):Int = 0;
-
 	public var cacheHits(get, never):Int;
 	/** Number of cacheable resolutions that required a fresh cascade. */
 	public var cacheMisses(get, never):Int;
@@ -461,27 +464,24 @@ internal class StyleResolver {
 			var key = animationKey(target, property);
 			var next:StyleValue = result.declaration(property);
 			var previousTarget = targets.get(key);
-			if (!targets.exists(key)) {
+			var animated = animatedValues.get(key);
+			if (animated == null) {
 				targets.set(key, next);
-				animatedValues.set(key, next);
+				animated = new Signal(next);
+				animatedValues.set(key, animated);
 			} else if (!previousTarget.sameAs(next)) {
 				targets.set(key, next);
-				var current:StyleValue = animatedValues.get(key);
 				stop(key);
-				var animation = new StyleTransitionAnimation(current, next, transition.duration, transition.easing,
-					value -> {
-						animatedValues.set(key, value);
-						transitionRevision++;
-					},
-						() -> {
-					animatedValues.set(key, next);
-					activeAnimations.remove(key);
-					transitionRevision++;
-				});
+				var value = animated;
+				var animation = new StyleTransitionAnimation(value.value, next, transition.duration, transition.easing,
+					step -> value.value = step, () -> {
+						value.value = next;
+						activeAnimations.remove(key);
+					});
 				activeAnimations.set(key, animation);
 				scheduler.track(animation);
 			}
-			if (animatedValues.exists(key)) result.setDeclaration(animatedValues.get(key), result.source(property));
+			result.setDeclaration(animated.value, result.source(property));
 		}
 	}
 

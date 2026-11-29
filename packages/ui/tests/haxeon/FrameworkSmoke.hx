@@ -3242,6 +3242,7 @@ class FrameworkSmoke {
 		if (animatedComputed.getColor(StyleProperty.Background).red != 1.0
 			|| transitionScheduler.activeCount != 0 || normalComputed.getColor(StyleProperty.Background).red != 0.0
 			|| transitionResolver.cacheHits != 0 || transitionResolver.cacheMisses != 0) return 218;
+		if (!styleTransitionFrames()) return 219;
 		var effectChain = EffectChain.of([new BlurEffect(12.0), ColorFactorEffect.saturate(1.15)]);
 		var effectOverflow = effectChain.inkOverflow();
 		if (effectChain.effects.length != 2
@@ -6725,6 +6726,52 @@ class FrameworkSmoke {
 	}
 
 	static inline function near(left:Float, right:Float):Bool return Math.abs(left - right) < 0.00001;
+
+	/**
+	 * A transition's steps rebuild only what resolved the style they move: a hovered button's background moves across
+	 * frames while the view around it is not built again.
+	 */
+	static function styleTransitionFrames():Bool {
+		var fonts = FontCollection.create();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(LayoutSession.create(), fonts);
+		var sheet = new StyleSheet("TransitionFrames");
+		sheet.rule(StyleSelector.widget("button"), [StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
+		sheet.rule(StyleSelector.widget("button").state(StyleState.Hovered),
+			[StyleValue.background(Color.rgba(1.0, 1.0, 1.0, 1.0))]);
+		sheet.transition(StyleProperty.Background, 0.1, Easing.Linear);
+		ui.setStyleSheet(sheet);
+		var outerBuilds = 0;
+		var view:View = new haxeon.ui.component.TrackedScope("transition-frames", () -> {
+			outerBuilds++;
+			return new Button("Hover me", null, () -> {}, "transition-button");
+		});
+		var frame = new LayoutFrame(200.0, 80.0);
+		var root = ui.submitCached(() -> view, frame, "transition-frames");
+		function background():Float {
+			var red = -1.0;
+			ui.root.walk(node -> if (node.styleType == "button") red = node.layout.style.background.red);
+			return red;
+		}
+		var bounds = root.globalBounds();
+		ui.pointerMove(bounds.x + 4.0, bounds.y + 4.0);
+		var builds = outerBuilds;
+		frame.deltaSeconds = 0.0;
+		ui.submitCached(() -> view, frame, "transition-frames");
+		var reds:Array<Float> = [background()];
+		frame.deltaSeconds = 0.04;
+		for (_ in 0...4) {
+			ui.submitCached(() -> view, frame, "transition-frames");
+			reds.push(background());
+		}
+		var steps = reds[1] > reds[0] && reds[2] > reds[1] && reds[1] > 0.0 && reds[1] < 1.0;
+		var settled = reds[reds.length - 1] == 1.0 && ui.animations.activeCount == 0;
+		ui.dispose();
+		fonts.dispose();
+		if (!steps || !settled || outerBuilds != builds)
+			Sys.println("style transition frames: reds=" + reds + " outer builds " + builds + "->" + outerBuilds);
+		return steps && settled && outerBuilds == builds;
+	}
 }
 
 private class SmokeListModel implements ListViewModel {
