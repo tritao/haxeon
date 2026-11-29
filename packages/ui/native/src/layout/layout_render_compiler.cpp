@@ -140,6 +140,10 @@ void hash_string(uint64_t &hash, const std::string &value) {
     }
 }
 
+/*
+ * What a primitive's prepared geometry is made from. Its translation is left out: geometry is prepared without it and
+ * the command's transform places it, so a primitive a scroll moves keeps its geometry.
+ */
 uint64_t primitive_content_generation(const LayoutPrimitive &primitive,
                                       const TextEngine *text = nullptr,
                                       uint64_t glyph_generation = 0, float pixel_scale = 1.0f) {
@@ -152,8 +156,7 @@ uint64_t primitive_content_generation(const LayoutPrimitive &primitive,
         hash_u32(hash, primitive.content_revision);
     for (const float value :
          {primitive.bounds.x, primitive.bounds.y, primitive.bounds.width, primitive.bounds.height,
-          primitive.transform.a, primitive.transform.b, primitive.transform.c,
-          primitive.transform.d, primitive.transform.tx, primitive.transform.ty,
+          primitive.transform.a, primitive.transform.b, primitive.transform.c, primitive.transform.d,
           primitive.color.red, primitive.color.green, primitive.color.blue, primitive.color.alpha,
           primitive.radius_top_left, primitive.radius_top_right, primitive.radius_bottom_left,
           primitive.radius_bottom_right})
@@ -986,22 +989,23 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
             } else if (incremental) {
                 out.invalidate_node(primitive.node_id);
             }
+            // Prepared geometry depends on the transform's linear part, not its translation or the clip, and on what
+            // its content generation hashes (bounds, radii, colour, text): a reused segment is placed and scissored for
+            // this frame.
             const auto matches_segment = [&](uint64_t publication) {
                 if (!segment) return false;
-                const auto old_transform = transform_array(segment->transform);
-                const auto next_transform = transform_array(segment_transform);
-                const std::array<float, 4> old_clip{segment->clip.x, segment->clip.y,
-                                                  segment->clip.width, segment->clip.height};
-                const std::array<float, 4> next_clip{segment_clip.x, segment_clip.y,
-                                                   segment_clip.width, segment_clip.height};
-                return segment && segment->content_revision == primitive.content_revision &&
+                return segment->content_revision == primitive.content_revision &&
                     segment->geometry_revision == primitive.geometry_revision &&
                     segment->composite_revision == primitive.composite_revision &&
-                    segment->pixel_scale == pixel_scale &&
-                    !std::memcmp(old_transform.data(), next_transform.data(), sizeof(float) * 6) &&
-                    segment->has_clip == has_primitive_clip &&
-                    !std::memcmp(old_clip.data(), next_clip.data(), sizeof(float) * 4) &&
-                    segment->publication == publication;
+                    segment->pixel_scale == pixel_scale && segment->transform.a == segment_transform.a &&
+                    segment->transform.b == segment_transform.b && segment->transform.c == segment_transform.c &&
+                    segment->transform.d == segment_transform.d && segment->publication == publication;
+            };
+            // Where this frame puts a command: its scissor, from this frame's clip.
+            const auto place_scissor = [&](RenderCommand &command) {
+                command.has_scissor = false;
+                command.scissor_x = command.scissor_y = command.scissor_width = command.scissor_height = 0.0f;
+                if (has_primitive_clip) set_scissor(command, segment_clip, pixel_scale);
             };
             const auto remember_segment = [&](const RenderCommand &command, uint64_t publication) {
                 ++out.compiled_segments_;
@@ -1011,8 +1015,6 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                 segment->composite_revision = primitive.composite_revision;
                 segment->pixel_scale = pixel_scale;
                 segment->transform = segment_transform;
-                segment->has_clip = has_primitive_clip;
-                segment->clip = segment_clip;
                 segment->publication = publication;
                 segment->command = command;
                 segment->command.resource = {};
@@ -1028,7 +1030,12 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                                                        static_cast<uint16_t>(transient_slot++));
                 RenderCommand command;
                 std::shared_ptr<const PreparedPath> prepared;
-                if (matches_segment(0) && segment->path) {
+                // Tessellated with the transform's linear part; the command's transform carries the translation.
+                const auto device = device_transform(segment_transform, pixel_scale);
+                auto generation_primitive = primitive;
+                generation_primitive.transform = segment_transform;
+                const auto generation = primitive_content_generation(generation_primitive, nullptr, 0, pixel_scale);
+                if (matches_segment(0) && segment->path && segment->command.content_generation == generation) {
                     prepared = segment->path;
                     command = segment->command;
                     ++out.reused_segments_;
@@ -1038,22 +1045,21 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                     append_rounded_rect(path, primitive.bounds, primitive);
                     PathPreparationParams params;
                     params.device_pixel_ratio = pixel_scale;
-                    params.transform = device_transform(segment_transform, pixel_scale);
+                    params.transform = {device[0], device[1], device[2], device[3], 0.0f, 0.0f};
                     PreparedGeometry geometry;
                     if (!path.valid() || !prepare_fill(path, params, geometry) ||
                         !path_resource->set(PreparedPathKind::Fill, geometry, solid_paint(primitive.color)))
                         return fail(error, index, "layout rectangle preparation failed");
                     prepared = std::move(path_resource);
-                    auto generation_primitive = primitive;
-                    generation_primitive.transform = segment_transform;
                     command.kind = RenderCommandKind::Path;
-                    command.content_generation = primitive_content_generation(generation_primitive, nullptr, 0, pixel_scale);
-                    if (has_primitive_clip) set_scissor(command, segment_clip, pixel_scale);
+                    command.content_generation = generation;
                     if (primitive.content_revision && primitive.geometry_revision && primitive.composite_revision)
                         command.retained_node_id = primitive.node_id;
                     remember_segment(command, 0);
                     if (segment) segment->path = prepared;
                 }
+                command.transform = {1.0f, 0.0f, 0.0f, 1.0f, device[4], device[5]};
+                place_scissor(command);
                 command.resource = id;
                 if (!out.resources_.bind_path(id, *prepared, 0, command.content_generation))
                     return fail(error, index, "layout path resource binding failed");
@@ -1112,18 +1118,22 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                     make_resource_id(ResourceKind::TextLayout, kTransientGeneration,
                                      static_cast<uint16_t>(transient_slot++));
                 RenderCommand command;
-                if (matches_segment(snapshot->publication_key) && segment->glyphs == snapshot) {
+                auto generation_primitive = primitive;
+                generation_primitive.transform = draw_transform;
+                const auto generation = primitive_content_generation(generation_primitive, text,
+                                                                     snapshot->publication_key, pixel_scale);
+                if (matches_segment(snapshot->publication_key) && segment->glyphs == snapshot &&
+                    segment->command.content_generation == generation) {
                     command = segment->command;
+                    command.transform = device_transform(draw_transform, pixel_scale);
+                    place_scissor(command);
                     ++out.reused_segments_;
                 } else {
-                    auto generation_primitive = primitive;
-                    generation_primitive.transform = draw_transform;
                     command = {RenderCommandKind::GlyphBatch, {}, primitive.bounds.x, primitive.bounds.y,
                                primitive.bounds.width, primitive.bounds.height};
-                    command.content_generation = primitive_content_generation(generation_primitive, text,
-                                                                               snapshot->publication_key, pixel_scale);
+                    command.content_generation = generation;
                     command.transform = device_transform(draw_transform, pixel_scale);
-                    if (has_primitive_clip) set_scissor(command, segment_clip, pixel_scale);
+                    place_scissor(command);
                     if (primitive.content_revision && primitive.geometry_revision && primitive.composite_revision)
                         command.retained_node_id = primitive.node_id;
                     remember_segment(command, snapshot->publication_key);

@@ -79,9 +79,8 @@ class LayoutRenderFrame {
         uint32_t geometry_revision = 0;
         uint32_t composite_revision = 0;
         float pixel_scale = 0.0f;
+        /* What the segment was prepared with; only its linear part matters, the rest is placed each frame. */
         LayoutTransform transform{};
-        LayoutRect clip{};
-        bool has_clip = false;
         uint64_t publication = 0;
         uint64_t font_generation = 0, atlas_generation = 0;
         GlyphWindow window{};

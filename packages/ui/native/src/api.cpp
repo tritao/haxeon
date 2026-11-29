@@ -2499,7 +2499,6 @@ void update_resolved_records(LayoutSessionState &state) {
             updates.push_back(record);
             slot.resolved->value = record;
             slot.resolved->valid = true;
-            state.frame.invalidate_node(slot.value->id);
         }
     }
     state.resolved_updates_ready = true;
@@ -4377,7 +4376,6 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
     const uint64_t custom_bytes_before = renderer_slot->stats.custom_paint_bytes;
     std::vector<LayoutSessionState::PlanDependency> plan_dependencies;
     nkui::LayoutRenderCompileError compile_error{};
-    update_resolved_records(*session_state);
     if (!session_state->compiler.compile(
             session_state->snapshot, compile_target, frame_info->pixel_scale, session_state->frame,
             &compile_error, load_existing != 0, session_state->engine->text_engine(), &custom_plans,

@@ -296,9 +296,16 @@ int main() {
         incremental.invalidate_node(rectangle->node_id);
         if (!compile_retained() || incremental.compiled_segments() != 1 || !incremental.reused_segments())
             return 105;
-        // Deliberately omit the resolved change: byte verification must reject the stale segment.
+        // A change nothing announced is still seen: a segment is reused only while what it was prepared from holds.
         rectangle->bounds.width += 5;
-        if (compile_retained()) return 106;
+        if (!compile_retained() || incremental.compiled_segments() != 1 || !incremental.reused_segments())
+            return 106;
+        // Moving a primitive reuses its segment; only its placement is new.
+        for (auto &primitive : retained.primitives)
+            if (primitive.node_id == rectangle->node_id)
+                primitive.transform.ty += 7.0f;
+        if (!compile_retained() || incremental.compiled_segments() != 0 || !incremental.reused_segments())
+            return 112;
         incremental.invalidate_node(rectangle->node_id);
         if (!compile_retained()) return 107;
         incremental.clear_segments();
@@ -1549,11 +1556,12 @@ int main() {
         clipped_command.scissor_y != 39.0f || clipped_command.scissor_width != 150.0f ||
         clipped_command.scissor_height != 120.0f)
         return 17;
+    // The path is tessellated without its translation, which the command's transform carries.
     const auto *transformed_path = frame.resources().path(clipped_command.resource);
     if (!transformed_path ||
-        transformed_path->path->operations()[transformed_path->operation_index].bounds[0] !=
-            30.0f ||
-        transformed_path->path->operations()[transformed_path->operation_index].bounds[1] != 45.0f)
+        transformed_path->path->operations()[transformed_path->operation_index].bounds[0] != 0.0f ||
+        transformed_path->path->operations()[transformed_path->operation_index].bounds[1] != 0.0f ||
+        clipped_command.transform[4] != 30.0f || clipped_command.transform[5] != 45.0f)
         return 18;
 
     LayoutSnapshot hidden_snapshot;

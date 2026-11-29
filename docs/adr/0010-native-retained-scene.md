@@ -4,7 +4,8 @@ Date: 2026-11-29
 
 ## Status
 
-Proposed; steps 1 (kept text layouts) and 2 (the epoch from the patch) have landed. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
+Proposed; steps 1 (kept text layouts), 2 (the epoch from the patch) and 3a (the translation-independent compiler)
+have landed. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
 has landed, and it builds on [ADR 0009](0009-retained-layout-engine.md), which moved layout into Haxe.
 
 ## Context
@@ -31,7 +32,8 @@ Since ADR 0009, Haxe lays the scene out and publishes only the scene records tha
   place, but a scroll still changes the absolute bounds of every visible row.
 
 Measured with `tools/showcase.sh --ui-scroll-measure-large` (the lists page scrolled 24 px a frame inside about 1,700
-nodes, most of them still; HashLink JIT, software GL, a loaded machine, so splits rather than absolute times):
+nodes, most of them still; HashLink JIT, software GL, a loaded machine, and `showcase.sh` built the native side at
+`-O0` until 1b79a6982, about 2.4 times slower, so splits rather than absolute times):
 
 | Native submit step | ms per scroll frame |
 |---|---|
@@ -91,7 +93,10 @@ The decision, in two halves:
   command's transform, which the renderer already applies; glyph batches keep doing so. Segments and
   `content_generation` are keyed without the translation, and a reused segment gets its command transform and scissor
   from this frame. The full compile uses the same representation, so the compiler's verify mode (incremental against
-  full, byte for byte) still holds.
+  full, byte for byte) still holds. (Landed. Segment reuse also checks the content generation, so a node whose
+  bounds or paint changed without a revision is still compiled again; the per-frame comparison of every node's
+  resolved world record, which dropped the segments of every node a scroll moved, is gone. Segments compiled again
+  on a small-scene scroll frame fell from 29 of 86 to 2, and plan compilation from 1.55 to 1.09 ms.)
 - **3b, the renderer.** Retained meshes are prepared without the command's translation and keyed without it; the draw
   applies the translation as a per-draw offset in the vertex stage. This changes the UI shaders and the pipelines on
   nkgpu's backends, with the renderer's own verification (retained against full preparation) kept.
