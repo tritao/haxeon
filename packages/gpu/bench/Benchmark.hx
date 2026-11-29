@@ -20,11 +20,11 @@ class Benchmark {
 		var batched = NativeKitGpuBenchmark.nkgpu_benchmark_batch(iterations, 0);
 		var batchMs = elapsed(batchStart);
 
-		Sys.println("iterations=" + iterations);
-		Sys.println("direct_ms=" + directMs);
-		Sys.println("direct_ns_per_call=" + (directMs * 1000000.0 / iterations));
-		Sys.println("batched_native_loop_ms=" + batchMs);
-		Sys.println("result_match=" + (direct == batched));
+		println("iterations=" + iterations);
+		println("direct_ms=" + directMs);
+		println("direct_ns_per_call=" + (directMs * 1000000.0 / iterations));
+		println("batched_native_loop_ms=" + batchMs);
+		println("result_match=" + (direct == batched));
 
 		var draws = 10000;
 		var commands = std.bytes.Bytes.alloc(draws * 20);
@@ -45,10 +45,10 @@ class Benchmark {
 		var commandBatch = NativeKitGpuBenchmark.nkgpu_benchmark_commands(commands,
 			commands.length, 0);
 		var commandBatchMs = elapsed(commandBatchStart);
-		Sys.println("draw_commands=" + draws);
-		Sys.println("per_draw_ffi_ms=" + commandDirectMs);
-		Sys.println("packed_command_submit_ms=" + commandBatchMs);
-		Sys.println("command_result_match=" + (commandDirect == commandBatch));
+		println("draw_commands=" + draws);
+		println("per_draw_ffi_ms=" + commandDirectMs);
+		println("packed_command_submit_ms=" + commandBatchMs);
+		println("command_result_match=" + (commandDirect == commandBatch));
 		return direct == batched && commandDirect == commandBatch ? 42 : 1;
 	}
 }

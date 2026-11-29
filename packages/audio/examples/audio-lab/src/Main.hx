@@ -47,14 +47,14 @@ class Main implements App {
 		lastDelta = tick.deltaSeconds;
 		frames++;
 		if (frames == 1)
-			Sys.println('nativekit-audio-lab: first frame ${tick.width}x${tick.height}');
+			println('nativekit-audio-lab: first frame ${tick.width}x${tick.height}');
 		try {
 			var step = overlay.frameStep(errorView == null ? view : errorView, acquired, tick);
 			defer step.dispose();
 			acquired.submit([step]);
 		} catch (error:haxe.Exception) {
 			if (errorView != null) throw error;
-			Sys.println('nativekit-audio-lab: frame ${frames} failed: ' + error.message);
+			println('nativekit-audio-lab: frame ${frames} failed: ' + error.message);
 			errorView = new FrameworkErrorView(error.message, 0);
 			overlay.invalidate();
 		}

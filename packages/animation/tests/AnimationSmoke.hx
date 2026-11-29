@@ -83,6 +83,6 @@ class AnimationSmoke {
 		check(hand.length == 16, "hand frame");
 		posed.dispose();
 		human.dispose();
-		Sys.println("animation smoke: ok");
+		println("animation smoke: ok");
 	}
 }

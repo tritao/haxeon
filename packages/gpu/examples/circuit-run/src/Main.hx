@@ -45,8 +45,8 @@ class Main implements App {
 		window.onKey(handleKey);
 		snapshotPositions();
 		var recorder = Sys.getEnv("CIRCUIT_RUN_TIMING") == "1"
-			? new FrameRecorder(timing -> Sys.println('frame ${timing.frameId} callback=${timing.callbackSeconds} submitted=${timing.submittedSeconds}'),
-			(timing, seconds) -> Sys.println('frame ${timing.frameId} presented=${seconds}')) : null;
+			? new FrameRecorder(timing -> println('frame ${timing.frameId} callback=${timing.callbackSeconds} submitted=${timing.submittedSeconds}'),
+			(timing, seconds) -> println('frame ${timing.frameId} presented=${seconds}')) : null;
 		runtime.drive(surface, recorder);
 		initialized = true;
 	}
@@ -67,7 +67,7 @@ class Main implements App {
 			case Ok(created):
 				renderer = created;
 			case Err(error):
-				Sys.println('Circuit Run cannot draw: ${error.describe()}');
+				println('Circuit Run cannot draw: ${error.describe()}');
 				running = false;
 		}
 

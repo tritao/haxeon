@@ -454,6 +454,6 @@ class AgentKitTests {
 		sessions();
 		anthropicBody();
 		anthropicStream();
-		Sys.println("agentkit: " + checks + " checks passed");
+		println("agentkit: " + checks + " checks passed");
 	}
 }

@@ -633,9 +633,9 @@ class Triangle {
 		if (recorded != 1)
 			throw "Frame recorder must report the submitted frame and skip the canceled frame";
 
-		Sys.println("draws_per_frame=400");
-		Sys.println("immediate_cpu_ms_per_frame=" + immediateMs / 12.0);
-		Sys.println("batched_encode_and_submit_ms_per_frame=" + batchedMs / 12.0);
+		println("draws_per_frame=400");
+		println("immediate_cpu_ms_per_frame=" + immediateMs / 12.0);
+		println("batched_encode_and_submit_ms_per_frame=" + batchedMs / 12.0);
 		return frames == 24 && immediateMs > batchedMs ? 42 : 4;
 	}
 }

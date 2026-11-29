@@ -4,6 +4,6 @@ import haxeon.agent.nativekit.NativeKitHttpTransport;
 class NativeTransportCheck {
 	static function main():Void {
 		var transport:Null<NativeKitHttpTransport> = null;
-		Sys.println(transport == null ? "agentkit-nativekit compiles" : "unexpected");
+		println(transport == null ? "agentkit-nativekit compiles" : "unexpected");
 	}
 }

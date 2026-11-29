@@ -53,7 +53,7 @@ class NativeKitFileWatchTests {
 			deleteTree(root);
 			return true;
 		} catch (error:Dynamic) {
-			Sys.println("FAIL: FileWatch: " + error);
+			println("FAIL: FileWatch: " + error);
 			if (watch != null)
 				watch.dispose();
 			deleteTree(root);

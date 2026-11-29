@@ -155,6 +155,6 @@ class DocCheck {
 			doc.replace(start, end, insert);
 			validate(doc, expected, 100 + step);
 		}
-		Sys.println("PASS Unicode document coordinates, 120 edits, and long-paragraph segment seams");
+		println("PASS Unicode document coordinates, 120 edits, and long-paragraph segment seams");
 	}
 }
