@@ -1006,8 +1006,9 @@ class FrontendCompilation {
 				state.keyPathUses.set(fn.name, keyPathRecord);
 			else
 				state.keyPathUses.remove(fn.name);
-			if (indexSemantics && state.semanticModel != null)
-				state.semanticModel.index.indexTypedFunction(fn, context.state.semanticWorkspace.resolveSymbolId,
+			var model = state.semanticModel;
+			if (indexSemantics && model != null && !defaultCopy(build, fn))
+				model.index.indexTypedFunction(fn, context.state.semanticWorkspace.resolveSymbolId,
 					context.state.semanticWorkspace.resolveEnumCaseId, token);
 			// A lambda names the function it is written in as its origin, so it is retyped with that function.
 			var semanticOrigin = fn.origin;
@@ -1346,6 +1347,12 @@ class FrontendCompilation {
 	 * Keeps the signature of each unannotated function this build typed in its module, for the next build to seed. A function this
 	 * build selected but did not type (a generic one nothing read) loses its entry, which its edit may have made wrong.
 	 */
+	/** Whether `fn` is a class's copy of an interface default, or made from one (a lambda in it). */
+	static function defaultCopy(build:FrontendBuild, fn:compiler.types.TypedAst.TypedFunction):Bool {
+		var copies = build.semanticAssembly.defaultCopies, origin = fn.origin;
+		return copies.exists(fn.name) || origin != null && copies.exists(origin);
+	}
+
 	static function publishInferredSignatures(build:FrontendBuild):Void {
 		var context = build.context,
 			owners = build.semanticAssembly.owners,

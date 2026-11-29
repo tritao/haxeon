@@ -1111,6 +1111,33 @@ class Parser {
 		return parsed;
 	}
 
+	/** A function's body into `statements`: a block, or one statement (`function f() return 1;`). Returns where it ends. */
+	function parseBody(statements:Array<AstStatement>):SourceSpan {
+		if (match(TokenKind.LeftBrace)) {
+			var bodyStart = position;
+			while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
+				var statementStart = position, statementLambdas = lambdaMark();
+				try
+					parseStatements(statements)
+				catch (error:CompileError) {
+					if (!recovering)
+						throw error;
+					rewindLambdas(statementLambdas);
+					recordRecoveryDiagnostic(error.diagnostic);
+					statements.push(ErrorStatement(error.diagnostic.span));
+					synchronizeStatement(bodyStart, statementStart);
+				}
+			}
+			return spanOf(consume(TokenKind.RightBrace));
+		}
+		if (recoveringAtEnd()) {
+			missingFunctionBody();
+			return spanOf(current());
+		}
+		parseStatements(statements);
+		return statementSpan(statements[statements.length - 1]);
+	}
+
 	function parseFunctionDeclaration(start:SourceSpan, name:String, allowMissingReturn:Bool, isStatic:Bool,
 			isExtern:Bool,
 			metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>, isInline:Bool, visibility:AstVisibility,
@@ -1157,29 +1184,8 @@ class Parser {
 				start));
 		} else if (isExtern) {
 			end = spanOf(consume(TokenKind.Semicolon));
-		} else if (match(TokenKind.LeftBrace)) {
-			var bodyStart = position;
-			while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
-				var statementStart = position, statementLambdas = lambdaMark();
-				try
-					parseStatements(statements)
-				catch (error:CompileError) {
-					if (!recovering)
-						throw error;
-					rewindLambdas(statementLambdas);
-					recordRecoveryDiagnostic(error.diagnostic);
-					statements.push(ErrorStatement(error.diagnostic.span));
-					synchronizeStatement(bodyStart, statementStart);
-				}
-			}
-			end = spanOf(consume(TokenKind.RightBrace));
-		} else if (recoveringAtEnd()) {
-			missingFunctionBody();
-			end = spanOf(current());
-		} else {
-			parseStatements(statements);
-			end = statementSpan(statements[statements.length - 1]);
-		}
+		} else
+			end = parseBody(statements);
 		compiler.types.analysis.FinalLocalChecker.check(arguments, statements, finalLocals);
 		return {
 			name: name,
@@ -1757,6 +1763,25 @@ class Parser {
 			rejectEarlyRest(arguments);
 			consume(TokenKind.RightParen);
 			var result = match(TokenKind.Colon) ? parseType() : failType("Interface methods require a return type"),
+				statements:Array<AstStatement> = [],
+				isDefault = !check(TokenKind.Semicolon),
+				end:SourceSpan;
+			// A body makes the method a default (`InterfaceDefaults`), which an implementing class may override.
+			if (isDefault) {
+				var outer = enterLambdaMember(methodName);
+				try
+					end = parseBody(statements)
+				catch (error:CompileError) {
+					leaveLambdaMember(outer);
+					throw error;
+				}
+				leaveLambdaMember(outer);
+				compiler.types.analysis.FinalLocalChecker.check(arguments, statements, finalLocals);
+				if (isDynamic)
+					throw new CompileError(new Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
+						'Interface method "$methodName" is dynamic and cannot have a default body',
+						methodStart.merge(end)));
+			} else
 				end = spanOf(consume(TokenKind.Semicolon));
 			if (isStatic)
 				throw new CompileError(new Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
@@ -1774,7 +1799,8 @@ class Parser {
 				typeConstraints: typeConstraints,
 				arguments: arguments,
 				result: result,
-				statements: [],
+				statements: statements,
+				isDefault: isDefault ? true : null,
 				span: methodStart.merge(end)
 			});
 		}

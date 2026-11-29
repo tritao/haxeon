@@ -27,6 +27,13 @@ typedef SemanticAssemblyResult = {
 	final functions:Array<AstFunction>;
 	final owners:Map<String, String>;
 	final generatedByModule:Map<String, Map<String, Bool>>;
+
+	/**
+	 * The classes' copies of interface default methods (`InterfaceDefaults`), by name: written in the interface's file and typed
+	 * in a class's terms, they are no part of either module's semantic index.
+	 */
+	final defaultCopies:Map<String, Bool>;
+
 	final invalidated:Map<String, Bool>;
 	final selected:Map<String, Bool>;
 	final invalidations:Array<InvalidatedArtifact>;
@@ -484,6 +491,22 @@ class SemanticAssembly {
 			facts.setDependencies(facts.id(FactAspect.Signature, qualified),
 				[facts.id(FactAspect.Members, accessor.owner)]);
 		}
+		// A class that implements an interface with default methods has a copy of each it neither declares nor inherits
+		// (`InterfaceDefaults`): typed, tracked and invalidated as its own method. Its signature is the default's, in the class's
+		// terms; its body reads the default's.
+		var defaultCopies:Map<String, Bool> = [];
+		for (copy in InterfaceDefaults.add(classes, interfaces)) {
+			var qualified = copy.owner + "." + copy.method.name, source = copy.method.interfaceDefault;
+			defaultCopies.set(qualified, true);
+			derivedClasses.set(copy.owner, copy.declaration);
+			functions.push(AstFunctions.withName(copy.method, qualified));
+			owners.set(qualified, owners.get(copy.owner + ".new"));
+			derived.push(qualified);
+			var dependencies = [facts.id(FactAspect.Members, copy.owner)];
+			if (source != null)
+				dependencies.push(facts.id(FactAspect.Shape, source.owner));
+			facts.setDependencies(facts.id(FactAspect.Signature, qualified), dependencies);
+		}
 
 		// Purity and no-return are whole-program facts over the canonical program, kept up to date with it: each answer a typed body
 		// read (`FactAspect.Purity`, `FactAspect.NoReturn`) that moves moves its readers, which are typed again.
@@ -678,6 +701,7 @@ class SemanticAssembly {
 			owners: owners,
 			staticExtensions: staticExtensions,
 			generatedByModule: generatedByModule,
+			defaultCopies: defaultCopies,
 			invalidated: invalidated,
 			selected: selected,
 			invalidations: orderedInvalidations(invalidationReasons),

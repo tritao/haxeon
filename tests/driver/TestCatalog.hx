@@ -60,6 +60,7 @@ class TestCatalog {
 		"ExceptionPurityMain",
 		"MixedArrayLiteralMain",
 		"EnumTypedefConstructorMain",
+		"InterfaceDefaultsMain",
 		"AbstractTypeDependencyMain",
 		"TestMain",
 		"AuditVerifierMain",

@@ -283,7 +283,8 @@ class InterfaceFieldAccessors {
 		};
 	}
 
-	static function withMethods(declaration:AstClass, methods:Array<AstFunction>):AstClass
+	/** `declaration` with `methods` added after its own. */
+	public static function withMethods(declaration:AstClass, methods:Array<AstFunction>):AstClass
 		return {
 			name: declaration.name,
 			isStruct: declaration.isStruct,

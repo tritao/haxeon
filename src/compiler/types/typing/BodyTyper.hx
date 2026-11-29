@@ -227,6 +227,16 @@ class BodyTyper implements BodyTyping {
 		return value;
 	}
 
+	/** `outer` (the class's substitutions) with the copied default's interface type parameters bound as the class implements it. */
+	function defaultSubstitutions(copied:compiler.syntax.Ast.AstInterfaceDefault, outer:Null<Map<String, CompilerType>>,
+			span:compiler.core.Source.SourceSpan):Map<String, CompilerType> {
+		var result:Map<String, CompilerType> = outer == null ? [] : outer.copy();
+		for (index in 0...copied.typeParameters.length)
+			result.set(copied.typeParameters[index],
+				session.declarations.resolve(copied.typeArguments[index], span, outer == null ? [] : outer));
+		return result;
+	}
+
 	static function requiredFunction(value:Null<AstFunction>):AstFunction {
 		if (value == null)
 			throw new InternalError("Expected function declaration");
@@ -247,6 +257,11 @@ class BodyTyper implements BodyTyping {
 		var elaborationMark = elaboration == null ? null : session.closureConversion.mark();
 		var functionName = compiler.core.GlobalNames.of(specializedName == null
 			? (owner == null ? fn.name : owner + "." + fn.name) : specializedName);
+		// An interface's default as a class was given it (`InterfaceDefaults`): the interface's type parameters are what the class
+		// implements it with.
+		var copied = fn.interfaceDefault;
+		if (copied != null)
+			substitutions = defaultSubstitutions(copied, substitutions, fn.span);
 		// The declaration the query knows: the prologue below makes a copy of it.
 		var declaration = fn;
 		var functionContext:Null<TypingContext> = null, frame:Null<MonomorphFrame> = null;
@@ -274,6 +289,9 @@ class BodyTyper implements BodyTyping {
 		if (functionContext == null)
 			functionContext = enterBody(functionName, substitutions, specializedName == null ? null : owner,
 				specializedName == null ? null : owner == null ? fn.name : owner + "." + fn.name);
+		// A copy is typed again when its default's body changes.
+		if (copied != null)
+			session.readBody(copied.owner + "." + fn.name);
 		// Typed with its own type parameters, the body still stands for its specialization (`localTypeRepresentation`).
 		if (elaboration != null)
 			context.localTypeRepresentation = elaboration.type;

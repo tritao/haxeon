@@ -24,6 +24,8 @@ class AstFunctions {
 		return {
 			isOverride: fn.isOverride,
 			isAbstract: fn.isAbstract,
+			isDefault: fn.isDefault,
+			interfaceDefault: fn.interfaceDefault,
 			isDynamic: fn.isDynamic,
 			name: name,
 			isStatic: isStatic,

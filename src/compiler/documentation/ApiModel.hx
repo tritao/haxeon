@@ -76,6 +76,9 @@ typedef ApiMember = {
 	/** A method declared `abstract`, which each concrete subclass writes. */
 	final ?isAbstract:Bool;
 
+	/** An interface's method with a body: a default, which a class implementing the interface has unless it writes its own. */
+	final ?hasDefault:Bool;
+
 	final ?get:String;
 	final ?set:String;
 	final ?arguments:Array<ApiArgument>;

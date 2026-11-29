@@ -415,7 +415,8 @@ class ApiModelBuilder {
 			isAbstract:Bool = false):Void {
 		var declared = semantic.signaturesByOwner.get(owner.name);
 		for (method in methods) {
-			if (has(method.metadata, InterfaceFieldAccessors.GENERATED))
+			// A class's copy of an interface default is documented where it is written: the interface's method has a default.
+			if (has(method.metadata, InterfaceFieldAccessors.GENERATED) || method.interfaceDefault != null)
 				continue;
 			// An interface's method written private is public to its implementers but left out of the API.
 			var isPublic = method.visibility == AstVisibility.Unwritten ? (method.isOverride == true
@@ -463,6 +464,7 @@ class ApiModelBuilder {
 			name: name,
 			isStatic: isStatic,
 			isAbstract: method.isAbstract == true ? true : null,
+			hasDefault: method.isDefault == true ? true : null,
 			arguments: [for (index in 0...method.arguments.length) {
 				var argument = method.arguments[index], optional = AstPredicates.isOptionalArgument(argument);
 				{

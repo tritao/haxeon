@@ -246,3 +246,12 @@ class Main {
 		counter += limit + internal;
 	}
 }
+
+/** A contract with a default method. */
+interface Counter {
+	function step():Int;
+
+	/** `step` twice. */
+	function twice():Int
+		return step() + step();
+}

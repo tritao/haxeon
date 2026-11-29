@@ -1124,12 +1124,23 @@ class CanonicalComparison {
 		return true;
 	}
 
+	function interfaceDefault(left:Null<AstInterfaceDefault>, right:Null<AstInterfaceDefault>):Bool {
+		if (left == null || right == null)
+			return left == right;
+		return left.owner == right.owner && optionalValues(left.typeParameters, right.typeParameters)
+			&& array(left.typeArguments, right.typeArguments, astType);
+	}
+
 	function astFunction(left:AstFunction, right:AstFunction):Bool {
 		if (!(left.isDynamic == right.isDynamic))
 			return false;
 		if (!(left.isAbstract == right.isAbstract))
 			return false;
 		if (!(left.isOverride == right.isOverride))
+			return false;
+		if (!(left.isDefault == right.isDefault))
+			return false;
+		if (!interfaceDefault(left.interfaceDefault, right.interfaceDefault))
 			return false;
 		if (!(left.name == right.name))
 			return false;

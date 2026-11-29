@@ -33,6 +33,9 @@ class DeclarationPrints {
 	/** What a class's shape leaves out: its members. */
 	static final CLASS_SHAPE_PARTS = ["fields", "methods"];
 
+	/** What an interface's shape leaves out: its default methods' bodies, facts of their own (`Interface.method`). */
+	static final INTERFACE_SHAPE_PARTS = ["statements"];
+
 	/** What an abstract's shape leaves out: method bodies, and its values, which are compared with their positions. */
 	static final ABSTRACT_SHAPE_PARTS = ["statements", "values"];
 
@@ -80,9 +83,22 @@ class DeclarationPrints {
 			(left, right) -> enumFacts(left, right));
 		compareTypes(before == null ? [] : before.interfaces, after.interfaces, decl -> decl.name, (left, right) -> {
 			shape(left, right, DeclarationFacts.KIND_INTERFACES,
-				(left, right) -> CanonicalComparison.interfaces(left, right, PositionsCount.Ignored), decl -> decl.name,
+				(left, right) -> CanonicalComparison.interfaces(left, right, PositionsCount.Ignored,
+				INTERFACE_SHAPE_PARTS),
+				decl -> decl.name,
 				decl -> decl.bases.concat([for (field in decl.fields) if (field.type != null) field.type])
 				.concat(signatureTypes(decl.methods)));
+			// A default's body is what each class's copy of it reads (`InterfaceDefaults`).
+			var owner = either(left, right).name;
+			compare(defaultsOf(left), defaultsOf(right), fn -> fn.name, (leftMethod, rightMethod) -> {
+				var name = owner + "." + either(leftMethod, rightMethod).name,
+					generic = rightMethod != null && rightMethod.typeParameters != null
+						&& rightMethod.typeParameters.length > 0;
+				if (leftMethod == null || rightMethod == null || !sameCode(leftMethod.span, rightMethod.span, generic)
+					&& !CanonicalComparison.statements(leftMethod.statements, rightMethod.statements,
+					generic ? PositionsCount.Offsets : PositionsCount.Lines))
+					facts.changed(facts.id(FactAspect.Body, name));
+			});
 		});
 		compareTypes(before == null ? [] : before.abstracts, after.abstracts, decl -> decl.name, (left, right) -> {
 			facts.markExpanded(facts.id(FactAspect.Shape, either(left, right).name));
@@ -107,6 +123,9 @@ class DeclarationPrints {
 		compare(before == null ? [] : before.functions, after.functions, fn -> fn.name,
 			(left, right) -> functionFacts(left, right));
 	}
+
+	static function defaultsOf(decl:Null<AstInterface>):Array<AstFunction>
+		return decl == null ? [] : [for (method in decl.methods) if (method.isDefault == true) method];
 
 	/** Calls `each` with the declaration of every name in `before` or `after`, null where one side has none. */
 	static function compare<T>(before:Array<T>, after:Array<T>, name:T->String, each:(Null<T>, Null<T>) -> Void):Void {

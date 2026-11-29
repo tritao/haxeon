@@ -563,6 +563,16 @@ typedef AstFunction = {
 	 * statements are the parser's, a throw of its message no instance reaches, so every stage sees an ordinary method.
 	 */
 	final ?isAbstract:Bool;
+
+	/**
+	 * Declared with a body in an interface: a default, which each class that implements the interface and neither declares
+	 * nor inherits the method is given (`InterfaceDefaults`).
+	 */
+	final ?isDefault:Bool;
+
+	/** An interface's default as a class was given it (`InterfaceDefaults`): typed with the interface's type parameters bound. */
+	final ?interfaceDefault:AstInterfaceDefault;
+
 	final name:String;
 	final isStatic:Bool;
 
@@ -583,6 +593,17 @@ typedef AstFunction = {
 typedef AstLocalGenerics = {
 	final parameters:Array<String>;
 	final constraints:Array<AstTypeConstraint>;
+}
+
+/** Where a class's copy of an interface's default method comes from, and how the class implements that interface. */
+typedef AstInterfaceDefault = {
+	/** The interface whose default this is. */
+	final owner:String;
+
+	/** The interface's type parameters, bound in the body to `typeArguments`, as the class implements it. */
+	final typeParameters:Array<String>;
+
+	final typeArguments:Array<AstType>;
 }
 
 /** Upper bound attached to a generic function or method parameter. */

@@ -67,7 +67,7 @@ class ApiText {
 				statically + (value.isAbstract == true ? "abstract " : "") + "function " + value.name
 					+ typeParameters(value.typeParameters ?? []) + "(" + arguments()
 					+ "):"
-					+ result();
+					+ result() + (value.hasDefault == true ? " (has a default)" : "");
 		};
 	}
 

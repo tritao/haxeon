@@ -233,6 +233,9 @@ class ModuleAnalyzer {
 			}
 			scanFunctionBodies(classDecl.methods, classDecl.typeParameters, scanned);
 		}
+		// An interface's default methods have bodies (`InterfaceDefaults`).
+		for (interfaceDecl in ast.interfaces)
+			scanFunctionBodies(interfaceDecl.methods, interfaceDecl.typeParameters, scanned);
 		for (enumDecl in ast.enums)
 			scanFunctionBodies(enumDecl.methods ?? [], enumDecl.typeParameters, scanned);
 		for (abstractDecl in ast.abstracts)

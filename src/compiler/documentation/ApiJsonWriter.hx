@@ -121,6 +121,7 @@ class ApiJsonWriter {
 					output.string("conversion", required(value.conversion, value.kind, "conversion"));
 				if (value.kind == "method") {
 					output.boolean("isAbstract", value.isAbstract == true);
+					output.boolean("hasDefault", value.hasDefault == true);
 					overrides(output, value);
 				}
 				if (value.kind == "enumConstructor" && value.rawValue != null)

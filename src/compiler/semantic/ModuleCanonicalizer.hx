@@ -367,9 +367,18 @@ class ModuleCanonicalizer {
 					defaultValueSpan: argument.defaultValueSpan,
 					defaultValue: canonicalOptionalExpression(argument.defaultValue, module, entry, locals, aliases)
 				}];
+		// A default's body (`InterfaceDefaults`) is canonicalized as a method's is, with the type parameters in scope.
+		var statements:Array<AstStatement> = [];
+		if (method.isDefault == true) {
+			var methodAliases = parameters.length == 0 ? aliases : copyAliases(aliases);
+			for (parameter in parameters)
+				methodAliases.set(parameter, parameter);
+			statements = canonicalBlock(method.statements, module, entry, locals, methodAliases,
+				[for (argument in method.arguments) argument.name]);
+		}
 		return AstFunctions.copy(method, method.name, false, method.metadata, method.typeParameters, typeConstraints,
 			arguments,
-			canonicalType(method.result, aliases, parameters), [], method.span);
+			canonicalType(method.result, aliases, parameters), statements, method.span);
 	}
 
 	static function canonicalConstraints(constraints:Null<Array<AstTypeConstraint>>,
