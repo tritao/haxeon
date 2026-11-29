@@ -64,6 +64,13 @@ typedef SemanticCallEdge = {
 	final span:SourceSpan;
 }
 
+/** Where a lambda's capture comes from (`SemanticIndex.captureSources`): a local of `from`, or a capture of `from`, a lambda too. */
+private typedef CaptureSource = {
+	final from:String;
+	final local:Null<String>;
+	final capture:Null<String>;
+}
+
 /** Revision-local declaration and resolved-local facts emitted by the compiler. */
 class SemanticIndex {
 	public final revision:Int;
@@ -71,6 +78,18 @@ class SemanticIndex {
 	public var indexingMs(default, null):Float = 0.0;
 
 	final bindings:Array<PositionBinding> = [];
+
+	/**
+	 * Where each value a lambda captured comes from, by the lambda's name and the capture's name in it (`TLambda`'s captures, met
+	 * in the function the lambda is written in): a local of that function, or a capture of it when it is a lambda too.
+	 */
+	final captureSources:Map<String, CaptureSource> = [];
+
+	/**
+	 * The captures a lambda used before the function it is written in was indexed, which `bindCaptured` binds once it is: a
+	 * lambda can be indexed first.
+	 */
+	final pendingCaptures:Array<{lambda:String, name:String, span:SourceSpan}> = [];
 	final references:Map<String, Array<SourceSpan>> = [];
 	/** Each symbol's references by start offset, to bind a span once: no key built from the file's path. */
 	final referenceStarts:Map<String, Map<Int, Array<SourceSpan>>> = [];
@@ -297,6 +316,13 @@ class SemanticIndex {
 		indexStatements(fn, fn.statements, resolve, resolveEnumCase);
 		indexCallTokens(fn, functionId, resolve);
 		currentCaller = null;
+		// The captures of lambdas indexed earlier that this function declares, or one it is written in.
+		var index = pendingCaptures.length;
+		while (index-- > 0) {
+			var pending = pendingCaptures[index];
+			if (bindCaptured(pending.lambda, pending.name, pending.span))
+				pendingCaptures.splice(index, 1);
+		}
 		bindings.sort((left, right) -> Reflect.compare(left.span.start, right.span.start));
 		checkpoint();
 		cancellation = null;
@@ -938,11 +964,16 @@ class SemanticIndex {
 			switch statement {
 				case TVar(_, value, _), TReturn(value, _), TThrow(value, _), TExpression(value, _):
 					indexExpression(fn, value, resolve, resolveEnumCase);
-				case TAssign(identity, value, span), TCapturedAssign(identity, value, span):
+				case TAssign(identity, value, span):
 					bindLocalUse(fn, identity, span);
 					indexExpression(fn, value, resolve, resolveEnumCase);
-				case TIncrement(identity, _, _, span), TCapturedIncrement(identity, _, _, span):
+				case TCapturedAssign(name, value, span):
+					bindCapturedUse(fn, name, span);
+					indexExpression(fn, value, resolve, resolveEnumCase);
+				case TIncrement(identity, _, _, span):
 					bindLocalUse(fn, identity, span);
+				case TCapturedIncrement(name, _, _, span):
+					bindCapturedUse(fn, name, span);
 				case TFieldAssign(object, name, value, span):
 					bindMember(resolve, object.type, name, span);
 					indexExpression(fn, object, resolve, resolveEnumCase);
@@ -992,11 +1023,28 @@ class SemanticIndex {
 			bindNamed(resolve, expression.semanticReference, expression.span);
 		completionTypes.push({span: expression.span, type: expression.type});
 		switch expression.expression {
-			case TLocal(identity), TCaptured(identity):
+			case TLocal(identity):
 				var id = localId(fn, identity);
 				var token = referenceToken(tokens, expression.span, sourceLocalName(identity));
 				if (symbols.exists(id) && token != null)
 					bind(id, token.span);
+			case TCaptured(name):
+				bindCapturedUse(fn, name, expression.span);
+			case TLambda(lambda, _, captures):
+				for (capture in captures) {
+					var source:Null<CaptureSource> = switch capture.source {
+						case CaptureLocal(local), CaptureCellLocal(local, _): {
+							from: fn.name,
+							local: local,
+							capture: null
+						};
+						case CaptureEnvironmentField(field), CaptureCellEnvironmentField(field, _):
+							{from: fn.name, local: null, capture: field};
+						case CaptureReceiver, CaptureExpression(_): null;
+					}
+					if (source != null)
+						captureSources.set(captureKey(lambda, capture.field), source);
+				}
 			case TEnumDynamicBox(value, _), TEnumDynamicView(value, _), TCopy(value, _), TNullableWrap(value),
 				TIntToFloat(value), TIntToInt64(value), TFloatToInt(value), TToDynamic(value), TNegate(value),
 				TNot(value), TThrowExpression(value), TNoReturn(value), TCast(value), TAbiCast(value),
@@ -1301,7 +1349,36 @@ class SemanticIndex {
 		};
 
 	function localId(fn:TypedFunction, identity:String):SemanticSymbolId
-		return new SemanticSymbolId(module, 'local:${fn.name}:$identity');
+		return localIdIn(fn.name, identity);
+
+	function localIdIn(functionName:String, identity:String):SemanticSymbolId
+		return new SemanticSymbolId(module, 'local:$functionName:$identity');
+
+	static function captureKey(lambda:String, name:String):String
+		return lambda + "\n" + name;
+
+	/** Binds a use of the capture `name` in `fn` (within `span`) to the local it captured, now or once that local is indexed. */
+	function bindCapturedUse(fn:TypedFunction, name:String, span:SourceSpan):Void {
+		var token = referenceToken(tokens, span, sourceLocalName(name));
+		if (token != null && !bindCaptured(fn.name, name, token.span))
+			pendingCaptures.push({lambda: fn.name, name: name, span: token.span});
+	}
+
+	/**
+	 * Binds `span` to the local the capture `name` of `lambda` stands for, through the captures of the lambdas it is written in;
+	 * a function's own captured local (a cell) is its local. False when that local is not indexed yet.
+	 */
+	function bindCaptured(lambda:String, name:String, span:SourceSpan):Bool {
+		var source = captureSources.get(captureKey(lambda, name));
+		if (source == null || source.local != null) {
+			var id = source == null ? localIdIn(lambda, name) : localIdIn(source.from, source.local);
+			if (!symbols.exists(id))
+				return false;
+			bind(id, span);
+			return true;
+		}
+		return bindCaptured(source.from, source.capture, span);
+	}
 
 	static function sourceLocalName(identity:String):String {
 		var separator = identity.indexOf(":");

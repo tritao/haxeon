@@ -427,6 +427,25 @@ class LanguageServiceMain {
 		} catch (_:CompileError) {}
 		if (brokenService.hover("Broken.hx", brokenSource.indexOf("return twice") + 8) != "twice:Int")
 			throw "language service did not index an interface default body beside an error";
+		// A local a lambda captures is the local its function declares, also from a lambda inside a lambda.
+		var captureService = new LanguageService(),
+			captureSource = "function main():Int { var total = 0; var add = (value:Int) -> total += value; "
+				+ "var outer = () -> { var scale = 2; var inner = () -> total * scale; return inner(); }; "
+				+ "add(1); return outer(); }";
+		captureService.update("Capture.hx", captureSource);
+		captureService.compile("Capture");
+		function captureDefines(needle:String, offset:Int, declaration:Int):Bool {
+			var found = captureService.definition("Capture.hx", captureSource.indexOf(needle) + offset);
+			return found != null && found.span.start <= declaration && declaration < found.span.end;
+		}
+		var totalDeclaration = captureSource.indexOf("total"),
+			scaleDeclaration = captureSource.indexOf("scale");
+		if (captureService.hover("Capture.hx", captureSource.indexOf("total += ") + 2) != "total:Int"
+			|| !captureDefines("total += ", 2, totalDeclaration)
+			|| captureService.hover("Capture.hx", captureSource.indexOf("total * scale") + 2) != "total:Int"
+			|| !captureDefines("total * scale", 2, totalDeclaration)
+			|| !captureDefines("scale; return", 2, scaleDeclaration))
+			throw "language service did not resolve a local a lambda captured";
 		var implementationService = new LanguageService(),
 			contractSource = "package api; interface Plugin { function run():Int; }",
 			baseSource =
