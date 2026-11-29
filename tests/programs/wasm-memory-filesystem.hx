@@ -1,10 +1,11 @@
 import haxe.io.Bytes;
+import std.fs.Files;
+import std.fs.Metadata;
 import sys.FileSystem;
-import sys.io.AtomicFile;
 import sys.io.File;
 
 // The Wasm host shims: an empty environment, a "Web" system, and a session-only in-memory
-// filesystem behind sys.io.File, sys.io.AtomicFile, sys.FileSystem and the Sys path calls.
+// filesystem behind std.fs, sys.io.File, sys.FileSystem and the Sys path calls.
 function host():Int {
 	#if wasmgc
 	if (Sys.args().length != 0)
@@ -45,11 +46,11 @@ function files():Int {
 		missingListing = true;
 	if (!missingListing)
 		return 5;
-	var metadata = FileSystem.metadata("/projects/demo/scene.json");
-	if (metadata == null || metadata.size != 12 || metadata.modified <= 0 || FileSystem.metadata("/missing") != null)
+	var metadata = metadataOf("/projects/demo/scene.json");
+	if (metadata == null || metadata.size != 12 || metadata.modified <= 0 || metadataOf("/missing") != null)
 		return 6;
 	File.saveContent("/projects/demo/scene.json", "x");
-	var rewritten = FileSystem.metadata("/projects/demo/scene.json");
+	var rewritten = metadataOf("/projects/demo/scene.json");
 	if (rewritten == null || rewritten.size != 1 || rewritten.modified <= metadata.modified)
 		return 7;
 	return 0;
@@ -133,20 +134,18 @@ function moves():Int {
 	return 0;
 }
 
+function metadataOf(path:String):Null<Metadata>
+	return switch Files.metadata(path) {
+		case Ok(found): found;
+		case Err(_): null;
+	};
+
 function atomic():Int {
-	AtomicFile.write("/settings.json", "one");
-	AtomicFile.write("/settings.json", "two");
-	var refused = false;
-	try
-		AtomicFile.create("/settings.json", "three")
-	catch (error:String)
-		refused = true;
-	var orphan = false;
-	try
-		AtomicFile.write("/missing/settings.json", "x")
-	catch (error:String)
-		orphan = true;
-	return refused && orphan && File.getContent("/settings.json") == "two" ? 0 : 32;
+	var written = Files.writeAtomic("/settings.json", Bytes.ofString("one")).isOk()
+		&& Files.writeAtomic("/settings.json", Bytes.ofString("two")).isOk();
+	var refused = Files.create("/settings.json", Bytes.ofString("three")).isErr(),
+		orphan = Files.writeAtomic("/missing/settings.json", Bytes.ofString("x")).isErr();
+	return written && refused && orphan && File.getContent("/settings.json") == "two" ? 0 : 32;
 }
 
 function numbers():Int {

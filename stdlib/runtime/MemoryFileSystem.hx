@@ -4,7 +4,7 @@ package runtime;
 import haxe.io.Bytes;
 
 /**
- * The Wasm filesystem behind `std.fs` (and so `sys.io.File`, `sys.io.AtomicFile`, `sys.FileSystem`)
+ * The Wasm filesystem behind `std.fs` (and so `sys.io.File` and `sys.FileSystem`)
  * and the `Sys` path operations. Files live in module memory and vanish with the instance, unless
  * a host keeps them: it can fill the store before the program uses it and set `observer` to
  * mirror every later change to storage of its own.

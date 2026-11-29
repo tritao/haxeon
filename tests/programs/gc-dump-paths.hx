@@ -18,10 +18,8 @@ function clear(directory:String):Void {
 		FileSystem.deleteFile(directory + "/" + name);
 }
 
-function sizeOf(path:String):Int {
-	var metadata = FileSystem.metadata(path);
-	return metadata == null ? -1 : metadata.size;
-}
+function sizeOf(path:String):Int
+	return FileSystem.exists(path) ? FileSystem.stat(path).size : -1;
 
 function main():Int {
 	// A directory of this build's own: the test driver runs a program's builds at once, and on Windows in one directory.

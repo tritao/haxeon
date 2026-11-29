@@ -106,15 +106,14 @@ function main():Int {
 		return 8;
 	sys.FileSystem.rename(fsDirectory, fsRenamed);
 	sys.io.File.saveContent(fsFile, "filesystem");
-	var metadata = sys.FileSystem.metadata(fsFile);
+	var stat = sys.FileSystem.stat(fsFile);
 	if (!sys.FileSystem.exists(fsFile)
-		|| metadata == null
-		|| metadata.size != 10
-		|| metadata.modified <= 0
+		|| stat.size != 10
+		|| stat.mtime.getTime() <= 0
 		|| sys.FileSystem.readDirectory(fsRenamed).indexOf("value-ß.txt") < 0)
 		return 9;
 	sys.FileSystem.deleteFile(fsFile);
-	if (sys.FileSystem.metadata(fsFile) != null)
+	if (sys.FileSystem.exists(fsFile))
 		return 11;
 	sys.FileSystem.deleteDirectory(fsRenamed);
 	if (sys.FileSystem.exists(fsRenamed))

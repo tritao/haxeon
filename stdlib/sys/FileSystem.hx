@@ -60,19 +60,6 @@ class FileSystem {
 		return names;
 	}
 
-	/** Lists child names and whether each is a directory, following a symbolic link, using one native enumeration. */
-	public static function readDirectoryEntries(path:String):Array<FileSystemEntry> {
-		var entries = FileNatives.list(null, path);
-		if (entries == null)
-			throw failed("read directory", path);
-		return [for (entry in entries)
-			new FileSystemEntry(entry.name, switch entry.kind {
-				case Directory: true;
-				case SymbolicLink: FileNatives.kind(null, path + "/" + entry.name, true) == 1;
-				case _: false;
-			})];
-	}
-
 	/** The file's status, as in Haxe; throws when there is no file at `path`. */
 	public static function stat(path:String):FileStat {
 		var values = FileNatives.stat(path);
@@ -91,12 +78,6 @@ class FileSystem {
 			rdev: values[9],
 			mode: values[10]
 		};
-	}
-
-	/** Lightweight metadata for change detection, or null when the path is unavailable. */
-	public static function metadata(path:String):Null<FileMetadata> {
-		var values = FileNatives.stat(path);
-		return values == null ? null : new FileMetadata(values[5], values[3], values[4]);
 	}
 
 	/** Creates `path` and any of its parents that do not exist, as Haxe does; throws when a directory cannot be created. */
@@ -135,36 +116,4 @@ class FileSystem {
 	/** What a failed operation throws: `Could not delete file "a.txt": not found`. */
 	static function failed(operation:String, path:String):String
 		return 'Could not $operation "$path": ${FileNatives.lastError().describe()}';
-}
-
-/** What `FileSystem.metadata` reads: enough to tell whether a file changed. */
-class FileMetadata {
-	/** The size, in bytes. */
-	public final size:Int;
-	/** Last modification time in Unix seconds. */
-	public final modified:Int;
-	/** Last metadata change time in Unix seconds. */
-	public final changed:Int;
-
-	/** Metadata of a file of `size` bytes, modified and changed at those Unix seconds. */
-	public function new(size:Int, modified:Int, changed:Int) {
-		this.size = size;
-		this.modified = modified;
-		this.changed = changed;
-	}
-}
-
-/** One entry of a directory, as `FileSystem.readDirectoryEntries` lists it. */
-class FileSystemEntry {
-	/** The entry's name, without the directory's path. */
-	public final name:String;
-
-	/** Whether the entry is a directory. */
-	public final isDirectory:Bool;
-
-	/** An entry named `name`. */
-	public function new(name:String, isDirectory:Bool) {
-		this.name = name;
-		this.isDirectory = isDirectory;
-	}
 }

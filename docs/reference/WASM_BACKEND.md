@@ -37,7 +37,7 @@ uses UTF-16 match positions and consumes whole Unicode scalars.
 Where HashLink calls a native runtime, the Wasm stdlib substitutes Haxe code
 under `#if wasm`, shared by both targets:
 
-- `std.fs` (and so `sys.io.File`, `sys.io.AtomicFile` and `sys.FileSystem`,
+- `std.fs` (and so `sys.io.File` and `sys.FileSystem`,
   which run on it) and the `Sys` path operations use
   `runtime.MemoryFileSystem`, a session-only in-memory store that a
   host-backed store can later replace. Failures are the same `FileError`s,

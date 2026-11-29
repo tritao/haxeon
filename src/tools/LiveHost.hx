@@ -280,11 +280,13 @@ class LiveHost {
 	static function refuse(path:String, current:LiveDescription, revision:Int, candidate:LiveDescription, cause:String,
 			recordForCompiler:Bool):String {
 		if (recordForCompiler)
-			try
-				sys.io.AtomicFile.write(LiveRefusal.path(path),
-					new LiveRefusal(current.moduleIdentity, revision, candidate.revision).encode())
-			catch (error:Dynamic)
-				report('haxeon: could not tell the compiler about the refusal: ${Std.string(error)}');
+			switch std.fs.Files.writeAtomic(std.fs.Path.of(LiveRefusal.path(path)),
+				haxe.io.Bytes.ofString(new LiveRefusal(current.moduleIdentity, revision,
+				candidate.revision).encode())) {
+				case Ok(_):
+				case Err(error):
+					report('haxeon: could not tell the compiler about the refusal: ${error.describe()}');
+			}
 		banner('LIVE PATCH REFUSED (--strict-live): revision ${candidate.revision} was not applied; still running revision $revision',
 			recordForCompiler ? [
 				cause,
