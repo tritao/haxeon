@@ -1630,7 +1630,12 @@ retention scenarios, budgets that may only go down, memory runs, compiler suites
    4.8 ms, and a third of the display-list segments and meshes were compiled again each frame, where a scroll changes
    only an offset and the rows that come into view. Layer offsets kept by the compositor would save most of that
    recompiling. The Haxe submit of the same frames took about 6 ms: 1.7 building, 1.4 laying out, and 2.9 after
-   layout, of which publishing to NativeKit 1.2, projecting the accessibility tree 1.1 and pruning retained state 0.4.
+   layout, of which publishing to NativeKit 1.2, projecting the accessibility tree 1.1 and pruning retained state 0.4. Those frames also
+   described the whole app again: the virtual collections were plain views, so the offset they read subscribed the
+   enclosing scope, here the root. `ListView`, `VirtualList`, `VirtualGrid` and `TreeView` are render scopes now, and a
+   scroll reruns only the list (building 1.7 → 1.0 ms, laying out 1.4 → 1.05). Their models report changes as tracked
+   state, which a scope can see, instead of polled revisions: `ListViewModel.extentRevisionAt` is gone, and the list
+   measures an item again when what `extentAt` read for it changed.
 
    **Survey of in-place edits (2026-11-28).** Every `willEditRetained` call and every `RetainedAnimation`, by what replaces it:
 

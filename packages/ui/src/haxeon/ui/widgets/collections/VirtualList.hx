@@ -8,6 +8,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RenderScope.ScopeView;
 import haxeon.ui.core.State;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
@@ -20,7 +21,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.collections.VirtualViewport;
 /** Fixed-height virtual list composed from ordinary rows inside ScrollView. */
-class VirtualList implements View {
+class VirtualList implements ScopeView {
 	/**
 	 * Identifies the list among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
@@ -88,58 +89,64 @@ class VirtualList implements View {
 		materializedLast = 0;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			// Retain an internally owned controller, but never replace one supplied
-			// by the caller. Keyboard reveal and scrolling must share one instance.
-			if (!suppliedController) {
-				var stored:State<ScrollController> = context.state(context.id("scroll-state"), controller);
-				controller = stored.value;
-			}
-			var viewportHeight = controller.viewportHeight > 0.0 ? controller.viewportHeight
-				: (viewportStyle.height.sizing == LayoutSizing.Fixed
-				? viewportStyle.height.value : fallbackViewportHeight);
-			var virtualWindow = virtualization.fixed(itemCount, itemHeight, viewportHeight, controller.offsetY);
-			var first = virtualWindow.first;
-			var last = virtualWindow.last;
-			materializedFirst = first;
-			materializedLast = last;
+	public function scopeKey():String return key;
 
-			var rowViews:Array<KeyedView> = [];
-			var beforeHeight = first * itemHeight;
-			rowViews.push(new KeyedView("before",
-				new Spacer("before-spacer", LayoutAxis.grow(), LayoutAxis.fixed(beforeHeight))));
-			for (index in first...last) {
-				var rowKey = keyForIndex == null ? Std.string(index) : keyForIndex(index);
-				if (rowKey == null || rowKey.length == 0) throw 'VirtualList item $index has an empty key';
-				var item = itemBuilder(index);
-				if (item == null) throw 'VirtualList item builder returned null for index $index';
-				var row = new VirtualCollectionRow("row", rowKey, item, itemCount, index, itemHeight, itemMetadata);
-				var slotKey = virtualization.recycleSlots ? 'slot:${index - first}' : 'item:$rowKey';
-				rowViews.push(new KeyedView(slotKey, row));
-			}
-			var afterHeight = (itemCount - last) * itemHeight;
-			rowViews.push(new KeyedView("after",
-				new Spacer("after-spacer", LayoutAxis.grow(), LayoutAxis.fixed(afterHeight))));
+	/** One instance is one list: what it shows changes only through the state and controller its body reads. */
+	public function inputsEqual(previous:ScopeView):Bool return previous == this;
 
-			var contentStyle = new LayoutStyle();
-			contentStyle.width = LayoutAxis.grow();
-			contentStyle.height = LayoutAxis.fixed(itemCount * itemHeight);
-			var content = new Column("virtual-content", rowViews, contentStyle);
-			// The rows built depend on the offset.
-			var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Vertical, controller,
-				contentFollowsOffset: true);
-			var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
-			root.layout.style.width = viewportStyle.width;
-			root.layout.style.height = viewportStyle.height;
-			var semantics = new Semantics(AccessibilityRole.Collection);
-			semantics.setSize = itemCount;
-			semantics.orientation = AccessibilityOrientation.Vertical;
-			root.semantics = semantics;
-			var viewport = context.withScope(new Key("scroll-view"), () -> scroll.build(context));
-			root.add(viewport);
-			return root;
-		});
+	/** A scope of its own: scrolling moves the window, which runs this body again, not the views around it. */
+	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
+
+	public function buildBody(context:BuildContext):ViewRoot {
+		// Retain an internally owned controller, but never replace one supplied
+		// by the caller. Keyboard reveal and scrolling must share one instance.
+		if (!suppliedController) {
+			var stored:State<ScrollController> = context.state(context.id("scroll-state"), controller);
+			controller = stored.value;
+		}
+		var viewportHeight = controller.viewportHeight > 0.0 ? controller.viewportHeight
+			: (viewportStyle.height.sizing == LayoutSizing.Fixed
+			? viewportStyle.height.value : fallbackViewportHeight);
+		var virtualWindow = virtualization.fixed(itemCount, itemHeight, viewportHeight, controller.offsetY);
+		var first = virtualWindow.first;
+		var last = virtualWindow.last;
+		materializedFirst = first;
+		materializedLast = last;
+
+		var rowViews:Array<KeyedView> = [];
+		var beforeHeight = first * itemHeight;
+		rowViews.push(new KeyedView("before",
+			new Spacer("before-spacer", LayoutAxis.grow(), LayoutAxis.fixed(beforeHeight))));
+		for (index in first...last) {
+			var rowKey = keyForIndex == null ? Std.string(index) : keyForIndex(index);
+			if (rowKey == null || rowKey.length == 0) throw 'VirtualList item $index has an empty key';
+			var item = itemBuilder(index);
+			if (item == null) throw 'VirtualList item builder returned null for index $index';
+			var row = new VirtualCollectionRow("row", rowKey, item, itemCount, index, itemHeight, itemMetadata);
+			var slotKey = virtualization.recycleSlots ? 'slot:${index - first}' : 'item:$rowKey';
+			rowViews.push(new KeyedView(slotKey, row));
+		}
+		var afterHeight = (itemCount - last) * itemHeight;
+		rowViews.push(new KeyedView("after",
+			new Spacer("after-spacer", LayoutAxis.grow(), LayoutAxis.fixed(afterHeight))));
+
+		var contentStyle = new LayoutStyle();
+		contentStyle.width = LayoutAxis.grow();
+		contentStyle.height = LayoutAxis.fixed(itemCount * itemHeight);
+		var content = new Column("virtual-content", rowViews, contentStyle);
+		// The rows built depend on the offset.
+		var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Vertical, controller,
+			contentFollowsOffset: true);
+		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
+		root.layout.style.width = viewportStyle.width;
+		root.layout.style.height = viewportStyle.height;
+		var semantics = new Semantics(AccessibilityRole.Collection);
+		semantics.setSize = itemCount;
+		semantics.orientation = AccessibilityOrientation.Vertical;
+		root.semantics = semantics;
+		var viewport = context.withScope(new Key("scroll-view"), () -> scroll.build(context));
+		root.add(viewport);
+		return root;
 	}
 
 	static function defaultViewportStyle(height:Float):LayoutStyle {

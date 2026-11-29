@@ -168,9 +168,7 @@ private class WindowItems implements haxeon.ui.widgets.collections.ListView.List
 	public function estimatedExtent():Float return 20;
 	public function extentIsUniform():Bool return true;
 	public function extentAt(index:Int):Float return 20;
-	public function extentRevisionAt(index:Int):Int return 0;
 	public function totalExtent():Null<Float> return 800;
-	public function revision():Int return 0;
 	public function buildItem(index:Int):View return new Text("row-" + index);
 }
 

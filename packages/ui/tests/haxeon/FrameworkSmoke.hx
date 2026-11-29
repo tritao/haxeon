@@ -6778,17 +6778,13 @@ private class SmokeListModel implements ListViewModel {
 	final itemCount:Int;
 	final builtRows:Array<Int>;
 	public var extentCalls:Int;
-	var modelRevision:Int;
-	var extentRevisionValue:Int;
-	var changedExtentIndex:Int;
+	/** The item whose extent changed; tracked, so the list measures it again. */
+	final changedExtentIndex = new Signal(-1);
 
 	public function new(itemCount:Int, builtRows:Array<Int>) {
 		this.itemCount = itemCount;
 		this.builtRows = builtRows;
 		extentCalls = 0;
-		modelRevision = 1;
-		extentRevisionValue = 1;
-		changedExtentIndex = -1;
 	}
 
 	public function count():Int return itemCount;
@@ -6801,17 +6797,14 @@ private class SmokeListModel implements ListViewModel {
 
 	public function extentAt(index:Int):Float {
 		extentCalls++;
-		return 20.0 + (index % 3) * 4.0 + (index == changedExtentIndex ? 4.0 : 0.0);
+		return 20.0 + (index % 3) * 4.0 + (index == changedExtentIndex.value ? 4.0 : 0.0);
 	}
 
-	public function extentRevisionAt(index:Int):Int return index == changedExtentIndex ? extentRevisionValue : 1;
 
 	public function totalExtent():Null<Float> return null;
 
 	public function bumpExtent(index:Int):Void {
-		changedExtentIndex = index;
-		extentRevisionValue++;
-		modelRevision++;
+		changedExtentIndex.value = index;
 	}
 
 	public function buildItem(index:Int):View {
@@ -6819,7 +6812,6 @@ private class SmokeListModel implements ListViewModel {
 		return new Text('Model row $index');
 	}
 
-	public function revision():Int return modelRevision;
 
 	public function offsetBefore(index:Int):Float {
 		var result = 0.0;

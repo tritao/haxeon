@@ -61,7 +61,8 @@ class ShowcaseDesktop {
 		var args = Sys.args();
 		var smoke = has(args, "--smoke-test");
 		var uiSmoke = has(args, "--ui-smoke-test");
-		// Scrolls the lists page a little every frame, to measure what a scroll frame costs.
+		// Scrolls the lists page a little every frame, to measure what a scroll frame costs. It submits through the
+		// retained path, as a static frame does: after the first frame only the list's controller changes, and that is tracked.
 		var uiScrollMeasure = has(args, "--ui-scroll-measure");
 		var uiStaticFrame = has(args, "--ui-static-frame");
 		var uiWindowChromeTest = has(args, "--ui-window-chrome-test");
@@ -191,7 +192,7 @@ class ShowcaseDesktop {
 							}
 							graphics.setViewport(frameState.logicalWidth, frameState.logicalHeight);
 							frameState.graphics = graphics;
-						}, uiStaticFrame, Sys.getEnv("NKUI_SHOWCASE_IMAGE_PATH"), () -> {
+						}, uiStaticFrame || uiScrollMeasure, Sys.getEnv("NKUI_SHOWCASE_IMAGE_PATH"), () -> {
 						if (chromeDemo != null && !chromeDemo.isCloseRequested())
 							return false;
 						if (chromeDemo != null) {

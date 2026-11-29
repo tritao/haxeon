@@ -12,6 +12,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Dependencies;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RenderScope.ScopeView;
 import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
@@ -29,7 +30,7 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 
 /** Model-backed virtual tree with lazy visible-branch indexing and stable selection state. */
-class TreeView implements View {
+class TreeView implements ScopeView {
 	/**
 	 * Identifies the tree among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
@@ -128,6 +129,11 @@ class TreeView implements View {
 	final expandedKeys:Map<String, Bool>;
 	var expandedState:Null<State<Map<String, Bool>>>;
 	var selectedState:Null<State<String>>;
+	/**
+	 * Read by the body, bumped when the selection set or the row to focus changes without the focused key changing,
+	 * so the tree's scope runs again for them.
+	 */
+	var selectionRevision:Null<State<Int>>;
 	var expansionRevision:Int;
 	var cachedExpansionRevision:Int;
 	final modelDependencies:Dependencies = new Dependencies();
@@ -226,6 +232,7 @@ class TreeView implements View {
 		}
 		expandedState = null;
 		selectedState = null;
+		selectionRevision = null;
 		expansionRevision = 0;
 		cachedExpansionRevision = -1;
 		rootKeys = [];
@@ -264,6 +271,7 @@ class TreeView implements View {
 	public function focusItem(nodeKey:String):Void {
 		pendingFocusKey = nodeKey;
 		pendingFocusUntil = Sys.time() + 2.0;
+		bumpSelectionRevision();
 	}
 
 	/** True for the focused row and every row a multi-selection added. */
@@ -452,171 +460,180 @@ class TreeView implements View {
 		controller.revealRange(true, start, start + (cachedUniform ? cachedEstimatedExtent : model.extentAt(nodeKey)));
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			// Model reads are tracked at their fields; child rows retain only the fields they actually read.
-			var guideVisibility = context.resourceState(context.id("guide-visibility"),
-				() -> new TreeGuideVisibility(context),
-				value -> value.dispose()).value;
-			var treeId = context.rootId("tree");
-			drag = context.resourceState(context.id("tree-drag"),
-				() -> new TreeItemDrag(),
-				value -> value.dispose()).value;
-			// Hover and focus matter only to guides shown on interaction; reading them otherwise would make the whole tree
-			// depend on them.
-			var activeGuides = guidesOnInteraction
-				&& ((context.interactionStates.get(treeId)).contains(StyleState.Hovered)
-				|| guideVisibility.hasFocus(context));
-			guideVisibility.configure(!guidesOnInteraction || activeGuides,
-				!guidesOnInteraction || context.environment.reducedMotion);
-			var guideOpacity = guideVisibility.opacity() * (guidesOnInteraction ? 0.65 : 1.0);
-			var clicks:State<PointerClickSequence> = context.lazyState(context.id("click-sequence"),
-				() -> new PointerClickSequence());
-			var expansion:State<Map<String, Bool>> = context.state(context.id("expanded-state"), expandedKeys);
-			expandedState = expansion;
-			if (expansion.value != expandedKeys) {
-				expandedKeys.clear();
-				for (storedKey in expansion.value.keys()) {
-					var value:Bool = cast expansion.value.get(storedKey);
-					expandedKeys.set(storedKey, value);
-				}
-				expansionRevision++;
-			}
-			var selection:State<String> = context.state(context.id("selected-key"),
-				selectedKey == null ? "" : selectedKey);
-			selectedState = selection;
-			var provider = selectionProvider;
-			if (provider == null) selectedKey = selection.value == "" ? null : selection.value;
-			ensureTreeMetrics(context);
-			if (selectedKey != null && !branchByKey.exists(selectedKey)) {
-				selectedKey = null;
-			}
-			if (provider != null) {
-				var desired = provider();
-				if (desired != null && !branchByKey.exists(desired)) desired = null;
-				if (selectedKey != desired) {
-					extraSelected.clear();
-					selectionAnchor = desired;
-					selectedKey = desired;
-				}
-			}
-			for (hidden in [for (extra in extraSelected.keys()) if (!branchByKey.exists(extra)) extra])
-				extraSelected.remove(hidden);
-			itemIds = new Map();
-			drag.rows.clear();
+	public function scopeKey():String return key;
 
-			var viewportHeight = controller.viewportHeight > 0.0 ? controller.viewportHeight
-				: (viewportStyle.height.sizing == LayoutSizing.Fixed
-				? viewportStyle.height.value : fallbackViewportHeight);
-			// A range revealed since the last frame moves the offset now, so the window is built where it lands.
-			controller.revealBeforeBuild();
-			var window = requiredExtentIndex();
-			measureWindowPreservingAnchor(window, viewportHeight);
-			materializedFirst = window.first;
-			materializedLast = window.last;
-			var rowViews:Array<KeyedView> = [];
-			if (window.count > 0) {
-				rowViews.push(new KeyedView("before",
-					new Spacer("before-spacer", LayoutAxis.grow(),
-					LayoutAxis.fixed(window.startOffset(window.first)))));
-				for (index in window.first...window.last) {
-					var entry = entryAt(index);
-					ensureEntryDetails(entry);
-					var nodeKey = entry.key;
-					var item = itemBuilder == null ? model.buildItem(nodeKey) : itemBuilder(nodeKey, entry.expanded);
-					if (item == null) throw 'TreeView model returned null for key $nodeKey';
-					var row = new TreeViewRow("row", nodeKey, item,
-						entry, indentWidth, verticalGuidesOnly, compactLeafIndent, isSelected(nodeKey), guideOpacity,
-						() -> {
-							select(nodeKey);
-						}, event -> {
-						if (requestActivate(nodeKey, event)) return;
-						if (entry.hasChildren) toggleExpanded(nodeKey);
-						else activateItem(nodeKey, event);
-					}, () -> {
-						toggleExpanded(nodeKey);
-					}, event -> {
-						// Modified clicks only change the selection; they neither open nor expand.
-						if (selectWithModifiers(nodeKey, event.modifiers)) return;
+	/** One instance is one tree: what it shows changes only through the state, controller and model its body reads. */
+	public function inputsEqual(previous:ScopeView):Bool return previous == this;
+
+	/** A scope of its own: scrolling moves the window, which runs this body again, not the views around it. */
+	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
+
+	public function buildBody(context:BuildContext):ViewRoot {
+		// Model reads are tracked at their fields; child rows retain only the fields they actually read.
+		var guideVisibility = context.resourceState(context.id("guide-visibility"),
+			() -> new TreeGuideVisibility(context),
+			value -> value.dispose()).value;
+		var treeId = context.rootId("tree");
+		drag = context.resourceState(context.id("tree-drag"),
+			() -> new TreeItemDrag(),
+			value -> value.dispose()).value;
+		// Hover and focus matter only to guides shown on interaction; reading them otherwise would make the whole tree
+		// depend on them.
+		var activeGuides = guidesOnInteraction
+			&& ((context.interactionStates.get(treeId)).contains(StyleState.Hovered)
+			|| guideVisibility.hasFocus(context));
+		guideVisibility.configure(!guidesOnInteraction || activeGuides,
+			!guidesOnInteraction || context.environment.reducedMotion);
+		var guideOpacity = guideVisibility.opacity() * (guidesOnInteraction ? 0.65 : 1.0);
+		var clicks:State<PointerClickSequence> = context.lazyState(context.id("click-sequence"),
+			() -> new PointerClickSequence());
+		var expansion:State<Map<String, Bool>> = context.state(context.id("expanded-state"), expandedKeys);
+		expandedState = expansion;
+		if (expansion.value != expandedKeys) {
+			expandedKeys.clear();
+			for (storedKey in expansion.value.keys()) {
+				var value:Bool = cast expansion.value.get(storedKey);
+				expandedKeys.set(storedKey, value);
+			}
+			expansionRevision++;
+		}
+		var selection:State<String> = context.state(context.id("selected-key"),
+			selectedKey == null ? "" : selectedKey);
+		selectedState = selection;
+		var revision:State<Int> = context.state(context.id("selection-revision"), 0);
+		selectionRevision = revision;
+		revision.value;
+		var provider = selectionProvider;
+		if (provider == null) selectedKey = selection.value == "" ? null : selection.value;
+		ensureTreeMetrics(context);
+		if (selectedKey != null && !branchByKey.exists(selectedKey)) {
+			selectedKey = null;
+		}
+		if (provider != null) {
+			var desired = provider();
+			if (desired != null && !branchByKey.exists(desired)) desired = null;
+			if (selectedKey != desired) {
+				extraSelected.clear();
+				selectionAnchor = desired;
+				selectedKey = desired;
+			}
+		}
+		for (hidden in [for (extra in extraSelected.keys()) if (!branchByKey.exists(extra)) extra])
+			extraSelected.remove(hidden);
+		itemIds = new Map();
+		drag.rows.clear();
+
+		var viewportHeight = controller.viewportHeight > 0.0 ? controller.viewportHeight
+			: (viewportStyle.height.sizing == LayoutSizing.Fixed
+			? viewportStyle.height.value : fallbackViewportHeight);
+		// A range revealed since the last frame moves the offset now, so the window is built where it lands.
+		controller.revealBeforeBuild();
+		var window = requiredExtentIndex();
+		measureWindowPreservingAnchor(window, viewportHeight);
+		materializedFirst = window.first;
+		materializedLast = window.last;
+		var rowViews:Array<KeyedView> = [];
+		if (window.count > 0) {
+			rowViews.push(new KeyedView("before",
+				new Spacer("before-spacer", LayoutAxis.grow(),
+				LayoutAxis.fixed(window.startOffset(window.first)))));
+			for (index in window.first...window.last) {
+				var entry = entryAt(index);
+				ensureEntryDetails(entry);
+				var nodeKey = entry.key;
+				var item = itemBuilder == null ? model.buildItem(nodeKey) : itemBuilder(nodeKey, entry.expanded);
+				if (item == null) throw 'TreeView model returned null for key $nodeKey';
+				var row = new TreeViewRow("row", nodeKey, item,
+					entry, indentWidth, verticalGuidesOnly, compactLeafIndent, isSelected(nodeKey), guideOpacity,
+					() -> {
 						select(nodeKey);
-						var count = clicks.value.register(nodeKey, event);
-						if (onItemClicked != null) onItemClicked(nodeKey, count);
-						if (count == 2 && requestActivate(nodeKey, event)) return;
-						if (entry.hasChildren) {
-							// Single-click expansion applies to every click, including the
-							// second click recognized as part of a double-click sequence.
-							if (expandOnSingleClick || count == 2) toggleExpanded(nodeKey);
-						} else if (count == 2) activateItem(nodeKey, event);
 					}, event -> {
-						handleNodeKey(context, entry, event);
-					}, node -> {
-						itemIds.set(nodeKey, node.id);
-						drag.rows.set(nodeKey, node);
-						// Asked again on every build for a moment: the tree can be rebuilt more than once before it settles.
-						if (pendingFocusKey == nodeKey) {
-							if (Sys.time() > pendingFocusUntil
-								|| context.interactionStates.get(node.id).contains(StyleState.Focused))
-								pendingFocusKey = null;
-							else context.requestFocusAfterLayout(node.id, nodeKey);
-						}
-					}, event -> {
-						// A menu on a selected row applies to the whole selection.
-						if (!isSelected(nodeKey)) select(nodeKey);
-						var handler = onItemContextMenu;
-						if (handler != null) handler(nodeKey, event);
-					});
-					var slotKey = virtualization.recycleSlots ? 'slot:${index - window.first}' : 'item:$nodeKey';
-					rowViews.push(new KeyedView(slotKey, row));
-				}
-				rowViews.push(new KeyedView("after",
-					new Spacer("after-spacer",
-					LayoutAxis.grow(),
-					LayoutAxis.fixed(window.totalExtent - window.startOffset(window.last)))));
+					if (requestActivate(nodeKey, event)) return;
+					if (entry.hasChildren) toggleExpanded(nodeKey);
+					else activateItem(nodeKey, event);
+				}, () -> {
+					toggleExpanded(nodeKey);
+				}, event -> {
+					// Modified clicks only change the selection; they neither open nor expand.
+					if (selectWithModifiers(nodeKey, event.modifiers)) return;
+					select(nodeKey);
+					var count = clicks.value.register(nodeKey, event);
+					if (onItemClicked != null) onItemClicked(nodeKey, count);
+					if (count == 2 && requestActivate(nodeKey, event)) return;
+					if (entry.hasChildren) {
+						// Single-click expansion applies to every click, including the
+						// second click recognized as part of a double-click sequence.
+						if (expandOnSingleClick || count == 2) toggleExpanded(nodeKey);
+					} else if (count == 2) activateItem(nodeKey, event);
+				}, event -> {
+					handleNodeKey(context, entry, event);
+				}, node -> {
+					itemIds.set(nodeKey, node.id);
+					drag.rows.set(nodeKey, node);
+					// Asked again on every build for a moment: the tree can be rebuilt more than once before it settles.
+					if (pendingFocusKey == nodeKey) {
+						if (Sys.time() > pendingFocusUntil
+							|| context.interactionStates.get(node.id).contains(StyleState.Focused))
+							pendingFocusKey = null;
+						else context.requestFocusAfterLayout(node.id, nodeKey);
+					}
+				}, event -> {
+					// A menu on a selected row applies to the whole selection.
+					if (!isSelected(nodeKey)) select(nodeKey);
+					var handler = onItemContextMenu;
+					if (handler != null) handler(nodeKey, event);
+				});
+				var slotKey = virtualization.recycleSlots ? 'slot:${index - window.first}' : 'item:$nodeKey';
+				rowViews.push(new KeyedView(slotKey, row));
 			}
+			rowViews.push(new KeyedView("after",
+				new Spacer("after-spacer",
+				LayoutAxis.grow(),
+				LayoutAxis.fixed(window.totalExtent - window.startOffset(window.last)))));
+		}
 
-			var contentStyle = new LayoutStyle();
-			contentStyle.width = LayoutAxis.grow();
-			contentStyle.height = LayoutAxis.fixed(window.totalExtent);
-			var content = new Column("tree-content", rowViews, contentStyle);
-			// The rows built depend on the offset.
-			var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Vertical, controller,
-				contentFollowsOffset: true);
-			var root = context.createNode(treeId, LayoutVisualKind.Box);
-			root.layout.style.width = viewportStyle.width;
-			root.layout.style.height = viewportStyle.height;
-			var semantics = new Semantics(AccessibilityRole.Tree);
-			semantics.setSize = visibleCount;
-			semantics.orientation = AccessibilityOrientation.Vertical;
-			semantics.actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward;
-			root.semantics = semantics;
-			var viewport = context.withScope(new Key("scroll-view"), () -> scroll.build(context));
-			root.add(viewport);
-			if (canDragItem != null && canDropItem != null && onItemDrop != null) drag.attach(root, this, context);
-			else drag.clear();
-			root.states = context.interactionStates.peek(root.id);
-			guideVisibility.root = root;
-			// State hydration is complete, but synchronization callbacks may write State: run them after the build.
-			var ready = onStateReady;
-			if (ready != null || provider == null) context.afterBuild(() -> {
-				// Reconcile invalid or hidden uncontrolled selection after the tracked build has settled.
-				if (provider == null) {
-					var stored = selectedKey == null ? "" : selectedKey;
-					if (selection.value != stored) selection.update(stored);
-				}
-				if (ready != null && !stateReadyCalled) {
-					stateReadyCalled = true;
-					var selectedBefore = selectedKey,
-						expansionBefore = expansionRevision,
-						offsetBefore = controller.offsetY;
-					ready(this);
-					var changed = selectedKey != selectedBefore
-						|| expansionRevision != expansionBefore || controller.offsetY != offsetBefore
-						|| controller.revealPending;
-					if (changed) context.requestBuildFeedbackBeforeLayout();
-				}
-			});
-			return root;
+		var contentStyle = new LayoutStyle();
+		contentStyle.width = LayoutAxis.grow();
+		contentStyle.height = LayoutAxis.fixed(window.totalExtent);
+		var content = new Column("tree-content", rowViews, contentStyle);
+		// The rows built depend on the offset.
+		var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Vertical, controller,
+			contentFollowsOffset: true);
+		var root = context.createNode(treeId, LayoutVisualKind.Box);
+		root.layout.style.width = viewportStyle.width;
+		root.layout.style.height = viewportStyle.height;
+		var semantics = new Semantics(AccessibilityRole.Tree);
+		semantics.setSize = visibleCount;
+		semantics.orientation = AccessibilityOrientation.Vertical;
+		semantics.actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward;
+		root.semantics = semantics;
+		var viewport = context.withScope(new Key("scroll-view"), () -> scroll.build(context));
+		root.add(viewport);
+		if (canDragItem != null && canDropItem != null && onItemDrop != null) drag.attach(root, this, context);
+		else drag.clear();
+		root.states = context.interactionStates.peek(root.id);
+		guideVisibility.root = root;
+		// State hydration is complete, but synchronization callbacks may write State: run them after the build.
+		var ready = onStateReady;
+		if (ready != null || provider == null) context.afterBuild(() -> {
+			// Reconcile invalid or hidden uncontrolled selection after the tracked build has settled.
+			if (provider == null) {
+				var stored = selectedKey == null ? "" : selectedKey;
+				if (selection.value != stored) selection.update(stored);
+			}
+			if (ready != null && !stateReadyCalled) {
+				stateReadyCalled = true;
+				var selectedBefore = selectedKey,
+					expansionBefore = expansionRevision,
+					offsetBefore = controller.offsetY;
+				ready(this);
+				var changed = selectedKey != selectedBefore
+					|| expansionRevision != expansionBefore || controller.offsetY != offsetBefore
+					|| controller.revealPending;
+				if (changed) context.requestBuildFeedbackBeforeLayout();
+			}
 		});
+		return root;
 	}
 
 	function handleNodeKey(context:BuildContext, entry:TreeEntry, event:UiEvent):Void {
@@ -964,9 +981,16 @@ class TreeView implements View {
 	}
 
 	function updateSelectedState(nextKey:Null<String>):Void {
+		bumpSelectionRevision();
 		if (selectedState == null) return;
 		var state:State<String> = cast selectedState;
 		state.update(nextKey == null ? "" : nextKey);
+	}
+
+	function bumpSelectionRevision():Void {
+		if (selectionRevision == null) return;
+		var state:State<Int> = cast selectionRevision;
+		state.update(state.value + 1);
 	}
 
 	function extentOffset(index:Int):Float {

@@ -119,15 +119,17 @@ class TreeHoverTests {
 			root = ui.submitCached(build, frame, "files");
 			ui.pointerMove(35, 8);
 			root = ui.submitCached(build, frame, "files");
-			count = builds;
 			ui.pointerMove(35, 32);
 			root = ui.submitCached(build, frame, "files");
-			check(builds > count, "Hover stylesheet bypassed the ordinary build path");
+			// The tree is a scope of its own, so the rows build again there, not through the root's factory.
+			var hoverMetrics = ui.frameMetrics;
+			check(hoverMetrics != null && !hoverMetrics.reusedSubmission && hoverMetrics.nativeLayoutSubmitted,
+				"Hover stylesheet bypassed the ordinary build path");
 			// Focus, selection, model changes and viewport changes must not use hover-only reuse.
-			count = builds;
 			check(tree.select("file-3"), "Selection did not change");
 			root = ui.submitCached(build, frame, "files");
-			check(builds > count, "Selection bypassed rebuilding");
+			var selectionMetrics = ui.frameMetrics;
+			check(selectionMetrics != null && !selectionMetrics.reusedSubmission, "Selection bypassed rebuilding");
 			count = builds;
 			frame.width = 300;
 			ui.submitCached(build, frame, "files");
