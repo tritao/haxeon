@@ -1,7 +1,6 @@
 package haxeon.platform.interop;
 
 import haxe.Int64;
-import haxe.io.Bytes;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
 import haxeon.platform.interop.TransportSendQueue;
@@ -13,6 +12,7 @@ import nativekit.ffi.NativeKitTypes.TransportFlags;
 import nativekit.ffi.NativeKitTypes.TransportHandle;
 import nativekit.ffi.NativeKitTypes.TransportKind;
 import nativekit.ffi.NativeKitTypes.TransportOptions;
+import std.bytes.Bytes;
 
 /** Small Haxe façade over NativeKit's asynchronous transports. */
 class TransportInterop {

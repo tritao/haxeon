@@ -1,10 +1,10 @@
 package haxeon.platform.http;
 
-import haxe.io.Bytes;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
 import nativekit.ffi.NativeKitNetTypes.HttpRequestMode;
 import nativekit.ffi.NativeKitNetTypes.HttpRequestOptions;
 import nativekit.ffi.NativeKitNetTypes.NativeHttpHeader;
+import std.bytes.Bytes;
 
 /** An HTTP request to send with `HttpClient.send`. */
 class HttpRequest {

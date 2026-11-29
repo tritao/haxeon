@@ -6,27 +6,27 @@ import nativekit.ffi.NativeKit;
 
 /** Validates and decodes byte-oriented NativeKit event payloads. */
 internal class EventBytes {
-	public static function requireSize(data:haxe.io.Bytes, size:Int):Void
+	public static function requireSize(data:std.bytes.Bytes, size:Int):Void
 		if (data.length != size) throw BindingError.invalidData("EventBytes.requireSize",
 			"NativeKit event payload has an invalid size");
 
-	public static function requireMinimumSize(data:haxe.io.Bytes, size:Int):Void
+	public static function requireMinimumSize(data:std.bytes.Bytes, size:Int):Void
 		if (size < 0 || data.length < size) throw BindingError.invalidData("EventBytes.requireMinimumSize",
 			"NativeKit event payload is truncated");
 
-	public static function readU32(data:haxe.io.Bytes, offset:Int):Int {
+	public static function readU32(data:std.bytes.Bytes, offset:Int):Int {
 		if (offset < 0 || offset > data.length - 4)
 			throw BindingError.invalidData("EventBytes.readU32", "NativeKit event payload has a truncated integer");
 		return data.get(offset) | data.get(offset + 1) << 8 | data.get(offset + 2) << 16 | data.get(offset + 3) << 24;
 	}
 
-	public static function decodeClipboardFiles(data:haxe.io.Bytes, expectedCount:Int):Array<String>
+	public static function decodeClipboardFiles(data:std.bytes.Bytes, expectedCount:Int):Array<String>
 		return decodePackedStrings(data, expectedCount, 8);
 
-	public static function decodeDropItems(data:haxe.io.Bytes, expectedCount:Int):Array<String>
+	public static function decodeDropItems(data:std.bytes.Bytes, expectedCount:Int):Array<String>
 		return decodePackedStrings(data, expectedCount, 16);
 
-	public static function decodeResourceList(data:haxe.io.Bytes, listOffset:Int):{
+	public static function decodeResourceList(data:std.bytes.Bytes, listOffset:Int):{
 		accepted:Bool,
 		items:Array<Resource>
 	} {
@@ -55,12 +55,12 @@ internal class EventBytes {
 		return {accepted: accepted, items: values};
 	}
 
-	public static function readOptionalString(data:haxe.io.Bytes, offset:Int, minimum:Int):Null<String> {
+	public static function readOptionalString(data:std.bytes.Bytes, offset:Int, minimum:Int):Null<String> {
 		if (offset == 0) return null;
 		return requireString(data, offset, minimum);
 	}
 
-	public static function readUtf8Slice(data:haxe.io.Bytes, offset:Int, length:Int, minimum:Int):Null<String> {
+	public static function readUtf8Slice(data:std.bytes.Bytes, offset:Int, length:Int, minimum:Int):Null<String> {
 		if (length == 0) {
 			if (offset != 0) throw BindingError.invalidData("EventBytes.readUtf8Slice",
 				"NativeKit event payload has an invalid empty string offset");
@@ -94,14 +94,14 @@ internal class EventBytes {
 		return data.getString(offset, length);
 	}
 
-	static function continuation(data:haxe.io.Bytes, offset:Int, end:Int):Void
+	static function continuation(data:std.bytes.Bytes, offset:Int, end:Int):Void
 		if (offset >= end || data.get(offset) < 0x80 || data.get(offset) > 0xbf) invalidUtf8();
 
 	@:noReturn
 	static function invalidUtf8():Void
 		throw BindingError.invalidData("EventBytes.invalidUtf8", "NativeKit event payload contains invalid UTF-8");
 
-	static function decodePackedStrings(data:haxe.io.Bytes, expectedCount:Int, headerSize:Int):Array<String> {
+	static function decodePackedStrings(data:std.bytes.Bytes, expectedCount:Int, headerSize:Int):Array<String> {
 		requireMinimumSize(data, headerSize);
 		var count = readU32(data, headerSize == 8 ? 0 : 8);
 		var strings = readU32(data, headerSize == 8 ? 4 : 12);
@@ -120,7 +120,7 @@ internal class EventBytes {
 		return values;
 	}
 
-	static function requireString(data:haxe.io.Bytes, offset:Int, minimum:Int):String {
+	static function requireString(data:std.bytes.Bytes, offset:Int, minimum:Int):String {
 		if (offset < minimum || offset >= data.length)
 			throw BindingError.invalidData("EventBytes.requireString",
 				"NativeKit event payload has an invalid string offset");

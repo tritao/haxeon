@@ -47,10 +47,10 @@ class Smoke {
 			NativeKitConstants.NK_ACCESSIBILITY_ROOT, textRanges) != Result.ErrorInvalidHandle)
 			return 23;
 		if (NativeKit.nk_transport_send(TransportHandle.invalid(),
-			haxe.io.Bytes.ofString("counted input")) != Result.ErrorInvalidHandle)
+			std.bytes.Bytes.ofString("counted input")) != Result.ErrorInvalidHandle)
 			return 24;
 		// Mutable counted buffers derive capacity and copy native writes back on GC Wasm.
-		var receive = NativeKit.nk_transport_receive(TransportHandle.invalid(), haxe.io.Bytes.alloc(16));
+		var receive = NativeKit.nk_transport_receive(TransportHandle.invalid(), std.bytes.Bytes.alloc(16));
 		if (receive.status != Result.ErrorInvalidHandle || haxe.Int64.toInt(receive.out_received) != 0)
 			return 25;
 		var resultErrorOk = false;
@@ -74,7 +74,7 @@ class Smoke {
 		var lifetimeSubscription = events.listen(_ -> {});
 		var eventOk = !events.poll();
 		try {
-			EventBytes.decodeClipboardFiles(haxe.io.Bytes.alloc(4), 0);
+			EventBytes.decodeClipboardFiles(std.bytes.Bytes.alloc(4), 0);
 			eventOk = false;
 		} catch (_:Dynamic) {}
 		var payloadOk = true;

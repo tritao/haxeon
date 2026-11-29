@@ -1,6 +1,5 @@
 package haxeon.platform.resource;
 
-import haxe.io.Bytes;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
@@ -9,6 +8,7 @@ import nativekit.ffi.NativeKitTypes.OwnedResourceAssetHandle;
 import nativekit.ffi.NativeKitTypes.ResourceAssetHandle;
 import nativekit.ffi.NativeKitTypes.ResourceAssetLoadState;
 import nativekit.ffi.NativeKitTypes.Result;
+import std.bytes.Bytes;
 
 /** One independently owned view of complete bytes retained by a resource cache. */
 class ResourceAsset implements Disposable {

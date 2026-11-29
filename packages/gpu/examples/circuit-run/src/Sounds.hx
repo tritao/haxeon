@@ -1,10 +1,10 @@
-import haxe.io.Bytes;
 import haxeon.audio.Clip;
 import haxeon.audio.Mixer;
 import haxeon.audio.PcmFormat;
 import haxeon.audio.Voice;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitException;
+import std.bytes.Bytes;
 
 enum SoundEffect {
 	Pickup;

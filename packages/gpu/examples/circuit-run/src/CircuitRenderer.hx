@@ -1,4 +1,3 @@
-import haxe.io.Bytes;
 import haxeon.gpu.Batch;
 import haxeon.gpu.Buffer;
 import haxeon.gpu.BufferDesc;
@@ -8,6 +7,7 @@ import haxeon.gpu.GpuError;
 import haxeon.gpu.Pipeline;
 import haxeon.gpu.Renderer;
 import haxeon.platform.Surface;
+import std.bytes.Bytes;
 
 import Circuit.Position;
 import shaders.Maze;

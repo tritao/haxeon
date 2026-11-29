@@ -77,9 +77,9 @@ class NativeKitFileWatchTests {
 	}
 
 	static function await(events:EventPump, done:Void->Bool, message:String):Void {
-		var deadline = Sys.time() + 5.0;
+		var deadline = std.time.Instant.now().after(5.0);
 		while (!done()) {
-			if (Sys.time() > deadline)
+			if (deadline.isBefore(std.time.Instant.now()))
 				throw message;
 			events.wait(0.05);
 			while (events.poll()) {}

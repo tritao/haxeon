@@ -17,11 +17,11 @@ class HttpResponse {
 	public final headers:Array<HttpHeader>;
 
 	/** The body bytes the event delivered. */
-	public final body:haxe.io.Bytes;
+	public final body:std.bytes.Bytes;
 
 	/** A response with `statusCode`. */
 	public function new(statusCode:Int, flags:Int, contentLength:haxe.Int64,
-			headers:Array<HttpHeader>, body:haxe.io.Bytes) {
+			headers:Array<HttpHeader>, body:std.bytes.Bytes) {
 		this.statusCode = statusCode;
 		this.flags = flags;
 		this.contentLength = contentLength;

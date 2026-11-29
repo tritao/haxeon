@@ -50,7 +50,7 @@ enum PlatformEvent {
 
 	/** A native event with no typed case. */
 	Raw(kind:EventKind, source:Handle, request:haxe.Int64, result:NativeResult,
-		flags:Int, dataCount:Int, data:haxe.io.Bytes);
+		flags:Int, dataCount:Int, data:std.bytes.Bytes);
 
 	/** The user asked to close a window. */
 	WindowClose(source:Handle);

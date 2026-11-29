@@ -12,8 +12,8 @@ import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
 import nativekit.ffi.NativeKitTypes;
 
-import haxe.io.Bytes;
 import haxeon.platform.GraphicsImageRef;
+import std.bytes.Bytes;
 
 /** Renderer-owned RGBA8 sampled image. */
 class Image implements Disposable {

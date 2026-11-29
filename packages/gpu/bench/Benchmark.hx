@@ -27,7 +27,7 @@ class Benchmark {
 		Sys.println("result_match=" + (direct == batched));
 
 		var draws = 10000;
-		var commands = haxe.io.Bytes.alloc(draws * 20);
+		var commands = std.bytes.Bytes.alloc(draws * 20);
 		for (index in 0...draws) {
 			var at = index * 20;
 			commands.setInt32(at, 7);

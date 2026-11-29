@@ -88,7 +88,7 @@ class Requests {
 	}
 
 	/** Reads all of `resource`'s bytes; cancelling the future stops the load. */
-	public function loadResource(resource:Resource):Future<Result<haxe.io.Bytes, NativeKitError>> {
+	public function loadResource(resource:Resource):Future<Result<std.bytes.Bytes, NativeKitError>> {
 		ensureLive();
 		if (resource == null) throw BindingError.invalidArgument("Requests.loadResource", "Resource cannot be null");
 		var request = NativeKit.nk_resource_load_async_checked(resource.nativeValue());
@@ -148,7 +148,7 @@ class Requests {
 	}
 
 	/** Observes a native task without installing a managed worker callback. The caller owns the task. */
-	public function trackTask<T>(task:Task, decode:haxe.io.Bytes->T):Future<Result<T, NativeKitError>> {
+	public function trackTask<T>(task:Task, decode:std.bytes.Bytes->T):Future<Result<T, NativeKitError>> {
 		ensureLive();
 		if (task == null || decode == null) throw BindingError.invalidArgument("Requests.trackTask",
 			"Task and decoder cannot be null");

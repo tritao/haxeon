@@ -1,4 +1,6 @@
-import haxe.io.Bytes;
+import std.bytes.Bytes;
+import std.time.Clock;
+import std.time.Instant;
 import haxeon.gpu.AttachmentAction;
 import haxeon.gpu.Buffer;
 import haxeon.gpu.BufferDesc;
@@ -63,8 +65,8 @@ class Triangle {
 		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, token, Err(Cancelled)));
 		if (loop.pending != null || loop.stopped || loop.failure != null || loop.firstFramePresented)
 			throw "A canceled submission stopped the loop or marked a frame as presented";
-		var deadline = Sys.monotonicTime() + 5.0;
-		while (redraws == 0 && Sys.monotonicTime() < deadline)
+		var deadline = Instant.now().after(5.0);
+		while (redraws == 0 && Instant.now().isBefore(deadline))
 			if (!runtime.events.poll()) runtime.events.wait(0.01);
 		if (redraws == 0)
 			throw "A canceled submission did not request another on-demand frame";
@@ -206,10 +208,10 @@ class Triangle {
 
 	/** Queries until the GPU finishes the work or a generous deadline passes, sleeping between queries. */
 	static function settle<T>(query:Void->T, pending:T->Bool):T {
-		var deadline = Sys.monotonicTime() + 5.0;
+		var deadline = Instant.now().after(5.0);
 		var info = query();
-		while (pending(info) && Sys.monotonicTime() < deadline) {
-			Sys.sleep(0.001);
+		while (pending(info) && Instant.now().isBefore(deadline)) {
+			Clock.sleep(0.001);
 			info = query();
 		}
 		return info;
@@ -310,8 +312,8 @@ class Triangle {
 	}
 
 	static function pumpEvents(runtime:Runtime, seconds:Float):Void {
-		var deadline = Sys.monotonicTime() + seconds;
-		while (Sys.monotonicTime() < deadline) {
+		var deadline = Instant.now().after(seconds);
+		while (Instant.now().isBefore(deadline)) {
 			if (!runtime.events.poll())
 				runtime.events.wait(0.01);
 		}
@@ -514,8 +516,8 @@ class Triangle {
 				defer windowStep.dispose();
 				queuedWindowFrame.submit([windowStep]);
 				sealedBatch.dispose();
-				var deadline = Sys.monotonicTime() + 5.0;
-				while (!queuedDone && Sys.monotonicTime() < deadline) {
+				var deadline = Instant.now().after(5.0);
+				while (!queuedDone && Instant.now().isBefore(deadline)) {
 					if (!runtime.events.poll())
 						runtime.events.wait(0.01);
 				}

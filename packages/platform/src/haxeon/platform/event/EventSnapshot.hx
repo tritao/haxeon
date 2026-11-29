@@ -13,10 +13,10 @@ internal class EventSnapshot {
 	public final result:Result;
 	public final flags:Int;
 	public final dataCount:Int;
-	public final data:haxe.io.Bytes;
+	public final data:std.bytes.Bytes;
 
 	public function new(kind:EventKind, source:Handle, request:haxe.Int64, result:Result,
-			flags:Int, dataCount:Int, data:haxe.io.Bytes) {
+			flags:Int, dataCount:Int, data:std.bytes.Bytes) {
 		this.kind = kind;
 		this.source = source;
 		this.request = request;

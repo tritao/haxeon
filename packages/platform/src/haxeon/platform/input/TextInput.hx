@@ -29,7 +29,7 @@ class TextInput {
 	/** Publishes packed surface-local selection and composition rectangles. */
 	public static function updateGeometryResult(surface:Surface,
 			selectionStart:Int, selectionEnd:Int, compositionStart:Int, compositionEnd:Int,
-			selectionRects:haxe.io.Bytes, compositionRects:haxe.io.Bytes):Result {
+			selectionRects:std.bytes.Bytes, compositionRects:std.bytes.Bytes):Result {
 		return NativeKit.nk_surface_set_text_input_geometry(surfaceTarget(surface), selectionStart, selectionEnd,
 			compositionStart, compositionEnd, selectionRects, compositionRects);
 	}

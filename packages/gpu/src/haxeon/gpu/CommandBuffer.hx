@@ -9,7 +9,7 @@ import haxeon.gpu.Sampler;
 
 import haxeon.gpu.Renderer;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * Commands recorded ahead of time and replayed by `Renderer.submit` or a batch, so a frame's drawing can be built once

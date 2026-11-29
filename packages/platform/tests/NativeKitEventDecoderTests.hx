@@ -30,7 +30,7 @@ class NativeKitEventDecoderTests {
 	public static function run():Bool {
 		var zeroInt = 0;
 		// Request IDs are Int64; this also covers the core signed widening conversion.
-		var zero:haxe.Int64 = zeroInt, empty = haxe.io.Bytes.alloc(0);
+		var zero:haxe.Int64 = zeroInt, empty = std.bytes.Bytes.alloc(0);
 		var unknownRejected = throws(() -> {
 			NativeKitTypes.NativeKitTypesEnumDecoders.decodeEventKind(0x7ffffffe);
 		});
@@ -45,20 +45,20 @@ class NativeKitEventDecoderTests {
 		var nonMatch = WindowEventDecoder.decode(none) == null && InputEventDecoder.decode(none) == null
 			&& ResourceEventDecoder.decode(none) == null;
 
-		var unterminated = haxe.io.Bytes.alloc(9);
+		var unterminated = std.bytes.Bytes.alloc(9);
 		putU32(unterminated, 0, 1);
 		putU32(unterminated, 4, 8);
 		unterminated.set(8, 65);
-		var badResource = haxe.io.Bytes.alloc(16);
+		var badResource = std.bytes.Bytes.alloc(16);
 		putU32(badResource, 4, 1);
 		putU32(badResource, 8, 16);
 		putU32(badResource, 12, 16);
-		var shortKey = new EventSnapshot(EventKind.Key, handle(0), zero, Result.Ok, 0, 0, haxe.io.Bytes.alloc(15));
+		var shortKey = new EventSnapshot(EventKind.Key, handle(0), zero, Result.Ok, 0, 0, std.bytes.Bytes.alloc(15));
 		var shortWindow = new EventSnapshot(EventKind.WindowResize, handle(0), zero, Result.Ok, 0, 0,
-			haxe.io.Bytes.alloc(7));
+			std.bytes.Bytes.alloc(7));
 		var shortEdit = new EventSnapshot(EventKind.TextEdit, handle(0), zero, Result.Ok, 0, 0,
-			haxe.io.Bytes.alloc(47));
-		var messagePayload = haxe.io.Bytes.alloc(4);
+			std.bytes.Bytes.alloc(47));
+		var messagePayload = std.bytes.Bytes.alloc(4);
 		putU32(messagePayload, 0, 3);
 		var messageContext = new EventSnapshot(EventKind.DialogMessageComplete, handle(0), zero, Result.Ok, 4, 0,
 			messagePayload);
@@ -66,7 +66,7 @@ class NativeKitEventDecoderTests {
 			case Answered(DialogMessage(_, Ok(answer))): answer.button == MessageResult.Yes && !answer.checkboxChecked;
 			case _: false;
 		};
-		var checkedPayload = haxe.io.Bytes.alloc(8);
+		var checkedPayload = std.bytes.Bytes.alloc(8);
 		putU32(checkedPayload, 0, 3);
 		putU32(checkedPayload, 4, 1);
 		var checkedContext = new EventSnapshot(EventKind.DialogMessageComplete, handle(0), zero, Result.Ok, 4, 0,
@@ -77,12 +77,12 @@ class NativeKitEventDecoderTests {
 		};
 		// No button is a dialog the user dismissed.
 		var dismissed = new EventSnapshot(EventKind.DialogMessageComplete, handle(0), zero, Result.Ok, 4, 0,
-			haxe.io.Bytes.alloc(4));
+			std.bytes.Bytes.alloc(4));
 		messageOk = messageOk && switch NativeEvent.decodeSnapshot(dismissed) {
 			case Answered(DialogMessage(_, Err(Cancelled))): true;
 			case _: false;
 		};
-		var resourcesPayload = haxe.io.Bytes.alloc(16);
+		var resourcesPayload = std.bytes.Bytes.alloc(16);
 		putU32(resourcesPayload, 8, 16);
 		putU32(resourcesPayload, 12, 16);
 		var resourcesContext = new EventSnapshot(EventKind.DialogResourcesComplete, handle(0), zero, Result.Ok, 5, 0,
@@ -103,7 +103,7 @@ class NativeKitEventDecoderTests {
 					&& Std.string(failedRequest) == "26" && isUnknown(error);
 			case _: false;
 		};
-		var editPayload = haxe.io.Bytes.alloc(50);
+		var editPayload = std.bytes.Bytes.alloc(50);
 		putU32(editPayload, 0, TextEditAction.Compose.rawValue);
 		putU32(editPayload, 4, 48);
 		putU32(editPayload, 8, 2);
@@ -128,13 +128,13 @@ class NativeKitEventDecoderTests {
 		putU32(invalidEditMetadata, 40, 7);
 		var invalidEditMetadataContext = new EventSnapshot(EventKind.TextEdit,
 			handle(9), zero, Result.Ok, 0, 0, invalidEditMetadata);
-		var invalidUtf8 = haxe.io.Bytes.alloc(50);
+		var invalidUtf8 = std.bytes.Bytes.alloc(50);
 		putU32(invalidUtf8, 4, 48);
 		putU32(invalidUtf8, 8, 2);
 		invalidUtf8.set(48, 0xc0);
 		invalidUtf8.set(49, 0x80);
 
-		var accessibilityPayload = haxe.io.Bytes.alloc(35);
+		var accessibilityPayload = std.bytes.Bytes.alloc(35);
 		putU32(accessibilityPayload, 0, 77);
 		putU32(accessibilityPayload, 4, 1);
 		putU32(accessibilityPayload, 8, 32);
@@ -165,7 +165,7 @@ class NativeKitEventDecoderTests {
 		var unterminatedAccessibilityContext = new EventSnapshot(EventKind.AccessibilityAction,
 			handle(15), zero, Result.Ok, 0, 0, unterminatedAccessibility);
 
-		var keyPayload = haxe.io.Bytes.alloc(16);
+		var keyPayload = std.bytes.Bytes.alloc(16);
 		putU32(keyPayload, 0, Key.Escape.rawValue);
 		putU32(keyPayload, 4, 41);
 		putU32(keyPayload, 8, InputAction.Press.rawValue);
@@ -181,7 +181,7 @@ class NativeKitEventDecoderTests {
 		// header completes that finite native domain without accepting arbitrary codes.
 		var extraButtonsOk = true;
 		for (code in [5, 6]) {
-			var payload = haxe.io.Bytes.alloc(32);
+			var payload = std.bytes.Bytes.alloc(32);
 			putU32(payload, 0, code);
 			putU32(payload, 4, InputAction.Press.rawValue);
 			var snapshot = new EventSnapshot(EventKind.PointerButton, handle(12), zero, Result.Ok, 0, 0, payload);
@@ -194,7 +194,7 @@ class NativeKitEventDecoderTests {
 		var invalidButtonRejected = throws(() -> {
 			NativeKitTypes.NativeKitTypesEnumDecoders.decodePointerButton(8);
 		});
-		var hatPayload = haxe.io.Bytes.alloc(8);
+		var hatPayload = std.bytes.Bytes.alloc(8);
 		putU32(hatPayload, 0, 2);
 		putU32(hatPayload, 4, (JoystickHatFlags.Up | JoystickHatFlags.Left).rawValue);
 		var hatContext = new EventSnapshot(EventKind.JoystickHat, handle(13), zero, Result.Ok, 0, 0, hatPayload);
@@ -211,7 +211,7 @@ class NativeKitEventDecoderTests {
 				&& category == NavigationError.NotFound;
 			case _: false;
 		};
-		var taskPayload = haxe.io.Bytes.alloc(4);
+		var taskPayload = std.bytes.Bytes.alloc(4);
 		putU32(taskPayload, 0, 0x1234);
 		var taskContext = new EventSnapshot(EventKind.TaskComplete, handle(21), zero, Result.Ok,
 			0, 1, taskPayload);
@@ -223,13 +223,13 @@ class NativeKitEventDecoderTests {
 				empty)),
 			NativeEvent.decodeSnapshot(new EventSnapshot(EventKind.NotificationActivated, handle(0), noted, Result.Ok,
 				0, 0,
-				haxe.io.Bytes.ofString("reply"))),
+				std.bytes.Bytes.ofString("reply"))),
 			NativeEvent.decodeSnapshot(new EventSnapshot(EventKind.NotificationDismissed, handle(0), noted, Result.Ok,
 				0, 0,
 				empty)),
 			NativeEvent.decodeSnapshot(new EventSnapshot(EventKind.NotificationFailed, handle(0), noted,
 				Result.ErrorUnknown,
-				0, 0, haxe.io.Bytes.ofString("no server")))
+				0, 0, std.bytes.Bytes.ofString("no server")))
 		] {
 			case [
 				Notified(Delivered(_)),
@@ -330,10 +330,10 @@ class NativeKitEventDecoderTests {
 			&& audioStreamFailedOk
 			&& audioDeviceEventsOk
 			&& throws(() -> {
-				EventBytes.requireSize(haxe.io.Bytes.alloc(3), 4);
+				EventBytes.requireSize(std.bytes.Bytes.alloc(3), 4);
 			})
 				&& throws(() -> {
-			EventBytes.readU32(haxe.io.Bytes.alloc(3), 0);
+			EventBytes.readU32(std.bytes.Bytes.alloc(3), 0);
 		})
 			&& throws(() -> {
 			EventBytes.decodeClipboardFiles(unterminated, 1);
@@ -363,11 +363,11 @@ class NativeKitEventDecoderTests {
 
 	/** A decoded event resource must be the same managed value accepted by resource APIs. */
 	static function decodedResourceIsReusable():Bool {
-		var uri = haxe.io.Bytes.ofString("file:///tmp/item");
-		var mime = haxe.io.Bytes.ofString("text/plain");
-		var name = haxe.io.Bytes.ofString("Item");
+		var uri = std.bytes.Bytes.ofString("file:///tmp/item");
+		var mime = std.bytes.Bytes.ofString("text/plain");
+		var name = std.bytes.Bytes.ofString("Item");
 		var uriOffset = 32, mimeOffset = uriOffset + uri.length + 1, nameOffset = mimeOffset + mime.length + 1;
-		var payload = haxe.io.Bytes.alloc(nameOffset + name.length + 1);
+		var payload = std.bytes.Bytes.alloc(nameOffset + name.length + 1);
 		putU32(payload, 0, 1);
 		putU32(payload, 4, 1);
 		putU32(payload, 8, 16);
@@ -389,7 +389,7 @@ class NativeKitEventDecoderTests {
 			&& nativeValue.get_display_name() == resource.displayName && nativeValue.get_flags() == resource.flags;
 	}
 
-	static function putU32(data:haxe.io.Bytes, offset:Int, value:Int):Void {
+	static function putU32(data:std.bytes.Bytes, offset:Int, value:Int):Void {
 		for (index in 0...4) data.set(offset + index, value >>> (index * 8) & 0xff);
 	}
 

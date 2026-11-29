@@ -33,7 +33,7 @@ internal class NativeEvent {
 	}
 
 	/** Copies the native payload. The returned bytes remain valid after release. */
-	public function payload():haxe.io.Bytes {
+	public function payload():std.bytes.Bytes {
 		ensureOpen();
 		return event.get_data_bytes();
 	}
@@ -41,7 +41,7 @@ internal class NativeEvent {
 	/** Creates a managed decoder snapshot which remains valid after release. */
 	public function snapshot():EventSnapshot
 		return new EventSnapshot(kind, source, request, result, flags, dataCount,
-			kind == EventKind.None ? haxe.io.Bytes.alloc(0) : payload());
+			kind == EventKind.None ? std.bytes.Bytes.alloc(0) : payload());
 
 	/** Decodes a managed event snapshot without retaining native memory. */
 	public static function decodeSnapshot(context:EventSnapshot):Delivery {

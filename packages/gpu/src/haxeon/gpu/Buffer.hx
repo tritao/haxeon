@@ -11,8 +11,8 @@ import haxeon.gpu.Renderer;
 import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
 
-import haxe.io.Bytes;
 import haxeon.gpu.Enums.BufferUsage;
+import std.bytes.Bytes;
 
 /** Renderer-owned GPU buffer; its handle cannot be used after disposal. */
 class Buffer implements Disposable {

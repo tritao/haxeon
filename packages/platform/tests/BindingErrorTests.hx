@@ -17,7 +17,7 @@ class BindingErrorTests {
 				&& error.diagnostic != null;
 		}
 		var malformed = false;
-		try EventBytes.readU32(haxe.io.Bytes.alloc(0), 0) catch (error:BindingError) {
+		try EventBytes.readU32(std.bytes.Bytes.alloc(0), 0) catch (error:BindingError) {
 			malformed = error.kind == BindingErrorKind.InvalidData && error.operation == "EventBytes.readU32";
 		}
 		// Managed failures and backend failures are both catchable through PlatformError.

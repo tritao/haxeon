@@ -1,9 +1,9 @@
-import haxe.io.Bytes;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.http.HttpClient;
 import haxeon.platform.http.HttpExchange;
 import haxeon.platform.http.HttpRequest;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
+import std.bytes.Bytes;
 
 /**
  * Loopback contract test for HttpClient: a buffered request's response and its copied headers, and a streaming one's

@@ -21,7 +21,7 @@ import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
 class NativeKitLifetimeTests {
 	/** A completion with no typed case, as `trackNative` follows, carrying `text`. */
 	static function rawAnswer(id:haxe.Int64, text:String):PlatformEvent
-		return Raw(EventKind.PluginEvent, new Handle(0), id, Result.Ok, 0, 0, haxe.io.Bytes.ofString(text));
+		return Raw(EventKind.PluginEvent, new Handle(0), id, Result.Ok, 0, 0, std.bytes.Bytes.ofString(text));
 
 	static var shutdownCompleted:Bool = false;
 	static var secondShutdownCompleted:Bool = false;
@@ -37,11 +37,11 @@ class NativeKitLifetimeTests {
 			case Success(Ok(length)): value = length;
 			case _: value = -1;
 		});
-		var progress = requests.complete(TaskProgress(source, haxe.io.Bytes.alloc(0)));
+		var progress = requests.complete(TaskProgress(source, std.bytes.Bytes.alloc(0)));
 		if (!progress || future.isComplete() || requests.pending() != 1) return false;
-		if (!requests.complete(TaskComplete(source, haxe.io.Bytes.alloc(7)))) return false;
+		if (!requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(7)))) return false;
 		if (value != 7 || !future.isComplete() || requests.pending() != 0) return false;
-		if (requests.complete(TaskComplete(source, haxe.io.Bytes.alloc(7)))) return false;
+		if (requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(7)))) return false;
 
 		// A decoder that throws has a bug: the future stops, and the exception reaches the event pump.
 		var decodingFailed = false, badStopped = false;
@@ -52,7 +52,7 @@ class NativeKitLifetimeTests {
 			case Stopped: badStopped = true;
 			case _:
 		});
-		try requests.complete(TaskComplete(source, haxe.io.Bytes.alloc(0))) catch (error:haxe.Exception)
+		try requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(0))) catch (error:haxe.Exception)
 			decodingFailed = error.message == "bad payload";
 		if (!decodingFailed || !badStopped || requests.pending() != 0) return false;
 
@@ -71,7 +71,7 @@ class NativeKitLifetimeTests {
 		try retry.cancel() catch (_:Dynamic) cancellationFailed = true;
 		if (!cancellationFailed || retry.isComplete() || retry.isCancellationRequested()
 			|| !retry.canCancel()) return false;
-		requests.complete(TaskComplete(source, haxe.io.Bytes.alloc(1)));
+		requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(1)));
 		if (!retry.isComplete()) return false;
 
 		// Stop observation is independent of native cancellation, including for tasks.
@@ -83,7 +83,7 @@ class NativeKitLifetimeTests {
 		});
 		if (!stoppedTask.stopObserving() || !taskStopped || stoppedTask.isCancellationRequested()
 			|| requests.pending() != 0) return false;
-		if (requests.complete(TaskComplete(source, haxe.io.Bytes.alloc(1)))) return false;
+		if (requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(1)))) return false;
 
 		// Request IDs and task handles occupy different namespaces in the same registry.
 		var id = haxe.Int64.ofInt(source.rawValue);
@@ -105,7 +105,7 @@ class NativeKitLifetimeTests {
 		if (!duplicateRejected || requests.pending() != 2) return false;
 		requests.handle(rawAnswer(id, "abc"));
 		if (rawValue != 3 || requests.pending() != 1 || sameNumberTask.isComplete()) return false;
-		requests.complete(TaskComplete(source, haxe.io.Bytes.alloc(2)));
+		requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(2)));
 		if (!sameNumberTask.isComplete() || requests.pending() != 0) return false;
 
 		// Native cancellation is idempotent, awaits acknowledgement, and tolerates a completion race.

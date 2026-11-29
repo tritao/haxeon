@@ -1,6 +1,6 @@
 package haxeon.platform.http;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxeon.async.Future;
 import haxeon.async.Outcome;
 import haxeon.async.Promise;
