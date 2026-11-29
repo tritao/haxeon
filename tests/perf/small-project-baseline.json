@@ -8,7 +8,7 @@
 			"raise_reason": "the VM compiles the whole compile server at startup, and the server program grew 4.8% from a6e8ed9a1 to d0d30ce1c (module-sections writer and linking, query-engine kinds and frames, slice-3 walks, smaller steps over ~200 commits); measured back to back on the recording machine, where d1586e828 and a6e8ed9a1 still reproduce the old baselines within 0.4%; making the module sections the default adds no instructions; before that, the commits bisected for aot_build_instructions: ac8a1069b's KeyValueIterable typing of Map and Array for every program and d76d07a0f's collection after each compile's response, counted because the measurement runs until the server exits (VM not bisected separately)"
 		},
 		"vm_build_allocated_bytes": {
-			"value": 60842232,
+			"value": 56300128,
 			"tolerance": 0.02,
 			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project."
 		},
@@ -19,7 +19,7 @@
 			"raise_reason": "the VM compiles the whole compile server at startup, and the server program grew 4.8% from a6e8ed9a1 to d0d30ce1c (module-sections writer and linking, query-engine kinds and frames, slice-3 walks, smaller steps over ~200 commits); measured back to back on the recording machine, where d1586e828 and a6e8ed9a1 still reproduce the old baselines within 0.4%; making the module sections the default adds no instructions"
 		},
 		"vm_check_allocated_bytes": {
-			"value": 52806432,
+			"value": 47387336,
 			"tolerance": 0.02,
 			"why": "What the compile server on the VM allocated for the check: deterministic for a given compiler and project."
 		},
@@ -29,13 +29,12 @@
 			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard."
 		},
 		"aot_build_instructions": {
-			"value": 1551627376,
+			"value": 1476643450,
 			"tolerance": 0.03,
-			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed.",
-			"raise_reason": "37ff985c3 recorded 1.462G, but on this machine 37ff985c3 itself measures 1.542G, 9a505e084 1.544G, 5bf393696 1.553G and 99de41d01 1.550G: the recorded value was never this tree's, and no commit since raised it"
+			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed."
 		},
 		"aot_build_allocated_bytes": {
-			"value": 37709520,
+			"value": 33618400,
 			"tolerance": 0.02,
 			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project."
 		},
@@ -45,7 +44,7 @@
 			"why": "As aot_build_instructions, for a check, which types the project without writing a module."
 		},
 		"aot_check_allocated_bytes": {
-			"value": 31392064,
+			"value": 27349712,
 			"tolerance": 0.02,
 			"why": "What the compile server with haxeon-aot allocated for the check: deterministic for a given compiler and project."
 		},
