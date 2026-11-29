@@ -86,12 +86,19 @@ class IrFunctionStages {
 		slots.resize(count);
 		summaries.resize(count);
 		kind.reserve(count, partKeys == null ? IrSymbol.functionKeysGiven() : 0);
+		// The slot of each function, its complement for one whose memo was not made from it: the second loop then reads nothing
+		// of a function it takes as held.
 		for (index in 0...count) {
 			var fn = functions[index],
-				slot = kind.slotFor(partKeys == null ? fn.symbol.functionKey() : stage.partKey(partKeys,
-					fn.symbol.functionKey()));
-			slots[index] = slot;
-			summaries[index] = stage.summary(slot, fn, pass, checks, name);
+				key = fn.symbol.functionKey(),
+				slot = kind.slotFor(partKeys == null ? key : stage.partKey(partKeys, key));
+			if (stage.madeFrom(slot, fn.version)) {
+				slots[index] = slot;
+				summaries[index] = stage.keptSummary(slot, fn, pass, checks, name);
+			} else {
+				slots[index] = ~slot;
+				summaries[index] = pass.summarize(fn);
+			}
 		}
 		var names = new IrFunctionIndex(name, functions, shared ? memos.functions : null);
 		pass.prepare(functions, summaries, names);
@@ -105,7 +112,7 @@ class IrFunctionStages {
 			run = facts.runOf(space);
 		output.resize(count);
 		for (index in 0...count) {
-			var fn = functions[index], slot = slots[index], same = stage.madeFrom(slot, fn.version);
+			var slot = slots[index], same = slot >= 0;
 			if (same && previous != 0 && kind.verifiedIn(slot) == previous && stage.unchanged(slot, run))
 				kind.hold(database, slot);
 			else if (!same || !kind.current(database, slot))
@@ -114,19 +121,20 @@ class IrFunctionStages {
 				output[index] = kind.value(slot);
 				stage.replay(slot, pass);
 				if (checks)
-					check(name, pass, reader, stage, slot, fn, summaries[index], database);
+					check(name, pass, reader, stage, slot, functions[index], summaries[index], database);
 				continue;
 			}
+			var fn = functions[index], made = slot >= 0;
+			if (!made)
+				slot = ~slot;
 			kind.begin(database, slot);
 			reader.begin(false);
-			var made = pass.transform(fn, summaries[index], reader);
-			if (made != fn && bodies && made.body != null)
-				made.freezeBody(builder);
+			var rewritten = pass.transform(fn, summaries[index], reader);
+			if (rewritten != fn && bodies && rewritten.body != null)
+				rewritten.freezeBody(builder);
 			// Only what the stage makes again of the same input is compared with what it made before: of another input it is all
 			// but never the same.
-			output[index] = stage.madeFrom(slot, fn.version)
-				? kind.end(database, slot, made)
-				: kind.endChanged(database, slot, made);
+			output[index] = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
 			stage.made(slot, fn.version, summaries[index], reader.requests());
 			stage.readersOf(slot, facts);
 		}
@@ -135,11 +143,12 @@ class IrFunctionStages {
 		var result = pass.finish(output);
 		// What `finish` added before the encode point (the helpers the rewrites asked for) is last build's when made the same. What
 		// the rewrites made is told apart by identity, not by place: `finish` may drop functions, which moves the rest.
-		if (!bodies) {
+		if (!bodies && IrFunction.versionsGiven() > since) {
 			var added:Null<IrStageQueries> = null;
 			for (index in 0...result.length) {
 				var fn = result[index];
-				if (fn.version > since && (index >= count || output[index] != fn) && !stage.keeps(partKeys, fn)) {
+				// Compared by place first, so a function the stage handed on is not read.
+				if ((index >= count || output[index] != fn) && fn.version > since && !stage.keeps(partKeys, fn)) {
 					if (added == null)
 						added = memos.stage(ADDED, false);
 					var key = added.sharedKey(partName(name, part), fn.symbol.functionKey());

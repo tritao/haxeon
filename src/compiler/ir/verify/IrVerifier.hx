@@ -7,6 +7,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrOperands;
+import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
@@ -30,6 +31,9 @@ import compiler.ir.model.Ir.IrInterface;
 import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrCNativeArgumentMode;
 import compiler.ir.model.IrFunction.IrFunctionKind;
+
+/** A function's or native's signature as the verifier checks calls against it. */
+typedef IrSignature = {arguments:Array<IrType>, result:IrType, kind:IrFunctionKind};
 
 /** Rejects malformed or ill-typed SSA programs before backend lowering. */
 class IrVerifier {
@@ -64,7 +68,7 @@ class IrVerifier {
 	 * The program's part of `verifyInlineEnumsLowered`, checked now, and the check of each function, which reads what `context`
 	 * spells besides the function; null when the program has no inline enum.
 	 */
-	static function inlineEnumChecks(program:IrProgram):Null<IrInlineEnumChecks> {
+	static function inlineEnumChecks(program:IrProgram, ?flags:Array<Int>):Null<IrInlineEnumChecks> {
 		var selected:Map<String, IrEnum> = [
 			for (declaration in program.enums)
 				if (declaration.inlineStorage != null) declaration.name => declaration
@@ -98,13 +102,17 @@ class IrVerifier {
 		function fails(type:IrType):Bool
 			return forbidden(type) != null;
 		var escapes:Map<String, Bool> = [],
-			functions = [for (fn in program.functions) fn.name => fn],
 			nativeSymbols = [for (native in program.natives) native.name => native.symbol];
 		var selectedTypes = [
 			for (name => declaration in selected)
 				TypeKey.of(Enum(name)).toString() => declaration
 		];
-		for (fn in program.functions)
+		// The escape helpers are providers: with the functions' flags (`functionFlags`), only those are read.
+		var functions = program.functions;
+		for (position in 0...functions.length) {
+			if (flags != null && flags[position] & PROVIDER == 0)
+				continue;
+			var fn = functions[position];
 			switch fn.kind {
 				case Provider(subject, operation):
 					var declaration = selectedTypes.get(subject.toString());
@@ -122,27 +130,36 @@ class IrVerifier {
 					}
 				default:
 			}
+		}
 
 		for (object in program.objects)
 			for (field in object.fields)
-				check(field.type, 'field ${object.name}.${field.name}');
+				if (fails(field.type))
+					check(field.type, 'field ${object.name}.${field.name}');
 		for (field in program.staticFields)
-			check(field.type, 'static field ${field.name}');
+			if (fails(field.type))
+				check(field.type, 'static field ${field.name}');
 		for (contract in program.interfaces)
 			for (method in contract.methods) {
 				for (argument in method.arguments)
-					check(argument, 'interface ${contract.name}.${method.name}');
-				check(method.result, 'interface result ${contract.name}.${method.name}');
+					if (fails(argument))
+						check(argument, 'interface ${contract.name}.${method.name}');
+				if (fails(method.result))
+					check(method.result, 'interface result ${contract.name}.${method.name}');
 			}
 		for (native in program.natives) {
 			for (argument in native.arguments)
-				check(argument, 'native ${native.name}');
-			check(native.result, 'native result ${native.name}');
+				if (fails(argument))
+					check(argument, 'native ${native.name}');
+			if (fails(native.result))
+				check(native.result, 'native result ${native.name}');
 		}
 		for (native in program.cNatives) {
 			for (argument in native.arguments)
-				check(argument, 'C native ${native.name}');
-			check(native.result, 'C native result ${native.name}');
+				if (fails(argument))
+					check(argument, 'C native ${native.name}');
+			if (fails(native.result))
+				check(native.result, 'C native result ${native.name}');
 		}
 		// A function's check reads the selected enums, the escape helpers and the native symbols besides the function itself.
 		var selectedNames = [for (name in selected.keys()) name],
@@ -289,36 +306,57 @@ class IrVerifier {
 	 * program (`IrVerifyProgram.verify`). With `checkBodies` (`CompileOptions.checkIrBody`), each function verified must also
 	 * round-trip through an `IrBody` (docs/design/IR_CORE_COLUMNS.md).
 	 */
-	public static function prepare(program:IrProgram, checkBodies:Bool):IrVerifyProgram {
-		var signatures:Map<String, {arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}> = [];
-		var closureCasts:Map<String, String> = [];
-		for (fn in program.functions)
-			switch fn.kind {
-				case ClosureCast(target):
-					var key = Std.string(target);
-					if (closureCasts.exists(key))
-						throw new InternalError('Duplicate closure cast for $key');
-					closureCasts.set(key, fn.name);
-				default:
-			}
-		var scalarFunctions = [
-			for (fn in program.functions)
-				if (StringTools.startsWith(fn.name, IrScalarArguments.PREFIX)) fn.name => true
-		];
+	public static function prepare(program:IrProgram, checkBodies:Bool, ?flags:Array<Int>,
+			?names:compiler.ir.pipeline.IrFunctionIndex):IrVerifyProgram {
+		var functions = program.functions,
+			flagsOf = flags != null ? flags : [for (fn in functions) functionFlags(fn)],
+			functionsByName = names != null ? names : new compiler.ir.pipeline.IrFunctionIndex("verifier", functions),
+			index = IrProgramIndex.of(program);
+		// The column holds the last function of each name, so a function it does not hold shares its name with a later one.
+		for (fn in functions)
+			if (!functionsByName.holds(fn))
+				throw new InternalError('Duplicate IR function "${fn.name}"');
+		var natives:Map<String, IrSignature> = [];
 		for (native in program.natives)
-			addSignature(signatures, native.name, native.arguments, native.result);
+			addSignature(natives, native.name, native.arguments, native.result);
 		for (native in program.cNatives)
 			verifyCNative(native);
 		for (native in program.cNatives)
-			addSignature(signatures, native.name, native.arguments, native.result);
-		for (fn in program.functions)
-			addSignature(signatures, fn.name, [for (a in fn.arguments) a.type], fn.result, fn.kind);
-		var objects:Map<String, IrObject> = [];
+			addSignature(natives, native.name, native.arguments, native.result);
+		for (name in natives.keys())
+			if (functionsByName.find(name) != null)
+				throw new InternalError('Duplicate IR function "$name"');
+		// The signatures of functions are read from them as checks ask, each made once.
+		var made:Map<String, IrSignature> = [];
+		function signature(name:String):Null<IrSignature> {
+			var native = natives.get(name);
+			if (native != null)
+				return native;
+			var known = made.get(name);
+			if (known != null)
+				return known;
+			var fn = functionsByName.find(name);
+			if (fn == null)
+				return null;
+			var read = signatureOf(fn);
+			made.set(name, read);
+			return read;
+		}
+		var closureCasts:Map<String, String> = [];
+		for (position in 0...functions.length)
+			if (flagsOf[position] & CLOSURE_CAST != 0)
+				switch functions[position].kind {
+					case ClosureCast(target):
+						var key = Std.string(target);
+						if (closureCasts.exists(key))
+							throw new InternalError('Duplicate closure cast for $key');
+						closureCasts.set(key, functions[position].name);
+					default:
+				}
+		var objects = index.objectsByName();
 		var physicalValues:Map<String, Bool> = [];
-		var interfaces:Map<String, IrInterface> = [];
-		var enums:Map<String, IrEnum> = [];
 		for (object in program.objects) {
-			if (objects.exists(object.name))
+			if (objects.get(object.name) != object)
 				throw new InternalError('Duplicate IR object "${object.name}"');
 			for (field in object.fields)
 				if (field.scalarStorage != null && !validScalarStorage(field.type, field.scalarStorage))
@@ -326,19 +364,15 @@ class IrVerifier {
 				else if (field.nullableScalarStorage != null
 					&& !validNullableScalarStorage(field.type, field.nullableScalarStorage))
 					throw new InternalError('Invalid nullable scalar storage for "${object.name}.${field.name}"');
-			objects.set(object.name, object);
 		}
-		var receiverArguments:Map<String, Bool> = [
-			for (fn in program.functions)
-				if (fn.arguments.length > 0 && fn.arguments[0].name == "this") fn.name => true
-		];
 		for (object in program.objects)
 			if (object.isValue) {
 				var name = object.name + ".new",
-					signature = signatures.get(name);
-				if (signature != null && !sameType(signature.result, Obj(object.name)))
+					constructor = signature(name),
+					fn = functionsByName.find(name);
+				if (constructor != null && !sameType(constructor.result, Obj(object.name)))
 					throw new InternalError('IR value constructor "$name" must return its value');
-				if (signature != null && receiverArguments.exists(name))
+				if (constructor != null && fn != null && fn.arguments.length > 0 && fn.arguments[0].name == "this")
 					throw new InternalError('IR value constructor "$name" must not take a receiver');
 			}
 		// A method slot has one physical signature, its topmost declaration's. An override in it with another one is handed
@@ -347,8 +381,8 @@ class IrVerifier {
 		for (object in program.objects)
 			if (object.base != null)
 				for (method in object.methods) {
-					var own = signatures.get(method.functionName.name),
-						slot = slotSignature(objects, object.base, method.name, signatures);
+					var own = signature(method.functionName.name),
+						slot = slotSignature(objects, object.base, method.name, signature);
 					if (own != null && slot != null && !sameSlotSignature(own, slot))
 						throw new InternalError('IR override "${method.functionName}" of slot "${method.name}" takes ${own.arguments.slice(1)} and returns ${own.result}, but the slot takes ${slot.arguments.slice(1)} and returns ${slot.result}');
 				}
@@ -371,30 +405,29 @@ class IrVerifier {
 							break;
 						}
 		}
-		for (interfaceDecl in program.interfaces) {
-			if (interfaces.exists(interfaceDecl.name))
+		var interfaces = index.interfacesByName();
+		for (interfaceDecl in program.interfaces)
+			if (interfaces.get(interfaceDecl.name) != interfaceDecl)
 				throw new InternalError('Duplicate IR interface "${interfaceDecl.name}"');
-			interfaces.set(interfaceDecl.name, interfaceDecl);
-		}
-		var objectTable = IrObjectTable.of(objects);
+		var objectTable = IrObjectTable.of(objects), enums = index.enumsByName();
 		for (enumDecl in program.enums) {
-			if (enums.exists(enumDecl.name))
+			if (enums.get(enumDecl.name) != enumDecl)
 				throw new InternalError('Duplicate IR enum "${enumDecl.name}"');
 			IrInlineEnumStorage.validate(enumDecl, objectTable);
-			enums.set(enumDecl.name, enumDecl);
 		}
-		var inlineEnums = inlineEnumChecks(program);
+		var inlineEnums = inlineEnumChecks(program, flagsOf);
 		IrEnumTagStorage.verify(program);
-		var globals:Map<String, IrType> = [];
-		for (field in program.staticFields) {
-			if (globals.exists(field.name))
+		var globals = index.staticFieldsByName();
+		for (field in program.staticFields)
+			if (globals.get(field.name) != field)
 				throw new InternalError('Duplicate IR static field "${field.name}"');
-			globals.set(field.name, field.type);
-		}
 		// Carrier results are permitted only for an actual reference leaf in a lane array.
 		var carrierSlots:Map<String, Bool> = [];
 		var laneValues = new IrInlineValueLayout(objectTable);
-		for (fn in program.functions) {
+		for (position in 0...functions.length) {
+			if (flagsOf[position] & LANE_CHECKED == 0)
+				continue;
+			var fn = functions[position];
 			switch fn.kind {
 				case EnumTagAdapter(type, box):
 					switch type {
@@ -444,30 +477,30 @@ class IrVerifier {
 				throw new InternalError("Invalid lane carrier accessor signature");
 			carrierSlots.set(fn.name, access.write);
 		}
-		if (!signatures.exists(program.entryPoint))
+		if (signature(program.entryPoint) == null)
 			throw new InternalError('Unknown IR entry point "${program.entryPoint}"');
-		return new IrVerifyProgram(checkBodies, inlineEnums,
-			new IrVerifyTable<{
-				arguments:Array<IrType>,
-				result:IrType,
-				kind:IrFunctionKind
-			}>(IrVerifyProgram.SIGNATURES, (key:String) -> signatures.get(key), (key:String) -> signatures.exists(key)),
+		return new IrVerifyProgram(checkBodies, inlineEnums, functionsByName,
+			new IrVerifyTable<IrSignature>(IrVerifyProgram.SIGNATURES, signature, (key:String) -> false),
 			new IrVerifyTable<IrObject>(IrVerifyProgram.OBJECTS, (key:String) -> objects.get(key),
 			(key:String) -> objects.exists(key)),
 			new IrVerifyTable<IrInterface>(IrVerifyProgram.INTERFACES, (key:String) -> interfaces.get(key),
 			(key:String) -> interfaces.exists(key)),
 			new IrVerifyTable<IrEnum>(IrVerifyProgram.ENUMS, (key:String) -> enums.get(key),
 			(key:String) -> enums.exists(key)),
-			new IrVerifyTable<IrType>(IrVerifyProgram.GLOBALS, (key:String) -> globals.get(key),
-			(key:String) -> globals.exists(key)),
-			new IrVerifyTable<Bool>(IrVerifyProgram.SCALAR_FUNCTIONS, (key:String) -> scalarFunctions.get(key),
-			(key:String) -> scalarFunctions.exists(key)),
-			new IrVerifyTable<Bool>(IrVerifyProgram.CARRIER_SLOTS, (key:String) -> carrierSlots.get(key),
-			(key:String) -> carrierSlots.exists(key)),
-			new IrVerifyTable<Bool>(IrVerifyProgram.PHYSICAL_VALUES, (key:String) -> physicalValues.get(key),
-			(key:String) -> physicalValues.exists(key)),
-			new IrVerifyTable<String>(IrVerifyProgram.CLOSURE_CASTS, (key:String) -> closureCasts.get(key),
-			(key:String) -> closureCasts.exists(key)));
+			new IrVerifyTable<IrType>(IrVerifyProgram.GLOBALS, (key:String) -> {
+				var field = globals.get(key);
+				field == null ? null : field.type;
+			}, (key:String) -> globals.exists(key)),
+				new IrVerifyTable<Bool>(IrVerifyProgram.SCALAR_FUNCTIONS,
+				(key:String) -> StringTools.startsWith(key, IrScalarArguments.PREFIX)
+				&& functionsByName.find(key) != null ? true : null,
+				(key:String) -> false),
+				new IrVerifyTable<Bool>(IrVerifyProgram.CARRIER_SLOTS, (key:String) -> carrierSlots.get(key),
+				(key:String) -> carrierSlots.exists(key)),
+				new IrVerifyTable<Bool>(IrVerifyProgram.PHYSICAL_VALUES, (key:String) -> physicalValues.get(key),
+				(key:String) -> physicalValues.exists(key)),
+				new IrVerifyTable<String>(IrVerifyProgram.CLOSURE_CASTS, (key:String) -> closureCasts.get(key),
+				(key:String) -> closureCasts.exists(key)));
 	}
 
 	static function validScalarStorage(type:IrType, storage:IrScalarStorage):Bool {
@@ -1606,21 +1639,16 @@ class IrVerifier {
 
 	/** The signature of the topmost declaration of `name` at or above `objectName`: the physical signature of its slot. */
 	static function slotSignature(objects:Map<String, IrObject>, objectName:String, name:String,
-			signatures:Map<String, {
-				arguments:Array<IrType>,
-				result:IrType,
-				kind:IrFunctionKind
-			}>):Null<{
-				arguments:Array<IrType>,
-				result:IrType,
-				kind:IrFunctionKind
-			}> {
-		var found:Null<{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}> = null,
+			signature:String->Null<IrSignature>):Null<IrSignature> {
+		var found:Null<IrSignature> = null,
 			current = objects.get(objectName);
 		while (current != null) {
 			for (method in current.methods)
-				if (method.name == name && signatures.exists(method.functionName.name))
-					found = signatures.get(method.functionName.name);
+				if (method.name == name) {
+					var declared = signature(method.functionName.name);
+					if (declared != null)
+						found = declared;
+				}
 			current = current.base == null ? null : objects.get(current.base);
 		}
 		return found;
@@ -1712,12 +1740,37 @@ class IrVerifier {
 		};
 	}
 
-	static function addSignature(map:Map<String, {arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}>,
-			name:String, arguments:Array<IrType>,
-			result:IrType, kind:IrFunctionKind = Ordinary):Void {
+	static function addSignature(map:Map<String, IrSignature>, name:String, arguments:Array<IrType>,
+			result:IrType):Void {
 		if (map.exists(name))
 			throw new InternalError('Duplicate IR function "$name"');
-		map.set(name, {arguments: arguments, result: result, kind: kind});
+		map.set(name, {arguments: arguments, result: result, kind: Ordinary});
+	}
+
+	/** The signature of `fn` as a check reads it. */
+	public static function signatureOf(fn:IrFunction):IrSignature
+		return {arguments: [for (argument in fn.arguments) argument.type], result: fn.result, kind: fn.kind};
+
+	/**
+	 * What `prepare` reads of a function besides its signature, as the flags of the verification stage's summary of it
+	 * (`IrVerifyStage.summarize`), so that a build reads only the functions that have one: a closure cast, a scalar function
+	 * (`IrScalarArguments.PREFIX`), a function whose kind `prepare` checks against the lanes, and a provider, which may be an inline
+	 * enum's escape helper.
+	 */
+	public static inline final CLOSURE_CAST = 1;
+
+	public static inline final SCALAR_FUNCTION = 2;
+	public static inline final LANE_CHECKED = 4;
+	public static inline final PROVIDER = 8;
+
+	public static function functionFlags(fn:IrFunction):Int {
+		var flags = StringTools.startsWith(fn.name, IrScalarArguments.PREFIX) ? SCALAR_FUNCTION : 0;
+		return flags | switch fn.kind {
+			case ClosureCast(_): CLOSURE_CAST;
+			case EnumTagAdapter(_, _), ValueArraySlot(_, _, _): LANE_CHECKED;
+			case Provider(_, _): PROVIDER;
+			default: 0;
+		};
 	}
 
 	/** The one table of value types and definition sites, cleared and reused by every function (`IrVerifyValues`). */
@@ -2013,6 +2066,9 @@ class IrVerifyProgram {
 
 	public final inlineEnums:Null<IrInlineEnumChecks>;
 
+	/** The program's functions by name, whose signatures `signatures` reads. */
+	final functions:compiler.ir.pipeline.IrFunctionIndex;
+
 	final signatures:IrVerifyTable<{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}>;
 	final objects:IrVerifyTable<IrObject>;
 	final interfaces:IrVerifyTable<IrInterface>;
@@ -2027,12 +2083,14 @@ class IrVerifyProgram {
 	final isTag:String->Bool;
 
 	public function new(checkBodies:Bool, inlineEnums:Null<IrInlineEnumChecks>,
+			functions:compiler.ir.pipeline.IrFunctionIndex,
 			signatures:IrVerifyTable<{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}>,
 			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
 			globals:IrVerifyTable<IrType>, scalarFunctions:IrVerifyTable<Bool>, carrierSlots:IrVerifyTable<Bool>,
 			physicalValues:IrVerifyTable<Bool>, closureCasts:IrVerifyTable<String>) {
 		this.checkBodies = checkBodies;
 		this.inlineEnums = inlineEnums;
+		this.functions = functions;
 		this.signatures = signatures;
 		this.objects = objects;
 		this.interfaces = interfaces;
@@ -2060,6 +2118,13 @@ class IrVerifyProgram {
 		physicalValues.reader = reader;
 		closureCasts.reader = reader;
 	}
+
+	/**
+	 * The function whose name's number is `key` (`IrSymbol.functionKey`), whose signature a read of the name in `SIGNATURES` gets;
+	 * null for a native or no declaration.
+	 */
+	public function functionAt(key:Int):Null<IrFunction>
+		return functions.at(key);
 
 	/** What a read of `key` in the table of `kind` gets, or the inline enum check's context. */
 	public function answer(kind:Int, key:String):Dynamic {

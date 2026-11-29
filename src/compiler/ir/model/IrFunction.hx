@@ -125,11 +125,15 @@ class IrFunction {
 
 	var knownSymbol:Null<IrSymbol> = null;
 
-	function get_symbol():IrSymbol {
+	inline function get_symbol():IrSymbol {
 		var known = knownSymbol;
-		if (known == null)
-			knownSymbol = known = IrSymbol.of(name);
-		return known;
+		return known != null ? known : giveSymbol();
+	}
+
+	function giveSymbol():IrSymbol {
+		var made = IrSymbol.of(name);
+		knownSymbol = made;
+		return made;
 	}
 
 	/**

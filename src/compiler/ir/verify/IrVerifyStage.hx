@@ -3,7 +3,6 @@ package compiler.ir.verify;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrDeclarationEquality;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrFunction.IrFunctionKind;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;
@@ -34,12 +33,13 @@ class IrVerifyStage extends IrFunctionPass {
 		this.checkBodies = checkBodies;
 	}
 
+	/** What the program-level checks read of `fn` (`IrVerifier.functionFlags`): a function with none is not read by them. */
 	override public function summarize(fn:IrFunction):Int
-		return 0;
+		return IrVerifier.functionFlags(fn);
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void
-		checked = IrVerifier.prepare(program, checkBodies);
+		checked = IrVerifier.prepare(program, checkBodies, summaries, names);
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		var program = prepared();
@@ -66,7 +66,15 @@ class IrVerifyStage extends IrFunctionPass {
 
 	override public function factOf(id:Int, kind:Int, key:String, known:Bool, last:Int):Int {
 		var kept = answers;
-		return kept == null ? 0 : kept.settle(id, kind, prepared().answer(kind, key), known, last);
+		if (kept == null)
+			return 0;
+		var program = prepared();
+		if (kind == IrVerifyProgram.SIGNATURES) {
+			var fn = program.functionAt(kept.functionKey(id, key));
+			if (fn != null)
+				return kept.settleFunction(id, fn, known, last);
+		}
+		return kept.settle(id, kind, program.answer(kind, key), known, last);
 	}
 
 	function prepared():IrVerifyProgram {
@@ -84,35 +92,81 @@ class IrVerifyStage extends IrFunctionPass {
 class IrVerifyAnswers {
 	final answers:Array<Dynamic> = [];
 
+	/**
+	 * By fact, the function a signature fact answered when it was one, in place of its answer: a function handed on unchanged is the
+	 * same object, so its fact keeps without reading its signature.
+	 */
+	final functions:Array<Null<IrFunction>> = [];
+
+	/** By fact, the number of the name a signature fact reads (`IrSymbol.functionKey`) plus one, once the name has one. */
+	final keys:Array<Int> = [];
+
 	public function new() {}
+
+	/** The number of `name`, which signature fact `id` reads, or -1 while no function was keyed by it. */
+	public function functionKey(id:Int, name:String):Int {
+		if (id < keys.length && keys[id] != 0)
+			return keys[id] - 1;
+		var symbol = compiler.ir.model.IrSymbol.known(name), key = symbol == null ? -1 : symbol.givenFunctionKey();
+		if (key >= 0) {
+			while (keys.length <= id)
+				keys.push(0);
+			keys[id] = key + 1;
+		}
+		return key;
+	}
 
 	/**
 	 * The value of fact `id`, of `kind`, whose answer is `now`: `last`, its value, when it is `known` and its answer was the same,
 	 * else another.
 	 */
 	public function settle(id:Int, kind:Int, now:Dynamic, known:Bool, last:Int):Int {
-		while (answers.length <= id)
-			answers.push(null);
-		var before = answers[id];
+		var before = take(id);
 		answers[id] = now;
 		return known && sameAnswer(kind, before, now) ? last : last + 1;
 	}
 
+	/** The value of signature fact `id`, whose answer is the function `fn`, as `settle`'s. */
+	public function settleFunction(id:Int, fn:IrFunction, known:Bool, last:Int):Int {
+		while (functions.length <= id)
+			functions.push(null);
+		var held = functions[id];
+		if (known && held == fn)
+			return last;
+		var before:Dynamic = held != null ? IrVerifier.signatureOf(held) : id < answers.length ? answers[id] : null;
+		functions[id] = fn;
+		if (id < answers.length)
+			answers[id] = null;
+		return known && before != null && sameSignature(before, IrVerifier.signatureOf(fn)) ? last : last + 1;
+	}
+
+	/** The last answer of fact `id`, as a signature when it was a function, which the fact answers no longer. */
+	function take(id:Int):Dynamic {
+		while (answers.length <= id)
+			answers.push(null);
+		if (id < functions.length) {
+			var held = functions[id];
+			if (held != null) {
+				functions[id] = null;
+				return IrVerifier.signatureOf(held);
+			}
+		}
+		return answers[id];
+	}
+
 	/** Lets go of every answer, for a compile that keeps no session. */
-	public function clear():Void
+	public function clear():Void {
 		answers.resize(0);
+		functions.resize(0);
+		keys.resize(0);
+	}
 
 	/** Whether two answers of a table read the same to the verifier: its declarations part by part, its flags and names as values. */
 	static function sameAnswer(kind:Int, last:Dynamic, now:Dynamic):Bool {
 		if (last == null || now == null)
 			return last == now;
 		return switch kind {
-			case IrVerifyProgram.SIGNATURES:
-				var before:{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind} = last,
-					after:{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind} = now;
-				IrDeclarationEquality.sameTypes(before.arguments, after.arguments)
-					&& IrTypeIdentity.same(before.result, after.result)
-					&& compiler.ir.codec.IrFunctionStateEquality.sameKind(before.kind, after.kind);
+			case IrVerifyProgram.SIGNATURES: sameSignature(last, now);
 			case IrVerifyProgram.OBJECTS: IrDeclarationEquality.sameObject(last, now);
 			case IrVerifyProgram.INTERFACES: IrDeclarationEquality.sameInterface(last, now);
 			case IrVerifyProgram.ENUMS: IrDeclarationEquality.sameEnum(last, now);
@@ -120,4 +174,9 @@ class IrVerifyAnswers {
 			case _: last == now;
 		};
 	}
+
+	static function sameSignature(before:IrVerifier.IrSignature, after:IrVerifier.IrSignature):Bool
+		return IrDeclarationEquality.sameTypes(before.arguments, after.arguments)
+			&& IrTypeIdentity.same(before.result, after.result)
+			&& compiler.ir.codec.IrFunctionStateEquality.sameKind(before.kind, after.kind);
 }

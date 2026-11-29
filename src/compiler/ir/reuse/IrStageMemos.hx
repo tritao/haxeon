@@ -132,6 +132,9 @@ class IrStageMemos {
 	 * after it find the object they made their memos from. `functions` is changed in place.
 	 */
 	public function settle(name:String, functions:Array<IrFunction>, since:Int):Void {
+		// A stage that made no function has nothing to settle.
+		if (IrFunction.versionsGiven() == since)
+			return;
 		var settled = stage(SETTLED, false), kind = settled.functions;
 		for (index in 0...functions.length) {
 			var fn = functions[index];
@@ -376,20 +379,21 @@ class IrStageQueries {
 		return slot < inputs.length && inputs[slot] == input && input != 0;
 
 	/**
-	 * The stage's summary of `fn`, whose slot is `slot`: the one kept when the memo was made from `fn`, else `summarize`'s, which
-	 * `made` keeps. With `checks` a kept one is compared with `summarize`'s.
+	 * The stage's summary of `fn`, whose slot is `slot` and whose memo was made from `fn` (`madeFrom`): the one `made` kept. With
+	 * `checks` it is compared with `summarize`'s.
 	 */
-	public function summary(slot:Int, fn:IrFunction, pass:compiler.ir.pipeline.IrFunctionPass, checks:Bool,
+	public inline function keptSummary(slot:Int, fn:IrFunction, pass:compiler.ir.pipeline.IrFunctionPass, checks:Bool,
 			stage:String):Int {
-		if (madeFrom(slot, fn.version)) {
-			var kept = slot < summaries.length ? summaries[slot] : 0;
-			if (checks && pass.summarize(fn) != kept)
-				throw new compiler.core
-					.InternalError('--check-reuse: stage $stage reused the summary of ${fn.name}, which differs from what it summarizes now');
-			return kept;
-		}
-		return pass.summarize(fn);
+		var kept = slot < summaries.length ? summaries[slot] : 0;
+		if (checks)
+			checkSummary(kept, fn, pass, stage);
+		return kept;
 	}
+
+	function checkSummary(kept:Int, fn:IrFunction, pass:compiler.ir.pipeline.IrFunctionPass, stage:String):Void
+		if (pass.summarize(fn) != kept)
+			throw new compiler.core
+				.InternalError('--check-reuse: stage $stage reused the summary of ${fn.name}, which differs from what it summarizes now');
 
 	/** Records that the memo in `slot` was made from the input of version `input`, summarized as `summary`, asking for `asked`. */
 	public function made(slot:Int, input:Int, summary:Int, asked:Null<Array<IrStageRequest>>):Void {

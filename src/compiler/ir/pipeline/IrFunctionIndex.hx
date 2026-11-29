@@ -62,6 +62,14 @@ class IrFunctionIndex {
 		return fn;
 	}
 
+	/** The function whose name's number is `key` (`IrSymbol.functionKey`), without the prune's check; null for -1. */
+	public function at(key:Int):Null<IrFunction>
+		return current().at(key);
+
+	/** Whether `fn` is the function the view holds for its name, the list's last of that name. */
+	public function holds(fn:IrFunction):Bool
+		return current().at(fn.symbol.functionKey()) == fn;
+
 	public function exists(name:String):Bool {
 		var found = find(name) != null;
 		if (!found)

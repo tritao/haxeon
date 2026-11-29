@@ -1281,6 +1281,49 @@ checking that the order holds, and lands 4% below origin/main, a margin larger t
 Lines in `src/`: 325 deleted and 779 added: the column and its views (about 100), the index's tables over a program or an assembly
 and their name tables (about 210), the kept static initialization order (about 130), and the passes moved onto them.
 
+### The stage floor as built
+
+A body edit retypes and regenerates the same few functions at any size, yet costs instructions linear in the program's size: the
+edit-scaling session of perf-guard (docs/DEVELOPMENT.md, Performance guard) measures that slope on the compile-speed benchmark's
+generated program. Counted per thread with `perf record -e instructions:u` on the 1,200-unit program, the stage driver
+(`IrFunctionStages.run`) was 16.7% of a body edit's compile thread: its own loops 6.8% (about 220 instructions per function and
+stage, some 30 stages over 17,000 functions), the verifier's whole-program tables 2.8% and the facts brought up to date at each run
+(`IrStageFacts.markReaders`) 2.0%.
+
+- **The driver reads a held function once.** The first loop keeps, beside each place's slot, whether the memo was made from that
+  function (the slot, or its complement), so the second loop reads nothing of a function it takes as held; the kept summary is read
+  inline; the helpers `finish` added are looked for only when the stage made a function, and compared by place before their
+  versions are read; a stage that keeps no memo settles nothing when it made no function. `IrFunction.symbol` is read inline.
+- **The verifier makes no table of the functions.** `IrVerifier.prepare` read every function to build maps of the signatures,
+  scalar functions, receivers and closure casts, and maps of the objects, interfaces, enums and static fields. A function's
+  signature is now read from the function (the stage's view by name, `IrFunctionIndex`, the natives in a map of their own), made
+  once per build for the names a check reads; the declarations are the program index's maps (`IrProgramIndex`), against which each
+  entry is checked for a duplicate name. What `prepare` reads of a function besides its signature (a closure cast, a scalar
+  function, a lane accessor, a provider that may be an inline enum's escape helper) is the stage's summary of it
+  (`IrVerifier.functionFlags`), kept with its memo, so a build reads only the functions that have one. The inline enum check
+  builds the message of a declaration's check only when it fails, where it concatenated one for every field.
+- **A signature fact compares functions by identity.** A fact that reads a function's signature keeps the function it answered
+  (`IrVerifyAnswers.settleFunction`), found by the number of its name, which the fact keeps: a function handed on unchanged is the
+  same object, and its signature is compared part by part only when it is another. The answers no longer keep a signature record
+  per fact.
+
+Not done, with the reasons:
+
+- **Held functions are still visited.** Each stage still reads each function's slot, holds its memo and writes its output: a driver
+  that visits only what changed needs, per stage, the places of its last run (a column per stage the length of the program, live
+  data the session would keep for every stage) or kinds that hold every key not listed as changed. A column of each function's key
+  and version beside the list, shared by the stages, was built and measured: it reads no function, but costs more instructions
+  than reading the function's fields, which the instruction counts gate.
+- **`markReaders` still brings every fact a memo read.** Skipping the facts that cannot have changed needs each fact source to say
+  which of its facts its input changed; the verifier's facts are cheap now (an identity comparison).
+
+Measured with perf-guard (origin/main and this change in two worktrees, output directories of the same path length, run back to
+back on one machine): the generated program's body edit 487.9M → 470.3M instructions at 300 units (−3.6%) and 1,821.1M → 1,749.0M
+at 1,200 (−4.0%), the slope 1.481M → 1.421M instructions per unit (−4.1%); the frozen input's body edit 1.568G → 1.535G (−2.1%),
+the signature edit 20.21G → 20.18G, the no-op 336.5M → 336.6M; allocation, live data and function counts unchanged, the cold
+self-compile 65.83G → 65.74G and byte-identical in release and development mode, the small project's builds and checks within
+0.4% and all lower but one at +0.03%.
+
 ## Prior art
 
 - salsa (rust-analyzer): revisions, red-green verification, early cutoff, durability.
