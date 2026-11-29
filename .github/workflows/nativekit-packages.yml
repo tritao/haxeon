@@ -98,6 +98,27 @@ jobs:
           name: nativekit-ui-web-visual-diffs
           path: packages/ui/build-web/visual-diffs/*.png
 
+  # Shaping, line breaking and the layout cache, against fresh layouts.
+  ui-text:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Install build dependencies
+        run: >-
+          sudo apt-get update && sudo apt-get install -y
+          libffi-dev libfontconfig1-dev libgl1-mesa-dev libgles2-mesa-dev
+          libgtk-3-dev ninja-build
+      - name: Build the UI text engine test
+        run: >-
+          cmake -S packages/ui/native -B out/packages/ui/native-tests -GNinja
+          -DCMAKE_BUILD_TYPE=Debug -DNK_BUILD_SHARED=OFF -DNK_BUILD_TESTS=ON -DNK_BUILD_EXAMPLES=OFF &&
+          cmake --build out/packages/ui/native-tests --target nativekit_ui_text_engine_test
+      - name: Run the UI text engine test
+        run: ctest --test-dir out/packages/ui/native-tests -R '^nativekit_ui_text_engine$' --output-on-failure
+
   # Windows and macOS render on a thread of their own, which the Linux backend does not have.
   ui-native:
     strategy:
