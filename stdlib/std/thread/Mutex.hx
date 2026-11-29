@@ -1,8 +1,22 @@
 package std.thread;
 
 #if wasm
-#error "std.thread is not available on Wasm: a Wasm module runs on one thread"
-#end
+/** A recursive lock on a Wasm module, which runs on one thread: there is no other thread to exclude, so taking it never waits. */
+class Mutex {
+	/** A lock no thread holds. */
+	public function new() {}
+
+	/** Takes the lock: at once, on one thread. */
+	public function acquire():Void {}
+
+	/** Takes the lock if no other thread holds it: always, on one thread. */
+	public function tryAcquire():Bool
+		return true;
+
+	/** Gives back the lock once. */
+	public function release():Void {}
+}
+#else
 
 /** A recursive lock: one thread holds it at a time, and the thread holding it may take it again. */
 class Mutex {
@@ -36,3 +50,4 @@ internal extern function nativeMutexTryAcquire(mutex:hl.Abstract<"hl_mutex">):Bo
 
 @:hlNative("std", "mutex_release")
 internal extern function nativeMutexRelease(mutex:hl.Abstract<"hl_mutex">):Void;
+#end

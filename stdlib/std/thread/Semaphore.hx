@@ -1,8 +1,40 @@
 package std.thread;
 
 #if wasm
-#error "std.thread is not available on Wasm: a Wasm module runs on one thread"
-#end
+/**
+ * Permits on a Wasm module, which runs on one thread: `release` adds one and `acquire` takes one, which must already be
+ * there, since no other thread can add it. `acquire` without one throws rather than hang; `tryAcquire` answers false.
+ */
+class Semaphore {
+	var permits:Int;
+
+	/** A semaphore holding `permits` permits. */
+	public function new(permits:Int = 0) {
+		if (permits < 0)
+			throw new Exception("std.thread.Semaphore: a semaphore cannot start with fewer than no permits");
+		this.permits = permits;
+	}
+
+	/** Takes a permit, which must be there: throws when none is, as no other thread could add it. */
+	public function acquire():Void {
+		if (permits == 0)
+			throw new Exception("std.thread.Semaphore: an acquire with no permit would never end on one thread");
+		permits--;
+	}
+
+	/** Takes a permit if one is there: whether it took one. A timeout changes nothing, on one thread. */
+	public function tryAcquire(timeoutSeconds:Float = 0):Bool {
+		if (permits == 0)
+			return false;
+		permits--;
+		return true;
+	}
+
+	/** Adds a permit. */
+	public function release():Void
+		permits++;
+}
+#else
 
 /**
  * Permits handed between threads: `release` adds one, and `acquire` takes one, waiting until there is one. A release
@@ -55,3 +87,4 @@ class Semaphore {
 
 @:hlNative("haxeon_runtime", "__sys_monotonic_time")
 internal extern function monotonicTime():Float;
+#end

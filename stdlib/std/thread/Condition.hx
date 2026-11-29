@@ -1,8 +1,34 @@
 package std.thread;
 
 #if wasm
-#error "std.thread is not available on Wasm: a Wasm module runs on one thread"
-#end
+/**
+ * A condition variable on a Wasm module, which runs on one thread: its lock never waits, and no other thread can signal,
+ * so a wait that has to wait cannot end. `wait` without a timeout throws rather than hang; with one it gives up at once.
+ */
+class Condition {
+	/** A condition with its own lock, not held. */
+	public function new() {}
+
+	/** Takes the lock: at once, on one thread. */
+	public function acquire():Void {}
+
+	/** Gives back the lock once. */
+	public function release():Void {}
+
+	/** Wakes one thread waiting: there is none, on one thread. */
+	public function signal():Void {}
+
+	/** Wakes every thread waiting: there is none, on one thread. */
+	public function broadcast():Void {}
+
+	/** Waits for a signal, which no other thread can give: throws without a timeout, and gives up at once with one. */
+	public function wait(timeoutSeconds:Float = -1):Bool {
+		if (timeoutSeconds < 0)
+			throw new Exception("std.thread.Condition: a wait without a timeout would never end on one thread");
+		return false;
+	}
+}
+#else
 
 /**
  * A condition variable with its own recursive lock: a thread holding the lock waits until another signals, for a change
@@ -65,3 +91,4 @@ internal extern function nativeConditionWait(condition:hl.Abstract<"hl_condition
 
 @:hlNative("std", "condition_timed_wait")
 internal extern function nativeConditionTimedWait(condition:hl.Abstract<"hl_condition">, timeout:Float):Bool;
+#end
