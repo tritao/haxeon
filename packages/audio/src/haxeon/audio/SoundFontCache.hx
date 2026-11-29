@@ -8,7 +8,7 @@ import haxeon.audio.SoundFont.SoundFontPresetInfo;
 import std.fs.FileError;
 import std.fs.Files;
 import std.fs.Path;
-import sys.thread.Condition;
+import std.thread.Condition;
 
 private typedef CachedBank = {
 	var path:String;

@@ -2,9 +2,9 @@ package haxeon.audio;
 
 import haxeon.platform.BindingError;
 
-import sys.thread.Condition;
-import sys.thread.Lock;
-import sys.thread.Thread;
+import std.thread.Condition;
+import std.thread.Semaphore;
+import std.thread.Thread;
 
 private typedef PreparationJob<T> = {
 	var prepare:Void->T;
@@ -26,7 +26,7 @@ private typedef PreparationResult<T> = {
  */
 class AudioPreparation<T> implements Disposable {
 	final condition = new Condition();
-	final finished = new Lock();
+	final finished = new Semaphore();
 	final jobs:Array<PreparationJob<T>> = [];
 	final results:Array<PreparationResult<T>> = [];
 	final capacity:Int;
@@ -40,7 +40,7 @@ class AudioPreparation<T> implements Disposable {
 			"Audio preparation capacity must be 1..64");
 		this.capacity = capacity;
 		#if !wasm
-		Thread.create(run);
+		Thread.spawn("haxeon.audio.preparation", run);
 		#end
 	}
 	/** Returns false without taking ownership when the bounded queue is full. */
@@ -126,7 +126,7 @@ class AudioPreparation<T> implements Disposable {
 		condition.broadcast();
 		condition.release();
 		#if !wasm
-		finished.wait();
+		finished.acquire();
 		#end
 		condition.acquire();
 		var abandoned = results.copy();

@@ -4,9 +4,9 @@ import haxeon.platform.event.EventPump;
 import std.fs.FileError;
 import std.fs.WatchEvent;
 import std.fs.Watcher;
-import sys.thread.Lock;
-import sys.thread.Mutex;
-import sys.thread.Thread;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
 
 /**
 	Directories watched on a thread of their own, their changes delivered on the event pump's thread: `std.fs.Watcher`
@@ -24,7 +24,7 @@ class FileWatch implements Disposable {
 	/** What the app thread asks the watching thread, under `guard`. */
 	final commands:Array<FileWatchCommand> = [];
 	final guard = new Mutex();
-	final stopped = new Lock();
+	final stopped = new Semaphore();
 	/** Registrations by path key, kept on the app thread. */
 	final registrations:Map<String, FileWatchRegistration> = [];
 	/** The same registrations, kept on the watching thread to renew them without asking the app thread. */
@@ -37,7 +37,7 @@ class FileWatch implements Disposable {
 		if (events == null || listener == null)
 			throw BindingError.invalidArgument("FileWatch.create", "A file watch needs an event pump and a listener");
 		var watch = new FileWatch(events, listener, try Watcher.open());
-		Thread.create(watch.watch);
+		Thread.spawn("haxeon.platform.filewatch", watch.watch);
 		return Ok(watch);
 	}
 
@@ -104,7 +104,7 @@ class FileWatch implements Disposable {
 			return;
 		disposed = true;
 		send(Stop);
-		stopped.wait();
+		stopped.acquire();
 		registrations.clear();
 	}
 
@@ -132,7 +132,7 @@ class FileWatch implements Disposable {
 			case Stop: throw BindingError.invalidState("FileWatch.ask", "Stopping is not a question");
 		};
 		send(command);
-		reply.done.wait();
+		reply.done.acquire();
 		return reply.result;
 	}
 
@@ -262,7 +262,7 @@ private enum FileWatchCommand {
 
 private class FileWatchReply {
 	public var result:Result<Void, FileError> = Ok();
-	public final done = new Lock();
+	public final done = new Semaphore();
 
 	public function new() {}
 }

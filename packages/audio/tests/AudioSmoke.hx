@@ -141,11 +141,11 @@ class AudioSmoke {
 			throw 'SoundFontCache leases: pinned $pinned, presets $presets, $stats';
 
 		cache = new SoundFontCache();
-		var finished = new sys.thread.Lock();
-		var guard = new sys.thread.Mutex();
+		var finished = new std.thread.Semaphore();
+		var guard = new std.thread.Mutex();
 		var leased = 0;
 		for (_ in 0...4)
-			sys.thread.Thread.create(() -> {
+			std.thread.Thread.spawn("audio.smoke.lease", () -> {
 				var outcome = cache.acquire(fixture);
 				guard.acquire();
 				switch outcome {
@@ -158,7 +158,7 @@ class AudioSmoke {
 				finished.release();
 			});
 		for (_ in 0...4)
-			finished.wait();
+			finished.acquire();
 		stats = cache.stats();
 		cache.dispose();
 		Files.removeTree(directory).unwrap();

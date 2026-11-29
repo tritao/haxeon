@@ -16,7 +16,7 @@ class EventPump {
 	final listeners:Array<PlatformEvent->Void> = [];
 	/** What other threads asked to run on the polling one (`post`), under `postedGuard`. */
 	final posted:Array<Void->Void> = [];
-	final postedGuard = new sys.thread.Mutex();
+	final postedGuard = new std.thread.Mutex();
 	/** The HTTP requests in flight, by request id. */
 	final exchanges:Map<String, HttpExchange> = [];
 	/** The notifications showing, by request id. */
