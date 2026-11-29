@@ -163,6 +163,16 @@ class WarmEditCatalogueMain {
 				edit: ["Main.hx" => "class Main { static function main():Int return Count.of(new Shape()); }"]
 			},
 			{
+				kind: "give an enum a case with a payload, which a static initializer's array of it holds",
+				files: [
+					"Light.hx" => "enum Light { Red; Green; }",
+					"Lamp.hx"
+						=> "class Lamp { static final seen:Array<Light> = []; public static function code(l:Light):Int { seen.push(l); return switch l { case Red: 1; default: 2; } } }",
+					"Main.hx" => "class Main { static function main():Int return Lamp.code(Red) + Lamp.code(Green); }"
+				],
+				edit: ["Light.hx" => "enum Light { Red; Green; Blink(rate:Int); }"]
+			},
+			{
 				kind: "add an impure override to a subclass",
 				files: [
 					"Shape.hx" => shape,

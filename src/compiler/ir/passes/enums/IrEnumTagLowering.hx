@@ -1070,6 +1070,12 @@ class IrEnumTagLoweringPass extends IrFunctionPass implements IrTagEscapeReads {
 	/** Of a function with inline enum requests, which its providers resolve: never stated, so such a function is always redone. */
 	static inline final INLINE_REQUESTS = 10;
 
+	/**
+	 * Whether any enum is eligible (1 or 0), by the empty key: a function transformed when none is reads only this. One transformed
+	 * otherwise reads what it meets of each enum (`ELIGIBLE`), which moves when none is eligible any more.
+	 */
+	static inline final ANY_ELIGIBLE = 11;
+
 	// Summary bits.
 
 	/** A function with inline enum box or unbox requests. */
@@ -1361,6 +1367,7 @@ class IrEnumTagLoweringPass extends IrFunctionPass implements IrTagEscapeReads {
 		var tables = lookups;
 		return switch kind {
 			case ELIGIBLE: names.exists(key) ? 1 : 0;
+			case ANY_ELIGIBLE: names.keys().hasNext() ? 1 : 0;
 			case TAG_EQUALITY: tagEqualities.exists(key) ? 1 : 0;
 			case WRAPPER: nativeWrappers.exists(key) ? 1 : 0;
 			case UNBOX: dynamicUnboxes.exists(key) ? 1 : 0;
@@ -1454,8 +1461,10 @@ class IrEnumTagLoweringPass extends IrFunctionPass implements IrTagEscapeReads {
 		}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		if (!names.keys().hasNext())
+		if (!names.keys().hasNext()) {
+			reader.read(ANY_ELIGIBLE, "");
 			return fn;
+		}
 		this.reader = reader;
 		var result = lower(fn);
 		if (result != fn) {
