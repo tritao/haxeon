@@ -26,7 +26,9 @@ if [[ ! -x "$haxeon_dir/.tools/haxe/haxe" ]]; then
     exit 1
 fi
 
-cmake -S "$module_dir/native" -B "$build_dir" -DNKUI_NATIVEKIT_DIR="$repo_dir" -DNK_BUILD_EXAMPLES=ON
+# Optimised with symbols, as an app's native code is built, so what the showcase measures is what an app pays.
+cmake -S "$module_dir/native" -B "$build_dir" -DNKUI_NATIVEKIT_DIR="$repo_dir" -DNK_BUILD_EXAMPLES=ON \
+    -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-RelWithDebInfo}"
 cmake --build "$build_dir" --target nativekit_ui
 HAXEON_DIR="$haxeon_dir" "$module_dir/tools/update-haxeon-hxi.sh" --check
 if [[ -x "$haxeon_dir/scripts/build-runtime.sh" ]]; then
