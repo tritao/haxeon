@@ -468,6 +468,8 @@ in_background run_case nested-structure-patterns 0
 in_background run_compile_failure nested-structure-pattern-missing
 in_background run_case nested-structure-qualified-constructor 0
 in_background run_case nested-array-patterns 0
+# A structure pattern never matches null; a null subject reaches a case that matches null or the default.
+in_background run_case nullable-structure-switch 0
 # A case value is a constant, an enum constructor or null in every position (BodyTyper.requireCaseConstant).
 in_background run_compile_failure case-value-expression
 in_background run_compile_failure case-value-object

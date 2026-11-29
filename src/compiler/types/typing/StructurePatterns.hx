@@ -33,9 +33,10 @@ typedef StructureRewrite<T> = {
  * tuple switch then gives each field pattern its own type and the exhaustiveness rules of a tuple (`TupleSwitch`): a field of an
  * enum type is covered constructor by constructor, an Int field only by `_`.
  *
- * `case null:` beside them matches a null subject, which has no fields to read: the switch first tests the subject for null and
- * runs the first case that matches null (`null`, `_` or a name), and otherwise matches the fields of the cases that are not
- * `null`.
+ * A structure pattern never matches null, which has no fields to read. When a case can match null (`case null:`, `_` or a
+ * name) or the switch has a default, the switch first tests the subject for null and runs the first case that matches null,
+ * else the default, and otherwise matches the fields of the cases that are not `null`. A nullable value nested in a
+ * constructor or a tuple reaches this switch as its whole subject (`ExtractorPatterns`), so it is matched the same way.
  */
 class StructurePatterns {
 	/** Whether a case of the switch is a structure pattern: an object literal, whole or captured. */
@@ -69,27 +70,29 @@ class StructurePatterns {
 				span: fieldCases[index].span
 			}], defaultBranch, hasDefault, span),
 			statements:Array<AstStatement> = held.temporary == null ? [] : [held.temporary];
-		if (fieldCases.length == cases.length)
+		var nullCases:Array<AstSwitchCase> = [], covered = false;
+		for (switchCase in cases)
+			if (matchesNull(compiler.syntax.SwitchCases.only(switchCase.patterns))) {
+				covered = switchCase.guard == null;
+				nullCases.push({
+					patterns: [covered ? openNull(compiler.syntax.SwitchCases.only(switchCase.patterns))
+						: compiler.syntax.SwitchCases.only(switchCase.patterns)],
+					guard: switchCase.guard,
+					statements: switchCase.statements,
+					span: switchCase.span
+				});
+				if (covered)
+					break;
+			}
+		if (nullCases.length == 0 && !hasDefault)
 			statements.push(fieldSwitch);
 		else {
-			var nullCases:Array<AstSwitchCase> = [], covered = false;
-			for (switchCase in cases)
-				if (matchesNull(compiler.syntax.SwitchCases.only(switchCase.patterns))) {
-					covered = switchCase.guard == null;
-					nullCases.push({
-						patterns: [covered ? openNull(compiler.syntax.SwitchCases.only(switchCase.patterns))
-							: compiler.syntax.SwitchCases.only(switchCase.patterns)],
-						guard: switchCase.guard,
-						statements: switchCase.statements,
-						span: switchCase.span
-					});
-					if (covered)
-						break;
-				}
 			// A null no case matches reaches the default, or else reads the fields it has not, as Haxe's matcher does.
-			var nullSwitch = Switch(held.value, nullCases, covered ? [] : hasDefault ? defaultBranch : [fieldSwitch],
-				!covered, nullSpan(compiler.syntax.SwitchCases.patterns(cases)));
-			statements.push(If(Equal(held.value, NullLiteral(span), span), [nullSwitch], [fieldSwitch], span));
+			var nullBranch = nullCases.length == 0 ? defaultBranch : [
+				Switch(held.value, nullCases, covered ? [] : hasDefault ? defaultBranch : [fieldSwitch], !covered,
+					nullSpan(compiler.syntax.SwitchCases.patterns(cases)))
+			];
+			statements.push(If(Equal(held.value, NullLiteral(span), span), nullBranch, [fieldSwitch], span));
 		}
 		return {rewritten: statements, columns: tuple.columns};
 	}
@@ -110,26 +113,26 @@ class StructurePatterns {
 				span: fieldCases[index].span
 			}], fallback, span),
 			result = fieldSwitch;
-		if (fieldCases.length != cases.length) {
-			var nullCases:Array<AstSwitchExpressionCase> = [], covered = false;
-			for (switchCase in cases)
-				if (matchesNull(compiler.syntax.SwitchCases.only(switchCase.patterns))) {
-					covered = switchCase.guard == null;
-					nullCases.push({
-						patterns: [covered ? openNull(compiler.syntax.SwitchCases.only(switchCase.patterns))
-							: compiler.syntax.SwitchCases.only(switchCase.patterns)],
-						guard: switchCase.guard,
-						result: switchCase.result,
-						span: switchCase.span
-					});
-					if (covered)
-						break;
-				}
+		var nullCases:Array<AstSwitchExpressionCase> = [], covered = false;
+		for (switchCase in cases)
+			if (matchesNull(compiler.syntax.SwitchCases.only(switchCase.patterns))) {
+				covered = switchCase.guard == null;
+				nullCases.push({
+					patterns: [covered ? openNull(compiler.syntax.SwitchCases.only(switchCase.patterns))
+						: compiler.syntax.SwitchCases.only(switchCase.patterns)],
+					guard: switchCase.guard,
+					result: switchCase.result,
+					span: switchCase.span
+				});
+				if (covered)
+					break;
+			}
+		if (nullCases.length > 0 || fallback != null) {
 			// A null no case matches reaches the default, or else reads the fields it has not, as Haxe's matcher does.
-			var nullSwitch = SwitchExpression(held.value, nullCases,
+			var nullResult = nullCases.length == 0 ? fallback : SwitchExpression(held.value, nullCases,
 				covered ? null : fallback == null ? fieldSwitch : fallback,
 				nullSpan(compiler.syntax.SwitchCases.expressionPatterns(cases)));
-			result = Conditional(Equal(held.value, NullLiteral(span), span), nullSwitch, fieldSwitch, span);
+			result = Conditional(Equal(held.value, NullLiteral(span), span), nullResult, fieldSwitch, span);
 		}
 		return {
 			rewritten: held.temporary == null ? result : BlockExpression([held.temporary], result, span),
@@ -163,10 +166,16 @@ class StructurePatterns {
 			default: value;
 		};
 
-	/** The span of the switch that matches a null subject: the first `case null:`'s, which names what lowering keeps for it. */
+	/**
+	 * The span of the switch that matches a null subject, which names what lowering keeps for it: the first `case null:`'s, else
+	 * the first case's that matches null (`_`, a name).
+	 */
 	static function nullSpan(values:Array<AstExpression>):SourceSpan {
 		for (value in values)
 			if (isNullPattern(value))
+				return patternSpan(value);
+		for (value in values)
+			if (matchesNull(value))
 				return patternSpan(value);
 		throw new compiler.core.InternalError("A structure switch lost its null case");
 	}
