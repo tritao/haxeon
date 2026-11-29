@@ -4,7 +4,7 @@ Date: 2026-11-29
 
 ## Status
 
-Proposed; step 1 (kept text layouts) has landed. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
+Proposed; steps 1 (kept text layouts) and 2 (the epoch from the patch) have landed. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
 has landed, and it builds on [ADR 0009](0009-retained-layout-engine.md), which moved layout into Haxe.
 
 ## Context
@@ -54,13 +54,18 @@ The scene builder keeps each text node's shaped layout with the inputs it was sh
 font generation). A submit shapes only the text nodes the patch changed, or whose inputs differ; the others keep their
 layout. Font changes drop them all. This needs no change to coordinates, and is the largest single cost above. (Landed: on the large scene the text step fell from 8.5 to 1.5 ms a frame.)
 
-### 2. The snapshot is patched, not rebuilt
+### 2. The snapshot is patched, not rebuilt, once a change's reach is small
 
-The session keeps its `LayoutSnapshot` and updates it from the patch's changed nodes (`LayoutInputChanges.nodes`), with
-an index from node to its items and primitives. A topology change (nodes added, removed or reordered) rebuilds the
-affected parent's run of primitives, not the whole list. The frame epoch moves when the patch changed something that
-draws, decided from the patch itself, and `hash_layout_snapshot` is deleted rather than kept beside it. Primitives refer
-to their node's text instead of copying it.
+The frame epoch moves when what the snapshot is made from changed, decided without building or hashing it: a patch
+lists every record it set, added or removed; a full submit is compared with the records it replaces; and the frame
+size is the one other input, since floating nodes clip to it. `hash_layout_snapshot` is deleted. (Landed: 1.25 ms a
+frame on the large scene.)
+
+The session then keeps its `LayoutSnapshot` and updates it from the patch's changed nodes (`LayoutInputChanges.nodes`),
+with an index from node to its items and primitives. A topology change (nodes added, removed or reordered) rebuilds the
+affected parent's run of primitives, not the whole list. Primitives refer to their node's text instead of copying it.
+This waits for section 3: with world geometry a scroll changes every node under the scrolled content, so patching by
+changed node saves little on the frames that matter until a layer's offset is one record.
 
 Verification follows ADR 0009's: under `HAXEON_UI_VERIFY_LAYOUT=1` (and so in the `ui-verified` suite) each patched
 snapshot is compared with a full rebuild of the same input, and a difference fails the frame.
@@ -98,16 +103,17 @@ the scrolled content's node and the rows entering the window.
 Each step lands alone, measured on both scroll scenes before and after, with `ui-verified`, the framework and layout
 suites, and NativeKit's tests where it changes NativeKit:
 
-1. Kept text layouts (section 1).
-2. The patched snapshot, epoch from the patch, the hash deleted, verify-mode comparison (section 2).
+1. Kept text layouts (section 1). Landed.
+2. The epoch from the patch, the hash deleted (section 2, first part). Landed.
 3. Layer-local geometry: Haxe records and the transaction format first (an encoding change, with the transaction
    verification it has), then the native snapshot and compiler (section 3). Raster roots fold into layers here.
-4. Relative accessibility bounds, across the five NativeKit backends (section 4).
+4. The patched snapshot, with the verify-mode comparison (section 2, second part).
+5. Relative accessibility bounds, across the five NativeKit backends (section 4).
 
-What each should reach, from the measurements above: step 1 most of the 8.5 ms of text lookups; step 2 the
-snapshot's 3.6 and the hash's 1.4 down to what the patch touched; step 3 the 30 records a scroll publishes down to a
-few, and the recompiled third of segments down to the rows entering the window; step 4 the accessibility nodes a
-scroll sends down likewise.
+What each should reach, from the measurements above: step 1 most of the 8.5 ms of text lookups (it reached 1.5); step
+2 the hash's 1.4; step 3 the 30 records a scroll publishes down to a few, and the recompiled third of segments down to
+the rows entering the window; step 4 the snapshot's 3.6 down to what the patch touched; step 5 the accessibility nodes
+a scroll sends down likewise.
 
 ## Consequences
 

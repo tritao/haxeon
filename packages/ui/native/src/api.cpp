@@ -359,7 +359,9 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
         uint64_t session_font_generation = 0;
     } reusable_plan;
     /* Hash of the snapshot the last submit produced; the epoch moves only when a submit changes it. */
-    uint64_t snapshot_hash = 0;
+    /* The frame the snapshot was built for: floating nodes clip to it, so it is an input beside the records. */
+    float snapshot_width = -1.0f;
+    float snapshot_height = -1.0f;
 };
 
 struct LayoutSessionSlot {
@@ -2131,98 +2133,6 @@ extern "C" nkui_result nkui_layout_session_set_cache_policy(nkui_layout_session 
 
 namespace {
 
-void hash_snapshot_value(uint64_t &hash, uint64_t value) {
-    hash ^= value + UINT64_C(0x9e3779b97f4a7c15) + (hash << 6) + (hash >> 2);
-}
-
-void hash_snapshot_float(uint64_t &hash, float value) {
-    uint32_t bits = 0;
-    std::memcpy(&bits, &value, sizeof(bits));
-    hash_snapshot_value(hash, bits);
-}
-
-void hash_snapshot_rect(uint64_t &hash, const nkui::LayoutRect &rect) {
-    hash_snapshot_float(hash, rect.x);
-    hash_snapshot_float(hash, rect.y);
-    hash_snapshot_float(hash, rect.width);
-    hash_snapshot_float(hash, rect.height);
-}
-
-void hash_snapshot_transform(uint64_t &hash, const nkui::LayoutTransform &transform) {
-    for (const float value : {transform.a, transform.b, transform.c, transform.d, transform.tx, transform.ty})
-        hash_snapshot_float(hash, value);
-}
-
-void hash_snapshot_string(uint64_t &hash, const std::string &text) {
-    hash_snapshot_value(hash, text.size());
-    for (const uint8_t byte : text)
-        hash_snapshot_value(hash, byte);
-}
-
-/* Covers everything the render plan compiler reads from a snapshot, so an identical layout result can be recognised. */
-uint64_t hash_layout_snapshot(const nkui::LayoutSnapshot &snapshot) {
-    uint64_t hash = UINT64_C(1469598103934665603);
-    hash_snapshot_value(hash, snapshot.items.size());
-    for (const auto &item : snapshot.items) {
-        hash_snapshot_value(hash, item.id);
-        hash_snapshot_value(hash, static_cast<uint64_t>(item.visual_kind));
-        hash_snapshot_rect(hash, item.bounds);
-        hash_snapshot_rect(hash, item.clip_bounds);
-        hash_snapshot_rect(hash, item.content_bounds);
-        hash_snapshot_rect(hash, item.world_bounds);
-        hash_snapshot_transform(hash, item.transform);
-        hash_snapshot_float(hash, item.baseline);
-        hash_snapshot_value(hash, item.visible ? 1u : 0u);
-        hash_snapshot_value(hash, item.parent_id);
-        hash_snapshot_value(hash, static_cast<uint64_t>(static_cast<int64_t>(item.z_index)));
-        hash_snapshot_value(hash, item.content_revision);
-        hash_snapshot_value(hash, item.geometry_revision);
-        hash_snapshot_value(hash, item.composite_revision);
-    }
-    hash_snapshot_value(hash, snapshot.primitives.size());
-    for (const auto &primitive : snapshot.primitives) {
-        hash_snapshot_value(hash, static_cast<uint64_t>(primitive.kind));
-        hash_snapshot_value(hash, primitive.node_id);
-        hash_snapshot_rect(hash, primitive.bounds);
-        hash_snapshot_transform(hash, primitive.transform);
-        hash_snapshot_value(hash, primitive.visible ? 1u : 0u);
-        for (const float value : {primitive.color.red, primitive.color.green, primitive.color.blue,
-                                  primitive.color.alpha, primitive.radius_top_left,
-                                  primitive.radius_top_right, primitive.radius_bottom_left,
-                                  primitive.radius_bottom_right, primitive.text_style.font_size,
-                                  primitive.text_style.letter_spacing,
-                                  primitive.paragraph_style.line_height})
-            hash_snapshot_float(hash, value);
-        hash_snapshot_string(hash, primitive.text);
-        hash_snapshot_value(hash, static_cast<uint64_t>(primitive.text_style.family));
-        hash_snapshot_value(hash, static_cast<uint64_t>(primitive.paragraph_style.wrap));
-        hash_snapshot_value(hash, static_cast<uint64_t>(primitive.paragraph_style.alignment));
-        hash_snapshot_value(hash, static_cast<uint64_t>(primitive.paragraph_style.direction));
-        hash_snapshot_value(hash, primitive.paragraph_style.tab_width);
-        hash_snapshot_value(hash, primitive.text_layout_id);
-        hash_snapshot_value(hash, primitive.text_line_index);
-        hash_snapshot_value(hash, primitive.content_revision);
-        hash_snapshot_value(hash, primitive.geometry_revision);
-        hash_snapshot_value(hash, primitive.composite_revision);
-    }
-    hash_snapshot_value(hash, snapshot.text_layouts.size());
-    for (const auto &layout : snapshot.text_layouts) {
-        hash_snapshot_value(hash, layout.id);
-        hash_snapshot_value(hash, layout.node_id);
-        hash_snapshot_string(hash, layout.text);
-        hash_snapshot_float(hash, layout.width);
-        hash_snapshot_float(hash, layout.height);
-        hash_snapshot_float(hash, layout.first_line_baseline);
-        for (const auto &line : layout.lines) {
-            hash_snapshot_value(hash, line.text_offset);
-            hash_snapshot_value(hash, line.text_length);
-            hash_snapshot_rect(hash, line.bounds);
-        }
-    }
-    return hash;
-}
-
-
 /** Own only the changed values until solve succeeds. Untouched retained nodes never move or get copied. */
 struct LayoutMutation {
     LayoutSessionState &state;
@@ -2235,6 +2145,8 @@ struct LayoutMutation {
     uint64_t epoch = 0;
     std::unordered_map<uint32_t, std::vector<uint32_t>> child_lists;
     nkui::LayoutInputChanges &changes;
+    /* A full submit lists no changes: it changed nothing when every record is the one in its place before. */
+    bool unchanged = false;
 
     LayoutMutation(LayoutSessionState &state, bool full) : state(state), full(full), changes(state.input_changes) {
         changes.topology = true; changes.layers = true; changes.topology_validated = false; changes.nodes.clear();
@@ -2266,8 +2178,11 @@ struct LayoutMutation {
             active = true;
             old_storage.swap(storage);
             order.clear(); parents.clear(); state.pending_slots.clear();
+            unchanged = state.submitted && state.ordered_nodes.size() == updates.size();
             for (auto &node : updates) {
                 const auto parent = node.parent;
+                if (unchanged)
+                    unchanged = *state.ordered_nodes[order.size()] == node;
                 if (storage.contains(node.id)) return false;
                 auto *slot = state.acquire_node(std::move(node));
                 const auto old = old_storage.find(slot->value->id);
@@ -2463,15 +2378,19 @@ extern "C" nkui_result nkui_layout_session_submit(nkui_layout_session session,
     state->snapshot = std::move(snapshot);
     state->resolved_updates_ready = false;
     state->submitted = true;
-    const double hash_started = nkui::layout_cost_time();
-    if (const uint64_t hash = hash_layout_snapshot(state->snapshot); hash != state->snapshot_hash) {
-        state->snapshot_hash = hash;
+    // The plan made for the last snapshot is reused until what it was made from changes: a patch lists every record it
+    // set, added or removed, a full submit is compared with the records it replaces, and the frame is the one other
+    // input.
+    const auto &changed = state->input_changes;
+    const bool records_changed =
+        patch ? changed.topology || changed.layers || !changed.nodes.empty() : !mutation.unchanged;
+    if (records_changed || state->snapshot_width != frame->width || state->snapshot_height != frame->height)
         ++state->render_epoch;
-    }
-    const double hash_finished = nkui::layout_cost_time();
+    state->snapshot_width = frame->width;
+    state->snapshot_height = frame->height;
     if (nkui::layout_cost_enabled())
-        std::fprintf(stderr, "layout-cost native nodes=%zu parse=%.9f hash=%.9f\n",
-                     state->ordered_nodes.size(), parse_finished - parse_started + index_seconds, hash_finished - hash_started);
+        std::fprintf(stderr, "layout-cost native nodes=%zu parse=%.9f\n", state->ordered_nodes.size(),
+                     parse_finished - parse_started + index_seconds);
     std::lock_guard<std::mutex> lists_lock(lists_mutex);
     for (auto it = state->custom_paints.begin(); it != state->custom_paints.end();) {
         const auto *item = state->snapshot.find(it->first);
