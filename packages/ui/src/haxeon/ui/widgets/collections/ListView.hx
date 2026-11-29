@@ -186,7 +186,6 @@ class ListView implements ScopeView {
 			if (desired < -1 || desired >= cachedCount || desired >= 0 && !itemEnabled(desired)) desired = -1;
 			selectedIndex = desired;
 		}
-		itemIds = new Map();
 		itemKeys = new Map();
 
 		var viewportHeight = controller.hasMetrics ? Math.max(1.0, controller.viewportHeight)
@@ -196,6 +195,9 @@ class ListView implements ScopeView {
 		measureWindowPreservingAnchor(context, window, viewportHeight);
 		materializedFirst = window.first;
 		materializedLast = window.last;
+		// A kept row does not run again, so its node stays recorded; only rows that left the window are forgotten.
+		for (index in [for (index in itemIds.keys()) index]) if (index < window.first || index >= window.last)
+			itemIds.remove(index);
 		context.retainDependencies(modelDependencies);
 
 		var rowViews:Array<KeyedView> = [];
@@ -209,21 +211,10 @@ class ListView implements ScopeView {
 				var itemKey = itemKeyAt(itemIndex);
 				if (seenItemKeys.exists(itemKey)) throw 'ListView contains duplicate item key $itemKey';
 				seenItemKeys.set(itemKey, true);
-				var item = model.buildItem(itemIndex);
-				if (item == null) throw 'ListView model returned null for index $itemIndex';
-				var row = new ListViewRow("row", itemKey, item, cachedCount, itemIndex, window.extentAt(itemIndex),
+				var row = new ListViewRow(this, itemKey, cachedCount, itemIndex, window.extentAt(itemIndex),
 					selectedIndex == itemIndex, itemMetadata == null ? null : itemMetadata.labelAt(itemIndex),
-					itemEnabled(itemIndex), activateOnClick, () -> {
-						select(itemIndex);
-					}, () -> {
-					if (onItemActivated != null) onItemActivated(itemIndex);
-				}, event -> {
-					handleItemKey(context, itemIndex, event);
-				}, id -> {
-					itemIds.set(itemIndex, id);
-				});
-				var slotKey = virtualization.recycleSlots ? 'slot:${index - window.first}' : 'item:$itemKey';
-				rowViews.push(new KeyedView(slotKey, row));
+					itemEnabled(itemIndex));
+				rowViews.push(new KeyedView('item:$itemKey', row));
 			}
 			rowViews.push(new KeyedView("after",
 				new Spacer("after-spacer",
@@ -251,7 +242,14 @@ class ListView implements ScopeView {
 		return root;
 	}
 
-	function handleItemKey(context:BuildContext, index:Int, event:UiEvent):Void {
+	internal function rowBuilt(index:Int, id:WidgetId):Void itemIds.set(index, id);
+
+	internal function activateItem(index:Int):Void {
+		var activated = onItemActivated;
+		if (activated != null) activated(index);
+	}
+
+	internal function handleItemKey(context:BuildContext, index:Int, event:UiEvent):Void {
 		var next = index;
 		switch (event.key) {
 			case UiKey.Up:
@@ -404,86 +402,81 @@ class ListView implements ScopeView {
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }
 
-private class ListViewRow implements View {
-	final key:String;
+/**
+ * One row, a scope of its own: it holds what it shows and calls its list for the rest, so a row that stays in the
+ * window with the same item, place and state is kept, and only rows that come into view build.
+ */
+private class ListViewRow implements ScopeView {
+	final list:ListView;
 	final itemKey:String;
-	final child:View;
 	final setSize:Int;
 	final index:Int;
 	final extent:Float;
 	final selected:Bool;
 	final label:Null<String>;
 	final enabled:Bool;
-	final activateOnClick:Bool;
-	final onSelect:Void->Void;
-	final onActivate:Void->Void;
-	final onKey:UiEvent->Void;
-	final onBuilt:WidgetId->Void;
 
-	public function new(key:String,
-			itemKey:String,
-			child:View,
-			setSize:Int,
-			index:Int,
-			extent:Float,
-			selected:Bool,
-			label:Null<String>,
-			enabled:Bool,
-			activateOnClick:Bool,
-			onSelect:Void->Void,
-			onActivate:Void->Void,
-			onKey:UiEvent->Void,
-			onBuilt:WidgetId->Void) {
-		this.key = key;
+	public function new(list:ListView, itemKey:String, setSize:Int, index:Int, extent:Float, selected:Bool,
+			label:Null<String>, enabled:Bool) {
+		this.list = list;
 		this.itemKey = itemKey;
-		this.child = child;
 		this.setSize = setSize;
 		this.index = index;
 		this.extent = extent;
 		this.selected = selected;
 		this.label = label;
 		this.enabled = enabled;
-		this.activateOnClick = activateOnClick;
-		this.onSelect = onSelect;
-		this.onActivate = onActivate;
-		this.onKey = onKey;
-		this.onBuilt = onBuilt;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.grow();
-			style.height = LayoutAxis.fixed(extent);
-			style.background = selected ? context.theme.tokens.selection : Color.rgba(0.0, 0.0, 0.0, 0.0);
-			var node = context.createNode(context.rootId("list-item"), LayoutVisualKind.Box, style);
-			node.focusable = enabled;
-			node.enabled = enabled;
-			var semantics = new Semantics(AccessibilityRole.CollectionItem, label);
-			if (enabled) {
-				semantics.actions = AccessibilityAction.Activate | AccessibilityAction.Select;
-				semantics.states |= AccessibilityState.Focusable;
-			} else semantics.states |= AccessibilityState.Disabled;
-			if (selected) semantics.states |= AccessibilityState.Selected;
-			semantics.setSize = setSize;
-			semantics.positionInSet = index + 1;
-			node.semantics = semantics;
-			if (enabled) {
-				node.on(UiEventKind.Click, event -> {
-					onSelect();
-					if (activateOnClick && event.button == 0) onActivate();
-				});
-				node.on(UiEventKind.Activate, _ -> {
-					onSelect();
-					onActivate();
-				});
-				node.on(UiEventKind.KeyDown, onKey);
-				node.on(UiEventKind.KeyRepeat, onKey);
-			}
-			node.add(new KeyedView('item:$itemKey', child).build(context));
-			onBuilt(node.id);
-			return node;
-		});
+	public function scopeKey():String return "row";
+
+	public function inputsEqual(previous:ScopeView):Bool {
+		if (!Std.isOfType(previous, ListViewRow)) return false;
+		var other:ListViewRow = cast previous;
+		return other.list == list && other.itemKey == itemKey && other.setSize == setSize && other.index == index
+			&& other.extent == extent && other.selected == selected && other.label == label
+			&& other.enabled == enabled;
+	}
+
+	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
+
+	public function buildBody(context:BuildContext):ViewRoot {
+		// Built here, so what the item reads reruns this row alone.
+		var child = list.model.buildItem(index);
+		if (child == null) throw 'ListView model returned null for index $index';
+		var style = new LayoutStyle();
+		style.width = LayoutAxis.grow();
+		style.height = LayoutAxis.fixed(extent);
+		style.background = selected ? context.theme.tokens.selection : Color.rgba(0.0, 0.0, 0.0, 0.0);
+		var node = context.createNode(context.rootId("list-item"), LayoutVisualKind.Box, style);
+		node.focusable = enabled;
+		node.enabled = enabled;
+		var semantics = new Semantics(AccessibilityRole.CollectionItem, label);
+		if (enabled) {
+			semantics.actions = AccessibilityAction.Activate | AccessibilityAction.Select;
+			semantics.states |= AccessibilityState.Focusable;
+		} else semantics.states |= AccessibilityState.Disabled;
+		if (selected) semantics.states |= AccessibilityState.Selected;
+		semantics.setSize = setSize;
+		semantics.positionInSet = index + 1;
+		node.semantics = semantics;
+		if (enabled) {
+			var row = index, owner = list;
+			var onKey = (event:UiEvent) -> owner.handleItemKey(context, row, event);
+			node.on(UiEventKind.Click, event -> {
+				owner.select(row);
+				if (owner.activateOnClick && event.button == 0) owner.activateItem(row);
+			});
+			node.on(UiEventKind.Activate, _ -> {
+				owner.select(row);
+				owner.activateItem(row);
+			});
+			node.on(UiEventKind.KeyDown, onKey);
+			node.on(UiEventKind.KeyRepeat, onKey);
+		}
+		node.add(new KeyedView('item:$itemKey', child).build(context));
+		list.rowBuilt(index, node.id);
+		return node;
 	}
 }
 

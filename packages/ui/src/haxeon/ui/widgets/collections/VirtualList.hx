@@ -123,8 +123,7 @@ class VirtualList implements ScopeView {
 			var item = itemBuilder(index);
 			if (item == null) throw 'VirtualList item builder returned null for index $index';
 			var row = new VirtualCollectionRow("row", rowKey, item, itemCount, index, itemHeight, itemMetadata);
-			var slotKey = virtualization.recycleSlots ? 'slot:${index - first}' : 'item:$rowKey';
-			rowViews.push(new KeyedView(slotKey, row));
+			rowViews.push(new KeyedView('item:$rowKey', row));
 		}
 		var afterHeight = (itemCount - last) * itemHeight;
 		rowViews.push(new KeyedView("after",

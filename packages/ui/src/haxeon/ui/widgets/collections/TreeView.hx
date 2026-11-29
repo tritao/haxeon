@@ -583,8 +583,7 @@ class TreeView implements ScopeView {
 					var handler = onItemContextMenu;
 					if (handler != null) handler(nodeKey, event);
 				});
-				var slotKey = virtualization.recycleSlots ? 'slot:${index - window.first}' : 'item:$nodeKey';
-				rowViews.push(new KeyedView(slotKey, row));
+				rowViews.push(new KeyedView('item:$nodeKey', row));
 			}
 			rowViews.push(new KeyedView("after",
 				new Spacer("after-spacer",

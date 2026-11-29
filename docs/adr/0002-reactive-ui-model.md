@@ -1642,7 +1642,12 @@ retention scenarios, budgets that may only go down, memory runs, compiler suites
    snapshot and patch it by changed node, as it should the render plan. Pruning (about 0.4 ms) is the walk over every
    cached key-scope path: a list's rows cache IDs and come and go every frame, so the exact prune runs every frame.
    Pruning those paths by growth instead would make it constant per path, at the price of keeping up to twice the live
-   paths; it is left exact for now.
+   paths; it is left exact for now. A `ListView` row is a render scope too, holding what it shows (item key,
+   index, extent, selection, label, enabled) rather than closures, and building its item in its own body. Slot
+   recycling (`VirtualizationPolicy.recycleSlots`) is gone from every collection: keyed by slot, every row showed
+   another item whenever the window shifted and was built again, three frames in four on the scroll measurement; keyed
+   by item, only rows entering the window build. Building fell from 1.0 to 0.67 ms a frame, laying out from 1.05 to
+   0.75, and the submit from about 5.5 to 3.9 ms.
 
    **Survey of in-place edits (2026-11-28).** Every `willEditRetained` call and every `RetainedAnimation`, by what replaces it:
 

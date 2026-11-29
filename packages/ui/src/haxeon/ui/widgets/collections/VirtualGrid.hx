@@ -185,7 +185,7 @@ class VirtualGrid implements ScopeView {
 					cellSelected,
 					onCellKeyDown,
 					onCellBuilt);
-				var rowKey = virtualization.recycleSlots ? 'row-slot:${row - rowWindow.first}' : 'row:$row';
+				var rowKey = 'row:$row';
 				rowViews.push(new KeyedView(rowKey, gridRow));
 			}
 			var afterHeight = (rowCount - rowWindow.last) * rowHeight;

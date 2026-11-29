@@ -2396,7 +2396,7 @@ class FrameworkSmoke {
 			|| extentViewport.last != 4 || extentViewport.startOffset(2) != 120.0 || extentViewport.count != 3
 			|| extentAtEnd.offset != 180.0 || !extentAtEnd.contains(3) || policyFixed.first != 412
 			|| policyFixed.last != 428
-			|| policyVariable.first != 0 || policyVariable.last != 4 || !policy.recycleSlots) return 253;
+			|| policyVariable.first != 0 || policyVariable.last != 4) return 253;
 		var gridController = new ScrollController();
 		var gridStyle = new LayoutStyle();
 		gridStyle.width = LayoutAxis.fixed(240.0);
@@ -2500,15 +2500,16 @@ class FrameworkSmoke {
 		listController.jumpTo(0.0, 500.0);
 		builtRows.resize(0);
 		virtualRoot = context.submit(virtualList, new LayoutFrame(256.0, 80.0));
-		var recycledVirtualRowId = 0;
+		var scrolledVirtualRowId = 0;
 		virtualRoot.walk(node -> {
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
-				&& semantics.positionInSet == 25) recycledVirtualRowId = node.id.value;
+				&& semantics.positionInSet == 25) scrolledVirtualRowId = node.id.value;
 		});
 		if (builtRows.length >= 12 || builtRows.length == 0 || builtRows[0] < 24
 			|| builtRows[0] > 25 || listController.offsetY != 500.0 || virtualList.materializedFirst != 24
-			|| virtualList.materializedLast != 31 || recycledVirtualRowId != firstVirtualRowId) return 68;
+			|| virtualList.materializedLast != 31 || scrolledVirtualRowId == 0
+			|| scrolledVirtualRowId == firstVirtualRowId) return 68;
 		var largeListController = new ScrollController();
 		var largeVirtualStyle = new LayoutStyle();
 		largeVirtualStyle.width = LayoutAxis.fixed(256.0);
@@ -2553,15 +2554,16 @@ class FrameworkSmoke {
 		modelController.jumpTo(0.0, model.offsetBefore(50000));
 		modelBuiltRows.resize(0);
 		modelRoot = context.submit(modelList, new LayoutFrame(256.0, 120.0));
-		var recycledModelRowId = 0;
+		var scrolledModelRowId = 0;
 		modelRoot.walk(node -> {
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
-				&& semantics.positionInSet == 50000) recycledModelRowId = node.id.value;
+				&& semantics.positionInSet == 50000) scrolledModelRowId = node.id.value;
 		});
 		if (modelBuiltRows.length == 0 || modelBuiltRows.length > 16
 			|| modelBuiltRows[0] != 49999 || model.extentCalls <= firstModelExtentCalls || model.extentCalls >= 100000
-			|| recycledModelRowId != firstModelRowId || modelList.materializedFirst != 49999) return 161;
+			|| scrolledModelRowId == 0 || scrolledModelRowId == firstModelRowId
+			|| modelList.materializedFirst != 49999) return 161;
 		var incrementalExtentCalls = model.extentCalls;
 		model.bumpExtent(50000);
 		modelBuiltRows.resize(0);

@@ -63,17 +63,13 @@ class VirtualizationPolicy {
 	public final leadingOverscan:Int;
 	/** How many items after the visible ones are built. */
 	public final trailingOverscan:Int;
-	/** Reuses the outer row node while replacing its keyed item content. */
-	public final recycleSlots:Bool;
 
 	/** A policy building `leadingOverscan` and `trailingOverscan` items beyond the visible ones. */
-	public function new(leadingOverscan:Int = 1, trailingOverscan:Int = 1,
-			recycleSlots:Bool = true) {
+	public function new(leadingOverscan:Int = 1, trailingOverscan:Int = 1) {
 		if (leadingOverscan < 0 || trailingOverscan < 0)
 			throw "Virtualization overscan must be non-negative";
 		this.leadingOverscan = leadingOverscan;
 		this.trailingOverscan = trailingOverscan;
-		this.recycleSlots = recycleSlots;
 	}
 
 	internal function fixed(itemCount:Int, itemExtent:Float, viewportExtent:Float,
