@@ -160,8 +160,8 @@ class ListView implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
-			var layoutFeedback = context.state(context.id("resolved-layout-feedback"), 0);
-			var layoutGeneration = layoutFeedback.value;
+			// A range revealed since the last frame moves the offset now, so the window is built where it lands.
+			controller.revealBeforeBuild();
 			ensureModelMetrics(context);
 			var state:State<Int> = context.state(context.id("selected-index"), selectedIndex);
 			selectedState = state;
@@ -181,12 +181,10 @@ class ListView implements View {
 			var viewportHeight = controller.hasMetrics ? Math.max(1.0, controller.viewportHeight)
 				: (viewportStyle.height.sizing == LayoutSizing.Fixed
 				? viewportStyle.height.value : fallbackViewportHeight);
-			var builtViewportHeight = viewportHeight;
 			var window = requiredExtentIndex();
 			measureWindowPreservingAnchor(window, viewportHeight);
 			materializedFirst = window.first;
 			materializedLast = window.last;
-			var builtOffset = controller.offsetY;
 			context.retainDependencies(modelDependencies);
 
 			var rowViews:Array<KeyedView> = [];
@@ -237,18 +235,8 @@ class ListView implements View {
 			semantics.orientation = AccessibilityOrientation.Vertical;
 			semantics.actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward;
 			root.semantics = semantics;
-			var viewportModifier = new haxeon.ui.core.RootModifier();
-			viewportModifier.onResolved(geometry -> {
-				// Compare the geometry used to choose the virtual window with the resolved scroll viewport.
-				// ScrollView updates controller metrics before this callback runs.
-				if (!controller.hasMetrics || builtViewportHeight != geometry.height
-					|| controller.offsetY != builtOffset) {
-					layoutFeedback.update(layoutGeneration + 1);
-					context.requestBuildFeedback();
-				}
-			});
 			root.add(context.withScope(new Key("scroll-view"),
-				() -> context.build(scroll, viewportModifier)));
+				() -> context.build(scroll)));
 			return root;
 		});
 	}

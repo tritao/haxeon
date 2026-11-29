@@ -156,12 +156,21 @@ class ScrollController implements haxeon.ui.animation.Animation {
 		settleReveal(content);
 	}
 
-	function settleReveal(content:haxeon.ui.LayoutScroll.LayoutLocator):Void {
+	/**
+	 * Applies a pending range reveal now, against the viewport and content the last layout settled, so a view building a
+	 * window from the offset (a virtual list) builds the one the reveal lands on instead of building twice. Layout settles
+	 * the offset again; a node reveal waits for it, as only layout can find the node.
+	 */
+	public function revealBeforeBuild():Void {
+		if (revealKind == 1 && hasMetrics) settleReveal(null);
+	}
+
+	function settleReveal(content:Null<haxeon.ui.LayoutScroll.LayoutLocator>):Void {
 		var kind = revealKind;
-		if (kind == 0) return;
+		if (kind == 0 || kind == 2 && content == null) return;
 		revealKind = 0;
 		var vertical = revealVertical, start = revealStart, end = revealEnd;
-		if (kind == 2) {
+		if (kind == 2 && content != null) {
 			if (!content.locate(revealId)) return;
 			start = vertical ? content.y : content.x;
 			end = start + (vertical ? content.height : content.width);

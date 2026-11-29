@@ -53,7 +53,10 @@ the JIT and allocated nothing, against Clay's 3.3 ms, with sizes differing from 
 1. **Layout is solved in Haxeon**, by `haxeon.ui.layout.LayoutSolver`: fit sizes go up, sizes come down (percent, then
    grow by weight up to maximums, or shrink largest first down to minimums), widths before heights so text wraps at its
    width, then positions from distribution and alignment, wrapped lines, baselines, and absolute and anchored nodes. The
-   rules are ours, not Clay's, and documented on the solver; Clay is not a compatibility target.
+   rules are ours, not Clay's, and documented on the solver; Clay is not a compatibility target. A percent-sized child
+   brings its content to a parent that fits it, then takes its share of the size that gives, as a percentage of an
+   auto-sized box does in CSS; it adds no minimum. Outputs are 32-bit floats, the precision of the scene record, so hit
+   testing and painting agree on every edge.
 2. **Native builds the scene from the solver's geometry.** Each node record is a scene record: how the node paints and
    stacks, and where the solver placed it (bounds, where its text goes, its baseline, a scroll offset, whether layout hid
    it), sent for the nodes whose paint inputs or geometry changed; no layout input reaches native. The scene builder
@@ -104,7 +107,11 @@ the JIT and allocated nothing, against Clay's 3.3 ms, with sizes differing from 
    retained (2026-11-28, the native explorer smoke, `HAXEON_UI_RENDER_COST=1`, whose submit lines now give each pass):
    15 extra build passes over 34 frames, each about 0.3 ms to build and 0.1 to 0.4 ms to lay out, 2.8% of submit time
    warm and 4% cold. Retention made the pass cheap, since it lays out only the list again; builders wait until that
-   share is worth calling into builds mid-solve. The state-writing callbacks moved to `BuildContext.afterBuild`.
+   share is worth calling into builds mid-solve. The state-writing callbacks moved to `BuildContext.afterBuild`, and
+   the scroll view's to its `LayoutScroll`, which runs once layout settles the offset: a virtual window built for
+   another viewport or offset asks for its rebuild there, and the scrollbars learn whether there is anything to
+   scroll. A range reveal (`ScrollController.revealBeforeBuild`) moves the offset before a virtual list builds its
+   window, so a reveal costs no extra pass; a viewport or content that changes size still does.
 5. Done: retained relayout, checked against a full solve in verify mode; geometry callbacks only read, which verify mode
    checks. Stage 7's Haxe half deleted `willEditRetained` and `RetainedAnimation` (ADR 0002).
 

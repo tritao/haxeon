@@ -151,8 +151,6 @@ class ScrollView implements View {
 			contentStyle.height = axis == ScrollAxis.Horizontal || fillViewport ? LayoutAxis.grow() : LayoutAxis.fit();
 			var translatedContent = context.createNode(context.rootId("scroll-content"), LayoutVisualKind.Box,
 				contentStyle);
-			// Layout settles the offset against the viewport and the content, and moves the content by it.
-			translatedContent.layout.scroll = new ContentScroll(controller, contentExtentProvider);
 			var content = context.withStyleParent(computed, () -> {
 				return context.withScope(new Key("content"), () -> child.build(context));
 			});
@@ -176,6 +174,26 @@ class ScrollView implements View {
 			// Added last, once the handlers an outside host forwards exist.
 			var scrollbar = showScrollbar && policy != ScrollbarVisibility.Hidden && axis != ScrollAxis.Horizontal;
 			var horizontal = showScrollbar && policy != ScrollbarVisibility.Hidden && axis != ScrollAxis.Vertical;
+			// Layout settles the offset against the viewport and the content, and moves the content by it. Once it has,
+			// a virtual window built for another viewport or offset is built again before the frame is published, and
+			// the scrollbars learn whether there is anything to scroll.
+			function settled():Void {
+				var viewportChanged = (axis != ScrollAxis.Horizontal
+					&& builtViewportHeight != controller.viewportHeight)
+					|| (axis != ScrollAxis.Vertical && builtViewportWidth != controller.viewportWidth);
+				var offsetChanged = (axis != ScrollAxis.Horizontal && builtOffsetY != controller.offsetY)
+					|| (axis != ScrollAxis.Vertical && builtOffsetX != controller.offsetX);
+				// Content whose size depends on its own window (a viewport that fits its rows) can disagree again after
+				// that rebuild; it settles on the next frame rather than by unbounded rebuilds.
+				if (contentRevision != null && context.buildFeedbackPass == 0 && (offsetChanged || viewportChanged)) {
+					contentRevision.update(contentRevision.value + 1);
+					context.requestBuildFeedbackBeforeLayout();
+				}
+				visibility.value.setAvailable(scrollbar && controller.maxScrollY > 0 && controller.viewportHeight > 0);
+				horizontalVisibility.value.setAvailable(horizontal && controller.maxScrollX > 0
+					&& controller.viewportWidth > 0);
+			}
+			translatedContent.layout.scroll = new ContentScroll(controller, contentExtentProvider, settled);
 			var lastOffsetX = controller.offsetX, lastOffsetY = controller.offsetY;
 			binding.value.attach(controller, context.animations, _ -> {
 				// A scroll from input or an animation moves the window: tell the owner. An offset set while a view is
@@ -193,28 +211,6 @@ class ScrollView implements View {
 				horizontalVisibility.value.reveal();
 			});
 
-			translatedContent.onResolved(geometry -> {
-				// Layout has settled the controller's metrics and offset (ContentScroll).
-				var materializedViewportChanged = (axis != ScrollAxis.Horizontal
-					&& builtViewportHeight != controller.viewportHeight)
-					|| (axis != ScrollAxis.Vertical && builtViewportWidth != controller.viewportWidth);
-				var materializedOffsetChanged = (axis != ScrollAxis.Horizontal
-					&& builtOffsetY != controller.offsetY)
-					|| (axis != ScrollAxis.Vertical && builtOffsetX != controller.offsetX);
-				if (contentRevision != null
-					&& context.buildFeedbackPass == 0 && (materializedOffsetChanged || materializedViewportChanged)) {
-					// Layout may resize the viewport or clamp its offset: rebuild the window once before painting this
-					// frame when an axis used by the virtual window changes. Content whose size depends on its own window
-					// (a viewport that fits its rows) can disagree
-					// again after that rebuild; it is settled on the next frame rather than by unbounded rebuilds.
-					contentRevision.update(contentRevision.value + 1);
-					context.requestBuildFeedbackBeforeLayout();
-				}
-				visibility.value.setAvailable(scrollbar && controller.maxScrollY > 0
-					&& controller.viewportHeight > 0);
-				horizontalVisibility.value.setAvailable(horizontal
-					&& controller.maxScrollX > 0 && controller.viewportWidth > 0);
-			});
 			viewport.on(UiEventKind.Scroll, event -> {
 				if (onScroll != null) onScroll(event);
 				if (event.defaultPrevented) return;
@@ -572,10 +568,14 @@ internal class ScrollBinding implements Disposable {
 private class ContentScroll implements LayoutScroll {
 	final controller:ScrollController;
 	final extent:Null<(Float, Float) -> {width:Float, height:Float}>;
+	/** What the scroll view does once the offset is settled. */
+	final settled:Void->Void;
 
-	public function new(controller:ScrollController, extent:Null<(Float, Float) -> {width:Float, height:Float}>) {
+	public function new(controller:ScrollController, extent:Null<(Float, Float) -> {width:Float, height:Float}>,
+			settled:Void->Void) {
 		this.controller = controller;
 		this.extent = extent;
+		this.settled = settled;
 	}
 
 	public function settle(viewportWidth:Float, viewportHeight:Float, contentWidth:Float, contentHeight:Float,
@@ -587,6 +587,7 @@ private class ContentScroll implements LayoutScroll {
 			contentHeight = Math.max(viewportHeight, intrinsic.height);
 		}
 		controller.settle(viewportWidth, viewportHeight, contentWidth, contentHeight, content);
+		settled();
 	}
 
 	public function scrollX():Float return controller.offsetX;

@@ -59,7 +59,10 @@ class TreeView implements View {
 
 	/** Called with the newly selected key when the user selects an item. */
 	public final onSelectionChanged:Null<String->Void>;
-	/** Synchronize external state after retained selection/expansion loads, before rows materialize. */
+	/**
+	 * Synchronizes external state once the retained selection and expansion have loaded: called once for this
+	 * description, after its first build, as `BuildContext.afterBuild` runs.
+	 */
 	public final onStateReady:Null<TreeView->Void>;
 
 	/** Whether `onStateReady` ran: once for this description, after its first build has loaded its state. */
@@ -505,6 +508,8 @@ class TreeView implements View {
 			var viewportHeight = controller.viewportHeight > 0.0 ? controller.viewportHeight
 				: (viewportStyle.height.sizing == LayoutSizing.Fixed
 				? viewportStyle.height.value : fallbackViewportHeight);
+			// A range revealed since the last frame moves the offset now, so the window is built where it lands.
+			controller.revealBeforeBuild();
 			var window = requiredExtentIndex();
 			measureWindowPreservingAnchor(window, viewportHeight);
 			materializedFirst = window.first;

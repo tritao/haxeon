@@ -43,13 +43,18 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	}
 
 	function notifyChanged():Void {
+		if (deferring) {
+			changedWhileDeferring = true;
+			return;
+		}
 		if (!ReactiveRuntime.isTracking()) changes.value = changes.value + 1;
 	}
 
 	public function bindSource(value:ScrollController):Void {
 		if (source == value) return;
 		source = value;
-		// Set while building, not from layout: a new source starts with nothing known to scroll.
+		// While building, not from layout: a new source starts with nothing known to scroll, and the scrollbar is built
+		// again in this same pass, so it shows the change without waiting for a tick.
 		applyAvailable(false);
 	}
 
@@ -72,35 +77,29 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	}
 
 	/**
-	 * Whether there is anything to scroll, which layout finds. A change that would show or hide the scrollbar at once is
-	 * applied at the next animation tick, before the next build: that edits the scrollbar's nodes, which layout has
-	 * placed for this frame. Any other change applies now.
+	 * Whether there is anything to scroll, which layout finds as it settles the scroll metrics. The state changes at once;
+	 * what it changes on screen is shown at the next animation tick, as a fade's steps are, not in the frame being laid
+	 * out, where showing it would build the frame again.
 	 */
 	public function setAvailable(value:Bool):Void {
-		var current = availablePending ? pendingAvailable : available;
-		if (current == value) return;
-		var clock = scheduler;
-		if (clock == null || !changesOpacity(value)) {
-			applyAvailable(value);
-			return;
+		if (available == value) return;
+		deferring = true;
+		applyAvailable(value);
+		deferring = false;
+		if (changedWhileDeferring) {
+			changedWhileDeferring = false;
+			repaintPending = true;
+			var clock = scheduler;
+			if (clock != null) clock.track(this);
+			else notifyChanged();
 		}
-		availablePending = true;
-		pendingAvailable = value;
-		clock.track(this);
 	}
 
-	function changesOpacity(available:Bool):Bool {
-		if (!available) return opacity != 0.0;
-		if (policy == ScrollbarVisibility.Always) return opacity != 1.0;
-		return policy == ScrollbarVisibility.Auto && reducedMotion && held() && opacity != 1.0;
-	}
-
-	var availablePending:Bool = false;
-	var pendingAvailable:Bool = false;
+	var deferring = false;
+	var changedWhileDeferring = false;
+	var repaintPending = false;
 
 	function applyAvailable(value:Bool):Void {
-		availablePending = false;
-		if (available == value) return;
 		available = value;
 		if (!available) {
 			// The pane can remain hovered while its content stops overflowing.
@@ -165,14 +164,14 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	function held():Bool return viewportHovered || hovered || dragging || focused;
 
 	function animating():Bool {
-		if (availablePending) return true;
+		if (repaintPending) return true;
 		return available && policy == ScrollbarVisibility.Auto
 			&& (opacity != targetOpacity || (!held() && targetOpacity > 0));
 	}
 
 	/** The idle grace after a fade-in changes nothing on screen, so it needs a wake, not frames. */
 	public function delaySeconds():Float {
-		if (availablePending || !animating() || held() || targetOpacity <= 0.0 || opacity != 1.0) return 0.0;
+		if (repaintPending || !animating() || held() || targetOpacity <= 0.0 || opacity != 1.0) return 0.0;
 		return idleRemaining;
 	}
 
@@ -196,7 +195,10 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
-		if (availablePending) applyAvailable(pendingAvailable);
+		if (repaintPending) {
+			repaintPending = false;
+			notifyChanged();
+		}
 		if (!available || policy != ScrollbarVisibility.Auto) return false;
 		// Consume each phase in order so a long frame produces the same result
 		// as several short frames. The idle delay starts after the fade-in ends.

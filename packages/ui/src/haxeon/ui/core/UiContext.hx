@@ -495,7 +495,7 @@ class UiContext implements Disposable {
 		nextTopology.append(node);
 	}
 
-	// Every argument is given: on wasm32 a Bool or Int passed to a parameter with a default is boxed.
+	// Every caller states whether it reconciles focus and which pass of the frame this is.
 	function submitInternal(frame:LayoutFrame,
 			cacheKey:Null<String>,
 			build:Void->View,
