@@ -31,6 +31,7 @@ fi
     --entry=Transaction \
     --root="$module_dir/tests/haxeon" \
     "${ui_root_flags[@]}" \
+    --root="$editor_dir/src" \
     --root="$haxeon_dir/packages/platform/src" \
     --ffi-interface="$haxeon_dir/packages/platform/bindings/nativekit.hxi" \
     --ffi-projection="$haxeon_dir/packages/platform/bindings/nativekit.hxmap" \
