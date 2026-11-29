@@ -28,7 +28,7 @@ counts are regression guards: they keep a change from making the rest worse, and
 Two compiles, both in release mode: the tool-cache compiler builds the compiler from the checkout, and that build, which carries
 the checkout's own code generation, compiles the frozen input: the compiler's sources at the revision the self-compile baseline
 names (`input_revision`, extracted with git archive), the same for every checkout, so a change that adds code does not grow
-what it is measured on. The second compile is the one measured:
+what it is measured on, with the checkout's standard library, which ships with the compiler. The second compile is the one measured:
   allocated bytes   the driver's allocation phases summed (deterministic)
   collections       the driver phases' GC count
   live bytes        live data at the phase boundaries (tables, IR, backend), from a heap census taken there in a second
@@ -100,6 +100,9 @@ INCREMENTAL_BASELINE = os.path.join(ROOT, "tests", "perf", "incremental-baseline
 SMALL_PROJECT_BASELINE = os.path.join(ROOT, "tests", "perf", "small-project-baseline.json")
 SMALL_PROJECT = os.path.join(ROOT, "tests", "perf", "small-project")
 SOURCE_ROOTS = ["src", "lib/haxeon-io", "stdlib"]
+# What the frozen input pins: the program compiled. The standard library ships with the compiler, which names its declarations
+# (the runtime's ABI), so it comes from the checkout; a pinned copy would break with the first change that couples the two.
+PROGRAM_ROOTS = ["src", "lib/haxeon-io"]
 ENTRY = "compiler.tools.HaxeonCompiler"
 SERVER_ENTRY = "compiler.tools.CompilerServer"
 
@@ -138,15 +141,19 @@ def list_sources(tree, listing_path):
 
 
 def frozen_input(out):
-    """The frozen input's tree (made once per revision) and its source listing."""
+    """The frozen input's tree and its source listing: the program at the baseline's revision (extracted once per revision),
+    with the checkout's standard library."""
     with open(BASELINE) as source:
         revision = json.load(source)["input_revision"]
     tree = os.path.join(out, "input-" + revision[:12])
-    if not os.path.exists(os.path.join(tree, "sources.txt")):
+    if not os.path.exists(os.path.join(tree, ".extracted")):
         shutil.rmtree(tree, ignore_errors=True)
         os.makedirs(tree)
-        extract(ROOT, revision, SOURCE_ROOTS, tree)
-        list_sources(tree, os.path.join(tree, "sources.txt"))
+        extract(ROOT, revision, PROGRAM_ROOTS, tree)
+        open(os.path.join(tree, ".extracted"), "w").close()
+    shutil.rmtree(os.path.join(tree, "stdlib"), ignore_errors=True)
+    shutil.copytree(os.path.join(ROOT, "stdlib"), os.path.join(tree, "stdlib"))
+    list_sources(tree, os.path.join(tree, "sources.txt"))
     return tree, os.path.join(tree, "sources.txt")
 
 

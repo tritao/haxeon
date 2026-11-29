@@ -90,7 +90,8 @@ builds release builds (`driver-release`), the mode tools ship in.
 The `perf-guard` suite (`scripts/perf-guard.py`) builds the compiler from the checkout in release mode and measures that build
 compiling a frozen input: the compiler's sources at the revision `input_revision` in `tests/perf/self-compile-baseline.json`
 names, extracted with `git archive`, so every checkout is measured on the same program and a change that adds code does not
-grow its own input. It measures allocated bytes and collections (from the driver's allocation phases), live data at the
+grow its own input. Only the program is pinned (`src` and `lib/haxeon-io`): the standard library comes from the checkout,
+because it ships with the compiler, which names its declarations; a pinned copy breaks with the first change coupling the two. It measures allocated bytes and collections (from the driver's allocation phases), live data at the
 phase boundaries (from a heap census taken there in a second run), peak RSS (an outcome of the collection schedule, so gated
 loosely), and
 main-thread `instructions:u` (and `cycles:u`, printed, never compared) where perf is installed, `perf_event_paranoid` is at most 2
