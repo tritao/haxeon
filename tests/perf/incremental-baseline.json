@@ -8,16 +8,14 @@
 			"raise_reason": "demand typing's walk over every project body (about +1.1-1.3% over origin/main 4f1fdb10c, which already measures above this baseline here)"
 		},
 		"first_noop_allocated_bytes": {
-			"value": 90746104,
+			"value": 87808392,
 			"tolerance": 0.02,
-			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement.",
-			"raise_reason": "the frozen input moved from 6652fbf72 to 37c0831b6 and now takes the checkout's standard library (a pinned one broke on every compiler-stdlib coupling, as std.bytes.BytesBounds did): about 2k more lines of program and the current stdlib, measured on it"
+			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement."
 		},
 		"noop_allocated_bytes": {
-			"value": 40749120,
+			"value": 37829344,
 			"tolerance": 0.02,
-			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module.",
-			"raise_reason": "the frozen input moved from 6652fbf72 to 37c0831b6 and now takes the checkout's standard library (a pinned one broke on every compiler-stdlib coupling, as std.bytes.BytesBounds did): about 2k more lines of program and the current stdlib, measured on it"
+			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module."
 		},
 		"noop_retyped_functions": {
 			"value": 0,
@@ -30,10 +28,9 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 158739744,
+			"value": 142924744,
 			"tolerance": 0.02,
-			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
-			"raise_reason": "demand typing's walk from the edited bodies and its lookups of the modules it reaches (about +1.2% over origin/main 4f1fdb10c, which already measures above this baseline here)"
+			"why": "A body-only edit of the entry module: deterministic for a given source tree."
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -68,10 +65,9 @@
 			"raise_reason": "the frozen input moved from b3a22d6bf to 4df7d3229, whose stdlib declares intrinsics as bodyless externs (the old input's stub bodies are E1021): the larger compiler of that revision, measured on it; on the old input the compiler change was within tolerance of every metric"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 168227456,
+			"value": 152713144,
 			"tolerance": 0.02,
-			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
-			"raise_reason": "demand typing's walk from the edited bodies (about +1.1% over origin/main 4f1fdb10c, which already measures above this baseline here)"
+			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,
@@ -90,10 +86,9 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"noop_instructions": {
-			"value": 380333282,
+			"value": 364890076,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module.",
-			"raise_reason": "the frozen input moved from 6652fbf72 to 37c0831b6 and now takes the checkout's standard library (a pinned one broke on every compiler-stdlib coupling, as std.bytes.BytesBounds did): about 2k more lines of program and the current stdlib, measured on it"
+			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
 		},
 		"body_edit_instructions": {
 			"value": 1605830485,
