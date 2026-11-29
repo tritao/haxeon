@@ -73,6 +73,13 @@ class SessionState {
 	public var unitsPending:Array<Int> = [];
 
 	/**
+	 * How many builds of this state pruned their modules: a module takes its last prune as it is only when that prune was the
+	 * previous one (`ModuleFunctionEdges.keptPrune`), so a module the program left for a while, or one a build that was not taken
+	 * pruned, is pruned again.
+	 */
+	public var prunes:Int = 0;
+
+	/**
 	 * The names every module's canonicalization resolves against, as `SemanticAssembly` keys them (`ProgramNames.universe`), and the
 	 * build revision they took this value at: a module records the revision, so a build compares one number per module instead of
 	 * the whole key.
@@ -377,6 +384,7 @@ class SessionState {
 		result.unitsCheckedAt = unitsCheckedAt;
 		result.unitsCheckedIn = unitsCheckedIn;
 		result.unitsPending = unitsPending;
+		result.prunes = prunes;
 		result.aliasUniverse = aliasUniverse;
 		result.aliasUniverseRevision = aliasUniverseRevision;
 		result.publishedAbi = publishedAbi;

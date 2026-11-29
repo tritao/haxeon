@@ -220,11 +220,12 @@ Not built, with the reasons:
   types lower and of its bases and observable facts, which a kept typed class does not record; a contribution keyed by the class
   would need those as recorded reads. It stays with slice 7, which holds the same object tables (above, "Decided"). Measured
   share on the no-op: `objectsFrom` about 10 ms of a 250 ms build.
-- **The rest of the prune.** `pruneModule` still runs for every module (about 15 ms on a no-op): it also gives every kept generated
+- **The rest of the prune.** `pruneModule` still ran for every module (about 15 ms on a no-op): it also gives every kept generated
   function its owner, which a build needs each time, and its decisions read build-wide sets (what was typed, invalidated, still
-  called), so skipping a module needs those as recorded reads first. `reachedSpecializations` and retention's scan of the unit
-  records (about 3 ms each) and retention's `units` (about 7 ms, every kept function by name, which `keepAnonymousUnits` reads)
-  are also whole-program; `units` went with piece 2 (below).
+  called), so skipping a module needs those as recorded reads first. Built since ("The prune by module", below).
+  `reachedSpecializations` and retention's scan of the unit records (about 3 ms each) and retention's `units` (about 7 ms, every
+  kept function by name, which `keepAnonymousUnits` reads) are also whole-program; `units` went with piece 2 (below), and the
+  reach with the prune.
 
 Lines in `src/`: 194 deleted and 499 added (`ModuleFunctionEdges` 347 of them, with its check).
 
@@ -338,3 +339,60 @@ Measured (perf-guard, origin/main at c98a03dcc and this change built in two work
 of the no-op 47.1 → 42.1 MB, of the first no-op 92.5 → 87.4 MB, of the body edit 159.2 → 154.1 MB, of the late body edit 168.1
 → 163.0 MB; the session's live data 886.05 MB both. The UI app's live session 300.00 → 299.79 MB, the small project's 7.65 MB both,
 its builds and checks on the VM and ahead of time the same or lower. The cold self-compile is byte-identical.
+
+### The prune by module
+
+Every build pruned every module of the program (`pruneModule`, about 15 ms of a no-op of the frozen input, over 645 modules and
+12.7k functions), grouped the program's functions by owner for it (2 ms), and found the reached specializations by reading every
+unit fact's record (`reachedSpecializations`, 2 ms over 108k facts, of which 566 records ask for a specialization). Almost every
+build drops nothing.
+
+Now a module records its last prune with its edges (`ModuleFunctionEdges.keepPrune`): the session's prune count
+(`SessionState.prunes`), the parse it read, and the generated functions it kept (those with an origin; `--check-reuse` holds each
+recorded prune to having kept and given an owner to exactly those). A module the build did not change takes that prune as it is
+(`FrontendCompilation.keepsPrune`) when the prune was the previous one and what it read of the build holds for the kept functions:
+none of them, nor their origins, was typed again or invalidated, each specialization among them is still reached, each shared
+helper among them is still called, and the specialized owners they are members of are still the program's. Taking it gives the
+kept functions the module as their owner again. A shared helper kept for its origin alone, not called, makes its module prune in
+full every build, rather than the record say what each helper was kept for.
+
+The modules the build changed are pruned in full: those typing wrote to, those holding a declaration the build invalidated, and
+those holding a unit whose record the build wrote or removed (`DeclarationFacts.modulesWrittenInBuild`, from the transaction's undo
+log): a function made from another declaration, such as an interface variable's accessor, goes with it in a module no edit touched,
+and only its record's removal says so. A function of the module changed since (`ModuleFunctionEdges.changed`), a new parse, a
+pending IR function, a module away from the program for a build, or a build that was not taken (its count is not the next one's)
+makes the module prune in full too. A changed module's prune is not recorded: it read what the build typed and invalidated in the
+module, which the next build's does not (a lambda typed again with its origin is kept as one this build made, without the owner a
+later build's prune gives it), so the next build prunes it in full once more and records that. The functions a full prune counts as
+the module's own are its canonical functions and those the assembly made from other declarations (`SemanticAssemblyResult.derived`),
+instead of grouping every function of the program. On the frozen input's no-op, 41 of the 645 modules are pruned in full (those
+typing writes to every build); the rest take their prune, reading the 2k generated functions they keep. Taking a prune by reading
+every function of the module instead, with no list kept, made the no-op 1% slower.
+
+The reach follows the edges the records keep: the facts list the units whose record asks for a specialization, kept as records
+are written and undone (`RecordedQueryKind.replaced`), and the reach starts from those (`DeclarationFacts.forEachAsker`) instead of
+every fact. The list is an array, not a set: a unit stops asking rarely, and a set of them took more of the session's live data.
+
+`--check-reuse` prunes every module afresh beside the build (`freshPrune`, over a copy of the owners and the program's functions
+grouped by owner) and compares what each module keeps and the owners after (`checkPrune`); it checks the askers against every
+record (`checkAskers`). The warm-edit catalogue now rebuilds each program once with nothing changed before its edit, so the edit
+meets the kept prunes, and gained the edits that need each rule: the last caller of a specialization removed in a module other
+than the generic function's (which fails without the reach check), a first caller added, the only call of a specialization and of
+a generic enum method moved between modules, and an interface's variable removed, whose accessor an unchanged class was given
+(which fails without the written records).
+
+The two edge parts that most modules leave empty (the prune's helper edges and retention's entries) are now one shared empty map,
+as the generated helpers already were, which more than pays for the prune's record and the askers in the session's live data.
+
+Not built: `pruneUnusedKeyPathHelpers` still reads every module's key path uses and functions (about 2 ms), and `stillCalled`
+every module's helper edges (under 1 ms).
+
+Lines in `src/`: 73 deleted and 446 added (the check mode's fresh prune and comparisons about 80 of them).
+
+Measured (perf-guard, all four parts, origin/main at 5bf393696 and this change built in two worktrees and run back to back on one
+machine): no-op 410.0M → 360.1M main-thread instructions (−12.2%), body edit 1.589G → 1.541G (−3.0%), signature edit 19.169G →
+19.162G (−0.04%); allocation of the no-op 42.6 → 39.3 MB, of the body edit 155.1 → 151.8 MB; the session's live data 893.49 MB
+both, the UI app's live session 300.63 → 300.52 MB, the small project's 7.86 MB both. The small project's builds and checks are
+within 0.1% (its check on the VM +0.06%, the JIT compiling the added code); the cold self-compile is byte-identical, its
+instructions −0.09%.
+

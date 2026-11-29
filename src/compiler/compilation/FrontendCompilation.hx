@@ -238,6 +238,24 @@ typedef TypeMentions = {
 	final enums:Array<String>;
 }
 
+/** What the prune of one module finds (`FrontendCompilation.pruneModule`). */
+typedef ModulePrune = {
+	/** The cached functions it drops. */
+	final removed:Array<String>;
+
+	/** The generated functions it keeps and gives the module as owner, in the order it found them, a function more than once. */
+	final kept:Array<String>;
+}
+
+/** `--check-reuse`: what pruning every module afresh finds (`FrontendCompilation.freshPrune`). */
+typedef FreshPrune = {
+	/** By module, the functions it keeps. */
+	final kept:Map<String, Array<String>>;
+
+	/** The owners after it. */
+	final owners:Map<String, String>;
+}
+
 /**
  * The names of the functions the last assembly started from, in name order (`FrontendCompilation.collectCachedIr`): a build whose
  * functions have the same names takes the order instead of sorting them, which was most of what collecting them cost. It is a
@@ -1415,41 +1433,43 @@ class FrontendCompilation {
 		build.allocationAfterIndexPublication = AllocationMeter.sample();
 	}
 
-	/** Bumps the type version of the modules typing touched, and drops each module's cached functions that no longer belong to it. */
+	/**
+	 * Bumps the type version of the modules typing touched, and drops each module's cached functions that no longer belong to it. A
+	 * module whose prune can find only what its last one found takes that one as it is (`keepsPrune`), so a build prunes the modules
+	 * its edit reached; `--check-reuse` prunes every module afresh beside it and compares (`checkPrune`).
+	 */
 	static function pruneCachedFunctions(build:FrontendBuild):Void {
 		var context = build.context,
 			modules = context.state.modules,
 			names = build.names,
 			owners = build.semanticAssembly.owners;
-		var functionNamesByModule:Map<String, Array<String>> = [];
-		for (fn in build.semanticAssembly.functions) {
-			var owner = owners.get(fn.name);
-			if (owner == null)
-				continue;
-			var owned = functionNamesByModule.get(owner);
-			if (owned == null) {
-				owned = [];
-				functionNamesByModule.set(owner, owned);
-			}
-			owned.push(fn.name);
-		}
 		for (module in build.touchedModules.keys())
 			if (modules.exists(module))
 				modules.get(module).typeVersion++;
 		build.allocationBeforeModulePrune = AllocationMeter.sample();
 		// Shared generated helpers have one origin, but every retained caller needs their dependencies.
 		var typedByName = build.typedByName;
-		var calledGeneratedHelpers = ModuleFunctionEdges.stillCalled(modules, names,
+		var called = ModuleFunctionEdges.stillCalled(modules, names,
 			(_, name) -> typedByName.exists(name),
 			owners, build.semanticAssembly.invalidated);
-		var readSpecializations = reachedSpecializations(build);
+		var reached = reachedSpecializations(build);
+		var count = ++context.state.prunes;
+		var fresh = context.options.checkReuse ? freshPrune(build, called, reached) : null;
+		var changed = modulesChangedForPrune(build),
+			derived:Null<Map<String, Array<String>>> = null;
 		for (name in names) {
 			checkCancelled(build.token);
-			if (!modules.exists(name))
+			var state = modules.get(name), settled = !changed.exists(name);
+			if (state == null || settled && keepsPrune(build, state, count, called, reached))
 				continue;
-			pruneModule(build, name, modules.get(name), functionNamesByModule, calledGeneratedHelpers,
-				readSpecializations);
+			if (derived == null)
+				derived = derivedByModule(build);
+			var verdict = pruneModule(build, name, state, owners, ownedFunctions(build, state, derived), called,
+				reached);
+			applyPrune(build, name, state, verdict, reached, settled ? count : -1);
 		}
+		if (fresh != null)
+			checkPrune(build, fresh);
 		pruneUnusedKeyPathHelpers(context, names, build.rollbackModules);
 		build.allocationAfterModulePrune = AllocationMeter.sample();
 		build.retyped = uniqueSorted(build.retyped);
@@ -1459,14 +1479,17 @@ class FrontendCompilation {
 	/**
 	 * The specializations of generic functions that the build's roots reach, by name: the units of the build's modules it typed or
 	 * keeps ask for them, and so do the specializations they reach. A unit that calls one reads it (`TypingSession.useSharedUnit`),
-	 * so the units' records name them. A specialization typed in an earlier build and not again stays only while it is reached:
-	 * once the last of its callers is typed without it, a fresh build would not make it, and the prune sweeps its body and record.
+	 * so the units' records name them, and the facts list the units whose record asks for any (`DeclarationFacts.forEachAsker`). A
+	 * specialization typed in an earlier build and not again stays only while it is reached: once the last of its callers is typed
+	 * without it, a fresh build would not make it, and the prune sweeps its body and record.
 	 */
 	static function reachedSpecializations(build:FrontendBuild):Map<String, Bool> {
 		var modules = build.context.state.modules,
 			facts = build.context.state.declarationFacts,
 			typedByName = build.typedByName,
 			currentSpecializedOwners = build.currentSpecializedOwners;
+		if (build.context.options.checkReuse)
+			facts.checkAskers();
 		// Whether `unit` was typed earlier and stays only while something reaches it: a generic function's specialization, or a
 		// member of a specialized owner this build no longer has.
 		function reachedOnly(record:compiler.semantic.DeclarationFacts.UnitReads, unit:String):Bool {
@@ -1505,31 +1528,235 @@ class FrontendCompilation {
 				}
 		}
 		var inBuild:Map<String, Bool> = [for (name in build.names) name => true];
-		for (id in 0...facts.resultLimit) {
-			var record = facts.unitRecord(id);
-			if (record != null && record.specializations != null && inBuild.exists(record.module)
-				&& !reachedOnly(record, facts.name(id)) && !removed(record, facts.name(id)))
+		facts.forEachAsker((id, record) -> {
+			var unit = facts.name(id);
+			if (inBuild.exists(record.module) && !reachedOnly(record, unit) && !removed(record, unit))
 				reach(record);
-		}
+		});
 		var next = 0;
 		while (next < pending.length)
 			reach(pending[next++]);
 		return reached;
 	}
 
-	/** Drops the cached functions of one module that neither this typing nor a retained owner still accounts for. */
-	static function pruneModule(build:FrontendBuild, name:String, state:ModuleState,
-			functionNamesByModule:Map<String, Array<String>>, calledGeneratedHelpers:Map<String, Bool>,
-			readSpecializations:Map<String, Bool>):Void {
+	/**
+	 * The modules whose prune may find what their last one did not, besides what `keepsPrune` checks: those typing wrote to, those
+	 * holding a declaration the build invalidated, and those holding a unit whose record the build wrote or removed (a function made
+	 * from another declaration, such as an interface variable's accessor, goes with that declaration, in a module no edit touched).
+	 */
+	static function modulesChangedForPrune(build:FrontendBuild):Map<String, Bool> {
 		var owners = build.semanticAssembly.owners,
-			generatedByModule = build.semanticAssembly.generatedByModule,
+			changed:Map<String, Bool> = [for (module in build.touchedModules.keys()) module => true];
+		for (name in build.semanticAssembly.invalidated.keys()) {
+			var module = owners.get(name) ?? initializerModule(name, owners);
+			if (module != null)
+				changed.set(module, true);
+		}
+		build.context.state.declarationFacts.modulesWrittenInBuild(changed);
+		return changed;
+	}
+
+	/**
+	 * Takes the module's last prune as it is (`ModuleFunctionEdges.keptPrune`) when what it read of this build is as it was: none of
+	 * the generated functions it kept (those with an origin, `applyPrune` holds it to that), nor their origins, was typed again or
+	 * invalidated, each specialization among them is still reached, each shared helper among them is still called (one kept only for
+	 * its origin makes the module prune in full), and the specialized owners they are members of are still the program's. The kept
+	 * functions get the module as their owner again, as the prune gave them, which every build's owners need.
+	 */
+	static function keepsPrune(build:FrontendBuild, state:ModuleState, count:Int, called:Map<String, Bool>,
+			reached:Map<String, Bool>):Bool {
+		var kept = ModuleFunctionEdges.keptPrune(state, count);
+		if (kept == null || state.pendingIrFunctions.keys().hasNext())
+			return false;
+		var typedByName = build.typedByName,
+			invalidated = build.semanticAssembly.invalidated,
+			currentSpecializedOwners = build.currentSpecializedOwners;
+		for (name in kept) {
+			var fn = state.typedFunctions.get(name);
+			if (fn == null)
+				return false;
+			var origin = fn.origin;
+			if (typedByName.exists(name) || invalidated.exists(name) || origin == null || typedByName.exists(origin)
+				|| invalidated.exists(origin))
+				return false;
+			var physicalOwner = fn.physicalOwner;
+			if (physicalOwner != null) {
+				if (!currentSpecializedOwners.exists(physicalOwner))
+					return false;
+			} else if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
+				&& !reached.exists(name))
+				return false;
+			if (!called.exists(name) && ModuleFunctionEdges.shared(fn))
+				return false;
+		}
+		var owners = build.semanticAssembly.owners;
+		for (name in kept)
+			owners.set(name, state.name);
+		ModuleFunctionEdges.keepPrune(state, count, null, true);
+		return true;
+	}
+
+	/** The functions the build made from other declarations (`SemanticAssemblyResult.derived`), by the module that owns each. */
+	static function derivedByModule(build:FrontendBuild):Map<String, Array<String>> {
+		var owners = build.semanticAssembly.owners,
+			result:Map<String, Array<String>> = [];
+		for (name in build.semanticAssembly.derived) {
+			var owner = owners.get(name);
+			if (owner == null)
+				continue;
+			var owned = result.get(owner);
+			if (owned == null) {
+				owned = [];
+				result.set(owner, owned);
+			}
+			owned.push(name);
+		}
+		return result;
+	}
+
+	/** The program's functions module `state` owns: its own declarations' and those made from other declarations. */
+	static function ownedFunctions(build:FrontendBuild, state:ModuleState,
+			derived:Map<String, Array<String>>):Array<String> {
+		var owners = build.semanticAssembly.owners,
+			name = state.name;
+		var owned = [for (fn in state.canonicalAllFunctions) if (owners.get(fn.name) == name) fn.name];
+		var made = derived.get(name);
+		if (made != null)
+			for (functionName in made)
+				owned.push(functionName);
+		return owned;
+	}
+
+	/**
+	 * Drops what `verdict` found the module no longer holds, with the record of a specialized owner the program no longer has, and
+	 * records the prune with the module for the next build (`keepsPrune`) when `count` is the prune's: not for a module the build
+	 * changed, whose verdict read what the build typed and invalidated in it, which the next build's does not.
+	 */
+	static function applyPrune(build:FrontendBuild, name:String, state:ModuleState, verdict:ModulePrune,
+			reached:Map<String, Bool>, count:Int):Void {
+		var facts = build.context.state.declarationFacts,
+			currentSpecializedOwners = build.currentSpecializedOwners,
+			typedByName = build.typedByName,
+			removed = verdict.removed;
+		for (cached in removed) {
+			var fn = state.typedFunctions.get(cached);
+			if (fn == null)
+				continue;
+			// A specialization the program no longer has keeps no record.
+			var owner = fn.physicalOwner;
+			if (owner != null && !currentSpecializedOwners.exists(owner)) {
+				var unit = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, owner),
+					record = facts.unitRecord(unit);
+				if (record != null && record.module == name)
+					facts.removeUnit(unit);
+			}
+			// A specialization dropped because nothing in the program asks for it changes for the units outside the program that
+			// still do: one that comes back unchanged is typed again, and asks for it again.
+			if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization && fn.physicalOwner == null
+				&& !typedByName.exists(cached) && !reached.exists(cached)) {
+				var unit = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, cached);
+				if (unit >= 0)
+					facts.changed(unit);
+			}
+		}
+		if (removed.length > 0) {
+			state = build.context.state.writableState(name, build.rollbackModules);
+			removeCachedFunctions(build.context.state, state, removed);
+		}
+		if (count < 0)
+			return;
+		var kept = [for (functionName => fn in state.typedFunctions) if (fn.origin != null) functionName];
+		// What `keepsPrune` takes as it is: a prune of a module the build did not change keeps every generated function it holds and
+		// gives it the module as owner, and a member of a specialized owner is one.
+		if (build.context.options.checkReuse) {
+			var given:Map<String, Bool> = [for (functionName in verdict.kept) functionName => true];
+			for (functionName => fn in state.typedFunctions) {
+				if ((fn.origin != null) != given.exists(functionName))
+					throw new InternalError('--check-reuse: the prune of module "$name" '
+						+ (given.exists(functionName) ? "gave" : "did not give") + ' "$functionName" an owner, which '
+						+ (fn.origin == null ? "has no origin" : 'is made for "${fn.origin}"'));
+				if (fn.physicalOwner != null && fn.origin == null)
+					throw new InternalError('--check-reuse: "$functionName" of module "$name" is a member of '
+						+ '"${fn.physicalOwner}" without an origin');
+			}
+		}
+		ModuleFunctionEdges.keepPrune(state, count, kept.length == 0 ? null : kept, false);
+	}
+
+	/**
+	 * `--check-reuse`: what pruning every module of the build afresh finds, over a copy of the owners and the functions each module
+	 * owns as the build's functions list them: each module's functions it keeps, and the owners after.
+	 */
+	static function freshPrune(build:FrontendBuild, called:Map<String, Bool>,
+			reached:Map<String, Bool>):FreshPrune {
+		var owners = build.semanticAssembly.owners.copy(),
+			modules = build.context.state.modules,
+			functionNamesByModule:Map<String, Array<String>> = [];
+		for (fn in build.semanticAssembly.functions) {
+			var owner = owners.get(fn.name);
+			if (owner == null)
+				continue;
+			var owned = functionNamesByModule.get(owner);
+			if (owned == null) {
+				owned = [];
+				functionNamesByModule.set(owner, owned);
+			}
+			owned.push(fn.name);
+		}
+		var kept:Map<String, Array<String>> = [];
+		for (name in build.names) {
+			var state = modules.get(name);
+			if (state == null)
+				continue;
+			var verdict = pruneModule(build, name, state, owners, functionNamesByModule.get(name), called, reached),
+				removed:Map<String, Bool> = [for (cached in verdict.removed) cached => true];
+			kept.set(name, [for (cached in state.typedFunctions.keys()) if (!removed.exists(cached)) cached]);
+		}
+		return {kept: kept, owners: owners};
+	}
+
+	/** `--check-reuse`: the prune kept in every module the functions a fresh one keeps (`freshPrune`), and gave the same owners. */
+	static function checkPrune(build:FrontendBuild, fresh:FreshPrune):Void {
+		var modules = build.context.state.modules;
+		for (name => expected in fresh.kept) {
+			var state = modules.get(name);
+			if (state == null)
+				throw new InternalError('--check-reuse: the prune lost module "$name"');
+			var held = state.typedFunctions,
+				wanted:Map<String, Bool> = [for (cached in expected) cached => true];
+			for (cached in expected)
+				if (!held.exists(cached))
+					throw new InternalError('--check-reuse: the prune dropped "$cached" from module "$name", which a fresh prune keeps');
+			for (cached in held.keys())
+				if (!wanted.exists(cached))
+					throw new InternalError('--check-reuse: the prune kept "$cached" in module "$name", which a fresh prune drops');
+		}
+		var owners = build.semanticAssembly.owners;
+		for (functionName => owner in fresh.owners)
+			if (owners.get(functionName) != owner)
+				throw new InternalError('--check-reuse: the prune gave "$functionName" owner ${owners.get(functionName)}, '
+					+ 'where a fresh prune gives $owner');
+		for (functionName in owners.keys())
+			if (!fresh.owners.exists(functionName))
+				throw new InternalError('--check-reuse: the prune gave "$functionName" an owner, where a fresh prune gives none');
+	}
+
+	/**
+	 * What the prune of one module finds, given `owners` (which it gives the generated functions it keeps) and the functions of the
+	 * program's declarations it owns: the cached functions that neither this typing nor a retained owner still accounts for, and the
+	 * generated functions it keeps.
+	 */
+	static function pruneModule(build:FrontendBuild, name:String, state:ModuleState, owners:Map<String, String>,
+			ownedFunctions:Null<Array<String>>, calledGeneratedHelpers:Map<String, Bool>,
+			readSpecializations:Map<String, Bool>):ModulePrune {
+		var generatedByModule = build.semanticAssembly.generatedByModule,
 			invalidated = build.semanticAssembly.invalidated,
 			typedByName = build.typedByName,
 			currentSpecializedOwners = build.currentSpecializedOwners;
 		var ast = state.parsedAst(),
-			valid:Map<String, Bool> = [];
-		var ownedFunctions = functionNamesByModule.get(name),
-			selected = build.semanticAssembly.selected;
+			valid:Map<String, Bool> = [],
+			kept:Array<String> = [];
+		var selected = build.semanticAssembly.selected;
 		// A declaration typed again that gave no function of its own name keeps none from an earlier build: one made generic is
 		// typed per call, as specializations named after their type arguments, so a fresh build has no function of its name.
 		if (ownedFunctions != null)
@@ -1541,6 +1768,7 @@ class FrontendCompilation {
 			if (calledGeneratedHelpers.exists(cached) && !(typedByName.exists(cached) && owners.get(cached) != name)) {
 				valid.set(cached, true);
 				owners.set(cached, name);
+				kept.push(cached);
 			}
 		if (generatedByModule.exists(name)) {
 			var lambdaNames = generatedByModule.get(name);
@@ -1584,6 +1812,7 @@ class FrontendCompilation {
 				&& !invalidated.exists(cached) && !supersededByRetyping) {
 				valid.set(cached, true);
 				owners.set(cached, name);
+				kept.push(cached);
 				retainedSpecializations.set(cached, true);
 				hasRetainedSpecializations = true;
 			}
@@ -1621,6 +1850,7 @@ class FrontendCompilation {
 							continue;
 						valid.set(nested, true);
 						owners.set(nested, name);
+						kept.push(nested);
 						pending.push(nested);
 					}
 			}
@@ -1656,32 +1886,9 @@ class FrontendCompilation {
 					foundRetired = true;
 				}
 		}
-		var facts = build.context.state.declarationFacts;
-		for (cached in retired.keys()) {
+		for (cached in retired.keys())
 			valid.remove(cached);
-			// A specialization the program no longer has keeps no record.
-			var fn = state.typedFunctions.get(cached),
-				owner = fn == null ? null : fn.physicalOwner,
-				unit = owner == null ? -1 : facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, owner),
-				record = facts.unitRecord(unit);
-			if (record != null && record.module == name)
-				facts.removeUnit(unit);
-		}
-		var removed = [for (cached in state.typedFunctions.keys()) if (!valid.exists(cached)) cached];
-		// A specialization dropped because nothing in the program asks for it changes for the units outside the program that still
-		// do: one that comes back unchanged is typed again, and asks for it again.
-		for (cached in removed) {
-			var fn = state.typedFunctions.get(cached);
-			if (fn != null && fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
-				&& fn.physicalOwner == null && !typedByName.exists(cached) && !readSpecializations.exists(cached)) {
-				var unit = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, cached);
-				if (unit >= 0)
-					facts.changed(unit);
-			}
-		}
-		if (removed.length > 0)
-			removeCachedFunctions(build.context.state, build.context.state.writableState(name, build.rollbackModules),
-				removed);
+		return {removed: [for (cached in state.typedFunctions.keys()) if (!valid.exists(cached)) cached], kept: kept};
 	}
 
 	/** Lowers the functions an earlier check-only build typed but did not lower, when this build lowers. */

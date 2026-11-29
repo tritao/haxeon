@@ -25,6 +25,13 @@ import compiler.semantic.ProgramNames.ModuleNames;
 typedef SemanticAssemblyResult = {
 	final canonicalProgram:AstProgram;
 	final functions:Array<AstFunction>;
+
+	/**
+	 * Of `functions`, those made from other declarations (an implicit constructor, an interface variable's accessor): the rest are
+	 * their modules' own (`ModuleState.canonicalAllFunctions`).
+	 */
+	final derived:Array<String>;
+
 	final owners:Map<String, String>;
 	final generatedByModule:Map<String, Map<String, Bool>>;
 
@@ -699,6 +706,7 @@ class SemanticAssembly {
 		return {
 			canonicalProgram: canonicalProgram,
 			functions: functions,
+			derived: derived,
 			owners: owners,
 			staticExtensions: staticExtensions,
 			generatedByModule: generatedByModule,

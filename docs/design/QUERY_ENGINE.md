@@ -211,7 +211,7 @@ Each step is byte-identical on the self-compile and the program suites, and keep
      rollback no longer needs module copies of the records; `ModuleState.unitReads` and `placeUnit` are gone. Invalidation
      walks the results of the build's modules in fact order. The specialization rule (a specialization is kept only while a
      unit that stays asks for it) is reachability over the results from the build's roots, the units of its modules typed or
-     kept in it (`FrontendCompilation.reachedSpecializations`); the prune sweeps an unreached specialization's body and its
+     kept in it (`FrontendCompilation.reachedSpecializations`, over the units whose record asks for one); the prune sweeps an unreached specialization's body and its
      record together. Design changes from the plan:
      - The records are not swept by the engine's own sweep (memos neither verified nor reached are dropped). A record of a
        module outside the build must stay while that module's state keeps the bodies it describes, or the module would come

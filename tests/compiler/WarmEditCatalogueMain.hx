@@ -77,6 +77,9 @@ class WarmEditCatalogueMain {
 		var util =
 			"class Util { public static function one():Int return 1; } class Extra { public function new() {} public function n():Int return 5; }";
 		var level = "enum abstract Level(Int) to Int { var Low = 1; var High = 2; }";
+		var twice = "class Gen { @:generic public static function twice<T>(x:T):Array<T> return [x, x]; }";
+		var twiceMain =
+			"class Main { static function main():Int return Gen.twice(1).length + Asker.ask() + Other.ask(); }";
 		return [
 			{
 				kind: "remove a function",
@@ -739,6 +742,77 @@ class WarmEditCatalogueMain {
 				edit: ["Main.hx" => "class Main { static function main():Int return Gen.counter(3)(); }"]
 			},
 			{
+				kind: "remove an interface's variable, whose accessor an unchanged class was given",
+				files: [
+					"Shape.hx" => "interface Shape { var x:Int; function size():Int; }",
+					"Square.hx"
+						=> "class Square implements Shape { public var x:Int = 3; public function new() {} public function size():Int return 2; }",
+					"Main.hx"
+						=> "class Main { static function main():Int { var s:Shape = new Square(); return s.size() + new Square().x; } }"
+				],
+				edit: ["Shape.hx" => "interface Shape { function size():Int; }"]
+			},
+			{
+				kind: "remove the last caller of a specialization, in a module other than the generic function's",
+				files: [
+					"Gen.hx" => twice,
+					"Asker.hx"
+						=> "class Asker { static var calls = 0; public static function ask():Int { calls++; return Gen.twice(\"a\").length; } }",
+					"Other.hx"
+						=> "class Other { static var calls = 0; public static function ask():Int { calls++; return 2; } }",
+					"Main.hx" => twiceMain
+				],
+				edit: ["Asker.hx"
+					=> "class Asker { static var calls = 0; public static function ask():Int { calls++; return 1; } }"]
+			},
+			{
+				kind: "add a first caller of a specialization, in a module other than the generic function's",
+				files: [
+					"Gen.hx" => twice,
+					"Asker.hx"
+						=> "class Asker { static var calls = 0; public static function ask():Int { calls++; return 1; } }",
+					"Other.hx"
+						=> "class Other { static var calls = 0; public static function ask():Int { calls++; return 2; } }",
+					"Main.hx" => twiceMain
+				],
+				edit: ["Asker.hx"
+					=> "class Asker { static var calls = 0; public static function ask():Int { calls++; return Gen.twice(1.5).length; } }"]
+			},
+			{
+				kind: "move the only call of a specialization from one module to another",
+				files: [
+					"Gen.hx" => twice,
+					"Asker.hx"
+						=> "class Asker { static var calls = 0; public static function ask():Int { calls++; return Gen.twice(\"a\").length; } }",
+					"Other.hx"
+						=> "class Other { static var calls = 0; public static function ask():Int { calls++; return 2; } }",
+					"Main.hx" => twiceMain
+				],
+				edit: [
+					"Asker.hx"
+						=> "class Asker { static var calls = 0; public static function ask():Int { calls++; return 1; } }",
+					"Other.hx"
+						=> "class Other { static var calls = 0; public static function ask():Int { calls++; return Gen.twice(\"b\").length; } }"
+				]
+			},
+			{
+				kind: "move the only call of a generic enum method at a type from one module to another",
+				files: [
+					"Slot.hx" => slot,
+					"Asker.hx"
+						=> "class Asker { public static function ask():Int { var s:Slot<Int> = Full(2); return s.map(n -> \"a\" + n).or(\"\").length; } }",
+					"Other.hx"
+						=> "class Other { static var calls = 0; public static function ask():Int { calls++; return 2; } }",
+					"Main.hx" => "class Main { static function main():Int return Asker.ask() + Other.ask(); }"
+				],
+				edit: [
+					"Asker.hx"
+						=> "class Asker { static var calls = 0; public static function ask():Int { calls++; return 1; } }",
+					"Other.hx"
+						=> "class Other { public static function ask():Int { var s:Slot<Int> = Full(3); return s.map(n -> \"o\" + n).or(\"\").length; } }"
+				]
+			},
+			{
 				kind: "remove the only conversion that needed an iteration adapter, which has an environment of its own",
 				files: [
 					"Sum.hx"
@@ -772,11 +846,19 @@ class WarmEditCatalogueMain {
 		Sys.println('PASS: every catalogued edit rebuilds warm as a fresh build ($builds builds, ${Math.round(Sys.time() - started)} s)');
 	}
 
-	/** Builds `entry` cold, after its edit and after undoing it, all in one session; returns the number of builds. */
+	/**
+	 * Builds `entry` cold, again with nothing changed, after its edit and after undoing it, all in one session; returns the number
+	 * of builds. The build with nothing changed settles the session, so the edit is made to state a no-op build kept, as in an
+	 * editor's session, rather than to the cold build's.
+	 */
 	static function run(entry:CatalogueEdit, mode:CatalogueMode):Int {
 		var files = [for (path => text in entry.files) path => text],
 			compiler = newCompiler(files, mode),
 			cold = build(compiler, "cold build");
+		apply(compiler, files, []);
+		var settled = build(compiler, "rebuild with nothing changed");
+		if (mode == Plain)
+			same(settled, cold, "rebuild with nothing changed");
 		apply(compiler, files, entry.edit);
 		var warm = build(compiler, "after the edit");
 		if (mode == Plain)
@@ -786,7 +868,7 @@ class WarmEditCatalogueMain {
 		// The cold build is a fresh build of the sources as they are again.
 		if (mode == Plain)
 			same(restored, cold, "after undoing the edit");
-		return mode == Plain ? 4 : 3;
+		return mode == Plain ? 5 : 4;
 	}
 
 	static function build(compiler:Compiler, step:String):haxe.io.Bytes

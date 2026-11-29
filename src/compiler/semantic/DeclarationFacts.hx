@@ -149,6 +149,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		logStart += changeLog.length + 1;
 		changeLog = [];
 		unitReaders.clear();
+		askers = [];
 		unitGroups = [];
 		unitGroupCount = 0;
 	}
@@ -377,6 +378,65 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			if (keys.exists(read))
 				return true;
 		return false;
+	}
+
+	/**
+	 * The units whose record asks for a generic specialization (`UnitReads.specializations`), kept as records are written and
+	 * undone: the edges the prune's reach follows (`FrontendCompilation.reachedSpecializations`), without reading every record.
+	 */
+	var askers:Array<Int> = [];
+
+	override function replaced(key:Int, before:Null<compiler.query.RecordedQueryKind.RecordedResult>,
+			after:Null<compiler.query.RecordedQueryKind.RecordedResult>):Void {
+		var asked = asks(before), asking = asks(after);
+		if (asking && !asked)
+			askers.push(key);
+		else if (asked && !asking) {
+			// A unit stops asking rarely (an edit drops its last generic call), so a search costs less than an index of positions.
+			var at = askers.indexOf(key);
+			if (at >= 0) {
+				askers[at] = askers[askers.length - 1];
+				askers.pop();
+			}
+		}
+	}
+
+	static function asks(result:Null<compiler.query.RecordedQueryKind.RecordedResult>):Bool {
+		var record:Null<UnitReads> = cast result;
+		return record != null && record.specializations != null;
+	}
+
+	/** Calls `each` with every unit whose record asks for a specialization, and that record. */
+	public function forEachAsker(each:(id:Int, record:UnitReads) -> Void):Void
+		for (id in askers)
+			each(id, unitRecord(id));
+
+	/**
+	 * The modules whose state holds a unit whose record the build in progress wrote or removed, before or after: where a unit came,
+	 * went or was typed again.
+	 */
+	public function modulesWrittenInBuild(into:Map<String, Bool>):Void
+		forEachOpenWrite((id, before) -> {
+			var was:Null<UnitReads> = cast before, now = unitRecord(id);
+			if (was != null)
+				into.set(was.module, true);
+			if (now != null)
+				into.set(now.module, true);
+		});
+
+	/** Check mode: the units `forEachAsker` gives are those whose record asks for a specialization. */
+	public function checkAskers():Void {
+		var listed:Map<Int, Bool> = [];
+		for (id in askers) {
+			if (listed.exists(id))
+				throw new compiler.core.InternalError('unit "${name(id)}" is listed twice as an asker');
+			listed.set(id, true);
+		}
+		for (id in 0...resultLimit)
+			if (asks(unitRecord(id)) != listed.exists(id))
+				throw new compiler.core.InternalError('unit "${name(id)}" is '
+					+ (listed.exists(id) ? "" : "not ") + "listed as asking for specializations, but its record "
+					+ (listed.exists(id) ? "does not ask" : "asks") + " for some");
 	}
 
 	/** Drops the record of unit fact `id`, whose unit is gone, in the build's transaction. */

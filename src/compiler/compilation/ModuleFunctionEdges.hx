@@ -47,16 +47,29 @@ class ModuleFunctionEdges {
 	var made:Null<Map<String, Bool>> = null;
 	var madeChanges:Null<Map<String, Bool>> = null;
 
+	/**
+	 * The module's last prune (`keepPrune`): the session's prune count it ran or held again in, -1 once a function of the module
+	 * changed since; the parse it read; and the generated functions it kept, null for none. A build that changed nothing the prune
+	 * reads takes it as it is (`keptPrune`).
+	 */
+	var prunedIn = -1;
+
+	var prunedParse = -1;
+	var prunedKept:Null<Array<String>> = null;
+
 	public function new() {}
 
 	public function copy():ModuleFunctionEdges {
 		var result = new ModuleFunctionEdges();
-		result.helpers = copied(helpers);
+		result.helpers = helpers == noHelperEdges ? noHelperEdges : copied(helpers);
 		result.helperChanges = copied(helperChanges);
-		result.retained = copied(retained);
+		result.retained = retained == noRetention ? noRetention : copied(retained);
 		result.retainedChanges = copied(retainedChanges);
 		result.made = made == noHelpers ? noHelpers : copied(made);
 		result.madeChanges = copied(madeChanges);
+		result.prunedIn = prunedIn;
+		result.prunedParse = prunedParse;
+		result.prunedKept = prunedKept;
 		return result;
 	}
 
@@ -68,6 +81,7 @@ class ModuleFunctionEdges {
 		var edges = state.functionEdges;
 		if (edges == null)
 			return;
+		edges.prunedIn = -1;
 		if (edges.helpers != null)
 			edges.helperChanges = marked(edges.helperChanges, name);
 		if (edges.retained != null)
@@ -90,6 +104,36 @@ class ModuleFunctionEdges {
 		}
 		return edges;
 	}
+
+	/**
+	 * Records the module's prune in prune `count` (`SessionState.prunes`), over its functions as they now are, with the generated
+	 * functions it kept (null for none); a prune taken as it is (`keptPrune`) records only that it held again.
+	 */
+	public static function keepPrune(state:ModuleState, count:Int, kept:Null<Array<String>>, held:Bool):Void {
+		var edges = edgesOf(state);
+		edges.prunedIn = count;
+		if (!held) {
+			edges.prunedParse = state.parseVersion;
+			edges.prunedKept = kept;
+		}
+	}
+
+	/**
+	 * The generated functions the module's last prune kept, if it was the previous one (count `count` less one), over the module's
+	 * functions and parse as they are: what it found then is what it finds now unless something it read of the build changed, which
+	 * the caller checks. Null when the prune is not the previous one; `noneKept` when it kept none.
+	 */
+	public static function keptPrune(state:ModuleState, count:Int):Null<Array<String>> {
+		var edges = state.functionEdges;
+		if (edges == null || edges.prunedIn != count - 1 || edges.prunedParse != state.parseVersion)
+			return null;
+		var kept = edges.prunedKept;
+		return kept == null ? noneKept : kept;
+	}
+
+	/** What `keptPrune` gives for a prune that kept no generated function: shared, never written. */
+	@:processWide("an empty list, only ever read")
+	public static final noneKept:Array<String> = [];
 
 	/**
 	 * The names shared helpers are made under, one per generator. A call is recorded by its callee's name, as the callee may be in
@@ -116,7 +160,8 @@ class ModuleFunctionEdges {
 		return false;
 	}
 
-	static function shared(fn:TypedFunction):Bool
+	/** Whether `fn` is a shared provider helper (`Provides.ProviderOperations.sharedAcrossModules`). */
+	public static function shared(fn:TypedFunction):Bool
 		return switch fn.role {
 			case ProviderFunction(_,
 				operation): compiler.core.Provides.ProviderOperations.sharedAcrossModules(operation);
@@ -138,20 +183,29 @@ class ModuleFunctionEdges {
 	public static function helperEdges(state:ModuleState):Map<String, HelperEdge> {
 		var edges = edgesOf(state), part = edges.helpers;
 		if (part == null) {
-			part = [];
+			var made:Map<String, HelperEdge> = [];
 			for (name in state.typedFunctions.keys())
 				if (!state.irFunctions.exists(name))
-					update(part, name, helperEdge(state, name));
+					update(made, name, helperEdge(state, name));
 			for (name in state.irFunctions.keys())
-				update(part, name, helperEdge(state, name));
+				update(made, name, helperEdge(state, name));
+			part = made.keys().hasNext() ? made : noHelperEdges;
 			edges.helpers = part;
 			return part;
 		}
 		var changes = edges.helperChanges;
 		if (changes != null) {
 			edges.helperChanges = null;
-			for (name in changes.keys())
-				update(part, name, helperEdge(state, name));
+			for (name in changes.keys()) {
+				var edge = helperEdge(state, name);
+				if (part == noHelperEdges) {
+					if (edge == null)
+						continue;
+					part = [];
+					edges.helpers = part;
+				}
+				update(part, name, edge);
+			}
 		}
 		return part;
 	}
@@ -160,17 +214,26 @@ class ModuleFunctionEdges {
 	public static function retention(state:ModuleState):Map<String, RetentionEntry> {
 		var edges = edgesOf(state), part = edges.retained;
 		if (part == null) {
-			part = [];
+			var made:Map<String, RetentionEntry> = [];
 			for (name in state.irFunctions.keys())
-				update(part, name, retentionEntry(state, name));
+				update(made, name, retentionEntry(state, name));
+			part = made.keys().hasNext() ? made : noRetention;
 			edges.retained = part;
 			return part;
 		}
 		var changes = edges.retainedChanges;
 		if (changes != null) {
 			edges.retainedChanges = null;
-			for (name in changes.keys())
-				update(part, name, retentionEntry(state, name));
+			for (name in changes.keys()) {
+				var entry = retentionEntry(state, name);
+				if (part == noRetention) {
+					if (entry == null)
+						continue;
+					part = [];
+					edges.retained = part;
+				}
+				update(part, name, entry);
+			}
 		}
 		return part;
 	}
@@ -206,6 +269,14 @@ class ModuleFunctionEdges {
 		}
 		return part;
 	}
+
+	/** The prune's part of a module none of whose functions is or calls a shared helper: shared, never written. */
+	@:processWide("an empty part, only ever read")
+	static final noHelperEdges:Map<String, HelperEdge> = [];
+
+	/** Retention's part of a module none of whose functions retention reads: shared, never written. */
+	@:processWide("an empty part, only ever read")
+	static final noRetention:Map<String, RetentionEntry> = [];
 
 	/** The part of a module without generated helpers, which most modules are: shared, never written. */
 	@:processWide("an empty list, only ever read")
