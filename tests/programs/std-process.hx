@@ -6,6 +6,9 @@ import std.process.Environment;
 import std.process.ExitStatus;
 import std.process.ProcessError;
 
+// This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
+final dir = "out/std-process-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+
 // std.process starts programs and reads what they write: each stream piped, inherited or discarded, the environment and
 // working directory set per command, waits with a timeout, a failure to start or wait a ProcessError and one of a child's
 // streams an IoError. The children are this program
@@ -192,22 +195,22 @@ function environment():Int {
 }
 
 function directories():Int {
-	Files.removeTree("out/std-process").unwrap();
-	Files.createDirectory("out/std-process/inside").unwrap();
-	var inside = Files.canonical("out/std-process/inside").unwrap().toString();
+	Files.removeTree(dir).unwrap();
+	Files.createDirectory(dir + "/inside").unwrap();
+	var inside = Files.canonical(dir + "/inside").unwrap().toString();
 	var reported = self("cwd").directory(inside).output().unwrap().stdoutText();
 	if (Files.canonical(reported).unwrap().toString() != inside)
 		return 30;
 	var before = Files.workingDirectory().toString();
-	if (!Files.setWorkingDirectory("out/std-process/missing").match(Err(NotFound))
+	if (!Files.setWorkingDirectory(dir + "/missing").match(Err(NotFound))
 		|| Files.workingDirectory().toString() != before)
 		return 31;
-	Files.setWorkingDirectory("out/std-process/inside").unwrap();
+	Files.setWorkingDirectory(dir + "/inside").unwrap();
 	var moved = Files.canonical(Files.workingDirectory()).unwrap().toString();
 	Files.setWorkingDirectory(before).unwrap();
 	if (moved != inside)
 		return 32;
-	Files.removeTree("out/std-process").unwrap();
+	Files.removeTree(dir).unwrap();
 	return 0;
 }
 

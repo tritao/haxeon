@@ -5,6 +5,9 @@ import std.fs.FileHandle;
 import std.fs.Files;
 import std.fs.Root;
 
+// This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
+final dir = "out/std-fs-handle-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+
 // A std.fs.FileHandle reads and writes a file a part at a time: each mode opens as it says, the position moves with
 // reads, writes and seeks, and the length can be set. Opening fails with a FileError, and what an open handle does with an
 // IoError, as every stream. On Wasm the file is in memory.
@@ -28,20 +31,20 @@ function text(handle:FileHandle, length:Int):String {
 }
 
 function opening():Int {
-	if (failure(FileHandle.open("out/std-fs-handle/missing.txt", Read)) != "not found"
-		|| failure(FileHandle.open("out/std-fs-handle/missing.txt", ReadWrite)) != "not found"
-		|| failure(FileHandle.open("out/std-fs-handle", Read)) != "is a directory"
-		|| failure(FileHandle.open("out/std-fs-handle/none/file.txt", Write)) != "not found")
+	if (failure(FileHandle.open(dir + "/missing.txt", Read)) != "not found"
+		|| failure(FileHandle.open(dir + "/missing.txt", ReadWrite)) != "not found"
+		|| failure(FileHandle.open(dir, Read)) != "is a directory"
+		|| failure(FileHandle.open(dir + "/none/file.txt", Write)) != "not found")
 		return 1;
-	Files.writeText("out/std-fs-handle/kept.txt", "kept").unwrap();
-	if (failure(FileHandle.open("out/std-fs-handle/kept.txt", CreateNew)) != "already exists"
-		|| Files.readText("out/std-fs-handle/kept.txt").unwrapOr("") != "kept")
+	Files.writeText(dir + "/kept.txt", "kept").unwrap();
+	if (failure(FileHandle.open(dir + "/kept.txt", CreateNew)) != "already exists"
+		|| Files.readText(dir + "/kept.txt").unwrapOr("") != "kept")
 		return 2;
 	return 0;
 }
 
 function writing():Int {
-	var handle = FileHandle.open("out/std-fs-handle/data.bin", Write).unwrap();
+	var handle = FileHandle.open(dir + "/data.bin", Write).unwrap();
 	if (streamFailure(handle.writeText("hello ")) != "ok" || streamFailure(handle.writeText("world")) != "ok"
 		|| handle.position().unwrap() != Int64.ofInt(11) || handle.size().unwrap() != Int64.ofInt(11))
 		return 10;
@@ -50,19 +53,19 @@ function writing():Int {
 		return 11;
 	if (streamFailure(handle.close()) != "ok" || streamFailure(handle.close()) != "ok" || !handle.isClosed())
 		return 12;
-	if (Files.readText("out/std-fs-handle/data.bin").unwrapOr("") != "hello world!!")
+	if (Files.readText(dir + "/data.bin").unwrapOr("") != "hello world!!")
 		return 13;
 	// Write empties the file it opens.
-	var again = FileHandle.open("out/std-fs-handle/data.bin", Write).unwrap();
+	var again = FileHandle.open(dir + "/data.bin", Write).unwrap();
 	again.writeText("short").unwrap();
 	again.close().unwrap();
-	if (Files.readText("out/std-fs-handle/data.bin").unwrapOr("") != "short")
+	if (Files.readText(dir + "/data.bin").unwrapOr("") != "short")
 		return 14;
 	return 0;
 }
 
 function reading():Int {
-	var handle = FileHandle.open("out/std-fs-handle/data.bin", Read).unwrap();
+	var handle = FileHandle.open(dir + "/data.bin", Read).unwrap();
 	if (text(handle, 3) != "sho" || text(handle, 10) != "rt" || text(handle, 10) != "")
 		return 20;
 	if (handle.seek(1).unwrap() != Int64.ofInt(1) || text(handle, 2) != "ho")
@@ -95,7 +98,7 @@ function reading():Int {
 }
 
 function updating():Int {
-	var handle = FileHandle.open("out/std-fs-handle/data.bin", ReadWrite).unwrap();
+	var handle = FileHandle.open(dir + "/data.bin", ReadWrite).unwrap();
 	if (text(handle, 2) != "sh" || streamFailure(handle.writeText("ORT")) != "ok")
 		return 30;
 	if (streamFailure(handle.setLength(8)) != "ok" || handle.size().unwrap() != Int64.ofInt(8)
@@ -108,31 +111,31 @@ function updating():Int {
 	if (streamFailure(handle.setLength(2)) != "ok" || handle.size().unwrap() != Int64.ofInt(2))
 		return 33;
 	handle.close().unwrap();
-	if (Files.readText("out/std-fs-handle/data.bin").unwrapOr("") != "sh")
+	if (Files.readText(dir + "/data.bin").unwrapOr("") != "sh")
 		return 34;
 	return 0;
 }
 
 function appending():Int {
 	for (part in ["a", "b"]) {
-		var handle = FileHandle.open("out/std-fs-handle/log.txt", Append).unwrap();
+		var handle = FileHandle.open(dir + "/log.txt", Append).unwrap();
 		// Every write goes to the end, wherever the position was moved.
 		handle.seek(0).unwrap();
 		handle.writeText(part).unwrap();
 		handle.close().unwrap();
 	}
-	if (Files.readText("out/std-fs-handle/log.txt").unwrapOr("") != "ab")
+	if (Files.readText(dir + "/log.txt").unwrapOr("") != "ab")
 		return 40;
-	var created = FileHandle.open("out/std-fs-handle/new.txt", CreateNew).unwrap();
+	var created = FileHandle.open(dir + "/new.txt", CreateNew).unwrap();
 	created.writeText("new").unwrap();
 	created.dispose();
-	if (Files.readText("out/std-fs-handle/new.txt").unwrapOr("") != "new")
+	if (Files.readText(dir + "/new.txt").unwrapOr("") != "new")
 		return 41;
 	return 0;
 }
 
 function rooted():Int {
-	var root = Root.open("out/std-fs-handle").unwrap();
+	var root = Root.open(dir).unwrap();
 	if (failure(root.openFile("../secret.txt", Read)) != "escapes the root"
 		|| failure(root.openFile("/etc/hosts", Read)) != "escapes the root")
 		return 50;
@@ -144,12 +147,12 @@ function rooted():Int {
 }
 
 function main():Int {
-	Files.removeTree("out/std-fs-handle").unwrap();
-	Files.createDirectory("out/std-fs-handle").unwrap();
+	Files.removeTree(dir).unwrap();
+	Files.createDirectory(dir).unwrap();
 	var failed = 0;
 	for (step in [opening, writing, reading, updating, appending, rooted])
 		if (failed == 0)
 			failed = step();
-	Files.removeTree("out/std-fs-handle").unwrap();
+	Files.removeTree(dir).unwrap();
 	return failed == 0 ? 42 : failed;
 }

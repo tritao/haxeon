@@ -5,6 +5,9 @@ import std.fs.Path;
 import std.fs.WatchEvent;
 import std.fs.Watcher;
 
+// This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
+final dir = "out/std-fs-watch-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+
 // std.fs.Watcher reports each path added, removed or modified under a watched directory, leaves an excluded subtree
 // out, watches a directory created under a recursive one, says why a directory cannot be watched, and wakes from
 // another thread. Where the system offers no watching (Wasm), open is Unsupported.
@@ -46,7 +49,7 @@ function main():Int {
 		case Err(Unsupported): return 42;
 		case Err(error): return 1;
 	};
-	var base = "out/std-fs-watch";
+	var base = dir;
 	Files.removeTree(base).unwrap();
 	Files.createDirectory('$base/sub').unwrap();
 	Files.createDirectory('$base/skip').unwrap();

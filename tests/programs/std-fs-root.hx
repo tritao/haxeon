@@ -4,6 +4,9 @@ import std.fs.FileError;
 import std.fs.Files;
 import std.fs.Root;
 
+// This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
+final dir = "out/std-fs-root-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+
 // A std.fs.Root confines every operation to its directory: `..` and absolute paths fail with EscapesRoot, and so does a
 // symbolic link that leads out (made with `ln -s` where the system has it), while one that stays inside is followed.
 // On Wasm a root is a directory of the in-memory filesystem.
@@ -15,8 +18,8 @@ function failure<T>(result:Result<T, FileError>):String
 	}
 
 function opening():Int {
-	if (failure(Root.open("out/std-fs-root/missing")) != "not found"
-		|| failure(Root.open("out/std-fs-root/secret.txt")) != "not a directory")
+	if (failure(Root.open(dir + "/missing")) != "not found"
+		|| failure(Root.open(dir + "/secret.txt")) != "not a directory")
 		return 1;
 	return 0;
 }
@@ -29,7 +32,7 @@ function confined(root:Root):Int {
 		|| failure(root.read("sub/../notes.txt")) != "escapes the root")
 		return 11;
 	if (failure(root.writeText("../planted.txt", "x")) != "escapes the root"
-		|| Files.metadata("out/std-fs-root/planted.txt").isOk())
+		|| Files.metadata(dir + "/planted.txt").isOk())
 		return 12;
 	if (failure(root.createDirectory("deep/er")) != "ok" || failure(root.createDirectory(".")) != "ok")
 		return 13;
@@ -64,7 +67,7 @@ function linked(root:Root):Int {
 	#if !wasm
 	if (Sys.systemName() == "Windows")
 		return 0;
-	var base = "out/std-fs-root/inside";
+	var base = dir + "/inside";
 	if (Sys.command("ln", ["-s", "../secret.txt", '$base/out-link']) != 0
 		|| Sys.command("ln", ["-s", "..", '$base/up']) != 0
 		|| Sys.command("ln", ["-s", "copy.txt", '$base/in-link']) != 0)
@@ -88,18 +91,18 @@ function linked(root:Root):Int {
 	for (name in ["out-link", "up", "in-link"])
 		if (failure(root.delete(name)) != "ok")
 			return 36;
-	if (Files.readText("out/std-fs-root/secret.txt").unwrapOr("") != "secret")
+	if (Files.readText(dir + "/secret.txt").unwrapOr("") != "secret")
 		return 37;
 	#end
 	return 0;
 }
 
 function main():Int {
-	Files.removeTree("out/std-fs-root").unwrap();
-	Files.createDirectory("out/std-fs-root/inside").unwrap();
-	Files.writeText("out/std-fs-root/secret.txt", "secret").unwrap();
+	Files.removeTree(dir).unwrap();
+	Files.createDirectory(dir + "/inside").unwrap();
+	Files.writeText(dir + "/secret.txt", "secret").unwrap();
 	var failed = opening();
-	var root = Root.open("out/std-fs-root/inside").unwrap();
+	var root = Root.open(dir + "/inside").unwrap();
 	if (failed == 0)
 		failed = confined(root);
 	if (failed == 0)
@@ -114,6 +117,6 @@ function main():Int {
 		if (!threw || !root.isClosed())
 			failed = 40;
 	}
-	Files.removeTree("out/std-fs-root").unwrap();
+	Files.removeTree(dir).unwrap();
 	return failed == 0 ? 42 : failed;
 }

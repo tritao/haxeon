@@ -3,6 +3,9 @@ import std.fs.FileError;
 import std.fs.Files;
 import std.fs.Path;
 
+// This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
+final dir = "out/std-fs-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+
 // std.fs answers each operation with a Result whose Err names the failure, on the runtime's natives and on Wasm's
 // in-memory filesystem alike: reads and writes, create and atomic writes, metadata, listings, directories made with
 // their parents, remove (succeeds on nothing) against delete (NotFound), whole trees, renames and copies, and the
@@ -107,7 +110,7 @@ function directories(base:Path):Int {
 }
 
 function main():Int {
-	var base:Path = "out/std-fs";
+	var base:Path = dir;
 	Files.removeTree(base).unwrap();
 	Files.createDirectory(base).unwrap();
 	var failed = paths();

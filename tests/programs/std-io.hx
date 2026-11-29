@@ -8,6 +8,9 @@ import std.io.IoError;
 import std.io.Reader;
 import std.io.Writer;
 
+// This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
+final dir = "out/std-io-" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()));
+
 // std.io: a file read and written as the Reader and Writer it is, code over any source or sink, the range checks every
 // stream shares, buffering both ways, and a stream's failures as IoError.
 
@@ -56,9 +59,9 @@ class Counting implements Writer {
 }
 
 function main():Int {
-	_ = Files.removeTree("out/std-io");
-	Files.createDirectory("out/std-io").unwrap();
-	var path:std.fs.Path = "out/std-io/streams.txt";
+	_ = Files.removeTree(dir);
+	Files.createDirectory(dir).unwrap();
+	var path:std.fs.Path = dir + "/streams.txt";
 	scoped var written = FileHandle.open(path, Write).unwrap();
 	if (!fill(written, ["one ", "two ", "three"]))
 		return 1;
@@ -95,8 +98,8 @@ function main():Int {
 	read.close().unwrap();
 
 	// Buffering: lines and delimiters from a file read ahead in small steps.
-	Files.writeText("out/std-io/lines.txt", "alpha\r\nbeta\n\ngamma;delta").unwrap();
-	scoped var lines = FileHandle.open("out/std-io/lines.txt", Read).unwrap();
+	Files.writeText(dir + "/lines.txt", "alpha\r\nbeta\n\ngamma;delta").unwrap();
+	scoped var lines = FileHandle.open(dir + "/lines.txt", Read).unwrap();
 	var buffered = new BufferedReader(lines, 3);
 	if (buffered.readLine().unwrap() != "alpha" || buffered.readLine().unwrap() != "beta"
 		|| buffered.readLine().unwrap() != "")
@@ -128,6 +131,6 @@ function main():Int {
 	}
 	if (counting.text != "abcdefghi0123456789tail!")
 		return 16;
-	Files.removeTree("out/std-io").unwrap();
+	Files.removeTree(dir).unwrap();
 	return 42;
 }
