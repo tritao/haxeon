@@ -1,3 +1,6 @@
+#include "runtime.h"
+#include "arrays.h"
+
 extern vdynamic *hl_obj_get_field(vdynamic *object, int field);
 extern bool hl_obj_has_field(vdynamic *object, int field);
 extern bool hl_obj_delete_field(vdynamic *object, int field);
@@ -47,10 +50,12 @@ HL_PRIM vdynamic *HL_NAME(__reflect_copy)(vdynamic *object) {
 	}
 	return copy;
 }
+DEFINE_PRIM(_DYN,__reflect_copy,_DYN);
 
 HL_PRIM vdynamic *HL_NAME(__reflect_field)(vdynamic *object, vstring *name) {
 	return name ? hl_obj_get_field(object, hl_hash((vbyte *)name->bytes)) : NULL;
 }
+DEFINE_PRIM(_DYN,__reflect_field,_DYN _STRING);
 
 HL_PRIM void HL_NAME(__reflect_set_field)(vdynamic *object, vstring *name,
 		vdynamic *value) {
@@ -78,10 +83,12 @@ HL_PRIM void HL_NAME(__reflect_set_field)(vdynamic *object, vstring *name,
 	default: hl_dyn_setp(object, field, value->t, value); break;
 	}
 }
+DEFINE_PRIM(_VOID,__reflect_set_field,_DYN _STRING _DYN);
 
 HL_PRIM bool HL_NAME(__reflect_has_field)(vdynamic *object, vstring *name) {
 	return name && hl_obj_has_field(object, hl_hash((vbyte *)name->bytes));
 }
+DEFINE_PRIM(_BOOL,__reflect_has_field,_DYN _STRING);
 
 /* The data field `hfield` of a fixed-layout object (a class instance or a typed anonymous record), if any. */
 static hl_field_lookup *reflect_layout_field(vdynamic *object, int hfield) {
@@ -120,11 +127,13 @@ HL_PRIM bool HL_NAME(__reflect_delete_field)(vdynamic *object, vstring *name) {
 	}
 	return true;
 }
+DEFINE_PRIM(_BOOL,__reflect_delete_field,_DYN _STRING);
 
 HL_PRIM int HL_NAME(__reflect_field_count)(vdynamic *object) {
 	varray *fields = hl_obj_fields(object);
 	return fields ? fields->size : 0;
 }
+DEFINE_PRIM(_I32,__reflect_field_count,_DYN);
 
 HL_PRIM vstring *HL_NAME(__reflect_field_name)(vdynamic *object, int index) {
 	varray *fields = hl_obj_fields(object);
@@ -132,6 +141,7 @@ HL_PRIM vstring *HL_NAME(__reflect_field_name)(vdynamic *object, int index) {
 	uchar *name = hl_aptr(fields, uchar *)[index];
 	return name == NULL ? NULL : realtime_string_wrap(name, (int)ustrlen(name));
 }
+DEFINE_PRIM(_STRING,__reflect_field_name,_DYN _I32);
 
 /* The qualified class name of an object (the declaring module for a main class), or NULL for a closure, a value or a record. */
 HL_PRIM vstring *HL_NAME(__reflect_class_name)(vdynamic *object) {
@@ -141,18 +151,22 @@ HL_PRIM vstring *HL_NAME(__reflect_class_name)(vdynamic *object) {
 	if (type->kind != HOBJ || !type->obj || !type->obj->name) return NULL;
 	return realtime_string_wrap((uchar *)type->obj->name, (int)ustrlen(type->obj->name));
 }
+DEFINE_PRIM(_STRING,__reflect_class_name,_DYN);
 
 HL_PRIM vdynamic *HL_NAME(__reflect_dynamic_object)(void) {
 	return (vdynamic *)hl_alloc_dynobj();
 }
+DEFINE_PRIM(_DYN,__reflect_dynamic_object,_NO_ARG);
 
 HL_PRIM bool HL_NAME(__reflect_is_function)(vdynamic *value) {
 	return value && (value->t->kind == HFUN || value->t->kind == HMETHOD);
 }
+DEFINE_PRIM(_BOOL,__reflect_is_function,_DYN);
 
 HL_PRIM bool HL_NAME(__reflect_is_enum)(vdynamic *value) {
 	return value && value->t->kind == HENUM;
 }
+DEFINE_PRIM(_BOOL,__reflect_is_enum,_DYN);
 
 HL_PRIM bool HL_NAME(__reflect_is_object)(vdynamic *value) {
 	if (!value || realtime_is_string(value)) return false;
@@ -169,6 +183,7 @@ HL_PRIM bool HL_NAME(__reflect_is_object)(vdynamic *value) {
 		return false;
 	}
 }
+DEFINE_PRIM(_BOOL,__reflect_is_object,_DYN);
 
 HL_PRIM vdynamic *HL_NAME(__reflect_array_get)(vdynamic *value, int index) {
 	if (!value || value->t->kind != HARRAY) hl_error("Value is not an array");
@@ -176,11 +191,13 @@ HL_PRIM vdynamic *HL_NAME(__reflect_array_get)(vdynamic *value, int index) {
 	hl_array_check(array, index);
 	return realtime_any_read(array, index);
 }
+DEFINE_PRIM(_DYN,__reflect_array_get,_DYN _I32);
 
 HL_PRIM int HL_NAME(__reflect_array_length)(vdynamic *value) {
 	if (!value || value->t->kind != HARRAY) hl_error("Value is not an array");
 	return ((varray *)value)->size;
 }
+DEFINE_PRIM(_I32,__reflect_array_length,_DYN);
 
 HL_PRIM int HL_NAME(__json_value_kind)(vdynamic *value) {
 	if (!value) return 0;
@@ -200,3 +217,4 @@ HL_PRIM int HL_NAME(__json_value_kind)(vdynamic *value) {
 	default: return 7;
 	}
 }
+DEFINE_PRIM(_I32,__json_value_kind,_DYN);

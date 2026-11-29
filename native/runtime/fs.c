@@ -1,8 +1,13 @@
+#include "runtime.h"
+
 /* std.fs's natives (std.fs.FileNatives): fs_system.c's operations for HashLink. Each takes a root first, null for the
    process's own view of the filesystem, and answers its value, or null or false after recording why; std.fs reads the
    reason back (`__fs_error`, its system code and message) on the same thread before anything else runs on it. */
 
-#include "fs_system.c"
+#include "fs_system.h"
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 /* A root as std.fs.Root holds it: closed when it is disposed of, or when it is collected. */
 typedef struct {

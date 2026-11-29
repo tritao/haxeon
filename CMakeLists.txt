@@ -114,7 +114,8 @@ haxeon_use_unix_main_stack(hl)
 
 # The Haxeon runtime, compiled once. Its objects are part of hl, which resolves `haxeon_runtime` natives from itself
 # (HAXEON_EMBEDDED_RUNTIME), so the VM and the runtime cannot be out of step and no runtime file is loaded.
-add_library(haxeon_runtime_objects OBJECT native/runtime.c)
+include(native/runtime.cmake)
+add_library(haxeon_runtime_objects OBJECT ${HAXEON_RUNTIME_SOURCES})
 set_target_properties(haxeon_runtime_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(haxeon_runtime_objects PRIVATE vendor/hashlink/src)
 # Linked into the VM with libhl (HL_LIBHL_IN_VM), so it references libhl's functions directly, not as DLL imports.

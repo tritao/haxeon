@@ -1,3 +1,53 @@
+#include "runtime.h"
+#include "arrays.h"
+
+/* HashLink's maps (std/maps.c in libhl), which the typed map natives here specialize. */
+typedef struct realtime_string_map realtime_string_map;
+extern realtime_string_map *hl_hsalloc( void );
+extern void hl_hsset( realtime_string_map *map, vstring *key, vdynamic *value );
+extern bool hl_hsexists( realtime_string_map *map, vstring *key );
+extern vdynamic *hl_hsget( realtime_string_map *map, vstring *key );
+extern varray *hl_hskeys( realtime_string_map *map );
+extern varray *hl_hsvalues( realtime_string_map *map );
+extern int hl_hssize( realtime_string_map *map );
+extern bool hl_hsremove( realtime_string_map *map, vstring *key );
+extern void hl_hsclear( realtime_string_map *map );
+extern realtime_string_map *hl_hscopy( realtime_string_map *map );
+extern realtime_string_map *hl_hss_alloc( void );
+extern void hl_hss_set( realtime_string_map *map, vstring *key, int64 value );
+extern bool hl_hss_exists( realtime_string_map *map, vstring *key );
+extern int hl_hss_index( realtime_string_map *map, vstring *key );
+extern int64 hl_hss_value( realtime_string_map *map, int index );
+extern varray *hl_hss_keys( realtime_string_map *map );
+extern varray *hl_hss_values( realtime_string_map *map, hl_type *type );
+extern int hl_hss_size( realtime_string_map *map );
+extern bool hl_hss_remove( realtime_string_map *map, vstring *key );
+extern void hl_hss_clear( realtime_string_map *map );
+extern realtime_string_map *hl_hss_copy( realtime_string_map *map );
+
+typedef struct realtime_int_map realtime_int_map;
+extern realtime_int_map *hl_hialloc( void );
+extern void hl_hiset( realtime_int_map *map, int key, vdynamic *value );
+extern bool hl_hiexists( realtime_int_map *map, int key );
+extern vdynamic *hl_higet( realtime_int_map *map, int key );
+extern varray *hl_hikeys( realtime_int_map *map );
+extern varray *hl_hivalues( realtime_int_map *map );
+extern int hl_hisize( realtime_int_map *map );
+extern bool hl_hiremove( realtime_int_map *map, int key );
+extern void hl_hiclear( realtime_int_map *map );
+extern realtime_int_map *hl_hicopy( realtime_int_map *map );
+extern realtime_int_map *hl_his_alloc( void );
+extern void hl_his_set( realtime_int_map *map, int key, int64 value );
+extern bool hl_his_exists( realtime_int_map *map, int key );
+extern int hl_his_index( realtime_int_map *map, int key );
+extern int64 hl_his_value( realtime_int_map *map, int index );
+extern varray *hl_his_keys( realtime_int_map *map );
+extern varray *hl_his_values( realtime_int_map *map, hl_type *type );
+extern int hl_his_size( realtime_int_map *map );
+extern bool hl_his_remove( realtime_int_map *map, int key );
+extern void hl_his_clear( realtime_int_map *map );
+extern realtime_int_map *hl_his_copy( realtime_int_map *map );
+
 /* Scalar values (Int, Int64, Bool, Float) are kept unboxed in the VM's scalar-valued maps (hl_hss_, hl_his_), 64 bits
    each: an Int or a Bool widened, a Float by its bits. Compiled code looks a key up with `index`, then reads the value of
    the entry found with `value`, so no lookup boxes. `get` boxes the value it finds, for bytecode built before `index`.
@@ -55,17 +105,27 @@ DEFINE_STRING_SCALAR_MAP(f64, double, F64, hlt_f64)
 #undef DEFINE_STRING_SCALAR_MAP
 
 HL_PRIM realtime_string_map *HL_NAME(__map_string_bytes_alloc)( void ) { return hl_hsalloc(); }
+DEFINE_PRIM(_ABSTRACT(map_string_bytes),__map_string_bytes_alloc,_NO_ARG);
 HL_PRIM void HL_NAME(__map_string_bytes_set)( realtime_string_map *map, vstring *key, vstring *value ) {
 	hl_hsset(map, key, (vdynamic *)value);
 }
+DEFINE_PRIM(_VOID,__map_string_bytes_set,_ABSTRACT(map_string_bytes) _STRING _STRING);
 HL_PRIM bool HL_NAME(__map_string_bytes_exists)( realtime_string_map *map, vstring *key ) { return hl_hsexists(map, key); }
+DEFINE_PRIM(_BOOL,__map_string_bytes_exists,_ABSTRACT(map_string_bytes) _STRING);
 HL_PRIM vdynamic *HL_NAME(__map_string_bytes_get)( realtime_string_map *map, vstring *key ) { return hl_hsget(map, key); }
+DEFINE_PRIM(_DYN,__map_string_bytes_get,_ABSTRACT(map_string_bytes) _STRING);
 HL_PRIM varray *HL_NAME(__map_string_bytes_keys)( realtime_string_map *map ) { return hl_hskeys(map); }
+DEFINE_PRIM(_ARR,__map_string_bytes_keys,_ABSTRACT(map_string_bytes));
 HL_PRIM varray *HL_NAME(__map_string_bytes_values)( realtime_string_map *map ) { return realtime_typed_values(hl_hsvalues(map), hl_string_type); }
+DEFINE_PRIM(_ARR,__map_string_bytes_values,_ABSTRACT(map_string_bytes));
 HL_PRIM bool HL_NAME(__map_string_bytes_remove)( realtime_string_map *map, vstring *key ) { return hl_hsremove(map, key); }
+DEFINE_PRIM(_BOOL,__map_string_bytes_remove,_ABSTRACT(map_string_bytes) _STRING);
 HL_PRIM void HL_NAME(__map_string_bytes_clear)( realtime_string_map *map ) { hl_hsclear(map); }
+DEFINE_PRIM(_VOID,__map_string_bytes_clear,_ABSTRACT(map_string_bytes));
 HL_PRIM realtime_string_map *HL_NAME(__map_string_bytes_copy)( realtime_string_map *map ) { return hl_hscopy(map); }
+DEFINE_PRIM(_ABSTRACT(map_string_bytes),__map_string_bytes_copy,_ABSTRACT(map_string_bytes));
 HL_PRIM int HL_NAME(__map_string_bytes_size)( realtime_string_map *map ) { return hl_hssize(map); }
+DEFINE_PRIM(_I32,__map_string_bytes_size,_ABSTRACT(map_string_bytes));
 
 /* A reference map holding native handles of `type` (a map in a map) holds each as it is, not boxed: the listing of its
    values already has the representation of an array of `type`, which it is retyped to. */
@@ -76,21 +136,32 @@ static varray *realtime_map_handles( varray *values, hl_type *type ) {
 
 #define DEFINE_STRING_REF_MAP() \
 HL_PRIM realtime_string_map *HL_NAME(__map_string_ref_alloc)( void ) { return hl_hsalloc(); } \
+DEFINE_PRIM(_ABSTRACT(map_string_ref),__map_string_ref_alloc,_NO_ARG);
 HL_PRIM void HL_NAME(__map_string_ref_set)( realtime_string_map *map, vstring *key, void *value ) { \
 	hl_hsset(map, key, (vdynamic *)value); \
 } \
+DEFINE_PRIM(_VOID,__map_string_ref_set,_ABSTRACT(map_string_ref) _STRING _DYN);
 HL_PRIM bool HL_NAME(__map_string_ref_exists)( realtime_string_map *map, vstring *key ) { return hl_hsexists(map, key); } \
+DEFINE_PRIM(_BOOL,__map_string_ref_exists,_ABSTRACT(map_string_ref) _STRING);
 HL_PRIM vdynamic *HL_NAME(__map_string_ref_get)( realtime_string_map *map, vstring *key ) { \
 	vdynamic *dynamic = hl_hsget(map, key); \
 	return dynamic; \
 } \
+DEFINE_PRIM(_DYN,__map_string_ref_get,_ABSTRACT(map_string_ref) _STRING);
 HL_PRIM varray *HL_NAME(__map_string_ref_keys)( realtime_string_map *map ) { return hl_hskeys(map); } \
+DEFINE_PRIM(_ARR,__map_string_ref_keys,_ABSTRACT(map_string_ref));
 HL_PRIM varray *HL_NAME(__map_string_ref_values)( realtime_string_map *map ) { return hl_hsvalues(map); } \
+DEFINE_PRIM(_ARR,__map_string_ref_values,_ABSTRACT(map_string_ref));
 HL_PRIM varray *HL_NAME(__map_string_ref_handles)( realtime_string_map *map, hl_type *type ) { return realtime_map_handles(hl_hsvalues(map), type); } \
+DEFINE_PRIM(_ARR,__map_string_ref_handles,_ABSTRACT(map_string_ref) _TYPE);
 HL_PRIM bool HL_NAME(__map_string_ref_remove)( realtime_string_map *map, vstring *key ) { return hl_hsremove(map, key); } \
+DEFINE_PRIM(_BOOL,__map_string_ref_remove,_ABSTRACT(map_string_ref) _STRING);
 HL_PRIM void HL_NAME(__map_string_ref_clear)( realtime_string_map *map ) { hl_hsclear(map); } \
+DEFINE_PRIM(_VOID,__map_string_ref_clear,_ABSTRACT(map_string_ref));
 HL_PRIM realtime_string_map *HL_NAME(__map_string_ref_copy)( realtime_string_map *map ) { return hl_hscopy(map); } \
+DEFINE_PRIM(_ABSTRACT(map_string_ref),__map_string_ref_copy,_ABSTRACT(map_string_ref));
 HL_PRIM int HL_NAME(__map_string_ref_size)( realtime_string_map *map ) { return hl_hssize(map); }
+DEFINE_PRIM(_I32,__map_string_ref_size,_ABSTRACT(map_string_ref));
 
 DEFINE_STRING_REF_MAP()
 
@@ -127,33 +198,54 @@ DEFINE_INT_SCALAR_MAP(f64, double, F64, hlt_f64)
 #undef DEFINE_INT_SCALAR_MAP
 
 HL_PRIM realtime_int_map *HL_NAME(__map_int_bytes_alloc)( void ) { return hl_hialloc(); }
+DEFINE_PRIM(_ABSTRACT(map_int_bytes),__map_int_bytes_alloc,_NO_ARG);
 HL_PRIM void HL_NAME(__map_int_bytes_set)( realtime_int_map *map, int key, vstring *value ) { hl_hiset(map, key, (vdynamic *)value); }
+DEFINE_PRIM(_VOID,__map_int_bytes_set,_ABSTRACT(map_int_bytes) _I32 _STRING);
 HL_PRIM bool HL_NAME(__map_int_bytes_exists)( realtime_int_map *map, int key ) { return hl_hiexists(map, key); }
+DEFINE_PRIM(_BOOL,__map_int_bytes_exists,_ABSTRACT(map_int_bytes) _I32);
 HL_PRIM vdynamic *HL_NAME(__map_int_bytes_get)( realtime_int_map *map, int key ) { return hl_higet(map, key); }
+DEFINE_PRIM(_DYN,__map_int_bytes_get,_ABSTRACT(map_int_bytes) _I32);
 HL_PRIM varray *HL_NAME(__map_int_bytes_keys)( realtime_int_map *map ) { return hl_hikeys(map); }
+DEFINE_PRIM(_ARR,__map_int_bytes_keys,_ABSTRACT(map_int_bytes));
 HL_PRIM varray *HL_NAME(__map_int_bytes_values)( realtime_int_map *map ) { return realtime_typed_values(hl_hivalues(map), hl_string_type); }
+DEFINE_PRIM(_ARR,__map_int_bytes_values,_ABSTRACT(map_int_bytes));
 HL_PRIM bool HL_NAME(__map_int_bytes_remove)( realtime_int_map *map, int key ) { return hl_hiremove(map, key); }
+DEFINE_PRIM(_BOOL,__map_int_bytes_remove,_ABSTRACT(map_int_bytes) _I32);
 HL_PRIM void HL_NAME(__map_int_bytes_clear)( realtime_int_map *map ) { hl_hiclear(map); }
+DEFINE_PRIM(_VOID,__map_int_bytes_clear,_ABSTRACT(map_int_bytes));
 HL_PRIM realtime_int_map *HL_NAME(__map_int_bytes_copy)( realtime_int_map *map ) { return hl_hicopy(map); }
+DEFINE_PRIM(_ABSTRACT(map_int_bytes),__map_int_bytes_copy,_ABSTRACT(map_int_bytes));
 HL_PRIM int HL_NAME(__map_int_bytes_size)( realtime_int_map *map ) { return hl_hisize(map); }
+DEFINE_PRIM(_I32,__map_int_bytes_size,_ABSTRACT(map_int_bytes));
 
 #define DEFINE_INT_REF_MAP() \
 HL_PRIM realtime_int_map *HL_NAME(__map_int_ref_alloc)( void ) { return hl_hialloc(); } \
+DEFINE_PRIM(_ABSTRACT(map_int_ref),__map_int_ref_alloc,_NO_ARG);
 HL_PRIM void HL_NAME(__map_int_ref_set)( realtime_int_map *map, int key, void *value ) { \
 	hl_hiset(map, key, (vdynamic *)value); \
 } \
+DEFINE_PRIM(_VOID,__map_int_ref_set,_ABSTRACT(map_int_ref) _I32 _DYN);
 HL_PRIM bool HL_NAME(__map_int_ref_exists)( realtime_int_map *map, int key ) { return hl_hiexists(map, key); } \
+DEFINE_PRIM(_BOOL,__map_int_ref_exists,_ABSTRACT(map_int_ref) _I32);
 HL_PRIM vdynamic *HL_NAME(__map_int_ref_get)( realtime_int_map *map, int key ) { \
 	vdynamic *dynamic = hl_higet(map, key); \
 	return dynamic; \
 } \
+DEFINE_PRIM(_DYN,__map_int_ref_get,_ABSTRACT(map_int_ref) _I32);
 HL_PRIM varray *HL_NAME(__map_int_ref_keys)( realtime_int_map *map ) { return hl_hikeys(map); } \
+DEFINE_PRIM(_ARR,__map_int_ref_keys,_ABSTRACT(map_int_ref));
 HL_PRIM varray *HL_NAME(__map_int_ref_values)( realtime_int_map *map ) { return hl_hivalues(map); } \
+DEFINE_PRIM(_ARR,__map_int_ref_values,_ABSTRACT(map_int_ref));
 HL_PRIM varray *HL_NAME(__map_int_ref_handles)( realtime_int_map *map, hl_type *type ) { return realtime_map_handles(hl_hivalues(map), type); } \
+DEFINE_PRIM(_ARR,__map_int_ref_handles,_ABSTRACT(map_int_ref) _TYPE);
 HL_PRIM bool HL_NAME(__map_int_ref_remove)( realtime_int_map *map, int key ) { return hl_hiremove(map, key); } \
+DEFINE_PRIM(_BOOL,__map_int_ref_remove,_ABSTRACT(map_int_ref) _I32);
 HL_PRIM void HL_NAME(__map_int_ref_clear)( realtime_int_map *map ) { hl_hiclear(map); } \
+DEFINE_PRIM(_VOID,__map_int_ref_clear,_ABSTRACT(map_int_ref));
 HL_PRIM realtime_int_map *HL_NAME(__map_int_ref_copy)( realtime_int_map *map ) { return hl_hicopy(map); } \
+DEFINE_PRIM(_ABSTRACT(map_int_ref),__map_int_ref_copy,_ABSTRACT(map_int_ref));
 HL_PRIM int HL_NAME(__map_int_ref_size)( realtime_int_map *map ) { return hl_hisize(map); }
+DEFINE_PRIM(_I32,__map_int_ref_size,_ABSTRACT(map_int_ref));
 
 DEFINE_INT_REF_MAP()
 
@@ -172,3 +264,100 @@ __attribute__((constructor)) static void realtime_map_layouts( void ) {
 		hl_gc_arena_register_layout(names[i], hl_gc_arena_map_layout);
 }
 #endif
+
+DEFINE_PRIM(_ABSTRACT(map_string_i32),__map_string_i32_alloc,_NO_ARG);
+DEFINE_PRIM(_VOID,__map_string_i32_set,_ABSTRACT(map_string_i32) _STRING _I32);
+DEFINE_PRIM(_BOOL,__map_string_i32_exists,_ABSTRACT(map_string_i32) _STRING);
+DEFINE_PRIM(_DYN,__map_string_i32_get,_ABSTRACT(map_string_i32) _STRING);
+DEFINE_PRIM(_I32,__map_string_i32_index,_ABSTRACT(map_string_i32) _STRING);
+DEFINE_PRIM(_I32,__map_string_i32_value,_ABSTRACT(map_string_i32) _I32);
+DEFINE_PRIM(_ABSTRACT(map_string_i64),__map_string_i64_alloc,_NO_ARG);
+DEFINE_PRIM(_VOID,__map_string_i64_set,_ABSTRACT(map_string_i64) _STRING _I64);
+DEFINE_PRIM(_BOOL,__map_string_i64_exists,_ABSTRACT(map_string_i64) _STRING);
+DEFINE_PRIM(_DYN,__map_string_i64_get,_ABSTRACT(map_string_i64) _STRING);
+DEFINE_PRIM(_I32,__map_string_i64_index,_ABSTRACT(map_string_i64) _STRING);
+DEFINE_PRIM(_I64,__map_string_i64_value,_ABSTRACT(map_string_i64) _I32);
+DEFINE_PRIM(_ABSTRACT(map_string_bool),__map_string_bool_alloc,_NO_ARG);
+DEFINE_PRIM(_VOID,__map_string_bool_set,_ABSTRACT(map_string_bool) _STRING _BOOL);
+DEFINE_PRIM(_BOOL,__map_string_bool_exists,_ABSTRACT(map_string_bool) _STRING);
+DEFINE_PRIM(_DYN,__map_string_bool_get,_ABSTRACT(map_string_bool) _STRING);
+DEFINE_PRIM(_I32,__map_string_bool_index,_ABSTRACT(map_string_bool) _STRING);
+DEFINE_PRIM(_BOOL,__map_string_bool_value,_ABSTRACT(map_string_bool) _I32);
+DEFINE_PRIM(_ABSTRACT(map_string_f64),__map_string_f64_alloc,_NO_ARG);
+DEFINE_PRIM(_VOID,__map_string_f64_set,_ABSTRACT(map_string_f64) _STRING _F64);
+DEFINE_PRIM(_BOOL,__map_string_f64_exists,_ABSTRACT(map_string_f64) _STRING);
+DEFINE_PRIM(_DYN,__map_string_f64_get,_ABSTRACT(map_string_f64) _STRING);
+DEFINE_PRIM(_I32,__map_string_f64_index,_ABSTRACT(map_string_f64) _STRING);
+DEFINE_PRIM(_F64,__map_string_f64_value,_ABSTRACT(map_string_f64) _I32);
+DEFINE_PRIM(_ARR,__map_string_i32_keys,_ABSTRACT(map_string_i32));
+DEFINE_PRIM(_ARR,__map_string_i64_keys,_ABSTRACT(map_string_i64));
+DEFINE_PRIM(_ARR,__map_string_bool_keys,_ABSTRACT(map_string_bool));
+DEFINE_PRIM(_ARR,__map_string_f64_keys,_ABSTRACT(map_string_f64));
+DEFINE_PRIM(_ARR,__map_string_i32_values,_ABSTRACT(map_string_i32));
+DEFINE_PRIM(_ARR,__map_string_i64_values,_ABSTRACT(map_string_i64));
+DEFINE_PRIM(_ARR,__map_string_bool_values,_ABSTRACT(map_string_bool));
+DEFINE_PRIM(_ARR,__map_string_f64_values,_ABSTRACT(map_string_f64));
+DEFINE_PRIM(_BOOL,__map_string_i32_remove,_ABSTRACT(map_string_i32) _STRING);
+DEFINE_PRIM(_BOOL,__map_string_i64_remove,_ABSTRACT(map_string_i64) _STRING);
+DEFINE_PRIM(_BOOL,__map_string_bool_remove,_ABSTRACT(map_string_bool) _STRING);
+DEFINE_PRIM(_BOOL,__map_string_f64_remove,_ABSTRACT(map_string_f64) _STRING);
+DEFINE_PRIM(_VOID,__map_string_i32_clear,_ABSTRACT(map_string_i32));
+DEFINE_PRIM(_ABSTRACT(map_string_i32),__map_string_i32_copy,_ABSTRACT(map_string_i32));
+DEFINE_PRIM(_VOID,__map_string_i64_clear,_ABSTRACT(map_string_i64));
+DEFINE_PRIM(_ABSTRACT(map_string_i64),__map_string_i64_copy,_ABSTRACT(map_string_i64));
+DEFINE_PRIM(_VOID,__map_string_bool_clear,_ABSTRACT(map_string_bool));
+DEFINE_PRIM(_ABSTRACT(map_string_bool),__map_string_bool_copy,_ABSTRACT(map_string_bool));
+DEFINE_PRIM(_VOID,__map_string_f64_clear,_ABSTRACT(map_string_f64));
+DEFINE_PRIM(_ABSTRACT(map_string_f64),__map_string_f64_copy,_ABSTRACT(map_string_f64));
+DEFINE_PRIM(_I32,__map_string_i32_size,_ABSTRACT(map_string_i32));
+DEFINE_PRIM(_I32,__map_string_i64_size,_ABSTRACT(map_string_i64));
+DEFINE_PRIM(_I32,__map_string_bool_size,_ABSTRACT(map_string_bool));
+DEFINE_PRIM(_I32,__map_string_f64_size,_ABSTRACT(map_string_f64));
+DEFINE_PRIM(_ABSTRACT(map_int_i32),__map_int_i32_alloc,_NO_ARG);
+DEFINE_PRIM(_VOID,__map_int_i32_set,_ABSTRACT(map_int_i32) _I32 _I32);
+DEFINE_PRIM(_BOOL,__map_int_i32_exists,_ABSTRACT(map_int_i32) _I32);
+DEFINE_PRIM(_DYN,__map_int_i32_get,_ABSTRACT(map_int_i32) _I32);
+DEFINE_PRIM(_I32,__map_int_i32_index,_ABSTRACT(map_int_i32) _I32);
+DEFINE_PRIM(_I32,__map_int_i32_value,_ABSTRACT(map_int_i32) _I32);
+DEFINE_PRIM(_ABSTRACT(map_int_i64),__map_int_i64_alloc,_NO_ARG);
+DEFINE_PRIM(_VOID,__map_int_i64_set,_ABSTRACT(map_int_i64) _I32 _I64);
+DEFINE_PRIM(_BOOL,__map_int_i64_exists,_ABSTRACT(map_int_i64) _I32);
+DEFINE_PRIM(_DYN,__map_int_i64_get,_ABSTRACT(map_int_i64) _I32);
+DEFINE_PRIM(_I32,__map_int_i64_index,_ABSTRACT(map_int_i64) _I32);
+DEFINE_PRIM(_I64,__map_int_i64_value,_ABSTRACT(map_int_i64) _I32);
+DEFINE_PRIM(_ABSTRACT(map_int_bool),__map_int_bool_alloc,_NO_ARG);
+DEFINE_PRIM(_VOID,__map_int_bool_set,_ABSTRACT(map_int_bool) _I32 _BOOL);
+DEFINE_PRIM(_BOOL,__map_int_bool_exists,_ABSTRACT(map_int_bool) _I32);
+DEFINE_PRIM(_DYN,__map_int_bool_get,_ABSTRACT(map_int_bool) _I32);
+DEFINE_PRIM(_I32,__map_int_bool_index,_ABSTRACT(map_int_bool) _I32);
+DEFINE_PRIM(_BOOL,__map_int_bool_value,_ABSTRACT(map_int_bool) _I32);
+DEFINE_PRIM(_ABSTRACT(map_int_f64),__map_int_f64_alloc,_NO_ARG);
+DEFINE_PRIM(_VOID,__map_int_f64_set,_ABSTRACT(map_int_f64) _I32 _F64);
+DEFINE_PRIM(_BOOL,__map_int_f64_exists,_ABSTRACT(map_int_f64) _I32);
+DEFINE_PRIM(_DYN,__map_int_f64_get,_ABSTRACT(map_int_f64) _I32);
+DEFINE_PRIM(_I32,__map_int_f64_index,_ABSTRACT(map_int_f64) _I32);
+DEFINE_PRIM(_F64,__map_int_f64_value,_ABSTRACT(map_int_f64) _I32);
+DEFINE_PRIM(_ARR,__map_int_i32_keys,_ABSTRACT(map_int_i32));
+DEFINE_PRIM(_ARR,__map_int_i64_keys,_ABSTRACT(map_int_i64));
+DEFINE_PRIM(_ARR,__map_int_bool_keys,_ABSTRACT(map_int_bool));
+DEFINE_PRIM(_ARR,__map_int_f64_keys,_ABSTRACT(map_int_f64));
+DEFINE_PRIM(_ARR,__map_int_i32_values,_ABSTRACT(map_int_i32));
+DEFINE_PRIM(_ARR,__map_int_i64_values,_ABSTRACT(map_int_i64));
+DEFINE_PRIM(_ARR,__map_int_bool_values,_ABSTRACT(map_int_bool));
+DEFINE_PRIM(_ARR,__map_int_f64_values,_ABSTRACT(map_int_f64));
+DEFINE_PRIM(_BOOL,__map_int_i32_remove,_ABSTRACT(map_int_i32) _I32);
+DEFINE_PRIM(_BOOL,__map_int_i64_remove,_ABSTRACT(map_int_i64) _I32);
+DEFINE_PRIM(_BOOL,__map_int_bool_remove,_ABSTRACT(map_int_bool) _I32);
+DEFINE_PRIM(_BOOL,__map_int_f64_remove,_ABSTRACT(map_int_f64) _I32);
+DEFINE_PRIM(_VOID,__map_int_i32_clear,_ABSTRACT(map_int_i32));
+DEFINE_PRIM(_ABSTRACT(map_int_i32),__map_int_i32_copy,_ABSTRACT(map_int_i32));
+DEFINE_PRIM(_VOID,__map_int_i64_clear,_ABSTRACT(map_int_i64));
+DEFINE_PRIM(_ABSTRACT(map_int_i64),__map_int_i64_copy,_ABSTRACT(map_int_i64));
+DEFINE_PRIM(_VOID,__map_int_bool_clear,_ABSTRACT(map_int_bool));
+DEFINE_PRIM(_ABSTRACT(map_int_bool),__map_int_bool_copy,_ABSTRACT(map_int_bool));
+DEFINE_PRIM(_VOID,__map_int_f64_clear,_ABSTRACT(map_int_f64));
+DEFINE_PRIM(_ABSTRACT(map_int_f64),__map_int_f64_copy,_ABSTRACT(map_int_f64));
+DEFINE_PRIM(_I32,__map_int_i32_size,_ABSTRACT(map_int_i32));
+DEFINE_PRIM(_I32,__map_int_i64_size,_ABSTRACT(map_int_i64));
+DEFINE_PRIM(_I32,__map_int_bool_size,_ABSTRACT(map_int_bool));
+DEFINE_PRIM(_I32,__map_int_f64_size,_ABSTRACT(map_int_f64));

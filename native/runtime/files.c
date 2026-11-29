@@ -1,3 +1,5 @@
+#include "runtime.h"
+
 extern vbyte *hl_sys_get_cwd( void );
 extern void hl_sys_profile_span( int code, uchar *name );
 extern void hl_sys_profile_event( int code, vbyte *data, int dataLen );
@@ -14,7 +16,7 @@ extern bool hl_sys_set_cwd( vbyte *path );
 #include <unistd.h>
 #endif
 
-static char *realtime_utf8_copy( vstring *value ) {
+char *realtime_utf8_copy( vstring *value ) {
 	const char *utf8 = value == NULL ? "" : realtime_string_utf8(value);
 	char *result = (char *)malloc(strlen(utf8) + 1);
 	if( result == NULL ) hl_error("Could not allocate UTF-8 string");
@@ -22,7 +24,7 @@ static char *realtime_utf8_copy( vstring *value ) {
 	return result;
 }
 
-static vbyte *realtime_platform_argument( vstring *value, char **owned ) {
+vbyte *realtime_platform_argument( vstring *value, char **owned ) {
 #ifdef HL_WIN
 	*owned = NULL;
 	return (vbyte *)realtime_string_data(value);
@@ -32,7 +34,7 @@ static vbyte *realtime_platform_argument( vstring *value, char **owned ) {
 #endif
 }
 
-static vstring *realtime_string_from_platform( vbyte *value ) {
+vstring *realtime_string_from_platform( vbyte *value ) {
 	if( value == NULL ) return NULL;
 #ifdef HL_WIN
 	return realtime_string_of_ustr((const uchar *)value);
@@ -44,26 +46,32 @@ static vstring *realtime_string_from_platform( vbyte *value ) {
 HL_PRIM void HL_NAME(__sys_profile_span)( int code, vstring *name ) {
 	hl_sys_profile_span(code,name == NULL ? NULL : name->bytes);
 }
+DEFINE_PRIM(_VOID,__sys_profile_span,_I32 _STRING);
 
 HL_PRIM void HL_NAME(__sys_profile_counter)( vstring *name, double value ) {
 	hl_sys_profile_counter(name == NULL ? NULL : name->bytes,value);
 }
+DEFINE_PRIM(_VOID,__sys_profile_counter,_STRING _F64);
 
 HL_PRIM void HL_NAME(__sys_profile_frame)( int kind, int frame_set ) {
 	hl_sys_profile_frame(kind,frame_set);
 }
+DEFINE_PRIM(_VOID,__sys_profile_frame,_I32 _I32);
 
 HL_PRIM void HL_NAME(__sys_thread_set_name)( vstring *name ) {
 	hl_thread_set_name(hl_thread_current(),name == NULL ? "" : realtime_string_utf8(name));
 }
+DEFINE_PRIM(_VOID,__sys_thread_set_name,_STRING);
 
 HL_PRIM vstring *HL_NAME(__sys_get_cwd)( void ) {
 	return realtime_string_from_platform(hl_sys_get_cwd());
 }
+DEFINE_PRIM(_STRING,__sys_get_cwd,_NO_ARG);
 
 HL_PRIM vstring *HL_NAME(__sys_exe_path)( void ) {
 	return realtime_string_from_platform(hl_sys_exe_path());
 }
+DEFINE_PRIM(_STRING,__sys_exe_path,_NO_ARG);
 
 HL_PRIM bool HL_NAME(__sys_set_cwd)( vstring *path ) {
 	char *owned;
@@ -72,8 +80,9 @@ HL_PRIM bool HL_NAME(__sys_set_cwd)( vstring *path ) {
 	free(owned);
 	return result;
 }
+DEFINE_PRIM(_BOOL,__sys_set_cwd,_STRING);
 
-static void realtime_directory_entries_reserve( varray **array, vstring ***current, int *capacity, int needed, int used ) {
+void realtime_directory_entries_reserve( varray **array, vstring ***current, int *capacity, int needed, int used ) {
 	if( needed <= *capacity ) return;
 	int next_capacity = *capacity == 0 ? 32 : *capacity * 2;
 	while( next_capacity < needed ) next_capacity *= 2;
@@ -127,6 +136,7 @@ HL_PRIM bool HL_NAME(__sys_file_version)( vbyte *path, vbyte *out ) {
 	memcpy(out, values, sizeof(values));
 	return true;
 }
+DEFINE_PRIM(_BOOL,__sys_file_version,_BYTES _BYTES);
 
 extern void hl_gc_dump_memory( const char *filename );
 extern void hl_gc_census_dump( const char *filename );
@@ -137,6 +147,7 @@ HL_PRIM void HL_NAME(__gc_dump_memory)( vstring *path ) {
 	hl_gc_dump_memory(native_path);
 	free(native_path);
 }
+DEFINE_PRIM(_VOID,__gc_dump_memory,_STRING);
 
 extern void hl_gc_stats( double *total_allocated, double *allocation_count, double *current_memory );
 
@@ -151,14 +162,17 @@ HL_PRIM varray *HL_NAME(__gc_stats)( void ) {
 	values[2] = memory;
 	return result;
 }
+DEFINE_PRIM(_ARR,__gc_stats,_NO_ARG);
 
 HL_PRIM void HL_NAME(__gc_census_dump)( vstring *path ) {
 	char *native_path = realtime_utf8_copy(path);
 	hl_gc_census_dump(native_path);
 	free(native_path);
 }
+DEFINE_PRIM(_VOID,__gc_census_dump,_STRING);
 
 extern vbyte *hl_sys_hl_file(void);
 HL_PRIM vstring *HL_NAME(__sys_program_path)(void) {
   return realtime_string_from_platform(hl_sys_hl_file());
 }
+DEFINE_PRIM(_STRING,__sys_program_path,_NO_ARG);

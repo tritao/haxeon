@@ -1,3 +1,5 @@
+#include "runtime.h"
+
 extern vbyte *hl_sys_get_env( vbyte *name );
 extern bool hl_sys_put_env( vbyte *name, vbyte *value );
 extern int hl_sys_command( vbyte *command );
@@ -16,6 +18,7 @@ HL_PRIM double HL_NAME(__sys_monotonic_time)( void ) {
 	return (double)time.tv_sec + (double)time.tv_nsec / 1000000000.0;
 #endif
 }
+DEFINE_PRIM(_F64,__sys_monotonic_time,_NO_ARG);
 
 HL_PRIM vstring *HL_NAME(__sys_system_name)( void ) {
 #if defined(_WIN32)
@@ -30,6 +33,7 @@ HL_PRIM vstring *HL_NAME(__sys_system_name)( void ) {
 	return realtime_string_from_utf8("Unknown");
 #endif
 }
+DEFINE_PRIM(_STRING,__sys_system_name,_NO_ARG);
 
 /* Byte-framed stdio protocols must bypass the Windows CRT newline translation. */
 HL_PRIM void HL_NAME(__sys_binary_stdio)( void ) {
@@ -38,6 +42,7 @@ HL_PRIM void HL_NAME(__sys_binary_stdio)( void ) {
 		hl_error("Could not switch standard streams to binary mode");
 #endif
 }
+DEFINE_PRIM(_VOID,__sys_binary_stdio,_NO_ARG);
 
 HL_PRIM vstring *HL_NAME(__sys_get_env)( vstring *name ) {
 	char *owned;
@@ -46,6 +51,7 @@ HL_PRIM vstring *HL_NAME(__sys_get_env)( vstring *name ) {
 	free(owned);
 	return realtime_string_from_platform(result);
 }
+DEFINE_PRIM(_STRING,__sys_get_env,_STRING);
 
 HL_PRIM varray *HL_NAME(__sys_environment)( void ) {
 #if defined(_WIN32)
@@ -72,6 +78,7 @@ HL_PRIM varray *HL_NAME(__sys_environment)( void ) {
 #endif
 	return result;
 }
+DEFINE_PRIM(_ARR,__sys_environment,_NO_ARG);
 
 HL_PRIM bool HL_NAME(__sys_put_env)( vstring *name, vstring *value ) {
 	char *owned_name, *owned_value = NULL;
@@ -82,6 +89,7 @@ HL_PRIM bool HL_NAME(__sys_put_env)( vstring *name, vstring *value ) {
 	free(owned_value);
 	return result;
 }
+DEFINE_PRIM(_BOOL,__sys_put_env,_STRING _STRING);
 
 HL_PRIM int HL_NAME(__sys_command)( vstring *command ) {
 	char *owned;
@@ -90,9 +98,11 @@ HL_PRIM int HL_NAME(__sys_command)( vstring *command ) {
 	free(owned);
 	return result;
 }
+DEFINE_PRIM(_I32,__sys_command,_STRING);
 
 HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
 	/* Unlike paths and process strings, sys_print always accepts HashLink's
 	   UTF-16 string representation and performs its own console conversion. */
 	hl_sys_print((vbyte *)realtime_string_data(value));
 }
+DEFINE_PRIM(_VOID,__sys_print,_STRING);

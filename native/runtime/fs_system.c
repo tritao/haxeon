@@ -1,3 +1,5 @@
+#include "runtime.h"
+
 /* std.fs on the operating system: files and directories by path, either as the process sees them or confined to a
    directory (a root) that nothing reached through it can leave. Plain C over the system's own calls, so it builds and is
    tested without HashLink; fs.c binds it for std.fs.
@@ -45,52 +47,20 @@
 #endif
 #endif
 
-#if defined(_MSC_VER)
-#define REALTIME_FS_TLS __declspec(thread)
-#else
-#define REALTIME_FS_TLS _Thread_local
-#endif
+#include "fs_system.h"
 
-/* Why an operation failed: std.fs.FileError's cases, in their order. */
-enum {
-	REALTIME_FS_OK,
-	REALTIME_FS_NOT_FOUND,
-	REALTIME_FS_ALREADY_EXISTS,
-	REALTIME_FS_NOT_EMPTY,
-	REALTIME_FS_NOT_A_DIRECTORY,
-	REALTIME_FS_IS_A_DIRECTORY,
-	REALTIME_FS_PERMISSION_DENIED,
-	REALTIME_FS_ESCAPES_ROOT,
-	REALTIME_FS_UNSUPPORTED,
-	REALTIME_FS_IO
-};
 
-/* Why an operation on an open stream failed: std.io.IoError's cases, in their order (`realtime_fs_stream_kind_of`). */
-enum { REALTIME_IO_CLOSED, REALTIME_IO_TIMED_OUT, REALTIME_IO_UNSUPPORTED, REALTIME_IO_OTHER };
 
-/* What an entry is: std.fs.EntryKind's cases, in their order. */
-enum { REALTIME_FS_FILE, REALTIME_FS_DIRECTORY, REALTIME_FS_LINK, REALTIME_FS_OTHER };
 
-/* How a write opens its file: replacing what it holds, adding to its end, or only when nothing is there. */
-enum { REALTIME_FS_REPLACE, REALTIME_FS_APPEND, REALTIME_FS_CREATE };
 
-static REALTIME_FS_TLS int realtime_fs_kind;
-static REALTIME_FS_TLS int realtime_fs_code;
 
-/* The code of an Io failure that is not the system's: a file read as text holds a NUL character, which a String cannot. */
-#define REALTIME_FS_TEXT_NUL (-1)
+REALTIME_FS_TLS int realtime_fs_kind;
+REALTIME_FS_TLS int realtime_fs_code;
 
-typedef struct {
-	int kind;
-	int64_t size;
-	/* The last modification, in seconds since 1970-01-01 UTC. */
-	double modified;
-} realtime_fs_metadata;
 
-/* Called once per entry of a listing, with its name (not NUL-terminated) and kind. */
-typedef void (*realtime_fs_emit)( void *context, const void *name, int length, int kind );
 
-static bool realtime_fs_succeed( void ) {
+
+bool realtime_fs_succeed( void ) {
 	realtime_fs_kind = REALTIME_FS_OK;
 	realtime_fs_code = 0;
 	return true;
@@ -102,26 +72,6 @@ static bool realtime_fs_refuse( int kind ) {
 	return false;
 }
 
-#ifdef _WIN32
-typedef wchar_t realtime_fs_char;
-
-/* A root: a handle on its directory, the directory's final path (`\\?\C:\...`), and its identity, by which a root whose
-   path was replaced is told apart. */
-typedef struct {
-	HANDLE handle;
-	wchar_t *path;
-	DWORD volume;
-	DWORD index_high;
-	DWORD index_low;
-} realtime_fs_directory;
-#else
-typedef char realtime_fs_char;
-
-/* A root: a descriptor of its directory, or -1 once closed. */
-typedef struct {
-	int fd;
-} realtime_fs_directory;
-#endif
 
 /* Whether a root may reach `path`, normalized by std.fs.Path: "." or names joined by "/", none of them ".." (nor, on
    Windows, holding ":", which names a drive or a stream). */
@@ -240,7 +190,7 @@ static int realtime_fs_kind_of( DWORD error ) {
 }
 
 /* A stream's failure (std.io.IoError): the other end gone, a wait run out, or what the handle cannot do. */
-static int realtime_fs_stream_kind_of( int code ) {
+int realtime_fs_stream_kind_of( int code ) {
 	DWORD error = (DWORD)code;
 	if( error == ERROR_BROKEN_PIPE || error == ERROR_NO_DATA || error == ERROR_PIPE_NOT_CONNECTED
 		|| error == ERROR_NETNAME_DELETED )
@@ -253,7 +203,7 @@ static int realtime_fs_stream_kind_of( int code ) {
 	return REALTIME_IO_OTHER;
 }
 
-static bool realtime_fs_fail( DWORD error ) {
+bool realtime_fs_fail( DWORD error ) {
 	realtime_fs_code = (int)error;
 	realtime_fs_kind = realtime_fs_kind_of(error);
 	return false;
@@ -629,7 +579,7 @@ static bool realtime_fs_write_handle( HANDLE handle, const unsigned char *data, 
 }
 
 /* The whole file, in a buffer the caller frees, with one byte free past its end. */
-static bool realtime_fs_read( realtime_fs_directory *root, const wchar_t *path, unsigned char **data, int *length ) {
+bool realtime_fs_read( realtime_fs_directory *root, const wchar_t *path, unsigned char **data, int *length ) {
 	HANDLE handle = realtime_fs_open(root,path,GENERIC_READ,0);
 	return handle != INVALID_HANDLE_VALUE && realtime_fs_read_handle(handle,data,length);
 }
@@ -697,7 +647,7 @@ static HANDLE realtime_fs_open_written( realtime_fs_directory *root, const wchar
 	return handle;
 }
 
-static bool realtime_fs_write( realtime_fs_directory *root, const wchar_t *path, const unsigned char *data, int length,
+bool realtime_fs_write( realtime_fs_directory *root, const wchar_t *path, const unsigned char *data, int length,
 	int mode ) {
 	HANDLE handle = realtime_fs_open_written(root,path,mode,0);
 	if( handle == INVALID_HANDLE_VALUE ) return false;
@@ -706,7 +656,7 @@ static bool realtime_fs_write( realtime_fs_directory *root, const wchar_t *path,
 	return written && realtime_fs_succeed();
 }
 
-static bool realtime_fs_write_atomic( realtime_fs_directory *root, const wchar_t *path, const unsigned char *data,
+bool realtime_fs_write_atomic( realtime_fs_directory *root, const wchar_t *path, const unsigned char *data,
 	int length, bool replace ) {
 	static volatile LONG sequence = 0;
 	realtime_fs_place place;
@@ -765,7 +715,7 @@ static double realtime_fs_unix_seconds( LARGE_INTEGER time ) {
 	return (double)(time.QuadPart - 116444736000000000LL) / 1e7;
 }
 
-static bool realtime_fs_metadata_of( realtime_fs_directory *root, const wchar_t *path, bool follow,
+bool realtime_fs_metadata_of( realtime_fs_directory *root, const wchar_t *path, bool follow,
 	realtime_fs_metadata *out ) {
 	HANDLE handle = realtime_fs_open(root,path,FILE_READ_ATTRIBUTES,follow ? 0 : FILE_FLAG_OPEN_REPARSE_POINT);
 	if( handle == INVALID_HANDLE_VALUE ) return false;
@@ -788,7 +738,7 @@ static bool realtime_fs_metadata_of( realtime_fs_directory *root, const wchar_t 
 	return realtime_fs_succeed();
 }
 
-static bool realtime_fs_list( realtime_fs_directory *root, const wchar_t *path, realtime_fs_emit emit, void *context ) {
+bool realtime_fs_list( realtime_fs_directory *root, const wchar_t *path, realtime_fs_emit emit, void *context ) {
 	HANDLE handle = realtime_fs_open(root,path,FILE_LIST_DIRECTORY | SYNCHRONIZE,0);
 	if( handle == INVALID_HANDLE_VALUE ) return false;
 	FILE_ATTRIBUTE_TAG_INFO tag;
@@ -834,7 +784,7 @@ static bool realtime_fs_list( realtime_fs_directory *root, const wchar_t *path, 
 	}
 }
 
-static bool realtime_fs_create_directory( realtime_fs_directory *root, const wchar_t *path ) {
+bool realtime_fs_create_directory( realtime_fs_directory *root, const wchar_t *path ) {
 	realtime_fs_place place;
 	if( !realtime_fs_place_of(root,path,&place,ERROR_ALREADY_EXISTS) ) return false;
 	HANDLE handle;
@@ -864,15 +814,15 @@ static bool realtime_fs_delete( realtime_fs_directory *root, const wchar_t *path
 	return deleted && realtime_fs_succeed();
 }
 
-static bool realtime_fs_delete_file( realtime_fs_directory *root, const wchar_t *path ) {
+bool realtime_fs_delete_file( realtime_fs_directory *root, const wchar_t *path ) {
 	return realtime_fs_delete(root,path,false);
 }
 
-static bool realtime_fs_delete_directory( realtime_fs_directory *root, const wchar_t *path ) {
+bool realtime_fs_delete_directory( realtime_fs_directory *root, const wchar_t *path ) {
 	return realtime_fs_delete(root,path,true);
 }
 
-static bool realtime_fs_rename( realtime_fs_directory *root, const wchar_t *path, const wchar_t *target ) {
+bool realtime_fs_rename( realtime_fs_directory *root, const wchar_t *path, const wchar_t *target ) {
 	realtime_fs_place from, to;
 	if( !realtime_fs_place_of(root,path,&from,ERROR_ACCESS_DENIED) ) return false;
 	if( !realtime_fs_place_of(root,target,&to,ERROR_ACCESS_DENIED) ) {
@@ -890,7 +840,7 @@ static bool realtime_fs_rename( realtime_fs_directory *root, const wchar_t *path
 	return moved && realtime_fs_succeed();
 }
 
-static bool realtime_fs_root_open( realtime_fs_directory *out, const wchar_t *path ) {
+bool realtime_fs_root_open( realtime_fs_directory *out, const wchar_t *path ) {
 	out->handle = INVALID_HANDLE_VALUE;
 	out->path = NULL;
 	if( !realtime_fs_nt() ) return false;
@@ -922,7 +872,7 @@ static bool realtime_fs_root_open( realtime_fs_directory *out, const wchar_t *pa
 	return realtime_fs_succeed();
 }
 
-static void realtime_fs_root_close( realtime_fs_directory *root ) {
+void realtime_fs_root_close( realtime_fs_directory *root ) {
 	if( root->handle != INVALID_HANDLE_VALUE ) CloseHandle(root->handle);
 	free(root->path);
 	root->handle = INVALID_HANDLE_VALUE;
@@ -952,7 +902,7 @@ static int realtime_fs_kind_of( int error ) {
 }
 
 /* A stream's failure (std.io.IoError): the other end gone, a wait run out, or what the descriptor cannot do. */
-static int realtime_fs_stream_kind_of( int error ) {
+int realtime_fs_stream_kind_of( int error ) {
 	if( error == EPIPE || error == ECONNRESET || error == ENOTCONN || error == ESHUTDOWN )
 		return REALTIME_IO_CLOSED;
 	if( error == ETIMEDOUT || error == EAGAIN || error == EWOULDBLOCK )
@@ -963,7 +913,7 @@ static int realtime_fs_stream_kind_of( int error ) {
 	return REALTIME_IO_OTHER;
 }
 
-static bool realtime_fs_fail( int error ) {
+bool realtime_fs_fail( int error ) {
 	realtime_fs_code = error;
 	realtime_fs_kind = realtime_fs_kind_of(error);
 	return false;
@@ -1179,12 +1129,12 @@ static int realtime_fs_write_descriptor( int fd, const unsigned char *data, int 
 }
 
 /* The whole file, in a buffer the caller frees, with one byte free past its end. */
-static bool realtime_fs_read( realtime_fs_directory *root, const char *path, unsigned char **data, int *length ) {
+bool realtime_fs_read( realtime_fs_directory *root, const char *path, unsigned char **data, int *length ) {
 	int fd = realtime_fs_open(root,path,O_RDONLY | O_CLOEXEC | O_NOCTTY,0);
 	return fd >= 0 && realtime_fs_read_descriptor(fd,data,length);
 }
 
-static bool realtime_fs_write( realtime_fs_directory *root, const char *path, const unsigned char *data, int length,
+bool realtime_fs_write( realtime_fs_directory *root, const char *path, const unsigned char *data, int length,
 	int mode ) {
 	int flags = O_WRONLY | O_CREAT | O_CLOEXEC | O_NOCTTY
 		| (mode == REALTIME_FS_REPLACE ? O_TRUNC : mode == REALTIME_FS_APPEND ? O_APPEND : O_EXCL);
@@ -1195,7 +1145,7 @@ static bool realtime_fs_write( realtime_fs_directory *root, const char *path, co
 	return error == 0 ? realtime_fs_succeed() : realtime_fs_fail(error);
 }
 
-static bool realtime_fs_write_atomic( realtime_fs_directory *root, const char *path, const unsigned char *data,
+bool realtime_fs_write_atomic( realtime_fs_directory *root, const char *path, const unsigned char *data,
 	int length, bool replace ) {
 	static unsigned sequence = 0;
 	realtime_fs_place place;
@@ -1235,7 +1185,7 @@ static int realtime_fs_kind_of_mode( mode_t mode ) {
 		: REALTIME_FS_OTHER;
 }
 
-static bool realtime_fs_metadata_of( realtime_fs_directory *root, const char *path, bool follow,
+bool realtime_fs_metadata_of( realtime_fs_directory *root, const char *path, bool follow,
 	realtime_fs_metadata *out ) {
 	struct stat info;
 	if( root == NULL ) {
@@ -1274,7 +1224,7 @@ static bool realtime_fs_metadata_of( realtime_fs_directory *root, const char *pa
 	return realtime_fs_succeed();
 }
 
-static bool realtime_fs_list( realtime_fs_directory *root, const char *path, realtime_fs_emit emit, void *context ) {
+bool realtime_fs_list( realtime_fs_directory *root, const char *path, realtime_fs_emit emit, void *context ) {
 	int fd = realtime_fs_open(root,path,O_RDONLY | O_DIRECTORY | O_CLOEXEC,0);
 	if( fd < 0 ) return false;
 	DIR *directory = fdopendir(fd);
@@ -1309,7 +1259,7 @@ static bool realtime_fs_list( realtime_fs_directory *root, const char *path, rea
 	}
 }
 
-static bool realtime_fs_create_directory( realtime_fs_directory *root, const char *path ) {
+bool realtime_fs_create_directory( realtime_fs_directory *root, const char *path ) {
 	realtime_fs_place place;
 	if( !realtime_fs_place_of(root,path,&place,EEXIST) ) return false;
 	int status = mkdirat(place.directory,place.name,0777), error = errno;
@@ -1318,7 +1268,7 @@ static bool realtime_fs_create_directory( realtime_fs_directory *root, const cha
 }
 
 /* Deletes the file or symbolic link `path`; a link to a directory goes, not the directory. */
-static bool realtime_fs_delete_file( realtime_fs_directory *root, const char *path ) {
+bool realtime_fs_delete_file( realtime_fs_directory *root, const char *path ) {
 	realtime_fs_place place;
 	if( !realtime_fs_place_of(root,path,&place,EISDIR) ) return false;
 	struct stat info;
@@ -1333,7 +1283,7 @@ static bool realtime_fs_delete_file( realtime_fs_directory *root, const char *pa
 	return status == 0 && error != EISDIR ? realtime_fs_succeed() : realtime_fs_fail(error);
 }
 
-static bool realtime_fs_delete_directory( realtime_fs_directory *root, const char *path ) {
+bool realtime_fs_delete_directory( realtime_fs_directory *root, const char *path ) {
 	realtime_fs_place place;
 	if( !realtime_fs_place_of(root,path,&place,EACCES) ) return false;
 	int status = unlinkat(place.directory,place.name,AT_REMOVEDIR), error = errno;
@@ -1342,7 +1292,7 @@ static bool realtime_fs_delete_directory( realtime_fs_directory *root, const cha
 	return status == 0 ? realtime_fs_succeed() : realtime_fs_fail(error == EEXIST ? ENOTEMPTY : error);
 }
 
-static bool realtime_fs_rename( realtime_fs_directory *root, const char *path, const char *target ) {
+bool realtime_fs_rename( realtime_fs_directory *root, const char *path, const char *target ) {
 	realtime_fs_place from, to;
 	if( !realtime_fs_place_of(root,path,&from,EACCES) ) return false;
 	if( !realtime_fs_place_of(root,target,&to,EACCES) ) {
@@ -1355,7 +1305,7 @@ static bool realtime_fs_rename( realtime_fs_directory *root, const char *path, c
 	return status == 0 ? realtime_fs_succeed() : realtime_fs_fail(error);
 }
 
-static bool realtime_fs_root_open( realtime_fs_directory *out, const char *path ) {
+bool realtime_fs_root_open( realtime_fs_directory *out, const char *path ) {
 	out->fd = -1;
 	int fd = open(path,O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if( fd < 0 ) return realtime_fs_fail(errno);
@@ -1387,14 +1337,14 @@ static bool realtime_fs_root_open( realtime_fs_directory *out, const char *path 
 	return realtime_fs_succeed();
 }
 
-static void realtime_fs_root_close( realtime_fs_directory *root ) {
+void realtime_fs_root_close( realtime_fs_directory *root ) {
 	if( root->fd >= 0 ) close(root->fd);
 	root->fd = -1;
 }
 #endif
 
 /* The system's description of the last failure on this thread, in a buffer the caller frees. */
-static realtime_fs_char *realtime_fs_message( void ) {
+realtime_fs_char *realtime_fs_message( void ) {
 #ifdef _WIN32
 	if( realtime_fs_code == REALTIME_FS_TEXT_NUL ) return realtime_fs_concat(L"the file holds a NUL character, which a String cannot",L"",L"");
 	wchar_t *message = NULL;
@@ -1415,7 +1365,7 @@ static realtime_fs_char *realtime_fs_message( void ) {
 
 /* What kind of entry is at `path` (std.fs.EntryKind), or false: `exists` and `isDirectory` without the rest of the
    metadata. */
-static bool realtime_fs_kind_at( realtime_fs_directory *root, const realtime_fs_char *path, bool follow, int *kind ) {
+bool realtime_fs_kind_at( realtime_fs_directory *root, const realtime_fs_char *path, bool follow, int *kind ) {
 #ifdef _WIN32
 	if( root == NULL ) {
 		DWORD attributes = GetFileAttributesW(path);
@@ -1435,7 +1385,7 @@ static bool realtime_fs_kind_at( realtime_fs_directory *root, const realtime_fs_
 
 /* `path` as an absolute path, in a buffer the caller frees, or NULL after recording why: with its symbolic links
    resolved on POSIX (realpath), resolved against the working directory on Windows (GetFullPathNameW). */
-static realtime_fs_char *realtime_fs_absolute( const realtime_fs_char *path ) {
+realtime_fs_char *realtime_fs_absolute( const realtime_fs_char *path ) {
 #ifdef _WIN32
 	return realtime_fs_full_path(path);
 #else
@@ -1448,7 +1398,7 @@ static realtime_fs_char *realtime_fs_absolute( const realtime_fs_char *path ) {
 
 /* What `path` names, as one absolute path with every symbolic link on the way resolved, in a buffer the caller frees;
    NULL after recording why, NotFound when nothing is there. Two paths to one entry answer the same. */
-static realtime_fs_char *realtime_fs_canonical( const realtime_fs_char *path ) {
+realtime_fs_char *realtime_fs_canonical( const realtime_fs_char *path ) {
 #ifdef _WIN32
 	HANDLE handle = realtime_fs_open(NULL,path,FILE_READ_ATTRIBUTES,0);
 	if( handle == INVALID_HANDLE_VALUE ) return NULL;
@@ -1472,7 +1422,7 @@ static realtime_fs_char *realtime_fs_canonical( const realtime_fs_char *path ) {
 }
 
 /* Haxe's FileStat of `path`, in its order: gid, uid, atime, mtime, ctime, size, dev, ino, nlink, rdev, mode. */
-static bool realtime_fs_stat( const realtime_fs_char *path, int values[11] ) {
+bool realtime_fs_stat( const realtime_fs_char *path, int values[11] ) {
 #ifdef _WIN32
 	struct _stat64 info;
 	if( _wstat64(path,&info) != 0 ) return realtime_fs_fail(GetLastError());
@@ -1494,17 +1444,9 @@ static bool realtime_fs_stat( const realtime_fs_char *path, int values[11] ) {
 	return realtime_fs_succeed();
 }
 
-/* An open file (std.fs.FileHandle): opened by mode, then read, written and moved through until it is closed. */
-enum { REALTIME_FS_STREAM_READ, REALTIME_FS_STREAM_WRITE, REALTIME_FS_STREAM_APPEND, REALTIME_FS_STREAM_READ_WRITE,
-	REALTIME_FS_STREAM_CREATE_NEW };
-
 #ifdef _WIN32
-typedef struct {
-	HANDLE handle;
-} realtime_fs_stream;
-
 /* Opens the file `path` as `mode` says into `stream`, or answers false after recording why. */
-static bool realtime_fs_stream_open( realtime_fs_directory *root, const wchar_t *path, int mode, realtime_fs_stream *stream ) {
+bool realtime_fs_stream_open( realtime_fs_directory *root, const wchar_t *path, int mode, realtime_fs_stream *stream ) {
 	HANDLE handle;
 	if( mode == REALTIME_FS_STREAM_READ || mode == REALTIME_FS_STREAM_READ_WRITE ) {
 		handle = realtime_fs_open(root,path,GENERIC_READ | (mode == REALTIME_FS_STREAM_READ_WRITE ? GENERIC_WRITE : 0),0);
@@ -1529,7 +1471,7 @@ static bool realtime_fs_stream_open( realtime_fs_directory *root, const wchar_t 
 }
 
 /* Reads up to `length` bytes into `data`: how many it read, 0 at the end, -1 after recording why. */
-static int realtime_fs_stream_read( realtime_fs_stream *stream, unsigned char *data, int length ) {
+int realtime_fs_stream_read( realtime_fs_stream *stream, unsigned char *data, int length ) {
 	DWORD read = 0;
 	if( !ReadFile(stream->handle,data,(DWORD)length,&read,NULL) ) {
 		DWORD error = GetLastError();
@@ -1544,12 +1486,12 @@ static int realtime_fs_stream_read( realtime_fs_stream *stream, unsigned char *d
 	return (int)read;
 }
 
-static bool realtime_fs_stream_write( realtime_fs_stream *stream, const unsigned char *data, int length ) {
+bool realtime_fs_stream_write( realtime_fs_stream *stream, const unsigned char *data, int length ) {
 	return realtime_fs_write_handle(stream->handle,data,length) && realtime_fs_succeed();
 }
 
 /* Moves to `offset` from the start (0), the current position (1) or the end (2), answering the new position. */
-static bool realtime_fs_stream_seek( realtime_fs_stream *stream, int64_t offset, int origin, int64_t *position ) {
+bool realtime_fs_stream_seek( realtime_fs_stream *stream, int64_t offset, int origin, int64_t *position ) {
 	LARGE_INTEGER distance, moved;
 	distance.QuadPart = offset;
 	DWORD method = origin == 0 ? FILE_BEGIN : origin == 1 ? FILE_CURRENT : FILE_END;
@@ -1558,14 +1500,14 @@ static bool realtime_fs_stream_seek( realtime_fs_stream *stream, int64_t offset,
 	return realtime_fs_succeed();
 }
 
-static bool realtime_fs_stream_size( realtime_fs_stream *stream, int64_t *size ) {
+bool realtime_fs_stream_size( realtime_fs_stream *stream, int64_t *size ) {
 	LARGE_INTEGER value;
 	if( !GetFileSizeEx(stream->handle,&value) ) return realtime_fs_fail(GetLastError());
 	*size = value.QuadPart;
 	return realtime_fs_succeed();
 }
 
-static bool realtime_fs_stream_set_length( realtime_fs_stream *stream, int64_t length ) {
+bool realtime_fs_stream_set_length( realtime_fs_stream *stream, int64_t length ) {
 	FILE_END_OF_FILE_INFO end;
 	end.EndOfFile.QuadPart = length;
 	if( !SetFileInformationByHandle(stream->handle,FileEndOfFileInfo,&end,sizeof(end)) )
@@ -1573,12 +1515,12 @@ static bool realtime_fs_stream_set_length( realtime_fs_stream *stream, int64_t l
 	return realtime_fs_succeed();
 }
 
-static bool realtime_fs_stream_sync( realtime_fs_stream *stream ) {
+bool realtime_fs_stream_sync( realtime_fs_stream *stream ) {
 	if( !FlushFileBuffers(stream->handle) ) return realtime_fs_fail(GetLastError());
 	return realtime_fs_succeed();
 }
 
-static bool realtime_fs_stream_close( realtime_fs_stream *stream ) {
+bool realtime_fs_stream_close( realtime_fs_stream *stream ) {
 	HANDLE handle = stream->handle;
 	stream->handle = INVALID_HANDLE_VALUE;
 	if( handle != INVALID_HANDLE_VALUE && !CloseHandle(handle) ) return realtime_fs_fail(GetLastError());
@@ -1586,11 +1528,8 @@ static bool realtime_fs_stream_close( realtime_fs_stream *stream ) {
 }
 
 #else
-typedef struct {
-	int fd;
-} realtime_fs_stream;
 
-static bool realtime_fs_stream_open( realtime_fs_directory *root, const char *path, int mode, realtime_fs_stream *stream ) {
+bool realtime_fs_stream_open( realtime_fs_directory *root, const char *path, int mode, realtime_fs_stream *stream ) {
 	int flags = O_CLOEXEC | O_NOCTTY | (mode == REALTIME_FS_STREAM_READ ? O_RDONLY
 		: mode == REALTIME_FS_STREAM_READ_WRITE ? O_RDWR
 		: mode == REALTIME_FS_STREAM_APPEND ? O_WRONLY | O_CREAT | O_APPEND
@@ -1613,7 +1552,7 @@ static bool realtime_fs_stream_open( realtime_fs_directory *root, const char *pa
 	return realtime_fs_succeed();
 }
 
-static int realtime_fs_stream_read( realtime_fs_stream *stream, unsigned char *data, int length ) {
+int realtime_fs_stream_read( realtime_fs_stream *stream, unsigned char *data, int length ) {
 	for(;;) {
 		ssize_t read_bytes = read(stream->fd,data,(size_t)length);
 		if( read_bytes >= 0 ) {
@@ -1627,36 +1566,36 @@ static int realtime_fs_stream_read( realtime_fs_stream *stream, unsigned char *d
 	}
 }
 
-static bool realtime_fs_stream_write( realtime_fs_stream *stream, const unsigned char *data, int length ) {
+bool realtime_fs_stream_write( realtime_fs_stream *stream, const unsigned char *data, int length ) {
 	int error = realtime_fs_write_descriptor(stream->fd,data,length);
 	return error == 0 ? realtime_fs_succeed() : realtime_fs_fail(error);
 }
 
-static bool realtime_fs_stream_seek( realtime_fs_stream *stream, int64_t offset, int origin, int64_t *position ) {
+bool realtime_fs_stream_seek( realtime_fs_stream *stream, int64_t offset, int origin, int64_t *position ) {
 	off_t moved = lseek(stream->fd,(off_t)offset,origin == 0 ? SEEK_SET : origin == 1 ? SEEK_CUR : SEEK_END);
 	if( moved < 0 ) return realtime_fs_fail(errno);
 	*position = (int64_t)moved;
 	return realtime_fs_succeed();
 }
 
-static bool realtime_fs_stream_size( realtime_fs_stream *stream, int64_t *size ) {
+bool realtime_fs_stream_size( realtime_fs_stream *stream, int64_t *size ) {
 	struct stat info;
 	if( fstat(stream->fd,&info) != 0 ) return realtime_fs_fail(errno);
 	*size = (int64_t)info.st_size;
 	return realtime_fs_succeed();
 }
 
-static bool realtime_fs_stream_set_length( realtime_fs_stream *stream, int64_t length ) {
+bool realtime_fs_stream_set_length( realtime_fs_stream *stream, int64_t length ) {
 	if( ftruncate(stream->fd,(off_t)length) != 0 ) return realtime_fs_fail(errno);
 	return realtime_fs_succeed();
 }
 
-static bool realtime_fs_stream_sync( realtime_fs_stream *stream ) {
+bool realtime_fs_stream_sync( realtime_fs_stream *stream ) {
 	if( fsync(stream->fd) != 0 ) return realtime_fs_fail(errno);
 	return realtime_fs_succeed();
 }
 
-static bool realtime_fs_stream_close( realtime_fs_stream *stream ) {
+bool realtime_fs_stream_close( realtime_fs_stream *stream ) {
 	int fd = stream->fd;
 	stream->fd = -1;
 	if( fd >= 0 && close(fd) != 0 ) return realtime_fs_fail(errno);

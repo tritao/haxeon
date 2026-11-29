@@ -1,3 +1,5 @@
+#include "runtime.h"
+
 #include "../shared/sha256.h"
 
 HL_PRIM realtime_bytes *HL_NAME(__sha256)(realtime_bytes *input) {
@@ -7,6 +9,7 @@ HL_PRIM realtime_bytes *HL_NAME(__sha256)(realtime_bytes *input) {
 	realtime_sha256_digest(input->data, (size_t)input->length, output->data, scratch);
 	return output;
 }
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),__sha256,_ABSTRACT(realtime_bytes));
 
 /* Standard Haxe's HashLink Bytes ABI is used by the separately compiled build tools. */
 HL_PRIM void HL_NAME(__sha256_raw)(vbyte *input, int length, vbyte *output) {
@@ -14,3 +17,4 @@ HL_PRIM void HL_NAME(__sha256_raw)(vbyte *input, int length, vbyte *output) {
 	uint32_t scratch[104];
 	realtime_sha256_digest(input, (size_t)length, output, scratch);
 }
+DEFINE_PRIM(_VOID,__sha256_raw,_BYTES _I32 _BYTES);

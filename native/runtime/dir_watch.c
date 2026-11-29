@@ -1,3 +1,5 @@
+#include "runtime.h"
+
 /* The directory watcher's natives (native/watch/watch.h), in two sets. std.fs.Watcher's (__watch_*) hold the watch in a
    handle the collector closes, and report each change with its reason; the watch loop's (`haxeon run --watch`,
    tools.DirectoryWatcher, __dir_watch_*) only ask whether something changed, and bind the same way whether stock Haxe or

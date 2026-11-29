@@ -1,3 +1,5 @@
+#include "runtime.h"
+
 /* Host primitives for private state, secure randomness, loopback ports and lifetime locks. */
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
@@ -108,6 +110,7 @@ HL_PRIM realtime_process_identity *HL_NAME(__host_process_identity_open)(int pid
 #endif
 #endif
 }
+DEFINE_PRIM(_ABSTRACT(realtime_process_identity),__host_process_identity_open,_I32 _STRING);
 
 /** True while a process with this id is running. A given executable must also be the process image, so a reused id is not taken for the old process. */
 HL_PRIM bool HL_NAME(__host_process_alive)(int pid, vstring *expected_executable) {
@@ -137,6 +140,7 @@ HL_PRIM bool HL_NAME(__host_process_alive)(int pid, vstring *expected_executable
 	return kill((pid_t)pid, 0) == 0 || errno == EPERM;
 #endif
 }
+DEFINE_PRIM(_BOOL,__host_process_alive,_I32 _STRING);
 
 HL_PRIM bool HL_NAME(__host_process_identity_terminate)(realtime_process_identity *handle) {
 #ifdef HL_WIN
@@ -162,10 +166,12 @@ HL_PRIM bool HL_NAME(__host_process_identity_terminate)(realtime_process_identit
 #endif
 #endif
 }
+DEFINE_PRIM(_BOOL,__host_process_identity_terminate,_ABSTRACT(realtime_process_identity));
 
 HL_PRIM void HL_NAME(__host_process_identity_close)(realtime_process_identity *handle) {
 	if (handle != NULL) realtime_process_identity_close(handle);
 }
+DEFINE_PRIM(_VOID,__host_process_identity_close,_ABSTRACT(realtime_process_identity));
 
 #ifdef HL_WIN
 static bool realtime_host_current_sid(PSID *sid, void **storage) {
@@ -314,14 +320,17 @@ HL_PRIM bool HL_NAME(__host_prepare_private_directory)(vstring *path) {
 	return (created || error == EEXIST) && realtime_host_private_path(path, true);
 #endif
 }
+DEFINE_PRIM(_BOOL,__host_prepare_private_directory,_STRING);
 
 HL_PRIM bool HL_NAME(__host_check_private_directory)(vstring *path) {
 	return realtime_host_private_path(path, true);
 }
+DEFINE_PRIM(_BOOL,__host_check_private_directory,_STRING);
 
 HL_PRIM bool HL_NAME(__host_check_private_file)(vstring *path) {
 	return realtime_host_private_path(path, false);
 }
+DEFINE_PRIM(_BOOL,__host_check_private_file,_STRING);
 
 /* Leaves the caller's session and process group on POSIX, so stopping the program that started this process (a build a
    tool runs in its own group, which it kills when the build ends) does not stop it too. A group's leader cannot start a
@@ -331,6 +340,7 @@ HL_PRIM void HL_NAME(__host_detach_session)(void) {
 	(void)setsid();
 #endif
 }
+DEFINE_PRIM(_VOID,__host_detach_session,_NO_ARG);
 
 HL_PRIM vstring *HL_NAME(__host_secure_random_token)(void) {
 	unsigned char bytes[32];
@@ -362,6 +372,7 @@ HL_PRIM vstring *HL_NAME(__host_secure_random_token)(void) {
 	output[64] = 0;
 	return realtime_string_from_utf8(output);
 }
+DEFINE_PRIM(_STRING,__host_secure_random_token,_NO_ARG);
 
 HL_PRIM int HL_NAME(__host_choose_loopback_port)(void) {
 #ifdef HL_WIN
@@ -403,6 +414,7 @@ HL_PRIM int HL_NAME(__host_choose_loopback_port)(void) {
 	return port;
 #endif
 }
+DEFINE_PRIM(_I32,__host_choose_loopback_port,_NO_ARG);
 
 static void realtime_file_lock_close(void *value) {
 	realtime_file_lock *lock = value;
@@ -469,6 +481,7 @@ HL_PRIM realtime_file_lock *HL_NAME(__host_file_lock_acquire)(vstring *path) {
 	return lock;
 #endif
 }
+DEFINE_PRIM(_ABSTRACT(realtime_file_lock),__host_file_lock_acquire,_STRING);
 
 HL_PRIM int HL_NAME(__host_file_lock_descriptor)(realtime_file_lock *lock) {
 #ifdef HL_WIN
@@ -479,6 +492,7 @@ HL_PRIM int HL_NAME(__host_file_lock_descriptor)(realtime_file_lock *lock) {
 	return lock->file;
 #endif
 }
+DEFINE_PRIM(_I32,__host_file_lock_descriptor,_ABSTRACT(realtime_file_lock));
 
 HL_PRIM void HL_NAME(__host_guard_inherited_file_lock)(vstring *environment_key) {
 #ifndef HL_WIN
@@ -496,12 +510,14 @@ HL_PRIM void HL_NAME(__host_guard_inherited_file_lock)(vstring *environment_key)
 	(void)environment_key;
 #endif
 }
+DEFINE_PRIM(_VOID,__host_guard_inherited_file_lock,_STRING);
 
 HL_PRIM void HL_NAME(__host_set_private_umask)(void) {
 #ifndef HL_WIN
 	(void)umask(077);
 #endif
 }
+DEFINE_PRIM(_VOID,__host_set_private_umask,_NO_ARG);
 
 #ifndef HL_WIN
 static volatile sig_atomic_t realtime_host_stop_requested = 0;
@@ -518,6 +534,7 @@ HL_PRIM void HL_NAME(__host_install_stop_signals)(void) {
 	signal(SIGINT, realtime_host_request_stop);
 #endif
 }
+DEFINE_PRIM(_VOID,__host_install_stop_signals,_NO_ARG);
 
 HL_PRIM bool HL_NAME(__host_stop_requested)(void) {
 #ifdef HL_WIN
@@ -526,10 +543,12 @@ HL_PRIM bool HL_NAME(__host_stop_requested)(void) {
 	return realtime_host_stop_requested != 0;
 #endif
 }
+DEFINE_PRIM(_BOOL,__host_stop_requested,_NO_ARG);
 
 HL_PRIM void HL_NAME(__host_file_lock_release)(realtime_file_lock *lock) {
 	if (lock != NULL) realtime_file_lock_close(lock);
 }
+DEFINE_PRIM(_VOID,__host_file_lock_release,_ABSTRACT(realtime_file_lock));
 
 HL_PRIM vstring *HL_NAME(__host_regular_file_identity)(vstring *path) {
 #ifdef HL_WIN
@@ -556,3 +575,4 @@ HL_PRIM vstring *HL_NAME(__host_regular_file_identity)(vstring *path) {
 	return realtime_string_from_utf8(identity);
 #endif
 }
+DEFINE_PRIM(_STRING,__host_regular_file_identity,_STRING);

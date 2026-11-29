@@ -90,11 +90,11 @@ class RuntimeLibraryMain {
 		write(sdk + "/" + build.HaxeonSdk.MANIFEST, 'version = "0.0.0"\nsource = "$root"\n');
 		var hdll = RuntimeLibrary.libraryPath(sdk);
 		check(RuntimeLibrary.missing(sdk).length == 0, "no sources and no library: nothing to compare");
-		write(root + "/native/runtime.c", "DEFINE_PRIM(_I32,__a,_NO_ARG)\n");
+		write(root + "/native/runtime/arrays.c", "DEFINE_PRIM(_I32,__a,_NO_ARG)\n");
 		write(root + "/native/runtime/more.c", "DEFINE_PRIM(_I32,__b,_NO_ARG)\nDEFINE_PRIM(_I32,__c,_NO_ARG)\n");
 		write(root + "/native/runtime/notes.txt", "DEFINE_PRIM(_I32,__ignored,_NO_ARG)\n");
 		same(RuntimeLibrary.definedNatives(sdk).join(","), "__a,__b,__c",
-			"runtime.c, then runtime/*.c in name order, .c files only");
+			"runtime/*.c in name order, .c files only");
 		check(RuntimeLibrary.missing(sdk).length == 0, "sources but no library built yet: nothing to compare");
 		directories(Path.directory(hdll));
 		File.saveBytes(hdll, library(["hlp___a", "hlp___b"]));

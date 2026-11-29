@@ -105,10 +105,11 @@ target_compile_definitions(libhl PRIVATE
     HL_ANDROID_ACTIVITY=\"org/haxeon/android/MainActivity\"
 )
 
+include("${HAXEON_ROOT}/native/runtime.cmake")
 add_library(haxeon SHARED
     haxeon_jni.c
     "${HAXEON_ROOT}/native/app/haxeon_app.c"
-    "${HAXEON_ROOT}/native/runtime.c"
+    ${HAXEON_RUNTIME_SOURCES}
     ${HL_VM_SOURCES}
     ${HL_JIT_SOURCES}
 )

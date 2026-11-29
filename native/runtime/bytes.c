@@ -1,3 +1,5 @@
+#include "runtime.h"
+
 static void realtime_bytes_finalize( void *value ) {
 	realtime_bytes *bytes = (realtime_bytes *)value;
 	for( int index = 0; index < bytes->owned_utf8_count; index++ ) free(bytes->owned_utf8[index].value);
@@ -15,7 +17,7 @@ static void realtime_bytes_finalize( void *value ) {
 	bytes->data = NULL;
 }
 
-static realtime_bytes *realtime_bytes_make( int length ) {
+realtime_bytes *realtime_bytes_make( int length ) {
 	if( length < 0 ) hl_error("Negative byte length");
 	realtime_bytes *bytes = (realtime_bytes *)hl_gc_alloc_finalizer(sizeof(realtime_bytes));
 	bytes->finalize = realtime_bytes_finalize;
@@ -30,7 +32,7 @@ static realtime_bytes *realtime_bytes_make( int length ) {
 	return bytes;
 }
 
-static void realtime_bytes_bounds( realtime_bytes *bytes, int position, int length ) {
+void realtime_bytes_bounds( realtime_bytes *bytes, int position, int length ) {
 	if( bytes == NULL || position < 0 || length < 0 || position > bytes->length - length )
 		hl_error("Bytes access out of bounds");
 }
@@ -49,6 +51,7 @@ HL_PRIM realtime_bytes *HL_NAME(__bytes_view)( realtime_bytes *bytes, int offset
 	hl_add_root(&result->owner);
 	return result;
 }
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),__bytes_view,_ABSTRACT(realtime_bytes) _I32 _I32);
 
 HL_PRIM realtime_bytes *HL_NAME(structWithRoots)( realtime_bytes *bytes, varray *roots ) {
 	if( bytes == NULL || roots == NULL || roots->size < 1 || hl_type_size(roots->at) != (int)sizeof(void *) )
@@ -58,17 +61,20 @@ HL_PRIM realtime_bytes *HL_NAME(structWithRoots)( realtime_bytes *bytes, varray 
 	hl_add_root(&result->roots);
 	return result;
 }
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),structWithRoots,_ABSTRACT(realtime_bytes) _ARR);
 
 HL_PRIM varray *HL_NAME(structGetRoots)( realtime_bytes *bytes ) {
 	if( bytes == NULL || bytes->roots == NULL ) hl_error("HXI structure has no managed root storage");
 	return bytes->roots;
 }
+DEFINE_PRIM(_ARR,structGetRoots,_ABSTRACT(realtime_bytes));
 
 HL_PRIM realtime_bytes *HL_NAME(__bytes_alloc)( int length ) {
 	return realtime_bytes_make(length);
 }
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),__bytes_alloc,_I32);
 
-static vstring *realtime_string_from_utf8( const char *utf8 ) {
+vstring *realtime_string_from_utf8( const char *utf8 ) {
 	int chars = hl_utf8_length((const vbyte *)utf8, 0);
 	uchar *output;
 	vstring *result = realtime_string_alloc(chars,&output);
@@ -131,6 +137,7 @@ static int realtime_string_utf8_size( vstring *value ) {
 HL_PRIM int HL_NAME(__string_utf8_length)( vstring *value ) {
 	return value == NULL ? 0 : realtime_string_utf8_size(value);
 }
+DEFINE_PRIM(_I32,__string_utf8_length,_STRING);
 
 /* Writes the UTF-8 of `value` into `bytes` at `pos`, with no intermediate copy; __string_utf8_length gives its size. */
 HL_PRIM void HL_NAME(__bytes_set_utf8)( realtime_bytes *bytes, int pos, vstring *value ) {
@@ -158,6 +165,7 @@ HL_PRIM void HL_NAME(__bytes_set_utf8)( realtime_bytes *bytes, int pos, vstring 
 		}
 	}
 }
+DEFINE_PRIM(_VOID,__bytes_set_utf8,_ABSTRACT(realtime_bytes) _I32 _STRING);
 
 HL_PRIM realtime_bytes *HL_NAME(__bytes_of_string)( vstring *value ) {
 	const char *utf8 = value == NULL ? "" : realtime_string_utf8(value);
@@ -166,6 +174,7 @@ HL_PRIM realtime_bytes *HL_NAME(__bytes_of_string)( vstring *value ) {
 	if( length > 0 ) memcpy(bytes->data, utf8, (size_t)length);
 	return bytes;
 }
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),__bytes_of_string,_STRING);
 
 HL_PRIM realtime_bytes *HL_NAME(structUtf8Copy)( vstring *value ) {
 	if( value == NULL ) hl_error("Cannot pack a NULL HXI UTF-8 array element");
@@ -177,9 +186,12 @@ HL_PRIM realtime_bytes *HL_NAME(structUtf8Copy)( vstring *value ) {
 	bytes->data[length] = 0;
 	return bytes;
 }
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),structUtf8Copy,_STRING);
 
 HL_PRIM int HL_NAME(__bytes_length)( realtime_bytes *bytes ) { return bytes == NULL ? 0 : bytes->length; }
+DEFINE_PRIM(_I32,__bytes_length,_ABSTRACT(realtime_bytes));
 HL_PRIM vbyte *HL_NAME(__bytes_get_data)( realtime_bytes *bytes ) { return bytes == NULL ? NULL : bytes->data; }
+DEFINE_PRIM(_BYTES,__bytes_get_data,_ABSTRACT(realtime_bytes));
 /* Whether `length` bytes at `position` are inside `bytes`, which Haxe's accessors read or write. */
 static bool realtime_bytes_in_range( realtime_bytes *bytes, int position, int length ) {
 	if( bytes == NULL ) hl_null_access();
@@ -190,6 +202,7 @@ static bool realtime_bytes_in_range( realtime_bytes *bytes, int position, int le
 HL_PRIM int HL_NAME(__bytes_get)( realtime_bytes *bytes, int position ) {
 	return realtime_bytes_in_range(bytes, position, 1) ? bytes->data[position] : 0;
 }
+DEFINE_PRIM(_I32,__bytes_get,_ABSTRACT(realtime_bytes) _I32);
 
 /* Writes nothing and returns false outside the bytes; the caller throws Haxe's OutsideBounds. */
 HL_PRIM bool HL_NAME(__bytes_try_blit)( realtime_bytes *destination, int position,
@@ -200,15 +213,24 @@ HL_PRIM bool HL_NAME(__bytes_try_blit)( realtime_bytes *destination, int positio
 		source->data + source_position, (size_t)length);
 	return true;
 }
+DEFINE_PRIM(_BOOL,__bytes_try_blit,_ABSTRACT(realtime_bytes) _I32 _ABSTRACT(realtime_bytes) _I32 _I32);
 
 HL_PRIM int HL_NAME(getI8)( realtime_bytes *bytes, int offset ) { int8_t value; realtime_bytes_bounds(bytes,offset,sizeof(value)); memcpy(&value,bytes->data + offset,sizeof(value)); return value; }
+DEFINE_PRIM(_I32,getI8,_ABSTRACT(realtime_bytes) _I32);
 HL_PRIM int HL_NAME(getU8)( realtime_bytes *bytes, int offset ) { uint8_t value; realtime_bytes_bounds(bytes,offset,sizeof(value)); memcpy(&value,bytes->data + offset,sizeof(value)); return value; }
+DEFINE_PRIM(_I32,getU8,_ABSTRACT(realtime_bytes) _I32);
 HL_PRIM int HL_NAME(getI16)( realtime_bytes *bytes, int offset ) { int16_t value; realtime_bytes_bounds(bytes,offset,sizeof(value)); memcpy(&value,bytes->data + offset,sizeof(value)); return value; }
+DEFINE_PRIM(_I32,getI16,_ABSTRACT(realtime_bytes) _I32);
 HL_PRIM int HL_NAME(getU16)( realtime_bytes *bytes, int offset ) { uint16_t value; realtime_bytes_bounds(bytes,offset,sizeof(value)); memcpy(&value,bytes->data + offset,sizeof(value)); return value; }
+DEFINE_PRIM(_I32,getU16,_ABSTRACT(realtime_bytes) _I32);
 HL_PRIM int HL_NAME(getI32)( realtime_bytes *bytes, int offset ) { int32_t value; realtime_bytes_bounds(bytes,offset,sizeof(value)); memcpy(&value,bytes->data + offset,sizeof(value)); return value; }
+DEFINE_PRIM(_I32,getI32,_ABSTRACT(realtime_bytes) _I32);
 HL_PRIM int64_t HL_NAME(getI64)( realtime_bytes *bytes, int offset ) { int64_t value; realtime_bytes_bounds(bytes,offset,sizeof(value)); memcpy(&value,bytes->data + offset,sizeof(value)); return value; }
+DEFINE_PRIM(_I64,getI64,_ABSTRACT(realtime_bytes) _I32);
 HL_PRIM double HL_NAME(getF32)( realtime_bytes *bytes, int offset ) { float value; realtime_bytes_bounds(bytes,offset,sizeof(value)); memcpy(&value,bytes->data + offset,sizeof(value)); return value; }
+DEFINE_PRIM(_F64,getF32,_ABSTRACT(realtime_bytes) _I32);
 HL_PRIM double HL_NAME(getF64)( realtime_bytes *bytes, int offset ) { double value; realtime_bytes_bounds(bytes,offset,sizeof(value)); memcpy(&value,bytes->data + offset,sizeof(value)); return value; }
+DEFINE_PRIM(_F64,getF64,_ABSTRACT(realtime_bytes) _I32);
 
 #define HAXEON_STRUCT_SET_INT(NAME,TYPE) HL_PRIM void HL_NAME(NAME)( realtime_bytes *bytes, int offset, int value ) { TYPE converted = (TYPE)value; realtime_bytes_bounds(bytes,offset,sizeof(converted)); memcpy(bytes->data + offset,&converted,sizeof(converted)); }
 HAXEON_STRUCT_SET_INT(setI8,int8_t)
@@ -217,8 +239,11 @@ HAXEON_STRUCT_SET_INT(setI16,int16_t)
 HAXEON_STRUCT_SET_INT(setU16,uint16_t)
 HAXEON_STRUCT_SET_INT(setI32,int32_t)
 HL_PRIM void HL_NAME(setI64)( realtime_bytes *bytes, int offset, int64_t value ) { realtime_bytes_bounds(bytes,offset,sizeof(value)); memcpy(bytes->data + offset,&value,sizeof(value)); }
+DEFINE_PRIM(_VOID,setI64,_ABSTRACT(realtime_bytes) _I32 _I64);
 HL_PRIM void HL_NAME(setF32)( realtime_bytes *bytes, int offset, double value ) { float converted = (float)value; realtime_bytes_bounds(bytes,offset,sizeof(converted)); memcpy(bytes->data + offset,&converted,sizeof(converted)); }
+DEFINE_PRIM(_VOID,setF32,_ABSTRACT(realtime_bytes) _I32 _F64);
 HL_PRIM void HL_NAME(setF64)( realtime_bytes *bytes, int offset, double value ) { realtime_bytes_bounds(bytes,offset,sizeof(value)); memcpy(bytes->data + offset,&value,sizeof(value)); }
+DEFINE_PRIM(_VOID,setF64,_ABSTRACT(realtime_bytes) _I32 _F64);
 
 HL_PRIM int HL_NAME(__bytes_get_i32)( realtime_bytes *bytes, int position ) {
 	if( !realtime_bytes_in_range(bytes, position, 4) ) return 0;
@@ -227,39 +252,46 @@ HL_PRIM int HL_NAME(__bytes_get_i32)( realtime_bytes *bytes, int position ) {
 		| ((unsigned int)bytes->data[position + 2] << 16)
 		| ((unsigned int)bytes->data[position + 3] << 24));
 }
+DEFINE_PRIM(_I32,__bytes_get_i32,_ABSTRACT(realtime_bytes) _I32);
 HL_PRIM double HL_NAME(__bytes_get_float)( realtime_bytes *bytes, int position ) {
 	float value;
 	if( !realtime_bytes_in_range(bytes, position, sizeof(value)) ) return 0;
 	memcpy(&value, bytes->data + position, sizeof(value));
 	return value;
 }
+DEFINE_PRIM(_F64,__bytes_get_float,_ABSTRACT(realtime_bytes) _I32);
 HL_PRIM double HL_NAME(__bytes_get_double)( realtime_bytes *bytes, int position ) {
 	double value;
 	if( !realtime_bytes_in_range(bytes, position, sizeof(value)) ) return 0;
 	memcpy(&value, bytes->data + position, sizeof(value));
 	return value;
 }
+DEFINE_PRIM(_F64,__bytes_get_double,_ABSTRACT(realtime_bytes) _I32);
 HL_PRIM bool HL_NAME(__bytes_try_set)( realtime_bytes *bytes, int position, int value ) {
 	if( !realtime_bytes_in_range(bytes, position, 1) ) return false;
 	bytes->data[position] = (vbyte)value;
 	return true;
 }
+DEFINE_PRIM(_BOOL,__bytes_try_set,_ABSTRACT(realtime_bytes) _I32 _I32);
 HL_PRIM bool HL_NAME(__bytes_try_set_i32)( realtime_bytes *bytes, int position, int value ) {
 	if( !realtime_bytes_in_range(bytes, position, 4) ) return false;
 	for( int i = 0; i < 4; i++ ) bytes->data[position + i] = (vbyte)(value >> (i * 8));
 	return true;
 }
+DEFINE_PRIM(_BOOL,__bytes_try_set_i32,_ABSTRACT(realtime_bytes) _I32 _I32);
 HL_PRIM bool HL_NAME(__bytes_try_set_float)( realtime_bytes *bytes, int position, double value ) {
 	float converted = (float)value;
 	if( !realtime_bytes_in_range(bytes, position, sizeof(converted)) ) return false;
 	memcpy(bytes->data + position, &converted, sizeof(converted));
 	return true;
 }
+DEFINE_PRIM(_BOOL,__bytes_try_set_float,_ABSTRACT(realtime_bytes) _I32 _F64);
 HL_PRIM bool HL_NAME(__bytes_try_set_double)( realtime_bytes *bytes, int position, double value ) {
 	if( !realtime_bytes_in_range(bytes, position, sizeof(value)) ) return false;
 	memcpy(bytes->data + position, &value, sizeof(value));
 	return true;
 }
+DEFINE_PRIM(_BOOL,__bytes_try_set_double,_ABSTRACT(realtime_bytes) _I32 _F64);
 /* The unchecked forms of the __bytes_try_* writers, which bytecode compiled before them still imports. */
 HL_PRIM void HL_NAME(__bytes_blit)( realtime_bytes *destination, int position,
     realtime_bytes *source, int source_position, int length ) {
@@ -268,15 +300,18 @@ HL_PRIM void HL_NAME(__bytes_blit)( realtime_bytes *destination, int position,
 	if( length > 0 ) memmove(destination->data + position,
 		source->data + source_position, (size_t)length);
 }
+DEFINE_PRIM(_VOID,__bytes_blit,_ABSTRACT(realtime_bytes) _I32 _ABSTRACT(realtime_bytes) _I32 _I32);
 
 HL_PRIM void HL_NAME(__bytes_set)( realtime_bytes *bytes, int position, int value ) {
 	realtime_bytes_bounds(bytes, position, 1);
 	bytes->data[position] = (vbyte)value;
 }
+DEFINE_PRIM(_VOID,__bytes_set,_ABSTRACT(realtime_bytes) _I32 _I32);
 HL_PRIM void HL_NAME(__bytes_set_i32)( realtime_bytes *bytes, int position, int value ) {
 	realtime_bytes_bounds(bytes, position, 4);
 	for( int i = 0; i < 4; i++ ) bytes->data[position + i] = (vbyte)(value >> (i * 8));
 }
+DEFINE_PRIM(_VOID,__bytes_set_i32,_ABSTRACT(realtime_bytes) _I32 _I32);
 
 static bool realtime_bytes_owned_utf8_overlaps( int field_offset, int offset, int length ) {
 	return field_offset < offset + length && field_offset + (int)sizeof(void *) > offset;
@@ -327,6 +362,7 @@ HL_PRIM realtime_bytes *HL_NAME(__bytes_sub)( realtime_bytes *bytes, int positio
 	if( length > 0 ) memcpy(result->data, bytes->data + position, (size_t)length);
 	return result;
 }
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),__bytes_sub,_ABSTRACT(realtime_bytes) _I32 _I32);
 
 HL_PRIM realtime_bytes *HL_NAME(structSlice)( realtime_bytes *bytes, int offset, int length ) {
 	realtime_bytes_bounds(bytes,offset,length);
@@ -344,6 +380,7 @@ HL_PRIM realtime_bytes *HL_NAME(structSlice)( realtime_bytes *bytes, int offset,
 	}
 	return result;
 }
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),structSlice,_ABSTRACT(realtime_bytes) _I32 _I32);
 
 HL_PRIM void HL_NAME(structCopy)( realtime_bytes *bytes, int offset, realtime_bytes *value, int length ) {
 	realtime_bytes_bounds(bytes,offset,length);
@@ -366,6 +403,7 @@ HL_PRIM void HL_NAME(structCopy)( realtime_bytes *bytes, int offset, realtime_by
 		entry->value = NULL;
 	}
 }
+DEFINE_PRIM(_VOID,structCopy,_ABSTRACT(realtime_bytes) _I32 _ABSTRACT(realtime_bytes) _I32);
 
 HL_PRIM realtime_bytes *HL_NAME(structCopyPointer)( realtime_bytes *bytes, int pointer_offset, int length_offset, int length_bytes ) {
 	realtime_bytes_bounds(bytes,pointer_offset,sizeof(void *));
@@ -388,19 +426,23 @@ HL_PRIM realtime_bytes *HL_NAME(structCopyPointer)( realtime_bytes *bytes, int p
 	if( length != 0 ) memcpy(result->data,pointer,(size_t)length);
 	return result;
 }
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),structCopyPointer,_ABSTRACT(realtime_bytes) _I32 _I32 _I32);
 HL_PRIM int HL_NAME(__bytes_compare)( realtime_bytes *left, realtime_bytes *right ) {
 	int common = left->length < right->length ? left->length : right->length;
 	int compared = common == 0 ? 0 : memcmp(left->data, right->data, (size_t)common);
 	return compared != 0 ? compared : left->length - right->length;
 }
+DEFINE_PRIM(_I32,__bytes_compare,_ABSTRACT(realtime_bytes) _ABSTRACT(realtime_bytes));
 HL_PRIM vstring *HL_NAME(__bytes_to_string)( realtime_bytes *bytes ) {
 	return realtime_string_from_utf8_bytes(bytes->data, bytes->length);
 }
+DEFINE_PRIM(_STRING,__bytes_to_string,_ABSTRACT(realtime_bytes));
 
 HL_PRIM vstring *HL_NAME(__bytes_get_string)( realtime_bytes *bytes, int position, int length ) {
 	realtime_bytes_bounds(bytes, position, length);
 	return realtime_string_from_utf8_bytes(bytes->data + position, length);
 }
+DEFINE_PRIM(_STRING,__bytes_get_string,_ABSTRACT(realtime_bytes) _I32 _I32);
 
 HL_PRIM varray *HL_NAME(__sys_args)( void ) {
 	varray *result = hl_alloc_array(hl_string_type, hl_setup.sys_nargs);
@@ -414,4 +456,10 @@ HL_PRIM varray *HL_NAME(__sys_args)( void ) {
 	}
 	return result;
 }
+DEFINE_PRIM(_ARR,__sys_args,_NO_ARG);
 
+DEFINE_PRIM(_VOID,setI8,_ABSTRACT(realtime_bytes) _I32 _I32);
+DEFINE_PRIM(_VOID,setU8,_ABSTRACT(realtime_bytes) _I32 _I32);
+DEFINE_PRIM(_VOID,setI16,_ABSTRACT(realtime_bytes) _I32 _I32);
+DEFINE_PRIM(_VOID,setU16,_ABSTRACT(realtime_bytes) _I32 _I32);
+DEFINE_PRIM(_VOID,setI32,_ABSTRACT(realtime_bytes) _I32 _I32);

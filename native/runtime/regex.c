@@ -1,3 +1,5 @@
+#include "runtime.h"
+
 typedef struct _ereg realtime_ereg;
 
 extern realtime_ereg *hl_regexp_new_options(vbyte *pattern, vbyte *options);

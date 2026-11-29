@@ -11,7 +11,7 @@ import sys.io.File;
  *
  * A checkout that moves to newer sources keeps the VM it built earlier, and a program that calls a native the old VM
  * lacks fails only when it starts, with a bare "Failed to load function" from the VM. This compares the natives the sources define
- * (`DEFINE_PRIM(<type>, <name>, ...)` in native/runtime.c and native/runtime/*.c) with the `hlp_<name>` symbols the VM exports. It reads
+ * (`DEFINE_PRIM(<type>, <name>, ...)` in native/runtime/*.c) with the `hlp_<name>` symbols the VM exports. It reads
  * contents, not file times, so a checkout that scrambles times cannot fool it. It finds missing functions, not changed ones: a library
  * built from older sources that differs only in what a function does passes.
  */
@@ -30,7 +30,7 @@ class RuntimeLibrary {
 		var source = build.HaxeonSdk.source(home);
 		if (source == null)
 			return [];
-		var files = [Path.join([source, "native", "runtime.c"])];
+		var files:Array<String> = [];
 		var directory = Path.join([source, "native", "runtime"]);
 		if (FileSystem.exists(directory) && FileSystem.isDirectory(directory)) {
 			var names = FileSystem.readDirectory(directory);

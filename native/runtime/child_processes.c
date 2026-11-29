@@ -1,3 +1,5 @@
+#include "runtime.h"
+
 /* Child processes for std.process: started with each standard stream piped, inherited or discarded, read and written
    without blocking, and waited for (output, room for input, or the exit) with a timeout. A failure the program can meet
    (no such program, a missing directory, a child that stopped reading) is recorded on the thread for std.process to
@@ -894,6 +896,7 @@ HL_PRIM realtime_child_process *HL_NAME(__child_spawn)(vstring *command, varray 
 	return p;
 #endif
 }
+DEFINE_PRIM(_ABSTRACT(realtime_child_process),__child_spawn,_STRING _ARR _STRING _ARR _ARR _I32 _I32);
 
 /* Reads what is there without waiting: how many bytes, -1 at the end, -2 when none are ready, -3 after a failure. */
 static int realtime_child_read(realtime_child_process *p, realtime_bytes *bytes, int offset, int length, int stream) {
@@ -929,10 +932,12 @@ static int realtime_child_read(realtime_child_process *p, realtime_bytes *bytes,
 HL_PRIM int HL_NAME(__child_read_stdout)(realtime_child_process *p, realtime_bytes *bytes, int offset, int length) {
 	return realtime_child_read(p, bytes, offset, length, 0);
 }
+DEFINE_PRIM(_I32,__child_read_stdout,_ABSTRACT(realtime_child_process) _ABSTRACT(realtime_bytes) _I32 _I32);
 
 HL_PRIM int HL_NAME(__child_read_stderr)(realtime_child_process *p, realtime_bytes *bytes, int offset, int length) {
 	return realtime_child_read(p, bytes, offset, length, 1);
 }
+DEFINE_PRIM(_I32,__child_read_stderr,_ABSTRACT(realtime_child_process) _ABSTRACT(realtime_bytes) _I32 _I32);
 
 /* Writes what the pipe takes without waiting: how many bytes (0 when it is full), or -1 after a failure. */
 HL_PRIM int HL_NAME(__child_write)(realtime_child_process *p, realtime_bytes *bytes, int offset, int length) {
@@ -983,6 +988,7 @@ HL_PRIM int HL_NAME(__child_write)(realtime_child_process *p, realtime_bytes *by
 	return -1;
 #endif
 }
+DEFINE_PRIM(_I32,__child_write,_ABSTRACT(realtime_child_process) _ABSTRACT(realtime_bytes) _I32 _I32);
 
 /* Closes the child's input, so it reads its end; closing it again does nothing. */
 HL_PRIM void HL_NAME(__child_close_stdin)(realtime_child_process *p) {
@@ -998,6 +1004,7 @@ HL_PRIM void HL_NAME(__child_close_stdin)(realtime_child_process *p) {
 	realtime_child_fd_close(&p->stdin_fd);
 #endif
 }
+DEFINE_PRIM(_VOID,__child_close_stdin,_ABSTRACT(realtime_child_process));
 
 /* What of `wanted` is known ready without waiting (on POSIX only the exit; the descriptors are polled), or -1 after a
    failure. */
@@ -1154,6 +1161,7 @@ HL_PRIM int HL_NAME(__child_wait)(realtime_child_process *p, int wanted, int mil
 	}
 #endif
 }
+DEFINE_PRIM(_I32,__child_wait,_ABSTRACT(realtime_child_process) _I32 _I32);
 
 /* Writes how the child exited to `out` (Int32 kind at 0: 0 a code, 1 a signal; Int32 value at 4), or answers false
    while it runs or after recording a failure to ask. */
@@ -1171,11 +1179,13 @@ HL_PRIM bool HL_NAME(__child_exit_status)(realtime_child_process *p, realtime_by
 	memcpy(out->data + 4, &value, 4);
 	return true;
 }
+DEFINE_PRIM(_BOOL,__child_exit_status,_ABSTRACT(realtime_child_process) _ABSTRACT(realtime_bytes));
 
 HL_PRIM int HL_NAME(__child_pid)(realtime_child_process *p) {
 	realtime_child_check(p);
 	return (int)p->pid;
 }
+DEFINE_PRIM(_I32,__child_pid,_ABSTRACT(realtime_child_process));
 
 /* Asks the child to stop (SIGTERM to it, or its group), or with `force` ends it at once (SIGKILL); Windows ends the
    child and what it started either way. A child that has exited is left as it is. */
@@ -1193,19 +1203,23 @@ HL_PRIM void HL_NAME(__child_signal)(realtime_child_process *p, bool force) {
 		hl_error("Could not signal process: %s", hl_to_utf16(strerror(errno)));
 #endif
 }
+DEFINE_PRIM(_VOID,__child_signal,_ABSTRACT(realtime_child_process) _BOOL);
 
 /* Releases the child: ends and reaps it when it still runs (unless it was started detached), and closes its pipes. */
 HL_PRIM void HL_NAME(__child_close)(realtime_child_process *p) {
 	if (p != NULL) realtime_child_cleanup(p);
 }
+DEFINE_PRIM(_VOID,__child_close,_ABSTRACT(realtime_child_process));
 
 HL_PRIM int HL_NAME(__child_error)(void) {
 	return realtime_child_kind;
 }
+DEFINE_PRIM(_I32,__child_error,_NO_ARG);
 
 HL_PRIM int HL_NAME(__child_error_code)(void) {
 	return realtime_child_code;
 }
+DEFINE_PRIM(_I32,__child_error_code,_NO_ARG);
 
 /* The system's description of the last failure's code. */
 HL_PRIM vstring *HL_NAME(__child_error_message)(void) {
@@ -1225,3 +1239,4 @@ HL_PRIM vstring *HL_NAME(__child_error_message)(void) {
 	return realtime_string_from_utf8(strerror(realtime_child_code));
 #endif
 }
+DEFINE_PRIM(_STRING,__child_error_message,_NO_ARG);

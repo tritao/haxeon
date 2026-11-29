@@ -358,7 +358,8 @@ builds and runs a small external tool this way and is part of the wave gate.
 
 Haxeon uses CMake for its cross-platform native build and Ninja as the default
 backend. The VM is one file, `hl`: HashLink from the pinned `vendor/hashlink`
-submodule with libhl and the Haxeon runtime (`native/runtime.c`) compiled in. It
+submodule with libhl and the Haxeon runtime (`native/runtime`, one translation unit per file over
+`runtime/runtime.h`, listed by `native/runtime.cmake`) compiled in. It
 needs no library path, and it exports the VM's API to the libraries it loads, so
 those link nothing of HashLink's. It is placed in the `bin` of the checkout's
 SDK, `out/sdk/bin` ([SDK_LAYOUT.md](design/SDK_LAYOUT.md); another preset's

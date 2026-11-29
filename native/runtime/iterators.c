@@ -1,3 +1,7 @@
+#include "runtime.h"
+#include "value_arrays.h"
+#include "arrays.h"
+
 typedef struct realtime_iterator {
 	varray *values;
 	int position;
@@ -16,31 +20,37 @@ HL_PRIM realtime_iterator *HL_NAME(__iterator_new)(vdynamic *value) {
 	iterator->position = 0;
 	return iterator;
 }
+DEFINE_PRIM(_ABSTRACT(realtime_iterator),__iterator_new,_DYN);
 
 HL_PRIM bool HL_NAME(__iterator_has_next)(realtime_iterator *iterator) {
 	return iterator != NULL && iterator->values != NULL && iterator->position < iterator->values->size;
 }
+DEFINE_PRIM(_BOOL,__iterator_has_next,_ABSTRACT(realtime_iterator));
 
 HL_PRIM realtime_iterator *HL_NAME(__value_iterator_new)(varray *array) {
 	if (!HL_NAME(__value_array_is)(array)) hl_error("Expected an inline value array");
 	return HL_NAME(__iterator_new)((vdynamic *)array);
 }
+DEFINE_PRIM(_ABSTRACT(realtime_iterator),__value_iterator_new,_ARR);
 
 HL_PRIM varray *HL_NAME(__value_iterator_array)(realtime_iterator *iterator) {
 	if (iterator == NULL || iterator->values == NULL) hl_error("Invalid iterator");
 	return iterator->values;
 }
+DEFINE_PRIM(_ARR,__value_iterator_array,_ABSTRACT(realtime_iterator));
 
 HL_PRIM int HL_NAME(__value_iterator_advance)(realtime_iterator *iterator) {
 	if (!HL_NAME(__iterator_has_next)(iterator)) hl_error("Iterator has no next value");
 	return iterator->position++;
 }
+DEFINE_PRIM(_I32,__value_iterator_advance,_ABSTRACT(realtime_iterator));
 
 HL_PRIM vdynamic *HL_NAME(__iterator_next)(realtime_iterator *iterator) {
 	if (!HL_NAME(__iterator_has_next)(iterator))
 		hl_error("Iterator has no next value");
 	return realtime_any_read(iterator->values, iterator->position++);
 }
+DEFINE_PRIM(_DYN,__iterator_next,_ABSTRACT(realtime_iterator));
 
 // Typed variants for the Float and Int element reads the compiler selects: reading the element in place avoids
 // boxing it into a Dynamic and casting it back on every step. Arrays of another scalar width are converted with
@@ -58,6 +68,7 @@ HL_PRIM double HL_NAME(__iterator_next_f64)(realtime_iterator *iterator) {
 	void *source = hl_aptr(iterator->values, vbyte) + (size_t)iterator->position++ * (size_t)hl_type_size(type);
 	return hl_dyn_castd(source, type);
 }
+DEFINE_PRIM(_F64,__iterator_next_f64,_ABSTRACT(realtime_iterator));
 
 HL_PRIM int HL_NAME(__iterator_next_i32)(realtime_iterator *iterator) {
 	if (!HL_NAME(__iterator_has_next)(iterator))
@@ -72,3 +83,4 @@ HL_PRIM int HL_NAME(__iterator_next_i32)(realtime_iterator *iterator) {
 	void *source = hl_aptr(iterator->values, vbyte) + (size_t)iterator->position++ * (size_t)hl_type_size(type);
 	return hl_dyn_casti(source, type, &hlt_i32);
 }
+DEFINE_PRIM(_I32,__iterator_next_i32,_ABSTRACT(realtime_iterator));

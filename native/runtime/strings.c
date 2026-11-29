@@ -1,3 +1,5 @@
+#include "runtime.h"
+
 HL_PRIM vstring *HL_NAME(__string_concat)( vstring *left, vstring *right ) {
 	int left_length = realtime_text_length(left);
 	int right_length = realtime_text_length(right);
@@ -9,6 +11,7 @@ HL_PRIM vstring *HL_NAME(__string_concat)( vstring *left, vstring *right ) {
 		memcpy(output + left_length, realtime_text_data(right), right_length * sizeof(uchar));
 	return result;
 }
+DEFINE_PRIM(_STRING,__string_concat,_STRING _STRING);
 
 /* Concatenates `count` strings with a single allocation. NULL operands are written as "null", like __string_concat. */
 static vstring *realtime_string_concat_many( vstring **parts, int count ) {
@@ -57,6 +60,7 @@ HL_PRIM realtime_string_buffer *HL_NAME(__string_buffer_new)( void ) {
 	memset(buffer, 0, sizeof(realtime_string_buffer));
 	return buffer;
 }
+DEFINE_PRIM(_ABSTRACT(realtime_string_buffer),__string_buffer_new,_NO_ARG);
 
 HL_PRIM void HL_NAME(__string_buffer_add)( realtime_string_buffer *buffer, vstring *value ) {
 	int length = realtime_string_length(value);
@@ -71,10 +75,12 @@ HL_PRIM void HL_NAME(__string_buffer_add)( realtime_string_buffer *buffer, vstri
 		memcpy(buffer->data + buffer->length, value->bytes, (size_t)length * sizeof(uchar));
 	buffer->length += length;
 }
+DEFINE_PRIM(_VOID,__string_buffer_add,_ABSTRACT(realtime_string_buffer) _STRING);
 
 HL_PRIM int HL_NAME(__string_buffer_length)( realtime_string_buffer *buffer ) {
 	return buffer->length;
 }
+DEFINE_PRIM(_I32,__string_buffer_length,_ABSTRACT(realtime_string_buffer));
 
 HL_PRIM vstring *HL_NAME(__string_buffer_to_string)( realtime_string_buffer *buffer ) {
 	uchar *output;
@@ -83,36 +89,43 @@ HL_PRIM vstring *HL_NAME(__string_buffer_to_string)( realtime_string_buffer *buf
 		memcpy(output, buffer->data, (size_t)buffer->length * sizeof(uchar));
 	return result;
 }
+DEFINE_PRIM(_STRING,__string_buffer_to_string,_ABSTRACT(realtime_string_buffer));
 
 HL_PRIM vstring *HL_NAME(__string_concat3)( vstring *s0, vstring *s1, vstring *s2 ) {
 	vstring *parts[3] = { s0, s1, s2 };
 	return realtime_string_concat_many(parts,3);
 }
+DEFINE_PRIM(_STRING,__string_concat3,_STRING _STRING _STRING);
 
 HL_PRIM vstring *HL_NAME(__string_concat4)( vstring *s0, vstring *s1, vstring *s2, vstring *s3 ) {
 	vstring *parts[4] = { s0, s1, s2, s3 };
 	return realtime_string_concat_many(parts,4);
 }
+DEFINE_PRIM(_STRING,__string_concat4,_STRING _STRING _STRING _STRING);
 
 HL_PRIM vstring *HL_NAME(__string_concat5)( vstring *s0, vstring *s1, vstring *s2, vstring *s3, vstring *s4 ) {
 	vstring *parts[5] = { s0, s1, s2, s3, s4 };
 	return realtime_string_concat_many(parts,5);
 }
+DEFINE_PRIM(_STRING,__string_concat5,_STRING _STRING _STRING _STRING _STRING);
 
 HL_PRIM vstring *HL_NAME(__string_concat6)( vstring *s0, vstring *s1, vstring *s2, vstring *s3, vstring *s4, vstring *s5 ) {
 	vstring *parts[6] = { s0, s1, s2, s3, s4, s5 };
 	return realtime_string_concat_many(parts,6);
 }
+DEFINE_PRIM(_STRING,__string_concat6,_STRING _STRING _STRING _STRING _STRING _STRING);
 
 HL_PRIM vstring *HL_NAME(__string_concat7)( vstring *s0, vstring *s1, vstring *s2, vstring *s3, vstring *s4, vstring *s5, vstring *s6 ) {
 	vstring *parts[7] = { s0, s1, s2, s3, s4, s5, s6 };
 	return realtime_string_concat_many(parts,7);
 }
+DEFINE_PRIM(_STRING,__string_concat7,_STRING _STRING _STRING _STRING _STRING _STRING _STRING);
 
 HL_PRIM vstring *HL_NAME(__string_concat8)( vstring *s0, vstring *s1, vstring *s2, vstring *s3, vstring *s4, vstring *s5, vstring *s6, vstring *s7 ) {
 	vstring *parts[8] = { s0, s1, s2, s3, s4, s5, s6, s7 };
 	return realtime_string_concat_many(parts,8);
 }
+DEFINE_PRIM(_STRING,__string_concat8,_STRING _STRING _STRING _STRING _STRING _STRING _STRING _STRING);
 
 extern int hl_format_double( uchar *output, double value );
 
@@ -122,6 +135,7 @@ HL_PRIM vstring *HL_NAME(__string_from_f64)( double value ) {
 	int length = hl_format_double(buffer,value);
 	return realtime_string_copy(buffer,length);
 }
+DEFINE_PRIM(_STRING,__string_from_f64,_F64);
 
 /* Formats an Int without boxing it or going through a temporary UTF-8 buffer. */
 HL_PRIM vstring *HL_NAME(__string_from_int)( int value ) {
@@ -135,10 +149,12 @@ HL_PRIM vstring *HL_NAME(__string_from_int)( int value ) {
 	if( value < 0 ) buffer[--position] = (uchar)'-';
 	return realtime_string_copy(buffer + position,12 - position);
 }
+DEFINE_PRIM(_STRING,__string_from_int,_I32);
 
 HL_PRIM int HL_NAME(__string_length)( vstring *value ) {
 	return realtime_string_length(value);
 }
+DEFINE_PRIM(_I32,__string_length,_STRING);
 
 HL_PRIM bool HL_NAME(__string_equal)( vstring *left, vstring *right ) {
 	// The same text, held by one String or by two that share their code units (map keys), is equal without being read.
@@ -148,6 +164,7 @@ HL_PRIM bool HL_NAME(__string_equal)( vstring *left, vstring *right ) {
 	return left->length == right->length
 		&& (left->length == 0 || memcmp(left->bytes, right->bytes, left->length * sizeof(uchar)) == 0);
 }
+DEFINE_PRIM(_BOOL,__string_equal,_STRING _STRING);
 
 static int realtime_string_find( vstring *value, vstring *needle, int start ) {
 	int value_length = realtime_string_length(value);
@@ -164,10 +181,12 @@ static int realtime_string_find( vstring *value, vstring *needle, int start ) {
 HL_PRIM int HL_NAME(__string_index_of)( vstring *value, vstring *needle ) {
 	return realtime_string_find(value, needle, 0);
 }
+DEFINE_PRIM(_I32,__string_index_of,_STRING _STRING);
 
 HL_PRIM int HL_NAME(__string_index_of_from)( vstring *value, vstring *needle, int start ) {
 	return realtime_string_find(value, needle, start);
 }
+DEFINE_PRIM(_I32,__string_index_of_from,_STRING _STRING _I32);
 
 static vstring *realtime_string_slice( const uchar *value, int start, int end ) {
 	return realtime_string_copy(value + start, end > start ? end - start : 0);
@@ -209,6 +228,7 @@ HL_PRIM varray *HL_NAME(__string_split)( vstring *value, vstring *separator ) {
 	hl_gc_store_ref(&parts[part],realtime_string_slice(text,start,text_length),hl_string_type);
 	return result;
 }
+DEFINE_PRIM(_ARR,__string_split,_STRING _STRING);
 
 HL_PRIM vstring *HL_NAME(__string_ltrim)( vstring *value ) {
 	const uchar *text = realtime_string_data(value);
@@ -216,6 +236,7 @@ HL_PRIM vstring *HL_NAME(__string_ltrim)( vstring *value ) {
 	while( start < length && text[start] <= 32 ) start++;
 	return realtime_string_slice(text,start,length);
 }
+DEFINE_PRIM(_STRING,__string_ltrim,_STRING);
 
 HL_PRIM vstring *HL_NAME(__string_trim)( vstring *value ) {
 	const uchar *text = realtime_string_data(value);
@@ -224,6 +245,7 @@ HL_PRIM vstring *HL_NAME(__string_trim)( vstring *value ) {
 	while( end > start && text[end - 1] <= 32 ) end--;
 	return realtime_string_slice(text,start,end);
 }
+DEFINE_PRIM(_STRING,__string_trim,_STRING);
 
 HL_PRIM vstring *HL_NAME(__string_to_lower_case)( vstring *value ) {
 	const uchar *text = realtime_string_data(value);
@@ -236,6 +258,7 @@ HL_PRIM vstring *HL_NAME(__string_to_lower_case)( vstring *value ) {
 	}
 	return result;
 }
+DEFINE_PRIM(_STRING,__string_to_lower_case,_STRING);
 
 HL_PRIM vstring *HL_NAME(__string_to_upper_case)( vstring *value ) {
 	const uchar *text = realtime_string_data(value);
@@ -248,12 +271,14 @@ HL_PRIM vstring *HL_NAME(__string_to_upper_case)( vstring *value ) {
 	}
 	return result;
 }
+DEFINE_PRIM(_STRING,__string_to_upper_case,_STRING);
 
 HL_PRIM bool HL_NAME(__string_is_space)( vstring *value, int position ) {
 	if( position < 0 || position >= realtime_string_length(value) ) return false;
 	uchar code = value->bytes[position];
 	return (code > 8 && code < 14) || code == 32;
 }
+DEFINE_PRIM(_BOOL,__string_is_space,_STRING _I32);
 
 HL_PRIM int HL_NAME(__string_last_index_of)( vstring *value, vstring *needle ) {
 	if( value == NULL || needle == NULL ) return -1;
@@ -263,6 +288,7 @@ HL_PRIM int HL_NAME(__string_last_index_of)( vstring *value, vstring *needle ) {
 		if( memcmp(value->bytes + index,needle->bytes,search_length * sizeof(uchar)) == 0 ) return index;
 	return -1;
 }
+DEFINE_PRIM(_I32,__string_last_index_of,_STRING _STRING);
 
 HL_PRIM int HL_NAME(__string_last_index_of_from)( vstring *value, vstring *needle, int start ) {
 	if( value == NULL || needle == NULL || start < 0 ) return -1;
@@ -275,6 +301,7 @@ HL_PRIM int HL_NAME(__string_last_index_of_from)( vstring *value, vstring *needl
 		if( memcmp(value->bytes + index,needle->bytes,search_length * sizeof(uchar)) == 0 ) return index;
 	return -1;
 }
+DEFINE_PRIM(_I32,__string_last_index_of_from,_STRING _STRING _I32);
 
 /* Sort key of a UTF-16 code unit such that comparing keys orders strings by code point, as the Wasm backends do
  * over UTF-8: surrogates (code points above U+FFFF) must sort above the units U+E000..U+FFFF. */
@@ -293,11 +320,13 @@ HL_PRIM int HL_NAME(__string_compare_full)( vstring *left, vstring *right ) {
 	}
 	return left_length - right_length;
 }
+DEFINE_PRIM(_I32,__string_compare_full,_STRING _STRING);
 
 HL_PRIM int HL_NAME(__string_char_code_at)( vstring *value, int index ) {
 	if( index < 0 || index >= realtime_string_length(value) ) return -1;
 	return value->bytes[index];
 }
+DEFINE_PRIM(_I32,__string_char_code_at,_STRING _I32);
 
 /* One-character strings for the code units below 256 are created once and shared. Strings are never modified in
    place, so sharing is invisible, and `s.charAt(i)` in a loop stops allocating a String and its buffer per call. */
@@ -320,6 +349,7 @@ HL_PRIM vstring *HL_NAME(__string_char_at)( vstring *value, int index ) {
 	bool present = index >= 0 && index < realtime_string_length(value);
 	return present ? realtime_single_char_string(value->bytes[index]) : realtime_string_copy(NULL,0);
 }
+DEFINE_PRIM(_STRING,__string_char_at,_STRING _I32);
 
 /* As Haxe's String.fromCharCode on HashLink: a code point above U+FFFF is a surrogate pair, and a surrogate or a code past
  * U+10FFFF is an error (a negative code is made a pair the same way, as Haxe does). */
@@ -337,6 +367,7 @@ HL_PRIM vstring *HL_NAME(__string_from_char_code)( int code ) {
 	uchar pair[2] = { (uchar)((offset >> 10) + 0xD800), (uchar)((offset & 1023) + 0xDC00) };
 	return realtime_string_copy(pair,2);
 }
+DEFINE_PRIM(_STRING,__string_from_char_code,_I32);
 
 HL_PRIM vstring *HL_NAME(__string_from_bytes)( vbyte *value, int length ) {
 	if( length < 0 ) hl_error("Negative string length");
@@ -345,10 +376,12 @@ HL_PRIM vstring *HL_NAME(__string_from_bytes)( vbyte *value, int length ) {
 		if( ((const uchar *)value)[index] == 0 ) hl_error("HashLink String cannot contain NUL; use Bytes for binary data");
 	return realtime_string_copy((const uchar *)value,length);
 }
+DEFINE_PRIM(_STRING,__string_from_bytes,_BYTES _I32);
 
 HL_PRIM vbyte *HL_NAME(__string_bytes)( vstring *value ) {
 	return (vbyte *)realtime_string_data(value);
 }
+DEFINE_PRIM(_BYTES,__string_bytes,_STRING);
 
 HL_PRIM double HL_NAME(__std_parse_float)( vstring *value ) {
 	if( value == NULL ) return NAN;
@@ -357,11 +390,14 @@ HL_PRIM double HL_NAME(__std_parse_float)( vstring *value ) {
 	double result = strtod(text, &end);
 	return end == text ? NAN : result;
 }
+DEFINE_PRIM(_F64,__std_parse_float,_STRING);
 
 HL_PRIM int HL_NAME(__std_int_f64)( double value ) { return float_to_int(value); }
+DEFINE_PRIM(_I32,__std_int_f64,_F64);
 HL_PRIM int HL_NAME(__std_int_dynamic)( vdynamic *value ) {
 	return value == NULL ? 0 : hl_dyn_casti(&value, &hlt_dyn, &hlt_i32);
 }
+DEFINE_PRIM(_I32,__std_int_dynamic,_DYN);
 // Std.random as Haxe's HashLink standard library does it: the VM's generator, seeded from the time and the process id
 // (hl_rnd_init_system) when first used. The C library's rand() was never seeded, so every run drew the same numbers.
 typedef struct _rnd rnd;
@@ -376,11 +412,13 @@ HL_PRIM int HL_NAME(__std_random)( int limit ) {
 	}
 	return (int)((hl_rnd_int(std_random_state) & 0x3FFFFFFF) % (unsigned int)limit);
 }
+DEFINE_PRIM(_I32,__std_random,_I32);
 
 HL_PRIM vstring *HL_NAME(__std_string)( vdynamic *value ) {
 	if( realtime_is_string(value) ) return (vstring *)value;
 	return realtime_string_of_ustr(hl_to_string(value));
 }
+DEFINE_PRIM(_STRING,__std_string,_DYN);
 
 HL_PRIM int HL_NAME(__reflect_compare)( vdynamic *left, vdynamic *right ) {
 	/* Enums have no ordering; their allocation address is not part of their value. */
@@ -396,6 +434,7 @@ HL_PRIM int HL_NAME(__reflect_compare)( vdynamic *left, vdynamic *right ) {
 	}
 	return hl_dyn_compare(left,right);
 }
+DEFINE_PRIM(_I32,__reflect_compare,_DYN _DYN);
 
 /* Generated dispatch supplies declared enum equality. Unknown foreign enums must
    never fall back to comparing their allocation addresses. Entirely nullary
@@ -423,6 +462,7 @@ HL_PRIM bool HL_NAME(__dynamic_equal)(vdynamic *left, vdynamic *right) {
 		if( (left != NULL && left->t->kind == HOBJ) || (right != NULL && right->t->kind == HOBJ) ) return left == right;
 	return HL_NAME(__reflect_compare)(left, right) == 0;
 }
+DEFINE_PRIM(_BOOL,__dynamic_equal,_DYN _DYN);
 
 HL_PRIM bool HL_NAME(__string_starts_with)( vstring *value, vstring *prefix ) {
 	int value_length = realtime_string_length(value);
@@ -430,6 +470,7 @@ HL_PRIM bool HL_NAME(__string_starts_with)( vstring *value, vstring *prefix ) {
 	return prefix_length <= value_length
 		&& (prefix_length == 0 || memcmp(value->bytes, prefix->bytes, prefix_length * sizeof(uchar)) == 0);
 }
+DEFINE_PRIM(_BOOL,__string_starts_with,_STRING _STRING);
 
 HL_PRIM bool HL_NAME(__string_ends_with)( vstring *value, vstring *suffix ) {
 	int value_length = realtime_string_length(value);
@@ -437,6 +478,7 @@ HL_PRIM bool HL_NAME(__string_ends_with)( vstring *value, vstring *suffix ) {
 	return suffix_length <= value_length
 		&& (suffix_length == 0 || memcmp(value->bytes + (value_length - suffix_length), suffix->bytes, suffix_length * sizeof(uchar)) == 0);
 }
+DEFINE_PRIM(_BOOL,__string_ends_with,_STRING _STRING);
 
 HL_PRIM vstring *HL_NAME(__string_replace)( vstring *value, vstring *sub, vstring *by ) {
 	const uchar *text = realtime_string_data(value);
@@ -477,6 +519,7 @@ HL_PRIM vstring *HL_NAME(__string_replace)( vstring *value, vstring *sub, vstrin
 	}
 	return result;
 }
+DEFINE_PRIM(_STRING,__string_replace,_STRING _STRING _STRING);
 
 HL_PRIM vstring *HL_NAME(__string_substring)( vstring *value, int start, int end ) {
 	int length = realtime_string_length(value);
@@ -492,12 +535,14 @@ HL_PRIM vstring *HL_NAME(__string_substring)( vstring *value, int start, int end
 	}
 	return realtime_string_slice(realtime_string_data(value), start, end);
 }
+DEFINE_PRIM(_STRING,__string_substring,_STRING _I32 _I32);
 
 extern varray *hl_exception_stack( void );
 
 HL_PRIM varray *HL_NAME(__exception_stack)( void ) {
 	return realtime_string_array(hl_exception_stack());
 }
+DEFINE_PRIM(_ARR,__exception_stack,_NO_ARG);
 
 /* The symbols of `count` frame addresses, in order; a frame with no symbol is left out. */
 static varray *frame_symbols( void **frames, int count ) {
@@ -521,6 +566,7 @@ HL_PRIM varray *HL_NAME(__call_stack)( void ) {
 	int count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(frames, 0x400);
 	return frame_symbols(frames, count);
 }
+DEFINE_PRIM(_ARR,__call_stack,_NO_ARG);
 
 /*
  * A stack taken now and named later: haxe.Exception takes one each time it is made, and naming a frame resolves its symbol,
@@ -540,15 +586,18 @@ HL_PRIM vbyte *HL_NAME(__call_stack_frames)( void ) {
 	int count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(frames, 0x400);
 	return frames_copy(frames, count);
 }
+DEFINE_PRIM(_BYTES,__call_stack_frames,_NO_ARG);
 
 /* The frames of the last throw, as hl_exception_stack reads them, unnamed. */
 HL_PRIM vbyte *HL_NAME(__exception_stack_frames)( void ) {
 	hl_thread_info *thread = hl_get_thread();
 	return frames_copy(thread->exc_stack_trace, thread->exc_stack_count);
 }
+DEFINE_PRIM(_BYTES,__exception_stack_frames,_NO_ARG);
 
 /* The symbols of the frames __call_stack_frames or __exception_stack_frames took. */
 HL_PRIM varray *HL_NAME(__stack_frame_symbols)( vbyte *frames ) {
 	void **block = (void**)frames;
 	return frame_symbols(block + 1, (int)(int_val)block[0]);
 }
+DEFINE_PRIM(_ARR,__stack_frame_symbols,_BYTES);

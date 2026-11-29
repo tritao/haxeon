@@ -1,3 +1,6 @@
+#include "runtime.h"
+#include "native_call.h"
+
 /* Records NativeKit's trace points (nativekit_trace.h) in the profiler. NativeKit depends on nothing here: it calls
    whatever sink its host installs, and this file is the sink Haxeon installs, through the library the FFI loaded. Zones
    become profiler spans and dequeued inputs become PROFILE_EVENT_INPUT events. While no session is recording, the
@@ -77,6 +80,7 @@ HL_PRIM bool HL_NAME(native_trace_install)( vstring *library ) {
 	set_sink(&native_trace_sink);
 	return true;
 }
+DEFINE_PRIM(_BOOL,native_trace_install,_STRING);
 #else
 HL_PRIM bool HL_NAME(native_trace_install)( vstring *library ) {
 	(void)library;
@@ -98,3 +102,4 @@ HL_PRIM double HL_NAME(native_qpc)( void ) {
 	return (double)now.tv_sec * 1e9 + (double)now.tv_nsec;
 #endif
 }
+DEFINE_PRIM(_F64,native_qpc,_NO_ARG);

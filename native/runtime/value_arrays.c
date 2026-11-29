@@ -1,3 +1,6 @@
+#include "runtime.h"
+#include "value_arrays.h"
+
 /* Inline struct arrays keep a scalar lane separate from the references traced by the collector. */
 #include <limits.h>
 #include <stddef.h>
@@ -43,10 +46,12 @@ _Static_assert(sizeof(void*) != 8 || offsetof(realtime_value_array, validity) ==
 HL_PRIM hl_type *HL_NAME(__value_array_header_type)() {
 	return &realtime_value_array_type;
 }
+DEFINE_PRIM(_TYPE,__value_array_header_type,_NO_ARG);
 
 HL_PRIM hl_type *HL_NAME(__value_array_forward_type)() {
 	return &realtime_value_array_forward_type;
 }
+DEFINE_PRIM(_TYPE,__value_array_forward_type,_NO_ARG);
 
 static realtime_value_array *realtime_value_array_require(varray *array) {
 	if( array != NULL && array->t == &realtime_value_array_forward_type )
@@ -204,10 +209,12 @@ HL_PRIM varray *HL_NAME(__value_array_alloc)(int length, hl_type *element, int s
 	array->array.size = length;
 	return &array->array;
 }
+DEFINE_PRIM(_ARR,__value_array_alloc,_I32 _TYPE _I32 _I32 _I32 _BOOL);
 
 HL_PRIM bool HL_NAME(__value_array_is)(varray *array) {
 	return array != NULL && (array->t == &realtime_value_array_type || array->t == &realtime_value_array_forward_type);
 }
+DEFINE_PRIM(_BOOL,__value_array_is,_ARR);
 
 HL_PRIM bool HL_NAME(__value_array_compatible)(varray *left, varray *right) {
 	if( !HL_NAME(__value_array_is)(left) || !HL_NAME(__value_array_is)(right) ) return false;
@@ -223,6 +230,7 @@ HL_PRIM void HL_NAME(__value_array_set_bridge)(varray *value, vclosure *read, vc
 	hl_gc_store_ref(&array->dynamic_write, write, &hlt_dyn);
 	hl_gc_store_ref(&array->dynamic_accepts, accepts, &hlt_dyn);
 }
+DEFINE_PRIM(_VOID,__value_array_set_bridge,_ARR _FUN(_DYN,_ARR _I32) _FUN(_VOID,_ARR _I32 _DYN _BOOL) _FUN(_BOOL,_DYN));
 
 static vdynamic *realtime_value_array_access(varray *array, int index) {
 	return HL_NAME(__value_array_dynamic_read)(array, index);
@@ -293,35 +301,42 @@ HL_PRIM varray *HL_NAME(__value_array_retype)(varray *value, hl_type *element, i
 	value->t = &realtime_value_array_forward_type;
 	return value;
 }
+DEFINE_PRIM(_ARR,__value_array_retype,_ARR _TYPE _I32 _I32 _I32 _BOOL _FUN(_DYN,_ARR _I32) _FUN(_VOID,_ARR _I32 _DYN _BOOL) _FUN(_BOOL,_DYN));
 
 HL_PRIM int HL_NAME(__value_array_prepare_write)(varray *value, int index, bool inserting, bool references) {
 	return realtime_lane_prepare_write(value, index, inserting, references);
 }
+DEFINE_PRIM(_I32,__value_array_prepare_write,_ARR _I32 _BOOL _BOOL);
 
 HL_PRIM void HL_NAME(__value_array_ensure)(varray *value, int index) {
 	realtime_lane_ensure(value, index);
 }
+DEFINE_PRIM(_VOID,__value_array_ensure,_ARR _I32);
 
 HL_PRIM void HL_NAME(__value_array_validate)(varray *value, int index) {
 	realtime_value_array_check_read(realtime_value_array_require(value), index);
 }
+DEFINE_PRIM(_VOID,__value_array_validate,_ARR _I32);
 
 HL_PRIM bool HL_NAME(__value_array_is_initialized)(varray *value, int index) {
 	realtime_value_array *array = realtime_value_array_require(value);
 	realtime_value_array_check_index(array, index);
 	return realtime_value_array_valid_at(array, index);
 }
+DEFINE_PRIM(_BOOL,__value_array_is_initialized,_ARR _I32);
 
 HL_PRIM void HL_NAME(__value_array_mark)(varray *value, int index) {
 	realtime_value_array *array = realtime_value_array_require(value);
 	realtime_value_array_check_index(array, index);
 	realtime_value_array_set_valid(array, index, true);
 }
+DEFINE_PRIM(_VOID,__value_array_mark,_ARR _I32);
 
 /* Clearing a nullable element must release its references as well as its presence and payload bits. */
 HL_PRIM void HL_NAME(__value_array_clear)(varray *value, int index) {
 	realtime_lane_clear_element(value, index);
 }
+DEFINE_PRIM(_VOID,__value_array_clear,_ARR _I32);
 
 static vbyte *realtime_value_array_scalar_slot(realtime_value_array *array, int index, int offset, int width, bool reading) {
 	if( reading ) realtime_value_array_check_read(array, index); else realtime_value_array_check_index(array, index);
@@ -334,6 +349,7 @@ static vbyte *realtime_value_array_scalar_slot(realtime_value_array *array, int 
 HL_PRIM void HL_NAME(__value_array_clear_scalar)(varray *value, int index, int offset, int width) {
 	memset(realtime_value_array_scalar_slot(realtime_value_array_require(value), index, offset, width, false), 0, width / 8);
 }
+DEFINE_PRIM(_VOID,__value_array_clear_scalar,_ARR _I32 _I32 _I32);
 
 HL_PRIM int HL_NAME(__value_array_read_i32)(varray *value, int index, int offset, int width, bool sign) {
 	realtime_value_array *array = realtime_value_array_require(value);
@@ -346,6 +362,7 @@ HL_PRIM int HL_NAME(__value_array_read_i32)(varray *value, int index, int offset
 	memcpy(&result, &bits, sizeof(result));
 	return result;
 }
+DEFINE_PRIM(_I32,__value_array_read_i32,_ARR _I32 _I32 _I32 _BOOL);
 
 HL_PRIM int64_t HL_NAME(__value_array_read_i64)(varray *value, int index, int offset, int width, bool sign) {
 	realtime_value_array *array = realtime_value_array_require(value);
@@ -357,6 +374,7 @@ HL_PRIM int64_t HL_NAME(__value_array_read_i64)(varray *value, int index, int of
 	memcpy(&result, &bits, sizeof(result));
 	return result;
 }
+DEFINE_PRIM(_I64,__value_array_read_i64,_ARR _I32 _I32 _I32 _BOOL);
 
 HL_PRIM void HL_NAME(__value_array_write_i32)(varray *value, int index, int offset, int width, int input) {
 	realtime_value_array *array = realtime_value_array_require(value);
@@ -364,20 +382,24 @@ HL_PRIM void HL_NAME(__value_array_write_i32)(varray *value, int index, int offs
 	vbyte *slot = realtime_value_array_scalar_slot(array, index, offset, width, false);
 	memcpy(slot, &input, width / 8);
 }
+DEFINE_PRIM(_VOID,__value_array_write_i32,_ARR _I32 _I32 _I32 _I32);
 
 HL_PRIM void HL_NAME(__value_array_write_i64)(varray *value, int index, int offset, int width, int64_t input) {
 	realtime_value_array *array = realtime_value_array_require(value);
 	vbyte *slot = realtime_value_array_scalar_slot(array, index, offset, width, false);
 	memcpy(slot, &input, width / 8);
 }
+DEFINE_PRIM(_VOID,__value_array_write_i64,_ARR _I32 _I32 _I32 _I64);
 
 HL_PRIM bool HL_NAME(__value_array_read_bool)(varray *value, int index, int offset) {
 	return *realtime_value_array_scalar_slot(realtime_value_array_require(value), index, offset, 8, true) != 0;
 }
+DEFINE_PRIM(_BOOL,__value_array_read_bool,_ARR _I32 _I32);
 
 HL_PRIM void HL_NAME(__value_array_write_bool)(varray *value, int index, int offset, bool input) {
 	*realtime_value_array_scalar_slot(realtime_value_array_require(value), index, offset, 8, false) = input ? 1 : 0;
 }
+DEFINE_PRIM(_VOID,__value_array_write_bool,_ARR _I32 _I32 _BOOL);
 
 HL_PRIM vbyte *HL_NAME(__value_array_read_ptr)(varray *value, int index, int offset, int width) {
 	if( width != 32 && width != 64 ) hl_error("Invalid inline value pointer slot");
@@ -386,6 +408,7 @@ HL_PRIM vbyte *HL_NAME(__value_array_read_ptr)(varray *value, int index, int off
 	memcpy(&bits, realtime_value_array_scalar_slot(realtime_value_array_require(value), index, offset, width, true), width / 8);
 	return (vbyte*)bits;
 }
+DEFINE_PRIM(_BYTES,__value_array_read_ptr,_ARR _I32 _I32 _I32);
 
 HL_PRIM void HL_NAME(__value_array_write_ptr)(varray *value, int index, int offset, int width, vbyte *input) {
 	if( width != 32 && width != 64 ) hl_error("Invalid inline value pointer slot");
@@ -394,34 +417,41 @@ HL_PRIM void HL_NAME(__value_array_write_ptr)(varray *value, int index, int offs
 	if( width == 32 && (uint64_t)bits > UINT32_MAX ) hl_error("Inline value pointer does not fit the target width");
 	memcpy(realtime_value_array_scalar_slot(realtime_value_array_require(value), index, offset, width, false), &bits, width / 8);
 }
+DEFINE_PRIM(_VOID,__value_array_write_ptr,_ARR _I32 _I32 _I32 _BYTES);
 
 HL_PRIM hl_type *HL_NAME(__value_array_read_type)(varray *value, int index, int offset, int width) {
 	return (hl_type*)HL_NAME(__value_array_read_ptr)(value, index, offset, width);
 }
+DEFINE_PRIM(_TYPE,__value_array_read_type,_ARR _I32 _I32 _I32);
 
 HL_PRIM void HL_NAME(__value_array_write_type)(varray *value, int index, int offset, int width, hl_type *input) {
 	HL_NAME(__value_array_write_ptr)(value, index, offset, width, (vbyte*)input);
 }
+DEFINE_PRIM(_VOID,__value_array_write_type,_ARR _I32 _I32 _I32 _TYPE);
 
 HL_PRIM float HL_NAME(__value_array_read_f32)(varray *value, int index, int offset) {
 	float result;
 	memcpy(&result, realtime_value_array_scalar_slot(realtime_value_array_require(value), index, offset, 32, true), sizeof(result));
 	return result;
 }
+DEFINE_PRIM(_F32,__value_array_read_f32,_ARR _I32 _I32);
 
 HL_PRIM double HL_NAME(__value_array_read_f64)(varray *value, int index, int offset) {
 	double result;
 	memcpy(&result, realtime_value_array_scalar_slot(realtime_value_array_require(value), index, offset, 64, true), sizeof(result));
 	return result;
 }
+DEFINE_PRIM(_F64,__value_array_read_f64,_ARR _I32 _I32);
 
 HL_PRIM void HL_NAME(__value_array_write_f32)(varray *value, int index, int offset, float input) {
 	memcpy(realtime_value_array_scalar_slot(realtime_value_array_require(value), index, offset, 32, false), &input, sizeof(input));
 }
+DEFINE_PRIM(_VOID,__value_array_write_f32,_ARR _I32 _I32 _F32);
 
 HL_PRIM void HL_NAME(__value_array_write_f64)(varray *value, int index, int offset, double input) {
 	memcpy(realtime_value_array_scalar_slot(realtime_value_array_require(value), index, offset, 64, false), &input, sizeof(input));
 }
+DEFINE_PRIM(_VOID,__value_array_write_f64,_ARR _I32 _I32 _F64);
 
 HL_PRIM vdynamic *HL_NAME(__value_array_read_ref)(varray *value, int index, int field) {
 	realtime_value_array *array = realtime_value_array_require(value);
@@ -429,6 +459,7 @@ HL_PRIM vdynamic *HL_NAME(__value_array_read_ref)(varray *value, int index, int 
 	if( field < 0 || field >= array->reference_stride ) hl_error("Invalid inline value reference slot");
 	return ((vdynamic**)(array->references + HL_WSIZE))[(size_t)index * array->reference_stride + field];
 }
+DEFINE_PRIM(_ABSTRACT(value_lane_reference),__value_array_read_ref,_ARR _I32 _I32);
 
 HL_PRIM void HL_NAME(__value_array_write_ref)(varray *value, int index, int field, vdynamic *input) {
 	realtime_value_array *array = realtime_value_array_require(value);
@@ -437,19 +468,23 @@ HL_PRIM void HL_NAME(__value_array_write_ref)(varray *value, int index, int fiel
 	vdynamic **slot = ((vdynamic**)(array->references + HL_WSIZE)) + (size_t)index * array->reference_stride + field;
 	hl_gc_store_ref(slot, input, &hlt_dyn);
 }
+DEFINE_PRIM(_VOID,__value_array_write_ref,_ARR _I32 _I32 _ABSTRACT(value_lane_reference));
 
 HL_PRIM void HL_NAME(__value_array_clear_ref)(varray *value, int index, int field) {
 	HL_NAME(__value_array_write_ref)(value, index, field, NULL);
 }
+DEFINE_PRIM(_VOID,__value_array_clear_ref,_ARR _I32 _I32);
 
 HL_PRIM void HL_NAME(__value_array_resize)(varray *value, int length) {
 	realtime_lane_resize(value, length);
 }
+DEFINE_PRIM(_VOID,__value_array_resize,_ARR _I32);
 
 /* Remove an element in place without allocating the array that splice returns. */
 HL_PRIM void HL_NAME(__value_array_remove_at)(varray *value, int index) {
 	realtime_lane_remove_at(value, index);
 }
+DEFINE_PRIM(_VOID,__value_array_remove_at,_ARR _I32);
 
 static realtime_value_array *realtime_value_array_new_like(realtime_value_array *array, int length) {
 	realtime_value_array *result = (realtime_value_array*)HL_NAME(__value_array_alloc)(length, array->array.at, array->scalar_stride_bits,
@@ -470,19 +505,23 @@ HL_PRIM void HL_NAME(__value_array_dynamic_store)(varray *value, int index, vdyn
 HL_PRIM varray *HL_NAME(__value_array_copy)(varray *value) {
 	return realtime_lane_copy(value);
 }
+DEFINE_PRIM(_ARR,__value_array_copy,_ARR);
 
 HL_PRIM varray *HL_NAME(__value_array_slice)(varray *value, int start, int end) {
 	return realtime_lane_slice(value, start, end);
 }
+DEFINE_PRIM(_ARR,__value_array_slice,_ARR _I32 _I32);
 
 HL_PRIM varray *HL_NAME(__value_array_concat)(varray *left, varray *right) {
 	return realtime_lane_concat(left, right);
 }
+DEFINE_PRIM(_ARR,__value_array_concat,_ARR _ARR);
 
 /** Insert an unwritten slot after evaluating the value to be inserted. */
 HL_PRIM int HL_NAME(__value_array_insert_empty)(varray *value, int position) {
 	return realtime_lane_insert(value, position);
 }
+DEFINE_PRIM(_I32,__value_array_insert_empty,_ARR _I32);
 
 /* Convert before moving the original elements, so an exception leaves every existing alias unchanged. */
 HL_PRIM void HL_NAME(__value_array_dynamic_insert)(varray *value, int position, vdynamic *input) {
@@ -494,10 +533,12 @@ HL_PRIM void HL_NAME(__value_array_dynamic_insert)(varray *value, int position, 
 HL_PRIM varray *HL_NAME(__value_array_splice)(varray *value, int position, int length) {
 	return realtime_lane_splice(value, position, length);
 }
+DEFINE_PRIM(_ARR,__value_array_splice,_ARR _I32 _I32);
 
 HL_PRIM void HL_NAME(__value_array_reverse)(varray *value) {
 	realtime_lane_reverse(value);
 }
+DEFINE_PRIM(_VOID,__value_array_reverse,_ARR);
 
 /* Physical storage primitives. All structural policy is in the shared generated functions above. */
 static int32_t realtime_lane_storage_length(varray *value) { return realtime_value_array_require(value)->array.size; }
