@@ -26,6 +26,8 @@ internal extern function nativeProgramPath():String;
 @:hlNative("haxeon_runtime", "__sys_system_name")
 internal extern function nativeSystemName():String;
 
+@:hlNative("haxeon_runtime", "__sys_operating_system")
+internal extern function nativeOperatingSystem():Int;
 @:hlNative("std", "sys_getpid")
 internal extern function nativeId():Int;
 
@@ -80,6 +82,32 @@ class Environment {
 	 */
 	public static function programPath():Path
 		return Path.of(nativeProgramPath());
+
+	/** The operating system the program runs on. */
+	public static function operatingSystem():OperatingSystem
+		return switch nativeOperatingSystem() {
+			case 0: Windows;
+			case 1: MacOs;
+			case 2: Ios;
+			case 3: Linux;
+			case 4: Android;
+			case 5: Bsd;
+			case _: Unknown;
+		};
+
+	/**
+	 * The directory for temporary files, as the system names it: on Windows the first of the `TMP`, `TEMP` and `USERPROFILE`
+	 * variables that is set, as `GetTempPath` reads them; elsewhere `TMPDIR`, or `/tmp`. The directory may not exist.
+	 */
+	public static function temporaryDirectory():Path {
+		var names = operatingSystem() == Windows ? ["TMP", "TEMP", "USERPROFILE"] : ["TMPDIR"];
+		for (name in names) {
+			var value = nativeVariable(name);
+			if (value != null && value.length > 0)
+				return Path.of(value);
+		}
+		return Path.of(operatingSystem() == Windows ? "C:/Windows/Temp" : "/tmp");
+	}
 
 	/** The process's id. */
 	public static function id():Int

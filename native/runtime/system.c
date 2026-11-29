@@ -1,4 +1,7 @@
 #include "runtime.h"
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 extern vbyte *hl_sys_get_env( vbyte *name );
 extern bool hl_sys_put_env( vbyte *name, vbyte *value );
@@ -34,6 +37,27 @@ HL_PRIM vstring *HL_NAME(__sys_system_name)( void ) {
 #endif
 }
 DEFINE_PRIM(_STRING,__sys_system_name,_NO_ARG);
+
+/* The operating system, as the index of std.process.OperatingSystem's case: Windows, MacOs, Ios, Linux, Android, Bsd,
+ * Unknown. __sys_system_name keeps Haxe's coarser names. */
+HL_PRIM int HL_NAME(__sys_operating_system)( void ) {
+#if defined(_WIN32)
+	return 0;
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+	return 2;
+#elif defined(__APPLE__)
+	return 1;
+#elif defined(__ANDROID__)
+	return 4;
+#elif defined(__linux__)
+	return 3;
+#elif defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+	return 5;
+#else
+	return 6;
+#endif
+}
+DEFINE_PRIM(_I32,__sys_operating_system,_NO_ARG);
 
 /* Byte-framed stdio protocols must bypass the Windows CRT newline translation. */
 HL_PRIM void HL_NAME(__sys_binary_stdio)( void ) {

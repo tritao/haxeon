@@ -67,6 +67,11 @@ group, and reaps it, so no process outlives its owner by accident. A `detached` 
 `removeVariable` (which the children it starts afterwards inherit), `executablePath()`, `programPath()`, `id()` and
 `exit(code)`. The working directory is `std.fs.Files.workingDirectory()`, set with `Files.setWorkingDirectory(path)`.
 
+`operatingSystem()` is the system the program runs on, an `OperatingSystem`: `Windows`, `MacOs`, `Ios`, `Linux`,
+`Android`, `Bsd` or `Unknown`. `temporaryDirectory()` is the directory for temporary files as the system names it: on
+Windows the first of `TMP`, `TEMP` and `USERPROFILE` that is set, elsewhere `TMPDIR`, or `/tmp`. Haxe's
+`Sys.systemName()` keeps its coarser names (`"Mac"` for iOS too, `"Linux"` for Android).
+
 ## Haxe's API
 
 `sys.io.Process` is Haxe's interface over `std.process`. It differs from Haxe's in two places: `close()` ends a child

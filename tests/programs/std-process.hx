@@ -166,6 +166,28 @@ function environment():Int {
 	Environment.removeVariable(name);
 	if (Environment.variable(name) != null || self("env").arg(name).output().unwrap().stdoutText() != "<unset>")
 		return 25;
+	// The operating system, finer than Haxe's system name, and the temporary directory it names.
+	var system = Environment.operatingSystem();
+	var coarse = switch system {
+		case Windows: "Windows";
+		case MacOs, Ios: "Mac";
+		case Linux, Android: "Linux";
+		case Bsd: "BSD";
+		case Unknown: "Unknown";
+	};
+	if (coarse != Sys.systemName())
+		return 26;
+	var temporary = Environment.temporaryDirectory();
+	if (!temporary.isAbsolute() || !Files.metadata(temporary).unwrap().isDirectory())
+		return 27;
+	var variable = system == Windows ? "TMP" : "TMPDIR", held = Environment.variable(variable);
+	Environment.setVariable(variable, "/elsewhere/tmp");
+	var named = Environment.temporaryDirectory().toString();
+	if (held == null)
+		Environment.removeVariable(variable)
+			else Environment.setVariable(variable, held);
+	if (named != "/elsewhere/tmp")
+		return 28;
 	return 0;
 }
 

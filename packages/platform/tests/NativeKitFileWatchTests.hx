@@ -1,8 +1,10 @@
 import haxeon.platform.FileWatch;
 import haxeon.platform.FileWatchEvent;
 import haxeon.platform.event.EventPump;
-import sys.FileSystem;
-import sys.io.File;
+import std.fs.Files;
+import std.process.Environment;
+import std.time.Clock;
+import std.time.Instant;
 
 /** FileWatch on the system's watcher: deep changes delivered on the pump, exclusions, a lost registration and removal. */
 class NativeKitFileWatchTests {
@@ -11,7 +13,7 @@ class NativeKitFileWatchTests {
 		var watch:Null<FileWatch> = null;
 		try {
 			for (directory in ["a", "a/b", "build", "build/inner", "gone"])
-				FileSystem.createDirectory(root + "/" + directory);
+				Files.createDirectory(root + "/" + directory).unwrap();
 			var received:Array<FileWatchEvent> = [];
 			watch = switch FileWatch.create(events, event -> received.push(event)) {
 				case Ok(created): created;
@@ -27,15 +29,15 @@ class NativeKitFileWatchTests {
 			if (!watch.add(root + "/missing", false).match(Err(NotFound)))
 				throw "a missing directory was not NotFound";
 
-			File.saveContent(root + "/build/inner/hidden.txt", "hidden");
-			File.saveContent(root + "/a/b/deep.txt", "deep");
+			Files.writeText(root + "/build/inner/hidden.txt", "hidden").unwrap();
+			Files.writeText(root + "/a/b/deep.txt", "deep").unwrap();
 			await(events, () -> changed(received, root + "/a/b/deep.txt"),
 				"a change deep in the tree was not reported");
 			// The excluded change was written first, so it would have arrived before the deep one.
 			if (changed(received, root + "/build/inner/hidden.txt"))
 				throw "a change in an excluded subtree was reported";
 
-			FileSystem.deleteDirectory(root + "/gone");
+			Files.delete(root + "/gone").unwrap();
 			await(events, () -> any(received, event -> switch event {
 				case Lost(path): FileWatch.pathKey(path) == FileWatch.pathKey(root + "/gone");
 				case _: false;
@@ -77,9 +79,9 @@ class NativeKitFileWatchTests {
 	}
 
 	static function await(events:EventPump, done:Void->Bool, message:String):Void {
-		var deadline = std.time.Instant.now().after(5.0);
+		var deadline = Instant.now().after(5.0);
 		while (!done()) {
-			if (deadline.isBefore(std.time.Instant.now()))
+			if (deadline.isBefore(Instant.now()))
 				throw message;
 			events.wait(0.05);
 			while (events.poll()) {}
@@ -87,22 +89,12 @@ class NativeKitFileWatchTests {
 	}
 
 	static function temporaryRoot():String {
-		var base = Sys.getEnv("TMPDIR");
-		if (base == null || base.length == 0)
-			base = Sys.systemName() == "Windows" ? Sys.getEnv("TEMP") : "/tmp";
-		var root = base + "/haxeon-file-watch-" + Std.int(Sys.time() * 1000) + "-" + Std.random(100000);
-		FileSystem.createDirectory(root);
-		return FileSystem.fullPath(root);
+		var root = Environment.temporaryDirectory()
+			.join("haxeon-file-watch-" + Std.int(Clock.unixTime() * 1000) + "-" + Std.random(100000));
+		Files.createDirectory(root).unwrap();
+		return Files.canonical(root).unwrap().toString();
 	}
 
-	static function deleteTree(path:String):Void {
-		if (!FileSystem.exists(path))
-			return;
-		if (FileSystem.isDirectory(path)) {
-			for (name in FileSystem.readDirectory(path))
-				deleteTree(path + "/" + name);
-			FileSystem.deleteDirectory(path);
-		} else
-			FileSystem.deleteFile(path);
-	}
+	static function deleteTree(path:String):Void
+		Files.removeTree(path).unwrap();
 }
