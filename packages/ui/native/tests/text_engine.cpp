@@ -118,6 +118,105 @@ int main() {
         options.alignment = TextAlignment::Start;
         options.wrap = TextWrapMode::WordCharacter;
         if (!resize_check("Wrapped source text that must reflow when its available width changes", options, false)) return 265;
+
+        // A start-aligned LTR layout without soft breaks serves another wrap mode at any width its lines fit, and
+        // the result must match a fresh layout at that width exactly, glyph positions included.
+        const auto reuse_check = [&](const char *text, TextLayoutOptions first, float first_width,
+                                     TextLayoutOptions second, float second_width, bool reuse) {
+            TextEngine retained(fonts), fresh(fonts);
+            TextLayoutResult before, after, expected;
+            if (!retained.layout_utf8(text, first_width, first, &before) ||
+                !retained.layout_utf8(text, second_width, second, &after) ||
+                !fresh.layout_utf8(text, second_width, second, &expected)) return false;
+            if ((before.id == after.id) != reuse || after.lines.size() != expected.lines.size()) return false;
+            const auto same_rect = [](TextRect a, TextRect b) {
+                return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+            };
+            if (!same_rect(after.bounds, expected.bounds) || !same_rect(retained.bounds(), fresh.bounds())) return false;
+            for (std::size_t i = 0; i < after.lines.size(); ++i)
+                if (after.lines[i].text_offset != expected.lines[i].text_offset ||
+                    after.lines[i].text_length != expected.lines[i].text_length ||
+                    !same_rect(after.lines[i].bounds, expected.lines[i].bounds)) return false;
+            const int32_t count = static_cast<int32_t>(fresh.text_count());
+            for (int32_t offset = 0; offset <= count; ++offset) {
+                const auto actual = retained.caret({offset, 0}), wanted = fresh.caret({offset, 0});
+                if (actual.x != wanted.x || actual.y != wanted.y) return false;
+            }
+            const auto actual = retained.published_glyphs(after.id, 0, 0, 1, GlyphMode::Alpha);
+            const auto wanted = fresh.published_glyphs(expected.id, 0, 0, 1, GlyphMode::Alpha);
+            if (!actual || !wanted || actual->vertices.size() != wanted->vertices.size()) return false;
+            for (std::size_t i = 0; i < actual->vertices.size(); ++i)
+                if (actual->vertices[i].x != wanted->vertices[i].x ||
+                    actual->vertices[i].y != wanted->vertices[i].y) return false;
+            return true;
+        };
+        TextLayoutOptions unwrapped;
+        unwrapped.wrap = TextWrapMode::None;
+        TextLayoutOptions word;
+        word.wrap = TextWrapMode::Word;
+        TextLayoutOptions word_character;
+        const auto fit = [&](const char *text) {
+            TextEngine probe(fonts);
+            TextLayoutResult result;
+            float width = 0.0f;
+            if (probe.layout_utf8(text, 1000000.0f, unwrapped, &result))
+                for (const auto &line : result.lines) width = std::max(width, line.bounds.width);
+            return std::ceil(width);
+        };
+        const char *label = "Save changes";
+        if (!reuse_check(label, unwrapped, 1000000.0f, word, fit(label), true)) return 266;
+        if (!reuse_check(label, unwrapped, 1000000.0f, word_character, fit(label) + 40.0f, true)) return 267;
+        if (!reuse_check(label, word, fit(label), unwrapped, 30.0f, true)) return 268;
+        if (!reuse_check(label, unwrapped, 1000000.0f, word, fit(label) - 8.0f, false)) return 269;
+        const char *spaced = "Trailing spaces   ";
+        if (!reuse_check(spaced, unwrapped, 1000000.0f, word, fit(spaced), true)) return 270;
+        const char *lines = "First line\nA longer second line\nthird";
+        if (!reuse_check(lines, unwrapped, 1000000.0f, word, fit(lines), true)) return 271;
+        if (!reuse_check(lines, unwrapped, 1000000.0f, word, fit(lines) - 30.0f, false)) return 272;
+        TextLayoutOptions tabbed = unwrapped;
+        tabbed.tab_width = 4;
+        TextLayoutOptions tabbed_word = word;
+        tabbed_word.tab_width = 4;
+        if (!reuse_check("a\tb", tabbed, 1000000.0f, tabbed_word, fit("a    b") + 100.0f, false)) return 273;
+        TextLayoutOptions centered = word;
+        centered.alignment = TextAlignment::Center;
+        if (!reuse_check(label, unwrapped, 1000000.0f, centered, fit(label), false)) return 274;
+        const char *rtl = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D";
+        if (!reuse_check(rtl, unwrapped, 1000000.0f, word, fit(rtl), false)) return 275;
+
+        // Intrinsic measurement keeps its layout, so laying the text out at the width it measured shapes nothing.
+        TextEngine measured(fonts);
+        TextIntrinsicMetrics metrics;
+        if (!measured.measure_intrinsic_utf8(label, word, &metrics)) return 276;
+        const auto builds = measured.layout_build_count();
+        TextLayoutResult at_width;
+        if (!measured.layout_utf8(label, std::ceil(metrics.bounds.width), word, &at_width) ||
+            measured.layout_build_count() != builds || at_width.lines.size() != 1) return 277;
+        TextEngine reference(fonts);
+        TextLayoutResult unwrapped_reference;
+        if (!reference.layout_utf8(label, 1000000.0f, unwrapped, &unwrapped_reference) ||
+            metrics.bounds.width != unwrapped_reference.bounds.width ||
+            metrics.bounds.height != unwrapped_reference.bounds.height) return 278;
+
+        // An edit to a layout reused at a narrower width breaks lines at that width, not the one it was built with.
+        const auto edit_after_reuse = [&](bool expect_fast) {
+            // Letters only, which the fast edit path accepts.
+            const std::string source(40, 'a');
+            TextEngine edited(fonts), edited_fresh(fonts);
+            TextLayoutResult wide, narrow, after_edit, expected_edit;
+            const float narrow_width = fit(source.c_str());
+            if (!edited.layout_utf8(source.c_str(), expect_fast ? narrow_width : 1000.0f, word_character, &wide) ||
+                !edited.layout_utf8(source.c_str(), narrow_width, word_character, &narrow) || narrow.id != wide.id ||
+                !edited.edit_utf8(32, 32, "aaaaaaaa", &after_edit) ||
+                !edited_fresh.layout_utf8(std::string(48, 'a').c_str(), narrow_width, word_character, &expected_edit))
+                return false;
+            return (edited.stats().incremental_ascii_edits == 1) == expect_fast &&
+                after_edit.lines.size() == expected_edit.lines.size() && after_edit.lines.size() >= 2 &&
+                after_edit.bounds.width == expected_edit.bounds.width;
+        };
+        // Built at the width it is edited at, the edit stays on the fast path; reused there, it relays out in full.
+        if (!edit_after_reuse(true)) return 279;
+        if (!edit_after_reuse(false)) return 280;
     }
     // Code boundaries are opt-in and shared by selection and word commands.
     {

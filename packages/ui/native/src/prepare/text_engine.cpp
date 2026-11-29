@@ -61,6 +61,22 @@ struct TextEngine::State {
         uint64_t font_generation = 0;
         uint64_t last_used = 0;
         TextLayoutResult result{};
+        // Start-aligned LTR text with no soft breaks and no tab stops has the same glyph positions at every width its
+        // lines fit, in every wrap mode: line breaking ignores trailing whitespace, so no line can break there.
+        bool fits_any_width = false;
+        float widest_line = 0.0f;
+        // The width and wrap mode the native layout was built with; an edit relays lines out with them.
+        float native_width = 0.0f;
+        TextWrapMode native_wrap = TextWrapMode::WordCharacter;
+
+        // Places a layout that fits any width at `width` in `wrap` mode: only the bounds width differs from a
+        // fresh layout's, which is the available width when wrapping and the widest line otherwise.
+        void place(float placed_width, TextWrapMode wrap) {
+            width = placed_width;
+            options.wrap = wrap;
+            result.bounds.x = 0.0f;
+            result.bounds.width = wrap == TextWrapMode::None ? widest_line : placed_width;
+        }
         std::vector<skb_range_t> line_ranges;
         std::vector<uint64_t> line_revisions;
         std::vector<float> prefix_bottoms;
@@ -85,6 +101,7 @@ struct TextEngine::State {
     // The cached layouts by their text, styles and fonts, so a lookup compares a few candidates instead of every layout.
     std::unordered_multimap<uint64_t, TextLayoutId> layout_index;
 
+    // Wrap mode and alignment are left out: they only place lines, and a lookup compares them per candidate.
     static uint64_t layout_key(const std::string &text, const TextLayoutOptions &options, uint64_t font_generation) {
         uint64_t hash = 1469598103934665603ull;
         const auto mix = [&](const void *data, std::size_t size) {
@@ -100,8 +117,6 @@ struct TextEngine::State {
         mix(&options.line_height, sizeof(options.line_height));
         mix(&options.tab_width, sizeof(options.tab_width));
         mix(&options.family, sizeof(options.family));
-        mix(&options.wrap, sizeof(options.wrap));
-        mix(&options.alignment, sizeof(options.alignment));
         mix(&options.direction, sizeof(options.direction));
         mix(&font_generation, sizeof(font_generation));
         return hash;
@@ -704,6 +719,9 @@ bool TextEngine::add_system_fallbacks() {
     return state_->font_collection->add_system_fallbacks();
 }
 
+// Wide enough that no line of an unwrapped measurement is cut by the layout width.
+static constexpr float kIntrinsicLayoutWidth = 1000000.0f;
+
 bool TextEngine::measure_intrinsic_utf8(const char *text, const TextLayoutOptions &options,
                                         TextIntrinsicMetrics *result) {
     if (!valid() || !text || !std::isfinite(options.font_size) || options.font_size <= 0.0f ||
@@ -711,16 +729,6 @@ bool TextEngine::measure_intrinsic_utf8(const char *text, const TextLayoutOption
         options.line_height < 0.0f)
         return false;
 
-    float tab_increment = 0.0f;
-    if (options.tab_width > 0) {
-        auto space_options = options;
-        space_options.tab_width = 0;
-        TextIntrinsicMetrics space;
-        if (!measure_intrinsic_utf8(" ", space_options, &space)) return false;
-        tab_increment = space.advance_x * options.tab_width;
-        if (!std::isfinite(tab_increment) || tab_increment <= 0.0f) return false;
-    }
-    TextScratchScope scratch(state_->temporary);
     constexpr std::size_t max_cached_measurements = 8192;
     const uint64_t font_generation = state_->font_collection->generation();
     if (state_->intrinsic_cache_generation != font_generation) {
@@ -734,35 +742,29 @@ bool TextEngine::measure_intrinsic_utf8(const char *text, const TextLayoutOption
     cache_key.append(reinterpret_cast<const char *>(&options.tab_width), sizeof(options.tab_width));
     const uint32_t key_family = static_cast<uint32_t>(options.family);
     cache_key.append(reinterpret_cast<const char *>(&key_family), sizeof(key_family));
+    const uint32_t key_direction = static_cast<uint32_t>(options.direction);
+    cache_key.append(reinterpret_cast<const char *>(&key_direction), sizeof(key_direction));
     if (const auto cached = state_->intrinsic_cache.find(cache_key);
         cached != state_->intrinsic_cache.end()) {
         if (result)
             *result = cached->second;
         return true;
     }
-
-    const skb_attribute_t attributes[] = {
-        skb_attribute_make_font_size(options.font_size),
-        skb_attribute_make_font_family(static_cast<uint8_t>(options.family)),
-        skb_attribute_make_letter_spacing(options.letter_spacing),
-        skb_attribute_make_line_height(options.line_height > 0.0f ? SKB_LINE_HEIGHT_ABSOLUTE
-                                                                  : SKB_LINE_HEIGHT_NORMAL,
-                                       options.line_height),
-        skb_attribute_make_paint_color(SKB_PAINT_TEXT, SKB_PAINT_STATE_DEFAULT,
-                                       skb_rgba(255, 255, 255, 255))};
-    const skb_attribute_t layout_attributes[] = {
-        skb_attribute_make_text_wrap(SKB_WRAP_NONE),
-        skb_attribute_make_horizontal_align(SKB_ALIGN_START),
-        skb_attribute_make_tab_stop_increment(tab_increment)};
-    const skb_layout_params_t params = {.font_collection = state_->font_collection->state_->fonts,
-                                        .layout_width = 1000000.0f,
-                                        .layout_attributes =
-                                            SKB_ATTRIBUTE_SET_FROM_STATIC_ARRAY(layout_attributes)};
-    skb_layout_t *layout = skb_layout_create(&params);
-    if (!layout)
+    // The unwrapped layout stays in the layout cache: a text laid out at a width its lines fit reuses it.
+    TextLayoutOptions unwrapped = options;
+    unwrapped.wrap = TextWrapMode::None;
+    unwrapped.alignment = TextAlignment::Start;
+    // Measuring leaves the active layout, which glyph preparation and caret queries read, as it was.
+    const TextLayoutId active = state_->active_layout_id;
+    TextLayoutResult shaped;
+    const bool laid_out = layout_utf8(text, kIntrinsicLayoutWidth, unwrapped, &shaped);
+    state_->active_layout_id = active;
+    if (!laid_out || shaped.id == 0)
         return false;
-    skb_layout_set_utf8(layout, state_->temporary, &params, text, -1,
-                        SKB_ATTRIBUTE_SET_FROM_STATIC_ARRAY(attributes));
+    const auto retained = state_->layouts.find(shaped.id);
+    if (retained == state_->layouts.end() || !retained->second->layout)
+        return false;
+    const skb_layout_t *layout = retained->second->layout.get();
     const skb_rect2_t bounds = skb_layout_get_bounds(layout);
     const int32_t line_count = skb_layout_get_lines_count(layout);
     const float native_baseline = line_count > 0 ? skb_layout_get_line_at(layout, 0).baseline : 0.0f;
@@ -770,7 +772,6 @@ bool TextEngine::measure_intrinsic_utf8(const char *text, const TextLayoutOption
     const float baseline = has_baseline ? native_baseline - bounds.y : 0.0f;
     const float advance_x = skb_layout_get_caret_info_at(layout,
         {skb_layout_get_text_count(layout), SKB_AFFINITY_NONE}).x;
-    skb_layout_destroy(layout);
     const TextIntrinsicMetrics metrics{{bounds.x, bounds.y, bounds.width, bounds.height}, advance_x, baseline,
                                        has_baseline};
     if (state_->intrinsic_cache.size() >= max_cached_measurements)
@@ -818,21 +819,19 @@ bool TextEngine::layout_utf8(const char *text, float width, const TextLayoutOpti
             continue;
         auto &entry = *found;
         auto &cached = *entry.second;
-        // A left-aligned, unwrapped LTR paragraph has no width-dependent glyph
-        // positions. Keep its shaping when a splitter changes the containing
-        // viewport; centered, wrapped and resolved RTL layouts still reflow.
-        const bool width_independent = options.wrap == TextWrapMode::None &&
-            options.alignment == TextAlignment::Start && cached.layout &&
-            skb_layout_get_resolved_direction(cached.layout.get()) == SKB_DIRECTION_LTR;
-        if (cached.font_generation == font_generation && cached.text == text &&
-            (cached.width == width || width_independent) && cached.options.font_size == options.font_size &&
+        const bool same_placement = cached.width == width && cached.options.wrap == options.wrap &&
+            cached.options.alignment == options.alignment;
+        // The same lines at another width or wrap mode; centered, end-aligned, RTL and wrapped layouts reflow.
+        const bool fits = cached.fits_any_width && options.alignment == TextAlignment::Start &&
+            (options.wrap == TextWrapMode::None || cached.widest_line <= width);
+        if (cached.font_generation == font_generation && cached.text == text && (same_placement || fits) &&
+            cached.options.font_size == options.font_size &&
             cached.options.letter_spacing == options.letter_spacing &&
             cached.options.line_height == options.line_height &&
             cached.options.tab_width == options.tab_width &&
-            cached.options.family == options.family && cached.options.wrap == options.wrap &&
-            cached.options.alignment == options.alignment &&
+            cached.options.family == options.family &&
             cached.options.direction == options.direction) {
-            cached.width = width;
+            if (cached.fits_any_width) cached.place(width, options.wrap);
             cached.last_used = ++state_->layout_use_sequence;
             state_->active_layout_id = entry.first;
             if (result)
@@ -917,6 +916,20 @@ bool TextEngine::layout_utf8(const char *text, float width, const TextLayoutOpti
     }
     for (int32_t i = lines_count - 2; i >= 0; --i)
         retained->suffix_tops[i] = std::min(retained->suffix_tops[i], retained->suffix_tops[i + 1]);
+    int32_t hard_lines = 1;
+    bool has_tab = false;
+    for (const char *cursor = text; *cursor; ++cursor) {
+        hard_lines += *cursor == '\n';
+        has_tab = has_tab || *cursor == '\t';
+    }
+    // A line the text breaks only where it must; other mandatory breaks count as soft, which only loses reuse.
+    retained->fits_any_width = options.alignment == TextAlignment::Start && lines_count == hard_lines &&
+        !(has_tab && options.tab_width > 0) &&
+        skb_layout_get_resolved_direction(retained->layout.get()) == SKB_DIRECTION_LTR;
+    for (const TextLayoutLine &line : layout_result.lines)
+        retained->widest_line = std::max(retained->widest_line, line.bounds.width);
+    retained->native_width = width;
+    retained->native_wrap = options.wrap;
     retained->result = std::move(layout_result);
     state_->active_layout_id = layout_id;
     if (result)
@@ -1000,10 +1013,16 @@ bool TextEngine::edit_utf8(int32_t start, int32_t end, const char *replacement,
     edited.append(current->text, 0, byte_start);
     edited.append(replacement);
     edited.append(current->text, byte_end, std::string::npos);
-    auto edited_layout = own_native_layout(
-        skb_layout_create_ascii_edit(current->layout.get(), state_->temporary,
-                                     start, end, replacement, -1), state_->font_collection);
+    // A layout reused at another width or wrap mode relays out in full: the edit would break lines as built.
+    const bool placed_as_built = current->width == current->native_width &&
+        current->options.wrap == current->native_wrap;
+    auto edited_layout = placed_as_built
+        ? own_native_layout(skb_layout_create_ascii_edit(current->layout.get(), state_->temporary,
+                                                         start, end, replacement, -1), state_->font_collection)
+        : nullptr;
     if (edited_layout) {
+        // Edited text may now wrap; it is reused at other widths again once laid out anew.
+        current->fits_any_width = false;
         current->layout = std::move(edited_layout);
         state_->unindex_layout(state_->active_layout_id, *current);
         std::string previous_text = std::move(current->text);
@@ -1521,7 +1540,8 @@ TextRect TextEngine::bounds() const {
     const auto *layout = active_layout(*state_);
     if (!layout)
         return {};
-    const skb_rect2_t value = skb_layout_get_bounds(layout->layout.get());
+    // The stored bounds, which follow the placement a reused layout was last asked for.
+    const TextRect value = layout->result.bounds;
     return {layout->grid_positions.empty() ? value.x : 0.0f, value.y,
             layout->grid_positions.empty() ? value.width : layout->grid_positions.back(), value.height};
 }
