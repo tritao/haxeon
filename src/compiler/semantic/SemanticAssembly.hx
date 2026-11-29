@@ -684,7 +684,8 @@ class SemanticAssembly {
 			return state != null && state.lastGoodRevision == state.revision && !invalidModules.exists(name);
 		}
 		var demanded = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
-			programNames, entryPoint, context.rootModules, [for (name in invalid.keys()) if (kept(name)) name],
+			programNames, entryPoint, context.exportedFunctions(), context.rootModules,
+			[for (name in invalid.keys()) if (kept(name)) name],
 			name -> typedBody(name) && !invalid.exists(name), settledModule),
 			selected:Map<String, Bool> = [];
 		var declared:Map<String, Bool> = invalid.keys().hasNext() ? [for (fn in functions) fn.name => true] : [];

@@ -118,20 +118,23 @@ class DemandedBodies {
 	/**
 	 * The names of `functionList` a build types: those of modules that are not package code (`ModuleState.packageCode`) or
 	 * that the build is asked to type as roots (`rootModules`: a library `haxeon doc` describes), and those the walk reaches
-	 * from them and from the roots. `entryPoint` is a root whatever its module, and so is each of `changed`, a kept body that
+	 * from them and from the roots. `entryPoint` is a root whatever its module, and so is each function
+	 * the build exports (`exported`: a Wasm module's exports) and each of `changed`, a kept body that
 	 * changed. `settled` says which bodies are settled, which the result leaves out, and `settledModule` which modules' static
 	 * initializers are.
 	 */
 	public static function of(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>, modules:Map<String, ModuleState>, names:ProgramNames, entryPoint:Null<String>,
+			exported:Array<String>,
 			rootModules:Array<String>, changed:Array<String>, settled:String->Bool,
 			settledModule:String->Bool):Map<String, Bool> {
 		var walk = new DemandedBodies(program, functionList, derived, owners, modules, names, settled, settledModule);
-		walk.walk(entryPoint, [for (module in rootModules) module => true], changed);
+		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], changed);
 		return walk.reached;
 	}
 
-	function walk(entryPoint:Null<String>, rootModules:Map<String, Bool>, changed:Array<String>):Void {
+	function walk(entryPoint:Null<String>, exported:Array<String>, rootModules:Map<String, Bool>,
+			changed:Array<String>):Void {
 		for (name in changed)
 			reach(name);
 		for (fn in functionList) {
@@ -141,6 +144,8 @@ class DemandedBodies {
 		}
 		if (entryPoint != null)
 			reach(entryPoint);
+		for (name in exported)
+			reach(name);
 		// What lowering calls without the source naming it: a function the compiler names, and every function of a module of
 		// functions it names (`haxeon.DynamicOps`). A type it names is reached as any is; what typed code then constructs or
 		// calls of it that this walk did not foresee, the typer types (`ProgramTyper.typeReachedBodies`).
