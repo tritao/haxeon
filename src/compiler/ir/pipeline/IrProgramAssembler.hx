@@ -276,7 +276,7 @@ class IrProgramAssembler {
 	 * them), each as Std.string converts it, as Haxe prints a structure. It is a runtime method only, with no `toString` field, so
 	 * Haxe code and Reflect do not see it; every backend's printer calls it as it calls a class's toString, and reachability keeps
 	 * it only for structures that are created while something converts values to strings. Only for a compile with the
-	 * `__std_string` intrinsic, as `objectsFrom` registers them (see `FrontendCompilation.printsStructures`).
+	 * `__std_string` intrinsic, as `structureObject` gives them (see `FrontendCompilation.printsStructures`).
 	 */
 	public static function anonymousString(generator:IrGenerator,
 			anonymous:compiler.types.TypedAst.TypedAnonymous):IrFunction {
@@ -384,102 +384,123 @@ class IrProgramAssembler {
 	}
 
 	/**
-	 * With `printsStructures` (a compile that has the `__std_string` intrinsic), each anonymous structure type has the `__string`
-	 * method `anonymousString` generates.
+	 * The objects of `typed`: its classes' (`classObject`), its closures' cells and environments (`closureObjectsFrom`) and its
+	 * structures' (`structureObject`). With `canonicalValuesOnly`, only the value classes whose layout on the canonical ABI differs.
 	 */
 	public static function objectsFrom(generator:IrGenerator, typed:TypedProgram, ?layoutTarget:String,
 			canonicalValuesOnly:Bool = false, printsStructures:Bool = false):Array<IrObject> {
 		var abiTarget = layoutTarget == null ? typed.nativeAbiTarget : layoutTarget;
 		var objects:Array<IrObject> = [],
-			classesByName:Map<String, compiler.types.TypedAst.TypedClass> = [];
-		for (classDecl in typed.classes)
-			classesByName.set(classDecl.name, classDecl);
+			byName = classesByName(typed);
 		for (classDecl in typed.classes)
 			if (!classDecl.isNativeValue
 				&& (!canonicalValuesOnly
 				|| classDecl.isValue
 				&& selectedNativeLayout(classDecl.nativeLayouts, typed.nativeAbiTarget) != null
-				&& !matchesCanonicalLayout(classDecl, typed.nativeAbiTarget))) {
-				var nativeLayout = selectedNativeLayout(classDecl.nativeLayouts, abiTarget),
-					fields:Array<IrObjectField> = [];
-				for (field in classDecl.fields)
-					if (!field.isStatic && hasPhysicalStorage(field)) {
-						var layout = nativeFieldLayout(nativeLayout, field.name),
-							fieldLayout:Null<IrObjectFieldNativeLayout> = layout == null ? null : {
-								offset: layout.offset,
-								size: layout.size,
-								alignment: layout.alignment,
-								signed: isSignedField(field.type, abiTarget),
-								inlineRecord: isFlatRecordField(field.type, classesByName, abiTarget)
-							};
-						fields.push({
-							name: field.name,
-							type: generator.lowerType(field.type),
-							nativeLayout: fieldLayout,
-							scalarStorage: fieldLayout == null ? narrowScalarStorage(field.type, abiTarget) : null,
-							nullableScalarStorage: nullableScalarStorage(field.type, abiTarget)
-						});
-					}
-				if (generator.facts.observableStateOwner(classDecl.name) == classDecl.name)
-					fields.push({
-						name: "$haxeonObservableState",
-						type: generator.lowerType(TInstance(NominalKind.Class, StdlibNames.OBSERVABLE_SOURCE, []))
-					});
-				var dynamicSlots:Map<String, Bool> = [];
-				var current = classDecl;
-				while (current != null) {
-					for (field in current.fields)
-						if (!field.isStatic && field.isDynamicMethod == true)
-							dynamicSlots.set(field.name, true);
-					current = current.base == null ? null : classesByName.get(current.base);
-				}
-				var methods:Array<IrObjectMethod> = [];
-				for (methodDecl in classDecl.methods)
-					if (!methodDecl.isStatic && !methodDecl.isConstructor) {
-						var functionName = methodDecl.name;
-						var separator = lastSeparator(functionName);
-						var methodName = functionName.substring(separator + 1, functionName.length);
-						// A method slot holds the method's dispatch entry when it has one (`DefaultArguments`).
-						methods.push({
-							name: dynamicSlots.exists(methodName)
-								? compiler.ir.gen.IrMethodReferences.dynamicSlot(methodName) : methodName,
-							functionName: compiler.ir.model.IrSymbol.of(methodDecl.dispatchEntry == null
-								? functionName : methodDecl.dispatchEntry)
-						});
-						// HashLink string conversion calls a proto method named `__string`; the runtime reads the
-						// String object it returns.
-						if (methodName == "toString" && methodDecl.arguments.length == 0
-							&& (switch (methodDecl.result) {
-								case TString: true;
-								default: false;
-							}))
-								methods.push({
-									name: "__string",
-									functionName: compiler.ir.model.IrSymbol.of(functionName)
-								});
-					}
-				if (generator.facts.observableClassFieldCount(classDecl.name) != null)
-					methods.push({
-						name: "$haxeonObservableFieldCount",
-						functionName: compiler.ir.model.IrSymbol.of(classDecl.name + ".$haxeonObservableFieldCount")
-					});
-				objects.push({
-					name: classDecl.name,
-					isValue: classDecl.isValue,
-					nativeLayout: nativeLayout == null ? null : {
-						target: nativeLayout.target,
-						size: nativeLayout.size,
-						alignment: nativeLayout.alignment
-					},
-					base: classDecl.base,
-					interfaces: classDecl.interfaces,
-					fields: fields,
-					methods: methods
-				});
-			}
+				&& !matchesCanonicalLayout(classDecl, typed.nativeAbiTarget)))
+				objects.push(classObject(generator, classDecl, byName, abiTarget));
 		if (canonicalValuesOnly)
 			return objects;
-		for (cell in typed.closurePlan.storage)
+		for (object in closureObjectsFrom(generator, typed.closurePlan))
+			objects.push(object);
+		for (anonymous in typed.anonymousTypes)
+			objects.push(structureObject(generator, anonymous, printsStructures));
+		return objects;
+	}
+
+	/** The classes of `typed` by name, which `classObject` reads its class's bases and its fields' classes from. */
+	public static function classesByName(typed:TypedProgram):Map<String, compiler.types.TypedAst.TypedClass>
+		return [for (classDecl in typed.classes) classDecl.name => classDecl];
+
+	/**
+	 * The object of `classDecl`, not a native value, with its layout on `abiTarget`: what it reads besides the class is its bases'
+	 * dynamic methods and its fields' classes, in `classesByName`, and the generator's facts.
+	 */
+	public static function classObject(generator:IrGenerator, classDecl:compiler.types.TypedAst.TypedClass,
+			classesByName:Map<String, compiler.types.TypedAst.TypedClass>, abiTarget:String):IrObject {
+		var nativeLayout = selectedNativeLayout(classDecl.nativeLayouts, abiTarget),
+			fields:Array<IrObjectField> = [];
+		for (field in classDecl.fields)
+			if (!field.isStatic && hasPhysicalStorage(field)) {
+				var layout = nativeFieldLayout(nativeLayout, field.name),
+					fieldLayout:Null<IrObjectFieldNativeLayout> = layout == null ? null : {
+						offset: layout.offset,
+						size: layout.size,
+						alignment: layout.alignment,
+						signed: isSignedField(field.type, abiTarget),
+						inlineRecord: isFlatRecordField(field.type, classesByName, abiTarget)
+					};
+				fields.push({
+					name: field.name,
+					type: generator.lowerType(field.type),
+					nativeLayout: fieldLayout,
+					scalarStorage: fieldLayout == null ? narrowScalarStorage(field.type, abiTarget) : null,
+					nullableScalarStorage: nullableScalarStorage(field.type, abiTarget)
+				});
+			}
+		if (generator.facts.observableStateOwner(classDecl.name) == classDecl.name)
+			fields.push({
+				name: "$haxeonObservableState",
+				type: generator.lowerType(TInstance(NominalKind.Class, StdlibNames.OBSERVABLE_SOURCE, []))
+			});
+		var dynamicSlots:Map<String, Bool> = [];
+		var current = classDecl;
+		while (current != null) {
+			for (field in current.fields)
+				if (!field.isStatic && field.isDynamicMethod == true)
+					dynamicSlots.set(field.name, true);
+			current = current.base == null ? null : classesByName.get(current.base);
+		}
+		var methods:Array<IrObjectMethod> = [];
+		for (methodDecl in classDecl.methods)
+			if (!methodDecl.isStatic && !methodDecl.isConstructor) {
+				var functionName = methodDecl.name;
+				var separator = lastSeparator(functionName);
+				var methodName = functionName.substring(separator + 1, functionName.length);
+				// A method slot holds the method's dispatch entry when it has one (`DefaultArguments`).
+				methods.push({
+					name: dynamicSlots.exists(methodName)
+						? compiler.ir.gen.IrMethodReferences.dynamicSlot(methodName) : methodName,
+					functionName: compiler.ir.model.IrSymbol.of(methodDecl.dispatchEntry == null
+						? functionName : methodDecl.dispatchEntry)
+				});
+				// HashLink string conversion calls a proto method named `__string`; the runtime reads the
+				// String object it returns.
+				if (methodName == "toString" && methodDecl.arguments.length == 0
+					&& (switch (methodDecl.result) {
+						case TString: true;
+						default: false;
+					}))
+						methods.push({
+							name: "__string",
+							functionName: compiler.ir.model.IrSymbol.of(functionName)
+						});
+			}
+		if (generator.facts.observableClassFieldCount(classDecl.name) != null)
+			methods.push({
+				name: "$haxeonObservableFieldCount",
+				functionName: compiler.ir.model.IrSymbol.of(classDecl.name + ".$haxeonObservableFieldCount")
+			});
+		return {
+			name: classDecl.name,
+			isValue: classDecl.isValue,
+			nativeLayout: nativeLayout == null ? null : {
+				target: nativeLayout.target,
+				size: nativeLayout.size,
+				alignment: nativeLayout.alignment
+			},
+			base: classDecl.base,
+			interfaces: classDecl.interfaces,
+			fields: fields,
+			methods: methods
+		};
+	}
+
+	/** The objects of the cells and environments of `plan`'s closures. */
+	public static function closureObjectsFrom(generator:IrGenerator,
+			plan:compiler.types.TypedAst.TypedClosurePlan):Array<IrObject> {
+		var objects:Array<IrObject> = [];
+		for (cell in plan.storage)
 			objects.push({
 				name: cell.name,
 				isValue: false,
@@ -488,7 +509,7 @@ class IrProgramAssembler {
 				fields: [{name: "value", type: generator.lowerType(cell.valueType)}],
 				methods: []
 			});
-		for (environment in typed.closurePlan.environments)
+		for (environment in plan.environments)
 			objects.push({name: environment.name,
 				isValue: false,
 				base: null,
@@ -501,24 +522,30 @@ class IrProgramAssembler {
 					default: capture.storageType;
 				})}],
 					methods: []});
-		for (anonymous in typed.anonymousTypes)
-			objects.push({
-				name: anonymous.name,
-				isValue: false,
-				base: null,
-				interfaces: [],
-				fields: [for (field in anonymous.fields)
-					{
-						name: field.name, type: generator.lowerType(field.type)
-					}],
-				methods: printsStructures
-					? [{
-						name: "__string",
-						functionName: compiler.ir.model.IrSymbol.of(anonymousStringName(anonymous.name))
-					}] : []
-			});
 		return objects;
 	}
+
+	/**
+	 * The object of structure `anonymous`, its fields in its order. With `printsStructures` (a compile that has the `__std_string`
+	 * intrinsic) it has the `__string` method `anonymousString` generates.
+	 */
+	public static function structureObject(generator:IrGenerator, anonymous:compiler.types.TypedAst.TypedAnonymous,
+			printsStructures:Bool):IrObject
+		return {
+			name: anonymous.name,
+			isValue: false,
+			base: null,
+			interfaces: [],
+			fields: [for (field in anonymous.fields)
+				{
+					name: field.name, type: generator.lowerType(field.type)
+				}],
+			methods: printsStructures
+				? [{
+					name: "__string",
+					functionName: compiler.ir.model.IrSymbol.of(anonymousStringName(anonymous.name))
+				}] : []
+		};
 
 	/** Reuse field data when the target and canonical layouts have the same physical representation. */
 	public static function matchesCanonicalLayout(classDecl:compiler.types.TypedAst.TypedClass, target:String):Bool {

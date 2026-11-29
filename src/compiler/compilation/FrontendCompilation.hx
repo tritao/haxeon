@@ -319,6 +319,62 @@ class AssemblyOrder {
 }
 
 /** Builds and validates the reachable source graph through complete IR assembly. */
+/**
+ * A class's or structure's object as the session keeps it (`SessionState.irObjects`), with what it was made from. A class's
+ * object is made again when the class's record (`declaration`) is another, or the inputs it was lowered under (`inputs`) are
+ * others; a structure's (no declaration) when its fields' order or the inputs are others.
+ */
+class KeptObject {
+	public final object:IrObject;
+	public var declaration:Null<compiler.types.TypedAst.TypedClass>;
+	public var inputs:ObjectInputs;
+
+	public function new(object:IrObject, declaration:Null<compiler.types.TypedAst.TypedClass>, inputs:ObjectInputs) {
+		this.object = object;
+		this.declaration = declaration;
+		this.inputs = inputs;
+	}
+
+	public static function same(left:KeptObject, right:KeptObject):Bool
+		return compiler.ir.model.IrDeclarationEquality.sameObject(left.object, right.object);
+}
+
+/**
+ * What a class's or structure's object reads of the program besides its declaration: the declarations its types resolve
+ * against (abstracts' representations, bases' dynamic methods, fields' classes, the facts of value, generic and observable
+ * classes), which the typer keeps the same object while no declaration changes (`SemanticProgram.replaceBodies`); the generic
+ * owners its types lower to, which demand typing may ask for or drop with a body; and the target's layout and printers.
+ */
+class ObjectInputs {
+	final declarations:compiler.types.DeclarationIndex;
+	final genericOwnerAliases:Map<String, String>;
+	final abiTarget:String;
+	final printsStructures:Bool;
+
+	public function new(declarations:compiler.types.DeclarationIndex, genericOwnerAliases:Map<String, String>,
+			abiTarget:String, printsStructures:Bool) {
+		this.declarations = declarations;
+		this.genericOwnerAliases = genericOwnerAliases;
+		this.abiTarget = abiTarget;
+		this.printsStructures = printsStructures;
+	}
+
+	public function same(other:ObjectInputs):Bool {
+		if (other.declarations != declarations || other.abiTarget != abiTarget
+			|| other.printsStructures != printsStructures)
+			return false;
+		var count = 0;
+		for (type => alias in genericOwnerAliases) {
+			if (other.genericOwnerAliases.get(type) != alias)
+				return false;
+			count++;
+		}
+		for (_ in other.genericOwnerAliases)
+			count--;
+		return count == 0;
+	}
+}
+
 class FrontendCompilation {
 	/**
 	 * The frontend, as a sequence of phases over one `FrontendBuild`. The graph has every module typing can call before anything is
@@ -422,6 +478,8 @@ class FrontendCompilation {
 				semantic.declarations.bindReads(null);
 			// Nothing reads the typed bodies past the tables; live patching still reads the semantic program's parameter defaults.
 			build.typedByName = [];
+			// What the objects were made from holds the typed program.
+			context.state.irObjects.clear();
 			for (state in context.state.modules) {
 				state.typedFunctions = [];
 				state.madeObjects = null;
@@ -822,57 +880,101 @@ class FrontendCompilation {
 	}
 
 	/**
-	 * The objects the typed program makes (`IrProgramAssembler.objectsFrom`): those of its classes and structures, with each
-	 * structure's printer, and those its typing made for closures; and the generator that lowers against them.
+	 * The objects of the typed program: those of its classes and structures, each made again only when what it is made from changed
+	 * (`KeptObject`) and otherwise the one the session keeps, with each structure's printer; and those its typing made for closures.
+	 * Also the generator that lowers against them.
 	 */
 	static function publishObjects(build:FrontendBuild):Void {
 		var context = build.context,
 			state = context.state,
+			kept = state.irObjects,
 			typedNew = build.typed(),
-			generator = build.generator;
+			generator = build.generator,
+			prints = printsStructures(context),
+			abiTarget = typedNew.nativeAbiTarget;
 		build.retyped = [];
 		build.regenerated = [];
 		build.currentSpecializedOwners = [
 			for (classDecl in typedNew.classes)
 				if (classDecl.specializationOrigin != null) classDecl.name => true
 		];
-		var typedObjects = IrProgramAssembler.objectsFrom(generator, typedNew, null, false, printsStructures(context)),
-			plan = typedNew.closurePlan,
-			planned:Map<String, Bool> = [];
-		for (cell in plan.storage)
-			planned.set(cell.name, true);
-		for (environment in plan.environments)
-			planned.set(environment.name, true);
-		var declaredObjects:Array<IrObject> = [], closureObjects:Map<String, IrObject> = [];
-		// An object made again the same is the one the program had.
-		for (index in 0...typedObjects.length) {
-			var object = state.irObjects.put(state.queries, IrSymbol.of(typedObjects[index].name).id,
-				typedObjects[index]);
-			typedObjects[index] = object;
-			if (planned.exists(object.name))
-				closureObjects.set(object.name, object);
-			else
-				declaredObjects.push(object);
+		var semantic = state.semanticProgram;
+		if (semantic == null)
+			throw new InternalError("the objects are made before the program is typed");
+		var inputs = new ObjectInputs(semantic.declarations, typedNew.genericOwnerAliases, abiTarget, prints),
+			compared:Null<ObjectInputs> = null,
+			comparedHolds = false;
+		// The kept objects' inputs are compared once per instance (all but always last build's, one instance), and a kept object
+		// takes this build's, so last build's go with it.
+		function madeUnder(made:ObjectInputs):Bool {
+			if (made == inputs)
+				return true;
+			if (made != compared) {
+				compared = made;
+				comparedHolds = made.same(inputs);
+			}
+			return comparedHolds;
 		}
+		var declaredObjects:Array<IrObject> = [],
+			classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
+		for (classDecl in typedNew.classes)
+			if (!classDecl.isNativeValue) {
+				var key = IrSymbol.of(classDecl.name).id, entry = kept.kept(key);
+				if (entry != null && entry.declaration == classDecl && madeUnder(entry.inputs))
+					keepAgain(state, key, entry, inputs);
+				else {
+					if (classesByName == null)
+						classesByName = IrProgramAssembler.classesByName(typedNew);
+					entry = keepObject(state, key,
+						IrProgramAssembler.classObject(generator, classDecl, classesByName, abiTarget), classDecl,
+						inputs);
+				}
+				declaredObjects.push(entry.object);
+			}
+		for (anonymous in typedNew.anonymousTypes) {
+			var key = IrSymbol.of(anonymous.name).id, entry = kept.kept(key);
+			// A structure's name is made from its fields' names and types, not from their order.
+			if (entry != null && entry.declaration == null && madeUnder(entry.inputs)
+				&& sameFieldOrder(entry.object, anonymous))
+				keepAgain(state, key, entry, inputs);
+			else
+				entry = keepObject(state, key, IrProgramAssembler.structureObject(generator, anonymous, prints), null,
+					inputs);
+			declaredObjects.push(entry.object);
+		}
+		// A closure's objects are kept with the function that made them (`keepMadeObjects`).
+		var closureObjects:Map<String, IrObject> = [], typedObjects = declaredObjects.copy();
+		for (object in IrProgramAssembler.closureObjectsFrom(generator, typedNew.closurePlan)) {
+			closureObjects.set(object.name, object);
+			typedObjects.push(object);
+		}
+		if (context.options.checkReuse)
+			for (object in IrProgramAssembler.objectsFrom(generator, typedNew, null, false, prints)) {
+				if (closureObjects.exists(object.name))
+					continue;
+				var entry = kept.kept(IrSymbol.of(object.name).id);
+				if (entry == null || !compiler.ir.model.IrDeclarationEquality.sameObject(entry.object, object))
+					throw new InternalError('the object kept for "${object.name}" is not the one its declaration makes');
+			}
 		build.declaredObjects = declaredObjects;
 		build.closureObjects = closureObjects;
-		if (printsStructures(context))
+		if (prints)
 			for (anonymous in typedNew.anonymousTypes)
 				structurePrinter(build, generator, anonymous);
 		var canonicalAbi = compiler.ir.passes.enums.IrInlineEnumLayout.CANONICAL_ABI,
 			canonicalObjects:Map<String, IrObject> = [];
-		if (typedNew.nativeAbiTarget == canonicalAbi) {
-			for (object in typedObjects)
+		if (abiTarget == canonicalAbi) {
+			for (object in declaredObjects)
 				if (object.isValue && object.nativeLayout != null)
 					canonicalObjects.set(object.name, object);
 		} else {
 			var sameLayout:Map<String, Bool> = [
 				for (classDecl in typedNew.classes)
 					if (classDecl.isValue
-					&& IrProgramAssembler.matchesCanonicalLayout(classDecl, typedNew.nativeAbiTarget))
+					&& IrProgramAssembler.matchesCanonicalLayout(classDecl, abiTarget))
 					classDecl.name => true
 			];
-			for (object in typedObjects)
+			for (object in declaredObjects)
 				if (object.isValue && object.nativeLayout != null && sameLayout.exists(object.name))
 					canonicalObjects.set(object.name, {
 						name: object.name,
@@ -893,6 +995,35 @@ class FrontendCompilation {
 		build.canonicalObjects = canonicalObjects;
 		build.generator = generator.withObjects(typedObjects);
 		build.allocationAfterObjects = AllocationMeter.sample();
+	}
+
+	/**
+	 * Keeps `object`, made from `declaration` under `inputs`, as the session's object of `key`: one made again the same is the one
+	 * the program had, which now holds for what this one was made from.
+	 */
+	static function keepObject(state:SessionState, key:Int, object:IrObject,
+			declaration:Null<compiler.types.TypedAst.TypedClass>, inputs:ObjectInputs):KeptObject {
+		var entry = state.irObjects.put(state.queries, key, new KeptObject(object, declaration, inputs));
+		entry.declaration = declaration;
+		entry.inputs = inputs;
+		return entry;
+	}
+
+	/** Keeps `entry`, which holds under `inputs`, as the session's object of `key` in this build. */
+	static inline function keepAgain(state:SessionState, key:Int, entry:KeptObject, inputs:ObjectInputs):Void {
+		entry.inputs = inputs;
+		state.irObjects.put(state.queries, key, entry);
+	}
+
+	/** Whether `object` has the fields of structure `anonymous` in its order. */
+	static function sameFieldOrder(object:IrObject, anonymous:compiler.types.TypedAst.TypedAnonymous):Bool {
+		var fields = anonymous.fields;
+		if (object.fields.length != fields.length)
+			return false;
+		for (index in 0...fields.length)
+			if (object.fields[index].name != fields[index].name)
+				return false;
+		return true;
 	}
 
 	/**
@@ -1093,10 +1224,19 @@ class FrontendCompilation {
 		return result;
 	}
 
-	/** Gives function `name` of `state`, which a build copied for writing, the objects it made, or none when null. */
+	/**
+	 * Gives function `name` of `state`, which a build copied for writing, the objects it made, or none when null. An object made
+	 * again the same is the one the function had, so what compares objects downstream finds the same object.
+	 */
 	static function keepMadeObjects(state:ModuleState, name:String, objects:Null<Array<IrObject>>):Void {
 		var made = state.madeObjects;
 		if (objects != null) {
+			var previous = made == null ? null : made.get(name);
+			if (previous != null)
+				for (index in 0...objects.length)
+					for (object in previous)
+						if (compiler.ir.model.IrDeclarationEquality.sameObject(object, objects[index]))
+							objects[index] = object;
 			if (made == null) {
 				made = [];
 				state.madeObjects = made;
@@ -2088,7 +2228,7 @@ class FrontendCompilation {
 		TypingWarnings.publishGeneration(context, build.names, generationWarnings, build.rollbackModules);
 		// The printers made with the objects (`structurePrinter`), for every structure the program has.
 		if (printsStructures(context)) {
-			// Every object whose `__string` objectsFrom pointed at a generated printer.
+			// Every object whose `__string` structureObject pointed at a generated printer.
 			for (object in build.objects)
 				for (method in object.methods)
 					if (method.name == "__string"

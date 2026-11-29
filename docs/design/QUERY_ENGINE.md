@@ -409,7 +409,7 @@ IR function are results in the session's database (`SessionState`), each keyed b
 | Kind | Holds | Made by | Reads |
 |---|---|---|---|
 | `irGeneration` | every function the assembly starts from | the generator (`publishFunctions`, `generatePendingIr`); `IrLineage.start` puts the assembler's own | a printer its object, a boot function its inputs |
-| `irObjects` | each object of the typed program | `publishObjects` | — |
+| `irObjects` | each class's and structure's object, with what it was made from (`KeptObject`) | `publishObjects`, only when that changed | — |
 | `initializerInputs` | the typed fields each boot function (probe, method binding, part) is made from | `bootFunction`, for `IrProgramAssembler.staticInitializersFrom` | — |
 | `irTypeMentions`, `irCalls`, `staticReferences` | what `retainedFromPrevious`, the helper retention and the static initialization order read of a function | computed on demand | the function in `irGeneration` |
 

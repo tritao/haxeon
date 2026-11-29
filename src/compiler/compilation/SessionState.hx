@@ -1,11 +1,10 @@
 package compiler.compilation;
 
 import compiler.abi.RuntimeAbi.RuntimeAbiDescriptor;
+import compiler.compilation.FrontendCompilation.KeptObject;
 import compiler.core.QualifiedName;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.codec.IrFunctionStateEquality;
-import compiler.ir.model.Ir.IrObject;
-import compiler.ir.model.IrDeclarationEquality;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.passes.inlining.IrInliner.IrInlineCache;
@@ -125,10 +124,12 @@ class SessionState {
 	public var irGeneration(default, null):ComputedQueryKind<IrFunction>;
 
 	/**
-	 * Each object the typed program makes (`FrontendCompilation.publishObjects`) by its name's symbol, put every build: one made again the same is last build's, so
-	 * what compares objects downstream finds the same object, and a structure's printer, which reads its object here, is kept.
+	 * The object of each class and structure of the typed program (`FrontendCompilation.publishObjects`) by its name's symbol, with
+	 * what it was made from: put every build the program has it, made again only when that changed, and one made again the same is
+	 * last build's, so what compares objects downstream finds the same object, and a structure's printer, which reads its object
+	 * here, is kept.
 	 */
-	public var irObjects(default, null):ComputedQueryKind<IrObject>;
+	public var irObjects(default, null):ComputedQueryKind<KeptObject>;
 
 	/**
 	 * What each boot function (`IrProgramAssembler.staticInitializersFrom`) is made from, the typed fields it initializes, by the
@@ -324,8 +325,7 @@ class SessionState {
 				IrFunctionStateEquality.same, null,
 				symbolName));
 			irGeneration = generation;
-			irObjects = queries.register(new ComputedQueryKind<IrObject>("ir-objects", IrDeclarationEquality.sameObject,
-				null,
+			irObjects = queries.register(new ComputedQueryKind<KeptObject>("ir-objects", KeptObject.same, null,
 				symbolName));
 			initializerInputs = queries.register(new ComputedQueryKind<Array<TypedField>>("initializer-inputs",
 				sameFields, null,

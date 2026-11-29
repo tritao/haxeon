@@ -80,6 +80,10 @@ class WarmEditCatalogueMain {
 		var twice = "class Gen { @:generic public static function twice<T>(x:T):Array<T> return [x, x]; }";
 		var twiceMain =
 			"class Main { static function main():Int return Gen.twice(1).length + Asker.ask() + Other.ask(); }";
+		var spot = "class Spot { public var x:Int; public function new(x:Int) this.x = x; }";
+		var label = "class Label { public function new() {} public function toString():String return \"label\"; }";
+		var chime =
+			"class Chime extends Ring { public function new() super(); public function twice():Int return tone() * 2; }";
 		return [
 			{
 				kind: "remove a function",
@@ -831,6 +835,63 @@ class WarmEditCatalogueMain {
 				],
 				edit: ["Main.hx"
 					=> "class Main { static function main():Int { var k = 4; return Lamp.code(Green) + k; } }"]
+			},
+			{
+				kind: "add a field to a class an unchanged module reads",
+				files: [
+					"Spot.hx" => spot,
+					"SpotReader.hx" => "class SpotReader { public static function of(s:Spot):Int return s.x; }",
+					"Main.hx" => "class Main { static function main():Int return SpotReader.of(new Spot(3)); }"
+				],
+				edit: ["Spot.hx" => swap(spot, "public var x:Int; ", "public var w:Float = 1.5; public var x:Int; ")]
+			},
+			{
+				kind: "change a method's signature so it no longer converts its class to a string, which an unchanged module does",
+				files: [
+					"Label.hx" => label,
+					"Show.hx" => "class Show { public static function of(l:Label):Int return Std.string(l).length; }",
+					"Main.hx" => "class Main { static function main():Int return Show.of(new Label()); }"
+				],
+				edit: [
+					"Label.hx" => swap(label, "toString():String return \"label\";",
+						"toString(suffix:String):String return \"label\" + suffix;")
+				]
+			},
+			{
+				kind: "change the base class of a class an unchanged module constructs, away from one with a dynamic method",
+				files: [
+					"Ring.hx" => "class Ring { public function new() {} public dynamic function tone():Int return 1; }",
+					"Bell.hx" => "class Bell { public function new() {} public function tone():Int return 2; }",
+					"Chime.hx" => chime,
+					"Main.hx" => "class Main { static function main():Int return new Chime().twice(); }"
+				],
+				edit: ["Chime.hx" => swap(chime, "extends Ring", "extends Bell")]
+			},
+			{
+				kind: "change the abstract a structure's field is, whose structure an unchanged module prints",
+				files: [
+					"Dist.hx" => "abstract Dist(Int) from Int to Int {}",
+					"Maker.hx" => "class Maker { public static function make():{d:Dist} return {d: 3}; }",
+					"Printer.hx"
+						=> "class Printer { public static function of():Int return Std.string(Maker.make()).length; }",
+					"Main.hx" => "class Main { static function main():Int return Printer.of(); }"
+				],
+				edit: ["Dist.hx" => "abstract Dist(Float) from Float to Float {}"]
+			},
+			{
+				kind: "remove a class, the only subclass of a base an unchanged module calls through",
+				files: [
+					"Shape.hx" => "class Shape { public function new() {} public function sides():Int return 0; }",
+					"Tri.hx"
+						=> "class Tri extends Shape { public var corners:Int = 3; public function new() super(); }",
+					"Sides.hx" => "class Sides { public static function of(s:Shape):Int return s.sides(); }",
+					"Main.hx"
+						=> "class Main { static function main():Int { var t = new Tri(); return t.corners + Sides.of(t) + Sides.of(new Shape()); } }"
+				],
+				edit: [
+					"Tri.hx" => null,
+					"Main.hx" => "class Main { static function main():Int return Sides.of(new Shape()); }"
+				]
 			}
 		];
 	}

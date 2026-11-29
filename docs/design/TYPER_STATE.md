@@ -340,6 +340,43 @@ of the no-op 47.1 → 42.1 MB, of the first no-op 92.5 → 87.4 MB, of the body 
 → 163.0 MB; the session's live data 886.05 MB both. The UI app's live session 300.00 → 299.79 MB, the small project's 7.65 MB both,
 its builds and checks on the VM and ahead of time the same or lower. The cold self-compile is byte-identical.
 
+### Objects made once
+
+Every build still made every class's and structure's object (`IrProgramAssembler.objectsFrom` over the 815 classes and 736
+structures of the frozen input), and put each in `SessionState.irObjects`, whose comparison with last build's found it the same:
+about 27M main-thread instructions of every build, 7% of a no-op and 1.7% of a body edit, and 2.4 MB of its allocation.
+
+Now an object is made only when what it is made from changed, and is otherwise the one the session keeps (`irObjects`, which
+holds each with what it was made from, `KeptObject`). A class's object is made from the class's record, which the typer keeps the
+same object while the class is neither typed again nor given more bodies by demand typing, and from what it reads besides
+(`ObjectInputs`): the declarations its types resolve against (an abstract's representation, its bases' dynamic methods, its
+fields' classes, the facts of value, generic and observable classes), the same `DeclarationIndex` while no declaration changes
+(`SemanticProgram.replaceBodies`); the generic owners its types lower to, which demand typing can ask for or drop with a body;
+and the target's layout and printers. A structure has no record of its own (its fields are copied out of the arena that typed
+them): its name is made from its fields' names and types, so it is kept while the inputs hold and its fields are in the same
+order. The inputs are compared once per build, by their alias map; a kept object takes the build's. A build that changes a
+declaration makes every object again, as before: what an object reads of other declarations is not recorded per object, and a
+signature edit pays 27M of 20G for it.
+
+A closure's objects are no longer put in `irObjects`: a function typed again compares the cells and environment it made with
+those it had (`keepMadeObjects`), so they are kept with their owner only. `--check-reuse` makes every class's and structure's
+object afresh and requires the kept one to equal it; the warm-edit catalogue gained the edits that showed what each input
+guards (a field added, a method no longer the string conversion, a base with a dynamic method changed, an abstract a structure's
+field is changed, a subclass removed): with the record or the inputs left out of the rule, the first four fail with the kept
+object named. A compile that keeps no session drops the objects with the typed program, which they would hold.
+
+Lines in `src/`: 134 deleted and 301 added, about 100 of each the split of `objectsFrom` into `classObject`, `structureObject`
+and `closureObjectsFrom`, and 60 added `KeptObject` and `ObjectInputs`.
+
+Measured (perf-guard, origin/main at 27f757a16 and this change built in two worktrees and run back to back on one machine, the
+frozen input moved to 27f757a16 for the run, as the pinned one no longer builds): no-op 382.9M → 357.8M main-thread instructions
+(−6.5%), body edit 1.609G → 1.584G (−1.5%), signature edit 20.256G both (+0.05% in a second run); allocation of the no-op 41.0 →
+39.1 MB, of the first no-op 91.1 → 89.1 MB, of the body edit 159.2 → 157.3 MB, of the late body edit 169.0 → 167.1 MB. The
+session's live data 914.99 MB both at the first settled build (one census step, 914.88 MB, below at the last in the base). The UI
+app's live session 267.9 MB and the small project's 7.44 MB both; its builds and checks on the VM within 0.03%, ahead of time
++0.8% and +1.2%, where a control (the base with one unused function added) moved them +1.3% and +1.8%. The cold self-compile is
+byte-identical, 66.11G → 66.10G instructions, its live data at the phase boundaries the same.
+
 ### The prune by module
 
 Every build pruned every module of the program (`pruneModule`, about 15 ms of a no-op of the frozen input, over 645 modules and
