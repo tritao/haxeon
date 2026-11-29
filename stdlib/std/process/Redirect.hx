@@ -4,7 +4,7 @@ package std.process;
 #error "std.process is not available on Wasm: a Wasm module cannot start processes"
 #end
 /** What one of a child's standard streams is connected to. */
-enum Stdio {
+enum Redirect {
 	/** A pipe this program reads (output) or writes (input): the child's `stdin`, `stdout` or `stderr`. */
 	Pipe;
 

@@ -4,6 +4,7 @@ package std.process;
 #error "std.process is not available on Wasm: a Wasm module cannot start processes"
 #end
 import std.bytes.Bytes;
+import std.io.IoError;
 import std.io.Reader;
 import std.process.ChildNatives;
 
@@ -11,7 +12,7 @@ import std.process.ChildNatives;
  * What a child writes to its standard output or error, through a pipe: its `stdout` or `stderr`, a `Reader` whose reads
  * wait as long as it takes; `readWithin` gives up after a timeout.
  */
-class ChildOutput extends Reader<ProcessError> {
+class ChildOutput implements Reader {
 	final child:Child;
 	final error:Bool;
 
@@ -20,7 +21,7 @@ class ChildOutput extends Reader<ProcessError> {
 		this.error = error;
 	}
 
-	function readRange(buffer:Bytes, offset:Int, length:Int):Result<Int, ProcessError>
+	function readRange(buffer:Bytes, offset:Int, length:Int):Result<Int, IoError>
 		return readWithin(-1, buffer, offset, length);
 
 	/**
@@ -29,7 +30,7 @@ class ChildOutput extends Reader<ProcessError> {
 	 * once the child has closed the stream. `TimedOut` when none came in time.
 	 */
 	public function readWithin(timeoutSeconds:Float, buffer:Bytes, offset:Int = 0,
-			length:Int = -1):Result<Int, ProcessError> {
+			length:Int = -1):Result<Int, IoError> {
 		var count = length < 0 ? buffer.length - offset : length;
 		if (buffer == null || offset < 0 || count < 0 || offset > buffer.length - count)
 			throw new Exception("std.process.ChildOutput: the range is outside the buffer");
@@ -45,16 +46,16 @@ class ChildOutput extends Reader<ProcessError> {
 			if (got == -1)
 				return Ok(0);
 			if (got == -3)
-				return Err(ChildNatives.lastError());
+				return Err(ChildNatives.lastStreamError());
 			var left = deadline < 0 ? -1.0 : deadline - now();
 			if (deadline >= 0 && left <= 0)
-				return Err(TimedOut);
+				return Err(IoError.TimedOut);
 			var ready = ChildNatives.wait(handle, error ? Readiness.Stderr : Readiness.Stdout,
 				ChildNatives.milliseconds(left));
 			if (ready < 0)
-				return Err(ChildNatives.lastError());
+				return Err(ChildNatives.lastStreamError());
 			if (ready == 0)
-				return Err(TimedOut);
+				return Err(IoError.TimedOut);
 		}
 	}
 

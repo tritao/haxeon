@@ -1,8 +1,9 @@
 # Processes
 
-`std.process` starts programs, writes their input, reads what they write and waits for them to exit. Every failure the
-program can meet is a `ProcessError` in a `Result`: a program that is not there, a working directory that is missing, a
-child that stopped reading its input, a wait that ran out of time.
+`std.process` starts programs, writes their input, reads what they write and waits for them to exit. Starting and
+waiting fail with a `ProcessError` in a `Result`: a program that is not there, a working directory that is missing, a
+wait that ran out of time. A child's streams fail as every stream does, with a `std.io.IoError` ([Streams](IO.md)): a
+child that stopped reading its input is `Closed`.
 
 ```haxe
 import std.process.Command;
@@ -27,7 +28,7 @@ A `Command` is set up before it runs, and can be run any number of times:
 | `arg(value)`, `args(values)` | the next arguments |
 | `directory(path)` | the working directory; `DirectoryNotFound` when it is not one |
 | `env(name, value)`, `removeEnv(name)`, `clearEnv()` | the environment, over what the program inherits |
-| `stdin(stdio)`, `stdout(stdio)`, `stderr(stdio)` | each stream: `Pipe`, `Inherit` (this program's) or `Discard` |
+| `stdin(redirect)`, `stdout(redirect)`, `stderr(redirect)` | each stream, a `Redirect`: `Pipe`, `Inherit` (this program's) or `Discard` |
 | `detached()` | lets the program outlive its `Child` and this process |
 | `group()` | a process group of its own on POSIX, so stopping it stops what it started too |
 
@@ -50,7 +51,7 @@ stream is inherited or discarded.
   read, waiting as long as it takes, and 0 at the stream's end; `readAll()` and `readText()` read to the end.
   `readWithin(timeout, buffer, offset, length)` gives up with `TimedOut` instead; a timeout of 0 reads only what is
   there. `stdin` is a `Writer`.
-- `stdin.write(buffer)` gives the child every byte, waiting while the pipe is full; `InputClosed` when the child no
+- `stdin.write(buffer)` gives the child every byte, waiting while the pipe is full; `Closed` when the child no
   longer reads. `close()` lets the child read its end.
 - `wait(timeout)` closes the child's input and waits for it to exit; `exitStatus()` asks without waiting.
   `waitForOutput(timeout)` reads both piped outputs as they come, so a child filling one never stalls on the other.

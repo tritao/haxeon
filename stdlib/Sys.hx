@@ -262,22 +262,22 @@ class Sys {
 	public static inline function println(value:Dynamic):Void
 		sysPrint(Std.string(value) + "\n");
 
-	/** The standard output, to write to as a stream: `std.io.Standard.output()` as Haxe's API has it. */
+	/** The standard output, to write to as a stream: `std.io.Stdio.stdout()` as Haxe's API has it. */
 	public static function stdout():haxe.io.Output
-		return new sys.io.FileOutput(std.io.Standard.output(), null);
+		return new sys.io.FileOutput(std.io.Stdio.stdout(), null);
 
-	/** The standard error output, to write to as a stream: `std.io.Standard.error()` as Haxe's API has it. */
+	/** The standard error output, to write to as a stream: `std.io.Stdio.stderr()` as Haxe's API has it. */
 	public static function stderr():haxe.io.Output
-		return new sys.io.FileOutput(std.io.Standard.error(), null);
+		return new sys.io.FileOutput(std.io.Stdio.stderr(), null);
 
 	/**
-	 * The standard input, to read from as a stream: `std.io.Standard.input()` as Haxe's API has it. It is one stream for the
+	 * The standard input, to read from as a stream: `std.io.Stdio.stdin()` as Haxe's API has it. It is one stream for the
 	 * whole program, since it holds what it has read ahead.
 	 */
 	public static function stdin():haxe.io.Input {
 		var stream = stdinStream;
 		if (stream == null) {
-			stream = new sys.io.FileInput(std.io.Standard.input(), null);
+			stream = new sys.io.FileInput(std.io.Stdio.stdin(), null);
 			stdinStream = stream;
 		}
 		return stream;

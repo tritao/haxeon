@@ -32,7 +32,7 @@ class Child implements Disposable {
 	/** The child's standard error, when it is piped. */
 	public final stderr:Null<ChildOutput>;
 
-	internal function new(handle:ChildHandle, input:Stdio, output:Stdio, error:Stdio) {
+	internal function new(handle:ChildHandle, input:Redirect, output:Redirect, error:Redirect) {
 		this.handle = handle;
 		pid = ChildNatives.pid(handle);
 		stdin = input == Pipe ? new ChildInput(this) : null;

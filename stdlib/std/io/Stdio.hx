@@ -1,7 +1,6 @@
 package std.io;
 
 import std.bytes.Bytes;
-import std.fs.FileError;
 import std.fs.FileNatives;
 
 #if !wasm
@@ -16,19 +15,19 @@ internal extern function standardFlush(stream:Int):Bool;
 #end
 
 /**
- * The process's standard streams: its input, output and error, as the system or the parent process connected them. A
- * terminal, a pipe or a file, each fails as a file does, with a `FileError`. What the output and error streams are
- * written goes in order with `Sys.print` and `trace`, which write the output too; the output holds bytes back until
- * `flush`, a newline on a terminal, or the program's end. On Wasm the output and error go to the host, which hands them
- * on a line at a time, and reading the input answers `Unsupported`.
+ * The process's standard streams, `stdin`, `stdout` and `stderr`, as the system or the parent process connected them: a
+ * terminal, a pipe or a file, each failing as any stream does, with an `IoError` (`Closed` when the other end of a pipe is
+ * gone). What the output and error streams are written goes in order with `Sys.print` and `trace`, which write the
+ * output too; the output holds bytes back until `flush`, a newline on a terminal, or the program's end. On Wasm the
+ * output and error go to the host, which hands them on a line at a time, and reading the input answers `Unsupported`.
  */
-class Standard {
-	static var inputStream:Null<Reader<FileError>>;
-	static var outputStream:Null<Writer<FileError>>;
-	static var errorStream:Null<Writer<FileError>>;
+class Stdio {
+	static var inputStream:Null<Reader>;
+	static var outputStream:Null<Writer>;
+	static var errorStream:Null<Writer>;
 
 	/** The standard input. A read answers what has arrived, waiting for something when nothing has. */
-	public static function input():Reader<FileError> {
+	public static function stdin():Reader {
 		var stream = inputStream;
 		if (stream == null) {
 			stream = new StandardInput();
@@ -38,7 +37,7 @@ class Standard {
 	}
 
 	/** The standard output. */
-	public static function output():Writer<FileError> {
+	public static function stdout():Writer {
 		var stream = outputStream;
 		if (stream == null) {
 			stream = new StandardOutput(1);
@@ -48,7 +47,7 @@ class Standard {
 	}
 
 	/** The standard error. */
-	public static function error():Writer<FileError> {
+	public static function stderr():Writer {
 		var stream = errorStream;
 		if (stream == null) {
 			stream = new StandardOutput(2);
@@ -58,21 +57,21 @@ class Standard {
 	}
 }
 
-private class StandardInput extends Reader<FileError> {
+private class StandardInput implements Reader {
 	public function new() {}
 
-	function readRange(buffer:Bytes, offset:Int, length:Int):Result<Int, FileError> {
+	function readRange(buffer:Bytes, offset:Int, length:Int):Result<Int, IoError> {
 		#if wasm
 		return Err(Unsupported);
 		#else
 		var read = standardRead(buffer, offset, length);
-		return read < 0 ? Err(FileNatives.lastError()) : Ok(read);
+		return read < 0 ? Err(FileNatives.lastStreamError()) : Ok(read);
 		#end
 	}
 }
 
 /** Standard output (`stream` 1) or error (2). */
-private class StandardOutput extends Writer<FileError> {
+private class StandardOutput implements Writer {
 	final stream:Int;
 
 	#if wasm
@@ -83,7 +82,7 @@ private class StandardOutput extends Writer<FileError> {
 	public function new(stream:Int)
 		this.stream = stream;
 
-	function writeRange(buffer:Bytes, offset:Int, length:Int):Result<Void, FileError> {
+	function writeRange(buffer:Bytes, offset:Int, length:Int):Result<Void, IoError> {
 		#if wasm
 		var bytes = Bytes.alloc(pending.length + length);
 		bytes.blit(0, pending, 0, pending.length);
@@ -94,11 +93,11 @@ private class StandardOutput extends Writer<FileError> {
 		pending = bytes.sub(whole, bytes.length - whole);
 		return Ok();
 		#else
-		return standardWrite(stream, buffer, offset, length) ? Ok() : Err(FileNatives.lastError());
+		return standardWrite(stream, buffer, offset, length) ? Ok() : Err(FileNatives.lastStreamError());
 		#end
 	}
 
-	override public function flush():Result<Void, FileError> {
+	public function flush():Result<Void, IoError> {
 		#if wasm
 		if (pending.length > 0)
 			haxeon.wasm.HaxeonHost.write_output(pending.toString(), stream - 1);
@@ -106,7 +105,7 @@ private class StandardOutput extends Writer<FileError> {
 		haxeon.wasm.HaxeonHost.flush_output(stream - 1);
 		return Ok();
 		#else
-		return standardFlush(stream) ? Ok() : Err(FileNatives.lastError());
+		return standardFlush(stream) ? Ok() : Err(FileNatives.lastStreamError());
 		#end
 	}
 

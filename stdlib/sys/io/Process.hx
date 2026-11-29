@@ -76,7 +76,7 @@ private class ProcessInput extends haxe.io.Output {
 			throw haxe.io.Error.OutsideBounds;
 		return switch stream.write(s, pos, len) {
 			case Ok(_): len;
-			case Err(InputClosed): throw new Eof();
+			case Err(Closed): throw new Eof();
 			case Err(error): throw haxe.io.Error.Custom(error.describe());
 		}
 	}

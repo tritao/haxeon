@@ -6,14 +6,14 @@ function main():Int {
 	Sys.println(now > 1.6e12 ? "host println" : "host date");
 	// The λ is written a byte at a time: the host takes text, so the output holds a character's start until its end comes.
 	Sys.stdout().writeString("stdout ");
-	var lambda = haxe.io.Bytes.ofString("λ"), output = std.io.Standard.output();
+	var lambda = haxe.io.Bytes.ofString("λ"), output = std.io.Stdio.stdout();
 	if (!output.write(lambda, 0, 1).isOk() || !output.write(lambda, 1, 1).isOk())
 		return 3;
 	Sys.stdout().flush();
-	if (!std.io.Standard.error().writeText("stderr 雪").isOk() || !std.io.Standard.error().flush().isOk())
+	if (!std.io.Stdio.stderr().writeText("stderr 雪").isOk() || !std.io.Stdio.stderr().flush().isOk())
 		return 4;
 	#if wasm
-	if (std.io.Standard.input().read(lambda).isOk())
+	if (std.io.Stdio.stdin().read(lambda).isOk())
 		return 5;
 	#end
 	#if !wasmgc

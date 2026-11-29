@@ -6,6 +6,7 @@ import std.fs.FileError;
 import std.fs.FileNatives;
 import std.fs.FileNatives.RootHandle;
 import std.fs.FileNatives.WriteMode;
+import std.io.IoError;
 import std.io.Reader;
 import std.io.Writer;
 #if wasm
@@ -44,11 +45,12 @@ internal extern function streamClose(stream:StreamHandle):Bool;
 
 /**
  * An open file, read and written a part at a time from a position that moves with each read and write (`seek` moves
- * it too). Opened by path as `Files` resolves it (`FileHandle.open`), or beneath a `Root` (`root.openFile`). Each
- * operation answers a `Result` whose `Err` says why it failed. Using a closed handle throws; `close` it when done, or
- * bind it `scoped`. On Wasm it is a file of the session's in-memory filesystem.
+ * it too): a `Reader` and a `Writer` both. Opened by path as `Files` resolves it (`FileHandle.open`), or beneath a `Root`
+ * (`root.openFile`), which fails with a `FileError`; once open, each operation fails as any stream does, with an
+ * `IoError`. Using a closed handle throws; `close` it when done, or bind it `scoped`. On Wasm it is a file of the
+ * session's in-memory filesystem.
  */
-class FileHandle implements Disposable {
+class FileHandle implements Reader implements Writer implements Disposable {
 	#if wasm
 	var full:Null<String>;
 	final mode:OpenMode;
@@ -88,54 +90,35 @@ class FileHandle implements Disposable {
 		#end
 	}
 
-	/**
-	 * Reads up to `length` bytes into `buffer` from `offset` (by default all of it): how many it read, which is 0 at
-	 * the file's end and may be fewer than asked before it.
-	 */
-	public function read(buffer:Bytes, offset:Int = 0, length:Int = -1):Result<Int, FileError> {
-		var count = length < 0 ? buffer.length - offset : length;
-		checkRange(buffer, offset, count);
+	/** Reads into the range `read` checked (`Reader`), from the position, which it moves: 0 at the file's end. */
+	function readRange(buffer:Bytes, offset:Int, length:Int):Result<Int, IoError> {
 		#if wasm
-		var read = Memory.readAt(live(), at, buffer, offset, count);
+		var read = Memory.readAt(live(), at, buffer, offset, length);
 		at += read;
 		return Ok(read);
 		#else
-		var read = streamRead(live(), buffer, offset, count);
-		return read < 0 ? Err(FileNatives.lastError()) : Ok(read);
+		var read = streamRead(live(), buffer, offset, length);
+		return read < 0 ? Err(FileNatives.lastStreamError()) : Ok(read);
 		#end
 	}
 
-	/** Writes `length` bytes of `buffer` from `offset` (by default all of it), every one of them. */
-	public function write(buffer:Bytes, offset:Int = 0, length:Int = -1):Result<Void, FileError> {
-		var count = length < 0 ? buffer.length - offset : length;
-		checkRange(buffer, offset, count);
+	/** Writes the range `write` checked (`Writer`) at the position, or at the end when opened to append, and moves it. */
+	function writeRange(buffer:Bytes, offset:Int, length:Int):Result<Void, IoError> {
 		#if wasm
 		var full = live();
 		if (mode == Read)
-			return Err(PermissionDenied);
+			return Err(IoError.Unsupported);
 		var start = mode == Append ? Memory.lengthOf(full) : at;
-		Memory.writeAt(full, start, buffer, offset, count);
-		at = start + count;
+		Memory.writeAt(full, start, buffer, offset, length);
+		at = start + length;
 		return Ok();
 		#else
-		return streamWrite(live(), buffer, offset, count) ? Ok() : Err(FileNatives.lastError());
+		return streamWrite(live(), buffer, offset, length) ? Ok() : Err(FileNatives.lastStreamError());
 		#end
 	}
 
-	/** Writes `text` as UTF-8. */
-	public function writeText(text:String):Result<Void, FileError>
-		return write(Bytes.ofString(text));
-
-	/** The file as a `Reader`, which reads from the position as `read` does and moves it. */
-	public function reader():Reader<FileError>
-		return new FileHandleReader(this);
-
-	/** The file as a `Writer`, which writes at the position as `write` does and moves it. */
-	public function writer():Writer<FileError>
-		return new FileHandleWriter(this);
-
 	/** Moves the position `offset` bytes from `from`, answering where it is now. */
-	public function seek(offset:Int64, from:SeekFrom = Start):Result<Int64, FileError> {
+	public function seek(offset:Int64, from:SeekFrom = Start):Result<Int64, IoError> {
 		#if wasm
 		var base = switch from {
 			case Start: 0;
@@ -144,51 +127,52 @@ class FileHandle implements Disposable {
 		};
 		var target = Int64.add(Int64.ofInt(base), offset);
 		if (target < 0 || target > Int64.ofInt(0x7fffffff))
-			return Err(Io(22, "the position is outside what a file can hold here"));
+			return Err(IoError.Io(22, "the position is outside what a file can hold here"));
 		at = target.low;
 		return Ok(target);
 		#else
 		scratch.setInt64(0, offset);
-		return streamSeek(live(), scratch, from.getIndex()) ? Ok(scratch.getInt64(0)) : Err(FileNatives.lastError());
+		return streamSeek(live(), scratch, from.getIndex())
+			? Ok(scratch.getInt64(0)) : Err(FileNatives.lastStreamError());
 		#end
 	}
 
 	/** Where the next read or write starts. */
-	public function position():Result<Int64, FileError>
+	public function position():Result<Int64, IoError>
 		return seek(0, Current);
 
 	/** How long the file is, in bytes. */
-	public function size():Result<Int64, FileError> {
+	public function size():Result<Int64, IoError> {
 		#if wasm
 		return Ok(Int64.ofInt(Memory.lengthOf(live())));
 		#else
-		return streamSize(live(), scratch) ? Ok(scratch.getInt64(0)) : Err(FileNatives.lastError());
+		return streamSize(live(), scratch) ? Ok(scratch.getInt64(0)) : Err(FileNatives.lastStreamError());
 		#end
 	}
 
 	/** Makes the file `length` bytes long, cutting it or adding zero bytes at its end; the position stays. */
-	public function setLength(length:Int64):Result<Void, FileError> {
+	public function setLength(length:Int64):Result<Void, IoError> {
 		#if wasm
 		var full = live();
 		if (mode == Read)
-			return Err(PermissionDenied);
+			return Err(IoError.Unsupported);
 		if (length < 0 || length > Int64.ofInt(0x7fffffff))
-			return Err(Io(22, "the length is outside what a file can hold here"));
+			return Err(IoError.Io(22, "the length is outside what a file can hold here"));
 		Memory.resize(full, length.low);
 		return Ok();
 		#else
 		scratch.setInt64(0, length);
-		return streamSetLength(live(), scratch) ? Ok() : Err(FileNatives.lastError());
+		return streamSetLength(live(), scratch) ? Ok() : Err(FileNatives.lastStreamError());
 		#end
 	}
 
 	/** Waits until what was written is on the disk, as `Files.writeAtomic` does before it moves a file into place. */
-	public function sync():Result<Void, FileError> {
+	public function sync():Result<Void, IoError> {
 		#if wasm
 		live();
 		return Ok();
 		#else
-		return streamSync(live()) ? Ok() : Err(FileNatives.lastError());
+		return streamSync(live()) ? Ok() : Err(FileNatives.lastStreamError());
 		#end
 	}
 
@@ -205,24 +189,20 @@ class FileHandle implements Disposable {
 	 * Closes the file; the handle cannot be used afterwards, and closing it again does nothing. Answers a failure the
 	 * system reported as it closed (a write it could not finish).
 	 */
-	public function close():Result<Void, FileError> {
+	public function close():Result<Void, IoError> {
 		#if wasm
 		full = null;
 		return Ok();
 		#else
 		var held = handle;
 		handle = null;
-		return held == null || streamClose(held) ? Ok() : Err(FileNatives.lastError());
+		return held == null || streamClose(held) ? Ok() : Err(FileNatives.lastStreamError());
 		#end
 	}
 
 	/** Closes the file, as `close` does, without its answer. */
 	public function dispose():Void
 		_ = close();
-
-	static function checkRange(buffer:Bytes, offset:Int, length:Int):Void
-		if (buffer == null || offset < 0 || length < 0 || offset > buffer.length - length)
-			throw new Exception("std.fs.FileHandle: the range is outside the buffer");
 
 	#if wasm
 	function live():String {
@@ -239,26 +219,4 @@ class FileHandle implements Disposable {
 		return held;
 	}
 	#end
-}
-
-/** A file's reads as a `Reader` (`FileHandle.reader`). */
-private class FileHandleReader extends Reader<FileError> {
-	final handle:FileHandle;
-
-	public function new(handle:FileHandle)
-		this.handle = handle;
-
-	function readRange(buffer:Bytes, offset:Int, length:Int):Result<Int, FileError>
-		return handle.read(buffer, offset, length);
-}
-
-/** A file's writes as a `Writer` (`FileHandle.writer`). */
-private class FileHandleWriter extends Writer<FileError> {
-	final handle:FileHandle;
-
-	public function new(handle:FileHandle)
-		this.handle = handle;
-
-	function writeRange(buffer:Bytes, offset:Int, length:Int):Result<Void, FileError>
-		return handle.write(buffer, offset, length);
 }

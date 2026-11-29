@@ -69,7 +69,7 @@ class File {
 	 */
 	public static function read(path:String, binary:Bool = true):FileInput {
 		var file = open(path, OpenMode.Read, "open");
-		return new FileInput(file.reader(), file);
+		return new FileInput(file, file);
 	}
 
 	/** Creates or truncates `path` and opens it to write. */
@@ -90,7 +90,7 @@ class File {
 
 	static function output(path:String, mode:OpenMode):FileOutput {
 		var file = open(path, mode, "open");
-		return new FileOutput(file.writer(), file);
+		return new FileOutput(file, file);
 	}
 
 	static function open(path:String, mode:OpenMode, operation:String):FileHandle

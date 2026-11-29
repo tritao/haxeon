@@ -7,10 +7,17 @@ import std.process.ExitStatus;
 import std.process.ProcessError;
 
 // std.process starts programs and reads what they write: each stream piped, inherited or discarded, the environment and
-// working directory set per command, waits with a timeout, and every failure a ProcessError. The children are this program
+// working directory set per command, waits with a timeout, a failure to start or wait a ProcessError and one of a child's
+// streams an IoError. The children are this program
 // again, started in a mode its first argument names, so the test is the same on every system.
 
 function failure<T>(result:Result<T, ProcessError>):String
+	return switch result {
+		case Ok(_): "ok";
+		case Err(error): error.describe();
+	}
+
+function streamFailure<T>(result:Result<T, std.io.IoError>):String
 	return switch result {
 		case Ok(_): "ok";
 		case Err(error): error.describe();
@@ -37,16 +44,16 @@ function child(mode:String, rest:Array<String>):Int {
 			Sys.print("[" + input.toString() + "]");
 			return 0;
 		case "order":
-			// Sys.print, Sys.stdout() and std.io.Standard write one stream, in the order written; a character split across
+			// Sys.print, Sys.stdout() and std.io.Stdio write one stream, in the order written; a character split across
 			// writes arrives whole.
-			var output = std.io.Standard.output(), e = Bytes.ofString("é");
+			var output = std.io.Stdio.stdout(), e = Bytes.ofString("é");
 			Sys.print("a");
 			output.writeText("b").unwrap();
 			Sys.stdout().writeString("c");
 			output.write(e, 0, 1).unwrap();
 			output.write(e, 1, 1).unwrap();
 			Sys.print("d");
-			std.io.Standard.error().writeText("e").unwrap();
+			std.io.Stdio.stderr().writeText("e").unwrap();
 			Sys.stderr().writeString("f");
 			output.flush().unwrap();
 			return 0;
@@ -62,7 +69,7 @@ function child(mode:String, rest:Array<String>):Int {
 			Sys.print(lengths.join(","));
 			return 0;
 		case "reader":
-			Sys.print("[" + std.io.Standard.input().readText().unwrap() + "]");
+			Sys.print("[" + std.io.Stdio.stdin().readText().unwrap() + "]");
 			return 0;
 		case "env":
 			var value = Environment.variable(rest[0]);
@@ -234,13 +241,13 @@ function stopping():Int {
 		Sys.sleep(0.01);
 	var refused = "ok", chunk = Bytes.alloc(65536);
 	for (_ in 0...100) {
-		refused = failure(stdin.write(chunk));
+		refused = streamFailure(stdin.write(chunk));
 		if (refused != "ok")
 			break;
 		Sys.sleep(0.01);
 	}
 	gone.close();
-	if (refused != "the process no longer reads its input")
+	if (refused != "closed")
 		return 53;
 	switch self("sleep").output(0.2) {
 		case Err(TimedOut):

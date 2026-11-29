@@ -1,25 +1,25 @@
 package sys.io;
 
 import haxe.io.Bytes;
-import std.fs.FileError;
 import std.fs.FileHandle;
+import std.io.IoError;
 import std.io.Writer;
 
 /**
  * A writable stream, as Haxe's API has it: a file `File.write`, `File.append` or `File.update` opened, over a
- * `std.fs.FileHandle`, or the standard output or error (`Sys.stdout()`, `Sys.stderr()`), over `std.io.Standard`. A file
+ * `std.fs.FileHandle`, or the standard output or error (`Sys.stdout()`, `Sys.stderr()`), over `std.io.Stdio`. A file
  * holds nothing back: each write reaches it, so a file left unclosed loses nothing, and many single bytes are better
- * gathered in a `haxe.io.BytesBuffer` first. A failed write throws `haxe.io.Error.Custom` holding the `FileError`.
+ * gathered in a `haxe.io.BytesBuffer` first. A failed write throws `haxe.io.Error.Custom` holding the `std.io.IoError`.
  */
 class FileOutput extends haxe.io.Output {
-	final sink:Writer<FileError>;
+	final sink:Writer;
 
 	/** The file, for `tell`, `seek` and `close`; the standard streams have none. */
 	final file:Null<FileHandle>;
 
 	final single = Bytes.alloc(1);
 
-	internal function new(sink:Writer<FileError>, file:Null<FileHandle>) {
+	internal function new(sink:Writer, file:Null<FileHandle>) {
 		this.sink = sink;
 		this.file = file;
 	}
@@ -64,7 +64,7 @@ class FileOutput extends haxe.io.Output {
 		return held;
 	}
 
-	static function check<T>(result:Result<T, FileError>):T
+	static function check<T>(result:Result<T, IoError>):T
 		return switch result {
 			case Ok(value): value;
 			case Err(error): throw haxe.io.Error.Custom(error);

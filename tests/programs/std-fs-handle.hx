@@ -6,9 +6,16 @@ import std.fs.Files;
 import std.fs.Root;
 
 // A std.fs.FileHandle reads and writes a file a part at a time: each mode opens as it says, the position moves with
-// reads, writes and seeks, the length can be set, and every failure is a FileError. On Wasm the file is in memory.
+// reads, writes and seeks, and the length can be set. Opening fails with a FileError, and what an open handle does with an
+// IoError, as every stream. On Wasm the file is in memory.
 
 function failure<T>(result:Result<T, FileError>):String
+	return switch result {
+		case Ok(_): "ok";
+		case Err(error): error.describe();
+	}
+
+function streamFailure<T>(result:Result<T, std.io.IoError>):String
 	return switch result {
 		case Ok(_): "ok";
 		case Err(error): error.describe();
@@ -35,13 +42,13 @@ function opening():Int {
 
 function writing():Int {
 	var handle = FileHandle.open("out/std-fs-handle/data.bin", Write).unwrap();
-	if (failure(handle.writeText("hello ")) != "ok" || failure(handle.writeText("world")) != "ok"
+	if (streamFailure(handle.writeText("hello ")) != "ok" || streamFailure(handle.writeText("world")) != "ok"
 		|| handle.position().unwrap() != Int64.ofInt(11) || handle.size().unwrap() != Int64.ofInt(11))
 		return 10;
 	// Part of a buffer.
-	if (failure(handle.write(Bytes.ofString("[!!]"), 1, 2)) != "ok" || failure(handle.sync()) != "ok")
+	if (streamFailure(handle.write(Bytes.ofString("[!!]"), 1, 2)) != "ok" || streamFailure(handle.sync()) != "ok")
 		return 11;
-	if (failure(handle.close()) != "ok" || failure(handle.close()) != "ok" || !handle.isClosed())
+	if (streamFailure(handle.close()) != "ok" || streamFailure(handle.close()) != "ok" || !handle.isClosed())
 		return 12;
 	if (Files.readText("out/std-fs-handle/data.bin").unwrapOr("") != "hello world!!")
 		return 13;
@@ -62,14 +69,14 @@ function reading():Int {
 		return 21;
 	if (handle.seek(-2, End).unwrap() != Int64.ofInt(3) || text(handle, 5) != "rt")
 		return 22;
-	if (handle.seek(-4, Current).unwrap() != Int64.ofInt(1) || failure(handle.seek(-5, Current)) == "ok")
+	if (handle.seek(-4, Current).unwrap() != Int64.ofInt(1) || streamFailure(handle.seek(-5, Current)) == "ok")
 		return 23;
 	// Reading into the middle of a buffer.
 	handle.seek(0).unwrap();
 	var buffer = Bytes.ofString("......");
 	if (handle.read(buffer, 2, 3).unwrap() != 3 || buffer.toString() != "..sho.")
 		return 24;
-	if (failure(handle.writeText("x")) == "ok")
+	if (streamFailure(handle.writeText("x")) == "ok")
 		return 25;
 	var threw = false;
 	try
@@ -89,16 +96,16 @@ function reading():Int {
 
 function updating():Int {
 	var handle = FileHandle.open("out/std-fs-handle/data.bin", ReadWrite).unwrap();
-	if (text(handle, 2) != "sh" || failure(handle.writeText("ORT")) != "ok")
+	if (text(handle, 2) != "sh" || streamFailure(handle.writeText("ORT")) != "ok")
 		return 30;
-	if (failure(handle.setLength(8)) != "ok" || handle.size().unwrap() != Int64.ofInt(8)
+	if (streamFailure(handle.setLength(8)) != "ok" || handle.size().unwrap() != Int64.ofInt(8)
 		|| handle.position().unwrap() != Int64.ofInt(5))
 		return 31;
 	handle.seek(0).unwrap();
 	var all = Bytes.alloc(8);
 	if (handle.read(all).unwrap() != 8 || all.getString(0, 5) != "shORT" || all.get(7) != 0)
 		return 32;
-	if (failure(handle.setLength(2)) != "ok" || handle.size().unwrap() != Int64.ofInt(2))
+	if (streamFailure(handle.setLength(2)) != "ok" || handle.size().unwrap() != Int64.ofInt(2))
 		return 33;
 	handle.close().unwrap();
 	if (Files.readText("out/std-fs-handle/data.bin").unwrapOr("") != "sh")

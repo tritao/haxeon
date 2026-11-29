@@ -29,6 +29,9 @@ internal extern function nativeError():Int;
 @:hlNative("haxeon_runtime", "__fs_error_code")
 internal extern function nativeErrorCode():Int;
 
+@:hlNative("haxeon_runtime", "__fs_stream_error")
+internal extern function nativeStreamError():Int;
+
 @:hlNative("haxeon_runtime", "__fs_error_message")
 internal extern function nativeErrorMessage():String;
 
@@ -91,6 +94,15 @@ internal function lastError():FileError
 		case 6: PermissionDenied;
 		case 7: EscapesRoot;
 		case 8: Unsupported;
+		case _: Io(nativeErrorCode(), nativeErrorMessage());
+	}
+
+/** The last failure of an operation on an open stream (a file handle, a standard stream), as every stream fails. */
+internal function lastStreamError():std.io.IoError
+	return switch nativeStreamError() {
+		case 0: Closed;
+		case 1: TimedOut;
+		case 2: Unsupported;
 		case _: Io(nativeErrorCode(), nativeErrorMessage());
 	}
 

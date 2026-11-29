@@ -3,18 +3,18 @@ package sys.io;
 import haxe.io.Bytes;
 import haxe.io.BytesBuffer;
 import haxe.io.Eof;
-import std.fs.FileError;
 import std.fs.FileHandle;
+import std.io.IoError;
 import std.io.Reader;
 
 /**
  * A readable stream, as Haxe's API has it: a file `File.read` opened, over a `std.fs.FileHandle`, or the standard input
- * (`Sys.stdin()`), over `std.io.Standard.input()`. It reads ahead into a buffer of its own, so `readByte` and
+ * (`Sys.stdin()`), over `std.io.Stdio.stdin()`. It reads ahead into a buffer of its own, so `readByte` and
  * `readLine` cost a system call per buffer rather than per byte. A failed read throws `haxe.io.Error.Custom` holding
- * the `FileError`.
+ * the `std.io.IoError`.
  */
 class FileInput extends haxe.io.Input {
-	final source:Reader<FileError>;
+	final source:Reader;
 
 	/** The file, for `tell`, `seek` and `close`; the standard input has none. */
 	final file:Null<FileHandle>;
@@ -29,7 +29,7 @@ class FileInput extends haxe.io.Input {
 	/** Whether a read has reached the source's end. */
 	var ended = false;
 
-	internal function new(source:Reader<FileError>, file:Null<FileHandle>) {
+	internal function new(source:Reader, file:Null<FileHandle>) {
 		this.source = source;
 		this.file = file;
 	}
@@ -144,7 +144,7 @@ class FileInput extends haxe.io.Input {
 		return held;
 	}
 
-	static function check<T>(result:Result<T, FileError>):T
+	static function check<T>(result:Result<T, IoError>):T
 		return switch result {
 			case Ok(value): value;
 			case Err(error): throw haxe.io.Error.Custom(error);

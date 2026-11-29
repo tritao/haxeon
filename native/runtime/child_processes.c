@@ -45,7 +45,7 @@ enum {
 	REALTIME_CHILD_IO
 };
 
-/* What a standard stream of the child is: std.process.Stdio's cases, in their order. */
+/* What a standard stream of the child is: std.process.Redirect's cases, in their order. */
 enum { REALTIME_CHILD_PIPE, REALTIME_CHILD_INHERIT, REALTIME_CHILD_DISCARD };
 
 /* How a child starts. */

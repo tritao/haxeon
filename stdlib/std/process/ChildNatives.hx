@@ -70,7 +70,14 @@ internal function lastError():ProcessError
 		case 1: NotFound;
 		case 2: PermissionDenied;
 		case 3: DirectoryNotFound;
-		case 4: InputClosed;
+		case 5: Unsupported;
+		case _: Io(nativeErrorCode(), nativeErrorMessage());
+	}
+
+/** Why the last read or write of a child's stream on this thread failed, as every stream fails. */
+internal function lastStreamError():std.io.IoError
+	return switch nativeError() {
+		case 4: Closed;
 		case 5: Unsupported;
 		case _: Io(nativeErrorCode(), nativeErrorMessage());
 	}

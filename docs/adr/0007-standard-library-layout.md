@@ -103,7 +103,7 @@ rename.
 | `std.collections` | `HashMap`, `List`, `ReadOnlyArray`, sorting | `haxeon.collections`, `haxe.ds`, root |
 | `std.text` | `StringBuf`, regular expressions, character codes, number formatting | root, `haxe` |
 | `std.bytes` | `Bytes`, `BytesBuffer`, hex, encodings | `haxe.io` |
-| `std.io` | `Reader`, `Writer`, the standard input, output and error (`Standard`) | `haxe.io`, `Sys` |
+| `std.io` | `Reader`, `Writer`, `IoError`, `BufferedReader`, `BufferedWriter`, the standard streams (`Stdio`) | `haxe.io`, `Sys` |
 | `std.math` | `Int64`, `Int32`, functions of `Math` that are not methods | root, `haxe` |
 | `std.time` | `Date`, `Timer`, monotonic and CPU time | root, `haxe`, `Sys` |
 | `std.json`, `std.xml` | parsing and printing | `haxe` |

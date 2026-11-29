@@ -4,11 +4,12 @@ package std.process;
 #error "std.process is not available on Wasm: a Wasm module cannot start processes"
 #end
 import std.bytes.Bytes;
+import std.io.IoError;
 import std.io.Writer;
 import std.process.ChildNatives;
 
 /** What this program writes to a child's standard input, through a pipe: its `stdin`, a `Writer`. */
-class ChildInput extends Writer<ProcessError> {
+class ChildInput implements Writer {
 	final child:Child;
 	var closed:Bool = false;
 
@@ -16,10 +17,10 @@ class ChildInput extends Writer<ProcessError> {
 		this.child = child;
 
 	/**
-	 * Writes the range, waiting while the pipe is full, until the child has been given every byte of it. `InputClosed` when
-	 * it no longer reads.
+	 * Writes the range, waiting while the pipe is full, until the child has been given every byte of it. `Closed` when it
+	 * no longer reads its input: it closed it, or exited.
 	 */
-	function writeRange(buffer:Bytes, offset:Int, count:Int):Result<Void, ProcessError> {
+	function writeRange(buffer:Bytes, offset:Int, count:Int):Result<Void, IoError> {
 		if (closed)
 			throw new Exception("std.process.ChildInput is closed");
 		var at = offset, end = offset + count;
@@ -27,10 +28,10 @@ class ChildInput extends Writer<ProcessError> {
 			var handle = child.live();
 			var written = ChildNatives.write(handle, buffer, at, end - at);
 			if (written < 0)
-				return Err(ChildNatives.lastError());
+				return Err(ChildNatives.lastStreamError());
 			at += written;
 			if (written == 0 && ChildNatives.wait(handle, Readiness.Stdin, -1) < 0)
-				return Err(ChildNatives.lastError());
+				return Err(ChildNatives.lastStreamError());
 		}
 		return Ok();
 	}

@@ -1,21 +1,32 @@
 # Streams
 
-`std.io.Reader` and `std.io.Writer` are a source and a sink of bytes, read and written a part at a time. A file
-(`FileHandle.reader()`, `FileHandle.writer()`), a child's streams (`ChildOutput`, `ChildInput`) and the
+`std.io.Reader` and `std.io.Writer` are a source and a sink of bytes, read and written a part at a time. An open file
+(`std.fs.FileHandle`, which is both), a child's streams (`ChildOutput`, `ChildInput`) and the
 [standard streams](#the-standard-streams) are ones; code that takes a `Reader` or a `Writer` works with each.
 
 ```haxe
+import std.io.IoError;
 import std.io.Reader;
 
-/** How many lines a source holds, whatever it fails with. */
-function lines<E>(source:Reader<E>):Result<Int, E> {
+/** How many lines a source holds. */
+function lines(source:Reader):Result<Int, IoError> {
 	var text = try source.readText();
 	return Ok(text.split("\n").length);
 }
 ```
 
-A stream's failures are its own: `Reader<E>` and `Writer<E>` fail with `E`, a `FileError` for a file and a
-`ProcessError` for a child.
+Every stream fails the same ways, with a `std.io.IoError`, so code that copies a file to a child's input handles one
+error:
+
+| Case | When |
+| --- | --- |
+| `Closed` | the other end is gone: a pipe no one reads any more, a child's input after it exited |
+| `TimedOut` | the operation waited longer than the stream allows (`ChildOutput.readWithin`) |
+| `Unsupported` | the stream cannot do this: writing a file opened to read, seeking a pipe, reading the standard input on Wasm |
+| `Io(code, message)` | another failure, with the system's code and message |
+
+What opens a stream keeps its own package's error, where the cases matter: opening a file fails with a `FileError`
+(`NotFound`, `PermissionDenied`), starting a program with a `ProcessError`.
 
 | Method | Does |
 | --- | --- |
@@ -28,24 +39,49 @@ A stream's failures are its own: `Reader<E>` and `Writer<E>` fail with `E`, a `F
 
 A range outside the buffer is a misuse, and throws.
 
+## Buffering
+
+A stream holds nothing back unless it is wrapped, so a file left unclosed loses nothing:
+
+- `new BufferedReader(source, capacity)` reads ahead from `source`, `capacity` bytes at a time (16 KiB by default), so
+  reading a little at a time costs a read of the source per buffer. It adds `readLine()`, the next line without its
+  `"\n"` or `"\r\n"` (null when nothing is left), and `readUntil(byte)`, the bytes up to the next `byte`.
+- `new BufferedWriter(sink, capacity)` holds what it is written until it is full or flushed, so many small writes cost
+  one write of the sink. Disposing of it (`scoped`) flushes it; call `flush()` first to know whether that worked.
+
+```haxe
+import std.fs.FileHandle;
+import std.io.BufferedReader;
+
+function firstLine(path:String):Result<Null<String>, String> {
+	scoped var file = switch FileHandle.open(path, Read) {
+		case Ok(file): file;
+		case Err(error): return Err(error.describe());
+	};
+	return new BufferedReader(file).readLine().mapErr(error -> error.describe());
+}
+```
+
 ## Writing a stream
 
-`Reader` and `Writer` are abstract classes. A source extends `Reader` and writes `readRange(buffer, offset, length)`,
-which `read` calls with a range it has checked and that is not empty; a sink extends `Writer` and writes
-`writeRange`, and overrides `flush` when it holds bytes back. The other methods come with them.
+`Reader` and `Writer` are interfaces with default methods. A source implements `Reader` and writes
+`readRange(buffer, offset, length)`, which `read` calls with a range it has checked and that is not empty; a sink
+implements `Writer` and writes `writeRange`, and `flush` when it holds bytes back. The other methods come with the
+interface, and a stream may write its own. A stream that is both, as an open file is, implements both.
 
 ```haxe
 import std.bytes.Bytes;
+import std.io.IoError;
 import std.io.Reader;
 
 /** The same byte, forever. */
-class Repeat extends Reader<Void> {
+class Repeat implements Reader {
 	final value:Int;
 
 	public function new(value:Int)
 		this.value = value;
 
-	function readRange(buffer:Bytes, offset:Int, length:Int):Result<Int, Void> {
+	function readRange(buffer:Bytes, offset:Int, length:Int):Result<Int, IoError> {
 		buffer.fill(offset, length, value);
 		return Ok(length);
 	}
@@ -54,16 +90,17 @@ class Repeat extends Reader<Void> {
 
 ## The standard streams
 
-`std.io.Standard.input()`, `output()` and `error()` are the process's standard input, output and error, as the system
-or the parent process connected them: a terminal, a pipe or a file. Each fails as a file does, with a `FileError`.
+`std.io.Stdio.stdin()`, `stdout()` and `stderr()` are the process's standard input, output and error, as the system or
+the parent process connected them: a terminal, a pipe or a file. Writing a pipe whose reader is gone fails with
+`Closed`.
 
 ```haxe
-import std.io.Standard;
+import std.io.Stdio;
 
 function main() {
-	var text = Standard.input().readText().unwrap();
-	Standard.output().writeText(text.toUpperCase()).unwrap();
-	Standard.output().flush().unwrap();
+	var text = Stdio.stdin().readText().unwrap();
+	Stdio.stdout().writeText(text.toUpperCase()).unwrap();
+	Stdio.stdout().flush().unwrap();
 }
 ```
 

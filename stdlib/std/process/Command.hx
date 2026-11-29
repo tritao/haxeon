@@ -22,9 +22,9 @@ class Command {
 	final changedNames:Array<String> = [];
 	final changedValues:Array<Null<String>> = [];
 	var environmentCleared:Bool = false;
-	var inputMode:Null<Stdio> = null;
-	var outputMode:Null<Stdio> = null;
-	var errorMode:Null<Stdio> = null;
+	var inputMode:Null<Redirect> = null;
+	var outputMode:Null<Redirect> = null;
+	var errorMode:Null<Redirect> = null;
 	var startDetached:Bool = false;
 	var ownGroup:Bool = false;
 	var verbatim:Bool = false;
@@ -93,20 +93,20 @@ class Command {
 	}
 
 	/** What the program's standard input is. */
-	public function stdin(stdio:Stdio):Command {
-		inputMode = stdio;
+	public function stdin(redirect:Redirect):Command {
+		inputMode = redirect;
 		return this;
 	}
 
 	/** What the program's standard output is. */
-	public function stdout(stdio:Stdio):Command {
-		outputMode = stdio;
+	public function stdout(redirect:Redirect):Command {
+		outputMode = redirect;
 		return this;
 	}
 
 	/** What the program's standard error is. */
-	public function stderr(stdio:Stdio):Command {
-		errorMode = stdio;
+	public function stderr(redirect:Redirect):Command {
+		errorMode = redirect;
 		return this;
 	}
 
@@ -164,7 +164,7 @@ class Command {
 		return this;
 	}
 
-	function start(stdinMode:Stdio, stdoutMode:Stdio, stderrMode:Stdio):Result<Child, ProcessError> {
+	function start(stdinMode:Redirect, stdoutMode:Redirect, stderrMode:Redirect):Result<Child, ProcessError> {
 		var keys:Array<String> = [], values:Array<String> = [];
 		var replace = environment(keys, values);
 		var flags = (startDetached ? (SpawnFlag.Detached:Int) : 0) | (ownGroup ? (SpawnFlag.Group:Int) : 0)

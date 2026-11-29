@@ -65,6 +65,9 @@ enum {
 	REALTIME_FS_IO
 };
 
+/* Why an operation on an open stream failed: std.io.IoError's cases, in their order (`realtime_fs_stream_kind_of`). */
+enum { REALTIME_IO_CLOSED, REALTIME_IO_TIMED_OUT, REALTIME_IO_UNSUPPORTED, REALTIME_IO_OTHER };
+
 /* What an entry is: std.fs.EntryKind's cases, in their order. */
 enum { REALTIME_FS_FILE, REALTIME_FS_DIRECTORY, REALTIME_FS_LINK, REALTIME_FS_OTHER };
 
@@ -234,6 +237,20 @@ static int realtime_fs_kind_of( DWORD error ) {
 	default:
 		return REALTIME_FS_IO;
 	}
+}
+
+/* A stream's failure (std.io.IoError): the other end gone, a wait run out, or what the handle cannot do. */
+static int realtime_fs_stream_kind_of( int code ) {
+	DWORD error = (DWORD)code;
+	if( error == ERROR_BROKEN_PIPE || error == ERROR_NO_DATA || error == ERROR_PIPE_NOT_CONNECTED
+		|| error == ERROR_NETNAME_DELETED )
+		return REALTIME_IO_CLOSED;
+	if( error == ERROR_SEM_TIMEOUT || error == ERROR_TIMEOUT || error == WAIT_TIMEOUT )
+		return REALTIME_IO_TIMED_OUT;
+	/* Writing a handle opened only to read, or seeking a pipe. */
+	if( error == ERROR_NOT_SUPPORTED || error == ERROR_INVALID_FUNCTION || error == ERROR_ACCESS_DENIED )
+		return REALTIME_IO_UNSUPPORTED;
+	return REALTIME_IO_OTHER;
 }
 
 static bool realtime_fs_fail( DWORD error ) {
@@ -932,6 +949,18 @@ static int realtime_fs_kind_of( int error ) {
 	default:
 		return REALTIME_FS_IO;
 	}
+}
+
+/* A stream's failure (std.io.IoError): the other end gone, a wait run out, or what the descriptor cannot do. */
+static int realtime_fs_stream_kind_of( int error ) {
+	if( error == EPIPE || error == ECONNRESET || error == ENOTCONN || error == ESHUTDOWN )
+		return REALTIME_IO_CLOSED;
+	if( error == ETIMEDOUT || error == EAGAIN || error == EWOULDBLOCK )
+		return REALTIME_IO_TIMED_OUT;
+	/* Writing a descriptor opened only to read, or seeking a pipe. */
+	if( error == EBADF || error == ESPIPE || error == ENOTSUP || error == EOPNOTSUPP || error == ENOSYS )
+		return REALTIME_IO_UNSUPPORTED;
+	return REALTIME_IO_OTHER;
 }
 
 static bool realtime_fs_fail( int error ) {

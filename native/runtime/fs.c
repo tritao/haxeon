@@ -35,6 +35,13 @@ HL_PRIM int HL_NAME(__fs_error)( void ) {
 }
 DEFINE_PRIM(_I32,__fs_error,_NO_ARG);
 
+/* The last failure as a stream's: std.io.IoError's case (REALTIME_IO_*). */
+HL_PRIM int HL_NAME(__fs_stream_error)( void ) {
+	if( realtime_fs_kind == REALTIME_FS_UNSUPPORTED ) return REALTIME_IO_UNSUPPORTED;
+	return realtime_fs_code == 0 ? REALTIME_IO_OTHER : realtime_fs_stream_kind_of(realtime_fs_code);
+}
+DEFINE_PRIM(_I32,__fs_stream_error,_NO_ARG);
+
 HL_PRIM int HL_NAME(__fs_error_code)( void ) {
 	return realtime_fs_code;
 }
@@ -391,7 +398,7 @@ HL_PRIM bool HL_NAME(__fs_stream_close)( realtime_fs_handle *handle ) {
 DEFINE_PRIM(_BOOL,__fs_stream_close,_ABSTRACT(realtime_fs_handle));
 
 /*
- * The process's standard streams (std.io.Standard). Output goes through C's stdout and stderr, which Sys.print, trace and
+ * The process's standard streams (std.io.Stdio). Output goes through C's stdout and stderr, which Sys.print, trace and
  * native libraries write to as well, so everything arrives in the order it was written. Input is read from the descriptor
  * as a pipe or terminal delivers it, where C's fread would wait for a full buffer.
  */
