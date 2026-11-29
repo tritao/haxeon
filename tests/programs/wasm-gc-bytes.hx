@@ -29,15 +29,20 @@ function main():Int {
 		return 1;
 	if (doubleWord.getDouble(0) != 2.25)
 		return 2;
-	// As std.bytes.Bytes on every backend: a write outside the bytes throws, a read of a byte there is still 0.
-	var boundsCaught = false;
+	// As std.bytes.Bytes on every backend: a write or a read outside the bytes throws.
+	var boundsCaught = false, readCaught = false;
 	try {
 		bytes.set(bytes.length, 1);
 	} catch (error:haxe.Exception) {
 		boundsCaught = error.message.indexOf("outside the bytes") >= 0;
 	}
+	try {
+		_ = bytes.get(bytes.length);
+	} catch (error:haxe.Exception) {
+		readCaught = error.message.indexOf("outside the bytes") >= 0;
+	}
 	return bytes.length == 6 && bytes.get(2) == 7 && bytes.get(3) == 42 && copy.get(0) == 9
 		&& copy.compare(expected) == 0
 		&& word.getInt32(0) == -2147483647 && text.toString() == "ok" && text.getString(1, 1) == "k" && comparison < 0
-		&& boundsCaught && bytes.get(bytes.length) == 0 ? 42 : 0;
+		&& boundsCaught && readCaught ? 42 : 0;
 }

@@ -1,6 +1,7 @@
 // Bytes.fill and the 16-bit and Int64 accessors as Haxe's HashLink Bytes has them: a range outside the bytes throws before
-// anything is written, a fill stores each value's low byte, and an out-of-range read is 0. What a write throws differs
-// (haxe.io.Error.OutsideBounds in Haxe; stdlib/UPSTREAM.md).
+// anything is written, and a fill stores each value's low byte. What a write throws differs (haxe.io.Error.OutsideBounds in
+// Haxe). A read outside the bytes reads 0 in Haxe and throws in Haxeon, so it is not compared here (stdlib/UPSTREAM.md;
+// tests/programs/bytes-access.hx).
 import haxe.io.Bytes;
 
 class Main {
@@ -35,14 +36,12 @@ class Main {
 		bytes.setUInt16(0, 0x12345);
 		Sys.println(bytes.getUInt16(0) + " " + bytes.get(0) + " " + bytes.get(1));
 		bytes.setUInt16(8, 0xFFFF);
-		Sys.println(bytes.getUInt16(8) + " " + bytes.getUInt16(9) + " " + bytes.getUInt16(-2));
+		Sys.println(bytes.getUInt16(8));
 		Sys.println(rejects(() -> bytes.setUInt16(9, 1)));
 
 		bytes.setInt64(1, haxe.Int64.make(0x01020304, 0x05060708));
 		var read = bytes.getInt64(1);
 		Sys.println(read.high + " " + read.low + " " + dump(bytes));
-		var outside = bytes.getInt64(3);
-		Sys.println(outside.high + " " + outside.low);
 		Sys.println(rejects(() -> bytes.setInt64(3, haxe.Int64.ofInt(1))));
 		bytes.setInt64(2, haxe.Int64.ofInt(-1));
 		Sys.println(dump(bytes));
