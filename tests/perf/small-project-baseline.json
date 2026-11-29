@@ -24,9 +24,10 @@
 			"why": "What the compile server on the VM allocated for the check: deterministic for a given compiler and project."
 		},
 		"vm_build_empty_store_instructions": {
-			"value": 13818367498,
+			"value": 15353277347,
 			"tolerance": 0.03,
-			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard."
+			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard.",
+			"raise_reason": "9f0cd5ca6 lowered this to a run that hashed less than every input, but 9f0cd5ca6 itself measures 15.32G (vm) and 6.80G (aot) on this machine, within 1% and 2% of the values before it (15.21G, 6.65G): the empty-store build hashes the pinned Haxe and the installed compiler, about 1.5G either way"
 		},
 		"aot_build_instructions": {
 			"value": 1476643450,
@@ -49,9 +50,10 @@
 			"why": "What the compile server with haxeon-aot allocated for the check: deterministic for a given compiler and project."
 		},
 		"aot_build_empty_store_instructions": {
-			"value": 5226517295,
+			"value": 6770265065,
 			"tolerance": 0.03,
-			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard."
+			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard.",
+			"raise_reason": "9f0cd5ca6 lowered this to a run that hashed less than every input, but 9f0cd5ca6 itself measures 15.32G (vm) and 6.80G (aot) on this machine, within 1% and 2% of the values before it (15.21G, 6.65G): the empty-store build hashes the pinned Haxe and the installed compiler, about 1.5G either way"
 		}
 	}
 }
