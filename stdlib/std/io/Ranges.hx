@@ -8,5 +8,5 @@ internal class Ranges {
 	public static function check(buffer:Null<Bytes>, offset:Int, length:Int,
 			owner:String):Void // `offset > length - count` rather than `offset + count > length`, which overflows for a large count.
 		if (buffer == null || offset < 0 || length < 0 || offset > buffer.length - length)
-			throw new haxe.Exception('$owner: the range is outside the buffer');
+			throw new Exception('$owner: the range is outside the buffer');
 }

@@ -18,7 +18,7 @@ class Future<T> {
 
 	/** Calls `callback` with the outcome once the future settles, or now when it has. Returns the future, to chain. */
 	public function onComplete(callback:Outcome<T>->Void):Future<T> {
-		if (callback == null) throw new haxe.Exception("Future callback cannot be null");
+		if (callback == null) throw new Exception("Future callback cannot be null");
 		if (outcome != null) callback(outcome);
 		else callbacks.push(callback);
 		return this;

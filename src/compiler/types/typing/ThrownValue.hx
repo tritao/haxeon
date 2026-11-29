@@ -13,8 +13,8 @@ import compiler.types.TypedAst.TypedExpression;
 class ThrownValue {
 	/**
 	 * `value` as `throw` at `span` throws it: `throw null` throws a null Dynamic, as in Haxe, where a catch of Dynamic (or Any) binds
-	 * null, a catch of haxe.Exception a ValueException of null, and a catch of any other type lets it through. A value whose static
-	 * type is not haxe.Exception or a subclass of it is recorded in the unit's lint facts (`UnitRecords.nonExceptionThrows`), which
+	 * null, a catch of Exception a ValueException of null, and a catch of any other type lets it through. A value whose static
+	 * type is not Exception or a subclass of it is recorded in the unit's lint facts (`UnitRecords.nonExceptionThrows`), which
 	 * `haxeon lint --only throw-non-exception` reports.
 	 */
 	public static function of(session:TypingSession, bodyTyper:BodyTyping, value:TypedExpression,
@@ -37,7 +37,7 @@ class ThrownValue {
 	}
 
 	/**
-	 * Whether a value of `type` is statically haxe.Exception or a subclass of it, or never produced (a `throw` of a `throw`). A
+	 * Whether a value of `type` is statically Exception or a subclass of it, or never produced (a `throw` of a `throw`). A
 	 * type variable nothing has filled yet is not: it settles to Dynamic or to what a later use gives it, which the throw does not see.
 	 */
 	static function isException(session:TypingSession, type:CompilerType):Bool

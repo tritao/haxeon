@@ -170,7 +170,8 @@ class SemanticAssembly {
 			var before = state.canonicalRevision > 0 ? canonicalContribution(state) : null,
 				scope = scopeKey(ast),
 				sameScope = state.canonicalScope == scope && state.canonicalAliasRevision == aliasRevision;
-			var importedTypes = context.moduleAnalyzer.importAliases(ast.imports),
+			var importedTypes = followOtherNames(context.moduleAnalyzer.importAliases(ast.imports),
+				programNames.otherNameTargets),
 				locals = LocalScope.ofNames([]),
 				aliases = AliasTable.of(importedTypes);
 			aliases.useModuleFieldStorage(programNames.moduleFieldStorage, programNames.moduleTypeStatics,
@@ -845,6 +846,16 @@ class SemanticAssembly {
 			case Purity | NoReturn: {kind: PurityDependency, via: null};
 			case Snapshot: {kind: SourceRevision, via: "default-argument"};
 		};
+
+	/** `imported` with each type an import names through another name (`ProgramNames.otherNameTargets`) named as its target. */
+	static function followOtherNames(imported:Map<String, String>, targets:Map<String, String>):Map<String, String> {
+		if (!targets.keys().hasNext())
+			return imported;
+		var moved = [for (name => declaration in imported) if (targets.exists(declaration)) name];
+		for (name in moved)
+			imported.set(name, targets.get(imported.get(name)));
+		return imported;
+	}
 
 	static function typedAtCurrentRevision(state:Null<ModuleState>, name:String):Bool
 		return state != null

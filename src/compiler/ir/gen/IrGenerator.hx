@@ -794,7 +794,7 @@ class IrGenerator {
 					var exceptionType:IrType = Dyn;
 					localTypes.set(exceptionLocal, exceptionType);
 					builder.store(exceptionLocal, exception);
-					// What the catches test, made once from the thrown value: haxe.Exception.caught(thrown) for catches of
+					// What the catches test, made once from the thrown value: Exception.caught(thrown) for catches of
 					// exceptions, and the value it unwraps to for catches of other types (TypedCatchSubject).
 					var caughtLocal = '$' + 'exception-caught:${catchBlock}',
 						unwrappedLocal = '$' + 'exception-unwrapped:${catchBlock}',

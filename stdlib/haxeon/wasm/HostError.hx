@@ -13,7 +13,7 @@ extern function bytesFromLinear(pointer:Int, length:Int):Bytes;
  * A failure the host reports while the guest calls it, such as a call to an import it cannot provide. The host
  * throws it with the guest's exception tag (haxeon-host.js), so `catch (e:HostError)` and `catch (e:Dynamic)`
  * handle it like any other exception. Every guest that shares memory with its host includes this module, so it
- * stays small: it does not extend haxe.Exception, whose call stacks would come with it.
+ * stays small: it does not extend Exception, whose call stacks would come with it.
  */
 class HostError {
 	/** What the host reported. */

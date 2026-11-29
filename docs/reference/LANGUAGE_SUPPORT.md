@@ -171,11 +171,15 @@ The current subset includes:
   whose statics, static methods or constructors it uses). A static read before its initializer runs reads its default
   (`0`, `false`, `null`), and initializers that read each other in a cycle compile, as in Haxe. Such a cycle warns as
   Haxe does (`W1002`, "maybe loop in static generation of A", at the class), once per class where Haxe repeats it.
-- Exceptions. `haxe.Exception`'s `details()` and `stack`, and `haxe.CallStack`, print Haxe's HashLink format, except
+- Exceptions. `Exception`'s `details()` and `stack` (Haxe's `haxe.Exception` is the same type), and `haxe.CallStack`, print Haxe's HashLink format, except
   that a static method's frame names its class in the `$Class` form, a lambda's frame has another name, and inlined
   frames differ.
 - Simple `typedef` aliases and generics, including typedefs of anonymous structures that refer to themselves
   (`typedef Tree = {children:Array<Tree>}`), directly, through `Null<>`, in pairs, or per generic instantiation.
+- A typedef without type parameters that names a type, in a module declaring nothing else, is another name for it in
+  every use: `class Failure extends haxe.Exception`, `new haxe.Exception(...)` and `import haxe.Exception` name the
+  prelude's `Exception`. A typedef in a module that also declares functions or variables stays a typedef, so the module's
+  own members win (`haxe.io.Bytes.ofString`).
 - A generic class or interface with a concrete type argument is accepted where the same type with `Dynamic` is expected
   (`Box<Int>` as `Box<Dynamic>`), as in Haxe, including through a base class or an implemented interface. Every instantiation
   of a generic class shares one erased layout, except a `@:generic` class's, which is made for its exact type arguments as

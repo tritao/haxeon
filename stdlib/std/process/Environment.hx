@@ -60,15 +60,15 @@ class Environment {
 	/** Sets the environment variable `name` to `value`, for this process and the children it starts from now on. */
 	public static function setVariable(name:String, value:String):Void {
 		if (value == null)
-			throw new haxe.Exception('std.process.Environment: the value of "$name" is null');
+			throw new Exception('std.process.Environment: the value of "$name" is null');
 		if (!nativeSetVariable(checkedName(name), value))
-			throw new haxe.Exception('std.process.Environment: "$name" could not be set');
+			throw new Exception('std.process.Environment: "$name" could not be set');
 	}
 
 	/** Removes the environment variable `name`; removing one that is not set does nothing. */
 	public static function removeVariable(name:String):Void
 		if (!nativeSetVariable(checkedName(name), null))
-			throw new haxe.Exception('std.process.Environment: "$name" could not be removed');
+			throw new Exception('std.process.Environment: "$name" could not be removed');
 
 	/** The path of the program's executable (the HashLink VM, for a program it runs). */
 	public static function executablePath():Path
@@ -102,7 +102,7 @@ class Environment {
 
 	static function checkedName(name:String):String {
 		if (!isName(name))
-			throw new haxe.Exception('std.process.Environment: "$name" is not a variable name');
+			throw new Exception('std.process.Environment: "$name" is not a variable name');
 		return name;
 	}
 }

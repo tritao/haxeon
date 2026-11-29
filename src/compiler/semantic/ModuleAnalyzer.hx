@@ -198,15 +198,23 @@ class ModuleAnalyzer {
 	function resolveSourceDependencies(state:ModuleState):Void {
 		resolutionReads = [];
 		var ast = state.parsedAst(), scanned = new ScannedDependencies(), dependencies = scanned.required;
+		// The modules the imports name: an import's path is absolute, so a declaration of the same name here
+		// (`typedef Exception = Base` beside `import Exception as Base`) neither hides nor requalifies it.
+		var importedModules:Map<String, Bool> = [];
 		for (imported in ast.imports) {
 			var importPath = imported.path;
-			var importedModules = importedSourceModules(importPath);
-			if (importedModules.length == 0)
+			var found = importedSourceModules(importPath);
+			if (found.length == 0)
 				dependencies.set(importModulePath(importPath), true);
 			else
-				for (importedModule in importedModules)
+				for (importedModule in found) {
 					dependencies.set(importedModule, true);
+					importedModules.set(importedModule, true);
+				}
 		}
+		function removeLocal(name:String):Void
+			if (!importedModules.exists(name))
+				dependencies.remove(name);
 		// A type's `@:using(pack.Tools)` names a module as a `using` does: its extensions are resolved from its declarations.
 		for (path in StaticExtensionTable.metadataPaths(ast)) {
 			var importedModules = importedSourceModules(path);
@@ -246,25 +254,25 @@ class ModuleAnalyzer {
 				dependencies.set(module, true);
 		}
 		for (classDecl in ast.classes) {
-			dependencies.remove(classDecl.name);
+			removeLocal(classDecl.name);
 			for (field in classDecl.fields)
-				dependencies.remove(field.name);
+				removeLocal(field.name);
 		}
 		// A constructor of this module's enums is a value here too: `Red.getIndex()` names no module.
 		for (enumDecl in ast.enums) {
-			dependencies.remove(enumDecl.name);
+			removeLocal(enumDecl.name);
 			for (constructor in enumDecl.cases)
-				dependencies.remove(constructor.name);
+				removeLocal(constructor.name);
 		}
 		// So is a value of its enum abstracts: `Beta.upper()`.
 		for (abstractDecl in ast.abstracts) {
-			dependencies.remove(abstractDecl.name);
+			removeLocal(abstractDecl.name);
 			for (value in abstractDecl.values ?? [])
-				dependencies.remove(value.name);
+				removeLocal(value.name);
 		}
 		// A typedef this module declares is local too: `Code.High` through `typedef Code = ...` names no module.
 		for (alias in ast.aliases)
-			dependencies.remove(alias.name);
+			removeLocal(alias.name);
 		for (imported in ast.imports) {
 			var importPath = imported.path;
 			var modulePath = importModulePath(importPath),
@@ -279,6 +287,8 @@ class ModuleAnalyzer {
 				dependencies.remove(dependency);
 		var packageName = ast.packageName;
 		for (dependency in [for (dependency in dependencies.keys()) dependency]) {
+			if (importedModules.exists(dependency))
+				continue;
 			// `Module.SubType` names a module of this package, as a bare type name does.
 			if (packageName != null && isModuleRelativePath(dependency)) {
 				var relativeModule = sourceModuleForDependency(packageName + "." + dependency);

@@ -15,7 +15,7 @@ class Promise<T> {
 
 	/** Settles the future with `outcome`. Does nothing once it has settled. */
 	public function resolve(outcome:Outcome<T>):Void {
-		if (outcome == null) throw new haxe.Exception("Promise outcome cannot be null");
+		if (outcome == null) throw new Exception("Promise outcome cannot be null");
 		future.finish(outcome);
 	}
 

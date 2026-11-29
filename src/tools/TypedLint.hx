@@ -33,8 +33,8 @@ typedef TypedFinding = {
  * - `module-namespace`: each module-level variable or function named through its module's name (`Settings.hits` with
  *   `import pack.Settings`), a Haxeon extension Haxe rejects (AliasTable.ModuleNamespaceUse). Haxe's forms are an import of the
  *   member or its full path, so code that must also compile with Haxe can find each use.
- * - `throw-non-exception`: each `throw` whose value's static type is not haxe.Exception or a subclass of it (a String, Dynamic, an
- *   enum), which a catch of haxe.Exception sees wrapped in a ValueException. Code that throws only exceptions never needs the wrap.
+ * - `throw-non-exception`: each `throw` whose value's static type is not Exception or a subclass of it (a String, Dynamic, an
+ *   enum), which a catch of Exception sees wrapped in a ValueException. Code that throws only exceptions never needs the wrap.
  * - `function-lambda`, a fix rather than a report: `haxeon lint --fix` reports and writes as arrows the `function` lambdas whose
  *   syntax shows an arrow means the same (FunctionLambdas), and hands the files with the others here. Each of those ends in an
  *   expression, which an arrow returns, so it is written as an arrow only when every typing of it shows that changes nothing:
@@ -230,7 +230,7 @@ class TypedLint {
 		return [for (thrown in throws)
 			{
 				span: thrown.span,
-				message: 'throw of ${thrown.thrown}, not a haxe.Exception: throw an Exception subclass'
+				message: 'throw of ${thrown.thrown}, not an Exception: throw an Exception'
 			}];
 
 	static function namespaceUses(uses:Array<ModuleNamespaceUse>):Array<TypedFinding>

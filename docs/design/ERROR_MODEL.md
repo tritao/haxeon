@@ -17,10 +17,12 @@ How Haxeon's own code and its libraries report failure, and the language support
 
 This follows the decisions made earlier for exceptions:
 
-- Haxeon's own code throws only `haxe.Exception` subclasses (`24db87fe1`): `CompileError` for a located diagnostic,
+- Haxeon's own code throws only `Exception` and its subclasses (`24db87fe1`): `CompileError` for a located diagnostic,
   `compiler.core.InternalError` for every other failure in the compiler, and a subclass of its own where a caller tells
-  failures apart. A catch of `haxe.Exception` therefore never wraps a value.
-- The lint rule `throw-non-exception` names a `throw` whose value is not a `haxe.Exception`
+  failures apart. A catch of `Exception` therefore never wraps a value. `Exception` is the prelude's
+  ([ADR 0007](../adr/0007-standard-library-layout.md) section 6); Haxe's `haxe.Exception` is a typedef of it, so code ported
+  from Haxe throws and catches the same type. The standard library throws `Exception` itself for a misuse.
+- The lint rule `throw-non-exception` names a `throw` whose value is not an `Exception`
   ([CLI lint rules](../reference/cli/test-quality.md#lint)). It is opt-in, so code ported from Haxe that throws strings still builds.
 
 Code the compiler generates for a program (wire codecs, flags, FFI bindings) and the IR interpreter throw what the

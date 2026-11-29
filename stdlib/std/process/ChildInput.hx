@@ -21,7 +21,7 @@ class ChildInput extends Writer<ProcessError> {
 	 */
 	function writeRange(buffer:Bytes, offset:Int, count:Int):Result<Void, ProcessError> {
 		if (closed)
-			throw new haxe.Exception("std.process.ChildInput is closed");
+			throw new Exception("std.process.ChildInput is closed");
 		var at = offset, end = offset + count;
 		while (at < end) {
 			var handle = child.live();

@@ -43,7 +43,7 @@ internal class RpcHandshake {
 			offered:Array<String>):RpcHandshake {
 		for (capability in offered)
 			if (options.offered().indexOf(capability) < 0)
-				throw new haxe.Exception("Handshake cannot widen policy");
+				throw new Exception("Handshake cannot widen policy");
 		return new RpcHandshake(transport, clock, options, true, offered, null);
 	}
 

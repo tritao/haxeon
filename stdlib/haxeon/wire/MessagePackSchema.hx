@@ -52,7 +52,7 @@ class MessagePackSchema {
 	/** Parse and validate a complete compiler-emitted descriptor JSON sidecar. */
 	public static function fromJson(json:String):Result<MessagePackSchema, WireError> {
 		if (json == null)
-			throw new haxe.Exception("Writer descriptor artifact cannot be null");
+			throw new Exception("Writer descriptor artifact cannot be null");
 		if (Bytes.ofString(json).length > MAX_BYTES)
 			return Err(LimitExceeded("Writer descriptor artifact exceeds configured limit"));
 		return WireFailure.settle(parse, json);
@@ -128,7 +128,7 @@ class MessagePackSchema {
 	public function fieldDefaultValue(hash:String, type:String,
 			fieldPath:Array<String>):Result<Null<MessagePackSchemaDefaultValue>, WireError> {
 		if (fieldPath == null || fieldPath.length == 0)
-			throw new haxe.Exception("Writer field default lookup requires a nonempty field path");
+			throw new Exception("Writer field default lookup requires a nonempty field path");
 		return WireFailure.settle(path -> findFieldDefault(hash, type, path), fieldPath);
 	}
 

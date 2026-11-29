@@ -31,7 +31,7 @@ class Thread<T> {
 	/** Starts a thread named `name` running `run`; it ends when `run` returns. */
 	public static function spawn<T>(name:String, run:Void->T):Thread<T> {
 		if (name == null || name.length == 0 || run == null)
-			throw new haxe.Exception("std.thread.Thread.spawn takes a name and a function");
+			throw new Exception("std.thread.Thread.spawn takes a name and a function");
 		var thread = new Thread<T>(name, run);
 		nativeThreadCreate(thread.body);
 		return thread;
@@ -84,7 +84,7 @@ class Thread<T> {
 		var call = run;
 		run = null;
 		if (call == null)
-			throw new haxe.Exception("std.thread.Thread runs its function once");
+			throw new Exception("std.thread.Thread runs its function once");
 		var value:T;
 		try {
 			value = call();

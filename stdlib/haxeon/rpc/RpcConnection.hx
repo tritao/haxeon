@@ -56,7 +56,7 @@ class RpcConnection {
 			|| maxCalls < 1
 			|| maxQueuedBytes < maxMessageBytes
 			|| maxQueuedBytes > 0x7fffffff - maxMessageBytes)
-			throw new haxe.Exception("Invalid RPC connection limits");
+			throw new Exception("Invalid RPC connection limits");
 		this.transport = transport;
 		this.clock = clock;
 		this.maxMessageBytes = maxMessageBytes;
@@ -108,7 +108,7 @@ class RpcConnection {
 			for (selector in route.selectors) {
 				var key = methodKey(selector);
 				if (handlers.exists(key) || incoming.exists(key))
-					throw new haxe.Exception("Duplicate RPC method");
+					throw new Exception("Duplicate RPC method");
 				incoming.set(key, route.handle);
 			}
 		for (key => handler in incoming)
@@ -128,7 +128,7 @@ class RpcConnection {
 	 */
 	public function onNotification<T>(id:Int, decode:Bytes->Result<T, WireError>, handler:T->Void):Void {
 		if (id <= 0 || notifications.exists(id))
-			throw new haxe.Exception("Invalid or duplicate notification id");
+			throw new Exception("Invalid or duplicate notification id");
 		notifications.set(id, bytes -> switch decode(bytes) {
 			case Ok(value): handler(value);
 			case Err(_): closeWith(ProtocolViolation("invalid_notification"));
@@ -159,7 +159,7 @@ class RpcConnection {
 		if (!isOpen())
 			return fail(Disconnected(false));
 		if (timeoutMs <= 0)
-			throw new haxe.Exception("RPC timeout must be positive");
+			throw new Exception("RPC timeout must be positive");
 		if (pendingCount >= maxCalls || nextId == 0x7fffffff || outgoing.length > 0)
 			return fail(Busy);
 		var id = nextId++;
@@ -296,9 +296,9 @@ class RpcConnection {
 	public function poll(messageBudget:Int = 32, ?byteBudget:Int):Int {
 		var bytes = byteBudget == null ? maxMessageBytes : byteBudget;
 		if (polling)
-			throw new haxe.Exception("RPC poll is not reentrant");
+			throw new Exception("RPC poll is not reentrant");
 		if (messageBudget < 1 || bytes < maxMessageBytes)
-			throw new haxe.Exception("Invalid RPC poll budget");
+			throw new Exception("Invalid RPC poll budget");
 		polling = true;
 		defer polling = false;
 		sendMessagesLeft = messageBudget;

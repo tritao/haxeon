@@ -14,6 +14,20 @@ typedef SourceAlias = {
 	final declarationName:String;
 }
 
+/**
+ * A type's other name: a typedef without type parameters that names a type (`typedef Exception = Base`, how a compatibility
+ * package gives a type its Haxe path), in a module that declares nothing else. Each of its source spellings names the target's
+ * declaration, in every use: a `new`, an `extends`, a static, a `catch`. A module that also declares functions or variables
+ * gives the name members of its own (`haxe.io.Bytes.ofString`, Haxe's, beside `std.bytes.Bytes.ofString`), so its typedef
+ * stays a typedef: `Bytes.ofString` is the module's.
+ */
+typedef OtherName = {
+	final sourceNames:Array<String>;
+
+	/** The spellings the target can have in the typedef's module, in the order they are tried. */
+	final targets:Array<String>;
+}
+
 /** A module-level variable: its path as a module member, where it is stored, and how other modules name it. */
 private typedef ModuleField = {
 	final path:String;
@@ -31,6 +45,7 @@ private typedef ModuleField = {
  */
 class ModuleNameParts {
 	public final aliases:Array<SourceAlias> = [];
+	public final otherNames:Array<OtherName> = [];
 	public final enumCases:Array<{type:String, cases:Array<String>}> = [];
 
 	/** The canonical names of the declarations whose type is inferred from their own body or initializer. */
@@ -50,8 +65,19 @@ class ModuleNameParts {
 
 	public function new(moduleName:String, ast:AstProgram, entryModule:String) {
 		var packageName = ast.packageName;
-		for (declaration in ast.aliases)
+		for (declaration in ast.aliases) {
+			var first = aliases.length;
 			addAlias(moduleName, declaration.name, packageName);
+			if (declaration.typeParameters.length == 0 && declaresOnlyTypes(ast))
+				switch declaration.type {
+					case NamedType(target):
+						otherNames.push({
+							sourceNames: [for (index in first...aliases.length) aliases[index].sourceName],
+							targets: targetSpellings(target, ast)
+						});
+					default:
+				}
+		}
 		for (declaration in ast.enums) {
 			addAlias(moduleName, declaration.name, packageName);
 			enumCases.push({
@@ -127,6 +153,15 @@ class ModuleNameParts {
 		digest.int(aliases.length);
 		for (alias in aliases)
 			digest.string(alias.sourceName).string(alias.declarationName);
+		digest.int(otherNames.length);
+		for (entry in otherNames) {
+			digest.int(entry.sourceNames.length);
+			for (name in entry.sourceNames)
+				digest.string(name);
+			digest.int(entry.targets.length);
+			for (name in entry.targets)
+				digest.string(name);
+		}
 		digest.int(enumCases.length);
 		for (entry in enumCases) {
 			digest.string(entry.type).int(entry.cases.length);
@@ -142,6 +177,32 @@ class ModuleNameParts {
 			for (prefix in entry.prefixes)
 				digest.string(prefix);
 		}
+	}
+
+	static function declaresOnlyTypes(ast:AstProgram):Bool {
+		var fields = ast.fields;
+		return ast.functions.length == 0 && (fields == null || fields.length == 0);
+	}
+
+	/** The spellings `target`, written in `ast`'s module, can have: as an import names it, in the module's package, as written. */
+	static function targetSpellings(target:String, ast:AstProgram):Array<String> {
+		var dot = target.indexOf("."),
+			head = dot < 0 ? target : target.substr(0, dot),
+			rest = dot < 0 ? "" : target.substr(dot);
+		for (imported in ast.imports)
+			if (!ModuleAnalyzer.isWildcardImport(imported.path)) {
+				var alias = imported.alias;
+				if ((alias != null ? alias : compiler.core.QualifiedName.last(imported.path)) == head)
+					return [imported.path + rest];
+			}
+		var spellings:Array<String> = [];
+		if (dot < 0 && ast.packageName != null)
+			spellings.push(ast.packageName + "." + target);
+		for (imported in ast.imports)
+			if (ModuleAnalyzer.isWildcardImport(imported.path))
+				spellings.push(ModuleAnalyzer.importModulePath(imported.path) + "." + target);
+		spellings.push(target);
+		return spellings;
 	}
 
 	function addAlias(moduleName:String, declarationName:String, packageName:Null<String>):Void {
@@ -319,6 +380,15 @@ class ProgramNames {
 	/** The alias universe: every name a canonicalization can resolve differently, sorted and joined. */
 	public final universe:String;
 
+	/**
+	 * The typedef each other name (`OtherName`) declares, by its source spelling: where it is visible from without an import, and
+	 * by what simple name, which its target's declaration does not say.
+	 */
+	public final otherNameDeclarations:Map<String, String>;
+
+	/** The target of each other name, by the typedef it declares: what an import of the typedef names. */
+	public final otherNameTargets:Map<String, String>;
+
 	/** The module declaring each type, by its canonical name: made the first time it is asked (`declarationModule`). */
 	var declarationModules:Null<Map<String, String>> = null;
 
@@ -348,6 +418,8 @@ class ProgramNames {
 			moduleMembers = same.moduleMembers;
 			discoveryPrefixes = same.discoveryPrefixes;
 			universe = same.universe;
+			otherNameDeclarations = same.otherNameDeclarations;
+			otherNameTargets = same.otherNameTargets;
 			staticExtensions = same.staticExtensions;
 			return;
 		}
@@ -360,9 +432,12 @@ class ProgramNames {
 		moduleTypeStatics = [];
 		moduleMembers = [];
 		discoveryPrefixes = [];
+		otherNameDeclarations = [];
+		otherNameTargets = [];
 		var parts = [for (contribution in contributions) contribution.parts()];
 		for (index in 0...moduleOrder.length)
 			parts[index].addTo(this, moduleOrder[index]);
+		nameOtherNames(parts);
 		var names = [
 			for (sourceName => declarationName in sourceTypeAliases)
 				sourceName + "=" + declarationName
@@ -384,13 +459,55 @@ class ProgramNames {
 		var made = declarationModules;
 		if (made == null) {
 			made = [];
+			// An other name names its target's declaration, which its typedef's module does not declare.
 			for (module => aliases in aliasesByModule)
 				for (alias in aliases)
-					if (!made.exists(alias.declarationName))
+					if (!otherNameDeclarations.exists(alias.sourceName) && !made.exists(alias.declarationName))
 						made.set(alias.declarationName, module);
 			declarationModules = made;
 		}
 		return made.get(name);
+	}
+
+	/**
+	 * Points each other name (`OtherName`) at its target's declaration, through other names naming other names. A cycle of them
+	 * stops where it started, each naming the typedef it is, which the typer reports.
+	 */
+	function nameOtherNames(parts:Array<ModuleNameParts>):Void {
+		var entries = [for (part in parts) for (entry in part.otherNames) entry], named:Map<String, String> = [];
+		for (_ in 0...entries.length) {
+			var moved = false;
+			for (entry in entries) {
+				var target:Null<String> = null;
+				for (spelling in entry.targets) {
+					target = sourceTypeAliases.get(spelling);
+					if (target != null)
+						break;
+				}
+				if (target == null)
+					continue;
+				for (name in entry.sourceNames)
+					if (sourceTypeAliases.get(name) != target && entry.sourceNames.indexOf(target) < 0) {
+						if (!otherNameDeclarations.exists(name))
+							otherNameDeclarations.set(name, sourceTypeAliases.get(name));
+						sourceTypeAliases.set(name, target);
+						named.set(name, target);
+						moved = true;
+					}
+			}
+			if (!moved)
+				break;
+		}
+		for (source => declaration in otherNameDeclarations)
+			otherNameTargets.set(declaration, sourceTypeAliases.get(source));
+		if (!named.keys().hasNext())
+			return;
+		for (list in aliasesByModule)
+			for (index in 0...list.length) {
+				var target = named.get(list[index].sourceName);
+				if (target != null)
+					list[index] = {sourceName: list[index].sourceName, declarationName: target};
+			}
 	}
 
 	/**
@@ -477,12 +594,12 @@ class ProgramNameIndex {
 
 	public final plainSourceAliases:Map<String, String> = [];
 
-	final aliasesByPackage:Map<String, Array<{source:String, declaration:String}>>;
+	final aliasesByPackage:Map<String, Array<{source:String, declaration:String, visibleAs:String}>>;
 	final visibleByPackage:Map<String, Map<String, String>> = [];
 
 	public function new(names:ProgramNames) {
 		var sourceTypeAliases = names.sourceTypeAliases;
-		aliasesByPackage = indexAliasesByPackage(sourceTypeAliases);
+		aliasesByPackage = indexAliasesByPackage(sourceTypeAliases, names.otherNameDeclarations);
 		for (sourceName => declarationName in sourceTypeAliases)
 			if (sourceName.indexOf(".") >= 0)
 				dottedSourceAliases.set(sourceName, declarationName);
@@ -507,7 +624,7 @@ class ProgramNameIndex {
 			if (group != null)
 				for (alias in group) {
 					var relativeSourceName = alias.source.substring(prefixLength, alias.source.length),
-						simpleName = alias.declaration.substring(prefixLength, alias.declaration.length);
+						simpleName = alias.visibleAs.substring(prefixLength, alias.visibleAs.length);
 					if (!result.exists(relativeSourceName))
 						result.set(relativeSourceName, alias.declaration);
 					if (simpleName.indexOf(".") < 0 && !result.exists(simpleName))
@@ -522,30 +639,34 @@ class ProgramNameIndex {
 
 	/**
 	 * The source aliases grouped by the packages they are visible from: an alias is listed under every package `P` that both its source
-	 * name and its declaration name start with (`P.`), and under the root package (""). Each group keeps the aliases in the order of
-	 * `sourceTypeAliases`, so what a package sees is built exactly as walking all of them would build it.
+	 * name and its declaration name start with (`P.`), and under the root package (""). An other name is visible as the typedef it
+	 * declares (`otherNames`), and names its target. Each group keeps the aliases in the order of `sourceTypeAliases`, so what a
+	 * package sees is built exactly as walking all of them would build it.
 	 */
-	static function indexAliasesByPackage(sourceTypeAliases:Map<String, String>):Map<String, Array<{
-		source:String,
-		declaration:String
-	}>> {
-		var index:Map<String, Array<{source:String, declaration:String}>> = [];
-		function add(packageName:String, source:String, declaration:String):Void {
+	static function indexAliasesByPackage(sourceTypeAliases:Map<String, String>,
+			otherNames:Map<String, String>):Map<String, Array<{
+				source:String,
+				declaration:String,
+				visibleAs:String
+			}>> {
+		var index:Map<String, Array<{source:String, declaration:String, visibleAs:String}>> = [];
+		function add(packageName:String, source:String, declaration:String, visibleAs:String):Void {
 			var group = index.get(packageName);
 			if (group == null) {
 				group = [];
 				index.set(packageName, group);
 			}
-			group.push({source: source, declaration: declaration});
+			group.push({source: source, declaration: declaration, visibleAs: visibleAs});
 		}
 		for (sourceName => declarationName in sourceTypeAliases) {
-			add("", sourceName, declarationName);
+			var declared = otherNames.get(sourceName), visibleAs = declared != null ? declared : declarationName;
+			add("", sourceName, declarationName, visibleAs);
 			var dot = sourceName.indexOf(".");
 			while (dot >= 0) {
-				if (declarationName.length > dot
-					&& declarationName.charCodeAt(dot) == ".".code
-					&& StringTools.startsWith(declarationName, sourceName.substr(0, dot)))
-					add(sourceName.substr(0, dot), sourceName, declarationName);
+				if (visibleAs.length > dot
+					&& visibleAs.charCodeAt(dot) == ".".code
+					&& StringTools.startsWith(visibleAs, sourceName.substr(0, dot)))
+					add(sourceName.substr(0, dot), sourceName, declarationName, visibleAs);
 				dot = sourceName.indexOf(".", dot + 1);
 			}
 		}

@@ -39,9 +39,9 @@ class MessagePackReader {
 	public function new(bytes:Bytes, ?maxContainer:Int = DEFAULT_MAX_CONTAINER, ?maxDepth:Int = DEFAULT_MAX_DEPTH,
 			?maxBytes:Int = DEFAULT_MAX_BYTES) {
 		if (bytes == null)
-			throw new haxe.Exception("MessagePack input cannot be null");
+			throw new Exception("MessagePack input cannot be null");
 		if (maxContainer < 0 || maxDepth < 0 || maxBytes < 0)
-			throw new haxe.Exception("MessagePack reader limits cannot be negative");
+			throw new Exception("MessagePack reader limits cannot be negative");
 		this.input = new BytesInput(bytes);
 		this.input.bigEndian = true;
 		this.totalBytes = bytes.length;

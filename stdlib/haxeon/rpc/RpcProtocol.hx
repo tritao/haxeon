@@ -14,7 +14,7 @@ internal class RpcProtocol {
 	public static function validate(message:RpcEnvelope):Void {
 		var invalid = problem(message);
 		if (invalid != null)
-			throw new haxe.Exception(invalid);
+			throw new Exception(invalid);
 	}
 
 	/** `message` encoded, at most `maxBytes` long. Throws for a message this side should not have made. */
@@ -22,7 +22,7 @@ internal class RpcProtocol {
 		validate(message);
 		var encoded = MessagePack.encode(message);
 		if (encoded.length > maxBytes)
-			throw new haxe.Exception("RPC message exceeds configured limit");
+			throw new Exception("RPC message exceeds configured limit");
 		return encoded;
 	}
 

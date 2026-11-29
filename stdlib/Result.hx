@@ -56,6 +56,6 @@ enum Result<T, E> implements MustUse {
 	public function unwrap():T
 		return switch this {
 			case Ok(value): value;
-			case Err(error): throw new haxe.Exception("unwrap() of Err(" + Std.string(error) + ")");
+			case Err(error): throw new Exception("unwrap() of Err(" + Std.string(error) + ")");
 		}
 }

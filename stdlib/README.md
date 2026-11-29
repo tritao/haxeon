@@ -53,11 +53,11 @@ call-site file, one-based line, enclosing class, and method. These values are
 embedded in generated code and refreshed when an incremental edit moves the
 call site.
 
-The source exception subset provides `haxe.Exception`, `haxe.ValueException`,
-and `haxe.CallStack`. Exception objects retain messages, wrapped values, and
+The source exception subset provides the prelude's `Exception` and `ValueException` (Haxe's
+`haxe.Exception` and `haxe.ValueException` are typedefs of them), and `haxe.CallStack`. Exception objects retain messages, wrapped values, and
 previous-exception chains. As on Haxe's HashLink target, `throw` throws a value
-as it is: `catch (e:haxe.Exception)` wraps a value that is no exception in a
-`haxe.ValueException`, a catch of another type tests the value a
+as it is: `catch (e:Exception)` wraps a value that is no exception in a
+`ValueException`, a catch of another type tests the value a
 `ValueException` wraps, and `catch (e:Dynamic)` binds the thrown value. Stacks resolve through HashLink's native stack
 capture: `CallStack.exceptionStack()` the frames of the last throw, `CallStack.callStack()` and a new exception's `stack`
 the frames calling them. `CallStack.toString` and `Exception.details()` print them as Haxe does on HashLink

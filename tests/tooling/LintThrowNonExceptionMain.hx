@@ -40,7 +40,7 @@ class LintThrowNonExceptionMain {
 
 		var report = TypedLint.find("throw-non-exception", [mainPath], "/");
 		function thrown(line:Int, type:String):String
-			return '$mainPath:$line: throw of $type, not a haxe.Exception: throw an Exception subclass';
+			return '$mainPath:$line: throw of $type, not an Exception: throw an Exception';
 		expect("Main.hx", report.lines, [thrown(10, "String"), thrown(13, "Int"), thrown(15, "Dynamic")]);
 		if (report.failed)
 			throw "Main.hx types, but the rule says it failed";
@@ -59,7 +59,7 @@ class LintThrowNonExceptionMain {
 			throw '--only throw-non-exception did not run the rule (status $status, ran $ran)';
 		expectThrows(() -> LintCommand.run(["--fix", "--only", "throw-non-exception", mainPath], null, typedRules),
 			"has no fix");
-		Sys.println("PASS: haxeon lint --only throw-non-exception names the throws of a value that is not a haxe.Exception");
+		Sys.println("PASS: haxeon lint --only throw-non-exception names the throws of a value that is not an Exception");
 	}
 
 	static function expect(label:String, actual:Array<String>, expected:Array<String>):Void

@@ -4,7 +4,7 @@ package haxeon.wire;
  * How a reader, or a codec given to `decodeWith`, fails a decode: it throws one, and the decode returns `error` as its
  * `Err`. Code outside a decode never sees one, since the entry points return a `Result`.
  */
-class WireFailure extends haxe.Exception {
+class WireFailure extends Exception {
 	/** Why the input could not be decoded. */
 	public final error:WireError;
 

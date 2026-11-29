@@ -177,6 +177,12 @@ package (`lib/haxe-compat`), written as adapters over `std`: Haxe's `sys.FileSys
 on the `Err`, as Haxe does. Code ported from Haxe depends on it; new code and the packages do not. Its behaviour is
 Haxe's, so the divergences recorded in `stdlib/UPSTREAM.md` go with it.
 
+A type the package gives a Haxe path without changing it is another name for std's type: a module holding only
+`typedef Exception = Base` (with `import Exception as Base`) makes each spelling of `haxe.Exception` name the prelude's
+`Exception` in every use, an `extends`, a `new`, a static, a `catch` and an import included (`ProgramNames.OtherName`). A
+module that also declares functions or variables gives the name members of its own, Haxe's beside std's
+(`haxe.io.Bytes.ofString`), so its typedef stays a typedef and `Bytes.ofString` is the module's.
+
 It ships in the SDK, beside the standard library, at the same version (decided 2026-11-28): ported code adds it without
 fetching anything, and the compiler, which builds against it until ADR 0006's gates hold, needs no registry to build.
 

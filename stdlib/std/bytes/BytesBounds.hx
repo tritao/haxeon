@@ -68,4 +68,4 @@ internal function codeUnit(bytes:Bytes, pos:Int, len:Int, index:Int):Int
  * `setInt32`, `setFloat`, `setDouble`, `blit`) and the methods here.
  */
 function outsideBounds():Void
-	throw new haxe.Exception("std.bytes.Bytes: the position or range is outside the bytes");
+	throw new Exception("std.bytes.Bytes: the position or range is outside the bytes");

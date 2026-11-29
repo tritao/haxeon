@@ -128,7 +128,7 @@ Haxe's too and is not named. It reads each file's project as `unbound-local` doe
 exits with 1 when it names a use or a program does not compile, and has no `--fix`.
 
 The opt-in rule `throw-non-exception` names each `throw` whose value's static type
-is not `haxe.Exception` or a subclass of it: a `String`, an enum, `Dynamic`, or a
+is not `Exception` or a subclass of it: a `String`, an enum, `Dynamic`, or a
 type variable nothing has fixed when the `throw` is typed:
 
 ```bash
@@ -136,11 +136,11 @@ haxeon lint --only throw-non-exception src
 ```
 
 ```text
-src/Main.hx:12: throw of String, not a haxe.Exception: throw an Exception subclass
+src/Main.hx:12: throw of String, not an Exception: throw an Exception
 ```
 
-Haxe accepts any thrown value, and so does Haxeon; a `catch (e:haxe.Exception)`
-sees such a value wrapped in a `haxe.ValueException`. Code that throws only
+Haxe accepts any thrown value, and so does Haxeon; a `catch (e:Exception)`
+sees such a value wrapped in a `ValueException`. Code that throws only
 exceptions never needs that wrap, and this rule checks that it does. Only the
 `throw`s written in source are named, not those the compiler generates, and only
 in code the project's configuration compiles: a branch of `#if` it does not take

@@ -222,20 +222,20 @@ class FileHandle implements Disposable {
 
 	static function checkRange(buffer:Bytes, offset:Int, length:Int):Void
 		if (buffer == null || offset < 0 || length < 0 || offset > buffer.length - length)
-			throw new haxe.Exception("std.fs.FileHandle: the range is outside the buffer");
+			throw new Exception("std.fs.FileHandle: the range is outside the buffer");
 
 	#if wasm
 	function live():String {
 		var held = full;
 		if (held == null)
-			throw new haxe.Exception("std.fs.FileHandle is closed");
+			throw new Exception("std.fs.FileHandle is closed");
 		return held;
 	}
 	#else
 	function live():StreamHandle {
 		var held = handle;
 		if (held == null)
-			throw new haxe.Exception("std.fs.FileHandle is closed");
+			throw new Exception("std.fs.FileHandle is closed");
 		return held;
 	}
 	#end

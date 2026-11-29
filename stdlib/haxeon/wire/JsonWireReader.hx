@@ -42,7 +42,7 @@ class JsonWireReader {
 	public function new(source:String, ?maxContainer:Int = 1000000, ?maxDepth:Int = 64,
 			?maxBytes:Int = 16 * 1024 * 1024) {
 		if (source == null || maxContainer < 0 || maxDepth < 0 || maxBytes < 0)
-			throw new haxe.Exception("Invalid JSON wire input or limits");
+			throw new Exception("Invalid JSON wire input or limits");
 		if (Bytes.ofString(source).length > maxBytes)
 			throw new WireFailure(LimitExceeded("JSON input exceeds configured limit"));
 		var envelope:Dynamic;

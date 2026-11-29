@@ -39,12 +39,12 @@ class RpcMethod<Request, Response> {
 			encodeResponse:Response->Bytes, decodeResponse:Bytes->Result<Response, WireError>, ?name:String) {
 		if (name == null) {
 			if (id <= 0)
-				throw new haxe.Exception("RPC method id must be positive");
+				throw new Exception("RPC method id must be positive");
 			key = Id(id);
 		} else {
 			var separator = name.lastIndexOf(".");
 			if (id < 0 || separator <= 0 || separator == name.length - 1)
-				throw new haxe.Exception("Invalid RPC service method");
+				throw new Exception("Invalid RPC service method");
 			key = id == 0 ? Name(name) : ServiceId(name.substring(0, separator), id);
 		}
 		this.name = name;

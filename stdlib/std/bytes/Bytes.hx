@@ -21,7 +21,7 @@ function ofString(text:String, encoding:Encoding = Utf8):Bytes {
 /** The bytes a string of hexadecimal digits spells, two digits a byte, in either case; throws for any other text. */
 function ofHex(text:String):Bytes {
 	if ((text.length & 1) != 0)
-		throw new haxe.Exception('std.bytes.Bytes.ofHex: "$text" has an odd number of digits');
+		throw new Exception('std.bytes.Bytes.ofHex: "$text" has an odd number of digits');
 	var bytes = Bytes.alloc(text.length >> 1);
 	for (index in 0...bytes.length) {
 		var high = digit(text, index * 2), low = digit(text, index * 2 + 1);
@@ -38,7 +38,7 @@ internal function digit(text:String, at:Int):Int {
 		return code - "a".code + 10;
 	if (code >= "A".code && code <= "F".code)
 		return code - "A".code + 10;
-	throw new haxe.Exception('std.bytes.Bytes.ofHex: "$text" is not hexadecimal at $at');
+	throw new Exception('std.bytes.Bytes.ofHex: "$text" is not hexadecimal at $at');
 }
 
 /**

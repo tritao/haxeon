@@ -32,7 +32,7 @@ class Command {
 	/** The program `program`, with no arguments yet. */
 	public function new(program:String) {
 		if (program == null || program.length == 0)
-			throw new haxe.Exception("std.process.Command: the program cannot be empty");
+			throw new Exception("std.process.Command: the program cannot be empty");
 		this.program = program;
 	}
 
@@ -55,7 +55,7 @@ class Command {
 	/** Adds `value` as the next argument. */
 	public function arg(value:String):Command {
 		if (value == null)
-			throw new haxe.Exception("std.process.Command: an argument cannot be null");
+			throw new Exception("std.process.Command: an argument cannot be null");
 		arguments.push(value);
 		return this;
 	}
@@ -76,7 +76,7 @@ class Command {
 	/** Sets the environment variable `name` to `value` for the program, over what it inherits. */
 	public function env(name:String, value:String):Command {
 		if (value == null)
-			throw new haxe.Exception('std.process.Command: the value of "$name" cannot be null');
+			throw new Exception('std.process.Command: the value of "$name" cannot be null');
 		return change(name, value);
 	}
 
@@ -158,7 +158,7 @@ class Command {
 
 	function change(name:String, value:Null<String>):Command {
 		if (!Environment.isName(name))
-			throw new haxe.Exception('std.process.Command: "$name" is not a variable name');
+			throw new Exception('std.process.Command: "$name" is not a variable name');
 		changedNames.push(name);
 		changedValues.push(value);
 		return this;

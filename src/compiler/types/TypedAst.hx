@@ -386,13 +386,13 @@ enum TypedCatchSubject {
 	Thrown;
 
 	/**
-		A catch of `haxe.Exception` or a subclass tests and binds `haxe.Exception.caught(thrown)`: the thrown exception, or a
-		`haxe.ValueException` wrapping any other value, so `catch (e:haxe.Exception)` catches `throw "x"`.
+		A catch of `Exception` or a subclass tests and binds `Exception.caught(thrown)`: the thrown exception, or a
+		`ValueException` wrapping any other value, so `catch (e:Exception)` catches `throw "x"`.
 	**/
 	Caught;
 
 	/**
-		A catch of any other type tests and binds `haxe.Exception.caught(thrown).unwrap()`: the thrown value, or the value a
+		A catch of any other type tests and binds `Exception.caught(thrown).unwrap()`: the thrown value, or the value a
 		thrown `haxe.ValueException` wraps, so `catch (e:String)` catches `throw new haxe.ValueException("x")`.
 	**/
 	Unwrapped;
@@ -655,7 +655,7 @@ typedef TypedProgram = {
 	/** The locals of the bodies this compile typed whose type nothing fixed, so it settled to Dynamic, as in Haxe. */
 	final unboundLocals:Array<UnboundLocal>;
 
-	/** The `throw`s of the bodies this compile typed whose value is not statically a haxe.Exception. */
+	/** The `throw`s of the bodies this compile typed whose value is not statically an `Exception`. */
 	final nonExceptionThrows:Array<NonExceptionThrow>;
 
 	/**
@@ -681,8 +681,8 @@ typedef UnboundLocal = {
 }
 
 /**
- * A `throw` whose value's static type is not haxe.Exception or a subclass of it (a String, Dynamic, an enum), so a catch of
- * haxe.Exception sees it wrapped in a ValueException. Haxe accepts it, and so does the compiler: `haxeon lint --only
+ * A `throw` whose value's static type is not `Exception` or a subclass of it (a String, Dynamic, an enum), so a catch of
+ * `Exception` sees it wrapped in a `ValueException`. Haxe accepts it, and so does the compiler: `haxeon lint --only
  * throw-non-exception` names them, for code that keeps to throwing exceptions.
  */
 typedef NonExceptionThrow = {

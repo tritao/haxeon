@@ -15,7 +15,7 @@ class Semaphore {
 	/** A semaphore holding `permits` permits. */
 	public function new(permits:Int = 0) {
 		if (permits < 0)
-			throw new haxe.Exception("std.thread.Semaphore: a semaphore cannot start with fewer than no permits");
+			throw new Exception("std.thread.Semaphore: a semaphore cannot start with fewer than no permits");
 		this.permits = permits;
 	}
 

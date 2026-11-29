@@ -6,7 +6,7 @@ typedef StackFrames = Array<String>;
 #else
 
 /**
-	A stack taken and not yet named: naming a frame resolves its symbol, most of what a stack costs, so haxe.Exception takes
+	A stack taken and not yet named: naming a frame resolves its symbol, most of what a stack costs, so `Exception` takes
 	one each time it is made and names it only when its `stack` is read.
 **/
 typedef StackFrames = hl.Bytes;
@@ -56,15 +56,15 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 
 	/**
 		The frames calling an exception's constructor, as Haxe's HL std records for `new Exception(...)`, from the frames
-		haxe.Exception's constructor took (`callStackFrames`).
+		`Exception`'s constructor took (`callStackFrames`).
 	**/
 	@:noCompletion public static function constructorStack(taken:StackFrames):CallStack {
 		// Haxe leaves out the constructors of the exception's subclasses too (each `super` call shifts the stack): the
-		// constructors run directly after haxe.Exception's.
+		// constructors run directly after `Exception`'s.
 		var symbols = stackFrameSymbols(taken),
 			start = symbols.length;
 		for (index in 0...symbols.length)
-			if (StringTools.startsWith(symbols[index], "haxe.Exception.new(")) {
+			if (StringTools.startsWith(symbols[index], "Exception.new(")) {
 				start = index + 1;
 				break;
 			}

@@ -100,13 +100,13 @@ class StdlibNames {
 	public static inline final POS_INFOS = "haxe.PosInfos";
 
 	/** The class whose statics turn a thrown value into what a catch clause tests (`TypedCatchSubject`). */
-	public static inline final EXCEPTION = "haxe.Exception";
+	public static inline final EXCEPTION = "Exception";
 
-	/** `haxe.Exception.caught(value)`: the thrown exception, or a `haxe.ValueException` wrapping any other value. */
-	public static inline final EXCEPTION_CAUGHT = "haxe.Exception.caught";
+	/** `Exception.caught(value)`: the thrown exception, or a `ValueException` wrapping any other value. */
+	public static inline final EXCEPTION_CAUGHT = "Exception.caught";
 
-	/** `haxe.Exception.caughtValue(value)`: what `caught(value).unwrap()` gives, without wrapping a value that is no exception. */
-	public static inline final EXCEPTION_CAUGHT_VALUE = "haxe.Exception.caughtValue";
+	/** `Exception.caughtValue(value)`: what `caught(value).unwrap()` gives, without wrapping a value that is no exception. */
+	public static inline final EXCEPTION_CAUGHT_VALUE = "Exception.caughtValue";
 
 	public static inline final OBJECT_MAP = "haxe.ds.ObjectMap";
 

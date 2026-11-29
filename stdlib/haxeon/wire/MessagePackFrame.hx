@@ -24,13 +24,13 @@ class MessagePackFrame {
 	/** `payload` in a frame of `version`. Throws for flags other than 0. */
 	public static function pack(payload:Bytes, ?version:Int = CURRENT_VERSION, ?flags:Int = 0):Bytes {
 		if (payload == null)
-			throw new haxe.Exception("MessagePack frame payload cannot be null");
+			throw new Exception("MessagePack frame payload cannot be null");
 		checkByte(version, "version");
 		checkByte(flags, "flags");
 		if (flags != 0)
-			throw new haxe.Exception("Unsupported MessagePack frame flags");
+			throw new Exception("Unsupported MessagePack frame flags");
 		if (payload.length > 0x7fffffff - HEADER_BYTES)
-			throw new haxe.Exception("MessagePack frame length exceeds addressable size");
+			throw new Exception("MessagePack frame length exceeds addressable size");
 		var frame = Bytes.alloc(HEADER_BYTES + payload.length);
 		frame.set(0, MAGIC_0);
 		frame.set(1, MAGIC_1);
@@ -51,10 +51,10 @@ class MessagePackFrame {
 	public static function unpack(frame:Bytes, ?expectedVersion:Int = CURRENT_VERSION,
 			?maxPayload:Int = MessagePackReader.DEFAULT_MAX_BYTES):Result<Bytes, WireError> {
 		if (frame == null)
-			throw new haxe.Exception("MessagePack frame cannot be null");
+			throw new Exception("MessagePack frame cannot be null");
 		checkByte(expectedVersion, "expected version");
 		if (maxPayload < 0)
-			throw new haxe.Exception("MessagePack frame limit cannot be negative");
+			throw new Exception("MessagePack frame limit cannot be negative");
 		var length = try payloadLength(frame, maxPayload, expectedVersion);
 		if (frame.length - HEADER_BYTES != length)
 			return Err(Malformed("MessagePack frame length mismatch"));
@@ -68,9 +68,9 @@ class MessagePackFrame {
 	public static function payloadLength(frame:Bytes, maxPayload:Int = MessagePackReader.DEFAULT_MAX_BYTES,
 			expectedVersion:Int = CURRENT_VERSION):Result<Int, WireError> {
 		if (frame == null)
-			throw new haxe.Exception("MessagePack frame cannot be null");
+			throw new Exception("MessagePack frame cannot be null");
 		if (maxPayload < 0)
-			throw new haxe.Exception("MessagePack frame limit cannot be negative");
+			throw new Exception("MessagePack frame limit cannot be negative");
 		checkByte(expectedVersion, "expected version");
 		if (frame.length < HEADER_BYTES)
 			return Err(Truncated);
@@ -92,6 +92,6 @@ class MessagePackFrame {
 
 	static function checkByte(value:Int, name:String):Void {
 		if (value < 0 || value > 0xff)
-			throw new haxe.Exception('MessagePack frame $name must fit in one byte');
+			throw new Exception('MessagePack frame $name must fit in one byte');
 	}
 }
