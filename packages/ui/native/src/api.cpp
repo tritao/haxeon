@@ -431,14 +431,16 @@ bool register_custom_effects(RendererSlot &slot) {
     return true;
 }
 
+// The handle tables are never destroyed. A program may exit with handles still live, and their teardown then would
+// call into NativeKit GPU after its own statics are gone; the operating system reclaims everything at exit anyway.
 std::mutex lists_mutex;
-std::vector<DisplayListSlot> lists;
+std::vector<DisplayListSlot> &lists = *new std::vector<DisplayListSlot>();
 std::mutex resources_mutex;
-std::vector<ResourceSlot> resources;
+std::vector<ResourceSlot> &resources = *new std::vector<ResourceSlot>();
 std::mutex renderers_mutex;
-std::deque<RendererSlot> renderers;
+std::deque<RendererSlot> &renderers = *new std::deque<RendererSlot>();
 std::mutex layout_sessions_mutex;
-std::vector<LayoutSessionSlot> layout_sessions;
+std::vector<LayoutSessionSlot> &layout_sessions = *new std::vector<LayoutSessionSlot>();
 std::shared_mutex renderer_execution_mutex;
 std::mutex renderer_cpu_mutex;
 
