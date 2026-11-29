@@ -820,6 +820,17 @@ class WarmEditCatalogueMain {
 					"Main.hx" => "class Main { static function main():Int return Sum.total([1, 2, 3]) + Sum.seed(); }"
 				],
 				edit: ["Main.hx" => "class Main { static function main():Int return Sum.seed(); }"]
+			},
+			{
+				kind: "edit a literal beside unchanged code that holds tags of a payload-free enum",
+				files: [
+					"Light.hx" => "enum Light { Red; Green; }",
+					"Lamp.hx" => "class Lamp { static final seen:Array<Light> = []; "
+						+ "public static function code(l:Light):Int { seen.push(l); return switch l { case Red: 1; default: 2; } + seen.length; } }",
+					"Main.hx" => "class Main { static function main():Int { var k = 3; return Lamp.code(Green) + k; } }"
+				],
+				edit: ["Main.hx"
+					=> "class Main { static function main():Int { var k = 4; return Lamp.code(Green) + k; } }"]
 			}
 		];
 	}

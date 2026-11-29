@@ -2023,6 +2023,9 @@ class IrVerifyProgram {
 	final physicalValues:IrVerifyTable<Bool>;
 	final closureCasts:IrVerifyTable<String>;
 
+	/** Whether the enum named has tag storage, read through `enums` so that a function's check depends on that enum's entry. */
+	final isTag:String->Bool;
+
 	public function new(checkBodies:Bool, inlineEnums:Null<IrInlineEnumChecks>,
 			signatures:IrVerifyTable<{arguments:Array<IrType>, result:IrType, kind:IrFunctionKind}>,
 			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
@@ -2039,6 +2042,10 @@ class IrVerifyProgram {
 		this.carrierSlots = carrierSlots;
 		this.physicalValues = physicalValues;
 		this.closureCasts = closureCasts;
+		isTag = name -> {
+			var declaration = enums.get(name);
+			declaration != null && IrEnumTagStorage.eligible(declaration);
+		};
 	}
 
 	/** Records the tables' reads in `reader` from here on (`IrVerifyTable.get`). */
@@ -2074,6 +2081,7 @@ class IrVerifyProgram {
 	/** Checks `fn` against the program. */
 	public function verify(fn:IrFunction):Void {
 		try {
+			IrEnumTagStorage.verifyFunction(fn, isTag);
 			IrVerifier.verifyFunction(fn, signatures, objects, interfaces, enums, globals, scalarFunctions,
 				carrierSlots,
 				physicalValues, closureCasts);

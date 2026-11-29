@@ -160,25 +160,15 @@ class IrEnumTagStorage {
 		];
 	}
 
-	/** A physical tag must never reach a backend's primitive Dynamic conversion. */
+	/**
+	 * A physical tag must never reach a backend's primitive Dynamic conversion: the check of what the program declares. Each
+	 * function's own types and code are checked with the function (`verifyFunction`), so a build checks only the functions it
+	 * verifies again.
+	 */
 	public static function verify(program:IrProgram):Void {
 		var tags = [for (entry in program.enums) if (eligible(entry)) entry.name => true];
-		function check(type:IrType):Void {
-			switch type {
-				case EnumTag(name):
-					if (!tags.exists(name))
-						throw new InternalError('IR tag storage requires a payload-free enum "$name"');
-				case Nullable(EnumTag(_)):
-					throw new InternalError("IR enum tag nullability must use tag zero");
-				case Array(inner), Iterator(inner), Nullable(inner):
-					check(inner);
-				case Function(arguments, result):
-					for (argument in arguments)
-						check(argument);
-					check(result);
-				default:
-			}
-		}
+		var isTag = (name:String) -> tags.exists(name);
+		var check = (type:IrType) -> checkType(type, isTag);
 		for (object in program.objects)
 			for (field in object.fields)
 				check(field.type);
@@ -204,34 +194,54 @@ class IrEnumTagStorage {
 				check(argument);
 			check(native.result);
 		}
-		function checkValue(value:IrValue):Bool {
+	}
+
+	/** `verify` for one function: its signature and every type and Dynamic conversion of its code. `isTag` names the enums with tag storage. */
+	public static function verifyFunction(fn:IrFunction, isTag:String->Bool):Void {
+		var check = (type:IrType) -> checkType(type, isTag);
+		var checkValue = (value:IrValue) -> {
 			check(value.type);
 			return false;
-		}
-		for (fn in program.functions) {
-			for (argument in fn.arguments)
-				check(argument.type);
-			check(fn.result);
-			for (block in fn.blocks) {
-				for (located in block.instructions) {
-					IrOperands.anyValue(located.value, checkValue);
-					switch located.value {
-						case TypeValue(_, type):
-							check(type);
-						case ToDyn(_, value):
-							switch value.type {
-								case EnumTag(_): throw new InternalError("IR enum tag Dynamic escape requires a box adapter");
-								default:
-							};
-						case SafeCast(output, _):
-							switch output.type {
-								case EnumTag(_): throw new InternalError("IR enum tag Dynamic cast requires an unbox adapter");
-								default:
-							};
-						default:
-					}
+		};
+		for (argument in fn.arguments)
+			check(argument.type);
+		check(fn.result);
+		for (block in fn.blocks) {
+			for (located in block.instructions) {
+				IrOperands.anyValue(located.value, checkValue);
+				switch located.value {
+					case TypeValue(_, type):
+						check(type);
+					case ToDyn(_, value):
+						switch value.type {
+							case EnumTag(_): throw new InternalError("IR enum tag Dynamic escape requires a box adapter");
+							default:
+						};
+					case SafeCast(output, _):
+						switch output.type {
+							case EnumTag(_): throw new InternalError("IR enum tag Dynamic cast requires an unbox adapter");
+							default:
+						};
+					default:
 				}
 			}
+		}
+	}
+
+	static function checkType(type:IrType, isTag:String->Bool):Void {
+		switch type {
+			case EnumTag(name):
+				if (!isTag(name))
+					throw new InternalError('IR tag storage requires a payload-free enum "$name"');
+			case Nullable(EnumTag(_)):
+				throw new InternalError("IR enum tag nullability must use tag zero");
+			case Array(inner), Iterator(inner), Nullable(inner):
+				checkType(inner, isTag);
+			case Function(arguments, result):
+				for (argument in arguments)
+					checkType(argument, isTag);
+				checkType(result, isTag);
+			default:
 		}
 	}
 }

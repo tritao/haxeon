@@ -97,7 +97,10 @@ class EnumTagRewriteMain {
 		var malformed = new IrProgram("main");
 		malformed.functions = [new IrFunction("main", bad.arguments, I32, bad.blocks, Ordinary)];
 		var message = "";
-		try IrEnumTagStorage.verify(malformed) catch (error:Dynamic) message = Std.string(error);
+		try
+			IrEnumTagStorage.verifyFunction(malformed.functions[0], name -> false)
+		catch (error:Dynamic)
+			message = Std.string(error);
 		if (message.indexOf('requires a payload-free enum "Missing"')
 			< 0) throw "Allocation-free verification skipped an invalid phi edge type";
 		Sys.println("PASS: 1,000/4,000 unrelated functions retain their IR; escapes are stable; descriptor and phi checks remain complete");

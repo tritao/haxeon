@@ -13,8 +13,10 @@ import compiler.query.QueryDatabase;
  * Verification that reuses an earlier build's check of a function is as strict as checking it again (`IrVerifyStage`). `f` calls
  * `g(1)`; the same `f` object is checked when `g` takes an integer, must be checked again, and rejected, when `g` takes a Bool, is
  * checked once more when `g` takes an integer again, is held when only an unrelated function appears, and when `g` is replaced by an
- * equal function, which is checked itself.
+ * equal function, which is checked itself. A function whose code holds an enum tag is checked against that enum's entry: a build
+ * that holds it reads none of its code, and one where the enum takes a payload checks it again and rejects it.
  */
+@:access(compiler.ir.model.IrBuilder)
 class IrVerifyStageMain {
 	static final database = new QueryDatabase();
 
@@ -35,10 +37,23 @@ class IrVerifyStageMain {
 		return new IrFunction("f", builder.arguments, I32, builder.blocks, Ordinary);
 	}
 
+	/** A function whose argument and code hold a tag of the payload-free enum `Mode`. */
+	static function tagged():IrFunction {
+		var builder = new IrBuilder();
+		builder.argument("mode", EnumTag("Mode"));
+		builder.emit(TypeValue(builder.temporary(TypeRef), EnumTag("Mode")));
+		builder.returnValue(builder.constInt(0));
+		return new IrFunction("t", builder.arguments, I32, builder.blocks, Ordinary);
+	}
+
+	static function mode(payload:Array<IrType>):IrEnum
+		return {name: "Mode", cases: [{name: "On", params: payload}, {name: "Off", params: []}]};
+
 	/** One build's verification of `functions`, in the session; the names of the functions it checked, not held. */
-	static function verify(functions:Array<IrFunction>):Array<String> {
+	static function verify(functions:Array<IrFunction>, ?enums:Array<IrEnum>):Array<String> {
 		var program = new IrProgram("f");
 		program.functions = functions.copy();
+		program.enums = enums ?? [];
 		database.newRevision();
 		memos.bodies = true;
 		IrFunctionStages.run("verifier", new IrVerifyStage(program, memos.verifyAnswers, false), program.functions,
@@ -69,8 +84,21 @@ class IrVerifyStageMain {
 			"a function that read a signature which changed and changed back was not checked again");
 		expect(verify([f, g, callee(I32, "h")]).join(",") == "h",
 			"an unrelated function made the others be checked again");
-		expect(verify([f, callee(I32)]).join(",") == "g",
+		g = callee(I32);
+		expect(verify([f, g]).join(",") == "g",
 			"a callee replaced by an equal one made its caller be checked again");
+		var t = tagged(), h = callee(I32, "h");
+		expect(verify([f, g, t], [mode([])]).join(",") == "t", "a new function holding an enum tag was not checked");
+		t.census = 0;
+		expect(verify([f, g, t, h], [mode([])]).join(",") == "h",
+			"an unrelated function made a tag's reader be checked again");
+		expect(t.census & IrFunction.CENSUS_READ == 0, "a build read the code of a function whose check it held");
+		rejected = false;
+		try
+			verify([f, g, t, h], [mode([I32])])
+		catch (error:InternalError)
+			rejected = error.message.indexOf("payload-free") >= 0;
+		expect(rejected, "a function holding a tag of an enum that took a payload was not checked again");
 		Sys.println("PASS: function verification is reused only while the function and everything it read are unchanged");
 	}
 }
