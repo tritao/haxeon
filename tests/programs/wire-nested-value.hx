@@ -1,7 +1,7 @@
-import haxeon.wire.JsonWire;
-import haxeon.wire.JsonWireWriter;
-import haxeon.wire.MessagePack;
-import haxeon.wire.MessagePackWriter;
+import std.wire.JsonWire;
+import std.wire.JsonWireWriter;
+import std.wire.MessagePack;
+import std.wire.MessagePackWriter;
 
 @:wire struct WireFrame {
 	@:id(1) public final x:Float;

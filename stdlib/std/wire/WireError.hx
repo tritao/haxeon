@@ -1,4 +1,4 @@
-package haxeon.wire;
+package std.wire;
 
 /**
  * Why wire input could not be decoded, in MessagePack or JSON: what `MessagePack.decode`, `JsonWire.decode` and the frame

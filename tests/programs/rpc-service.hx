@@ -1,9 +1,9 @@
-import haxeon.async.Future;
-import haxeon.async.Promise;
 import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
 import haxeon.rpc.RpcProtocol;
+import std.async.Future;
+import std.async.Promise;
 
 typedef Query = {
 	var name:String;

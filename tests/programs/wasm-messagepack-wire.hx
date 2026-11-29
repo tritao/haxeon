@@ -1,6 +1,6 @@
 import haxe.Int64;
-import haxeon.wire.MessagePack;
-import haxeon.wire.MessagePackWriter;
+import std.wire.MessagePack;
+import std.wire.MessagePackWriter;
 
 @:wire
 class WasmWireNumbers {

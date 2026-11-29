@@ -1,10 +1,10 @@
 package haxeon.platform;
 
-import haxeon.async.Future;
-import haxeon.async.Outcome;
-import haxeon.async.Promise;
 import haxeon.platform.event.EventPump;
 import nativekit.ffi.NativeKit;
+import std.async.Future;
+import std.async.Outcome;
+import std.async.Promise;
 
 /**
 	A desktop notification the app showed. `shown` settles once the platform shows it, or with why it could not. The

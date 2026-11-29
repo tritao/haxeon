@@ -1,4 +1,4 @@
-package haxeon.wire;
+package std.wire;
 
 /** Compiler-generated JSON codec for the same @:wire schema as MessagePack. */
 class JsonWire {

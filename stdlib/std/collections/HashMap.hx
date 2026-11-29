@@ -1,4 +1,4 @@
-package haxeon.collections;
+package std.collections;
 
 import Hashable;
 import haxeon.Hashing;

@@ -1,5 +1,5 @@
-import haxeon.wire.MessagePack;
-import haxeon.wire.MessagePackWriter;
+import std.wire.MessagePack;
+import std.wire.MessagePackWriter;
 
 @:wire
 enum WasmWireKind {

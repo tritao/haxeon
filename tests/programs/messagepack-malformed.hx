@@ -1,5 +1,5 @@
 import haxe.io.Bytes;
-import haxeon.wire.MessagePackReader;
+import std.wire.MessagePackReader;
 
 function main():Int {
 	if (!rejects(() -> new MessagePackReader(raw([0xd3, 0x00])).readInt64()))

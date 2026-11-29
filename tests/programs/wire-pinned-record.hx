@@ -1,5 +1,5 @@
-import haxeon.wire.JsonWire;
-import haxeon.wire.MessagePack;
+import std.wire.JsonWire;
+import std.wire.MessagePack;
 
 private enum State {
 	Waiting;

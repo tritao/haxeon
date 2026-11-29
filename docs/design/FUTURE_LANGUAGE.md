@@ -178,7 +178,7 @@ changes.
   language guarantees it.
 - **`Map<K, V>`**: Haxe's `Map` is an abstract that selects `IntMap`, `StringMap` or `ObjectMap` by key type, with
   identity for object keys. It becomes one generic hash map, `Map<K:Hashable, V>`, driven by the key's declared
-  `Hashable`, as `haxeon.collections.HashMap` already is. `Set<T:Hashable>` sits beside it.
+  `Hashable`, as `std.collections.HashMap` already is. `Set<T:Hashable>` sits beside it.
 - **`Null<T>`** becomes **`T?`**, with the inline presence layout for every type (change 1).
 - **`Iterator<T>` and `Iterable<T>`**: Haxe declares them as anonymous structure typedefs (`{hasNext, next}`), so
   iteration depends on structure values. They become interfaces, and loops specialize over concrete iterators without

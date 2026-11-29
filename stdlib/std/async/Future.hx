@@ -1,4 +1,4 @@
-package haxeon.async;
+package std.async;
 
 /**
  * One-shot completion owned by a single thread. There is no background scheduler.
@@ -13,7 +13,7 @@ class Future<T> {
 	var cancellationRequested:Bool = false;
 	final callbacks:Array<Outcome<T>->Void> = [];
 
-	@:allow(haxeon.async.Promise)
+	@:allow(std.async.Promise)
 	private function new() {}
 
 	/** Calls `callback` with the outcome once the future settles, or now when it has. Returns the future, to chain. */
@@ -54,13 +54,13 @@ class Future<T> {
 		return true;
 	}
 
-	@:allow(haxeon.async.Promise)
+	@:allow(std.async.Promise)
 	function setControls(cancel:Null<Void->Void>, detach:Null<Void->Void>):Void {
 		this.cancellation = cancel;
 		this.detach = detach;
 	}
 
-	@:allow(haxeon.async.Promise)
+	@:allow(std.async.Promise)
 	function finish(value:Outcome<T>, ?beforeCallbacks:Void->Void):Void {
 		if (outcome != null) return;
 		outcome = value;

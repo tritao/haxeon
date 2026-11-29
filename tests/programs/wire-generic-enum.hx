@@ -1,5 +1,5 @@
-import haxeon.wire.JsonWire;
-import haxeon.wire.MessagePack;
+import std.wire.JsonWire;
+import std.wire.MessagePack;
 
 // A generic enum is a wire type for wire-typed arguments: Result<T, E> round-trips through MessagePack and JSON for
 // each instantiation, a Void payload (Ok() of Result<Void, E>) is not written, and generic enums nest in records,

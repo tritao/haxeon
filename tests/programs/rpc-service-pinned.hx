@@ -2,7 +2,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcMethod;
 import haxeon.rpc.RpcProtocol;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 
 interface Pinned {
 	@:id(1) function length(request:String):Int;
@@ -40,7 +40,7 @@ function main():Int {
 
 	var total = 0;
 	var failures = 0;
-	var observe = function(outcome:haxeon.async.Outcome<Result<Int, haxeon.rpc.RpcError>>):Void {
+	var observe = function(outcome:std.async.Outcome<Result<Int, haxeon.rpc.RpcError>>):Void {
 		switch outcome {
 			case Success(Ok(answer)): total += answer;
 			case _: failures++;

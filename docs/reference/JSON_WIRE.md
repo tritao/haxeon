@@ -1,6 +1,6 @@
 # Generated JSON wire codec
 
-`haxeon.wire.JsonWire.encode(value)` and `JsonWire.decode(text)` are compiler
+`std.wire.JsonWire.encode(value)` and `JsonWire.decode(text)` are compiler
 builtins. Decoding returns a `Result<T, WireError>`, as
 [MessagePack](MESSAGEPACK.md) decoding does, and the call or the expected type
 names `T`:

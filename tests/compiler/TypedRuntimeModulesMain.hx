@@ -37,12 +37,12 @@ class TypedRuntimeModulesMain {
 		var fieldSource = value
 			+ "class Holder { public var entries:Map<Int, Value>; public function new() {} } "
 			+ "function main():Int { var holder = new Holder(); return holder == null ? 1 : 42; }";
-		expectSameProgram(compile(fieldSource), compile("import haxeon.collections.HashMap; " + fieldSource),
+		expectSameProgram(compile(fieldSource), compile("import std.collections.HashMap; " + fieldSource),
 			"A specialized map field");
 
 		var bodySource = value
 			+ "function main():Int { var entries = new Map<Int, Value>(); entries.set(1, new Value(42)); var found = entries.get(1); return found == null ? 1 : found.number; }";
-		expectSameProgram(compile(bodySource), compile("import haxeon.collections.HashMap; " + bodySource),
+		expectSameProgram(compile(bodySource), compile("import std.collections.HashMap; " + bodySource),
 			"A specialized map met in a body");
 
 		var withoutStdlib = new Compiler();
@@ -53,7 +53,7 @@ class TypedRuntimeModulesMain {
 		} catch (error:Dynamic) {
 			Std.string(error);
 		}
-		if (message.indexOf('Module "haxeon.collections.HashMap"') < 0 || message.indexOf("is not in the program") < 0)
+		if (message.indexOf('Module "std.collections.HashMap"') < 0 || message.indexOf("is not in the program") < 0)
 			throw 'Without a stdlib root a specialized map must stop the compiler and name the module: $message';
 		Sys.println("PASS: every module typing calls is in the graph before typing; the frontend runs once");
 	}

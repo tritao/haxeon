@@ -1,10 +1,10 @@
 import haxe.Int64;
 import haxe.io.Bytes;
-import haxeon.wire.MessagePack;
-import haxeon.wire.MessagePackCodec;
-import haxeon.wire.MessagePackFrame;
-import haxeon.wire.MessagePackReader;
-import haxeon.wire.MessagePackWriter;
+import std.wire.MessagePack;
+import std.wire.MessagePackCodec;
+import std.wire.MessagePackFrame;
+import std.wire.MessagePackReader;
+import std.wire.MessagePackWriter;
 
 @:wire
 class WireNumbers {

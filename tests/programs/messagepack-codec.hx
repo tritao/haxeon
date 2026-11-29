@@ -1,7 +1,7 @@
 import haxe.io.Bytes;
-import haxeon.wire.MessagePackCodec;
-import haxeon.wire.MessagePackReader;
-import haxeon.wire.MessagePackWriter;
+import std.wire.MessagePackCodec;
+import std.wire.MessagePackReader;
+import std.wire.MessagePackWriter;
 
 function main():Int {
 	var integers = new MessagePackWriter();

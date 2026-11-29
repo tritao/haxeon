@@ -9,8 +9,8 @@ cat > "$project_dir/haxeon.json" <<'JSON'
 JSON
 cat > "$project_dir/src/Protocol.hx" <<'HX'
 import haxe.io.Bytes;
-import haxeon.wire.MessagePack;
-import haxeon.wire.JsonWire;
+import std.wire.MessagePack;
+import std.wire.JsonWire;
 @:wire typedef Detail = { @:id(1) var code:Int; }
 @:wire enum Envelope { @:id(1) Value(detail:Detail); }
 class Protocol {
@@ -22,8 +22,8 @@ class Protocol {
 HX
 cat > "$project_dir/src/Main.hx" <<'HX'
 import Protocol.Envelope;
-import haxeon.wire.MessagePack;
-import haxeon.wire.JsonWire;
+import std.wire.MessagePack;
+import std.wire.JsonWire;
 @:wire typedef Answer = { @:id(1) var result:String; }
 class Main {
  static function main():Void {
@@ -52,8 +52,8 @@ import Schema.Envelope;
 import Schema.Task;
 import Schema.Wrapped;
 import haxeon.rpc.RpcMethod;
-import haxeon.wire.JsonWire;
-import haxeon.wire.MessagePack;
+import std.wire.JsonWire;
+import std.wire.MessagePack;
 
 function main():Void {
  var task:Task = {title: "Buy milk", priority: 7};
@@ -125,7 +125,7 @@ write_schema 'typedef Task = {priority:Float, title:String};'
 compare_builds 'changing a nested wire field type'
 
 cat > "$project_dir/src/Main.hx" <<'HX'
-import haxeon.wire.JsonWire;
+import std.wire.JsonWire;
 
 typedef First = {first:Int};
 
@@ -139,7 +139,7 @@ function main():Void {
 HX
 write_second() {
  cat > "$project_dir/src/Second.hx" <<HX
-import haxeon.wire.JsonWire;
+import std.wire.JsonWire;
 
 typedef Payload = {$1};
 

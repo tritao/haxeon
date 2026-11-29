@@ -1,9 +1,9 @@
 package haxeon.ui.core;
 
-import haxeon.async.Future;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.async.Requests;
 import nativekit.ffi.NativeKit;
+import std.async.Future;
 
 /**
  * The clipboard text fields copy to and paste from. Reads go through the platform's requests, which a host attaches

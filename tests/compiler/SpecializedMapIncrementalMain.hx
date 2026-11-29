@@ -32,7 +32,7 @@ class SpecializedMapIncrementalMain {
 		var found = false;
 		for (object in program.objects) {
 			if (StringTools.startsWith(object.name, "__haxeon_hashable_map_")) throw "old generated map object remains";
-			if (object.name.indexOf("$owner:haxeon.collections.HashMap") >= 0) found = true;
+			if (object.name.indexOf("$owner:std.collections.HashMap") >= 0) found = true;
 		}
 		if (found != expected) throw 'specialized map owner present=$found, expected=$expected';
 	}

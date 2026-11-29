@@ -1,4 +1,4 @@
-package haxeon.wire;
+package std.wire;
 
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;

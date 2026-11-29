@@ -259,9 +259,9 @@ function main():Int {
 	var wireReader = new Effect(() -> {
 		var value = wire.label;
 	});
-	var encoded = haxeon.wire.JsonWire.encode(wire);
-	var decoded:WireModel = haxeon.wire.JsonWire.decode<WireModel>(encoded).unwrap();
-	if (decoded.label != "start" || decoded.note != null || haxeon.wire.JsonWire.encode(decoded) != encoded
+	var encoded = std.wire.JsonWire.encode(wire);
+	var decoded:WireModel = std.wire.JsonWire.decode<WireModel>(encoded).unwrap();
+	if (decoded.label != "start" || decoded.note != null || std.wire.JsonWire.encode(decoded) != encoded
 		|| encoded.indexOf("haxeonObservableState") >= 0 || Reflect.fields(wire).indexOf("$haxeonObservableState") >= 0
 		|| Reflect.hasField(wire, "$haxeonObservableState")) return fail(34);
 	var decodedLabel = "";

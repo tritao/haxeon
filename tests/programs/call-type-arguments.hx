@@ -1,8 +1,8 @@
 // A call names its callee's own type arguments (docs/design/CALL_TYPE_ARGUMENTS.md): a function, a static or instance
 // method, an enum method, a local function, an array method, a static extension and the wire codecs, where nothing else
 // gives them. `<` stays a comparison where a call does not follow its type arguments.
-import haxeon.wire.MessagePack;
-import haxeon.wire.WireError;
+import std.wire.MessagePack;
+import std.wire.WireError;
 
 using Lambda;
 

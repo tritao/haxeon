@@ -7,7 +7,7 @@ class ScalarMapIncrementalMain {
 		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Other.hx", "class Other { public static function code():Int return 42; }");
-		compiler.update("Main.hx", 'import haxeon.collections.HashMap; function main():Int { '
+		compiler.update("Main.hx", 'import std.collections.HashMap; function main():Int { '
 			+ 'var map:Map<Float,Int> = new Map(); map.set(Math.NaN, 7); map.set(Math.NaN, 8); '
 			+ 'var native:Map<Int,Int> = new Map(); native.set(1, 9); '
 			+ 'var generic:HashMap<Int,Int> = new HashMap(); generic.set(1, 10); '

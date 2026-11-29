@@ -1,8 +1,8 @@
 package haxeon.rpc;
 
 import haxe.io.Bytes;
-import haxeon.wire.MessagePack;
-import haxeon.wire.WireError;
+import std.wire.MessagePack;
+import std.wire.WireError;
 
 /** Framing/codec versions are independent of the application's version string. */
 internal class RpcProtocol {

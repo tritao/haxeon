@@ -1,4 +1,4 @@
-package haxeon.async;
+package std.async;
 
 /** The side of a `Future` that settles it: its producer keeps the promise and hands out `future`. */
 class Promise<T> {

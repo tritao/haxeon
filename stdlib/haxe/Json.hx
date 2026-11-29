@@ -6,7 +6,7 @@ package haxe;
 
 /**
  * JSON text read into values and written from them. An object becomes an anonymous object, an array an
- * `Array<Dynamic>`, a number a `Float` or an `Int`. `haxeon.wire.JsonWire` reads and writes typed values instead.
+ * `Array<Dynamic>`, a number a `Float` or an `Int`. `std.wire.JsonWire` reads and writes typed values instead.
  */
 class Json {
 	/** The value the JSON `text` holds. Throws when `text` is not JSON. */

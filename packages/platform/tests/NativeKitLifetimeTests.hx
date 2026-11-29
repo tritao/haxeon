@@ -1,5 +1,3 @@
-import haxeon.async.Outcome;
-import haxeon.async.Promise;
 import haxeon.platform.DisposalRegistry;
 import haxeon.platform.RuntimeOptions;
 import haxeon.platform.SurfaceOptions;
@@ -16,6 +14,8 @@ import haxeon.platform.event.PlatformEvent;
 import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitTypes.FileDialogOptions as NativeFileDialogOptions;
 import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
+import std.async.Outcome;
+import std.async.Promise;
 
 /** Synthetic task events test routing without installing a managed worker callback. */
 class NativeKitLifetimeTests {
@@ -129,8 +129,8 @@ class NativeKitLifetimeTests {
 		if (!errorPreserved || !malformed.isComplete() || requests.pending() != 0) return false;
 
 		// Reusing a native ID while decoding must not let the old future detach its replacement.
-		var previous:haxeon.async.Future<Int> = null;
-		var replacement:haxeon.async.Future<Int> = null;
+		var previous:std.async.Future<Int> = null;
+		var replacement:std.async.Future<Int> = null;
 		previous = requests.trackNative(id, function(_):Outcome<Int> {
 			replacement = requests.trackNative(id, function(_):Outcome<Int> return Success(2));
 			previous.stopObserving();

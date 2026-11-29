@@ -964,8 +964,8 @@ class LanguageServiceMain {
 				'
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcMethod;
-import haxeon.wire.JsonWire;
-import haxeon.wire.MessagePack;
+import std.wire.JsonWire;
+import std.wire.MessagePack;
 
 interface Echo {
 	function echo(request:Int):Int;

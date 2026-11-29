@@ -1,10 +1,10 @@
 package haxeon.rpc;
 
 import haxe.io.Bytes;
-import haxeon.async.Future;
-import haxeon.async.Promise;
 import haxeon.rpc.RpcMethod.RpcRoute;
-import haxeon.wire.WireError;
+import std.async.Future;
+import std.async.Promise;
+import std.wire.WireError;
 
 private typedef PendingCall = {
 	var deadline:Float;

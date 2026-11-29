@@ -1,13 +1,13 @@
 # MessagePack wire layer
 
-The `haxeon.wire` package is the low-level wire layer for stable, typed
+The `std.wire` package is the low-level wire layer for stable, typed
 serialization. It is deliberately separate from `haxe.Serializer`: codecs
 should describe the schema of a value instead of walking an object graph at
 runtime.
 
 ## Frozen v1 public API
 
-The frozen v1 surface is the `haxeon.wire.*` package, the `@:wire` type
+The frozen v1 surface is the `std.wire.*` package, the `@:wire` type
 metadata, and the `@:id(n)` field or enum-constructor metadata. There are no
 compatibility aliases for the pre-v1 names. These names and the canonical byte
 rules below are the public serialization contract.
@@ -50,7 +50,7 @@ from wire calls, including `JsonWire`, `RpcMethod.wire`, and
 [typed RPC services](RPC.md):
 
 ```haxe
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 
 class User {
 	public var id:Int;
@@ -174,9 +174,9 @@ boundaries independent of the payload.
 A generated codec for a record uses a map with numeric field IDs:
 
 ```haxe
-import haxeon.wire.MessagePackCodec;
-import haxeon.wire.MessagePackReader;
-import haxeon.wire.MessagePackWriter;
+import std.wire.MessagePackCodec;
+import std.wire.MessagePackReader;
+import std.wire.MessagePackWriter;
 
 class UserCodec implements MessagePackCodec<User> {
 	public function encode(writer:MessagePackWriter, value:User):Void {
@@ -204,7 +204,7 @@ class UserCodec implements MessagePackCodec<User> {
 ```
 
 MessagePack is a value encoding, not a stream framing protocol. For a simple
-transport boundary, `haxeon.wire.MessagePackFrame` provides a fixed versioned
+transport boundary, `std.wire.MessagePackFrame` provides a fixed versioned
 envelope:
 
 ```text
@@ -218,7 +218,7 @@ MessagePack value but does not replace `MessagePack.decode`'s exact-value
 validation:
 
 ```haxe
-import haxeon.wire.MessagePackFrame;
+import std.wire.MessagePackFrame;
 
 var frame = MessagePackFrame.pack(MessagePack.encode(user));
 var bytes = try MessagePackFrame.unpack(frame);
@@ -234,7 +234,7 @@ versioning and lifecycle semantics when they need a different contract.
 
 ## Descriptor sidecars
 
-`haxeon.wire.MessagePackSchema` reads the `.descriptors.json` artifact the
+`std.wire.MessagePackSchema` reads the `.descriptors.json` artifact the
 compiler emits for `typeInfo<T>()` roots: a descriptor for each struct, with its name, each field's name, type and
 typed annotations (and for a flat struct its size, alignment and field offsets), and a content hash over all of them.
 `fromJson` validates every descriptor, including its content hash, before

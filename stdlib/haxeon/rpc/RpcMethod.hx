@@ -1,7 +1,7 @@
 package haxeon.rpc;
 
 import haxe.io.Bytes;
-import haxeon.wire.WireError;
+import std.wire.WireError;
 
 internal typedef RpcRoute = {
 	final selectors:Array<RpcMethodKey>;

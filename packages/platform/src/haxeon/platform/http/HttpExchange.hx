@@ -1,9 +1,9 @@
 package haxeon.platform.http;
 
 import std.bytes.Bytes;
-import haxeon.async.Future;
-import haxeon.async.Outcome;
-import haxeon.async.Promise;
+import std.async.Future;
+import std.async.Outcome;
+import std.async.Promise;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
 import nativekit.ffi.NativeKit;

@@ -90,8 +90,8 @@ closed`,
     title: 'Typed wire',
     description:
       'Pass any type to <a href="https://msgpack.org">MessagePack</a> or JSON and the compiler writes its codec: no annotations, no reflection. When the data must last, <code>haxeon lint --fix --pin-wire</code> numbers its fields so renames stay compatible, and old data still reads.',
-    code: `import haxeon.wire.JsonWire;
-import haxeon.wire.MessagePack;
+    code: `import std.wire.JsonWire;
+import std.wire.MessagePack;
 
 typedef Task = {title:String, done:Bool};
 

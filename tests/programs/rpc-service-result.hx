@@ -1,7 +1,7 @@
-import haxeon.async.Future;
 import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
+import std.async.Future;
 
 // A service's expected failures in a Result: the response type is Result<Answer, E>, with E the service's own error
 // enum, and a call answers Result<Result<Answer, E>, RpcError>, the outer one the call's, the inner one the service's.
@@ -41,7 +41,7 @@ class DirectoryImpl implements Directory {
 	}
 
 	public function later(request:Query):Future<Result<Int, String>> {
-		var promise = new haxeon.async.Promise<Result<Int, String>>();
+		var promise = new std.async.Promise<Result<Int, String>>();
 		promise.complete(request.name.length > 0 ? Ok(request.name.length) : Err("empty"));
 		return promise.future;
 	}
@@ -55,14 +55,14 @@ function main():Int {
 	server.serve<Directory>(new DirectoryImpl());
 	var stub = client.of<Directory>();
 	var answers:Array<String> = [];
-	function found(outcome:haxeon.async.Outcome<Result<Result<Answer, Refusal>, RpcError>>):Void
+	function found(outcome:std.async.Outcome<Result<Result<Answer, Refusal>, RpcError>>):Void
 		answers.push(switch outcome {
 			case Success(Ok(Ok(value))): value.text;
 			case Success(Ok(Err(Unknown(name)))): "unknown " + name;
 			case Success(Ok(Err(Full))): "full";
 			case _: "ended";
 		});
-	function saved(outcome:haxeon.async.Outcome<Result<Result<Void, Refusal>, RpcError>>):Void
+	function saved(outcome:std.async.Outcome<Result<Result<Void, Refusal>, RpcError>>):Void
 		answers.push(switch outcome {
 			case Success(Ok(Ok(_))): "saved";
 			case Success(Ok(Err(Unknown(name)))): "unknown " + name;

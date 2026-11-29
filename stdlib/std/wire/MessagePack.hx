@@ -1,9 +1,9 @@
-package haxeon.wire;
+package std.wire;
 
 import haxe.io.Bytes;
-import haxeon.wire.MessagePackCodec;
-import haxeon.wire.MessagePackReader;
-import haxeon.wire.MessagePackWriter;
+import std.wire.MessagePackCodec;
+import std.wire.MessagePackReader;
+import std.wire.MessagePackWriter;
 
 /**
 	Compiler-owned entry point for typed MessagePack codecs.

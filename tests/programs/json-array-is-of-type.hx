@@ -1,5 +1,5 @@
 import haxe.Json;
-import haxeon.wire.JsonWire;
+import std.wire.JsonWire;
 
 @:wire
 class Record {

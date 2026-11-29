@@ -1,4 +1,4 @@
-package haxeon.wire;
+package std.wire;
 
 /**
 	The contract emitted by a typed MessagePack codec generator.

@@ -1,4 +1,4 @@
-package haxeon.async;
+package std.async;
 
 /**
  * How one asynchronous operation ended for its observers. An operation whose failures are expected gives them in its

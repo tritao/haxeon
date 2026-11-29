@@ -1,5 +1,3 @@
-import haxeon.async.Outcome;
-import haxeon.async.Promise;
 import haxeon.platform.App;
 import haxeon.platform.FrameTick;
 import haxeon.platform.Runtime;
@@ -11,6 +9,8 @@ import haxeon.platform.event.PlatformEvent;
 import nativekit.ffi.NativeKitTypes.FileDialogOptions as NativeFileDialogOptions;
 import nativekit.ffi.NativeKitTypes.TextInputState as NativeTextInputState;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
+import std.async.Outcome;
+import std.async.Promise;
 
 import haxeon.platform.BindingError;
 import haxeon.platform.BindingErrorKind;

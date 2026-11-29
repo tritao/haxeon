@@ -7,7 +7,7 @@ import sys.FileSystem;
 import sys.io.File;
 
 class WireFinalWarmMain {
-	static final mainSource = 'import haxeon.wire.JsonWire; import haxeon.wire.MessagePack; function main():Int { '
+	static final mainSource = 'import std.wire.JsonWire; import std.wire.MessagePack; function main():Int { '
 		+ 'var json:WireRecord = JsonWire.decode<WireRecord>(JsonWire.encode(new WireRecord())).unwrap(); '
 		+ 'var binary:WireRecord = MessagePack.decode<WireRecord>(MessagePack.encode(new WireRecord())).unwrap(); '
 		+ 'return Std.string(json.value) == "7" && Std.string(binary.value) == "7" ? 42 : 1; }';

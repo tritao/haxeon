@@ -1,8 +1,8 @@
 package haxeon.platform.async;
 
-import haxeon.async.Future;
-import haxeon.async.Outcome;
-import haxeon.async.Promise;
+import std.async.Future;
+import std.async.Outcome;
+import std.async.Promise;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.WebView;

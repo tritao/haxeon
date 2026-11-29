@@ -1,8 +1,8 @@
 import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcMethod;
-import haxeon.wire.JsonWire;
-import haxeon.wire.MessagePack;
+import std.wire.JsonWire;
+import std.wire.MessagePack;
 
 @:wire typedef Greeting = {
 	@:id(1) var text:String;

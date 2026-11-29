@@ -156,7 +156,7 @@ class StdlibNames {
 	public static inline final DYNAMIC_OPS_SET_INDEX = "haxeon.DynamicOps.setIndex";
 	public static inline final ARRAY_METHODS = "haxeon.ArrayMethods";
 	public static inline final MAP_METHODS = "haxeon.MapMethods";
-	public static inline final HASH_MAP = "haxeon.collections.HashMap";
+	public static inline final HASH_MAP = "std.collections.HashMap";
 	public static inline final OBSERVABLE_SOURCE = "haxeon.reactive.ObservableSource";
 	public static inline final REACTIVE_RUNTIME = "haxeon.reactive.ReactiveRuntime";
 	public static inline final OBSERVABLE_WRITE_STATUS = "haxeon.reactive.ReactiveRuntime.observableWriteStatus";
@@ -180,24 +180,24 @@ class StdlibNames {
 	/** What a switch over a closed set throws for a value none of its cases name (`BodyTyper.unmatchedValue`). */
 	public static inline final UNMATCHED_VALUE = "haxeon.UnmatchedValue";
 
-	public static inline final MESSAGE_PACK_ENCODE = "haxeon.wire.MessagePack.encode";
-	public static inline final MESSAGE_PACK_DECODE = "haxeon.wire.MessagePack.decode";
-	public static inline final MESSAGE_PACK_WRITER = "haxeon.wire.MessagePackWriter";
-	public static inline final MESSAGE_PACK_COMPARE_UTF8 = "haxeon.wire.MessagePackWriter.compareUtf8";
-	public static inline final MESSAGE_PACK_READER = "haxeon.wire.MessagePackReader";
-	public static inline final JSON_WIRE_ENCODE = "haxeon.wire.JsonWire.encode";
-	public static inline final JSON_WIRE_DECODE = "haxeon.wire.JsonWire.decode";
-	public static inline final JSON_WIRE_WRITER = "haxeon.wire.JsonWireWriter";
-	public static inline final JSON_WIRE_READER = "haxeon.wire.JsonWireReader";
-	public static inline final WIRE_FAILURE_SETTLE = "haxeon.wire.WireFailure.settle";
-	public static inline final WIRE_FAILURE_DECODING = "haxeon.wire.WireFailure.decoding";
+	public static inline final MESSAGE_PACK_ENCODE = "std.wire.MessagePack.encode";
+	public static inline final MESSAGE_PACK_DECODE = "std.wire.MessagePack.decode";
+	public static inline final MESSAGE_PACK_WRITER = "std.wire.MessagePackWriter";
+	public static inline final MESSAGE_PACK_COMPARE_UTF8 = "std.wire.MessagePackWriter.compareUtf8";
+	public static inline final MESSAGE_PACK_READER = "std.wire.MessagePackReader";
+	public static inline final JSON_WIRE_ENCODE = "std.wire.JsonWire.encode";
+	public static inline final JSON_WIRE_DECODE = "std.wire.JsonWire.decode";
+	public static inline final JSON_WIRE_WRITER = "std.wire.JsonWireWriter";
+	public static inline final JSON_WIRE_READER = "std.wire.JsonWireReader";
+	public static inline final WIRE_FAILURE_SETTLE = "std.wire.WireFailure.settle";
+	public static inline final WIRE_FAILURE_DECODING = "std.wire.WireFailure.decoding";
 	public static inline final RPC_CONNECTION = "haxeon.rpc.RpcConnection";
 	public static inline final RPC_SERVE = "haxeon.rpc.RpcConnection.serve";
 	public static inline final RPC_OF = "haxeon.rpc.RpcConnection.of";
 	public static inline final RPC_CONTEXT = "haxeon.rpc.RpcContext";
 	public static inline final RPC_METHOD = "haxeon.rpc.RpcMethod";
 	public static inline final RPC_METHOD_WIRE = "haxeon.rpc.RpcMethod.wire";
-	public static inline final FUTURE = "haxeon.async.Future";
+	public static inline final FUTURE = "std.async.Future";
 
 	/** The module the compiler rewrites with each compile's code identities. */
 	public static inline final CODE_IDENTITY_TABLE = "haxeon.build.CodeIdentityTable";

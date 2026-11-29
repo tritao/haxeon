@@ -1,4 +1,4 @@
-import haxeon.async.Promise;
+import std.async.Promise;
 
 function main():Int {
 	var promise = new Promise<Int>();

@@ -1,9 +1,9 @@
 import haxeon.reactive.Effect;
 import haxeon.reactive.ReactiveRuntime;
-import haxeon.wire.JsonWire;
-import haxeon.wire.JsonWireWriter;
-import haxeon.wire.MessagePack;
-import haxeon.wire.MessagePackWriter;
+import std.wire.JsonWire;
+import std.wire.JsonWireWriter;
+import std.wire.MessagePack;
+import std.wire.MessagePackWriter;
 
 @:wire class WireFinalChild {
 	public static var constructions:Int = 0;

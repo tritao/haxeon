@@ -1,4 +1,4 @@
-package haxeon.wire;
+package std.wire;
 
 import haxe.io.Bytes;
 import haxe.io.BytesInput;

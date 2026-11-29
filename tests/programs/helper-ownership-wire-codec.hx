@@ -1,4 +1,4 @@
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 
 // The codec of Record is requested from two functions.
 

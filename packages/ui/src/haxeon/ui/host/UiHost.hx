@@ -7,7 +7,7 @@ import haxeon.platform.AppLaunch;
 import haxeon.platform.BindingError;
 import haxeon.platform.FrameLimit;
 import haxeon.platform.FrameTick;
-import haxeon.async.Future;
+import std.async.Future;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitException;
 import haxeon.platform.NativeKitStatus;

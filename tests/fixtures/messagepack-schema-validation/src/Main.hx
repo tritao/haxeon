@@ -1,7 +1,7 @@
 import haxe.Json;
-import haxeon.wire.MessagePackSchema;
-import haxeon.wire.WireError;
-import haxeon.wire.MessagePackSchema.MessagePackSchemaSourceKind;
+import std.wire.MessagePackSchema;
+import std.wire.WireError;
+import std.wire.MessagePackSchema.MessagePackSchemaSourceKind;
 import sys.io.File;
 
 interface SchemaResource {}

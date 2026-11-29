@@ -1,6 +1,6 @@
-import haxeon.wire.MessagePack;
-import haxeon.wire.MessagePackReader;
-import haxeon.wire.MessagePackWriter;
+import std.wire.MessagePack;
+import std.wire.MessagePackReader;
+import std.wire.MessagePackWriter;
 
 @:wire
 class WireUser {

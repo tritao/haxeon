@@ -1,6 +1,6 @@
 # Futures and promises
 
-A `haxeon.async.Future<T>` represents one eventual outcome. Consumers register
+A `std.async.Future<T>` represents one eventual outcome. Consumers register
 `onComplete` callbacks and the producer owns the corresponding `Promise<T>`.
 
 | Outcome | Meaning |
