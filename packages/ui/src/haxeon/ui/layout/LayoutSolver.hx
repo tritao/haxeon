@@ -170,13 +170,16 @@ class LayoutSolver {
 	final widthsAssigned:Array<Int> = [];
 	final heightsAssigned:Array<Int> = [];
 
-	/** Forgets the boxes of nodes the last solve did not collect. */
+	/** Forgets the boxes of nodes the last solve did not collect, and what was measured of them. */
 	function prune():Void {
 		var kept = 0;
 		retainedById.clear();
 		for (box in retainedBoxes) if (box.seen == solveStamp) {
 			retainedById.set(box.node.id, kept);
 			retainedBoxes[kept++] = box;
+		} else {
+			texts.remove(box.node.id);
+			contents.remove(box.node.id);
 		}
 		retainedBoxes.resize(kept);
 	}

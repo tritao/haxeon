@@ -123,8 +123,10 @@ On the native explorer smoke, 40 of 46 frames lay out once; the others rebuild a
   smoke, 39 of 40 solves laid part of the tree out again, 38% of its nodes in all. Measured again on 2026-11-29 (40 solves of about 208
   nodes): a solve takes 2.6 ms, of which 2.06 ms is measuring text, 0.39 ms the rest of the solver, and about 0.2 ms
   the walks over the whole tree that placement and resolution still make on every solve. Making those walks follow
-  only what changed would save that 0.2 ms, so they stay; the lever is text measurement, kept per node ID today, so a
-  rebuilt row with a new ID measures its text again even when the text and style did not change.
+  only what changed would save that 0.2 ms, so they stay. Nor is text measured again needlessly: over the run, 508
+  native measurements met about 1,100 answered from earlier ones, and a cache keyed by text and style instead of by
+  node saved under 3%. Text is measured once per new text and width, at about 0.16 ms a call, so the lever is the cost
+  of a native measurement itself.
 - Text is measured by the solver and shaped by the scene builder; both use the text engine's layout cache, so text is
   shaped once per text, style and width.
 - Layout semantics are tested in Haxe (`LayoutSessionSmoke`, the framework and showcase suites, the web visual suite);
