@@ -1,6 +1,5 @@
 package haxeon.agent.nativekit;
 
-import haxe.io.Bytes;
 import haxeon.agent.Cancelable;
 import haxeon.agent.HttpStreamRequest;
 import haxeon.agent.HttpStreamSink;
@@ -10,6 +9,7 @@ import haxeon.platform.event.EventPump;
 import haxeon.platform.http.HttpClient;
 import haxeon.platform.http.HttpRequest;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
+import std.bytes.Bytes;
 
 /**
 	Streaming POST over the platform's HTTP client. Progress is driven by the host's

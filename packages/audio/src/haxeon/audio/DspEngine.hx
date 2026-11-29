@@ -3,7 +3,6 @@ package haxeon.audio;
 import haxeon.platform.BindingError;
 
 import haxe.Int64;
-import haxe.io.Bytes;
 import haxeon.audio.DspTransport;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitException;
@@ -12,6 +11,7 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
+import std.bytes.Bytes;
 
 /** Owns a standalone native DSP renderer and its instruments. */
 class DspEngine implements Disposable {

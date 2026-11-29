@@ -3,7 +3,6 @@ import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
 
 import NativeKitEventDecoderTests;
-import haxe.io.Bytes;
 import haxeon.audio.AudioBank;
 import haxeon.audio.AudioBankEntry;
 import haxeon.audio.AudioCue;
@@ -38,6 +37,7 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 import nativekit.ffi.NativeKitTypes;
+import std.bytes.Bytes;
 import std.fs.Files;
 
 class AudioSmoke {

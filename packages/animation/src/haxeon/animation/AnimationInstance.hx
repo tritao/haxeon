@@ -1,7 +1,7 @@
 package haxeon.animation;
 
 import AnimKitNative;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * One posed copy of an asset. Set up to four blend layers, evaluate, then read

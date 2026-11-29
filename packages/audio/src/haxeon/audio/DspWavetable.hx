@@ -2,12 +2,12 @@ package haxeon.audio;
 
 import haxeon.platform.BindingError;
 
-import haxe.io.Bytes;
 import haxeon.platform.NativeKitStatus;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 import nativekit.ffi.NativeKitTypes;
+import std.bytes.Bytes;
 
 /** Owns one immutable, band-limited native wavetable asset. */
 class DspWavetable implements Disposable {

@@ -265,7 +265,7 @@ class AudioLabEngine implements Disposable {
 	}
 
 	function renderBlock():Void {
-		var startedAt = Sys.cpuTime();
+		var startedAt = std.time.Clock.processCpuTime();
 		var events:Array<DspEvent> = [];
 		var liveEvents:Array<DspEvent> = [];
 		for (note in pendingNotes) {
@@ -323,7 +323,7 @@ class AudioLabEngine implements Disposable {
 		}
 		peak = highest;
 		rms = Math.pow(total / BLOCK_SIZE, 0.5);
-		renderMilliseconds = (Sys.cpuTime() - startedAt) * 1000.0;
+		renderMilliseconds = (std.time.Clock.processCpuTime() - startedAt) * 1000.0;
 		frame += BLOCK_SIZE;
 		activeVoices = active.length;
 	}

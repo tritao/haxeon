@@ -1,7 +1,7 @@
 package haxeon.animation;
 
 import AnimKitNative;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** One drawable mesh primitive of an imported asset. */
 typedef AssetPrimitive = {

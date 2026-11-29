@@ -1,11 +1,11 @@
 package haxeon.credentials.tests;
 
-import haxe.io.Bytes;
 import haxeon.credentials.Credentials;
+import std.bytes.Bytes;
 
 class CredentialsSmoke {
 	static function main():Void {
-		var service = 'org.nativekit.haxeon.tests.${Std.int(Sys.time() * 1000000)}';
+		var service = 'org.nativekit.haxeon.tests.${Std.int(std.time.Clock.unixTime() * 1000000)}';
 		var account = "binary round trip";
 		var secret = Bytes.alloc(5);
 		secret.set(0, 0);

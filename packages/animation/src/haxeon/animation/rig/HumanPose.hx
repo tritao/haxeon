@@ -1,6 +1,6 @@
 package haxeon.animation.rig;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * Standard-bone view of an animation instance's joint matrices, in the

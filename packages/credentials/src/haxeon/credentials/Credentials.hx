@@ -1,11 +1,11 @@
 package haxeon.credentials;
 
-import haxe.io.Bytes;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
 import nativekit.ffi.NativeKitCredentials;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
+import std.bytes.Bytes;
 
 /**
  * The current user's OS credential store (the Keychain, the Credential Manager, the Secret Service), synchronously.

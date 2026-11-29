@@ -2,7 +2,6 @@ package haxeon.audio;
 
 import haxeon.platform.BindingError;
 
-import haxe.io.Bytes;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
 import haxeon.platform.resource.Resource;
@@ -11,6 +10,7 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
+import std.bytes.Bytes;
 
 /** Reusable audio source that can create multiple independent voices. */
 class Clip implements Disposable {

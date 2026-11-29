@@ -1,8 +1,8 @@
 package haxeon.audio;
 
-import haxe.io.Bytes;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
+import std.bytes.Bytes;
 
 import haxeon.audio.SoundFont.SoundFontPresetInfo;
 import std.fs.FileError;

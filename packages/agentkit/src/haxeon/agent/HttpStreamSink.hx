@@ -1,6 +1,6 @@
 package haxeon.agent;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** Receives a streamed HTTP response. */
 interface HttpStreamSink {

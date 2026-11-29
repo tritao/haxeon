@@ -1,10 +1,10 @@
-import haxe.io.Bytes;
 import haxeon.animation.AnimationAsset;
 import haxeon.animation.AnimationInstance;
 import haxeon.animation.ClipPlayer;
 import haxeon.animation.rig.HumanBone;
 import haxeon.animation.rig.HumanPose;
 import haxeon.animation.rig.HumanoidRig;
+import std.bytes.Bytes;
 
 class AnimationSmoke {
 	static function check(ok:Bool, message:String):Void {
@@ -18,7 +18,7 @@ class AnimationSmoke {
 			"packages/animation/tests/assets/character-soldier.glb",
 			"haxeon/packages/animation/tests/assets/character-soldier.glb"
 		])
-			if (sys.FileSystem.exists(candidate)) fixture = candidate;
+			if (std.fs.Files.metadata(candidate).isOk()) fixture = candidate;
 		if (fixture == null) throw "Run the smoke test from the repository or package test directory";
 		var asset = AnimationAsset.load(fixture);
 		var instance = new AnimationInstance(asset);

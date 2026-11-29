@@ -1,7 +1,7 @@
 package haxeon.editor;
 
 import Observable;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** Caller-owned editable text whose public revision participates in reactive builds. */
 @:allow(haxeon.ui.widgets.text.TextEditorState)

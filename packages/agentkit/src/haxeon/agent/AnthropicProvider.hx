@@ -1,6 +1,6 @@
 package haxeon.agent;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** Anthropic Messages API over a host-supplied streaming transport. */
 class AnthropicProvider implements ModelProvider {

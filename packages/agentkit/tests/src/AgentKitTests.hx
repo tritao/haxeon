@@ -1,4 +1,4 @@
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import haxeon.agent.*;
 
 private class EchoTool extends AgentTool {

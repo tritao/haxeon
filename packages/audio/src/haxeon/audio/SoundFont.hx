@@ -2,13 +2,13 @@ package haxeon.audio;
 
 import haxeon.platform.BindingError;
 
-import haxe.io.Bytes;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
+import std.bytes.Bytes;
 
 /** One preset of a bank: its index, bank and program numbers, and name. */
 typedef SoundFontPresetInfo = {

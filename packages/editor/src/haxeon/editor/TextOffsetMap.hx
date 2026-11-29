@@ -1,6 +1,6 @@
 package haxeon.editor;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * Cached coordinate conversions for one bounded UTF-8 segment. All conversion

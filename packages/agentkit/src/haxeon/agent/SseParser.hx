@@ -1,7 +1,7 @@
 package haxeon.agent;
 
-import haxe.io.Bytes;
-import haxe.io.BytesBuffer;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
 
 /** Incremental Server-Sent Events decoder. Chunks may split lines, multi-byte characters and events. */
 internal class SseParser {
