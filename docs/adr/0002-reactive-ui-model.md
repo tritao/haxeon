@@ -1643,7 +1643,12 @@ retention scenarios, budgets that may only go down, memory runs, compiler suites
    cached key-scope path: a list's rows cache IDs and come and go every frame, so the exact prune runs every frame.
    It stays exact but no longer searches: each cached ID remembers the key scope that made its path and takes the path
    out of it when dropped, so the scopes hold just the cached paths, and the walk left only drops scopes holding none,
-   when an ID was dropped or widgetless scopes have collected (0.39 → 0.08 ms a frame, same cache sizes). A `ListView` row is a render scope too, holding what it shows (item key,
+   when an ID was dropped or widgetless scopes have collected (0.39 → 0.08 ms a frame, same cache sizes). The larger
+   scene (`--ui-scroll-measure-large`, about 1,700 nodes) showed what grows with the whole tree on the native side:
+   NativeKit's accessibility backends rebuilt the platform tree on every update, quadratically on GTK (39 of a 46 ms
+   frame). They now keep a shared core tree (`core/accessibility_tree.hpp`) and mirror only what changed into ATK, the
+   macOS elements and the web DOM (2 ms on the same frames). What is left of that frame is publishing, about 15 ms,
+   NativeKit rebuilding its layout snapshot from every node, which the native half of stage 7 retains. A `ListView` row is a render scope too, holding what it shows (item key,
    index, extent, selection, label, enabled) rather than closures, and building its item in its own body. Slot
    recycling (`VirtualizationPolicy.recycleSlots`) is gone from every collection: keyed by slot, every row showed
    another item whenever the window shifted and was built again, three frames in four on the scroll measurement; keyed
