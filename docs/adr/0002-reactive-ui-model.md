@@ -1635,7 +1635,14 @@ retention scenarios, budgets that may only go down, memory runs, compiler suites
    enclosing scope, here the root. `ListView`, `VirtualList`, `VirtualGrid` and `TreeView` are render scopes now, and a
    scroll reruns only the list (building 1.7 → 1.0 ms, laying out 1.4 → 1.05). Their models report changes as tracked
    state, which a scope can see, instead of polled revisions: `ListViewModel.extentRevisionAt` is gone, and the list
-   measures an item again when what `extentAt` read for it changed.
+   measures an item again when what `extentAt` read for it changed. Of what is left after layout, publishing (about 1.1
+   ms) is not Haxe sending too much: a scroll frame sends about 30 records, 5.4 KB, encoded in 0.08 ms. NativeKit spends
+   the rest rebuilding its layout snapshot from every node on each submit (parse 0.22, the scene builder's text lookups
+   0.30 and primitive assembly 0.25, hashing the whole snapshot 0.11), so the native half of stage 7 should retain the
+   snapshot and patch it by changed node, as it should the render plan. Pruning (about 0.4 ms) is the walk over every
+   cached key-scope path: a list's rows cache IDs and come and go every frame, so the exact prune runs every frame.
+   Pruning those paths by growth instead would make it constant per path, at the price of keeping up to twice the live
+   paths; it is left exact for now.
 
    **Survey of in-place edits (2026-11-28).** Every `willEditRetained` call and every `RetainedAnimation`, by what replaces it:
 
