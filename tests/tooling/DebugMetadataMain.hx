@@ -26,7 +26,7 @@ class DebugMetadataMain {
 			+ "  return result;\n"
 			+ "}\n"
 			+ "function main():Int return probe(40);\n"));
-		var irIndex = findFunctionIndex(program.functions, "probe"),
+		var irIndex = findFunctionIndex(program.functions, Frontend.functionName("probe")),
 			ir = program.functions[irIndex];
 		if (ir.debugBindings.length != 3)
 			throw 'Expected one argument and two result bindings, got ${ir.debugBindings.length}';
@@ -182,7 +182,7 @@ class DebugMetadataMain {
 			+ "  return value;\n"
 			+ "}\n"
 			+ "function main():Int return scoped(true);\n"));
-		var index = findFunctionIndex(program.functions, "scoped"),
+		var index = findFunctionIndex(program.functions, Frontend.functionName("scoped")),
 			ir = program.functions[index],
 			identities:Map<String, Bool> = [];
 		for (binding in ir.debugBindings)
