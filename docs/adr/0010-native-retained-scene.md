@@ -4,8 +4,8 @@ Date: 2026-11-29
 
 ## Status
 
-Proposed; steps 1 (kept text layouts), 2 (the epoch from the patch) and 3 (translation-independent rendering, both
-halves) have landed. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
+Proposed; steps 1 (kept text layouts), 2 (the epoch from the patch), 3 (translation-independent rendering, both
+halves) and 4 (5a and 5b: the changes reach the compiler, the executor hashes only what is read) have landed. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
 has landed, and it builds on [ADR 0009](0009-retained-layout-engine.md), which moved layout into Haxe.
 
 ## Context
@@ -131,9 +131,12 @@ visiting what did not change, in three parts:
   changed (the patch's records, topology and layer changes, a frame-size change, a font or atlas generation change
   meaning all). A primitive whose node is not among them reuses its segment without hashing its content or checking
   its glyphs: nothing it was prepared from can have changed. The content generation is still computed, and compared,
-  for the nodes that changed and under verification.
+  for the nodes that changed and under verification. (Landed.)
 - **5b, the executor hashes only what is read.** A pass's runtime hash is computed for effect and raster passes and for
-  passes whose target a later pass samples, not for the window pass.
+  passes whose target a later pass samples, not for the window pass. (Landed, with 5a: on the large scene plan
+  compilation fell from about 3.45 to 2.9 ms a frame and the frame's render from 7.9 to 6.8 ms. The passes whose hash
+  is read are found in the executor's scheduled order, not the plan's, since a pass may be scheduled before one
+  listed ahead of it.)
 - **5c, unchanged runs are kept whole.** On top of the patched snapshot (section 2), whose index knows each node's run
   of primitives, the compiler keeps the commands and resource bindings of each run between frames, with resource ids
   stable per run rather than allocated per frame. A frame recompiles the runs the changes touch and copies the rest as
@@ -152,7 +155,7 @@ suites, and NativeKit's tests where it changes NativeKit:
 1. Kept text layouts (section 1). Landed.
 2. The epoch from the patch, the hash deleted (section 2, first part). Landed.
 3. Translation-independent rendering: the compiler (3a), then the renderer's retained meshes (3b) (section 3).
-4. The changes reach the compiler (5a) and the executor hashes only what is read (5b): each alone, measured.
+4. The changes reach the compiler (5a) and the executor hashes only what is read (5b): each alone, measured. Landed.
 5. The patched snapshot, with the verify-mode comparison (section 2, second part), then unchanged plan runs kept whole
    on its index (5c), designed together since the snapshot's index is what tells the plan which runs changed.
 6. Relative accessibility bounds, across the five NativeKit backends (section 4).
