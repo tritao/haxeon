@@ -82,7 +82,16 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	public final made:Array<IrObject> = [];
 
 	/** In a session `helpers` derives the helpers (`IrDerivedHelpers`); without, they are made. */
-	public function new(declarations:IrProgramIndex, ?existingFunctions:Array<IrFunction>, ?helpers:IrDerivedHelpers) {
+	/**
+	 * The structs the entry's walk found created (`IrTypeAwareWalk`), or null when the build is not pruned from the entry.
+	 * A struct it did not create has no value to box or cast (its methods were pruned), so the casts and the type identities
+	 * leave it out; both read their struct lists as facts, so a warm build that creates one more makes them again.
+	 */
+	final createdClasses:Null<Map<String, Bool>>;
+
+	public function new(declarations:IrProgramIndex, ?existingFunctions:Array<IrFunction>, ?helpers:IrDerivedHelpers,
+			?createdClasses:Map<String, Bool>) {
+		this.createdClasses = createdClasses;
 		objects = declarations.objects();
 		this.existingFunctions = existingFunctions;
 		objectMap = declarations.objectsByName();
@@ -282,7 +291,8 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			// The physical class of an interface box is an implementation detail.
 			// Equality classifies it as the enclosed struct, just as casts and type
 			// tests above do, without unboxing or allocating a temporary value.
-			var values = [for (object in objects) if (object.isValue && object.interfaces.length > 0) object.name];
+			var values = [for (object in objects) if (object.isValue && object.interfaces.length > 0
+				&& created(object)) object.name];
 			for (value in values) boxFor(value);
 			var boxed = [for (value in boxes.keys()) value];
 			boxed.sort(Reflect.compare);
@@ -357,6 +367,9 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	}
 
 	/** The methods of the box of `value`, in name order: each interface contract and the value method it calls. */
+	function created(object:IrObject):Bool
+		return createdClasses == null || createdClasses.exists(object.name);
+
 	function boxPlan(valueName:String, value:IrObject):Array<BoxMethod> {
 		var contracts:Map<String, IrInterfaceMethod> = [], visited:Map<String, Bool> = [];
 		function collect(name:String):Void {
@@ -500,7 +513,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		for (object in objects) if (object.isValue) {
 			var matches = false;
 			for (name in object.interfaces) if (extendsInterface(name, [])) matches = true;
-			if (matches) candidates.push(object.name);
+			if (matches && created(object)) candidates.push(object.name);
 		}
 		candidates.sort(Reflect.compare);
 		var name = CAST_PREFIX + interfaceName;

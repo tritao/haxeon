@@ -358,9 +358,12 @@ class IrPipeline {
 		return assembly;
 	}
 
-	static function valueInterfaceBoxes(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
+	static function valueInterfaceBoxes(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass {
+		var walk = assembly.dispatchWalk;
 		return new IrValueInterfaceBoxes(IrProgramIndex.ofAssembly(assembly), null,
-			derivedHelpers(IrValueInterfaceBoxes.STAGE, context));
+			derivedHelpers(IrValueInterfaceBoxes.STAGE, context),
+			walk == null || !context.pruneFromEntry ? null : walk.createdClasses);
+	}
 
 	/** The box objects the value interface boxes made join the program's objects. */
 	static function addBoxObjects(assembly:IrAssembly, pass:IrFunctionPass):Void {

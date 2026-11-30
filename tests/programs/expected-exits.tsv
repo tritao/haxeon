@@ -748,6 +748,7 @@ interface-equality	42
 struct-argument-passing	42
 generic-nullable-struct-field	42
 generic-struct-values	42
+interface-box-uncreated-struct	42
 std-net	42
 std-time	42
 prelude-print	42
