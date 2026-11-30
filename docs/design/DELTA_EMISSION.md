@@ -1,8 +1,8 @@
 # Delta emission (design note)
 
-Status: accepted, option (a): plain builds keep writing whole files and the edit-to-run loop uses live patches. Nothing
-here is implemented beyond the benchmark row (`haxeon-live` in `benchmarks/compile-speed`), which the numbers below come
-from; the slices under the recommendation are next.
+Status: accepted, option (a): plain builds keep writing whole files and the edit-to-run loop uses live patches. The
+benchmark row (`haxeon-live` in `benchmarks/compile-speed`), which the numbers below come from, and slice 2 (the inputs
+report from memoized digests) are implemented; slice 3 is next.
 
 **Question.** Should a build after an edit emit a delta of its output instead of the whole output? Dart's frontend server
 answers a body edit at 3,000 units in about 0.1 s with a kernel delta (`delta.dill`); `haxeon build` takes 1.2 to 1.6 s
@@ -132,8 +132,12 @@ Option (a), with (c)'s cuts, and no delta emission for plain builds now:
 1. **Benchmark row** (landed with this note): `haxeon-live` beside `haxeon`, `haxeon-server` and `dart-kernel`, so the
    comparison with Dart's delta is like for like (both stop at an incremental artifact; Haxeon's is also applied).
 2. **Inputs report from memoized module digests** in plain and live builds: about −86 ms of a 1.28 s body edit at 3,000
-   units (−7%), −10 ms of 90 ms at 300. Checked by the inputs report staying byte-identical and perf-guard's
-   `body_edit_instructions`.
+   units (−7%), −10 ms of 90 ms at 300. Checked by the inputs report staying byte-identical. Landed: a module keeps the
+   SHA-256 of the text it was given until it is given other text (`ModuleState.loadedDigest`). perf-guard's incremental
+   session asks for no inputs report, so the measure is the `haxeon-server` request: main-thread instructions of a no-op
+   1.41G → 0.66G and of a body edit 2.69G → 1.93G at 3,000 units, 0.594G → 0.280G and 1.13G → 0.81G at 1,200, 0.165G →
+   0.073G and 0.319G → 0.228G at 300. What the report still costs per build is writing its rows as JSON, about 10 ms at
+   3,000 units.
 3. **Close the live compile gap**: IR verification, `abi`, cache preparation and lowering in live builds, against the plain
    path's numbers above; measured by the `haxeon-live` row and perf-guard's live part. Target: a live body edit no slower
    than `haxeon-server`.
