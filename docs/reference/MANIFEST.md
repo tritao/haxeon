@@ -154,7 +154,7 @@ and `Loose` cannot lower what `Strict` covers. What the checker reports is in
 `warnings` sets how the package's own code reports each warning: `"off"` leaves it out, `"warn"` (the default) reports it,
 and `"error"` fails the build with it. The names are those in [ERRORS.md](ERRORS.md) (`null-default` is `W1001`,
 `static-init-cycle` `W1002`, `null-safety` `W1003`, `lost-struct-change` `W1004`, `unused-local` `W1005`, `unused-private`
-`W1006`, `shader` `W4001`), and `all` sets every
+`W1006`, `unreachable-code` `W1007`, `shader` `W4001`), and `all` sets every
 warning before a named one refines it:
 
 ```toml

@@ -851,17 +851,26 @@ class BodyTyper implements BodyTyping {
 		var output:Array<TypedStatement> = [],
 			failed:Null<Array<Diagnostic>> = null,
 			// Typing a statement leaves the session as it found it: a failed one is rewound to it.
-			mark = session.checkpoint();
+			mark = session.checkpoint(),
+			// Past a `try` whose every branch returns: the rest of the block is unreachable, warned once and typed, as Haxe types it.
+			pastReturningTry = false,
+			exhaustive = (type:CompilerType, cases:Array<TypedSwitchCase>) -> this.exhaustiveSwitch(type, cases);
 		for (statementIndex in 0...statements.length) {
 			var typedBefore = output.length;
-			if (ControlFlow.alwaysReturns(output, (type, cases) -> this.exhaustiveSwitch(type, cases))) {
+			if (!pastReturningTry && ControlFlow.alwaysReturns(output, exhaustive)) {
 				if (isNoReturnPlaceholder(output, statements[statementIndex]))
 					continue;
-				// Every statement after it is unreachable too: the first is reported.
-				var unreachable = new Diagnostic(DiagnosticCode.UNREACHABLE_STATEMENT, "Unreachable statement",
-					statementSpan(statements[statementIndex]));
-				throw failed == null ? new CompileError(unreachable) : new CompileError(failed[0],
-					failed.slice(1).concat([unreachable]));
+				if (ControlFlow.alwaysReturnsOutsideTry(output, exhaustive)) {
+					// Every statement after it is unreachable too: the first is reported.
+					var unreachable = new Diagnostic(DiagnosticCode.UNREACHABLE_STATEMENT, "Unreachable statement",
+						statementSpan(statements[statementIndex]));
+					throw failed == null ? new CompileError(unreachable) : new CompileError(failed[0],
+						failed.slice(1).concat([unreachable]));
+				}
+				pastReturningTry = true;
+				session.warn(new Diagnostic(DiagnosticCode.UNREACHABLE_AFTER_TRY,
+					"Unreachable statement: every branch of the try before it returns or throws",
+					statementSpan(statements[statementIndex]), Warning));
 			}
 			try
 				typeStatementRange(statements, statementIndex, statementIndex + 1, scope, result, output)

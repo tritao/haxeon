@@ -537,8 +537,8 @@ value stays null), and a warning can point out a surprising case.
   checker checks (above), these are its findings instead.
 - Map keys must be `Hashable` (above). The rule stays for structs, but Haxe's identity-keyed maps (`ObjectMap`, a class
   instance as key) have no Haxeon equivalent yet; one is planned.
-- A statement after a `try` whose every branch returns is `E1012` (unreachable); Haxe accepts it. This one does not meet
-  the rule, so it is due to become a warning.
+- A statement after a `try` whose every branch returns is accepted, as in Haxe, with the warning `W1007`; other unreachable
+  statements are `E1012`.
 - A duplicate switch case is `E1020` ("Duplicate switch case"); Haxe warns that the case is unused and compiles. This
   one does not meet the rule either.
 - Two parameters of one function or lambda with the same name are `E1001` ("Duplicate parameter"); Haxe lets the last

@@ -265,6 +265,7 @@ class TestCatalog {
 		"UnusedLocalsMain",
 		"UnusedPrivatesMain",
 		"UnreachableFunctionsMain",
+		"UnreachableAfterTryMain",
 		"WarningRulesMain",
 		"StaticInitLoopWarningMain",
 		"EnumVisibilityMain",

@@ -152,8 +152,9 @@ Implemented (step 2).
 2. Done: `WarningRule` options, the manifest and CLI, `@:noWarning`, and `-W error`; `W1001` is silenced through them.
 3. Done: `W1006` unused private declarations.
 4. Done: the `unreachable` lint, with `GenericSpecialization` naming its generic function.
-5. Separately, as the roadmap already plans: `E1012` after a `try` that always returns becomes a warning. Every
-   unreachable statement is then reported, not just the first.
+5. Done: code after a `try` whose every branch returns or throws is the warning `W1007` (`unreachable-code`), once per
+   block, and is typed and built as Haxe builds it (`ControlFlow.alwaysReturnsOutsideTry`); any other unreachable
+   statement stays `E1012`, reported at the first one.
 
 The "never reassigned `var`" warning (FUTURE_LANGUAGE.md) uses the same walker as level 1. It is left for when `let` lands.
 

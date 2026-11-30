@@ -355,6 +355,12 @@ of an abstract, an enum or a private class. Only its module can use it, so nothi
 else in the module, even in a comment or a string, keeps it from being reported; constructors, property accessors,
 overrides and members with metadata are never reported.
 
+## W1007: Unreachable statement after a try
+
+Every branch of a `try` before the statement returns or throws, so it never runs. Haxe accepts this, so Haxeon builds it
+and warns once, at the first such statement. Remove the dead code, or move it into the `try` or a `catch`. Code after any
+other statement that always leaves is `E1012`.
+
 ## W4001: Shader compilation warning
 
 The shader tool reported a warning for this source location. Read its message and adjust the shader if needed.

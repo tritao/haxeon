@@ -43,6 +43,7 @@ class WarningRule {
 		{name: "lost-struct-change", code: DiagnosticCode.LOST_STRUCT_CHANGE},
 		{name: "unused-local", code: DiagnosticCode.UNUSED_LOCAL},
 		{name: "unused-private", code: DiagnosticCode.UNUSED_PRIVATE},
+		{name: "unreachable-code", code: DiagnosticCode.UNREACHABLE_AFTER_TRY},
 		{name: "shader", code: DiagnosticCode.SHADER_WARNING}
 	];
 

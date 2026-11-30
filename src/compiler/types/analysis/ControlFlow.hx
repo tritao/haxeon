@@ -28,6 +28,14 @@ class ControlFlow {
 		return alwaysTerminates(statements, exhaustive, false, false);
 
 	/**
+	 * Whether the statements certainly return or throw without counting a `try` whose every branch does: code after only such
+	 * a `try` is accepted with a warning, as Haxe accepts it (`BodyTyper.typeStatements`).
+	 */
+	public static function alwaysReturnsOutsideTry(statements:Array<TypedStatement>,
+			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool):Bool
+		return alwaysTerminates(statements, exhaustive, false, false, false);
+
+	/**
 	 * Whether a body returns on every path, for the missing-return check. As in Haxe, a switch ending in the wildcard
 	 * arm `case _:` has a default and a bare block runs its body, which `alwaysReturns` does not count: dead code after
 	 * one of them has always been accepted.
@@ -42,7 +50,7 @@ class ControlFlow {
 
 	static function alwaysTerminates(statements:Array<TypedStatement>,
 			exhaustive:(CompilerType, Array<TypedSwitchCase>) -> Bool, loopExit:Bool,
-			complete:Bool):Bool {
+			complete:Bool, countTry:Bool = true):Bool {
 		for (statement in statements)
 			switch statement {
 				case TReturn(_, _), TReturnVoid(_), TThrow(_, _):
@@ -57,20 +65,20 @@ class ControlFlow {
 					// A bare block always runs its body. `alwaysReturns`, the unreachable-code rule, still does not count it: dead code after
 					// one has always been accepted.
 					if ((complete || loopExit) && !elseCanRun(condition)) {
-						if (alwaysTerminates(yes, exhaustive, loopExit, complete))
+						if (alwaysTerminates(yes, exhaustive, loopExit, complete, countTry))
 							return true;
 					} else if (no.length > 0
-						&& alwaysTerminates(yes, exhaustive, loopExit, complete)
-						&& alwaysTerminates(no, exhaustive, loopExit, complete))
+						&& alwaysTerminates(yes, exhaustive, loopExit, complete, countTry)
+						&& alwaysTerminates(no, exhaustive, loopExit, complete, countTry))
 						return true;
 				case TDoWhile(body, _, _):
-					if (alwaysTerminates(body, exhaustive, loopExit, complete))
+					if (alwaysTerminates(body, exhaustive, loopExit, complete, countTry))
 						return true;
 				// As in Haxe, code after `while (true)` that only leaves by returning is accepted, so the unreachable-code rule
 				// (`alwaysReturns`) does not count the loop; the missing-return check does.
 				case TWhile(condition, body, _) if ((loopExit || complete) && isInfiniteLoop(condition, body)):
 					return true;
-				case TTry(tryBranch, catches, _):
+				case TTry(tryBranch, catches, _) if (countTry):
 					if (alwaysTerminates(tryBranch, exhaustive, loopExit, complete) && catches.length > 0 && [
 						for (catchClause in catches)
 							alwaysTerminates(catchClause.statements, exhaustive, loopExit, complete)
@@ -79,11 +87,11 @@ class ControlFlow {
 				case TSwitch(expression, cases, defaultBranch, hasDefault, _):
 					// A tuple switch without a default was typed only once its arms cover every tuple.
 					var covered = hasDefault ? alwaysTerminates(defaultBranch, exhaustive, loopExit,
-						complete) : (complete && hasCatchAllArm(cases)) || isTuple(expression)
+						complete, countTry) : (complete && hasCatchAllArm(cases)) || isTuple(expression)
 						|| exhaustive(expression.type, cases);
 					if (covered && [
 						for (switchCase in cases)
-							alwaysTerminates(switchCase.statements, exhaustive, loopExit, complete)
+							alwaysTerminates(switchCase.statements, exhaustive, loopExit, complete, countTry)
 					].indexOf(false) < 0)
 						return true;
 				default:
