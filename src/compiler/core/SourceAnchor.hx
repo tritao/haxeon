@@ -141,6 +141,12 @@ class SourceAnchors {
 		return hashes[anchor];
 	}
 
+	/** The content hash of the build's text of an anchor's file, wherever the anchor is placed; 0 when the build has none. */
+	public function fileHash(anchor:Int):Int {
+		var file = files.get(SourceAnchor.at(anchor).path);
+		return file == null ? 0 : file.contentHash();
+	}
+
 	function find(anchor:Int):Int {
 		var entry = SourceAnchor.at(anchor), file = files.get(entry.path), offset = 0, line = 1, hash = 0;
 		var index = file == null ? SourceFile.NO_ANCHOR : file.anchorIndex(anchor), known = history;

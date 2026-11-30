@@ -8,7 +8,18 @@ class DeclarationOwners {
 	var owners:Map<String, String> = [];
 	final namesByModule:Map<String, Array<String>> = [];
 
-	public function new() {}
+	/** The changes of this table and of every copy of it, each numbered as none of them was (`revision`). */
+	public final lineage:DeclarationLineage;
+
+	var changed:Int;
+
+	/** The names released since the last `revision`, with the module that owned them: claimed again by it, nothing changed. */
+	var released:Map<String, String> = [];
+
+	public function new(?lineage:DeclarationLineage) {
+		this.lineage = lineage ?? new DeclarationLineage();
+		changed = this.lineage.next();
+	}
 
 	public inline function get(name:String):Null<String>
 		return owners.get(name);
@@ -31,6 +42,10 @@ class DeclarationOwners {
 			namesByModule.set(module, names);
 		}
 		names.push(name);
+		if (released.get(name) == module)
+			released.remove(name);
+		else
+			changed = lineage.next();
 	}
 
 	/** Forget every name `module` owns, as when it is parsed again or removed. */
@@ -40,15 +55,41 @@ class DeclarationOwners {
 			return;
 		namesByModule.remove(module);
 		for (name in names)
-			if (owners.get(name) == module)
+			if (owners.get(name) == module) {
 				owners.remove(name);
+				released.set(name, module);
+			}
+	}
+
+	/**
+		A number that stays while every name has the owner it had, and that this table and its copies had with no other owners:
+		equal revisions of two tables of one lineage mean the same owners. A name released and not claimed again is a change.
+	**/
+	public function revision():Int {
+		if (released.keys().hasNext()) {
+			released = [];
+			changed = lineage.next();
+		}
+		return changed;
 	}
 
 	public function copy():DeclarationOwners {
-		var result = new DeclarationOwners();
+		var result = new DeclarationOwners(lineage);
 		result.owners = owners.copy();
 		for (module => names in namesByModule)
 			result.namesByModule.set(module, names.copy());
+		result.released = released.copy();
+		result.changed = changed;
 		return result;
 	}
+}
+
+/** The numbers a table of declarations and its copies give their changes (`DeclarationOwners.revision`). */
+class DeclarationLineage {
+	var last = 0;
+
+	public function new() {}
+
+	public function next():Int
+		return ++last;
 }

@@ -4,14 +4,27 @@ import compiler.core.InternalError;
 import compiler.hl.HlCode.HlTypeDef;
 import compiler.hl.HlFunction.HlInstruction;
 
+/**
+ * What of a module is new since one already validated whose tables it extends, with its functions in the same places
+ * (`HlSectionWriter.continues`): the types and globals from `types` and `globals` on, and the functions at the positions `changed`
+ * names. Every other entry, function index and native is the validated module's.
+ */
+typedef HlValidatedPrefix = {
+	final types:Int;
+	final globals:Int;
+	final changed:Null<Array<Int>>;
+}
+
 /** Validates an in-memory HashLink module before serialization. */
 class HlValidator {
-	public static function validate(code:HlCode, ?cache:HlValidationMarks, checkReuse:Bool = false):Void {
+	/** Validates `code`, or with `since`, what it adds to a module validated before; `checkReuse` validates all of it. */
+	public static function validate(code:HlCode, ?cache:HlValidationMarks, checkReuse:Bool = false,
+			?since:HlValidatedPrefix):Void {
 		if (code.types.length == 0)
 			throw new InternalError("HL module has no types");
-
-		for (type in code.types) {
-			switch type {
+		var known = checkReuse ? null : since;
+		for (index in (known == null ? 0 : known.types)...code.types.length) {
+			switch code.types[index] {
 				case EnumTag(boxedType, cacheGlobals):
 					requireType(code, boxedType, "enum tag boxed type");
 					switch code.types[boxedType] {
@@ -89,9 +102,14 @@ class HlValidator {
 					}
 			}
 		}
-		for (global in code.globals)
-			requireType(code, global, "global");
+		for (global in (known == null ? 0 : known.globals)...code.globals.length)
+			requireType(code, code.globals[global], "global");
+		validateFunctions(code, cache, known == null ? null : known.changed);
+		validateDebug(code, cache, checkReuse);
+	}
 
+	/** The function indices, and the code of the functions at `positions`, or of every function. */
+	static function validateFunctions(code:HlCode, cache:Null<HlValidationMarks>, positions:Null<Array<Int>>):Void {
 		// Indices are dense, so which are taken is an array by index, not a map.
 		var functionIndices:Array<Bool> = [];
 		functionIndices.resize(code.natives.length + code.functions.length);
@@ -111,24 +129,37 @@ class HlValidator {
 			requireType(code, type, 'function', index);
 			addFunctionIndex(functionIndices, index);
 		}
-		for (position in 0...code.functions.length) {
-			var kept = code.functions[position];
-			if (cache != null && kept.validated)
-				continue;
-			var fn = relocations == null || remap == null ? kept : relocations.materialize(position, remap);
-			if (fn.debugLocations.length != 0 && fn.debugLocations.length != fn.opcodes.length)
-				throw new InternalError('Debug location count does not match opcodes in function ${fn.functionIndex}');
-			for (location in fn.debugLocations)
-				if (location.anchor < 0 || location.line < 0)
-					throw new InternalError('Invalid debug location in function ${fn.functionIndex}');
-			for (registerType in fn.registers)
-				requireType(code, registerType, 'register in function', fn.functionIndex);
-			validateInstructions(code, fn, functionIndices);
-			if (cache != null)
-				kept.validated = true;
+		if (positions != null) {
+			for (position in positions)
+				validateFunction(code, position, cache, functionIndices, remap);
+		} else {
+			for (position in 0...code.functions.length)
+				validateFunction(code, position, cache, functionIndices, remap);
 		}
 		if (!isFunctionIndex(functionIndices, code.entryPoint))
 			throw new InternalError('Entry point ${code.entryPoint} is not a function');
+	}
+
+	/** Validates the code of the function at `position`, unless `cache` marked it validated. */
+	static function validateFunction(code:HlCode, position:Int, cache:Null<HlValidationMarks>,
+			functionIndices:Array<Bool>, remap:Null<compiler.hl.incremental.HlSymbolRequest.HlRemap>):Void {
+		var kept = code.functions[position], relocations = code.relocations;
+		if (cache != null && kept.validated)
+			return;
+		var fn = relocations == null || remap == null ? kept : relocations.materialize(position, remap);
+		if (fn.debugLocations.length != 0 && fn.debugLocations.length != fn.opcodes.length)
+			throw new InternalError('Debug location count does not match opcodes in function ${fn.functionIndex}');
+		for (location in fn.debugLocations)
+			if (location.anchor < 0 || location.line < 0)
+				throw new InternalError('Invalid debug location in function ${fn.functionIndex}');
+		for (registerType in fn.registers)
+			requireType(code, registerType, 'register in function', fn.functionIndex);
+		validateInstructions(code, fn, functionIndices);
+		if (cache != null)
+			kept.validated = true;
+	}
+
+	static function validateDebug(code:HlCode, cache:Null<HlValidationMarks>, checkReuse:Bool):Void {
 		var debugSections:Map<String, Bool> = [];
 		for (section in code.debugSections) {
 			if (section.kind <= 0 || section.version <= 0 || section.flags < 0

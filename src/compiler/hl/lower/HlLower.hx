@@ -552,6 +552,9 @@ class HlLower {
 		// there (`HlFunctionQueries.relocated`).
 		var serial = memos == null ? 0 : memos.numberTables(),
 			extendedSerial = extended == null ? 0 : extended.serial;
+		// What changed since the build that made the tables this one extends (`HlRelocations.changed`).
+		var changed:Null<Array<Int>> = extendedSerial == 0 || memos == null ? null : [],
+			retyped = false;
 		for (position in 0...program.functions.length) {
 			var fn = program.functions[position];
 			var kept = trustCache && !regenerated.exists(fn.name)
@@ -586,6 +589,10 @@ class HlLower {
 					}
 					if (relocation != compiler.hl.incremental.HlLink.STALE) {
 						var moves = relocation == compiler.hl.incremental.HlLink.MOVES;
+						if (!same && changed != null) {
+							changed.push(position);
+							retyped = true;
+						}
 						memos.relocated(slot, serial, type, moves);
 						code.functions.push(entry.fn);
 						relocated.push(entry);
@@ -625,6 +632,12 @@ class HlLower {
 							verifyAnswers(entry);
 						if (memos != null) {
 							memos.keepLowered(slot, entry);
+							if (changed != null) {
+								changed.push(position);
+								if (!memos.relocatedInto(slot, extendedSerial)
+									|| memos.relocatedType(slot) != lowered.type)
+									retyped = true;
+							}
 							memos.relocated(slot, serial, lowered.type, false);
 						}
 						relocated.push(entry);
@@ -704,7 +717,7 @@ class HlLower {
 		if (relocatable)
 			code.relocations = new compiler.hl.incremental.HlRelocations(relocated,
 				[for (fn in program.functions) requireFunction(fn.name)], relocatedTypes, relocatedMoves, current,
-				chain);
+				chain, serial, extendedSerial, changed, retyped);
 		else if (trustCache)
 			code.relocations = compiler.hl.incremental.HlRelocations.identity(relocated, liveChain);
 		var finalizedAt = Sys.time() * 1000.0;

@@ -276,6 +276,11 @@ None of these can come from a correct compiler. The compiler-side linker (see 5)
   do. `--check-reuse` encodes every kept section again and requires the same bytes.
   - Slice 7 takes it over as is: a section is one computed result keyed by module, its value the bytes, its reads the
     values above (a computed kind per stage, not per section), and the file the root that reuses section by section.
+  - A write whose tables extend the last one's is told what changed instead of reading every section again: the functions
+    lowering did not keep as they were (`HlRelocations.changed`), the types and globals added, the files whose text changed
+    (by content hash, `HlSectionEntry.files`) and the snapshots. It takes the last write's homes and ownership
+    (`HlSectionLayout`), reads again only the sections those reach (`HlSectionWriter.continueHomes`), takes the others as
+    written, and validates only what is new. `--check-reuse` checks every section so held against what it reads.
 - **Signature edits.** A plain build relinked every function whose dense indices moved (`HlLink`), into new function
   objects, so the memo encoded their sections again although most came out the same: on the self-compile's signature
   edit 503 of 522 sections were encoded and 14 changed. Slice 3b keeps those functions the same objects.

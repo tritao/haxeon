@@ -2,10 +2,9 @@
 	"about": "scripts/perf-guard.py, incremental part: the compile server built in release mode from the checkout, compiling a copy of the frozen input (self-compile-baseline.json's input_revision) through cold, no-op, body-edit, signature-edit and late body-edit builds; and a development-mode session on the compile-speed benchmark's generated program at two sizes (the generated_ metrics). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"cold_allocated_bytes": {
-			"value": 3456005504,
+			"value": 3348330920,
 			"tolerance": 0.02,
-			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "input re-pinned from 37c0831b6 to e4186d3fe (the old input no longer compiles after a266f74d9's receiver check); the compiler sources grew 1.3% in lines since, and the compiler at bbe15ddb6 measures the same on the new input, so the growth is the input's"
+			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"first_noop_allocated_bytes": {
 			"value": 81598880,
@@ -65,7 +64,7 @@
 			"raise_reason": "the frozen input moved from b3a22d6bf to 4df7d3229, whose stdlib declares intrinsics as bodyless externs (the old input's stub bodies are E1021): the larger compiler of that revision, measured on it; on the old input the compiler change was within tolerance of every metric"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 130903552,
+			"value": 95873360,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
 		},
@@ -92,7 +91,7 @@
 			"raise_reason": "re-recorded for the guard's method change: the measured programs and trees are under a fixed-length root (/tmp/haxeon-perf-guard) instead of the checkout's out/perf-guard, and a server build's count ends before the collection the server makes after it; the value also takes in main's drift since the last record, which was within tolerance"
 		},
 		"body_edit_instructions": {
-			"value": 992990567,
+			"value": 953674537,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed."
 		},
@@ -113,17 +112,17 @@
 			"raise_reason": "the frozen input moved from 6652fbf72 to 37c0831b6 and now takes the checkout's standard library (a pinned one broke on every compiler-stdlib coupling, as std.bytes.BytesBounds did): about 2k more lines of program and the current stdlib, measured on it"
 		},
 		"generated_300_body_edit_instructions": {
-			"value": 277319426,
+			"value": 260256599,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions)."
 		},
 		"generated_1200_body_edit_instructions": {
-			"value": 991042483,
+			"value": 920359199,
 			"tolerance": 0.03,
 			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope."
 		},
 		"generated_body_edit_per_unit_instructions": {
-			"value": 793026,
+			"value": 733447,
 			"tolerance": 0.03,
 			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'."
 		}

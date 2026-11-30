@@ -43,6 +43,9 @@ class HashLinkBackendSession implements BackendSession {
 	/** The function indices of the last build, by name, as linked: a build whose indices read the same gives these again. */
 	var functionIndices:Null<Map<String, Int>> = null;
 
+	/** The sections `functionIndices` were linked as: a write from them that links the same gives them again. */
+	var linkedSections:Null<compiler.hl.HlSectionWriter.HlSectionCache> = null;
+
 	/** The files the last module's debug locations are placed in (`HlCode.sources`): the module stays right while their texts do. */
 	var placedFiles:Map<String, Bool> = [];
 
@@ -76,6 +79,7 @@ class HashLinkBackendSession implements BackendSession {
 		result.loweredTables = loweredTables;
 		result.sections = sections;
 		result.functionIndices = functionIndices;
+		result.linkedSections = linkedSections;
 		result.placedFiles = placedFiles;
 		result.placedAnchors = placedAnchors;
 		result.buildIdsByContent = buildIdsByContent;
@@ -310,12 +314,17 @@ class HashLinkBackendSession implements BackendSession {
 			if (!afresh.bytes.equals(written.bytes))
 				throw new InternalError('--check-reuse: the sections of a build with ${candidateAssembler.reusedFunctions} functions kept from the last build differ from the sections of one lowered afresh');
 		}
-		var sectionsEncoded = written.encoded + " of " + written.sections + " (" + written.changed + " changed)",
+		// Linked as the sections the last indices were made from, they are those indices again.
+		var kept = context.options.keepSession ? this.functionIndices : null,
+			relinked = kept == null || written.relinked || previousSections == null
+				|| linkedSections != previousSections,
+			sectionsEncoded = written.encoded + " of " + written.sections + " (" + written.changed + " changed)",
 			sections = written.bytes,
-			functionIndices = linkedIndices(assembly.functionIndices, written.linkedIndices,
-				context.options.keepSession ? this.functionIndices : null);
-		if (context.options.keepSession)
+			functionIndices = relinked ? linkedIndices(assembly.functionIndices, written.linkedIndices, kept) : kept;
+		if (context.options.keepSession) {
 			this.functionIndices = functionIndices;
+			linkedSections = written.cache;
+		}
 		var allocationBeforePatch = AllocationMeter.sample();
 		// The assembler can also fall back to a fresh module on its own (a new runtime native moves every slot), and a patch is
 		// only meaningful against the layout the running module has.

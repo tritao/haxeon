@@ -34,14 +34,33 @@ class HlRelocations {
 	 */
 	public final chain:Int;
 
+	/** The number of the tables the functions were relocated into (`HlLoweredTables.serial`), 0 when they have none. */
+	public final serial:Int;
+
+	/**
+	 * What changed since the build that made the tables these extend (`extended`, their serial): the positions whose function is
+	 * another object, or relocates otherwise, than there. Null when no such build is known: the tables are new, or a live build's.
+	 */
+	public final changed:Null<Array<Int>>;
+
+	public final extended:Int;
+
+	/** Whether a function of `changed` may have another type than there: what imports it then reads another type. */
+	public final retyped:Bool;
+
 	public function new(lowered:Array<HlLoweredFunction>, functionIndices:Array<Int>, functionTypes:Array<Int>,
-			moves:Array<Bool>, answers:Null<HlRequestAnswers>, chain:Int) {
+			moves:Array<Bool>, answers:Null<HlRequestAnswers>, chain:Int, serial:Int = 0, extended:Int = 0,
+			?changed:Array<Int>, retyped:Bool = true) {
 		this.chain = chain;
 		this.lowered = lowered;
 		this.functionIndices = functionIndices;
 		this.functionTypes = functionTypes;
 		this.moves = moves;
 		this.answers = answers;
+		this.serial = serial;
+		this.extended = extended;
+		this.changed = changed;
+		this.retyped = retyped;
 	}
 
 	/**
