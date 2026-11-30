@@ -55,7 +55,7 @@ class IrStateEqualityMain {
 		compare(adapter, otherAdapter);
 		compare(body, adapter);
 		for (kind in [
-			GenericSpecialization,
+			GenericSpecialization("Main.generic"),
 			SourceLambda,
 			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.Equals),
 			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.Hash),

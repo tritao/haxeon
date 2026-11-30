@@ -51,7 +51,7 @@ class WasmModuleSupport {
 		for (fn in program.functions)
 			if (reachable.exists(fn.name)) {
 				var sourceFunction = switch fn.kind {
-					case Ordinary, GenericSpecialization, SourceLambda: true;
+					case Ordinary, GenericSpecialization(_), SourceLambda: true;
 					default: false;
 				};
 				if (fn.retention != Reachable && sourceFunction) {

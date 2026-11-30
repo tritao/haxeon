@@ -12,7 +12,7 @@ import compiler.ir.model.IrProviders;
 class IrScalarAbiEligibility {
 	public static function permits(kind:IrFunctionKind, wasm:Bool):Bool
 		return switch kind {
-			case Ordinary, GenericSpecialization, SourceLambda, IterationAdapter, OptionalScalar(_),
+			case Ordinary, GenericSpecialization(_), SourceLambda, IterationAdapter, OptionalScalar(_),
 				ClosureAdapter(_, _), ClosureCast(_), ClosureVarargs(_): true;
 			case Provider(_, operation):
 				switch IrProviders.base(operation) {

@@ -73,7 +73,7 @@ class WasmScalarAbi {
 			}
 		for (fn in program.functions)
 			if ((switch fn.kind {
-				case GenericSpecialization: true;
+				case GenericSpecialization(_): true;
 				default: false;
 			})
 				&& fn.arguments.length > 0
@@ -122,7 +122,7 @@ class WasmScalarAbi {
 			}
 		for (fn in program.functions)
 			if ((switch fn.kind {
-				case GenericSpecialization: true;
+				case GenericSpecialization(_): true;
 				default: false;
 			})
 				&& fn.arguments.length > 0

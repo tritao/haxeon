@@ -16,6 +16,7 @@ import compiler.types.TypedAst.NonExceptionThrow;
 import compiler.types.TypedAst.UnboundLocal;
 import compiler.types.typing.TypingFailure;
 import editor.lsp.ProjectWorkspace;
+import editor.lsp.ProjectWorkspace.HaxeProjectConfiguration;
 import haxe.io.Path;
 import sys.io.File;
 
@@ -40,6 +41,8 @@ typedef TypedFinding = {
  *   expression, which an arrow returns, so it is written as an arrow only when every typing of it shows that changes nothing:
  *   its type returns Void, or the expression is Void (`TypedProgram.lambdaTrailingValues`). A lambda no analysis typed keeps its
  *   form.
+ * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
+ *   the program, so it needs the project's entry; it reports in the files named.
  *
  * The rules read the analysis where the editor does: each file's project is found and configured by `ProjectWorkspace` (the nearest
  * haxeon.toml, haxeon.json or .hxml) and analyzed by `LanguageService.analyze`, with the file's module as the entry. The typer records the locals it
@@ -54,7 +57,13 @@ class TypedLint {
 	final workspace = new ProjectWorkspace();
 
 	/** The typed rules, by name. */
-	public static final RULES = ["unbound-local", "module-namespace", "throw-non-exception", "function-lambda"];
+	public static final RULES = [
+		"unbound-local",
+		"module-namespace",
+		"throw-non-exception",
+		"function-lambda",
+		"unreachable"
+	];
 
 	final rule:String;
 
@@ -104,9 +113,12 @@ class TypedLint {
 			display: path,
 			absolute: Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))
 		}];
-		for (file in files)
-			if (!lint.analyze(file.absolute))
-				failed = true;
+		if (rule == "unreachable")
+			failed = !lint.findUnreachable([for (file in files) file.absolute]);
+		else
+			for (file in files)
+				if (!lint.analyze(file.absolute))
+					failed = true;
 		for (file in files) {
 			var findings = lint.found.get(file.absolute);
 			if (findings == null)
@@ -210,6 +222,69 @@ class TypedLint {
 			reportErrors(error);
 		}
 		return false;
+	}
+
+	/**
+	 * The `unreachable` rule over `paths`: every project that compiles one of them is compiled from each of its entries, whole (no
+	 * inlining, nothing dropped), and a function of theirs is reported when every compile that includes its module never runs it
+	 * (`UnreachableFunctions`). A file in two projects (an app's sources that its tests project compiles too) is judged by both.
+	 * A project without an entry judges nothing: a library's functions are its API.
+	 */
+	function findUnreachable(paths:Array<String>):Bool {
+		var configurations:Array<HaxeProjectConfiguration> = [], ids:Map<String, Bool> = [], failed = false;
+		for (path in paths) {
+			workspace.includeDocument(path, File.getContent(path), service, _ -> false);
+			workspace.refresh(path, service, false);
+			for (configuration in workspace.configurationsOwning(path))
+				if (!ids.exists(configuration.id)) {
+					ids.set(configuration.id, true);
+					configurations.push(configuration);
+				}
+		}
+		// Per function: how many compiles included its module, and how many of those never ran it.
+		var compiled:Array<Map<String, Bool>> = [],
+			unreached:Map<String, Int> = [],
+			functions:Map<String, compiler.service.UnreachableFunctions.UnreachableFunction> = [],
+			entries:Array<String> = [];
+		for (configuration in configurations) {
+			if (configuration.entries.length == 0) {
+				Sys.stderr()
+					.writeString('haxeon lint: ${configuration.file}: no entry point, so nothing is unreachable from it\n');
+				continue;
+			}
+			service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(), configuration.ffi,
+				configuration.ffiIdentity, configuration.nullSafety.copy());
+			var options = service.compiler.options;
+			service.compiler.options = options.withInlining(false);
+			try {
+				for (entry in configuration.entries) {
+					entries.push(entry);
+					// The live host calls these by name; a live build exports them, so they are roots here too.
+					service.compiler.setExportedFunctions([for (point in LiveEntryPoints.ALL) entry + "." + point]);
+					var result = service.compile(entry);
+					compiled.push([for (name in result.moduleNames) name => true]);
+					var found = compiler.service.UnreachableFunctions.find(service.compiler, result, entry,
+						result.moduleNames);
+					for (unreachedFunction in found) {
+						functions.set(unreachedFunction.name, unreachedFunction);
+						unreached.set(unreachedFunction.name, (unreached.get(unreachedFunction.name) ?? 0) + 1);
+					}
+				}
+			} catch (error:CompileError) {
+				reportErrors(error);
+				failed = true;
+			}
+			service.compiler.options = options;
+			service.compiler.setExportedFunctions([]);
+		}
+		var described = entries.length == 1 ? 'the entry (${entries[0]})' : 'any entry (${entries.join(", ")})';
+		collect([
+			for (name => unreachedFunction in functions)
+				if (unreached.get(name)
+				== [for (modules in compiled) if (modules.exists(unreachedFunction.module)) modules].length)
+				{span: unreachedFunction.span, message: 'function $name is never run from $described'}
+		]);
+		return !failed;
 	}
 
 	/** What this run's rule finds in `result`. */

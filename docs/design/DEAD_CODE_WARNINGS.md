@@ -100,10 +100,26 @@ reported: that needs every subclass in the program.
 
 ### 3. Unreachable code in a program: a report, not a warning
 
-Public functions and types nothing reaches from the entry point. Only the whole program knows this, and a library has no
-single entry, so it is not a compile diagnostic. It is a lint rule (`haxeon lint --only unreachable`) that runs
-`IrReachability` on the project's build and lists the project's own functions it did not reach. For a library, its public
-API is the set of roots.
+Implemented: `haxeon lint --only unreachable FILES` (`TypedLint`, `UnreachableFunctions`). Only the whole program knows this,
+and a library has no single entry, so it is a lint, not a compile diagnostic.
+
+- **What runs.** The lint compiles each project that holds a given file, from each of its entries, without inlining, in a
+  compiler session (whose program keeps what nothing reaches). `IrReachability` walks it from the entry, the `@:keep` and
+  `@:expose` functions and the live host's entry points (`LiveEntryPoints`).
+- **IR functions know their source.** A specialization is `IrFunctionKind.GenericSpecialization(generic)`, the canonical name
+  of the generic function it copies, set from `TypedFunction.origin`; an `Ordinary` function is its own source. So the
+  lint never reads a source function out of a `$generic:` name. The state codec writes the name only when it identifies a
+  function, not in a code fingerprint, which leaves out where code came from. A lambda needs no origin: it runs only if
+  the function that makes it does.
+- **What is declared.** The module's functions as typing records them (`ModuleState.signatureFingerprints`, which name them
+  as the program does), found from the syntax so each report is at its name. A function nothing names is never typed, so
+  it is missing from the program and reported.
+- **Overrides.** A method a reached override replaces counts as reached (the IR objects' base chains): dispatch runs the
+  override, and the method is its contract.
+- **Several programs.** A file can be in two projects (an app's sources that its tests project also compiles). A function
+  is reported only when every compile that includes its module leaves it out.
+- **Left out.** Enum methods (they become `custom-method` providers, whose subject would have to be mapped back to the
+  declaration), interface methods and externs.
 
 ## Control
 
@@ -135,7 +151,7 @@ Implemented (step 2).
    `fixtures`, `formatter`, `dap`, the UI value-type cases, the error examples) keep theirs.
 2. Done: `WarningRule` options, the manifest and CLI, `@:noWarning`, and `-W error`; `W1001` is silenced through them.
 3. Done: `W1006` unused private declarations.
-4. The `unreachable` lint.
+4. Done: the `unreachable` lint, with `GenericSpecialization` naming its generic function.
 5. Separately, as the roadmap already plans: `E1012` after a `try` that always returns becomes a warning. Every
    unreachable statement is then reported, not just the first.
 

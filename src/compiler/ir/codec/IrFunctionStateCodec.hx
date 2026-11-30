@@ -23,7 +23,7 @@ import compiler.ir.model.SourceProvenance.SourceOrigin;
 /** Deterministic framing for a complete SSA IR function. */
 @:nullSafety(Strict)
 class IrFunctionStateCodec {
-	static inline final VERSION = 21;
+	static inline final VERSION = 22;
 	static inline final MAX_BLOCKS = 0x100000;
 	static inline final MAX_INSTRUCTIONS = 0x1000000;
 
@@ -80,8 +80,10 @@ class IrFunctionStateCodec {
 			case ClosureVarargs(target):
 				output.writeByte(3);
 				IrTypeCodec.writeType(output, target, 0, erase);
-			case GenericSpecialization:
+			case GenericSpecialization(generic):
 				output.writeByte(4);
+				// Which source function it copies is where its code came from, which a fingerprint leaves out.
+				IrTypeCodec.writeString(output, identified ? generic : "");
 			case SourceLambda:
 				output.writeByte(5);
 			case IterationAdapter:
@@ -195,7 +197,7 @@ class IrFunctionStateCodec {
 					IrTypeCodec.readType(input, bytes.length, 0));
 				case 2: ClosureCast(IrTypeCodec.readType(input, bytes.length, 0));
 				case 3: ClosureVarargs(IrTypeCodec.readType(input, bytes.length, 0));
-				case 4: GenericSpecialization;
+				case 4: GenericSpecialization(IrTypeCodec.readString(input, bytes.length));
 				case 5: SourceLambda;
 				case 9: IterationAdapter;
 				case 10: GeneratedHelper;

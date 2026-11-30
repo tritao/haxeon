@@ -152,6 +152,28 @@ program does not type, and has no `--fix`. Haxeon's own sources keep to the
 subset: the compiler and its tools throw `CompileError` for a located compile
 error and `compiler.core.InternalError` for any other failure.
 
+The opt-in rule `unreachable` names each function of the files given that its
+program never runs: no call, closure, dispatch to a class the program constructs,
+or reflection by name reaches it from the entry, a `@:keep` or `@:expose`
+function, or one the live host calls (`start`, `tick`, `liveRebuild`, ...):
+
+```bash
+haxeon lint --only unreachable src
+```
+
+```text
+src/Tools.hx:14: function app.Tools.unused is never run from the entry (Main)
+```
+
+It compiles the program of each project that holds one of the files, from every
+entry it has, without inlining; a function is named only when every one of those
+programs leaves it out, so an app's code that its tests project runs is not named.
+A generic function counts as run when one of its specializations is, and a method
+when an override of it is. A project without an entry is not judged: a library's
+functions are its API. Interface and enum methods and extern functions are not
+named. It exits with 1 when it names a function or a program does not compile,
+and has no `--fix`.
+
 ```sh
 haxeon lint --manifest haxeon.toml src/Main.hx
 haxeon lint --fix --manifest haxeon.toml src/Main.hx

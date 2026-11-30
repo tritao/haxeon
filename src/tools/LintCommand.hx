@@ -50,7 +50,8 @@ class LintCommand {
 
 	/** The rules `--only` selects; the typed ones run only when it names them. */
 	static final RULES =
-		"unused-imports, import-order, redundant-argument-name, function-lambda, unbound-local, module-namespace, throw-non-exception";
+		"unused-imports, import-order, redundant-argument-name, function-lambda, unbound-local, module-namespace, throw-non-exception, "
+		+ "unreachable";
 
 	/**
 	 * Lints the files `arguments` names. `typedRules` runs a typed rule on the expanded files and returns its status: the
@@ -97,7 +98,7 @@ class LintCommand {
 						checkUnused = false;
 						checkOrder = false;
 						checkArguments = false;
-					case rule = "unbound-local" | "module-namespace" | "throw-non-exception":
+					case rule = "unbound-local" | "module-namespace" | "throw-non-exception" | "unreachable":
 						checkUnused = false;
 						checkOrder = false;
 						checkArguments = false;
@@ -129,6 +130,7 @@ class LintCommand {
 				throw new InternalError(switch typedRule {
 					case "unbound-local": 'Rule "unbound-local" has no fix: give each local it names a type';
 					case "throw-non-exception": 'Rule "throw-non-exception" has no fix: throw a haxe.Exception subclass at each throw it names';
+					case "unreachable": 'Rule "unreachable" has no fix: remove each function it names, or call it';
 					default: 'Rule "module-namespace" has no fix: import each member it names, or write it in full';
 				});
 			if (typedRules == null)

@@ -295,7 +295,11 @@ class IrGenerator {
 				? Keep : Reachable;
 			var kind:compiler.ir.model.IrFunction.IrFunctionKind = switch fn.role {
 				case UserFunction: Ordinary;
-				case GenericFunction: GenericSpecialization;
+				case GenericFunction:
+					var generic = fn.origin;
+					if (generic == null)
+						throw new InternalError('Generic specialization ${fn.name} names no generic function');
+					GenericSpecialization(generic);
 				case LambdaFunction: SourceLambda;
 				case IterationFunction: IterationAdapter;
 				case OtherFunction: GeneratedHelper;

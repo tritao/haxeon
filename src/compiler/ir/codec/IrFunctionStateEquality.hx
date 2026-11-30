@@ -212,7 +212,7 @@ class IrFunctionStateEquality {
 			b:compiler.ir.model.IrFunction.IrFunctionKind):Bool
 		return switch [a, b] {
 			case [Ordinary, Ordinary]: true;
-			case [GenericSpecialization, GenericSpecialization]: true;
+			case [GenericSpecialization(aGeneric), GenericSpecialization(bGeneric)]: aGeneric == bGeneric;
 			case [SourceLambda, SourceLambda]: true;
 			case [IterationAdapter, IterationAdapter]: true;
 			case [GeneratedHelper, GeneratedHelper]: true;

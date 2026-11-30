@@ -14,7 +14,7 @@ class ScalarAbiEligibilityMain {
 	static function main():Void {
 		for (kind in [
 			Ordinary,
-			GenericSpecialization,
+			GenericSpecialization("Main.generic"),
 			SourceLambda,
 			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.Equals),
 			Provider(compiler.ir.model.TypeKey.of(I32), compiler.core.Provides.ProviderOperation.Hash),
@@ -39,7 +39,7 @@ class ScalarAbiEligibilityMain {
 			generic = false;
 		for (fn in program.functions) switch fn.kind {
 			case Ordinary: user = true;
-			case GenericSpecialization: generic = true;
+			case GenericSpecialization(_): generic = true;
 			default:
 		}
 		if (!user || !generic) throw "Source and specialized functions must retain their declared roles";

@@ -233,6 +233,16 @@ class ProjectWorkspace {
 		return false;
 	}
 
+	/** Every configuration that compiles the file at `path`: its detached one, or each project that owns it. */
+	public function configurationsOwning(path:String):Array<HaxeProjectConfiguration> {
+		var normalized = normalize(path), detached = detachedConfigurations.get(normalized);
+		if (detached != null)
+			return [detached];
+		var owning = [for (configuration in configurations) if (configuration.owns(normalized)) configuration];
+		owning.sort((left, right) -> Reflect.compare(left.id, right.id));
+		return owning;
+	}
+
 	public function configurationFor(path:String):Null<HaxeProjectConfiguration> {
 		var normalized = normalize(path),
 			detached = detachedConfigurations.get(normalized);

@@ -50,7 +50,9 @@ enum IrFunctionKind {
 	/** A user function, or one whose name needs no declaration. */
 	Ordinary;
 
-	GenericSpecialization;
+	/** A copy of the generic source function `generic` (its canonical name) for particular type arguments. */
+	GenericSpecialization(generic:String);
+
 	SourceLambda;
 	IterationAdapter;
 
