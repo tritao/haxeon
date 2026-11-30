@@ -56,8 +56,9 @@ class StructSyntaxMain {
 		expectError("extern struct Point {}", "cannot be declared extern", "struct");
 		expectError("struct Point { public var x; }", "requires a type or initializer", ";");
 		expectError("struct { public var x:Int; }", "Expected Identifier", "{");
-		expectTypingError("struct Generic<T> { public var value:T; } function main():Int return 0;",
-			'Generic struct "Generic" is not supported yet');
+		// A generic struct is supported (one layout, its type parameters' fields as references); a bound is not yet.
+		expectTypingError("struct Generic<T:Equatable> { public var value:T; } function main():Int return 0;",
+			'Generic struct "Generic" cannot bound its type parameters yet: "T" has a bound');
 		expectTypingError('@:repr("C") struct Point { public var x:Int; } function main():Int return 0;',
 			'does not use @:repr');
 		expectTypingError("interface HasX { function xValue():Int; } struct Missing implements HasX { public var value:Int; } function main():Int return 0;",
