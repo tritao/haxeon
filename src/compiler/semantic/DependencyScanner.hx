@@ -210,7 +210,7 @@ class DependencyScanner {
 					scanExpression(a, dependencies, typeParameters);
 			case Call(name, args, _):
 				for (module in compiler.runtime.BuiltinMethods.modulesGivingLastOf(name))
-					dependencies.required.set(module, true);
+					dependencies.optional.set(module, true);
 				// The stdlib may implement it in Haxe (`haxe.StringCodes.fromCharCode`).
 				if (name == "String.fromCharCode")
 					dependencies.optional.set(StdlibNames.STRING_CODES, true);
@@ -301,10 +301,14 @@ class DependencyScanner {
 		return first >= 65 && first <= 90;
 	}
 
-	/** A call that may be a built-in type's method the stdlib writes in Haxe needs that module loaded (`BuiltinMethods`). */
+	/**
+	 * A call that may be a built-in type's method the stdlib writes in Haxe loads that module when the build has it
+	 * (`BuiltinMethods`): the names are common ones (`find`, `count`), which a program's own types declare too, so a build
+	 * without the standard library does not miss it.
+	 */
 	static function scanLibraryMethod(methodName:String, dependencies:ScannedDependencies):Void
 		for (module in compiler.runtime.BuiltinMethods.modulesGiving(methodName))
-			dependencies.required.set(module, true);
+			dependencies.optional.set(module, true);
 
 	static function scanQualifiedDependency(name:String, dependencies:ScannedDependencies):Void {
 		addQualifiedOwner(name, dependencies);

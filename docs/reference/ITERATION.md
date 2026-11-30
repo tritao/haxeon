@@ -20,11 +20,35 @@ function total(values:Iterable<Int>):Int {
 }
 
 var counts:Map<String, Int> = ["first" => 2, "second" => 4];
-var matches = Lambda.count(counts, value -> value > 2);
+var matches = counts.iterator().count(value -> value > 2);
 ```
 
-`Lambda.count`, `has`, `find`, and `exists` accept `Iterable<T>`. Counting an
-array without a predicate retains its constant-time length path.
+## Iteration methods
+
+An array, and an iterator (a built-in one or a structure of `hasNext` and `next`), have these methods. On an iterator
+`map` and `filter` are lazy: they answer an iterator that runs the source as it is read. The others run it, to its end
+or until they know, so the iterator is spent after them. A collection of its own reaches them through `iterator()`.
+
+| Call | Answers | On |
+| --- | --- | --- |
+| `values.map(transform)`, `values.filter(test)` | the transformed or accepted values: a new array, or a lazy iterator | both |
+| `values.fold(initial, combine)` | `combine` applied to each value and the result so far, from `initial` | both |
+| `values.any(test)`, `values.all(test)` | whether `test` accepts some value, or every one (`all` of none is true) | both |
+| `values.count(test)` | how many values `test` accepts | both |
+| `values.find(test)` | the first value `test` accepts, or null | both |
+| `values.findIndex(test)` | the index of the first element `test` accepts, or -1 | arrays |
+| `values.flatMap(transform)` | the arrays `transform` gives, joined in order | arrays |
+| `values.toArray()` | the values left, in order | iterators |
+
+```haxe
+function main():Int {
+    var values = [3, 1, 4, 1, 5, 9];
+    var bigTotal = values.iterator().filter(value -> value > 2).fold(0, (sum, value) -> sum + value);
+    return bigTotal == 21 && values.any(value -> value == 9) && values.find(value -> value > 3) == 4 ? 0 : 1;
+}
+```
+
+`Lambda` is Haxe's, in the compatibility package; the standard library does not call it.
 
 ## Representation and allocation
 

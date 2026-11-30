@@ -653,7 +653,7 @@ class CallResolver {
 		if (isArray(receiver.type))
 			return typeArrayMethod(receiver, name, arguments, span, scope);
 		if (isIterator(receiver.type))
-			return typeIteratorMethod(receiver, name, arguments, span);
+			return typeIteratorMethod(receiver, name, arguments, span, scope);
 		if (!platformFirst && platformMethod != null)
 			return typePlatformMethodCall(receiver, platformMethod, arguments, span, scope, name);
 		var forwardedArray = AbstractForwarding.arrayStorage(session, receiver.type, name);
@@ -666,8 +666,32 @@ class CallResolver {
 		var fieldCall = typeFunctionFieldCall(receiver, name, arguments, span, scope);
 		if (fieldCall != null)
 			return fieldCall;
+		// An iterator made in Haxe is a structure of `hasNext` and `next`: it has the iterator methods too (ADR 0007, section 22).
+		if (isIteratorStructure(receiver.type)) {
+			var library = typeBuiltinMethod(StdlibNames.ITERATOR_METHODS, "Iterator", receiver, name, arguments, span,
+				scope);
+			if (library != null)
+				return library;
+		}
 		return resolveInstanceMethod(receiver, name, arguments, span, scope, expectedType, contextualGenericArguments);
 	}
+
+	/** Whether `type` is a structure of exactly `hasNext():Bool` and `next():T`, as `Iterator<T>` is. */
+	static function isIteratorStructure(type:CompilerType):Bool
+		return switch compiler.types.Monomorphs.follow(type) {
+			case TAnonymous(_, fields) if (fields.length == 2):
+				var hasNext = false, next = false;
+				for (field in fields)
+					switch [field.name, field.type] {
+						case ["hasNext", TFunction(arguments, TBool, _)] if (arguments.length == 0):
+							hasNext = true;
+						case ["next", TFunction(arguments, _, _)] if (arguments.length == 0):
+							next = true;
+						default:
+					}
+				hasNext && next;
+			default: false;
+		};
 
 	public function typeRawPointerNullCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
 			expectedType:Null<CompilerType>):Null<TypedExpression> {
@@ -3247,9 +3271,7 @@ class CallResolver {
 				"String.split separator", DiagnosticCode.VALUE_CONVERSION, ParameterOf("split", "delimiter"));
 			return new TypedExpression(TCall("__string_split", [receiver, separator]), TArray(TString), span);
 		}
-		var library = BuiltinMethods.provides(StdlibNames.STRING_METHODS, name)
-			? typeLibraryMethod(StdlibNames.STRING_METHODS,
-			"String", receiver, name, arguments, span, scope) : null;
+		var library = typeBuiltinMethod(StdlibNames.STRING_METHODS, "String", receiver, name, arguments, span, scope);
 		if (library != null)
 			return library;
 		throw MissingMember.field("String", name, span);
@@ -3596,10 +3618,9 @@ class CallResolver {
 			return deferred ? new TypedExpression(TParameterOperation(ArraySearch("contains"), [receiver, value]),
 				TBool, span) : arraySearch("contains", receiver, value, span, false);
 		}
-		var library = BuiltinMethods.provides(StdlibNames.ARRAY_METHODS, name)
-			? typeLibraryMethod(StdlibNames.ARRAY_METHODS, "Array", receiver,
+		var library = typeBuiltinMethod(StdlibNames.ARRAY_METHODS, "Array", receiver,
 			name,
-			arguments, span, scope) : null;
+			arguments, span, scope);
 		if (library != null)
 			return library;
 		throw MissingMember.field(MissingMember.haxeType(receiver.type), name, span);
@@ -3620,9 +3641,17 @@ class CallResolver {
 		};
 
 	/**
-	 * `receiver.name(arguments)` as `library.name(receiver, arguments)` when the stdlib class `library` defines it, for the
-	 * built-in types' methods written in Haxe (`BuiltinMethods`); `kind` names the receiver's type in errors.
+	 * `receiver.name(arguments)` as `library.name(receiver, arguments)` when the stdlib module `library` gives it, for the
+	 * built-in types' methods written in Haxe (`BuiltinMethods`); `kind` names the receiver's type in errors. They are not the
+	 * type's own members: a static extension the module brings in for `name` comes first, so ported code that writes
+	 * `using Lambda` keeps Lambda's `fold`. Null when the module does not give `name`, or an extension does.
 	 */
+	function typeBuiltinMethod(library:String, kind:String, receiver:TypedExpression, name:String,
+			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):Null<TypedExpression>
+		return !BuiltinMethods.provides(library, name) || staticExtensions.find(receiver.type, name, span) != null
+			? null : typeLibraryMethod(library, kind, receiver, name, arguments, span, scope);
+
+	/** `receiver.name(arguments)` as `library.name(receiver, arguments)` when the stdlib module `library` declares it. */
 	function typeLibraryMethod(library:String, kind:String, receiver:TypedExpression, name:String,
 			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):Null<TypedExpression> {
 		var methodKey = library + "." + name,
@@ -3656,9 +3685,14 @@ class CallResolver {
 		};
 
 	public function typeIteratorMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
-			span:SourceSpan):TypedExpression {
-		if (name != "hasNext" && name != "next")
+			span:SourceSpan, scope:Scope):TypedExpression {
+		if (name != "hasNext" && name != "next") {
+			var library = typeBuiltinMethod(StdlibNames.ITERATOR_METHODS, "Iterator", receiver, name, arguments, span,
+				scope);
+			if (library != null)
+				return library;
 			throw MissingMember.field(MissingMember.haxeType(receiver.type), name, span);
+		}
 		if (arguments.length != 0)
 			fail(DiagnosticCode.CALL_FORM, 'Iterator.$name expects no arguments', span);
 		return switch name {
@@ -3761,9 +3795,8 @@ class CallResolver {
 			return stringifyMap(receiver, span, scope);
 		}
 		if (name != "exists" && name != "remove" && name != "get") {
-			var library = BuiltinMethods.provides(StdlibNames.MAP_METHODS, name)
-				? typeLibraryMethod(StdlibNames.MAP_METHODS, "Map", receiver, name,
-				arguments, span, scope) : null;
+			var library = typeBuiltinMethod(StdlibNames.MAP_METHODS, "Map", receiver, name,
+				arguments, span, scope);
 			if (library != null)
 				return library;
 			throw MissingMember.field(MissingMember.haxeType(receiver.type), name, span);

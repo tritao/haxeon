@@ -191,6 +191,7 @@ class StdlibNames {
 	public static inline final ARRAY_METHODS = "std.builtin.ArrayMethods";
 	public static inline final MAP_METHODS = "std.builtin.MapMethods";
 	public static inline final STRING_METHODS = "std.builtin.StringMethods";
+	public static inline final ITERATOR_METHODS = "std.builtin.IteratorMethods";
 	public static inline final HASH_MAP = "std.collections.HashMap";
 	public static inline final OBSERVABLE_SOURCE = "std.reactive.ObservableSource";
 	public static inline final REACTIVE_RUNTIME = "std.reactive.ReactiveRuntime";
@@ -408,6 +409,7 @@ class StdlibNames {
 		DYNAMIC_OPS_SET_INDEX,
 		ARRAY_METHODS,
 		STRING_METHODS,
+		ITERATOR_METHODS,
 		MAP_METHODS,
 		HASH_MAP,
 		OBSERVABLE_SOURCE,

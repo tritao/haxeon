@@ -373,6 +373,19 @@ Decided 2026-11-30, so that `std` stops calling `StringTools`, and a method a bu
   empty fill, a negative `repeat` count.
 - **`StringTools` is the compatibility package's.** The standard library stops calling it in the same change.
 
+### 22. Iteration methods
+
+Decided 2026-11-30, so that `std` stops calling `Lambda`, and searching or folding a collection reads as a method of it.
+
+- **An array has the eager methods** beside `map` and `filter`: `fold`, `any`, `all`, `count`, `find`, `findIndex` and
+  `flatMap`, in `std.builtin.ArrayMethods`.
+- **An iterator has the same methods,** in `std.builtin.IteratorMethods`: `map` and `filter` are lazy and answer an
+  iterator, `fold`, `any`, `all`, `count`, `find` and `toArray` run it to its end, or for `any`, `all` and `find`, until
+  they know. A collection of its own reaches them through its `iterator()`.
+- **`any` and `all`, not `exists` and `foreach`:** the pair says what each answers. `find` answers `Null<T>`, as an absent
+  value is (section 3).
+- **`Lambda` is the compatibility package's.** The standard library stops calling it in the same change.
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of

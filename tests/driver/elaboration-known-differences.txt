@@ -4,8 +4,7 @@
 wasm-observable-tracking	nested generic call: a callee specialized at the body's own parameter (item 4)
 comprehension-block-filter	iteration argument: a specialization's concrete iteration argument meets the body's own element type
 lambda-count	iteration argument: a specialization's concrete iteration argument meets the body's own element type
-std-process	iteration argument: a specialization's concrete iteration argument meets the body's own element type (Lambda.exists in std.process.Command)
-stdlib-process	iteration argument: a specialization's concrete iteration argument meets the body's own element type (Lambda.exists in std.process.Command)
+iteration-methods	iteration argument: a specialization's concrete iteration argument meets the body's own element type (IteratorMethods iterating an Iterator<T> structure)
 structural-iteration	iteration argument: a specialization's concrete iteration argument meets the body's own element type
 test-shards	iteration argument: a specialization's concrete iteration argument meets the body's own element type
 key-path-semantics	key path argument: a specialization's constant key path meets the body's own parameter

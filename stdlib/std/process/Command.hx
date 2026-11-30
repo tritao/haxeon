@@ -180,7 +180,7 @@ class Command {
 	 * whole of it (answering true) when variables are removed or cleared.
 	 */
 	function environment(keys:Array<String>, values:Array<String>):Bool {
-		var removes = Lambda.exists(changedValues, value -> value == null);
+		var removes = changedValues.any(value -> value == null);
 		if (!environmentCleared && !removes) {
 			for (index in 0...changedNames.length) {
 				keys.push(changedNames[index]);

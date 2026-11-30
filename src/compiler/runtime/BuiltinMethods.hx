@@ -19,7 +19,18 @@ class BuiltinMethods {
 				"lines"
 			]
 		},
-		{module: StdlibNames.ARRAY_METHODS, methods: ["filter", "map", "join", "lastIndexOf", "keyValueIterator"]},
+		{
+			module: StdlibNames.ARRAY_METHODS,
+			methods: [
+				"filter", "map", "join", "lastIndexOf", "keyValueIterator", "fold", "any", "all", "count", "find",
+				"findIndex",
+				"flatMap"
+			]
+		},
+		{
+			module: StdlibNames.ITERATOR_METHODS,
+			methods: ["map", "filter", "fold", "any", "all", "count", "find", "toArray"]
+		},
 		{module: StdlibNames.MAP_METHODS, methods: ["keyValueIterator"]}
 	];
 
