@@ -62,30 +62,32 @@ pattern binding (`case Some(x)`) and a `catch` variable.
 - **Spans are bytes.** Declaration keys and spans are byte offsets; finding the name searches the source's bytes, not
   its string, or a non-ASCII character earlier in the file shifts the result.
 
-### 2. Unused private declaration (`W1006`): per module, after typing
+### 2. Unused private declaration (`W1006`): per module, at parse
 
-A declaration that nothing can reach because nothing in its module names it:
+Implemented. A declaration only its module can name, and that the module never names:
 
-- a private module-level function or variable;
-- a `private` type;
-- a private member of a class nothing can subclass: an `abstract`, an `enum`'s methods and constants, or a `final` class;
-- an unused parameter of a private function or of a local function. Nothing outside can rely on these signatures.
+- a private module-level variable (`private var`; Haxeon has no private module-level function);
+- a `private` type (class, interface, enum, abstract, typedef);
+- a private member of a type nothing outside the module can subclass: an `abstract`, an `enum`, or a `private` class
+  (Haxeon has no `final class`).
 
-Haxe's `private` also reaches subclasses, and Haxeon members are private by default, so a private member of an open class
-is not reported. Doing so would need every subclass in the program.
+Haxe's `private` also reaches subclasses, and members are private by default, so a private member of a public class is not
+reported: that needs every subclass in the program.
 
-- **Where.** From resolved references, not names. `SemanticIndex.indexTypedFunction` already records what each typed body
-  resolves to. The check runs once a module's bodies are typed and asks, for each candidate, whether any reference resolves
-  to it.
-- **Exempt.** `@:keep`, `@:expose`, `@:access`/`@:allow`/`@:privateAccess` naming the type from any loaded module (a
-  declaration-level fact, cheap to collect), an `override`, an interface implementation, a native binding, `main`, and the
-  members that generated code calls by name (`toString`, `iterator`, `hashCode`, operator and conversion methods).
-- **Reflection.** A private member of a type that a dynamic access or a `Reflect` call could name is not reported.
-  Reflection is how `IrReachability` handles this too, so the two stay consistent.
-- **Incremental.** The answer for a module depends only on that module's typed bodies plus the set of access grants. Store
-  it like typing warnings, keyed by module, and recompute it when the module is typed again or the grants change.
-- **To verify before building:** whether `SemanticIndex` is filled during a command-line compile, or only for the language
-  service. If only the latter, the check records its own references while typing instead.
+- **Where and how.** `PrivateDeclarationChecker`, run on each parse beside `LocalBindingChecker` (`ModuleAnalyzer.parseText`),
+  so the result follows the module's text alone, like `W1005`. A candidate is unused when its name is written exactly once
+  in the module's source bytes: its declaration. Any other mention (code, an interpolated string, an inactive `#if`
+  branch, a comment, a string such as a `Reflect.field` name) keeps it unreported, so the check can miss an unused
+  declaration but never reports a used one. Resolved references were the first plan; the text decides the same question
+  soundly for module-private names, without typing, and is cheap: per candidate, a byte search that allocates nothing
+  and stops at the second occurrence.
+- **Exempt.** Anything with metadata (`@:keep`, `@:op`, `@:from`, `@:allow`, ...; `@:noWarning` aside), overrides, externs,
+  constructors, property accessors (`get_`/`set_`), the methods of a type that implements interfaces, names starting with
+  `_`, and the members the compiler or runtime calls by name (`toString`, iterators, `hashCode`, `equals`, `compare`,
+  `dispose`, `main`).
+- **Left out.** Unused parameters of private and local functions: a local function may be passed where a signature is
+  fixed, and no module-level function is private, so the sound cases are few.
+- **Repo result.** None in `src/` or `packages/`; three in test inputs.
 
 ### 3. Unreachable code in a program: a report, not a warning
 
@@ -123,7 +125,7 @@ Implemented (step 2).
    in `src/`, `packages/`, `benchmarks/` and the test harnesses cleaned up. Test inputs (`tests/programs`, `differential`,
    `fixtures`, `formatter`, `dap`, the UI value-type cases, the error examples) keep theirs.
 2. Done: `WarningRule` options, the manifest and CLI, `@:noWarning`, and `-W error`; `W1001` is silenced through them.
-3. `W1006` unused private declarations.
+3. Done: `W1006` unused private declarations.
 4. The `unreachable` lint.
 5. Separately, as the roadmap already plans: `E1012` after a `try` that always returns becomes a warning. Every
    unreachable statement is then reported, not just the first.

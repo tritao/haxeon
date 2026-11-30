@@ -348,6 +348,13 @@ A local is declared but never read: a variable, a loop, catch or pattern variabl
 only written (`x = 1`, `x++`, `x += 1`) is reported as assigned but never read. Remove it, or rename it `_` or `_name` to keep
 it on purpose. Parameters, `scoped` locals and a local read only in an inactive `#if` branch are not reported.
 
+## W1006: Unused private declaration
+
+A private declaration is never named in its module: a private module-level variable, a private type, or a private member
+of an abstract, an enum or a private class. Only its module can use it, so nothing does. Remove it. A name written anywhere
+else in the module, even in a comment or a string, keeps it from being reported; constructors, property accessors,
+overrides and members with metadata are never reported.
+
 ## W4001: Shader compilation warning
 
 The shader tool reported a warning for this source location. Read its message and adjust the shader if needed.

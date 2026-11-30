@@ -623,6 +623,8 @@ class ModuleAnalyzer {
 			embedded = new compiler.core.EmbeddedText(),
 			parser = new Parser(tokens, embedded),
 			program = state.name == scriptModule ? parser.parseScriptProgram() : parser.parseProgram();
+		if (!state.source.isStandardLibrarySource)
+			compiler.types.analysis.PrivateDeclarationChecker.check(program, state.source, parser.warnings);
 		if (program.packageName == null) {
 			var packageName = ModulePath.packageName(state.name);
 			if (packageName != null)

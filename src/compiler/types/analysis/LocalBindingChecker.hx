@@ -257,7 +257,7 @@ class LocalBindingChecker extends BindingWalker {
 		return true;
 	}
 
-	static inline function isIdentifierPart(code:Int):Bool
+	public static inline function isIdentifierPart(code:Int):Bool
 		return code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code
 			|| code >= "0".code && code <= "9".code || code == "_".code;
 
@@ -277,7 +277,7 @@ class LocalBindingChecker extends BindingWalker {
 	 * The first byte offset from `from` where `name` is written as a whole word, or -1. Spans count bytes, so the search does
 	 * too: a name is ASCII, and no byte of a multi-byte character is one.
 	 */
-	static function wordAt(bytes:haxe.io.Bytes, name:String, from:Int):Int {
+	public static function wordAt(bytes:haxe.io.Bytes, name:String, from:Int):Int {
 		var length = name.length, last = bytes.length - length, first = StringTools.fastCodeAt(name, 0);
 		var at = from < 0 ? 0 : from;
 		while (at <= last) {

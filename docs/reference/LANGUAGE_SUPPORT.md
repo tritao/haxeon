@@ -151,6 +151,8 @@ The current subset includes:
 - `Array.pop` and `shift` return `Null<T>`, null when the array is empty, as in Haxe.
 - A local a body never reads warns (`W1005`), with a fix that renames it `_name`; a name starting with `_`, a parameter
   and a `scoped` local do not. Haxe reports unused locals only in its editor diagnostics, not when it compiles.
+- A private declaration its module never names warns (`W1006`): a private module-level variable, a private type, or a
+  private member of an abstract, an enum or a private class.
 - `@:noWarning("unused-local", ...)` on a type, field or function silences the named warnings inside it, and
   `@:noWarning` alone every warning; a name no warning has is an error (`E1024`). A project sets levels per package with
   `warnings` (MANIFEST.md).

@@ -1532,7 +1532,8 @@ class LspProtocol {
 			message: diagnostic.message
 		};
 		// LSP's `Unnecessary` tag: editors fade code that does nothing instead of underlining it.
-		if (diagnostic.code == compiler.core.DiagnosticCode.UNUSED_LOCAL)
+		if (diagnostic.code == compiler.core.DiagnosticCode.UNUSED_LOCAL
+			|| diagnostic.code == compiler.core.DiagnosticCode.UNUSED_PRIVATE)
 			json.tags = [1];
 		return json;
 	}

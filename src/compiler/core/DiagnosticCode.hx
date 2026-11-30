@@ -51,5 +51,6 @@ enum abstract DiagnosticCode(String) to String {
 	var NULL_SAFETY_WARNING = "W1003";
 	var LOST_STRUCT_CHANGE = "W1004";
 	var UNUSED_LOCAL = "W1005";
+	var UNUSED_PRIVATE = "W1006";
 	var SHADER_WARNING = "W4001";
 }
