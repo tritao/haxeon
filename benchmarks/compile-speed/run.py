@@ -114,9 +114,9 @@ def first_line(cmd, env=None):
 class Haxeon(Entry):
     source = "haxe"
 
-    def __init__(self, self_hosted=False):
-        self.self_hosted = self_hosted
-        self.name = "haxeon-self-hosted" if self_hosted else "haxeon"
+    def __init__(self, mode="build", self_hosted=False):
+        self.mode, self.self_hosted = mode, self_hosted
+        self.name = "haxeon" + ("-self-hosted" if self_hosted else "") + ("-check" if mode == "check" else "")
 
     def setup(self, work):
         if not HL.exists():
@@ -126,14 +126,14 @@ class Haxeon(Entry):
         remove(work / "build", work / ".digests")
 
     def command(self, work):
-        return [str(ROOT / "scripts" / "haxeon"), "build", "--timings"] + (["--self-hosted"] if self.self_hosted else [])
+        return [str(ROOT / "scripts" / "haxeon"), self.mode, "--timings"] + (["--self-hosted"] if self.self_hosted else [])
 
     def env(self, work):
         # The CLI's store of file digests, which a user's next build reuses, kept with the project instead of the user's.
         return hl_env(HAXEON_DIGEST_STORE=str(work / ".digests"))
 
     def run_command(self, work):
-        return [str(HL), "build/host/main.hl"]
+        return None if self.mode == "check" else [str(HL), "build/host/main.hl"]
 
     def version(self):
         return "haxeon " + subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -383,7 +383,7 @@ class TypeScript(Entry):
         return f"{self.compiler} " + first_line(self.tsc() + ["-v"])
 
 
-ENTRIES = [Haxeon(), Haxeon(self_hosted=True), Haxe("hl", "build"), Haxe("hl", "check"), Haxe("js", "build"), Go(), Rust("build"),
+ENTRIES = [Haxeon(), Haxeon("check"), Haxeon(self_hosted=True), Haxe("hl", "build"), Haxe("hl", "check"), Haxe("js", "build"), Go(), Rust("build"),
            Rust("check"), Java(), CSharp(), Dart("kernel"), Dart("exe"), Kotlin(), Swift("build"),
            TypeScript("tsc", "build"), TypeScript("tsc", "check"), TypeScript("tsc6", "build"),
            TypeScript("tsc6", "check")]
