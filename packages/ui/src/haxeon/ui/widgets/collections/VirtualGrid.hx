@@ -199,8 +199,10 @@ class VirtualGrid implements View {
 		var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Both, controller,
 			contentFollowsOffset: true);
 		var root = context.createNode(context.rootId("grid"), LayoutVisualKind.Box);
-		root.layout.style.width = viewportStyle.width;
-		root.layout.style.height = viewportStyle.height;
+		var rootStyle = root.layout.style;
+		rootStyle.width = viewportStyle.width;
+		rootStyle.height = viewportStyle.height;
+		root.layout.style = rootStyle;
 		var semantics = new Semantics(AccessibilityRole.Grid);
 		semantics.rowCount = rowCount;
 		semantics.columnCount = columnCount;

@@ -62,34 +62,48 @@ class LayoutSessionSmoke {
 		var session = LayoutSession.create();
 		session.setFonts(fonts);
 		var root = LayoutNode.box(30000);
-		root.style.width = LayoutAxis.fixed(200);
-		root.style.height = LayoutAxis.fixed(100);
-		root.style.direction = LayoutDirection.LeftToRight;
+		var rootStyle = root.style;
+		rootStyle.width = LayoutAxis.fixed(200);
+		rootStyle.height = LayoutAxis.fixed(100);
+		rootStyle.direction = LayoutDirection.LeftToRight;
+		root.style = rootStyle;
 		function absolute(id:Int, z:Int):LayoutNode {
 			var node = LayoutNode.box(id);
-			node.style.positioning = LayoutPositioning.Absolute;
-			node.style.width = LayoutAxis.fixed(50);
-			node.style.height = LayoutAxis.fixed(50);
-			node.style.zIndex = z;
+			var nodeStyle = node.style;
+			nodeStyle.positioning = LayoutPositioning.Absolute;
+			nodeStyle.width = LayoutAxis.fixed(50);
+			nodeStyle.height = LayoutAxis.fixed(50);
+			nodeStyle.zIndex = z;
+			node.style = nodeStyle;
 			return node;
 		}
 		// Floating siblings over (0, 0): z 5 above z 1; of two at z 7 the later.
 		for (node in [absolute(30001, 1), absolute(30002, 5), absolute(30003, 7), absolute(30004, 7)]) root.add(node);
 		// Flow children over (100, 0): z-index does not reorder them.
 		var flowFirst = LayoutNode.box(30005), flowSecond = LayoutNode.box(30006);
-		flowFirst.style.width = flowSecond.style.width = LayoutAxis.fixed(50);
-		flowFirst.style.height = flowSecond.style.height = LayoutAxis.fixed(50);
-		flowFirst.style.zIndex = 100;
-		flowSecond.style.zIndex = -100;
+		var flowFirstStyle = flowFirst.style;
+		flowFirstStyle.width = LayoutAxis.fixed(50);
+		flowFirstStyle.height = LayoutAxis.fixed(50);
+		flowFirstStyle.zIndex = 100;
+		flowFirst.style = flowFirstStyle;
+		var flowSecondStyle = flowSecond.style;
+		flowSecondStyle.width = LayoutAxis.fixed(50);
+		flowSecondStyle.height = LayoutAxis.fixed(50);
+		flowSecondStyle.zIndex = -100;
+		flowSecond.style = flowSecondStyle;
 		var flowStack = LayoutNode.box(30007);
-		flowStack.style.positioning = LayoutPositioning.Absolute;
-		flowStack.style.positionX = 100;
-		flowStack.style.width = LayoutAxis.fixed(50);
-		flowStack.style.height = LayoutAxis.fixed(50);
+		var flowStackStyle = flowStack.style;
+		flowStackStyle.positioning = LayoutPositioning.Absolute;
+		flowStackStyle.positionX = 100;
+		flowStackStyle.width = LayoutAxis.fixed(50);
+		flowStackStyle.height = LayoutAxis.fixed(50);
+		flowStack.style = flowStackStyle;
 		flowStack.add(flowFirst);
 		flowStack.add(flowSecond);
 		// Moved up over the first, which it follows in the flow.
-		flowSecond.style.transform = Transform2D.identity().translated(0, -50);
+		var flowSecondStyle = flowSecond.style;
+		flowSecondStyle.transform = Transform2D.identity().translated(0, -50);
+		flowSecond.style = flowSecondStyle;
 		root.add(flowStack);
 		var frame = new LayoutFrame(200, 100);
 		session.submit(root, frame);
@@ -101,8 +115,12 @@ class LayoutSessionSmoke {
 		if (top(110, 10) != 30006) throw "A later sibling did not win the hit";
 		if (top(190, 90) != 30000) throw "The root did not take a point nothing else covers";
 		// A clip keeps descendants from taking points outside it.
-		flowStack.style.clipHorizontal = flowStack.style.clipVertical = true;
-		flowSecond.style.transform = Transform2D.identity().translated(40, -50);
+		var flowStackStyle = flowStack.style;
+		flowStackStyle.clipHorizontal = flowStackStyle.clipVertical = true;
+		flowStack.style = flowStackStyle;
+		var flowSecondStyle = flowSecond.style;
+		flowSecondStyle.transform = Transform2D.identity().translated(40, -50);
+		flowSecond.style = flowSecondStyle;
 		session.submit(root, frame);
 		if (top(145, 10) != 30006 || top(155, 10) != 30000) throw "A clipped child took a point outside its clip";
 		// Hit flags: a node that takes no hits itself passes them to its children; one whose children take none keeps them.
@@ -116,9 +134,13 @@ class LayoutSessionSmoke {
 		if (path.length != 1 || path[0] != 30000) throw "Children took a hit with their parent's child hits off";
 		root.hitChildren = true;
 		// A transform moves where a node takes hits.
-		flowStack.style.clipHorizontal = flowStack.style.clipVertical = false;
+		var flowStackStyle = flowStack.style;
+		flowStackStyle.clipHorizontal = flowStackStyle.clipVertical = false;
+		flowStack.style = flowStackStyle;
 		var moved = absolute(30008, 9);
-		moved.style.transform = Transform2D.identity().translated(0, 50);
+		var movedStyle = moved.style;
+		movedStyle.transform = Transform2D.identity().translated(0, 50);
+		moved.style = movedStyle;
 		root.add(moved);
 		session.submit(root, frame);
 		if (top(10, 60) != 30008 || top(10, 10) != 30004) throw "A transformed node took hits where it was not";
@@ -130,12 +152,17 @@ class LayoutSessionSmoke {
 		var session = LayoutSession.create();
 		session.setFonts(fonts);
 		var root = LayoutNode.box(20000);
-		root.style.direction = LayoutDirection.LeftToRight;
-		root.style.width = LayoutAxis.fixed(200);
-		root.style.height = LayoutAxis.fixed(100);
+		var rootStyle = root.style;
+		rootStyle.direction = LayoutDirection.LeftToRight;
+		rootStyle.width = LayoutAxis.fixed(200);
+		rootStyle.height = LayoutAxis.fixed(100);
+		root.style = rootStyle;
 		var first = LayoutNode.box(20001), second = LayoutNode.box(20002);
-		first.style.width = second.style.width = LayoutAxis.fixed(40);
-		first.style.height = second.style.height = LayoutAxis.fixed(20);
+		var firstStyle = first.style;
+		firstStyle.width = LayoutAxis.fixed(40);
+		firstStyle.height = LayoutAxis.fixed(20);
+		first.style = firstStyle;
+		second.style = firstStyle;
 		root.add(first);
 		root.add(second);
 		var frame = new LayoutFrame(200, 100);
@@ -148,7 +175,9 @@ class LayoutSessionSmoke {
 		var before = session.submit(root, frame).copy();
 		var again = session.submit(root, frame);
 		for (index in 0...before.length) if (again[index] != before[index]) throw "Unchanged geometry was not reused";
-		first.style.width = LayoutAxis.fixed(60);
+		var firstStyle = first.style;
+		firstStyle.width = LayoutAxis.fixed(60);
+		first.style = firstStyle;
 		var after = session.submit(root, frame);
 		if (item(after, 20001) == item(before, 20001) || item(after, 20001).width != 60
 			|| item(before, 20001).width != 40) throw "Changed geometry mutated a prior item";
@@ -161,12 +190,16 @@ class LayoutSessionSmoke {
 		session.setFonts(fonts);
 		session.verifyTransactions = true;
 		var root = LayoutNode.box(10000);
-		root.style.width = LayoutAxis.fixed(240);
-		root.style.height = LayoutAxis.fixed(160);
+		var rootStyle = root.style;
+		rootStyle.width = LayoutAxis.fixed(240);
+		rootStyle.height = LayoutAxis.fixed(160);
+		root.style = rootStyle;
 		for (index in 0...1100) {
 			var child = LayoutNode.box(10001 + index);
-			child.style.width = LayoutAxis.fixed(20);
-			child.style.height = LayoutAxis.fixed(1);
+			var childStyle = child.style;
+			childStyle.width = LayoutAxis.fixed(20);
+			childStyle.height = LayoutAxis.fixed(1);
+			child.style = childStyle;
 			root.add(child);
 		}
 		var frame = new LayoutFrame(240, 160);
@@ -174,7 +207,9 @@ class LayoutSessionSmoke {
 		var first = session.submit(root, frame, changes)[10];
 		var next = session.submit(root, frame, changes);
 		if (next[10] != first) throw "An empty patch replaced unchanged geometry";
-		root.children[900].style.width = LayoutAxis.fixed(30);
+		var childrenStyle = root.children[900].style;
+		childrenStyle.width = LayoutAxis.fixed(30);
+		root.children[900].style = childrenStyle;
 		changes.markInputs(root.children[900].id);
 		next = session.submit(root, frame, changes);
 		if (next[10] != first || next[901].width != 30) throw "An input patch did not preserve unchanged items";
@@ -207,7 +242,9 @@ class LayoutSessionSmoke {
 		changes.markChildren(root.id);
 		session.submit(root, frame, changes);
 		changes.clear();
-		added.style.background = Color.rgba(0.3, 0.4, 0.5, 1);
+		var addedStyle = added.style;
+		addedStyle.background = Color.rgba(0.3, 0.4, 0.5, 1);
+		added.style = addedStyle;
 		changes.markInputs(added.id);
 		session.submit(root, frame, changes);
 		changes.clear();
@@ -218,7 +255,9 @@ class LayoutSessionSmoke {
 		next = session.submit(root, frame, changes);
 		if (next[0].id != root.id || next.length != 1101) throw "Removing the old layout root was lost";
 		// Omitting a paint input change must fail verification; geometry changes the solver finds itself.
-		root.children[20].style.background = Color.rgba(0.9, 0.1, 0.1, 1);
+		var childrenStyle = root.children[20].style;
+		childrenStyle.background = Color.rgba(0.9, 0.1, 0.1, 1);
+		root.children[20].style = childrenStyle;
 		var caught = false;
 		try session.submit(root, frame,
 			changes) catch (error:Dynamic) caught = Std.string(error).indexOf("layoutSession.verifyIncrementalTree")
@@ -263,24 +302,32 @@ class LayoutSessionSmoke {
 		var frame = new LayoutFrame(400.0, 300.0);
 		function place(anchor:LayoutAnchor, ?positionX:Float, ?positionY:Float):{popup:Rect, child:Rect} {
 			var root = LayoutNode.box(300);
-			root.style.width = LayoutAxis.fixed(400.0);
-			root.style.height = LayoutAxis.fixed(300.0);
-			root.style.padding = new Insets(left: 50.0, top: 40.0, right: 0.0, bottom: 0.0);
+			var rootStyle = root.style;
+			rootStyle.width = LayoutAxis.fixed(400.0);
+			rootStyle.height = LayoutAxis.fixed(300.0);
+			rootStyle.padding = new Insets(left: 50.0, top: 40.0, right: 0.0, bottom: 0.0);
+			root.style = rootStyle;
 			var target = LayoutNode.box(301);
-			target.style.width = LayoutAxis.fixed(100.0);
-			target.style.height = LayoutAxis.fixed(30.0);
+			var targetStyle = target.style;
+			targetStyle.width = LayoutAxis.fixed(100.0);
+			targetStyle.height = LayoutAxis.fixed(30.0);
+			target.style = targetStyle;
 			root.add(target);
 			var popup = LayoutNode.box(302);
-			popup.style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-			popup.style.width = LayoutAxis.fixed(120.0);
-			popup.style.height = LayoutAxis.fixed(80.0);
-			popup.style.padding = new Insets(left: 4.0, top: 6.0, right: 0.0, bottom: 0.0);
-			if (positionX != null) popup.style.positionX = positionX;
-			if (positionY != null) popup.style.positionY = positionY;
+			var popupStyle = popup.style;
+			popupStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
+			popupStyle.width = LayoutAxis.fixed(120.0);
+			popupStyle.height = LayoutAxis.fixed(80.0);
+			popupStyle.padding = new Insets(left: 4.0, top: 6.0, right: 0.0, bottom: 0.0);
+			if (positionX != null) popupStyle.positionX = positionX;
+			if (positionY != null) popupStyle.positionY = positionY;
+			popup.style = popupStyle;
 			popup.anchor = anchor;
 			var child = LayoutNode.box(303);
-			child.style.width = LayoutAxis.fixed(20.0);
-			child.style.height = LayoutAxis.fixed(20.0);
+			var childStyle = child.style;
+			childStyle.width = LayoutAxis.fixed(20.0);
+			childStyle.height = LayoutAxis.fixed(20.0);
+			child.style = childStyle;
 			popup.add(child);
 			root.add(popup);
 			var resolved = session.submit(root, frame, null, true);
@@ -454,20 +501,24 @@ class LayoutSessionSmoke {
 		textLayout.dispose();
 
 		var root = LayoutNode.box(100);
-		root.style.width = LayoutAxis.fixed(256.0);
-		root.style.height = LayoutAxis.fixed(192.0);
-		root.style.clipHorizontal = true;
-		root.style.clipVertical = true;
+		var rootStyle = root.style;
+		rootStyle.width = LayoutAxis.fixed(256.0);
+		rootStyle.height = LayoutAxis.fixed(192.0);
+		rootStyle.clipHorizontal = true;
+		rootStyle.clipVertical = true;
+		root.style = rootStyle;
 		var panel = LayoutNode.box(101);
-		panel.style.width = LayoutAxis.fixed(160.0);
-		panel.style.height = LayoutAxis.fixed(64.0);
-		panel.style.childAlignX = LayoutAlignmentX.Center;
-		panel.style.childAlignY = LayoutAlignmentY.Center;
-		panel.style.childDistribution = LayoutDistribution.Center;
-		panel.style.wrapMode = LayoutWrapMode.Wrap;
-		panel.style.rowGap = 6.5;
-		panel.style.columnGap = 4.25;
-		panel.style.transform = Transform2D.identity().translated(100.0, 20.0);
+		var panelStyle = panel.style;
+		panelStyle.width = LayoutAxis.fixed(160.0);
+		panelStyle.height = LayoutAxis.fixed(64.0);
+		panelStyle.childAlignX = LayoutAlignmentX.Center;
+		panelStyle.childAlignY = LayoutAlignmentY.Center;
+		panelStyle.childDistribution = LayoutDistribution.Center;
+		panelStyle.wrapMode = LayoutWrapMode.Wrap;
+		panelStyle.rowGap = 6.5;
+		panelStyle.columnGap = 4.25;
+		panelStyle.transform = Transform2D.identity().translated(100.0, 20.0);
+		panel.style = panelStyle;
 		panel.add(LayoutNode.textNode(102, "Press"));
 		root.add(panel);
 		var frame = new LayoutFrame(256.0, 192.0);
@@ -487,10 +538,12 @@ class LayoutSessionSmoke {
 			|| resolved[2].y < resolved[1].y + (resolved[1].height - resolved[2].height) * 0.5 - 0.1
 			|| resolved[2].y > resolved[1].y + (resolved[1].height - resolved[2].height) * 0.5 + 0.1) return 4;
 		var floatingText = panel.children[0];
-		floatingText.style.positioning = LayoutPositioning.Absolute;
-		floatingText.style.positionX = 20.0;
-		floatingText.style.positionY = 10.0;
-		floatingText.style.zIndex = 9;
+		var floatingTextStyle = floatingText.style;
+		floatingTextStyle.positioning = LayoutPositioning.Absolute;
+		floatingTextStyle.positionX = 20.0;
+		floatingTextStyle.positionY = 10.0;
+		floatingTextStyle.zIndex = 9;
+		floatingText.style = floatingTextStyle;
 		resolved = session.submit(root, frame);
 		if (resolved[2].x != resolved[1].x + 20.0 || resolved[2].y != resolved[1].y + 10.0) return 7;
 
@@ -532,10 +585,14 @@ class LayoutSessionSmoke {
 		if (paintCalls != 1 || paintedList.info().commandCount == 0) return 48;
 		renderable.paint(measuredItem);
 		if (paintCalls != 1) return 49;
-		measuredNode.style.transform = Transform2D.identity().translated(12.0, 6.0);
+		var measuredNodeStyle = measuredNode.style;
+		measuredNodeStyle.transform = Transform2D.identity().translated(12.0, 6.0);
+		measuredNode.style = measuredNodeStyle;
 		resolved = session.submit(root, frame);
 		if (paintCalls != 1) return 50;
-		measuredNode.style.transform = Transform2D.identity();
+		var measuredNodeStyle = measuredNode.style;
+		measuredNodeStyle.transform = Transform2D.identity();
+		measuredNode.style = measuredNodeStyle;
 		resolved = session.submit(root, frame);
 		if (paintCalls != 1) return 51;
 		measureContent.invalidate();

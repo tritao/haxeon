@@ -347,7 +347,9 @@ private class EditedGauge implements View {
 		var node = context.createNode(context.rootId("gauge"), LayoutVisualKind.Box, style);
 		var label = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
 		label.layout.text = "level " + shown;
-		label.layout.style.transform = haxeon.ui.Transform2D.identity().translated(0, -offset);
+		var labelStyle = label.layout.style;
+		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -offset);
+		label.layout.style = labelStyle;
 		node.add(label);
 		return node;
 	}
@@ -1155,7 +1157,11 @@ private class PopupHost implements View {
 			written.value;
 			node.onResolved(geometry -> {
 				seen = geometry.width;
-				if (mode == "edit") node.layout.style.width = LayoutAxis.fixed(geometry.width + 1.0);
+				if (mode == "edit") {
+					var edited = node.layout.style;
+					edited.width = LayoutAxis.fixed(geometry.width + 1.0);
+					node.layout.style = edited;
+				}
 			});
 			context.afterBuild(() -> if (written.value == 0) written.value = 1);
 			return node;
@@ -1288,7 +1294,9 @@ private class PopupHost implements View {
 		});
 		check(text != null, "No text node");
 		var node:RenderNode = cast text;
-		node.layout.style.positionX = 7.0;
+		var nodeStyle = node.layout.style;
+		nodeStyle.positionX = 7.0;
+		node.layout.style = nodeStyle;
 		submit();
 		check(reported != null && reported.indexOf("changed outside a build") >= 0,
 			"A change outside a build was not reported: " + reported);
@@ -1627,7 +1635,9 @@ private class PopupHost implements View {
 		var label = gauge.label(root);
 		gauge.offset = 20;
 		@:privateAccess ui.buildContext.recordPrior(label);
-		label.layout.style.transform = haxeon.ui.Transform2D.identity().translated(0, -gauge.offset);
+		var labelStyle = label.layout.style;
+		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -gauge.offset);
+		label.layout.style = labelStyle;
 		// The component runs again in the same frame as the announced edit to its child.
 		gauge.level.value = 2;
 		ui.submitCached(build, frame, "edited-composite");

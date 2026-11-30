@@ -66,7 +66,9 @@ class Snackbar implements View {
 		var node = NavUi.box(context, id, "snackbar", key, rootStyle, ["snackbar"]);
 		node.semantics = new Semantics(AccessibilityRole.Group, text);
 		var message = NavUi.label(context, "text", text, 14.0, NavUi.white);
-		message.layout.style.width = LayoutAxis.grow();
+		var messageStyle = message.layout.style;
+		messageStyle.width = LayoutAxis.grow();
+		message.layout.style = messageStyle;
 		node.add(message);
 		if (actionLabel != null && actionLabel.length > 0) {
 			var actionStyle = new LayoutStyle();

@@ -123,7 +123,9 @@ class SplitView implements View {
 			var leadingPane = context.createNode(context.rootId("leading-pane"),
 				LayoutVisualKind.Box,
 				paneStyle(horizontal, resizableSide == SplitSide.Leading, paneExtent));
-			leadingPane.layout.style.visible = !collapsed || resizableSide != SplitSide.Leading;
+			var leadingPaneStyle = leadingPane.layout.style;
+			leadingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Leading;
+			leadingPane.layout.style = leadingPaneStyle;
 			var leadingNode = context.withScope(new Key("leading"), () -> {
 				return leading.build(context);
 			});
@@ -140,7 +142,9 @@ class SplitView implements View {
 				context.applyStyled(divider, dividerIdentity, dividerComputed);
 				if (dividerHairline) {
 					var color = divider.layout.style.background;
-					divider.layout.style.background = Color.rgba(0, 0, 0, 0);
+					var dividerStyle = divider.layout.style;
+					dividerStyle.background = Color.rgba(0, 0, 0, 0);
+					divider.layout.style = dividerStyle;
 					var lineStyle = new LayoutStyle();
 					lineStyle.width = horizontal ? LayoutAxis.fixed(dividerExtent) : LayoutAxis.stretch();
 					lineStyle.height = horizontal ? LayoutAxis.stretch() : LayoutAxis.fixed(dividerExtent);
@@ -176,11 +180,15 @@ class SplitView implements View {
 					visualStyle.width = horizontal ? LayoutAxis.fixed(dividerVisualExtent) : LayoutAxis.grow();
 					visualStyle.height = horizontal ? LayoutAxis.grow() : LayoutAxis.fixed(dividerVisualExtent);
 					visualStyle.background = divider.layout.style.background;
-					divider.layout.style.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
-					divider.layout.style.childAlignX = LayoutAlignmentX.Center;
-					divider.layout.style.childAlignY = LayoutAlignmentY.Center;
+					var dividerStyle = divider.layout.style;
+					dividerStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
+					dividerStyle.childAlignX = LayoutAlignmentX.Center;
+					dividerStyle.childAlignY = LayoutAlignmentY.Center;
+					divider.layout.style = dividerStyle;
 					// Main-axis centering uses distribution; alignment centers the cross axis.
-					divider.layout.style.childDistribution = LayoutDistribution.Center;
+					var dividerStyle = divider.layout.style;
+					dividerStyle.childDistribution = LayoutDistribution.Center;
+					divider.layout.style = dividerStyle;
 					var visual = context.createNode(context.rootId("divider-visual"), LayoutVisualKind.Box,
 						visualStyle);
 					visual.hitTestSelf = false;
@@ -206,11 +214,13 @@ class SplitView implements View {
 					var anchor = context.createNode(context.rootId("divider-anchor"), LayoutVisualKind.Box,
 						anchorStyle);
 					anchor.hitTestSelf = false;
-					divider.layout.style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-					divider.layout.style.positionX = horizontal ? -dividerExtent / 2 : 0;
-					divider.layout.style.positionY = horizontal ? 0 : -dividerExtent / 2;
-					divider.layout.style.zIndex = 1;
-					divider.layout.style.clipToParent = false;
+					var dividerStyle = divider.layout.style;
+					dividerStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
+					dividerStyle.positionX = horizontal ? -dividerExtent / 2 : 0;
+					dividerStyle.positionY = horizontal ? 0 : -dividerExtent / 2;
+					dividerStyle.zIndex = 1;
+					dividerStyle.clipToParent = false;
+					divider.layout.style = dividerStyle;
 					anchor.add(divider);
 					root.add(anchor);
 				} else root.add(divider);
@@ -219,7 +229,9 @@ class SplitView implements View {
 			var trailingPane = context.createNode(context.rootId("trailing-pane"),
 				LayoutVisualKind.Box,
 				paneStyle(horizontal, resizableSide == SplitSide.Trailing, paneExtent));
-			trailingPane.layout.style.visible = !collapsed || resizableSide != SplitSide.Trailing;
+			var trailingPaneStyle = trailingPane.layout.style;
+			trailingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Trailing;
+			trailingPane.layout.style = trailingPaneStyle;
 			var trailingNode = context.withScope(new Key("trailing"), () -> {
 				return trailing.build(context);
 			});

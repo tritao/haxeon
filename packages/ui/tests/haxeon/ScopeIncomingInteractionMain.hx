@@ -148,7 +148,9 @@ import std.reactive.Signal;
 		var node = context.createNode(id, LayoutVisualKind.Box);
 		node.setStyleIdentity(new StyleIdentity("button", "fixture", "fixture", null, ["button"]));
 		node.states = context.interactionStates.get(id);
-		node.layout.style.zIndex = node.states.contains(flag) ? 2 : 1;
+		var nodeStyle = node.layout.style;
+		nodeStyle.zIndex = node.states.contains(flag) ? 2 : 1;
+		node.layout.style = nodeStyle;
 		return node;
 	}
 }

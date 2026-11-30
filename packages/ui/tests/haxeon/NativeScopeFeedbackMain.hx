@@ -128,13 +128,17 @@ class NativeScopeFeedbackMain {
 		}
 		// A binding's announced text must never hide an unrelated style mutation.
 		var width = mounted.layout.style.width;
-		mounted.layout.style.width = LayoutAxis.fixed(111);
+		var mountedStyle = mounted.layout.style;
+		mountedStyle.width = LayoutAxis.fixed(111);
+		mounted.layout.style = mountedStyle;
 		source.value = "another value";
 		var rejected = false;
 		try ui.submitCached(() -> view, frame, "live") catch (error:Dynamic) {
 			rejected = Std.string(error).indexOf("changed outside a build") >= 0;
 		}
-		mounted.layout.style.width = width;
+		var mountedStyle = mounted.layout.style;
+		mountedStyle.width = width;
+		mounted.layout.style = mountedStyle;
 		mounted.layout.text = "unannounced text";
 		ui.buildContext.requestBindingFrame();
 		var textRejected = false;

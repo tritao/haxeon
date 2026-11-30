@@ -106,10 +106,12 @@ class ScrollView implements View {
 			var semantics = new Semantics(AccessibilityRole.ScrollArea, label);
 			semantics.actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward;
 			viewport.semantics = semantics;
-			viewport.layout.style.clipHorizontal = viewport.layout.style.clipHorizontal
-				|| axis == ScrollAxis.Horizontal || axis == ScrollAxis.Both;
-			viewport.layout.style.clipVertical = viewport.layout.style.clipVertical
-				|| axis == ScrollAxis.Vertical || axis == ScrollAxis.Both;
+			var viewportStyle = viewport.layout.style;
+			viewportStyle.clipHorizontal = viewportStyle.clipHorizontal || axis == ScrollAxis.Horizontal
+				|| axis == ScrollAxis.Both;
+			viewportStyle.clipVertical = viewportStyle.clipVertical || axis == ScrollAxis.Vertical
+				|| axis == ScrollAxis.Both;
+			viewport.layout.style = viewportStyle;
 			if (!suppliedController) {
 				var stored:State<ScrollController> = context.resourceState(viewport.id,
 					() -> controller, _ -> {});

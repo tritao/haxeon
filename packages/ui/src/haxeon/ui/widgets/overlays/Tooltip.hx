@@ -182,9 +182,13 @@ class Tooltip implements View {
 			});
 			var anchorNode = root.children[0];
 			var tooltipNode = root.children[1];
-			tooltipNode.layout.style.visible = visible;
+			var tooltipNodeStyle = tooltipNode.layout.style;
+			tooltipNodeStyle.visible = visible;
+			tooltipNode.layout.style = tooltipNodeStyle;
 			// At its offset from the anchor, kept inside the viewport and no wider than it allows.
-			tooltipNode.layout.style.width = LayoutAxis.fit(0, Math.max(1, context.viewportWidth - 2 * EDGE));
+			var tooltipNodeStyle = tooltipNode.layout.style;
+			tooltipNodeStyle.width = LayoutAxis.fit(0, Math.max(1, context.viewportWidth - 2 * EDGE));
+			tooltipNode.layout.style = tooltipNodeStyle;
 			tooltipNode.layout.anchor = new LayoutAnchor(AnchorTarget.Node(root.id.value), margin: EDGE);
 			tooltipNode.hitTestBehavior = HitTestBehavior.None;
 			root.hitTestSelf = false;

@@ -93,7 +93,9 @@ class Select<T> implements View {
 				if (isOpen) context.afterBuild(() -> openState.update(false));
 				isOpen = false;
 			}
-			root.layout.style.zIndex = isOpen ? 10 : 0;
+			var rootStyle = root.layout.style;
+			rootStyle.zIndex = isOpen ? 10 : 0;
+			root.layout.style = rootStyle;
 
 			var initialActive = selectedIndex >= 0 ? selectedIndex : firstEnabled;
 			var activeState:State<Int> = context.state(context.id("active"), initialActive);
