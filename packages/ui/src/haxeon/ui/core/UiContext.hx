@@ -143,7 +143,6 @@ class UiContext implements Disposable {
 	var visitGeometryReused = 0;
 	var disposed:Bool;
 	final customPaint = new CustomPaintCache();
-	final previousNodesById:Map<Int, RenderNode>;
 	final currentNodesById:Map<Int, RenderNode>;
 	final submittedNodes:Array<RenderNode> = [];
 	final submittedPaintNodes:Array<RenderNode> = [];
@@ -231,7 +230,6 @@ class UiContext implements Disposable {
 			pendingFocus = id;
 			pendingFocusLabel = buildContext.deferredFocusLabel;
 		});
-		previousNodesById = new Map();
 		currentNodesById = new Map();
 		resolvedById = new IntIndex();
 		accessibilityBridge = null;
@@ -300,7 +298,7 @@ class UiContext implements Disposable {
 		decorationWindow = window;
 		decorationCapabilityChecked = false;
 		decorationAvailable = false;
-		if (root != null) syncWindowDecorations(root);
+		if (root != null) syncWindowDecorations();
 	}
 
 	/** Detaches the window and clears any regions previously projected by this context. */
@@ -490,7 +488,7 @@ class UiContext implements Disposable {
 			if (visitMissingNode == null) visitMissingNode = node;
 			return;
 		}
-		var previous = previousNodesById.get(node.id.value);
+		var previous = comparisonFrame.submittedNode(node.id.value, currentNodesById);
 		var previousResolved:Null<ResolvedLayoutItem> = previous == null ? null : previous.resolved;
 		var geometryChanged = previousResolved == null || !sameGeometry(previousResolved, item);
 		if (!geometryChanged && previousResolved != null) {
@@ -570,9 +568,8 @@ class UiContext implements Disposable {
 		}
 		var buildCostStartedAt = RenderCost.time();
 		// Building reparents retained children out of the old tree. Preserve that frame's complete membership before it moves.
-		previousNodesById.clear();
-		for (node in submittedNodes) previousNodesById.set(node.id.value, node);
-		buildContext.beginLayoutSubmission(previousNodesById);
+		// The kept index still holds the submitted tree's nodes; the comparison updates it.
+		buildContext.beginLayoutSubmission(currentNodesById);
 		// A patch-only frame keeps the submitted tree and runs just the pending components. Internal feedback can use that
 		// path without a cache key because its outer build already ran; a new uncached submission still builds its root.
 		buildContext.resetObserved();
@@ -608,9 +605,8 @@ class UiContext implements Disposable {
 		// A frame that kept its root compares what it touched (ADR 0011); one with a new root, or rebuilding everything
 		// for verification, compares the whole tree.
 		var touchedOnly = !verifying && root != null && next == root && keptRoot == root;
-		var styleInvalidation = touchedOnly ? TreeDiff.compareTouched(next, previousNodesById, currentNodesById,
-			buildContext.patchedPriors(), comparisonFrame) : TreeDiff.compare(root, next, previousNodesById,
-			currentNodesById, buildContext.patchedPriors(), comparisonFrame);
+		var styleInvalidation = TreeDiff.compareFrame(next, currentNodesById, buildContext.patchedPriors(),
+			comparisonFrame, !touchedOnly);
 		keptRoot = next;
 		if (touchedOnly && verifyRetentionEvery > 0)
 			reportKeptDifferences(comparisonFrame.differencesFromTree(next, currentNodesById));
@@ -622,13 +618,12 @@ class UiContext implements Disposable {
 		var compareAllocatedAt = AllocationProbe.now();
 		for (node in comparisonFrame.visited) node.syncLayoutInputs(layoutChanges);
 		var syncAllocatedAt = AllocationProbe.now();
-		var previousById = previousNodesById;
 		var nodesById = currentNodesById;
 		var nativeLayoutReused = !verifying && !styleInvalidation.nativeLayoutRequired
 			&& buildContext.layoutRequestRevision == submittedLayoutRequestRevision
 			&& submittedFrameWidth == frame.width && submittedFrameHeight == frame.height;
 		if (nativeLayoutReused) next.walk(node -> {
-			var previous = previousById.get(node.id.value);
+			var previous = comparisonFrame.submittedNode(node.id.value, currentNodesById);
 			var previousResolved:Null<ResolvedLayoutItem> = previous == null ? null : previous.resolved;
 			if (previousResolved == null) nativeLayoutReused = false;
 		});
@@ -638,7 +633,7 @@ class UiContext implements Disposable {
 		if (nativeLayoutReused) {
 			resolved = [];
 			next.walk(node -> {
-				var previous = previousById.get(node.id.value);
+				var previous = comparisonFrame.submittedNode(node.id.value, currentNodesById);
 				var previousResolved:Null<ResolvedLayoutItem> = previous == null ? null : previous.resolved;
 				if (previousResolved != null) resolved.push(previousResolved);
 			});
@@ -727,7 +722,7 @@ class UiContext implements Disposable {
 			layoutChanges.clear();
 			unpublished = false;
 		}
-		syncWindowDecorations(next);
+		syncWindowDecorations();
 		diagnosticStage = 9;
 		interactionStates.acknowledge();
 		var routedInteractionRevision = interactionStates.revision;
@@ -903,7 +898,6 @@ class UiContext implements Disposable {
 		keptRoot = null;
 		inspectionNode = null;
 		submittedBuildKey = null;
-		previousNodesById.clear();
 		currentNodesById.clear();
 		resolvedById.clear();
 		events.releaseTree();
@@ -1482,17 +1476,20 @@ class UiContext implements Disposable {
 		if (cursorHandler != null) cursorHandler(next);
 	}
 
-	function syncWindowDecorations(tree:RenderNode):Void {
+	function syncWindowDecorations():Void {
 		if (decorationWindow == null || !supportsWindowDecorations()) return;
 		var regions:Array<NativeWindowDecorationRegion> = [];
-		tree.walk(node -> {
-			if (node.windowDecoration == null || node.resolved == null || !node.resolved.visible) return;
+		// The comparison keeps the decorated nodes; regions go in tree order, as the window resolves overlaps by it.
+		var decorated = [for (node in comparisonFrame.decorations) node];
+		decorated.sort(treeOrder);
+		for (node in decorated) {
+			if (node.resolved == null || !node.resolved.visible) continue;
 			var bounds = node.resolved.clippedViewportBounds();
 			var left = Math.max(0.0, bounds.x);
 			var top = Math.max(0.0, bounds.y);
 			var right = Math.min(buildContext.viewportWidth, bounds.x + bounds.width);
 			var bottom = Math.min(buildContext.viewportHeight, bounds.y + bounds.height);
-			if (right <= left || bottom <= top) return;
+			if (right <= left || bottom <= top) continue;
 			var region = new NativeWindowDecorationRegion();
 			region.set_x(left * platformCoordinateScale);
 			region.set_y(top * platformCoordinateScale);
@@ -1503,9 +1500,35 @@ class UiContext implements Disposable {
 			region.set_cursor_shape(node.windowDecorationCursor == null
 				? NativeCursorShape.Arrow : node.windowDecorationCursor);
 			regions.push(region);
-		});
+		}
 		var window:WindowHandle = cast decorationWindow;
 		NativeKit.nk_window_set_decoration_regions_checked(window, regions);
+	}
+
+	/** Orders two nodes of one tree as a depth-first walk meets them. */
+	static function treeOrder(a:RenderNode, b:RenderNode):Int {
+		if (a == b) return 0;
+		var pathA:Array<RenderNode> = [], pathB:Array<RenderNode> = [];
+		var at:Null<RenderNode> = a;
+		while (at != null) {
+			pathA.push(at);
+			at = at.parent;
+		}
+		at = b;
+		while (at != null) {
+			pathB.push(at);
+			at = at.parent;
+		}
+		var indexA = pathA.length - 1, indexB = pathB.length - 1;
+		while (indexA > 0 && indexB > 0 && pathA[indexA - 1] == pathB[indexB - 1]) {
+			indexA--;
+			indexB--;
+		}
+		// An ancestor comes before its descendants.
+		if (indexA == 0) return -1;
+		if (indexB == 0) return 1;
+		var parent = pathA[indexA];
+		return parent.children.indexOf(pathA[indexA - 1]) - parent.children.indexOf(pathB[indexB - 1]);
 	}
 
 	function clearWindowDecorations():Void {
