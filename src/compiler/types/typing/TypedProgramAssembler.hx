@@ -40,9 +40,20 @@ class TypedProgramAssembler {
 	/**
 	 * Registers what the signatures of `functions` and the types of the declarations reach: the structures, enum specializations and
 	 * generic owners (`ProgramTypeUses`). A declaration's uses are made once and kept while it is the same object; a function's
-	 * structures are its unit's, recorded when its uses are made, so a kept function's stay in its module's record. The natives are
+	 * structures are its unit's (`structureUnit`), recorded when its uses are made, so a kept function's stay in its module's
+	 * record. The natives are
 	 * one declaration: their array is the program's while no declaration changes, and they have no origin.
 	 */
+	/**
+	 * The unit whose record keeps the structures function `name`'s signature meets: the function, unless it is made only as part of
+	 * another unit's typing. A lambda is part of the function it is written in, as its body's structures are
+	 * (`TypingSession.recordAnonymousUse`), and a dispatch entry part of the function it fills defaults for. Their structures go
+	 * with that unit's, which a build typing it again replaces whole: under their own names they would be kept, and added to,
+	 * after the signature that met them changed.
+	 */
+	static function structureUnit(name:String):String
+		return compiler.semantic.LambdaName.outermost(DefaultArguments.dispatchTarget(name) ?? name);
+
 	public function registerProgramTypes(functions:Array<TypedFunction>, classes:Array<TypedClass>,
 			interfaces:Array<TypedInterface>, enums:Array<TypedEnum>,
 			natives:Array<TypedNative>):Void {
@@ -59,7 +70,8 @@ class TypedProgramAssembler {
 				var structures = made == null ? null : made.structures;
 				if (kept == null && structures != null)
 					for (structure in structures)
-						session.programOutput.records.recordAnonymousUse(fn.name, structure.name, structure.fields);
+						session.programOutput.records.recordAnonymousUse(structureUnit(fn.name), structure.name,
+							structure.fields);
 			}
 			if (uses != null)
 				uses.register(session, fn.name);

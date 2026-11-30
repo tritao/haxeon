@@ -10,17 +10,6 @@ class AnonymousTypeRegistry {
 		this.session = session;
 
 	/**
-	 * Attributes the anonymous types a function's signature reaches to the function's unit. A build that does not type the
-	 * function again keeps them with its body's (`ProgramTyper.keepStructures`), so the program lists the same types whichever
-	 * functions a build typed, as a fresh build, which registers every signature, does.
-	 */
-	public function recordSignature(unit:String, type:CompilerType):Void {
-		var uses = ProgramTypeUses.structuresOf(session, type);
-		if (uses != null)
-			attribute(uses, unit);
-	}
-
-	/**
 	 * Registers the structures `type` reaches with the program, and attributes them to the unit being typed. A unit typed to be
 	 * checked and dropped adds no type to the program, and a shared unit's types wait for its merge.
 	 */
@@ -31,7 +20,10 @@ class AnonymousTypeRegistry {
 		var uses = ProgramTypeUses.structuresOf(session, type);
 		if (uses == null)
 			return;
-		attribute(uses, null);
+		var structures = uses.structures;
+		if (structures != null)
+			for (structure in structures)
+				session.recordAnonymousUse(structure.name, structure.fields);
 		var output = session.output;
 		if (output.checkOnly)
 			return;
@@ -39,16 +31,5 @@ class AnonymousTypeRegistry {
 			output.deferStructures(uses);
 		else
 			uses.registerStructures(session);
-	}
-
-	/** Attributes the structures of `uses` to `unit`, or when it is null to the unit being typed. */
-	function attribute(uses:ProgramTypeUses, unit:Null<String>):Void {
-		var structures = uses.structures;
-		if (structures != null)
-			for (structure in structures)
-				if (unit == null)
-					session.recordAnonymousUse(structure.name, structure.fields);
-				else
-					session.programOutput.records.recordAnonymousUse(unit, structure.name, structure.fields);
 	}
 }
