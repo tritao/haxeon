@@ -6,6 +6,7 @@ import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
@@ -62,9 +63,9 @@ class Button implements View {
 	final semanticDescription:Semantics;
 	final activation:Null<UiEvent->Void>;
 	/** Called when the button is activated by a click, a tap, or the keyboard. */
-	public final onClick:Void->Void;
+	public final onClick:Null<Handler<Void->Void>>;
 	/** Optional event-aware activation, useful for positioning a menu by its trigger. */
-	public final onClickEvent:Null<UiEvent->Void>;
+	public final onClickEvent:Null<Handler<UiEvent->Void>>;
 	/** Selector snapshots are immutable inside the resolver; hover commonly alternates between the same states. */
 	var firstTarget:Null<StyleTarget> = null;
 	var otherTargets:Null<Array<StyleTarget>> = null;
@@ -101,8 +102,8 @@ class Button implements View {
 		if (this.style.childGap == 0.0) this.style.childGap = 8.0;
 		this.classes = classes == null ? [] : classes.copy();
 		this.variant = variant == null ? ButtonVariant.Secondary : variant;
-		this.onClick = onClick;
-		this.onClickEvent = onClickEvent;
+		this.onClick = onClick == null ? null : new Handler(onClick);
+		this.onClickEvent = onClickEvent == null ? null : new Handler(onClickEvent);
 		this.enabled = enabled == null ? true : enabled;
 		this.selected = selected == true;
 		this.labelView = labelView;
@@ -135,8 +136,7 @@ class Button implements View {
 			other.leadingIcon) && leadingView == other.leadingView && trailingView == other.trailingView
 			&& haxeon.Equality.equals(trailingIcon,
 			other.trailingIcon) && iconSize == other.iconSize && Semantics.same(semanticDescription,
-			other.semanticDescription) && (onClick == null) == (other.onClick == null)
-			&& (onClickEvent == null) == (other.onClickEvent == null);
+			other.semanticDescription) && onClick == other.onClick && onClickEvent == other.onClickEvent;
 	}
 
 	public function body(context:BuildContext):ViewRoot return buildButton(context, context.rootId("button"));
