@@ -205,13 +205,14 @@ class CompilerServer {
 	 * its own transaction, before the next request is accepted.
 	 */
 	static function compileConnected(client:Null<Socket>, request:CompilerRequest, session:CompilerSession):Int {
-		var cancellation = new CancellationToken(), done = new Lock();
+		var cancellation = new CancellationToken();
 		var retyped = 0;
 		var failure:Null<haxe.Exception> = null;
 		// Stage every artifact so cancellation preserves the previous successful publication.
 		var staged:Dynamic = Reflect.copy(request);
 		var outputs:Array<{temporary:String, destination:String}> = [];
-		var stagingSuffix = ".request-" + Std.string(Std.random(0x3fffffff));
+		// Of one length whatever the number drawn, so the paths a build stages under allocate alike from one build to the next.
+		var stagingSuffix = ".request-" + StringTools.hex(Std.random(0x3fffffff), 8);
 		for (field in [
 			"output",
 			"apiJsonOutput",
@@ -262,8 +263,7 @@ class CompilerServer {
 				}
 			}
 		};
-		Thread.create(() -> {
-			runtime.ThreadName.setCurrent("haxeon.compile");
+		function run():Void {
 			var counting = AllocationCensus.begin();
 			function progress(message:String):Void {
 				cancellation.check();
@@ -284,26 +284,44 @@ class CompilerServer {
 				failure = error;
 			if (counting)
 				AllocationCensus.end();
-			done.release();
-		});
-		// A background compile has no requester to disconnect.
-		var disconnected = false, watched = client;
-		while (!done.wait(0.05)) {
-			if (!disconnected && watched != null)
-				try {
-					if (Socket.select([watched], [], [], 0).read.length > 0) {
-						// No further bytes are part of this protocol; readability means disconnect or invalid input.
-						try
-							watched.input.readByte()
-						catch (_:Dynamic) {}
-						disconnected = true;
-						cancellation.cancel();
-					}
-				} catch (_:Dynamic) {
-					disconnected = true;
-					cancellation.cancel();
-				}
 		}
+		// Everything this thread needs while the compile runs is made before it starts: an allocation here would take heap from
+		// among the compile's, at moments the clock picks, and two builds of the same sources would lay out their heap differently.
+		#if haxeon
+		var compile:Null<std.thread.Thread<Void>> = null;
+		function finished():Bool {
+			var running = compile;
+			return running == null || running.wait(REQUESTER_POLL_SECONDS);
+		}
+		try {
+			compile = std.thread.Thread.spawn("haxeon.compile", run);
+			watchRequester(client, finished, cancellation);
+		} catch (_:Dynamic)
+			cancellation.cancel();
+		// Joined, not only finished: the collection after the build must not scan the thread's stack, whose stale values it would
+		// keep alive, more or fewer as the thread happens to be further along leaving.
+		var started = compile;
+		if (started != null)
+			started.join();
+		#else
+		// A Lock's wait takes the release it sees, so whether it has is kept.
+		var done = new Lock(), ended = false;
+		function finished():Bool {
+			if (!ended)
+				ended = done.wait(REQUESTER_POLL_SECONDS);
+			return ended;
+		}
+		try {
+			Thread.create(() -> {
+				runtime.ThreadName.setCurrent("haxeon.compile");
+				run();
+				done.release();
+			});
+			watchRequester(client, finished, cancellation);
+		} catch (_:Dynamic)
+			cancellation.cancel();
+		while (!finished()) {}
+		#end
 		// A compile that finished committed its state, so its artifacts are published even when its requester left: the session's
 		// next build starts from them.
 		if (failure != null) {
@@ -376,6 +394,29 @@ class CompilerServer {
 	static function processId():Null<Int>
 		return null;
 	#end
+
+	/** How often the server looks at a compile's requester while the compile runs. */
+	static inline final REQUESTER_POLL_SECONDS = 0.05;
+
+	/**
+		Waits until `finished` (which waits up to REQUESTER_POLL_SECONDS) says the compile is done, watching `client` meanwhile:
+		a requester that closes the connection or sends anything, which the protocol never does, cancels it, and the wait goes on
+		until the compile stops. A background compile has no requester. On Haxeon it allocates nothing until then
+		(`Socket.readable`); it throws what polling the connection throws.
+	**/
+	static function watchRequester(client:Null<Socket>, finished:Void->Bool, cancellation:CancellationToken):Void {
+		var watched = client;
+		if (watched != null)
+			while (!finished())
+				if (#if haxeon watched.readable(0) #else Socket.select([watched], [], [], 0).read.length > 0 #end) {
+					cancellation.cancel();
+					try
+						watched.input.readByte()
+					catch (_:Dynamic) {}
+					break;
+				}
+		while (!finished()) {}
+	}
 
 	/** The longest the server waits after a compile's answer for its requester to close the connection. */
 	static inline final REQUESTER_CLOSE_SECONDS = 5.0;

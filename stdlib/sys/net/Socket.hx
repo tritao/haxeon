@@ -81,6 +81,9 @@ private class SocketOutput extends haxe.io.Output {
 class Socket {
 	#if !wasm
 	var handle:Null<SocketHandle> = null;
+
+	/** The socket's handle alone, which `readable` polls: made with the socket, so that polling allocates nothing. */
+	final polled:Array<Null<SocketHandle>> = [null];
 	#end
 
 	/**
@@ -208,6 +211,22 @@ class Socket {
 		#if !wasm
 		if (!NetNatives.setBlocking(live(), blocking))
 			throw "setBlocking() failure";
+		#end
+	}
+
+	/**
+	 * Waits up to `timeoutSeconds` (0: not at all) until the socket has something to read, data or its peer's close: whether it
+	 * has. Unlike `select` it allocates nothing, so a loop can poll a connection with it while other threads allocate. Not in
+	 * Haxe's API. Throws when it cannot wait.
+	 */
+	public function readable(timeoutSeconds:Float):Bool {
+		#if wasm
+		throw "Sockets are not available on Wasm";
+		#else
+		polled[0] = live();
+		if (!NetNatives.poll(polled, null, null, NetNatives.milliseconds(timeoutSeconds)))
+			throw "readable() failure";
+		return polled[0] != null;
 		#end
 	}
 

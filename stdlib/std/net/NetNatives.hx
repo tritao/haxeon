@@ -79,10 +79,13 @@ internal extern function setBlocking(socket:SocketHandle, blocking:Bool):Bool;
 @:hlNative("haxeon_runtime", "__net_set_no_delay")
 internal extern function setNoDelay(socket:SocketHandle, on:Bool):Bool;
 
-/** Keeps in each array the sockets that are ready, ready ones first and then a null; false when the wait failed. */
+/**
+ * Keeps in each array the sockets that are ready, ready ones first and then a null; false when the wait failed. A null list is
+ * not polled.
+ */
 @:hlNative("haxeon_runtime", "__net_poll")
-internal extern function poll(read:Array<Null<SocketHandle>>, write:Array<Null<SocketHandle>>,
-		others:Array<Null<SocketHandle>>, milliseconds:Int):Bool;
+internal extern function poll(read:Null<Array<Null<SocketHandle>>>, write:Null<Array<Null<SocketHandle>>>,
+		others:Null<Array<Null<SocketHandle>>>, milliseconds:Int):Bool;
 
 @:hlNative("haxeon_runtime", "__net_reverse")
 internal extern function reverse(address:Bytes):Null<String>;

@@ -191,10 +191,14 @@ that went up, with the move as its reason. A build's instructions and memory fol
 sees, so the guard writes the programs it measures and the trees they compile under `/tmp/haxeon-perf-guard/` and a digest of its
 output directory, whose path has the same length from every checkout; its logs stay in the output directory. The live part's
 trees are still in the output directory: compare it across checkouts with `HAXEON_SUITE_OUT` set to directories whose paths are
-as long as each other. One variation is left: a compile server's heap after the cold build has two states, about 30 MB of
-resident pages apart, decided by whether one of the cold build's collections lands just before or just after a phase drops a
-large structure, and timing alone can move it across. The no-op, whose allocations fill the gaps that heap leaves, costs about a
-percent more in the denser state; the edit-cost lines print the peak, which tells the two apart. Measure from a quiet Linux
+as long as each other. The same compiler on the same input allocates the same blocks, in the same order, from one run to the
+next: the server allocates nothing while a build runs, timings stay numbers until a report prints them, and the runtime's shared
+one-character strings live outside the heap. One variation is left: the collector scans thread stacks conservatively, and stale
+words there keep a few blocks more or fewer from run to run, which can move a later collection by a few allocations. A compile
+server's heap after the cold build has two states, about 30 MB of resident pages apart, decided by whether one of the cold build's
+collections lands just before or just after a phase drops a large structure, so that shift, or a change that moves allocations,
+can tip it. The no-op, whose allocations fill the gaps that heap leaves, costs about a percent more in the denser state; the
+edit-cost lines print the peak, which tells the two apart. Measure from a quiet Linux
 x86-64 machine, and commit the baseline with the change:
 
 ```sh

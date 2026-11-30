@@ -7,7 +7,7 @@ import std.thread.Semaphore.monotonicTime;
 
 /**
  * A thread running a function, started by `spawn` under a name that debuggers, crash dumps and profiler captures show
- * (say what it does, as `"exo.git.reader"`; Linux keeps the first 15 bytes). `join` waits for it to finish and answers
+ * (say what it does, as `"exo.git.reader"`; Linux keeps the first 15 bytes). `join` waits for it to end and answers
  * what the function returned. A function that throws is a bug: its thread ends with the exception printed, as any
  * uncaught exception is, and `join` throws it again.
  */
@@ -22,6 +22,8 @@ class Thread<T> {
 	var result:T;
 	var failed = false;
 	var failure:Dynamic = null;
+	/** Posted once the thread has left the runtime, after its function returned (nativeThreadSpawn). */
+	var exited:Null<hl.Abstract<"hl_semaphore">> = null;
 
 	function new(name:String, run:Void->T) {
 		this.name = name;
@@ -33,7 +35,7 @@ class Thread<T> {
 		if (name == null || name.length == 0 || run == null)
 			throw new Exception("std.thread.Thread.spawn takes a name and a function");
 		var thread = new Thread<T>(name, run);
-		nativeThreadCreate(thread.body);
+		thread.exited = nativeThreadSpawn(thread.body);
 		return thread;
 	}
 
@@ -41,18 +43,27 @@ class Thread<T> {
 	public static function nameCurrent(name:String):Void
 		nativeThreadName(name);
 
-	/** Waits until the thread finishes, and answers what its function returned; throws what it threw. */
+	/**
+	 * Waits until the thread has ended, and answers what its function returned; throws what it threw. An ended thread has also
+	 * left the runtime: no collection after `join` scans its stack, where its function left values a collection would keep.
+	 */
 	public function join():T {
 		finished.acquire();
 		defer finished.release();
 		while (!done)
 			finished.wait();
+		var leaving = exited;
+		if (leaving != null)
+			nativeAwaitExit(leaving);
 		if (failed)
 			throw failure;
 		return result;
 	}
 
-	/** Waits up to `timeoutSeconds` (negative: without limit) for the thread to finish: whether it has. */
+	/**
+	 * Waits up to `timeoutSeconds` (negative: without limit) for the thread's function to finish: whether it has. The thread may
+	 * still be leaving the runtime; `join` waits for that too.
+	 */
 	public function wait(timeoutSeconds:Float):Bool {
 		finished.acquire();
 		defer finished.release();
@@ -108,8 +119,11 @@ class Thread<T> {
 	}
 }
 
-@:hlNative("std", "thread_create")
-internal extern function nativeThreadCreate(run:Void->Void):hl.Abstract<"hl_thread">;
+@:hlNative("haxeon_runtime", "__sys_thread_spawn")
+internal extern function nativeThreadSpawn(run:Void->Void):hl.Abstract<"hl_semaphore">;
+
+@:hlNative("haxeon_runtime", "__sys_thread_await_exit")
+internal extern function nativeAwaitExit(exited:hl.Abstract<"hl_semaphore">):Void;
 
 @:hlNative("haxeon_runtime", "__sys_thread_set_name")
 internal extern function nativeThreadName(name:String):Void;
