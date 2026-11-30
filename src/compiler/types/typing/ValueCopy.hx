@@ -13,19 +13,24 @@ import compiler.types.TypedAst.ValueCopyLayout;
  * Scalar replacement and copy elision remove copies when the uses prove that sharing is safe.
  */
 class ValueCopy {
-	/** `value` as bound to a location of `type`: wrapped in a copy unless it is fresh. */
+	/**
+	 * `value` as bound to a location of `type`: wrapped in a copy unless it is fresh. A location of a value class, or of a
+	 * nullable one, holds its own copy; for a type parameter, or a nullable one, whether it does depends on what the parameter
+	 * stands for, so the binding is recorded and the elaboration pass makes it for each representation (`GenericElaboration`).
+	 */
 	public static function bind(session:TypingSession, value:TypedExpression, type:CompilerType):TypedExpression {
 		if (isFresh(value))
 			return value;
-		switch type {
-			case TNullable(element):
-				var nullableLayout = layoutOf(session, element, null);
-				if (nullableLayout != null)
-					return new TypedExpression(TCopy(value, nullableLayout), type, value.span);
-			default:
-		}
-		var layout = layoutOf(session, type, null);
-		return layout == null ? value : new TypedExpression(TCopy(value, layout), value.type, value.span);
+		var nullable = type.match(TNullable(_)),
+			stored = switch type {
+				case TNullable(element): element;
+				default: type;
+			};
+		if (stored.match(TTypeParameter(_, _)))
+			return new TypedExpression(TParameterConversion(value, Bind), type, value.span, value.stableFlowValue);
+		var layout = layoutOf(session, stored, null);
+		return layout == null ? value : new TypedExpression(TCopy(value, layout), nullable ? type : value.type,
+			value.span);
 	}
 
 	/** Results of these are new, unshared instances. */

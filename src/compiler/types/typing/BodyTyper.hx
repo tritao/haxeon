@@ -454,6 +454,10 @@ class BodyTyper implements BodyTyping {
 	public function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan):TypedExpression
 		return conversionResolver.adaptFunction(value, target, span);
 
+	/** `value` bound to a new location of `target`, a substituted type, as `ValueCopy.bind` makes it (`GenericElaboration`). */
+	public function elaborateBinding(value:TypedExpression, target:CompilerType):TypedExpression
+		return ValueCopy.bind(session, value, target);
+
 	public function stringifyMap(value:TypedExpression):Null<TypedExpression>
 		return callResolver.stringifyMap(value, value.span, new Scope());
 

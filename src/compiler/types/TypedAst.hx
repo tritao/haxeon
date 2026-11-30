@@ -84,6 +84,9 @@ enum ParameterConversionKind {
 
 	/** An unsafe `cast` of a value to a type (`ExpressionTyper.typeCast`). */
 	Cast;
+
+	/** A value bound to a new location, which a value class copies (`ValueCopy.bind`). */
+	Bind;
 }
 
 /** Type-checked expression operations consumed by IR generation. */
