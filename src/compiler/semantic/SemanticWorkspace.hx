@@ -36,7 +36,8 @@ class SemanticWorkspace {
 	final modules:Map<String, ModuleState>;
 	final symbolResolutionIndex:Map<String, Null<SemanticSymbolId>> = [];
 	final typeResolutionIndex:Map<String, Null<SemanticSymbolId>> = [];
-	final enumCaseResolutionCache:Map<String, Null<SemanticSymbolId>> = [];
+	/** By enum name, as written or qualified by its package, the symbols of each case by index: one when the case resolves. */
+	final enumCaseResolutionIndex:Map<String, Array<Array<SemanticSymbolId>>> = [];
 	var resolutionIndexesValid = false;
 
 	public function new(modules:Map<String, ModuleState>)
@@ -85,11 +86,14 @@ class SemanticWorkspace {
 			return;
 		symbolResolutionIndex.clear();
 		typeResolutionIndex.clear();
+		enumCaseResolutionIndex.clear();
 		for (state in orderedStates()) {
 			var model = effectiveModel(state);
 			if (model == null)
 				continue;
 			var packagePrefix = model.program.packageName == null ? "" : Std.string(model.program.packageName) + ".";
+			if (model.program.enums.length > 0)
+				addEnumCases(model, packagePrefix);
 			for (symbol in model.index.symbols) {
 				addResolutionCandidate(symbolResolutionIndex, symbol.name, symbol.id);
 				addResolutionCandidate(symbolResolutionIndex, state.name + "." + symbol.name, symbol.id);
@@ -122,34 +126,46 @@ class SemanticWorkspace {
 	public function resolveEnumCaseId(enumName:String, index:Int):Null<SemanticSymbolId> {
 		if (index < 0)
 			return null;
-		var cacheKey = enumName + ":" + index;
-		if (enumCaseResolutionCache.exists(cacheKey))
-			return enumCaseResolutionCache.get(cacheKey);
-		var matches:Array<SemanticSymbolId> = [];
-		for (state in orderedStates()) {
-			var model = effectiveModel(state);
-			if (model == null)
-				continue;
-			var packagePrefix = model.program.packageName == null ? "" : Std.string(model.program.packageName) + ".";
-			for (declaration in model.program.enums)
-				if ((declaration.name == enumName || packagePrefix + declaration.name == enumName)
-					&& index < declaration.cases.length) {
-					var symbolName = declaration.name + "." + declaration.cases[index].name;
-					for (symbol in model.index.symbols)
-						if (symbol.name == symbolName)
-							matches.push(symbol.id);
-				}
+		ensureResolutionIndexes();
+		var cases = enumCaseResolutionIndex.get(enumName),
+			matches = cases == null || index >= cases.length ? null : cases[index];
+		return matches != null && matches.length == 1 ? matches[0] : null;
+	}
+
+	function addEnumCases(model:SemanticModel, packagePrefix:String):Void {
+		var byName:Map<String, Array<SemanticSymbolId>> = [];
+		for (symbol in model.index.symbols) {
+			var named = byName.get(symbol.name);
+			if (named == null)
+				byName.set(symbol.name, [symbol.id]);
+			else
+				named.push(symbol.id);
 		}
-		var result = matches.length == 1 ? matches[0] : null;
-		enumCaseResolutionCache.set(cacheKey, result);
-		return result;
+		for (declaration in model.program.enums) {
+			var names = packagePrefix == "" ? [declaration.name] : [declaration.name, packagePrefix + declaration.name];
+			for (name in names) {
+				var cases = enumCaseResolutionIndex.get(name);
+				if (cases == null) {
+					cases = [];
+					enumCaseResolutionIndex.set(name, cases);
+				}
+				for (index in 0...declaration.cases.length) {
+					if (cases.length <= index)
+						cases.push([]);
+					var symbols = byName.get(declaration.name + "." + declaration.cases[index].name);
+					if (symbols != null)
+						for (id in symbols)
+							cases[index].push(id);
+				}
+			}
+		}
 	}
 
 	public function invalidateResolutionCache():Void {
 		resolutionIndexesValid = false;
 		symbolResolutionIndex.clear();
 		typeResolutionIndex.clear();
-		enumCaseResolutionCache.clear();
+		enumCaseResolutionIndex.clear();
 	}
 
 	public function indexedSymbol(id:SemanticSymbolId):Null<{state:ModuleState, symbol:IndexedSemanticSymbol}> {

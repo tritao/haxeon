@@ -790,13 +790,13 @@ class FrontendCompilation {
 			if (module != null && build.reindexedModules.exists(module))
 				recordInferredSignature(context, module, key, signature);
 		}
-		for (key => type in failure.inferredFieldTypes)
-			for (module in build.reindexedModules.keys()) {
-				var state = context.state.modules.get(module),
-					model = state == null ? null : state.semanticModel;
-				if (model != null && modelOwnsType(model.program, compiler.core.QualifiedName.parentOrEmpty(key)))
+		var models = modelsByClass(context, build.reindexedModules);
+		for (key => type in failure.inferredFieldTypes) {
+			var owning = models.get(compiler.core.QualifiedName.parentOrEmpty(key));
+			if (owning != null)
+				for (model in owning)
 					model.index.recordInferredField(key, type);
-			}
+		}
 	}
 
 	static function recordInferredSignature(context:CompilationContext, module:String, key:String,
@@ -3335,28 +3335,38 @@ class FrontendCompilation {
 
 	static function indexTypedInitializers(context:CompilationContext, typed:TypedProgram,
 			reindexedModules:Map<String, Bool>):Void {
-		for (classDecl in typed.classes)
-			for (module in reindexedModules.keys()) {
-				if (!context.state.modules.exists(module))
-					continue;
-				var state = context.state.modules.get(module),
-					model = state.semanticModel;
-				if (model == null || !modelOwnsType(model.program, classDecl.name))
-					continue;
-				for (field in classDecl.fields)
-					if (field.initializer != null)
-						model.index.indexTypedInitializer(classDecl.name + "." + field.name, field.type,
-							field.initializer,
-							context.state.semanticWorkspace.resolveSymbolId,
-							context.state.semanticWorkspace.resolveEnumCaseId);
-			}
+		var models = modelsByClass(context, reindexedModules);
+		for (classDecl in typed.classes) {
+			var owning = models.get(classDecl.name);
+			if (owning != null)
+				for (model in owning)
+					for (field in classDecl.fields)
+						if (field.initializer != null)
+							model.index.indexTypedInitializer(classDecl.name + "." + field.name, field.type,
+								field.initializer,
+								context.state.semanticWorkspace.resolveSymbolId,
+								context.state.semanticWorkspace.resolveEnumCaseId);
+		}
 	}
 
-	static function modelOwnsType(program:compiler.syntax.Ast.AstProgram, name:String):Bool {
-		var prefix = program.packageName == null || program.packageName.length == 0 ? "" : program.packageName + ".";
-		for (classDecl in program.classes)
-			if (prefix + classDecl.name == name)
-				return true;
-		return false;
+	/** The semantic models of `modules`, by the qualified name of each class they declare: looked up per class, not searched. */
+	static function modelsByClass(context:CompilationContext,
+			modules:Map<String, Bool>):Map<String, Array<compiler.semantic.SemanticModel>> {
+		var result:Map<String, Array<compiler.semantic.SemanticModel>> = [];
+		for (module in modules.keys()) {
+			var state = context.state.modules.get(module),
+				model = state == null ? null : state.semanticModel;
+			if (model == null)
+				continue;
+			for (classDecl in model.program.classes) {
+				var name = ModuleCanonicalizer.qualifiedTypeName(model.program.packageName, classDecl.name),
+					owning = result.get(name);
+				if (owning == null)
+					result.set(name, [model]);
+				else if (owning.indexOf(model) < 0)
+					owning.push(model);
+			}
+		}
+		return result;
 	}
 }
