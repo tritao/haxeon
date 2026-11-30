@@ -112,8 +112,10 @@ The decision, in two halves:
   nkgpu's backends, with the renderer's own verification (retained against full preparation) kept. (Landed. The
   offset is the vertex uniform's unused `value.zw`, so no uniform layout or binding changed. Only the whole-pixel
   part of a translation moves a kept mesh; the fraction stays in its preparation and key, so glyphs snap as they would
-  drawn directly and a whole-pixel scroll draws the same pixels. A mesh that drew nothing, as a label outside the
-  target, is kept too. Meshes prepared on a scroll frame fell from 28 of 89 to 4 on the small scene and from 1,269 of
+  drawn directly and a whole-pixel scroll draws the same pixels. A mesh that drew nothing is kept too. A prepared
+  glyph mesh is not culled against the target, since its draw, not its preparation, places it: culling it there
+  emptied the meshes of rows far down a scrolled list, which the render verification could not see, as retained
+  and full preparation culled alike; the web visual suite did. Meshes prepared on a scroll frame fell from 28 of 89 to 4 on the small scene and from 1,269 of
   1,390 to 4 on the large one.)
 
 Raster roots stay as they are: they already composite a cached subtree with a transform. Hit testing stays in Haxe,
@@ -152,6 +154,14 @@ visiting what did not change, in three parts:
   stable per run rather than allocated per frame. A frame recompiles the runs the changes touch and copies the rest as
   blocks; a run under a moved scroll container takes the container's new translation into its commands' transforms.
   Raster roots and clip runs are runs like any other.
+
+  Two of the per-frame costs this was to remove went another way first. 5a had skipped only the content hash of an
+  unchanged node; both text phases still checked every label's glyphs against its layout and the atlas, the
+  compiler's largest single cost in a profile, and now skip that for unchanged nodes too (checked under
+  verification). The frame's resource bindings were hash maps walked on every reset and filled with a hash insert
+  per binding; they are now rows by resource slot. With both, plan compilation on the large scene fell from about
+  2.9 to about 1.7 ms a frame, and what remains is the walk itself, spread thin. Keeping runs whole waits until that
+  walk is measured to matter beside execution, which on software GL is most of the frame.
 
 The compiler's verify mode (incremental against full, byte for byte) and the renderer's (retained against full
 preparation and encoding) cover all three; 5a also keeps a check, under verification, that every skipped primitive's
