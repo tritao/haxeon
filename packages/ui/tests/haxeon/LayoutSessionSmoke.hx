@@ -419,8 +419,10 @@ class LayoutSessionSmoke {
 		var duplicateRoot = LayoutNode.box(80);
 		var sharedChild = LayoutNode.box(81);
 		duplicateRoot.add(sharedChild);
-		duplicateRoot.add(sharedChild);
-		if (!rejectsTransaction(duplicateRoot)) return 47;
+		// A node has one place in the tree: adding it again is refused before any transaction sees it.
+		var secondPlaceRefused = false;
+		try duplicateRoot.add(sharedChild) catch (_:Dynamic) secondPlaceRefused = true;
+		if (!secondPlaceRefused) return 47;
 		var repeatedIdRoot = LayoutNode.box(82);
 		repeatedIdRoot.add(LayoutNode.box(83));
 		repeatedIdRoot.add(LayoutNode.box(83));

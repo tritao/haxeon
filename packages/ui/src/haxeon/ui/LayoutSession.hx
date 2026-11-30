@@ -123,8 +123,12 @@ class LayoutSession implements Disposable {
 		UiResult.check(NativeKitUI.nkui_layout_session_submit_slice(value, transactionBytes, 0,
 			transaction.byteLength(),
 			frame.nativeValue()), "layoutSession.submit");
-		if (verifyTransactions) verifyTree(root);
+		if (verifyTransactions) {
+			verifyTree(root);
+			if (!forceFull && changes != null) verifyMarks(changes);
+		}
 		transaction.commit();
+		root.clearMarks();
 		if (measureCost) {
 			Sys.stderr().writeString("layout-cost haxe nodes=" + resolved.length + " started=" + encodeStarted
 				+ " encode="
@@ -140,6 +144,15 @@ class LayoutSession implements Disposable {
 		var items = solve(root, frame);
 		publish(root, frame, changes, forceFull);
 		return items;
+	}
+
+	/** Checks that every node the frame found with changed children was marked so by its own child operations. */
+	function verifyMarks(changes:LayoutChanges):Void {
+		for (id in changes.childIds) {
+			var node = solver.laidOutNode(id);
+			if (node != null && node.children.length > 0 && node.marks & LayoutNode.ChildrenChanged == 0)
+				throw 'Layout node $id has changed children but no mark of it';
+		}
 	}
 
 	/** Compare a retained native tree against its complete Haxe input, without replacing the native tree. */

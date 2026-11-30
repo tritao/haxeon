@@ -54,8 +54,20 @@ class LayoutNode {
 	public var geometryRevision:Int;
 	/** Opacity/effects revision shared by native scene consumers. */
 	public var compositeRevision:Int;
-	/** Shared and empty until the first `add`, so leaves allocate no array; change it only through `add` and `remove`. */
+	/** Shared and empty until the first `add`, so leaves allocate no array; change it only through this node's methods. */
 	public var children(default, null):Array<LayoutNode>;
+	/** The node holding this one among its children, or null for a root or a detached node. */
+	public var parent(default, null):Null<LayoutNode> = null;
+	/**
+	 * What changed since the marks were last cleared (ADR 0011, section 6): `ChildrenChanged` when this node's children
+	 * were added, removed or replaced, and `ChangedBelow` on each ancestor of such a node, so a pass finds every change by
+	 * descending the marked subtrees. `removedChildren` holds the children taken out meanwhile, which may have moved.
+	 */
+	public var marks(default, null):Int = 0;
+	public var removedChildren(default, null):Null<Array<LayoutNode>> = null;
+
+	public static inline final ChildrenChanged:Int = 1;
+	public static inline final ChangedBelow:Int = 2;
 	static final NoChildren:Array<LayoutNode> = [];
 	/** Set by LayoutTransaction to the encode that last visited this node, so duplicates are found without a lookup table. */
 	@:allow(haxeon.ui.LayoutTransaction)
@@ -151,17 +163,75 @@ class LayoutNode {
 
 	/** Appends `child`, and returns it. */
 	public function add(child:LayoutNode):LayoutNode {
+		return insertChild(children.length, child);
+	}
+
+	/** Inserts `child` at `index` among the children, and returns it. Throws when it has a parent. */
+	public function insertChild(index:Int, child:LayoutNode):LayoutNode {
 		if (child == null || child == this)
 			throw "A layout node cannot contain itself";
+		var current = child.parent;
+		if (current != null) throw 'Layout node ${child.id} must have one parent: it is a child of ${current.id}';
+		if (index < 0 || index > children.length) throw "A child insertion requires a valid slot";
 		if (children == NoChildren)
 			children = [];
-		children.push(child);
+		children.insert(index, child);
+		child.parent = this;
+		markChildren();
 		return child;
+	}
+
+	/** Puts `next`, which has no parent, where `previous` is among the children, and returns it. */
+	public function replaceChild(previous:LayoutNode, next:LayoutNode):LayoutNode {
+		var index = previous == null ? -1 : children.indexOf(previous);
+		if (index < 0) throw "A replaced layout child must belong to this node";
+		if (next == null || next == this || next.parent != null) throw "A replacement layout node must have no parent";
+		children[index] = next;
+		next.parent = this;
+		detached(previous);
+		markChildren();
+		return next;
 	}
 
 	/** Removes `child`. Returns whether it was a child. */
 	public function remove(child:LayoutNode):Bool {
-		return child != null && children.remove(child);
+		if (child == null || !children.remove(child)) return false;
+		detached(child);
+		markChildren();
+		return true;
+	}
+
+	function detached(child:LayoutNode):Void {
+		child.parent = null;
+		var removed = removedChildren;
+		if (removed == null) {
+			removed = [];
+			removedChildren = removed;
+		}
+		removed.push(child);
+	}
+
+	function markChildren():Void {
+		marks |= ChildrenChanged;
+		var at = parent;
+		while (at != null && at.marks & ChangedBelow == 0) {
+			at.marks |= ChangedBelow;
+			at = at.parent;
+		}
+	}
+
+	/** Clears the marks of this node and of the marked subtrees below it, once every pass has read them. */
+	public function clearMarks():Void {
+		if (marks == 0 && removedChildren == null) return;
+		var below = marks & ChangedBelow != 0;
+		marks = 0;
+		var removed = removedChildren;
+		if (removed != null) {
+			removedChildren = null;
+			// A node taken out and not put back keeps the marks it had, so a later return still finds them clear.
+			for (child in removed) if (child.parent == null) child.clearMarks();
+		}
+		if (below) for (child in children) child.clearMarks();
 	}
 
 	/** A box node. */

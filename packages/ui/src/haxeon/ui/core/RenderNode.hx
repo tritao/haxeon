@@ -258,7 +258,7 @@ class RenderNode {
 		}
 		if (children == NoChildren) children = [];
 		children.insert(index, child);
-		layout.children.insert(index, child.layout);
+		layout.insertChild(index, child.layout);
 		child.parent = this;
 		childrenChanged();
 		return child;
@@ -311,7 +311,7 @@ class RenderNode {
 		var index = children.indexOf(previous);
 		if (index < 0) throw "Render tree is inconsistent: node is missing from its parent";
 		children[index] = next;
-		layout.children[index] = next.layout;
+		layout.replaceChild(previous.layout, next.layout);
 		next.parent = this;
 		childrenChanged();
 		previous.parent = null;
