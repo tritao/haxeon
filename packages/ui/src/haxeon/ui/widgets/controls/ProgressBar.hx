@@ -43,8 +43,8 @@ class ProgressBar implements View implements Observable {
 	/** The value of complete progress: greater than `minimum`. */
 	public final maximum:Float;
 
-	/** The bar's box. */
-	public final style:LayoutStyle;
+	/** The caller's style: the fields it assigns, over the theme's bar (`ThemeTokens.progressWidth`, `progressThickness`). */
+	public final style:Null<LayoutStyle>;
 
 	/** Whether the bar shows how far the work has got, or only that it is under way; `Determinate` by default. */
 	public final mode:ProgressMode;
@@ -71,7 +71,7 @@ class ProgressBar implements View implements Observable {
 		this.value = clamp(value, minimum, maximum);
 		this.minimum = minimum;
 		this.maximum = maximum;
-		this.style = defaultStyle().overriddenBy(style);
+		this.style = style;
 		this.mode = mode;
 		this.animationDuration = animationDuration;
 	}
@@ -83,13 +83,14 @@ class ProgressBar implements View implements Observable {
 		var other:ProgressBar = cast previous;
 		return key == other.key && label == other.label && value == other.value && minimum == other.minimum
 			&& maximum == other.maximum && mode == other.mode && animationDuration == other.animationDuration
-			&& haxeon.Diff.mask(style, other.style) == 0;
+			&& style == other.style;
 	}
 
 	public function body(context:BuildContext):ViewRoot return buildControl(context, context.rootId("progress"));
 
 
 	function buildControl(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
+		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		var identity = new StyleIdentity("progress-bar", key, key, null, ["progress-bar"]);
 		var computed = context.resolveStyled(nodeId, identity, style);
 		var node = context.createNode(nodeId, LayoutVisualKind.Custom, computed.toLayoutStyle());
@@ -121,12 +122,12 @@ class ProgressBar implements View implements Observable {
 		return node;
 	}
 
-	static function defaultStyle():LayoutStyle {
+	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
 		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(200.0);
-		result.height = LayoutAxis.fixed(8.0);
-		result.radiusTopLeft = result.radiusTopRight = 4.0;
-		result.radiusBottomLeft = result.radiusBottomRight = 4.0;
+		result.width = LayoutAxis.fixed(tokens.progressWidth);
+		result.height = LayoutAxis.fixed(tokens.progressThickness);
+		result.radiusTopLeft = result.radiusTopRight = tokens.progressThickness / 2;
+		result.radiusBottomLeft = result.radiusBottomRight = tokens.progressThickness / 2;
 		return result;
 	}
 

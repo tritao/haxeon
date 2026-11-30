@@ -50,8 +50,8 @@ class Slider implements View implements Observable {
 	/** Called with each new value as the user moves the thumb. */
 	public final onChange:Null<Float->Void>;
 
-	/** The slider's box. */
-	public final style:LayoutStyle;
+	/** The caller's style: the fields it assigns, over the theme's slider size (`ThemeTokens.sliderWidth`, `choiceHeight`). */
+	public final style:Null<LayoutStyle>;
 
 	/**
 	 * A slider from `minimum` to `maximum` showing `value`, clamped into that range. Throws when a number is not finite,
@@ -77,7 +77,7 @@ class Slider implements View implements Observable {
 		this.step = step;
 		this.value = clamp(value, minimum, maximum);
 		this.onChange = onChange;
-		this.style = defaultStyle().overriddenBy(style);
+		this.style = style;
 		this.enabled = enabled;
 	}
 
@@ -88,13 +88,14 @@ class Slider implements View implements Observable {
 		var other:Slider = cast previous;
 		return key == other.key && accessibleName == other.accessibleName && value == other.value
 			&& minimum == other.minimum && maximum == other.maximum && step == other.step && enabled == other.enabled
-			&& (onChange == null) == (other.onChange == null) && haxeon.Diff.mask(style, other.style) == 0;
+			&& (onChange == null) == (other.onChange == null) && style == other.style;
 	}
 
 
 	public function body(context:BuildContext):ViewRoot return buildControl(context, context.rootId("slider"));
 
 	function buildControl(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
+		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		// The user's last setting, until the caller gives a different value; the handlers below change it between builds.
 		var chosen = context.adopted("value", this.value);
 		var value = chosen.value;
@@ -196,10 +197,10 @@ class Slider implements View implements Observable {
 		return node;
 	}
 
-	static function defaultStyle():LayoutStyle {
+	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
 		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(220.0);
-		result.height = LayoutAxis.fixed(32.0);
+		result.width = LayoutAxis.fixed(tokens.sliderWidth);
+		result.height = LayoutAxis.fixed(tokens.choiceHeight);
 		return result;
 	}
 

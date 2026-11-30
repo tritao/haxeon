@@ -1,6 +1,7 @@
 package haxeon.ui.theme;
 
 import haxeon.ui.Color;
+import haxeon.ui.Insets;
 
 /**
  * The colors and metrics a theme is built from. Each color says what it means (`accent`, `textPrimary`, `surface`,
@@ -100,6 +101,38 @@ class ThemeTokens {
 
 	/** The large gap. */
 	public var spacingLarge:Float = 12.0;
+
+	/** The height of a dropdown control: a select or a combo box. */
+	public var controlHeight:Float = 40.0;
+
+	/** The width a dropdown control takes when its caller sets none. */
+	public var controlWidth:Float = 240.0;
+
+	/** The height of a choice row: a checkbox, a toggle or a radio button with its label; and of a slider. */
+	public var choiceHeight:Float = 32.0;
+
+	/** The space around a choice row's indicator and label. */
+	public var choicePadding:Insets = new Insets(4.0, 5.0, 4.0, 5.0);
+
+	/** The gap between a choice's indicator and its label. */
+	public var choiceLabelGap:Float = 9.0;
+
+	/** The height of a text field with its icons: a search field. */
+	public var fieldHeight:Float = 38.0;
+
+	/** The space inside a text field, around its text and icons. */
+	public var fieldPadding:Insets = new Insets(10.0, 7.0, 10.0, 7.0);
+
+	/** The width a slider takes when its caller sets none. */
+	public var sliderWidth:Float = 220.0;
+
+	/** The width and thickness of a progress bar when its caller sets none; its ends are rounded by half the thickness. */
+	public var progressWidth:Float = 200.0;
+
+	public var progressThickness:Float = 8.0;
+
+	/** The size of a spinner. */
+	public var spinnerSize:Float = 24.0;
 
 	/** The default dark palette. */
 	public function new() {

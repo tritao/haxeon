@@ -29,8 +29,8 @@ class Select<T> implements View {
 	/** Whether the control reacts to input. */
 	public final enabled:Bool;
 
-	/** The control's box; 36 pixels high unless it sets a height. */
-	public final style:LayoutStyle;
+	/** The caller's style: the fields it assigns, over the theme's control size (`ThemeTokens.controlWidth`, `controlHeight`). */
+	public final style:Null<LayoutStyle>;
 
 	/** Called with the value of the option the user picks. */
 	public final onChange:T->Void;
@@ -52,7 +52,7 @@ class Select<T> implements View {
 		hasChangeHandler = onChange != null;
 		this.onChange = onChange == null ? (_:T) -> {}
 			: onChange;
-		this.style = defaultStyle().overriddenBy(style);
+		this.style = style;
 
 		var keys:Map<String, Bool> = new Map();
 		for (option in this.options) {
@@ -64,6 +64,7 @@ class Select<T> implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
+		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		// What the user picks while this build is shown; the field stays the caller's input.
 		var value = this.value;
 		return context.withScope(key, () -> {
@@ -266,10 +267,10 @@ class Select<T> implements View {
 
 	function isEnabledIndex(index:Int):Bool return index >= 0 && index < options.length && options[index].enabled;
 
-	static function defaultStyle():LayoutStyle {
+	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
 		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(240.0);
-		result.height = LayoutAxis.fixed(40.0);
+		result.width = LayoutAxis.fixed(tokens.controlWidth);
+		result.height = LayoutAxis.fixed(tokens.controlHeight);
 		return result;
 	}
 

@@ -34,8 +34,8 @@ class SearchField implements View {
 	/** Whether the field accepts input. */
 	public final enabled:Bool;
 
-	/** The field's box, with the search icon before the text. */
-	public final style:LayoutStyle;
+	/** The caller's style: the fields it assigns, over the theme's field (`ThemeTokens.fieldHeight`, `fieldPadding`). */
+	public final style:Null<LayoutStyle>;
 
 	/** Called with the query after each edit. */
 	public final onChange:Null<String->Void>;
@@ -57,14 +57,16 @@ class SearchField implements View {
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;
 		this.placeholder = placeholder == null || placeholder.length == 0 ? "Search" : placeholder;
-		this.style = defaultStyle().overriddenBy(style);
-		this.style.childAlignY = LayoutAlignmentY.Center;
+		this.style = style;
 		this.label = label == null ? this.placeholder : label;
 		this.enabled = enabled;
 		this.onSubmit = onSubmit;
 	}
 
 	public function body(context:BuildContext):ViewRoot {
+		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
+		// The icon and the text centred in the row, whatever the caller's style says.
+		style.childAlignY = LayoutAlignmentY.Center;
 		var value = this.value;
 		return context.withScope(new Key(key), () -> {
 			// What the user typed last, until the caller gives a different query.
@@ -108,12 +110,12 @@ class SearchField implements View {
 		});
 	}
 
-	static function defaultStyle():LayoutStyle {
+	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
 		var result = new LayoutStyle();
 		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fixed(38.0);
-		result.padding = new Insets(10.0, 7.0, 10.0, 7.0);
-		result.childGap = 8.0;
+		result.height = LayoutAxis.fixed(tokens.fieldHeight);
+		result.padding = tokens.fieldPadding;
+		result.childGap = tokens.spacingMedium;
 		result.childAlignY = LayoutAlignmentY.Center;
 		return result;
 	}

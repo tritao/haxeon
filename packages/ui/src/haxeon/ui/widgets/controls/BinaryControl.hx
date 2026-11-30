@@ -49,11 +49,13 @@ class BinaryControl implements View implements Observable {
 	/** Called with the new value after the user turns the control on or off. */
 	public final onChange:Null<Bool->Void>;
 	final toggle:Bool;
-	final style:LayoutStyle;
+
+	/** The caller's style: the fields it assigns, over the theme's choice row (`ThemeTokens.choiceHeight`, `choicePadding`). */
+	final style:Null<LayoutStyle>;
 
 	/**
 	 * A control labelled `label`, shown as a switch when `toggle` and as a checkbox otherwise; `Checkbox` and `Toggle` pick
-	 * one. Its row is 32 pixels high unless `style` sets a height. Throws when `key` is empty.
+	 * one. Its row is the theme's choice height unless `style` sets a height. Throws when `key` is empty.
 	 */
 	public function new(key:String, label:String, checked:Bool, toggle:Bool, ?onChange:Bool->Void, ?style:LayoutStyle,
 			?accessibilityLabel:String, indeterminate:Bool = false, enabled:Bool = true) {
@@ -63,11 +65,7 @@ class BinaryControl implements View implements Observable {
 		this.checked = checked;
 		this.toggle = toggle;
 		this.onChange = onChange;
-		var own = defaultStyle().overriddenBy(style);
-		own.direction = LayoutDirection.LeftToRight;
-		own.childAlignY = LayoutAlignmentY.Center;
-		own.childGap = 9.0;
-		this.style = own;
+		this.style = style;
 		this.accessibilityLabel = accessibilityLabel;
 		this.indeterminate = indeterminate;
 		this.enabled = enabled;
@@ -81,7 +79,7 @@ class BinaryControl implements View implements Observable {
 		return key == other.key && label == other.label && accessibilityLabel == other.accessibilityLabel
 			&& checked == other.checked && indeterminate == other.indeterminate && enabled == other.enabled
 			&& (onChange == null) == (other.onChange == null) && toggle == other.toggle
-			&& haxeon.Diff.mask(style, other.style) == 0;
+			&& style == other.style;
 	}
 
 	/** Mounts the control as `View.build` does, then reads the live control's `checked` in the enclosing scope. */
@@ -104,6 +102,11 @@ class BinaryControl implements View implements Observable {
 
 	function buildControl(context:BuildContext,
 			nodeId:haxeon.ui.core.WidgetId):RenderNode {
+		var tokens = context.theme.tokens, style = defaultStyle(tokens).overriddenBy(this.style);
+		// The indicator before its label, whatever the caller's style says.
+		style.direction = LayoutDirection.LeftToRight;
+		style.childAlignY = LayoutAlignmentY.Center;
+		style.childGap = tokens.choiceLabelGap;
 		// The indicator and its thumb take the control's states.
 		var authored = StyleState.empty();
 		if (checked) authored |= StyleState.Checked;
@@ -205,10 +208,10 @@ class BinaryControl implements View implements Observable {
 		return node;
 	}
 
-	static function defaultStyle():LayoutStyle {
+	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
 		var result = new LayoutStyle();
-		result.padding = new Insets(4.0, 5.0, 4.0, 5.0);
-		result.height = LayoutAxis.fixed(32.0);
+		result.padding = tokens.choicePadding;
+		result.height = LayoutAxis.fixed(tokens.choiceHeight);
 		return result;
 	}
 }

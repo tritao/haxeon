@@ -35,8 +35,8 @@ class Spinner implements View {
 	/** How fast the animation runs, relative to its normal pace: finite and positive. */
 	public final speed:Float;
 
-	/** The spinner's box. */
-	public final style:LayoutStyle;
+	/** The caller's style: the fields it assigns, over the theme's spinner size (`ThemeTokens.spinnerSize`). */
+	public final style:Null<LayoutStyle>;
 	/** When false, the spinner holds its current frame and is not scheduled. */
 	public final running:Bool;
 
@@ -55,11 +55,12 @@ class Spinner implements View {
 		this.kind = kind;
 		this.color = color;
 		this.speed = speed;
-		this.style = defaultStyle().overriddenBy(style);
+		this.style = style;
 		this.running = running;
 	}
 
 	public function body(context:BuildContext):ViewRoot {
+		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		return context.withScope(new Key(key), () -> {
 			var node = context.createNode(context.rootId("spinner"), LayoutVisualKind.Custom, style);
 			var semantics = new Semantics(AccessibilityRole.ProgressBar, label, running ? "Indeterminate" : "Paused");
@@ -82,10 +83,10 @@ class Spinner implements View {
 		});
 	}
 
-	static function defaultStyle():LayoutStyle {
+	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
 		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(24.0);
-		result.height = LayoutAxis.fixed(24.0);
+		result.width = LayoutAxis.fixed(tokens.spinnerSize);
+		result.height = LayoutAxis.fixed(tokens.spinnerSize);
 		return result;
 	}
 

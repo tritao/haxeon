@@ -31,8 +31,8 @@ class ComboBox<T> implements View {
 	/** Whether the field reacts to input; true unless set otherwise. */
 	public final enabled:Bool;
 
-	/** The field's box; 40 pixels high unless it sets a height. */
-	public final style:LayoutStyle;
+	/** The caller's style: the fields it assigns, over the theme's control size (`ThemeTokens.controlWidth`, `controlHeight`). */
+	public final style:Null<LayoutStyle>;
 
 	/** The hint shown while the query is empty; "Search" by default. */
 	public final placeholder:String;
@@ -48,7 +48,6 @@ class ComboBox<T> implements View {
 
 	/** Whether the caller passed `onQueryChange`, which otherwise does nothing. */
 	var hasQueryChangeHandler:Bool;
-	final usesDefaultStyle:Bool;
 
 	/**
 	 * A field that filters `options` by what the user types and selects one, showing `value` to start with. Throws when
@@ -74,8 +73,7 @@ class ComboBox<T> implements View {
 		hasChangeHandler = onChange != null;
 		this.onChange = onChange == null ? (_:T) -> {}
 			: onChange;
-		usesDefaultStyle = style == null;
-		this.style = defaultStyle().overriddenBy(style);
+		this.style = style;
 		this.placeholder = placeholder == null || placeholder.length == 0 ? "Search" : placeholder;
 		this.onQueryChange = onQueryChange == null ? (_:String) -> {}
 			: onQueryChange;
@@ -84,6 +82,7 @@ class ComboBox<T> implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
+		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		// What the user picks while this build is shown; the field stays the caller's input.
 		var value = this.value;
 		return context.withScope(key, () -> {
@@ -186,7 +185,7 @@ class ComboBox<T> implements View {
 			};
 
 			var inputStyle = style;
-			if (usesDefaultStyle) inputStyle.background = context.theme.tokens.surface;
+			if (this.style == null) inputStyle.background = context.theme.tokens.surface;
 			inputStyle.width = LayoutAxis.grow();
 			var input = new TextField("input", query, next -> {
 				query = next == null ? "" : next;
@@ -376,10 +375,10 @@ class ComboBox<T> implements View {
 	}
 
 
-	static function defaultStyle():LayoutStyle {
+	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
 		var result = new LayoutStyle();
-		result.width = LayoutAxis.fixed(240.0);
-		result.height = LayoutAxis.fixed(40.0);
+		result.width = LayoutAxis.fixed(tokens.controlWidth);
+		result.height = LayoutAxis.fixed(tokens.controlHeight);
 		result.clipHorizontal = true;
 		return result;
 	}

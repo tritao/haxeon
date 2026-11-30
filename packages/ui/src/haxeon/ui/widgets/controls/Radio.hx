@@ -3,7 +3,6 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
-import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
@@ -31,8 +30,8 @@ class Radio implements View {
 	/** Whether the button reacts to input. */
 	public final enabled:Bool;
 
-	/** The button's row. */
-	public final style:LayoutStyle;
+	/** The caller's style: the fields it assigns, over the theme's choice row (`ThemeTokens.choiceHeight`, `choicePadding`). */
+	public final style:Null<LayoutStyle>;
 
 	/** Called with `value` when the user chooses this button. */
 	public final onSelect:String->Void;
@@ -54,7 +53,7 @@ class Radio implements View {
 		this.value = value;
 		this.selected = selected;
 		this.enabled = enabled;
-		this.style = defaultStyle().overriddenBy(style);
+		this.style = style;
 		hasSelectHandler = onSelect != null;
 		this.onSelect = onSelect == null ? _ -> {}
 			: onSelect;
@@ -67,7 +66,7 @@ class Radio implements View {
 		var other:Radio = cast previous;
 		return key == other.key && label == other.label && value == other.value && selected == other.selected
 			&& enabled == other.enabled && hasSelectHandler == other.hasSelectHandler
-			&& haxeon.Diff.mask(style, other.style) == 0;
+			&& style == other.style;
 	}
 
 	public function body(context:BuildContext):ViewRoot return buildRadio(context, context.rootId("radio"));
@@ -75,6 +74,7 @@ class Radio implements View {
 	// Hover and press change only how the option looks: they rerun this scope, and the panel around it stays cached.
 
 	function buildRadio(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
+		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		// The indicator, its dot and its mark take the row's states.
 		var authored = StyleState.empty();
 		if (selected) authored |= StyleState.Selected;
@@ -152,13 +152,13 @@ class Radio implements View {
 		return node;
 	}
 
-	static function defaultStyle():LayoutStyle {
+	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
 		var result = new LayoutStyle();
 		result.direction = LayoutDirection.LeftToRight;
 		result.width = LayoutAxis.grow();
-		result.height = LayoutAxis.fixed(32.0);
-		result.padding = new Insets(4.0, 5.0, 4.0, 5.0);
-		result.childGap = 9.0;
+		result.height = LayoutAxis.fixed(tokens.choiceHeight);
+		result.padding = tokens.choicePadding;
+		result.childGap = tokens.choiceLabelGap;
 		result.childAlignY = LayoutAlignmentY.Center;
 		return result;
 	}
