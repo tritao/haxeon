@@ -1,5 +1,4 @@
 package haxeon.ui.widgets.scroll;
-import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
@@ -11,11 +10,14 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.ValueView;
 import haxeon.ui.core.View;
 import haxeon.ui.gestures.GestureRecognizer;
 import haxeon.ui.semantics.Semantics;
@@ -305,36 +307,20 @@ class ScrollView implements View {
 			viewport.on(UiEventKind.KeyDown, handleKey);
 			viewport.on(UiEventKind.KeyRepeat, handleKey);
 			// A scrollbar hosted outside the viewport forwards its keys and wheel to the scroll view.
-			function forwardTo(track:RenderNode):Void {
-				track.on(UiEventKind.KeyDown, handleKey);
-				track.on(UiEventKind.KeyRepeat, handleKey);
-				track.on(UiEventKind.Scroll, event -> {
-					visibility.value.reveal();
-					if (controller.scrollBy(0, event.deltaY)) event.stopPropagation();
-				});
-			}
-			var forward = overlayHost == viewport ? null : forwardTo;
-			if (scrollbar) addScrollbar(context, overlayHost, visibility.value, true, forward);
-			if (horizontal) addScrollbar(context, overlayHost, horizontalVisibility.value, false);
+			if (scrollbar)
+				overlayHost.add(context.build(new Scrollbar(key.rawValue, controller, visibility.value, true,
+					overlayHost == viewport ? null : new Handler(handleKey))));
+			if (horizontal)
+				overlayHost.add(context.build(new Scrollbar(key.rawValue, controller, horizontalVisibility.value, false,
+					null)));
 			return viewport;
 		});
 	}
 
-	/**
-	 * Adds a scrollbar to `host`, in a scope of its own that reads the visibility's changes: a fade or hover runs it
-	 * again alone, without rebuilding the scroll view. `forward` adds handlers to its track. One implementation
-	 * shares painting, capture and accessibility for both axes.
-	 */
-	function addScrollbar(context:BuildContext, host:RenderNode, visibility:ScrollbarVisibilityController,
-			vertical:Bool, ?forward:RenderNode->Void):Void {
-		var name = vertical ? "vertical" : "horizontal";
-		host.add(context.build(new TrackedScope(name + "-scrollbar",
-			() -> new ScrollbarBody(c -> buildScrollbar(c, visibility, vertical, forward)))));
-	}
-
-	function buildScrollbar(context:BuildContext, visibility:ScrollbarVisibilityController, vertical:Bool,
-			forward:Null<RenderNode->Void>):RenderNode {
-		visibility.changes.value;
+	/** The track and thumb of a scrollbar of the scroll view keyed `owner`; one implementation for both axes. */
+	@:allow(haxeon.ui.widgets.scroll.Scrollbar)
+	static function buildScrollbar(context:BuildContext, owner:String, controller:ScrollController,
+			visibility:ScrollbarVisibilityController, vertical:Bool):RenderNode {
 		var name = vertical ? "vertical" : "horizontal";
 		var trackStyle = new LayoutStyle();
 		trackStyle.positioning = LayoutPositioning.Absolute;
@@ -345,7 +331,7 @@ class ScrollView implements View {
 		var track = context.createNode(context.rootId(name + "-scrollbar-track"), LayoutVisualKind.Box, trackStyle);
 		// Layout places the track and the thumb from the controller, once the viewport and its content are laid out.
 		track.layout.placer = new ScrollbarPlacer(controller, vertical, false, ScrollbarHitWidth, ScrollbarInset);
-		track.setStyleIdentity(new StyleIdentity("scrollbar-track", key.rawValue, key.rawValue, null, [
+		track.setStyleIdentity(new StyleIdentity("scrollbar-track", owner, owner, null, [
 			"scrollbar",
 			name
 		]));
@@ -357,7 +343,7 @@ class ScrollView implements View {
 		thumb.layout.placer = new ScrollbarPlacer(controller, vertical, true, ScrollbarHitWidth, ScrollbarInset);
 		// Focus skips it while its placer hides it, when there is nothing to scroll.
 		thumb.focusable = true;
-		thumb.setStyleIdentity(new StyleIdentity("scrollbar-thumb", key.rawValue, key.rawValue, null, [
+		thumb.setStyleIdentity(new StyleIdentity("scrollbar-thumb", owner, owner, null, [
 			"scrollbar",
 			name
 		]));
@@ -487,10 +473,55 @@ class ScrollView implements View {
 				Math.min(travel(), pointer - thumbExtent * 0.5)) / travel() * maximum());
 			event.preventDefault();
 		});
-		if (forward != null) forward(track);
 		return track;
 	}
 
+}
+
+/**
+ * A scroll view's scrollbar, a value component in a scope of its own that reads the visibility's changes: a fade or hover
+ * runs it again alone, and a scroll view built again with the same controller, visibility and axis keeps it. Hosted outside
+ * the viewport, it forwards its keys (through the newest description's handler) and its wheel to the scroll view.
+ */
+internal struct Scrollbar implements ValueView {
+	final owner:String;
+	final controller:Shared<ScrollController>;
+	final visibility:Shared<ScrollbarVisibilityController>;
+	final vertical:Bool;
+	final forwardKey:Null<Handler<UiEvent->Void>>;
+
+	public function new(owner:String, controller:ScrollController, visibility:ScrollbarVisibilityController,
+			vertical:Bool, forwardKey:Null<Handler<UiEvent->Void>>) {
+		this.owner = owner;
+		this.controller = new Shared(controller);
+		this.visibility = new Shared(visibility);
+		this.vertical = vertical;
+		this.forwardKey = forwardKey;
+	}
+
+	public function scopeKey():Null<String>
+		return vertical ? "vertical-scrollbar" : "horizontal-scrollbar";
+
+	public function body(context:BuildContext):ViewRoot {
+		var controller = this.controller.value, visibility = this.visibility.value;
+		visibility.changes.value;
+		var track = ScrollView.buildScrollbar(context, owner, controller, visibility, vertical);
+		if (forwardKey != null) {
+			var latest:Void->Scrollbar = context.latestDescription();
+			function key(event:UiEvent):Void {
+				var handler = latest().forwardKey;
+				if (handler != null)
+					handler.call(event);
+			}
+			track.on(UiEventKind.KeyDown, key);
+			track.on(UiEventKind.KeyRepeat, key);
+			track.on(UiEventKind.Scroll, event -> {
+				visibility.reveal();
+				if (controller.scrollBy(0, event.deltaY)) event.stopPropagation();
+			});
+		}
+		return track;
+	}
 }
 
 private class ScrollbarDragState {
@@ -656,10 +687,3 @@ private class ScrollbarRange implements haxeon.ui.semantics.Semantics.SemanticsR
 }
 
 /** The scrollbar's nodes, built by the scroll view inside the scrollbar's own scope. */
-private class ScrollbarBody implements View {
-	final make:BuildContext->RenderNode;
-
-	public function new(make:BuildContext->RenderNode) this.make = make;
-
-	public function body(context:BuildContext):ViewRoot return make(context);
-}

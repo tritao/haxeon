@@ -944,6 +944,18 @@ class BuildContext implements Disposable {
 	}
 
 	/**
+	 * For a value component's body (`ValueView`): the newest description of the component whose body is running, as handlers
+	 * that outlive this run must read callbacks. A struct description is a new box each time it is a `View`, so it is found by
+	 * the running scope, not by identity as `latestOf` finds a class instance.
+	 */
+	public function latestDescription<T:View>():Void->T {
+		var owner = activeRenderScope;
+		if (owner == null)
+			throw "latestDescription is for a component's body";
+		return () -> cast owner.latest;
+	}
+
+	/**
 	 * For a component's body: the newest description of `component`, as handlers that outlive this run must read callbacks.
 	 * A parent run with equal inputs keeps the body and only records its new description.
 	 */
