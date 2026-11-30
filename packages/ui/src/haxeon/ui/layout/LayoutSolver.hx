@@ -74,7 +74,7 @@ class LayoutSolver {
 				y += boxes[at].relY;
 				at = boxes[at].parent;
 			}
-			out.set(x, y, box.width, box.height);
+			out.set(x, y, box.outWidth, box.outHeight);
 			return true;
 		});
 	}
@@ -223,25 +223,25 @@ class LayoutSolver {
 				if (!any) {
 					left = childLeft;
 					top = childTop;
-					right = childLeft + childBox.width;
-					bottom = childTop + childBox.height;
+					right = childLeft + childBox.outWidth;
+					bottom = childTop + childBox.outHeight;
 					any = true;
 				} else {
 					left = Math.min(left, childLeft);
 					top = Math.min(top, childTop);
-					right = Math.max(right, childLeft + childBox.width);
-					bottom = Math.max(bottom, childTop + childBox.height);
+					right = Math.max(right, childLeft + childBox.outWidth);
+					bottom = Math.max(bottom, childTop + childBox.outHeight);
 				}
 				child += childBox.size;
 			}
 			var flags = (box.visible ? 1 : 0) | (box.ownBaseline ? 2 : 0);
-			var baseline = box.ownBaseline ? single(box.y + box.baseline) : 0.0;
+			var baseline = box.ownBaseline ? single(box.y + box.outBaseline) : 0.0;
 			var text = box.text;
 			var shown = text == null ? null : text.shown;
 			var previous = previousItems.get(box.node.id);
 			var item = previous != null && previous.shownText == shown && previous.flags == flags && previous.x == box.x
 				&& previous.y == box.y
-				&& previous.width == box.width && previous.height == box.height && previous.baseline == baseline
+				&& previous.width == box.outWidth && previous.height == box.outHeight && previous.baseline == baseline
 				&& previous.clipBounds.x == box.clipX && previous.clipBounds.y == box.clipY
 				&& previous.clipBounds.width == box.clipWidth && previous.clipBounds.height == box.clipHeight
 				&& previous.contentBounds.x == left && previous.contentBounds.y == top
@@ -250,7 +250,7 @@ class LayoutSolver {
 				&& previous.transform.d == box.wd && previous.transform.tx == box.wtx
 				&& previous.transform.ty == box.wty ? previous : new ResolvedLayoutItem(box.node.id, flags, box.x,
 				box.y,
-				box.width, box.height, new Rect(box.clipX, box.clipY, box.clipWidth, box.clipHeight),
+				box.outWidth, box.outHeight, new Rect(box.clipX, box.clipY, box.clipWidth, box.clipHeight),
 				new Rect(left, top, right - left, bottom - top),
 				new Transform2D(box.wa, box.wb, box.wc, box.wd, box.wtx,
 				box.wty), baseline, shown);
@@ -325,7 +325,7 @@ class LayoutSolver {
 		var dx = x - box.wtx, dy = y - box.wty;
 		var localX = (box.wd * dx - box.wc * dy) / determinant - box.x;
 		var localY = (box.wa * dy - box.wb * dx) / determinant - box.y;
-		return inside(0.0, 0.0, box.width, box.height, localX, localY);
+		return inside(0.0, 0.0, box.outWidth, box.outHeight, localX, localY);
 	}
 
 	static inline function inside(rx:Float, ry:Float, rw:Float, rh:Float, x:Float, y:Float):Bool {
@@ -459,13 +459,13 @@ class LayoutSolver {
 		inline function float(offset:Int, value:Float):Void output.setFloat(record + offset, value);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_X_OFFSET, box == null ? 0.0 : box.x);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_Y_OFFSET, box == null ? 0.0 : box.y);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_WIDTH_OFFSET, box == null ? 0.0 : box.width);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_HEIGHT_OFFSET, box == null ? 0.0 : box.height);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_X_OFFSET, box == null ? 0.0 : box.textX);
-		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_Y_OFFSET, box == null ? 0.0 : box.textY);
+		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_WIDTH_OFFSET, box == null ? 0.0 : box.outWidth);
+		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_HEIGHT_OFFSET, box == null ? 0.0 : box.outHeight);
+		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_X_OFFSET, box == null ? 0.0 : box.outTextX);
+		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_Y_OFFSET, box == null ? 0.0 : box.outTextY);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_WIDTH_OFFSET, box == null ? 0.0 : box.textWidth);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_BASELINE_OFFSET, box != null && box.ownBaseline ? box.y
-			+ box.baseline : Math.NaN);
+			+ box.outBaseline : Math.NaN);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_SCROLL_X_OFFSET, box == null ? 0.0 : box.scrollX);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_SCROLL_Y_OFFSET, box == null ? 0.0 : box.scrollY);
 		return box != null && box.hidden;
@@ -1236,7 +1236,7 @@ class LayoutSolver {
 			var parent = boxes[box.parent];
 			placement.x = placement.y = placement.width = placement.height = 0.0;
 			placement.shown = true;
-			placer.place(parent.width, parent.height, placement);
+			placer.place(parent.outWidth, parent.outHeight, placement);
 			if (!placement.shown) box.hidden = true;
 			if (placement.width != box.width || placement.height != box.height)
 				layOut(index, Math.max(0.0, placement.width), Math.max(0.0, placement.height), false);
@@ -1255,18 +1255,16 @@ class LayoutSolver {
 			// The content's extent: its own size, or as far as its children reach past it; they are still relative to it.
 			var parent = boxes[box.parent];
 			var style = box.node.style;
-			var right = box.width, bottom = box.height;
+			var right = box.outWidth, bottom = box.outHeight;
 			var child = index + 1;
-			// Its children are placed after it: one kept from an earlier solve already has its 32-bit size, one laid out
-			// in this solve not yet, so both are read at 32 bits for the extent to be the same either way.
 			for (_ in 0...box.node.children.length) {
 				var childBox = boxes[child];
-				right = Math.max(right, childBox.relX - style.padding.left + single(childBox.width));
-				bottom = Math.max(bottom, childBox.relY - style.padding.top + single(childBox.height));
+				right = Math.max(right, childBox.relX - style.padding.left + childBox.outWidth);
+				bottom = Math.max(bottom, childBox.relY - style.padding.top + childBox.outHeight);
 				child += childBox.size;
 			}
 			locatingIn = index;
-			scroll.settle(parent.width, parent.height, right, bottom, locator);
+			scroll.settle(parent.outWidth, parent.outHeight, right, bottom, locator);
 			box.scrollX = single(scroll.scrollX());
 			box.scrollY = single(scroll.scrollY());
 		}
@@ -1277,22 +1275,19 @@ class LayoutSolver {
 
 	/**
 	 * Fixes a placed box's outputs: the size it was given, which the next solve compares (`lastWidth`, `lastHeight`), and
-	 * its position, size and text placement as 32-bit floats, the precision NativeKit's scene records and painting have,
-	 * so hit testing and painting agree on every edge.
+	 * its position as 32-bit floats, the precision NativeKit's scene records and painting have, so hit testing and
+	 * painting agree on every edge. Its size, text placement and baseline stay as layout computed them, since a later
+	 * solve that keeps the box arranges its siblings and parent from them; they are published through `outWidth` and
+	 * the like, at 32 bits.
 	 */
 	static function settleOutputs(box:LayoutBox):Void {
 		box.lastWidth = box.width;
 		box.lastHeight = box.height;
 		box.x = single(box.x);
 		box.y = single(box.y);
-		box.width = single(box.width);
-		box.height = single(box.height);
-		box.textX = single(box.textX);
-		box.textY = single(box.textY);
-		box.baseline = single(box.baseline);
 	}
 
-	static inline function single(value:Float):Float
+	internal static inline function single(value:Float):Float
 		return haxe.io.FPHelper.i32ToFloat(haxe.io.FPHelper.floatToI32(value));
 
 	final placement:LayoutPlacement = new LayoutPlacement();
@@ -1431,7 +1426,7 @@ class LayoutSolver {
 	/** The axis-aligned bounds, in viewport coordinates, of box `index` under its world transform. */
 	function worldBounds(index:Int, out:AnchorRect):Void {
 		var box = boxes[index];
-		var x0 = box.x, y0 = box.y, x1 = box.x + box.width, y1 = box.y + box.height;
+		var x0 = box.x, y0 = box.y, x1 = box.x + box.outWidth, y1 = box.y + box.outHeight;
 		var ax = box.wa * x0 + box.wc * y0 + box.wtx, ay = box.wb * x0 + box.wd * y0 + box.wty;
 		var bx = box.wa * x1 + box.wc * y0 + box.wtx, by = box.wb * x1 + box.wd * y0 + box.wty;
 		var cx = box.wa * x0 + box.wc * y1 + box.wtx, cy = box.wb * x0 + box.wd * y1 + box.wty;
@@ -1541,6 +1536,22 @@ private class LayoutBox {
 	public var textY:Float = 0.0;
 	public var textWidth:Float = 0.0;
 	public var textHeight:Float = 0.0;
+	/** Its size, text placement and baseline as published and painted: at 32 bits, as NativeKit's scene records hold them. */
+	public var outWidth(get, never):Float;
+	public var outHeight(get, never):Float;
+	public var outTextX(get, never):Float;
+	public var outTextY(get, never):Float;
+	public var outBaseline(get, never):Float;
+
+	inline function get_outWidth():Float return LayoutSolver.single(width);
+
+	inline function get_outHeight():Float return LayoutSolver.single(height);
+
+	inline function get_outTextX():Float return LayoutSolver.single(textX);
+
+	inline function get_outTextY():Float return LayoutSolver.single(textY);
+
+	inline function get_outBaseline():Float return LayoutSolver.single(baseline);
 	public var measured:Bool = false;
 	public var measuredWidth:Float = 0.0;
 	public var measuredHeight:Float = 0.0;
@@ -1636,7 +1647,7 @@ private class LayoutBox {
 	public function composeWorld(parent:Null<LayoutBox>):Void {
 		var style = node.style;
 		var transform = style.transform;
-		var originX = x + width * style.transformOriginX, originY = y + height * style.transformOriginY;
+		var originX = x + outWidth * style.transformOriginX, originY = y + outHeight * style.transformOriginY;
 		var la = transform.a, lb = transform.b, lc = transform.c, ld = transform.d;
 		var ltx = originX + transform.tx - (la * originX + lc * originY) - scrollX;
 		var lty = originY + transform.ty - (lb * originX + ld * originY) - scrollY;
@@ -1712,22 +1723,22 @@ private class PlacedGeometry {
 	public function new() {}
 
 	public function matches(box:LayoutBox):Bool {
-		return x == box.x && y == box.y && width == box.width && height == box.height && textX == box.textX
-			&& textY == box.textY && textWidth == box.textWidth && hasBaseline == box.ownBaseline
-			&& (!hasBaseline || baseline == box.baseline) && scrollX == box.scrollX && scrollY == box.scrollY
+		return x == box.x && y == box.y && width == box.outWidth && height == box.outHeight && textX == box.outTextX
+			&& textY == box.outTextY && textWidth == box.textWidth && hasBaseline == box.ownBaseline
+			&& (!hasBaseline || baseline == box.outBaseline) && scrollX == box.scrollX && scrollY == box.scrollY
 			&& hidden == box.hidden;
 	}
 
 	public function take(box:LayoutBox):Void {
 		x = box.x;
 		y = box.y;
-		width = box.width;
-		height = box.height;
-		textX = box.textX;
-		textY = box.textY;
+		width = box.outWidth;
+		height = box.outHeight;
+		textX = box.outTextX;
+		textY = box.outTextY;
 		textWidth = box.textWidth;
 		hasBaseline = box.ownBaseline;
-		baseline = box.baseline;
+		baseline = box.outBaseline;
 		scrollX = box.scrollX;
 		scrollY = box.scrollY;
 		hidden = box.hidden;
