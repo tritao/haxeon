@@ -61,6 +61,9 @@ enum ParameterOperation {
 	/** `Hashing.hash` of a value. */
 	Hash;
 
+	/** `Comparison.compare` of two values. */
+	Compare;
+
 	/** A value turned into a String, as concatenation and `Std.string` do (`StringConversion`). */
 	ToString;
 

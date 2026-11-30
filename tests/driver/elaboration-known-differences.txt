@@ -37,3 +37,5 @@ generic-owner-map-handles	owner specialization: a map member of an owner special
 async-Future	owner specialization: an enum in the owner's parameters is specialized differently (Outcome in Promise<Int>.resolve)
 map-to-string	nested generic call: a callee specialized at the body's own parameter (item 4; Std.stringifyMap.K reaches lowering)
 call-type-arguments	iteration argument: a specialization's concrete iteration argument meets the body's own element type (Lambda.fold)
+std-collections	nested generic call: Set<T:Hashable> calls HashMap<T, Bool> at its own parameter (item 4), and Set.iterator returns Array<T>.iterator(), an Iterator(Dyn) the erased owner has no boundary cast to Iterator(T) for
+comparable	constrained parameter: a struct's written compare is reached through the bound, where a specialization reaches it on the struct (as generic-struct-functions; queued with haxeon-e4)

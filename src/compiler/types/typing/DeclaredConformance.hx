@@ -101,6 +101,19 @@ class DeclaredConformance {
 			default: false;
 		};
 
+	/** Whether values of `type` are ordered (`Comparable`): what a synthesized order compares field by field. */
+	public static function supportsCompare(session:TypingSession, type:CompilerType):Bool
+		return switch type {
+			case TInt, TInt64, TFloat, TBool, TString, TNativeScalar(_): true;
+			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperator(name)
+				&& supportsCompare(session, representation);
+			case TNullable(element): supportsCompare(session, element);
+			case TInstance(NominalKind.Class, _, _): session.relations.isStruct(type)
+				&& has(session, type, StdlibNames.COMPARABLE);
+			case TInstance(NominalKind.Enum, _, _), TTypeParameter(_, _): has(session, type, StdlibNames.COMPARABLE);
+			default: false;
+		};
+
 	public static function capabilityError(session:TypingSession, type:CompilerType, capability:String):String {
 		var custom = customEqualityName(session, type);
 		if (custom != null)

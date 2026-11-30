@@ -553,6 +553,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// them together; a helper is not finished merely because its own request map is stable.
 		var equalities:Map<String, TypedFunction> = [],
 			hashes:Map<String, TypedFunction> = [],
+			compares:Map<String, TypedFunction> = [],
 			enumMethods:Map<String, TypedFunction> = [],
 			enumAdapters:Map<String, TypedClass> = [],
 			codecs:Map<String, TypedFunction> = [],
@@ -567,12 +568,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var reached = new ReachedBodies(program, declaresFunction, name -> session.classDecls.exists(name)
 			? session.classDecls.get(name) : null);
 		function generatedNow():Array<Map<String, TypedFunction>>
-			return [flagMethods, rawMethods, codecs, hashes, equalities, enumMethods, dynamicStructures];
+			return [flagMethods, rawMethods, codecs, hashes, compares, equalities, enumMethods, dynamicStructures];
 		while (true) {
 			drainRuntimeTypes();
 			reflectNewClasses();
 			typeReachedBodies(reached, program, typedClasses, typedFunctions,
-				[flagMethods, rawMethods, codecs, hashes, equalities, enumMethods, dynamicStructures], enumAdapters);
+				[flagMethods, rawMethods, codecs, hashes, compares, equalities, enumMethods, dynamicStructures],
+				enumAdapters);
 			drainRuntimeTypes();
 			var before = requestCount();
 			for (method in FlagsGenerator.generate(session, bodyTyper, flagMethods))
@@ -592,6 +594,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (hash in HashGenerator.generate(session, bodyTyper)) {
 				hashes.set(hash.name, hash);
 				assembler.registerProgramTypes([hash], [], [], [], []);
+			}
+			for (compare in CompareGenerator.generate(session, bodyTyper)) {
+				compares.set(compare.name, compare);
+				assembler.registerProgramTypes([compare], [], [], [], []);
 			}
 			for (equality in ValueEqualityGenerator.generate(session, bodyTyper.expressionTyper.compareKnownValues)) {
 				equalities.set(equality.name, equality);
@@ -648,6 +654,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		hashNames.sort(Reflect.compare);
 		for (name in hashNames)
 			typedFunctions.push(hashes.get(name));
+		var compareNames = [for (name in compares.keys()) name];
+		compareNames.sort(Reflect.compare);
+		for (name in compareNames)
+			typedFunctions.push(compares.get(name));
 		var equalityNames = [for (name in equalities.keys()) name];
 		equalityNames.sort(Reflect.compare);
 		for (name in equalityNames)
@@ -990,7 +1000,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				for (parameter in classDecl.typeParameters)
 					TTypeParameter(classDecl.name, parameter)
 			]);
-			for (capability in [StdlibNames.HASHABLE, StdlibNames.EQUATABLE])
+			for (capability in [StdlibNames.COMPARABLE, StdlibNames.HASHABLE, StdlibNames.EQUATABLE])
 				if (session.relations.isAssignable(actual, TInstance(NominalKind.Interface, capability, [])))
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 						'Class "${classDecl.name}" cannot conform to $capability; use a struct for value equality',
@@ -1217,9 +1227,15 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		if (!session.relations.isStruct(declaredType))
 			return;
 		if (DeclaredConformance.has(session, declaredType, StdlibNames.EQUATABLE)) {
-			var hasEquals = false, hasHash = false;
+			var hasEquals = false,
+				hasHash = false,
+				hasCompare = false,
+				comparable = DeclaredConformance.has(session, declaredType, StdlibNames.COMPARABLE);
 			for (method in classDecl.methods)
-				if (method.name == "equals") {
+				if (method.name == "compare" && comparable) {
+					hasCompare = true;
+					validateCompareMethod(classDecl.name, comparable, method, declaredType, classSemanticSubstitutions);
+				} else if (method.name == "equals") {
 					hasEquals = true;
 					if (method.isStatic
 						|| method.arguments.length != 1
@@ -1249,6 +1265,17 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							'Cannot synthesize Equatable for "${classDecl.name}": field "${field.name}" does not conform to Equatable',
 							field.span);
 				}
+			if (comparable && !hasCompare) {
+				if (hasEquals)
+					BodyTyper.fail(DiagnosticCode.CONFORMANCE,
+						'Cannot synthesize Comparable for "${classDecl.name}" with a handwritten equals; provide compare(other:${classDecl.name}):Int',
+						classDecl.span);
+				for (entry in DiffIntrinsics.conformanceFields(session, declaredType))
+					if (!DeclaredConformance.supportsCompare(session, entry.type))
+						BodyTyper.fail(DiagnosticCode.CONFORMANCE,
+							'Cannot synthesize Comparable for "${classDecl.name}": field "${entry.field.name}" does not conform to Comparable',
+							entry.field.span);
+			}
 			if (DeclaredConformance.has(session, declaredType, StdlibNames.HASHABLE) && !hasHash) {
 				if (hasEquals)
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE,
@@ -1264,6 +1291,22 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				}
 			}
 		}
+	}
+
+	/** A written order: `compare(other:T):Int` on a type that declares `Comparable`. */
+	function validateCompareMethod(owner:String, comparable:Bool, method:AstFunction, type:CompilerType,
+			substitutions:Map<String, CompilerType>):Void {
+		if (!comparable)
+			BodyTyper.fail(DiagnosticCode.CONFORMANCE, 'Type "$owner" must declare Comparable to define compare',
+				method.span);
+		if (method.isStatic
+			|| method.arguments.length != 1
+			|| (method.typeParameters != null && method.typeParameters.length > 0)
+			|| !TypeRelations.equals(session.declarations.resolve(method.arguments[0].type, method.span, substitutions),
+			type)
+			|| !TypeRelations.equals(session.declarations.types.resultType(method, substitutions), TInt))
+			BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
+				'Method "$owner.compare" must have signature compare(other:$owner):Int', method.span);
 	}
 
 	function validateEnumInterface(declaration:compiler.syntax.Ast.AstEnum, interfaceType:CompilerType,
@@ -1334,8 +1377,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			[for (parameter in declaration.typeParameters) substitutions.get(parameter)]),
 			equatable = DeclaredConformance.has(session, type, StdlibNames.EQUATABLE),
 			hashable = DeclaredConformance.has(session, type, StdlibNames.HASHABLE),
+			comparable = DeclaredConformance.has(session, type, StdlibNames.COMPARABLE),
 			hasEquals = false,
-			hasHash = false;
+			hasHash = false,
+			hasCompare = false;
 		var hasPayload = false;
 		for (constructor in declaration.cases)
 			if (constructor.params.length > 0)
@@ -1357,6 +1402,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
 							'Enum "${declaration.name}" declares both a case and a method named "${method.name}"',
 							method.span);
+				if (method.name == "compare" && comparable) {
+					hasCompare = true;
+					validateCompareMethod(declaration.name, comparable, method, type, substitutions);
+					continue;
+				}
 				if (method.name != "equals" && method.name != "hash")
 					continue;
 				if (method.name == "equals") {
@@ -1398,6 +1448,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 				'Cannot synthesize Hashable for "${declaration.name}" with a handwritten equals; provide hash():Int',
 				declaration.span);
+		if (comparable && hasEquals && !hasCompare)
+			BodyTyper.fail(DiagnosticCode.CONFORMANCE,
+				'Cannot synthesize Comparable for "${declaration.name}" with a handwritten equals; provide compare(other:${declaration.name}):Int',
+				declaration.span);
 		if (!equatable)
 			return;
 		for (constructor in declaration.cases)
@@ -1411,6 +1465,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (hashable && !hasHash && !DeclaredConformance.supportsHash(session, fieldType))
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 						'Cannot synthesize Hashable for "${declaration.name}": ${constructor.name}.$field does not conform to Hashable',
+						parameter.span);
+				if (comparable && !hasCompare && !VoidArguments.isVoid(fieldType)
+					&& !DeclaredConformance.supportsCompare(session, fieldType))
+					BodyTyper.fail(DiagnosticCode.CONFORMANCE,
+						'Cannot synthesize Comparable for "${declaration.name}": ${constructor.name}.$field does not conform to Comparable',
 						parameter.span);
 			}
 	}

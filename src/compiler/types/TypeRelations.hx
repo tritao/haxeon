@@ -505,9 +505,20 @@ class TypeRelations {
 		}
 		var valueCapability = switch expected {
 			case TInstance(NominalKind.Interface, name,
-				_) if (name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE): true;
+				_) if (name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE
+				|| name == StdlibNames.COMPARABLE): true;
 			default: false;
 		};
+		// An order is declared or written field by field: a structure's fields, an array and a key path have none.
+		var ordered = switch expected {
+			case TInstance(NominalKind.Interface, StdlibNames.COMPARABLE, _): true;
+			default: false;
+		};
+		if (ordered && (switch actual {
+			case TAnonymous(_, _) | TArray(_) | TKeyPath(_, _, _): true;
+			default: false;
+		}))
+			return false;
 		// `Void` is the unit type: its one value equals itself, and a payload of it adds nothing to a hash.
 		if (valueCapability && actual.match(TVoid))
 			return true;
@@ -619,7 +630,8 @@ class TypeRelations {
 	public function recursiveCapabilityFailure(actual:CompilerType, expected:CompilerType):Bool {
 		var capability = switch expected {
 			case TInstance(NominalKind.Interface, name,
-				_) if (name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE): true;
+				_) if (name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE
+				|| name == StdlibNames.COMPARABLE): true;
 			default: false;
 		};
 		return capability && recursiveAnonymousField(actual, [], null) != null;

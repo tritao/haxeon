@@ -15,6 +15,7 @@ class StdlibNames {
 
 	public static inline final EQUATABLE = "Equatable";
 	public static inline final HASHABLE = "Hashable";
+	public static inline final COMPARABLE = "Comparable";
 	public static inline final DIFFABLE = "Diffable";
 	public static inline final DISPOSABLE = "Disposable";
 	/** The interface an observable class implements, whose generated field access calls the reactive runtime. */
@@ -170,6 +171,7 @@ class StdlibNames {
 	public static inline final EQUALITY_SAME_FOR_CHANGE = "haxeon.Equality.sameForChange";
 	public static inline final HASHING_HASH = "haxeon.Hashing.hash";
 	public static inline final HASHING_KEY_EQUALS = "haxeon.Hashing.keyEquals";
+	public static inline final COMPARISON_COMPARE = "std.Comparison.compare";
 	public static inline final DIFF_COPY = "haxeon.Diff.copy";
 	public static inline final DIFF_MASK = "haxeon.Diff.mask";
 	public static inline final DIFF_APPLY = "haxeon.Diff.apply";
@@ -217,6 +219,7 @@ class StdlibNames {
 			EQUALITY_SAME_FOR_CHANGE,
 			HASHING_HASH,
 			HASHING_KEY_EQUALS,
+			COMPARISON_COMPARE,
 			DIFF_COPY,
 			DIFF_MASK,
 			DIFF_APPLY,
@@ -272,6 +275,7 @@ class StdlibNames {
 	public static final ALL:Array<String> = [
 		EQUATABLE,
 		HASHABLE,
+		COMPARABLE,
 		DIFFABLE,
 		DISPOSABLE,
 		OBSERVABLE,
@@ -381,6 +385,7 @@ class StdlibNames {
 		EQUALITY_SAME_FOR_CHANGE,
 		HASHING_HASH,
 		HASHING_KEY_EQUALS,
+		COMPARISON_COMPARE,
 		DIFF_COPY,
 		DIFF_MASK,
 		DIFF_APPLY,

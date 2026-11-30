@@ -5,6 +5,7 @@ enum abstract ProviderOperation(String) to String {
 	var Equals = "equals";
 	var ReflectEquals = "reflect-equals";
 	var Hash = "hash";
+	var Compare = "compare";
 	var CustomMethod = "custom-method";
 	var Wire = "wire";
 	var Json = "json";
@@ -58,6 +59,7 @@ class ProviderOperations {
 			|| base == ProviderOperation.ReflectEquals
 			|| base == ProviderOperation.CustomMethod
 			|| base == ProviderOperation.Hash
+			|| base == ProviderOperation.Compare
 			|| base == ProviderOperation.Wire
 			|| base == ProviderOperation.Json
 			|| base == ProviderOperation.RawEnum

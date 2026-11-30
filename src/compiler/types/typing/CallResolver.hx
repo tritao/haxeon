@@ -1601,6 +1601,12 @@ class CallResolver {
 	}
 
 	/** `Hashing.hash` of `value`, with the helper its type asks for. */
+	/** How `left` and `right`, of one `Comparable` type, are ordered, by the helper their type asks for (`CompareGenerator`). */
+	public function compareCall(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
+		var keyed = CompareGenerator.request(session, left.type, session.currentContext.name, span);
+		return new TypedExpression(TCall(CompareGenerator.compareName(keyed), [left, right]), TInt, span);
+	}
+
 	public function hashCall(value:TypedExpression, span:SourceSpan):TypedExpression {
 		var keyed = HashGenerator.request(session, value.type, session.currentContext.name, span);
 		return new TypedExpression(TCall(HashGenerator.hashName(keyed), [value]), TInt, span);
@@ -2852,6 +2858,20 @@ class CallResolver {
 			if (TypeRepresentation.mentionsTypeParameter(value.type))
 				return new TypedExpression(TParameterOperation(Hash, [value]), TInt, span);
 			return hashCall(value, span);
+		}
+		if (StdlibNames.names(name, StdlibNames.COMPARISON_COMPARE)) {
+			if (arguments.length != 2)
+				fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 2 arguments, got ${arguments.length}', span);
+			var left = typeExpressionValue(arguments[0], scope),
+				right = bodyTyper.coerce(bodyTyper.typeExpression(arguments[1], scope, left.type), left.type,
+					"compared value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
+			if (!DeclaredConformance.supportsCompare(session, left.type))
+				fail(DiagnosticCode.CONFORMANCE,
+					DeclaredConformance.capabilityError(session, left.type, StdlibNames.COMPARABLE), span);
+			// A type parameter's values compare as their representation does: the elaboration pass chooses the helper.
+			if (TypeRepresentation.mentionsTypeParameter(left.type))
+				return new TypedExpression(TParameterOperation(Compare, [left, right]), TInt, span);
+			return compareCall(left, right, span);
 		}
 		if (DiffIntrinsics.handles(name)) {
 			// `Diff.all<T>()` names its type as a type argument.

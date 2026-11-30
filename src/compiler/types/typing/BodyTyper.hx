@@ -54,6 +54,7 @@ import compiler.core.StdlibNames;
 @:allow(compiler.types.typing.WireCodecGenerator)
 @:allow(compiler.types.typing.ValueEqualityGenerator)
 @:allow(compiler.types.typing.HashGenerator)
+@:allow(compiler.types.typing.CompareGenerator)
 @:allow(compiler.types.typing.DiffIntrinsics)
 @:allow(compiler.types.typing.DeclaredConformance)
 @:allow(compiler.types.typing.EnumEqualityGenerator)
@@ -464,6 +465,7 @@ class BodyTyper implements BodyTyping {
 			case Equality(name): callResolver.equalityCall(name, arguments[0], arguments[1], span);
 			case ArraySearch(name): callResolver.arraySearch(name, arguments[0], arguments[1], span, true);
 			case Hash: callResolver.hashCall(arguments[0], span);
+			case Compare: callResolver.compareCall(arguments[0], arguments[1], span);
 			case ToString: StringConversion.convertValue(session, arguments[0], this);
 			case RawPointer(name): callResolver.rawPointerOperation(name, arguments, span);
 			case LayoutQuery(kind, type, field): expressionTyper.layoutQuery(kind, type, field, span);

@@ -57,6 +57,7 @@ enum HelperRequest {
 	EnumMethodHelper(name:String, request:EnumMethodRequest);
 	EnumInterfaceAdapterHelper(name:String, request:EnumInterfaceAdapterRequest);
 	HashHelper(name:String, request:EqualityRequest);
+	CompareHelper(name:String, request:EqualityRequest);
 	FlagsHelper(name:String, request:MemberHelperRequest);
 	RawEnumHelper(name:String, request:MemberHelperRequest);
 	DynamicStructureHelper(name:String, request:DynamicStructureRequest);
@@ -86,6 +87,9 @@ class HelperRequests {
 	/** Hash implementations generated from declared `Hashable` conformance. */
 	public final hashes:Map<String, EqualityRequest> = [];
 
+	/** Orders generated from declared `Comparable` conformance. */
+	public final compares:Map<String, EqualityRequest> = [];
+
 	public final flags:Map<String, MemberHelperRequest> = [];
 	public final rawEnums:Map<String, MemberHelperRequest> = [];
 
@@ -104,7 +108,8 @@ class HelperRequests {
 	 */
 	public static function unitOf(request:HelperRequest):Null<String>
 		return switch request {
-			case ValueEqualityHelper(name, _), EnumEqualityHelper(name, _), HashHelper(name, _): name;
+			case ValueEqualityHelper(name, _), EnumEqualityHelper(name, _), HashHelper(name, _),
+				CompareHelper(name, _): name;
 			case EnumMethodHelper(name, _), FlagsHelper(name, _), RawEnumHelper(name, _): name;
 			case DynamicStructureHelper(name, _): name;
 			case EnumInterfaceAdapterHelper(name, _): name + ".new";
@@ -125,6 +130,7 @@ class HelperRequests {
 			case EnumMethodHelper(name, value): addTo(enumMethods, name, value);
 			case EnumInterfaceAdapterHelper(name, value): addTo(enumInterfaceAdapters, name, value);
 			case HashHelper(name, value): addTo(hashes, name, value);
+			case CompareHelper(name, value): addTo(compares, name, value);
 			case FlagsHelper(name, value): addTo(flags, name, value);
 			case RawEnumHelper(name, value): addTo(rawEnums, name, value);
 			case DynamicStructureHelper(name, value): addTo(dynamicStructures, name, value);

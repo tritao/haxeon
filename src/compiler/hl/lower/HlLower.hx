@@ -3085,7 +3085,8 @@ class HlLower {
 	}
 
 	static function isValueCapability(name:String):Bool
-		return name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE || name == StdlibNames.DIFFABLE;
+		return name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE || name == StdlibNames.COMPARABLE
+			|| name == StdlibNames.DIFFABLE;
 
 	function closeInterfaces(names:Array<String>):Array<String> {
 		var result:Array<String> = [], seen:Map<String, Bool> = [];

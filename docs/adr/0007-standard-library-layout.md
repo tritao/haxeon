@@ -54,7 +54,7 @@ A program uses the prelude without an import. It holds exactly the declarations 
 | `Int`, `Float`, `Bool`, `String`, `Array`, `Map`, `Void`, `Dynamic`, `Any` | the core types |
 | `Result` | `try` propagation and must-use |
 | `MustUse` | must-use (`E1033`) |
-| `Equatable`, `Hashable` | structural `==` and map keys check them |
+| `Equatable`, `Hashable`, `Comparable` | structural `==`, map keys and `std.Comparison.compare` check them |
 | `Diffable`, `Observable`, `Flags` | the compiler generates their implementations |
 | `Disposable` | a scoped binding requires it, and disposes of it at the end of its scope |
 | `Exception`, `ValueException` | the base of what code throws, and what a catch of it sees of a thrown value that is no exception ([ERROR_MODEL.md](../design/ERROR_MODEL.md)) |

@@ -36,3 +36,31 @@ Field numbering is an explicit contract for each type. [Key paths](KEY_PATHS.md)
 by `Diff.bit`; the former string field-name form is removed. Use `Diff.mask(a, b) == 0` for content equality of
 `Diffable` class snapshots. Synthesis still requires value conformance on each field; class references in a value
 therefore need explicit equality that compares those references with `==`.
+
+## Order
+
+`Comparable` extends `Equatable` with an order. `std.Comparison.compare(left, right)` answers negative when `left` comes
+first, positive when `right` does and 0 when they are equal; `Comparison.min`, `max` and `sort` use it, and so do ordered
+collections.
+
+```haxe
+struct Version implements Comparable {
+	public var major:Int;
+	public var minor:Int;
+	public function new(major:Int, minor:Int) {
+		this.major = major;
+		this.minor = minor;
+	}
+}
+
+enum Priority implements Comparable { Low; Medium; High; }
+```
+
+The compiler writes the order. A struct compares its fields in the order they are declared, the first that differs
+deciding; an enum compares its cases in the order they are declared, then a case's payload in order. `Int`, `Float`,
+`Bool`, `String` and `Int64` are ordered as numbers, `false` before `true`, and strings by their code units with a prefix
+first. A Float NaN comes after every number and equals itself, so a sort is total. A nullable value orders `null` first,
+and a plain abstract orders as its representation. An enum without payloads is ordered without declaring it. A type may
+write its own order, `compare(other:T):Int`, which a type with a handwritten `equals` must. A field or payload that has
+no order (an array, a structure, a class) is an error where the order would be written; classes cannot conform.
+

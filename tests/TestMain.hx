@@ -1487,6 +1487,19 @@ class TestMain {
 			'Cannot mutate temporary struct copy produced by "make()"; bind it to a local first');
 		expectCompileError('class Thing { public function new() {} } function main():Int return haxeon.Hashing.hash(new Thing());',
 			'Type "Thing" does not conform to Hashable');
+		// Comparable: classes, fields and payloads without an order, written orders of the wrong shape.
+		expectCompileError('class Thing { public function new() {} } function main():Int return std.Comparison.compare(new Thing(), new Thing());',
+			'Type "Thing" does not conform to Comparable');
+		expectCompileError('function main():Int return std.Comparison.compare({x: 1}, {x: 2});',
+			'Type "{x:Int}" does not conform to Comparable');
+		expectCompileError('interface Equatable {} interface Comparable extends Equatable {} class Ranked implements Comparable { public var value:Int; public function new() value = 1; } function main():Int return 42;',
+			'Class "Ranked" cannot conform to Comparable; use a struct for value equality');
+		expectCompileError('interface Equatable {} interface Comparable extends Equatable {} struct Bag implements Comparable { public var items:Array<Int>; public function new() items = []; } function main():Int return 42;',
+			'Cannot synthesize Comparable for "Bag": field "items" does not conform to Comparable');
+		expectCompileError('interface Equatable {} interface Comparable extends Equatable {} struct Score implements Comparable { public var value:Int; public function new() value = 1; public function compare(other:Score):Bool return true; } function main():Int return 42;',
+			'Method "Score.compare" must have signature compare(other:Score):Int');
+		expectCompileError('interface Equatable {} interface Comparable extends Equatable {} enum Holder implements Comparable { Items(values:Array<Int>); } function main():Int return 42;',
+			'Cannot synthesize Comparable for "Holder": Items.values does not conform to Comparable');
 		expectCompileError('interface Equatable {} interface Hashable extends Equatable {} enum Key implements Hashable { Item(value:Int); } function main():Int { var erased:Dynamic = Key.Item(7); return haxeon.Hashing.hash(erased); }',
 			'Type "Dynamic" does not conform to Hashable');
 		expectCompileError('interface Equatable {} interface Hashable extends Equatable {} class MutableKey implements Hashable { public var value:Int; public function new() value = 1; } function main():Int return 42;',

@@ -298,7 +298,7 @@ class ProgramFacts {
 				classBases.set(Std.string(classDecl.name), classDecl.base);
 		}
 		function extendsEquatable(name:String, visiting:Map<String, Bool>):Bool {
-			if (name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE)
+			if (name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE || name == StdlibNames.COMPARABLE)
 				return true;
 			if (visiting.exists(name))
 				return false;
