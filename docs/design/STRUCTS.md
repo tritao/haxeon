@@ -1591,10 +1591,11 @@ and changed none of these numbers, so it was not landed. `tests/programs/struct-
 a five-call chain at zero, and covers each way a callee could tell a dropped copy from a kept one: writing the parameter,
 keeping it, a source written through an array element, a struct method's receiver, a captured local, recursion.
 
-So `LayoutStyle` as a struct is not blocked on borrows. It is gated, as before, on UI live memory (the census) and frame
-time, with `Insets`, `Color` and `Transform2D` kept as shared immutable classes: flattening them is what grew
-`LayoutStyle` in the earlier prototype (16,896 to 29,240 bytes), while kept as references its inline size is today's
-object less its header. A struct style drops the defensive `copy()` calls and can sit in a component's `Equatable` props.
+So `LayoutStyle` as a struct was not blocked on borrows, and it is one now (with `Insets`, `Color` and `Transform2D`,
+already structs): binding copies it, two compare equal field by field, the defensive `copy()` calls are gone, and it can
+sit in a component's `Equatable` props. A widget lays the fields its caller's style assigned over its own defaults
+(`LayoutStyle.overriddenBy`, over `Diff.assign`). W1004 reports a write to a struct local that no later read sees, which
+is how the migration's lost writes (a style read out of a node and changed, not written back) were found.
 
 ## Open questions
 
