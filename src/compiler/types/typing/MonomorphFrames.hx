@@ -51,6 +51,9 @@ class OpenStructure {
 	}
 }
 
+/** What typing asks of a type once its type variables are filled (`MonomorphFrames.afterKnown`). */
+typedef KnownTypeUse = {type:CompilerType, use:CompilerType->Void};
+
 /** The type variables one function body made, and what it added that may mention them. */
 class MonomorphFrame {
 	public final cells:Array<MonomorphCell> = [];
@@ -74,6 +77,9 @@ class MonomorphFrame {
 
 	/** Checks that need a type variable's type, run when the body is typed and they are filled. */
 	public final deferred:Array<Void->Void> = [];
+
+	/** What typing asked of a type with an empty type variable (`MonomorphFrames.afterKnown`), done once the frame fills it. */
+	public final uses:Array<KnownTypeUse> = [];
 
 	public function new(conversionMark:ClosureConversionMark)
 		this.conversionMark = conversionMark;
@@ -105,6 +111,14 @@ class MonomorphFrames {
 
 	/** Registers a structure once it is closed (`AnonymousTypeRegistry.register`), in the unit being typed. */
 	final register:CompilerType->Void;
+
+	/** The prefix of a provisional helper name (`knownName`), which never leaves the typer. */
+	static final OPEN_NAME_PREFIX = "$open-name:";
+
+	var provisionalNames = 0;
+
+	/** Where the uses being settled write the names they settle (`settleUses`). */
+	var settlingNames:Map<String, String> = [];
 
 	public function new(register:CompilerType->Void)
 		this.register = register;
@@ -205,6 +219,48 @@ class MonomorphFrames {
 			check();
 		else
 			frames[frames.length - 1].deferred.push(check);
+	}
+
+	/**
+	 * Runs `use` with `type` once its type variables are filled: now when it mentions no empty one, otherwise when the frame that
+	 * fills them is settled. What is named or generated after a type (an equality helper) must see the type the variable ends
+	 * as, which a later statement can still fix (`var o = None; o = Some(1);`) or settling makes Dynamic.
+	 */
+	public function afterKnown(type:CompilerType, use:CompilerType->Void):Void {
+		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
+			use(type);
+		else
+			frames[frames.length - 1].uses.push({type: type, use: use});
+	}
+
+	/**
+	 * The name `name` gives `type`, for a call of a helper named after it: a provisional name while `type` mentions an empty type
+	 * variable, which settling its frame replaces with `name` of the filled type (`settleUses`, `TypedTypeMap`).
+	 */
+	public function knownName(type:CompilerType, name:CompilerType->String):String {
+		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
+			return name(type);
+		var provisional = OPEN_NAME_PREFIX + provisionalNames++;
+		afterKnown(type, known -> settlingNames.set(provisional, name(known)));
+		return provisional;
+	}
+
+	/**
+	 * Runs the uses (`afterKnown`) of `frame`, which is being settled and has ended, and returns the names they settled
+	 * (`knownName`), or null when it has none. A use whose type still mentions an empty type variable, of a body around this one,
+	 * moves to that body's frame.
+	 */
+	public function settleUses(frame:MonomorphFrame):Null<Map<String, String>> {
+		if (frame.uses.length == 0)
+			return null;
+		var outer = frames.length == 0 ? null : frames[frames.length - 1], names:Map<String, String> = [];
+		settlingNames = names;
+		for (pending in frame.uses)
+			if (outer != null && Monomorphs.containsUnbound(pending.type))
+				outer.uses.push(pending);
+			else
+				pending.use(settled(pending.type));
+		return names;
 	}
 
 	/**

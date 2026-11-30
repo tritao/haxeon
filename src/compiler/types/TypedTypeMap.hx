@@ -11,8 +11,13 @@ import compiler.types.TypedAst;
 class TypedTypeMap {
 	final map:CompilerType->CompilerType;
 
-	public function new(map:CompilerType->CompilerType)
+	/** The helper calls named provisionally while their type had an empty type variable, by their settled names. */
+	final names:Null<Map<String, String>>;
+
+	public function new(map:CompilerType->CompilerType, ?names:Map<String, String>) {
 		this.map = map;
+		this.names = names;
+	}
 
 	public function type(value:CompilerType):CompilerType
 		return map(value);
@@ -231,7 +236,7 @@ class TypedTypeMap {
 				valueName,
 				expression(iterable), optional(condition), expression(key), expression(value));
 			case TRange(start, end): TRange(expression(start), expression(end));
-			case TCall(name, arguments): TCall(name, expressions(arguments));
+			case TCall(name, arguments): TCall(names == null ? name : names.get(name) ?? name, expressions(arguments));
 			case TCNativeCall(name, arguments): TCNativeCall(name, expressions(arguments));
 			case TCollectionCall(receiver, operation, arguments): TCollectionCall(expression(receiver), operation,
 				expressions(arguments));

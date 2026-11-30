@@ -530,14 +530,12 @@ class CallResolver {
 			span:SourceSpan):TypedExpression {
 		var rightValue = bodyTyper.typeExpression(rightExpression, scope, leftValue.type);
 		if (EnumReflection.enumType(leftValue.type) != null) {
-			EnumEqualityGenerator.requestReflective(session, leftValue.type, session.currentContext.name, span);
-			return new TypedExpression(TCall(EnumEqualityGenerator.reflectiveName(leftValue.type),
-				[
-					leftValue,
-					bodyTyper.coerce(rightValue, leftValue.type, "Type.enumEq value",
-						DiagnosticCode.ASSIGNMENT_OR_BINDING)
-				]),
-				TBool, span);
+			var helper = EnumEqualityGenerator.requestReflectiveName(session, leftValue.type,
+				session.currentContext.name, span);
+			return new TypedExpression(TCall(helper, [
+				leftValue,
+				bodyTyper.coerce(rightValue, leftValue.type, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING)
+			]), TBool, span);
 		}
 		var left = bodyTyper.coerce(leftValue, TDynamic, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING),
 			right = bodyTyper.coerce(rightValue, TDynamic, "Type.enumEq value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
@@ -1245,17 +1243,17 @@ class CallResolver {
 				var other = bodyTyper.coerce(bodyTyper.typeExpression(arguments[0], scope, receiver.type),
 					receiver.type,
 					"enum equality operand");
-				var keyed = EnumEqualityGenerator.request(session, receiver.type, session.currentContext.name, span);
 				session.invalidateUnknownCall(scope);
-				return new TypedExpression(TCall(EnumEqualityGenerator.equalsName(keyed), [receiver, other]),
-					TBool, span);
+				var helper = EnumEqualityGenerator.requestName(session, receiver.type, session.currentContext.name,
+					span);
+				return new TypedExpression(TCall(helper, [receiver, other]), TBool, span);
 			}
 			if (name == "hash") {
 				if (arguments.length != 0)
 					fail(DiagnosticCode.CALL_FORM, 'Method "hash" expects 0 arguments, got ${arguments.length}', span);
-				var keyed = HashGenerator.request(session, receiver.type, session.currentContext.name, span);
 				session.invalidateUnknownCall(scope);
-				return new TypedExpression(TCall(HashGenerator.hashName(keyed), [receiver]), TInt, span);
+				var helper = HashGenerator.requestName(session, receiver.type, session.currentContext.name, span);
+				return new TypedExpression(TCall(helper, [receiver]), TInt, span);
 			}
 			var substitutions:Map<String, CompilerType> = [];
 			switch receiver.type {
@@ -1603,13 +1601,13 @@ class CallResolver {
 	/** `Hashing.hash` of `value`, with the helper its type asks for. */
 	/** How `left` and `right`, of one `Comparable` type, are ordered, by the helper their type asks for (`CompareGenerator`). */
 	public function compareCall(left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
-		var keyed = CompareGenerator.request(session, left.type, session.currentContext.name, span);
-		return new TypedExpression(TCall(CompareGenerator.compareName(keyed), [left, right]), TInt, span);
+		var helper = CompareGenerator.requestName(session, left.type, session.currentContext.name, span);
+		return new TypedExpression(TCall(helper, [left, right]), TInt, span);
 	}
 
 	public function hashCall(value:TypedExpression, span:SourceSpan):TypedExpression {
-		var keyed = HashGenerator.request(session, value.type, session.currentContext.name, span);
-		return new TypedExpression(TCall(HashGenerator.hashName(keyed), [value]), TInt, span);
+		var helper = HashGenerator.requestName(session, value.type, session.currentContext.name, span);
+		return new TypedExpression(TCall(helper, [value]), TInt, span);
 	}
 
 	/**
@@ -1676,12 +1674,12 @@ class CallResolver {
 				fail(DiagnosticCode.CONFORMANCE,
 					'Enum "${compiler.semantic.SemanticSignature.display(left.type)}" does not conform to Equatable',
 					span);
-			var keyed = EnumEqualityGenerator.request(session, left.type, session.currentContext.name, span);
-			return new TypedExpression(TCall(EnumEqualityGenerator.equalsName(keyed), [left, right]), TBool, span);
+			var helper = EnumEqualityGenerator.requestName(session, left.type, session.currentContext.name, span);
+			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 		}
 		if (DeclaredConformance.usesEquality(session, left.type) && !typeParameter) {
-			var keyed = ValueEqualityGenerator.request(session, left.type, session.currentContext.name, span);
-			return new TypedExpression(TCall(ValueEqualityGenerator.equalsName(keyed), [left, right]), TBool, span);
+			var helper = ValueEqualityGenerator.requestName(session, left.type, session.currentContext.name, span);
+			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 		}
 		return new TypedExpression(TEqual(left, right), TBool, span);
 	}
@@ -3346,7 +3344,10 @@ class CallResolver {
 			if (!DeclaredConformance.has(session, value, StdlibNames.EQUATABLE))
 				fail(DiagnosticCode.CONFORMANCE,
 					'Enum "${compiler.semantic.SemanticSignature.display(value)}" does not conform to Equatable', span);
-			EnumEqualityGenerator.request(session, element, session.currentContext.name, span);
+			var origin = session.currentContext.name;
+			// Code generation names the helper after the element's settled type.
+			session.monomorphs.afterKnown(element,
+				known -> EnumEqualityGenerator.request(session, known, origin, span));
 			return;
 		}
 		if (!session.relations.isValueClass(value))
@@ -3354,7 +3355,8 @@ class CallResolver {
 		if (!DeclaredConformance.has(session, value, StdlibNames.EQUATABLE))
 			fail(DiagnosticCode.CONFORMANCE,
 				'Struct "${compiler.semantic.SemanticSignature.display(value)}" does not conform to Equatable', span);
-		ValueEqualityGenerator.request(session, element, session.currentContext.name, span);
+		var origin = session.currentContext.name;
+		session.monomorphs.afterKnown(element, known -> ValueEqualityGenerator.request(session, known, origin, span));
 	}
 
 	public function typeArrayMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,

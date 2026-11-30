@@ -2869,7 +2869,9 @@ class ExpressionTyper {
 			reversed:Bool = false):TypedExpression {
 		var left = bodyTyper.typeExpression(a, scope),
 			right = bodyTyper.typeExpression(b, scope, left.type);
-		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
+		// The operands meet as Haxe unifies them: `None == other` fixes the parameter of one from the other.
+		if (compiler.types.Monomorphs.containsUnbound(left.type)
+			|| compiler.types.Monomorphs.containsUnbound(right.type)) {
 			var fixed = fixUnknownOperands(left, right);
 			left = fixed.left;
 			right = fixed.right;
@@ -2938,9 +2940,9 @@ class ExpressionTyper {
 				var type = left.type;
 				if (!DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
 					fail(DiagnosticCode.CONFORMANCE, 'Enum "$name" does not conform to Equatable', comparison.span);
-				var keyed = EnumEqualityGenerator.request(session, type, session.currentContext.name, comparison.span);
-				return new TypedExpression(TCall(EnumEqualityGenerator.equalsName(keyed), [left, right]), TBool,
+				var helper = EnumEqualityGenerator.requestName(session, type, session.currentContext.name,
 					comparison.span);
+				return new TypedExpression(TCall(helper, [left, right]), TBool, comparison.span);
 			default:
 				return comparison;
 		}
@@ -3034,8 +3036,8 @@ class ExpressionTyper {
 	 */
 	function equalAs(type:CompilerType, left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
 		if (DeclaredConformance.isEquatableInterface(session, type)) {
-			var keyed = ValueEqualityGenerator.request(session, type, session.currentContext.name, span);
-			return new TypedExpression(TCall(ValueEqualityGenerator.equalsName(keyed), [left, right]), TBool, span);
+			var helper = ValueEqualityGenerator.requestName(session, type, session.currentContext.name, span);
+			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 		}
 		return new TypedExpression(TEqual(left, right), TBool, span);
 	}
@@ -3107,9 +3109,8 @@ class ExpressionTyper {
 			};
 			if ((session.relations.isNullableValueClass(left.type) || declaredNullable) && !isNullOperand(left)
 				&& !isNullOperand(right)) {
-				var keyed = ValueEqualityGenerator.request(session, left.type, session.currentContext.name, span);
-				return new TypedExpression(TCall(ValueEqualityGenerator.equalsName(keyed), [left, right]), TBool,
-					span);
+				var helper = ValueEqualityGenerator.requestName(session, left.type, session.currentContext.name, span);
+				return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 			}
 			return new TypedExpression(TEqual(left, right), TBool, span);
 		}
@@ -3122,9 +3123,8 @@ class ExpressionTyper {
 			};
 			if (nullableElement != null) {
 				right = bodyTyper.coerce(right, left.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-				var keyed = ValueEqualityGenerator.request(session, left.type, session.currentContext.name, span);
-				return new TypedExpression(TCall(ValueEqualityGenerator.equalsName(keyed), [left, right]), TBool,
-					span);
+				var helper = ValueEqualityGenerator.requestName(session, left.type, session.currentContext.name, span);
+				return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 			}
 			nullableElement = switch right.type {
 				case TNullable(element) if ((session.relations.isStruct(element) || usesOperatorEquality(element))
@@ -3133,9 +3133,8 @@ class ExpressionTyper {
 			};
 			if (nullableElement != null) {
 				left = bodyTyper.coerce(left, right.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-				var keyed = ValueEqualityGenerator.request(session, right.type, session.currentContext.name, span);
-				return new TypedExpression(TCall(ValueEqualityGenerator.equalsName(keyed), [left, right]), TBool,
-					span);
+				var helper = ValueEqualityGenerator.requestName(session, right.type, session.currentContext.name, span);
+				return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 			}
 		}
 		if (operation == 2 && sameType(left.type, TString) && sameType(right.type, TString))
@@ -3153,8 +3152,8 @@ class ExpressionTyper {
 				default:
 			}
 		if (operation == 2 && TypeRelations.equals(left.type, right.type) && usesOperatorEquality(left.type)) {
-			var keyed = ValueEqualityGenerator.request(session, left.type, session.currentContext.name, span);
-			return new TypedExpression(TCall(ValueEqualityGenerator.equalsName(keyed), [left, right]), TBool, span);
+			var helper = ValueEqualityGenerator.requestName(session, left.type, session.currentContext.name, span);
+			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 		}
 		if (operation == 2 && session.relations.isAssignable(left.type, right.type)) {
 			left = bodyTyper.coerce(left, right.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
@@ -3243,7 +3242,9 @@ class ExpressionTyper {
 	function notEqual(a:AstExpression, b:AstExpression, scope:Scope, span:SourceSpan):TypedExpression {
 		var left = bodyTyper.typeExpression(a, scope),
 			right = bodyTyper.typeExpression(b, scope, left.type);
-		if (compiler.types.Monomorphs.isUnbound(left.type) || compiler.types.Monomorphs.isUnbound(right.type)) {
+		// The operands meet as Haxe unifies them: `None == other` fixes the parameter of one from the other.
+		if (compiler.types.Monomorphs.containsUnbound(left.type)
+			|| compiler.types.Monomorphs.containsUnbound(right.type)) {
 			var fixed = fixUnknownOperands(left, right);
 			left = fixed.left;
 			right = fixed.right;

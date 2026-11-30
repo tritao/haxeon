@@ -54,17 +54,26 @@ class EnumDynamicBox {
 	/** Record the element conformance at an alias-preserving Dynamic array view. */
 	public static function view(session:TypingSession, array:TypedExpression, type:CompilerType,
 			span:SourceSpan):TypedExpression {
-		EnumEqualityGenerator.requestReflective(session, type, session.currentContext.name, span);
-		if (DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
-			EnumEqualityGenerator.request(session, type, session.currentContext.name, span);
+		requestEscaped(session, type, span);
 		return new TypedExpression(TEnumDynamicView(array, type), array.type, span);
 	}
 
 	public static function box(session:TypingSession, value:TypedExpression, type:CompilerType,
 			span:SourceSpan):TypedExpression {
-		EnumEqualityGenerator.requestReflective(session, type, session.currentContext.name, span);
-		if (DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
-			EnumEqualityGenerator.request(session, type, session.currentContext.name, span);
+		requestEscaped(session, type, span);
 		return new TypedExpression(TEnumDynamicBox(value, type), TDynamic, span);
+	}
+
+	/**
+	 * The helpers a Dynamic escape of `type` uses, which code generation names after the escape's settled type: requested once
+	 * that type is known (`var o = None;` boxes an `Opt<Dynamic>` unless a later statement fixes its parameter).
+	 */
+	static function requestEscaped(session:TypingSession, type:CompilerType, span:SourceSpan):Void {
+		var origin = session.currentContext.name;
+		session.monomorphs.afterKnown(type, known -> {
+			EnumEqualityGenerator.requestReflective(session, known, origin, span);
+			if (DeclaredConformance.has(session, known, StdlibNames.EQUATABLE))
+				EnumEqualityGenerator.request(session, known, origin, span);
+		});
 	}
 }

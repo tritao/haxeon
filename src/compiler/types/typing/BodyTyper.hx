@@ -711,7 +711,7 @@ class BodyTyper implements BodyTyping {
 	 */
 	function settleFrame(frame:MonomorphFrame):Null<compiler.types.TypedTypeMap> {
 		session.monomorphs.end(frame);
-		if (frame.cells.length == 0 && frame.literals.length == 0)
+		if (frame.cells.length == 0 && frame.literals.length == 0 && frame.uses.length == 0)
 			return null;
 		var unfixed:Null<compiler.types.Type.MonomorphCell> = null;
 		for (cell in frame.cells) {
@@ -731,10 +731,11 @@ class BodyTyper implements BodyTyping {
 		if (unfixed != null)
 			fail(DiagnosticCode.TYPE_CONSTRAINT,
 				'Cannot infer ${unfixed.origin}: nothing after it fixes it; give it a type', unfixed.span);
+		var names = session.monomorphs.settleUses(frame);
 		for (check in frame.deferred)
 			check();
 		var map = new compiler.types.TypedTypeMap(frame.literals.length == 0
-			? compiler.types.Monomorphs.resolve : session.monomorphs.settled);
+			? compiler.types.Monomorphs.resolve : session.monomorphs.settled, names);
 		session.closureConversion.mapTypesSince(frame.conversionMark, map);
 		for (key in frame.lambdaKeys)
 			session.mapCachedLambda(key, map);
