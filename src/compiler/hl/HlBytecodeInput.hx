@@ -47,9 +47,10 @@ class HlBytecodeInput {
 				result.push(index(input));
 				result;
 			case HlOpcodeSchema.VARIABLE_ARITY:
+				// The count is one byte, as HashLink reads it (HlOpcodeSchema.MAX_VARIABLE_OPERANDS).
 				var first = index(input),
 					second = index(input),
-					count = operandCount(input, format),
+					count = input.readByte(),
 					result = [first, second, count];
 				for (_ in 0...count)
 					result.push(index(input));

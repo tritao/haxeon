@@ -58,6 +58,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	public static inline final PREFIX = "$scalar-arguments:";
 
+	/** The most arguments a scalar clone may take: HashLink encodes a call's argument count in one byte. */
+	static inline final MaxArguments = 255;
+
 	// Summary bits: what the choice reads of a function.
 
 	/** A function the scalar ABI permits whose signature names a class, which may then be a candidate. */
@@ -316,11 +319,11 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 					pinnedArgumentCount += slots(type).length;
 			}
 			// The HashLink JIT accepts at most 256 arguments per emitted call. Dynamic calls retain the original ABI.
-			if (argumentCount > 256)
+			if (argumentCount > MaxArguments)
 				eligible = false;
 			if (hasValue && eligible)
 				candidates.set(body.name, body);
-			if (pinnedArgumentCount > 256 || isValue(resultType) && !hasScalarLayout(resultType))
+			if (pinnedArgumentCount > MaxArguments || isValue(resultType) && !hasScalarLayout(resultType))
 				pinnedEligible = false;
 			if (pinnedEligible && pinnedHasValue && body.argumentCount() > 0
 				&& body.valueName(body.argument(0)) == "this" && isValue(body.valueType(body.argument(0))))

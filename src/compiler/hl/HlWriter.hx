@@ -1278,8 +1278,17 @@ class HlWriter {
 
 	function writeOpcode(opcode:HlOpcode, operands:Array<Int>):Void {
 		output.writeByte(opcode);
-		for (operand in operands)
-			writeIndex(operand);
+		// A variable-arity opcode's third operand is its count, which HashLink reads as one byte, not as an index.
+		var variable = HlOpcodeSchema.arity(opcode) == HlOpcodeSchema.VARIABLE_ARITY;
+		for (position in 0...operands.length) {
+			var operand = operands[position];
+			if (variable && position == 2) {
+				if (operand < 0 || operand > HlOpcodeSchema.MAX_VARIABLE_OPERANDS)
+					throw new InternalError('A HashLink call or enum takes at most ${HlOpcodeSchema.MAX_VARIABLE_OPERANDS} operands, not $operand');
+				output.writeByte(operand);
+			} else
+				writeIndex(operand);
+		}
 	}
 
 	function writeUnsignedIndex(value:Int):Void {

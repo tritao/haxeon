@@ -6,6 +6,12 @@ import compiler.core.InternalError;
 class HlOpcodeSchema {
 	public static inline final VARIABLE_ARITY = -1;
 
+	/**
+	 * The most arguments a call or an enum constructor can carry: HashLink reads the count of a variable-arity opcode
+	 * (`OCallN`, `OCallMethod`, `OCallThis`, `OCallClosure`, `OMakeEnum`) as one byte (`READ()` in code.c).
+	 */
+	public static inline final MAX_VARIABLE_OPERANDS = 255;
+
 	/** OSwitch: the register, the table size, one offset per entry, and the end offset. */
 	public static inline final SWITCH_ARITY = -3;
 	public static inline final UNSUPPORTED = -2;
