@@ -481,25 +481,27 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         endif()
     endif()
 
-    # A target compiling the project in `project` to <target>.hl in this tree, and with tests on, the fixture test
-    # <target>_build that builds it before the tests that run it.
+    # The CLI's launcher first builds the CLI itself, in the checkout's own native build; two compiles doing that at
+    # once share that build directory and collide (Windows reports the Ninja lock). This target brings the CLI up to
+    # date once, and every program then runs it with HAXEON_NATIVE_READY=1, so programs compile in parallel safely.
+    add_custom_target(nativekit_ui_haxeon_cli
+        COMMAND "${NKUI_HAXEON_CLI}" --version
+        WORKING_DIRECTORY "${NKUI_HAXEON_DIR}"
+        USES_TERMINAL)
+    # Every program, which the tests' one fixture builds: one build of this tree at a time.
+    add_custom_target(nativekit_ui_haxeon_programs)
+
+    # A target compiling the project in `project` to <target>.hl in this tree.
     function(nkui_haxeon_program target project)
         set(module "${CMAKE_BINARY_DIR}/${target}.hl")
         add_custom_target(${target}
-            COMMAND "${NKUI_HAXEON_CLI}" build --project "${project}" --compiler-only
+            COMMAND "${CMAKE_COMMAND}" -E env HAXEON_NATIVE_READY=1
+                "${NKUI_HAXEON_CLI}" build --project "${project}" --compiler-only
                 --build-dir "${CMAKE_BINARY_DIR}/${target}-build" --output "${module}"
-            DEPENDS nativekit_ui
             BYPRODUCTS "${module}"
-            WORKING_DIRECTORY "${NKUI_HAXEON_DIR}"
-            USES_TERMINAL)
-        if(NK_BUILD_TESTS AND NK_BUILD_SHARED)
-            add_test(NAME ${target}_build
-                COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target ${target})
-            set_tests_properties(${target}_build PROPERTIES
-                LABELS "ui;haxe"
-                TIMEOUT 900
-                FIXTURES_SETUP ${target})
-        endif()
+            WORKING_DIRECTORY "${NKUI_HAXEON_DIR}")
+        add_dependencies(${target} nativekit_ui nativekit_ui_haxeon_cli)
+        add_dependencies(nativekit_ui_haxeon_programs ${target})
     endfunction()
 
     # A test running <program>.hl with the arguments after `timeout`.
@@ -510,7 +512,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         set_tests_properties(${name} PROPERTIES
             LABELS "${labels}"
             TIMEOUT ${timeout}
-            FIXTURES_REQUIRED ${program}
+            FIXTURES_REQUIRED nkui_haxeon_programs
             ENVIRONMENT "${NKUI_PROGRAM_ENVIRONMENT}")
     endfunction()
 
@@ -527,6 +529,12 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
     endif()
     # The modules load NativeKit and NativeKit UI as shared libraries, which only a shared build has.
     if(NK_BUILD_TESTS AND NK_BUILD_SHARED)
+        add_test(NAME nativekit_ui_haxeon_programs_build
+            COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target nativekit_ui_haxeon_programs)
+        set_tests_properties(nativekit_ui_haxeon_programs_build PROPERTIES
+            LABELS "ui;haxe;showcase"
+            TIMEOUT 1800
+            FIXTURES_SETUP nkui_haxeon_programs)
         nkui_haxeon_test(nativekit_ui_framework_smoke nativekit_ui_framework_tests "ui;haxe;framework" 120)
         nkui_haxeon_test(nativekit_ui_tree_hover nativekit_ui_tree_hover_tests "ui;haxe;framework;performance" 120)
         nkui_haxeon_test(nativekit_ui_tree_selection nativekit_ui_tree_selection_tests "ui;haxe;framework" 120)
@@ -541,6 +549,12 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
                 --ui-window-chrome-test)
             nkui_haxeon_test(nativekit_ui_showcase_static nativekit_ui_showcase "graphics;ui;showcase;visual" 60
                 --static-frame --stats)
+            # Scrolling the lists page with every frame's retained layout and render checked against full ones:
+            # guards scroll retention and the render compiler's segment and mesh reuse.
+            nkui_haxeon_test(nativekit_ui_scroll_verified nativekit_ui_showcase "graphics;ui;showcase;scroll" 120
+                --ui-scroll-measure)
+            set_property(TEST nativekit_ui_scroll_verified APPEND PROPERTY ENVIRONMENT
+                "HAXEON_UI_VERIFY_LAYOUT=1" "HAXEON_UI_VERIFY_RENDER=1")
         endif()
     endif()
 endif()
