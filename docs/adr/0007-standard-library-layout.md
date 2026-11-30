@@ -274,6 +274,17 @@ Decided 2026-11-30, for what programs did with `StringBuf` and `Std.parseInt`.
 - **Not yet:** Unicode beyond code units (code points, grapheme clusters, case folding), which waits for the string
   representation work, and formatting with width and alignment.
 
+### 14. `std.collections`
+
+Decided 2026-11-30, beside the built-in `Array` and `Map`.
+
+- **Keyed by value:** `HashMap<K:Hashable, V>` and `Set<T:Hashable>`, whose keys compare through `Hashable`, so a struct is
+  a key as a `String` is; `Map` keys a class by identity. `Set` is over `HashMap`, sharing its hashing and order.
+- **`Deque<T>`** is a ring that doubles when full: constant-time `pushFront`, `pushBack`, `popFront` and `popBack`, the
+  queue and the stack in one.
+- **Not yet:** a sorted map and a priority queue, which wait for a comparison protocol beside `Hashable` (`Comparable`),
+  and Haxe's `haxe.ds.List` and `Vector`, which are not supported yet.
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of
