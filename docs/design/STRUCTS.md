@@ -1576,22 +1576,59 @@ point green.
 7. **Fixed arrays.**
 8. **Context-hidden fields, types and methods.**
 
-## Borrowed parameters (planned)
+## Borrowed parameters (proposed design)
 
 A struct parameter is a copy today: locals, parameters and returns are boxed, binding one copies it, and scalar
 replacement removes only copies that never leave a function. A large struct passed down a call chain therefore
 allocates a copy per call. That is what keeps `LayoutStyle` (thirty fields, passed from a widget's build through
 `BuildContext.styled`, the style resolver and `createNode` to its node) a mutable `Diffable` class.
 
-The plan: a parameter the callee only reads (never stores, mutates, captures or returns) is borrowed, taking the
-caller's value without a copy, as in Swift's default convention. It is the escape test scalar replacement makes, made
-across functions and recorded per function, so a caller depends on the callee's borrow facts as it depends on what it
-read of an inlined callee. Returns already construct into their destination (`value-constructor-destination.hx`).
+**What a borrow is.** An argument copy the callee cannot tell from its source is dropped, and the callee reads the
+caller's box: Swift's default convention, with no syntax. Nothing about the parameter's declaration changes; the
+compiler decides per call site.
 
-Then `LayoutStyle` can become a struct, gated on UI live memory (the census) and frame time, with `Insets`, `Color` and
-`Transform2D` kept as shared immutable classes: flattening them is what grew `LayoutStyle` in the earlier prototype
-(16,896 to 29,240 bytes), while kept as references its inline size is today's object less its header. A struct style
-drops the defensive `copy()` calls and can sit in a component's `Equatable` props.
+**What exists.** `IrCopyElision` already drops an argument copy when (1) the copy goes to one call and nothing but pure
+computation runs between them, (2) the callee only reads the parameter (`readsOnly`: field reads, and passing it on to
+parameters that only read; a copy into a field or a local is field reads of it, so storing the value is a read), (3) the
+callee's result carries no alias of it, and (4) the callee and everything it calls store into no existing object
+(`storesNothing`). (4) is what keeps it from UI code, where nearly every call stores somewhere.
+
+**The change: (4) only for a source others can reach.** (4) guards against the callee changing the source while it reads
+it. That needs a path from the callee to the source's box, and most sources have none:
+
+- *An owned local.* A box the caller made (a constructor's `ValueInit`, or a binding's copy) is reachable only through
+  that local: binding copies, a field store copies inline, and a local a closure captures and can write lives in a cell,
+  which is not a local of this kind. While the local is not otherwise let out in the caller, no callee can write it.
+- *The caller's own parameter.* A parameter box is never written while its function runs, except by the function
+  itself: either it is the caller's copy, or its copy was dropped under these same rules, which guarantee that for the
+  whole call. So a parameter is an owned source for the calls its function makes.
+
+Other sources keep (4): an array element's box (the array lends the same box to anyone who indexes it), a cell's value,
+a static field's or a field of an object that holds it by reference, and anything reached through a `Phi` that is not
+all owned sources.
+
+So `tryElide` classifies the copy's source, and an owned source skips `storesNothing`. Conditions (1)-(3) stay: (1)
+keeps the caller itself from writing the local between the copy and the call, and (2) keeps the callee from writing or
+keeping the box. With (4) gone for owned sources, a chain like the style's (built in a local, passed down, copied into
+the node's inline storage at the end) borrows at every step that only reads, and copies once, where it is stored.
+
+**Incremental builds.** A caller's dropped copy depends on its callees' bodies, which `consult` already records for the
+inliner's cache: an edit making a callee write its parameter recompiles its callers, which copy again. The warm-edit
+tests get a case for exactly that edit.
+
+**Backends.** None change: the pass runs on the IR every target lowers, and passing a box is what an elided copy already
+does on HashLink, Wasm32 and Wasm GC.
+
+**Checks.** Focused programs, on all three targets, with each hazard the rules exclude: a callee that writes the
+parameter, keeps it, returns it, or writes the source through an array element, a captured cell, or a static; recursion;
+a dynamic or interface call (no known body, so no borrow); and the allocation census for a struct passed down five
+calls, one copy where it is stored. The self-compile stays byte-identical except where the compiler's own structs gain
+borrows. A warm-edit case flips a callee from reading to writing its parameter.
+
+**Then `LayoutStyle`.** With borrows, `LayoutStyle` can become a struct, gated on UI live memory (the census) and frame
+time, with `Insets`, `Color` and `Transform2D` kept as shared immutable classes: flattening them is what grew
+`LayoutStyle` in the earlier prototype (16,896 to 29,240 bytes), while kept as references its inline size is today's
+object less its header. A struct style drops the defensive `copy()` calls and can sit in a component's `Equatable` props.
 
 ## Open questions
 
