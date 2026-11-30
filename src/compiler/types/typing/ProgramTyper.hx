@@ -179,10 +179,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			kept != null && kept.check);
 		if (kept != null && selected != null)
 			requiredTypes().seedFunctions(kept.signature, selected, kept.check);
-		var refreshing:Map<String, Bool> = [];
+		// Only a program refreshed from an earlier build's asks which declarations the selected functions are members of.
+		var refreshing:Map<String, Bool> = [],
+			owners:Map<String, Bool> = cachedMetadata != null
+				|| semantic.replacedEnums != null ? selectedOwners(selected) : [];
 		if (cachedMetadata != null) {
 			bindCachedNativeLayouts(cachedMetadata.classes);
-			refreshing = classesToRefresh(semantic.program.classes, cachedMetadata.classes, selected);
+			refreshing = classesToRefresh(semantic.program.classes, cachedMetadata.classes, selected, owners);
 		}
 		var program = semantic.program;
 		// An enum abstract value may call a class's static, as a constant that is not one does before it is rejected.
@@ -202,8 +205,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			bodyTyper.useNoReturnFunctions(facts.noReturn);
 			session.usePureFunctions(facts.pure);
 		}
-		for (declaration in program.enums)
-			validateEnumConformance(declaration);
+		validateEnums(program.enums, semantic.replacedEnums, owners, kept != null && kept.check);
 		bodyTyper.expressionTyper.prepareNativeTypeAnnotations(program);
 		for (alias in program.aliases) {
 			if (alias.typeParameters.length == 0) {
@@ -824,15 +826,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	/**
-	 * The cached classes this build types again: those a selected function is named under, or whose file changed. The others'
-	 * unannotated fields keep the types they were typed with (`seedFieldTypes`), given before anything reads them.
+	 * The declarations a selected function is named under: every dotted prefix of each selected name. Checking a declaration
+	 * against every selected name would be quadratic (millions of string concatenations in a large program).
 	 */
-	function classesToRefresh(parsed:Array<AstClass>, cached:Array<TypedClass>,
-			selected:Null<Map<String, Bool>>):Map<String, Bool> {
-		var parsedByName = [for (decl in parsed) decl.name => decl], refreshing:Map<String, Bool> = [];
-		// A class is refreshed when a selected function is named under it. Checking that against every selected name for
-		// every class is quadratic (millions of string concatenations in a large program), so collect the dotted prefixes
-		// of the selected names once: a class is changed when its name is one of them.
+	static function selectedOwners(selected:Null<Map<String, Bool>>):Map<String, Bool> {
 		var owners:Map<String, Bool> = [];
 		if (selected != null)
 			for (name in selected.keys()) {
@@ -842,6 +839,16 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					dot = name.indexOf(".", dot + 1);
 				}
 			}
+		return owners;
+	}
+
+	/**
+	 * The cached classes this build types again: those a selected function is named under (`owners`), or whose file changed. The
+	 * others' unannotated fields keep the types they were typed with (`seedFieldTypes`), given before anything reads them.
+	 */
+	function classesToRefresh(parsed:Array<AstClass>, cached:Array<TypedClass>, selected:Null<Map<String, Bool>>,
+			owners:Map<String, Bool>):Map<String, Bool> {
+		var parsedByName = [for (decl in parsed) decl.name => decl], refreshing:Map<String, Bool> = [];
 		for (cachedClass in cached) {
 			var declaration = parsedByName.get(cachedClass.name);
 			if (declaration == null)
@@ -1271,6 +1278,24 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					implementation.span);
 		}
 	}
+
+	/**
+	 * Validates each enum's conformances, methods and constants. A program refreshed from one an earlier build typed
+	 * (`SemanticProgram.replaceBodies`) validates only the enums it took again and those a selected function is a member of
+	 * (`owners`): any other is the declaration validated then, and the declarations it reads are unchanged with it. `--check-reuse`
+	 * (`check`) validates those too and requires them to pass.
+	 */
+	function validateEnums(enums:Array<compiler.syntax.Ast.AstEnum>, replaced:Null<Map<String, Bool>>,
+			owners:Map<String, Bool>, check:Bool):Void
+		for (declaration in enums)
+			if (replaced == null || replaced.exists(declaration.name) || owners.exists(declaration.name))
+				validateEnumConformance(declaration);
+			else if (check)
+				try
+					validateEnumConformance(declaration)
+				catch (error:CompileError)
+					throw new InternalError('--check-reuse: enum "${declaration.name}" is kept as validated, but fails: '
+					+ error.diagnostics[0].message);
 
 	/** Equality and hashing are properties of the enum type, not its chosen physical representation. */
 	function validateEnumConformance(declaration:compiler.syntax.Ast.AstEnum):Void {

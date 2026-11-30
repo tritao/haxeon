@@ -61,6 +61,13 @@ class SemanticProgram {
 
 	var positions:Null<DeclarationPositions> = null;
 
+	/**
+	 * The enums `replaceBodies` took from the current program as other objects than the ones the program it refreshed had (a module
+	 * parsed or canonicalized again); null for a program analyzed afresh, all of whose enums are new. An enum not among them is
+	 * the declaration the typer validated in an earlier build.
+	 */
+	public var replacedEnums(default, null):Null<Map<String, Bool>> = null;
+
 	public static function analyze(program:AstProgram):SemanticProgram {
 		return analyzeThrough(program, SignatureTyped);
 	}
@@ -200,10 +207,13 @@ class SemanticProgram {
 			functions: functions
 		};
 		// The enums are the current program's: those made again are other objects than the ones this program resolved.
-		var currentEnums:Map<String, compiler.syntax.Ast.AstEnum> = [for (decl in current.enums) decl.name => decl];
+		var currentEnums:Map<String, compiler.syntax.Ast.AstEnum> = [for (decl in current.enums) decl.name => decl],
+			replacedEnums:Map<String, Bool> = [];
 		for (decl in program.enums)
-			if (currentEnums.get(decl.name) != decl)
+			if (currentEnums.get(decl.name) != decl) {
 				declarations.declaredTypes.forgetEnum(decl);
+				replacedEnums.set(decl.name, true);
+			}
 		var nextSignatures = signatures,
 			nextSignaturesByOwner = signaturesByOwner;
 		for (changed in changedSignatures) {
@@ -240,6 +250,7 @@ class SemanticProgram {
 			}, nextSignaturesByOwner, methodsByOwner);
 		next.classSources = nextClassSources;
 		next.positions = positions;
+		next.replacedEnums = replacedEnums;
 		return next;
 	}
 

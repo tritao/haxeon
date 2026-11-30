@@ -93,6 +93,13 @@ class WarmEditCatalogueMain {
 		var chime =
 			"class Chime extends Ring { public function new() super(); public function twice():Int return tone() * 2; }";
 		var figure = "enum Figure { Dot(x:Int); Pair(a:Inner, b:Inner); } enum Inner { Plain(n:Int); }";
+		var coin = "enum Coin implements Equatable { Head(n:Int); Tail; "
+			+ "public function equals(other:Coin):Bool return weight() == other.weight(); "
+			+ "public function weight():Int return switch this { case Head(n): n; case Tail: 0; } } "
+			+ "function weightOf(n:Int):Int return Head(n).weight();";
+		var side = "enum Side implements Equatable { Left(n:Int); Right; }";
+		var sideMain = "class Main { static function main():Int "
+			+ "return (Coin.Head(2) == Coin.Head(2) ? 1 : 0) + (Side.Left(1) == Side.Left(1) ? 2 : 0) + Coin.weightOf(3); }";
 		return [
 			{
 				kind: "remove a function",
@@ -987,6 +994,27 @@ class WarmEditCatalogueMain {
 						+ "return switch b { case Hold(v, Pair(Plain(x), _)): v + x; default: 0; } } }"
 				],
 				edit: ["Figure.hx" => swap(figure, "Plain(n:Int);", "Plain(n:Int); Back(f:Figure);")]
+			},
+			{
+				kind: "edit a body in the module of an enum that declares its equality, beside an unchanged module's Equatable enum",
+				files: [
+					"Coin.hx" => coin,
+					"Side.hx" => side,
+					"Main.hx" => sideMain
+				],
+				edit: ["Coin.hx" => swap(coin, "case Head(n): n;", "case Head(n): n * 2;")]
+			},
+			{
+				kind: "take Equatable away from an enum, and the comparison of it",
+				files: [
+					"Coin.hx" => coin,
+					"Side.hx" => side,
+					"Main.hx" => sideMain
+				],
+				edit: [
+					"Side.hx" => swap(side, " implements Equatable", ""),
+					"Main.hx" => swap(sideMain, "(Side.Left(1) == Side.Left(1) ? 2 : 0)", "2")
+				]
 			}
 		];
 	}
