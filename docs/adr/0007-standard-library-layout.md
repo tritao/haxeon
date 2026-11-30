@@ -259,6 +259,21 @@ Decided 2026-11-29, for the clocks `Sys` and `haxe.Timer` read.
   `Sys` does for what it shares with `std.fs` and `std.process`: importing `std` modules from `Sys` would load them into
   every program that prints.
 
+### 13. `std.text`
+
+Decided 2026-11-30, for what programs did with `StringBuf` and `Std.parseInt`.
+
+- **`StringBuilder` builds text** (`append`, `appendChar`, `length`, `toString`). It is `StringBuf`'s implementation,
+  moved; `StringBuf` is an abstract over it with Haxe's names, each call inlined, so the compiler's own use of it costs
+  nothing more.
+- **Parsing is strict and says why.** `Numbers.parseInt(text, radix)` and `Numbers.parseFloat(text)` take the whole text
+  as the number, with no space around it, and answer `Result<_, ParseError>`: `Empty`, `Invalid(position)`, `OutOfRange`.
+  Haxe's `Std.parseInt` and `Std.parseFloat`, which read a number's prefix and answer null or NaN, stay as Haxe has them.
+- **`Numbers.fixed(value, digits)`** writes a fixed count of decimals, which Haxe has no call for; interpolation keeps the
+  shortest exact form for the rest.
+- **Not yet:** Unicode beyond code units (code points, grapheme clusters, case folding), which waits for the string
+  representation work, and formatting with width and alignment.
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of

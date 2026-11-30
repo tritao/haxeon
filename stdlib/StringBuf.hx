@@ -20,90 +20,13 @@
  * IN THE SOFTWARE.
  */
 
-#if wasm
-/** An efficient mutable buffer for incrementally constructing strings. */
-class StringBuf {
-	var parts:Array<String>;
-	var totalLength:Int;
-
-	/**
-	 * How many code units the buffer holds, as `String.length` counts them: UTF-16 units on HashLink, UTF-8 bytes on
-	 * Wasm.
-	 */
-	public var length(get, never):Int;
-
-	/** An empty buffer. */
-	public inline function new() {
-		parts = [];
-		totalLength = 0;
-	}
-
-	inline function get_length():Int {
-		return totalLength;
-	}
-
-	/** Appends `x`, as `Std.string` gives it. */
-	public inline function add<T>(x:T):Void {
-		var value = Std.string(x);
-		parts.push(value);
-		totalLength += value.length;
-	}
-
-	/** Appends the character whose code is `c`. */
-	public inline function addChar(c:Int):Void {
-		var value = String.fromCharCode(c);
-		parts.push(value);
-		totalLength += value.length;
-	}
-
-	/** Appends `len` characters of `s` from `pos`, or the rest of `s` without `len`, as `substr` takes them. */
-	public inline function addSub(s:String, pos:Int, ?len:Int):Void {
-		var value = len == null ? s.substr(pos) : s.substr(pos, len);
-		parts.push(value);
-		totalLength += value.length;
-	}
-
-	/** What the buffer holds, as a string. The buffer is unchanged and can be appended to. */
-	public function toString():String {
-		// Wasm array joins concatenate the growing prefix. Copy UTF-8 chunks once instead.
-		var chunks:Array<haxe.io.Bytes> = [];
-		var size = 0;
-		for (part in parts) {
-			var bytes = haxe.io.Bytes.ofString(part);
-			chunks.push(bytes);
-			size += bytes.length;
-		}
-		var output = haxe.io.Bytes.alloc(size);
-		var offset = 0;
-		for (chunk in chunks) {
-			output.blit(offset, chunk, 0, chunk.length);
-			offset += chunk.length;
-		}
-		return output.toString();
-	}
-}
-#else
-private typedef StringBufferHandle = hl.Abstract<"realtime_string_buffer">;
-
-@:hlNative("haxeon_runtime", "__string_buffer_new")
-internal extern function stringBufferNew():StringBufferHandle;
-
-@:hlNative("haxeon_runtime", "__string_buffer_add")
-internal extern function stringBufferAdd(buffer:StringBufferHandle, value:String):Void;
-
-@:hlNative("haxeon_runtime", "__string_buffer_length")
-internal extern function stringBufferLength(buffer:StringBufferHandle):Int;
-
-@:hlNative("haxeon_runtime", "__string_buffer_to_string")
-internal extern function stringBufferToString(buffer:StringBufferHandle):String;
+import std.text.StringBuilder;
 
 /**
- * An efficient mutable buffer for incrementally constructing strings. Characters are copied into one growing
- * UTF-16 buffer in the runtime, so what was appended does not stay alive until `toString`.
+ * Haxe's string buffer, over `std.text.StringBuilder`: the same buffer under Haxe's method names, each call inlined into
+ * the builder's.
  */
-class StringBuf {
-	var buffer:StringBufferHandle;
-
+abstract StringBuf(StringBuilder) {
 	/**
 	 * How many code units the buffer holds, as `String.length` counts them: UTF-16 units on HashLink, UTF-8 bytes on
 	 * Wasm.
@@ -111,32 +34,25 @@ class StringBuf {
 	public var length(get, never):Int;
 
 	/** An empty buffer. */
-	public inline function new() {
-		buffer = stringBufferNew();
-	}
+	public inline function new()
+		this = new StringBuilder();
 
-	inline function get_length():Int {
-		return stringBufferLength(buffer);
-	}
+	inline function get_length():Int
+		return this.length;
 
 	/** Appends `x`, as `Std.string` gives it. */
-	public inline function add<T>(x:T):Void {
-		stringBufferAdd(buffer, Std.string(x));
-	}
+	public inline function add<T>(x:T):Void
+		this.append(Std.string(x));
 
 	/** Appends the character whose code is `c`. */
-	public inline function addChar(c:Int):Void {
-		stringBufferAdd(buffer, String.fromCharCode(c));
-	}
+	public inline function addChar(c:Int):Void
+		this.appendChar(c);
 
 	/** Appends `len` characters of `s` from `pos`, or the rest of `s` without `len`, as `substr` takes them. */
-	public inline function addSub(s:String, pos:Int, ?len:Int):Void {
-		stringBufferAdd(buffer, len == null ? s.substr(pos) : s.substr(pos, len));
-	}
+	public inline function addSub(s:String, pos:Int, ?len:Int):Void
+		this.append(len == null ? s.substr(pos) : s.substr(pos, len));
 
 	/** What the buffer holds, as a string. The buffer is unchanged and can be appended to. */
-	public inline function toString():String {
-		return stringBufferToString(buffer);
-	}
+	public inline function toString():String
+		return this.toString();
 }
-#end
