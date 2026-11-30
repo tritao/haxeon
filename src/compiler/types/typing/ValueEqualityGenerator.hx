@@ -105,6 +105,8 @@ class ValueEqualityGenerator {
 				for (field in fields)
 					if (needsHelper(session, field.type))
 						collect(session, field.type, root, requests, seen);
+			case TInstance(NominalKind.Interface, _, _) if (DeclaredConformance.isEquatableInterface(session, type)):
+				requests.add(ValueEqualityHelper(name, {type: type, origin: root.origin, span: root.span}));
 			case TInstance(NominalKind.Class, className, arguments)
 				if (session.relations.isStruct(type) && DeclaredConformance.has(session, type, StdlibNames.EQUATABLE)):
 				var declaration = session.classDecls.get(className);
@@ -132,6 +134,7 @@ class ValueEqualityGenerator {
 			case TAnonymous(_, _): DeclaredConformance.supportsEquality(session, type);
 			case TInstance(NominalKind.Class, _, _): session.relations.isStruct(type)
 				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE);
+			case TInstance(NominalKind.Interface, _, _): DeclaredConformance.isEquatableInterface(session, type);
 			default: false;
 		};
 
@@ -214,6 +217,13 @@ class ValueEqualityGenerator {
 						[TReturn(new TypedExpression(TBoolLiteral(false), TBool, span), span)], [], span));
 				}
 				statements.push(TReturn(new TypedExpression(TBoolLiteral(true), TBool, span), span));
+			case TInstance(NominalKind.Interface, _, _) if (DeclaredConformance.isEquatableInterface(session, type)):
+				// Values of one dynamic type compare with that type's equality, through the boxed values' dispatch;
+				// values of two types, or a null and a value, are unequal.
+				statements.push(TReturn(new TypedExpression(TCall("__dynamic_equal", [
+					new TypedExpression(TCast(left), TDynamic, span),
+					new TypedExpression(TCast(right), TDynamic, span)
+				]), TBool, span), span));
 			case TInstance(NominalKind.Class, name, arguments) if (session.relations.isStruct(type)
 				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE)):
 				var declaration = session.classDecls.get(name);

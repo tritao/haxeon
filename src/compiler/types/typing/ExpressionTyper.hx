@@ -3028,6 +3028,18 @@ class ExpressionTyper {
 			default: DeclaredConformance.usesEquality(session, type);
 		};
 
+	/**
+	 * `left == right` once both are `type`: by the type's declared equality when it is an interface extending
+	 * `Equatable` (a struct compared with such an interface value, say), else by identity, as before.
+	 */
+	function equalAs(type:CompilerType, left:TypedExpression, right:TypedExpression, span:SourceSpan):TypedExpression {
+		if (DeclaredConformance.isEquatableInterface(session, type)) {
+			var keyed = ValueEqualityGenerator.request(session, type, session.currentContext.name, span);
+			return new TypedExpression(TCall(ValueEqualityGenerator.equalsName(keyed), [left, right]), TBool, span);
+		}
+		return new TypedExpression(TEqual(left, right), TBool, span);
+	}
+
 	function compareOperands(left:TypedExpression, right:TypedExpression, operation:Int, span:SourceSpan,
 			reversed:Bool):TypedExpression {
 		if (operation == 2 && TypeRelations.equals(left.type, right.type)) {
@@ -3146,11 +3158,11 @@ class ExpressionTyper {
 		}
 		if (operation == 2 && session.relations.isAssignable(left.type, right.type)) {
 			left = bodyTyper.coerce(left, right.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-			return new TypedExpression(TEqual(left, right), TBool, span);
+			return equalAs(right.type, left, right, span);
 		}
 		if (operation == 2 && session.relations.isAssignable(right.type, left.type)) {
 			right = bodyTyper.coerce(right, left.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
-			return new TypedExpression(TEqual(left, right), TBool, span);
+			return equalAs(left.type, left, right, span);
 		}
 		if (operation == 2
 			&& ((sameType(left.type, TNull) && TypeRelations.isReference(right.type))

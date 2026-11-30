@@ -185,7 +185,7 @@ It needs, in this order:
 1. **Borrowed struct parameters** ([STRUCTS.md](../../../docs/design/STRUCTS.md#borrowed-parameters-planned)), then
    `LayoutStyle` as a struct, gated on the live-memory census and frame time.
 2. **Equality through an interface.** Values of an interface that extends `Equatable` are equal when they have one
-   dynamic type and its `==` holds; today interface `==` is identity. It replaces each component's type check.
+   dynamic type and its `==` holds. It replaces each component's type check. (Done, `tests/programs/interface-equality.hx`.)
 3. **Callbacks.** Function fields have no synthesized equality, which stays right in general. A UI type whose equality
    is presence holds event callbacks, called through the newest description as `latestOf` does; a callback the body calls
    while building keeps identity equality.

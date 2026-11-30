@@ -55,7 +55,7 @@ class ReferenceIdentityMain {
 				+ 'function main():Int { var a=new Item(), b=new Item(); var va:View=a; var vb:View=b; var alias:View=a; '
 				+ 'var x:Equatable=new S(1), y:Equatable=new S(1), same=x; '
 				+ 'var box=new Box<Int>(); if(!sameBox(box,box) || sameBox(box,new Box<Int>()) || !absentBox(null)) return 2; '
-				+ 'return a!=b && a==a && a.equals(b) && va==alias && va!=vb && va==a && x!=y && x==same ? 42 : 0; }');
+				+ 'return a!=b && a==a && a.equals(b) && va==alias && va!=vb && va==a && x==y && x==same ? 42 : 0; }');
 			compiler.configure("reference-identity", "test", []);
 			compiler.options = new CompileOptions({inlining: inlineEnabled});
 			var p = compiler.compile("Main").ir;
@@ -77,10 +77,13 @@ class ReferenceIdentityMain {
 			rejects(header + 'class Item { public function new() {} } function accept<T:' + capability
 				+ '>(value:T):Int return 42; '
 				+ 'function main():Int return accept(new Item());', capability);
-			rejects(header + 'class Box<T:' + capability + '> { public function new() {} } '
-				+ 'function main():Int { var box=new Box<' + capability + '>(); return 42; }', capability);
+			// An interface that extends Equatable satisfies an Equatable bound (equality through an interface); no
+			// interface satisfies Hashable, which has no such dispatch.
+			if (capability == "Hashable")
+				rejects(header + 'class Box<T:' + capability + '> { public function new() {} } '
+					+ 'function main():Int { var box=new Box<' + capability + '>(); return 42; }', capability);
 		}
 		for (type in [I32, Obj("Value")]) invalidIdentity(type);
-		Sys.println("PASS: classes and interfaces compare by identity; value bounds reject classes and identity rejects value carriers");
+		Sys.println("PASS: classes and other interfaces compare by identity, Equatable interfaces by value; value bounds reject classes and identity rejects value carriers");
 	}
 }

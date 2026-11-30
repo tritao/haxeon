@@ -35,9 +35,20 @@ class DeclaredConformance {
 	public static function has(session:TypingSession, type:CompilerType, name:String):Bool
 		return session.relations.satisfiesConstraint(type, TInstance(NominalKind.Interface, name, []));
 
+	/**
+	 * An interface that extends `Equatable`: only structs and enums implement one (classes cannot declare equality), and
+	 * two of its values are equal when they are of one dynamic type and that type's `==` holds.
+	 */
+	public static function isEquatableInterface(session:TypingSession, type:CompilerType):Bool
+		return switch type {
+			case TInstance(NominalKind.Interface, _, _): has(session, type, StdlibNames.EQUATABLE);
+			default: false;
+		};
+
 	public static function usesEquality(session:TypingSession, type:CompilerType):Bool
 		return switch type {
 			case TKeyPath(_, _, _): true;
+			case TInstance(NominalKind.Interface, _, _): isEquatableInterface(session, type);
 			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperator(name)
 				&& usesEquality(session, representation);
 			case TArray(element): supportsEquality(session, element);
@@ -52,6 +63,7 @@ class DeclaredConformance {
 	public static function supportsEquality(session:TypingSession, type:CompilerType):Bool
 		return switch type {
 			case TInt, TInt64, TFloat, TBool, TString, TNativeScalar(_), TKeyPath(_, _, _): true;
+			case TInstance(NominalKind.Interface, _, _): isEquatableInterface(session, type);
 			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperator(name)
 				&& supportsEquality(session, representation);
 			case TNullable(element): supportsEquality(session, element);

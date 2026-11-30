@@ -549,7 +549,12 @@ class TypeRelations {
 				case TInstance(NominalKind.Class, _, _) if (!isStruct(actual)):
 					return false;
 				case TInstance(NominalKind.Interface, _, _):
-					return false;
+					// An interface that extends Equatable compares its values through their dynamic type (equality
+					// through an interface); none hashes, since hashing has no such dispatch.
+					return (switch expected {
+						case TInstance(NominalKind.Interface, StdlibNames.EQUATABLE, _): true;
+						default: false;
+					}) && nominalReaches(actual, expected);
 				case TInt, TInt64, TBool, TFloat, TString, TNativeScalar(_), TKeyPath(_, _, _):
 					return true;
 				case TAbstract(name, _, representation):

@@ -102,8 +102,9 @@ function main():Int {
   if (da == db || da != da) return 5;
   var nil:Null<IdentityObject> = null, otherNil:Null<IdentityObject> = null;
   if (nil != otherNil || a == nil || nil == a) return 6;
+  // Values of an Equatable interface compare by their dynamic type's equality, as through Dynamic below.
   var x:Equatable = new IdentityRecord(1), y:Equatable = new IdentityRecord(1), same = x;
-  if (x == y || x != same) return 7;
+  if (x != y || x != same || x == new IdentityRecord(2)) return 7;
   var dx:Dynamic = x, dy:Dynamic = y;
   if (!(dx == dy)) return 8;
   if (new IdentityRecord(1) != new IdentityRecord(1)) return 9;

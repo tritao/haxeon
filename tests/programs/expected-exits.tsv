@@ -740,6 +740,7 @@ typedef-statics	42
 generic-base-specialized-by-subclass	42
 other-names	42
 interface-defaults	42
+interface-equality	42
 std-net	42
 std-time	42
 prelude-print	42
