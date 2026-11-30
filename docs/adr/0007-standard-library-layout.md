@@ -282,8 +282,9 @@ Decided 2026-11-30, beside the built-in `Array` and `Map`.
   a key as a `String` is; `Map` keys a class by identity. `Set` is over `HashMap`, sharing its hashing and order.
 - **`Deque<T>`** is a ring that doubles when full: constant-time `pushFront`, `pushBack`, `popFront` and `popBack`, the
   queue and the stack in one.
-- **Not yet:** a sorted map and a priority queue, which wait for a comparison protocol beside `Hashable` (`Comparable`),
-  and Haxe's `haxe.ds.List` and `Vector`, which are not supported yet.
+- **In order,** over `Comparable` (decided 2026-11-30): `SortedMap<K:Comparable, V>`, its keys sorted in an array and
+  found by binary search, with `floor` and `ceiling`; `PriorityQueue<T:Comparable>`, a binary heap taking the least first.
+- **Not yet:** Haxe's `haxe.ds.List` and `Vector`, which are not supported yet.
 
 ### 15. `std.random`
 

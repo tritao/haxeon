@@ -1,7 +1,7 @@
 # Collections
 
-`Array` and `Map` are built in. `std.collections` adds what keys and holds values by value, and a sequence that grows at
-both ends.
+`Array` and `Map` are built in. `std.collections` adds what keys and holds values by value, a sequence that grows at both
+ends, and a map and a queue kept in order.
 
 ```haxe
 import std.collections.Deque;
@@ -35,3 +35,16 @@ Both iterate in the order entries were added, except that removing one moves the
 (`pushBack`, `popBack`): `pushFront`, `pushBack`, `popFront` and `popBack` (null when empty), `first()` and `last()`,
 `get(index)` from the front (outside the deque, it throws), `length`, `isEmpty()` and `clear()`. `for (value in deque)`
 goes from front to back, over the values as they are when the loop starts.
+
+## In order
+
+`SortedMap<K, V>` keeps its keys in their order (`Comparable`, see [STRUCTURAL_EQUALITY.md](STRUCTURAL_EQUALITY.md)):
+`set`, `get`, `exists`, `remove`, `size`, `isEmpty`, `clear`, `first()` and `last()` (the least and greatest key),
+`floor(key)` and `ceiling(key)` (the nearest key at or below, at or above one that may be absent), `keys()` and `values()`
+from the least key up, and `for (key => value in map)` in that order. The keys are held sorted in an array: a lookup is
+O(log n), and adding or removing a key moves those after it.
+
+`PriorityQueue<T>` takes the least value out first: `push`, `pop()` (null when empty), `peek()`, `length`, `isEmpty()` and
+`clear()`, each O(log n) or better. Equal values come out in no particular order; to take the greatest first, give the
+values a type whose order is reversed.
+

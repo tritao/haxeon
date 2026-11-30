@@ -39,3 +39,4 @@ map-to-string	nested generic call: a callee specialized at the body's own parame
 call-type-arguments	iteration argument: a specialization's concrete iteration argument meets the body's own element type (Lambda.fold)
 std-collections	nested generic call: Set<T:Hashable> calls HashMap<T, Bool> at its own parameter (item 4), and Set.iterator returns Array<T>.iterator(), an Iterator(Dyn) the erased owner has no boundary cast to Iterator(T) for
 comparable	constrained parameter: a struct's written compare is reached through the bound, where a specialization reaches it on the struct (as generic-struct-functions; queued with haxeon-e4)
+std-ordered-collections	constrained parameter: PriorityQueue<T:Comparable> reaches a struct's compare through the bound, where a specialization reaches it on the struct (as generic-struct-functions; queued with haxeon-e4)
