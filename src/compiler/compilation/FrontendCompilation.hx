@@ -2334,7 +2334,7 @@ class FrontendCompilation {
 			inlinerChanged = [];
 		} else {
 			var canonicalObjects = build.canonicalObjects;
-			var meter = new compiler.core.IrPassMeter();
+			var meter = context.meterPasses ? new compiler.core.IrPassMeter() : null;
 			ir = IrProgramAssembler.assemble(generator, cached, irNatives, objects, build.interfaces,
 				build.enums, build.staticFields,
 				build.initializers, entryPoint, irCNatives, build.reflectable,
@@ -2397,8 +2397,9 @@ class FrontendCompilation {
 				context.state.releaseGeneratedIr();
 			}
 			ir = compiler.ir.pipeline.IrPipeline.target.run(ir, passes);
-			for (entry in meter.entries())
-				context.irPassCosts.push(entry);
+			if (meter != null)
+				for (entry in meter.entries())
+					context.irPassCosts.push(entry);
 			inlinerChanged = passes.inlinerChanged;
 			if (reusedPipeline != null) {
 				var difference = PipelineSnapshot.irDifference(reusedPipeline.ir, ir);

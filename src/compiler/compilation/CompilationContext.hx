@@ -36,6 +36,10 @@ class CompilationContext {
 	public final livePatching:Bool;
 
 	public final developmentMetadata:Bool;
+
+	/** See `Compiler.meterPasses`. */
+	public final meterPasses:Bool;
+
 	public final backendOptions:Null<compiler.backend.Backend.BackendOptions>;
 
 	/** The passes and self-checks this compile runs (`CompileOptions`). */
@@ -81,6 +85,7 @@ class CompilationContext {
 		ffi = owner.ffi;
 		livePatching = owner.livePatching;
 		developmentMetadata = owner.developmentMetadata;
+		meterPasses = owner.meterPasses;
 		backendOptions = owner.backendOptions;
 		options = owner.options;
 		liveFieldReserve = owner.liveFieldReserve;

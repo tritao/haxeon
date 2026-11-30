@@ -239,6 +239,12 @@ class Compiler {
 	public var developmentMetadata = true;
 
 	/**
+	 * Meter each IR pass: its time, its allocation and the functions it read, made and dropped (`IrPassMeter`), for the pass
+	 * reports a request at `--verbosity=diagnostic` prints. Off, a build pays nothing for them.
+	 */
+	public var meterPasses = false;
+
+	/**
 	 * Reserved slots a live HashLink build gives each object (see `HlLower.reservedSlots`): how many fields a session can
 	 * add to one class before the edit needs a reload, which lays the slots out afresh. Each costs a pointer per instance.
 	 */

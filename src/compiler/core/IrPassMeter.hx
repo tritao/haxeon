@@ -26,7 +26,8 @@ typedef IrPassStart = {
 /**
  * Time and allocation of each IR pass in one compile, in the order the passes first ran, for the driver's timings line. A pass that runs more
  * than once (value phi scalarization runs between other passes) is summed under one name. A pass costs two meter samples: `start` and
- * `stop`, called by the stages `compiler.ir.pipeline.IrPipeline` meters. Each compile's pipeline has its own (`IrPipelineContext.meter`).
+ * `stop`, called by the stages `compiler.ir.pipeline.IrPipeline` meters. A compile that prints the pass reports has one for its pipeline
+(`IrPipelineContext.meter`, `Compiler.meterPasses`); any other meters nothing.
  */
 class IrPassMeter {
 	final order:Array<String> = [];
@@ -46,8 +47,6 @@ class IrPassMeter {
 	/** Records the time taken and what was allocated since `before` under `name`. */
 	public function stop(name:String, before:IrPassStart):Void {
 		record(name, before, AllocationMeter.sample(), haxe.Timer.stamp());
-		if (PeakProbe.on())
-			PeakProbe.mark("pass-" + name);
 	}
 
 	function record(name:String, before:IrPassStart, after:AllocationMeter.AllocationSnapshot, time:Float):Void {

@@ -93,6 +93,12 @@ class IrStageHooks {
 		}
 	}
 
+	/** The peak probe's mark after a stage that ran (`PeakProbe`), whether or not the compile meters its passes. */
+	public static function mark(name:String):Void {
+		if (compiler.core.PeakProbe.on())
+			compiler.core.PeakProbe.mark("pass-" + name);
+	}
+
 	/**
 	 * After a stage that ran: in a compile that keeps no session, a function that has a body keeps only its body, the objects
 	 * the stage made it from or decoded to read it included. A session keeps them while a memo before the encode point reads them.
@@ -188,6 +194,7 @@ class IrStageList {
 				} else
 					program = stage.run(program, context);
 				IrStageHooks.release(program.functions, context);
+				IrStageHooks.mark(stage.name);
 			}
 		}
 		return program;
@@ -219,6 +226,7 @@ class IrAssemblyStageList {
 			memos.startBuild(assembly.functions, context.options.checkReuse);
 			if (meter != null && before != null)
 				meter.stop(INPUT, before);
+			IrStageHooks.mark(INPUT);
 		}
 		try {
 			for (stage in stages) {
@@ -234,6 +242,7 @@ class IrAssemblyStageList {
 					} else
 						assembly = stage.runSettled(assembly, context);
 					IrStageHooks.release(assembly.functions, context);
+					IrStageHooks.mark(stage.name);
 				}
 				if (stage.encodePoint && memos != null)
 					memos.bodies = true;

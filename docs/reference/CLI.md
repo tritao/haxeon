@@ -62,7 +62,7 @@ prints what the ones before it print, and more:
 | `minimal` (`m`) | the default: the first and last line above |
 | `normal` (`n`) | each action as it starts or is found up to date (`[id] clean (fingerprint match)`), and the compiler's progress (`reusing compiler session`, `compiled N source files -> PATH`) |
 | `detailed` (`d`) | the compiler worker's costs (`compiler: 12 ms, 3 functions retyped`, `worker allocations: ...`), the FFI files it loads, and the compiler's phase and allocation reports |
-| `diagnostic` (`diag`) | the compiler's IR pass reports too |
+| `diagnostic` (`diag`) | the compiler's IR pass reports too, which it pays for metering only at this level |
 
 The compiler takes the same levels as `--verbosity=LEVEL` (default `normal`); scripts that
 read its phase and allocation reports pass `--verbosity=detailed`. A self-hosted build (`--self-hosted`)

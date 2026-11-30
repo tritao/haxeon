@@ -48,6 +48,7 @@ class CompilerDriver {
 		// A persistent session serves interactive and batch requests alike, so the mode is set per request.
 		compiler.livePatching = request.live;
 		compiler.developmentMetadata = request.buildMode == "development";
+		compiler.meterPasses = verbosity.atLeast(Verbosity.Diagnostic);
 		var target = compiler.backendTarget, isWasm = BackendTargets.isWasm(target);
 		// The Wasm backend builds the module during the compile (`WasmBackendSession`), with what the request asks of it.
 		compiler.backendOptions = isWasm ? {
@@ -209,7 +210,7 @@ class CompilerDriver {
 						AllocationMeter.delta("compile", allocationAfterPrepare, allocationAfterCompile),
 						AllocationMeter.delta("encode", allocationAfterCompile, allocationAfterEncode),
 						AllocationMeter.delta("write", allocationAfterEncode, allocationAfterWrite)
-					], verbosity.atLeast(Verbosity.Diagnostic));
+					], compiler.meterPasses);
 			progressReport("compiled " + Std.string(request.paths.length) + " source files -> " + request.output);
 			return result;
 		} catch (error:haxe.Exception) {
@@ -293,8 +294,8 @@ class CompilerDriver {
 		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
 
 	/**
-	 * The `detailed` reports: where the request's time and allocations went, phase by phase; and pass by pass with `passes`, at
-	 * `diagnostic`.
+	 * The `detailed` reports: where the request's time and allocations went, phase by phase; and pass by pass when the compile
+	 * metered its passes (`Compiler.meterPasses`, at `diagnostic`).
 	 */
 	static function reportCosts(report:String->Void, result:CompileResult, requestStartedAt:Float, preparedAt:Float,
 			compiledAt:Float, backendStartedAt:Float, backendDoneAt:Float, artifactsWrittenAt:Float, stampedAt:Float,

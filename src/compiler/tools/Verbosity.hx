@@ -4,7 +4,7 @@ package compiler.tools;
  * How much a build says (`haxeon build -v LEVEL`, the compiler's `--verbosity=LEVEL`). Each level prints what the ones before
  * it print, and more: `quiet` only diagnostics, `minimal` a line before and after the build, `normal` each action and the
  * compiler's progress, `detailed` the worker's costs and the compiler's phase and allocation reports, `diagnostic` its IR pass
- * reports too.
+ * reports too, which it meters only then (`Compiler.meterPasses`).
  */
 enum abstract Verbosity(Int) {
 	var Quiet = 0;
