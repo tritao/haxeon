@@ -1949,7 +1949,13 @@ class IrGenerator {
 		if (candidate == null || !isNullableValueType(candidate.type))
 			return null;
 		return switch candidate.expression {
-			case TField(owner, field): {owner: owner, field: field};
+			// Only a field stored inline has a presence slot to test: a generic class's erased object stores it as a
+			// reference, which the ordinary null comparison tests.
+			case TField(owner, field) if (optionalFieldPlace(owner) != null
+				|| optionalStoredFieldOwner(lowerType(owner.type), field) != null): {
+					owner: owner,
+					field: field
+				};
 			default: null;
 		};
 	}
