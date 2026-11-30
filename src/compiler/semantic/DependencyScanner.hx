@@ -274,12 +274,11 @@ class DependencyScanner {
 					for (constraint in generic.constraints)
 						scanAnnotation(constraint.type, dependencies, typeParameters);
 				}
-				// Local functions and anonymous functions are lambdas; modules
-				// referenced only inside their bodies are dependencies too.
+				// Local functions and anonymous functions are lambdas; modules referenced only inside their bodies are dependencies
+				// too. An argument's type is an annotation, as a variable's is: a module when one has its name (`Dynamic` is none).
 				for (argument in arguments)
 					if (argument.type != null)
-						scanType(argument.type, dependencies.required, dependencies.companionOwners, typeParameters,
-							mentionedIn(dependencies));
+						scanAnnotation(argument.type, dependencies, typeParameters);
 				for (statement in statements)
 					scanStatement(statement, dependencies, typeParameters);
 			default:
