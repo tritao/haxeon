@@ -2515,7 +2515,8 @@ class IrGenerator {
 				var typed = lowerExpression(value, builder, localTypes);
 				switch value.type {
 					case TInt, TInt64: builder.sub(builder.constInt(0, lowerType(value.type)), typed);
-					case TFloat: builder.sub(builder.constFloat(0.0), typed);
+					// `0.0 - x` is +0.0 for x = 0.0, where negation is -0.0: multiplying by -1 flips the sign of every value.
+					case TFloat: builder.mul(typed, builder.constFloat(-1.0));
 					default: throw new InternalError('Cannot lower numeric negation for ${value.type}');
 				}
 			case TLess(a, b):
