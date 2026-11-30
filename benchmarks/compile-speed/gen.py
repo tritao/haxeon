@@ -235,8 +235,56 @@ class Holder<T> {{
         body = "".join(f"\t\tacc = {module(i)}.U{i}.run(acc);\n" for i in members)
         write(out / f"src/g{g}/Group.hx",
               f"package g{g};\n\nclass Group {{\n\tpublic static function runAll(acc:Int):Int {{\n{body}\t\treturn acc;\n\t}}\n}}\n")
-    body = "".join(f"\t\tacc = g{g}.Group.runAll(acc);\n" for g in range(len(groups(units))))
-    write(out / "src/Main.hx", f"""
+    write(out / "src/Main.hx", haxe_main(len(groups(units))))
+    write(out / "haxeon.json", json.dumps(dict(
+        version=1, package=dict(name="bench"), entry="Main", sources=["src/Main.hx"], sourceRoots=["src"],
+        target="host", defines=[], outputDir="build"), indent=2) + "\n")
+
+
+
+def haxe_main(group_count, live=False):
+    """The Haxe program's Main, which runs the `group_count` packages and prints the checksum. `live` gives it the entry
+    points through which `haxeon run --watch` patches a running program (docs/guides/02-live-editing.md) instead of `main`:
+    `start` prints the checksum, and after each patch (`liveRebuild`) the next `tick` prints it again from the patched code,
+    outside the patch's own time."""
+    body = "".join(f"\t\tacc = g{g}.Group.runAll(acc);\n" for g in range(group_count))
+    if live:
+        return f"""
+class Main {{
+	static var patched = false;
+
+	static function checksum():Int {{
+		var acc = 0;
+{body}		return acc;
+	}}
+
+	public static function start(arguments:String):Void
+		Sys.println(checksum());
+
+	public static function tick():Int {{
+		if (patched) {{
+			patched = false;
+			Sys.println(checksum());
+		}}
+		Sys.sleep(0.005);
+		return 1;
+	}}
+
+	public static function liveRebuild():Void
+		patched = true;
+
+	public static function saveState():String
+		return "";
+
+	public static function restoreState(state:String):Void {{}}
+
+	public static function close():Int
+		return 0;
+
+	static function main() {{}}
+}}
+"""
+    return f"""
 class Main {{
 	static function main() {{
 		var acc = 0;
@@ -247,10 +295,7 @@ class Main {{
 		#end
 	}}
 }}
-""")
-    write(out / "haxeon.json", json.dumps(dict(
-        version=1, package=dict(name="bench"), entry="Main", sources=["src/Main.hx"], sourceRoots=["src"],
-        target="host", defines=[], outputDir="build"), indent=2) + "\n")
+"""
 
 
 # --- Go ---

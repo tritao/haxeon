@@ -1128,15 +1128,16 @@ def replace_once(path, old, new):
 
 
 class LiveWatch:
-    """`haxeon run --watch` on a project it patches, read through its watch-events file and the live host's log."""
+    """`haxeon run --watch` on a project it patches, read through its watch-events file and the live host's log. `prefix` is
+    what the watch runs under (xvfb-run, a systemd scope); its own output goes to `<name>-watch.log` in `work`."""
 
-    def __init__(self, app, project, work, env):
+    def __init__(self, name, project, work, env, prefix=()):
         self.project, self.env = project, env
         self.events = os.path.join(project, "build", "host", "main.hl.watch-events.jsonl")
         self.host_log = os.path.join(project, "build", "host", "main.hl.watch.log")
-        self.log = open(os.path.join(work, f"{app.name}-watch.log"), "w")
-        self.process = subprocess.Popen(list(app.prefix) + [os.path.join(ROOT, "scripts", "haxeon"), "run", "--watch", "-v",
-                                                            "detailed"],
+        self.log = open(os.path.join(work, f"{name}-watch.log"), "w")
+        self.process = subprocess.Popen(list(prefix) + [os.path.join(ROOT, "scripts", "haxeon"), "run", "--watch", "-v",
+                                                        "detailed"],
                                         cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=self.log,
                                         stderr=subprocess.STDOUT, start_new_session=True)
         self.read = 0
@@ -1179,10 +1180,15 @@ class LiveWatch:
 
     def edit(self, path, old, new):
         """Saves one edit and waits for the running app to apply its patch; returns the edit's stages."""
+        return self.save(lambda: replace_once(os.path.join(self.project, path), old, new), path)
+
+    def save(self, write, path):
+        """Saves an edit with `write` (the files it writes, `path` naming them in messages) and waits for the running app to
+        apply its patch; returns the edit's stages."""
         start = len(self.seen)
         patched = len(self.timings)
         saved = time.time() * 1000.0
-        replace_once(os.path.join(self.project, path), old, new)
+        write()
 
         def finished():
             events = self.seen[start:]
@@ -1262,7 +1268,7 @@ def measure_live_app(app, work, env, mode, owners=False):
     history = os.path.join(project, "build", "host", "main.hl.live.state")
     if os.path.exists(history):
         os.remove(history)
-    watch = LiveWatch(app, project, work, env)
+    watch = LiveWatch(app.name, project, work, env, app.prefix)
     try:
         # The first build, the native build of the app's packages and the app's start.
         watch.wait(watch.running, 1800, "start the app")
@@ -1334,7 +1340,7 @@ def measure_live_growth(app, work, env, mode, owners=False):
     census = dict(env, HAXEON_PEAK_CENSUS="request-done")
     if not owners:
         census["HL_GC_CENSUS_PAGES_ONLY"] = "1"
-    watch = LiveWatch(app, project, work, census)
+    watch = LiveWatch(app.name, project, work, census, app.prefix)
     try:
         watch.wait(watch.running, 1800, "start the app")
         for index in range(LIVE_GROWTH_EDITS):

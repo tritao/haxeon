@@ -9,7 +9,7 @@ mode.
 scripts/haxeon dev aot                                 # once: the CLI and compile server built ahead of time, as users run them
 ./benchmarks/compile-speed/run.py                      # 100, 1000 and 3000 units, every installed toolchain, 3 runs each
 ./benchmarks/compile-speed/run.py --edits              # the same, then the edit sessions
-./benchmarks/compile-speed/run.py --edits --no-cold --sizes 3000 --only haxeon,haxeon-server,csharp,rust,rust-check,dart-kernel,go
+./benchmarks/compile-speed/run.py --edits --no-cold --sizes 3000 --only haxeon,haxeon-server,haxeon-live,csharp,rust,rust-check,dart-kernel,go
 ./benchmarks/compile-speed/run.py --sizes 2000 --only haxeon,haxe-hl,go,csharp --runs 5
 ./benchmarks/compile-speed/run.py --list               # entry names and edit modes
 ./benchmarks/compile-speed/gen.py --units 200 --out /tmp/cs [--edit body]   # just the sources, to read or build by hand
@@ -95,7 +95,8 @@ scope, so the servers a session starts stay alive between its builds and are cou
 
 1. the first build of the session (reported as `first`, not compared: the cold table covers cold builds);
 2. one no-op rebuild, discarded;
-3. `--runs` no-op rebuilds: nothing changed;
+3. `--runs` no-op rebuilds: nothing changed (steps 2 and 3 are left out for `haxeon-live`, where nothing changed starts
+   no build);
 4. `--runs` body edits: the literal `k` is given in the middle unit's `run` changes;
 5. `--runs` signature edits: the shared `Holder<T>`, which every unit uses, gains a public field (written in each
    language's idiom, in that one file), and the middle unit's `k` changes too.
@@ -123,8 +124,10 @@ Columns, per build (medians in the table, every sample in the JSON):
 
 What each mode measures, and where it stops:
 
-Haxeon has two rows. `haxeon` is what `haxeon build` feels like: each build starts the CLI, which fingerprints the
-inputs and asks the server. `haxeon-server` leaves the CLI out and talks to the server directly, which compares like for
+Haxeon has three rows. `haxeon` is what `haxeon build` feels like: each build starts the CLI, which fingerprints the
+inputs and asks the server. `haxeon-live` is what `haxeon run --watch` feels like: the program keeps running and each
+save patches it, which compares with what the Dart frontend server's delta is for (a hot reload), and goes one step
+further, since the patch is applied. `haxeon-server` leaves the CLI out and talks to the server directly, which compares like for
 like with the Dart frontend server's open pipe; the Go, Rust and TypeScript rows start a compiler process per build
 because those tools work that way. perf-guard's edit-cost session times the server the same way, on the compiler's own
 sources.
@@ -133,6 +136,7 @@ sources.
 |---|---|---|---|
 | haxeon | resident | `scripts/haxeon build` with the project's compile server (`haxeon-aot serve`) kept alive and its digest store with the project | `build/host/main.hl`, the whole program's bytecode, written by the server; a no-op is answered by the CLI from its digest store without asking the server (0 server instructions) |
 | haxeon-server | resident | the same server (`haxeon-aot serve`), started by the benchmark and sent the compile request `haxeon build` sends for this project, over the server's protocol (one local connection per request, as the protocol has it): no process starts per edit | `build/host/main.hl`, as above; a no-op is a real request, which the server answers from what it kept |
+| haxeon-live | live | `haxeon run --watch` on the program, given the live entry points (`start`, `tick`, `liveRebuild` and the rest, `gen.haxe_main` with `live`): the program keeps running, and the watch compiles each save on the project's compile server into a patch (HLP 12: the sections whose digests changed, with renames and guards) that the running program applies between two ticks without compiling its unchanged functions again. Read as `scripts/perf-guard.py`'s live part reads a watch (its `LiveWatch`): the watch-events file and the live host's patch timings. The first build is the watch's start, up to the program running | the running program's patch-applied event; cpu and peak run on to the end of the build, which writes the full `build/host/main.hl` after the patch is applied. A save that changes nothing starts no build, so there is no no-op. To check an edit, the program prints the checksum from the patched code on its next tick, untimed; an edit that reloads or restarts instead of patching fails the session. The JSON keeps each edit's stages (watch, client, compile, pickup, apply, rest) |
 | haxe-hl | resident | `haxe --connect PORT ...` against a `haxe --wait PORT` server kept alive | `out.hl`, the whole program's bytecode |
 | go | incremental | `go build -o app .` with the build cache kept | the linked executable; packages whose sources and dependencies' export data are unchanged come from the cache |
 | rust | incremental | `cargo build` (debug, incremental compilation on) | the linked debug executable |

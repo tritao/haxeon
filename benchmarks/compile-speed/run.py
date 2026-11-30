@@ -398,24 +398,27 @@ def read_kv(path):
         return {}
 
 
-class Scope:
-    """A transient systemd scope (its own cgroup) holding a shell that runs the commands it is given one at a time, so that a
-    server one command starts is still there, and still counted, for the next; stopping the scope stops all of it.
+def scope_prefix(unit, pin=()):
+    """The command prefix that runs a program in a new transient systemd scope named `unit`, with its memory and cpu
+    accounted, on the cpus `pin` (a taskset prefix) names."""
+    return ["systemd-run", "--user", "--scope", "--quiet", f"--unit={unit}", "-p", "MemoryAccounting=yes",
+            "-p", "CPUAccounting=yes", "--", *pin]
 
-    Each command's sample: wall from its start (or from `prepare`, the edit it times, when given) to its end; cpu as the user
-    and system time of every process in the scope over it; peak anonymous memory of the scope over it, polled every 5 ms; and
-    the scope's anonymous memory once it ended, which is what the servers it kept hold (`resident`)."""
 
-    def __init__(self, cwd, env, pin=()):
-        self.unit = f"compile-bench-{os.getpid()}-{next(SCOPES)}"
-        self.status, self.log = cwd / ".bench-status", cwd / ".bench-log"
-        script = ('while IFS= read -r line; do s=$EPOCHREALTIME; eval "$line" > "$BENCH_LOG" 2>&1 < /dev/null; rc=$?; '
-                  'e=$EPOCHREALTIME; echo "$rc $s $e" > "$BENCH_STATUS.tmp"; mv "$BENCH_STATUS.tmp" "$BENCH_STATUS"; done')
-        self.proc = subprocess.Popen(["systemd-run", "--user", "--scope", "--quiet", f"--unit={self.unit}",
-                                      "-p", "MemoryAccounting=yes", "-p", "CPUAccounting=yes",
-                                      "--", *pin, "bash", "-c", script],
-                                     cwd=cwd, env=dict(env, BENCH_LOG=str(self.log), BENCH_STATUS=str(self.status)),
-                                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+def scope_unit():
+    return f"compile-bench-{os.getpid()}-{next(SCOPES)}"
+
+
+class Cgroup:
+    """The cgroup of the transient systemd scope `unit` that `proc` was started in (scope_prefix): its memory and cpu over a
+    build, and the processes in it; stopping it stops all of them.
+
+    A build's sample: wall from its start to its end; cpu as the user and system time of every process in the scope over it;
+    peak anonymous memory of the scope over it, polled every 5 ms; and the scope's anonymous memory once it ended, which is
+    what the servers it kept hold (`resident`)."""
+
+    def __init__(self, unit, proc):
+        self.unit, self.proc = unit, proc
         self.cgroup, deadline = None, time.monotonic() + 30
         while self.cgroup is None:
             try:
@@ -425,11 +428,14 @@ class Scope:
             except (OSError, IndexError):
                 pass
             if self.proc.poll() is not None:
-                raise RuntimeError("systemd-run failed: " + self.proc.stderr.read()[-400:])
+                raise RuntimeError("systemd-run failed: " + self.output())
             if time.monotonic() > deadline:
                 self.stop()
                 raise RuntimeError("the scope's cgroup did not appear")
             time.sleep(0.005)
+
+    def output(self):
+        return self.proc.stderr.read()[-400:] if self.proc.stderr else ""
 
     def anon(self):
         return read_kv(self.cgroup / "memory.stat").get("anon", 0)
@@ -442,27 +448,10 @@ class Scope:
             if done():
                 return max(peak, self.anon())
             if self.proc.poll() is not None:
-                raise RuntimeError("the scope's shell left: " + self.proc.stderr.read()[-400:])
+                raise RuntimeError(f"the scope's program left (exit {self.proc.returncode}): " + self.output())
             if time.monotonic() > deadline:
                 raise RuntimeError(f"timed out after {timeout}s")
             time.sleep(0.005)
-
-    def run(self, cmd, timeout, prepare=None, line=None):
-        """Runs cmd (or a shell `line`) in the scope; returns its sample. Raises on a non-zero exit."""
-        remove(self.status)
-        before = read_kv(self.cgroup / "cpu.stat")
-        started = time.time()
-        if prepare:
-            prepare()
-        self.proc.stdin.write((line or shlex.join(cmd)) + "\n")
-        self.proc.stdin.flush()
-        peak = self.wait(self.status.exists, timeout)
-        after = read_kv(self.cgroup / "cpu.stat")
-        # $EPOCHREALTIME follows the locale's decimal separator.
-        rc, start, end = self.status.read_text().replace(",", ".").split()
-        if rc != "0":
-            raise RuntimeError(f"exit status {rc}: " + self.log.read_text(errors="replace")[-1500:])
-        return self.sample(started if prepare else float(start), float(end), before, after, peak)
 
     def sample(self, start, end, before, after, peak):
         cpu = {k: (after.get(k, 0) - before.get(k, 0)) / 1e6 for k in ("usage_usec", "user_usec", "system_usec")}
@@ -486,6 +475,39 @@ class Scope:
     def stop(self):
         subprocess.run(["systemctl", "--user", "stop", self.unit + ".scope"], capture_output=True)
         self.proc.wait()
+
+
+class Scope(Cgroup):
+    """A transient systemd scope holding a shell that runs the commands it is given one at a time, so that a server one
+    command starts is still there, and still counted, for the next."""
+
+    def __init__(self, cwd, env, pin=()):
+        unit = scope_unit()
+        self.status, self.log = cwd / ".bench-status", cwd / ".bench-log"
+        script = ('while IFS= read -r line; do s=$EPOCHREALTIME; eval "$line" > "$BENCH_LOG" 2>&1 < /dev/null; rc=$?; '
+                  'e=$EPOCHREALTIME; echo "$rc $s $e" > "$BENCH_STATUS.tmp"; mv "$BENCH_STATUS.tmp" "$BENCH_STATUS"; done')
+        super().__init__(unit, subprocess.Popen(scope_prefix(unit, pin) + ["bash", "-c", script], cwd=cwd,
+                                                env=dict(env, BENCH_LOG=str(self.log), BENCH_STATUS=str(self.status)),
+                                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                                text=True))
+
+    def run(self, cmd, timeout, prepare=None, line=None):
+        """Runs cmd (or a shell `line`) in the scope; returns its sample, timed from `prepare` (the edit it times) when
+        given. Raises on a non-zero exit."""
+        remove(self.status)
+        before = read_kv(self.cgroup / "cpu.stat")
+        started = time.time()
+        if prepare:
+            prepare()
+        self.proc.stdin.write((line or shlex.join(cmd)) + "\n")
+        self.proc.stdin.flush()
+        peak = self.wait(self.status.exists, timeout)
+        after = read_kv(self.cgroup / "cpu.stat")
+        # $EPOCHREALTIME follows the locale's decimal separator.
+        rc, start, end = self.status.read_text().replace(",", ".").split()
+        if rc != "0":
+            raise RuntimeError(f"exit status {rc}: " + self.log.read_text(errors="replace")[-1500:])
+        return self.sample(started if prepare else float(start), float(end), before, after, peak)
 
 
 def measure(cmd, cwd, env, timeout):
@@ -520,9 +542,11 @@ def perf_guard():
 
 
 class EditMode:
-    """One toolchain's way of rebuilding after an edit. `kind` is "resident" (a server process kept between builds) or
-    "incremental" (state kept on disk, a new process per build); `stops_at` is what the timed build hands back. It builds the
+    """One toolchain's way of rebuilding after an edit. `kind` is "resident" (a server process kept between builds),
+    "incremental" (state kept on disk, a new process per build) or "live" (the running program patched); `stops_at` is what the timed build hands back. It builds the
     sources of `entry`, the cold-build entry it shares setup, environment, version and checks with."""
+    # Whether a rebuild with nothing changed means anything to the mode.
+    noop = True
 
     def __init__(self, entry, kind, stops_at, name=None):
         self.entry, self.kind, self.stops_at = entry, kind, stops_at
@@ -535,6 +559,10 @@ class EditMode:
     def env(self, work):
         return self.entry.env(work)
 
+    def open(self, work, pin):
+        """The scope the session runs in, on the cpus `pin` names."""
+        return Scope(work, self.env(work), pin)
+
     def start(self, scope, work, timeout):
         """Untimed, once per session: the servers the mode keeps."""
 
@@ -546,6 +574,9 @@ class EditMode:
 
     def verify(self, scope, work, want, timeout):
         verify(self.entry, work, want)
+
+    def stop(self, scope):
+        scope.stop()
 
 
 class HaxeonServer(EditMode):
@@ -649,6 +680,81 @@ class HaxeonDirect(HaxeonServer):
                 raise RuntimeError(f"the compile server answered {statuses}: " + "\n".join(messages)[-1500:])
             return scope.sample(started, end, before, read_kv(scope.cgroup / "cpu.stat"), peak)
         return self.counted(work, timed)
+
+
+class HaxeonLive(EditMode):
+    """`haxeon run --watch` on the program, which keeps it running and patches it on each save: the live host runs the
+    program's live entry points (gen.haxe_main with `live`), and every edit is compiled into a patch (HLP 12, the sections
+    whose digests changed) that the running program applies without compiling its unchanged functions again. The watch is
+    read as scripts/perf-guard.py's live part reads it (its LiveWatch): each edit is timed from the save to the running
+    program's patch-applied event, with the stages on the way. The first build is the watch's start, up to the program
+    running. A save that changes nothing starts no build, so the mode has no no-op row. To check an edit, the program prints
+    the checksum from the patched code on its next tick."""
+    noop = False
+
+    def __init__(self):
+        super().__init__(Haxeon(), "live", "the running program patched (HLP 12, the sections whose digests changed), from "
+                         "`haxeon run --watch`", "haxeon-live")
+        self.guard = None
+
+    def setup(self, work):
+        super().setup(work)
+        groups = len(list((work / "src").glob("g*/Group.hx")))
+        (work / "src" / "Main.hx").write_text(gen.haxe_main(groups, live=True))
+
+    def env(self, work):
+        return dict(self.entry.env(work), HAXEON_COMPILER_SESSION_DIR=str(work / ".session"),
+                    HAXEON_COMPILER_IDLE_SECONDS="86400")
+
+    def open(self, work, pin):
+        if self.guard is None:
+            self.guard = perf_guard()
+        unit = scope_unit()
+        self.watch = self.guard.LiveWatch("haxeon", str(work), str(work), self.env(work), scope_prefix(unit, pin))
+        self.opened, self.printed, self.started = time.time(), 0, False
+        return Cgroup(unit, self.watch.process)
+
+    def build(self, scope, work, timeout, prepare=None):
+        before, started, result = read_kv(scope.cgroup / "cpu.stat"), time.time(), {}
+        self.printed = len(self.output().splitlines())
+        if not self.started:
+            # The session's first build: the watch's own, up to the program running.
+            self.started = True
+            peak = scope.wait(self.watch.running, timeout)
+            return scope.sample(self.opened, time.time(), before, read_kv(scope.cgroup / "cpu.stat"), peak)
+
+        def save():
+            try:
+                result["stage"] = self.watch.save(prepare, "the edit's files")
+            except SystemExit as e:
+                result["error"] = str(e)
+        saving = threading.Thread(target=save)
+        saving.start()
+        peak = scope.wait(lambda: not saving.is_alive(), timeout)
+        if "error" in result:
+            raise RuntimeError(result["error"] + "\n" + self.output()[-1500:])
+        stage = result["stage"]
+        sample = scope.sample(started, time.time(), before, read_kv(scope.cgroup / "cpu.stat"), peak)
+        # Wall is the save to the patch applied; cpu and peak run on to the end of the build (the stage `rest`).
+        sample["wall"] = stage["total"] / 1000
+        sample.update({name: stage[name] / 1000 for name in self.guard.LIVE_STAGES + ("rest",)}, functions=stage["functions"])
+        return sample
+
+    def output(self):
+        return Path(self.watch.log.name).read_text(errors="replace")
+
+    def verify(self, scope, work, want, timeout):
+        """The checksum the program prints after the build: the first line of its output that is only a number."""
+        def printed():
+            lines = self.output().splitlines()[self.printed:]
+            return next((line.strip() for line in lines if line.strip().isdigit()), None)
+        scope.wait(printed, timeout)
+        if printed() != want:
+            raise RuntimeError(f"the patched program printed {printed()!r}, expected {want!r}")
+
+    def stop(self, scope):
+        self.watch.stop()
+        scope.stop()
 
 
 class HaxeServer(EditMode):
@@ -770,7 +876,7 @@ class DartFrontendServer(EditMode):
             raise RuntimeError(f"program printed {r.stdout.strip()!r} (exit {r.returncode}), expected {want!r}: {r.stderr[-400:]}")
 
 
-EDIT_MODES = [HaxeonServer(), HaxeonDirect(), HaxeServer(),
+EDIT_MODES = [HaxeonServer(), HaxeonDirect(), HaxeonLive(), HaxeServer(),
               Incremental(Go(), "an executable linked from the warm build cache"),
               Incremental(Rust("build"), "a debug executable, from cargo's incremental compilation"),
               Incremental(Rust("check"), "diagnostics only (cargo check, incremental)"),
@@ -818,11 +924,11 @@ EDIT_GAP = 1.1
 
 
 def edit_session(mode, work, states, wants, runs, timeout, pin):
-    """One session of `mode` on a fresh copy of the program: a first build, an unmeasured no-op, then `runs` no-op rebuilds,
-    `runs` body edits and `runs` signature edits (session_edits), each checked by running what it built. Returns the
-    samples."""
+    """One session of `mode` on a fresh copy of the program: a first build, an unmeasured no-op, then `runs` no-op rebuilds
+    (where the mode has them), `runs` body edits and `runs` signature edits (session_edits), each checked by running what it
+    built. Returns the samples."""
     mode.setup(work)
-    scope = Scope(work, mode.env(work), pin)
+    scope = mode.open(work, pin)
     current, ended = "base", 0
 
     def build(state):
@@ -844,13 +950,15 @@ def edit_session(mode, work, states, wants, runs, timeout, pin):
     try:
         mode.start(scope, work, timeout)
         first = build("base")
-        build("base")
-        noop = [build("base") for _ in range(runs)]
+        noop = None
+        if mode.noop:
+            build("base")
+            noop = summary([build("base") for _ in range(runs)])
         edits = {edit: build(edit_name(edit)) for edit in session_edits(runs)}
         servers = scope.processes()
     finally:
-        scope.stop()
-    return dict(first=first, noop=summary(noop), body=summary([s for e, s in edits.items() if e[0] == "body"]),
+        mode.stop(scope)
+    return dict(first=first, noop=noop, body=summary([s for e, s in edits.items() if e[0] == "body"]),
                 signature=summary([s for e, s in edits.items() if e[0] == "signature"]), servers=servers)
 
 
@@ -897,9 +1005,10 @@ def run_edits(modes, size, gen_dir, lines, work_root, report, a):
             row["status"] = "ok"
         report["edits"].append(row)
         if row["status"] == "ok":
-            builds = [row["noop"], row["body"], row["signature"]]
+            builds = [b for b in (row["noop"], row["body"], row["signature"]) if b]
             peak = max(s["peak_anon_mib"] for b in builds for s in b["samples"])
-            print(f"{mode.name:16}{mode.kind:12}{row['lines']:>8}{row['first']['wall']:>9.2f}{row['noop']['wall']:>9.3f}"
+            noop = f"{row['noop']['wall']:>9.3f}" if row["noop"] else f"{'-':>9}"
+            print(f"{mode.name:16}{mode.kind:12}{row['lines']:>8}{row['first']['wall']:>9.2f}{noop}"
                   f"{row['body']['wall']:>9.3f}{row['signature']['wall']:>9.3f}{peak:>10.0f}"
                   f"{row['signature']['samples'][-1]['resident_anon_mib']:>10.0f}  ok"
                   + (f" (servers: {', '.join(row['servers'])})" if row["servers"] else ""), flush=True)

@@ -9,6 +9,7 @@ const readme = `${projectRepo}/blob/${encodeURIComponent(sourceRef)}/benchmarks/
 const names: Record<string, string> = {
   haxeon: 'Haxeon',
   'haxeon-server': 'Haxeon, direct to the server',
+  'haxeon-live': 'Haxeon, live patch (run --watch)',
   'haxeon-check': 'Haxeon, check only',
   'haxeon-self-hosted': 'Haxeon, self-hosted',
   'haxe-hl': 'Haxe (HashLink)',
@@ -147,9 +148,10 @@ const load = run.load.filter((value) => value != null).map((value) => value.toFi
           Each compiler in its own resident or incremental mode, in one session per size: a no-op rebuild, a body
           edit (a literal in one function of the middle unit) and a signature edit (a new public field in the generic
           class every unit uses). Wall runs from writing the edit to having the new output. Peak is the memory of the
-          servers and the build together during the build; resident is what the servers keep afterwards. Haxeon has two
-          rows: through its CLI, as <code>haxeon build</code> runs, and direct to its compile server, which compares with
-          the Dart frontend server’s open connection.
+          servers and the build together during the build; resident is what the servers keep afterwards. Haxeon has three
+          rows: through its CLI, as <code>haxeon build</code> runs; direct to its compile server, which compares with
+          the Dart frontend server’s open connection; and live, as <code>haxeon run --watch</code> runs, timed from the save
+          to the patch applied in the running program (a save that changes nothing builds nothing, so it has no no-op).
         </p>
       </div>
       {
@@ -177,7 +179,7 @@ const load = run.load.filter((value) => value != null).map((value) => value.toFi
                           {name(row.entry)}
                           <small>{row.kind}</small>
                         </th>
-                        <td class="num">{seconds(row.noop.wall)}</td>
+                        <td class="num">{row.noop ? seconds(row.noop.wall) : '–'}</td>
                         <td class="num">{seconds(row.body.wall)}</td>
                         <td class="num">{seconds(row.signature.wall)}</td>
                         <td class="num">{thousands(row.peak_mib)} MiB</td>

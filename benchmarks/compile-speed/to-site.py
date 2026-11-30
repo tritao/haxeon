@@ -57,10 +57,11 @@ def main():
     for r in run.get("edits", []):
         if r["status"] != "ok":
             continue
-        builds = [r[name] for name in ("noop", "body", "signature")]
+        builds = [r[name] for name in ("noop", "body", "signature") if r[name]]
         edits.append(dict(entry=r["entry"], units=r["units"], lines=r["lines"], kind=r["kind"], stops_at=r["stops_at"],
                           servers=r["servers"], first=rounded(r["first"]["wall"]),
-                          **{name: edit_build(r[name]) for name in ("noop", "body", "signature")},
+                          # A live mode has no no-op: a save that changes nothing starts no build.
+                          **{name: edit_build(r[name]) if r[name] else None for name in ("noop", "body", "signature")},
                           peak_mib=round(max(s["peak_anon_mib"] for b in builds for s in b["samples"])),
                           resident_mib=round(r["signature"]["samples"][-1]["resident_anon_mib"])))
     failed = [dict(entry=r["entry"], units=r["units"], table=table, reason=reason(r, given))
