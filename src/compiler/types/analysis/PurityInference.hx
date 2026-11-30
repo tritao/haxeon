@@ -514,12 +514,26 @@ class PurityInference {
 	 * is fresh when its own constructor is and the base constructor its `super(...)` runs is (`freshBaseKey`).
 	 */
 	public function freshConstructorKey(name:String):Null<String> {
-		note(FactAspect.Shape, name);
-		var declaration = classes.get(name);
-		if (declaration == null || declaration.isExtern == true || declaration.typeParameters.length != 0
-			|| declaration.base != null && freshBaseKey(name) == null)
-			return null;
-		return constructorFact(name);
+		// One walk up the base chain. It runs before declarations are validated, so a cyclic chain, which validation rejects,
+		// ends the walk with no fact instead of recursing.
+		var seen:Map<String, Bool> = [], current = name;
+		while (true) {
+			note(FactAspect.Shape, current);
+			var declaration = classes.get(current);
+			if (declaration == null || declaration.isExtern == true || declaration.typeParameters.length != 0
+				|| seen.exists(current))
+				return null;
+			seen.set(current, true);
+			var base = declaration.base;
+			if (base == null)
+				return constructorFact(name);
+			switch base {
+				case NamedType(baseName) if (classes.exists(baseName)):
+					current = baseName;
+				default:
+					return null;
+			}
+		}
 	}
 
 	/** The construction fact of `name`'s base class, which its constructor's `super(...)` call depends on, or null. */
