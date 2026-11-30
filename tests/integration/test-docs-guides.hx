@@ -2,7 +2,8 @@
 /**
  * Check published links and match the guides, language tour and migration pages to their examples, as described in
  * docs/DEVELOPMENT.md. Build copies of each project and check its output or open its app for a few frames.
- * `--no-build` checks the pages only. `--errors-only` builds only the error reference examples.
+ * `--no-build` checks the pages only. `--errors-only` builds only the error reference examples. `--only SLUG` builds only the
+ * examples of that slug (`--only 02-live-editing`).
  */
 import haxe.io.Path;
 import haxeon.Script;
@@ -104,6 +105,13 @@ function main() {
 	if (FileSystem.exists(work))
 		Script.check("cmake", ["-E", "rm", "-rf", work]);
 	FileSystem.createDirectory(work);
+	var only = Sys.args().indexOf("--only");
+	if (only >= 0 && only + 1 < Sys.args().length) {
+		var slug = Sys.args()[only + 1];
+		examples = examples.filter(example -> example.slug == slug);
+		if (examples.length == 0)
+			Script.fail('FAIL: no example has slug "$slug"');
+	}
 	var built = 0, rejected = 0;
 	for (example in examples) {
 		// A copy, so builds write nowhere in the tree; under its own directory name, which names the package.
