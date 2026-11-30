@@ -444,6 +444,12 @@ class LayoutSolver {
 	}
 
 	/** The text the node with ID `id` shows instead of its own, as last resolved; null when it shows all of it. */
+	/** The node laid out with `id` in the last solve, or null when it is not in that tree. */
+	public function laidOutNode(id:Int):Null<LayoutNode> {
+		var index = indexOf.get(id);
+		return index < 0 ? null : boxes[index].node;
+	}
+
 	public function shownText(id:Int):Null<String> {
 		var item = previousItems.get(id);
 		return item == null ? null : item.shownText;
@@ -547,7 +553,7 @@ class LayoutSolver {
 		box.flowChildren = 0;
 		var changes = changed;
 		var dirty = everything || !box.laidOut
-			|| (changes != null && (changes.inputs.get(node.id) >= 0 || changes.children.get(node.id) >= 0));
+			|| (changes != null && (changes.inputsChanged(node.id) || changes.childrenChanged(node.id)));
 		if (node.visualKind == LayoutVisualKind.Text) {
 			if (measureUnwrapped(box)) dirty = true;
 		} else box.text = null;
@@ -704,7 +710,7 @@ class LayoutSolver {
 
 	/** Moves the IDs of the nodes whose geometry or shown text changed into `changes`. */
 	internal function takeChanged(changes:Null<LayoutChanges>):Void {
-		if (changes != null) for (id in changedNodes) changes.inputs.set(id, 0);
+		if (changes != null) for (id in changedNodes) changes.markInputs(id);
 		changedNodes.resize(0);
 	}
 

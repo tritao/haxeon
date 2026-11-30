@@ -157,7 +157,7 @@ class TreeDiff {
 				result.treeChanged = true;
 		}
 		if (frame != null && !frame.preserveRevisions && (prior == null || !frame.topology.sameChildren(node)))
-			frame.changes.children.set(node.id.value, 0);
+			frame.changes.markChildren(node.id.value);
 		var diff = StyleDiff.compare(prior == null ? null : prior.computedStyle, node.computedStyle);
 		if (frame == null || !frame.preserveRevisions) node.syncRevisions(prior, diff, false);
 		var flags = node.invalidationFlags;
@@ -183,8 +183,8 @@ class TreeDiff {
 			if (node == null) continue;
 			node.syncRevisions(prior, StyleDiff.compare(prior.computedStyle, node.computedStyle), true);
 			node.syncSceneRevisions();
-			if ((node.invalidationFlags & UiDirtyFlag.NativeInputs) != UiDirtyFlag.empty()) changes.inputs.set(id, 0);
-			if (!sameChildOrder(prior, node)) changes.children.set(id, 0);
+			if ((node.invalidationFlags & UiDirtyFlag.NativeInputs) != UiDirtyFlag.empty()) changes.markInputs(id);
+			if (!sameChildOrder(prior, node)) changes.markChildren(id);
 		}
 	}
 

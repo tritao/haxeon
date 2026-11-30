@@ -5,7 +5,12 @@ import haxe.io.Bytes;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-/** Encodes a retained Haxe node tree into the single native frame payload. */
+/**
+ * Encodes a retained Haxe node tree into the native layout payload: the whole tree, or a patch of what changed since
+ * the last commit. A patch costs what changed (ADR 0011): it writes the records of the nodes whose inputs changed and of
+ * new subtrees, the child lists that changed, and the nodes that left, found from the changed parents' children as they
+ * were submitted.
+ */
 internal class LayoutTransaction {
 	var nodes:Array<LayoutNode> = [];
 	var parents:Array<Int> = [];
@@ -13,68 +18,85 @@ internal class LayoutTransaction {
 	/** Identifies the current encode; a node stamped with it has already been appended, so it is duplicated or cyclic. */
 	static var encodeCounter:Int = 0;
 	var encodeStamp:Int = 0;
-	final intrinsicNodes:Array<LayoutNode> = [];
 	var nodeCount:Int = 0;
-	final tree:Array<LayoutNode> = [];
-	var treeIndex:IntIndex = new IntIndex();
-	var submittedIds:Array<Int> = [];
-	var treeIds:Array<Int> = [];
-	var submittedStrings:Array<String> = [];
-	var submittedStringBytes:Array<Bytes> = [];
-	var treeStrings:Array<String> = [];
-	var treeStringBytes:Array<Bytes> = [];
 	static final EmptyText:Bytes = Bytes.alloc(0);
-	var submittedIndex:IntIndex = new IntIndex();
 	final removedIds:Array<Int> = [];
+	/** The parents whose child lists the payload carries. */
 	final changedParents:Array<LayoutNode> = [];
 	var treeCount:Int = 0;
-	var submittedRoot:Int = 0;
 	var patch:Bool = false;
 	var rootChanged:Bool = false;
 	var captureContentVersions:Bool = true;
 	var changes:Null<LayoutChanges>;
+	/** The solver whose output `encodeInto` is encoding, and whose tree it reads nodes from. */
+	var solver:Null<haxeon.ui.layout.LayoutSolver> = null;
+
+	/** The submitted tree, as the last commit left it: each node's children by ID, and the nodes with content. */
+	final submittedChildren:Map<Int, Array<Int>> = new Map();
+	final submittedContent:Map<Int, Bool> = new Map();
+	var submittedRoot:Int = 0;
+	var submittedCount:Int = 0;
+	/** What the last encode changes in it: everything, or the nodes whose child lists it now has. */
+	var encodedFull:Bool = false;
+	var encodedRoot:Int = 0;
+	final encodedChildren:Array<LayoutNode> = [];
+	/** This encode's IDs: those in the tree (full), or met under a changed parent, added, or removed (patch). */
+	final treeIndex:IntIndex = new IntIndex();
+	final addedIds:IntIndex = new IntIndex();
+	final removedSet:IntIndex = new IntIndex();
+	final recordedIds:IntIndex = new IntIndex();
+	final parentIds:IntIndex = new IntIndex();
+	var addedCount:Int = 0;
+	final intrinsicNodes:Array<LayoutNode> = [];
 
 	public function updatedCount():Int return nodeCount;
 	public function removedCount():Int return removedIds.length;
 	public function parentCount():Int return changedParents.length;
-	public function orderedNodes():Array<LayoutNode> return tree;
-	public function previousPosition(id:Int):Int return submittedIndex.get(id);
 
 	/** Acknowledge only a successful native submit; encoding or a failed submit does not advance the base. */
 	public function commit():Void {
-		var previousIndex = submittedIndex;
-		submittedIndex = treeIndex;
-		treeIndex = previousIndex;
-		var previousIds = submittedIds;
-		submittedIds = treeIds;
-		treeIds = previousIds;
-		var previousStrings = submittedStrings;
-		submittedStrings = treeStrings;
-		treeStrings = previousStrings;
-		var previousBytes = submittedStringBytes;
-		submittedStringBytes = treeStringBytes;
-		treeStringBytes = previousBytes;
-		submittedRoot = tree[0].id;
+		if (encodedFull) {
+			submittedChildren.clear();
+			submittedContent.clear();
+		}
+		for (id in removedIds) {
+			submittedChildren.remove(id);
+			submittedContent.remove(id);
+		}
+		for (node in encodedChildren) {
+			var children = submittedChildren.get(node.id);
+			if (children == null) {
+				children = [];
+				submittedChildren.set(node.id, children);
+			}
+			children.resize(0);
+			for (child in node.children) children.push(child.id);
+		}
+		for (index in 0...nodeCount) {
+			var node = nodes[index];
+			if (node.intrinsicContent != null) submittedContent.set(node.id, true);
+			else submittedContent.remove(node.id);
+		}
+		submittedRoot = encodedRoot;
+		submittedCount = treeCount;
 	}
+
 	var output:Null<Bytes>;
 	var outputLength:Int = 0;
 
-	/** The solver whose output `encodeInto` is encoding, while it collects the tree. */
-	var solver:Null<haxeon.ui.layout.LayoutSolver> = null;
-
 	public function new() {}
 
-	/** The nodes of the last encoded tree that carry intrinsic content, in tree order. */
+	/** The nodes of the last encoded tree that carry intrinsic content. */
 	public function nodesWithIntrinsicContent():Array<LayoutNode>
 		return intrinsicNodes;
 
 	public static function encode(root:LayoutNode):Bytes
 		return new LayoutTransaction().encodeInto(root);
 
-	/** Encodes into reusable storage and returns the backing byte buffer. */
 	/**
-	 * Encodes `root`'s tree: the nodes in `changes` since the last commit, or all of them when there is none, with the
-	 * geometry `layout` last solved for them (zero without one).
+	 * Encodes `root`'s tree into reusable storage and returns the backing bytes: as a patch of the nodes in `changes`
+	 * since the last commit, given `layout` (the solver that laid the tree out, which also finds its nodes by ID), or
+	 * whole when either is missing or nothing was committed. Positions come from `layout` (zero without one).
 	 */
 	public function encodeInto(root:LayoutNode, ?changes:LayoutChanges, captureContentVersions:Bool = true,
 			?layout:haxeon.ui.layout.LayoutSolver):Bytes {
@@ -86,23 +108,21 @@ internal class LayoutTransaction {
 		treeIndex.clear();
 		removedIds.resize(0);
 		changedParents.resize(0);
+		encodedChildren.resize(0);
+		intrinsicNodes.resize(0);
 		this.changes = changes;
 		this.captureContentVersions = captureContentVersions;
-		patch = changes != null && submittedRoot != 0;
+		patch = changes != null && layout != null && submittedRoot != 0;
 		rootChanged = patch && submittedRoot != root.id;
 		encodeStamp = ++encodeCounter;
-		intrinsicNodes.resize(0);
+		encodedRoot = root.id;
+		encodedFull = !patch;
 		solver = layout;
-		appendNode(root, -1);
+		if (patch && changes != null && layout != null) encodePatch(root, changes, layout);
+		else appendNode(root, -1);
 		solver = null;
-		tree.resize(treeCount);
-		treeIds.resize(treeCount);
-		treeStrings.resize(treeCount);
-		treeStringBytes.resize(treeCount);
 		nodes.resize(nodeCount);
 		parents.resize(nodeCount);
-		if (patch)
-			for (id in submittedIds) if (treeIndex.get(id) < 0) removedIds.push(id);
 		var childWords = rootChanged ? 3 : 0;
 		for (parent in changedParents) childWords += 2 + parent.children.length;
 
@@ -274,54 +294,117 @@ internal class LayoutTransaction {
 		output = Bytes.alloc(capacity);
 	}
 
+	/** Appends `node`'s whole subtree, in tree order, as a full transaction carries it. */
 	function appendNode(node:LayoutNode, parent:Int):Void {
 		if (node == null)
 			throw "Layout tree contains a duplicate or cyclic node";
 		if (node.encodeStamp == encodeStamp)
 			throw "Layout tree contains a duplicate or cyclic node";
-		node.encodeStamp = encodeStamp;
-		var content = node.intrinsicContent;
-		if (content != null) {
-			intrinsicNodes.push(node);
-			if (captureContentVersions) {
-				var version = content.getVersion();
-				if (version != node.measureVersion) {
-					node.measureVersion = version;
-					var changed = changes;
-					if (changed != null) changed.inputs.set(node.id, 0);
-				}
-			}
-		}
 		if (treeIndex.get(node.id) >= 0) throw "Layout node IDs must be unique";
-		var treePosition = treeCount++;
-		if (treePosition == tree.length) tree.push(node);
-		else tree[treePosition] = node;
-		treeIndex.set(node.id, treePosition);
-		if (treePosition == treeIds.length) treeIds.push(node.id);
-		else treeIds[treePosition] = node.id;
-		var previous = submittedIndex.get(node.id);
-		var added = previous < 0;
+		node.encodeStamp = encodeStamp;
+		var position = treeCount++;
+		treeIndex.set(node.id, position);
+		captureContent(node);
+		appendRecord(node, parent);
+		encodedChildren.push(node);
+		for (child in node.children) appendNode(child, position);
+	}
+
+	/**
+	 * Collects a patch: new subtrees under the parents whose children changed (and a new root), with those parents'
+	 * child lists; the records of the nodes whose inputs or content changed; and the nodes the changed parents no
+	 * longer hold, with their subtrees, unless met again under another.
+	 */
+	function encodePatch(root:LayoutNode, changes:LayoutChanges, layout:haxeon.ui.layout.LayoutSolver):Void {
+		addedIds.clear();
+		removedSet.clear();
+		recordedIds.clear();
+		parentIds.clear();
+		addedCount = 0;
+		if (rootChanged) admit(root);
+		var changedFrom = encodedChildren.length;
+		for (id in changes.childIds) {
+			// A new node's children came with it.
+			if (!submittedChildren.exists(id) || addedIds.get(id) >= 0) continue;
+			var parent = layout.laidOutNode(id);
+			if (parent == null || parentIds.get(id) >= 0) continue;
+			parentIds.set(id, 0);
+			changedParents.push(parent);
+			encodedChildren.push(parent);
+			for (child in parent.children) admit(child);
+		}
+		var changedTo = encodedChildren.length;
+		for (id in changes.inputIds) {
+			var node = layout.laidOutNode(id);
+			if (node == null || addedIds.get(id) >= 0) continue;
+			appendChanged(node);
+			// A node that took up content since it was submitted joins the content nodes.
+			if (node.intrinsicContent != null && !submittedContent.exists(id)) intrinsicNodes.push(node);
+		}
+		for (id => _ in submittedContent) {
+			var node = layout.laidOutNode(id);
+			if (node == null) continue;
+			if (captureContent(node) && addedIds.get(id) < 0) appendChanged(node);
+			if (node.intrinsicContent != null) intrinsicNodes.push(node);
+		}
+		for (index in changedFrom...changedTo) {
+			var parent = encodedChildren[index];
+			if (addedIds.get(parent.id) >= 0) continue;
+			var before = submittedChildren.get(parent.id);
+			if (before != null) for (child in before) if (treeIndex.get(child) < 0) remove(child);
+		}
+		if (rootChanged && treeIndex.get(submittedRoot) < 0) remove(submittedRoot);
+		treeCount = submittedCount + addedCount - removedIds.length;
+	}
+
+	/** Notes `node` as in the tree under a changed parent, appending its subtree when it is new. */
+	function admit(node:LayoutNode):Void {
+		treeIndex.set(node.id, 0);
+		if (submittedChildren.exists(node.id) || addedIds.get(node.id) >= 0) return;
+		addedIds.set(node.id, 0);
+		addedCount++;
+		captureContent(node);
+		appendChanged(node);
+		encodedChildren.push(node);
+		if (node.intrinsicContent != null) intrinsicNodes.push(node);
+		if (node.children.length > 0) changedParents.push(node);
+		for (child in node.children) admit(child);
+	}
+
+	function remove(id:Int):Void {
+		if (treeIndex.get(id) >= 0 || removedSet.get(id) >= 0) return;
+		removedSet.set(id, 0);
+		removedIds.push(id);
+		var children = submittedChildren.get(id);
+		if (children != null) for (child in children) remove(child);
+	}
+
+	/** Takes up a content version that moved since the node was compared; returns whether it did. */
+	function captureContent(node:LayoutNode):Bool {
+		var content = node.intrinsicContent;
+		if (content == null) return false;
+		if (!patch) intrinsicNodes.push(node);
+		if (!captureContentVersions) return false;
+		var version = content.getVersion();
+		if (version == node.measureVersion) return false;
+		node.measureVersion = version;
+		var changed = changes;
+		if (changed != null) changed.markInputs(node.id);
+		return true;
+	}
+
+	/** Appends a patch record for `node`, once. */
+	function appendChanged(node:LayoutNode):Void {
+		if (recordedIds.get(node.id) >= 0) return;
+		recordedIds.set(node.id, 0);
+		appendRecord(node, -1);
+	}
+
+	function appendRecord(node:LayoutNode, parent:Int):Void {
 		var layout = solver;
 		var shown = layout == null ? null : layout.shownText(node.id);
 		var value = shown != null ? shown : node.text == null ? "" : node.text;
-		var text = value.length == 0 ? EmptyText : previous >= 0 && submittedStrings[previous] == value
-			? submittedStringBytes[previous] : Bytes.ofString(value);
-		if (treePosition == treeStrings.length) {
-			treeStrings.push(value);
-			treeStringBytes.push(text);
-		}
-			else {
-			treeStrings[treePosition] = value;
-			treeStringBytes[treePosition] = text;
-		}
-		var delta = changes;
-		if (patch && delta != null
-			&& (added ? node.children.length > 0 : delta.children.get(node.id) >= 0)) changedParents.push(node);
-		if (!patch || added || (delta != null && delta.inputs.get(node.id) >= 0)) appendRecord(node, parent, text);
-		for (child in node.children) appendNode(child, treePosition);
-	}
-
-	function appendRecord(node:LayoutNode, parent:Int, text:Bytes):Void {
+		var text = value.length == 0 ? EmptyText : Bytes.ofString(value);
 		var index = nodeCount++;
 		if (index == nodes.length) {
 			nodes.push(node);

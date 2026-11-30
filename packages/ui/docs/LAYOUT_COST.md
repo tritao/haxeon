@@ -7,7 +7,7 @@ with a node count in each and the encode start timestamp in the Haxe record. Cle
 
 The measured boundaries are:
 
-- `encode`: `LayoutTransaction.encodeInto`, including its tree walk, validation, string table, record writes and successful-submission receipt swap.
+- `encode`: `LayoutTransaction.encodeInto`: a whole tree's walk, or a patch's records, child lists and removals, with validation, string table and record writes.
 - `parse`: native transaction decoding into `LayoutNode`s, applying the retained mutation and publishing its identity/topology index.
 - `prepare`: native backend validation, adjacency/ID tables, floating layers and Clay capacity setup.
 - `solve`: Clay BeginLayout, tree declaration and EndLayout, including intrinsic measurement and text shaping callbacks.
@@ -143,9 +143,9 @@ The header validates exact metadata lengths, final node count and a reserved zer
 **One dirty classification.** `TreeDiff.compare` and `RenderNode.syncRevisions` still decide what changed,
 including generated `Diff.mask` style differences, text, intrinsic content, hit policy and retained scene
 revisions. `LayoutChanges` is reusable transport scratch populated from those decisions, not another style cache or
-fingerprint. The encoder walks for membership, order, validation and intrinsic registration, but validates and writes input
-records only for changed or new nodes. Successful-submission identity tables are swapped into place and reused by decode;
-failed submissions do not advance the Haxe base. The complete encoder remains for first submits, newly created sessions,
+fingerprint. A patch encode does not walk the tree (ADR 0011): it writes the records of changed and new nodes, the child
+lists of the parents whose children changed, and the nodes those parents no longer hold, found from each submitted node's
+children, which a successful submission commits; failed submissions do not advance the Haxe base. The complete encoder remains for first submits, newly created sessions,
 explicit full submits, direct callers without retained dirty information, and verification reference builds.
 
 The previous comparison walked the old tree *after* building had detached retained children from it. Those nodes then

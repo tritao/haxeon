@@ -607,7 +607,7 @@ class RenderNode {
 	@:allow(haxeon.ui.core.UiContext) function syncLayoutInputs(changes:LayoutChanges):Void {
 		syncHitTestPolicy();
 		syncSceneRevisions();
-		if ((invalidationFlags & UiDirtyFlag.NativeInputs) != UiDirtyFlag.empty()) changes.inputs.set(id.value, 0);
+		if ((invalidationFlags & UiDirtyFlag.NativeInputs) != UiDirtyFlag.empty()) changes.markInputs(id.value);
 	}
 
 	/** Copies retained scene revisions into the native layout transaction payload. */
