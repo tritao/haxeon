@@ -192,12 +192,9 @@ class WindowChromeDemo implements Disposable {
 		if (disposed || frameSubscription != null) return;
 		var activeSurface = nativeSurface;
 		if (activeSurface == null) throw "window chrome surface is unavailable";
-		var size = NativeKit.nk_surface_get_framebuffer_size(surface);
-		if (size.status != Result.Ok) throw NativeKitStatus.failure(size.status,
-			"surface.framebuffer_size",
-			NativeKit.nk_last_error());
+		// Each frame brings its framebuffer's size: a surface not ready yet (macOS, before the window's first frame)
+		// reports none.
 		ready = true;
-		frameInfo = new FrameInfo(width, height, size.out_width, size.out_height, scale);
 		frameSubscription = activeSurface.onFrame((framebufferWidth, framebufferHeight) -> {
 			try {
 				renderFrame(framebufferWidth, framebufferHeight);
