@@ -12,7 +12,6 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RenderScope;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;

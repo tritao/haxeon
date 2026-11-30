@@ -17,7 +17,6 @@ import haxeon.ui.animation.AnimationController;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RenderScope;
 import haxeon.ui.core.State;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
