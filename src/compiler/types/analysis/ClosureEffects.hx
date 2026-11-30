@@ -64,7 +64,7 @@ class ClosureEffects extends BindingWalker {
 	}
 
 	override function declared(name:String, declaration:String, kind:BindingKind, type:Null<AstType>,
-			initializer:Null<AstExpression>):Void {
+			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
 		switch initializer {
 			case Lambda(_, _, _, _):
 				lambdaDeclarations.set(declaration, true);

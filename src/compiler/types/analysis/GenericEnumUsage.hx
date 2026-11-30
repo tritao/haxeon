@@ -1,5 +1,6 @@
 package compiler.types.analysis;
 
+import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast;
 import compiler.types.analysis.BindingWalker.BindingKind;
 
@@ -20,7 +21,7 @@ class GenericEnumUsage extends BindingWalker {
 	}
 
 	override function declared(name:String, declaration:String, kind:BindingKind, type:Null<AstType>,
-			initializer:Null<AstExpression>):Void {
+			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
 		if (type != null && test(type)) found = true;
 	}
 

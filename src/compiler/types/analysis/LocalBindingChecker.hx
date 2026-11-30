@@ -88,7 +88,7 @@ class LocalBindingChecker extends BindingWalker {
 	}
 
 	override function declared(name:String, declaration:String, kind:BindingKind, type:Null<AstType>,
-			initializer:Null<AstExpression>):Void {
+			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
 		var isFunction = false;
 		switch initializer {
 			case Lambda(arguments, _, _, _, _, named):
@@ -106,7 +106,9 @@ class LocalBindingChecker extends BindingWalker {
 			return;
 		var group = kind == Pattern && patternCase != null ? patternCase + ":" + name : null;
 		order.push(declaration);
-		locals.set(declaration, new LocalUse(name, kind, nameSpan(source, declaration), isFunction, group));
+		// Where the parser read the name; a declaration the parser generated has none, and is reported at its start.
+		var at = nameSpan ?? declarationStart(source, declaration);
+		locals.set(declaration, new LocalUse(name, kind, at, isFunction, group));
 	}
 
 	override function used(name:String, declaration:Null<String>, span:SourceSpan):Void
@@ -155,15 +157,12 @@ class LocalBindingChecker extends BindingWalker {
 			// `x++;` writes `x`; nothing reads the value.
 			case Expression(PostfixIncrement(Variable(name, _), _, span), _):
 				written(name, resolve(name), span);
-			// `x += v` reads `x` only to write it: the parser spells it `x = x + v` with the read at the target.
-			case Assignment(name, assigned, span):
-				var operand = compoundOperand(name, assigned, span);
-				if (operand == null)
-					super.statement(value);
-				else {
+			// `x += v` reads `x` only to write it: the parser marks it, and spells it `x = x + v`.
+			case Assignment(name, assigned, span, true):
+				var operand = compoundOperand(assigned);
+				if (operand != null)
 					expression(operand);
-					written(name, resolve(name), span);
-				}
+				written(name, resolve(name), span);
 			default:
 				super.statement(value);
 		}
@@ -194,23 +193,15 @@ class LocalBindingChecker extends BindingWalker {
 		super.bindPattern(pattern, span);
 	}
 
-	/** The value a compound assignment combines with the local's own value, or null for any other assignment. */
-	static function compoundOperand(name:String, assigned:AstExpression, span:SourceSpan):Null<AstExpression> {
-		var left:Null<AstExpression> = null, right:Null<AstExpression> = null;
-		switch assigned {
-			case Add(l, r, _), Sub(l, r, _), Mul(l, r, _), Div(l, r, _), Mod(l, r, _), BitAnd(l, r, _), BitOr(l, r, _),
-				BitXor(l, r, _), ShiftLeft(l, r, _), ShiftRight(l, r, _), UnsignedShiftRight(l, r, _):
-				left = l;
-				right = r;
-			default:
-				return null;
-		}
-		return switch left {
-			// In `x = x + v` the read follows the `=`; only the compound form puts it at the assignment's start.
-			case Variable(read, readSpan) if (read == name && readSpan.start == span.start): right;
+	/** The value a compound assignment (`x op= v`, spelled `x = x op v`) combines with the local's own value. */
+	static function compoundOperand(assigned:AstExpression):Null<AstExpression>
+		return switch assigned {
+			case Add(_, right, _), Sub(_, right, _), Mul(_, right, _), Div(_, right, _), Mod(_, right, _),
+				BitAnd(_, right, _),
+				BitOr(_, right, _), BitXor(_, right, _), ShiftLeft(_, right, _), ShiftRight(_, right, _),
+				UnsignedShiftRight(_, right, _): right;
 			default: null;
 		};
-	}
 
 	function report(warnings:Array<Diagnostic>):Void {
 		for (declaration in order) {
@@ -234,13 +225,16 @@ class LocalBindingChecker extends BindingWalker {
 			var what = local.isFunction ? "local function" : "local";
 			var message = local.written
 				? 'Local ${local.name} is assigned but never read' : 'Unused $what ${local.name}';
-			warnings.push(new Diagnostic(DiagnosticCode.UNUSED_LOCAL, message, local.span, Warning, [
-				{
-					id: "prefix-underscore",
-					title: 'Rename to _${local.name}',
-					edits: [for (span in spans) {span: span, replacement: "_" + local.name}]
-				}
-			]));
+			// The rename needs the name's span; a declaration known only by its start gets no fix.
+			var named = [for (span in spans) if (span.end > span.start) span];
+			warnings.push(new Diagnostic(DiagnosticCode.UNUSED_LOCAL, message, local.span, Warning,
+				named.length == spans.length ? [
+					{
+						id: "prefix-underscore",
+						title: 'Rename to _${local.name}',
+						edits: [for (span in named) {span: span, replacement: "_" + local.name}]
+					}
+				] : []));
 		}
 	}
 
@@ -261,16 +255,10 @@ class LocalBindingChecker extends BindingWalker {
 		return code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code
 			|| code >= "0".code && code <= "9".code || code == "_".code;
 
-	/**
-	 * The span of the name a declaration key names: where the name is first written as a word from the declaration's start
-	 * (after `var`, `for (`, `catch (` or `function`), or the declaration's start when the source does not have it there.
-	 */
-	static function nameSpan(source:SourceFile, declaration:String):SourceSpan {
-		var separator = declaration.lastIndexOf("@"),
-			name = declaration.substring(0, separator),
-			start = Std.parseInt(declaration.substring(separator + 1)) ?? 0,
-			at = wordAt(source.bytes, name, start);
-		return at < 0 ? new SourceSpan(source, start, start) : new SourceSpan(source, at, at + name.length);
+	/** The start of the declaration a key names, as an empty span: for a declaration without the span of its name. */
+	static function declarationStart(source:SourceFile, declaration:String):SourceSpan {
+		var start = Std.parseInt(declaration.substring(declaration.lastIndexOf("@") + 1)) ?? 0;
+		return new SourceSpan(source, start, start);
 	}
 
 	/**

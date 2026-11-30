@@ -515,6 +515,7 @@ class Parser {
 	function parseAbstract(start:SourceSpan, isExtern:Bool = false, ?metadata:Array<compiler.syntax.Ast.AstMetadata>,
 			isEnum:Bool = false, visibility:AstVisibility = AstVisibility.Unwritten, rawEnum:Bool = false):AstAbstract {
 		var name = textOf(consume(TokenKind.Identifier)),
+			nameSpan = spanOf(previous()),
 			typeConstraints:Array<AstTypeConstraint> = [],
 			typeParameters = rawEnum ? [] : parseTypeParameters(typeConstraints);
 		// A raw-value enum, `enum Name:Int { Case = 1; }`, is an enum abstract whose values are written as cases.
@@ -637,6 +638,7 @@ class Parser {
 		var end = spanOf(consume(TokenKind.RightBrace));
 		return {
 			name: name,
+			nameSpan: nameSpan,
 			visibility: visibility,
 			isExtern: isExtern,
 			metadata: metadata == null ? [] : metadata,
@@ -736,6 +738,7 @@ class Parser {
 	function parseTypeAlias(start:SourceSpan, visibility:AstVisibility,
 			metadata:Array<compiler.syntax.Ast.AstMetadata>):AstTypeAlias {
 		var name = textOf(consume(TokenKind.Identifier)),
+			nameSpan = spanOf(previous()),
 			typeConstraints:Array<AstTypeConstraint> = [],
 			typeParameters = parseTypeParameters(typeConstraints);
 		consume(TokenKind.Assign);
@@ -749,6 +752,7 @@ class Parser {
 		}
 		return {
 			name: name,
+			nameSpan: nameSpan,
 			metadata: metadata,
 			typeParameters: typeParameters,
 			typeConstraints: typeConstraints,
@@ -761,6 +765,7 @@ class Parser {
 	function parseEnum(start:SourceSpan, metadata:Array<compiler.syntax.Ast.AstMetadata>,
 			visibility:AstVisibility = AstVisibility.Unwritten):AstEnum {
 		var name = textOf(consume(TokenKind.Identifier)),
+			nameSpan = spanOf(previous()),
 			typeConstraints:Array<AstTypeConstraint> = [],
 			typeParameters = parseTypeParameters(typeConstraints),
 			cases = [],
@@ -887,6 +892,7 @@ class Parser {
 		var end = spanOf(consume(TokenKind.RightBrace));
 		return {
 			name: name,
+			nameSpan: nameSpan,
 			typeParameters: typeParameters,
 			typeConstraints: typeConstraints,
 			conformances: conformances,
@@ -1156,6 +1162,8 @@ class Parser {
 			isExtern:Bool,
 			metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>, isInline:Bool, visibility:AstVisibility,
 			isOverride:Bool, isDynamic:Bool, isAbstract:Bool = false):AstFunction {
+		// Every caller has just read the name.
+		var nameToken = previous(), nameSpan = textOf(nameToken) == name ? spanOf(nameToken) : null;
 		var typeConstraints:Array<AstTypeConstraint> = [],
 			typeParameters = parseTypeParameters(typeConstraints);
 		consume(TokenKind.LeftParen);
@@ -1203,6 +1211,7 @@ class Parser {
 		checkLocals(arguments, statements);
 		return {
 			name: name,
+			nameSpan: nameSpan,
 			isStatic: isStatic,
 			visibility: visibility,
 			isOverride: isOverride,
@@ -1305,6 +1314,7 @@ class Parser {
 			isStruct:Bool = false, isAbstract:Bool = false):AstClass {
 		var start = spanOf(consume(isStruct ? TokenKind.Struct : TokenKind.Class)),
 			name = textOf(consume(TokenKind.Identifier)),
+			nameSpan = spanOf(previous()),
 			typeConstraints:Array<AstTypeConstraint> = [],
 			typeParameters = parseTypeParameters(typeConstraints),
 			base:Null<AstType> = null,
@@ -1415,6 +1425,7 @@ class Parser {
 		var end = spanOf(consume(TokenKind.RightBrace));
 		return {
 			name: name,
+			nameSpan: nameSpan,
 			isStruct: isStruct,
 			isExtern: isExtern,
 			isAbstract: isAbstract ? true : null,
@@ -1439,6 +1450,7 @@ class Parser {
 		var fieldStart = start == null ? spanOf(current()) : start;
 		match(TokenKind.Var);
 		var name = textOf(consume(TokenKind.Identifier)),
+			nameSpan = spanOf(previous()),
 			property = parseFieldProperty(),
 			type = match(TokenKind.Colon) ? parseType() : null,
 			initializer = parseFieldInitializer(name);
@@ -1446,14 +1458,16 @@ class Parser {
 			fail(current(), 'Field "$name" requires a type or initializer');
 		var end = variableEnd(initializer);
 		return variableField(name, memberMetadata, type, initializer, property, visibility, isStatic, isInline, isFinal,
-			fieldStart.merge(end), declarationStart == null ? null : declarationStart.merge(end));
+			fieldStart.merge(end), declarationStart == null ? null : declarationStart.merge(end), nameSpan);
 	}
 
 	static function variableField(name:String, metadata:Array<Ast.AstMetadata>, type:Null<AstType>,
 			initializer:Null<AstExpression>, property:Null<FieldProperty>, visibility:AstVisibility, isStatic:Bool,
-			isInline:Bool, isFinal:Bool, span:SourceSpan, declarationSpan:Null<SourceSpan>):AstField {
+			isInline:Bool, isFinal:Bool, span:SourceSpan, declarationSpan:Null<SourceSpan>,
+			?nameSpan:SourceSpan):AstField {
 		return {
 			name: name,
+			nameSpan: nameSpan,
 			visibility: visibility,
 			metadata: metadata,
 			type: type,
@@ -1504,7 +1518,7 @@ class Parser {
 		}
 		var more:Bool;
 		do {
-			var name = textOf(consume(TokenKind.Identifier));
+			var nameToken = consume(TokenKind.Identifier), name = textOf(nameToken), nameSpan = spanOf(nameToken);
 			if (check(TokenKind.LeftParen))
 				variables.localError = variables.localError ?? scriptVariableError(isFinal
 					? "Local final declarations require an initializer" : "Expected Semicolon, got LeftParen");
@@ -1533,11 +1547,11 @@ class Parser {
 			variables.fieldIndexes.set(fields.length, true);
 			fields.push(variableField(name, metadata, type, initializer, property, AstVisibility.Public, true, false,
 				isFinal, span,
-				null));
+				null, nameSpan));
 			if (initializer == null)
-				statements.push(UninitializedDeclaration(name, type == null ? InferredType : type, span));
+				statements.push(UninitializedDeclaration(name, type == null ? InferredType : type, span, nameSpan));
 			else {
-				statements.push(VarDeclaration(name, type, initializer, span));
+				statements.push(VarDeclaration(name, type, initializer, span, nameSpan));
 				if (isFinal)
 					finalLocals.set(compiler.types.analysis.BindingWalker.key(name, span), true);
 			}
@@ -1710,6 +1724,7 @@ class Parser {
 			visibility:AstVisibility = AstVisibility.Unwritten):AstInterface {
 		var start = spanOf(consume(TokenKind.Interface)),
 			name = textOf(consume(TokenKind.Identifier)),
+			nameSpan = spanOf(previous()),
 			typeConstraints:Array<AstTypeConstraint> = [],
 			typeParameters = parseTypeParameters(typeConstraints),
 			bases = [];
@@ -1821,6 +1836,7 @@ class Parser {
 		var end = spanOf(consume(TokenKind.RightBrace));
 		return {
 			name: name,
+			nameSpan: nameSpan,
 			typeParameters: typeParameters,
 			typeConstraints: typeConstraints,
 			bases: bases,
@@ -1854,11 +1870,12 @@ class Parser {
 		if (check(TokenKind.Identifier) && textOf(current()) == "scoped" && peekKind(1) == TokenKind.Var) {
 			var start = spanOf(advance());
 			consume(TokenKind.Var);
-			var name = textOf(consume(TokenKind.Identifier));
+			var nameToken = consume(TokenKind.Identifier), name = textOf(nameToken);
 			var type = match(TokenKind.Colon) ? parseType() : null;
 			consume(TokenKind.Assign);
 			var initializer = parseAnchoredExpression(name + "=");
-			return ScopedDeclaration(name, type, initializer, start.merge(expressionEnd(initializer)));
+			return ScopedDeclaration(name, type, initializer, start.merge(expressionEnd(initializer)),
+				spanOf(nameToken));
 		}
 		// A local `inline function` is replaced by its body at each call and makes no closure (`LocalInlineFunctions`).
 		var inlined = check(TokenKind.Inline) && peekKind(1) == TokenKind.Function;
@@ -1866,7 +1883,8 @@ class Parser {
 			advance();
 		if (match(TokenKind.Function)) {
 			var start = inlined ? spanOf(ahead(-2)) : spanOf(previous()),
-				name = textOf(consume(TokenKind.Identifier)),
+				nameToken = consume(TokenKind.Identifier),
+				name = textOf(nameToken),
 				constraints:Array<AstTypeConstraint> = [],
 				parameters = parseTypeParameters(constraints);
 			// A local function is anchored at its name.
@@ -1899,7 +1917,8 @@ class Parser {
 				declared = result == null ? null : localFunctionType(arguments, result);
 			closeLambda();
 			return VarDeclaration(name, declared, Lambda(arguments, body, identity, span, inlined, true,
-				parameters.length == 0 ? null : {parameters: parameters, constraints: constraints}), span);
+				parameters.length == 0 ? null : {parameters: parameters, constraints: constraints}), span,
+				spanOf(nameToken));
 		}
 		if (match(TokenKind.Defer)) {
 			var start = spanOf(previous());
@@ -1916,12 +1935,12 @@ class Parser {
 		}
 		if (match(TokenKind.Var)) {
 			var start = spanOf(previous());
-			var name = textOf(consume(TokenKind.Identifier));
+			var nameToken = consume(TokenKind.Identifier), name = textOf(nameToken);
 			var type = match(TokenKind.Colon) ? parseType() : null;
 			consume(TokenKind.Assign);
 			var initializer = parseAnchoredExpression(name + "=");
 			var end = expressionEnd(initializer);
-			return VarDeclaration(name, type, initializer, start.merge(end));
+			return VarDeclaration(name, type, initializer, start.merge(end), spanOf(nameToken));
 		}
 		if (match(TokenKind.Return)) {
 			var start = spanOf(previous());
@@ -1945,7 +1964,7 @@ class Parser {
 			do {
 				var catchStart = spanOf(consume(TokenKind.Catch));
 				consume(TokenKind.LeftParen);
-				var catchName = textOf(consume(TokenKind.Identifier));
+				var catchToken = consume(TokenKind.Identifier), catchName = textOf(catchToken);
 				// As in Haxe, `catch (e)` with no type catches everything.
 				var catchType = match(TokenKind.Colon) ? parseType() : NamedType("Dynamic");
 				consume(TokenKind.RightParen);
@@ -1953,6 +1972,7 @@ class Parser {
 				end = catchBranch.length == 0 ? spanOf(previous()) : statementSpan(catchBranch[catchBranch.length - 1]);
 				catches.push({
 					name: catchName,
+					nameSpan: spanOf(catchToken),
 					type: catchType,
 					statements: catchBranch,
 					span: catchStart.merge(end)
@@ -2052,7 +2072,8 @@ class Parser {
 						default: BitXor(target, value, operationSpan);
 					},
 						assignment = switch target {
-					case Variable(name, _): Assignment(name, assigned, expressionSpan(target).merge(end));
+					case Variable(name, _): Assignment(name, assigned, expressionSpan(target).merge(end),
+						assignmentKind != 0);
 					case Index(array, offset, _): IndexAssignment(array, offset, assigned,
 						expressionSpan(target).merge(end));
 					case Member(object, field, _): FieldAssignment(object, field, assigned,
@@ -2118,16 +2139,21 @@ class Parser {
 			var start = spanOf(previous());
 			consume(TokenKind.LeftParen);
 			match(TokenKind.Var);
-			var name = textOf(consume(TokenKind.Identifier)), valueName = null;
+			var keyToken = consume(TokenKind.Identifier),
+				name = textOf(keyToken),
+				valueName = null,
+				valueSpan:Null<SourceSpan> = null;
 			if (match(TokenKind.Assign)) {
 				consume(TokenKind.Greater);
-				valueName = textOf(consume(TokenKind.Identifier));
+				var valueToken = consume(TokenKind.Identifier);
+				valueName = textOf(valueToken);
+				valueSpan = spanOf(valueToken);
 			}
 			consume(TokenKind.In);
 			var iterable = parseExpression();
 			consume(TokenKind.RightParen);
 			var body = parseStatementOrBlock(), end = statementEnd(body);
-			return ForIn(name, valueName, iterable, body, start.merge(end));
+			return ForIn(name, valueName, iterable, body, start.merge(end), spanOf(keyToken), valueSpan);
 		}
 		var expression = parseExpression(), end = expressionEnd(expression);
 		return Expression(expression, expressionSpan(expression).merge(end));
@@ -2343,14 +2369,14 @@ class Parser {
 			if (match(TokenKind.Assign)) {
 				var initializer = parseAnchoredExpression(textOf(nameToken) + "=");
 				var span = start.merge(expressionSpan(initializer));
-				declarations.push(VarDeclaration(textOf(nameToken), type, initializer, span));
+				declarations.push(VarDeclaration(textOf(nameToken), type, initializer, span, spanOf(nameToken)));
 				if (immutable) finalLocals.set(compiler.types.analysis.BindingWalker.key(textOf(nameToken), span),
 					true);
 			} else {
 				if (immutable) fail(current(), "Local final declarations require an initializer");
 				// Without an annotation, the typer takes the type from the first assignment, as Haxe does.
 				declarations.push(UninitializedDeclaration(textOf(nameToken), type == null ? InferredType : type,
-					spanTo(start, previous())));
+					spanTo(start, previous()), spanOf(nameToken)));
 			}
 		} while (match(TokenKind.Comma));
 		var lastInitializer = switch declarations[declarations.length - 1] {
@@ -2361,10 +2387,10 @@ class Parser {
 		if (declarations.length > 0) {
 			var last = declarations.length - 1;
 			switch declarations[last] {
-				case VarDeclaration(name, type, initializer, _):
-					declarations[last] = VarDeclaration(name, type, initializer, start.merge(end));
-				case UninitializedDeclaration(name, type, _):
-					declarations[last] = UninitializedDeclaration(name, type, start.merge(end));
+				case VarDeclaration(name, type, initializer, _, nameSpan):
+					declarations[last] = VarDeclaration(name, type, initializer, start.merge(end), nameSpan);
+				case UninitializedDeclaration(name, type, _, nameSpan):
+					declarations[last] = UninitializedDeclaration(name, type, start.merge(end), nameSpan);
 				default:
 			}
 		}
@@ -2421,15 +2447,16 @@ class Parser {
 				default: value;
 			};
 			expression = assignmentValue(stable.bindings, storeTo(target, assigned, span,
-				"Assignment expression target must be a variable, field, or array element"), span);
+				"Assignment expression target must be a variable, field, or array element", true), span);
 		}
 		return expression;
 	}
 
 	/** The store of `value` to `target`, a variable, field or array element, as an assignment statement. */
-	function storeTo(target:AstExpression, value:AstExpression, span:SourceSpan, message:String):AstStatement
+	function storeTo(target:AstExpression, value:AstExpression, span:SourceSpan, message:String,
+			compound:Bool = false):AstStatement
 		return switch target {
-			case Variable(name, _): Assignment(name, value, span);
+			case Variable(name, _): Assignment(name, value, span, compound);
 			case Index(array, offset, _): IndexAssignment(array, offset, value, span);
 			case Member(object, field, _): FieldAssignment(object, field, value, span);
 			default: throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message,
@@ -2780,7 +2807,7 @@ class Parser {
 				bindings = stabilized.bindings;
 			target = stabilized.target;
 			return assignmentValue(bindings, storeTo(target, Add(target, IntegerLiteral(delta, start), span), span,
-				"Prefix increment target must be a variable, field, or array element"), span);
+				"Prefix increment target must be a variable, field, or array element", true), span);
 		}
 		if (match(TokenKind.Integer)) {
 			var token = previous();
@@ -2810,11 +2837,15 @@ class Parser {
 			var start = spanOf(previous()), values = [];
 			if (match(TokenKind.For)) {
 				consume(TokenKind.LeftParen);
-				var keyName = textOf(consume(TokenKind.Identifier)),
-					valueName = null;
+				var keyToken = consume(TokenKind.Identifier),
+					keyName = textOf(keyToken),
+					valueName = null,
+					valueSpan:Null<SourceSpan> = null;
 				if (match(TokenKind.Assign)) {
 					consume(TokenKind.Greater);
-					valueName = textOf(consume(TokenKind.Identifier));
+					var valueToken = consume(TokenKind.Identifier);
+					valueName = textOf(valueToken);
+					valueSpan = spanOf(valueToken);
 				}
 				consume(TokenKind.In);
 				var iterable = parseExpression();
@@ -2835,11 +2866,11 @@ class Parser {
 					var mapValue = parseComprehensionValue(),
 						end = spanOf(consume(TokenKind.RightBracket));
 					return parsePostfix(MapComprehension(keyName, valueName, iterable, condition, value, mapValue,
-						start.merge(end)));
+						start.merge(end), spanOf(keyToken), valueSpan));
 				}
 				var end = spanOf(consume(TokenKind.RightBracket));
 				return parsePostfix(ArrayComprehension(keyName, valueName, iterable, condition, value, false,
-					start.merge(end)));
+					start.merge(end), spanOf(keyToken), valueSpan));
 			}
 			if (!check(TokenKind.RightBracket)) {
 				var first = parseExpression();
@@ -3192,10 +3223,15 @@ class Parser {
 
 	function parseNestedArrayComprehension(start:SourceSpan):AstExpression {
 		consume(TokenKind.LeftParen);
-		var keyName = textOf(consume(TokenKind.Identifier)), valueName = null;
+		var keyToken = consume(TokenKind.Identifier),
+			keyName = textOf(keyToken),
+			valueName = null,
+			valueSpan:Null<SourceSpan> = null;
 		if (match(TokenKind.Assign)) {
 			consume(TokenKind.Greater);
-			valueName = textOf(consume(TokenKind.Identifier));
+			var valueToken = consume(TokenKind.Identifier);
+			valueName = textOf(valueToken);
+			valueSpan = spanOf(valueToken);
 		}
 		consume(TokenKind.In);
 		var iterable = parseExpression();
@@ -3212,7 +3248,7 @@ class Parser {
 			condition = null;
 		}
 		return ArrayComprehension(keyName, valueName, iterable, condition, value, true,
-			start.merge(expressionSpan(value)));
+			start.merge(expressionSpan(value)), spanOf(keyToken), valueSpan);
 	}
 
 	/** An operand of `c ? a : b`: a value, so `{}` is an empty object there, as in Haxe, not an empty block. */
@@ -3448,7 +3484,7 @@ class Parser {
 		do {
 			var catchStart = spanOf(consume(TokenKind.Catch));
 			consume(TokenKind.LeftParen);
-			var name = textOf(consume(TokenKind.Identifier));
+			var nameToken = consume(TokenKind.Identifier), name = textOf(nameToken);
 			// As in Haxe, `catch (e)` with no type catches everything.
 			var type = match(TokenKind.Colon) ? parseType() : NamedType("Dynamic");
 			consume(TokenKind.RightParen);
@@ -3456,6 +3492,7 @@ class Parser {
 			end = expressionSpan(caught);
 			catches.push({
 				name: name,
+				nameSpan: spanOf(nameToken),
 				type: type,
 				statements: [Assignment(result, caught, catchStart.merge(end))],
 				span: catchStart.merge(end)

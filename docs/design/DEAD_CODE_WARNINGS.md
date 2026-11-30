@@ -33,8 +33,8 @@ pattern binding (`case Some(x)`) and a `catch` variable.
   demand-typing order, and it changes only when the module is parsed again. So incremental compiles need nothing new, and
   functions that are never typed are still checked.
 - **What counts as a read.** A `used` hook. A write alone (`x = 1`, `x++` as a statement) is not a read. A compound
-  assignment `x += 1` is a write that reads `x` only to update it. It does not count as a read, as in Rust. The walker
-  needs to tell a compound assignment's own read apart from other reads; the parser knows which form it read.
+  assignment `x += 1` (and `++x`) is a write that reads `x` only to update it. It does not count as a read, as in Rust.
+  The parser marks it (`Assignment(..., compound = true)`), so the walker does not infer it from the desugared form.
 - **Messages.** "Unused local x" when a binding is never read or written, and "Local x is assigned but never read" when it
   is only written. Both use `W1005`.
 - **Exempt.**
@@ -59,8 +59,14 @@ pattern binding (`case Some(x)`) and a `catch` variable.
   first in the module's diagnostics. Only modules outside the standard library are checked, and not in a recovering
   (editor) parse, where a broken statement would hide reads. The language server sends the LSP `Unnecessary` tag for
   `W1005`, so editors fade the name.
-- **Spans are bytes.** Declaration keys and spans are byte offsets; finding the name searches the source's bytes, not
-  its string, or a non-ASCII character earlier in the file shifts the result.
+- **Name spans from the parser.** Every binding form (`var`, `scoped var`, a local function, a loop or comprehension
+  variable, a catch variable) and every declaration (type, field, method) carries the span where the parser read its
+  name (`nameSpan`, optional trailing parameters and fields, so no existing match changes). `BindingWalker.declare` passes
+  it to the `declared` hook, and both checkers report and fix at it; nothing searches the text for a name. A local the
+  parser generated has none and gets no fix.
+- **Known limit: `#if`.** The inactive-branch check still looks for the name in the source text, so a comment or string
+  that mentions it also keeps it quiet. Recording the names of each inactive region in the conditional pass would make it
+  exact; the gain is small.
 
 ### 2. Unused private declaration (`W1006`): per module, at parse
 
@@ -88,6 +94,9 @@ reported: that needs every subclass in the program.
 - **Left out.** Unused parameters of private and local functions: a local function may be passed where a signature is
   fixed, and no module-level function is private, so the sound cases are few.
 - **Repo result.** None in `src/` or `packages/`; three in test inputs.
+- **Known limit.** It decides by the text, not by resolved references, and keeps a hand list of implicitly called
+  members. Resolved references become possible once the typer records the references of every body (with demand typing,
+  unreached bodies are not typed); until then the text answer is the sound one.
 
 ### 3. Unreachable code in a program: a report, not a warning
 

@@ -418,7 +418,7 @@ private class BodyResolver extends BindingWalker {
 	}
 
 	override function declared(name:String, declaration:String, kind:BindingKind, type:Null<AstType>,
-			initializer:Null<AstExpression>):Void {
+			initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
 		ids.push(bindings.recordDeclaration(declaration, kind, type, initializer, lambdaDepth));
 		declarationTryDepths.push(tryDepth);
 	}

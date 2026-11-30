@@ -42,26 +42,26 @@ class PrivateDeclarationChecker {
 		if (program.fields != null)
 			for (field in program.fields)
 				if (field.visibility == AstVisibility.Private)
-					checker.candidate("variable", field.name, field.metadata, field.span);
+					checker.candidate("variable", field.name, field.metadata, field.span, field.nameSpan);
 		for (decl in program.aliases)
 			if (decl.visibility == AstVisibility.Private)
-				checker.candidate("type", decl.name, decl.metadata, decl.span);
+				checker.candidate("type", decl.name, decl.metadata, decl.span, decl.nameSpan);
 		for (decl in program.interfaces)
 			if (decl.visibility == AstVisibility.Private)
-				checker.candidate("type", decl.name, [], decl.span);
+				checker.candidate("type", decl.name, [], decl.span, decl.nameSpan);
 		for (decl in program.classes)
 			if (decl.visibility == AstVisibility.Private) {
-				checker.candidate("type", decl.name, decl.metadata, decl.span);
+				checker.candidate("type", decl.name, decl.metadata, decl.span, decl.nameSpan);
 				checker.members(decl.fields, decl.interfaces.length > 0 ? [] : decl.methods);
 			}
 		for (decl in program.enums) {
 			if (decl.visibility == AstVisibility.Private)
-				checker.candidate("type", decl.name, decl.metadata, decl.span);
+				checker.candidate("type", decl.name, decl.metadata, decl.span, decl.nameSpan);
 			checker.members(decl.fields ?? [], decl.methods ?? []);
 		}
 		for (decl in program.abstracts) {
 			if (decl.visibility == AstVisibility.Private)
-				checker.candidate("type", decl.name, decl.metadata ?? [], decl.span);
+				checker.candidate("type", decl.name, decl.metadata ?? [], decl.span, decl.nameSpan);
 			var conformances = decl.conformances;
 			checker.members(decl.fields, conformances != null && conformances.length > 0 ? [] : decl.methods);
 		}
@@ -74,15 +74,17 @@ class PrivateDeclarationChecker {
 	function members(fields:Array<AstField>, methods:Array<AstFunction>):Void {
 		for (field in fields)
 			if (!field.visibility.reachable(false))
-				candidate("field", field.name, field.metadata, field.span);
+				candidate("field", field.name, field.metadata, field.span, field.nameSpan);
 		for (method in methods)
 			if (!method.visibility.reachable(false) && method.isOverride != true && method.isExtern != true
 				&& IMPLICIT.indexOf(method.name) < 0 && !StringTools.startsWith(method.name, "get_")
 				&& !StringTools.startsWith(method.name, "set_"))
-				candidate(method.isStatic ? "function" : "method", method.name, method.metadata ?? [], method.span);
+				candidate(method.isStatic ? "function" : "method", method.name, method.metadata ?? [], method.span,
+					method.nameSpan);
 	}
 
-	function candidate(what:String, name:String, metadata:Array<AstMetadata>, span:SourceSpan):Void {
+	function candidate(what:String, name:String, metadata:Array<AstMetadata>, span:SourceSpan,
+			nameSpan:Null<SourceSpan>):Void {
 		if (span.file != file || StringTools.startsWith(name, "_"))
 			return;
 		for (entry in metadata)
@@ -90,9 +92,8 @@ class PrivateDeclarationChecker {
 				return;
 		if (writtenAgain(name))
 			return;
-		var at = LocalBindingChecker.wordAt(file.bytes, name, span.start);
-		var nameSpan = at < 0 ? span : new SourceSpan(file, at, at + name.length);
-		warnings.push(new Diagnostic(DiagnosticCode.UNUSED_PRIVATE, 'Unused private $what $name', nameSpan, Warning));
+		warnings.push(new Diagnostic(DiagnosticCode.UNUSED_PRIVATE, 'Unused private $what $name', nameSpan ?? span,
+			Warning));
 	}
 
 	/** Whether `name` is written as a word more than once in the source; the search allocates nothing and stops at the second. */

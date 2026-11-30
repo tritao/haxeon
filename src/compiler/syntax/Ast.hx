@@ -109,6 +109,9 @@ enum abstract AstVisibility(Int) {
 /** Parsed class field before annotation inference and accessor validation. */
 typedef AstField = {
 	final name:String;
+
+	/** Where the parser read the name, for diagnostics at it. */
+	final ?nameSpan:SourceSpan;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 	final metadata:Array<AstMetadata>;
@@ -138,6 +141,9 @@ typedef AstField = {
 /** Parsed class declaration and its unresolved inheritance relationships. */
 typedef AstClass = {
 	final name:String;
+
+	/** Where the parser read the name, for diagnostics at it. */
+	final ?nameSpan:SourceSpan;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 
@@ -169,6 +175,9 @@ typedef AstMetadata = {
 typedef AstInterface = {
 	final ?documentationMetadata:Array<AstMetadata>;
 	final name:String;
+
+	/** Where the parser read the name, for diagnostics at it. */
+	final ?nameSpan:SourceSpan;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 
@@ -190,6 +199,9 @@ typedef AstInterface = {
 /** Source typedef that the declaration index expands during type resolution. */
 typedef AstTypeAlias = {
 	final name:String;
+
+	/** Where the parser read the name, for diagnostics at it. */
+	final ?nameSpan:SourceSpan;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 
@@ -243,6 +255,9 @@ typedef AstEnumCaseConstant = {
 /** Parsed algebraic enum declaration. */
 typedef AstEnum = {
 	final name:String;
+
+	/** Where the parser read the name, for diagnostics at it. */
+	final ?nameSpan:SourceSpan;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 
@@ -277,6 +292,9 @@ typedef AstEnumAbstractValue = {
  */
 typedef AstAbstract = {
 	final name:String;
+
+	/** Where the parser read the name, for diagnostics at it. */
+	final ?nameSpan:SourceSpan;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 
@@ -315,6 +333,7 @@ typedef AstAbstract = {
 /** One typed catch arm in a parsed try statement. */
 typedef AstCatch = {
 	final name:String;
+	final ?nameSpan:SourceSpan;
 	final type:AstType;
 	final statements:Array<AstStatement>;
 	final span:SourceSpan;
@@ -433,10 +452,10 @@ enum AstExpression {
 	MapLiteral(entries:Array<AstMapEntry>, span:SourceSpan);
 	ArrayComprehension(keyName:String, valueName:Null<String>, iterable:AstExpression, condition:Null<AstExpression>,
 		value:AstExpression, flattened:Bool,
-		span:SourceSpan);
+		span:SourceSpan, ?keySpan:SourceSpan, ?valueSpan:SourceSpan);
 	MapComprehension(keyName:String, valueName:Null<String>, iterable:AstExpression, condition:Null<AstExpression>,
 		key:AstExpression, value:AstExpression,
-		span:SourceSpan);
+		span:SourceSpan, ?keySpan:SourceSpan, ?valueSpan:SourceSpan);
 	Range(start:AstExpression, end:AstExpression, span:SourceSpan);
 	Call(name:String, arguments:Array<AstExpression>, span:SourceSpan);
 	NativeLayoutQuery(kind:NativeLayoutQueryKind, type:AstType, field:Null<String>, span:SourceSpan);
@@ -513,10 +532,14 @@ enum AstStatement {
 	/** Recovery-only placeholder retaining the malformed statement location. */
 	ErrorStatement(span:SourceSpan);
 
-	UninitializedDeclaration(name:String, type:AstType, span:SourceSpan);
-	VarDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan);
-	ScopedDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan);
-	Assignment(name:String, expression:AstExpression, span:SourceSpan);
+	/** `nameSpan` (on these and the other binding forms): where the parser read the declared name, for diagnostics at it. */
+	UninitializedDeclaration(name:String, type:AstType, span:SourceSpan, ?nameSpan:SourceSpan);
+
+	VarDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan, ?nameSpan:SourceSpan);
+	ScopedDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan, ?nameSpan:SourceSpan);
+
+	/** `compound`: the parser read `name op= value`, so `expression` is `name op value` whose read of `name` only updates it. */
+	Assignment(name:String, expression:AstExpression, span:SourceSpan, ?compound:Bool);
 
 	/** The declaration of a temporary the typer introduced. */
 	TemporaryDeclaration(local:TemporaryLocal, ?type:AstType, initializer:AstExpression, span:SourceSpan);
@@ -538,7 +561,8 @@ enum AstStatement {
 	If(condition:AstExpression, thenBranch:Array<AstStatement>, elseBranch:Array<AstStatement>, span:SourceSpan);
 	While(condition:AstExpression, body:Array<AstStatement>, span:SourceSpan);
 	DoWhile(body:Array<AstStatement>, condition:AstExpression, span:SourceSpan);
-	ForIn(keyName:String, valueName:Null<String>, iterable:AstExpression, body:Array<AstStatement>, span:SourceSpan);
+	ForIn(keyName:String, valueName:Null<String>, iterable:AstExpression, body:Array<AstStatement>, span:SourceSpan,
+		?keySpan:SourceSpan, ?valueSpan:SourceSpan);
 	Break(span:SourceSpan);
 	Continue(span:SourceSpan);
 	Switch(expression:AstExpression, cases:Array<AstSwitchCase>, defaultBranch:Array<AstStatement>, hasDefault:Bool,
@@ -583,6 +607,9 @@ typedef AstFunction = {
 	final ?interfaceDefault:AstInterfaceDefault;
 
 	final name:String;
+
+	/** Where the parser read the name, for diagnostics at it. */
+	final ?nameSpan:SourceSpan;
 	final isStatic:Bool;
 
 	final ?isExtern:Bool;
