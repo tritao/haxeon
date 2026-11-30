@@ -124,7 +124,7 @@ class NullableStructIncrementalMain {
 		// The generic origin stays unchanged while its specialization depends on the representation of Point.
 		// Both directions must discard invalidated bodies, including their optional-value helpers and closures.
 		var transition = new Compiler();
-		transition.update("Equatable.hx", "interface Equatable {}");
+		transition.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		var pointBody = " Point { public final x:Int; public function new(x:Int) this.x = x; }";
 		transition.update("Point.hx",
 			"struct" + StringTools.replace(pointBody, " Point {", " Point implements Equatable {"));

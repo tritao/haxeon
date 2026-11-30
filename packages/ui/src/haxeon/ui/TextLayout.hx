@@ -1,6 +1,5 @@
 package haxeon.ui;
 
-import Equatable;
 import NativeKitUI;
 
 import haxeon.ui.TextStyle;

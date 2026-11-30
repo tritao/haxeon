@@ -63,7 +63,7 @@ class GenericScalarMapOwnerMain {
 		Frontend.compile(StringTools.replace(StringTools.replace(declaration, "Map<String,V>", "Map<String,Bool>"),
 			"Null<V>", "Null<Bool>")
 			+ 'function main():Int { var map:Map<String,Bool>=[]; var view=new ReadView<Int>(map); return 0; }');
-		Frontend.compile("interface Equatable {} " + StringTools.replace(declaration, "ReadView<V>",
+		Frontend.compile(StringTools.replace(declaration, "ReadView<V>",
 			"ReadView<V:Equatable>")
 			+ 'function main():Int { var map:Map<String,Bool>=[]; var view=new ReadView<Bool>(map); return 0; }');
 		var probe = File.getContent("tests/fixtures/generic-scalar-map-owner/Probe.hx");

@@ -57,12 +57,14 @@ The current subset includes:
   `Circle` where a function returning its enum is expected or where it is the one case of that name in sight
   (`[1.0, 2.0].map(Circle)`, `result.mapErr(ConfigError.Unreadable)`). A generic enum's case takes its type arguments
   from the expected function type.
-- The root package declares `Result<T, E>` (`Ok(value)`, `Err(error)`) for failures a caller is meant to handle, with
+- The prelude declares `Result<T, E>` (`Ok(value)`, `Err(error)`) for failures a caller is meant to handle, with
   `isOk`, `isErr`, `map`, `mapErr`, `andThen`, `unwrapOr` and `unwrap`, which throws for an `Err`. A failure that is a
   bug throws instead.
-  Like the root package's other types, its name cannot be declared again beside a module's main type in the root
-  package.
-- A value whose type implements the root marker interface `MustUse` (a `Result`) must be used: an expression statement
+- The prelude is what every module sees without an import: `Result`, `MustUse`, `Equatable`, `Hashable`, `Comparable`,
+  `Diffable`, `Observable`, `Flags`, `Disposable`, `Exception` and `ValueException`, declared in `std` (`std.Result`).
+  A module's own declarations, its imports, its package's types and the root package's shadow a prelude name, so a
+  program may declare its own `Result`.
+- A value whose type implements the prelude's marker interface `MustUse` (a `Result`) must be used: an expression statement
   that computes one, or the expression body of a lambda that returns `Void` and computes one, is `E1033`. `_ = value;`
   evaluates a value and drops it on purpose, as a statement or as a lambda's body (`item -> _ = save(item)`); `_` names
   no variable there, and `_ = value` is not a value itself.

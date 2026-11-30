@@ -23,7 +23,9 @@ class NullableScalarResultAbiMain {
 			+ 'function make(v:Null<Int>):Pair { var x=v==null?0:v; return new Pair(x,2); } '
 			+ 'function forward(v:Null<Int>):Pair return make(v); '
 			+ 'function main():Int { var a=forward(40); var b=forward(null); return a.a+a.b+b.a==42?42:1; }';
-		var p = compiler.Frontend.compile(source), interpreter = new compiler.ir.tools.IrInterpreter(p);
+		var built = compiler.Frontend.compileWithSources(source),
+			p = built.program,
+			interpreter = new compiler.ir.tools.IrInterpreter(p);
 		if (managed) interpreter.run("Census.prepare");
 		if (interpreter.run("main") != 42) throw "Nullable source result";
 		compiler.ir.passes.values.IrValueConstructors.rewrite(p);
@@ -73,10 +75,11 @@ class NullableScalarResultAbiMain {
 		p.functions.push(new IrFunction("entry", b.arguments, Void, b.blocks, Ordinary));
 		p.entryPoint = target == HashLink ? "entry" : "main";
 		var bytes = target == HashLink
-			? new compiler.hl.HlBackend().compile(p, {target: target, debugNames: true}).bytes
+			? new compiler.hl.HlBackend().compile(p, {target: target, debugNames: true, sources: built.sources}).bytes
 			: new compiler.backend.wasm.WasmBackend().compile(p, {
 				target: target,
 				debugNames: true,
+				sources: built.sources,
 				wasmGcAllocationCount: target == WasmGc,
 				wasmMemoryStats: target == Wasm32
 			}).bytes;

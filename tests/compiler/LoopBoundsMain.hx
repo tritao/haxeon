@@ -17,7 +17,7 @@ class LoopBoundsMain {
 		var program = Frontend.compile(source + " function main():Int return 0;"),
 			found:Null<IrFunction> = null;
 		for (fn in program.functions)
-			if (fn.name == name)
+			if (fn.name == Frontend.functionName(name))
 				found = fn;
 		if (found == null)
 			throw "missing function " + name;

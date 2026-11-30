@@ -1,7 +1,5 @@
 package haxeon.ui.core;
 
-import Observable;
-
 import haxeon.ui.editing.EditHistory;
 import haxeon.ui.editing.EditorDocument;
 

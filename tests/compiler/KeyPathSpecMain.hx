@@ -1,8 +1,4 @@
 import compiler.core.Diagnostic.CompileError;
-import compiler.core.Source.SourceFile;
-import compiler.syntax.Lexer;
-import compiler.syntax.Parser;
-import compiler.types.Typer;
 
 /** Negative capability and construction cases from the key-path specification. */
 class KeyPathSpecMain {
@@ -16,7 +12,7 @@ class KeyPathSpecMain {
 		var storedProperty =
 			'class Backed { @:isVar public var value(get,set):Int; function get_value():Int return value; function set_value(v:Int):Int return value=v; } ';
 		reject(storedProperty, 'var p=\\Backed.value;', 'computed property', 'E1009');
-		reject('interface Diffable {} class Computed implements Diffable { public var value(get,never):Int; function get_value():Int return 1; } ',
+		reject('class Computed implements Diffable { public var value(get,never):Int; function get_value():Int return 1; } ',
 			'var bit=haxeon.Diff.bit(\\Computed.value);', 'computed property', 'E1009');
 		reject(node, 'var p:KeyPath<Node,Float>=\\Node.value;', 'Type mismatch', 'E1002');
 		reject(node, 'var p:KeyPath<Node,Int>=\\Node.value; p.set(new Node(),1);', 'read-only KeyPath', 'E1009');
@@ -43,11 +39,11 @@ class KeyPathSpecMain {
 		reject(holder, '(\\Holder.optional).then(\\Point.x);', 'matching intermediate types', 'E1009');
 		reject(node + 'class Reference { public final node:Node; } ',
 			'var p=(\\Reference.node).then(\\Node.value); p.set(new Reference(),1);', 'read-only KeyPath', 'E1009');
-		var diffable = 'interface Diffable {} ' + point
+		var diffable = point
 			+ 'class DiffNode implements Diffable { public var value:Int=0; public var point:Point; } ';
 		reject(diffable, 'var bit=haxeon.Diff.bit(DiffNode,"value");', 'expects', 'E1008');
 		reject(diffable, 'var bit=haxeon.Diff.bit(\\DiffNode.point.x);', 'known direct-field key path', 'E1009');
-		var tracked = 'interface Observable {} ' + point
+		var tracked = point
 			+ 'class Model implements Observable { public var point:Point; } ';
 		reject(tracked, '(\\Model.point.x).set(new Model(),1);', 'Cannot mutate a struct inside Observable', 'E1027');
 		reject(tracked, '(\\Point.x).set(new Model().point,1);', 'Cannot mutate a struct inside Observable', 'E1027');
@@ -57,8 +53,8 @@ class KeyPathSpecMain {
 		Sys.println('PASS: key-path construction, invariant types, operation arity and deferred writes have explicit diagnostics');
 	}
 	static function reject(prefix:String, body:String, message:String, code:Null<String>):Void {
-		var source = new SourceFile('Main.hx', prefix + 'function main():Int { ' + body + ' return 42; }');
-		try Typer.type(new Parser(new Lexer(source).tokenize()).parseProgram()) catch (error:CompileError) {
+		try compiler.Frontend.type(prefix + 'function main():Int { ' + body + ' return 42; }')
+		catch (error:CompileError) {
 			if (error.diagnostic.message.indexOf(message) < 0 || code != null
 				&& error.diagnostic.code != code) throw error;
 			return;

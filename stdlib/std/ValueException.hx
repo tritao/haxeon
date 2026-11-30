@@ -1,3 +1,5 @@
+package std;
+
 /** The exception a catch of `Exception` sees when the thrown value is not an exception: it wraps that value. */
 class ValueException extends Exception {
 	/** The value that was thrown. */

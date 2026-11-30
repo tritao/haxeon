@@ -7,7 +7,7 @@ class ObservableLayoutIncrementalMain {
 	static function main():Void {
 		for (inlineEnabled in [false, true]) {
 			var c = new Compiler();
-			c.update("Observable.hx", "interface Observable {}\n");
+			c.update("std/Observable.hx", "package std;\n\ninterface Observable {}\n");
 			c.update("std/reactive/ObservableSource.hx", 'package std.reactive; class ObservableSource { '
 				+ 'public static var mask:Int = 0; public static var lastCount:Int = 0; var count:Int; '
 				+ 'public function new(count:Int) { this.count = count; lastCount = count; } '

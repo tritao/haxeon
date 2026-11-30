@@ -5,7 +5,7 @@ import compiler.ir.tools.IrInterpreter;
 class ValueEqualityIncrementalMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		compiler.update("Equatable.hx", "interface Equatable {}");
+		compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		compiler.update("Point.hx",
 			"struct Point implements Equatable { public var x:Int; public function new(seed:Int) x = seed % 2; }");
 		compiler.update("Main.hx",
@@ -19,7 +19,7 @@ class ValueEqualityIncrementalMain {
 		if (new IrInterpreter(changed.ir).run("main") != 2)
 			throw "value equality retained a stale field list after a layout edit";
 		var declared = new Compiler();
-		declared.update("Equatable.hx", "interface Equatable {}");
+		declared.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		declared.update("Record.hx", "class Record { public var x:Int; public function new(seed:Int) x = seed % 2; }");
 		declared.update("Main.hx",
 			"function main():Int { var a = new Record(1); var b = new Record(3); return a == b ? 1 : 2; }");

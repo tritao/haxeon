@@ -24,7 +24,8 @@ class NullableArrayFlowMain {
 		if (GeneratedProgramRunner.exitCode(compiler.compile("Main")) != 42)
 			throw "Narrowed array element did not remain a writable place";
 		var effect = new Compiler();
-		effect.update("Main.hx", 'interface Equatable {} class Node { public var x:Int; public function new() x=42; } '
+		effect.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
+		effect.update("Main.hx", 'class Node { public var x:Int; public function new() x=42; } '
 			+ 'class Holder { public var value:Null<Node>; public function new() value=new Node(); } '
 			+ 'class Global { public static var holder:Holder = new Holder(); } '
 			+ 'struct Key implements Equatable { public var x:Int; public function new() x=0; public function equals(other:Key):Bool { Global.holder.value=null; return true; } } '

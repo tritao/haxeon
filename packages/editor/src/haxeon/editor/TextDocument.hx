@@ -1,6 +1,5 @@
 package haxeon.editor;
 
-import Observable;
 import std.bytes.Bytes;
 
 /** Caller-owned editable text whose public revision participates in reactive builds. */

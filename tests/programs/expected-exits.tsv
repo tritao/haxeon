@@ -739,6 +739,7 @@ abstract-classes	42
 typedef-statics	42
 generic-base-specialized-by-subclass	42
 generic-value-binding	42
+prelude-shadowing	42
 other-names	42
 interface-defaults	42
 interface-equality	42

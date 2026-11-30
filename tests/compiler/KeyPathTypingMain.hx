@@ -1,10 +1,6 @@
 import compiler.CompileOptions;
 import compiler.core.Diagnostic.CompileError;
-import compiler.core.Source.SourceFile;
 import compiler.semantic.SemanticSignature;
-import compiler.syntax.Lexer;
-import compiler.syntax.Parser;
-import compiler.types.Typer;
 
 /** Formation checks run before descriptor generation or target lowering. */
 class KeyPathTypingMain {
@@ -70,15 +66,15 @@ class KeyPathTypingMain {
 			'nullable intermediate');
 		expectError('struct Point { public var x:Int=0; } class Model { public final point:Point; } ',
 			'(\\Model.point.x).set(new Model(),1)', 'not writable');
-		expectError('interface Observable {} struct Point { public var x:Int=0; } class Model implements Observable { public var point:Point; } ',
+		expectError('struct Point { public var x:Int=0; } class Model implements Observable { public var point:Point; } ',
 			'(\\Model.point.x).set(new Model(),1)', 'Cannot mutate a struct inside Observable');
-		expectError('interface Observable {} struct Point { public var x:Int=0; } class Model implements Observable { public var point:Point; } '
+		expectError('struct Point { public var x:Int=0; } class Model implements Observable { public var point:Point; } '
 			+ 'function compose(p:WritableKeyPath<Model,Point>):WritableKeyPath<Model,Int> return p.then(\\Point.x); ',
 			'\\Point.x', 'Cannot mutate a struct inside Observable');
 		expectError(node + 'function write(p:KeyPath<Node,Int>, n:Node):Void p.set(n,1); ', '\\Node.width',
 			'read-only KeyPath');
 		expectError(node, '(\\Node.width).then(\\Node.height)', 'matching intermediate types');
-		expectError('interface Diffable {} class Model implements Diffable { public var x:Int=0; } function bit(p:KeyPath<Model,Int>):Int return haxeon.Diff.bit(p); ',
+		expectError('class Model implements Diffable { public var x:Int=0; } function bit(p:KeyPath<Model,Int>):Int return haxeon.Diff.bit(p); ',
 			'\\Model.x', 'requires a known direct-field key path');
 		for (inlineEnabled in [false, true]) {
 			var c = new compiler.Compiler();
@@ -96,9 +92,8 @@ class KeyPathTypingMain {
 	}
 
 	static function typePath(prefix:String, path:String):compiler.types.Type.CompilerType {
-		var source = new SourceFile('Main.hx',
-			prefix + 'function main():Int { var path = ' + path + '; path = path; return 42; }'),
-			program = Typer.type(new Parser(new Lexer(source).tokenize()).parseProgram());
+		var program =
+			compiler.Frontend.type(prefix + 'function main():Int { var path = ' + path + '; path = path; return 42; }');
 		for (fn in program.functions)
 			if (fn.name == 'main')
 				for (statement in fn.statements)

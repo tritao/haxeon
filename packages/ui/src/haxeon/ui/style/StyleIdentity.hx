@@ -1,7 +1,5 @@
 package haxeon.ui.style;
 
-import Equatable;
-
 /**
  * What a widget's style rules select on: its type, key, ID, classes and tags. A widget gives it once, to
  * `BuildContext.styled`, which resolves the style from it and records it on the node.

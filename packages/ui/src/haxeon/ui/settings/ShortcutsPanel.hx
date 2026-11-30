@@ -1,9 +1,6 @@
 package haxeon.ui.settings;
 import haxeon.ui.core.ViewRoot;
 
-
-import Observable;
-
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;

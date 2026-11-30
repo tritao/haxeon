@@ -1,8 +1,5 @@
 package haxeon.ui;
 
-import Diffable;
-import Hashable;
-
 /** Immutable four-sided inset value. */
 struct Insets implements Hashable implements Diffable {
 	/** The left distance, in logical pixels. */

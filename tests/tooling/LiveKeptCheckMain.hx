@@ -20,7 +20,7 @@ class LiveKeptCheckMain {
 		HlLower.lowerStableMeasured(program, symbols, layout, [], null, 0, true, cache, false, true, null,
 			true);
 		Sys.println("PASS: kept functions lower to the same code again");
-		var entry = cache.entries.get("value");
+		var entry = cache.entries.get(Frontend.functionName("value"));
 		if (entry == null)
 			throw "missing entry";
 		var opcodes = entry.fn.opcodes.copy(), mutated = false;
@@ -35,14 +35,15 @@ class LiveKeptCheckMain {
 			throw "no integer load to change in value()";
 		var wrong = new HlFunction(entry.fn.type, entry.fn.functionIndex, entry.fn.registers, opcodes,
 			entry.fn.debugLocations, entry.fn.debugAssignments);
-		cache.entries.set("value", new HlLoweredFunction("value", entry.source, wrong, [], []));
+		var name = Frontend.functionName("value");
+		cache.entries.set(name, new HlLoweredFunction(name, entry.source, wrong, [], []));
 		var message:Null<String> = null;
 		try
 			HlLower.lowerStableMeasured(program, symbols, layout, [], null, 0, true, cache, false, true,
 				null, true)
 		catch (error:Dynamic)
 			message = Std.string(error);
-		if (message == null || message.indexOf("kept function value") < 0 || message.indexOf("opcode") < 0)
+		if (message == null || message.indexOf('kept function $name') < 0 || message.indexOf("opcode") < 0)
 			throw 'a wrong kept opcode must be reported by name, got: $message';
 		Sys.println("PASS: a wrong kept function is reported by name");
 	}

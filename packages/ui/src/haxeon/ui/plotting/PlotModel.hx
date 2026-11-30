@@ -1,6 +1,5 @@
 package haxeon.ui.plotting;
 
-import Observable;
 import haxeon.ui.Color;
 
 /** Shared plotting model with explicit or data-derived ranges. */

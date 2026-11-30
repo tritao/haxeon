@@ -1,6 +1,5 @@
 package haxeon.ui;
 
-import Hashable;
 import NativeKitUI;
 import haxeon.ui.FontCollection;
 

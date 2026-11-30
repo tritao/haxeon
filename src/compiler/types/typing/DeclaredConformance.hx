@@ -127,6 +127,7 @@ class DeclaredConformance {
 		};
 
 	public static function capabilityError(session:TypingSession, type:CompilerType, capability:String):String {
+		capability = StdlibNames.displayName(capability);
 		var custom = customEqualityName(session, type);
 		if (custom != null)
 			return 'Type "${compiler.semantic.SemanticSignature.display(type)}" does not conform to $capability (abstract "$custom" has a custom == operator)';

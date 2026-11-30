@@ -1,8 +1,5 @@
 package haxeon.ui;
 
-import Diffable;
-import Hashable;
-
 import haxeon.ui.Paint.SolidPaint;
 
 import NativeKitUI;

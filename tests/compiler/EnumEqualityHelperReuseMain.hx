@@ -22,7 +22,7 @@ class EnumEqualityHelperReuseMain {
 		compiler.configure("enum-equality-helper-reuse-" + target + "-" + inlineEnabled, "enum-equality-helper-reuse",
 			CompilerDriver.targetDefines(target));
 		compiler.options = new CompileOptions({inlining: inlineEnabled});
-		compiler.update("Equatable.hx", "interface Equatable {}");
+		compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		compiler.update("Value.hx", "enum Value implements Equatable { Empty; Item(value:Int); }");
 		compiler.update("Box.hx",
 			"struct Box implements Equatable { public final value:Value; public function new(value:Value) this.value=value; }");

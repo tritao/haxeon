@@ -1,6 +1,5 @@
 package haxeon.ui.docking;
 
-import Observable;
 import haxeon.ui.Point;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.docking.DockNode;

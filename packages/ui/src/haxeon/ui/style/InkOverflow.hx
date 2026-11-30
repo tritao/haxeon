@@ -1,7 +1,5 @@
 package haxeon.ui.style;
 
-import Hashable;
-
 /**
  * Extra paint extent requested by a visual effect, in logical pixels.
  *

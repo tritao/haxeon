@@ -1,11 +1,7 @@
 import compiler.Frontend;
-import compiler.core.Source.SourceFile;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrProgramAssembler;
-import compiler.syntax.Lexer;
-import compiler.syntax.Parser;
-import compiler.types.Typer;
 
 /** The shared IR retains the payload identity needed to select nullable struct storage. */
 class NullableStructIrMain {
@@ -15,7 +11,7 @@ class NullableStructIrMain {
 			+ "function main():Int { var value:Null<Value> = new Value(42); return identity(value) == null ? 0 : 42; }");
 		var found = false;
 		for (fn in program.functions)
-			if (fn.name == "identity") {
+			if (fn.name == Frontend.functionName("identity")) {
 				found = true;
 				if (!Type.enumEq(fn.arguments[0].type, Nullable(Obj("Value")))
 					|| !Type.enumEq(fn.result, Nullable(Obj("Value"))))
@@ -25,8 +21,7 @@ class NullableStructIrMain {
 			throw "missing nullable identity function";
 		var source = "struct Point { public var x:Int; public function new(x:Int) this.x = x; } "
 			+ "class Holder { public var value:Null<Point> = new Point(1); public function new() {} } function main():Int return 42;";
-		var ast = new Parser(new Lexer(new SourceFile("Optional.hx", source)).tokenize()).parseProgram(),
-			typed = Typer.type(ast),
+		var typed = Frontend.type(source),
 			physical = Frontend.compile(source);
 		var flag = IrInlineValueLayout.slotName("value", {
 			path: [],
@@ -59,7 +54,10 @@ class NullableStructIrMain {
 			+ "struct Value { public var nested:Null<Child>; public var n:Int; } "
 			+ "class Holder { public var value:Null<Value>; public function new() {} } "
 			+ "function copy(a:Holder, b:Holder):Void a.value = b.value; function main():Int return 42;");
-		var copy = [for (fn in copied.functions) if (fn.name == "copy") fn][0], reads = 0, writes = 0, wrote = false;
+		var copy = [for (fn in copied.functions) if (fn.name == Frontend.functionName("copy")) fn][0],
+			reads = 0,
+			writes = 0,
+			wrote = false;
 		if (copy == null)
 			throw "missing optional field copy";
 		for (block in copy.blocks)

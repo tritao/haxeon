@@ -1,6 +1,5 @@
 package haxeon.ui.docking;
 
-import Observable;
 import haxeon.ui.icons.IconName;
 
 /** Persistent, view-independent description of one editor workspace region. */

@@ -25,7 +25,7 @@ class OpportunityCensusMain {
 			objects.set(object.name, object);
 		var fn:Null<IrFunction> = null;
 		for (candidate in program.functions)
-			if (candidate.name == "scan")
+			if (candidate.name == Frontend.functionName("scan"))
 				fn = candidate;
 		if (fn == null)
 			throw "missing scan";

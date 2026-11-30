@@ -10,7 +10,7 @@ import compiler.types.typing.TypingSession;
 class GenericOwnerPolicyMain {
 	static function main():Void {
 		var source =
-			'interface Equatable {} struct First { public var value:Int; } struct Second { public var value:Int; } '
+			'struct First { public var value:Int; } struct Second { public var value:Int; } '
 			+ 'class Reference {} class OtherReference {} '
 			+ 'class Box<T, U> { public var value:T; public var reference:U; } '
 			+ 'class RefBox<T> { public var value:T; } '

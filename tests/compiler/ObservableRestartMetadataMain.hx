@@ -7,7 +7,7 @@ class ObservableRestartMetadataMain {
 	static function main():Void {
 		for (inlineEnabled in [false, true]) {
 			var c = new Compiler();
-			c.update("Observable.hx", "interface Observable {}\n");
+			c.update("std/Observable.hx", "package std;\n\ninterface Observable {}\n");
 			c.update("std/reactive/ObservableSource.hx", 'package std.reactive; class ObservableSource { '
 				+ 'public static var mask:Int = 0; public function new(count:Int) {} '
 				+ 'public function recordFieldRead(bit:Int):Void mask = mask | (1 << bit); '

@@ -8,8 +8,8 @@ class ObservableTrackingMain {
 	static function main():Void {
 		for (inlineEnabled in [false, true]) {
 			var compiler = new Compiler();
-			compiler.update("Observable.hx", "interface Observable {}\n");
-			compiler.update("Equatable.hx", "interface Equatable {}\n");
+			compiler.update("std/Observable.hx", "package std;\n\ninterface Observable {}\n");
+			compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}\n");
 			compiler.update("Tracked.hx", "interface Tracked extends Observable {}\n");
 			compiler.update("std/reactive/ReactiveRuntime.hx", runtimeSource());
 			compiler.update("std/reactive/ObservableProbe.hx", probeSource());
@@ -26,7 +26,7 @@ class ObservableTrackingMain {
 		var structRejected = false;
 		try {
 			var invalid = new Compiler();
-			invalid.update("Observable.hx", "interface Observable {}\n");
+			invalid.update("std/Observable.hx", "package std;\n\ninterface Observable {}\n");
 			invalid.update("Main.hx", "struct Bad implements Observable {} function main():Int return 0;\n");
 			invalid.compile("Main");
 		} catch (error:CompileError)

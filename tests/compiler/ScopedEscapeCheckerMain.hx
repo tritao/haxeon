@@ -36,8 +36,8 @@ class ScopedEscapeCheckerMain {
 			if (!rejected) throw 'Scoped escape was accepted: $tail';
 		}
 		check('var callback = function() { scoped var item = open(); consume(item); };');
-		var contract = 'interface Disposable { function dispose():Void; } '
-			+ 'class Resource implements Disposable { public function new() {} public function dispose():Void {} } '
+		var contract =
+			'class Resource implements Disposable { public function new() {} public function dispose():Void {} } '
 			+ 'function use(value:Resource):Void {} function dynamicUse(value:Dynamic):Void {} ';
 		Frontend.compile(contract + 'function main():Void { scoped var item = new Resource(); use(item); }');
 		for (body in ['return item;', 'var alias = item;', 'var callback = function() use(item);', 'dynamicUse(item);'])

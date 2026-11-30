@@ -59,7 +59,8 @@ function main():Int return 42;
 		program.objects = program.objects.concat(planner.generatedObjects());
 		var access = new IrInlineEnumCaseAccess(shape,
 			IrObjectTable.of([for (object in program.objects) object.name => object]));
-		var factories = ["makeArray", "makeAction", "makeMap"], readers = ["readArray", "readAction", "readMap"];
+		var factories = [for (name in ["makeArray", "makeAction", "makeMap"]) Frontend.functionName(name)],
+			readers = [for (name in ["readArray", "readAction", "readMap"]) Frontend.functionName(name)];
 		var prepare = new IrBuilder(), churn = new IrBuilder(), probe = new IrBuilder();
 		var bad = probe.createBlock();
 		for (index in 0...factories.length) {

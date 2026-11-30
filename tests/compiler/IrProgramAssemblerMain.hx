@@ -10,7 +10,10 @@ class IrProgramAssemblerMain {
 	static function main():Void {
 		var simple = Frontend.compile("function main():Int return 42;");
 		expect(hasNative(simple, "__exit"), "every executable program should include the exit native");
-		expect(!hasNative(simple, "__array_alloc_i32"), "unused runtime families should not be assembled");
+		// A build assembles every native it was configured with; what the program does not reach, it leaves out.
+		expect(!compiler.ir.analysis.IrReachability.walkWithGeneratedRuntimeRoots(simple,
+			"main").used.exists("__array_alloc_i32"),
+			"an unused runtime family should not be reached");
 		var dynamicEquality =
 			Frontend.compile("function same(a:Dynamic, b:Dynamic):Bool return a == b; function main():Int return 0;");
 		expect(hasNative(dynamicEquality, "__dynamic_equal"),
@@ -38,13 +41,14 @@ class IrProgramAssemblerMain {
 		Frontend.compile('typedef Entry = {name:String, index:Int}; function entries(values:Map<String, Int>):Array<Entry> { var result = [for (name => index in values) {name: name, index: index}]; return result; } function main():Int return 0;');
 		var cNative =
 			Frontend.compile('@:cNative("fixture", "fixture_add", "5,5>5") extern function add(left:Int, right:Int):Int; function main():Int return add(19, 23);');
-		expect(cNative.cNatives.length == 1 && cNative.cNatives[0].name == "add"
+		expect(cNative.cNatives.length == 1 && cNative.cNatives[0].name == Frontend.functionName("add")
 			&& cNative.cNatives[0].signature == "5,5>5",
 			"ordinary C declarations should retain their ABI descriptors");
-		expect(!hasNative(cNative, "add") && hasCNativeCall(cNative, "add"),
+		expect(!hasNative(cNative, Frontend.functionName("add"))
+			&& hasCNativeCall(cNative, Frontend.functionName("add")),
 			"ordinary C calls must remain distinct from HashLink-native calls");
 		var cNativeRoundTrip = CanonicalIrCodec.decode(CanonicalIrCodec.encode(cNative));
-		expect(cNativeRoundTrip.cNatives.length == 1 && hasCNativeCall(cNativeRoundTrip, "add"),
+		expect(cNativeRoundTrip.cNatives.length == 1 && hasCNativeCall(cNativeRoundTrip, Frontend.functionName("add")),
 			"canonical IR must preserve ordinary C native declarations and calls");
 
 		var flatRecords =

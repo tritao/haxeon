@@ -1003,7 +1003,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (capability in [StdlibNames.COMPARABLE, StdlibNames.HASHABLE, StdlibNames.EQUATABLE])
 				if (session.relations.isAssignable(actual, TInstance(NominalKind.Interface, capability, [])))
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE,
-						'Class "${classDecl.name}" cannot conform to $capability; use a struct for value equality',
+						'Class "${classDecl.name}" cannot conform to ${StdlibNames.displayName(capability)}; use a struct for value equality',
 						classDecl.span);
 		}
 

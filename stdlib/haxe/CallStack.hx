@@ -64,7 +64,7 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 		var symbols = stackFrameSymbols(taken),
 			start = symbols.length;
 		for (index in 0...symbols.length)
-			if (StringTools.startsWith(symbols[index], "Exception.new(")) {
+			if (StringTools.startsWith(symbols[index], "std.Exception.new(")) {
 				start = index + 1;
 				break;
 			}

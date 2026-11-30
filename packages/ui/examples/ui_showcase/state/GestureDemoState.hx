@@ -1,7 +1,5 @@
 package state;
 
-import Observable;
-
 /** Persistent gesture counters and animation values shown by the demos; observed, so the tweens they drive rebuild what reads them. */
 class GestureDemoState implements Observable {
 	public var tweenValue:Float = 0.0;

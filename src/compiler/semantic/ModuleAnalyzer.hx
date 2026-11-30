@@ -199,14 +199,15 @@ class ModuleAnalyzer {
 		resolutionReads = [];
 		var ast = state.parsedAst(), scanned = new ScannedDependencies(), dependencies = scanned.required;
 		// The modules the imports name: an import's path is absolute, so a declaration of the same name here
-		// (`typedef Exception = Base` beside `import Exception as Base`) neither hides nor requalifies it.
-		var importedModules:Map<String, Bool> = [];
+		// (`typedef Exception = Base` beside `import std.Exception as Base`) neither hides nor requalifies it.
+		var importedModules:Map<String, Bool> = [], unresolvedImports:Map<String, Bool> = [];
 		for (imported in ast.imports) {
 			var importPath = imported.path;
 			var found = importedSourceModules(importPath);
-			if (found.length == 0)
+			if (found.length == 0) {
 				dependencies.set(importModulePath(importPath), true);
-			else
+				unresolvedImports.set(importModulePath(importPath), true);
+			} else
 				for (importedModule in found) {
 					dependencies.set(importedModule, true);
 					importedModules.set(importedModule, true);
@@ -253,6 +254,8 @@ class ModuleAnalyzer {
 			var module = sourceModuleForDependency(typeName);
 			if (module == null && ast.packageName != null)
 				module = sourceModuleForDependency(ast.packageName + "." + typeName);
+			if (module == null)
+				module = preludeModule(typeName);
 			if (module != null)
 				dependencies.set(module, true);
 		}
@@ -325,6 +328,15 @@ class ModuleAnalyzer {
 					continue;
 				}
 			}
+			// A name nothing nearer declares may be the prelude's (`StdlibNames.PRELUDE`), which every module sees last; an import
+			// names its module by its full path, so a missing one stays missing.
+			var prelude = sourceModule == null
+				&& !unresolvedImports.exists(dependency) ? preludeModule(dependency) : null;
+			if (prelude != null) {
+				dependencies.remove(dependency);
+				dependencies.set(prelude, true);
+				continue;
+			}
 			if (sourceModule == null && dependency.indexOf(".") < 0 && hasSourceModuleImport(ast.imports)) {
 				dependencies.remove(dependency);
 				continue;
@@ -381,9 +393,17 @@ class ModuleAnalyzer {
 		for (name in state.dependencies)
 			dependencies.set(name, true);
 		var ast = state.parsedAst();
-		for (alias in ast.aliases)
+		// A type parameter's constraint names a type as a signature does (`class HashMap<K:Hashable, V>`).
+		function addConstraints(constraints:Null<Array<compiler.syntax.Ast.AstTypeConstraint>>,
+				parameters:Null<Array<String>>):Void
+			for (constraint in constraints ?? [])
+				addModuleTypeDependency(constraint.type, state, dependencies, parameters);
+		for (alias in ast.aliases) {
 			addModuleTypeDependency(alias.type, state, dependencies);
+			addConstraints(alias.typeConstraints, alias.typeParameters);
+		}
 		for (enumDecl in ast.enums) {
+			addConstraints(enumDecl.typeConstraints, enumDecl.typeParameters);
 			if (enumDecl.conformances != null)
 				for (conformance in enumDecl.conformances) addModuleTypeDependency(conformance, state, dependencies);
 			for (caseDecl in enumDecl.cases)
@@ -394,12 +414,14 @@ class ModuleAnalyzer {
 					addFunctionTypeDependencies(method, state, dependencies, enumDecl.typeParameters);
 		}
 		for (interfaceDecl in ast.interfaces) {
+			addConstraints(interfaceDecl.typeConstraints, interfaceDecl.typeParameters);
 			for (base in interfaceDecl.bases)
 				addModuleTypeDependency(base, state, dependencies);
 			for (method in interfaceDecl.methods)
 				addFunctionTypeDependencies(method, state, dependencies, interfaceDecl.typeParameters);
 		}
 		for (classDecl in ast.classes) {
+			addConstraints(classDecl.typeConstraints, classDecl.typeParameters);
 			var base = classDecl.base;
 			if (base != null)
 				addModuleTypeDependency(base, state, dependencies);
@@ -736,8 +758,15 @@ class ModuleAnalyzer {
 			return module;
 		var declared = declarationOwners.get(qualified);
 		if (declared != null) return declared;
-		// A package-local lookup can fall back to a root declaration such as Equatable.
-		return qualified != typeName ? sourceModuleForDependency(typeName) : null;
+		// A package-local lookup falls back to a root declaration, then to the prelude's (`StdlibNames.PRELUDE`).
+		var root = qualified != typeName ? sourceModuleForDependency(typeName) : null;
+		return root != null ? root : preludeModule(typeName);
+	}
+
+	/** The prelude's module declaring `name`, a simple name, when the program has it. */
+	function preludeModule(name:String):Null<String> {
+		var declaration = compiler.core.StdlibNames.preludeDeclaration(name);
+		return declaration == null ? null : sourceModuleForDependency(declaration);
 	}
 
 	/**

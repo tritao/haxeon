@@ -2,7 +2,6 @@ package haxeon.ui.widgets;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
-import Observable;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.GraphicsSurface;

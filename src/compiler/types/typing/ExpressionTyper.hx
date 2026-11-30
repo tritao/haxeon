@@ -2286,7 +2286,8 @@ class ExpressionTyper {
 		};
 		var resultType = propagatedResult(error, span), declaration = session.enumDecls.get(StdlibNames.RESULT);
 		if (declaration == null)
-			fail(DiagnosticCode.TYPE_CONSTRAINT, 'Cannot resolve enum "${StdlibNames.RESULT}"', span);
+			fail(DiagnosticCode.TYPE_CONSTRAINT, 'Cannot resolve enum "${StdlibNames.displayName(StdlibNames.RESULT)}"',
+				span);
 		var temporary = new TemporaryLocal("__haxeon_try" + span.start),
 			binding = new Scope(scope).define(temporary.name, heldType, span, true, null, false, null, null,
 				temporary);

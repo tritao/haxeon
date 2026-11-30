@@ -103,9 +103,13 @@ class SourceAnchors {
 	final lines:Array<Int> = [];
 	final hashes:Array<Int> = [];
 
+	/** Whether this holds no sources at all, as for a program made without a build's: every anchor is at its file's start. */
+	final sourceless:Bool;
+
 	public function new(files:Map<String, SourceFile>, ?history:SourceAnchorHistory) {
 		this.files = files;
 		this.history = history;
+		sourceless = history == null && !files.keys().hasNext();
 	}
 
 	/** Whether `anchor` has a place: in the build's sources, or where the session last placed it. */
@@ -150,7 +154,7 @@ class SourceAnchors {
 			offset = known.offset(anchor);
 			line = known.line(anchor);
 			hash = known.hash(anchor);
-		} else if (file != null || entry.key != "")
+		} else if (!sourceless && (file != null || entry.key != ""))
 			throw new InternalError('Source anchor "${entry.key}" is not a declaration of ${entry.path}');
 		while (offsets.length <= anchor) {
 			offsets.push(-1);

@@ -19,9 +19,9 @@ class InlinerMain {
 		IrInliner.run(scalarCalls, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(scalarCalls);
-		expect(allocations(programFunction(scalarCalls, "loop")) == 0,
+		expect(allocations(programFunction(scalarCalls, named("loop"))) == 0,
 			"a direct scalar argument does not allocate a temporary when ordinary inlining is disabled");
-		expect(allocations(programFunction(scalarCalls, "$scalar-arguments:read")) == 0,
+		expect(allocations(programFunction(scalarCalls, "$scalar-arguments:" + named("read"))) == 0,
 			"the specialized callee keeps its value argument in scalar slots");
 		var nestedCalls = Frontend.compile("struct Inner { public var n:Int; public var label:String; "
 			+ "public function new(n:Int, label:String) { this.n = n; this.label = label; } } "
@@ -34,7 +34,7 @@ class InlinerMain {
 		IrInliner.run(nestedCalls, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(nestedCalls);
-		expect(allocations(programFunction(nestedCalls, "$scalar-arguments:read")) == 0,
+		expect(allocations(programFunction(nestedCalls, "$scalar-arguments:" + named("read"))) == 0,
 			"a nested managed value argument stays scalar across a branch");
 		var receiverProgram =
 			Frontend.compile("struct Value { public final n:Int; public function new(n:Int) this.n = n; "
@@ -48,7 +48,7 @@ class InlinerMain {
 		IrInliner.run(receiverProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(receiverProgram);
-		expect(allocations(programFunction(receiverProgram, "read")) == 0,
+		expect(allocations(programFunction(receiverProgram, named("read"))) == 0,
 			"a fresh receiver stays scalar through a read-only method that calls out");
 		expect(allocations(programFunction(receiverProgram, "$scalar-arguments:Value.inspect")) == 0,
 			"a read-only receiver stays scalar through its own nested method");
@@ -64,10 +64,10 @@ class InlinerMain {
 		IrInliner.run(nestedConstructors, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(nestedConstructors);
-		expect(allocations(programFunction(nestedConstructors, "$scalar-arguments:make")) == 0,
+		expect(allocations(programFunction(nestedConstructors, "$scalar-arguments:" + named("make"))) == 0,
 			"nested value constructors stay scalar when ordinary inlining is disabled");
 		var equality =
-			Frontend.compile("interface Equatable {} struct Value implements Equatable { public final x:Float; public function new(x:Float) this.x = x; } "
+			Frontend.compile("struct Value implements Equatable { public final x:Float; public function new(x:Float) this.x = x; } "
 			+ "class Exact { public final v:Value; public function new(v:Value) this.v = v; } "
 			+ "class Holder { final exact:Null<Exact>; public var value(get, never):Value; public function new() exact = null; "
 			+ "inline function get_value():Value return exact == null ? new Value(4) : exact.v; } "
@@ -80,7 +80,7 @@ class InlinerMain {
 		IrInliner.run(equality, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(equality);
-		expect(allocations(programFunction(equality, "same")) == 0,
+		expect(allocations(programFunction(equality, named("same"))) == 0,
 			"generated equality accepts scalar getter results without allocating with inlining disabled");
 		expect(new compiler.ir.tools.IrInterpreter(equality).run("main") == 42,
 			"scalar generated equality preserves its result");
@@ -102,9 +102,9 @@ class InlinerMain {
 		IrInliner.run(capturedValue, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.hashLink,
 			new CompileOptions({inlining: false}));
 		IrVerifier.verify(capturedValue);
-		expect(allocations(programFunction(capturedValue, "capture")) == 2,
+		expect(allocations(programFunction(capturedValue, named("capture"))) == 2,
 			"a value copied into either escaping closure remains scalar; only the closure environments allocate");
-		expect(allocations(programFunction(capturedValue, "escape")) >= 2,
+		expect(allocations(programFunction(capturedValue, named("escape"))) >= 2,
 			"a value returned through Dynamic still allocates at its escape boundary");
 		var nativeHandler =
 			Frontend.compile("struct Full { public final x:Float; public function new(x:Float) this.x = x; } "
@@ -146,17 +146,19 @@ class InlinerMain {
 		for (fn in program.functions)
 			after.set(fn.name, fn);
 		expect(changed > 0, "the inliner should rewrite at least one function");
-		expect(after.get("twice") == before.get("twice"), "a function with no inlinable calls keeps its identity");
+		expect(after.get(named("twice")) == before.get(named("twice")),
+			"a function with no inlinable calls keeps its identity");
 		var mainCalls = callsIn(after.get("main"));
-		expect(mainCalls.indexOf("twice") < 0, "twice should be inlined into main");
-		expect(mainCalls.indexOf("pickFirst") < 0,
+		expect(mainCalls.indexOf(named("twice")) < 0, "twice should be inlined into main");
+		expect(mainCalls.indexOf(named("pickFirst")) < 0,
 			"an inline function with several returns should be inlined into main");
 		expect(mainCalls.indexOf("P.twiceA") < 0, "a value class method should be inlined into main");
-		expect(mainCalls.indexOf("fib") >= 0, "a recursive function must stay a call");
-		expect(mainCalls.indexOf("withTry") >= 0, "a callee with exception handling must stay a call");
-		expect(callsIn(after.get("fib")).indexOf("fib") >= 0, "recursion must not be unrolled away");
+		expect(mainCalls.indexOf(named("fib")) >= 0, "a recursive function must stay a call");
+		expect(mainCalls.indexOf(named("withTry")) >= 0, "a callee with exception handling must stay a call");
+		expect(callsIn(after.get(named("fib"))).indexOf(named("fib")) >= 0, "recursion must not be unrolled away");
 		expect(before.get("main") != after.get("main"), "the original main must be left untouched for the IR cache");
-		expect(callsIn(before.get("main")).indexOf("twice") >= 0, "the cached IR of main must still contain the call");
+		expect(callsIn(before.get("main")).indexOf(named("twice")) >= 0,
+			"the cached IR of main must still contain the call");
 		// Scalar replacement removes an allocation that never leaves its block, and only then.
 		var scalarProgram =
 			Frontend.compile("@:value class P { public var a:Int; public var b:Int; public function new(a:Int, b:Int) { this.a = a; this.b = b; } "
@@ -165,9 +167,9 @@ class InlinerMain {
 			+ "function escapes():Int { var p = new P(1, 2); return keep(p); } function main():Int return gone() + escapes();");
 		IrInliner.run(scalarProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
 		IrVerifier.verify(scalarProgram);
-		expect(allocations(programFunction(scalarProgram, "gone")) == 0,
+		expect(allocations(programFunction(scalarProgram, named("gone"))) == 0,
 			"an object used only through fields in one block should be scalar replaced");
-		expect(allocations(programFunction(scalarProgram, "escapes")) == 1,
+		expect(allocations(programFunction(scalarProgram, named("escapes"))) == 1,
 			"an object passed to a call that is not inlined must stay allocated");
 		// Uses spread over branches and loops turn fields into phis. That only pays when the allocation runs repeatedly, so an
 		// object created once keeps its allocation and one created inside a loop loses it.
@@ -185,10 +187,10 @@ class InlinerMain {
 		IrInliner.run(flowProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
 		IrVerifier.verify(flowProgram);
 		for (name in ["branches", "loops"])
-			expect(allocations(programFunction(flowProgram, name)) == 1,
+			expect(allocations(programFunction(flowProgram, named(name))) == 1,
 				'$name allocates once, and needs phis to replace it');
 		// An argument is a copy, but keep only reads it and stores nothing, so the copy is dropped.
-		expect(allocations(programFunction(flowProgram, "late")) == 1,
+		expect(allocations(programFunction(flowProgram, named("late"))) == 1,
 			"late passes its object to keep without copying it");
 		var returnedValue =
 			Frontend.compile("@:value class Box { public var value:Int; public function new(value:Int) this.value = value; } "
@@ -198,9 +200,9 @@ class InlinerMain {
 		if (new compiler.ir.tools.IrInterpreter(returnedValue).run("main") != 1)
 			throw "a value copy returned by a read-only callee must remain independent of its source";
 		for (name in ["perIteration", "perIterationNested"])
-			expect(allocations(programFunction(flowProgram, name)) == 0,
+			expect(allocations(programFunction(flowProgram, named(name))) == 0,
 				'$name allocates every iteration, so it should be replaced even with phis');
-		expect(allocations(programFunction(flowProgram, "guarded")) <= 1,
+		expect(allocations(programFunction(flowProgram, named("guarded"))) <= 1,
 			"an object in a function with exception handling is handled safely");
 		// Where a value field is stored inline, `field = new V(...)` writes into the slot instead of allocating.
 		var slotSource =
@@ -248,7 +250,7 @@ class InlinerMain {
 			elisionCache = new InlinerSession();
 		elisionCache.run(elisionProgram);
 		IrVerifier.verify(elisionProgram);
-		expect(allocations(programFunction(elisionProgram, "pureCaller")) == 0,
+		expect(allocations(programFunction(elisionProgram, named("pureCaller"))) == 0,
 			"a read-only, store-free callee gets the source itself");
 		// Editing the callee so that it writes its parameter must give the caller its copy back.
 		var writingBody =
@@ -256,55 +258,56 @@ class InlinerMain {
 		var editedElision = Frontend.compile(elisionSource(writingBody));
 		var elisionHybrid:Array<IrFunction> = [];
 		for (fn in elisionOriginals)
-			elisionHybrid.push(fn.name == "readsOnly" ? programFunction(editedElision, "readsOnly") : fn);
+			elisionHybrid.push(fn.name == named("readsOnly") ? programFunction(editedElision, named("readsOnly")) : fn);
 		elisionProgram.functions = elisionHybrid;
 		var elisionChanged = elisionCache.run(elisionProgram);
-		expect(elisionChanged.indexOf("pureCaller") >= 0,
+		expect(elisionChanged.indexOf(named("pureCaller")) >= 0,
 			"a caller whose callee started writing its parameter is reported as changed");
-		expect(allocations(programFunction(elisionProgram, "pureCaller")) == 1,
+		expect(allocations(programFunction(elisionProgram, named("pureCaller"))) == 1,
 			"the caller gets its copy back once the callee writes the parameter");
-		expect(allocations(programFunction(elisionProgram, "writeCaller")) == 1,
+		expect(allocations(programFunction(elisionProgram, named("writeCaller"))) == 1,
 			"a callee that writes its parameter must get a copy");
-		expect(allocations(programFunction(elisionProgram, "escapeCaller")) == 1,
+		expect(allocations(programFunction(elisionProgram, named("escapeCaller"))) == 1,
 			"a callee that stores its parameter must get a copy");
 		// Both arguments are copies: one is written by the callee, and the other could alias what the callee stores into.
-		expect(allocations(programFunction(elisionProgram, "storeCaller")) == 2,
+		expect(allocations(programFunction(elisionProgram, named("storeCaller"))) == 2,
 			"a callee that stores elsewhere could alias the source, so it gets a copy");
 		// A function's locations count from its declaration (`SourceLocation`), so an edit elsewhere in its file, or text moved
 		// above it, leaves it unchanged; one whose own code changes is reported.
 		var editBase =
 			"function stay(x:Int):Int return x + 1;\nfunction edit(x:Int):Int return x + 2;\nfunction main():Int return stay(1) + edit(1);";
 		var editCache = new InlinerSession();
-		editCache.run(anchored(editBase));
-		var tailEdit = editCache.run(anchored(editBase + "\nfunction extra():Int return 5;"));
-		expect(tailEdit.indexOf("stay") < 0 && tailEdit.indexOf("edit") < 0,
+		editCache.run(Frontend.compile(editBase));
+		var tailEdit = editCache.run(Frontend.compile(editBase + "\nfunction extra():Int return 5;"));
+		expect(tailEdit.indexOf(named("stay")) < 0 && tailEdit.indexOf(named("edit")) < 0,
 			"an edit after a function leaves it unchanged");
-		expect(tailEdit.indexOf("extra") >= 0, "an added function is reported as changed");
-		var bodyEdit = editCache.run(anchored(StringTools.replace(editBase, "x + 2", "x + 3")
+		expect(tailEdit.indexOf(named("extra")) >= 0, "an added function is reported as changed");
+		var bodyEdit = editCache.run(Frontend.compile(StringTools.replace(editBase, "x + 2", "x + 3")
 			+ "\nfunction extra():Int return 5;"));
-		expect(bodyEdit.indexOf("edit") >= 0, "a function whose code changed is reported as changed");
-		expect(bodyEdit.indexOf("stay") < 0, "a function before the edit stays unchanged");
+		expect(bodyEdit.indexOf(named("edit")) >= 0, "a function whose code changed is reported as changed");
+		expect(bodyEdit.indexOf(named("stay")) < 0, "a function before the edit stays unchanged");
 		var shiftedSource = "function pad():Int return 0;\n// a comment\n" + StringTools.replace(editBase, "x + 2",
 			"x + 3")
 			+ "\nfunction extra():Int return 5;";
-		var shiftedProgram = anchored(shiftedSource), shifted = editCache.run(shiftedProgram);
-		expect(shifted.indexOf("stay") < 0 && shifted.indexOf("edit") < 0,
+		var shiftedProgram = Frontend.compile(shiftedSource), shifted = editCache.run(shiftedProgram);
+		expect(shifted.indexOf(named("stay")) < 0 && shifted.indexOf(named("edit")) < 0,
 			"a function moved down its file by lines inserted above it is unchanged");
 		// It is the function a cold compile of the moved text makes.
-		var coldProgram = anchored(shiftedSource);
+		var coldProgram = Frontend.compile(shiftedSource);
 		IrInliner.run(coldProgram, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
-		expect(IrFunctionStateCodec.encode(programFunction(shiftedProgram, "stay"))
-			.compare(IrFunctionStateCodec.encode(programFunction(coldProgram, "stay"))) == 0,
+		expect(IrFunctionStateCodec.encode(programFunction(shiftedProgram, named("stay")))
+			.compare(IrFunctionStateCodec.encode(programFunction(coldProgram, named("stay")))) == 0,
 			"a function that only moved is the one a cold compile makes");
-		var columnEdit = editCache.run(anchored(StringTools.replace(shiftedSource, "function stay", "function  stay")));
-		expect(columnEdit.indexOf("stay") >= 0, "a function whose own text changed is reported as changed");
+		var columnEdit =
+			editCache.run(Frontend.compile(StringTools.replace(shiftedSource, "function stay", "function  stay")));
+		expect(columnEdit.indexOf(named("stay")) >= 0, "a function whose own text changed is reported as changed");
 		// A lambda's code fingerprint is remembered by its IR function, also in the copy a compile runs on, and taken again
 		// for a new function object or a different set of C natives.
 		var printProgram =
 			Frontend.compile("function first(x:Int):Int return x * 3 + 1; function second(x:Int):Int return x * 5 - 2; "
 			+ "function main():Int return first(1) + second(2);"),
-			first = programFunction(printProgram, "first"),
-			second = programFunction(printProgram, "second"),
+			first = programFunction(printProgram, named("first")),
+			second = programFunction(printProgram, named("second")),
 			printCache = new IrInlineCache(),
 			firstPrint = IrFunctionStateCodec.codeFingerprint(first);
 		expect(printCache.positionalFingerprint(first, "") == firstPrint,
@@ -334,10 +337,10 @@ class InlinerMain {
 			+ "function main():Int return viaBase(new Derived(1)) + viaLeaf(new LeafChild(2));");
 		IrInliner.run(hierarchy, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
 		IrVerifier.verify(hierarchy);
-		var baseCalls = callsIn(programFunction(hierarchy, "viaBase"));
+		var baseCalls = callsIn(programFunction(hierarchy, named("viaBase")));
 		expect(baseCalls.indexOf("get") >= 0, "an overridden method must stay a virtual call");
 		expect(baseCalls.indexOf("twice") < 0, "an inherited method nobody overrides resolves and inlines");
-		expect(callsIn(programFunction(hierarchy, "viaLeaf")).indexOf("value") < 0,
+		expect(callsIn(programFunction(hierarchy, named("viaLeaf"))).indexOf("value") < 0,
 			"a method with no override in the program resolves and inlines");
 		// A memo entry records the objects its inlining looked at, so a class that none of them touched leaves it alone: it is kept
 		// as it is, not worked out again to the same bytes.
@@ -377,7 +380,7 @@ class InlinerMain {
 			narrowObjects = narrowProgram.objects.copy(),
 			narrowCache = new InlinerSession();
 		narrowCache.run(narrowProgram);
-		var narrowMemo = narrowCache.computedIn("writeAndRead");
+		var narrowMemo = narrowCache.computedIn(named("writeAndRead"));
 		expect(narrowMemo != 0, "the narrow-field function should be memoized");
 		narrowProgram.functions = narrowFunctions.copy();
 		narrowProgram.objects = [for (object in narrowObjects)
@@ -397,7 +400,7 @@ class InlinerMain {
 					}]
 			}];
 		narrowCache.run(narrowProgram);
-		expect(narrowCache.computedIn("writeAndRead") != narrowMemo,
+		expect(narrowCache.computedIn(named("writeAndRead")) != narrowMemo,
 			"a width or signedness change must invalidate forwarding");
 
 		// A new subclass that overrides a method resolved through its base changes the functions that looked at that base, and only those.
@@ -413,13 +416,13 @@ class InlinerMain {
 			}
 		]);
 		var overridden = grownCache.run(grown);
-		expect(overridden.indexOf("viaBase") >= 0,
+		expect(overridden.indexOf(named("viaBase")) >= 0,
 			"a function that resolved a method through the base is redone when a subclass overrides it");
-		expect(callsIn(programFunction(grown, "viaBase")).indexOf("twice") >= 0,
+		expect(callsIn(programFunction(grown, named("viaBase"))).indexOf("twice") >= 0,
 			"an overridden method is no longer inlined");
-		expect(grownCache.computedIn("viaLeaf") == memosBefore.get("viaLeaf"),
+		expect(grownCache.computedIn(named("viaLeaf")) == memosBefore.get(named("viaLeaf")),
 			"a function that never looked at the base is not redone");
-		expect(overridden.indexOf("viaLeaf") < 0, "a function that never looked at the base is not reported");
+		expect(overridden.indexOf(named("viaLeaf")) < 0, "a function that never looked at the base is not reported");
 		// Unchanged input: every function keeps its inlined identity and nothing is reported as changed.
 		var inlinedMain = after.get("main"),
 			cleanedMain = cache.cleaned("main");
@@ -435,12 +438,12 @@ class InlinerMain {
 			"function twice(x:Int):Int return x * 2;"));
 		var hybrid:Array<IrFunction> = [];
 		for (fn in originals)
-			hybrid.push(fn.name == "twice" ? programFunction(edited, "twice") : fn);
+			hybrid.push(fn.name == named("twice") ? programFunction(edited, named("twice")) : fn);
 		program.functions = hybrid;
 		var names = cache.run(program);
-		expect(names.indexOf("twice") >= 0, "the edited callee is reported as changed");
+		expect(names.indexOf(named("twice")) >= 0, "the edited callee is reported as changed");
 		expect(names.indexOf("main") >= 0, "a caller that inlined the edited callee is reported as changed");
-		expect(names.indexOf("fib") < 0 && names.indexOf("loops") < 0,
+		expect(names.indexOf(named("fib")) < 0 && names.indexOf(named("loops")) < 0,
 			"functions that did not inline the callee are not reported");
 		// The published encodings are reused: the edited callee reaches the inlined caller, and a repeat reports nothing.
 		var editedMain = programFunction(program, "main");
@@ -462,13 +465,9 @@ class InlinerMain {
 		Sys.println("PASS: inliner replaces small calls, keeps recursion and handlers, verifies, and leaves cached IR alone");
 	}
 
-	/** `source` compiled as a module is, its member declarations being the anchors its locations count from. */
-	static function anchored(source:String):IrProgram {
-		var file = new compiler.core.Source.SourceFile("<memory>", source);
-		compiler.semantic.ModuleAnalyzer.declareAnchors(file,
-			new compiler.syntax.Parser(new compiler.syntax.Lexer(file).tokenizeTable()).parseProgram());
-		return Frontend.compileFile(file);
-	}
+	/** A function the test's source declares at its top, by the name it has in the program (`Frontend.functionName`). */
+	static function named(name:String):String
+		return Frontend.functionName(name);
 
 	static function programFunction(program:IrProgram, name:String):IrFunction {
 		for (fn in program.functions)

@@ -51,12 +51,23 @@ class IrProgramAssembler {
 	/** The function a live build adds to initialize an object's added fields on existing instances. */
 	public static inline final LIVE_INITIALIZER:String = "__liveinit";
 
-	public static function generate(typed:TypedProgram, profile:TargetProfile):IrProgram {
+	/**
+	 * The IR of `typed` for `profile`, with none of the IR passes run. `registered` are the natives the compiler was configured
+	 * with (`NativeRegistry.irNatives`), which a build assembles beside the program's own.
+	 */
+	public static function generate(typed:TypedProgram, profile:TargetProfile, ?registered:Array<IrNative>):IrProgram {
 		var bare = new IrGenerator(ProgramFacts.of(typed), profile),
 			objects = objectsFrom(bare, typed),
 			generator = bare.withObjects(objects);
 		var functions = [for (fn in typed.functions) generator.generateFunction(fn)];
-		return assemble(generator, functions, nativesFrom(generator, typed), objects, interfacesFrom(generator, typed),
+		var natives = registered == null ? [] : registered.copy();
+		for (native in nativesFrom(generator, typed)) {
+			for (existing in natives)
+				if (existing.name == native.name)
+					throw new InternalError('Native "${native.name}" is declared more than once');
+			natives.push(native);
+		}
+		return assemble(generator, functions, natives, objects, interfacesFrom(generator, typed),
 			enumsFrom(generator, typed),
 			staticFieldsFrom(generator, typed), staticInitializersFrom(generator, typed, null, functions), null,
 			cNativesFrom(generator, typed),

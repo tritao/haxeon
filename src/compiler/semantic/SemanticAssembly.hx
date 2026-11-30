@@ -291,6 +291,7 @@ class SemanticAssembly {
 				aliases.attach(packageTypes);
 			}
 			aliases.attach(index().plainSourceAliases);
+			aliases.attach(index().preludeAliases);
 			ModuleCanonicalizer.addDeclaredTypeAliases(aliases, ast, ast.packageName);
 			// Enum constructors imported through their enum type are expression aliases, so a type of the same name keeps it in
 			// type positions such as `new Tabs()`. In an expression an imported constructor comes before a type of the package or
@@ -427,7 +428,8 @@ class SemanticAssembly {
 					isExtern: classDecl.isExtern,
 					isAbstract: classDecl.isAbstract,
 					typeParameters: classDecl.typeParameters,
-					typeConstraints: classDecl.typeConstraints,
+					typeConstraints: ModuleCanonicalizer.canonicalConstraints(classDecl.typeConstraints, classAliases,
+						classDecl.typeParameters),
 					visibility: classDecl.visibility,
 					metadata: ModuleCanonicalizer.canonicalMetadata(classDecl.metadata, name, entryModule, locals,
 						classAliases),

@@ -109,7 +109,7 @@ class WasmBackendMain {
 					optionalCloneFound = false;
 		for (fn in optionalLowered.functions)
 			if (fn.name.indexOf('$' + 'wasm:scalar-function:') == 0
-				&& fn.name.indexOf('$' + 'optional-scalar:change') >= 0) {
+				&& fn.name.indexOf('$' + 'optional-scalar:' + Frontend.functionName('change')) >= 0) {
 				optionalCloneFound = true;
 				var locals = new compiler.backend.wasm.WasmScalarLocals(fn, optionalPlan.values.isValue,
 					optionalPlan.physicalFields, optionalPlan.valueType,
@@ -128,7 +128,7 @@ class WasmBackendMain {
 		if (!optionalCloneFound)
 			throw "missing Wasm GC scalar optional call";
 		var equalityProgram =
-			Frontend.compile("interface Equatable {} struct V implements Equatable { public var x:Int; public var label:String; "
+			Frontend.compile("struct V implements Equatable { public var x:Int; public var label:String; "
 			+ "public function new(x:Int, label:String) { this.x = x; this.label = label; } } "
 			+ "function same(a:Null<V>, b:V):Bool return a == b; "
 			+ "function main():Int { var a:Null<V> = new V(42, 'managed'); var b = new V(42, 'managed'); return same(a, b) ? 42 : 0; }");
@@ -207,7 +207,7 @@ class WasmBackendMain {
 			throw "A holder must contain the scalar fields of its struct directly";
 		var foundCopyWork = false;
 		for (fn in flatCopies.functions)
-			if (fn.name == "work") {
+			if (fn.name == Frontend.functionName("work")) {
 				foundCopyWork = true;
 				var lowered = compiler.ir.passes.scalars.IrScalarReplacement.rewrite(fn, copyObjects, true);
 				for (block in lowered.blocks)
@@ -240,7 +240,7 @@ class WasmBackendMain {
 				}
 		var fieldReads = 0, holderChecks = 0;
 		for (fn in flatCopies.functions)
-			if (fn.name == "read")
+			if (fn.name == Frontend.functionName("read"))
 				for (block in fn.blocks)
 					for (located in block.instructions)
 						switch located.value {
@@ -254,20 +254,21 @@ class WasmBackendMain {
 		if (fieldReads != 1 || holderChecks != 1)
 			throw "A nested scalar field read needs one field access and one holder check";
 		var scalarPatchProgram = Frontend.compile("struct V { public var x:Int; } "
-			+ "function keep(v:V):V return v; function main():Int return keep(new V()).x;"),
+			+ "function keep(v:V):V return v; function main():Int return keep(new V(42)).x;"),
 			scalarPatchBackend = new WasmBackend(),
 			scalarPatchBase = scalarPatchBackend.compilePatchBase(scalarPatchProgram,
 				{
 					target: WasmGc,
 					debugNames: true
 				}),
-			scalarPatch = scalarPatchBackend.compilePatch(scalarPatchBase.state, scalarPatchProgram, ["keep"], {
-				target: WasmGc,
-				debugNames: true
-			}),
+			scalarPatch = scalarPatchBackend.compilePatch(scalarPatchBase.state, scalarPatchProgram,
+				[Frontend.functionName("keep")], {
+					target: WasmGc,
+					debugNames: true
+				}),
 			scalarPatchEntries = WasmPatch.readManifest(scalarPatch.manifest);
 		if (scalarPatchEntries.length != 1
-			|| scalarPatchEntries[0].name != "keep"
+			|| scalarPatchEntries[0].name != Frontend.functionName("keep")
 			|| scalarPatchEntries[0].signature.indexOf("Obj(V)") < 0)
 			throw "Wasm GC patch manifests must retain source-level value signatures";
 		if (WasmTarget.forBackend(Wasm32).referenceModel != Linear32)
@@ -279,11 +280,10 @@ class WasmBackendMain {
 		if (hl.bytes.get(0) != 72 || hl.bytes.get(1) != 76 || hl.bytes.get(2) != 66)
 			throw "The target-neutral backend seam must preserve the HashLink backend";
 		var capabilityCode =
-			HlLower.lower(Frontend.compile("interface Equatable {} interface Hashable extends Equatable {} interface Diffable {} "
-			+ "interface Reader { function read():Int; } struct Point implements Hashable implements Diffable { public var x:Int; } "
+			HlLower.lower(Frontend.compile("interface Reader { function read():Int; } struct Point implements Hashable implements Diffable { public var x:Int; } "
 			+ "class Record implements Diffable { public final x:Int; public function new() x = 0; } "
 			+ "class ReaderImpl implements Reader { public function new() {} public function read():Int return 42; } "
-			+ "function consume(reader:Reader):Int return reader.read(); function main():Int { var p = new Point(); var r = new Record(); "
+			+ "function consume(reader:Reader):Int return reader.read(); function main():Int { var p = new Point(0); var r = new Record(); "
 			+ "return p.x + r.x + consume(new ReaderImpl()); }"));
 		var pointFields = hlObjectFields(capabilityCode, "Point"),
 			recordFields = hlObjectFields(capabilityCode, "Record"),
@@ -296,8 +296,11 @@ class WasmBackendMain {
 			new WasmLayout(Frontend.compile("class Box { public var value:Int; public function new() {} } function main():Int return 0;"));
 		if (layout.object("Box").fields[0].offset != WasmLayout.HEADER_SIZE)
 			throw "Wasm object fields must use the centralized layout";
-		var runtimeOps =
-			WasmRuntimeAbi.operations(Frontend.compile("function main():Int { var value = 40; return value + 2; }"));
+		// What the program reaches from its entry, as a build keeps it: the standard library it loaded beside it is not the program.
+		var scalarProgram = Frontend.compile("function main():Int { var value = 40; return value + 2; }"),
+			reached = compiler.ir.analysis.IrReachability.withGeneratedRuntimeRoots(scalarProgram, "main");
+		scalarProgram.functions = [for (fn in scalarProgram.functions) if (reached.exists(fn.name)) fn];
+		var runtimeOps = WasmRuntimeAbi.operations(scalarProgram);
 		if (runtimeOps.length != 0)
 			throw "Scalar Wasm IR should not require runtime operations";
 		var rawPointerBuilder = new IrBuilder();
@@ -696,14 +699,8 @@ class WasmBackendMain {
 		var stringOps =
 			compile("function main():Int { var value = \"HaXeOn\"; return value.toLowerCase() == \"haxeon\" && value.toUpperCase() == \"HAXEON\" && value.indexOf(\"Xe\") == 2 && value.indexOf(\"\") == 0 && value.substring(2, 4) == \"Xe\" && value.charAt(2) == \"X\" && String.fromCharCode(65) == \"A\" ? 42 : 0; }");
 		var stdStringProgram =
-			Frontend.compile("function main():Int { var context = \"layoutSession.item(\" + 9001 + \")\"; var minimum = \"\" + (-2147483647 - 1); return (\"\" + 42) == \"42\" && minimum == \"-2147483648\" && (\"\" + true) == \"true\" && (\"\" + false) == \"false\" && (\"\" + null) == \"null\" && context == \"layoutSession.item(9001)\" ? 42 : 0; }");
-		stdStringProgram.natives.push({
-			name: "__std_string",
-			library: "haxeon_runtime",
-			symbol: "__std_string",
-			arguments: [Dyn],
-			result: Bytes
-		});
+			Frontend.compile("function main():Int { var context = \"layoutSession.item(\" + 9001 + \")\"; var minimum = \"\" + (-2147483647 - 1); return (\"\" + 42) == \"42\" && minimum == \"-2147483648\" && (\"\" + true) == \"true\" && (\"\" + false) == \"false\" && (\"\" + null) == \"null\" && context == \"layoutSession.item(9001)\" ? 42 : 0; }",
+			"wasm32");
 		var stdString = new WasmBackend().compile(stdStringProgram, {target: Wasm32, debugNames: true}).bytes;
 		var stdStringInt64 = new WasmBackend().compile(int64StringProgram(), {
 			target: Wasm32,
@@ -1370,7 +1367,7 @@ class WasmBackendMain {
 	}
 
 	static function int64StringProgram():IrProgram {
-		var program = Frontend.compile("function main():Int return 42;"),
+		var program = Frontend.compile("function main():Int return 42;", "wasm32"),
 			block = new IrBlock(0),
 			high = new IrValue(0, "high", I32),
 			low = new IrValue(1, "low", I32),
@@ -1378,22 +1375,6 @@ class WasmBackendMain {
 			boxed = new IrValue(3, "boxed", Dyn),
 			text = new IrValue(4, "text", Bytes),
 			provenance = SourceProvenance.generated("wasm-std-string-test");
-		program.natives = program.natives.concat([
-			{
-				name: "haxe.Int64.make",
-				library: "haxeon_runtime",
-				symbol: "__int64_make",
-				arguments: [I32, I32],
-				result: I64
-			},
-			{
-				name: "__std_string",
-				library: "haxeon_runtime",
-				symbol: "__std_string",
-				arguments: [Dyn],
-				result: Bytes
-			}
-		]);
 		block.instructions.push(new Located(Call(wide, IrSymbol.of("haxe.Int64.make"), [high, low]), provenance));
 		block.instructions.push(new Located(ToDyn(boxed, wide), provenance));
 		block.instructions.push(new Located(Call(text, IrSymbol.of("__std_string"), [boxed]), provenance));
@@ -1403,7 +1384,7 @@ class WasmBackendMain {
 	}
 
 	static function compile(source:String):haxe.io.Bytes {
-		var result = new WasmBackend().compile(Frontend.compile(source), {target: Wasm32, debugNames: true});
+		var result = new WasmBackend().compile(Frontend.compile(source, "wasm32"), {target: Wasm32, debugNames: true});
 		if (result.bytes.length < 8 || result.bytes.get(0) != 0 || result.bytes.get(1) != 97
 			|| result.bytes.get(2) != 115 || result.bytes.get(3) != 109)
 			throw "Wasm module is missing its binary header";

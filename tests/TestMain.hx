@@ -245,13 +245,13 @@ class TestMain {
 			"package app; import app.RobotArm; function main():Int { new RobotArm(); return 42; }");
 		packageScopedSourceCompiler.compile("app.Main");
 		var enumDependencyCompiler = new Compiler();
-		enumDependencyCompiler.update("Equatable.hx", "interface Equatable {}");
+		enumDependencyCompiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		enumDependencyCompiler.update("app/Item.hx",
 			"package app; enum Item implements Equatable { Value(value:Int); }");
 		enumDependencyCompiler.update("app/Main.hx",
 			"package app; import app.Item; function main():Int return Value(1) == Value(1) ? 42 : 0;");
 		if (new IrInterpreter(enumDependencyCompiler.compile("app.Main").ir).run("main") != 42)
-			throw "root enum conformance dependency did not load for a packaged declaration";
+			throw "the prelude's Equatable did not load for a packaged declaration";
 		Sys.println("PASS: package-scoped roots assign their package to package-less source modules");
 		expectCompileError('typedef OptionalHull = { @:optional hull:Array<Float>; } function hullLength(parts:Array<OptionalHull>, alias:Array<OptionalHull>):Int { if (parts[0].hull == null) return 0; alias[0] = {}; return parts[0].hull.length; } function main():Int return 0;',
 			'Field "length" requires an object');
@@ -306,7 +306,7 @@ class TestMain {
 			Frontend.compile('function widen(value:Int):haxe.Int64 return value; function main():Int return 0;'),
 			wideningLowered = false;
 		for (fn in int64Widening.functions)
-			if (fn.name == "widen")
+			if (fn.name == Frontend.functionName("widen"))
 				for (block in fn.blocks)
 					for (instruction in block.instructions)
 						switch instruction.value {
@@ -373,7 +373,7 @@ class TestMain {
 		if (new IrInterpreter(enumEqProgram).run("main") != 42)
 			throw "Type.enumEq did not lower through the dynamic equality intrinsic";
 		Frontend.compile('class GenericMap { public static function has<T>(values:Map<String, T>):Bool return values.keys().hasNext(); } function main():Int { var values:Map<String, Int> = ["answer" => 42]; return GenericMap.has(values) ? 42 : 0; }');
-		Frontend.compile('interface Equatable {} enum InferredConstructor implements Equatable { Value(value:Int); } function make():InferredConstructor { var result = Value(42); return result; } function main():Int return make() == Value(42) ? 42 : 0;');
+		Frontend.compile('enum InferredConstructor implements Equatable { Value(value:Int); } function make():InferredConstructor { var result = Value(42); return result; } function main():Int return make() == Value(42) ? 42 : 0;');
 		Frontend.compile('function main():Int { var values:Map<String, Int> = ["answer" => 42]; for (key in values.keys()) return values.get(key); return 0; }');
 		Frontend.compile('function main():Int { var values:Map<String, Int> = ["answer" => 42]; var result = [for (key in values.keys()) values.get(key) ?? 0]; return result[0]; }');
 		Frontend.compile('class MapPlan { public var wrapperTypeIndex:Int; public function new(index:Int) this.wrapperTypeIndex = index; } function main():Int { var values:Map<String, MapPlan> = []; var result = [for (key in values.keys()) values.get(key).wrapperTypeIndex]; return result.length; }');
@@ -420,7 +420,7 @@ class TestMain {
 		Frontend.compile('class GenericInstance { public function keep<T>(value:T):T return value; } function main():Int return new GenericInstance().keep(42);');
 		Frontend.compile('function main():Int { var remainder = 5.5 % 2.0; return remainder == 1.5 ? 42 : 0; }');
 		expectCompileError('function choose<T>(value:T, enabled:Bool = true):T return value; function main():Int return choose();',
-			'Function "choose" expects 1 to 2 arguments, got 0');
+			'Function "Main.choose" expects 1 to 2 arguments, got 0');
 		Frontend.compile('@:noReturn function fail():Void throw "failure"; function value():String { fail(); return null; } function main():Int return 42;');
 		Frontend.compile('@:noReturn function fail():Void throw "failure"; function value():String return if (true) "value" else { fail(); null; }; function main():Int return 42;');
 		Typer.typeLibrary(new Parser(new Lexer(new SourceFile("infinite-loop.hx",
@@ -553,7 +553,7 @@ class TestMain {
 		Frontend.compile('interface Reader { public function read():Int; } class Source implements Reader { public function new() {} public function read():Int return 42; } function consume(reader:Reader):Int return reader.read(); function main():Int return consume(new Source());');
 		Frontend.compile('class Entry { public final value:String; public function new(value:String) this.value = value; } function invoke(callback:Null<Entry>->Void):Void callback(new Entry("ok")); function main():Int { invoke(function(entry) { if (entry != null) { var value = entry.value; } }); return 0; }');
 		expectCompileError('function add(a:Int, b:Int):Int { return a+b; } function main():Int { return add(1); }',
-			'Function "add" expects 2 arguments, got 1');
+			'Function "Main.add" expects 2 arguments, got 1');
 		expectCompileError('function main():Int { if (1 < 2) return 1; }',
 			'Function main does not return on every path');
 		expectCompileError('function main():Int { if (1) return 1; else return 2; }', 'If condition must be Bool');
@@ -834,7 +834,7 @@ class TestMain {
 		expectCompileError('enum Color { Red; Blue; } function main():Int { var color:Color = Color.Red; switch (color) { case Color.Red: return 1; } return 0; }',
 			"Enum switch is missing cases: Blue");
 		expectCompileError('enum Color { Red; Blue; } function choose(color:Color):Int { switch (color) { case Color.Red: return 1; default: } } function main():Int { return choose(Color.Red); }',
-			'Function choose does not return on every path');
+			'Function Main.choose does not return on every path');
 		var ssa =
 			Frontend.compile('function main():Int { var value = 0; while (value < 2) { value = value + 1; } return value; }'),
 			hasPhi = false;
@@ -1356,9 +1356,9 @@ class TestMain {
 			"Method fail overrides or implements @:noReturn Guard.fail and must be declared @:noReturn too");
 		Frontend.compile('class Bound { public final value:Float; public function new(value:Float) this.value = value; } interface Guard { @:noReturn function fail():Void; } class Strict implements Guard { public function new() {} @:noReturn public function fail():Void throw "no"; } function get(guard:Guard, v:Null<Bound>):Float { if (v == null) guard.fail(); return v.value; } function main():Int return Std.int(get(new Strict(), new Bound(42.0)));');
 		expectCompileError('@:noReturn function fail(flag:Bool):Void { if (flag) throw "no"; } function main():Int { fail(true); return 0; }',
-			"Function fail is declared @:noReturn but can finish without throwing");
+			"Function Main.fail is declared @:noReturn but can finish without throwing");
 		expectCompileError('@:noReturn function fail(flag:Bool):Void { if (flag) return; throw "no"; } function main():Int { fail(true); return 0; }',
-			"Function fail is declared @:noReturn but returns");
+			"Function Main.fail is declared @:noReturn but returns");
 		Sys.println("PASS: only @:noReturn declarations make calls never return, checked against their bodies and overrides");
 		// Comparing with a constructor without arguments needs no Equatable, by what an operand holds: a local that is reassigned
 		// may hold anything, so comparing with it is comparing two values.
@@ -1423,10 +1423,10 @@ class TestMain {
 		// Decoding returns a Result, so the expected type is one: a bare value type is not taken as the decoded type.
 		expectCompileError('function main():Int { var n:Int = std.wire.MessagePack.decode(std.wire.MessagePack.encode(1)); return n; }',
 			'MessagePack.decode gives a Result<T, WireError>; expect one, or take its value with try', true);
-		expectCompileError('interface Equatable {} struct Thing { public var value:Int; public function new(value:Int) this.value = value; } function main():Int { var a = new Thing(1); var b = new Thing(1); return a == b ? 1 : 0; }',
+		expectCompileError('struct Thing { public var value:Int; public function new(value:Int) this.value = value; } function main():Int { var a = new Thing(1); var b = new Thing(1); return a == b ? 1 : 0; }',
 			'Struct "Thing" does not conform to Equatable');
 		var temporaryStruct =
-			'interface Diffable {} struct Value implements Diffable { public var x:Int; public function new(x:Int) this.x = x; public function bump():Void { x++; } public function read():Int return x; } '
+			'struct Value implements Diffable { public var x:Int; public function new(x:Int) this.x = x; public function bump():Void { x++; } public function read():Int return x; } '
 			+ 'struct Nested { public var value:Value; public function new() value = new Value(1); } '
 			+ 'class Holder { public var value(get, never):Value; public var nested(get, never):Nested; public function new() {} '
 			+ 'function get_value():Value return new Value(1); function get_nested():Nested return new Nested(); } '
@@ -1465,7 +1465,7 @@ class TestMain {
 				'Final field "Box.value" can only be assigned through this in the constructor of "Box"');
 		Frontend.compile('class Box { public final value:Int; public final other:Int; public function new() { value = 1; other = value + 1; } } function main():Int return new Box().other;');
 		var observablePlace =
-			'interface Observable {} struct Point { public var x:Int; public function new(x:Int) this.x = x; public function move():Void x++; } class Model implements Observable { public var pos:Point; public function new() pos = new Point(1); } ';
+			'struct Point { public var x:Int; public function new(x:Int) this.x = x; public function move():Void x++; } class Model implements Observable { public var pos:Point; public function new() pos = new Point(1); } ';
 		for (operation in [
 			'm.pos.x = 2;',
 			'm.pos.x += 1;',
@@ -1478,13 +1478,13 @@ class TestMain {
 		expectCompileError(observablePlace
 			+ 'class Child extends Model { public function new() super(); } function main():Int { var m = new Child(); m.pos.x = 2; return 42; }',
 			'Cannot mutate a struct inside Observable field "pos"; copy the value, mutate it, and assign it back');
-		expectCompileError('interface Observable {} struct Point { public var x:Int; public function new() x = 1; } class Model implements Observable { public var pos:Null<Point>; public function new() pos = new Point(); } function main():Int { var m = new Model(); if (m.pos != null) m.pos.x = 2; return 42; }',
+		expectCompileError('struct Point { public var x:Int; public function new() x = 1; } class Model implements Observable { public var pos:Null<Point>; public function new() pos = new Point(); } function main():Int { var m = new Model(); if (m.pos != null) m.pos.x = 2; return 42; }',
 			'Cannot mutate a struct inside Observable field "pos"; copy the value, mutate it, and assign it back');
-		expectCompileError('interface Observable {} struct Point { public var x:Int; public function new() x = 1; } struct Nested { public var point:Point; public function new() point = new Point(); } class Model implements Observable { public var pos:Nested; public function new() pos = new Nested(); } function main():Int { var m = new Model(); m.pos.point.x = 2; return 42; }',
+		expectCompileError('struct Point { public var x:Int; public function new() x = 1; } struct Nested { public var point:Point; public function new() point = new Point(); } class Model implements Observable { public var pos:Nested; public function new() pos = new Nested(); } function main():Int { var m = new Model(); m.pos.point.x = 2; return 42; }',
 			'Cannot mutate a struct inside Observable field "pos"; copy the value, mutate it, and assign it back');
-		expectCompileError('interface Observable {} interface Diffable {} struct Point implements Diffable { public var x:Int; public function new(x:Int) this.x = x; } class Model implements Observable { public var pos:Point; public function new() pos = new Point(1); } function main():Int { var m = new Model(); return haxeon.Diff.apply(m.pos, new Point(1), new Point(2)); }',
+		expectCompileError('struct Point implements Diffable { public var x:Int; public function new(x:Int) this.x = x; } class Model implements Observable { public var pos:Point; public function new() pos = new Point(1); } function main():Int { var m = new Model(); return haxeon.Diff.apply(m.pos, new Point(1), new Point(2)); }',
 			'Cannot mutate a struct inside Observable field "pos"; copy the value, mutate it, and assign it back');
-		expectCompileError('interface Diffable {} struct Fixed implements Diffable { public final x:Int; public function new(x:Int) this.x = x; } function main():Int { var a = new Fixed(1); var b = new Fixed(2); return haxeon.Diff.apply(a, a, b); }',
+		expectCompileError('struct Fixed implements Diffable { public final x:Int; public function new(x:Int) this.x = x; } function main():Int { var a = new Fixed(1); var b = new Fixed(2); return haxeon.Diff.apply(a, a, b); }',
 			'haxeon.Diff.apply cannot assign immutable field "x" of "Fixed"');
 		expectCompileError('struct Inner { public var x:Int; public function new(x:Int) this.x = x; } struct Fixed { public final child:Inner; public function new() this.child = new Inner(1); } function main():Int { var a = new Fixed(); a.child.x = 2; return 0; }',
 			'Final field "Fixed.child" can only be assigned through this in the constructor of "Fixed"');
@@ -1498,49 +1498,49 @@ class TestMain {
 			'Type "Thing" does not conform to Comparable');
 		expectCompileError('function main():Int return std.Comparison.compare({x: 1}, {x: 2});',
 			'Type "{x:Int}" does not conform to Comparable');
-		expectCompileError('interface Equatable {} interface Comparable extends Equatable {} class Ranked implements Comparable { public var value:Int; public function new() value = 1; } function main():Int return 42;',
+		expectCompileError('class Ranked implements Comparable { public var value:Int; public function new() value = 1; } function main():Int return 42;',
 			'Class "Ranked" cannot conform to Comparable; use a struct for value equality');
-		expectCompileError('interface Equatable {} interface Comparable extends Equatable {} struct Bag implements Comparable { public var items:Array<Int>; public function new() items = []; } function main():Int return 42;',
+		expectCompileError('struct Bag implements Comparable { public var items:Array<Int>; public function new() items = []; } function main():Int return 42;',
 			'Cannot synthesize Comparable for "Bag": field "items" does not conform to Comparable');
-		expectCompileError('interface Equatable {} interface Comparable extends Equatable {} struct Score implements Comparable { public var value:Int; public function new() value = 1; public function compare(other:Score):Bool return true; } function main():Int return 42;',
+		expectCompileError('struct Score implements Comparable { public var value:Int; public function new() value = 1; public function compare(other:Score):Bool return true; } function main():Int return 42;',
 			'Method "Score.compare" must have signature compare(other:Score):Int');
-		expectCompileError('interface Equatable {} interface Comparable extends Equatable {} enum Holder implements Comparable { Items(values:Array<Int>); } function main():Int return 42;',
+		expectCompileError('enum Holder implements Comparable { Items(values:Array<Int>); } function main():Int return 42;',
 			'Cannot synthesize Comparable for "Holder": Items.values does not conform to Comparable');
-		expectCompileError('interface Equatable {} interface Hashable extends Equatable {} enum Key implements Hashable { Item(value:Int); } function main():Int { var erased:Dynamic = Key.Item(7); return haxeon.Hashing.hash(erased); }',
+		expectCompileError('enum Key implements Hashable { Item(value:Int); } function main():Int { var erased:Dynamic = Key.Item(7); return haxeon.Hashing.hash(erased); }',
 			'Type "Dynamic" does not conform to Hashable');
-		expectCompileError('interface Equatable {} interface Hashable extends Equatable {} class MutableKey implements Hashable { public var value:Int; public function new() value = 1; } function main():Int return 42;',
+		expectCompileError('class MutableKey implements Hashable { public var value:Int; public function new() value = 1; } function main():Int return 42;',
 			'Class "MutableKey" cannot conform to Hashable; use a struct for value equality');
-		expectCompileError('interface Equatable {} interface Hashable extends Equatable {} class Base { public var value:Int; public function new() value = 1; } class Derived extends Base implements Hashable { public function new() super(); } function main():Int return 42;',
+		expectCompileError('class Base { public var value:Int; public function new() value = 1; } class Derived extends Base implements Hashable { public function new() super(); } function main():Int return 42;',
 			'Class "Derived" cannot conform to Hashable; use a struct for value equality');
-		expectCompileError('interface Equatable {} class Base { public function new() {} public function equals():Int return 0; } class Derived extends Base implements Equatable { public function new() super(); } function main():Int return 42;',
+		expectCompileError('class Base { public function new() {} public function equals():Int return 0; } class Derived extends Base implements Equatable { public function new() super(); } function main():Int return 42;',
 			'Class "Derived" cannot conform to Equatable; use a struct for value equality');
-		expectCompileError('interface Equatable {} interface Hashable extends Equatable {} class Base implements Equatable { public final x:Int; public function new(x:Int) this.x = x; public function equals(other:Base):Bool return x % 10 == other.x % 10; } class Derived extends Base implements Hashable { public function new(x:Int) super(x); } function main():Int return 42;',
+		expectCompileError('class Base implements Equatable { public final x:Int; public function new(x:Int) this.x = x; public function equals(other:Base):Bool return x % 10 == other.x % 10; } class Derived extends Base implements Hashable { public function new(x:Int) super(x); } function main():Int return 42;',
 			'Class "Base" cannot conform to Equatable; use a struct for value equality');
-		expectCompileError('interface Diffable {} class Named implements Diffable { public var a:Int = 0; public function new() {} } function main():Int return haxeon.Diff.bit(\\Named.b);',
+		expectCompileError('class Named implements Diffable { public var a:Int = 0; public function new() {} } function main():Int return haxeon.Diff.bit(\\Named.b);',
 			'Type "Named" has no stored field "b"');
-		expectCompileError('interface Diffable {} class Fixed implements Diffable { public final a:Int = 1; public function new() {} } function main():Int return haxeon.Diff.copy(new Fixed()).a;',
+		expectCompileError('class Fixed implements Diffable { public final a:Int = 1; public function new() {} } function main():Int return haxeon.Diff.copy(new Fixed()).a;',
 			'haxeon.Diff.copy cannot copy immutable field "a" of "Fixed"');
 		expectCompileError('class Box<T> { public function new() {} } function main():Int return haxeon.Hashing.hash(new Box<Int>());',
 			'Type "Box<Int>" does not conform to Hashable');
 		expectCompileError('class Box<T> { public function new() {} } function main():Int return haxeon.Diff.mask(new Box<Int>(), new Box<Int>());',
 			'haxeon.Diff.mask requires Diffable conformance for "Box<Int>"');
-		expectCompileError('interface Diffable {} class Box<T> implements Diffable { public var value:T; public function new() {} } function main():Int return haxeon.Diff.copy(new Box<Int>()).value;',
+		expectCompileError('class Box<T> implements Diffable { public var value:T; public function new() {} } function main():Int return haxeon.Diff.copy(new Box<Int>()).value;',
 			'haxeon.Diff.copy does not support generic class "Box<Int>"');
-		expectCompileError('interface Equatable {} interface Hashable extends Equatable {} struct Opaque implements Equatable { public function new() {} public function equals(other:Opaque):Bool return true; } struct Holder implements Hashable { public var value:Opaque; public function new() { value = new Opaque(); } } function main():Int return haxeon.Hashing.hash(new Holder());',
+		expectCompileError('struct Opaque implements Equatable { public function new() {} public function equals(other:Opaque):Bool return true; } struct Holder implements Hashable { public var value:Opaque; public function new() { value = new Opaque(); } } function main():Int return haxeon.Hashing.hash(new Holder());',
 			'Cannot synthesize Hashable for "Holder": field "value" does not conform to Hashable');
-		expectCompileError('interface Diffable {} class Fixed implements Diffable { @:isVar public var value(get, never):Int; public function new() {} function get_value():Int return 1; } function main():Int { var a = new Fixed(); var b = new Fixed(); return haxeon.Diff.apply(a, a, b); }',
+		expectCompileError('class Fixed implements Diffable { @:isVar public var value(get, never):Int; public function new() {} function get_value():Int return 1; } function main():Int { var a = new Fixed(); var b = new Fixed(); return haxeon.Diff.apply(a, a, b); }',
 			'haxeon.Diff.apply cannot assign immutable field "value" of "Fixed"');
-		expectCompileError('interface Equatable {} class Opaque {} struct Bad implements Equatable { public var item:Opaque; } function main():Int return 42;',
+		expectCompileError('class Opaque {} struct Bad implements Equatable { public var item:Opaque; } function main():Int return 42;',
 			'Cannot synthesize Equatable for "Bad": field "item" does not conform to Equatable');
-		expectCompileError('interface Equatable {} struct Bad implements Equatable { public function equals(other:Int):Bool return true; } function main():Int return 42;',
+		expectCompileError('struct Bad implements Equatable { public function equals(other:Int):Bool return true; } function main():Int return 42;',
 			'Method "Bad.equals" must have signature equals(other:Bad):Bool');
-		expectCompileError('interface Equatable {} interface Hashable extends Equatable {} struct Bad implements Hashable { public function equals(other:Bad):Bool return true; } function main():Int return 42;',
+		expectCompileError('struct Bad implements Hashable { public function equals(other:Bad):Bool return true; } function main():Int return 42;',
 			'Cannot synthesize Hashable for "Bad" with a handwritten equals; provide hash():Int');
-		expectCompileError('interface Diffable {} struct Fixed implements Diffable { public final x:Int; public function new(x:Int) this.x = x; } function main():Int { var a = new Fixed(1); var b = new Fixed(2); return haxeon.Diff.apply(a, a, b); }',
+		expectCompileError('struct Fixed implements Diffable { public final x:Int; public function new(x:Int) this.x = x; } function main():Int { var a = new Fixed(1); var b = new Fixed(2); return haxeon.Diff.apply(a, a, b); }',
 			'haxeon.Diff.apply cannot assign immutable field "x" of "Fixed"');
 		expectCompileError('class Plain { public function new() {} } function main():Int return haxeon.Diff.mask(new Plain(), new Plain());',
 			'haxeon.Diff.mask requires Diffable conformance for "Plain"');
-		expectCompileError('interface Diffable {} struct Unhashable {} class Snapshot implements Diffable { public var value:Unhashable; public function new() {} } function main():Int return haxeon.Diff.fingerprint(new Snapshot());',
+		expectCompileError('struct Unhashable {} class Snapshot implements Diffable { public var value:Unhashable; public function new() {} } function main():Int return haxeon.Diff.fingerprint(new Snapshot());',
 			'Cannot synthesize Diff.fingerprint for "Snapshot": field "value" does not conform to Hashable');
 		expectCompileError('@:wire enum RecursiveEnumWire { @:id(1) Node(value:Null<RecursiveEnumWire>); } function main():Int { return std.wire.MessagePack.encode(Node(null)).length; }',
 			'MessagePack enum schema cannot be recursive (enum_RecursiveEnumWire -> nullable_22:enum_RecursiveEnumWire -> enum_RecursiveEnumWire)',
@@ -1552,11 +1552,11 @@ class TestMain {
 			Frontend.compile('@:hlNative("std", "sys_time") extern function nativeTime():Float; function main():Int { nativeTime(); return 42; }');
 		var nativeTime = null;
 		for (native in externProgram.natives)
-			if (native.name == "nativeTime")
+			if (native.name == Frontend.functionName("nativeTime"))
 				nativeTime = native;
 		var emittedExternBody = false;
 		for (fn in externProgram.functions)
-			if (fn.name == "nativeTime")
+			if (fn.name == Frontend.functionName("nativeTime"))
 				emittedExternBody = true;
 		if (nativeTime == null || nativeTime.library != "std" || nativeTime.symbol != "sys_time" || emittedExternBody)
 			throw "Source extern native binding was not preserved without emitting a body";
@@ -1806,7 +1806,7 @@ class TestMain {
 		if (!nativeStub || emittedStub)
 			throw "Class-level native metadata did not replace Haxe stub bodies";
 		expectCompileError('extern function missing():Int; function main():Int return 42;',
-			'Extern function "missing" requires @:hlNative(library, symbol)');
+			'Extern function "Main.missing" requires @:hlNative(library, symbol)');
 		expectCompileError('@:hlNative("std") extern function malformed():Int; function main():Int return 42;',
 			"@:hlNative requires a library and symbol string");
 		// An intrinsic is declared without a body, and the compiler expands each call, so it has no function value.
@@ -1876,7 +1876,7 @@ class TestMain {
 		expectCompileError('abstract Voltage(Float) { public function new(value:Float) this = value; } function main():Int { var value:Voltage = 48.0; return 42; }',
 			'Type mismatch for local "value": expected Voltage, got Float');
 		expectCompileError('abstract DcVoltage(Float) { public function new(value:Float) this = value; } abstract AcVoltage(Float) { public function new(value:Float) this = value; } function read(value:DcVoltage):Int return 42; function main():Int return read(new AcVoltage(400.0));',
-			'Type mismatch for argument 1 to "read": expected DcVoltage, got AcVoltage');
+			'Type mismatch for argument 1 to "Main.read": expected DcVoltage, got AcVoltage');
 		expectCompileError('abstract Voltage(Float) { public function new(value:Float) this = value; public function same():Voltage return this; } function main():Int { var value = new Voltage(1.0).same(); return 42; }',
 			"Type mismatch for return: expected Voltage, got Float");
 		Sys.println("PASS: abstract underlying receivers preserve nominal boundaries outside their implementation");
@@ -2187,7 +2187,7 @@ class TestMain {
 		Frontend.compile('interface Source<T> { function get():T; } class IntSource implements Source<Int> { public function new() {} public function get():Int return 42; } function consume<T>(source:Source<T>):T return source.get(); function main():Int return consume(new IntSource());');
 		Sys.println("PASS: generic function arguments infer through implemented interfaces");
 		expectCompileError("interface Source<T> { function get():T; } class TextSource implements Source<String> { public function get():String return \"no\"; } function consume(value:Source<Int>):Int return 42; function main():Int return consume(new TextSource());",
-			'Type mismatch for argument 1 to "consume": expected Source<Int>, got TextSource');
+			'Type mismatch for argument 1 to "Main.consume": expected Source<Int>, got TextSource');
 		var genericReloadCompiler = new Compiler();
 		genericReloadCompiler.update("Main.hx",
 			"class Box<T> { public function new() {} } function main():Int { var value:Box<Int> = new Box<Int>(); return 42; }");
@@ -2261,7 +2261,8 @@ class TestMain {
 		expectCompileError('function load():String return "ready"; function consume(value:Dynamic):Void {} function main():Int { var value:Null<String> = null; if (value == null) { try value = load() catch (error:Dynamic) consume(error); } return value.length; }',
 			'Field "length" requires an object');
 		Frontend.compile('function main():Int { while (true) { var value:Int; try { value = 42; } catch (error:Dynamic) { break; } return value; } return 0; }');
-		Frontend.compile("class Math { public static function answer():Int return 42; } function main():Int return Math.answer();");
+		expectCompileError("class Math { public static function answer():Int return 42; } function main():Int return Math.answer();",
+			"Type name Math is redefined from module Main");
 		Frontend.compile('class Constants { public static inline final ANSWER = 42; static inline final LABEL = "answer"; static final VALUES = new Array<Int>(0); } function main():Int return Constants.ANSWER;');
 		Frontend.compile('typedef Pair = { final left:Int; final right:Int; }; function sum(pair:Pair):Int return pair.left + pair.right; function main():Int return sum({left: 20, right: 22});');
 		Frontend.compile('typedef Entry = {name:String, ?count:Int}; function read(entry:Entry):String return entry.name; function main():Int return 0;');
@@ -2595,10 +2596,10 @@ class TestMain {
 			"import First.FirstChoice; import Second.SecondChoice; function main():Int { var first:FirstChoice = Same(42); var second:SecondChoice = Same(\"value\"); return switch first { case Same(value): value; }; }");
 		ambiguousConstructorCompiler.compile("Main");
 		var staticClass =
-			Frontend.compile("class Math { public static function add(a:Int, b:Int):Int { return a + b; } } function main():Int { return Math.add(20, 22); }");
+			Frontend.compile("class Calc { public static function add(a:Int, b:Int):Int { return a + b; } } function main():Int { return Calc.add(20, 22); }");
 		var foundStatic = false;
 		for (fn in staticClass.functions)
-			if (fn.name == "Math.add")
+			if (fn.name == "Calc.add")
 				foundStatic = true;
 		if (!foundStatic)
 			throw "Static class method was not lowered as a callable function";

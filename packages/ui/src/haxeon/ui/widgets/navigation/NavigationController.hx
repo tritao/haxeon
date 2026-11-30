@@ -1,7 +1,5 @@
 package haxeon.ui.widgets.navigation;
 
-import Observable;
-
 import haxeon.ui.core.View;
 
 /**

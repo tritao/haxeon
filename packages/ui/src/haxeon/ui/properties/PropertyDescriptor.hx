@@ -1,6 +1,5 @@
 package haxeon.ui.properties;
 
-import Observable;
 import haxeon.ui.core.Command;
 import haxeon.ui.properties.PropertyValue;
 

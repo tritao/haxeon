@@ -1,7 +1,5 @@
 package haxeon.ui;
 
-import Hashable;
-
 /** Immutable axis-aligned rectangle. */
 struct Rect implements Hashable {
 	/** Its left edge. */

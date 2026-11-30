@@ -58,10 +58,10 @@ function main():Int { var t = new T(); return t.pure(1) + t.dispatch(new Heavy()
 	}
 
 	static function main():Void {
-		var program = Frontend.compile(source);
+		var built = Frontend.compileWithSources(source), program = built.program;
 		IrInliner.run(program, new IrInlineCache(), compiler.ir.pipeline.TargetProfile.wasm);
 		var before = [for (fn in program.functions) IrFunctionStateCodec.encode(fn)];
-		var rows = IrAllocationReport.analyze(program, ["T.*"], new compiler.core.SourceAnchor.SourceAnchors([]));
+		var rows = IrAllocationReport.analyze(program, ["T.*"], built.sources);
 
 		// Nothing to report: arithmetic, a scalar-replaced value class, an array loop, a map of references, recursion, an error message built only to throw.
 		for (name in ["pure", "valueTemp", "arrIter", "mapExists", "mapGetRef", "rec", "guarded"])
@@ -91,12 +91,12 @@ function main():Int { var t = new T(); return t.pure(1) + t.dispatch(new Heavy()
 			"interface implementor is followed");
 
 		// Roots: exact names, prefixes, and no match.
-		expect(IrAllocationReport.analyze(program, ["T.pure"], new compiler.core.SourceAnchor.SourceAnchors([])).length
+		expect(IrAllocationReport.analyze(program, ["T.pure"], built.sources).length
 			== 1, "exact root");
 		expect(IrAllocationReport.analyze(program, " T.pure , T.rec".split(","),
-			new compiler.core.SourceAnchor.SourceAnchors([])).length == 2,
+			built.sources).length == 2,
 			"comma list ignores spaces");
-		expect(IrAllocationReport.analyze(program, ["Nope.*"], new compiler.core.SourceAnchor.SourceAnchors([])).length
+		expect(IrAllocationReport.analyze(program, ["Nope.*"], built.sources).length
 			== 0, "unmatched pattern");
 
 		// Native classification.

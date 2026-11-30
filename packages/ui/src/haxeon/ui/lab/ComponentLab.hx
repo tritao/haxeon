@@ -1,7 +1,5 @@
 package haxeon.ui.lab;
 
-import Observable;
-
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;

@@ -3,8 +3,6 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
-import Observable;
-
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;

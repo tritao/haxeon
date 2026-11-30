@@ -9,7 +9,7 @@ import sys.io.File;
  */
 class EnumConstantsMain {
 	static final source =
-		'interface Equatable {} enum Mode implements Equatable { Auto; None; Wide(n:Int); }
+		'enum Mode implements Equatable { Auto; None; Wide(n:Int); }
 function pick(i:Int):Mode return i % 3 == 0 ? Mode.Auto : i % 3 == 1 ? Mode.None : Mode.Wide(i);
 function main():Int {
 	var kept:Array<Mode> = [for (_ in 0...1000) Mode.Auto];
@@ -27,6 +27,7 @@ function main():Int {
 		var compiler = new Compiler();
 		compiler.livePatching = live;
 		compiler.registerNative("allocated", "std", "gc_total_allocated", [], CompilerType.TFloat);
+		compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		compiler.update("Main.hx", source);
 		return compiler;
 	}

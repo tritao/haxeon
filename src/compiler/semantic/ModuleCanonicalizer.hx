@@ -381,7 +381,7 @@ class ModuleCanonicalizer {
 			canonicalType(method.result, aliases, parameters), statements, method.span);
 	}
 
-	static function canonicalConstraints(constraints:Null<Array<AstTypeConstraint>>,
+	public static function canonicalConstraints(constraints:Null<Array<AstTypeConstraint>>,
 			aliases:AliasTable,
 			typeParameters:Array<String>):Null<Array<AstTypeConstraint>>
 		return constraints == null ? null : [for (constraint in constraints)

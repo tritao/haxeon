@@ -607,6 +607,9 @@ class ProgramNameIndex {
 
 	public final plainSourceAliases:Map<String, String> = [];
 
+	/** The prelude's declarations the program has, by their simple names: the layer every module sees last (`StdlibNames.PRELUDE`). */
+	public final preludeAliases:Map<String, String> = [];
+
 	final aliasesByPackage:Map<String, Array<{source:String, declaration:String, visibleAs:String}>>;
 	final visibleByPackage:Map<String, Map<String, String>> = [];
 
@@ -618,6 +621,9 @@ class ProgramNameIndex {
 				dottedSourceAliases.set(sourceName, declarationName);
 			else
 				plainSourceAliases.set(sourceName, declarationName);
+		for (declarationName in compiler.core.StdlibNames.PRELUDE)
+			if (sourceTypeAliases.get(declarationName) == declarationName)
+				preludeAliases.set(compiler.core.QualifiedName.last(declarationName), declarationName);
 	}
 
 	/**

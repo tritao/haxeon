@@ -1,3 +1,5 @@
+package std;
+
 import haxe.CallStack;
 
 /**

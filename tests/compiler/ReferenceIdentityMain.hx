@@ -9,8 +9,11 @@ import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
 
 class ReferenceIdentityMain {
+	/** A compiler of `source` as module `Main`, beside stand-ins for the prelude's value capabilities. */
 	static function make(source:String):Compiler {
 		var compiler = new Compiler();
+		compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
+		compiler.update("std/Hashable.hx", "package std;\n\ninterface Hashable extends Equatable {}");
 		compiler.update("Main.hx", source);
 		return compiler;
 	}
@@ -45,7 +48,7 @@ class ReferenceIdentityMain {
 		if (new IrInterpreter(hashCompiler.compile("Main").ir).run("main") != 42)
 			throw "interpreter object hash is unstable";
 		for (inlineEnabled in [false, true]) {
-			var compiler = make('interface Equatable {} interface View { function value():Int; } '
+			var compiler = make('interface View { function value():Int; } '
 				+ 'class Box<T> { public function new() {} } '
 				+ 'function sameBox(a:Box<Int>,b:Box<Int>):Bool return a==b; '
 				+ 'function absentBox(a:Null<Box<Int>>):Bool return a==null; '
@@ -62,25 +65,24 @@ class ReferenceIdentityMain {
 			if (new IrInterpreter(p).run("main") != 42) throw 'class/interface identity failed (inline=$inlineEnabled)';
 		}
 		for (capability in ["Equatable", "Hashable"]) {
-			var header = 'interface Equatable {} interface Hashable extends Equatable {} ';
-			rejects(header + 'class Bad implements ' + capability + ' {} function main():Int return 42;',
+			rejects('class Bad implements ' + capability + ' {} function main():Int return 42;',
 				"use a struct for value equality");
-			rejects(header + 'class Bad implements ' + capability
+			rejects('class Bad implements ' + capability
 				+ ' { public static var cache:Map<Bad,Int> = new Map(); } '
 				+ 'function main():Int return 42;', "use a struct for value equality");
-			rejects(header + 'interface ValueOnly extends ' + capability
+			rejects('interface ValueOnly extends ' + capability
 				+ ' {} class Bad implements ValueOnly {} function main():Int return 42;',
 				"use a struct for value equality");
-			rejects(header + 'class Item { public function new() {} } class Box<T:' + capability
+			rejects('class Item { public function new() {} } class Box<T:' + capability
 				+ '> { public function new() {} } '
 				+ 'function main():Int { var box=new Box<Item>(); return 42; }', capability);
-			rejects(header + 'class Item { public function new() {} } function accept<T:' + capability
+			rejects('class Item { public function new() {} } function accept<T:' + capability
 				+ '>(value:T):Int return 42; '
 				+ 'function main():Int return accept(new Item());', capability);
 			// An interface that extends Equatable satisfies an Equatable bound (equality through an interface); no
 			// interface satisfies Hashable, which has no such dispatch.
 			if (capability == "Hashable")
-				rejects(header + 'class Box<T:' + capability + '> { public function new() {} } '
+				rejects('class Box<T:' + capability + '> { public function new() {} } '
 					+ 'function main():Int { var box=new Box<' + capability + '>(); return 42; }', capability);
 		}
 		for (type in [I32, Obj("Value")]) invalidIdentity(type);

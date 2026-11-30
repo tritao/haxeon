@@ -1,3 +1,5 @@
+package std;
+
 /**
  * The outcome of an operation whose failure its caller is meant to handle: the value, or an error naming the failure.
  * `E` is an error enum whose cases carry their data, so a `switch` over it is exhaustive. A failure that is a bug throws

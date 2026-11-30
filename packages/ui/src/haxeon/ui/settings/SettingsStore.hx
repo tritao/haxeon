@@ -1,7 +1,5 @@
 package haxeon.ui.settings;
 
-import Observable;
-
 import haxe.Json;
 import haxe.io.Path;
 import haxeon.ui.properties.PropertyValue;

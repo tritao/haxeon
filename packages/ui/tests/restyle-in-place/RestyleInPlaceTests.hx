@@ -1,4 +1,3 @@
-import Observable;
 import haxeon.platform.Runtime;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;

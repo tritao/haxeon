@@ -61,5 +61,17 @@ class MissingImportMain {
 				!= [for (path in fixture.imports) '  help: import $path;'].join("\n"))
 				throw 'Unexpected import suggestions for ${fixture.body}: ${failure.formatAll()}';
 		}
+		// The prelude's declarations live in `std` (ADR 0007, section 2): an import of the old root name names a module that
+		// does not exist, which no fallback to the prelude hides.
+		var compiler = new Compiler();
+		CompilerIntrinsics.register(compiler);
+		compiler.addStandardLibrarySourceRoot("stdlib");
+		compiler.update("Main.hx", "import Equatable;\n\nfunction main():Int\n\treturn 0;\n");
+		var failure:Null<CompileError> = null;
+		try compiler.compile("Main") catch (error:CompileError) failure = error;
+		if (failure == null || failure.diagnostic.code != "E2001"
+			|| failure.diagnostic.message != 'Missing module "Equatable"'
+			|| failure.formatAll().split("\n").slice(1).join("\n") != "  help: import std.Equatable;")
+			throw 'Unexpected diagnostic for an import of the prelude\'s old root name: $failure';
 	}
 }

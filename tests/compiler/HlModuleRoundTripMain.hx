@@ -15,8 +15,8 @@ import sys.io.File;
  */
 class HlModuleRoundTripMain {
 	static function main():Void {
-		var code =
-			HlLower.lower(Frontend.compile("
+		var built =
+			Frontend.compileWithSources("
 			enum Shape { Circle(radius:Float); Square(side:Int); Empty; }
 			class Counter {
 				public var count = 0;
@@ -33,7 +33,8 @@ class HlModuleRoundTripMain {
 				var twice = (x:Int) -> x * 2;
 				return counter.count == 6 && total == 23 && twice(21) == 42 ? 42 : 1;
 			}
-		"));
+		"),
+			code = HlLower.lower(built.program, null, built.sources);
 		var bytes = HlWriter.encode(code).flatten(), module = HlModuleReader.read(bytes);
 		expect(module.strings.join("\n") == code.strings.join("\n"), "the string table reads back");
 		expect(module.ints.join(",") == code.ints.join(","), "the integer table reads back");

@@ -1,6 +1,5 @@
 package haxeon.ui.docking;
 
-import Observable;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.CommandRegistry;
 import haxeon.ui.docking.DockNode;

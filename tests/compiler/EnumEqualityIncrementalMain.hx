@@ -6,7 +6,7 @@ import compiler.runtime.CompilerIntrinsics;
 class EnumEqualityIncrementalMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		compiler.update("Equatable.hx", "interface Equatable {}");
+		compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		compiler.update("Value.hx", source("true"));
 		compiler.update("Main.hx",
 			"function main():Int { var a:Value = Value.Item(1), b:Value = Value.Item(2); return a == b ? 1 : 2; }");
@@ -16,7 +16,7 @@ class EnumEqualityIncrementalMain {
 		if (new IrInterpreter(compiler.compile("Main").ir).run("main") != 2)
 			throw "incremental enum equality retained a stale method body";
 		var dynamicCompiler = new Compiler();
-		dynamicCompiler.update("Equatable.hx", "interface Equatable {}");
+		dynamicCompiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		dynamicCompiler.update("Value.hx", source("true"));
 		dynamicCompiler.update("Main.hx",
 			"function main():Int { var a:Dynamic = Value.Item(1), b:Dynamic = Value.Item(2); return a == b ? 1 : 2; }");
@@ -31,7 +31,7 @@ class EnumEqualityIncrementalMain {
 		if (new IrInterpreter(dynamicCompiler.compile("Main").ir).run("main") != 2)
 			throw "adding an enum changed a cached Dynamic equality helper";
 		var arrayCompiler = new Compiler(null, CompilerIntrinsics.configuration());
-		arrayCompiler.update("Equatable.hx", "interface Equatable {}");
+		arrayCompiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		arrayCompiler.update("Value.hx", genericSource("true"));
 		arrayCompiler.update("Other.hx", "class Other { public static function code():Int return 1; }");
 		arrayCompiler.update("Main.hx",
@@ -46,7 +46,7 @@ class EnumEqualityIncrementalMain {
 			throw "incremental generic enum array view retained stale equality";
 		var reflectionCompiler = new Compiler(null, CompilerIntrinsics.configuration());
 		reflectionCompiler.addStandardLibrarySourceRoot("stdlib");
-		reflectionCompiler.update("Equatable.hx", "interface Equatable {}");
+		reflectionCompiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		reflectionCompiler.update("Value.hx", genericSource("true"));
 		reflectionCompiler.update("Other.hx", "class Other { public static function code():Int return 1; }");
 		reflectionCompiler.update("Main.hx",
@@ -60,7 +60,7 @@ class EnumEqualityIncrementalMain {
 		if (GeneratedProgramRunner.exitCode(reflectionCompiler.compile("Main")) != 2)
 			throw "reflected enum equality retained a stale method body";
 		var nativeCompiler = new Compiler(null, CompilerIntrinsics.configuration());
-		nativeCompiler.update("Equatable.hx", "interface Equatable {}");
+		nativeCompiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		nativeCompiler.update("Value.hx", genericSource("true"));
 		nativeCompiler.update("Main.hx",
 			"@:hlNative(\"haxeon_runtime\", \"__array_get_any\") extern function nativeGet(values:Array<Value<Int>>, index:Int):Dynamic; function main():Int { var values:Array<Value<Int>>=[Value.Item(1),Value.Item(2)]; return nativeGet(values,0) == nativeGet(values,1) ? 1 : 2; }");
@@ -71,7 +71,7 @@ class EnumEqualityIncrementalMain {
 			throw "native enum escape retained stale equality";
 		var lateReflection = new Compiler(null, CompilerIntrinsics.configuration());
 		lateReflection.addStandardLibrarySourceRoot("stdlib");
-		lateReflection.update("Equatable.hx", "interface Equatable {}");
+		lateReflection.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		lateReflection.update("Value.hx", source("true"));
 		lateReflection.update("Holder.hx",
 			"class Holder { public var value:Value; public function new() value=Value.Item(1); }");

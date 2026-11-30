@@ -138,8 +138,7 @@ a misuse throws an `Exception`. No function answers a failure with `Bool`, `null
 (`previous`) and the stack where it was thrown. The standard library throws `Exception` itself for a misuse, with no
 family of subclasses: a misuse is a bug in the caller, which a family of types would invite catching and carrying on
 from. A package adds a subclass where its callers tell failures apart (`CompileError`, `GpuException`); until then, it
-is the message that differs. Until the prelude is an implicit import (migration step 5), `Exception` is declared in the
-root package, as `Result` is.
+is the message that differs. It is the prelude's `std.Exception`, as `Result` is `std.Result`.
 
 ### 7. Methods instead of helper classes
 
@@ -364,7 +363,9 @@ The order:
    change.
 4. **The packages, templates and site** move to `std`, package by package.
 5. **The prelude becomes the implicit import** of section 2, the root package empties, and the prefix is reserved, once
-   nothing outside the compatibility package uses the old names.
+   nothing outside the compatibility package uses the old names. The prelude part is done: its declarations are in `std`
+   (`std.Result`, `std.Exception`, ...) and every module sees them last (`StdlibNames.PRELUDE`). The root package empties
+   as Haxe's API moves to the compatibility package (section 9).
 6. **The compiler** moves off the compatibility package after ADR 0006's gates.
 
 ## Open questions

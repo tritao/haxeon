@@ -1,6 +1,5 @@
 package haxeon.ui.style;
 
-import Equatable;
 import haxeon.ui.Color;
 import haxeon.ui.style.VisualEffect;
 

@@ -31,13 +31,8 @@ class ModuleVariablesMain {
 		expectError("an empty array initializer with no type",
 			["Main.hx" => "var x = []; function main():Int return 0;"],
 			null);
-		try {
-			Frontend.compile("var x = 1; function main():Int return x;");
-			throw "Frontend compiled a module-level variable it has no module for";
-		} catch (error:CompileError) {
-			if (error.diagnostic.message.indexOf("need a module") < 0)
-				throw 'Frontend refused a module-level variable with: ${error.diagnostic.format()}';
-		}
+		// The convenience frontend compiles its source as a module, so it takes a module-level variable as a build does.
+		Frontend.compile("var x = 1; function main():Int return x;");
 		Sys.println("PASS: module-level variables are typed, ordered and enforced as static fields of their module");
 	}
 

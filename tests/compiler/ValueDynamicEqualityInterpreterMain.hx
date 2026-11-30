@@ -4,7 +4,7 @@ import compiler.ir.tools.IrInterpreter;
 class ValueDynamicEqualityInterpreterMain {
 	static function main():Void run();
 	public static function run():Void {
-		var source = 'interface Equatable {} struct Item implements Equatable { public var value:Int; '
+		var source = 'struct Item implements Equatable { public var value:Int; '
 			+ 'public function new(value:Int) this.value=value; '
 			+ 'public function equals(other:Item):Bool return value % 10 == other.value % 10; } '
 			+ 'struct MaybeItem implements Equatable { public var item:Null<Item>; '
@@ -18,7 +18,7 @@ class ValueDynamicEqualityInterpreterMain {
 		var result = new IrInterpreter(Frontend.compile(source)).run("main");
 		if (result != 42) throw 'interpreter Dynamic value equality returned $result';
 		var ownedSource =
-			'interface Equatable {} struct OwnedItem implements Equatable { public var value:Int; public var label:String; '
+			'struct OwnedItem implements Equatable { public var value:Int; public var label:String; '
 			+ 'public function new(value:Int) { this.value=value; label="owned"; } '
 			+ 'public function equals(other:OwnedItem):Bool { var same=value%10==other.value%10; '
 			+ 'value=100; label="left"; other.value=200; other.label="right"; return same; } } '
@@ -28,7 +28,7 @@ class ValueDynamicEqualityInterpreterMain {
 		if (new IrInterpreter(Frontend.compile(ownedSource)).run("main") != 42)
 			throw "a mutating equality method changed its borrowed Dynamic boxes";
 		var compiler = new compiler.Compiler();
-		compiler.update("Equatable.hx", "interface Equatable {}");
+		compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		compiler.update("Item.hx",
 			"struct Item implements Equatable { public var value:Int; public function new(value:Int) this.value=value%10; }");
 		compiler.update("Main.hx",

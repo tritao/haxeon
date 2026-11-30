@@ -28,9 +28,9 @@ class DeclaredEqualityInliningMain {
 			+ '&& new Child(1, 7) != new Child(2, 7) && haxeon.Diff.fingerprint(new Child(1, 7)) != haxeon.Diff.fingerprint(new Child(2, 7)) ? 42 : 0; }';
 		for (inlineEnabled in [false, true]) {
 			var compiler = new Compiler();
-			compiler.update("Equatable.hx", "interface Equatable {}\n");
-			compiler.update("Hashable.hx", "interface Hashable extends Equatable {}\n");
-			compiler.update("Diffable.hx", "interface Diffable {}\n");
+			compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}\n");
+			compiler.update("std/Hashable.hx", "package std;\n\ninterface Hashable extends Equatable {}\n");
+			compiler.update("std/Diffable.hx", "package std;\n\ninterface Diffable {}\n");
 			compiler.update("haxeon/Diff.hx",
 				"package haxeon; class Diff { public static extern function fingerprint<T:Diffable>(value:T):Int; }\n");
 			compiler.update("haxeon/Hashing.hx",

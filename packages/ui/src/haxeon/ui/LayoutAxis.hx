@@ -1,8 +1,5 @@
 package haxeon.ui;
 
-import Diffable;
-import Hashable;
-
 /** One immutable axis policy encoded into a layout transaction. */
 struct LayoutAxis implements Hashable implements Diffable {
 	/** How the size is chosen: fit, grow, fixed or percent. */

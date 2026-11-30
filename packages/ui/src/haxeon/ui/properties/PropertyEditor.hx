@@ -2,7 +2,6 @@ package haxeon.ui.properties;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
-import Observable;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.IconButton;

@@ -32,7 +32,7 @@ program's own code would; the policy does not apply to them.
 
 ### `Result<T, E>`
 
-The standard library's root package declares the one result type, so it needs no import:
+The prelude declares the one result type (`std.Result`), so it needs no import:
 
 ```haxe
 enum Result<T, E> implements MustUse {

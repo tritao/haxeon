@@ -11,18 +11,18 @@ package compiler.core;
  * standard library as any source does.
  */
 class StdlibNames {
-	// Root declarations: the interfaces a type conforms to, and the modules Haxe code calls without an import.
+	// The prelude's declarations (ADR 0007, section 2): the interfaces a type conforms to, and the types the compiler checks for.
 
-	public static inline final EQUATABLE = "Equatable";
-	public static inline final HASHABLE = "Hashable";
-	public static inline final COMPARABLE = "Comparable";
-	public static inline final DIFFABLE = "Diffable";
-	public static inline final DISPOSABLE = "Disposable";
+	public static inline final EQUATABLE = "std.Equatable";
+	public static inline final HASHABLE = "std.Hashable";
+	public static inline final COMPARABLE = "std.Comparable";
+	public static inline final DIFFABLE = "std.Diffable";
+	public static inline final DISPOSABLE = "std.Disposable";
 	/** The interface an observable class implements, whose generated field access calls the reactive runtime. */
-	public static inline final OBSERVABLE = "Observable";
-	public static inline final MUST_USE = "MustUse";
-	public static inline final FLAGS = "Flags";
-	public static inline final RESULT = "Result";
+	public static inline final OBSERVABLE = "std.Observable";
+	public static inline final MUST_USE = "std.MustUse";
+	public static inline final FLAGS = "std.Flags";
+	public static inline final RESULT = "std.Result";
 
 	/** The class a regular expression literal constructs. */
 	public static inline final EREG = "EReg";
@@ -105,13 +105,46 @@ class StdlibNames {
 	public static inline final POS_INFOS = "haxe.PosInfos";
 
 	/** The class whose statics turn a thrown value into what a catch clause tests (`TypedCatchSubject`). */
-	public static inline final EXCEPTION = "Exception";
+	public static inline final EXCEPTION = "std.Exception";
 
 	/** `Exception.caught(value)`: the thrown exception, or a `ValueException` wrapping any other value. */
-	public static inline final EXCEPTION_CAUGHT = "Exception.caught";
+	public static inline final EXCEPTION_CAUGHT = "std.Exception.caught";
 
 	/** `Exception.caughtValue(value)`: what `caught(value).unwrap()` gives, without wrapping a value that is no exception. */
-	public static inline final EXCEPTION_CAUGHT_VALUE = "Exception.caughtValue";
+	public static inline final EXCEPTION_CAUGHT_VALUE = "std.Exception.caughtValue";
+
+	/** What a catch of `Exception` sees of a thrown value that is no exception. */
+	public static inline final VALUE_EXCEPTION = "std.ValueException";
+
+	/**
+	 * The prelude (ADR 0007, section 2): the declarations every module sees by their simple names without an import, below its
+	 * own declarations, its imports, its package's types and the root package's, so a program's own name shadows them.
+	 */
+	public static final PRELUDE:Array<String> = [
+		RESULT,
+		MUST_USE,
+		EQUATABLE,
+		HASHABLE,
+		COMPARABLE,
+		DIFFABLE,
+		OBSERVABLE,
+		FLAGS,
+		DISPOSABLE,
+		EXCEPTION,
+		VALUE_EXCEPTION
+	];
+
+	/** How a diagnostic names declaration `name`: a prelude declaration by the simple name a program writes for it. */
+	public static function displayName(name:String):String
+		return PRELUDE.indexOf(name) >= 0 ? QualifiedName.last(name) : name;
+
+	/** The prelude declaration a simple name, as written in a module, names when nothing nearer declares it; each is its own module. */
+	public static function preludeDeclaration(simpleName:String):Null<String> {
+		for (declaration in PRELUDE)
+			if (QualifiedName.last(declaration) == simpleName)
+				return declaration;
+		return null;
+	}
 
 	public static inline final OBJECT_MAP = "haxe.ds.ObjectMap";
 
@@ -350,6 +383,7 @@ class StdlibNames {
 		EXCEPTION,
 		EXCEPTION_CAUGHT,
 		EXCEPTION_CAUGHT_VALUE,
+		VALUE_EXCEPTION,
 		OBJECT_MAP,
 		STRING_CODES,
 		STRING_CODES_FROM_CHAR_CODE,

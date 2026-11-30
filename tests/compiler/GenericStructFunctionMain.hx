@@ -16,7 +16,7 @@ class GenericStructFunctionMain {
 					throw "a generic struct call crossed an erased Dynamic ABI";
 				default:
 			}
-			if (StringTools.startsWith(fn.name, "$generic:identity[layout]")) {
+			if (StringTools.startsWith(fn.name, "$generic:" + Frontend.functionName("identity") + "[layout]")) {
 				if (fn.arguments.length != 1 || !Type.enumEq(fn.arguments[0].type, fn.result))
 					throw "generic value identity lost its concrete ABI";
 				switch fn.result {
@@ -24,11 +24,12 @@ class GenericStructFunctionMain {
 					case Obj("ManagedOther"): other = true;
 					default: throw "unexpected layout-specialized identity: " + fn.name;
 				}
-			} else if (StringTools.startsWith(fn.name, "$generic:identity[shape]")) {
+			} else if (StringTools.startsWith(fn.name, "$generic:" + Frontend.functionName("identity") + "[shape]")) {
 				if (!Type.enumEq(fn.arguments[0].type, Dyn) || !Type.enumEq(fn.result, Dyn))
 					throw "ordinary reference identity should retain the shared ABI";
 				reference = true;
-			} else if (StringTools.startsWith(fn.name, "$generic:measure[constrained]")) {
+			} else if (StringTools.startsWith(fn.name,
+				"$generic:" + Frontend.functionName("measure") + "[constrained]")) {
 				constrained = Type.enumEq(fn.arguments[0].type, Obj("ManagedPoint"));
 			}
 		}

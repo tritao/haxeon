@@ -154,8 +154,10 @@ class SemanticSignature {
 	static function optionalMark(optional:Array<Bool>, index:Int):String
 		return compiler.types.FunctionTypes.isOptional(optional, index) ? "?" : "";
 
-	static function displayApplied(name:String, arguments:Array<CompilerType>):String
-		return arguments.length == 0 ? name : '$name<${[for (argument in arguments) display(argument)].join(",")}>';
+	static function displayApplied(name:String, arguments:Array<CompilerType>):String {
+		var shown = StdlibNames.displayName(name);
+		return arguments.length == 0 ? shown : '$shown<${[for (argument in arguments) display(argument)].join(",")}>';
+	}
 
 	public static function parsedFunction(fn:AstFunction, aliases:Array<AstTypeAlias>):String {
 		var definitions:Map<String, AstType> = [for (alias in aliases) alias.name => alias.type],

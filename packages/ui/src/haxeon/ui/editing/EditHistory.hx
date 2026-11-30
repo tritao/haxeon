@@ -1,7 +1,5 @@
 package haxeon.ui.editing;
 
-import Observable;
-
 /** Reversible editor history with transactions and drag/coalescing hooks. */
 class EditHistory implements Observable {
 	final undoStack:Array<EditOperation>;

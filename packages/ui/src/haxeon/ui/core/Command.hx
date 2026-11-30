@@ -1,6 +1,5 @@
 package haxeon.ui.core;
 
-import Observable;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.editing.EditorDocument;
 

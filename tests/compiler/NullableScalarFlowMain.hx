@@ -12,19 +12,23 @@ class NullableScalarFlowMain {
 			+ 'function escape(value:Int):Dynamic { var optional:Null<Int> = value; return optional; } '
 			+ 'function main():Int return choose(true);');
 		var before = new IrInterpreter(program);
-		if (before.run("choose", [true]) != 42 || before.run("choose", [false]) != 7
-			|| before.run("escape", [13]) != 13)
+		if (before.run(Frontend.functionName("choose"), [true]) != 42
+			|| before.run(Frontend.functionName("choose"), [false]) != 7
+			|| before.run(Frontend.functionName("escape"), [13]) != 13)
 			throw "Unexpected nullable scalar baseline";
 		IrNullableScalarFlow.rewrite(program);
 		IrVerifier.verify(program);
-		var after = new IrInterpreter(program), choose = find(program, "choose"), escape = find(program, "escape");
-		if (after.run("choose", [true]) != 42 || after.run("choose", [false]) != 7 || after.run("escape", [13]) != 13)
+		var after = new IrInterpreter(program),
+			choose = find(program, Frontend.functionName("choose")),
+			escape = find(program, Frontend.functionName("escape"));
+		if (after.run(Frontend.functionName("choose"), [true]) != 42 || after.run(Frontend.functionName("choose"),
+			[false]) != 7 || after.run(Frontend.functionName("escape"), [13]) != 13)
 			throw "Nullable scalar control flow changed";
 		var chooseBoxes = countBoxes(choose), escapeBoxes = countBoxes(escape);
 		if (chooseBoxes != 0 || escapeBoxes != 1)
 			throw 'Expected scalar components for local values and a box at the dynamic escape, got $chooseBoxes and $escapeBoxes';
-		find(program, "$nullable-scalar:arguments:forward");
-		find(program, "$nullable-scalar:arguments:identity");
+		find(program, "$nullable-scalar:arguments:" + Frontend.functionName("forward"));
+		find(program, "$nullable-scalar:arguments:" + Frontend.functionName("identity"));
 		Sys.println("PASS: nullable scalar joins stay unboxed and dynamic escapes retain their box");
 	}
 
