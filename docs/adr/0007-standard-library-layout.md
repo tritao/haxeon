@@ -271,8 +271,10 @@ Decided 2026-11-30, for what programs did with `StringBuf` and `Std.parseInt`.
   Haxe's `Std.parseInt` and `Std.parseFloat`, which read a number's prefix and answer null or NaN, stay as Haxe has them.
 - **`Numbers.fixed(value, digits)`** writes a fixed count of decimals, which Haxe has no call for; interpolation keeps the
   shortest exact form for the rest.
+- **`Format` lays text out** (decided 2026-11-30): `padStart`, `padEnd` and `center` to a width in code units, `grouped`
+  for thousands separators and `hex`, composing with interpolation rather than a format-string language of their own.
 - **Not yet:** Unicode beyond code units (code points, grapheme clusters, case folding), which waits for the string
-  representation work, and formatting with width and alignment.
+  representation work.
 
 ### 14. `std.collections`
 

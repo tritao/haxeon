@@ -43,3 +43,20 @@ text starts with, after spaces, and answer null or NaN when there is none.
 nearest with halves away from zero: `fixed(2.5, 0)` is `"3"`, `fixed(0.5, 3)` is `"0.500"`. It rounds the binary value,
 so `fixed(1.005, 2)` is `"1.00"`, as 1.005 is stored a little below it. A value that is not finite, or of 1e21 or more,
 is written as `Std.string` writes it. Interpolation (`'$value'`) writes a value's shortest exact form.
+
+## Laying text out
+
+`Format` lays text out to a width and writes numbers for people, called as `Format.padStart(text, 8)` after
+`import std.text.Format;`. It composes with interpolation: `Format.padStart('$count', 6)`.
+
+| Call | Answers |
+| --- | --- |
+| `Format.padStart(text, width, fill = " ")` | `text` with `fill` before it to `width` (`"  7"`, or `"007"` with `"0"`) |
+| `Format.padEnd(text, width, fill = " ")` | `text` with `fill` after it to `width` |
+| `Format.center(text, width, fill = " ")` | `text` in the middle of `width`, one more fill after than before when the space is odd |
+| `Format.grouped(value, separator = ",")` | an `Int` with its digits in groups of three: `1,234,567` |
+| `Format.hex(value, digits = 1)` | an `Int`'s 32 bits in lowercase hexadecimal, zeros before to `digits`: `-1` is `ffffffff` |
+
+Text already as wide is returned as it is, never cut. Widths count code units, as `String.length` does: one for each
+character of most text, two for a character beyond the Basic Multilingual Plane on HashLink.
+
