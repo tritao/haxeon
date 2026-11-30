@@ -339,7 +339,6 @@ class TestCatalog {
 		"InheritedDocumentationServiceMain",
 		"ProtocolMain",
 		"LspProtocolMain",
-		"UtestDiscoveryMain",
 		"BuildSystemMain",
 		"NullSafetySettingMain",
 		"SuiteRunnerBuildFailureMain",
@@ -461,20 +460,6 @@ class TestCatalog {
 				"final anonymous fields reject nested mutation"),
 			mainCase("runtime", "abstract-operators", "AbstractOperatorsMain", "abstract-operators.hl", 42,
 				"numeric abstracts dispatch declared arithmetic, unary, and comparison operators"),
-			mainCase("tooling", "utest-basic", "UtestMain", "utest-basic.hl", 0,
-				"utest-compatible assertions and runner executed"),
-			mainCase("tooling", "utest-failure", "UtestMain", "utest-failure.hl", 5,
-				"utest-compatible runner reports assertion failures",
-				[
-					"{output}",
-					"tests/programs/utest-failure.hx"
-				]),
-			mainCase("tooling", "utest-hook-failure", "UtestMain", "utest-hook-failure.hl", 2,
-				"utest-compatible lifecycle hook failures are isolated",
-				[
-					"{output}",
-					"tests/programs/utest-hook-failure.hx"
-				]),
 			hxmlCase("tooling", "repl", "tests/hxml/repl-test.hxml", "repl-test.hl", 0,
 				"compiler-backed integer REPL expression executed"),
 			hxmlCase("tooling", "plugin", "tests/hxml/plugin-test.hxml", "plugin-test.hl", 0,
@@ -683,7 +668,6 @@ class TestCatalog {
 		// Unlisted Wasm sources are exercised by backend-specific runtime scripts.
 		for (file in FileSystem.readDirectory(directory)) {
 			if (!StringTools.endsWith(file, ".hx")
-				|| StringTools.startsWith(file, "utest-")
 				|| (StringTools.startsWith(file, "wasm-") && !expected.exists(file)))
 				continue;
 			if (!expected.exists(file))

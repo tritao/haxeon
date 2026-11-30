@@ -3,8 +3,10 @@
 ## test
 
 `haxeon test` builds the project's tests and runs them: a package keeps them in a project of their own,
-`tests/haxeon.toml` (or `tests/haxeon.json`) beside its manifest, whose entry runs the tests and exits
-with a status other than 0 when one fails. Run in that `tests` directory, it runs the tests project itself. It takes the
+`tests/haxeon.toml` (or `tests/haxeon.json`) beside its manifest. When that project names no entry, the command finds
+the functions its sources mark `@:test` and runs them with `std.test` ([TESTS.md](../TESTS.md)): `-- --filter TEXT`
+runs those whose `module.function` holds the text. A project that names an entry runs it, and it exits with a status
+other than 0 when a test fails. Run in that `tests` directory, it runs the tests project itself. It takes the
 options of `run`, `--watch` included (the tests run again after each edit), passes the arguments after `--` to the tests,
 and exits with 0 when they pass and 1 when they fail. `haxeon workspace test` runs the tests of many projects at once,
 caching passing runs.

@@ -281,6 +281,18 @@ class PackageManifest {
 		this.patches = patches == null ? [] : patches;
 	}
 
+	/**
+	 * This manifest with `entry` as its entry and `root` (relative to the manifest's directory) as one more source root, which
+	 * holds any package: the tests project `haxeon test` runs with the entry it writes (`tools.TestEntry`).
+	 */
+	public function withGeneratedEntry(entry:String, root:String):PackageManifest
+		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots.concat([root]),
+			unscopedSourceRoots.concat([root]), scopeSourceRoots, workspace, target, defines, outputDir, dependencies,
+			native, ffi,
+			compatibility, inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish,
+			patches,
+			shaderVariants, friends, documentationRequired);
+
 	/** The manifest `haxeon create` writes and every lookup prefers. */
 	public static inline final TOML_NAME = "haxeon.toml";
 

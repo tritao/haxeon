@@ -27,26 +27,10 @@ cache. Explicitly supplied modules take precedence over files in source roots.
 Do not put compiler implementation sources from HaxeFoundation/haxe here. The
 compiler and the standard library have different licenses.
 
-## utest compatibility
+## Tests
 
-The `utest` package provides a synchronous subset of the upstream API:
-`utest.Test`, `utest.Assert`, `utest.Runner`, and `utest.ui.Report`. Assertions
-include `equals`, `notEquals`, `isTrue`, `isFalse`, `isNull`, `notNull`, and
-`fail`, plus `floatEquals`, `contains`, `notContains`, and untyped `raises`.
-
-The synchronous runner supports `setupClass` and `teardownClass` around each
-case, plus `setup` and `teardown` around every test. Teardown hooks still run
-after setup or assertion failures, and hook failures have separate counters.
-`Runner.addCase(test, filter)` and `Runner.globalPattern` provide substring
-filtering without requiring `EReg`. Synchronous events are available through
-`onStart`, `onProgress`, and `onComplete`; listeners use the familiar
-`dispatcher.add(callback)` form.
-
-Haxeon does not yet execute build macros. Instead, `utest.Test` uses
-`@:discoverMethods("test", "spec")` to generate registration for parameterless
-instance methods with those prefixes. Explicit `registerTests()` overrides the
-generated registration. Async tests, positional assertion metadata, regular
-expression patterns, and alternate report formats are not yet supported.
+`std.test` is the standard library's test support: `@:test` functions in a package's tests project, which `haxeon test`
+finds and runs, and `Expect` for what they check ([TESTS.md](../docs/reference/TESTS.md)).
 
 Optional `SourceLocation` parameters (the prelude's `std.SourceLocation`; Haxe's
 `haxe.PosInfos` is another name for it) are populated by the compiler with the
@@ -75,5 +59,5 @@ Core `List<T>` values use the Array runtime representation. The compatibility
 surface includes construction with inferred or explicit element types, `add`,
 `iterator`, direct iteration, and `length`.
 
-The pinned upstream source and module-by-module analysis baseline are documented
-in [Upstream utest compatibility](../docs/internals/UTEST_UPSTREAM_COMPATIBILITY.md).
+Compiling the upstream `utest` library (`vendor/utest`), as ported code would, is tracked in
+[Upstream utest compatibility](../docs/internals/UTEST_UPSTREAM_COMPATIBILITY.md).

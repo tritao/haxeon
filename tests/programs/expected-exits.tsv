@@ -744,6 +744,7 @@ std-log	42
 string-methods	42
 iteration-methods	42
 source-location-arguments	42
+std-test	42
 other-names	42
 interface-defaults	42
 interface-equality	42

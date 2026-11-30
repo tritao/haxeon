@@ -1,0 +1,51 @@
+package std.test;
+
+/**
+ * What a test expects, called as `Expect.equal(actual, expected)` after `import std.test.Expect;`. An expectation that does not
+ * hold records a failure, at the place it was written, on the test running, and the test goes on: one run shows every
+ * failure in it. A test fails when one of its expectations does, or when it throws.
+ */
+class Expect {
+	/** Expects `condition` to hold; `message` says what it means when it does not. */
+	public static function that(condition:Bool, message:String = "expected true", ?location:SourceLocation):Void
+		if (!condition)
+			TestRun.record(message, location);
+
+	/** Expects `actual` to equal `expected`, as `==` compares them; a failure writes both. */
+	public static function equal<T:Equatable>(actual:T, expected:T, ?location:SourceLocation):Void
+		if (actual != expected)
+			TestRun.record('expected $expected, got $actual', location);
+
+	/** Expects `result` to be `Ok`, and answers its value; a failure writes the error, and answers null. */
+	public static function ok<T, E>(result:Result<T, E>, ?location:SourceLocation):Null<T>
+		return switch result {
+			case Ok(value): value;
+			case Err(error):
+				TestRun.record('expected Ok, got Err($error)', location);
+				null;
+		};
+
+	/** Expects `result` to be `Err`, and answers its error; a failure writes the value, and answers null. */
+	public static function err<T, E>(result:Result<T, E>, ?location:SourceLocation):Null<E>
+		return switch result {
+			case Err(error): error;
+			case Ok(value):
+				TestRun.record('expected Err, got Ok($value)', location);
+				null;
+		};
+
+	/** Expects `action` to throw, and answers what it threw; a failure answers null. */
+	public static function throws(action:Void->Void, ?location:SourceLocation):Null<Exception> {
+		try {
+			action();
+		} catch (thrown:Exception) {
+			return thrown;
+		}
+		TestRun.record("expected a throw, and nothing was thrown", location);
+		return null;
+	}
+
+	/** Records a failure of `message` here, as an expectation that does not hold does. */
+	public static function fail(message:String, ?location:SourceLocation):Void
+		TestRun.record(message, location);
+}

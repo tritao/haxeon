@@ -31,6 +31,7 @@ Look up Haxeon language features, commands, libraries and target behavior.
 - [Streams](IO.md) explains how to read and write a source or sink of bytes a part at a time with `std.io`, the standard input, output and error included.
 - [Processes](PROCESSES.md) explains how to run programs and read what they write with `std.process`.
 - [Networking](NET.md) explains how to open TCP connections and listeners and send UDP datagrams with `std.net`.
+- [Tests](TESTS.md) explains how a package's `@:test` functions are found and run by `haxeon test`, and what `std.test.Expect` checks.
 - [Text](TEXT.md) explains how to build text a part at a time and read and write numbers as text with `std.text`.
 - [Threads](THREADS.md) explains how to run work on threads and share state between them with `std.thread`.
 - [Time](TIME.md) explains how to measure elapsed time, keep deadlines, read the wall clock and sleep with `std.time`.

@@ -896,7 +896,17 @@ class HaxeonCli {
 		function resolveProject():ResolvedProject {
 			var resolved = program != null ? ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
 				program.manifest) : discoverProject(projectConfigPath, requestedTarget);
-			return options.buildDirectory == null ? resolved : resolved.withBuildDirectory(options.buildDirectory);
+			if (options.buildDirectory != null)
+				resolved = resolved.withBuildDirectory(options.buildDirectory);
+			// A tests project that names no entry runs the functions its sources mark @:test, from an entry written for them.
+			if (command == Test && resolved.manifest.entry == null) {
+				var root = TestEntry.write(resolved, Path.join([resolved.buildDirectory, "test-entry"]));
+				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
+					resolved.manifest.withGeneratedEntry(TestEntry.MODULE, root));
+				if (options.buildDirectory != null)
+					resolved = resolved.withBuildDirectory(options.buildDirectory);
+			}
+			return resolved;
 		}
 		var resolveStarted = Sys.time() * 1000.0,
 			project = resolveProject(),

@@ -1,0 +1,35 @@
+// std.test's runner and expectations, run directly: a failed expectation fails its test and lets it go on, a throw fails it,
+// the next test runs either way, and a check outside a run throws instead.
+import std.test.Expect;
+import std.test.TestCase;
+import std.test.TestRun;
+
+
+function main():Int {
+	var reached = 0;
+	var tests = [new TestCase("passes", () -> {
+		Expect.equal(1 + 1, 2);
+		Expect.that(true);
+		Expect.equal(Expect.ok((Ok(3):Result<Int, String>)), 3);
+		Expect.equal(Expect.err((Err("bad"):Result<Int, String>)), "bad");
+		Expect.that(Expect.throws(() -> throw new Exception("boom")) != null);
+	}),
+		new TestCase("fails twice", () -> {
+		Expect.equal(2 + 2, 5);
+		reached++;
+		Expect.that(false, "second failure");
+		reached++;
+	}),
+		new TestCase("throws", () -> throw new Exception("broken")),
+		new TestCase("after", () -> reached++)];
+	if (TestRun.run(tests) != 1 || reached != 3)
+		return 1;
+	if (TestRun.run([tests[0], tests[3]]) != 0 || TestRun.run(tests, "pass") != 0)
+		return 2;
+	var outside = false;
+	try
+		Expect.that(false)
+	catch (_:Exception)
+		outside = true;
+	return outside ? 42 : 3;
+}

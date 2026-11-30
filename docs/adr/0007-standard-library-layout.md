@@ -172,7 +172,7 @@ runtime's own ([ADR 0008](0008-native-layers.md)):
 
 ### 9. Haxe's API is a package of its own
 
-`haxe.*` (with `haxe.ds.Option`), `sys.*`, `Std`, `Sys`, `Lambda`, `StringTools`, `DateTools`, `Reflect` and `utest` move to a compatibility
+`haxe.*` (with `haxe.ds.Option`), `sys.*`, `Std`, `Sys`, `Lambda`, `StringTools`, `DateTools` and `Reflect` move to a compatibility
 package (`lib/haxe-compat`), written as adapters over `std`: Haxe's `sys.FileSystem.deleteFile` calls `std.fs` and throws
 on the `Err`, as Haxe does. Code ported from Haxe depends on it; new code and the packages do not. Its behaviour is
 Haxe's, so the divergences recorded in `stdlib/UPSTREAM.md` go with it.
@@ -385,6 +385,28 @@ Decided 2026-11-30, so that `std` stops calling `Lambda`, and searching or foldi
 - **`any` and `all`, not `exists` and `foreach`:** the pair says what each answers. `find` answers `Null<T>`, as an absent
   value is (section 3).
 - **`Lambda` is the compatibility package's.** The standard library stops calling it in the same change.
+
+### 23. Tests: `std.test`
+
+Decided 2026-11-30, in place of `utest`, which goes: the standard library keeps no test framework shaped by another
+language, and nothing depended on it.
+
+- **A test is a function** marked `@:test`, at the top of a module of a package's tests project: `@:test function
+  parsesEmptyInput():Void`. It takes no arguments and answers nothing. There is no test class, registration or naming
+  rule.
+- **`haxeon test` finds and runs them.** When the tests project names no entry, the command reads its sources for
+  `@:test` functions and writes an entry that runs each (`std.test.TestCommand.main`), by module and in declaration order; a
+  project that names an entry runs it, as before. After `--`, `--filter TEXT` runs the tests whose `module.function`
+  holds the text. The exit status is 1 when a test fails.
+- **Expectations do not stop a test:** `Expect.that(condition, message)`, `Expect.equal(actual, expected)` (an
+  `Equatable` value; a failure writes both), `Expect.ok(result)` and `Expect.err(result)` (answering the value or the
+  error), `Expect.throws(action)` and `Expect.fail(message)`. Each failure records where it was asked (a
+  `SourceLocation`); a test fails when one of its expectations does or it throws, and the next test runs either way.
+- **Setup is code:** a fixture is a function the test calls, and what must be released is a scoped `Disposable`. There
+  are no hooks.
+- **The compiler gives no test its own rule:** the entry is source the command writes, so `@:discoverMethods`, which
+  `utest` needed, goes with it.
+- **Not yet:** asynchronous tests (a test answering a `Future`), a machine-readable report, sharding.
 
 ## Migration
 

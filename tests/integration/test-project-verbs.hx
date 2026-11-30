@@ -66,6 +66,7 @@ function main() {
 		Script.fail('FAIL: the tests did not run; the log:\n${File.getContent(log)}');
 	log = Path.join([work, "test-fail.log"]);
 	expectStatus(haxeon(["test", "--", "fail"], work, log), 1, log, "failing tests");
+	verifyDiscoveredTests(work);
 
 	expectStatus(haxeon(["build"], work, Path.join([work, "build.log"])), 0, Path.join([work, "build.log"]),
 		"the build");
@@ -79,6 +80,34 @@ function main() {
 		if (!FileSystem.exists(Path.join([work, kept])))
 			Script.fail('FAIL: clean removed $kept');
 	Sys.println("PASS: check, test and clean work on a project");
+}
+
+/** A tests project that names no entry: `haxeon test` runs the functions its sources mark @:test (ADR 0007, section 23). */
+function verifyDiscoveredTests(work:String):Void {
+	write(work, "tests/haxeon.toml",
+		'version = 1\nsourceRoots = ["src"]\ntarget = "host"\n\n[package]\nname = "verbs-tests"\n');
+	FileSystem.deleteFile(Path.join([work, "tests/src/TestMain.hx"]));
+	write(work, "tests/src/checks/Arithmetic.hx", "package checks;\n\nimport std.test.Expect;\n\n"
+		+ "@:test function addsNumbers():Void\n\tExpect.equal(20 + 22, 42);\n\n"
+		+ "@:test function catchesAMistake():Void {\n\tExpect.equal(2 + 2, 5);\n\tExpect.that(true);\n}\n\n"
+		+ "function helper():Int\n\treturn 1;\n");
+	var log = Path.join([work, "discovered-fail.log"]);
+	expectStatus(haxeon(["test"], work, log), 1, log, "discovered tests with a failure");
+	var output = File.getContent(log);
+	if (output.indexOf("FAIL checks.Arithmetic.catchesAMistake") < 0
+		|| output.indexOf("Arithmetic.hx:9: expected 5, got 4") < 0
+		|| output.indexOf("1 passed, 1 failed") < 0 || output.indexOf("FAIL checks.Arithmetic.addsNumbers") >= 0)
+		Script.fail('FAIL: the discovered tests did not report the failing one where it failed; its log:\n$output');
+	log = Path.join([work, "discovered-filter.log"]);
+	expectStatus(haxeon(["test", "--", "--filter", "adds"], work, log), 0, log, "a filtered test run");
+	if (File.getContent(log).indexOf("1 passed, 0 failed") < 0)
+		Script.fail('FAIL: --filter did not run only the matching test; its log:\n${File.getContent(log)}');
+	write(work, "tests/src/checks/Arguments.hx", "package checks;\n\n@:test function takesOne(value:Int):Void {}\n");
+	log = Path.join([work, "discovered-arguments.log"]);
+	expectStatus(haxeon(["test"], work, log), 2, log, "a test that takes an argument");
+	if (File.getContent(log).indexOf('test "takesOne" takes arguments') < 0)
+		Script.fail('FAIL: a test taking an argument was not reported; its log:\n${File.getContent(log)}');
+	FileSystem.deleteFile(Path.join([work, "tests/src/checks/Arguments.hx"]));
 }
 
 function verifyEmbeddedText(work:String):Void {
@@ -111,5 +140,8 @@ function expectStatus(status:Int, expected:Int, log:String, what:String):Void
 	if (status != expected)
 		Script.fail('FAIL: $what exited with $status, expected $expected; its log:\n${File.getContent(log)}');
 
-function write(directory:String, path:String, content:String):Void
-	File.saveContent(Path.join([directory, path]), content);
+function write(directory:String, path:String, content:String):Void {
+	var file = Path.join([directory, path]);
+	FileSystem.createDirectory(Path.directory(file));
+	File.saveContent(file, content);
+}
