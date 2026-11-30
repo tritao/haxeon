@@ -549,12 +549,12 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
                 --ui-window-chrome-test)
             nkui_haxeon_test(nativekit_ui_showcase_static nativekit_ui_showcase "graphics;ui;showcase;visual" 60
                 --static-frame --stats)
-            # Scrolling the lists page with every frame's retained layout and render checked against full ones:
+            # Scrolling the lists page with every frame's retained build, layout and render checked against full ones:
             # guards scroll retention and the render compiler's segment and mesh reuse.
             nkui_haxeon_test(nativekit_ui_scroll_verified nativekit_ui_showcase "graphics;ui;showcase;scroll" 120
                 --ui-scroll-measure)
             set_property(TEST nativekit_ui_scroll_verified APPEND PROPERTY ENVIRONMENT
-                "HAXEON_UI_VERIFY_LAYOUT=1" "HAXEON_UI_VERIFY_RENDER=1")
+                "HAXEON_UI_VERIFY_LAYOUT=1" "HAXEON_UI_VERIFY_RENDER=1" "HAXEON_UI_VERIFY_RETENTION=1")
         endif()
     endif()
 endif()
