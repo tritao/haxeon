@@ -463,6 +463,85 @@ if(NK_BUILD_EXAMPLES)
         set(NKUI_HAXEON_DIR "${NKUI_PACKAGE_DIR}/../.." CACHE PATH
             "Haxeon checkout used to compile the NativeKit UI sources" FORCE)
     endif()
+    # The desktop showcase, compiled once per build of this tree by the Haxeon CLI from the showcase's manifest (the CLI
+    # caches the compile, so an unchanged showcase costs about two seconds), on every desktop host. Its tests run that
+    # module on the checkout's VM against this tree's libraries and build nothing themselves. The cube producer the
+    # Graphics Lab draws is an example source of nativekit_ui.
+    if(WIN32)
+        set(NKUI_HAXEON_CLI "${NKUI_HAXEON_DIR}/scripts/haxeon.cmd")
+    else()
+        set(NKUI_HAXEON_CLI "${NKUI_HAXEON_DIR}/scripts/haxeon")
+    endif()
+    if(NK_BUILD_EXAMPLES AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
+        set(NKUI_SHOWCASE_MODULE "${CMAKE_BINARY_DIR}/nativekit_ui_showcase.hl")
+        add_custom_target(nativekit_ui_showcase
+            COMMAND "${NKUI_HAXEON_CLI}" build --project "${NKUI_PACKAGE_DIR}/examples/ui_showcase"
+                --compiler-only --output "${NKUI_SHOWCASE_MODULE}"
+            DEPENDS nativekit_ui
+            BYPRODUCTS "${NKUI_SHOWCASE_MODULE}"
+            WORKING_DIRECTORY "${NKUI_HAXEON_DIR}"
+            USES_TERMINAL)
+
+        if(NK_BUILD_TESTS)
+            set(NKUI_HASHLINK "${NKUI_HAXEON_DIR}/out/sdk/bin/hl${CMAKE_EXECUTABLE_SUFFIX}")
+            # The libraries the module loads, ahead of whatever the environment had when this tree was configured.
+            set(NKUI_SHOWCASE_LIBRARY_DIRS "${CMAKE_BINARY_DIR}" "${CMAKE_BINARY_DIR}/nativekit"
+                "${CMAKE_BINARY_DIR}/nativekit/modules/gpu" "${NKUI_HAXEON_DIR}/out" "${NKUI_HAXEON_DIR}/out/sdk/bin")
+            if(WIN32)
+                set(NKUI_SHOWCASE_LIBRARY_VARIABLE PATH)
+            elseif(APPLE)
+                set(NKUI_SHOWCASE_LIBRARY_VARIABLE DYLD_LIBRARY_PATH)
+            else()
+                set(NKUI_SHOWCASE_LIBRARY_VARIABLE LD_LIBRARY_PATH)
+            endif()
+            set(NKUI_SHOWCASE_INHERITED "$ENV{${NKUI_SHOWCASE_LIBRARY_VARIABLE}}")
+            if(WIN32)
+                # A semicolon inside one ENVIRONMENT entry is escaped.
+                list(APPEND NKUI_SHOWCASE_LIBRARY_DIRS ${NKUI_SHOWCASE_INHERITED})
+                list(JOIN NKUI_SHOWCASE_LIBRARY_DIRS "\\;" NKUI_SHOWCASE_LIBRARY_PATH)
+            else()
+                if(NKUI_SHOWCASE_INHERITED)
+                    list(APPEND NKUI_SHOWCASE_LIBRARY_DIRS "${NKUI_SHOWCASE_INHERITED}")
+                endif()
+                list(JOIN NKUI_SHOWCASE_LIBRARY_DIRS ":" NKUI_SHOWCASE_LIBRARY_PATH)
+            endif()
+            set(NKUI_SHOWCASE_ENVIRONMENT
+                "${NKUI_SHOWCASE_LIBRARY_VARIABLE}=${NKUI_SHOWCASE_LIBRARY_PATH}"
+                "NKUI_TEST_FONT_PATH=${NKUI_PACKAGE_DIR}/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"
+                "NKUI_COLOR_FONT_PATH=${NKUI_PACKAGE_DIR}/native/vendor/skribidi/example/data/NotoColorEmoji-Regular.ttf"
+                "NKUI_SHOWCASE_IMAGE_PATH=${NKUI_NATIVEKIT_DIR}/vendor/sokol/assets/logo_s_large.png")
+            # Linux runs the window on a virtual X server, with software GL; the other desktops open a real window.
+            set(NKUI_SHOWCASE_LAUNCHER)
+            if(NOT WIN32 AND NOT APPLE)
+                find_program(NKUI_SHOWCASE_XVFB_RUN xvfb-run)
+                if(NKUI_SHOWCASE_XVFB_RUN)
+                    set(NKUI_SHOWCASE_LAUNCHER "${NKUI_SHOWCASE_XVFB_RUN}" -a)
+                endif()
+                list(APPEND NKUI_SHOWCASE_ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
+            endif()
+
+            add_test(NAME nativekit_ui_showcase_build
+                COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target nativekit_ui_showcase)
+            set_tests_properties(nativekit_ui_showcase_build PROPERTIES
+                LABELS "ui;haxe;showcase"
+                TIMEOUT 900
+                FIXTURES_SETUP nkui_showcase_module)
+            function(nkui_showcase_test name labels)
+                add_test(NAME ${name}
+                    COMMAND ${NKUI_SHOWCASE_LAUNCHER} "${NKUI_HASHLINK}" "${NKUI_SHOWCASE_MODULE}" ${ARGN}
+                    WORKING_DIRECTORY "${NKUI_HAXEON_DIR}/out")
+                set_tests_properties(${name} PROPERTIES
+                    LABELS "${labels}"
+                    TIMEOUT 60
+                    FIXTURES_REQUIRED nkui_showcase_module
+                    ENVIRONMENT "${NKUI_SHOWCASE_ENVIRONMENT}")
+            endfunction()
+            nkui_showcase_test(nativekit_ui_explorer_smoke "ui;haxe;showcase;smoke" --ui-smoke-test)
+            nkui_showcase_test(nativekit_ui_window_chrome "graphics;ui;showcase;window-chrome" --ui-window-chrome-test)
+            nkui_showcase_test(nativekit_ui_showcase_static "graphics;ui;showcase;visual" --static-frame --stats)
+        endif()
+    endif()
+
     set(NKUI_HAXEON_HAXE_BIN "$ENV{NATIVEKIT_HAXE_BIN}")
     if(NOT NKUI_HAXEON_HAXE_BIN)
         set(NKUI_HAXEON_HAXE_BIN "${NKUI_HAXEON_DIR}/.tools/haxe/haxe")
@@ -472,18 +551,8 @@ if(NK_BUILD_EXAMPLES)
             "${NKUI_HAXEON_DIR}/src/*.hx"
             "${NKUI_HAXEON_DIR}/lib/haxeon-io/*.hx"
             "${NKUI_HAXEON_DIR}/stdlib/*.hx")
-        add_custom_target(nativekit_ui_showcase
-            COMMAND ${CMAKE_COMMAND} -E env
-                "NATIVEKIT_BUILD_DIR=${CMAKE_BINARY_DIR}"
-                "HAXEON_DIR=${NKUI_HAXEON_DIR}"
-                "${NKUI_PACKAGE_DIR}/tools/showcase.sh" --build-only
-            DEPENDS nativekit_ui
-                "${NKUI_PACKAGE_DIR}/bindings/nativekit-ui-showcase.hxmap"
-            WORKING_DIRECTORY "${NKUI_NATIVEKIT_DIR}"
-            USES_TERMINAL)
 
         if(NK_BUILD_TESTS)
-            find_program(NKUI_SHOWCASE_XVFB_RUN xvfb-run)
             add_test(NAME nativekit_ui_framework_smoke
                 COMMAND "${NKUI_PACKAGE_DIR}/tools/test-haxeon-framework.sh")
             set_tests_properties(nativekit_ui_framework_smoke PROPERTIES
@@ -508,35 +577,6 @@ if(NK_BUILD_EXAMPLES)
                 LABELS "ui;haxe;framework"
                 TIMEOUT 120
                 ENVIRONMENT "NATIVEKIT_BUILD_DIR=${CMAKE_BINARY_DIR};HAXEON_DIR=${NKUI_HAXEON_DIR}")
-            if(NKUI_SHOWCASE_XVFB_RUN)
-                add_test(NAME nativekit_ui_explorer_smoke
-                    COMMAND ${NKUI_SHOWCASE_XVFB_RUN} -a
-                        "${NKUI_PACKAGE_DIR}/tools/showcase.sh"
-                        --ui-smoke-test)
-                set_tests_properties(nativekit_ui_explorer_smoke PROPERTIES
-                    LABELS "ui;haxe;showcase;smoke"
-                    TIMEOUT 120
-                    ENVIRONMENT
-                        "LIBGL_ALWAYS_SOFTWARE=1;NATIVEKIT_BUILD_DIR=${CMAKE_BINARY_DIR};HAXEON_DIR=${NKUI_HAXEON_DIR}")
-                add_test(NAME nativekit_ui_window_chrome
-                    COMMAND ${NKUI_SHOWCASE_XVFB_RUN} -a
-                        "${NKUI_PACKAGE_DIR}/tools/showcase.sh"
-                        --ui-window-chrome-test)
-                set_tests_properties(nativekit_ui_window_chrome PROPERTIES
-                    LABELS "graphics;ui;showcase;window-chrome"
-                    TIMEOUT 120
-                    ENVIRONMENT
-                        "LIBGL_ALWAYS_SOFTWARE=1;NATIVEKIT_BUILD_DIR=${CMAKE_BINARY_DIR};HAXEON_DIR=${NKUI_HAXEON_DIR}")
-                add_test(NAME nativekit_ui_showcase_static
-                    COMMAND ${NKUI_SHOWCASE_XVFB_RUN} -a
-                        "${NKUI_PACKAGE_DIR}/tools/showcase.sh"
-                        --static-frame --stats)
-                set_tests_properties(nativekit_ui_showcase_static PROPERTIES
-                    LABELS "graphics;ui;showcase;visual"
-                    TIMEOUT 120
-                    ENVIRONMENT
-                        "LIBGL_ALWAYS_SOFTWARE=1;NATIVEKIT_BUILD_DIR=${CMAKE_BINARY_DIR};HAXEON_DIR=${NKUI_HAXEON_DIR}")
-            endif()
         endif()
 
         if(EMSCRIPTEN)
