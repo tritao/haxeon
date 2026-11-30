@@ -328,21 +328,30 @@ HL_PRIM int HL_NAME(__string_char_code_at)( vstring *value, int index ) {
 }
 DEFINE_PRIM(_I32,__string_char_code_at,_STRING _I32);
 
-/* One-character strings for the code units below 256 are created once and shared. Strings are never modified in
-   place, so sharing is invisible, and `s.charAt(i)` in a loop stops allocating a String and its buffer per call. */
+/* One-character strings for the code units below 256 are shared. Strings are never modified in place, so sharing is
+   invisible, and `s.charAt(i)` in a loop stops allocating a String and its buffer per call. They live outside the collected
+   heap and are all set up together, the first time any is asked for: made in the heap one by one, which ones a program had
+   made, on which thread and when, would follow its data (the hexadecimal digits of a random token) and its threads' timing,
+   and so would where everything it allocates after them lands. */
 #define REALTIME_SINGLE_CHAR_CACHE 256
-static vstring *realtime_single_char_cache[REALTIME_SINGLE_CHAR_CACHE];
+static vstring realtime_single_chars[REALTIME_SINGLE_CHAR_CACHE];
+static uchar realtime_single_char_units[REALTIME_SINGLE_CHAR_CACHE][2];
+static _Atomic(int) realtime_single_chars_ready;
 
 static vstring *realtime_single_char_string( uchar unit ) {
 	if( unit >= REALTIME_SINGLE_CHAR_CACHE )
 		return realtime_string_copy(&unit,1);
-	vstring *cached = realtime_single_char_cache[unit];
-	if( cached == NULL ) {
-		cached = realtime_string_copy(&unit,1);
-		hl_add_root(&realtime_single_char_cache[unit]);
-		realtime_single_char_cache[unit] = cached;
+	if( !atomic_load_explicit(&realtime_single_chars_ready,memory_order_acquire) ) {
+		/* Writes the same values whichever thread gets here first, so concurrent first calls agree. */
+		for( int code = 0; code < REALTIME_SINGLE_CHAR_CACHE; code++ ) {
+			realtime_single_char_units[code][0] = (uchar)code;
+			realtime_single_chars[code].t = hl_string_type;
+			realtime_single_chars[code].bytes = realtime_single_char_units[code];
+			realtime_single_chars[code].length = 1;
+		}
+		atomic_store_explicit(&realtime_single_chars_ready,1,memory_order_release);
 	}
-	return cached;
+	return &realtime_single_chars[unit];
 }
 
 HL_PRIM vstring *HL_NAME(__string_char_at)( vstring *value, int index ) {
