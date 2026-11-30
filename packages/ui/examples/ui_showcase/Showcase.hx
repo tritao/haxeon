@@ -613,8 +613,9 @@ class Showcase implements Disposable {
 			framebufferWidth:Int, framebufferHeight:Int, pixelScale:Float):Void {
 		frameInfo.set(logicalWidth, logicalHeight, framebufferWidth, framebufferHeight,
 			pixelScale);
-		renderer.renderFrame(list, surface, frameInfo);
-		layoutSession.renderOverlay(renderer, surface, frameInfo);
+		// One frame for both: the canvas and the layout over it are its steps, presented once. Rendering each on its
+		// own presents twice, which a Metal drawable does not allow.
+		submitFrame(surface.acquireFrame(), frameInfo);
 	}
 
 	@:allow(ShowcaseWeb)
