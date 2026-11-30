@@ -2536,17 +2536,12 @@ class BodyTyper implements BodyTyping {
 		return object;
 	}
 
-	/** `memberReceiver` for a write: a field of a value that may be null cannot be assigned before it is checked. */
-	public function requiredReceiver(object:TypedExpression, name:String, span:SourceSpan,
-			scope:Scope):TypedExpression {
-		object = memberReceiver(object, name, span, scope);
-		switch object.type {
-			case TNullable(_):
-				fail(DiagnosticCode.NAME_OR_MEMBER, 'Field "$name" requires an object', span);
-			default:
-		}
-		return object;
-	}
+	/**
+	 * The object whose field `name` is written: checked as a read's (`memberReceiver`), so a write and a read of the same
+	 * field are accepted and rejected alike on every target, then taken as the value it holds.
+	 */
+	public function writeReceiver(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression
+		return unwrapNullable(memberReceiver(object, name, span, scope));
 
 	public function typedMemberWithFlow(object:TypedExpression, name:String, span:SourceSpan,
 			scope:Scope):TypedExpression {

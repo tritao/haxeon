@@ -97,7 +97,7 @@ interface BodyTyping {
 	function findStaticFieldNullable(className:String, name:String):Null<{owner:String, type:CompilerType}>;
 	function findStaticField(className:String, name:String, span:SourceSpan):{owner:String, type:CompilerType};
 	function rejectInlineFieldMutation(owner:String, name:String, span:SourceSpan):Void;
-	function requiredReceiver(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
+	function writeReceiver(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression;
 	function propertySetterCall(object:TypedExpression, setter:String, value:TypedExpression,
 			span:SourceSpan):TypedExpression;
 	function accessorPropertyWrite(object:TypedExpression, name:String, expression:AstExpression, span:SourceSpan,

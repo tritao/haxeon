@@ -681,7 +681,7 @@ class StatementTyper {
 			fieldName = name.substring(dot + 1, name.length),
 			declaredObject = bodyTyper.typeExpression(Variable(objectName, span), scope),
 			object = TypeParameterMembers.receiver(session, bodyTyper,
-				bodyTyper.requiredReceiver(declaredObject, fieldName, BodyTyper.referencePrefixSpan(name, span), scope),
+				bodyTyper.writeReceiver(declaredObject, fieldName, BodyTyper.referencePrefixSpan(name, span), scope),
 				fieldName,
 				span);
 		if (sameType(object.type, TDynamic))
@@ -841,7 +841,7 @@ class StatementTyper {
 			scope:Scope, ?assigned:AssignedValue):TypedStatement {
 		var declaredObject = bodyTyper.typeExpression(receiverExpression, scope),
 			object = TypeParameterMembers.receiver(session, bodyTyper,
-				bodyTyper.requiredReceiver(declaredObject, fieldName,
+				bodyTyper.writeReceiver(declaredObject, fieldName,
 				NullSafety.memberSpan(declaredObject.span, fieldName,
 				span), scope),
 				fieldName,
