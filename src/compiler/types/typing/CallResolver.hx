@@ -903,7 +903,7 @@ class CallResolver {
 			var parameter = parameters[i],
 				expected = types[i],
 				defaultValue = parameter.defaultValue;
-			if (isPosInfosParameter(parameter))
+			if (isSourceLocationParameter(parameter))
 				return bodyTyper.coerce(bodyTyper.typeExpression(bodyTyper.posInfosExpression(span), scope, expected),
 					expected, 'position argument ${i + 1} to "$name"');
 			if (defaultValue == null || virtualCall && (DefaultArguments.filledByCallee(parameter, expected,
@@ -3909,7 +3909,7 @@ class CallResolver {
 			for (index in arguments.length...constructor.arguments.length) {
 				var parameter = constructor.arguments[index],
 					defaultValue = parameter.defaultValue;
-				if (isPosInfosParameter(parameter))
+				if (isSourceLocationParameter(parameter))
 					typed.push(typeExpressionValue(bodyTyper.posInfosExpression(span), scope, semanticExpected[index]));
 				else if (defaultValue == null)
 					typed.push(new TypedExpression(TNullLiteral, TNull, span));
@@ -4165,9 +4165,9 @@ class CallResolver {
 		return source.get(name);
 	}
 
-	public static function isPosInfosParameter(argument:AstArgument):Bool
+	public static function isSourceLocationParameter(argument:AstArgument):Bool
 		return argument.optional == true && switch argument.type {
-			case NamedType(StdlibNames.POS_INFOS): true;
+			case NamedType(StdlibNames.SOURCE_LOCATION): true;
 			default: false;
 		};
 

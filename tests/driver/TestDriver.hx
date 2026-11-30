@@ -105,7 +105,7 @@ class TestDriver {
 			selected++;
 			if (options.listOnly)
 				Sys.println('${test.suite}\t${test.name}');
-			else if (!runner.runPosInfos())
+			else if (!runner.runSourceLocation())
 				failures++;
 		}
 		if (!options.listOnly)

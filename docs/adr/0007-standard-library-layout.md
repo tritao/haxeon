@@ -58,7 +58,7 @@ A program uses the prelude without an import. It holds exactly the declarations 
 | `Diffable`, `Observable`, `Flags` | the compiler generates their implementations |
 | `Disposable` | a scoped binding requires it, and disposes of it at the end of its scope |
 | `Exception`, `ValueException` | the base of what code throws, and what a catch of it sees of a thrown value that is no exception ([ERROR_MODEL.md](../design/ERROR_MODEL.md)) |
-| `PosInfos` | the compiler fills a `?pos:PosInfos` argument |
+| `SourceLocation` | the compiler fills an optional argument of the type with where the call was written; Haxe's `haxe.PosInfos` is its compatibility name |
 | `Display`, `Debug`, `Formatter` | interpolation, concatenation and `trace` resolve to them ([TEXT_FORMATTING.md](../design/TEXT_FORMATTING.md)) |
 | `trace` | the compiler fills its position |
 | `print`, `println` | the compiler binds them to the runtime's standard output, as it binds `trace`, and converts their value as interpolation does; nearly every program prints, and `std.io.Stdio.stdout()` is for code that handles a failed write |
@@ -178,7 +178,7 @@ on the `Err`, as Haxe does. Code ported from Haxe depends on it; new code and th
 Haxe's, so the divergences recorded in `stdlib/UPSTREAM.md` go with it.
 
 A type the package gives a Haxe path without changing it is another name for std's type: a module holding only
-`typedef Exception = Base` (with `import Exception as Base`) makes each spelling of `haxe.Exception` name the prelude's
+`typedef Exception = Base` (with `import std.Exception as Base`) makes each spelling of `haxe.Exception` name the prelude's
 `Exception` in every use, an `extends`, a `new`, a static, a `catch` and an import included (`ProgramNames.OtherName`). A
 module that also declares functions or variables gives the name members of its own, Haxe's beside std's
 (`haxe.io.Bytes.ofString`), so its typedef stays a typedef and `Bytes.ofString` is the module's.

@@ -2896,8 +2896,8 @@ class BodyTyper implements BodyTyping {
 	public function defaultValueType(value:AstExpression):Null<CompilerType>
 		return knownExpressionType(value);
 
-	static function isPosInfosParameter(argument:AstArgument):Bool
-		return CallResolver.isPosInfosParameter(argument);
+	static function isSourceLocationParameter(argument:AstArgument):Bool
+		return CallResolver.isSourceLocationParameter(argument);
 
 	public function typeDefaultExpression(argument:AstArgument, expected:CompilerType,
 			declarationName:String):TypedExpression {

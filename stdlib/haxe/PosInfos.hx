@@ -1,9 +1,6 @@
 package haxe;
 
-/** Source location automatically supplied for omitted optional parameters. */
-typedef PosInfos = {
-	final fileName:String;
-	final lineNumber:Int;
-	final className:String;
-	final methodName:String;
-}
+import std.SourceLocation as Base;
+
+/** Haxe's `haxe.PosInfos`: the prelude's `SourceLocation`, which the compiler fills in for an optional argument. */
+typedef PosInfos = Base;

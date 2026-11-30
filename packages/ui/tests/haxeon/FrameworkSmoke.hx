@@ -6677,7 +6677,7 @@ class FrameworkSmoke {
 
 	/** Covers the shared Haxe scene policy around transforms, clipping, order, and events. */
 	/** Fail at the original assertion site instead of reporting the shared framework check number. */
-	static function failDock(?position:haxe.PosInfos):Bool {
+	static function failDock(?position:SourceLocation):Bool {
 		throw position
 			== null
 			? "Dock workspace contract failed" : "Dock workspace contract failed at line " + position.lineNumber;

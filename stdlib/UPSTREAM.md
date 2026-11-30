@@ -34,7 +34,7 @@
 | `haxe/crypto/Base64.hx` | `std/haxe/crypto/Base64.hx` | Limited to standard-alphabet `encode` and `decode` over `Bytes`, implemented directly instead of through `BaseCode`. |
 | `haxe/CallStack.hx` | `std/haxe/CallStack.hx` | Provides the portable stack-item model and resolves caught exception stacks through HashLink's native capture. Current-call snapshots remain empty. |
 | `haxe/Exception.hx` | `std/haxe/Exception.hx` | A typedef of the prelude's `Exception` (`stdlib/Exception.hx`), which the standard library throws: the message, previous-exception, native-value and stack properties are Haxe's. Its class is named `Exception`, so reflection (`Type.getClassName`) answers `Exception`, not `haxe.Exception`. |
-| `haxe/PosInfos.hx` | `std/haxe/PosInfos.hx` | Documentation abbreviated and fields made final for the supported immutable structure subset. |
+| `haxe/PosInfos.hx` | `std/haxe/PosInfos.hx` | Another name for the prelude's `std.SourceLocation`, whose fields are final for the supported immutable structure subset. |
 | `haxe/ValueException.hx` | `std/haxe/ValueException.hx` | A typedef of the prelude's `ValueException`, which retains a thrown value that is no exception; its class is named `ValueException`. |
 | `haxe/ds/ArraySort.hx` | `std/haxe/ds/ArraySort.hx` | Added explicit local types, normalized binary callback syntax, and qualified same-class helper calls for the supported subset; behavior is unchanged. |
 | `haxe/ds/Either.hx` | `std/haxe/ds/Either.hx` | Documentation comments abbreviated; declaration and behavior are unchanged. |

@@ -187,7 +187,7 @@ class GenericInstantiation {
 			var parameter = fn.arguments[index],
 				defaultValue = parameter.defaultValue,
 				expected = semanticExpected[index];
-			if (CallResolver.isPosInfosParameter(parameter))
+			if (CallResolver.isSourceLocationParameter(parameter))
 				arguments.push(bodyTyper.coerce(bodyTyper.typeExpression(bodyTyper.posInfosExpression(span), scope,
 					expected), expected,
 					'position argument ${index + 1} to "$baseName"'));

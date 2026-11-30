@@ -417,7 +417,7 @@ class TestCatalog {
 	}
 
 	public static function customCases():Array<NamedCase> {
-		return [{suite: "tooling", name: "pos-infos"}];
+		return [{suite: "tooling", name: "source-location"}];
 	}
 
 	public static function executableCases():Array<ExecutableCase> {

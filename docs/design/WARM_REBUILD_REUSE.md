@@ -45,7 +45,7 @@ makes from the same sources, and its work is proportional to the edit.
   locations so (`HlDebugLocation`); writing the module places each anchor in the build's sources (`SourceAnchors`, from the
   parse of each file, `SourceFile.declareAnchors`): the line tables, the opcode spans and the snapshots they name. A section
   is kept while what it reads, its functions' anchors among them, reads the same (`HlSectionCache`), and a build reuses the last module only while its sources are the same (`CompilationContext.sourcesKey`). A function whose code
-  holds a line as a value, the `haxe.PosInfos` a call passes, does change. Names the generator gives its own locals are
+  holds a line as a value, the `SourceLocation` a call passes, does change. Names the generator gives its own locals are
   numbered within the function (`IrLocalsBuilder.internalName`), not taken from offsets. A live module keeps the code of
   functions an edit removed; their anchors are placed where the session last placed them (`SourceAnchorHistory`). A live
   build that renames lambdas to follow an edit (`LambdaAlignment`) lowers the renamed functions and the code reaching their

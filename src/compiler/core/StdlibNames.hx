@@ -102,7 +102,6 @@ class StdlibNames {
 	public static inline final JSON = "haxe.Json";
 	public static inline final FILE = "sys.io.File";
 	public static inline final REST = "haxe.Rest";
-	public static inline final POS_INFOS = "haxe.PosInfos";
 
 	/** The class whose statics turn a thrown value into what a catch clause tests (`TypedCatchSubject`). */
 	public static inline final EXCEPTION = "std.Exception";
@@ -115,6 +114,9 @@ class StdlibNames {
 
 	/** What a catch of `Exception` sees of a thrown value that is no exception. */
 	public static inline final VALUE_EXCEPTION = "std.ValueException";
+
+	/** Where a call was written, which the compiler fills in for an optional argument of the type. */
+	public static inline final SOURCE_LOCATION = "std.SourceLocation";
 
 	/**
 	 * The prelude (ADR 0007, section 2): the declarations every module sees by their simple names without an import, below its
@@ -131,7 +133,8 @@ class StdlibNames {
 		FLAGS,
 		DISPOSABLE,
 		EXCEPTION,
-		VALUE_EXCEPTION
+		VALUE_EXCEPTION,
+		SOURCE_LOCATION
 	];
 
 	/** How a diagnostic names declaration `name`: a prelude declaration by the simple name a program writes for it. */
@@ -381,11 +384,11 @@ class StdlibNames {
 		JSON,
 		FILE,
 		REST,
-		POS_INFOS,
 		EXCEPTION,
 		EXCEPTION_CAUGHT,
 		EXCEPTION_CAUGHT_VALUE,
 		VALUE_EXCEPTION,
+		SOURCE_LOCATION,
 		OBJECT_MAP,
 		STRING_CODES,
 		STRING_CODES_FROM_CHAR_CODE,

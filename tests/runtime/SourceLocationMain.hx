@@ -4,15 +4,14 @@ import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /** Confirms call-site positions are refreshed by an incremental source edit. */
-class PosInfosMain {
+class SourceLocationMain {
 	static function main():Void {
 		var arguments = Sys.args();
 		var compiler = new Compiler();
 		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
-		compiler.update("haxe/PosInfos.hx", File.getContent("stdlib/haxe/PosInfos.hx"));
 		var source =
-			"import haxe.PosInfos;\nfunction position(?pos:PosInfos):PosInfos { if (pos == null) throw \"missing\"; return pos; }\nfunction main():Int {\n\treturn position().lineNumber;\n}\n";
+			"function position(?pos:SourceLocation):SourceLocation { if (pos == null) throw \"missing\"; return pos; }\nfunction main():Int {\n\treturn position().lineNumber;\n}\n";
 		compiler.update("Position.hx", source);
 		var initial = compiler.compile("Position");
 		File.saveBytes(arguments[0], initial.artifact.hashLink().hashLinkBytes().flatten());
@@ -20,7 +19,7 @@ class PosInfosMain {
 		var edited = compiler.compile("Position");
 		if (edited.requiresReload || edited.artifact.hashLink().patchBytes == null
 			|| edited.changedFunctions.length == 0)
-			throw "moving a PosInfos call site did not produce a hot patch";
+			throw "moving a SourceLocation call site did not produce a hot patch";
 		File.saveBytes(arguments[1], edited.artifact.hashLink().hashLinkBytes().flatten());
 	}
 }

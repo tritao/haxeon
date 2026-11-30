@@ -762,22 +762,23 @@ class TestRunner {
 		};
 	}
 
-	public function runPosInfos():Bool {
-		var initialOutput = Path.join([root, "out", "pos-initial.hl"]);
-		var editedOutput = Path.join([root, "out", "pos-edited.hl"]);
-		var setupStatus = Sys.command(haxe, haxeMainArguments("PosInfosMain").concat([initialOutput, editedOutput]));
+	public function runSourceLocation():Bool {
+		var initialOutput = Path.join([root, "out", "source-location-initial.hl"]);
+		var editedOutput = Path.join([root, "out", "source-location-edited.hl"]);
+		var setupStatus = Sys.command(haxe,
+			haxeMainArguments("SourceLocationMain").concat([initialOutput, editedOutput]));
 		if (setupStatus != 0) {
-			Sys.stderr().writeString("FAIL: pos-infos setup failed\n");
+			Sys.stderr().writeString("FAIL: source-location setup failed\n");
 			return false;
 		}
-		for (fixture in [{output: initialOutput, expected: 4}, {output: editedOutput, expected: 5}]) {
+		for (fixture in [{output: initialOutput, expected: 3}, {output: editedOutput, expected: 4}]) {
 			var status = Sys.command(hl, [fixture.output]);
 			if (status != fixture.expected) {
-				Sys.stderr().writeString('FAIL: pos-infos expected line ${fixture.expected}, got $status\n');
+				Sys.stderr().writeString('FAIL: source-location expected line ${fixture.expected}, got $status\n');
 				return false;
 			}
 		}
-		Sys.println("PASS: PosInfos call-site lines refresh after source edits");
+		Sys.println("PASS: SourceLocation call-site lines refresh after source edits");
 		return true;
 	}
 
