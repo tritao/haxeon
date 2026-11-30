@@ -243,6 +243,9 @@ class HlSectionWriter {
 	/** By path, the section's position in `paths`. */
 	var sectionIds:Map<String, Int> = [];
 
+	/** By index in the dense string table, its bytes once a section wrote it (`encodedString`). */
+	final encodedStrings:Array<Null<Bytes>> = [];
+
 	/** The files of every section of a module without lines, or of a write that lays out none (`filesOf`). */
 	final noFiles:Array<Int> = [];
 
@@ -1097,12 +1100,13 @@ class HlSectionWriter {
 			reads.string(strings[index]);
 		for (file in t.files)
 			reads.string(file);
-		for (index in t.types) {
-			var home = typeHomes[index];
+		var defined = sectionTypes();
+		for (position in 0...t.types.length) {
+			var index = t.types[position], home = typeHomes[index];
 			reads.int(home == STRUCTURAL ? ROLE_STRUCTURAL : home == SHARED_DEFINITION ? ROLE_SHARED : ROLE_OWNED);
 			if (home != STRUCTURAL)
 				reads.string(typeKey(index));
-			reads.type(localType(types[index]));
+			reads.type(defined[position]);
 		}
 		for (index in t.typeImports) {
 			reads.int(kindOf(types[index]));
@@ -1458,10 +1462,10 @@ class HlSectionWriter {
 			out.writeInt32(code.ints[index]);
 		for (index in t.floats)
 			out.writeDouble(code.floats[index]);
-		w.writeStrings([for (index in t.strings) code.strings[index]]);
+		w.writeEncodedStrings([for (index in t.strings) encodedString(index)]);
 		w.writeStrings(t.files);
-		for (type in t.types)
-			w.writeType(localType(code.types[type]));
+		for (type in sectionTypes())
+			w.writeType(type);
 		for (constant in t.constants) {
 			var entry = code.constants[constant], fields = constantFields(code.globals[entry.global]);
 			w.writeIndex(local.types[code.globals[entry.global]]);
@@ -1528,6 +1532,28 @@ class HlSectionWriter {
 		}
 	}
 
+	/** The bytes of string `index` of the dense table, encoded once for every section that names it. */
+	function encodedString(index:Int):Bytes {
+		var known = index < encodedStrings.length ? encodedStrings[index] : null;
+		if (known == null) {
+			known = HlWriter.encodeString(code.strings[index]);
+			while (encodedStrings.length <= index)
+				encodedStrings.push(null);
+			encodedStrings[index] = known;
+		}
+		return known;
+	}
+
+	/** The types of the section (`HlSectionTables.types`) with its indices, made once for its reads and its encoding. */
+	function sectionTypes():Array<HlTypeDef> {
+		var t = tables, known = t.localTypes;
+		if (known == null) {
+			known = [for (type in t.types) localType(code.types[type])];
+			t.localTypes = known;
+		}
+		return known;
+	}
+
 	/** `type` with the section's indices. */
 	function localType(type:HlTypeDef):HlTypeDef {
 		var types = local.types, strings = local.strings;
@@ -1585,6 +1611,9 @@ private class HlSectionTables {
 	/** The function index of each native the section calls, in order of first use: several can share one of `natives`. */
 	public final nativeFunctions:Array<Int> = [];
 	public final types:Array<Int> = [];
+
+	/** `types` with the section's indices (`HlSectionWriter.sectionTypes`), once made. */
+	public var localTypes:Null<Array<HlTypeDef>> = null;
 
 	/** The types the section defines, owned or shared, whose definitions are still to be walked. */
 	public final definitions:Array<Int> = [];
@@ -1873,9 +1902,25 @@ private class HlSectionEntry {
 		if (same != null)
 			return new HlSectionEntry(own, named, collected, files, same.bytes, same.digestLow, same.digestHigh,
 				same.digest);
-		var low = 0x811C9DC5, high = 0x01000193 ^ bytes.length;
-		for (index in 0...bytes.length) {
-			var byte = bytes.get(index);
+		var low = 0x811C9DC5, high = 0x01000193 ^ bytes.length, index = 0, words = bytes.length & ~3;
+		// A word read at a time, its bytes taken in order (little endian): one read per four bytes.
+		while (index < words) {
+			var word = bytes.getInt32(index), byte = word & 0xFF;
+			low = (low ^ byte) * 0x01000193;
+			high = (high ^ byte) * 0x01000197;
+			byte = (word >>> 8) & 0xFF;
+			low = (low ^ byte) * 0x01000193;
+			high = (high ^ byte) * 0x01000197;
+			byte = (word >>> 16) & 0xFF;
+			low = (low ^ byte) * 0x01000193;
+			high = (high ^ byte) * 0x01000197;
+			byte = word >>> 24;
+			low = (low ^ byte) * 0x01000193;
+			high = (high ^ byte) * 0x01000197;
+			index += 4;
+		}
+		while (index < bytes.length) {
+			var byte = bytes.get(index++);
 			low = (low ^ byte) * 0x01000193;
 			high = (high ^ byte) * 0x01000197;
 		}

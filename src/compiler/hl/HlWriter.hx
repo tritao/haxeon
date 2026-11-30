@@ -508,24 +508,29 @@ class HlWriter {
 		output.write(bytes);
 	}
 
-	function writeStrings(strings:Array<String>):Void {
-		var encoded:Array<HaxeBytes> = [], lengths:Array<Int> = [], total = 0;
-		for (value in strings) {
-			for (index in 0...value.length)
-				if (value.charCodeAt(index) == 0)
-					throw new InternalError("HashLink String cannot contain NUL; use Bytes for binary data");
-			var bytes = HaxeBytes.ofString(value);
-			encoded.push(bytes);
-			lengths.push(bytes.length);
+	function writeStrings(strings:Array<String>):Void
+		writeEncodedStrings([for (value in strings) encodeString(value)]);
+
+	/** A string's bytes as a string table holds them. */
+	static function encodeString(value:String):HaxeBytes {
+		for (index in 0...value.length)
+			if (value.charCodeAt(index) == 0)
+				throw new InternalError("HashLink String cannot contain NUL; use Bytes for binary data");
+		return HaxeBytes.ofString(value);
+	}
+
+	/** A string table of strings already encoded (`encodeString`). */
+	function writeEncodedStrings(encoded:Array<HaxeBytes>):Void {
+		var total = 0;
+		for (bytes in encoded)
 			total += bytes.length + 1;
-		}
 		output.writeInt32(total);
 		for (bytes in encoded) {
 			output.write(bytes);
 			output.writeByte(0);
 		}
-		for (length in lengths)
-			writeUnsignedIndex(length);
+		for (bytes in encoded)
+			writeUnsignedIndex(bytes.length);
 	}
 
 	function writeType(type:HlTypeDef):Void {
