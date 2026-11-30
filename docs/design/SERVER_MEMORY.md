@@ -157,8 +157,9 @@ the census's MiB).
 
 ### Step 2: the session keeps the written module as bytes
 
-`CompilerSession` keeps the bytes it wrote and their build id, keyed by the bytes object (a reused build's artifact carries the
-same one), not the module's `HlCode`; and a compiler that tracks publications keeps no compile result (`Compiler.rememberCompile`),
+`CompilerSession` kept the bytes it wrote and their build id, keyed by the bytes object (a reused build's artifact carries the
+same one), not the module's `HlCode` (it keeps neither now: the artifact carries its build id, the digest of the sections'
+directory, `HlSectionOutput.buildId`); and a compiler that tracks publications keeps no compile result (`Compiler.rememberCompile`),
 since none of its builds is ever answered from one. So between edits a live session holds the module's sections and no object
 graph of it: the UI session 377.38 → 376.33 MB, the small project 9.12 → 9.02 MB. Far less than the 34 MB the first-path table
 suggested, as the module's functions and relocations are the published functions the next build reuses

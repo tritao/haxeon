@@ -63,29 +63,9 @@ class CompilerSession {
 		writtenBaseline = null;
 		unrecordedPublication = null;
 		configuration = null;
-		encodedModule = null;
 		functionMap = new IndexText();
 		sourceReads = [];
 		sourcePlaces = [];
-	}
-
-	/**
-	 * The bytes of the module last written, with their build id, which a build that reuses the module (see `PipelineSnapshot`)
-	 * takes without digesting the bytes again. Only the bytes: the module's object form is the build's, not the session's.
-	 */
-	var encodedModule:Null<{bytes:haxeon.io.SegmentedBytes, buildId:String}>;
-
-	/** The build id of `artifact`'s module: the SHA-256 of the bytes `writeHashLink` writes, worked out once for them. */
-	public function hashLinkBuildId(artifact:HlArtifact):String {
-		var known = encodedModule;
-		if (known == null || known.bytes != artifact.sections) {
-			known = {
-				bytes: artifact.sections,
-				buildId: build.execution.ContentDigest.makeHex(artifact.sections.flatten())
-			};
-			encodedModule = known;
-		}
-		return known.buildId;
 	}
 
 	public function writeHashLink(artifact:HlArtifact, path:String):Void

@@ -46,10 +46,6 @@ class CompilerMemoryCensus {
 				}
 			},
 				{name: "pipeline snapshot (final IR, module)", release: () -> compiler.state.pipelineSnapshot = null},
-				{
-					name: "encoded module bytes",
-					release: () -> session.encodedModule = null
-				},
 				{name: "lowered function cache",
 				release: () -> {
 					var hashLink = compiler.backend.hashLink();

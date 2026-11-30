@@ -176,11 +176,9 @@ class CompilerDriver {
 			var baselineOutput = request.baselineOutput;
 			if (baselineOutput != null)
 				compilerSession.writeBaseline(baselineOutput);
-			// A session works the HashLink module's id out from the bytes it wrote, once for an unchanged module.
-			var buildId = session == null
-				|| isWasm ? build.execution.ContentDigest.makeHex(File.getBytes(request.output))
-				: session.hashLinkBuildId(BackendArtifacts.hashLink(result.artifact));
-			File.saveContent(request.output + ".build-id", buildId);
+			File.saveContent(request.output + ".build-id", isWasm
+				? build.execution.ContentDigest.makeHex(outputBytes)
+				: BackendArtifacts.hashLink(result.artifact).buildId);
 			if (request.irOutput != null)
 				File.saveBytes(request.irOutput, CanonicalIrCodec.encode(result.ir));
 			if (request.inputsOutput != null)

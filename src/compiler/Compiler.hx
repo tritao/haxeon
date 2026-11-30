@@ -735,7 +735,8 @@ class Compiler {
 						functionIndices: build.functionIndices,
 						runtimeIdentity: build.runtimeIdentity,
 						patchBytes: null,
-						sections: build.sections
+						sections: build.sections,
+						buildId: build.buildId
 					});
 					case WasmBuild(build): WasmBuild(build);
 					case HashLinkCBuild(build): HashLinkCBuild(build);

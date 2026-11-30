@@ -31,6 +31,13 @@ typedef HlSectionOutput = {
 	final written:Array<HlWrittenSection>;
 
 	/**
+	 * The module's build id: the SHA-256, as lowercase hexadecimal, of what precedes the sections (the header, the directory
+	 * and the program record). The rest of the file is the sections' bytes, which the directory names by length and digest,
+	 * so the id follows the whole content while costing what the directory does, not what the sections do.
+	 */
+	final buildId:String;
+
+	/**
 	 * How many sections the module has, how many of them this build encoded (it kept the others), and how many of those came
 	 * out other than they were.
 	 */
@@ -991,10 +998,13 @@ class HlSectionWriter {
 		}
 		head.writeSizedString(paths[functionHomes[entry]]);
 		head.writeSizedString(functionKey(entry));
+		var prefix = head.bytes(), module = new ByteSink();
+		module.appendShared(prefix);
 		for (section in written)
-			head.writeShared(section.bytes);
+			module.appendShared(section.bytes);
 		return {
-			bytes: head.output.finish(),
+			bytes: module.finish(),
+			buildId: build.execution.ContentDigest.makeHex(prefix),
 			linkedIndices: linked,
 			cache: cache.next(entries),
 			written: [for (id in 0...paths.length) {

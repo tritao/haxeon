@@ -27,6 +27,8 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
     main = root / 'src/Main.hx'
     states = root / 'sessions'
     env['HAXEON_COMPILER_SESSION_DIR'] = str(states)
+    # The build id is a function of the module's bytes: the same bytes give the same id, other bytes another.
+    ids_by_content, contents_by_id = {}, {}
     def source(value):
         main.write_text('class Main { public static function main():Int { return ' + value + '; } }\n')
     def build(success=True, extra=(), environment=env, own_group=False):
@@ -46,7 +48,11 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
         if success:
             binary = root / 'build/host/main.hl'
             if binary.exists():
-                assert binary.with_name(binary.name + '.build-id').read_text() == hashlib.sha256(binary.read_bytes()).hexdigest()
+                content = hashlib.sha256(binary.read_bytes()).hexdigest()
+                build_id = binary.with_name(binary.name + '.build-id').read_text()
+                assert re.fullmatch('[0-9a-f]{64}', build_id), build_id
+                assert ids_by_content.setdefault(content, build_id) == build_id, (content, build_id)
+                assert contents_by_id.setdefault(build_id, content) == content, (content, build_id)
         return p.stdout
     hashlink = pathlib.Path(subprocess.check_output([str(repo / 'scripts/hashlink-path.sh')], text=True).strip())
     def worker(state):

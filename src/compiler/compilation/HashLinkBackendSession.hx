@@ -49,6 +49,11 @@ class HashLinkBackendSession implements BackendSession {
 	/** Where this session's builds last placed each anchor, for the code a live module keeps of what an edit removed. */
 	var placedAnchors = new compiler.core.SourceAnchor.SourceAnchorHistory();
 
+	/** Under `--check-reuse`, the build id of each module this session wrote, by its bytes' SHA-256, and the reverse. */
+	var buildIdsByContent:Map<String, String> = [];
+
+	var contentsByBuildId:Map<String, String> = [];
+
 	public function new(assembler:HlModuleAssembler)
 		this.assembler = assembler;
 
@@ -73,6 +78,8 @@ class HashLinkBackendSession implements BackendSession {
 		result.functionIndices = functionIndices;
 		result.placedFiles = placedFiles;
 		result.placedAnchors = placedAnchors;
+		result.buildIdsByContent = buildIdsByContent;
+		result.contentsByBuildId = contentsByBuildId;
 		return result;
 	}
 
@@ -294,6 +301,8 @@ class HashLinkBackendSession implements BackendSession {
 			sections = written.cache;
 		}
 		candidateAssembler.wroteSections(written.cache, written.written);
+		if (context.options.checkReuse)
+			checkBuildId(written.bytes, written.buildId);
 		if (freshModule != null) {
 			var afresh = compiler.hl.HlSectionWriter.write(freshModule, modules, declarations, compiler.hl.HlLz4.FAST,
 				false,
@@ -326,7 +335,8 @@ class HashLinkBackendSession implements BackendSession {
 				runtimeIdentity: HlRuntimeIdentity.encode(context.moduleId, assembly.revision,
 					functionIndices.exists(HlRuntimeIdentity.INITIALIZER)),
 				patchBytes: patchBytes,
-				sections: sections
+				sections: sections,
+				buildId: written.buildId
 			}),
 			assembler: candidateAssembler,
 			abi: nextAbi,
@@ -411,6 +421,20 @@ class HashLinkBackendSession implements BackendSession {
 				type: key(migration.className),
 				initializer: key(migration.initializer)
 			}]});
+	}
+
+	/**
+	 * `--check-reuse` of the build id, which digests what precedes the sections only: across this session's builds it changes
+	 * exactly when the module's bytes do, as their SHA-256 would.
+	 */
+	function checkBuildId(bytes:haxeon.io.SegmentedBytes, buildId:String):Void {
+		var content = build.execution.ContentDigest.makeHex(bytes.flatten()),
+			knownId = buildIdsByContent.get(content),
+			knownContent = contentsByBuildId.get(buildId);
+		if ((knownId != null && knownId != buildId) || (knownContent != null && knownContent != content))
+			throw new InternalError('--check-reuse: build id $buildId does not follow the module\'s bytes ($content)');
+		buildIdsByContent.set(content, buildId);
+		contentsByBuildId.set(buildId, content);
 	}
 
 	/**

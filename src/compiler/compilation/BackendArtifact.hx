@@ -20,6 +20,9 @@ typedef HlArtifact = {
 
 	/** The module as HLB 9 module sections (`HlSectionWriter`), whose function indices are the ones the loader's link gives. */
 	final sections:haxeon.io.SegmentedBytes;
+
+	/** The id of `sections`' bytes (`HlSectionOutput.buildId`), which the driver writes beside the module as `.build-id`. */
+	final buildId:String;
 }
 
 /** What a Wasm build emits. */

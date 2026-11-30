@@ -113,6 +113,9 @@ NUL-terminated strings, then each length).
 - **Program record**, right after the directory: the entry function's key, two texts. The section area follows it and
   runs to the end of the file. The record comes before the sections so the file reads front to back, and offsets count
   from the area so they do not depend on the record. It names no boot section: the entry's key names its module.
+  The module's build id (the `.build-id` beside it) is the SHA-256 of everything up to the section area: the area is the
+  sections' bytes, which the directory names by length and digest, so the id follows the whole file at the cost of the
+  directory.
 - **A section** starts with its kind, version and flags. Kind 1 version 1 is a module's code; flag bit 0 marks an LZ4
   payload (the decoded size, then one LZ4 block, as for debug sections), so import keys and duplicated literals compress.
   The payload:
