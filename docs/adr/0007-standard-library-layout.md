@@ -298,6 +298,18 @@ Decided 2026-11-30, for what `Std.random` could not do.
 - **Not for cryptography.** Secure random bytes come from the system, in a package of their own with the rest of
   cryptography.
 
+### 16. `std.encoding`
+
+Decided 2026-11-30, for the codecs spread over `haxe.crypto` and hand-written escapes.
+
+- **Base64** (RFC 4648), standard and URL-safe, padding optional on writing and read either way: `Base64.encode` and
+  `Base64.decode`, the latter answering `Result<Bytes, DecodeError>`. It is `haxe.crypto.Base64`'s implementation, moved;
+  Haxe's class is the adapter that throws.
+- **URL components** (RFC 3986): `Url.encodeComponent` and `Url.decodeComponent`, which checks the escapes and the UTF-8.
+- **One error for decoders:** `DecodeError` (`Invalid(position)`, `Truncated`, `NotUtf8`).
+- **Hexadecimal stays with bytes** (`toHex`, `ofHex`), and typed JSON and MessagePack are `std.wire`'s; hashing and
+  ciphers are cryptography, a package of its own.
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of
