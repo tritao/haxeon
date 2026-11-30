@@ -175,6 +175,7 @@ class StdlibNames {
 	public static inline final DIFF_COPY = "haxeon.Diff.copy";
 	public static inline final DIFF_MASK = "haxeon.Diff.mask";
 	public static inline final DIFF_APPLY = "haxeon.Diff.apply";
+	public static inline final DIFF_ASSIGN = "haxeon.Diff.assign";
 	public static inline final DIFF_BIT = "haxeon.Diff.bit";
 	public static inline final DIFF_ALL = "haxeon.Diff.all";
 	public static inline final DIFF_FINGERPRINT = "haxeon.Diff.fingerprint";
@@ -223,6 +224,7 @@ class StdlibNames {
 			DIFF_COPY,
 			DIFF_MASK,
 			DIFF_APPLY,
+			DIFF_ASSIGN,
 			DIFF_BIT,
 			DIFF_ALL,
 			DIFF_FINGERPRINT,
@@ -389,6 +391,7 @@ class StdlibNames {
 		DIFF_COPY,
 		DIFF_MASK,
 		DIFF_APPLY,
+		DIFF_ASSIGN,
 		DIFF_BIT,
 		DIFF_ALL,
 		DIFF_FINGERPRINT,

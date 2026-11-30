@@ -61,5 +61,19 @@ function main():Int {
 	var nulled = Diff.copy(a);
 	nulled.name = null;
 	if (Diff.mask(a, nulled) == 0 || Diff.mask(a, nulled) != Diff.bit(\Style.name)) return 11;
+	// `assign` copies exactly the fields its mask names, a value equal to the target's own included.
+	var base = Diff.copy(a);
+	base.width = 9;
+	base.scale = 3.0;
+	var overrides = new Style();
+	overrides.width = 4;
+	overrides.scale = 1.0;
+	overrides.visible = false;
+	var assigned = Diff.assign(base, overrides, Diff.bit(\Style.width) | Diff.bit(\Style.scale));
+	if (assigned != (Diff.bit(\Style.width) | Diff.bit(\Style.scale)) || base.width != 4 || base.scale != 1.0
+		|| !base.visible)
+		return 12;
+	if (Diff.assign(base, overrides, 0) != 0 || base.visible == overrides.visible)
+		return 13;
 	return 42;
 }

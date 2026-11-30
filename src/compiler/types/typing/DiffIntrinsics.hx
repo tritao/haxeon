@@ -37,6 +37,7 @@ class DiffIntrinsics {
 			|| StdlibNames.names(name, StdlibNames.DIFF_COPY)
 			|| StdlibNames.names(name, StdlibNames.DIFF_MASK)
 			|| StdlibNames.names(name, StdlibNames.DIFF_APPLY)
+			|| StdlibNames.names(name, StdlibNames.DIFF_ASSIGN)
 			|| StdlibNames.names(name, StdlibNames.DIFF_FINGERPRINT);
 
 	/** `bit` and `all` are constants of the type's declaration: a call reads and changes nothing. */
@@ -174,6 +175,33 @@ class DiffIntrinsics {
 							Member(TemporaryVariable(after, span), field.name, span), span), span),
 						TemporaryAssignment(mask,
 							BitOr(TemporaryVariable(mask, span), IntegerLiteral(1 << index, span), span), span)
+					], [], span));
+				}
+				return BlockExpression(statements, TemporaryVariable(mask, span), span);
+			case "assign":
+				expectArguments(name, arguments, 3, span);
+				var declaration = classOf(session, typeOf(arguments[0]), name, span),
+					target = hold(session, "target", span),
+					source = hold(session, "source", span),
+					mask = hold(session, "mask", span),
+					fields = maskedFields(session, declaration, name, span),
+					statements:Array<AstStatement> = [
+						TemporaryDeclaration(target, null, Call("$value.place", [arguments[0]], span), span),
+						TemporaryDeclaration(source, null, arguments[1], span),
+						TemporaryDeclaration(mask, IntType, arguments[2], span)
+					];
+				for (index in 0...fields.length) {
+					var field = fields[index];
+					if (!isWritable(field))
+						fail(DiagnosticCode.VALUE_CONVERSION,
+							'$name cannot assign immutable field "${field.name}" of "${declaration.name}"',
+							span);
+					var selected = NotEqual(BitAnd(TemporaryVariable(mask, span), IntegerLiteral(1 << index, span),
+						span),
+						IntegerLiteral(0, span), span);
+					statements.push(If(selected, [
+						synthesizedStatement(FieldAssignment(TemporaryVariable(target, span), field.name,
+							Member(TemporaryVariable(source, span), field.name, span), span), span)
 					], [], span));
 				}
 				return BlockExpression(statements, TemporaryVariable(mask, span), span);

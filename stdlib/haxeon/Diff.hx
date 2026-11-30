@@ -11,6 +11,12 @@ class Diff {
 	/** Assigns to `target` each field that differs between `before` and `after`, from `after`; gives the fields it assigned. */
 	public static extern function apply<T:Diffable>(target:T, before:T, after:T):Int;
 
+	/**
+	 * Assigns to `target` each field of `source` whose bit is in `fields`, from `source`; gives `fields`. Laying a partial value
+	 * over defaults: `Diff.assign(result, overrides, overridesSet)`.
+	 */
+	public static extern function assign<T:Diffable>(target:T, source:T, fields:Int):Int;
+
 	/** The bit of the field `path` names in a mask: `Diff.bit(\Style.width)`. A constant. */
 	public static extern function bit<T:Diffable, V>(path:KeyPath<T, V>):Int;
 
