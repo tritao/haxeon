@@ -25,6 +25,32 @@ struct Handler<F> implements Equatable {
 		return true;
 }
 
+/** An object shared by identity: reads another instance's field inside its own body. */
+struct Shared<T> implements Equatable {
+	public final value:T;
+
+	public function new(value:T)
+		this.value = value;
+
+	public function equals(other:Shared<T>):Bool
+		return (value:Dynamic) == (other.value:Dynamic);
+}
+
+class Controller {
+	public function new() {}
+}
+
+/** A plain struct holding a generic one: its synthesized equality calls the generic struct's. */
+struct Owner implements Equatable {
+	public final controller:Shared<Controller>;
+	public final vertical:Bool;
+
+	public function new(controller:Controller, vertical:Bool) {
+		this.controller = new Shared(controller);
+		this.vertical = vertical;
+	}
+}
+
 struct Point {
 	public var x:Int;
 
@@ -92,6 +118,12 @@ function main():Int {
 	var none:Null<Handler<Int->Int>> = null;
 	if (none == left)
 		return 10;
+	// Equality through a generic struct's own field reads, nested in a plain struct's.
+	var shared = new Controller();
+	if (new Owner(shared, true) != new Owner(shared, true)
+		|| new Owner(shared, true) == new Owner(new Controller(), true)
+		|| new Owner(shared, true) == new Owner(shared, false))
+		return 12;
 	// Inside a generic class.
 	var box = new Box("k");
 	if (box.item.first != "k" || box.item.second != 0)

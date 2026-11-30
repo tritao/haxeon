@@ -4710,9 +4710,11 @@ class IrGenerator {
 		};
 
 	/** An erased generic owner can reference any of its concrete specialized layouts. */
+	/** Whether `type` reaches its members through the erased owner: a generic class at `Dynamic`; never a generic struct, whose one layout serves every instantiation. */
 	function isErasedGenericOwner(type:CompilerType):Bool
 		return switch type {
-			case TInstance(NominalKind.Class, name, arguments) if (facts.genericClasses.exists(name)):
+			case TInstance(NominalKind.Class, name, arguments) if (facts.genericClasses.exists(name)
+				&& !facts.valueClasses.exists(name)):
 				var erased = false;
 				for (argument in arguments)
 					if ((switch (argument) {

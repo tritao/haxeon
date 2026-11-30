@@ -952,7 +952,10 @@ class ExpressionTyper {
 			recursive = name != null && visiting.indexOf(name) >= 0,
 			facts = StructProperties.evaluate(session.declarations, type),
 			layout = facts.flat ? descriptorLayout(type) : null,
-			nested = recursive || name == null ? [] : descriptorFields(name, visiting),
+			// A generic struct is no native layout: described by its type and arguments, not its fields.
+			generic = name != null && session.classDecls.get(name) != null
+				&& session.classDecls.get(name).typeParameters.length > 0,
+			nested = recursive || name == null || generic ? [] : descriptorFields(name, visiting),
 			arguments = descriptorArguments(type, visiting);
 		return {
 			name: fieldName,
