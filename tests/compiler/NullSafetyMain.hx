@@ -139,7 +139,12 @@ class NullSafetyMain {
 		compiler.update("Main.hx", source);
 		try {
 			var result = compiler.compile("Main");
-			return {failed: false, diagnostics: compiler.warnings(result.moduleNames)};
+			// Haxe's probes keep locals they never read; only null safety's findings are compared.
+			return {
+				failed: false,
+				diagnostics: [for (warning in compiler.warnings(result.moduleNames)) if (warning.code != "W1005")
+					warning]
+			};
 		} catch (error:CompileError) {
 			return {failed: true, diagnostics: error.diagnostics};
 		}

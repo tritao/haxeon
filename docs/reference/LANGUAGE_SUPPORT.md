@@ -149,6 +149,8 @@ The current subset includes:
 - A nullable abstract over a number has no default: it is not read as the abstract in an assignment, and a method is not
   called on it until it is checked against null (`E1002`), as `text.find(needle)` must be before its index is used.
 - `Array.pop` and `shift` return `Null<T>`, null when the array is empty, as in Haxe.
+- A local a body never reads warns (`W1005`), with a fix that renames it `_name`; a name starting with `_`, a parameter
+  and a `scoped` local do not. Haxe reports unused locals only in its editor diagnostics, not when it compiles.
 - Closures with generated environments and shared cells for mutable captures
 - Haxe's `Lambda` over arrays, maps and iterables, `flatten` and `flatMap` included. A callback's result that names a type
   parameter nothing has fixed yet is a type variable its body fills, as in Haxe: `Lambda.flatMap(words, w -> w.split(""))`

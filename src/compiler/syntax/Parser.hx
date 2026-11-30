@@ -196,6 +196,9 @@ class Parser {
 	/** Tokens recovery inserted, which the source lacks; the table is never changed. */
 	final inserted:Array<Token> = [];
 	final finalLocals:Map<String, Bool> = [];
+
+	/** The unused-local warnings of the bodies parsed (`LocalBindingChecker`): none for the standard library or a recovering parse. */
+	public final warnings:Array<Diagnostic> = [];
 	var position:Int = 0;
 
 	/** Braceless `try` bodies being parsed: their last statement may omit the semicolon before `catch`. */
@@ -235,8 +238,15 @@ class Parser {
 		tokenCount = this.tokens.length;
 	}
 
-	public static function parseScript(tokens:ParserTokens, ?embedded:compiler.core.EmbeddedText):AstProgram
-		return new Parser(tokens, embedded).parseModule(true);
+	/** Checks a parsed body's locals: rejects writes to finals and adds the body's unused locals to `warnings`. */
+	function checkLocals(arguments:Array<AstArgument>, statements:Array<AstStatement>):Void {
+		var file = recovering || tokens.length == 0 || tokens.file.isStandardLibrarySource ? null : tokens.file;
+		if (file == null)
+			compiler.types.analysis.LocalBindingChecker.check(arguments, statements, finalLocals);
+		else
+			compiler.types.analysis.LocalBindingChecker.check(arguments, statements, finalLocals, file, tokens,
+				warnings);
+	}
 
 	static function explicitMain(functions:Array<AstFunction>, classes:Array<AstClass>):Null<AstFunction> {
 		for (fn in functions)
@@ -251,6 +261,10 @@ class Parser {
 
 	public function parseProgram():AstProgram
 		return parseModule(false);
+
+	/** Parses a script: top-level statements become `main` unless it declares one. */
+	public function parseScriptProgram():AstProgram
+		return parseModule(true);
 
 	function parseModule(script:Bool):AstProgram {
 		var packageName:Null<String> = null,
@@ -391,7 +405,7 @@ class Parser {
 		if (main == null && statements.length > 0) {
 			if (variables != null)
 				fields = [for (index in 0...fields.length) if (!variables.fieldIndexes.exists(index)) fields[index]];
-			compiler.types.analysis.FinalLocalChecker.check([], statements, finalLocals);
+			checkLocals([], statements);
 			functions.push({
 				name: "main",
 				visibility: AstVisibility.Unwritten,
@@ -1186,7 +1200,7 @@ class Parser {
 			end = spanOf(consume(TokenKind.Semicolon));
 		} else
 			end = parseBody(statements);
-		compiler.types.analysis.FinalLocalChecker.check(arguments, statements, finalLocals);
+		checkLocals(arguments, statements);
 		return {
 			name: name,
 			isStatic: isStatic,
@@ -1776,7 +1790,7 @@ class Parser {
 					throw error;
 				}
 				leaveLambdaMember(outer);
-				compiler.types.analysis.FinalLocalChecker.check(arguments, statements, finalLocals);
+				checkLocals(arguments, statements);
 				if (isDynamic)
 					throw new CompileError(new Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						'Interface method "$methodName" is dynamic and cannot have a default body',

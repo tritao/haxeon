@@ -1522,8 +1522,8 @@ class LspProtocol {
 		return true;
 	}
 
-	static function diagnosticJson(diagnostic:Diagnostic):Dynamic
-		return {
+	static function diagnosticJson(diagnostic:Diagnostic):Dynamic {
+		var json:Dynamic = {
 			range: new LspDocument("", diagnostic.span.file.path, 0,
 				diagnostic.span.file.text).range(diagnostic.span.start, diagnostic.span.end),
 			severity: Std.string(diagnostic.severity) == "Warning" ? 2 : 1,
@@ -1531,6 +1531,11 @@ class LspProtocol {
 			source: "haxeon",
 			message: diagnostic.message
 		};
+		// LSP's `Unnecessary` tag: editors fade code that does nothing instead of underlining it.
+		if (diagnostic.code == compiler.core.DiagnosticCode.UNUSED_LOCAL)
+			json.tags = [1];
+		return json;
+	}
 
 	static function symbolKind(kind:String):Int
 		return switch kind {

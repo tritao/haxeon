@@ -262,6 +262,7 @@ class TestCatalog {
 		"TypingWarningsMain",
 		"CheckBuildParityMain",
 		"LostStructChangeMain",
+		"UnusedLocalsMain",
 		"StaticInitLoopWarningMain",
 		"EnumVisibilityMain",
 		"EnumImportOrderMain",

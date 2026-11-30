@@ -339,6 +339,12 @@ to a node (`node.style = s; s.width = 2;`), or writing a parameter, which is the
 write no later read of the local can see, along every path through the function. Change the value where it is kept
 (`node.style.width = 10;`), or assign the local back to it.
 
+## W1005: Unused local
+
+A local is declared but never read: a variable, a loop, catch or pattern variable, or a named local function. A local that is
+only written (`x = 1`, `x++`, `x += 1`) is reported as assigned but never read. Remove it, or rename it `_` or `_name` to keep
+it on purpose. Parameters, `scoped` locals and a local read only in an inactive `#if` branch are not reported.
+
 ## W4001: Shader compilation warning
 
 The shader tool reported a warning for this source location. Read its message and adjust the shader if needed.

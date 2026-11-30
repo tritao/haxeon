@@ -84,7 +84,7 @@ no longer imports HashLink lowering. The exceptions that remain: `ir` imports
 `runtime` and `ffi` and is imported by `runtime`, `ffi`, `modules.ModuleState` and `semantic.SemanticAssembly`;
 `semantic.SemanticAssembly` and `modules.CodeIdentityTable` import `compilation.CompilationContext`, which refers back to the root
 `Compiler`; `runtime.CompilerIntrinsics` also names types declared beside the root `Compiler`; and
-`syntax.Parser` calls `types.analysis.FinalLocalChecker` and `BindingWalker`.
+`syntax.Parser` calls `types.analysis.LocalBindingChecker` and `BindingWalker`.
 
 `compiler.formatter` and `compiler.documentation` sit beside this chain. The formatter imports only `core` and `syntax`, and
 `service` uses it. Documentation imports `core`, `syntax` and `modules`, and `ffi`, `service` and `tools` use it.

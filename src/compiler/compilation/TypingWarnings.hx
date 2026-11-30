@@ -9,7 +9,8 @@ import compiler.types.TypedAst.TypedProgram;
 /**
 	Keeps the typer's warnings across incremental compiles. A compile types only what changed, so each module remembers its
 	warnings by the source function or field initializer that raised them: what was typed again replaces its entry, what was
-	reused keeps it, and what was deleted drops it. Every module's diagnostics then hold its errors and all its warnings.
+	reused keeps it, and what was deleted drops it. Every module's diagnostics then hold its errors and all its warnings, the
+	parser's (`ModuleState.parseWarnings`) first.
 **/
 class TypingWarnings {
 	/**
@@ -72,7 +73,7 @@ class TypingWarnings {
 			// Typed again to the warnings it had (every build types the generated helpers and the initializers of the classes
 			// it refreshes), the stored ones stand for them.
 			var kept = !pruned && (byKey == null || sameWarningsByKey(stored, next));
-			var warnings = unique(kept ? stored : next).concat(state.generationWarnings),
+			var warnings = state.parseWarnings.concat(unique(kept ? stored : next)).concat(state.generationWarnings),
 				errors = [for (diagnostic in state.diagnostics) if (!isWarning(diagnostic)) diagnostic];
 			// Nothing typed again to other warnings or deleted, and the diagnostics already list these: leave the module as it
 			// is, so a build copies only the modules whose warnings changed.

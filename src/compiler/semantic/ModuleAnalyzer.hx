@@ -155,6 +155,7 @@ class ModuleAnalyzer {
 			lookupParses.remove(state.name);
 			state.conditionalDefines = parsed.defines;
 			state.embeddedInputs = parsed.embeddedInputs;
+			state.parseWarnings = parsed.warnings;
 			state.tokens = buildSemanticModels || keepsTokens && !state.packageCode ? parsed.tokens : TokenTable.empty;
 			state.ast = parsed.ast;
 			declarationOwners.release(state.name);
@@ -619,8 +620,8 @@ class ModuleAnalyzer {
 		var conditional = ConditionalCompilation.process(state.source, defines),
 			tokens = new Lexer(state.source, conditional.text).tokenizeTable(),
 			embedded = new compiler.core.EmbeddedText(),
-			program = state.name == scriptModule ? Parser.parseScript(tokens, embedded) : new Parser(tokens,
-				embedded).parseProgram();
+			parser = new Parser(tokens, embedded),
+			program = state.name == scriptModule ? parser.parseScriptProgram() : parser.parseProgram();
 		if (program.packageName == null) {
 			var packageName = ModulePath.packageName(state.name);
 			if (packageName != null)
@@ -639,7 +640,7 @@ class ModuleAnalyzer {
 		}
 		program = ModuleFields.fold(TypeStatics.fold(EnumConstants.fold(program)), state.name);
 		declareAnchors(state.source, program);
-		return new LookupParse(state.source, conditional.defines, tokens, program, embedded.inputs());
+		return new LookupParse(state.source, conditional.defines, tokens, program, embedded.inputs(), parser.warnings);
 	}
 
 	/**
@@ -947,11 +948,15 @@ private class LookupParse {
 
 	public final embeddedInputs:Array<compiler.core.EmbeddedText.EmbeddedInput>;
 
-	public function new(source, defines, tokens, ast, embeddedInputs) {
+	/** The parser's warnings (`Parser.warnings`). */
+	public final warnings:Array<compiler.core.Diagnostic>;
+
+	public function new(source, defines, tokens, ast, embeddedInputs, warnings) {
 		this.source = source;
 		this.defines = defines;
 		this.tokens = tokens;
 		this.ast = ast;
 		this.embeddedInputs = embeddedInputs;
+		this.warnings = warnings;
 	}
 }
