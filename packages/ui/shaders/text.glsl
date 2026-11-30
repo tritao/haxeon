@@ -1,6 +1,7 @@
 // Canonical NativeKit UI text shaders.
 
 @vs text_vs
+// value.xy is the target's size; value.zw moves the geometry, so a kept mesh is drawn where its command is now.
 layout(binding=0) uniform text_vs_params {
     vec4 value;
 };
@@ -12,8 +13,9 @@ layout(location=1) out vec4 color;
 void main() {
     uv = uv0;
     color = color0;
-    gl_Position = vec4(((position.x / value.x) * 2.0) - 1.0,
-                       1.0 - ((position.y / value.y) * 2.0), 0.0, 1.0);
+    vec2 placed = position + value.zw;
+    gl_Position = vec4(((placed.x / value.x) * 2.0) - 1.0,
+                       1.0 - ((placed.y / value.y) * 2.0), 0.0, 1.0);
 }
 @end
 

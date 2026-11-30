@@ -1,6 +1,7 @@
 // Canonical NativeKit UI path shaders.
 
 @vs path_vs
+// value.xy is the target's size; value.zw moves the geometry, so a kept mesh is drawn where its command is now.
 layout(binding=0) uniform path_vs_params {
     vec4 value;
 };
@@ -11,8 +12,9 @@ layout(location=1) out vec2 ftcoord;
 void main() {
     fpos = position;
     ftcoord = uv0;
-    gl_Position = vec4(((position.x / value.x) * 2.0) - 1.0,
-                       1.0 - ((position.y / value.y) * 2.0), 0.0, 1.0);
+    vec2 placed = position + value.zw;
+    gl_Position = vec4(((placed.x / value.x) * 2.0) - 1.0,
+                       1.0 - ((placed.y / value.y) * 2.0), 0.0, 1.0);
 }
 @end
 

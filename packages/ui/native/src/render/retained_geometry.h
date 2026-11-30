@@ -36,6 +36,8 @@ struct GeometryMesh {
     uint32_t stride = 0;
     std::vector<uint8_t> vertices, vertex_uniforms, fragment_uniforms;
     std::vector<uint32_t> indices;
+    /* Its vertex uniform is the target size and an offset (`value.zw`), which a draw sets to move the mesh. */
+    bool placed = false;
 };
 
 /** Bounded immutable geometry versions; frame visits govern eviction, not scene invalidation. */
@@ -50,11 +52,14 @@ class RetainedGeometry {
         uint32_t stride = 0, count = 0;
         Range vertices, indices;
         std::vector<uint8_t> vertex_uniforms, fragment_uniforms;
+        bool placed = false;
     };
     struct Entry {
         std::vector<Mesh> meshes;
         std::vector<uint8_t> commands;
         std::vector<uint32_t> images;
+        /* The offset `commands` were encoded with. */
+        std::array<float, 2> offset{};
         uint64_t used = 0, first_frame = 0;
         /* Prepared, even when it drew nothing: a command wholly outside its pass keeps that answer instead of being
            prepared again every frame. Until then the entry only marks that its key was seen. */
@@ -119,7 +124,7 @@ class RetainedGeometry {
         for (const auto &source_mesh : source) {
             Mesh mesh;
             mesh.pipeline = source_mesh.pipeline; mesh.sampler = source_mesh.sampler; mesh.image = source_mesh.image;
-            mesh.atlas = source_mesh.atlas; mesh.stride = source_mesh.stride;
+            mesh.atlas = source_mesh.atlas; mesh.stride = source_mesh.stride; mesh.placed = source_mesh.placed;
             mesh.count = static_cast<uint32_t>(source_mesh.indices.size());
             if (!allocate(NKGPU_BUFFER_VERTEX, source_mesh.vertices.data(), source_mesh.vertices.size(), mesh.vertices)) {
                 release(entry); return nullptr;

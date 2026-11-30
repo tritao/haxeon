@@ -4,8 +4,8 @@ Date: 2026-11-29
 
 ## Status
 
-Proposed; steps 1 (kept text layouts), 2 (the epoch from the patch) and 3a (the translation-independent compiler)
-have landed. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
+Proposed; steps 1 (kept text layouts), 2 (the epoch from the patch) and 3 (translation-independent rendering, both
+halves) have landed. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
 has landed, and it builds on [ADR 0009](0009-retained-layout-engine.md), which moved layout into Haxe.
 
 ## Context
@@ -99,7 +99,12 @@ The decision, in two halves:
   on a small-scene scroll frame fell from 29 of 86 to 2, and plan compilation from 1.55 to 1.09 ms.)
 - **3b, the renderer.** Retained meshes are prepared without the command's translation and keyed without it; the draw
   applies the translation as a per-draw offset in the vertex stage. This changes the UI shaders and the pipelines on
-  nkgpu's backends, with the renderer's own verification (retained against full preparation) kept.
+  nkgpu's backends, with the renderer's own verification (retained against full preparation) kept. (Landed. The
+  offset is the vertex uniform's unused `value.zw`, so no uniform layout or binding changed. Only the whole-pixel
+  part of a translation moves a kept mesh; the fraction stays in its preparation and key, so glyphs snap as they would
+  drawn directly and a whole-pixel scroll draws the same pixels. A mesh that drew nothing, as a label outside the
+  target, is kept too. Meshes prepared on a scroll frame fell from 28 of 89 to 4 on the small scene and from 1,269 of
+  1,390 to 4 on the large one.)
 
 Raster roots stay as they are: they already composite a cached subtree with a transform. Hit testing stays in Haxe,
 which keeps world rectangles from its own solve; nothing reads world geometry back from native.

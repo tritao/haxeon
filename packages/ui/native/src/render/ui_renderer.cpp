@@ -673,6 +673,7 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
         const auto *uniforms = static_cast<const uint8_t *>(vertex_uniforms ? vertex_uniforms : viewport.data());
         const auto size = vertex_uniforms ? vertex_uniform_size : sizeof(viewport);
         mesh.vertex_uniforms.assign(uniforms, uniforms + size);
+        mesh.placed = !vertex_uniforms;
         state.preparing->push_back(std::move(mesh));
         return true;
     }
@@ -741,24 +742,38 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
     return true;
 }
 
+/* The whole-pixel part of a command transform's translation, which moves a kept mesh in the vertex stage. */
+std::array<float, 2> placement_shift(const float transform[6]) {
+    return {std::floor(transform[4]), std::floor(transform[5])};
+}
+
 bool encode_retained_geometry(UiRendererImpl::State &state, const RetainedGeometry::Entry &entry,
-                              const std::vector<uint32_t> &images) {
+                              const std::vector<uint32_t> &images, const std::array<float, 2> &offset) {
     std::size_t mesh_index = 0;
+    std::vector<uint8_t> placed_uniforms;
     for (const auto &mesh : entry.meshes) {
         const nkgpu_image image{images[mesh_index++]};
+        const auto *vertex_uniforms = &mesh.vertex_uniforms;
+        if (mesh.placed && mesh.vertex_uniforms.size() >= 4 * sizeof(float)) {
+            placed_uniforms = mesh.vertex_uniforms;
+            std::memcpy(placed_uniforms.data() + 2 * sizeof(float), offset.data(), 2 * sizeof(float));
+            vertex_uniforms = &placed_uniforms;
+        }
         if (!emit_pipeline(state, mesh.pipeline) ||
             !emit_vertex_buffer(state, 0, state.geometry->buffer(mesh.vertices), mesh.vertices.offset) ||
             !emit_index_buffer(state, state.geometry->buffer(mesh.indices), mesh.indices.offset) ||
             (image.id && !emit_image(state, 0, image)) ||
             (mesh.sampler.id && !emit_sampler(state, 0, mesh.sampler)) ||
-            !emit_uniforms(state, 0, mesh.vertex_uniforms.data(), mesh.vertex_uniforms.size()) ||
+            !emit_uniforms(state, 0, vertex_uniforms->data(), vertex_uniforms->size()) ||
             (!mesh.fragment_uniforms.empty() && !emit_uniforms(state, 1, mesh.fragment_uniforms.data(), mesh.fragment_uniforms.size())) ||
             !emit_draw(state, 0, mesh.count, 1)) return false;
     }
     return true;
 }
 
-bool draw_retained_geometry(UiRendererImpl::State &state, RetainedGeometry::Entry &entry) {
+/* A kept mesh is prepared without the whole-pixel part of its command's translation; `offset` is that part now. */
+bool draw_retained_geometry(UiRendererImpl::State &state, RetainedGeometry::Entry &entry,
+                            const std::array<float, 2> &offset) {
     auto &images = state.packet_images;
     images.clear();
     for (const auto &mesh : entry.meshes) {
@@ -771,19 +786,22 @@ bool draw_retained_geometry(UiRendererImpl::State &state, RetainedGeometry::Entr
         images.push_back(image.id);
     }
     if (!state.encoding_pass && !state.recording) {
-        if (!encode_retained_geometry(state, entry, images)) return false;
+        if (!encode_retained_geometry(state, entry, images, offset)) return false;
     } else {
-        const bool rebuild = entry.commands.empty() || entry.images != images;
+        const bool rebuild = entry.commands.empty() || entry.images != images || entry.offset != offset;
         if (rebuild || render_verification_enabled()) {
             auto &commands = rebuild ? entry.commands : state.packet_scratch;
             commands.clear();
             state.packet_output = &commands;
-            const bool encoded = encode_retained_geometry(state, entry, images);
+            const bool encoded = encode_retained_geometry(state, entry, images, offset);
             state.packet_output = nullptr;
             if (!encoded) return false;
             if (!rebuild && commands != entry.commands)
                 return fail(state, "retained GPU commands differ from full encoding");
-            if (rebuild) entry.images = images;
+            if (rebuild) {
+                entry.images = images;
+                entry.offset = offset;
+            }
         }
         state.record_commands.insert(state.record_commands.end(), entry.commands.begin(), entry.commands.end());
         if (render_cost_enabled()) render_cost_draw_count() += entry.meshes.size();
@@ -1771,8 +1789,14 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             GeometryKey key;
             key.generation = command.content_generation; key.kind = static_cast<uint32_t>(command.kind);
             key.width = pass_width; key.height = pass_height;
+            // Kept without the whole-pixel part of its translation, which the draw applies: a command a scroll moves by
+            // whole pixels keeps its mesh, and glyphs snap as they would drawn directly.
+            const auto shift = placement_shift(command.transform.data());
+            auto local = command.transform;
+            local[4] -= shift[0];
+            local[5] -= shift[1];
             const std::array<float, 11> placement{command.x, command.y, command.width, command.height, command.opacity,
-                command.transform[0], command.transform[1], command.transform[2], command.transform[3], command.transform[4], command.transform[5]};
+                local[0], local[1], local[2], local[3], local[4], local[5]};
             for (std::size_t index = 0; index < placement.size(); ++index) key.placement[index] = std::bit_cast<uint32_t>(placement[index]);
             auto *entry = state_->geometry->find(key);
             if (entry && !verify) { prepared[command_index] = entry; continue; }
@@ -1780,8 +1804,8 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             std::vector<GeometryMesh> meshes;
             state_->preparing = &meshes; state_->prepare_width = pass_width; state_->prepare_height = pass_height;
             state_->prepare_atlas = {};
-            const bool ready = path ? drawPath(*path->path, path->operation_index, command.transform.data(), command.opacity) :
-                drawGlyphs(*glyphs, command.transform.data(), command.x, command.y, command.opacity);
+            const bool ready = path ? drawPath(*path->path, path->operation_index, local.data(), command.opacity) :
+                drawGlyphs(*glyphs, local.data(), command.x, command.y, command.opacity);
             state_->preparing = nullptr; state_->prepare_atlas = {};
             if (!ready) return false;
             if (entry) {
@@ -2115,7 +2139,7 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
             return fail(*state_, "path transform is not finite");
 
     if (state_->prepared_command && !state_->preparing)
-        return draw_retained_geometry(*state_, *state_->prepared_command);
+        return draw_retained_geometry(*state_, *state_->prepared_command, placement_shift(transform));
 
     const auto &operation = path.operations()[operation_index];
     nkgpu_image paint_image{};
@@ -2466,7 +2490,7 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
         !std::all_of(transform, transform + 6, [](float value) { return std::isfinite(value); }))
         return fail(*state_, "invalid glyph transform");
     if (state_->prepared_command && !state_->preparing)
-        return draw_retained_geometry(*state_, *state_->prepared_command);
+        return draw_retained_geometry(*state_, *state_->prepared_command, placement_shift(transform));
     const bool axis_aligned = transform[1] == 0.0f && transform[2] == 0.0f &&
                               transform[0] > 0.0f && transform[3] > 0.0f;
     for (const auto &batch : glyphs.batches) {
