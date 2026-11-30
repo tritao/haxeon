@@ -254,17 +254,24 @@ class UiInspector {
 		return names.join(",");
 	}
 
+	/** Escapes backslashes, quotes and line breaks; the rest is copied in runs, so a surrogate pair stays whole. */
 	static function escape(value:String):String {
 		var result = new StringBuf();
+		var start = 0;
 		for (index in 0...value.length) {
-			switch value.charCodeAt(index) {
-				case 92: result.add("\\\\");
-				case 34: result.add("\\\"");
-				case 10: result.add("\\n");
-				case 13: result.add("\\r");
-				case code: result.addChar(code);
+			var replacement = switch value.charCodeAt(index) {
+				case 92: "\\\\";
+				case 34: "\\\"";
+				case 10: "\\n";
+				case 13: "\\r";
+				case _: null;
 			}
+			if (replacement == null) continue;
+			result.addSub(value, start, index - start);
+			result.add(replacement);
+			start = index + 1;
 		}
+		result.addSub(value, start, value.length - start);
 		return result.toString();
 	}
 }
