@@ -420,6 +420,130 @@ if(NK_BUILD_TESTS)
     endif()
 endif()
 
+# Capture the compiler checkout in the build cache so CTest and custom
+# targets keep using the same Haxeon branch across reconfigures.
+set(NKUI_HAXEON_DIR "$ENV{HAXEON_DIR}" CACHE PATH
+    "Haxeon checkout used to compile the NativeKit UI sources")
+if(NOT NKUI_HAXEON_DIR)
+    set(NKUI_HAXEON_DIR "${NKUI_PACKAGE_DIR}/../.." CACHE PATH
+        "Haxeon checkout used to compile the NativeKit UI sources" FORCE)
+endif()
+# The Haxeon programs the native tests run, each compiled once per build of this tree by the Haxeon CLI from its
+# own manifest (the CLI caches the compile, so an unchanged program costs a couple of seconds), on every desktop
+# host, into this tree: nothing is written beside their sources. The tests run those modules on the checkout's VM
+# against this tree's libraries and build nothing themselves; a fixture test builds each program first.
+if(WIN32)
+    set(NKUI_HAXEON_CLI "${NKUI_HAXEON_DIR}/scripts/haxeon.cmd")
+else()
+    set(NKUI_HAXEON_CLI "${NKUI_HAXEON_DIR}/scripts/haxeon")
+endif()
+if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
+    if(NK_BUILD_TESTS)
+        set(NKUI_HASHLINK "${NKUI_HAXEON_DIR}/out/sdk/bin/hl${CMAKE_EXECUTABLE_SUFFIX}")
+        # The libraries a module loads, wherever each platform's build puts them (Windows keeps NativeKit's DLLs
+        # in bin), ahead of whatever the environment had when this tree was configured.
+        set(NKUI_PROGRAM_LIBRARY_DIRS "$<TARGET_FILE_DIR:nativekit_ui>" "$<TARGET_FILE_DIR:nativekit>"
+            "$<TARGET_FILE_DIR:nativekit_gpu>" "${NKUI_HAXEON_DIR}/out" "${NKUI_HAXEON_DIR}/out/sdk/bin")
+        if(WIN32)
+            set(NKUI_PROGRAM_LIBRARY_VARIABLE PATH)
+        elseif(APPLE)
+            set(NKUI_PROGRAM_LIBRARY_VARIABLE DYLD_LIBRARY_PATH)
+        else()
+            set(NKUI_PROGRAM_LIBRARY_VARIABLE LD_LIBRARY_PATH)
+        endif()
+        set(NKUI_PROGRAM_INHERITED "$ENV{${NKUI_PROGRAM_LIBRARY_VARIABLE}}")
+        if(WIN32)
+            # A semicolon inside one ENVIRONMENT entry is escaped.
+            list(APPEND NKUI_PROGRAM_LIBRARY_DIRS ${NKUI_PROGRAM_INHERITED})
+            list(JOIN NKUI_PROGRAM_LIBRARY_DIRS "\;" NKUI_PROGRAM_LIBRARY_PATH)
+        else()
+            if(NKUI_PROGRAM_INHERITED)
+                list(APPEND NKUI_PROGRAM_LIBRARY_DIRS "${NKUI_PROGRAM_INHERITED}")
+            endif()
+            list(JOIN NKUI_PROGRAM_LIBRARY_DIRS ":" NKUI_PROGRAM_LIBRARY_PATH)
+        endif()
+        set(NKUI_FONT_DATA "${NKUI_PACKAGE_DIR}/native/vendor/skribidi/example/data")
+        set(NKUI_PROGRAM_ENVIRONMENT
+            "${NKUI_PROGRAM_LIBRARY_VARIABLE}=${NKUI_PROGRAM_LIBRARY_PATH}"
+            "NKUI_TEST_FONT_PATH=${NKUI_FONT_DATA}/IBMPlexSans-Regular.ttf"
+            "NKUI_TEST_EMOJI_FONT_PATH=${NKUI_FONT_DATA}/NotoEmoji-Regular.ttf"
+            "NKUI_COLOR_FONT_PATH=${NKUI_FONT_DATA}/NotoColorEmoji-Regular.ttf"
+            "NKUI_TEST_IMAGE_PATH=${NKUI_NATIVEKIT_DIR}/vendor/sokol/assets/logo_s_small.png"
+            "NKUI_SHOWCASE_IMAGE_PATH=${NKUI_NATIVEKIT_DIR}/vendor/sokol/assets/logo_s_large.png")
+        # Linux runs windows on a virtual X server, with software GL; the other desktops open real windows.
+        set(NKUI_PROGRAM_LAUNCHER)
+        if(NOT WIN32 AND NOT APPLE)
+            find_program(NKUI_XVFB_RUN xvfb-run)
+            if(NKUI_XVFB_RUN)
+                set(NKUI_PROGRAM_LAUNCHER "${NKUI_XVFB_RUN}" -a)
+            endif()
+            list(APPEND NKUI_PROGRAM_ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
+        endif()
+    endif()
+
+    # A target compiling the project in `project` to <target>.hl in this tree, and with tests on, the fixture test
+    # <target>_build that builds it before the tests that run it.
+    function(nkui_haxeon_program target project)
+        set(module "${CMAKE_BINARY_DIR}/${target}.hl")
+        add_custom_target(${target}
+            COMMAND "${NKUI_HAXEON_CLI}" build --project "${project}" --compiler-only
+                --build-dir "${CMAKE_BINARY_DIR}/${target}-build" --output "${module}"
+            DEPENDS nativekit_ui
+            BYPRODUCTS "${module}"
+            WORKING_DIRECTORY "${NKUI_HAXEON_DIR}"
+            USES_TERMINAL)
+        if(NK_BUILD_TESTS)
+            add_test(NAME ${target}_build
+                COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target ${target})
+            set_tests_properties(${target}_build PROPERTIES
+                LABELS "ui;haxe"
+                TIMEOUT 900
+                FIXTURES_SETUP ${target})
+        endif()
+    endfunction()
+
+    # A test running <program>.hl with the arguments after `timeout`.
+    function(nkui_haxeon_test name program labels timeout)
+        add_test(NAME ${name}
+            COMMAND ${NKUI_PROGRAM_LAUNCHER} "${NKUI_HASHLINK}" "${CMAKE_BINARY_DIR}/${program}.hl" ${ARGN}
+            WORKING_DIRECTORY "${NKUI_HAXEON_DIR}/out")
+        set_tests_properties(${name} PROPERTIES
+            LABELS "${labels}"
+            TIMEOUT ${timeout}
+            FIXTURES_REQUIRED ${program}
+            ENVIRONMENT "${NKUI_PROGRAM_ENVIRONMENT}")
+    endfunction()
+
+    nkui_haxeon_program(nativekit_ui_framework_tests "${NKUI_PACKAGE_DIR}/tests/haxeon")
+    nkui_haxeon_program(nativekit_ui_tree_hover_tests "${NKUI_PACKAGE_DIR}/tests/tree-hover")
+    nkui_haxeon_program(nativekit_ui_tree_selection_tests "${NKUI_PACKAGE_DIR}/tests/tree-selection")
+    nkui_haxeon_program(nativekit_ui_key_chord_tests "${NKUI_PACKAGE_DIR}/tests/key-chords")
+    nkui_haxeon_program(nativekit_ui_combobox_tests "${NKUI_PACKAGE_DIR}/tests/combobox")
+    nkui_haxeon_program(nativekit_ui_search_picker_tests "${NKUI_PACKAGE_DIR}/tests/search-picker")
+    nkui_haxeon_program(nativekit_ui_settings_tests "${NKUI_PACKAGE_DIR}/tests/settings")
+    # The cube producer the showcase's Graphics Lab draws is an example source of nativekit_ui.
+    if(NK_BUILD_EXAMPLES)
+        nkui_haxeon_program(nativekit_ui_showcase "${NKUI_PACKAGE_DIR}/examples/ui_showcase")
+    endif()
+    if(NK_BUILD_TESTS)
+        nkui_haxeon_test(nativekit_ui_framework_smoke nativekit_ui_framework_tests "ui;haxe;framework" 120)
+        nkui_haxeon_test(nativekit_ui_tree_hover nativekit_ui_tree_hover_tests "ui;haxe;framework;performance" 120)
+        nkui_haxeon_test(nativekit_ui_tree_selection nativekit_ui_tree_selection_tests "ui;haxe;framework" 120)
+        nkui_haxeon_test(nativekit_ui_key_chords nativekit_ui_key_chord_tests "ui;haxe;framework" 120)
+        nkui_haxeon_test(nativekit_ui_combobox nativekit_ui_combobox_tests "ui;haxe;framework" 120)
+        nkui_haxeon_test(nativekit_ui_search_picker nativekit_ui_search_picker_tests "ui;haxe;framework" 120)
+        nkui_haxeon_test(nativekit_ui_settings nativekit_ui_settings_tests "ui;haxe;framework" 120)
+        if(NK_BUILD_EXAMPLES)
+            nkui_haxeon_test(nativekit_ui_explorer_smoke nativekit_ui_showcase "ui;haxe;showcase;smoke" 60
+                --ui-smoke-test)
+            nkui_haxeon_test(nativekit_ui_window_chrome nativekit_ui_showcase "graphics;ui;showcase;window-chrome" 60
+                --ui-window-chrome-test)
+            nkui_haxeon_test(nativekit_ui_showcase_static nativekit_ui_showcase "graphics;ui;showcase;visual" 60
+                --static-frame --stats)
+        endif()
+    endif()
+endif()
+
 if(NK_BUILD_EXAMPLES)
     target_sources(nativekit_ui PRIVATE src/render/cube_surface_producer.cpp)
     target_compile_definitions(nativekit_ui PRIVATE NKUI_ENABLE_SHOWCASE_PRODUCER=1)
@@ -452,130 +576,6 @@ if(NK_BUILD_EXAMPLES)
                 LABELS "graphics;ui;abi"
                 TIMEOUT 15
                 ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
-        endif()
-    endif()
-
-    # Capture the compiler checkout in the build cache so CTest and custom
-    # targets keep using the same Haxeon branch across reconfigures.
-    set(NKUI_HAXEON_DIR "$ENV{HAXEON_DIR}" CACHE PATH
-        "Haxeon checkout used to compile the NativeKit UI sources")
-    if(NOT NKUI_HAXEON_DIR)
-        set(NKUI_HAXEON_DIR "${NKUI_PACKAGE_DIR}/../.." CACHE PATH
-            "Haxeon checkout used to compile the NativeKit UI sources" FORCE)
-    endif()
-    # The Haxeon programs the native tests run, each compiled once per build of this tree by the Haxeon CLI from its
-    # own manifest (the CLI caches the compile, so an unchanged program costs a couple of seconds), on every desktop
-    # host, into this tree: nothing is written beside their sources. The tests run those modules on the checkout's VM
-    # against this tree's libraries and build nothing themselves; a fixture test builds each program first.
-    if(WIN32)
-        set(NKUI_HAXEON_CLI "${NKUI_HAXEON_DIR}/scripts/haxeon.cmd")
-    else()
-        set(NKUI_HAXEON_CLI "${NKUI_HAXEON_DIR}/scripts/haxeon")
-    endif()
-    if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
-        if(NK_BUILD_TESTS)
-            set(NKUI_HASHLINK "${NKUI_HAXEON_DIR}/out/sdk/bin/hl${CMAKE_EXECUTABLE_SUFFIX}")
-            # The libraries a module loads, wherever each platform's build puts them (Windows keeps NativeKit's DLLs
-            # in bin), ahead of whatever the environment had when this tree was configured.
-            set(NKUI_PROGRAM_LIBRARY_DIRS "$<TARGET_FILE_DIR:nativekit_ui>" "$<TARGET_FILE_DIR:nativekit>"
-                "$<TARGET_FILE_DIR:nativekit_gpu>" "${NKUI_HAXEON_DIR}/out" "${NKUI_HAXEON_DIR}/out/sdk/bin")
-            if(WIN32)
-                set(NKUI_PROGRAM_LIBRARY_VARIABLE PATH)
-            elseif(APPLE)
-                set(NKUI_PROGRAM_LIBRARY_VARIABLE DYLD_LIBRARY_PATH)
-            else()
-                set(NKUI_PROGRAM_LIBRARY_VARIABLE LD_LIBRARY_PATH)
-            endif()
-            set(NKUI_PROGRAM_INHERITED "$ENV{${NKUI_PROGRAM_LIBRARY_VARIABLE}}")
-            if(WIN32)
-                # A semicolon inside one ENVIRONMENT entry is escaped.
-                list(APPEND NKUI_PROGRAM_LIBRARY_DIRS ${NKUI_PROGRAM_INHERITED})
-                list(JOIN NKUI_PROGRAM_LIBRARY_DIRS "\;" NKUI_PROGRAM_LIBRARY_PATH)
-            else()
-                if(NKUI_PROGRAM_INHERITED)
-                    list(APPEND NKUI_PROGRAM_LIBRARY_DIRS "${NKUI_PROGRAM_INHERITED}")
-                endif()
-                list(JOIN NKUI_PROGRAM_LIBRARY_DIRS ":" NKUI_PROGRAM_LIBRARY_PATH)
-            endif()
-            set(NKUI_FONT_DATA "${NKUI_PACKAGE_DIR}/native/vendor/skribidi/example/data")
-            set(NKUI_PROGRAM_ENVIRONMENT
-                "${NKUI_PROGRAM_LIBRARY_VARIABLE}=${NKUI_PROGRAM_LIBRARY_PATH}"
-                "NKUI_TEST_FONT_PATH=${NKUI_FONT_DATA}/IBMPlexSans-Regular.ttf"
-                "NKUI_TEST_EMOJI_FONT_PATH=${NKUI_FONT_DATA}/NotoEmoji-Regular.ttf"
-                "NKUI_COLOR_FONT_PATH=${NKUI_FONT_DATA}/NotoColorEmoji-Regular.ttf"
-                "NKUI_TEST_IMAGE_PATH=${NKUI_NATIVEKIT_DIR}/vendor/sokol/assets/logo_s_small.png"
-                "NKUI_SHOWCASE_IMAGE_PATH=${NKUI_NATIVEKIT_DIR}/vendor/sokol/assets/logo_s_large.png")
-            # Linux runs windows on a virtual X server, with software GL; the other desktops open real windows.
-            set(NKUI_PROGRAM_LAUNCHER)
-            if(NOT WIN32 AND NOT APPLE)
-                find_program(NKUI_XVFB_RUN xvfb-run)
-                if(NKUI_XVFB_RUN)
-                    set(NKUI_PROGRAM_LAUNCHER "${NKUI_XVFB_RUN}" -a)
-                endif()
-                list(APPEND NKUI_PROGRAM_ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
-            endif()
-        endif()
-
-        # A target compiling the project in `project` to <target>.hl in this tree, and with tests on, the fixture test
-        # <target>_build that builds it before the tests that run it.
-        function(nkui_haxeon_program target project)
-            set(module "${CMAKE_BINARY_DIR}/${target}.hl")
-            add_custom_target(${target}
-                COMMAND "${NKUI_HAXEON_CLI}" build --project "${project}" --compiler-only
-                    --build-dir "${CMAKE_BINARY_DIR}/${target}-build" --output "${module}"
-                DEPENDS nativekit_ui
-                BYPRODUCTS "${module}"
-                WORKING_DIRECTORY "${NKUI_HAXEON_DIR}"
-                USES_TERMINAL)
-            if(NK_BUILD_TESTS)
-                add_test(NAME ${target}_build
-                    COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target ${target})
-                set_tests_properties(${target}_build PROPERTIES
-                    LABELS "ui;haxe"
-                    TIMEOUT 900
-                    FIXTURES_SETUP ${target})
-            endif()
-        endfunction()
-
-        # A test running <program>.hl with the arguments after `timeout`.
-        function(nkui_haxeon_test name program labels timeout)
-            add_test(NAME ${name}
-                COMMAND ${NKUI_PROGRAM_LAUNCHER} "${NKUI_HASHLINK}" "${CMAKE_BINARY_DIR}/${program}.hl" ${ARGN}
-                WORKING_DIRECTORY "${NKUI_HAXEON_DIR}/out")
-            set_tests_properties(${name} PROPERTIES
-                LABELS "${labels}"
-                TIMEOUT ${timeout}
-                FIXTURES_REQUIRED ${program}
-                ENVIRONMENT "${NKUI_PROGRAM_ENVIRONMENT}")
-        endfunction()
-
-        nkui_haxeon_program(nativekit_ui_framework_tests "${NKUI_PACKAGE_DIR}/tests/haxeon")
-        nkui_haxeon_program(nativekit_ui_tree_hover_tests "${NKUI_PACKAGE_DIR}/tests/tree-hover")
-        nkui_haxeon_program(nativekit_ui_tree_selection_tests "${NKUI_PACKAGE_DIR}/tests/tree-selection")
-        nkui_haxeon_program(nativekit_ui_key_chord_tests "${NKUI_PACKAGE_DIR}/tests/key-chords")
-        nkui_haxeon_program(nativekit_ui_combobox_tests "${NKUI_PACKAGE_DIR}/tests/combobox")
-        nkui_haxeon_program(nativekit_ui_search_picker_tests "${NKUI_PACKAGE_DIR}/tests/search-picker")
-        nkui_haxeon_program(nativekit_ui_settings_tests "${NKUI_PACKAGE_DIR}/tests/settings")
-        # The cube producer the showcase's Graphics Lab draws is an example source of nativekit_ui.
-        if(NK_BUILD_EXAMPLES)
-            nkui_haxeon_program(nativekit_ui_showcase "${NKUI_PACKAGE_DIR}/examples/ui_showcase")
-        endif()
-        if(NK_BUILD_TESTS)
-            nkui_haxeon_test(nativekit_ui_framework_smoke nativekit_ui_framework_tests "ui;haxe;framework" 120)
-            nkui_haxeon_test(nativekit_ui_tree_hover nativekit_ui_tree_hover_tests "ui;haxe;framework;performance" 120)
-            nkui_haxeon_test(nativekit_ui_tree_selection nativekit_ui_tree_selection_tests "ui;haxe;framework" 120)
-            nkui_haxeon_test(nativekit_ui_key_chords nativekit_ui_key_chord_tests "ui;haxe;framework" 120)
-            nkui_haxeon_test(nativekit_ui_combobox nativekit_ui_combobox_tests "ui;haxe;framework" 120)
-            nkui_haxeon_test(nativekit_ui_search_picker nativekit_ui_search_picker_tests "ui;haxe;framework" 120)
-            nkui_haxeon_test(nativekit_ui_settings nativekit_ui_settings_tests "ui;haxe;framework" 120)
-            if(NK_BUILD_EXAMPLES)
-                nkui_haxeon_test(nativekit_ui_explorer_smoke nativekit_ui_showcase "ui;haxe;showcase;smoke" 60
-                    --ui-smoke-test)
-                nkui_haxeon_test(nativekit_ui_window_chrome nativekit_ui_showcase "graphics;ui;showcase;window-chrome" 60
-                    --ui-window-chrome-test)
-                nkui_haxeon_test(nativekit_ui_showcase_static nativekit_ui_showcase "graphics;ui;showcase;visual" 60
-                    --static-frame --stats)
-            endif()
         endif()
     endif()
 
