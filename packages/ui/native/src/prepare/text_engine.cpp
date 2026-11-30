@@ -98,6 +98,7 @@ struct TextEngine::State {
     uint64_t layout_use_sequence = 0;
     uint64_t line_revision_sequence = 0;
     std::unordered_map<TextLayoutId, std::unique_ptr<RetainedLayout>> layouts;
+    TextLayoutMutability mutability = TextLayoutMutability::Editable;
     /* Whether a layout was added since the last prune, and the fonts it pruned for: until one of them changes, a
        prune finds nothing more to drop than the last one left. */
     bool layouts_added_since_prune = true;
@@ -658,8 +659,9 @@ uint32_t FontCollection::font_load_count() const {
 
 TextEngine::TextEngine() : TextEngine(std::make_shared<FontCollection>()) {}
 
-TextEngine::TextEngine(std::shared_ptr<FontCollection> fonts) : state_(new State) {
+TextEngine::TextEngine(std::shared_ptr<FontCollection> fonts, TextLayoutMutability mutability) : state_(new State) {
     state_->font_collection = std::move(fonts);
+    state_->mutability = mutability;
     // Small paragraph engines grow on demand; avoid a half-megabyte floor per chunk.
     state_->temporary = skb_temp_alloc_create(32 * 1024);
     state_->rasterizer = skb_rasterizer_create(nullptr);
@@ -1017,6 +1019,8 @@ static bool same_rendered_line(const skb_layout_t *previous, const skb_layout_t 
 
 bool TextEngine::edit_utf8(int32_t start, int32_t end, const char *replacement,
                            TextLayoutResult *result) {
+    if (state_->mutability == TextLayoutMutability::Immutable)
+        return false;
     auto *current = active_layout(*state_);
     if (!current || start < 0 || end < start || !replacement)
         return false;
@@ -1176,6 +1180,10 @@ void TextEngine::prune_layout_cache(const std::vector<TextLayoutId> &retained_id
         state_->unindex_layout(oldest->first, *oldest->second);
         state_->layouts.erase(oldest);
     }
+}
+
+TextLayoutMutability TextEngine::layout_mutability() const {
+    return state_->mutability;
 }
 
 bool TextEngine::has_layout(TextLayoutId id) const {
@@ -1571,6 +1579,8 @@ TextRect TextEngine::bounds() const {
 
 bool TextEngine::set_grid_positions(const std::vector<float> &positions, bool *changed) {
     if (changed) *changed = false;
+    if (state_->mutability == TextLayoutMutability::Immutable)
+        return false;
     auto *layout = active_layout(*state_);
     if (!layout) return false;
     if (!positions.empty()) {

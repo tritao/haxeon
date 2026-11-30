@@ -295,13 +295,13 @@ bool insert_content_target(const DisplayList &metadata, ResourceId content_targe
 
 /*
  * Whether a cached segment's glyphs are current, given that the caller found them prepared against the atlas as it is
- * now. A node no submit since the last compile changed has the same layout, which this engine never edits in place and
- * keeps while the node is shown, so its glyphs are; they are checked anyway under verification, where an unchanged
- * node's stale glyphs are an error (nullopt).
+ * now. A node no submit since the last compile changed has the same layout, which an engine of immutable layouts (the
+ * scene builder's) keeps unchanged while the node is shown, so its glyphs are; they are checked anyway under
+ * verification, where an unchanged node's stale glyphs are an error (nullopt).
  */
 std::optional<bool> glyphs_current(const TextEngine &text, const PreparedGlyphs &glyphs, bool node_unchanged,
                                    bool verify) {
-    if (node_unchanged && !verify)
+    if (node_unchanged && !verify && text.layout_mutability() == TextLayoutMutability::Immutable)
         return true;
     const bool current = text.prepared_glyphs_current(glyphs);
     if (node_unchanged && !current)

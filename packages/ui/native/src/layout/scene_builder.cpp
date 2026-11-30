@@ -117,7 +117,7 @@ bool finite_rect(LayoutRect rect) {
 
 struct SceneBuilder::Impl {
     explicit Impl(std::shared_ptr<FontCollection> fonts = {})
-        : text(fonts ? std::move(fonts) : std::make_shared<FontCollection>()) {}
+        : text(fonts ? std::move(fonts) : std::make_shared<FontCollection>(), TextLayoutMutability::Immutable) {}
 
     bool valid() const { return text.valid(); }
     bool build(const LayoutNodeView &nodes, float width, float height, LayoutSnapshot &out, LayoutError *error,

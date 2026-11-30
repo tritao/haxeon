@@ -228,16 +228,26 @@ class FontCollection {
     friend class TextEngine;
 };
 
+/** Whether an engine's layouts can change once made: editing text in place and setting grid positions change them. */
+enum class TextLayoutMutability : uint8_t {
+    Editable,
+    /** Each layout keeps what it was made with until it is dropped, so glyphs prepared from it stay current while the
+        atlas does; edits are refused. */
+    Immutable,
+};
+
 class TextEngine {
   public:
     TextEngine();
-    explicit TextEngine(std::shared_ptr<FontCollection> fonts);
+    explicit TextEngine(std::shared_ptr<FontCollection> fonts,
+                        TextLayoutMutability mutability = TextLayoutMutability::Editable);
     ~TextEngine();
     TextEngine(const TextEngine &) = delete;
     TextEngine &operator=(const TextEngine &) = delete;
 
     bool valid() const;
     bool resource_limited() const;
+    TextLayoutMutability layout_mutability() const;
     /** Changes when atlas pages are created or their glyph coordinates change. */
     uint64_t atlas_generation_key() const;
     /** Rasterize a layout, or one line, without publishing geometry or UVs. */
