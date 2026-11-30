@@ -743,11 +743,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (fn in typeAbstractFunctions(program.abstracts, missing, units))
 				made.push(fn);
 			// A missing method is named under its class, so only the classes those names are under are asked about their methods.
-			var changedClasses:Array<TypedClass> = [];
+			var changedClasses:Array<TypedClass> = [],
+				owners = [for (name in missing.keys()) compiler.core.QualifiedName.parentOrEmpty(name) => true];
 			for (index in 0...typedClasses.length) {
-				var typed = typedClasses[index], declaration = reached.classNamed(typed.name);
-				if (declaration == null || typed.specializationOrigin != null
-					|| !reached.declaresAny(declaration, missing))
+				var typed = typedClasses[index];
+				if (!owners.exists(typed.name) || typed.specializationOrigin != null)
+					continue;
+				var declaration = reached.classNamed(typed.name);
+				if (declaration == null || !reached.declaresAny(declaration, missing))
 					continue;
 				var methods = typeClassMethods(declaration, typed.fields, missing, false,
 					session.representation.erasedNominalSubstitutions(declaration.name), null, units, typed.methods);
@@ -1897,22 +1900,28 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * HashLink calls the native, so its errors are reported here and the native is the function's code.
 	 */
 	function checkNativeBoundBodies(program:compiler.syntax.Ast.AstProgram, selected:Null<Map<String, Bool>>):Void {
-		function bound(fn:AstFunction, key:String):Bool
-			return fn.isExtern == true && fn.statements.length > 0 && AstFunctions.hasMetadata(fn, "hlNative")
-				&& (selected == null || selected.exists(key));
+		// Only an extern with a body is a candidate, so a member's key is made for those alone.
+		function boundNative(fn:AstFunction):Bool
+			return fn.isExtern == true && fn.statements.length > 0 && AstFunctions.hasMetadata(fn, "hlNative");
+		function selectedKey(key:String):Bool
+			return selected == null || selected.exists(key);
 		for (fn in program.functions)
-			if (bound(fn, fn.name))
+			if (boundNative(fn) && selectedKey(fn.name))
 				checkBody(fn.name, () -> bodyTyper.typeFunction(AstFunctions.withBody(fn)));
 		for (classDecl in program.classes)
 			for (method in classDecl.methods) {
+				if (!method.isStatic || !boundNative(method))
+					continue;
 				var key = classDecl.name + "." + method.name;
-				if (method.isStatic && bound(method, key))
+				if (selectedKey(key))
 					checkBody(key, () -> bodyTyper.typeFunction(AstFunctions.withBody(method), classDecl.name, true));
 			}
 		for (abstractDecl in program.abstracts)
 			for (method in abstractDecl.methods) {
+				if (!boundNative(method))
+					continue;
 				var key = abstractDecl.name + "." + method.name;
-				if (bound(method, key))
+				if (selectedKey(key))
 					checkBody(key, () -> method.isStatic ? bodyTyper.typeFunction(AstFunctions.withBody(method),
 						abstractDecl.name, true) : typeAbstractBodyUnspecialized(abstractDecl,
 						AstFunctions.withBody(method), key));
