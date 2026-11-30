@@ -492,7 +492,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
             BYPRODUCTS "${module}"
             WORKING_DIRECTORY "${NKUI_HAXEON_DIR}"
             USES_TERMINAL)
-        if(NK_BUILD_TESTS)
+        if(NK_BUILD_TESTS AND NK_BUILD_SHARED)
             add_test(NAME ${target}_build
                 COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target ${target})
             set_tests_properties(${target}_build PROPERTIES
@@ -525,7 +525,8 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
     if(NK_BUILD_EXAMPLES)
         nkui_haxeon_program(nativekit_ui_showcase "${NKUI_PACKAGE_DIR}/examples/ui_showcase")
     endif()
-    if(NK_BUILD_TESTS)
+    # The modules load NativeKit and NativeKit UI as shared libraries, which only a shared build has.
+    if(NK_BUILD_TESTS AND NK_BUILD_SHARED)
         nkui_haxeon_test(nativekit_ui_framework_smoke nativekit_ui_framework_tests "ui;haxe;framework" 120)
         nkui_haxeon_test(nativekit_ui_tree_hover nativekit_ui_tree_hover_tests "ui;haxe;framework;performance" 120)
         nkui_haxeon_test(nativekit_ui_tree_selection nativekit_ui_tree_selection_tests "ui;haxe;framework" 120)
