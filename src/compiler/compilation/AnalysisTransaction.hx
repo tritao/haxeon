@@ -20,9 +20,13 @@ class AnalysisTransaction {
 	/** Modules this analysis types beside the compiler's roots, whatever its entry reaches. */
 	final roots:Array<String>;
 
+	/** Build the semantic models an editor reads (`Compiler.analyze`). */
+	final indexSemantics:Bool;
+
 	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>, requireEntry = false,
-			?roots:Array<String>) {
+			?roots:Array<String>, indexSemantics = true) {
 		this.requireEntry = requireEntry;
+		this.indexSemantics = indexSemantics;
 		this.roots = roots ?? [];
 		this.compiler = compiler;
 		this.entryModule = entryModule;
@@ -48,11 +52,12 @@ class AnalysisTransaction {
 				diagnosticWork.push(dependency);
 		}
 		try {
-			var context = new CompilationContext(compiler, candidate, true, requireEntry);
+			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry);
 			for (root in roots)
 				if (context.rootModules.indexOf(root) < 0)
 					context.rootModules.push(root);
-			var frontend = FrontendCompilation.run(context, entryModule, token, snapshot.modules, startedAt, false);
+			var frontend = FrontendCompilation.run(context, entryModule, token, snapshot.modules, startedAt, false,
+				indexSemantics);
 			var typed = frontend.typedProgram;
 			if (typed == null)
 				throw new InternalError("An analysis keeps its typed program");

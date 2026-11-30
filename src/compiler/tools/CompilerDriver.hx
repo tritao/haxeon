@@ -243,7 +243,7 @@ class CompilerDriver {
 				request.apiSources);
 		var hasEntry = request.entry != ModuleReachability.NO_ENTRY;
 		progressReport(hasEntry ? "checking entry " + request.entry : "checking " + roots.length + " modules");
-		var result = compiler.analyze(request.entry, cancellation, hasEntry, roots),
+		var result = compiler.analyze(request.entry, cancellation, hasEntry, roots, false),
 			printer = new DiagnosticPrinter(request),
 			warned = diagnostics == null ? report : diagnostics;
 		for (warning in compiler.warnings(result.moduleNames))

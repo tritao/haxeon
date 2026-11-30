@@ -622,11 +622,12 @@ class Compiler {
 	/**
 	 * Update semantic state without assembling or publishing a runtime artifact. `requireEntry` fails it, as a build fails, when the
 	 * program has no executable entry point. `roots` are typed with the entry for this analysis only, beside `rootModules`.
+	 * `indexSemantics` builds the semantic models an editor reads, as for `compile`; a check that only reports errors needs none.
 	 */
-	public function analyze(entryModule:String, ?token:CancellationToken, requireEntry = false,
-			?roots:Array<String>):AnalysisResult {
+	public function analyze(entryModule:String, ?token:CancellationToken, requireEntry = false, ?roots:Array<String>,
+			indexSemantics = true):AnalysisResult {
 		refreshEmbeddedInputs();
-		return new AnalysisTransaction(this, entryModule, token, requireEntry, roots ?? []).run();
+		return new AnalysisTransaction(this, entryModule, token, requireEntry, roots ?? [], indexSemantics).run();
 	}
 
 	public function dependentModules(module:String):Array<String>

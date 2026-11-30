@@ -19,7 +19,7 @@
 			"raise_reason": "re-recorded for the guard's method change: the measured programs and trees are under a fixed-length root (/tmp/haxeon-perf-guard) instead of the checkout's out/perf-guard, and a server build's count ends before the collection the server makes after it; the value also takes in main's drift since the last record, which was within tolerance"
 		},
 		"vm_check_allocated_bytes": {
-			"value": 47387336,
+			"value": 38424584,
 			"tolerance": 0.02,
 			"why": "What the compile server on the VM allocated for the check: deterministic for a given compiler and project."
 		},
@@ -40,12 +40,12 @@
 			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project."
 		},
 		"aot_check_instructions": {
-			"value": 1295637298,
+			"value": 1172125615,
 			"tolerance": 0.03,
 			"why": "As aot_build_instructions, for a check, which types the project without writing a module."
 		},
 		"aot_check_allocated_bytes": {
-			"value": 27349712,
+			"value": 21807760,
 			"tolerance": 0.02,
 			"why": "What the compile server with haxeon-aot allocated for the check: deterministic for a given compiler and project."
 		},
