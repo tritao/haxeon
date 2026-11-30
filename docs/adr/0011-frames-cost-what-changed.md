@@ -4,7 +4,8 @@ Date: 2026-11-30
 
 ## Status
 
-Proposed. It continues [ADR 0002](0002-reactive-ui-model.md) (retained views: a frame re-runs only the scopes whose
+Accepted, and in progress: the change set and the comparison of what it reaches have landed (steps 1 and 2 merged,
+first part); see Order and gates. It continues [ADR 0002](0002-reactive-ui-model.md) (retained views: a frame re-runs only the scopes whose
 inputs changed) and [ADR 0009](0009-retained-layout-engine.md) (retained layout: a solve lays out again only what a
 change reaches) into the passes around them, and is the Haxe half of what
 [ADR 0010](0010-native-retained-scene.md) did natively.
@@ -104,6 +105,14 @@ existing checks do. The scroll measure scenes now pass all three verification mo
 Each step lands alone, measured on both scroll scenes and on a frame that changes nothing, interleaved with the build
 before it. Each needs `ui-verified`, the framework, layout, haxeon, native visual and web visual suites, and the scroll
 scenes under all three verification modes.
+
+Steps 1 and 2 were merged, as the comparison that fills the indexes is what step 2 removes. Landed: a frame records
+what it touched (nodes whose children changed, told by the nodes through the context that made or adopted them; live
+text a binding set; with the comparison priors), and a frame that kept its root compares only what that reaches,
+keeping the node index, the tree shape and the content nodes, and syncing paint kinds and native inputs for the visited
+nodes (on the large scroll scene about 50 of 1,703 nodes, and the build segment of a submit down by 0.7 to 1.1 ms).
+Left of these steps: the previous-frame index and the prunes from the change set, the settling walks (scope flushing
+over every scope), and the encoder's search for removals and changed records.
 
 1. Mounts and unmounts as the build makes them (section 1), and the node indexes and prunes kept from them (section
    2). The comparison still visits every node, since polled inputs need it; what this step removes is the indexing and
