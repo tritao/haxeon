@@ -167,8 +167,11 @@ class CompilerServer {
 							send(client, Status(1));
 						} catch (_:Dynamic) {}
 				}
-				if (!answered)
+				if (!answered) {
+					if (compiled)
+						awaitRequesterClose(client);
 					client.close();
+				}
 				// Only after a compile: a collection after pings would land on the next edit's path.
 				if (compiled) {
 					// What the session keeps from one edit to the next: the build's result and its response are gone.
@@ -373,6 +376,26 @@ class CompilerServer {
 	static function processId():Null<Int>
 		return null;
 	#end
+
+	/** The longest the server waits after a compile's answer for its requester to close the connection. */
+	static inline final REQUESTER_CLOSE_SECONDS = 5.0;
+
+	/**
+		Ends a compile's answer (the requester reads to its end) and waits until the requester closes the connection, so the
+		collection that follows starts at a point the requester decides. A client measuring the server stops counting before it
+		closes (`scripts/perf-guard.py`), so that collection is never part of a build's count, whatever the client's speed; a
+		user's client closes on the status, which is when it would start anyway. A requester that keeps the connection open,
+		or keeps writing, is waited for `REQUESTER_CLOSE_SECONDS` at most.
+	**/
+	static function awaitRequesterClose(client:Socket):Void {
+		var deadline = Sys.time() + REQUESTER_CLOSE_SECONDS;
+		try {
+			client.shutdown(false, true);
+			client.setTimeout(REQUESTER_CLOSE_SECONDS);
+			while (Sys.time() < deadline)
+				client.input.readByte();
+		} catch (_:Dynamic) {}
+	}
 
 	static function send(client:Socket, response:CompilerServerResponse):Void
 		CompilerServerProtocol.writeResponse(client.output, response);

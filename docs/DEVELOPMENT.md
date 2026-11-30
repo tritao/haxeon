@@ -106,7 +106,11 @@ counts); wall is printed. A heap census at the end of every build gives the sess
 growth over the last two, which stays near zero unless the session keeps something from every build. A second session of the
 server, without those reports, gates what an edit costs: main-thread `instructions:u` of a no-op rebuild (the floor every build
 pays), of the body edit and of the signature edit, from `perf stat --per-thread` attached to the server around each build, each
-build starting once the server has settled from the one before (skipped where perf is not available), and the collections inside
+build starting once the server has settled from the one before and its count ending once the build's answer has (skipped where
+perf is not available). The server collects after every build, off the edit's path, and starts that collection only when the
+client closes the connection (`CompilerServer.awaitRequesterClose`); the guard stops counting before it closes, so no part of
+that collection is counted. When the count ended with the connection, the share of the collection it took in followed how soon
+perf stopped, and moved the no-op by about a percent from one run to the next. The collections inside
 a body edit and their milliseconds (`body_edit_collections`, `body_edit_collection_ms`, means of three, from the runtime's
 collection count and mark time), which the instructions leave out; per build it prints wall and the server's peak resident set.
 A third session prints edit wall on the server built ahead of time, with the collector marking on its threads as a user's does,
@@ -183,10 +187,15 @@ metrics that improved beyond their tolerance, so a metric that got worse within 
 cannot ratchet it up. A cost taken on purpose (a feature that costs memory) is raised by name, with its reason, which the
 baseline keeps beside the value (`raise_reason`) until the metric improves again. Moving `input_revision` (when the old sources
 no longer compile, or to follow the compiler's growth) re-baselines in the same commit: `--update`, and `--raise` for each metric
-that went up, with the move as its reason. Instructions move a little with the length of the paths a build sees, which are under
-the guard's output directory: compare two checkouts with `HAXEON_SUITE_OUT` set to directories whose paths are as long as each
-other (and as `out/perf-guard` of the checkout the baselines were taken in). Measure from a quiet Linux x86-64 machine, and commit
-the baseline with the change:
+that went up, with the move as its reason. A build's instructions and memory follow the length of the paths it
+sees, so the guard writes the programs it measures and the trees they compile under `/tmp/haxeon-perf-guard/` and a digest of its
+output directory, whose path has the same length from every checkout; its logs stay in the output directory. The live part's
+trees are still in the output directory: compare it across checkouts with `HAXEON_SUITE_OUT` set to directories whose paths are
+as long as each other. One variation is left: a compile server's heap after the cold build has two states, about 30 MB of
+resident pages apart, decided by whether one of the cold build's collections lands just before or just after a phase drops a
+large structure, and timing alone can move it across. The no-op, whose allocations fill the gaps that heap leaves, costs about a
+percent more in the denser state; the edit-cost lines print the peak, which tells the two apart. Measure from a quiet Linux
+x86-64 machine, and commit the baseline with the change:
 
 ```sh
 python3 scripts/perf-guard.py                                   # measure and compare

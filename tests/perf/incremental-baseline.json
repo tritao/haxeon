@@ -86,14 +86,16 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"noop_instructions": {
-			"value": 300225926,
+			"value": 301405845,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
+			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module.",
+			"raise_reason": "re-recorded for the guard's method change: the measured programs and trees are under a fixed-length root (/tmp/haxeon-perf-guard) instead of the checkout's out/perf-guard, and a server build's count ends before the collection the server makes after it; the value also takes in main's drift since the last record, which was within tolerance"
 		},
 		"body_edit_instructions": {
-			"value": 1171911584,
+			"value": 1173725166,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed."
+			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed.",
+			"raise_reason": "re-recorded for the guard's method change: the measured programs and trees are under a fixed-length root (/tmp/haxeon-perf-guard) instead of the checkout's out/perf-guard, and a server build's count ends before the collection the server makes after it; the value also takes in main's drift since the last record, which was within tolerance"
 		},
 		"body_edit_collections": {
 			"value": 0.0,
@@ -117,14 +119,16 @@
 			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions)."
 		},
 		"generated_1200_body_edit_instructions": {
-			"value": 1157986754,
+			"value": 1158000304,
 			"tolerance": 0.03,
-			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope."
+			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope.",
+			"raise_reason": "re-recorded for the guard's method change: the measured programs and trees are under a fixed-length root (/tmp/haxeon-perf-guard) instead of the checkout's out/perf-guard, and a server build's count ends before the collection the server makes after it; the value also takes in main's drift since the last record, which was within tolerance"
 		},
 		"generated_body_edit_per_unit_instructions": {
-			"value": 932100,
+			"value": 932749,
 			"tolerance": 0.03,
-			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'."
+			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'.",
+			"raise_reason": "re-recorded for the guard's method change: the measured programs and trees are under a fixed-length root (/tmp/haxeon-perf-guard) instead of the checkout's out/perf-guard, and a server build's count ends before the collection the server makes after it; the value also takes in main's drift since the last record, which was within tolerance"
 		}
 	}
 }

@@ -86,6 +86,7 @@ Measures on Linux x86-64 only, where the baseline was taken; elsewhere it says s
 below the baseline passes and asks for the baseline to be updated (--update), so gains are locked in.
 """
 import functools
+import hashlib
 import json
 import os
 import platform
@@ -110,6 +111,18 @@ SOURCE_ROOTS = ["src", "lib/haxeon-io", "stdlib"]
 PROGRAM_ROOTS = ["src", "lib/haxeon-io"]
 ENTRY = "compiler.tools.HaxeonCompiler"
 SERVER_ENTRY = "compiler.tools.CompilerServer"
+# Where the measured programs and the trees they compile are written (measured_root), set by main. A compile's work follows the
+# length of the paths it reads and writes, so under the output directory, whose path is the checkout's, two checkouts would
+# measure differently with nothing else changed. The logs stay in the output directory.
+MEASURED = None
+
+
+def measured_root(out):
+    """The directory MEASURED names for the output directory `out`: one of its own, so that guards run from two checkouts do not
+    share one, at a path of the same length whatever `out` is."""
+    root = os.path.join("/tmp", "haxeon-perf-guard", hashlib.sha256(os.path.realpath(out).encode()).hexdigest()[:16])
+    os.makedirs(root, exist_ok=True)
+    return root
 
 
 def run(command, **kwargs):
@@ -292,8 +305,12 @@ GROWTH_BUILDS = 2
 LATE_BODY_EDITS = 2
 
 
-def server_request(state, body):
-    """Sends one request to the compile server that `state` (its state file's contents) describes; returns its responses."""
+def server_request(state, body, before_close=None):
+    """Sends one request to the compile server that `state` (its state file's contents) describes; returns its responses.
+
+    `before_close` runs once the answer has ended and before the connection closes. After a compile the server waits for that
+    close before it collects (CompilerServer.awaitRequesterClose), so what `before_close` does, such as stopping a count of the
+    server's instructions, comes before that collection however long the client takes."""
     payload = json.dumps(dict(body, token=state["token"])).encode()
     with socket.create_connection(("127.0.0.1", state["port"]), timeout=600) as client:
         client.sendall(struct.pack("<i", len(payload)) + payload)
@@ -303,6 +320,8 @@ def server_request(state, body):
             if not chunk:
                 break
             data += chunk
+        if before_close:
+            before_close()
     return [json.loads(line) for line in data.decode().splitlines() if line]
 
 
@@ -338,24 +357,25 @@ class CompileServer:
         with open(state) as source:
             self.state = json.load(source)
 
-    def request(self, body):
-        return server_request(self.state, body)
+    def request(self, body, before_close=None):
+        return server_request(self.state, body, before_close)
 
     def settle(self):
         """Waits until the server has finished what it does after the last request (its collection between requests): it serves a
         ping, which it does not answer but closes, only then."""
         self.request({"ping": True})
 
-    def compile(self, label, settle=True):
+    def compile(self, label, settle=True, before_close=None):
         """One build, from a settled server (settled by the caller when not `settle`): its metrics, with its wall, the collections
-        inside it and the server's peak resident set over it."""
+        inside it and the server's peak resident set over it. `before_close` runs once the answer has ended, before the
+        collection that follows the build (server_request)."""
         if settle:
             self.settle()
         # Resets the peak resident set (VmHWM) to the current one.
         with open(f"/proc/{self.process.pid}/clear_refs", "w") as refs:
             refs.write("5")
         started = time.monotonic()
-        responses = self.request({"arguments": self.arguments})
+        responses = self.request({"arguments": self.arguments}, before_close)
         wall = time.monotonic() - started
         with open(f"/proc/{self.process.pid}/status") as status:
             peak = next(int(row.split()[1]) * 1024 for row in status if row.startswith("VmHWM:"))
@@ -419,7 +439,7 @@ def edit(tree, change, forward=True):
 
 def build_server(hl, compiler, out):
     """The compile server, built with `compiler` from the checkout's sources."""
-    server = os.path.join(out, "compiler-server.hl")
+    server = os.path.join(MEASURED, "compiler-server.hl")
     with open(os.path.join(out, "server-build.log"), "w") as log:
         status = subprocess.run(compile_command(hl, compiler, os.path.join(out, "sources.txt"), server, SERVER_ENTRY),
                                 cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
@@ -432,7 +452,7 @@ def measure_incremental(hl, compiler, out, frozen):
     """Builds the compile server with `compiler` and drives it through the scripted builds; returns their metrics, compared and
     reported."""
     server = build_server(hl, compiler, out)
-    tree = copy_frozen(frozen, os.path.join(out, "incremental"))
+    tree = copy_frozen(frozen, os.path.join(MEASURED, "incremental"))
     open(os.path.join(out, "server-messages.log"), "w").close()
     session = CompileServer([hl, server], tree, os.path.join(out, "server.log"))
     try:
@@ -541,12 +561,14 @@ def median(values):
 
 def counted_build(session, label, prefix, out):
     """One build of `session` with its main-thread counts (ThreadCounter), from a server settled first, so that what it does
-    after the last request is not counted."""
+    after the last request is not counted, and stopped once the answer has ended, before the collection the server makes after
+    the build: that collection is off the edit's path, and the server starts it only once the connection is closed."""
     session.settle()
     counter = ThreadCounter(session.process.pid, prefix, out)
     counter.command("enable")
-    build = session.compile(label, settle=False)
-    build.update(counter.counts())
+    counts = {}
+    build = session.compile(label, settle=False, before_close=lambda: counts.update(counter.counts()))
+    build.update(counts)
     return build
 
 
@@ -555,7 +577,7 @@ def measure_edit_cost(hl, server, frozen, out, signature_edit=True):
     invalidation reports, whose work would count: main-thread instructions of a no-op rebuild (the floor every build pays), of a
     body edit and, with `signature_edit`, of the signature edit, where perf is available; and the collections in a body edit
     and their milliseconds."""
-    tree = copy_frozen(frozen, os.path.join(out, "edit-cost"))
+    tree = copy_frozen(frozen, os.path.join(MEASURED, "edit-cost"))
     skip = perf_unavailable()
     pin, prefix = performance_cores() if skip is None else ([], "")
     session = CompileServer(pin + [hl, server], tree, os.path.join(out, "edit-cost-server.log"), reports=False)
@@ -621,8 +643,8 @@ def measure_edit_scaling(hl, server, out):
     pin, prefix = performance_cores()
     metrics = {}
     for units in SCALING_UNITS:
-        tree = generated_program(units, os.path.join(out, f"scaling-{units}"))
-        edited = generated_program(units, os.path.join(out, f"scaling-{units}-edited"), "body:1")
+        tree = generated_program(units, os.path.join(MEASURED, f"scaling-{units}"))
+        edited = generated_program(units, os.path.join(MEASURED, f"scaling-{units}-edited"), "body:1")
         # The files the edit changes, as (path, before, after).
         changed = []
         for directory, _, names in os.walk(os.path.join(tree, "src")):
@@ -633,7 +655,7 @@ def measure_edit_scaling(hl, server, out):
                 if before != after:
                     changed.append((path, before, after))
         # The checkout's standard library, copied into the tree as the frozen input's is, so that the build sees no path outside
-        # the guard's output directory.
+        # MEASURED.
         shutil.copytree(os.path.join(ROOT, "stdlib"), os.path.join(tree, "stdlib"))
         with open(os.path.join(tree, "sources.txt"), "w") as listing:
             listing.write("src/Main.hx\n")
@@ -666,7 +688,7 @@ def measure_edit_wall(executable, frozen, out):
     """Wall of a no-op rebuild, a body edit (each the median of LATENCY_REPEATS) and the signature edit on the compile server
     built ahead of time (`executable`, haxeon-aot's `serve`), the server a user's edits run on, with the collector marking as a
     user's does. Reported, never compared: wall varies with the machine's load."""
-    tree = copy_frozen(frozen, os.path.join(out, "edit-wall"))
+    tree = copy_frozen(frozen, os.path.join(MEASURED, "edit-wall"))
     session = CompileServer([executable, "serve"], tree, os.path.join(out, "edit-wall-server.log"), reports=False,
                             serial_mark=False)
     try:
@@ -810,7 +832,7 @@ def measure_small_project_mode(out, mode, expected_server):
     """A cold `haxeon build` and `haxeon check` of tests/perf/small-project, as a user starts one: the CLI, which starts the
     project's compile server, and the compile; returns their metrics, named after `mode`. The server must be `expected_server`:
     the mode measures that program or nothing."""
-    work = os.path.join(out, "small-project", mode)
+    work = os.path.join(MEASURED, "small-project", mode)
     # Kept between runs, as a user's is: it holds the server program the CLI builds once for the checkout's compiler.
     session = os.path.join(work, "session")
     project = os.path.join(work, "project")
@@ -1521,6 +1543,8 @@ def main(arguments):
     # Every command the guard runs keeps its file digests in a store of the guard's, never the user's (build.execution.DigestStore);
     # the small project's modes each name one of their own.
     os.environ["HAXEON_DIGEST_STORE"] = os.path.join(out, "content-digests")
+    global MEASURED
+    MEASURED = measured_root(out)
     hl = hashlink()
     built_aot = False
     try:
@@ -1547,17 +1571,17 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
                                                             ENTRY]).strip()
         sources = os.path.join(out, "sources.txt")
         list_sources(ROOT, sources)
-        frozen, frozen_sources = frozen_input(out)
-        compiler = os.path.join(out, "compiler.hl")
+        frozen, frozen_sources = frozen_input(MEASURED)
+        compiler = os.path.join(MEASURED, "compiler.hl")
         with open(os.path.join(out, "build.log"), "w") as log:
             status = subprocess.run(compile_command(hl, tool, sources, compiler), cwd=ROOT, stdout=log,
                                     stderr=subprocess.STDOUT).returncode
         if status != 0:
             raise SystemExit(f"perf-guard: building the compiler failed (exit {status}); log: {os.path.join(out, 'build.log')}")
     if "self-compile" in parts:
-        metrics, skip = measure(hl, compiler, frozen_sources, os.path.join(out, "self-compile.hl"),
+        metrics, skip = measure(hl, compiler, frozen_sources, os.path.join(MEASURED, "self-compile.hl"),
                                 os.path.join(out, "self-compile.log"), frozen)
-        metrics.update(measure_live(hl, compiler, frozen_sources, os.path.join(out, "self-compile-census.hl"),
+        metrics.update(measure_live(hl, compiler, frozen_sources, os.path.join(MEASURED, "self-compile-census.hl"),
                                     os.path.join(out, "self-compile-census.log"), frozen))
         cycles = metrics.get("main_thread_cycles")
         print(f"perf-guard: self-compile wall {metrics['wall_seconds']} s"

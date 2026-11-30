@@ -50,7 +50,10 @@ enum CompilerServerRequest {
 	Shutdown;
 }
 
-/** One line of a compile server's answer: any number of messages, then one status, after which the server closes. */
+/**
+ * One line of a compile server's answer: any number of messages, then one status, after which the server ends its side of the
+ * connection. A compile's server then waits for the client to close before it collects (`CompilerServer.awaitRequesterClose`).
+ */
 enum CompilerServerResponse {
 	Message(text:String);
 
