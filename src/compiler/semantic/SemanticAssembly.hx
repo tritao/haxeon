@@ -86,8 +86,7 @@ typedef SemanticAssemblyResult = {
 class SemanticAssembly {
 	public static function run(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,
-			names:Array<String>, structuralChanged:Map<String, Bool>,
-			refreshUnchangedModules:Bool = true):SemanticAssemblyResult {
+			names:Array<String>, refreshUnchangedModules:Bool = true):SemanticAssemblyResult {
 		var startedAt = Sys.time() * 1000.0;
 		var facts = context.state.declarationFacts;
 		facts.beginBuild(context.options.checkReuse);
@@ -133,36 +132,6 @@ class SemanticAssembly {
 			}
 			return made;
 		}
-		var reuseModuleContributions = !changesDiscoveredMethods(structuralChanged);
-		// The `@:discoverMethods` prefixes, with those a class takes from its base, which only a module canonicalized again reads:
-		// found the first time one is.
-		var discoveryPrefixes:Null<Map<String, Array<String>>> = null;
-		function prefixes():Map<String, Array<String>> {
-			var found = discoveryPrefixes;
-			if (found != null)
-				return found;
-			found = programNames.discoveryPrefixes.copy();
-			discoveryPrefixes = found;
-			if (reuseModuleContributions) {
-				var discovered = true;
-				while (discovered) {
-					discovered = false;
-					for (moduleName in names) {
-						var cachedState = modules.get(moduleName);
-						if (cachedState == null)
-							continue;
-						for (classDecl in cachedState.canonicalClasses) {
-							var baseName = nominalTypeName(classDecl.base);
-							if (baseName != null && found.exists(baseName) && !found.exists(classDecl.name)) {
-								found.set(classDecl.name, found.get(baseName));
-								discovered = true;
-							}
-						}
-					}
-				}
-			}
-			return found;
-		}
 		var aliasesPreparedAt = Sys.time() * 1000.0;
 		for (name in names) {
 			var contributionStartedAt = Sys.time() * 1000.0;
@@ -171,8 +140,7 @@ class SemanticAssembly {
 			if (!modules.exists(name))
 				continue;
 			var state = modules.get(name), ast = state.parsedAst();
-			if (reuseModuleContributions
-				&& state.canonicalRevision == state.revision
+			if (state.canonicalRevision == state.revision
 				&& state.canonicalEntry == entryModule
 				&& state.canonicalAliasRevision == aliasRevision) {
 				for (value in state.canonicalAliases)
@@ -381,15 +349,8 @@ class SemanticAssembly {
 				if (parsedBase != null)
 					canonicalBase = ModuleCanonicalizer.canonicalType(parsedBase, classAliases,
 						classDecl.typeParameters);
-				var parsedMethods = classDecl.methods;
-				var baseName = nominalTypeName(canonicalBase);
-				if (baseName != null && prefixes().exists(baseName)) {
-					var inherited = prefixes().get(baseName);
-					prefixes().set(className, inherited);
-					parsedMethods = discoveredMethods(classDecl, className, inherited);
-				}
 				var classMethods:Array<AstFunction> = [];
-				for (method in parsedMethods) {
+				for (method in classDecl.methods) {
 					var canonical = ModuleCanonicalizer.canonicalFunction(method, name, entryModule, locals,
 						className + "." + method.name, classAliases);
 					functions.push(canonical);
@@ -1013,74 +974,5 @@ class SemanticAssembly {
 			artifact: name, reasons: reasons.get(name)
 		}];
 	}
-
-	/**
-	 * Whether a change can alter the contribution of a module whose own source did not change. A contribution is the module's
-	 * declarations with every name resolved, which reads its own source, the entry, and the names every module sees: the type
-	 * names, enum constructors and module-level variables (the alias key each contribution is kept with). A signature names
-	 * nothing new, and neither does a structural change to an interface, typedef, enum, abstract or static field: whatever names
-	 * one of those adds or removes changes the key. What the key leaves out are the methods a class discovers
-	 * (`@:discoverMethods`), which a subclass in another module takes from its base chain: a class's metadata (a `constraint:`
-	 * change) or its base or layout (a change keyed by the class's own name).
-	 */
-	static function changesDiscoveredMethods(structuralChanged:Map<String, Bool>):Bool {
-		for (change in structuralChanged.keys()) {
-			var separator = change.indexOf(":");
-			if (separator < 0 || change.substring(0, separator) == "constraint")
-				return true;
-		}
-		return false;
-	}
-
-	static function discoveredMethods(classDecl:AstClass, className:String, prefixes:Array<String>):Array<AstFunction> {
-		for (method in classDecl.methods)
-			if (method.name == "registerTests")
-				return classDecl.methods;
-		var statements:Array<AstStatement> = [];
-		for (method in classDecl.methods) {
-			var discovered = false;
-			for (prefix in prefixes)
-				if (StringTools.startsWith(method.name, prefix))
-					discovered = true;
-			if (!discovered)
-				continue;
-			if (method.isStatic || method.arguments.length != 0)
-				throw new CompileError(new Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-					'Discovered method "$className.${method.name}" must be a parameterless instance method',
-					method.span));
-			switch method.result {
-				case AstType.VoidType, AstType.InferredType:
-				default:
-					throw new CompileError(new Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-						'Discovered method "$className.${method.name}" must return Void', method.span));
-			}
-			var receiver = AstExpression.Variable("this", method.span);
-			statements.push(AstStatement.Expression(AstExpression.MethodCall(receiver, "addTest", [
-				AstExpression.StringLiteral(className + "." + method.name, method.span),
-				AstExpression.Member(AstExpression.Variable("this", method.span), method.name, method.span)
-			], method.span), method.span));
-		}
-		var methods = classDecl.methods.copy();
-		methods.push({
-			name: "registerTests",
-			visibility: AstVisibility.Unwritten,
-			isStatic: false,
-			isExtern: false,
-			metadata: [],
-			typeParameters: [],
-			typeConstraints: [],
-			arguments: [],
-			result: AstType.VoidType,
-			statements: statements,
-			span: classDecl.span
-		});
-		return methods;
-	}
-
-	static function nominalTypeName(type:Null<AstType>):Null<String>
-		return switch type {
-			case AstType.NamedType(name), AstType.AppliedType(name, _): name;
-			default: null;
-		};
 
 }

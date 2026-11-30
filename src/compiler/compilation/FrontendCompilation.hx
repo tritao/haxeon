@@ -664,7 +664,7 @@ class FrontendCompilation {
 	static function assembleSemantics(build:FrontendBuild):Void {
 		build.semanticAssembly = SemanticAssembly.run(build.context, build.entryModule, build.token,
 			build.rollbackModules,
-			build.names, build.structuralChanged, build.indexSemantics);
+			build.names, build.indexSemantics);
 		build.frontendDoneAt = now();
 		build.allocationAfterSemantic = AllocationMeter.sample();
 	}

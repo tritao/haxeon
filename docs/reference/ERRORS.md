@@ -208,7 +208,7 @@ A local may be read before assignment or an abstract constructor can finish with
 This umbrella code covers annotation declarations and arguments, metadata, wire and RPC schemas, and writes to final anonymous fields. Fix the annotation or schema named in the message, or initialize the final field when creating the value.
 
 ```haxe
-@:discoverMethods
+@:annotation
 class Main {
 	static function main():Void {}
 }

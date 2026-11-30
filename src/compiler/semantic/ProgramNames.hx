@@ -1,7 +1,5 @@
 package compiler.semantic;
 
-import compiler.core.Diagnostic;
-import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.modules.ModuleState;
 import compiler.syntax.Ast;
@@ -40,7 +38,7 @@ private typedef ModuleField = {
 
 /**
  * What one module's parse gives the names every module sees (`ProgramNames`): the type names it declares, its enums' cases, its
- * module-level members, its inferred declarations, its classes' `@:discoverMethods` prefixes and its `using`s. Made from the
+ * module-level members, its inferred declarations and its `using`s. Made from the
  * parse whenever needed (`ModuleNames.parts`); only a digest of it is kept.
  */
 class ModuleNameParts {
@@ -58,7 +56,6 @@ class ModuleNameParts {
 	public final members:Array<String> = [];
 
 	final fields:Array<ModuleField> = [];
-	final discovery:Array<{type:String, prefixes:Array<String>}> = [];
 
 	/** The module's `using`s and its types' `@:using` paths (`StaticExtensionTable.usingsKey`). */
 	final usings:String;
@@ -111,9 +108,6 @@ class ModuleNameParts {
 			for (method in classDecl.methods)
 				if (AstFunctions.leavesSignatureToInference(method))
 					inferred.push(className + "." + method.name);
-			var prefixes = declaredDiscoveryPrefixes(classDecl);
-			if (prefixes != null)
-				discovery.push({type: className, prefixes: prefixes});
 		}
 		for (abstractDecl in ast.abstracts) {
 			var abstractName = ModuleCanonicalizer.qualifiedTypeName(packageName, abstractDecl.name);
@@ -171,12 +165,6 @@ class ModuleNameParts {
 		digest.int(fields.length);
 		for (field in fields)
 			digest.string(field.path).string(field.storage).bool(field.isInline).bool(field.typeStatic);
-		digest.int(discovery.length);
-		for (entry in discovery) {
-			digest.string(entry.type).int(entry.prefixes.length);
-			for (prefix in entry.prefixes)
-				digest.string(prefix);
-		}
 	}
 
 	static function declaresOnlyTypes(ast:AstProgram):Bool {
@@ -240,8 +228,6 @@ class ModuleNameParts {
 			if (field.typeStatic)
 				names.moduleTypeStatics.set(field.path, true);
 		}
-		for (entry in discovery)
-			names.discoveryPrefixes.set(entry.type, entry.prefixes);
 	}
 
 	/** This module's part of the alias universe (`ProgramNames.universe`) that the program-wide maps do not give. */
@@ -255,27 +241,6 @@ class ModuleNameParts {
 			if (field.typeStatic)
 				universe.push("static " + field.path);
 		}
-	}
-
-	static function declaredDiscoveryPrefixes(classDecl:AstClass):Null<Array<String>> {
-		for (metadata in classDecl.metadata)
-			if (metadata.name == "discoverMethods") {
-				if (metadata.arguments.length == 0)
-					throw new CompileError(new Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-						"@:discoverMethods requires at least one prefix",
-						metadata.span));
-				var prefixes:Array<String> = [];
-				for (argument in metadata.arguments)
-					switch argument {
-						case AstExpression.StringLiteral(value, _):
-							prefixes.push(value);
-						default:
-							throw new CompileError(new Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-								"@:discoverMethods prefixes must be string literals", metadata.span));
-					}
-				return prefixes;
-			}
-		return null;
 	}
 
 	/** Whether class `decl` declares a static field or method `name`. */
@@ -349,7 +314,7 @@ class ModuleNames {
 /**
  * The names every module of a program sees, made from each module's `ModuleNames` in the program's order: the type names by
  * source spelling, by module and by package, the enums' cases, the module-level members, the pattern constants, the inferred
- * declarations, the `@:discoverMethods` prefixes and the static extensions. Kept in the session's database
+ * declarations and the static extensions. Kept in the session's database
  * (`SessionState.programNames`) and made again only when a module's names change: a build whose modules give the same names (a body
  * edit, a no-op) takes the kept one.
  *
@@ -370,9 +335,6 @@ class ProgramNames {
 	public final moduleTypeStatics:Map<String, Bool>;
 
 	public final moduleMembers:Map<String, Bool>;
-
-	/** The `@:discoverMethods` prefixes the classes declare, by class; a subclass takes its base's as the build meets it. */
-	public final discoveryPrefixes:Map<String, Array<String>>;
 
 	/** Where each module's `using` and each type's `@:using` find static extensions. */
 	public final staticExtensions:StaticExtensionTable;
@@ -416,7 +378,6 @@ class ProgramNames {
 			moduleFieldStorage = same.moduleFieldStorage;
 			moduleTypeStatics = same.moduleTypeStatics;
 			moduleMembers = same.moduleMembers;
-			discoveryPrefixes = same.discoveryPrefixes;
 			universe = same.universe;
 			otherNameDeclarations = same.otherNameDeclarations;
 			otherNameTargets = same.otherNameTargets;
@@ -431,7 +392,6 @@ class ProgramNames {
 		moduleFieldStorage = [];
 		moduleTypeStatics = [];
 		moduleMembers = [];
-		discoveryPrefixes = [];
 		otherNameDeclarations = [];
 		otherNameTargets = [];
 		var parts = [for (contribution in contributions) contribution.parts()];
@@ -568,9 +528,8 @@ class ProgramNames {
 		])
 			if (!sameMaps(pair.left, pair.right, (a, b) -> a == b))
 				return "the " + pair.name;
-		if (!sameMaps(enumCasesByType, fresh.enumCasesByType, sameList)
-			|| !sameMaps(discoveryPrefixes, fresh.discoveryPrefixes, sameList))
-			return "the enum cases or discovery prefixes";
+		if (!sameMaps(enumCasesByType, fresh.enumCasesByType, sameList))
+			return "the enum cases";
 		if (!sameMaps(aliasesByModule, fresh.aliasesByModule, (a, b) -> sameList([
 			for (alias in a)
 				alias.sourceName + "=" + alias.declarationName

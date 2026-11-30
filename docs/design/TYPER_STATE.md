@@ -110,8 +110,8 @@ Main-thread instructions did not move (no-op 0.606 â†’ 0.605G, body edit 1.538 â
 ### Piece 5: the names every module sees
 
 What `SemanticAssembly` built before canonicalizing (the alias setup: source type aliases by spelling and module, the enums'
-cases, module-level members and their storage, pattern constants, inferred declarations, `@:discoverMethods` prefixes, the
-alias universe and the static-extension table) is `ProgramNames`, made from each module's `ModuleNames`. A module's
+cases, module-level members and their storage, pattern constants, inferred declarations, the alias universe and the
+static-extension table) is `ProgramNames`, made from each module's `ModuleNames`. A module's
 `ModuleNames` is made once per parse (and entry module) and kept by module id (`SessionState.moduleNames`); `ProgramNames` is
 kept at one key (`SessionState.programNames`) and made again only when a module's names differ from those it was made from,
 compared by content where the object is another one (a body edit parses again, with the same names); it then takes the same
