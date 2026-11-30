@@ -44,15 +44,36 @@ nearest with halves away from zero: `fixed(2.5, 0)` is `"3"`, `fixed(0.5, 3)` is
 so `fixed(1.005, 2)` is `"1.00"`, as 1.005 is stored a little below it. A value that is not finite, or of 1e21 or more,
 is written as `Std.string` writes it. Interpolation (`'$value'`) writes a value's shortest exact form.
 
-## Laying text out
+## String methods
 
-`Format` lays text out to a width and writes numbers for people, called as `Format.padStart(text, 8)` after
-`import std.text.Format;`. It composes with interpolation: `Format.padStart('$count', 6)`.
+A `String` has these methods beside Haxe's (`indexOf`, `split`, `substring` and the rest). They count code units, as
+`length` does. Whitespace is a space, a tab, a line feed, a vertical tab, a form feed or a carriage return.
 
 | Call | Answers |
 | --- | --- |
-| `Format.padStart(text, width, fill = " ")` | `text` with `fill` before it to `width` (`"  7"`, or `"007"` with `"0"`) |
-| `Format.padEnd(text, width, fill = " ")` | `text` with `fill` after it to `width` |
+| `text.startsWith(prefix)`, `text.endsWith(suffix)` | whether `text` begins or ends with it; every text does with `""` |
+| `text.isEmpty()` | whether `text` has no code units |
+| `text.trim()`, `text.trimStart()`, `text.trimEnd()` | `text` without the whitespace at both ends, its start or its end |
+| `text.replace(from, to)` | `text` with every occurrence of `from` replaced, searching on after each one; an empty `from` throws |
+| `text.repeat(count)` | `count` copies of `text`; a negative count throws |
+| `text.lines()` | the lines, split at each line feed and without a carriage return before it; `"a\nb\n"` has two |
+
+```haxe
+function main():Int {
+	var lines = "name = value\r\n\n  other = 2\n".lines();
+	return lines.length == 3 && lines[0].replace(" = ", "=") == "name=value" && lines[2].trim().startsWith("other") ? 0 : 1;
+}
+```
+
+## Laying text out
+
+A `String` pads itself to a width, and `Format` lays text out and writes numbers for people, called as
+`Format.grouped(value)` after `import std.text.Format;`. Both compose with interpolation: `'$count'.padStart(6)`.
+
+| Call | Answers |
+| --- | --- |
+| `text.padStart(width, fill = " ")` | `text` with `fill` before it to `width` (`"  7"`, or `"007"` with `"0"`) |
+| `text.padEnd(width, fill = " ")` | `text` with `fill` after it to `width` |
 | `Format.center(text, width, fill = " ")` | `text` in the middle of `width`, one more fill after than before when the space is odd |
 | `Format.grouped(value, separator = ",")` | an `Int` with its digits in groups of three: `1,234,567` |
 | `Format.hex(value, digits = 1)` | an `Int`'s 32 bits in lowercase hexadecimal, zeros before to `digits`: `-1` is `ffffffff` |

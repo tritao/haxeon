@@ -25,7 +25,7 @@ abstract Path(String) {
 			return other;
 		if (tail == ".")
 			return new Path(this);
-		return new Path(StringTools.endsWith(this, "/") ? this + tail : this + "/" + tail);
+		return new Path(this.endsWith("/") ? this + tail : this + "/" + tail);
 	}
 
 	/** The directory that holds this path: `a/b` for `a/b/c`, `.` for `c`, null for a root and for `.`. */
@@ -66,12 +66,12 @@ abstract Path(String) {
 
 	/** How many characters of the normalized `path` are its root: `/`, `C:/`, `//server/share/`, or none. */
 	static function rootLength(path:String):Int {
-		if (StringTools.startsWith(path, "//")) {
+		if (path.startsWith("//")) {
 			var share = path.indexOf("/", 2);
 			share = share < 0 ? -1 : path.indexOf("/", share + 1);
 			return share < 0 ? path.length : share + 1;
 		}
-		if (StringTools.startsWith(path, "/"))
+		if (path.startsWith("/"))
 			return 1;
 		if (onWindows() && path.length >= 3 && path.charAt(1) == ":" && path.charAt(2) == "/"
 			&& isLetter(path.charCodeAt(0)))
@@ -83,10 +83,10 @@ abstract Path(String) {
 		return code != null && (code >= "A".code && code <= "Z".code || code >= "a".code && code <= "z".code);
 
 	static function normalize(text:String):String {
-		var source = onWindows() ? StringTools.replace(text, "\\", "/") : text;
+		var source = onWindows() ? text.replace("\\", "/") : text;
 		// A network share's leading `//` is its root, not a repeated separator.
-		var share = onWindows() && StringTools.startsWith(source, "//") && !StringTools.startsWith(source, "///");
-		var absolute = StringTools.startsWith(source, "/");
+		var share = onWindows() && source.startsWith("//") && !source.startsWith("///");
+		var absolute = source.startsWith("/");
 		var parts:Array<String> = [];
 		for (part in source.split("/"))
 			if (part != "" && part != ".")

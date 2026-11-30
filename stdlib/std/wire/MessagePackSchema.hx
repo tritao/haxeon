@@ -211,15 +211,15 @@ class MessagePackSchema {
 	}
 
 	static function validInterfaceIdentity(value:String):Bool {
-		if (!StringTools.startsWith(value, "interface:"))
+		if (!value.startsWith("interface:"))
 			return false;
 		var open = value.indexOf("<"),
 			length = value.length,
 			prefixLength = "interface:".length;
-		if (open <= prefixLength || length <= open + 1 || !StringTools.endsWith(value, ">"))
+		if (open <= prefixLength || length <= open + 1 || !value.endsWith(">"))
 			return false;
 		var name = value.substring(prefixLength, open);
-		if (name.length == 0 || StringTools.startsWith(name, ".") || StringTools.endsWith(name, ".")
+		if (name.length == 0 || name.startsWith(".") || name.endsWith(".")
 			|| name.indexOf("..") >= 0)
 			return false;
 		var depth = 0;
@@ -306,7 +306,7 @@ class MessagePackSchema {
 			return true;
 		for (argument in fieldArray(node, "arguments"))
 			if (fieldString(argument, "name") == "representation"
-				|| (StringTools.startsWith(fieldType, "Null<") && fieldString(argument, "name") == "element"))
+				|| (fieldType.startsWith("Null<") && fieldString(argument, "name") == "element"))
 				if (integerDefaultTypeAccepted(argument, value))
 					return true;
 		return false;
@@ -329,7 +329,7 @@ class MessagePackSchema {
 			return true;
 		for (argument in fieldArray(node, "arguments"))
 			if ((fieldString(argument, "name") == "representation"
-				|| (StringTools.startsWith(fieldType, "Null<") && fieldString(argument, "name") == "element"))
+				|| (fieldType.startsWith("Null<") && fieldString(argument, "name") == "element"))
 				&& containsFloat32(argument))
 				return true;
 		return false;
@@ -386,7 +386,7 @@ class MessagePackSchema {
 			return true;
 		for (argument in fieldArray(node, "arguments"))
 			if (fieldString(argument, "name") == "representation"
-				|| (StringTools.startsWith(fieldType, "Null<") && fieldString(argument, "name") == "element"))
+				|| (fieldType.startsWith("Null<") && fieldString(argument, "name") == "element"))
 				if (defaultTypeAccepted(argument, valueType))
 					return true;
 		return false;
@@ -394,7 +394,7 @@ class MessagePackSchema {
 
 	static function nullableDefaultType(node:Dynamic):Bool {
 		var fieldType = fieldString(node, "type");
-		if (StringTools.startsWith(fieldType, "Null<"))
+		if (fieldType.startsWith("Null<"))
 			return true;
 		for (argument in fieldArray(node, "arguments"))
 			if (fieldString(argument, "name") == "representation" && nullableDefaultType(argument))
@@ -463,7 +463,7 @@ class MessagePackSchema {
 
 	static function annotationValueMatches(type:String, value:Dynamic):Bool {
 		if (value == null)
-			return StringTools.startsWith(type, "Null<");
+			return type.startsWith("Null<");
 		return switch type {
 			case "Int":
 				Std.isOfType(value, Int);

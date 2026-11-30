@@ -1,4 +1,4 @@
-package haxeon;
+package std.builtin;
 
 /**
 	Map methods written in Haxe instead of built into the compiler. A call `map.name(arguments)` that the compiler does not

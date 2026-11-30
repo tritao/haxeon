@@ -100,7 +100,7 @@ function fixed(value:Float, digits:Int):String {
 	var text = wholeDigits(whole);
 	if (digits > 0) {
 		var tail = wholeDigits(fraction);
-		text += "." + StringTools.lpad(tail, "0", digits);
+		text += "." + tail.padStart(digits, "0");
 	}
 	return value < 0 && scaled > 0 ? "-" + text : text;
 }

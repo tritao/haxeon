@@ -1,6 +1,5 @@
 package std.process;
 
-import std.text.Format;
 import std.text.StringBuilder;
 
 /** A flag, an option or a positional argument an `ArgumentParser` declares. */
@@ -56,7 +55,7 @@ class ArgumentParser {
 			optionsEnded = false;
 		while (index < arguments.length) {
 			var argument = arguments[index++];
-			if (optionsEnded || argument == "-" || !StringTools.startsWith(argument, "-")) {
+			if (optionsEnded || argument == "-" || !argument.startsWith("-")) {
 				given.push(argument);
 				continue;
 			}
@@ -66,7 +65,7 @@ class ArgumentParser {
 			}
 			if (argument == "--help" || argument == "-h")
 				return Err(HelpRequested);
-			var long = StringTools.startsWith(argument, "--"),
+			var long = argument.startsWith("--"),
 				body = argument.substr(long ? 2 : 1),
 				equals = body.indexOf("="),
 				key = equals < 0 ? body : body.substr(0, equals),
@@ -133,7 +132,7 @@ class ArgumentParser {
 				width = row.label.length;
 		text.append("\n");
 		for (row in rows)
-			text.append('  ${Format.padEnd(row.label, width)}  ${row.description}\n');
+			text.append('  ${row.label.padEnd(width)}  ${row.description}\n');
 		return text.toString();
 	}
 

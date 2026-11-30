@@ -199,7 +199,7 @@ abstract DateTime(Float) {
 	}
 
 	static function pad(value:Int, width:Int):String
-		return StringTools.lpad(Std.string(value), "0", width);
+		return Std.string(value).padStart(width, "0");
 
 	static function yearText(year:Int):String
 		return year >= 0 && year <= 9999 ? pad(year, 4) : (year < 0 ? "-" : "+") + pad(year < 0 ? -year : year, 4);

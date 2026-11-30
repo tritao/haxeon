@@ -1,7 +1,10 @@
 import sys.FileSystem;
 import sys.io.File;
 
-/** Every name in `StdlibNames` names a declaration of the standard library, so moving one without the table fails here. */
+/**
+ * Every name in `StdlibNames` names a declaration of the standard library, so moving one without the table fails here; and
+ * `BuiltinMethods` lists exactly the functions of each built-in type's module.
+ */
 class StdlibNamesMain {
 	static inline final TABLE = "src/compiler/core/StdlibNames.hx";
 	static inline final ROOT = "stdlib";
@@ -22,6 +25,24 @@ class StdlibNamesMain {
 		var missing = [for (name in names) if (!declared(name)) name];
 		if (missing.length > 0)
 			fail('Names in $TABLE that the standard library does not declare: ${missing.join(", ")}');
+		// The methods the compiler hands to a built-in type's module are exactly that module's public functions.
+		for (entry in compiler.runtime.BuiltinMethods.MODULES) {
+			var source = typeSource(entry.module),
+				functions = [],
+				publicFunction = ~/public static (inline )?function ([a-zA-Z0-9_]+)/;
+			if (source == null)
+				fail('BuiltinMethods names ${entry.module}, which the standard library does not declare');
+			var rest:String = source;
+			while (publicFunction.match(rest)) {
+				functions.push(publicFunction.matched(2));
+				rest = publicFunction.matchedRight();
+			}
+			var listed = entry.methods.copy();
+			functions.sort(Reflect.compare);
+			listed.sort(Reflect.compare);
+			if (functions.join(",") != listed.join(","))
+				fail('BuiltinMethods lists ${listed.join(", ")} for ${entry.module}, which declares ${functions.join(", ")}');
+		}
 	}
 
 	static function declared(name:String):Bool {

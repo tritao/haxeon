@@ -1,4 +1,4 @@
-package haxeon;
+package std.builtin;
 
 /**
 	Array methods written in Haxe instead of built into the compiler. A call

@@ -2,6 +2,7 @@ package std.wire;
 
 import haxe.crypto.Base64;
 import haxe.io.Bytes;
+import std.text.Format;
 
 private enum abstract JsonWireContainer(Int) {
 	var ArrayValues;
@@ -131,7 +132,7 @@ class JsonWireWriter {
 					case 10: '\\n';
 					case 12: '\\f';
 					case 13: '\\r';
-					default: code < 32 ? '\\u00' + StringTools.hex(code, 2) : null;
+					default: code < 32 ? '\\u00' + Format.hex(code, 2) : null;
 				};
 			if (escaped == null)
 				continue;

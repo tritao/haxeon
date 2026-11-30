@@ -188,7 +188,7 @@ class JsonWireReader {
 		if (!Std.isOfType(value, String))
 			throw new WireFailure(Malformed("Expected JSON Int64"));
 		var encoded:String = cast value;
-		if (!StringTools.startsWith(encoded, "i64:"))
+		if (!encoded.startsWith("i64:"))
 			throw new WireFailure(Malformed("Expected JSON Int64"));
 		return haxe.Int64.parseString(encoded.substr(4));
 	}
@@ -226,7 +226,7 @@ class JsonWireReader {
 	 */
 	public function readBinary():Bytes {
 		var encoded = readString();
-		if (!StringTools.startsWith(encoded, "base64:"))
+		if (!encoded.startsWith("base64:"))
 			throw new WireFailure(Malformed("Expected JSON binary"));
 		return Base64.decode(encoded.substr(7));
 	}

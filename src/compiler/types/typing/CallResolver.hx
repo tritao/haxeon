@@ -11,8 +11,7 @@ import compiler.ffi.HxiAbi;
 import compiler.ffi.HxiAbi.HxiAbiValue;
 import compiler.ffi.HxiAbi.HxiIntegerSign;
 import compiler.ffi.NativeLayout;
-import compiler.runtime.ArrayLibrary;
-import compiler.runtime.MapLibrary;
+import compiler.runtime.BuiltinMethods;
 import compiler.runtime.PlatformAbi;
 import compiler.runtime.RuntimeType;
 import compiler.syntax.Ast.AstAbstract;
@@ -3248,6 +3247,11 @@ class CallResolver {
 				"String.split separator", DiagnosticCode.VALUE_CONVERSION, ParameterOf("split", "delimiter"));
 			return new TypedExpression(TCall("__string_split", [receiver, separator]), TArray(TString), span);
 		}
+		var library = BuiltinMethods.provides(StdlibNames.STRING_METHODS, name)
+			? typeLibraryMethod(StdlibNames.STRING_METHODS,
+			"String", receiver, name, arguments, span, scope) : null;
+		if (library != null)
+			return library;
 		throw MissingMember.field("String", name, span);
 	}
 
@@ -3592,7 +3596,8 @@ class CallResolver {
 			return deferred ? new TypedExpression(TParameterOperation(ArraySearch("contains"), [receiver, value]),
 				TBool, span) : arraySearch("contains", receiver, value, span, false);
 		}
-		var library = ArrayLibrary.provides(name) ? typeLibraryMethod(StdlibNames.ARRAY_METHODS, "Array", receiver,
+		var library = BuiltinMethods.provides(StdlibNames.ARRAY_METHODS, name)
+			? typeLibraryMethod(StdlibNames.ARRAY_METHODS, "Array", receiver,
 			name,
 			arguments, span, scope) : null;
 		if (library != null)
@@ -3615,8 +3620,8 @@ class CallResolver {
 		};
 
 	/**
-	 * `receiver.name(arguments)` as `library.name(receiver, arguments)` when the stdlib class `library` defines it, for the array
-	 * and map methods written in Haxe (`ArrayLibrary`, `MapLibrary`); `kind` names the receiver's type in errors.
+	 * `receiver.name(arguments)` as `library.name(receiver, arguments)` when the stdlib class `library` defines it, for the
+	 * built-in types' methods written in Haxe (`BuiltinMethods`); `kind` names the receiver's type in errors.
 	 */
 	function typeLibraryMethod(library:String, kind:String, receiver:TypedExpression, name:String,
 			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):Null<TypedExpression> {
@@ -3756,7 +3761,8 @@ class CallResolver {
 			return stringifyMap(receiver, span, scope);
 		}
 		if (name != "exists" && name != "remove" && name != "get") {
-			var library = MapLibrary.provides(name) ? typeLibraryMethod(StdlibNames.MAP_METHODS, "Map", receiver, name,
+			var library = BuiltinMethods.provides(StdlibNames.MAP_METHODS, name)
+				? typeLibraryMethod(StdlibNames.MAP_METHODS, "Map", receiver, name,
 				arguments, span, scope) : null;
 			if (library != null)
 				return library;

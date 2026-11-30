@@ -358,6 +358,21 @@ Decided 2026-11-30, for programs that each printed their own diagnostics with `t
 - **Logging never fails the caller:** a sink that cannot write drops the record, and `Sink.write` answers nothing.
 - **Not yet:** a JSON sink, per-name levels and an asynchronous sink.
 
+### 21. Methods of the built-in types: `std.builtin`
+
+Decided 2026-11-30, so that `std` stops calling `StringTools`, and a method a built-in type lacks is added in Haxe.
+
+- **A built-in type's methods the compiler does not implement are Haxe functions** in `std.builtin`: `StringMethods`,
+  `ArrayMethods` and `MapMethods` (moved from `haxeon`). A call `text.startsWith(prefix)` is typed as
+  `StringMethods.startsWith(text, prefix)`. Programs call the methods, never the classes. The compiler's table of them
+  (`BuiltinMethods`) is checked against the modules' functions by a compiler test.
+- **`String` gains** `startsWith`, `endsWith`, `trim`, `trimStart`, `trimEnd`, `replace` (every occurrence), `padStart`,
+  `padEnd`, `repeat`, `isEmpty` and `lines`. They count code units, as `length` does; padding cuts the last copy of its
+  fill to reach the width exactly, as JavaScript's does, and `Format`'s own padding functions go. Whitespace is a space,
+  a tab, a line feed, a vertical tab, a form feed or a carriage return. A misuse throws: `replace` of an empty string, an
+  empty fill, a negative `repeat` count.
+- **`StringTools` is the compatibility package's.** The standard library stops calling it in the same change.
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of

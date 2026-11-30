@@ -1,11 +1,11 @@
 import std.text.Format;
 
-// std.text.Format: text to a width, and numbers written for people.
+// std.text.Format and String padding: text to a width, and numbers written for people.
 function main():Int {
-	if (Format.padStart("7", 3) != "  7" || Format.padStart("7", 3, "0") != "007"
-		|| Format.padStart("long", 2) != "long")
+	if ("7".padStart(3) != "  7" || "7".padStart(3, "0") != "007"
+		|| "long".padStart(2) != "long")
 		return 1;
-	if (Format.padEnd("ab", 4) != "ab  " || Format.padEnd("ab", 5, "-=") != "ab-=-"
+	if ("ab".padEnd(4) != "ab  " || "ab".padEnd(5, "-=") != "ab-=-"
 		|| Format.center("ab", 5) != " ab  ")
 		return 2;
 	if (Format.grouped(1234567) != "1,234,567" || Format.grouped(-1000) != "-1,000" || Format.grouped(999) != "999"
@@ -15,9 +15,9 @@ function main():Int {
 		return 4;
 	var failed = false;
 	try
-		Format.padStart("x", 3, "")
+		"x".padStart(3, "")
 	catch (_:Exception)
 		failed = true;
-	var row = Format.padEnd("name", 6) + "|" + Format.padStart('${42}', 4);
+	var row = "name".padEnd(6) + "|" + '${42}'.padStart(4);
 	return failed && row == "name  |  42" ? 42 : 5;
 }

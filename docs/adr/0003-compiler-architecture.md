@@ -100,7 +100,7 @@ Four further structural problems sit next to incrementality.
    (`Reflect`, `haxeon.DynamicOps`, `Std`, `DynamicObject`, `haxeon.collections.HashMap`, `runtime.FloatBits`,
    `haxe.Int64`, the reactive classes). `FrontendCompilation` then loads those modules and continues the front end. A
    module that changes a representation (the specialized map) must be seeded up front, or the build fails. Runtime
-   classes and natives are also named in a dozen places (`RuntimeType`, `PlatformAbi`, `ArrayLibrary`, `IrGenerator`,
+   classes and natives are also named in a dozen places (`RuntimeType`, `PlatformAbi`, `BuiltinMethods`, `IrGenerator`,
    `IrProgramAssembler`, `WireCodecGenerator`).
 
 The written design has not kept up. `ARCHITECTURE.md` is 67 lines and says nothing about what a pass may read, where

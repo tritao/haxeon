@@ -2,6 +2,7 @@ package std.wire;
 
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
+import std.text.Format;
 
 /** A MessagePack extension value: its application-defined type and its bytes. */
 typedef MessagePackExtension = {
@@ -166,7 +167,7 @@ class MessagePackReader {
 			return decodeFloat32(input.readInt32());
 		if (marker == 0xcb)
 			return input.readDouble();
-		throw new WireFailure(Malformed('Expected MessagePack float, got marker 0x${StringTools.hex(marker, 2)}'));
+		throw new WireFailure(Malformed('Expected MessagePack float, got marker 0x${Format.hex(marker, 2)}'));
 	}
 
 	/** Decode IEEE-754 binary32 without adding a target-specific byte ABI. */
@@ -307,7 +308,7 @@ class MessagePackReader {
 			case 0xc9:
 				skipBytes(readLength32("extension") + 1);
 			default:
-				throw new WireFailure(Malformed('Unsupported MessagePack marker 0x${StringTools.hex(marker, 2)}'));
+				throw new WireFailure(Malformed('Unsupported MessagePack marker 0x${Format.hex(marker, 2)}'));
 		}
 	}
 
@@ -398,5 +399,5 @@ class MessagePackReader {
 
 	@:noReturn
 	static function unexpected(marker:Int, expected:String):Void
-		throw new WireFailure(Malformed('Expected MessagePack $expected, got marker 0x${StringTools.hex(marker, 2)}'));
+		throw new WireFailure(Malformed('Expected MessagePack $expected, got marker 0x${Format.hex(marker, 2)}'));
 }

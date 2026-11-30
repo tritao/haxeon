@@ -209,10 +209,8 @@ class DependencyScanner {
 				for (a in args)
 					scanExpression(a, dependencies, typeParameters);
 			case Call(name, args, _):
-				if (compiler.runtime.ArrayLibrary.providesLastOf(name))
-					dependencies.required.set(StdlibNames.ARRAY_METHODS, true);
-				if (compiler.runtime.MapLibrary.providesLastOf(name))
-					dependencies.required.set(StdlibNames.MAP_METHODS, true);
+				for (module in compiler.runtime.BuiltinMethods.modulesGivingLastOf(name))
+					dependencies.required.set(module, true);
 				// The stdlib may implement it in Haxe (`haxe.StringCodes.fromCharCode`).
 				if (name == "String.fromCharCode")
 					dependencies.optional.set(StdlibNames.STRING_CODES, true);
@@ -303,13 +301,10 @@ class DependencyScanner {
 		return first >= 65 && first <= 90;
 	}
 
-	/** A call that may be an array or map method implemented in the stdlib needs that module loaded. */
-	static function scanLibraryMethod(methodName:String, dependencies:ScannedDependencies):Void {
-		if (compiler.runtime.ArrayLibrary.provides(methodName))
-			dependencies.required.set(StdlibNames.ARRAY_METHODS, true);
-		if (compiler.runtime.MapLibrary.provides(methodName))
-			dependencies.required.set(StdlibNames.MAP_METHODS, true);
-	}
+	/** A call that may be a built-in type's method the stdlib writes in Haxe needs that module loaded (`BuiltinMethods`). */
+	static function scanLibraryMethod(methodName:String, dependencies:ScannedDependencies):Void
+		for (module in compiler.runtime.BuiltinMethods.modulesGiving(methodName))
+			dependencies.required.set(module, true);
 
 	static function scanQualifiedDependency(name:String, dependencies:ScannedDependencies):Void {
 		addQualifiedOwner(name, dependencies);

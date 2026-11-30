@@ -1,29 +1,22 @@
 package std.text;
 
 /*
- * Text laid out to a width and numbers written for people, called as `Format.padStart(text, 8)` after
- * `import std.text.Format;`. Widths count code units, as `String.length` does: one per character for most text.
+ * Text laid out to a width and numbers written for people, called as `Format.center(text, 8)` after `import std.text.Format;`.
+ * Widths count code units, as `String.length` does: one per character for most text. Padding to one side is a method of
+ * `String`: `text.padStart(8)`, `text.padEnd(8)`.
  */
-
-/** `text` with `fill` added before it to `width`; text already as long is returned as it is. */
-function padStart(text:String, width:Int, fill:String = " "):String
-	return text.length >= width ? text : repeated(fill, width - text.length) + text;
-
-/** `text` with `fill` added after it to `width`; text already as long is returned as it is. */
-function padEnd(text:String, width:Int, fill:String = " "):String
-	return text.length >= width ? text : text + repeated(fill, width - text.length);
 
 /** `text` in the middle of `width`, with `fill` on both sides, one more after than before when the space is odd. */
 function center(text:String, width:Int, fill:String = " "):String {
 	if (text.length >= width)
 		return text;
-	var space = width - text.length, before = space >> 1;
-	return repeated(fill, before) + text + repeated(fill, space - before);
+	var before = (width - text.length) >> 1;
+	return text.padStart(text.length + before, fill).padEnd(width, fill);
 }
 
 /** `value` with `separator` between each group of three digits: `grouped(1234567)` is `"1,234,567"`. */
 function grouped(value:Int, separator:String = ","):String {
-	var digits = Std.string(value), negative = StringTools.startsWith(digits, "-");
+	var digits = Std.string(value), negative = digits.startsWith("-");
 	if (negative)
 		digits = digits.substr(1);
 	var builder = new StringBuilder(), first = digits.length % 3;
@@ -48,18 +41,7 @@ function hex(value:Int, digits:Int = 1):String {
 		remaining = remaining >>> 4;
 		count++;
 	} while (remaining != 0 && count < 8);
-	return padStart(builder.join(""), digits, "0");
+	return builder.join("").padStart(digits, "0");
 }
 
 internal final HEX_DIGITS = "0123456789abcdef";
-
-/** `fill` repeated to `count` code units: a fill longer than one is cut at the end. */
-internal function repeated(fill:String, count:Int):String {
-	if (fill.length == 0)
-		throw new Exception("std.text.Format: the fill is empty");
-	var builder = new StringBuilder();
-	while (builder.length < count)
-		builder.append(fill);
-	var text = builder.toString();
-	return text.length > count ? text.substr(0, count) : text;
-}

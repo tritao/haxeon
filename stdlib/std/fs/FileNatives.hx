@@ -166,7 +166,7 @@ internal function fail<T>(error:FileError, answer:T):T {
 internal function resolve(root:Null<RootHandle>, path:String):Null<String> {
 	if (root == null)
 		return path;
-	if (StringTools.startsWith(path, "/") || path.split("/").indexOf("..") >= 0)
+	if (path.startsWith("/") || path.split("/").indexOf("..") >= 0)
 		return fail(EscapesRoot, null);
 	return path == "." ? root : root == "/" ? "/" + path : root + "/" + path;
 }

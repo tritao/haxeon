@@ -69,6 +69,10 @@ class RuntimeType {
 	public static function isTypedDependency(module:String):Bool {
 		if (module == StdlibNames.STRING_CODES || programModules(true, _ -> true).indexOf(module) >= 0)
 			return true;
+		// A built-in type's methods written in Haxe: the scanner loads the module when a source calls one of them.
+		for (entry in BuiltinMethods.MODULES)
+			if (entry.module == module)
+				return true;
 		for (owner in [StdlibNames.OBSERVABLE, StdlibNames.BYTES, "KeyValueIterable", "Map"])
 			if (companionModules(owner).indexOf(module) >= 0)
 				return true;
