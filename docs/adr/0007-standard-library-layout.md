@@ -342,6 +342,8 @@ Decided 2026-11-30, for the tools that each parsed `Environment.arguments()` by 
   `--output=path`, `-o path`) and positional arguments, and `parse` answers `Result<ParsedArguments, ArgumentError>`:
   `HelpRequested`, `Unknown`, `MissingValue`, `UnexpectedValue`, `MissingPositional`, `Extra`. `--` ends the options.
 - **`help()` is written from the declarations,** so usage and descriptions cannot drift from what is parsed.
+- **It runs everywhere,** Wasm included: it reads the arguments it is given, and only `Environment.arguments()`, which
+  supplies them natively, is the host process's.
 - **Not yet:** subcommands, repeated options and combined short flags (`-vx`).
 
 ## Migration
