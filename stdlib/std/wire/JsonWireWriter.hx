@@ -2,6 +2,7 @@ package std.wire;
 
 import haxe.crypto.Base64;
 import haxe.io.Bytes;
+import std.math.Constants;
 import std.text.Format;
 
 private enum abstract JsonWireContainer(Int) {
@@ -105,11 +106,11 @@ class JsonWireWriter {
 	 * no number for.
 	 */
 	public function writeFloat(value:Float):Void {
-		if (Math.isNaN(value))
+		if (value.isNaN())
 			writeString("float:NaN");
-		else if (value == Math.POSITIVE_INFINITY)
+		else if (value == Constants.POSITIVE_INFINITY)
 			writeString("float:+Infinity");
-		else if (value == Math.NEGATIVE_INFINITY)
+		else if (value == Constants.NEGATIVE_INFINITY)
 			writeString("float:-Infinity");
 		else
 			writeLiteral(Std.string(value));

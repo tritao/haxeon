@@ -165,5 +165,5 @@ class Child implements Disposable {
 
 	/** The seconds left before `deadline` (negative: without limit), never below 0. */
 	static function remaining(deadline:Float):Float
-		return deadline < 0 ? -1.0 : Math.max(0, deadline - ChildNatives.monotonicTime());
+		return deadline < 0 ? -1.0 : (deadline - ChildNatives.monotonicTime()).max(0.0);
 }

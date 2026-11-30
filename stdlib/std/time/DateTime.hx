@@ -117,24 +117,24 @@ abstract DateTime(Float) {
 
 	/** The hour of the day, from 0 to 23. */
 	public function hour():Int
-		return Std.int(secondOfDay() / 3600);
+		return (secondOfDay() / 3600).toInt();
 
 	/** The minute of the hour, from 0 to 59. */
 	public function minute():Int
-		return Std.int(secondOfDay() / 60) % 60;
+		return (secondOfDay() / 60).toInt() % 60;
 
 	/** The second of the minute, from 0 to 59. */
 	public function second():Int
-		return Std.int(secondOfDay()) % 60;
+		return secondOfDay().toInt() % 60;
 
 	/** The millisecond of the second, from 0 to 999. */
 	public function millisecond():Int
-		return Std.int(Math.ffloor((this - Math.ffloor(this)) * 1000 + 0.5)) % 1000;
+		return (((this - this.floor()) * 1000 + 0.5).floor()).toInt() % 1000;
 
 	/** The day of the week, ISO 8601's: 1 for Monday to 7 for Sunday. */
 	public function weekday():Int {
 		// 1970-01-01 was a Thursday, day 4.
-		var days = Math.ffloor(milliseconds() / 86400000.0), index = Std.int(days - Math.ffloor(days / 7) * 7);
+		var days = (milliseconds() / 86400000.0).floor(), index = (days - (days / 7).floor() * 7).toInt();
 		return (index + 3) % 7 + 1;
 	}
 
@@ -145,8 +145,8 @@ abstract DateTime(Float) {
 	public function toIso():String {
 		var date = civil(), seconds = secondOfDay();
 		var text = yearText(date.year) + "-" + pad(date.month, 2) + "-" + pad(date.day,
-			2) + "T" + pad(Std.int(seconds / 3600), 2)
-			+ ":" + pad(Std.int(seconds / 60) % 60, 2) + ":" + pad(Std.int(seconds) % 60, 2);
+			2) + "T" + pad((seconds / 3600).toInt(), 2)
+			+ ":" + pad((seconds / 60).toInt() % 60, 2) + ":" + pad(seconds.toInt() % 60, 2);
 		var millis = millisecond();
 		return (millis == 0 ? text : text + "." + pad(millis, 3)) + "Z";
 	}
@@ -162,37 +162,37 @@ abstract DateTime(Float) {
 
 	/** The time as whole milliseconds, rounded: what the calendar fields are read from. */
 	inline function milliseconds():Float
-		return Math.ffloor(this * 1000 + 0.5);
+		return (this * 1000 + 0.5).floor();
 
 	/** The seconds since the start of the day, from 0 to 86399. */
 	function secondOfDay():Float {
-		var seconds = Math.ffloor(milliseconds() / 1000);
-		return seconds - Math.ffloor(seconds / 86400) * 86400;
+		var seconds = (milliseconds() / 1000).floor();
+		return seconds - (seconds / 86400).floor() * 86400;
 	}
 
 	function civil():{year:Int, month:Int,
-		day:Int} return civilFromDays(Std.int(Math.ffloor(milliseconds() / 86400000.0)));
+		day:Int} return civilFromDays(((milliseconds() / 86400000.0).floor()).toInt());
 
 	/** The days from 1970-01-01 to the date (Howard Hinnant's days_from_civil, exact for every year). */
 	static function daysFromCivil(year:Int, month:Int, day:Int):Int {
 		var y = month <= 2 ? year - 1 : year;
-		var era = Std.int(Math.ffloor(y / 400)),
+		var era = ((y / 400).floor()).toInt(),
 			yearOfEra = y - era * 400,
-			dayOfYear = Std.int((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + day - 1,
-			dayOfEra = yearOfEra * 365 + Std.int(yearOfEra / 4) - Std.int(yearOfEra / 100) + dayOfYear;
+			dayOfYear = ((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5).toInt() + day - 1,
+			dayOfEra = yearOfEra * 365 + (yearOfEra / 4).toInt() - (yearOfEra / 100).toInt() + dayOfYear;
 		return era * 146097 + dayOfEra - 719468;
 	}
 
 	/** The date `days` after 1970-01-01 (Howard Hinnant's civil_from_days). */
 	static function civilFromDays(days:Int):{year:Int, month:Int, day:Int} {
 		var z = days + 719468;
-		var era = Std.int(Math.ffloor(z / 146097)),
+		var era = ((z / 146097).floor()).toInt(),
 			dayOfEra = z - era * 146097,
-			yearOfEra = Std.int((dayOfEra - Std.int(dayOfEra / 1460) + Std.int(dayOfEra / 36524)
-				- Std.int(dayOfEra / 146096)) / 365),
-			dayOfYear = dayOfEra - (365 * yearOfEra + Std.int(yearOfEra / 4) - Std.int(yearOfEra / 100)),
-			shifted = Std.int((5 * dayOfYear + 2) / 153),
-			day = dayOfYear - Std.int((153 * shifted + 2) / 5) + 1,
+			yearOfEra = ((dayOfEra - (dayOfEra / 1460).toInt() + (dayOfEra / 36524).toInt()
+				- (dayOfEra / 146096).toInt()) / 365).toInt(),
+			dayOfYear = dayOfEra - (365 * yearOfEra + (yearOfEra / 4).toInt() - (yearOfEra / 100).toInt()),
+			shifted = ((5 * dayOfYear + 2) / 153).toInt(),
+			day = dayOfYear - ((153 * shifted + 2) / 5).toInt() + 1,
 			month = shifted < 10 ? shifted + 3 : shifted - 9,
 			year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0);
 		return {year: year, month: month, day: day};

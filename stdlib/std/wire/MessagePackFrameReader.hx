@@ -52,20 +52,21 @@ class MessagePackFrameReader {
 		if (bytes == null || offset < 0 || length < 0 || offset > bytes.length || length > bytes.length - offset
 			|| budget < 0)
 			throw new Exception("Invalid frame input range");
-		var limit = Std.int(Math.min(length, budget));
+		var limit = length.min(budget);
 		var consumed = 0;
 		while (consumed < limit) {
 			if (queued.length >= maxMessages)
 				break;
 			if (headerUsed < header.length) {
-				var count = Std.int(Math.min(header.length - headerUsed, limit - consumed));
+				var count = (header.length - headerUsed).min(limit - consumed);
 				header.blit(headerUsed, bytes, offset + consumed, count);
 				headerUsed += count;
 				consumed += count;
 				if (headerUsed < header.length)
 					break;
 			}
-			if (payload == null) {
+			var current = payload;
+			if (current == null) {
 				var size = switch MessagePackFrame.payloadLength(header, maxPayload) {
 					case Ok(size): size;
 					case Err(error):
@@ -74,16 +75,17 @@ class MessagePackFrameReader {
 				};
 				if (size > maxQueuedBytes - reservedBytes)
 					break;
-				payload = Bytes.alloc(size);
+				current = Bytes.alloc(size);
+				payload = current;
 				reservedBytes += size;
 				payloadUsed = 0;
 			}
-			var count = Std.int(Math.min(payload.length - payloadUsed, limit - consumed));
-			payload.blit(payloadUsed, bytes, offset + consumed, count);
+			var count = (current.length - payloadUsed).min(limit - consumed);
+			current.blit(payloadUsed, bytes, offset + consumed, count);
 			payloadUsed += count;
 			consumed += count;
-			if (payloadUsed == payload.length) {
-				queued.push(payload);
+			if (payloadUsed == current.length) {
+				queued.push(current);
 				payload = null;
 				headerUsed = 0;
 			}

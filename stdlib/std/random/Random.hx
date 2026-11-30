@@ -30,7 +30,8 @@ class Random {
 	/** A generator seeded from the clocks and the runtime's own generator: different on each call and each run. */
 	public static function fromEntropy():Random {
 		var microseconds = std.time.Clock.unixTime() * 1000000.0, cpu = std.time.Clock.processCpuTime() * 1000000000.0;
-		return new Random(Std.int(microseconds % 2147483647.0) ^ Std.int(cpu % 2147483647.0) ^ Std.random(0x7FFFFFFF));
+		return new Random((microseconds % 2147483647.0).toInt() ^ (cpu % 2147483647.0).toInt()
+			^ Std.random(0x7FFFFFFF));
 	}
 
 	/** The next 32 random bits, as an `Int`. */
@@ -55,14 +56,14 @@ class Random {
 	public function int(limit:Int):Int {
 		if (limit <= 0)
 			throw new Exception('std.random.Random.int: limit $limit is not positive');
-		return Std.int(float() * limit);
+		return (float() * limit).toInt();
 	}
 
 	/** An `Int` from `min` to `max`, both included; `min` must not be more than `max`. */
 	public function range(min:Int, max:Int):Int {
 		if (min > max)
 			throw new Exception('std.random.Random.range: $min is more than $max');
-		return min + Std.int(float() * (max - min + 1.0));
+		return min + (float() * (max - min + 1.0)).toInt();
 	}
 
 	/** `true` or `false`, each half the time. */

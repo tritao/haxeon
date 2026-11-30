@@ -1,5 +1,6 @@
 package std.text;
 
+import std.math.Constants;
 /*
  * Numbers read from text and written as text, called as `Numbers.parseInt("42")` after `import std.text.Numbers;`. A
  * parse is strict: the whole text is the number, with no space around it, or the `Err` says why (`ParseError`). Haxe's
@@ -34,7 +35,7 @@ function parseInt(text:String, radix:Int = 10):Result<Int, ParseError> {
 			return Err(OutOfRange);
 		position++;
 	}
-	return Ok(Std.int(negative ? -value : value));
+	return Ok((negative ? -value : value).toInt());
 }
 
 /**
@@ -50,9 +51,9 @@ function parseFloat(text:String):Result<Float, ParseError> {
 		position = 1;
 	var word = text.substr(position).toLowerCase();
 	if (word == "inf" || word == "infinity")
-		return Ok(text.charCodeAt(0) == "-".code ? Math.NEGATIVE_INFINITY : Math.POSITIVE_INFINITY);
+		return Ok(text.charCodeAt(0) == "-".code ? Constants.NEGATIVE_INFINITY : Constants.POSITIVE_INFINITY);
 	if (word == "nan")
-		return Ok(Math.NaN);
+		return Ok(Constants.NaN);
 	var digits = 0;
 	while (position < text.length && isDigit(text.charCodeAt(position))) {
 		position++;
@@ -82,7 +83,7 @@ function parseFloat(text:String):Result<Float, ParseError> {
 	if (position < text.length)
 		return Err(Invalid(position));
 	var value = Std.parseFloat(text);
-	return Math.isFinite(value) ? Ok(value) : Err(OutOfRange);
+	return value.isFinite() ? Ok(value) : Err(OutOfRange);
 }
 
 /**
@@ -93,10 +94,10 @@ function parseFloat(text:String):Result<Float, ParseError> {
 function fixed(value:Float, digits:Int):String {
 	if (digits < 0 || digits > 20)
 		throw new Exception('std.text.Numbers.fixed: $digits digits is not from 0 to 20');
-	if (!Math.isFinite(value) || Math.abs(value) >= 1e21)
+	if (!value.isFinite() || value.abs() >= 1e21)
 		return Std.string(value);
-	var scale = Math.pow(10, digits), scaled = Math.ffloor(Math.abs(value) * scale + 0.5);
-	var whole = Math.ffloor(scaled / scale), fraction = scaled - whole * scale;
+	var scale = 10.0.pow(digits), scaled = (value.abs() * scale + 0.5).floor();
+	var whole = (scaled / scale).floor(), fraction = scaled - whole * scale;
 	var text = wholeDigits(whole);
 	if (digits > 0) {
 		var tail = wholeDigits(fraction);
@@ -111,8 +112,8 @@ internal function wholeDigits(value:Float):String {
 		return "0";
 	var digits = new StringBuilder(), reversed:Array<Int> = [];
 	while (value >= 1) {
-		var next = Math.ffloor(value / 10);
-		reversed.push(Std.int(value - next * 10));
+		var next = (value / 10).floor();
+		reversed.push((value - next * 10).toInt());
 		value = next;
 	}
 	var index = reversed.length;

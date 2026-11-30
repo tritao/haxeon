@@ -178,8 +178,8 @@ class MessagePackReader {
 		if (exponent == 0xff)
 			return fraction == 0 ? sign * (1.0 / 0.0) : 0.0 / 0.0;
 		if (exponent == 0)
-			return sign * (fraction / 8388608.0) * Math.pow(2.0, -126.0);
-		return sign * (1.0 + fraction / 8388608.0) * Math.pow(2.0, exponent - 127.0);
+			return sign * (fraction / 8388608.0) * 2.0.pow(-126.0);
+		return sign * (1.0 + fraction / 8388608.0) * 2.0.pow(exponent - 127.0);
 	}
 
 	/** Reads a string, from its UTF-8. Throws when what comes next is not one. */

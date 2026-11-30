@@ -17,7 +17,7 @@ class Dns {
 		var found = NetNatives.resolve(name);
 		if (found == null)
 			return Err(NetNatives.lastError());
-		var count = Std.int(found.length / NetNatives.ADDRESS);
+		var count = (found.length / NetNatives.ADDRESS).toInt();
 		if (count == 0)
 			return Err(NotFound);
 		return Ok([for (index in 0...count) IpAddress.decode(found, index * NetNatives.ADDRESS)]);

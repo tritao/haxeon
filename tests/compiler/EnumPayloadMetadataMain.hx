@@ -59,7 +59,8 @@ class EnumPayloadMetadataMain {
 			+ 'enum Indirect<T> { Stop; More(values:Array<Indirect<Array<T>>>); } '
 			+ 'enum Outer { Wrap(value:Growing<Int>); } '
 			+ 'function main():Int { var a:Growing<Int> = End; var b:Indirect<String> = Stop; return 42; }');
-		if (recursive.enums.length > 6) throw "Non-regular recursive enum expanded without a bound";
+		if (declaredEnums(recursive, ["Growing", "Indirect", "Outer"]) > 6)
+			throw "Non-regular recursive enum expanded without a bound";
 		for (candidate in [recursive, CanonicalIrCodec.decode(CanonicalIrCodec.encode(recursive))]) {
 			var layout = new IrInlineEnumLayout(candidate.enums, candidate.objects, 64, HashLink);
 			for (entry in candidate.enums) {
@@ -74,7 +75,8 @@ class EnumPayloadMetadataMain {
 		var wrapped = Frontend.compile('enum Wrapper<T> { Wrap(value:T); } '
 			+ 'enum Rec<T> { End; More(value:Wrapper<Wrapper<Rec<Array<T>>>>); } '
 			+ 'function main():Int { var value:Rec<Int> = End; var wrapped:Wrapper<Rec<Int>> = Wrap(value); return 42; }');
-		if (wrapped.enums.length > 4) throw "Wrapped non-regular recursion expanded its semantic-only arguments";
+		if (declaredEnums(wrapped, ["Wrapper", "Rec"]) > 4)
+			throw "Wrapped non-regular recursion expanded its semantic-only arguments";
 		var wrappedLayout = new IrInlineEnumLayout(wrapped.enums, wrapped.objects, 64, HashLink);
 		for (entry in wrapped.enums) {
 			var origin = EnumRuntimeType.declaration(entry.name);
@@ -86,9 +88,12 @@ class EnumPayloadMetadataMain {
 		var phantom = Frontend.compile('enum Phantom<T> { Nothing; } '
 			+ 'enum Parent<T> { Item(value:Phantom<Parent<Array<T>>>); } '
 			+ 'function main():Int { var empty:Phantom<Parent<Int>> = Nothing; return 42; }');
-		if (phantom.enums.length > 4) throw "Phantom enum arguments requested unreachable payload layouts";
-		for (entry in phantom.enums) if (entry.isRecursive == true)
-			throw "A phantom argument was treated as a stored payload";
+		if (declaredEnums(phantom, ["Phantom", "Parent"]) > 4)
+			throw "Phantom enum arguments requested unreachable payload layouts";
+		for (entry in phantom.enums)
+			if (["Phantom", "Parent"].indexOf(EnumRuntimeType.declaration(entry.name)) >= 0
+				&& entry.isRecursive == true)
+				throw "A phantom argument was treated as a stored payload";
 		var throughStruct = Frontend.compile('struct Cell { public var value:ThroughStruct; '
 			+ 'public function new(value:ThroughStruct) this.value=value; } '
 			+ 'enum ThroughStruct { End; More(value:Cell); } function main():Int return 42;');
@@ -133,4 +138,10 @@ class EnumPayloadMetadataMain {
 				throw 'Wrong concrete payload types for $argument';
 		}
 	}
+
+	/** How many enums of `program` (specializations included) come from `declarations`, not from the standard library it loads. */
+	static function declaredEnums(program:compiler.ir.model.Ir.IrProgram, declarations:Array<String>):Int
+		return [for (entry in program.enums) if (declarations.indexOf(EnumRuntimeType.declaration(entry.name)) >= 0)
+			entry].length;
+
 }

@@ -114,7 +114,7 @@ class Watcher implements Disposable {
 		#else
 		var held = live();
 		var milliseconds = timeoutSeconds < 0 ? -1 : timeoutSeconds > 2147483
-			? 2147483647 : Std.int(timeoutSeconds * 1000);
+			? 2147483647 : (timeoutSeconds * 1000).toInt();
 		var result = nativeWait(held, milliseconds);
 		var events:Array<WatchEvent> = [];
 		for (index in 0...nativeChangeCount(held)) {

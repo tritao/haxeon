@@ -408,6 +408,20 @@ language, and nothing depended on it.
   `utest` needed, goes with it.
 - **Not yet:** asynchronous tests (a test answering a `Future`), a machine-readable report, sharding.
 
+### 24. Numbers: methods and `std.math`
+
+Decided 2026-11-30, so that `std` stops calling `Math` and `Std.int`, which are Haxe's.
+
+- **A number's operations are its methods,** in `std.builtin.IntMethods` and `FloatMethods`: `abs`, `min`, `max`,
+  `clamp` and `sign` on an `Int`; on a `Float` those but `sign`, and `floor`, `ceil`, `round`, `truncate`, `sqrt`, `pow`,
+  `exp`, `log`, `sin`, `cos`, `tan`, `atan2`, `isNaN` and `isFinite`. The constants (`PI`, `E`, the infinities, `NaN`)
+  are `std.math.Constants`, as a built-in type takes no statics of its own.
+- **Rounding keeps a `Float`:** `floor`, `ceil`, `round` and `truncate` answer a whole `Float`, exact for every value
+  however large, and `toInt()` is the one conversion to an `Int`: toward zero, a value beyond the range giving the
+  nearest bound and NaN giving 0, so every `Float` has one answer. `value.floor().toInt()` says both steps.
+- **`Math` and `Std.int` are the compatibility package's.** The standard library stops calling them in the same change.
+- **Not yet:** `Std.string` and `Std.isOfType`, which wait on what `std.reflect` keeps (an open question).
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of

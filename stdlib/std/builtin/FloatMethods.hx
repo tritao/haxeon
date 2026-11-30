@@ -1,0 +1,137 @@
+package std.builtin;
+
+@:pure @:hlNative("haxeon_runtime", "__math_is_nan")
+internal extern function isNaNNative(value:Float):Bool;
+
+@:pure @:hlNative("haxeon_runtime", "__math_is_finite")
+internal extern function isFiniteNative(value:Float):Bool;
+
+@:pure @:hlNative("haxeon_runtime", "__math_pow")
+internal extern function powNative(value:Float, exponent:Float):Float;
+
+@:pure @:hlNative("haxeon_runtime", "__math_cos")
+internal extern function cosNative(value:Float):Float;
+
+@:pure @:hlNative("haxeon_runtime", "__math_sin")
+internal extern function sinNative(value:Float):Float;
+
+@:pure @:hlNative("haxeon_runtime", "__math_tan")
+internal extern function tanNative(value:Float):Float;
+
+@:pure @:hlNative("haxeon_runtime", "__math_atan2")
+internal extern function atan2Native(y:Float, x:Float):Float;
+
+@:pure @:hlNative("haxeon_runtime", "__math_sqrt")
+internal extern function sqrtNative(value:Float):Float;
+
+@:pure @:hlNative("haxeon_runtime", "__math_abs")
+internal extern function absNative(value:Float):Float;
+
+@:pure @:hlNative("haxeon_runtime", "__math_exp")
+internal extern function expNative(value:Float):Float;
+
+@:pure @:hlNative("haxeon_runtime", "__math_log")
+internal extern function logNative(value:Float):Float;
+
+
+@:pure @:hlNative("haxeon_runtime", "__math_floor")
+internal extern function floorToIntNative(value:Float):Int;
+
+/**
+	Float methods written in Haxe. A call `value.name(arguments)` on a `Float` is typed as `FloatMethods.name(value, arguments)`
+	(ADR 0007, section 24). They answer a `Float`, NaN in and NaN out, except `toInt`, the one conversion to `Int`, and the
+	tests `isNaN` and `isFinite`: rounding is exact for every value however large, and an `Int` is asked for where it is meant,
+	as `value.floor().toInt()`.
+**/
+class FloatMethods {
+	/** `value.abs()`: `value` without its sign. */
+	@:pure public static inline function abs(value:Float):Float
+		return absNative(value);
+
+	/** `value.min(other)`: the smaller of the two; NaN when either is NaN, and -0.0 below 0.0. */
+	@:pure public static inline function min(value:Float, other:Float):Float
+		return value != value || other != other
+			? value + other : (value < other ? value : (other < value ? other : (1 / value < 0 ? value : other)));
+
+	/** `value.max(other)`: the larger of the two; NaN when either is NaN, and 0.0 above -0.0. */
+	@:pure public static inline function max(value:Float, other:Float):Float
+		return value != value || other != other
+			? value + other : (value > other ? value : (other > value ? other : (1 / value < 0 ? other : value)));
+
+	/** `value.clamp(low, high)`: `value` brought within `low` and `high`, NaN staying NaN; `low` above `high` throws. */
+	@:pure public static function clamp(value:Float, low:Float, high:Float):Float {
+		if (low > high)
+			throw new Exception('Float.clamp: the low bound $low is above the high bound $high');
+		return value < low ? low : value > high ? high : value;
+	}
+
+	/** `value.floor()`: the greatest whole number not above `value`. */
+	@:pure public static function floor(value:Float):Float {
+		var whole = truncate(value);
+		return whole > value ? whole - 1.0 : whole;
+	}
+
+	/** `value.ceil()`: the least whole number not below `value`. */
+	@:pure public static function ceil(value:Float):Float {
+		var whole = truncate(value);
+		return whole < value ? whole + 1.0 : whole;
+	}
+
+	/** `value.round()`: the nearest whole number, a half rounding up: `2.5` is 3, `-2.5` is -2. */
+	@:pure public static function round(value:Float):Float {
+		var lower = floor(value);
+		return value - lower >= 0.5 ? lower + 1.0 : lower;
+	}
+
+	/** `value.truncate()`: `value` without its fraction, toward zero: `-2.7` is -2. Infinities and NaN stay as they are. */
+	@:pure public static function truncate(value:Float):Float // From 2^52 every Float is whole; below it, the remainder of a division by one is the fraction.
+		return !(absNative(value) < 4503599627370496.0) || value == 0.0 ? value : value - value % 1.0;
+
+	/**
+		`value.toInt()`: `value` toward zero, as an `Int`. A value beyond the `Int` range gives the nearest bound, and NaN gives 0,
+		so every Float has one answer.
+	**/
+	@:pure public static function toInt(value:Float):Int
+		return value != value ? 0 : value >= 2147483647.0 ? 2147483647 : value <= -2147483648.0
+			? -2147483648 : value < 0 ? -floorToIntNative(-value) : floorToIntNative(value);
+
+	/** `value.sqrt()`: the square root; NaN below zero. */
+	@:pure public static inline function sqrt(value:Float):Float
+		return sqrtNative(value);
+
+	/** `value.pow(exponent)`: `value` raised to `exponent`. */
+	@:pure public static inline function pow(value:Float, exponent:Float):Float
+		return powNative(value, exponent);
+
+	/** `value.exp()`: e raised to `value`. */
+	@:pure public static inline function exp(value:Float):Float
+		return expNative(value);
+
+	/** `value.log()`: the natural logarithm; NaN below zero, negative infinity at zero. */
+	@:pure public static inline function log(value:Float):Float
+		return logNative(value);
+
+	/** `angle.sin()`, of an angle in radians. */
+	@:pure public static inline function sin(angle:Float):Float
+		return sinNative(angle);
+
+	/** `angle.cos()`, of an angle in radians. */
+	@:pure public static inline function cos(angle:Float):Float
+		return cosNative(angle);
+
+	/** `angle.tan()`, of an angle in radians. */
+	@:pure public static inline function tan(angle:Float):Float
+		return tanNative(angle);
+
+	/** `y.atan2(x)`: the angle in radians, from -π to π, of the point (`x`, `y`). */
+	@:pure public static inline function atan2(y:Float, x:Float):Float
+		return atan2Native(y, x);
+
+	/** `value.isNaN()`: whether `value` is NaN, the one value not equal to itself. */
+	@:pure public static inline function isNaN(value:Float):Bool
+		return isNaNNative(value);
+
+	/** `value.isFinite()`: whether `value` is neither infinite nor NaN. */
+	@:pure public static inline function isFinite(value:Float):Bool
+		return isFiniteNative(value);
+}

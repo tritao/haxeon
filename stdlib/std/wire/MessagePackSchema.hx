@@ -288,7 +288,7 @@ class MessagePackSchema {
 			throw new WireFailure(IncompatibleSchema('Writer descriptor Float32 default is not finite at "${fieldString(node, "name")}"'));
 		var valid = switch type {
 			case "Int": Std.isOfType(constant, Int) && integerDefaultTypeAccepted(node, cast constant);
-			case "Float": (Std.isOfType(constant, Int) || Std.isOfType(constant, Float)) && Math.isFinite(cast constant)
+			case "Float": (Std.isOfType(constant, Int) || Std.isOfType(constant, Float)) && (cast constant).isFinite()
 				&& defaultTypeAccepted(node, "Float");
 			case "String": Std.isOfType(constant, String) && defaultTypeAccepted(node, "String");
 			case "Bool": Std.isOfType(constant, Bool) && defaultTypeAccepted(node, "Bool");
@@ -336,7 +336,7 @@ class MessagePackSchema {
 	}
 
 	static function float32DefaultBits(value:Float):Null<Int> {
-		if (!Math.isFinite(value))
+		if (!value.isFinite())
 			return null;
 		if (value == 0)
 			return 0;
@@ -347,12 +347,12 @@ class MessagePackSchema {
 			return null;
 		if (absolute > 3.4028234663852886e38)
 			return sign | 0x7f7fffff;
-		var exponent = Math.floor(Math.log(absolute) / 0.6931471805599453);
+		var exponent = (absolute.log() / 0.6931471805599453).floor().toInt();
 		if (exponent < -126) {
-			var subnormal = roundBinary32(absolute * Math.pow(2.0, 149.0));
+			var subnormal = roundBinary32(absolute * 2.0.pow(149.0));
 			return sign | subnormal;
 		}
-		var power = Math.pow(2.0, exponent);
+		var power = 2.0.pow(exponent);
 		while (absolute < power) {
 			exponent--;
 			power *= 0.5;
@@ -372,8 +372,8 @@ class MessagePackSchema {
 	}
 
 	static function roundBinary32(value:Float):Int {
-		var floorValue = Math.floor(value),
-			integer = Std.int(floorValue),
+		var floorValue = value.floor().toInt(),
+			integer = floorValue,
 			remainder = value - floorValue;
 		if (remainder > 0.5 || (remainder == 0.5 && integer % 2 != 0))
 			return integer + 1;
@@ -453,7 +453,7 @@ class MessagePackSchema {
 				if (value != null && !Std.isOfType(value, String) && !Std.isOfType(value, Bool)
 					&& !Std.isOfType(value, Int) && !Std.isOfType(value, Float))
 					throw new WireFailure(IncompatibleSchema("Writer annotation value is not a supported scalar constant"));
-				if (Std.isOfType(value, Float) && !Math.isFinite(cast value))
+				if (Std.isOfType(value, Float) && !(cast value).isFinite())
 					throw new WireFailure(IncompatibleSchema("Writer annotation value is non-finite"));
 				if (!annotationValueMatches(type, value))
 					throw new WireFailure(IncompatibleSchema('Writer annotation value does not match declared type "$type"'));

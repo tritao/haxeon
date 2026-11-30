@@ -130,7 +130,7 @@ internal function lastStreamError():IoError
 
 /** Seconds as the natives take them: negative waits without limit. */
 internal function milliseconds(seconds:Float):Int
-	return seconds < 0 ? -1 : seconds > 2147483 ? 2147483647 : Std.int(Math.ceil(seconds * 1000));
+	return seconds < 0 ? -1 : seconds > 2147483 ? 2147483647 : ((seconds * 1000).ceil().toInt());
 
 /** Throws unless the range is inside `buffer`: a misuse. */
 internal function checkRange(buffer:Bytes, offset:Int, length:Int, owner:String):Void

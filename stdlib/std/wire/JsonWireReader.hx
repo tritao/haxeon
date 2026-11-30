@@ -2,6 +2,7 @@ package std.wire;
 
 import haxe.crypto.Base64;
 import haxe.io.Bytes;
+import std.math.Constants;
 
 private class JsonWireReadFrame {
 	public final values:Array<Dynamic>;
@@ -201,9 +202,9 @@ class JsonWireReader {
 		var value:Dynamic = take();
 		if (Std.isOfType(value, String)) {
 			return switch (cast value:String) {
-				case "float:NaN": Math.NaN;
-				case "float:+Infinity": Math.POSITIVE_INFINITY;
-				case "float:-Infinity": Math.NEGATIVE_INFINITY;
+				case "float:NaN": Constants.NaN;
+				case "float:+Infinity": Constants.POSITIVE_INFINITY;
+				case "float:-Infinity": Constants.NEGATIVE_INFINITY;
 				default: throw new WireFailure(Malformed("Expected JSON float"));
 			};
 		}

@@ -666,6 +666,18 @@ class CallResolver {
 		var fieldCall = typeFunctionFieldCall(receiver, name, arguments, span, scope);
 		if (fieldCall != null)
 			return fieldCall;
+		// A number's methods are Haxe functions too (ADR 0007, section 24).
+		var numberMethods = switch compiler.types.Monomorphs.follow(receiver.type) {
+			case TInt: {module: StdlibNames.INT_METHODS, kind: "Int"};
+			case TFloat: {module: StdlibNames.FLOAT_METHODS, kind: "Float"};
+			default: null;
+		};
+		if (numberMethods != null) {
+			var library = typeBuiltinMethod(numberMethods.module, numberMethods.kind, receiver, name, arguments, span,
+				scope);
+			if (library != null)
+				return library;
+		}
 		// An iterator made in Haxe is a structure of `hasNext` and `next`: it has the iterator methods too (ADR 0007, section 22).
 		if (isIteratorStructure(receiver.type)) {
 			var library = typeBuiltinMethod(StdlibNames.ITERATOR_METHODS, "Iterator", receiver, name, arguments, span,

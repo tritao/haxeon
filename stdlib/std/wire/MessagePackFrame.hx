@@ -83,7 +83,7 @@ class MessagePackFrame {
 		var length = 0;
 		for (index in 6...10) {
 			var byte = frame.get(index);
-			if (byte > maxPayload || length > Std.int((maxPayload - byte) / 256))
+			if (byte > maxPayload || length > ((maxPayload - byte) / 256).toInt())
 				return Err(LimitExceeded("MessagePack frame payload exceeds configured limit"));
 			length = length * 256 + byte;
 		}

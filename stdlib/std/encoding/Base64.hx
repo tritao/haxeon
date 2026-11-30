@@ -46,7 +46,7 @@ function decode(text:String, alphabet:Base64Alphabet = Standard):Result<Bytes, D
 		end--;
 	if (end < length && length % 4 != 0)
 		return Err(Invalid(end));
-	var output = Bytes.alloc(Std.int(end * 6 / 8)), accumulator = 0, bits = 0, position = 0;
+	var output = Bytes.alloc((end * 6 / 8).toInt()), accumulator = 0, bits = 0, position = 0;
 	for (index in 0...end) {
 		var digit = digitOf(source.get(index), alphabet);
 		if (digit < 0)
