@@ -8,9 +8,10 @@ function main():Int {
 		return 1;
 	// A deadline: an instant after now, which now comes before.
 	var deadline = start.after(3600);
-	if (!start.isBefore(deadline) || deadline.isBefore(start) || deadline.secondsSince(start) != 3600)
+	// (t + 3600) - t is 3600 up to the rounding of t's last bit.
+	if (!start.isBefore(deadline) || deadline.isBefore(start) || Math.abs(deadline.secondsSince(start) - 3600) > 1e-6)
 		return 2;
-	if (start.secondsSince(deadline) != -3600 || !start.after(-1).isBefore(start))
+	if (Math.abs(start.secondsSince(deadline) + 3600) > 1e-6 || !start.after(-1).isBefore(start))
 		return 3;
 	// Wasm's sleep returns at once; elsewhere it waits at least as long as asked.
 	Clock.sleep(0.02);

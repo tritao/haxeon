@@ -986,13 +986,18 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		service.update(path, source);
 		service.analyze("WireAndRpc");
 		for (call in [
-			{receiver: "MessagePack", name: "encode", module: "wire/MessagePack", parameter: "value:T"},
-			{receiver: "MessagePack", name: "decode", module: "wire/MessagePack", parameter: "bytes:Bytes"},
-			{receiver: "JsonWire", name: "encode", module: "wire/JsonWire", parameter: "value:T"},
-			{receiver: "JsonWire", name: "decode", module: "wire/JsonWire", parameter: "source:String"},
-			{receiver: "RpcMethod", name: "wire", module: "rpc/RpcMethod", parameter: "id:Int"},
-			{receiver: "connection", name: "serve", module: "rpc/RpcConnection", parameter: "implementation:Service"},
-			{receiver: "connection", name: "of", module: "rpc/RpcConnection", parameter: "timeoutMs:Int"}
+			{receiver: "MessagePack", name: "encode", module: "std/wire/MessagePack", parameter: "value:T"},
+			{receiver: "MessagePack", name: "decode", module: "std/wire/MessagePack", parameter: "bytes:Bytes"},
+			{receiver: "JsonWire", name: "encode", module: "std/wire/JsonWire", parameter: "value:T"},
+			{receiver: "JsonWire", name: "decode", module: "std/wire/JsonWire", parameter: "source:String"},
+			{receiver: "RpcMethod", name: "wire", module: "haxeon/rpc/RpcMethod", parameter: "id:Int"},
+			{
+				receiver: "connection",
+				name: "serve",
+				module: "haxeon/rpc/RpcConnection",
+				parameter: "implementation:Service"
+			},
+			{receiver: "connection", name: "of", module: "haxeon/rpc/RpcConnection", parameter: "timeoutMs:Int"}
 		]) {
 			// A call may name its type arguments before its parenthesis (`MessagePack.decode<Int>(bytes)`).
 			var prefix = call.receiver + ".",
@@ -1004,7 +1009,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 			if (hover == null || hover.indexOf(call.parameter) < 0 || documentation == null
 				|| documentation.markdown.indexOf("Haxeon generates") < 0)
 				throw '${call.name}: hover omitted the declaration signature or documentation ($hover)';
-			if (definition == null || !StringTools.endsWith(definition.path, "/haxeon/" + call.module + ".hx")
+			if (definition == null || !StringTools.endsWith(definition.path, "/" + call.module + ".hx")
 				|| definition.span.file.slice(definition.span.start, definition.span.end).indexOf(call.name) < 0)
 				throw '${call.name}: definition did not reach the stdlib declaration';
 			if (signature == null || signature.label.indexOf(call.parameter) < 0)
