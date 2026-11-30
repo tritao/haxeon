@@ -8,9 +8,10 @@
 			"raise_reason": "re-recorded for the guard's method change: the measured programs and trees are under a fixed-length root (/tmp/haxeon-perf-guard) instead of the checkout's out/perf-guard, and a server build's count ends before the collection the server makes after it; the value also takes in main's drift since the last record, which was within tolerance"
 		},
 		"vm_build_allocated_bytes": {
-			"value": 56300128,
+			"value": 58262008,
 			"tolerance": 0.02,
-			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project."
+			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project.",
+			"raise_reason": "std.builtin method modules (StringMethods, IteratorMethods) load for calls named like their methods; the small project calls trim, startsWith and fold, which also load the two modules (bisected to c6372855a, +1.0 MB in the module graph)"
 		},
 		"vm_check_instructions": {
 			"value": 11032781051,
@@ -19,9 +20,10 @@
 			"raise_reason": "re-recorded for the guard's method change: the measured programs and trees are under a fixed-length root (/tmp/haxeon-perf-guard) instead of the checkout's out/perf-guard, and a server build's count ends before the collection the server makes after it; the value also takes in main's drift since the last record, which was within tolerance"
 		},
 		"vm_check_allocated_bytes": {
-			"value": 38424584,
+			"value": 40252192,
 			"tolerance": 0.02,
-			"why": "What the compile server on the VM allocated for the check: deterministic for a given compiler and project."
+			"why": "What the compile server on the VM allocated for the check: deterministic for a given compiler and project.",
+			"raise_reason": "std.builtin method modules (StringMethods, IteratorMethods) load for calls named like their methods; the small project calls trim, startsWith and fold, which also load the two modules (bisected to c6372855a, +1.0 MB in the module graph)"
 		},
 		"vm_build_empty_store_instructions": {
 			"value": 15439661591,
@@ -35,9 +37,10 @@
 			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed."
 		},
 		"aot_build_allocated_bytes": {
-			"value": 33618400,
+			"value": 34654584,
 			"tolerance": 0.02,
-			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project."
+			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project.",
+			"raise_reason": "std.builtin method modules (StringMethods, IteratorMethods) load for calls named like their methods; the small project calls trim, startsWith and fold, which also load the two modules (bisected to c6372855a, +1.0 MB in the module graph)"
 		},
 		"aot_check_instructions": {
 			"value": 1172125615,
@@ -45,9 +48,10 @@
 			"why": "As aot_build_instructions, for a check, which types the project without writing a module."
 		},
 		"aot_check_allocated_bytes": {
-			"value": 21807760,
+			"value": 22872232,
 			"tolerance": 0.02,
-			"why": "What the compile server with haxeon-aot allocated for the check: deterministic for a given compiler and project."
+			"why": "What the compile server with haxeon-aot allocated for the check: deterministic for a given compiler and project.",
+			"raise_reason": "std.builtin method modules (StringMethods, IteratorMethods) load for calls named like their methods; the small project calls trim, startsWith and fold, which also load the two modules (bisected to c6372855a, +1.0 MB in the module graph)"
 		},
 		"aot_build_empty_store_instructions": {
 			"value": 6789430486,
