@@ -167,11 +167,11 @@ class PlotView implements View {
 private class PlotPaintWatch implements Disposable {
 	var model:PlotModel;
 	var node:Null<RenderNode>;
-	final effect:haxeon.reactive.Effect;
+	final effect:std.reactive.Effect;
 
 	public function new(model:PlotModel) {
 		this.model = model;
-		effect = new haxeon.reactive.Effect(() -> {
+		effect = new std.reactive.Effect(() -> {
 			this.model.trackPaintData();
 			var current = this.node;
 			if (current != null) RenderNode.latest(current).invalidatePaint();

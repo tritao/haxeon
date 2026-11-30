@@ -1,4 +1,4 @@
-package haxeon.reactive;
+package std.reactive;
 
 /** Tracking is local to the executing thread; reactive graphs remain owned by their application thread. */
 class ReactiveRuntime {
@@ -79,7 +79,7 @@ class ReactiveRuntime {
 	}
 
 	/** Reactive subscriptions and observed writes belong to the application thread. */
-	@:allow(haxeon.reactive.ReactiveDependencySet) static function claimSubscriptionOwner(source:ReactiveSource,
+	@:allow(std.reactive.ReactiveDependencySet) static function claimSubscriptionOwner(source:ReactiveSource,
 			fieldBit:Int):Void {
 		if (!isOwnerThread()) throw 'Cannot subscribe to reactive field $fieldBit from a non-owner thread';
 	}
@@ -177,12 +177,12 @@ class ReactiveRuntime {
 		}
 	}
 
-	@:allow(haxeon.reactive.ReactiveSource) static function track(source:ReactiveSource):Void {
+	@:allow(std.reactive.ReactiveSource) static function track(source:ReactiveSource):Void {
 		var current = currentCollector();
 		if (current != null) current.track(source);
 	}
 
-	@:allow(haxeon.reactive.ObservableSource) static function trackField(source:ReactiveSource, fieldBit:Int):Void {
+	@:allow(std.reactive.ObservableSource) static function trackField(source:ReactiveSource, fieldBit:Int):Void {
 		var current = currentCollector();
 		if (current != null) current.trackField(source, fieldBit);
 	}
@@ -204,7 +204,7 @@ class ReactiveRuntime {
 		return 0;
 	}
 
-	@:allow(haxeon.reactive.Effect) static function enqueue(effect:Effect):Void {
+	@:allow(std.reactive.Effect) static function enqueue(effect:Effect):Void {
 		if (!effect.pending && !effect.disposed) {
 			effect.pending = true;
 			pendingEffects.push(effect);

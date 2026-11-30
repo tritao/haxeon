@@ -1,4 +1,3 @@
-import haxeon.reactive.Signal;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
@@ -11,6 +10,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.controls.IconButton;
+import std.reactive.Signal;
 
 /** A component that counts how often its body runs. */
 private class Counted implements View {

@@ -1,6 +1,6 @@
-import haxeon.reactive.Effect;
-import haxeon.reactive.ReactiveRuntime;
-import haxeon.reactive.Signal;
+import std.reactive.Effect;
+import std.reactive.ReactiveRuntime;
+import std.reactive.Signal;
 
 struct ValueRecord implements Equatable {
 	public final value:Int;
@@ -123,7 +123,7 @@ function main():Int {
 		fresh.initialize(6);
 		freshEffectValue = fresh.value;
 	});
-	var freshDerived = new haxeon.reactive.Derived<Int>(() -> {
+	var freshDerived = new std.reactive.Derived<Int>(() -> {
 		var fresh = new FreshModel();
 		fresh.initialize(7);
 		return fresh.value;
@@ -132,7 +132,7 @@ function main():Int {
 		var fresh = new Signal<Int>(6);
 		freshSignalEffectValue = fresh.value;
 	});
-	var freshSignalDerived = new haxeon.reactive.Derived<Int>(() -> {
+	var freshSignalDerived = new std.reactive.Derived<Int>(() -> {
 		var fresh = new Signal<Int>(7);
 		return fresh.value;
 	});

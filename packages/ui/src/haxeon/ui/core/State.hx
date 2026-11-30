@@ -1,6 +1,6 @@
 package haxeon.ui.core;
 
-import haxeon.reactive.Signal;
+import std.reactive.Signal;
 
 /** Stable signal handle for one value in a UiContext's persistent state store. */
 class State<T> extends Signal<T> {

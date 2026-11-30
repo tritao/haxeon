@@ -1,4 +1,4 @@
-package haxeon.reactive;
+package std.reactive;
 
 /** Lazily recomputed value whose version changes only when its output changes. */
 class Derived<T> extends ReactiveDependencySet {

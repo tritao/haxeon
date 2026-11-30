@@ -199,7 +199,7 @@ class ScrollView implements View {
 				// A scroll from input or an animation moves the window: tell the owner. An offset set while a view is
 				// building (an owner keeping its anchor or a selection in view) is already in the window being built,
 				// and writing state there is forbidden; the resolved-geometry check below covers any later change.
-				if (contentRevision != null && !haxeon.reactive.ReactiveRuntime.isTracking()
+				if (contentRevision != null && !std.reactive.ReactiveRuntime.isTracking()
 					&& (lastOffsetX != controller.offsetX || lastOffsetY != controller.offsetY)) {
 					lastOffsetX = controller.offsetX;
 					lastOffsetY = controller.offsetY;

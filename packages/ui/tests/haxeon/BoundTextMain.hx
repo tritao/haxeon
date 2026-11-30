@@ -1,4 +1,3 @@
-import haxeon.reactive.Signal;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.component.BoundText;
 import haxeon.ui.core.BuildContext;
@@ -6,6 +5,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.TreeDiff;
 import haxeon.ui.theme.Theme;
+import std.reactive.Signal;
 
 @:access(haxeon.ui.core.ViewRoot) class BoundTextMain {
 	static function main():Int {

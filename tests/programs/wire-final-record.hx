@@ -1,5 +1,5 @@
-import haxeon.reactive.Effect;
-import haxeon.reactive.ReactiveRuntime;
+import std.reactive.Effect;
+import std.reactive.ReactiveRuntime;
 import std.wire.JsonWire;
 import std.wire.JsonWireWriter;
 import std.wire.MessagePack;

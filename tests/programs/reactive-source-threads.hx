@@ -1,7 +1,7 @@
 #if !wasm
-import haxeon.reactive.ReactiveDependencySet;
-import haxeon.reactive.ReactiveSource;
-import haxeon.reactive.Signal;
+import std.reactive.ReactiveDependencySet;
+import std.reactive.ReactiveSource;
+import std.reactive.Signal;
 import sys.thread.Lock;
 import sys.thread.Thread;
 function launch(sources:Array<ReactiveSource>, ready:Lock, go:Lock, done:Lock):Void {

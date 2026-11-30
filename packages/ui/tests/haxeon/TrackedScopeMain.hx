@@ -1,4 +1,3 @@
-import haxeon.reactive.Signal;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
@@ -8,6 +7,7 @@ import haxeon.ui.core.StateStore;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.theme.Theme;
+import std.reactive.Signal;
 
 @:access(haxeon.ui.core.ViewRoot) class ScopeLeaf implements View {
 	public function new() {}

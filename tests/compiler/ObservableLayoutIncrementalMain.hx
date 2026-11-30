@@ -8,12 +8,12 @@ class ObservableLayoutIncrementalMain {
 		for (inlineEnabled in [false, true]) {
 			var c = new Compiler();
 			c.update("Observable.hx", "interface Observable {}\n");
-			c.update("haxeon/reactive/ObservableSource.hx", 'package haxeon.reactive; class ObservableSource { '
+			c.update("std/reactive/ObservableSource.hx", 'package std.reactive; class ObservableSource { '
 				+ 'public static var mask:Int = 0; public static var lastCount:Int = 0; var count:Int; '
 				+ 'public function new(count:Int) { this.count = count; lastCount = count; } '
 				+ 'public function recordFieldRead(bit:Int):Void { if (bit >= count) throw "field bit exceeds reservation"; mask = mask | (1 << bit); } '
 				+ 'public function hasFieldReaders(bit:Int):Bool return false; public function invalidateField(bit:Int):Void {} }');
-			c.update("haxeon/reactive/ReactiveRuntime.hx", 'package haxeon.reactive; class ReactiveRuntime { '
+			c.update("std/reactive/ReactiveRuntime.hx", 'package std.reactive; class ReactiveRuntime { '
 				+ 'public static function isTracking():Bool return true; '
 				+ 'public static function createObservableSource(count:Int):ObservableSource return new ObservableSource(count); '
 				+ 'public static function recordObservableRead(s:ObservableSource, bit:Int):Void s.recordFieldRead(bit); '
@@ -28,7 +28,7 @@ class ObservableLayoutIncrementalMain {
 			c.update("Reader.hx", 'class Reader { public static function read(value:Base):Int return value.a; }');
 			c.update("Main.hx",
 				'function main():Int { var n = new Noise(); var c = new Child(); var result = Reader.read(c) + c.b + n.sentinel; '
-				+ 'return result + haxeon.reactive.ObservableSource.mask * 100 + haxeon.reactive.ObservableSource.lastCount * 10000; }');
+				+ 'return result + std.reactive.ObservableSource.mask * 100 + std.reactive.ObservableSource.lastCount * 10000; }');
 			c.configure("observable-layout", "test", []);
 			c.options = new CompileOptions({inlining: inlineEnabled});
 			if (new IrInterpreter(c.compile("Main").ir).run("main") != 20342) throw "initial layout failed";

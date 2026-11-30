@@ -1,10 +1,10 @@
-package haxeon.reactive;
+package std.reactive;
 
 /** Hashes are hints only; every collision is checked by reference identity. */
 internal class ReactiveHash {
 	#if wasm
 	static var state:Int = 0x6d2b79f5;
-	@:allow(haxeon.reactive.ReactiveSource)
+	@:allow(std.reactive.ReactiveSource)
 	static function next(source:ReactiveSource):Int {
 		var value = state;
 		value ^= value << 13;
@@ -13,7 +13,7 @@ internal class ReactiveHash {
 		return state = value;
 	}
 	#else
-	@:allow(haxeon.reactive.ReactiveSource)
+	@:allow(std.reactive.ReactiveSource)
 	static inline function next(source:ReactiveSource):Int return reactiveHash(source);
 	#end
 }

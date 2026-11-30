@@ -8,11 +8,11 @@ class ObservableRestartMetadataMain {
 		for (inlineEnabled in [false, true]) {
 			var c = new Compiler();
 			c.update("Observable.hx", "interface Observable {}\n");
-			c.update("haxeon/reactive/ObservableSource.hx", 'package haxeon.reactive; class ObservableSource { '
+			c.update("std/reactive/ObservableSource.hx", 'package std.reactive; class ObservableSource { '
 				+ 'public static var mask:Int = 0; public function new(count:Int) {} '
 				+ 'public function recordFieldRead(bit:Int):Void mask = mask | (1 << bit); '
 				+ 'public function hasFieldReaders(bit:Int):Bool return false; public function invalidateField(bit:Int):Void {} }');
-			c.update("haxeon/reactive/ReactiveRuntime.hx", 'package haxeon.reactive; class ReactiveRuntime { '
+			c.update("std/reactive/ReactiveRuntime.hx", 'package std.reactive; class ReactiveRuntime { '
 				+ 'public static function isTracking():Bool return true; '
 				+ 'public static function createObservableSource(count:Int):ObservableSource return new ObservableSource(count); '
 				+ 'public static function recordObservableRead(s:ObservableSource, bit:Int):Void s.recordFieldRead(bit); '
@@ -22,7 +22,7 @@ class ObservableRestartMetadataMain {
 			c.update("Base.hx", 'class Base implements Observable { public var a:Int; public function new() a = 1; }');
 			c.update("Reader.hx", 'class Reader { public static function read(value:Base):Int return value.a; }');
 			c.update("Main.hx",
-				'function main():Int { var b = new Base(); Reader.read(b); return haxeon.reactive.ObservableSource.mask; }');
+				'function main():Int { var b = new Base(); Reader.read(b); return std.reactive.ObservableSource.mask; }');
 			c.configure("observable-restart", "test", []);
 			c.options = new CompileOptions({inlining: inlineEnabled});
 			if (new IrInterpreter(c.compile("Main").ir).run("main") != 1) throw "initial field was not tracked";

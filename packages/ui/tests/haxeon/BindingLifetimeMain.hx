@@ -1,9 +1,9 @@
-import haxeon.reactive.Signal;
 import haxeon.ui.component.BoundText;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.theme.Theme;
+import std.reactive.Signal;
 
 /** Cached mounted text must keep its native dependency owner alive. */
 @:access(haxeon.ui.core.ViewRoot) class BindingLifetimeMain {

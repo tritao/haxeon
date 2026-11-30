@@ -2,7 +2,7 @@ package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 
-import haxeon.reactive.Signal;
+import std.reactive.Signal;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;

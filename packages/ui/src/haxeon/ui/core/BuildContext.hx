@@ -1,8 +1,6 @@
 package haxeon.ui.core;
 
 import haxeon.platform.Surface;
-import haxeon.reactive.Derived;
-import haxeon.reactive.ReactiveRuntime;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.animation.AnimationScheduler;
@@ -16,6 +14,8 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleTarget;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.theme.Theme;
+import std.reactive.Derived;
+import std.reactive.ReactiveRuntime;
 
 import haxeon.ui.core.Command;
 import haxeon.ui.core.Key;
@@ -384,7 +384,7 @@ class BuildContext implements Disposable {
 		if (afterBuildCallbacks.length == 0) return;
 		var callbacks = afterBuildCallbacks.copy();
 		afterBuildCallbacks.resize(0);
-		for (callback in callbacks) haxeon.reactive.ReactiveRuntime.withoutTracking(callback);
+		for (callback in callbacks) std.reactive.ReactiveRuntime.withoutTracking(callback);
 	}
 
 	/**

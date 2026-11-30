@@ -1,4 +1,4 @@
-package haxeon.reactive;
+package std.reactive;
 
 /** An adaptive reader-local table. Hashes choose a bucket; identity decides equality. */
 internal class ReactiveIdentityIndex {

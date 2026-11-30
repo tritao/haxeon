@@ -1,7 +1,7 @@
-import haxeon.reactive.Effect;
-import haxeon.reactive.ObservableSource;
-import haxeon.reactive.ReactiveDependencySet;
-import haxeon.reactive.ReactiveRuntime;
+import std.reactive.Effect;
+import std.reactive.ObservableSource;
+import std.reactive.ReactiveDependencySet;
+import std.reactive.ReactiveRuntime;
 
 class EqualObservable extends ObservableSource {
 	public function new(count:Int) super(count);

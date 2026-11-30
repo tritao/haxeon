@@ -2,7 +2,7 @@ package haxeon.ui.core;
 import haxeon.ui.style.StyleIdentity;
 
 import haxeon.ui.style.Density;
-import haxeon.reactive.ReactiveRuntime;
+import std.reactive.ReactiveRuntime;
 import haxeon.platform.Surface;
 import nativekit.ffi.NativeKitTypes.WindowDecorationRegion as NativeWindowDecorationRegion;
 import nativekit.ffi.NativeKitTypes;

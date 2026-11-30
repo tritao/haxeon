@@ -44,11 +44,11 @@ import haxeon.ui.core.NativeInputAdapter;
 import haxeon.ui.core.RenderNode.CursorShape as UiCursorShape;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Dependencies;
-import haxeon.reactive.ReactiveRuntime;
-import haxeon.reactive.ObservableSource;
-import haxeon.reactive.Signal;
-import haxeon.reactive.Derived;
-import haxeon.reactive.Effect;
+import std.reactive.ReactiveRuntime;
+import std.reactive.ObservableSource;
+import std.reactive.Signal;
+import std.reactive.Derived;
+import std.reactive.Effect;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.CommandRegistry;
 import haxeon.ui.docking.DockNode;
@@ -1249,7 +1249,7 @@ class FrameworkSmoke {
 		if (sharedEditor.text != "external update"
 			|| sharedEditor.selectionEnd > sharedDocument.codepointCount) return 295;
 		var controlledDocument = new TextDocument("a🙂bc");
-		var controlledSelection = new haxeon.reactive.Signal(new TextSelection(4, 1));
+		var controlledSelection = new std.reactive.Signal(new TextSelection(4, 1));
 		var editDelivered = false;
 		var callbackOrdered = true;
 		function controlled(?onEditIntent:(TextEditIntent, TextEditorLayout) -> Bool):TextField

@@ -1,4 +1,4 @@
-import haxeon.reactive.Signal;
+import std.reactive.Signal;
 
 class SignalAnchor {
 	public final id:Int;

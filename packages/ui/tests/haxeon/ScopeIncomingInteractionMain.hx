@@ -1,4 +1,3 @@
-import haxeon.reactive.Signal;
 import haxeon.ui.LayoutChanges;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
@@ -14,6 +13,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleState;
+import std.reactive.Signal;
 
 /** A retained incoming owner must receive interactions queued against the outgoing physical instance. */
 @:access(haxeon.ui.core.RenderNode) @:access(haxeon.ui.core.EventDispatcher) @:access(haxeon.ui.core

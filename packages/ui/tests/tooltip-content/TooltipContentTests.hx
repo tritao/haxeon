@@ -1,5 +1,4 @@
 import haxeon.platform.Runtime;
-import haxeon.reactive.Signal;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
@@ -17,6 +16,7 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.overlays.Tooltip;
 import haxeon.ui.widgets.text.Text;
+import std.reactive.Signal;
 
 /** A box whose root writes its resolved width into a State its build read, so the next frame runs its scope again. */
 class WidthBox implements View {

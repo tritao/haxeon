@@ -36,11 +36,11 @@ class ReferenceIdentityMain {
 	}
 	static function main():Void {
 		var hashCompiler = new Compiler();
-		hashCompiler.update("haxeon/reactive/ReactiveHash.hx",
-			sys.io.File.getContent("stdlib/haxeon/reactive/ReactiveHash.hx"));
-		hashCompiler.update("haxeon/reactive/ReactiveSource.hx", 'package haxeon.reactive; class ReactiveSource { '
+		hashCompiler.update("std/reactive/ReactiveHash.hx",
+			sys.io.File.getContent("stdlib/std/reactive/ReactiveHash.hx"));
+		hashCompiler.update("std/reactive/ReactiveSource.hx", 'package std.reactive; class ReactiveSource { '
 			+ 'public final hash:Int; public function new() hash = ReactiveHash.next(this); }');
-		hashCompiler.update("Main.hx", 'import haxeon.reactive.ReactiveSource; '
+		hashCompiler.update("Main.hx", 'import std.reactive.ReactiveSource; '
 			+ 'function main():Int { var source = new ReactiveSource(); return source.hash == source.hash ? 42 : 1; }');
 		if (new IrInterpreter(hashCompiler.compile("Main").ir).run("main") != 42)
 			throw "interpreter object hash is unstable";

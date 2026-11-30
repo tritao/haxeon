@@ -1,4 +1,4 @@
-package haxeon.reactive;
+package std.reactive;
 
 /** One lazily allocated dependency source shared by every observable field on an object. */
 class ObservableSource extends ReactiveSource {
@@ -22,7 +22,7 @@ class ObservableSource extends ReactiveSource {
 		invalidateFieldReaders(fieldBit);
 	}
 
-	@:allow(haxeon.reactive.ReactiveDependencySet)
+	@:allow(std.reactive.ReactiveDependencySet)
 	override function checkFieldBit(fieldBit:Int):Void checkRange(fieldBit);
 
 	public override function versionAt(fieldBit:Int):Int {

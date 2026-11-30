@@ -20,7 +20,7 @@ import haxeon.ui.core.TextInputBridge;
 /** Persistent editable text, selection and IME composition state for one widget ID. */
 class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Bumped by `changed` whenever the editor's state changes, so the field showing it builds again. */
-	public final version:haxeon.reactive.Signal<Int> = new haxeon.reactive.Signal(0);
+	public final version:std.reactive.Signal<Int> = new std.reactive.Signal(0);
 
 	/** The last value a field's caller gave, which `adoptExternal` compares against. */
 	var adoptedValue:Null<String> = null;

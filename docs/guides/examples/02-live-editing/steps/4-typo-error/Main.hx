@@ -1,5 +1,4 @@
 import haxeon.platform.AppLaunch;
-import haxeon.reactive.Signal;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
@@ -14,6 +13,7 @@ import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.Text;
+import std.reactive.Signal;
 
 /** The window's content. Change `view` while `haxeon run --watch` runs: the window updates and keeps the count. */
 class App implements UiApplication implements UiDiagnosticsProvider {

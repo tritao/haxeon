@@ -1,5 +1,4 @@
 import haxeon.platform.Runtime;
-import haxeon.reactive.Signal;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
@@ -12,6 +11,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.text.Text;
+import std.reactive.Signal;
 
 private class Items implements TreeViewModel {
 	public function new() {}

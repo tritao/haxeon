@@ -1,7 +1,7 @@
-import haxeon.reactive.Derived;
-import haxeon.reactive.Effect;
-import haxeon.reactive.ReactiveRuntime;
-import haxeon.reactive.Signal;
+import std.reactive.Derived;
+import std.reactive.Effect;
+import std.reactive.ReactiveRuntime;
+import std.reactive.Signal;
 
 class EffectFieldModel implements Observable {
 	public var left:Int = 0;

@@ -1,5 +1,5 @@
-import haxeon.reactive.ObservableSource;
-import haxeon.reactive.ReactiveDependencySet;
+import std.reactive.ObservableSource;
+import std.reactive.ReactiveDependencySet;
 
 class ReactiveCaptureCensus {
 	static var capture:ReactiveDependencySet;

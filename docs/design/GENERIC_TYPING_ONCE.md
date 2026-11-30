@@ -214,7 +214,7 @@ output stays byte-identical. They go to the service lane.
 - Without the option, programs, the self-compile and the UI showcase on HashLink, Wasm32 and Wasm GC are byte-identical
   to the previous commit's. With it, 666 of the 670 test programs that build are identical. The rest wait for item 4: a
   lambda's name hashes its types (`structural-iteration`), and a nested generic call in a body typed with its own
-  parameters names a specialization at those parameters (`haxeon.reactive.Derived`, which also keeps the UI showcase
+  parameters names a specialization at those parameters (`std.reactive.Derived`, which also keeps the UI showcase
   from building with the option).
 - Typing, against the previous commit on the same sources: the self-compile allocates 50.12 M objects instead of
   49.83 M (+0.6%, the conversions recorded in check units), the UI showcase 18.625 M instead of 18.624 M. Typing time is

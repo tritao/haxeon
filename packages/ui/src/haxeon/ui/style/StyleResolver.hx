@@ -1,6 +1,6 @@
 package haxeon.ui.style;
 
-import haxeon.reactive.Signal;
+import std.reactive.Signal;
 
 import haxeon.ui.Color;
 import haxeon.ui.Insets;

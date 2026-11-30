@@ -78,7 +78,7 @@ Longer-term direction is in `ROADMAP.md`.
   changing a static cannot change a name in its subclasses. The dependency
   edges that link them can go, so such an edit no longer retypes them.
 - **No event signal type in the standard library.** Applications hand-roll
-  listener lists. (`haxeon.reactive.Signal<T>` is a reactive value, not an
+  listener lists. (`std.reactive.Signal<T>` is a reactive value, not an
   event; pick a name that does not clash.) Add a general synchronous event type:
   - `connect(handler)` returns a `Connection`, removed with
     `disconnect()`, never by comparing closures for equality;
@@ -226,7 +226,7 @@ regular recursive generic enums are in the next section.
   adapters (ADR 0007, step 3); moving the users is step 4. The audio and
   platform packages (`AudioPreparation`, `SoundFontCache`, `EventPump`,
   `FileWatch`) also build for Wasm, where `std.thread` is not there, so each
-  move needs its Wasm path without threads. `haxeon.reactive.ReactiveRuntime`'s
+  move needs its Wasm path without threads. `std.reactive.ReactiveRuntime`'s
   Wasm owner check exists for `sys.thread`'s stand-in threads; it moves with
   `std.reactive`.
 - **`haxeon lint` reports usage errors as `InternalError`.** `UsageError`

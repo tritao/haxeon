@@ -11,9 +11,9 @@ class ObservableTrackingMain {
 			compiler.update("Observable.hx", "interface Observable {}\n");
 			compiler.update("Equatable.hx", "interface Equatable {}\n");
 			compiler.update("Tracked.hx", "interface Tracked extends Observable {}\n");
-			compiler.update("haxeon/reactive/ReactiveRuntime.hx", runtimeSource());
-			compiler.update("haxeon/reactive/ObservableProbe.hx", probeSource());
-			compiler.update("haxeon/reactive/ObservableSource.hx", sourceSource());
+			compiler.update("std/reactive/ReactiveRuntime.hx", runtimeSource());
+			compiler.update("std/reactive/ObservableProbe.hx", probeSource());
+			compiler.update("std/reactive/ObservableSource.hx", sourceSource());
 			compiler.update("Main.hx", programSource());
 			compiler.configure(inlineEnabled ? "observable-inline-on" : "observable-inline-off", "test",
 				[]);
@@ -37,7 +37,7 @@ class ObservableTrackingMain {
 	}
 
 	static function runtimeSource():String
-		return 'package haxeon.reactive;\n'
+		return 'package std.reactive;\n'
 			+ 'class ReactiveRuntime { public static var tracking:Bool = false; public static var wrongThread:Bool = false; '
 			+ 'public static function isTracking():Bool return tracking; '
 			+ 'public static function recordObservableCreation(object:Dynamic):Void {} '
@@ -49,14 +49,14 @@ class ObservableTrackingMain {
 			+ 'return source == null || !source.hasFieldReaders(bit) ? 0 : wrongThread ? 2 : tracking ? 1 : 0; }\n';
 
 	static function probeSource():String
-		return 'package haxeon.reactive;\n'
+		return 'package std.reactive;\n'
 			+ 'class ObservableProbe { public static var created:Int = 0; public static var readCount:Int = 0; '
 			+ 'public static var readMask:Int = 0; public static var writeCount:Int = 0; public static var writeMask:Int = 0; '
 			+ 'public static function read(bit:Int):Void { readCount++; readMask = readMask | (1 << bit); } '
 			+ 'public static function write(bit:Int):Void { writeCount++; writeMask = writeMask | (1 << bit); } }\n';
 
 	static function sourceSource():String
-		return 'package haxeon.reactive;\n'
+		return 'package std.reactive;\n'
 			+ 'class ObservableSource { var readers:Array<Bool>; public function new(fieldCount:Int) { readers = []; '
 			+ 'while (readers.length < fieldCount) readers.push(false); ObservableProbe.created++; } '
 			+ 'public function recordFieldRead(bit:Int):Void { ObservableProbe.read(bit); readers[bit] = true; } '
@@ -64,7 +64,7 @@ class ObservableTrackingMain {
 			+ 'public function invalidateField(bit:Int):Void ObservableProbe.write(bit); }\n';
 
 	static function programSource():String
-		return 'import haxeon.reactive.ReactiveRuntime; import haxeon.reactive.ObservableProbe; '
+		return 'import std.reactive.ReactiveRuntime; import std.reactive.ObservableProbe; '
 			+ 'struct Part implements Equatable { public var value:Int; public function new(value:Int) this.value = value; '
 			+ 'public function equals(other:Part):Bool return value % 10 == other.value % 10; } '
 			+ 'class BaseModel implements Observable { public var baseValue:Int; public function new(value:Int) baseValue = value; } '

@@ -1,4 +1,4 @@
-package haxeon.reactive;
+package std.reactive;
 
 /** A side effect that reruns once after a source it read actually changes. */
 class Effect extends ReactiveDependencySet {
@@ -21,7 +21,7 @@ class Effect extends ReactiveDependencySet {
 	}
 
 	/** Runs the action when it has not run or a source it read changed, tracking what it reads. */
-	@:allow(haxeon.reactive.ReactiveRuntime)
+	@:allow(std.reactive.ReactiveRuntime)
 	public function run():Void {
 		if (disposed || hasRun && !dirty) return;
 		runBody();

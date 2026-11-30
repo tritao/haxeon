@@ -1,4 +1,4 @@
-package haxeon.reactive;
+package std.reactive;
 
 /**
  * The sources a computation read, kept from one run to the next: what `Derived` and `Effect` are built on. Each run tracks

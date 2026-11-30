@@ -1,6 +1,5 @@
 import Observable;
 import haxeon.platform.Runtime;
-import haxeon.reactive.Signal;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
@@ -37,6 +36,7 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
+import std.reactive.Signal;
 
 /** A control the way a container uses one: built, then given a listener, a style change and an overlay child by its caller. */
 /** Builds a view with a caller's additions: a listener, a placement and an overlay child, passed as a RootModifier. */
@@ -206,7 +206,7 @@ private class PaintTrace extends Canvas {
 private class MotionRig {
 	public final ui:UiContext;
 	/** The progress this rig shows, in a signal so the bar reading it runs again; the slider keeps its own value. */
-	public final progressValue = new haxeon.reactive.Signal(0.0);
+	public final progressValue = new std.reactive.Signal(0.0);
 	public final decorated:Array<DecoratedControl>;
 	public var panelBuilds = 0;
 	final frame = new LayoutFrame(240.0, 140.0);
@@ -987,7 +987,7 @@ private class PopupHost implements View {
 		ui.verifyRetentionEvery = 1;
 		var controller = new ScrollController(),
 			inputs = new ListInputs(480),
-			selected = new haxeon.reactive.Signal<Int>(-1),
+			selected = new std.reactive.Signal<Int>(-1),
 			notifications = 0;
 		var view:View = new TrackedScope("resolved-list", () -> {
 			var style = new LayoutStyle();

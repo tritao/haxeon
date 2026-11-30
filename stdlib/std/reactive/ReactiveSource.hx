@@ -1,11 +1,11 @@
-package haxeon.reactive;
+package std.reactive;
 
 /** A versioned source with intrusive links to the computations that read it. */
 class ReactiveSource {
 	/** A counter that advances each time the source changes. */
 	public var version(default, null):Int = 0;
-	@:allow(haxeon.reactive.ReactiveDependencySet)
-	@:allow(haxeon.reactive.ReactiveIdentityIndex)
+	@:allow(std.reactive.ReactiveDependencySet)
+	@:allow(std.reactive.ReactiveIdentityIndex)
 	final identityHash:Int;
 	var observerHead:ReactiveEdge;
 
@@ -13,22 +13,22 @@ class ReactiveSource {
 	public function new() identityHash = ReactiveHash.next(this);
 
 	/** Ordinary reactive sources have one dependency; Observable sources have field bits. */
-	@:allow(haxeon.reactive.ReactiveDependencySet)
+	@:allow(std.reactive.ReactiveDependencySet)
 	function checkFieldBit(fieldBit:Int):Void {
 		if (fieldBit != 0) throw 'Reactive dependency bit $fieldBit is outside the source';
 	}
 
-	@:allow(haxeon.reactive.ReactiveDependencySet)
+	@:allow(std.reactive.ReactiveDependencySet)
 	function firstReader():Null<ReactiveEdge> return observerHead;
 
 	/** Version of the dependency represented by one edge. Ordinary sources have a single version. */
 	public function versionAt(fieldBit:Int):Int return version;
 
-	@:allow(haxeon.reactive.ReactiveRuntime)
+	@:allow(std.reactive.ReactiveRuntime)
 	function recordRead():Void
 		ReactiveRuntime.track(this);
 
-	@:allow(haxeon.reactive.ReactiveDependencySet)
+	@:allow(std.reactive.ReactiveDependencySet)
 	function subscribe(edge:ReactiveEdge):Void {
 		edge.sourcePrevious = null;
 		edge.sourceNext = observerHead;
@@ -36,7 +36,7 @@ class ReactiveSource {
 		observerHead = edge;
 	}
 
-	@:allow(haxeon.reactive.ReactiveDependencySet)
+	@:allow(std.reactive.ReactiveDependencySet)
 	function unsubscribe(edge:ReactiveEdge):Void {
 		if (edge.sourcePrevious == null)
 			observerHead = edge.sourceNext;
@@ -47,8 +47,8 @@ class ReactiveSource {
 		edge.sourceNext = null;
 	}
 
-	@:allow(haxeon.reactive.ReactiveDependencySet)
-	@:allow(haxeon.reactive.Signal)
+	@:allow(std.reactive.ReactiveDependencySet)
+	@:allow(std.reactive.Signal)
 	function bumpVersion():Void
 		version = version == 0x7fffffff ? 1 : version + 1;
 

@@ -1,4 +1,4 @@
-package haxeon.reactive;
+package std.reactive;
 
 /** A tracked computation or build that records reactive sources it reads. */
 interface ReactiveCollector {

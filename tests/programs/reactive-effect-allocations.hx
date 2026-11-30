@@ -1,5 +1,5 @@
-import haxeon.reactive.Effect;
-import haxeon.reactive.ReactiveRuntime;
+import std.reactive.Effect;
+import std.reactive.ReactiveRuntime;
 
 class EffectAllocationBase implements Observable {
 	public var value:Int = 0;

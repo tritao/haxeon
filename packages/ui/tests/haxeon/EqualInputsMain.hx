@@ -1,4 +1,3 @@
-import haxeon.reactive.Signal;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.component.BoundText;
 import haxeon.ui.component.TrackedScope;
@@ -8,6 +7,7 @@ import haxeon.ui.core.StateStore;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.theme.Theme;
+import std.reactive.Signal;
 
 /** A component kept while its key and value are equal, whatever builder each description brings. */
 @:access(haxeon.ui.core.ViewRoot) class PropsChild implements View {

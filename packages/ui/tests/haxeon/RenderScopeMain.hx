@@ -1,4 +1,3 @@
-import haxeon.reactive.Signal;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -11,6 +10,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.theme.Theme;
+import std.reactive.Signal;
 
 /** Native structural ownership does not reconcile or redirect removed nodes. */
 @:access(haxeon.ui.core.ViewRoot) class RenderScopeMain {

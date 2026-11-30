@@ -2,7 +2,7 @@ package haxeon.ui.widgets.controls;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
-import haxeon.reactive.Signal;
+import std.reactive.Signal;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutAxis;

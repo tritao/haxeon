@@ -1,5 +1,4 @@
 import haxeon.platform.Runtime;
-import haxeon.reactive.Signal;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.RenderNode;
@@ -9,6 +8,7 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.overlays.Menu;
+import std.reactive.Signal;
 
 /** Root factory dependencies must survive the focus feedback of a modal menu. */
 class FocusFeedbackTests {

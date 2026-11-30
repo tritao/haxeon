@@ -1,9 +1,9 @@
 #if !wasm
 import runtime.memory.NativeArena;
 #end
-import haxeon.reactive.Effect;
-import haxeon.reactive.ReactiveRuntime;
 import runtime.memory.RawPtr;
+import std.reactive.Effect;
+import std.reactive.ReactiveRuntime;
 
 struct SpecPoint {
 	public var x:Int;

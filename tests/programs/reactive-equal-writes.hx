@@ -1,6 +1,6 @@
-import haxeon.reactive.Effect;
-import haxeon.reactive.ReactiveRuntime;
-import haxeon.reactive.Signal;
+import std.reactive.Effect;
+import std.reactive.ReactiveRuntime;
+import std.reactive.Signal;
 
 struct EqualWritePart implements Equatable {
 	public final value:Int;

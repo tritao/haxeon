@@ -1,4 +1,4 @@
-import haxeon.reactive.Effect;
+import std.reactive.Effect;
 
 class ReflectedModel implements Observable {
 	public var count:Int;

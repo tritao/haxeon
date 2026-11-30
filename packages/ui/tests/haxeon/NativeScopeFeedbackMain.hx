@@ -1,4 +1,3 @@
-import haxeon.reactive.Signal;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
@@ -13,6 +12,7 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleState;
+import std.reactive.Signal;
 
 /** A component the outer scope describes with equal inputs every time, so its body is kept. */
 class FeedbackBody implements View {

@@ -1,4 +1,3 @@
-import haxeon.reactive.Signal;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
@@ -12,6 +11,7 @@ import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.Text;
+import std.reactive.Signal;
 
 /** Measures the Haxe virtual-list boundary without materializing the dataset. */
 class VirtualListBenchmark {

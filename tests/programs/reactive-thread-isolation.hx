@@ -1,6 +1,6 @@
-import haxeon.reactive.ObservableSource;
-import haxeon.reactive.ReactiveDependencySet;
-import haxeon.reactive.ReactiveRuntime;
+import std.reactive.ObservableSource;
+import std.reactive.ReactiveDependencySet;
+import std.reactive.ReactiveRuntime;
 import sys.thread.Thread;
 #if !wasm
 import sys.thread.Lock;
@@ -13,7 +13,7 @@ class ThreadScopeModel implements Observable {
 
 #if wasm
 @:access(sys.thread.Tls)
-@:access(haxeon.reactive.ReactiveRuntime)
+@:access(std.reactive.ReactiveRuntime)
 class TlsProbe {
 	public static function count(value:sys.thread.Tls<ObservableSource>):Int return value.threads.length;
 	public static function creationCount():Int return ReactiveRuntime.creationLogs.threads.length;

@@ -1,4 +1,4 @@
-package haxeon.reactive;
+package std.reactive;
 
 /** One reusable source-to-reader dependency link. */
 internal class ReactiveEdge {

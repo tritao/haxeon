@@ -1,8 +1,8 @@
 package haxeon.ui.core;
 
-import haxeon.reactive.ObservableSource;
-import haxeon.reactive.ReactiveRuntime;
 import haxeon.ui.style.StyleState;
+import std.reactive.ObservableSource;
+import std.reactive.ReactiveRuntime;
 
 /**
  * Each widget's routed input states (hovered, pressed, focused), as reactive sources. A build that reads a widget's states

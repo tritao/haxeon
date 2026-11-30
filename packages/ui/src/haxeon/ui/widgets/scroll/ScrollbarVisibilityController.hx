@@ -1,9 +1,9 @@
 package haxeon.ui.widgets.scroll;
 
-import haxeon.reactive.ReactiveRuntime;
-import haxeon.reactive.Signal;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationScheduler;
+import std.reactive.ReactiveRuntime;
+import std.reactive.Signal;
 
 import haxeon.ui.widgets.scroll.ScrollView;
 /**

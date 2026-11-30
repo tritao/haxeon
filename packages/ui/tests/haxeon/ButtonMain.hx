@@ -1,4 +1,3 @@
-import haxeon.reactive.Signal;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
@@ -18,6 +17,7 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.controls.Button;
+import std.reactive.Signal;
 
 /** Constructor composition and resolved outer layout survive native interaction reruns. */
 @:access(haxeon.ui.core.ViewRoot) class ButtonMain {

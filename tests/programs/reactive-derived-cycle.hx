@@ -1,5 +1,5 @@
-import haxeon.reactive.Derived;
-import haxeon.reactive.Signal;
+import std.reactive.Derived;
+import std.reactive.Signal;
 
 function main():Int {
 	var self:Derived<Int> = null;

@@ -1,7 +1,6 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.ViewRoot;
 
-import haxeon.reactive.Signal;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -16,6 +15,7 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
+import std.reactive.Signal;
 
 /** Slide and drag state of one sheet, kept across rebuilds; the sheet's scope reruns when a signal changes. */
 private class SheetMotion {

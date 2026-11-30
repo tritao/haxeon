@@ -184,7 +184,7 @@ import sys
 
 model = json.load(open(sys.argv[1]))
 described = set(model["described"])
-for module in ["StringTools", "haxe.io.Bytes", "haxeon.reactive.Signal", "toml.TomlParser"]:
+for module in ["StringTools", "haxe.io.Bytes", "std.reactive.Signal", "toml.TomlParser"]:
     assert module in described, module
 assert not [module for module in described if module.startswith("haxeon.wasm.")], "the Wasm host interface was described"
 types = {entry["path"]: entry for entry in model["types"]}

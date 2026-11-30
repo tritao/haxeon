@@ -1,11 +1,11 @@
 package haxeon.ui.core;
 
-import haxeon.reactive.ReactiveDependencySet;
-import haxeon.reactive.ReactiveRuntime;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.style.ComputedStyle;
+import std.reactive.ReactiveDependencySet;
+import std.reactive.ReactiveRuntime;
 
 /** Internal dependency owner for BoundText; mounted getters run after structural updates. */
 internal class LiveTextBinding extends ReactiveDependencySet implements Disposable {

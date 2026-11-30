@@ -1,7 +1,7 @@
 package haxeon.ui.core;
 
 import haxeon.ui.style.StyleState;
-import haxeon.reactive.ReactiveRuntime;
+import std.reactive.ReactiveRuntime;
 import haxeon.ui.core.UiFrameMetrics;
 import haxeon.ui.Color;
 import haxeon.ui.Paint;

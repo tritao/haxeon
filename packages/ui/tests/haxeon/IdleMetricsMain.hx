@@ -1,9 +1,9 @@
-import haxeon.reactive.Signal;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.text.Text;
+import std.reactive.Signal;
 
 /** An unobserved idle frame allocates nothing; observed metrics stay independent snapshots. */
 class IdleMetricsMain {

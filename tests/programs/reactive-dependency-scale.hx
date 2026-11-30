@@ -1,8 +1,8 @@
-import haxeon.reactive.Effect;
-import haxeon.reactive.ObservableSource;
-import haxeon.reactive.ReactiveDependencySet;
-import haxeon.reactive.ReactiveRuntime;
-import haxeon.reactive.Signal;
+import std.reactive.Effect;
+import std.reactive.ObservableSource;
+import std.reactive.ReactiveDependencySet;
+import std.reactive.ReactiveRuntime;
+import std.reactive.Signal;
 
 class ReactiveScaleCensus {
 	static var sources:Array<Signal<Int>>;
