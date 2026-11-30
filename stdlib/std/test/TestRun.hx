@@ -1,7 +1,5 @@
 package std.test;
 
-import std.io.Stdio;
-
 /**
  * Runs tests one after another and reports them on the standard output: each failed test by name with its failures, then
  * how many passed and failed, on every target. `haxeon test` runs the tests it finds through `TestCommand`, which reads the
@@ -15,7 +13,7 @@ class TestRun {
 	 * every test run passed, 1 when one failed.
 	 */
 	public static function run(tests:Array<TestCase>, filter:String = ""):Int {
-		var passed = 0, failed = 0, output = Stdio.stdout();
+		var passed = 0, failed = 0;
 		for (test in tests) {
 			if (filter.length > 0 && test.name.indexOf(filter) < 0)
 				continue;
@@ -38,10 +36,9 @@ class TestRun {
 				text += at == null
 					? '  ${failure.message}\n' : '  ${at.fileName}:${at.lineNumber}: ${failure.message}\n';
 			}
-			_ = output.writeText(text);
+			print(text);
 		}
-		_ = output.writeText('$passed passed, $failed failed\n');
-		_ = output.flush();
+		println('$passed passed, $failed failed');
 		return failed == 0 ? 0 : 1;
 	}
 
