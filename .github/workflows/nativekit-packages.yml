@@ -145,9 +145,9 @@ jobs:
       - name: Run the UI native renderer test
         run: ctest --test-dir out/packages/ui/native-tests -R nativekit_ui_backend_smoke --output-on-failure --timeout 600
 
-  # The desktop showcase on each desktop: built once as the native tree's nativekit_ui_showcase target, then run in
-  # its smoke, window chrome and static frame modes against that tree's libraries.
-  ui-showcase:
+  # The UI's Haxeon test programs and the showcase on each desktop: each built once as a target of the native tree,
+  # then run against that tree's libraries (packages/ui/native/CMakeLists.txt, nkui_haxeon_program).
+  ui-programs:
     strategy:
       fail-fast: false
       matrix:
@@ -168,8 +168,8 @@ jobs:
           cmake -S packages/ui/native -B out/packages/ui/native-showcase -GNinja
           -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNK_BUILD_SHARED=ON -DNK_BUILD_TESTS=ON -DNK_BUILD_EXAMPLES=ON &&
           cmake --build out/packages/ui/native-showcase --target nativekit_ui
-      - name: Run the showcase tests
-        run: ctest --test-dir out/packages/ui/native-showcase -L showcase --output-on-failure
+      - name: Run the UI program tests
+        run: ctest --test-dir out/packages/ui/native-showcase -L "haxe|showcase" -j 2 --output-on-failure
 
   gpu-examples:
     strategy:

@@ -1,9 +1,3 @@
 #!/usr/bin/env bash
-set -euo pipefail
-
-# Settings core tests. They need only the Haxeon toolchain, not the native UI build.
-module_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-haxeon_dir=${HAXEON_DIR:-"$(cd "$module_dir/../.." && pwd)"}
-
-cd "$module_dir/tests/settings"
-exec "$haxeon_dir/scripts/haxeon" run --project haxeon.json
+# The settings store test (tests/settings), which writes under build/settings-test of the directory it runs in, built and run as its native ctest does (tools/run-ui-program.sh).
+exec "$(dirname "${BASH_SOURCE[0]}")/run-ui-program.sh" nativekit_ui_settings_tests "$@"
