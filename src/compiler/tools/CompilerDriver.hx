@@ -37,7 +37,7 @@ class CompilerDriver {
 			cancellation.check();
 		var report = progress == null ? (message:String) -> {} : progress,
 			verbosity = request.verbosity;
-		// Progress at `normal`; the phase, pass and allocation reports, which tools parse, at `diagnostic`.
+		// Progress at `normal`; the phase and allocation reports, which tools parse, at `detailed`; the pass reports at `diagnostic`.
 		var progressReport = verbosity.atLeast(Verbosity.Normal) ? report : (message:String) -> {};
 		var requestStartedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
@@ -202,14 +202,14 @@ class CompilerDriver {
 					File.getContent(request.output + ".live.full"));
 			var artifactsWrittenAt = Sys.time() * 1000.0;
 			var allocationAfterWrite = AllocationMeter.sample();
-			if (verbosity.atLeast(Verbosity.Diagnostic))
+			if (verbosity.atLeast(Verbosity.Detailed))
 				reportCosts(report, result, requestStartedAt, preparedAt, compiledAt, backendStartedAt, backendDoneAt,
 					artifactsWrittenAt, stampedAt, deferFullModule, [
 						AllocationMeter.delta("prepare", allocationAtStart, allocationAfterPrepare),
 						AllocationMeter.delta("compile", allocationAfterPrepare, allocationAfterCompile),
 						AllocationMeter.delta("encode", allocationAfterCompile, allocationAfterEncode),
 						AllocationMeter.delta("write", allocationAfterEncode, allocationAfterWrite)
-					]);
+					], verbosity.atLeast(Verbosity.Diagnostic));
 			progressReport("compiled " + Std.string(request.paths.length) + " source files -> " + request.output);
 			return result;
 		} catch (error:haxe.Exception) {
@@ -292,10 +292,13 @@ class CompilerDriver {
 	static function absolutePath(path:String):String
 		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
 
-	/** The `diagnostic` reports: where the request's time and allocations went, phase by phase and pass by pass. */
+	/**
+	 * The `detailed` reports: where the request's time and allocations went, phase by phase; and pass by pass with `passes`, at
+	 * `diagnostic`.
+	 */
 	static function reportCosts(report:String->Void, result:CompileResult, requestStartedAt:Float, preparedAt:Float,
 			compiledAt:Float, backendStartedAt:Float, backendDoneAt:Float, artifactsWrittenAt:Float, stampedAt:Float,
-			deferFullModule:Bool, driverAllocations:Array<PhaseAllocation>):Void {
+			deferFullModule:Bool, driverAllocations:Array<PhaseAllocation>, passes:Bool):Void {
 		report("driver phases (ms): prepare="
 			+ milliseconds(preparedAt - requestStartedAt)
 			+ " compile="
@@ -309,13 +312,15 @@ class CompilerDriver {
 		report(phaseReport(result, backendDoneAt - backendStartedAt));
 		if (result.metrics.frontendStages != "")
 			report("frontend " + result.metrics.frontendStages);
-		report("ir passes (ms/MB/k objects): "
-			+ [for (entry in result.metrics.irPassCosts) entry.name + "=" + Math.round(entry.milliseconds) + "/"
-			+ Math.round(entry.bytes / 1048576.0) + "/"
-			+ Math.round(entry.count / 1000.0)].join(" "));
-		report("ir pass functions (read/made/dropped): "
-			+ [for (entry in result.metrics.irPassCosts) entry.name + "=" + entry.read + "/" + entry.made + "/"
-			+ entry.dropped].join(" "));
+		if (passes) {
+			report("ir passes (ms/MB/k objects): "
+				+ [for (entry in result.metrics.irPassCosts) entry.name + "=" + Math.round(entry.milliseconds) + "/"
+				+ Math.round(entry.bytes / 1048576.0) + "/"
+				+ Math.round(entry.count / 1000.0)].join(" "));
+			report("ir pass functions (read/made/dropped): "
+				+ [for (entry in result.metrics.irPassCosts) entry.name + "=" + entry.read + "/" + entry.made + "/"
+				+ entry.dropped].join(" "));
+		}
 		report(allocationReport("compiler allocation phases:", result.metrics.allocationPhases));
 		report(allocationReport("driver allocation phases:", driverAllocations));
 	}

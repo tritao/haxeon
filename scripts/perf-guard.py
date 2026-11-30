@@ -126,8 +126,9 @@ def hashlink():
 
 
 def compile_arguments(sources, output, entry=ENTRY):
-    # The reports this reads (driver allocation phases) come at the diagnostic verbosity.
-    return ["--build-mode=release", "--verbosity=diagnostic", f"--entry={entry}"] + [f"--root={root}" for root in SOURCE_ROOTS] + [
+    # The reports this reads (driver allocation phases) come at the detailed verbosity, which costs what a user's build does; the
+    # diagnostic one adds the IR pass reports and what metering the passes costs.
+    return ["--build-mode=release", "--verbosity=detailed", f"--entry={entry}"] + [f"--root={root}" for root in SOURCE_ROOTS] + [
         f"--sources-file={sources}", f"--output={output}"]
 
 
@@ -636,7 +637,7 @@ def measure_edit_scaling(hl, server, out):
         shutil.copytree(os.path.join(ROOT, "stdlib"), os.path.join(tree, "stdlib"))
         with open(os.path.join(tree, "sources.txt"), "w") as listing:
             listing.write("src/Main.hx\n")
-        arguments = ["--build-mode=development", "--verbosity=diagnostic", "--entry=Main", "--root=src", "--stdlib=stdlib",
+        arguments = ["--build-mode=development", "--verbosity=detailed", "--entry=Main", "--root=src", "--stdlib=stdlib",
                      "--sources-file=sources.txt", "--output=out.hl"]
         session = CompileServer(pin + [hl, server], tree, os.path.join(out, f"scaling-{units}-server.log"), reports=False,
                                 arguments=arguments)
@@ -888,7 +889,7 @@ def measure_small_project_mode(out, mode, expected_server):
 
 # The live part (tests/perf/live-baseline.json): `haxeon run --watch` as a user runs it, on two apps that it patches, timed from the save
 # of each edit to the running app's patch-applied event, from the watch-events file (tools.WatchEvents) and the reports the build
-# prints at the diagnostic verbosity. Each app takes LIVE_WARM_EDITS unmeasured body edits (the first edits of a session pay for
+# prints at the detailed verbosity. Each app takes LIVE_WARM_EDITS unmeasured body edits (the first edits of a session pay for
 # what it has not compiled yet), then LIVE_BODY_EDITS body edits, whose median is kept, and one signature edit, which recompiles
 # the changed function's callers and patches an adapter in. Edits are LIVE_EDIT_GAP_SECONDS apart, as a user's are, so the
 # server's work between requests is over before the next one. Its stages, from the save:
@@ -1113,7 +1114,7 @@ class LiveWatch:
         self.host_log = os.path.join(project, "build", "host", "main.hl.watch.log")
         self.log = open(os.path.join(work, f"{app.name}-watch.log"), "w")
         self.process = subprocess.Popen(list(app.prefix) + [os.path.join(ROOT, "scripts", "haxeon"), "run", "--watch", "-v",
-                                                            "diagnostic"],
+                                                            "detailed"],
                                         cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=self.log,
                                         stderr=subprocess.STDOUT, start_new_session=True)
         self.read = 0
