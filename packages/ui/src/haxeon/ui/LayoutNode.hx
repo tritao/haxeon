@@ -8,19 +8,19 @@ class LayoutNode {
 	public final id:Int;
 
 	/** What the node draws: a box, text, an image or custom content. */
-	public var visualKind:LayoutVisualKind;
+	public var visualKind(default, set):LayoutVisualKind;
 
 	/** Its layout and box style, resolved. */
-	public var style:NodeStyle;
+	public var style(default, set):NodeStyle;
 
 	/** The text a text node shows. */
-	public var text:String;
+	public var text(default, set):String;
 
 	/** How a text node's text is cut when it is wider than the width layout gives it: not, at its end, or in its middle. */
-	public var truncation:TextTruncation;
+	public var truncation(default, set):TextTruncation;
 
 	/** The color of that text. */
-	public var textColor:Color;
+	public var textColor(default, set):Color;
 	/**
 	 * Most nodes never show text, so absent values use shared immutable defaults. Reading these properties allocates
 	 * nothing; assigning a complete style stores its value inline in the optional slot.
@@ -35,39 +35,40 @@ class LayoutNode {
 	static final DefaultTextStyle:TextStyle = new TextStyle();
 	static final DefaultParagraphStyle:ParagraphStyle = new ParagraphStyle();
 	/** Whether this node's own resolved bounds participate in geometric picking. */
-	public var hitSelf:Bool;
+	public var hitSelf(default, set):Bool;
 	/** Whether descendants participate in geometric picking below this node. */
-	public var hitChildren:Bool;
+	public var hitChildren(default, set):Bool;
 	/** Optional external content measured when this node is Custom. */
-	public var intrinsicContent:Null<LayoutContent>;
+	public var intrinsicContent(default, set):Null<LayoutContent>;
 	/** Where the layout places this node, absolutely positioned, after the flow solve; null places it at its position. */
-	public var anchor:Null<LayoutAnchor>;
+	public var anchor(default, set):Null<LayoutAnchor>;
 	/** For a scroll container's content, the offset layout moves it by; null for any other node. */
-	public var scroll:Null<LayoutScroll>;
+	public var scroll(default, set):Null<LayoutScroll>;
 	/** For an absolutely positioned node, what places it during layout instead of its position and sizes; or null. */
-	public var placer:Null<LayoutPlacer>;
+	public var placer(default, set):Null<LayoutPlacer>;
 	/** Intrinsic input version. Sampled from an attached provider before submit; otherwise set by its caller. */
-	public var measureVersion:Int;
+	public var measureVersion(default, set):Int;
 	/** Paint/text revision consumed by native raster-cache identity. */
-	public var contentRevision:Int;
+	public var contentRevision(default, set):Int;
 	/** Resolved bounds/transform/clip revision shared by native scene consumers. */
-	public var geometryRevision:Int;
+	public var geometryRevision(default, set):Int;
 	/** Opacity/effects revision shared by native scene consumers. */
-	public var compositeRevision:Int;
+	public var compositeRevision(default, set):Int;
 	/** Shared and empty until the first `add`, so leaves allocate no array; change it only through this node's methods. */
 	public var children(default, null):Array<LayoutNode>;
 	/** The node holding this one among its children, or null for a root or a detached node. */
 	public var parent(default, null):Null<LayoutNode> = null;
 	/**
-	 * What changed since the marks were last cleared (ADR 0011, section 6): `ChildrenChanged` when this node's children
-	 * were added, removed or replaced, and `ChangedBelow` on each ancestor of such a node, so a pass finds every change by
-	 * descending the marked subtrees. `removedChildren` holds the children taken out meanwhile, which may have moved.
+	 * What changed since the marks were last cleared (ADR 0011, section 6): `InputsChanged` when one of this node's own
+	 * inputs was set to another value, `ChildrenChanged` when its children were added, removed or replaced, and
+	 * `ChangedBelow` on each ancestor of such a node, so a pass finds every change by descending the marked subtrees. `removedChildren` holds the children taken out meanwhile, which may have moved.
 	 */
 	public var marks(default, null):Int = 0;
 	public var removedChildren(default, null):Null<Array<LayoutNode>> = null;
 
 	public static inline final ChildrenChanged:Int = 1;
 	public static inline final ChangedBelow:Int = 2;
+	public static inline final InputsChanged:Int = 4;
 	static final NoChildren:Array<LayoutNode> = [];
 	/** Set by LayoutTransaction to the encode that last visited this node, so duplicates are found without a lookup table. */
 	@:allow(haxeon.ui.LayoutTransaction)
@@ -117,7 +118,10 @@ class LayoutNode {
 			own = new LayoutTextStyles(DefaultTextStyle, DefaultParagraphStyle);
 			ownTextStyles = own;
 		}
-		own.text = value;
+		if (own.text != value) {
+			own.text = value;
+			markInputs();
+		}
 		return value;
 	}
 
@@ -129,7 +133,10 @@ class LayoutNode {
 			own = new LayoutTextStyles(DefaultTextStyle, DefaultParagraphStyle);
 			ownTextStyles = own;
 		}
-		own.paragraph = value;
+		if (own.paragraph != value) {
+			own.paragraph = value;
+			markInputs();
+		}
 		return value;
 	}
 
@@ -218,6 +225,136 @@ class LayoutNode {
 			at.marks |= ChangedBelow;
 			at = at.parent;
 		}
+	}
+
+	/** Marks this node's own inputs changed, and its ancestors as holding a change below. */
+	function markInputs():Void {
+		marks |= InputsChanged;
+		var at = parent;
+		while (at != null && at.marks & ChangedBelow == 0) {
+			at.marks |= ChangedBelow;
+			at = at.parent;
+		}
+	}
+
+	function set_visualKind(value:LayoutVisualKind):LayoutVisualKind {
+		if (value != visualKind) {
+			visualKind = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_style(value:NodeStyle):NodeStyle {
+		if (value != style) {
+			style = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_text(value:String):String {
+		if (value != text) {
+			text = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_truncation(value:TextTruncation):TextTruncation {
+		if (value != truncation) {
+			truncation = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_textColor(value:Color):Color {
+		if (value != textColor) {
+			textColor = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_hitSelf(value:Bool):Bool {
+		if (value != hitSelf) {
+			hitSelf = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_hitChildren(value:Bool):Bool {
+		if (value != hitChildren) {
+			hitChildren = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_intrinsicContent(value:Null<LayoutContent>):Null<LayoutContent> {
+		if (value != intrinsicContent) {
+			intrinsicContent = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_anchor(value:Null<LayoutAnchor>):Null<LayoutAnchor> {
+		if (value != anchor) {
+			anchor = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_scroll(value:Null<LayoutScroll>):Null<LayoutScroll> {
+		if (value != scroll) {
+			scroll = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_placer(value:Null<LayoutPlacer>):Null<LayoutPlacer> {
+		if (value != placer) {
+			placer = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_measureVersion(value:Int):Int {
+		if (value != measureVersion) {
+			measureVersion = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_contentRevision(value:Int):Int {
+		if (value != contentRevision) {
+			contentRevision = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_geometryRevision(value:Int):Int {
+		if (value != geometryRevision) {
+			geometryRevision = value;
+			markInputs();
+		}
+		return value;
+	}
+
+	function set_compositeRevision(value:Int):Int {
+		if (value != compositeRevision) {
+			compositeRevision = value;
+			markInputs();
+		}
+		return value;
 	}
 
 	/** Clears the marks of this node and of the marked subtrees below it, once every pass has read them. */
