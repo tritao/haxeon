@@ -13,7 +13,6 @@ native-memory-flat-struct	skip	The parity harness does not provide a native allo
 jit-stack-trace	skip	haxe.CallStack natives are not implemented on Wasm
 gc-controls	skip	Uses HashLink GC natives that have no Wasm counterpart
 sys-println-dynamic	skip	Prints through the host print import, which this suite does not provide (covered by wasm-host-services)
-thread-gc-stress	skip	Threads are not implemented on Wasm
 test-shards	skip	A harness for HashLink test programs: it reads Sys.args and times its groups, which the Wasm hosts do not provide
 sha256	gc-linear-memory	C crypto uses validated linear scratch memory on the GC backend
 sha256-string-digests	gc-linear-memory	C crypto uses validated linear scratch memory on the GC backend
@@ -27,3 +26,4 @@ gc-stats	skip	Wasm has no collector: hl.Gc.stats reports zeros
 nested-call-stack	skip	haxe.CallStack natives are not implemented on Wasm
 package-stack-trace	skip	haxe.CallStack natives are not implemented on Wasm
 std-net	native-only	std.net opens host sockets, which a Wasm module cannot
+prelude-print	gc-linear-memory	print hands its UTF-8 text to the host through linear scratch memory on the GC backend
