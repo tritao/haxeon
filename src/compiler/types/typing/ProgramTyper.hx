@@ -181,11 +181,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			requiredTypes().seedFunctions(kept.signature, selected, kept.check);
 		// Only a program refreshed from an earlier build's asks which declarations the selected functions are members of.
 		var refreshing:Map<String, Bool> = [],
+			cachedClassDeclarations:Array<Null<AstClass>> = [],
 			owners:Map<String, Bool> = cachedMetadata != null
 				|| semantic.replacedEnums != null ? selectedOwners(selected) : [];
 		if (cachedMetadata != null) {
 			bindCachedNativeLayouts(cachedMetadata.classes);
-			refreshing = classesToRefresh(semantic.program.classes, cachedMetadata.classes, selected, owners);
+			cachedClassDeclarations = cachedDeclarations(semantic.program.classes, cachedMetadata.classes);
+			refreshing = classesToRefresh(cachedClassDeclarations, cachedMetadata.classes, selected, owners);
 		}
 		var program = semantic.program;
 		// An enum abstract value may call a class's static, as a constant that is not one does before it is rejected.
@@ -203,7 +205,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			session.inferPureFunctions();
 		} else {
 			bodyTyper.useNoReturnFunctions(facts.noReturn);
-			session.usePureFunctions(facts.pure);
+			session.usePureFunctions(facts.pure, facts.inference, kept != null && kept.check);
 		}
 		validateEnums(program.enums, semantic.replacedEnums, owners, kept != null && kept.check);
 		bodyTyper.expressionTyper.prepareNativeTypeAnnotations(program);
@@ -373,7 +375,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						}]
 				}] : cachedMetadata.interfaces,
 			typedClasses:Array<TypedClass> = cachedMetadata == null
-				? typeDeclaredClasses(program.classes, selected) : refreshCachedClasses(program.classes,
+				? typeDeclaredClasses(program.classes, selected) : refreshCachedClasses(cachedClassDeclarations,
 				cachedMetadata.classes, selected, refreshing),
 			typedFunctions:Array<TypedFunction> = [];
 		// Unchanged code keeps the generic owners and generated classes it uses, whether or not the declaration metadata of the
@@ -740,6 +742,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				made.push(fn);
 			for (fn in typeAbstractFunctions(program.abstracts, missing, units))
 				made.push(fn);
+			// A missing method is named under its class, so only the classes those names are under are asked about their methods.
 			var changedClasses:Array<TypedClass> = [];
 			for (index in 0...typedClasses.length) {
 				var typed = typedClasses[index], declaration = reached.classNamed(typed.name);
@@ -843,39 +846,56 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	/**
+	 * The declaration each of the cached program's classes is typed from, or null for a generated class. The cached program lists
+	 * the declared classes first, in `parsed`'s order, so each is found at its position; they are looked up by name only when that
+	 * does not hold.
+	 */
+	static function cachedDeclarations(parsed:Array<AstClass>, cached:Array<TypedClass>):Array<Null<AstClass>> {
+		var aligned = cached.length >= parsed.length, index = 0;
+		while (aligned && index < parsed.length) {
+			aligned = cached[index].name == parsed[index].name;
+			index++;
+		}
+		if (aligned)
+			return [for (index in 0...cached.length) index < parsed.length ? parsed[index] : null];
+		var parsedByName = [for (decl in parsed) decl.name => decl];
+		return [for (cachedClass in cached) parsedByName.get(cachedClass.name)];
+	}
+
+	/**
 	 * The cached classes this build types again: those a selected function is named under (`owners`), or whose file changed. The
 	 * others' unannotated fields keep the types they were typed with (`seedFieldTypes`), given before anything reads them.
 	 */
-	function classesToRefresh(parsed:Array<AstClass>, cached:Array<TypedClass>, selected:Null<Map<String, Bool>>,
-			owners:Map<String, Bool>):Map<String, Bool> {
-		var parsedByName = [for (decl in parsed) decl.name => decl], refreshing:Map<String, Bool> = [];
-		for (cachedClass in cached) {
-			var declaration = parsedByName.get(cachedClass.name);
+	function classesToRefresh(declarations:Array<Null<AstClass>>, cached:Array<TypedClass>,
+			selected:Null<Map<String, Bool>>, owners:Map<String, Bool>):Map<String, Bool> {
+		var refreshing:Map<String, Bool> = [];
+		for (index in 0...cached.length) {
+			var declaration = declarations[index], cachedClass = cached[index];
 			if (declaration == null)
 				continue;
+			var inferred = hasInferredField(declaration);
 			// The typed class holds a generic class's field types erased, not in its type parameters, so it is typed again.
-			if (declaration.typeParameters.length > 0 && hasInferredField(declaration)
+			if (declaration.typeParameters.length > 0 && inferred
 				|| selected != null
 				&& (owners.exists(cachedClass.name) || declaration.span.file != cachedClass.span.file))
 				refreshing.set(cachedClass.name, true);
-			else
+			else if (inferred)
 				seedFieldTypes(declaration, cachedClass);
 		}
 		return refreshing;
 	}
 
-	function refreshCachedClasses(parsed:Array<AstClass>, cached:Array<TypedClass>, selected:Null<Map<String, Bool>>,
-			refreshing:Map<String, Bool>):Array<TypedClass> {
-		var parsedByName = [for (decl in parsed) decl.name => decl];
-		return [for (cachedClass in cached) {
+	function refreshCachedClasses(declarations:Array<Null<AstClass>>, cached:Array<TypedClass>,
+			selected:Null<Map<String, Bool>>, refreshing:Map<String, Bool>):Array<TypedClass> {
+		return [for (index in 0...cached.length) {
+			var cachedClass = cached[index], declaration = declarations[index];
 			if (!refreshing.exists(cachedClass.name)) {
 				// A kept class extends what it extended, so the base specialization it names is asked for again.
-				var declaration = parsedByName.get(cachedClass.name);
-				if (declaration != null)
+				if (declaration != null && declaration.base != null)
 					requestBaseOwner(declaration, session.representation.erasedNominalSubstitutions(declaration.name));
 				cachedClass;
 			} else {
-				var refreshed = typeClass(parsedByName.get(cachedClass.name), selected),
+				var refreshed = typeClass(declaration, selected),
 					cachedMethods = [for (method in cachedClass.methods) method.name => method];
 				var methods = [
 					for (method in refreshed.methods)

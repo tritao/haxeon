@@ -34,9 +34,9 @@ class PurityInference {
 	final signatures:Map<String, AstFunction>;
 	final isAnnotatedPure:String->Bool;
 	final isTypeName:String->Bool;
-	final getters:Map<String, Array<String>> = [];
-	final setters:Map<String, Bool> = [];
-	final constructors:Map<String, Bool> = [];
+	final getters:Map<String, Array<String>>;
+	final setters:Map<String, Bool>;
+	final constructors:Map<String, Bool>;
 	final classes:Map<String, AstClass>;
 	final overridden:Map<String, Bool>;
 
@@ -89,15 +89,30 @@ class PurityInference {
 		return new PurityDependencyEntry(table.revision, list, found);
 	}
 
+	/**
+	 * An inference over these declarations. Its tables (what is overridden, the accessors, the enum constructors) are those of
+	 * `tables` when given, an inference over the same declarations' shapes, and are made from the declarations otherwise.
+	 */
 	function new(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>, enums:Map<String, AstEnum>,
 			isAnnotatedPure:String->Bool,
-			isTypeName:String->Bool) {
+			isTypeName:String->Bool, ?tables:PurityInference) {
 		this.signatures = signatures;
 		this.isAnnotatedPure = isAnnotatedPure;
 		this.isTypeName = isTypeName;
 		this.classes = classes;
+		if (tables != null) {
+			overridden = tables.overridden;
+			overrideFamilies = tables.overrideFamilies;
+			getters = tables.getters;
+			setters = tables.setters;
+			constructors = tables.constructors;
+			return;
+		}
 		overridden = OverrideAnalysis.overriddenMethods(classes);
 		overrideFamilies = OverrideAnalysis.overrideFamilies(classes, overridden);
+		getters = [];
+		setters = [];
+		constructors = [];
 		for (className => classDecl in classes)
 			for (field in classDecl.fields)
 				if (field.readAccess == GetAccess || field.readAccess == DynamicAccess) {
@@ -123,6 +138,49 @@ class PurityInference {
 			if (isSetterAt(name, start))
 				setters.set(name.substr(start + 4), true);
 		}
+	}
+
+	/**
+	 * `--check-reuse`: the first of the tables in which `kept`, taken for declarations, differs from `fresh`, made from them; null
+	 * when none does. Lists are compared as sets, as the inference reads them.
+	 */
+	public static function differentTable(kept:PurityInference, fresh:PurityInference):Null<String> {
+		if (!sameKeys(kept.overridden, fresh.overridden))
+			return "overridden methods";
+		if (!sameLists(kept.overrideFamilies, fresh.overrideFamilies))
+			return "override families";
+		if (!sameLists(kept.getters, fresh.getters))
+			return "getters";
+		if (!sameKeys(kept.setters, fresh.setters))
+			return "setters";
+		if (!sameKeys(kept.constructors, fresh.constructors))
+			return "enum constructors";
+		return null;
+	}
+
+	static function sameKeys<T>(left:Map<String, T>, right:Map<String, T>):Bool {
+		var count = 0;
+		for (key in left.keys()) {
+			if (!right.exists(key))
+				return false;
+			count++;
+		}
+		for (_ in right.keys())
+			count--;
+		return count == 0;
+	}
+
+	static function sameLists(left:Map<String, Array<String>>, right:Map<String, Array<String>>):Bool {
+		if (!sameKeys(left, right))
+			return false;
+		for (key => list in left) {
+			var sorted = list.copy(), other = right.get(key).copy();
+			sorted.sort(Reflect.compare);
+			other.sort(Reflect.compare);
+			if (sorted.join("\n") != other.join("\n"))
+				return false;
+		}
+		return true;
 	}
 
 	/** For calls through a local function whose body is known: the functions that body calls, or null when it has a direct effect. */
@@ -240,10 +298,11 @@ class PurityInference {
 		return false;
 	}
 
+	/** An inference over these declarations; with `tables`, one over the same declarations' shapes whose tables it takes. */
 	public static function create(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>,
 			enums:Map<String, AstEnum>,
-			isAnnotatedPure:String->Bool, isTypeName:String->Bool):PurityInference
-		return new PurityInference(signatures, classes, enums, isAnnotatedPure, isTypeName);
+			isAnnotatedPure:String->Bool, isTypeName:String->Bool, ?tables:PurityInference):PurityInference
+		return new PurityInference(signatures, classes, enums, isAnnotatedPure, isTypeName, tables);
 
 	/** What inference takes a function for (`roleOf`): a candidate, published when pure. */
 	public static inline final CANDIDATE = 1;

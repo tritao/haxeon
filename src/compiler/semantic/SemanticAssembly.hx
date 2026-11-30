@@ -772,7 +772,8 @@ class SemanticAssembly {
 			inferredDeclarations: programNames.inferredDeclarations,
 			facts: {
 				pure: purity.pure,
-				noReturn: purity.noReturn
+				noReturn: purity.noReturn,
+				inference: purity.currentInference
 			},
 			aliasSetupMs: aliasesPreparedAt - startedAt,
 			canonicalizationMs: canonicalizedAt - aliasesPreparedAt,

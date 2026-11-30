@@ -558,6 +558,16 @@ class ProgramPurity {
 	function newInference():PurityInference
 		return PurityInference.create(signatures, classes, enums, isAnnotatedPure, isTypeName);
 
+	/** The inference over the program the last update was over, made when first asked for after it was let go. */
+	public function currentInference():PurityInference {
+		var current = inference;
+		if (current == null) {
+			current = newInference();
+			inference = current;
+		}
+		return current;
+	}
+
 	function isAnnotatedPure(name:String):Bool
 		return PurityAnnotations.isDeclaredPure(name, signatures, classes);
 

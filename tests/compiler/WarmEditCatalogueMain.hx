@@ -98,6 +98,15 @@ class WarmEditCatalogueMain {
 			+ "public function weight():Int return switch this { case Head(n): n; case Tail: 0; } } "
 			+ "function weightOf(n:Int):Int return Head(n).weight();";
 		var side = "enum Side implements Equatable { Left(n:Int); Right; }";
+		var keep = "class Keep extends Base<Int> { public var extra = 5; public function new() super(3); }";
+		var keepFiles = [
+			"Base.hx"
+				=> "class Base<T> { public var item:T; public function new(item:T) this.item = item; public function get():T return item; }",
+			"Keep.hx" => keep,
+			"Util.hx" => "class Util { public static function one():Int return 1; }",
+			"Main.hx"
+				=> "class Main { static function main():Int { var k = new Keep(); return k.get() + k.extra + Util.one(); } }"
+		];
 		var sideMain = "class Main { static function main():Int "
 			+ "return (Coin.Head(2) == Coin.Head(2) ? 1 : 0) + (Side.Left(1) == Side.Left(1) ? 2 : 0) + Coin.weightOf(3); }";
 		return [
@@ -1015,6 +1024,22 @@ class WarmEditCatalogueMain {
 					"Side.hx" => swap(side, " implements Equatable", ""),
 					"Main.hx" => swap(sideMain, "(Side.Left(1) == Side.Left(1) ? 2 : 0)", "2")
 				]
+			},
+			{
+				kind: "edit a body beside an unchanged class with an unannotated field and a generic base",
+				files: keepFiles,
+				edit: ["Util.hx" => "class Util { public static function one():Int return 2; }"]
+			},
+			{
+				kind: "edit the initializer of an unannotated field of a class with a generic base",
+				files: keepFiles,
+				edit: ["Keep.hx" => swap(keep, "extra = 5", "extra = 6")]
+			},
+			{
+				kind: "give a class with a generic base a field, which an unchanged module does not read",
+				files: keepFiles,
+				edit: ["Keep.hx" => swap(keep, "public var extra = 5;",
+					"public var extra = 5; public var more:Int = 1;")]
 			}
 		];
 	}

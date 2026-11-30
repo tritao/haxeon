@@ -918,6 +918,12 @@ class TypingSession {
 
 	var localPurity:Null<compiler.types.analysis.PurityInference> = null;
 
+	/** Gives the inference the program's purity was found with, whose tables `localPurityInference` takes (`ProgramFacts.inference`). */
+	var programInference:Null<() -> compiler.types.analysis.PurityInference> = null;
+
+	/** `--check-reuse`: the tables taken from `programInference` are compared with tables made from this session's declarations. */
+	var checkPurityTables = false;
+
 	/**
 	 * Whether calling this local function can change state that flow facts describe. Its body is read like any other
 	 * function's: no direct effects and only pure callees, judged against the answers this session already gives.
@@ -956,9 +962,18 @@ class TypingSession {
 	function localPurityInference():compiler.types.analysis.PurityInference {
 		var inference = localPurity;
 		if (inference == null) {
+			var program = programInference, tables = program == null ? null : program();
+			programInference = null;
 			inference = compiler.types.analysis.PurityInference.create(signatures.withoutReads(),
-				classDecls.withoutReads(), enumDecls.withoutReads(),
-				isDeclaredPure, isTypeName);
+				classDecls.withoutReads(), enumDecls.withoutReads(), isDeclaredPure, isTypeName, tables);
+			if (tables != null && checkPurityTables) {
+				var different = compiler.types.analysis.PurityInference.differentTable(inference,
+					compiler.types.analysis.PurityInference.create(signatures.withoutReads(), classDecls.withoutReads(),
+					enumDecls.withoutReads(), isDeclaredPure, isTypeName));
+				if (different != null)
+					throw new compiler.core
+						.InternalError('--check-reuse: the program purity\'s $different are not those the typed declarations give');
+			}
 			localPurity = inference;
 		}
 		return inference;
@@ -974,14 +989,21 @@ class TypingSession {
 		return true;
 	}
 
-	/** Takes the pure functions as already inferred, over the program this session types. */
-	public function usePureFunctions(known:Map<String, Bool>):Void {
+	/**
+	 * Takes the pure functions as already inferred, over the program this session types, and the tables of the inference that found
+	 * them (`ProgramFacts.inference`); `check` (`--check-reuse`) compares those with tables made from this session's declarations.
+	 */
+	public function usePureFunctions(known:Map<String, Bool>, inference:() -> compiler.types.analysis.PurityInference,
+			check:Bool):Void {
 		localPurity = null;
+		programInference = inference;
+		checkPurityTables = check;
 		inferredPureFunctions = known;
 	}
 
 	public function inferPureFunctions():Void {
 		localPurity = null;
+		programInference = null;
 		inferredPureFunctions = compiler.types.analysis.PurityInference.infer(signatures.withoutReads(),
 			classDecls.withoutReads(),
 			declarations.abstracts.withoutReads(), declarations.aliases.withoutReads(), enumDecls.withoutReads(),

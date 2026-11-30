@@ -10,4 +10,11 @@ package compiler.semantic;
 typedef ProgramFacts = {
 	final pure:Map<String, Bool>;
 	final noReturn:Map<String, Bool>;
+
+	/**
+	 * The inference the answers were found with, whose tables (what is overridden, the accessors, the enum constructors) the typer
+	 * takes for the local functions and loop bodies it judges, as they are of the same declarations. Asked for while typing only,
+	 * so a compile that keeps no session does not hold the inference past it.
+	 */
+	final inference:() -> compiler.types.analysis.PurityInference;
 }
