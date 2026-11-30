@@ -244,6 +244,14 @@ class HlSectionWriter {
 
 	/** By function index of a native: its position in the section's natives. */
 	final nativeSlots:Array<Int> = [];
+
+	/**
+	 * By anchor id, the index of its file in the section being written (`placeAnchor`): `collect` sets it for every anchor the
+	 * section's functions name, so what another section left is never read. One array for all sections, as a writer's own would
+	 * be as long as the anchors of the whole program.
+	 */
+	final anchorFiles:Array<Int> = [];
+
 	final local = new HlSectionIndices();
 	var tables:HlSectionTables = new HlSectionTables();
 
@@ -729,10 +737,10 @@ class HlSectionWriter {
 			if (hasDebug) {
 				var fn = code.functions[position];
 				if (fn.debugLocations.length == 0)
-					tables.file("<generated>");
+					placeAnchor(HlWriter.generatedLocation.anchor);
 				// Its files in order of first use, as its lines name them.
 				for (anchor in fn.anchors())
-					tables.file(sources.path(anchor));
+					placeAnchor(anchor);
 				// The debug names last, as the encoding writes them.
 				at = 0;
 				var start = tables.useStarts[tables.useStarts.length - 1];
@@ -747,6 +755,10 @@ class HlSectionWriter {
 		while (next < tables.definitions.length)
 			useDefinition(tables.definitions[next++]);
 	}
+
+	/** Gives `anchor` the section's index of its file, which is added to the section's files when new. */
+	function placeAnchor(anchor:Int):Void
+		setAt(anchorFiles, anchor, tables.file(code.sources.path(anchor)));
 
 	/** The section's index of entry `index` of the dense table `kind` names, once `settleIndices` gave them. */
 	inline function localIndex(kind:Int, index:Int):Int
@@ -1087,6 +1099,7 @@ class HlSectionWriter {
 		w.hasDebug = hasDebug;
 		w.sources = code.sources;
 		w.debugFileIndices = t.fileIndices;
+		w.anchorFiles = anchorFiles;
 		w.local = local;
 		// The names are known once the heads are: the heads are written aside first, then the counts and the pool before them.
 		var heads = new HlWriter();
@@ -1305,11 +1318,16 @@ private class HlSectionTables {
 		return known;
 	}
 
-	public function file(path:String):Void
-		if (!fileIndices.exists(path)) {
-			fileIndices.set(path, files.length);
+	/** The section's index of the file at `path`, added when new. */
+	public function file(path:String):Int {
+		var known = fileIndices.get(path);
+		if (known == null) {
+			known = files.length;
+			fileIndices.set(path, known);
 			files.push(path);
 		}
+		return known;
+	}
 }
 
 /**
