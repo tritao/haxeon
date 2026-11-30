@@ -58,7 +58,7 @@ class CompilationContext {
 	public var frontendTypedFunctions = 0;
 
 	/** Where the frontend's stages spent their time and allocation (see `FrontendCompilation.stagesReport`). */
-	public var frontendStages = "";
+	public var frontendStages:Null<compiler.compilation.FrontendCompilation.FrontendStages> = null;
 
 	/** What each IR pass allocated in this compile, in the order the passes first ran (`IrPassMeter`). */
 	public final irPassCosts:Array<compiler.core.IrPassMeter.IrPassCost> = [];

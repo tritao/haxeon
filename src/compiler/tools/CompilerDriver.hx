@@ -311,8 +311,9 @@ class CompilerDriver {
 			+ (stampedAt < 0 ? "" : " stamp=" + milliseconds(stampedAt - requestStartedAt)
 			+ (deferFullModule ? " (patch first)" : "")));
 		report(phaseReport(result, backendDoneAt - backendStartedAt));
-		if (result.metrics.frontendStages != "")
-			report("frontend " + result.metrics.frontendStages);
+		var stages = result.metrics.frontendStages;
+		if (stages != null)
+			report("frontend " + compiler.compilation.FrontendCompilation.stagesReport(stages));
 		if (passes) {
 			report("ir passes (ms/MB/k objects): "
 				+ [for (entry in result.metrics.irPassCosts) entry.name + "=" + Math.round(entry.milliseconds) + "/"

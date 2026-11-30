@@ -46,6 +46,18 @@ import compiler.types.typing.EnumRuntimeType;
 import compiler.types.typing.RetainedFromPrevious;
 import compiler.types.typing.TypingFailure;
 
+/**
+ * Where one frontend pass spent its time and allocation, by stage, and the parsing done inside it (it happens in the graph and in
+ * semantic assembly, so it is kept apart rather than as a stage). Kept as numbers: the line `report` makes is written only when a
+ * report prints it, so a build allocates the same whatever the clock reads.
+ */
+typedef FrontendStages = {
+	final stages:Array<{name:String, ms:Float, allocation:PhaseAllocation}>;
+	final parseMs:Float;
+	final parseBytes:Float;
+	final parseCount:Float;
+}
+
 typedef FrontendResult = {
 	final ir:Null<IrProgram>;
 	final moduleNames:Array<String>;
@@ -73,7 +85,7 @@ typedef FrontendResult = {
 	final graphDependencyMs:Float;
 	final graphInitializationMs:Float;
 	final frontendTypedFunctions:Int;
-	final frontendStages:String;
+	final frontendStages:Null<FrontendStages>;
 	final irPassCosts:Array<compiler.core.IrPassMeter.IrPassCost>;
 	final frontendDoneAt:Float;
 
@@ -2127,23 +2139,24 @@ class FrontendCompilation {
 	/** Where the frontend's stages spent their time and allocation: `CompilationContext.frontendStages`. */
 	static function reportStages(build:FrontendBuild):Void {
 		var context = build.context;
-		context.frontendStages = stagesReport([
-			stage("graph", build.frontendGraphDoneAt - build.passStartedAt,
-				AllocationMeter.delta("graph", build.allocationAtStart, build.allocationAfterGraph)),
-			stage("semantic-assembly", build.frontendDoneAt - build.frontendGraphDoneAt,
-				AllocationMeter.delta("semantic", build.allocationAfterGraph, build.allocationAfterSemantic)),
-			stage("signature-inference", build.analysisDoneAt - build.frontendDoneAt,
-				AllocationMeter.delta("analysis", build.allocationAfterSemantic, build.allocationAfterAnalysis)),
-			stage("typing", build.typingDoneAt - build.analysisDoneAt,
-				AllocationMeter.delta("typing", build.allocationAfterAnalysis, build.allocationAfterProgramTyping)),
-			stage("ir-generation", build.irGenerationDoneAt - build.typingDoneAt,
-				AllocationMeter.delta("ir-generation", build.allocationAfterProgramTyping,
-				AllocationMeter.sample()))
-		], context.parseMs
-			- build.parseMsAtStart,
-			context.parseBytes
-			- build.parseBytesAtStart, context.parseCount
-			- build.parseCountAtStart);
+		context.frontendStages = {
+			stages: [
+				stage("graph", build.frontendGraphDoneAt - build.passStartedAt,
+					AllocationMeter.delta("graph", build.allocationAtStart, build.allocationAfterGraph)),
+				stage("semantic-assembly", build.frontendDoneAt - build.frontendGraphDoneAt,
+					AllocationMeter.delta("semantic", build.allocationAfterGraph, build.allocationAfterSemantic)),
+				stage("signature-inference", build.analysisDoneAt - build.frontendDoneAt,
+					AllocationMeter.delta("analysis", build.allocationAfterSemantic, build.allocationAfterAnalysis)),
+				stage("typing", build.typingDoneAt - build.analysisDoneAt,
+					AllocationMeter.delta("typing", build.allocationAfterAnalysis, build.allocationAfterProgramTyping)),
+				stage("ir-generation", build.irGenerationDoneAt - build.typingDoneAt,
+					AllocationMeter.delta("ir-generation", build.allocationAfterProgramTyping,
+					AllocationMeter.sample()))
+			],
+			parseMs: context.parseMs - build.parseMsAtStart,
+			parseBytes: context.parseBytes - build.parseBytesAtStart,
+			parseCount: context.parseCount - build.parseCountAtStart
+		};
 	}
 
 	/** The end of typing and lowering, and the allocation phases of the whole pass. */
@@ -3297,14 +3310,10 @@ class FrontendCompilation {
 		allocation: allocation
 	};
 
-	/**
-	 * One frontend pass as a line: for each stage its time, bytes, objects and collections (with their time), and the parsing done inside
-	 * the pass (it happens in the graph and in semantic assembly, so it is shown apart rather than as a stage).
-	 */
-	static function stagesReport(stages:Array<{name:String, ms:Float, allocation:PhaseAllocation}>, parseMs:Float,
-			parseBytes:Float, parseCount:Float):String {
-		var parts = [];
-		for (stage in stages) {
+	/** One frontend pass as a line: for each stage its time, bytes, objects and collections (with their time), then the parsing inside it. */
+	public static function stagesReport(costs:FrontendStages):String {
+		var parts = [], parseMs = costs.parseMs, parseBytes = costs.parseBytes, parseCount = costs.parseCount;
+		for (stage in costs.stages) {
 			var a = stage.allocation;
 			parts.push('${stage.name}=${Math.round(stage.ms)}ms/${Math.round(a.bytes / 1048576.0)}MB/${Math.round(a.count / 1000.0)}k/${Std.int(a.collections)}gc(${Math.round(a.markMicros / 1000.0)}ms)');
 		}

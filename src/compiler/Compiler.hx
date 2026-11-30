@@ -101,8 +101,8 @@ typedef CompileMetrics = {
 	/** The functions the frontend typed: those an edit invalidated, or every one in a first build. */
 	final frontendTypedFunctions:Int;
 
-	/** Where the frontend's stages spent their time and allocation, as one line; empty when the frontend did not run. */
-	final frontendStages:String;
+	/** Where the frontend's stages spent their time and allocation; null when the frontend did not run. */
+	final frontendStages:Null<compiler.compilation.FrontendCompilation.FrontendStages>;
 
 	/** What each IR pass allocated, for the timings line; empty when the build reused its pipeline and ran none. */
 	final irPassCosts:Array<compiler.core.IrPassMeter.IrPassCost>;
@@ -770,7 +770,7 @@ class Compiler {
 						graphDependencyMs: 0.0,
 						graphInitializationMs: 0.0,
 						frontendTypedFunctions: 0,
-						frontendStages: "",
+						frontendStages: null,
 						irPassCosts: [],
 						semanticAssemblyMs: 0.0,
 						semanticAliasMs: 0.0,

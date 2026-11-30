@@ -22,9 +22,10 @@ class TypedRuntimeModulesMain {
 		var arithmetic =
 			"function read(value:Dynamic):Int return value < 0 ? 0 : 42; function main():Int return read(1);";
 		var compiled = compile(arithmetic);
-		if (compiled.metrics.frontendStages.indexOf("graph=") != 0
-			|| compiled.metrics.frontendStages.indexOf("parse-within=") < 0)
-			throw 'The frontend must report its stages and its parsing: ${compiled.metrics.frontendStages}';
+		var stages = compiled.metrics.frontendStages,
+			stagesLine = stages == null ? "" : compiler.compilation.FrontendCompilation.stagesReport(stages);
+		if (stagesLine.indexOf("graph=") != 0 || stagesLine.indexOf("parse-within=") < 0)
+			throw 'The frontend must report its stages and its parsing: $stagesLine';
 		expectSameProgram(compiled, compile("import haxeon.DynamicOps; " + arithmetic), "Dynamic arithmetic");
 
 		var field = "class Box { public var count:Int = 42; public function new() {} } "
