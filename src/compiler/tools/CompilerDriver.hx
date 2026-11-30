@@ -77,7 +77,7 @@ class CompilerDriver {
 			warned(printer.warning(warning));
 		try {
 			if (target == HashLinkC)
-				return writeC(compiler, result, request, report, preparedAt);
+				return writeC(compiler, compilerSession, result, request, report, preparedAt);
 			var compiledAt = Sys.time() * 1000.0;
 			var allocationAfterCompile = AllocationMeter.sample();
 			if (cancellation != null)
@@ -183,7 +183,9 @@ class CompilerDriver {
 			if (request.irOutput != null)
 				File.saveBytes(request.irOutput, CanonicalIrCodec.encode(result.ir));
 			if (request.inputsOutput != null)
-				File.saveContent(request.inputsOutput, inputsReport(compiler, result.moduleNames, request));
+				File.saveBytes(request.inputsOutput,
+					compilerSession.inputsReport.of(compiler, result.moduleNames, request,
+					compilerSession.sourcePlaces));
 			if (request.ffiHeader != null && request.ffiLibrary != null)
 				File.saveContent(request.ffiHeader, CHeaderEmitter.emit(result.ir.natives, request.ffiLibrary));
 			File.saveBytes(request.output + ".descriptors",
@@ -331,7 +333,8 @@ class CompilerDriver {
 	 * A C build (docs/design/AOT_BACKEND.md): the sources go to `OUTPUT.c/`, from which the SDK's CMake package builds the
 	 * executable (`haxeon_add_c_executable`). Like a Wasm module, it has no live host: writing it publishes it.
 	 */
-	static function writeC(owner:compiler.Compiler, result:CompileResult, request:CompilerRequest,
+	static function writeC(owner:compiler.Compiler, session:CompilerSession, result:CompileResult,
+			request:CompilerRequest,
 			report:String->Void, preparedAt:Float):CompileResult {
 		var compiledAt = Sys.time() * 1000.0;
 		// The sources are written in place, under the published output's name rather than a request's staging one: only files
@@ -341,7 +344,8 @@ class CompilerDriver {
 		var changed = writeCSources(files, directory);
 		// What the program was compiled from, which a project build reads to know when to compile it again.
 		if (request.inputsOutput != null)
-			File.saveContent(request.inputsOutput, inputsReport(owner, result.moduleNames, request));
+			File.saveBytes(request.inputsOutput,
+				session.inputsReport.of(owner, result.moduleNames, request, session.sourcePlaces));
 		var writtenAt = Sys.time() * 1000.0;
 		report("driver phases (ms): compile=" + milliseconds(compiledAt - preparedAt) + " write-c="
 			+ milliseconds(writtenAt - compiledAt));
@@ -375,39 +379,6 @@ class CompilerDriver {
 	}
 
 	/** Keep the last patch available until the live host has had a chance to observe its stamp. */
-	/** The modules the compile read, as JSON: `[name, path, sha256 of the module's text]` (for the generated identity table, of its file), sorted by name. */
-	static function inputsReport(session:compiler.Compiler, names:Array<String>, request:CompilerRequest):String {
-		// Explicit manifests use root-relative diagnostic paths; reports must name the physical input files.
-		var physicalPaths:Map<String, String> = [];
-		for (path in request.paths)
-			physicalPaths.set(SourceManifestLoader.projectPath(path, request.roots, request.packageRoots),
-				FileSystem.fullPath(path));
-		var sorted = names.copy();
-		sorted.sort(Reflect.compare);
-		var rows:Array<Array<String>> = [];
-		for (name in sorted) {
-			var state = session.modules.get(name);
-			if (state == null)
-				throw new InternalError("Compiled module has no source: " + name);
-			// The identity table's text is generated from every other module during the compile; its file is the input.
-			var path = physicalPaths.get(state.source.path);
-			if (path == null) {
-				path = state.source.path;
-				if (!haxe.io.Path.isAbsolute(path)) {
-					var standard = haxe.io.Path.join([request.stdlib, path]);
-					if (FileSystem.exists(standard))
-						path = FileSystem.fullPath(standard);
-				}
-			}
-			rows.push([name, path, state.loadedDigest()]);
-			var embedded = state.embeddedInputs.copy();
-			embedded.sort((left, right) -> Reflect.compare(left.path, right.path));
-			for (input in embedded)
-				rows.push([name + ":embed", input.path, input.digest]);
-		}
-		return Json.stringify(rows);
-	}
-
 	static function hasPublication(output:String, result:CompileResult):Bool {
 		var stamp = output + ".live.stamp";
 		return FileSystem.exists(stamp)

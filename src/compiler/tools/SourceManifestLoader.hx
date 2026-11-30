@@ -21,6 +21,29 @@ typedef SourcePlace = {
 	final packageCode:Bool;
 }
 
+/**
+ * Where a session's loads placed the manifest's files (`SourcePlace`), by the path the request names each file by, and back from
+ * the path its module sees: the next load of the same roots places only the files new to it.
+ */
+class SourcePlaces {
+	final byFile:Map<String, SourcePlace> = [];
+	final files:Map<String, String> = [];
+
+	public function new() {}
+
+	public function get(file:String):Null<SourcePlace>
+		return byFile.get(file);
+
+	public function add(file:String, place:SourcePlace):Void {
+		byFile.set(file, place);
+		files.set(place.path, file);
+	}
+
+	/** The manifest's file, as the request names it, whose module sees it as `path` (`SourceFile.path`); null for none. */
+	public function file(path:String):Null<String>
+		return files.get(path);
+}
+
 /** Loads a deterministic explicit source manifest into a compiler instance. */
 class SourceManifestLoader {
 	/**
@@ -29,7 +52,7 @@ class SourceManifestLoader {
 	 */
 	public static function load(compiler:Compiler, roots:Array<String>, paths:Array<String>,
 			?packageRoots:Array<PackageSourceRoot>,
-			?readSource:String->Null<String>, ?dependencyRoots:Array<String>, ?places:Map<String, SourcePlace>):Void {
+			?readSource:String->Null<String>, ?dependencyRoots:Array<String>, ?places:SourcePlaces):Void {
 		var ordered = paths.copy(),
 			resolvedPackages = resolve(packageRoots == null ? [] : [for (root in packageRoots) root.path],
 				packageRoots == null ? [] : [for (root in packageRoots) root.packageName]),
@@ -55,7 +78,7 @@ class SourceManifestLoader {
 						packageCode: within(physical, dependencies)
 					};
 					if (places != null)
-						places.set(path, place);
+						places.add(path, place);
 				}
 				compiler.update(place.path, source, place.module, place.physical, place.packageCode);
 			}

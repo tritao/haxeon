@@ -38,7 +38,10 @@ class CompilerSession {
 	var sourceReads:Map<String, {version:Bytes, text:String, settled:Bool}> = [];
 
 	/** Where the manifest's files were placed (`SourceManifestLoader.load`), for the same roots: the configuration names them. */
-	var sourcePlaces:Map<String, SourceManifestLoader.SourcePlace> = [];
+	public var sourcePlaces(default, null) = new SourceManifestLoader.SourcePlaces();
+
+	/** The inputs report's rows, kept for the next build's report (`InputsReport`). */
+	public var inputsReport(default, null) = new InputsReport();
 
 	/**
 	 * The build of the compiler its live history is keyed by: the running program's fingerprint
@@ -65,7 +68,8 @@ class CompilerSession {
 		configuration = null;
 		functionMap = new IndexText();
 		sourceReads = [];
-		sourcePlaces = [];
+		sourcePlaces = new SourceManifestLoader.SourcePlaces();
+		inputsReport = new InputsReport();
 	}
 
 	public function writeHashLink(artifact:HlArtifact, path:String):Void
