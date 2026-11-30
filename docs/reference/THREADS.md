@@ -70,3 +70,36 @@ A `ThreadLocal<T>` holds a value for each thread: `value` is the calling thread'
 thread named `sys.thread`, `Lock` is a `Semaphore`, `Tls` a `ThreadLocal`, and `Mutex` and `Condition` are the ones
 here. On Wasm it keeps Haxe's single-threaded behaviour instead ([Wasm backend](WASM_BACKEND.md)): a created thread runs
 to completion before `create` returns.
+
+## Channels
+
+A `Channel<T>` passes values between threads in the order they are sent, so threads share messages instead of state.
+
+```haxe
+import std.thread.Channel;
+import std.thread.Thread;
+
+function main():Int {
+	var results = new Channel<Int>();
+	var worker = Thread.spawn("worker", () -> {
+		for (value in 0...3)
+			results.send(value * value).unwrap();
+		results.close();
+		return 0;
+	});
+	var total = 0;
+	while (true)
+		switch results.receive() {
+			case Ok(value): total += value;
+			case Err(_): break;
+		}
+	worker.join();
+	return total; // 5
+}
+```
+
+`new Channel()` holds any number of values; `new Channel(capacity)` holds up to `capacity`, so `send` waits while it is
+full. `receive(timeoutSeconds)` waits for the next value, without limit by default. `trySend` and `tryReceive` never
+wait, and `close()` ends the channel: what was sent before is still received, then `receive` answers `Closed`. Each
+answers a `Result`, whose `ChannelError` is `Closed`, `Full`, `Empty` or `TimedOut`. `length()` is how many values wait.
+

@@ -324,6 +324,16 @@ Decided 2026-11-30, beside section 12's clocks.
 - **Offsets are read, not kept:** text with `+01:00` is converted to UTC. Time zones and local time are a package of their
   own when one is made; Haxe's `Date` keeps local time as Haxe has it.
 
+### 18. Channels: `std.thread.Channel`
+
+Decided 2026-11-30, over `std.thread`'s `Condition`.
+
+- **Threads pass messages** through `Channel<T>`: unbounded, or bounded so a sender waits while it is full. `send`,
+  `receive` (with a timeout), `trySend`, `tryReceive` and `close` answer `Result<_, ChannelError>` (`Closed`, `Full`,
+  `Empty`, `TimedOut`); values sent before `close` are still received.
+- **One condition** guards the queue: every change broadcasts, so a channel has no lock order to get wrong. Like the rest
+  of `std.thread`, it is not available on Wasm.
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of
