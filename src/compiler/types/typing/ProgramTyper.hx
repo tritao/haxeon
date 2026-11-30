@@ -1011,8 +1011,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Struct "${classDecl.name}" does not use @:repr; native layout is inferred from its fields',
 				classDecl.span);
-		if (isStruct && classDecl.typeParameters.length > 0)
-			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, 'Generic struct "${classDecl.name}" is not supported yet',
+		// A generic struct has one body for every instantiation, its type parameters' values held as references; a bound
+		// would need that body typed with what the bound promises, which it is not yet.
+		if (isStruct && classDecl.typeConstraints != null && classDecl.typeConstraints.length > 0)
+			BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
+				'Generic struct "${classDecl.name}" cannot bound its type parameters yet: "${classDecl.typeConstraints[0].parameter}" has a bound',
 				classDecl.span);
 		if (isValue)
 			validateFiniteValueLayout(classDecl, [], []);
@@ -1627,11 +1630,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				declaration.span);
 		if (complete.exists(declaration.name))
 			return;
-		var path = visiting.concat([declaration.name]);
+		var path = visiting.concat([declaration.name]),
+			// A generic struct's fields may be of its own type parameters, which hold references here (no by-value cycle).
+			own = BodyTyper.declarationTypeSubstitutions(declaration.name, declaration.typeParameters);
 		for (field in declaration.fields) {
 			if (field.isStatic || !DiffIntrinsics.hasStoredField(field))
 				continue;
-			var type = session.declarations.types.fieldType(declaration.name, field);
+			var type = session.declarations.types.fieldType(declaration.name, field, own);
 			validateFiniteValueField(type, path, complete);
 		}
 		complete.set(declaration.name, true);

@@ -263,6 +263,9 @@ class TypeRepresentation {
 		if (declaration == null || declaration.typeParameters.length == 0
 			|| arguments.length != declaration.typeParameters.length)
 			return null;
+		// A generic struct has one layout, its type parameters' fields held as references (docs/design/STRUCTS.md).
+		if (declaration.isStruct == true)
+			return null;
 		var needsSpecialization = declaration.typeConstraints != null && declaration.typeConstraints.length > 0
 			|| GenericSpecializationPolicy.isGeneric(declaration);
 		if (declaration.typeConstraints != null)

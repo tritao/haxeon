@@ -1597,6 +1597,26 @@ sit in a component's `Equatable` props. A widget lays the fields its caller's st
 (`LayoutStyle.overriddenBy`, over `Diff.assign`). W1004 reports a write to a struct local that no later read sees, which
 is how the migration's lost writes (a style read out of a node and changed, not written back) were found.
 
+## Generic structs
+
+A struct may have type parameters (`struct Pair<A, B>`, `struct Handler<F>`). It is a value like any other, copied on
+binding and stored inline, with one layout and one body for every instantiation: its type parameters' fields hold
+references, as an erased generic class's do (a number in one is boxed), and generic structs get no specialized owners
+(`TypeRepresentation.genericOwner`). Two rules follow from the shared layout:
+
+- A field of a type parameter is not an inline place. A struct held in one is changed through a local and written back
+  (`var p = pair.first; p.x = 1; pair.first = p;`); writing through it in place is rejected (E1027), as for any temporary
+  copy. So the value in such a field is only ever replaced, and copying the holder shares it safely: the copy layout
+  takes these fields at their stored type, without a nested copy.
+- A generic struct cannot bound its type parameters yet. The shared body is typed with the parameters erased, so it
+  cannot prove a bound where it passes them on; bounded generic structs need that body typed with the bounds known, the
+  generic-typing-once elaboration (GENERIC_TYPING_ONCE.md). Until then, equality and hashing over a type parameter are
+  written by hand (`Handler`'s presence equality) or through `Dynamic`.
+
+Generic structs have no native type descriptor: their layout is not a native one. `generic-struct-values.hx` covers
+copies, inline fields, arrays, `Null<>`, methods returning another instantiation, presence equality over function types,
+and use inside a generic class, on HashLink, Wasm32 and Wasm GC.
+
 ## Open questions
 
 - **Fixed-array syntax.** `Int32[4]`, or a type such as `Fixed<Int32, 4>`,
@@ -1605,5 +1625,5 @@ is how the migration's lost writes (a style read out of a node and changed, not 
   already agree with `HxiAbi` for every flat field type? If not, the compiler
   has to insert explicit padding fields when it lowers flat structs inside
   GC objects.
-- **Generic structs.** Value classes don't support generics yet. Deferred
-  until a concrete need, such as a fixed-capacity ring buffer.
+- **Bounded generic structs.** See [Generic structs](#generic-structs): a bound needs the shared body typed with what
+  the bound promises.

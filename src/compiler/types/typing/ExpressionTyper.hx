@@ -588,9 +588,11 @@ class ExpressionTyper {
 
 	/** Descriptors for every source struct and legacy C record in this typed program. */
 	public function nativeTypeDescriptors():Array<NativeTypeDescriptorData> {
+		// A generic struct has no native layout to describe: its type parameters' fields hold references.
 		var names = [
 			for (name in session.classDecls.withoutReads().keys())
-				if (isStructDeclaration(session.classDecls.get(name))) name
+				if (isStructDeclaration(session.classDecls.get(name))
+				&& session.classDecls.get(name).typeParameters.length == 0) name
 		];
 		names.sort(Reflect.compare);
 		var descriptors:Array<NativeTypeDescriptorData> = [];

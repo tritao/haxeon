@@ -84,9 +84,12 @@ class TypedProgramAssembler {
 			var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : functions.length > 0
 				? functions[0].name : null;
 			if (classDecl.isValue && !classDecl.isNativeValue && origin != null) {
+				// A generic struct's own declaration is of its own type parameters; each use asks for its equality.
 				var type = TInstance(NominalKind.Class,
 					classDecl.specializationOrigin == null ? classDecl.name : classDecl.specializationOrigin,
-					classDecl.specializationArguments == null ? [] : classDecl.specializationArguments);
+					classDecl.specializationArguments ?? [
+						for (parameter in classDecl.genericParameters) TTypeParameter(classDecl.name, parameter)
+					]);
 				if (!session.representation.containsTypeParameter(type, [])
 					&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
 					ValueEqualityGenerator.request(session, type, origin, classDecl.span);

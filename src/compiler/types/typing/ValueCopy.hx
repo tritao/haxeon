@@ -45,22 +45,32 @@ class ValueCopy {
 	/** `visiting` holds the value classes being laid out around this one, null at the top. */
 	static function layoutOf(session:TypingSession, type:CompilerType,
 			visiting:Null<Array<String>>):Null<ValueCopyLayout> {
-		var name = switch type {
-			case TInstance(NominalKind.Class, className, _): className;
-			default: return null;
-		};
+		var name:String, arguments:Array<CompilerType>;
+		switch type {
+			case TInstance(NominalKind.Class, className, typeArguments):
+				name = className;
+				arguments = typeArguments;
+			default:
+				return null;
+		}
 		var declaration = session.declarations.classes.get(name);
 		if (declaration == null
 			|| (declaration.isStruct != true && !hasMetadata(declaration, "value"))
 			|| hasMetadata(declaration, "repr")
-			|| declaration.typeParameters.length > 0
+			|| declaration.typeParameters.length != arguments.length
 			|| visiting != null && visiting.indexOf(name) >= 0)
 			return null;
+		// A generic struct's type parameter field is copied at the type it is stored as, the reference it holds: whatever the
+		// argument, the value in it is only ever replaced, never changed in place (a write through it is rejected), so the
+		// copies may share it.
+		var generic = declaration.typeParameters.length > 0;
 		var fields:Array<{name:String, type:CompilerType, nested:Null<ValueCopyLayout>}> = [];
 		for (field in declaration.fields) {
 			if (field.isStatic || !hasStorage(field))
 				continue;
-			var fieldType = session.declarations.types.fieldType(name, field);
+			var fieldType = generic ? session.representation.resolveField(type, field.name,
+				field.span).physical : session.declarations.types
+				.fieldType(name, field);
 			var nestedType = switch fieldType {
 				case TNullable(element): element;
 				default: fieldType;

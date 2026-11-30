@@ -116,11 +116,16 @@ class StructProperties {
 			portable = true,
 			flatPath:Null<String> = null,
 			portablePath:Null<String> = null,
-			nextVisiting = visiting.concat([declaration.name]);
+			nextVisiting = visiting.concat([declaration.name]),
+			// A generic struct's own type parameters, each as itself: a field of one holds a reference, neither flat nor portable.
+			own:Map<String, CompilerType> = [
+				for (parameter in declaration.typeParameters)
+					parameter => TTypeParameter(declaration.name, parameter)
+			];
 		for (field in declaration.fields)
 			if (!field.isStatic && hasStorage(field)) {
 				var fieldPath = nextPath.length == 0 ? field.name : nextPath + "." + field.name,
-					fieldType = declarations.types.fieldType(declaration.name, field),
+					fieldType = declarations.types.fieldType(declaration.name, field, own),
 					facts = evaluateAt(declarations, fieldType, fieldPath, nextVisiting);
 				if (!facts.flat) {
 					flat = false;
