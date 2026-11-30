@@ -1323,14 +1323,16 @@ class FrontendCompilation {
 			// its module's.
 			if (module == null)
 				continue;
+			// A unit typed for its errors alone uses nothing of the program's: what it used is kept only while code asks for it.
 			var specializations:Null<Array<Int>> = null;
-			for (fact in read)
-				if (facts.aspect(fact) == compiler.semantic.DeclarationFacts.FactAspect.Unit
-					&& compiler.semantic.GeneratedNames.isSpecialization(facts.name(fact))) {
-					if (specializations == null)
-						specializations = [];
-					specializations.push(fact);
-				}
+			if (!reads.checkOnly.exists(unit))
+				for (fact in read)
+					if (facts.aspect(fact) == compiler.semantic.DeclarationFacts.FactAspect.Unit
+						&& compiler.semantic.GeneratedNames.isSpecialization(facts.name(fact))) {
+						if (specializations == null)
+							specializations = [];
+						specializations.push(fact);
+					}
 			facts.recordUnit(facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit, unit),
 				new compiler.semantic.DeclarationFacts.UnitReads(facts.revision, read, module, specializations,
 				reads.standalone.exists(unit)));

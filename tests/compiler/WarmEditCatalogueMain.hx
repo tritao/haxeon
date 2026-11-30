@@ -1053,6 +1053,19 @@ class WarmEditCatalogueMain {
 						=> "class User { public static function n():Int { var m = new Map<String, Int>(); m.set(\"k\", new Shelf().count); "
 						+ "return m.exists(\"k\") ? 1 : 0; } }"
 				]
+			},
+			{
+				kind: "add, then undo, the only real callers of specializations a generic body's check also uses",
+				files: [
+					"Opt.hx" => "enum Opt<T> { Some(v:T); None; }",
+					"Shelf.hx"
+						=> "class Shelf { public static function show():String { var o:Opt<Int> = Opt.Some(1); return Std.string(o); } }",
+					"User.hx" => "class User { public static function n():Int return 0; }",
+					"Main.hx" => "class Main { static function main():Int return Shelf.show().length + User.n(); }"
+				],
+				edit: ["User.hx"
+					=> "class User { public static function n():Int { var o:Opt<String> = Opt.Some(\"ab\"); "
+					+ "return switch o { case Some(v): v.length; case None: 0; } } }"]
 			}
 		];
 	}

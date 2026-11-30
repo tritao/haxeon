@@ -20,6 +20,12 @@ class DeclarationReads {
 	 */
 	public final standalone:Map<String, Bool> = [];
 
+	/**
+	 * The units typed in this session for their errors alone (`TypingSession.beginCheckUnit`), whose output the program drops: what
+	 * they use is not the program's, so their records ask for no specialization (`DeclarationFacts.UnitReads.specializations`).
+	 */
+	public final checkOnly:Map<String, Bool> = [];
+
 	/** The units recording, outermost first; their frames are the database's top ones. */
 	final recordingUnits:Array<String> = [];
 
@@ -48,8 +54,16 @@ class DeclarationReads {
 			record(facts.id(aspect, name));
 	}
 
-	/** Starts recording the reads of `unit`, typed from here until the matching `end`. */
-	public function begin(unit:String):Void {
+	/**
+	 * Starts recording the reads of `unit`, typed from here until the matching `end`; `checkOnly` when it is typed for its errors
+	 * alone.
+	 */
+	public function begin(unit:String, checkOnly:Bool):Void {
+		// A unit typed for its code anywhere in the session asks for what it uses.
+		if (!checkOnly)
+			this.checkOnly.remove(unit);
+		else if (!units.exists(unit))
+			this.checkOnly.set(unit, true);
 		recordingUnits.push(unit);
 		database.beginRecording();
 	}

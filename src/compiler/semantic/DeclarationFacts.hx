@@ -58,7 +58,7 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 
 	/**
 	 * Of the reads, the units of the generic specializations the unit asks for, or null for none: what keeps a specialization that
-	 * is not typed again, found without reading every fact of every unit.
+	 * is not typed again, found without reading every fact of every unit. A unit typed for its errors alone asks for none.
 	 */
 	public final specializations:Null<Array<Int>>;
 

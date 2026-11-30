@@ -214,13 +214,14 @@ class TypingSession {
 
 	/**
 	 * Starts recording the reads of `unit`, which reads what it is made from: its own signature and body, a field's initializer,
-	 * or the body and signature of the generic function a specialization is made from.
+	 * or the body and signature of the generic function a specialization is made from. `checkOnly` when the unit is typed for its
+	 * errors alone (`beginCheckUnit`).
 	 */
-	function beginReads(unit:String):Bool {
+	function beginReads(unit:String, checkOnly:Bool):Bool {
 		var recorder = reads();
 		if (recorder == null)
 			return false;
-		recorder.begin(unit);
+		recorder.begin(unit, checkOnly);
 		var field = compiler.semantic.InitializerUnit.field(unit);
 		if (field != null)
 			recorder.read(FactAspect.Initializer, field);
@@ -262,7 +263,7 @@ class TypingSession {
 	final sharedReadDepths:Array<Int> = [];
 
 	function beginSharedReads(name:String):Bool {
-		if (!beginReads(name))
+		if (!beginReads(name, output.checkOnly))
 			return false;
 		sharedReadDepths.push(bodyContexts.length);
 		return true;
@@ -279,7 +280,7 @@ class TypingSession {
 	 * it is made from, as `enterBody` records for a body.
 	 */
 	public function recordComposedUnit(unit:String):Void
-		if (beginReads(unit))
+		if (beginReads(unit, false))
 			reads().end();
 
 	/** The name prefix of an inline constant's shared unit (`InlineConstantResolver`). */
@@ -331,7 +332,7 @@ class TypingSession {
 			type:() -> compiler.types.TypedAst.TypedClass):RetainedFromPrevious.OwnerSpecialization {
 		var unit = beginUnit(), keyPathCount = Lambda.count(keyPaths.definitions), recorder = reads();
 		if (recorder != null) {
-			recorder.begin(name);
+			recorder.begin(name, false);
 			recorder.read(FactAspect.Shape, origin.name);
 			recorder.read(FactAspect.Members, origin.name);
 			for (method in origin.methods)
@@ -1167,7 +1168,7 @@ class TypingSession {
 		var recorder = reads();
 		if (recorder == null)
 			return false;
-		recorder.begin(helper);
+		recorder.begin(helper, false);
 		return true;
 	}
 
@@ -1189,7 +1190,7 @@ class TypingSession {
 		if (unit && (bodyContexts.length == 1 || !output.shared && bodyContexts.length == output.baseDepth)) {
 			programOutput.records.typedUnits.set(name, true);
 			if (sharedReadDepths.length == 0 || sharedReadDepths[sharedReadDepths.length - 1] != bodyContexts.length)
-				body.recordsReads = beginReads(name);
+				body.recordsReads = beginReads(name, output.checkOnly);
 		}
 		if (StringTools.startsWith(name, DEFAULT_ARGUMENT_PREFIX))
 			defaultArgumentDepth++;
