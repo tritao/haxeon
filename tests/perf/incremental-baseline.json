@@ -2,10 +2,10 @@
 	"about": "scripts/perf-guard.py, incremental part: the compile server built in release mode from the checkout, compiling a copy of the frozen input (self-compile-baseline.json's input_revision) through cold, no-op, body-edit, signature-edit and late body-edit builds; and a development-mode session on the compile-speed benchmark's generated program at two sizes (the generated_ metrics). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"cold_allocated_bytes": {
-			"value": 3375942504,
+			"value": 3456005504,
 			"tolerance": 0.02,
 			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "demand typing's walk over every project body (about +1.1-1.3% over origin/main 4f1fdb10c, which already measures above this baseline here)"
+			"raise_reason": "input re-pinned from 37c0831b6 to e4186d3fe (the old input no longer compiles after a266f74d9's receiver check); the compiler sources grew 1.3% in lines since, and the compiler at bbe15ddb6 measures the same on the new input, so the growth is the input's"
 		},
 		"first_noop_allocated_bytes": {
 			"value": 81598880,
@@ -75,10 +75,10 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"server_live_bytes": {
-			"value": 893281894,
+			"value": 923376026,
 			"tolerance": 0.03,
 			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte.",
-			"raise_reason": "the frozen input moved from b3a22d6bf to 4df7d3229, whose stdlib declares intrinsics as bodyless externs (the old input's stub bodies are E1021): the larger compiler of that revision, measured on it; on the old input the compiler change was within tolerance of every metric"
+			"raise_reason": "input re-pinned from 37c0831b6 to e4186d3fe (the old input no longer compiles after a266f74d9's receiver check); the compiler sources grew 1.3% in lines since, and the compiler at bbe15ddb6 measures the same on the new input, so the growth is the input's"
 		},
 		"server_live_growth_bytes": {
 			"value": 0,
