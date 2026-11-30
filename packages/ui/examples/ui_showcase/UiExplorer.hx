@@ -617,7 +617,8 @@ class UiExplorer implements Disposable {
 			+ ' cache_entries=${metrics.cachedStyleCount}'
 			+ ' submit_mode=${metrics.reusedSubmission ? "reused" : "full"}'
 			+ ' submit_ms=${milliseconds(metrics.submitSeconds)}' + ' render_ms=${milliseconds(metrics.renderSeconds)}'
-			+ ' total_ms=${milliseconds(metrics.totalSeconds)}');
+			+ ' total_ms=${milliseconds(metrics.totalSeconds)}'
+			+ ' scope_bodies=${context.buildContext.scopeBodiesKept} kept,${context.buildContext.scopeBodiesRebuilt} rebuilt');
 	}
 
 	static function milliseconds(seconds:Float):String

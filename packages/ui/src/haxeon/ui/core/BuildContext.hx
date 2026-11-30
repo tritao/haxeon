@@ -860,6 +860,7 @@ class BuildContext implements Disposable {
 		var text = textStyleStack.length == 1 ? textStyleStack : textStyleStack.copy();
 		var previous = mountedScopes.get(identity.value);
 		if (previous != null && canReuseScope(previous, component, rootId, text)) {
+			scopeBodiesKept++;
 			// Equal inputs under an equal context build the same body: keep it, its subscriptions and the instance they
 			// observe. Its handlers call the new description's callbacks through latestOf; the caller's modifier is swapped.
 			stateStore.touchScope(previous.resourceId);
@@ -874,6 +875,8 @@ class BuildContext implements Disposable {
 			previous.setModifier(modifier);
 			return root;
 		}
+		if (previous != null)
+			scopeBodiesRebuilt++;
 		var resourceId = stateStore.beginScope();
 		var owner = new RenderScope(resourceId, identity.value, this, component, scope, styleParent, text);
 		owner.parentScope = activeRenderScope;
@@ -897,6 +900,15 @@ class BuildContext implements Disposable {
 
 	/** The latest mounted scope of each component identity, for keeping a body whose inputs are equal. */
 	final mountedScopes:Map<Int, RenderScope> = new Map();
+
+	/**
+	 * Since this context was made: the component bodies kept because their description equalled the last one, and those
+	 * built again although a body was mounted (inputs or context differed). Their ratio is the retention value
+	 * descriptions are measured by (ARCHITECTURE_NOTES.md, converting to value descriptions).
+	 */
+	public var scopeBodiesKept(default, null):Int = 0;
+
+	public var scopeBodiesRebuilt(default, null):Int = 0;
 
 	function canReuseScope(previous:RenderScope, component:View, rootId:WidgetId,
 			text:Array<ResolvedTextStyle>):Bool {
