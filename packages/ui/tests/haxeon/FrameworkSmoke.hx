@@ -2,6 +2,7 @@ import haxeon.platform.BindingError;
 import haxeon.platform.BindingErrorKind;
 import haxeon.platform.FrameTick;
 import haxeon.platform.Runtime;
+import haxeon.platform.Surface;
 import haxeon.platform.WindowOptions;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.PlatformEvent;
@@ -4958,41 +4959,59 @@ class FrameworkSmoke {
 		defer overlay.dispose();
 		var context = overlay.context;
 		var view = new OverlaySmokeView();
-		var draw = (width:Int, height:Int) -> {
-			var frame = surface.acquireFrame();
-			defer frame.cancel();
-			scoped var step = overlay.frameStep(view, frame, new FrameTick(Sys.monotonicTime(), width, height, 0.016));
-		};
-		var size = NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle());
-		draw(size.out_width, size.out_height);
+		// Frames are drawn as the surface delivers them, as an app draws: a surface has a drawable only for a frame it
+		// delivers (macOS has none outside one), and the frame brings its framebuffer's size.
+		var frames = new OverlayFrames();
+		scoped var subscription = surface.onFrame((width, height) -> {
+			frames.width = width;
+			try {
+				var frame = surface.acquireFrame();
+				defer frame.cancel();
+				scoped var step = overlay.frameStep(view, frame,
+					new FrameTick(Sys.monotonicTime(), width, height, 0.016));
+			} catch (error:Dynamic) {
+				frames.error = error;
+			}
+			frames.delivered = true;
+		});
+		drawOverlayFrame(surface, runtime.events, frames);
 		var builds = view.builds;
-		draw(size.out_width, size.out_height);
+		drawOverlayFrame(surface, runtime.events, frames);
 		if (builds == 0 || view.builds != builds) throw "The overlay rebuilt a clean view";
 
 		overlay.invalidate();
-		draw(size.out_width, size.out_height);
+		drawOverlayFrame(surface, runtime.events, frames);
 		if (view.builds <= builds) throw "Overlay invalidation did not rebuild the view";
 		builds = view.builds;
 		context.setStyleSheet(new StyleSheet("overlay-smoke"));
-		draw(size.out_width, size.out_height);
+		drawOverlayFrame(surface, runtime.events, frames);
 		if (view.builds <= builds) throw "A dirty UI context did not rebuild the overlay";
 		builds = view.builds;
 
+		var initialWidth = frames.width;
 		surface.setBounds(0, 0, 288, 160);
 		deadline = Sys.monotonicTime() + 5.0;
-		var resized = NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle());
-		while (resized.out_width == size.out_width && Sys.monotonicTime() < deadline) {
-			if (!runtime.events.poll()) runtime.events.wait(0.01);
-			resized = NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle());
-		}
-		if (resized.out_width == size.out_width) throw "UI overlay surface did not resize";
-		draw(resized.out_width, resized.out_height);
+		drawOverlayFrame(surface, runtime.events, frames);
+		while (frames.width == initialWidth && Sys.monotonicTime() < deadline)
+			drawOverlayFrame(surface, runtime.events, frames);
+		if (frames.width == initialWidth) throw "UI overlay surface did not resize";
 		if (view.builds <= builds) throw "Resizing did not rebuild the overlay";
 
 		if (context.onAnimationFrameRequested == null) throw "The overlay did not connect frame requests";
 		overlay.dispose();
 		if (context.onAnimationFrameRequested != null) throw "Overlay disposal left a frame request connected";
 		if (!fonts.isDisposed()) throw "Overlay disposal did not release the supplied fonts";
+	}
+
+	/** Requests a frame of `surface` and runs `events` until its callback has drawn it, rethrowing what drawing threw. */
+	static function drawOverlayFrame(surface:Surface, events:EventPump, frames:OverlayFrames):Void {
+		frames.delivered = false;
+		surface.requestFrame();
+		var deadline = Sys.monotonicTime() + 5.0;
+		while (!frames.delivered && Sys.monotonicTime() < deadline)
+			if (!events.poll()) events.wait(0.01);
+		if (frames.error != null) throw frames.error;
+		if (!frames.delivered) throw "The UI overlay surface delivered no frame";
 	}
 
 	static function checkWindowChrome(context:UiContext):Bool {
@@ -7065,6 +7084,15 @@ private class DecoratedButtonSmoke implements View {
 	}
 }
 
+
+/** What the UI overlay check's frame callback last saw. */
+private class OverlayFrames {
+	public var width = 0;
+	public var error:Null<Dynamic> = null;
+	public var delivered = false;
+
+	public function new() {}
+}
 
 private class OverlaySmokeView implements View {
 	public var builds(default, null) = 0;
