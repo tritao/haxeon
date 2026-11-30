@@ -203,34 +203,42 @@ class IrNonNullFields {
 	final objects:Array<IrObject>;
 	final keys:IrFieldKeys;
 
+	/**
+	 * What the step read besides the functions' bodies, kept only for a session's next program (when the contributions are kept):
+	 * each function's contribution, the objects, natives and C natives. A later program that reads the same takes the solution as
+	 * it is (`IrNonNullInputs.same`).
+	 */
+	final inputs:Null<IrNonNullInputs>;
+
 	/** By object name, its index in `objects`. */
-	final indices:Map<String, Int> = [];
+	var indices:Map<String, Int> = [];
 
 	/** By object index, the index of its base, or -1. */
-	final bases:Array<Int> = [];
+	var bases:Array<Int> = [];
 
 	/** By object index, its first slot: the slots of its fields, in order, are `slots[object] ...`. */
-	final slots:Array<Int> = [];
+	var slots:Array<Int> = [];
 
 	/** By slot, whether the field may still be never null (the greatest set that holds, once solved). */
-	final candidates:Array<Bool> = [];
+	var candidates:Array<Bool> = [];
 
 	/** By key, the slot of the field it names as declared, -1 when no class declares it, or `UNRESOLVED`. */
-	final resolved:Array<Int> = [];
+	var resolved:Array<Int> = [];
 
 	/** By class, the fields known non-null on a receiver of that type, as asked for. */
-	final known:Map<String, Map<String, Bool>> = [];
+	var known:Map<String, Map<String, Bool>> = [];
 
 	/**
 	 * The table for `program`'s final functions and objects, kept on it while they are the same arrays. `stores` keeps the
 	 * contributions for later builds, with the field `keys` they name; with `checks` (`--check-reuse`), each one it reuses is read
-	 * again and compared.
+	 * again and compared. A program whose contributions and declarations read the same as those `last` was solved from takes its
+	 * solution.
 	 */
 	public static function of(program:IrProgram, ?stores:IrFunctionValues<IrFieldStores>, ?keys:IrFieldKeys,
-			checks = false):IrNonNullFields {
+			checks = false, ?last:IrNonNullFields):IrNonNullFields {
 		var table = program.nonNullFields;
 		if (table == null || table.functions != program.functions || table.objects != program.objects) {
-			table = new IrNonNullFields(program, stores, keys != null ? keys : new IrFieldKeys(), checks);
+			table = new IrNonNullFields(program, stores, keys != null ? keys : new IrFieldKeys(), checks, last);
 			program.nonNullFields = table;
 		}
 		return table;
@@ -288,10 +296,44 @@ class IrNonNullFields {
 		return position == names.length;
 	}
 
-	function new(program:IrProgram, kept:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys, checks:Bool) {
+	function new(program:IrProgram, kept:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys, checks:Bool,
+			last:Null<IrNonNullFields>) {
 		functions = program.functions;
 		objects = program.objects;
 		this.keys = keys;
+		var byName = compiler.ir.model.IrProgramIndex.of(program).objectsByName(),
+			contributions = [for (fn in functions) storesOf(fn, byName, kept, keys, checks)],
+			now = kept == null ? null : new IrNonNullInputs(contributions, objects, program.natives, program.cNatives),
+			lastRead = last == null ? null : last.inputs;
+		inputs = now;
+		if (last != null && now != null && lastRead != null && lastRead.same(now)) {
+			indices = last.indices;
+			bases = last.bases;
+			slots = last.slots;
+			candidates = last.candidates;
+			resolved = last.resolved;
+			known = last.known;
+			if (checks && !sameSolution(new IrNonNullFields(program, kept, keys, false, null)))
+				throw new InternalError('--check-reuse: the non-null fields kept from the last build differ from solving them now');
+			return;
+		}
+		solve(program, contributions);
+	}
+
+	function sameSolution(other:IrNonNullFields):Bool {
+		if (candidates.length != other.candidates.length || slots.length != other.slots.length)
+			return false;
+		for (index in 0...candidates.length)
+			if (candidates[index] != other.candidates[index])
+				return false;
+		for (index in 0...slots.length)
+			if (slots[index] != other.slots[index] || bases[index] != other.bases[index])
+				return false;
+		return true;
+	}
+
+	/** Works out the fields never null from the contributions and the program's declarations. */
+	function solve(program:IrProgram, stores:Array<IrFieldStores>):Void {
 		// The subclasses of each class by its name, which need not be an object of the program.
 		var children:Map<String, Array<Int>> = [], slotCount = 0;
 		for (index in 0...objects.length) {
@@ -310,8 +352,6 @@ class IrNonNullFields {
 			var base = object.base, parent = base == null ? null : indices.get(base);
 			bases.push(parent == null ? -1 : parent);
 		}
-		var byName = compiler.ir.model.IrProgramIndex.of(program).objectsByName();
-		var stores = [for (fn in functions) storesOf(fn, byName, kept, keys, checks)];
 		for (_ in 0...slotCount)
 			candidates.push(false);
 		for (_ in 0...keys.count())
@@ -763,3 +803,47 @@ class IrNonNullFields {
 			default: false;
 		};
 }
+
+/**
+ * What `IrNonNullFields` solved a program from besides the functions' bodies: each function's contribution, and copies of the lists
+ * of objects, natives and C natives, since a later stage may add to a program's list.
+ */
+@:nullSafety(Strict)
+private class IrNonNullInputs {
+	final contributions:Array<IrFieldStores>;
+	final objects:Array<IrObject>;
+	final natives:Array<IrNative>;
+	final cNatives:Array<IrCNative>;
+
+	public function new(contributions:Array<IrFieldStores>, objects:Array<IrObject>, natives:Array<IrNative>,
+			cNatives:Array<IrCNative>) {
+		this.contributions = contributions;
+		this.objects = objects.copy();
+		this.natives = natives.copy();
+		this.cNatives = cNatives.copy();
+	}
+
+	/** Whether `next` reads the same as these: each contribution, object, native and C native. */
+	public function same(next:IrNonNullInputs):Bool {
+		if (next.contributions.length != contributions.length || next.objects.length != objects.length
+			|| next.natives.length != natives.length || next.cNatives.length != cNatives.length)
+			return false;
+		for (index in 0...contributions.length) {
+			var left = contributions[index], right = next.contributions[index];
+			if (left != right && !left.same(right))
+				return false;
+		}
+		for (index in 0...objects.length)
+			if (!Equality.sameObject(objects[index], next.objects[index]))
+				return false;
+		for (index in 0...natives.length)
+			if (!Equality.sameNative(natives[index], next.natives[index]))
+				return false;
+		for (index in 0...cNatives.length)
+			if (!Equality.sameCNative(cNatives[index], next.cNatives[index]))
+				return false;
+		return true;
+	}
+}
+
+private typedef Equality = compiler.ir.model.IrDeclarationEquality;

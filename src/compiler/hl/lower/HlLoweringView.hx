@@ -39,7 +39,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 
 	static inline final SPACE = "hl-lowering";
 
-	final objects:Map<String, IrObject>;
+	var objects:Map<String, IrObject>;
 	final typedKeys:Map<String, String>;
 
 	/** The session's kinds, or null for a lowering that records nothing. */
@@ -78,6 +78,14 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/** Makes `object` known: metadata lowering does this while it orders object types, before any fact is read. */
 	public function define(object:IrObject):Void
 		objects.set(object.name, object);
+
+	/** The objects made known so far (`define`), by name. */
+	public function defined():Map<String, IrObject>
+		return objects;
+
+	/** Makes known the objects `defined` gave in an earlier lowering of the same declarations, which neither changes. */
+	public function share(objects:Map<String, IrObject>):Void
+		this.objects = objects;
 
 	/** Starts recording what the function being lowered reads, in the database's frame of its memo. */
 	public function beginFunction():Void {

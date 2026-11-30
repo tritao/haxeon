@@ -66,7 +66,7 @@ class HlLower {
 	/** Every function's index by name: the layout the assembler gave, which lowering extends with the natives it lacks. */
 	final functionIndices:Map<String, Int>;
 
-	final objectTypeIndices:Map<String, Int> = [];
+	var objectTypeIndices:Map<String, Int> = [];
 
 	/** Everything lowering a function may learn about an object type; see `HlLoweringView`. */
 	final view:HlLoweringView;
@@ -151,9 +151,9 @@ class HlLower {
 	static var reportedSkips = false;
 
 	/** The owner `Class.field` was found on, by `Class.field`, for the field slot request. */
-	final interfaceBases:Map<String, Array<String>> = [];
+	var interfaceBases:Map<String, Array<String>> = [];
 
-	final enumTypeIndices:Map<String, Int> = [];
+	var enumTypeIndices:Map<String, Int> = [];
 	final cNatives:Map<String, IrCNative> = [];
 	final cDispatchNatives:Array<IrNative> = [];
 	final preparedRuntimeNatives:Null<Array<IrNative>>;
@@ -292,10 +292,14 @@ class HlLower {
 		view = new HlLoweringView(typedInterfaces.keys, null, relocatable ? queries : null, settings, checkingLinks);
 		// A live build keeps the code of the functions it does not regenerate without asking whether their facts still hold, so
 		// it reads none about fields, which an edit elsewhere can change.
-		if (!trustCache)
-			view.useNonNullFields(compiler.ir.analysis.IrNonNullFields.of(program,
-				queries == null ? null : queries.fieldStores, queries == null ? null : queries.fieldKeys,
-				checkingLinks));
+		if (!trustCache) {
+			var fields = compiler.ir.analysis.IrNonNullFields.of(program, queries == null ? null : queries.fieldStores,
+				queries == null ? null : queries.fieldKeys, checkingLinks,
+				queries == null ? null : queries.nonNullFields);
+			if (queries != null)
+				queries.nonNullFields = fields;
+			view.useNonNullFields(fields);
+		}
 		// A method of this lowering, so taken once every field has its value.
 		allocateRegister = allocateTemporary;
 	}
@@ -379,21 +383,27 @@ class HlLower {
 	public static function discoverRuntimeNatives(program:IrProgram, ?baseline:Array<IrNative>,
 			?selected:Array<String>, ?memo:compiler.ir.reuse.IrFunctionValues<Array<IrNative>>):Array<IrNative> {
 		var runtimeNatives = baseline == null ? program.natives.copy() : baseline.copy(),
-			selectedNames:Map<String, Bool> = [];
+			selectedNames:Map<String, Bool> = [],
+			byName:Map<String, IrNative> = [for (native in runtimeNatives) native.name => native];
 		if (baseline != null)
 			for (native in program.natives)
-				ensureNative(runtimeNatives, native.name, native.arguments, native.result, native.library,
-					native.symbol);
+				addNative(runtimeNatives, byName, native);
 		if (Lambda.exists(program.functions,
 			fn -> compiler.ir.passes.objects.IrTypedInterfaceDispatch.isDispatchEntry(fn.name))) {
-			ensureNative(runtimeNatives, HlTypedInterfaceTables.SLOT_NATIVE, [IrType.TypeRef],
-				IrType.Abstract(HlTypedInterfaceTables.SLOT_TYPE), "std",
-				"typed_method_slot");
-			ensureNative(runtimeNatives, HlTypedInterfaceTables.ENTRY_NATIVE, [
-				IrType.Dyn,
-				IrType.Abstract(HlTypedInterfaceTables.SLOT_TYPE)
-			],
-				IrType.Abstract(HlTypedInterfaceTables.ENTRY_TYPE), "std", "typed_method_entry");
+			addNative(runtimeNatives, byName, {
+				name: HlTypedInterfaceTables.SLOT_NATIVE,
+				library: "std",
+				symbol: "typed_method_slot",
+				arguments: [IrType.TypeRef],
+				result: IrType.Abstract(HlTypedInterfaceTables.SLOT_TYPE)
+			});
+			addNative(runtimeNatives, byName, {
+				name: HlTypedInterfaceTables.ENTRY_NATIVE,
+				library: "std",
+				symbol: "typed_method_entry",
+				arguments: [IrType.Dyn, IrType.Abstract(HlTypedInterfaceTables.SLOT_TYPE)],
+				result: IrType.Abstract(HlTypedInterfaceTables.ENTRY_TYPE)
+			});
 		}
 		if (selected != null)
 			for (name in selected)
@@ -407,8 +417,7 @@ class HlLower {
 						own = memo.keep(fn, own);
 				}
 				for (native in own)
-					ensureNative(runtimeNatives, native.name, native.arguments, native.result, native.library,
-						native.symbol);
+					addNative(runtimeNatives, byName, native);
 			}
 		return runtimeNatives;
 	}
@@ -485,12 +494,241 @@ class HlLower {
 				if (!functionIndices.exists(native.name))
 					addFunctionName(native.name, nextFunction++);
 		}
-		// Patches cannot add object types, so every base module carries String.
-		internType(IrType.Bytes);
 		var runtimeEnums = developmentMetadata
 			? program.enums : compiler.ir.passes.enums.IrEnumRuntimeTypes.declarations(program,
 			queries == null ? null : queries.enumUses, queries == null ? null : queries.database,
 			checkingLinks || checkingTrust);
+		// A build extends the last one's tables when its settings, declarations and function layout are theirs (`HlLoweredTables`):
+		// declarations that read the same are not lowered again, but taken with the tables they filled.
+		var slots = relocatable ? slotNames() : null,
+			previousTables = relocatable ? this.previousTables : null,
+			keptDeclarations = previousTables == null || slots == null ? null : previousTables.keptDeclarations(program,
+				runtimeEnums, runtimeNatives, cDispatchNatives, typedInterfaces.entries, slots, settings),
+			extended = previousTables,
+			metadata:compiler.hl.incremental.HlSymbolTable.HlTableLengths,
+			declarations:Null<compiler.hl.incremental.HlRelocations.HlLoweredDeclarations> = null;
+		if (keptDeclarations != null && previousTables != null && !checkingLinks) {
+			symbols.shareFrom(previousTables.tables);
+			objectTypeIndices = keptDeclarations.objectTypes;
+			enumTypeIndices = keptDeclarations.enumTypes;
+			interfaceBases = keptDeclarations.interfaceBases;
+			view.share(keptDeclarations.objectsByName);
+			nativeVisible = keptDeclarations.nativeVisible;
+			code.natives = keptDeclarations.natives.copy();
+			metadata = previousTables.metadata;
+			declarations = keptDeclarations;
+		} else {
+			lowerDeclarations(program, runtimeEnums, runtimeNatives);
+			metadata = symbols.lengths();
+			// Only a session extends these tables in a later build.
+			if (queries != null)
+				declarations = new compiler.hl.incremental.HlRelocations.HlLoweredDeclarations(program, runtimeEnums,
+					runtimeNatives, cDispatchNatives, typedInterfaces.entries, objectTypeIndices, enumTypeIndices,
+					interfaceBases, view.defined(), nativeVisible, code.natives);
+			if (extended != null && slots != null && extended.fits(symbols, slots, settings))
+				symbols.shareFrom(extended.tables);
+			else
+				extended = null;
+			if (keptDeclarations != null && extended == null)
+				throw new InternalError('--check-reuse: the declarations read the same as the last build\'s, but their tables differ');
+		}
+		var metadataDoneAt = Sys.time() * 1000.0;
+		PeakProbe.mark("lower-metadata-done");
+		var allocationAfterMetadata = AllocationMeter.sample();
+		var chain = extended != null ? extended.chain : previousTables == null ? 0 : previousTables.chain + 1;
+		var current = new compiler.hl.incremental.HlRequestAnswers(requestKeys, symbols, functionIndices,
+			extended == null ? null : extended.answers);
+		answers = current;
+		var entries:Map<String, compiler.hl.incremental.HlLoweredFunction> = [],
+			memos = relocatable ? queries : null,
+			relocated:Array<compiler.hl.incremental.HlLoweredFunction> = [],
+			relocatedTypes:Array<Int> = [],
+			relocatedMoves:Array<Bool> = [];
+		if (memos != null)
+			memos.lowered.reserve(program.functions.length, compiler.ir.model.IrSymbol.functionKeysGiven());
+		// The number of the tables this build makes, and of those it extends, whose functions it relocates as they were relocated
+		// there (`HlFunctionQueries.relocated`).
+		var serial = memos == null ? 0 : memos.numberTables(),
+			extendedSerial = extended == null ? 0 : extended.serial;
+		for (position in 0...program.functions.length) {
+			var fn = program.functions[position];
+			var kept = trustCache && !regenerated.exists(fn.name)
+				&& published != null ? published.entries.get(fn.name) : null;
+			if (kept != null) {
+				// A frozen function is the code of an earlier signature, or of a lambda the program dropped, kept for closures that still call it; its stale IR lowered against this build is not what it holds.
+				if (checkingTrust && (frozen == null || !frozen(fn.name)))
+					verifyKept(fn, kept.fn);
+				code.functions.push(kept.fn);
+				entries.set(fn.name, kept);
+				relocated.push(kept);
+			} else {
+				// A function whose IR is the one an earlier build lowered, and whose outside facts still hold, is kept as that build
+				// made it: its requests are asked of this build's tables, which then hold what it names (`HlCode.relocations`).
+				var slot = memos == null ? -1 : memos.lowered.slotFor(fn.symbol.functionKey()),
+					entry = memos == null ? null : memos.loweredFor(slot, fn);
+				if (entry != null && memos != null) {
+					var relocation:Int,
+						type:Int,
+						same = extendedSerial != 0 && memos.relocatedInto(slot, extendedSerial),
+						sameRelocation = same ? (memos.relocatedMoves(slot)
+							? compiler.hl.incremental.HlLink.MOVES : compiler.hl.incremental.HlLink.STAYS) : 0;
+					if (same && !checkingLinks) {
+						relocation = sameRelocation;
+						type = memos.relocatedType(slot);
+					} else {
+						relocation = compiler.hl.incremental.HlLink.relocate(entry, current, remap);
+						type = relocation == compiler.hl.incremental.HlLink.MOVES
+							? remap.get(compiler.hl.incremental.HlRequestKeys.TYPES, entry.fn.type) : entry.fn.type;
+						if (same && (relocation != sameRelocation || type != memos.relocatedType(slot)))
+							throw new InternalError('--check-reuse: ${fn.name} relocates otherwise than in the tables this build extends');
+					}
+					if (relocation != compiler.hl.incremental.HlLink.STALE) {
+						var moves = relocation == compiler.hl.incremental.HlLink.MOVES;
+						memos.relocated(slot, serial, type, moves);
+						code.functions.push(entry.fn);
+						relocated.push(entry);
+						relocatedTypes.push(type);
+						relocatedMoves.push(moves);
+						reusedFunctions++;
+						if (moves)
+							movedFunctions++;
+						continue;
+					}
+				}
+				try {
+					if (relocatable) {
+						recordedKeys = [];
+						recordedAnswers = [];
+						requestKeys.startFunction();
+						if (memos != null)
+							memos.lowered.begin(memos.database, slot);
+						view.beginFunction();
+					}
+					var lowered = lowerFunction(loweringBody(fn));
+					if (trustCache) {
+						var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, [], []);
+						code.functions.push(lowered);
+						entries.set(fn.name, entry);
+						relocated.push(entry);
+					} else if (relocatable) {
+						// The function's requests were recorded from its start.
+						var keys = recordedKeys;
+						if (keys == null)
+							throw new InternalError("HashLink lowering: a function's requests were not recorded");
+						var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys,
+							recordedAnswers);
+						view.endFunction();
+						recordedKeys = null;
+						if (checkingLinks)
+							verifyAnswers(entry);
+						if (memos != null) {
+							memos.lowered.endChanged(memos.database, slot, entry);
+							memos.relocated(slot, serial, lowered.type, false);
+						}
+						relocated.push(entry);
+						relocatedTypes.push(lowered.type);
+						relocatedMoves.push(false);
+						code.functions.push(lowered);
+					} else
+						code.functions.push(lowered);
+				} catch (error:InternalError) {
+					throw new InternalError('HashLink lowering failed for ${fn.name}: ${error.message}', error.span);
+				} catch (missing:HlMissingEntity) {
+					throw new InternalError('HashLink lowering failed for ${fn.name}: ${missing.message}');
+				}
+			}
+		}
+		if (skippedKept.length > 0) {
+			// Once per process, a few names: a test driver reads a child's stderr after it exits, and a line per build fills the pipe.
+			skippedKeptTotal += skippedKept.length;
+			if (!reportedSkips) {
+				reportedSkips = true;
+				Sys.stderr()
+					.writeString('--check-reuse: kept functions could not be lowered again because their objects or fields are gone, e.g. ${skippedKept.slice(0, 3).join(", ")}\n');
+			}
+		}
+		// The String constants' globals each hold the literal's String: its data, its length and its hash, which a string map
+		// computes and keeps on first use. Extended tables keep the last build's while it holds the same literals.
+		if (extended != null && symbols.sameStringConstants(extended.tables))
+			code.constants = extended.constants;
+		else
+			for (literal in symbols.stringConstantGlobals())
+				code.constants.push({
+					global: literal.global,
+					fields: [
+						internString(literal.value),
+						internInt(HlSymbolTable.utf16Length(literal.value)),
+						internInt(0)
+					]
+				});
+		var live = published;
+		if (live != null && trustCache)
+			live.entries = entries;
+		if (slots != null)
+			loweredTables = new compiler.hl.incremental.HlRelocations.HlLoweredTables(metadata, declarations, slots,
+				settings,
+				symbols,
+				current, code.constants, chain, serial);
+		var functionsDoneAt = Sys.time() * 1000.0;
+		PeakProbe.mark("lower-functions-done");
+		var allocationAfterFunctions = AllocationMeter.sample();
+		var allocationAfterSpanGroups = allocationAfterFunctions;
+		if (developmentMetadata) {
+			var spanGroups:Array<compiler.hl.HlWriter.HlOpcodeSourceSpanGroup> = [for (fn in code.functions) {
+				index: fn.functionIndex,
+				locations: fn.debugLocations,
+				opcodes: fn.opcodes
+			}];
+			allocationAfterSpanGroups = AllocationMeter.sample();
+			// The groups only point at the functions' locations; the section is encoded when the module is written. It captures
+			// the sources, not `code`, a field: that would keep this lowerer alive with every module.
+			var sources = code.sources;
+			code.debugSections.push(HlDebugSection.lazy(HlWriter.OPCODE_SOURCE_SPANS, 2, 0,
+				() -> HlWriter.encodeOpcodeSourceSpanGroups(spanGroups, sources), HlLz4.FAST));
+		}
+		var debugDoneAt = Sys.time() * 1000.0;
+		var allocationAfterDebug = AllocationMeter.sample();
+
+		code.entryPoint = requireFunction(program.entryPoint);
+		code.ints = symbols.ints;
+		code.floats = symbols.floats;
+		code.strings = symbols.stringTable();
+		code.types = symbols.types;
+		code.globals = symbols.globalTable();
+		code.functionNames = [for (fn in program.functions) fn.name];
+		code.globalNames = symbols.globalNames();
+		if (trustCache)
+			code.typeKeys = symbols.renamedTypeKeys();
+		if (relocatable)
+			code.relocations = new compiler.hl.incremental.HlRelocations(relocated,
+				[for (fn in program.functions) requireFunction(fn.name)], relocatedTypes, relocatedMoves, current,
+				chain);
+		else if (trustCache)
+			code.relocations = compiler.hl.incremental.HlRelocations.identity(relocated, liveChain);
+		var finalizedAt = Sys.time() * 1000.0;
+		var allocationAfterFinalize = AllocationMeter.sample();
+		allocationPhases = [
+			AllocationMeter.delta("backend-metadata", allocationAtStart, allocationAfterMetadata),
+			AllocationMeter.delta("backend-functions", allocationAfterMetadata, allocationAfterFunctions),
+			AllocationMeter.delta("backend-debug", allocationAfterFunctions, allocationAfterDebug),
+			AllocationMeter.delta("backend-debug-span-groups", allocationAfterFunctions, allocationAfterSpanGroups),
+			AllocationMeter.delta("backend-debug-encode", allocationAfterSpanGroups, allocationAfterDebug),
+			AllocationMeter.delta("backend-finalize", allocationAfterDebug, allocationAfterFinalize)
+		];
+		metadataMs = metadataDoneAt - startedAt;
+		functionsMs = functionsDoneAt - metadataDoneAt;
+		debugMs = debugDoneAt - functionsDoneAt;
+		finalizationMs = finalizedAt - debugDoneAt;
+	}
+
+	/**
+	 * Lowers the program's declarations into the tables, before any function: its enum, interface and object types, its globals and
+	 * the natives, with `runtimeEnums` the enums that need boxed descriptors.
+	 */
+	function lowerDeclarations(program:IrProgram, runtimeEnums:Array<compiler.ir.model.Ir.IrEnum>,
+			runtimeNatives:Array<IrNative>):Void {
+		// Patches cannot add object types, so every base module carries String.
+		internType(IrType.Bytes);
 		var boxedEnums = [for (declaration in runtimeEnums) declaration.name => true];
 		for (declaration in program.enums)
 			if (!boxedEnums.exists(declaration.name))
@@ -564,181 +802,6 @@ class HlLower {
 			lowerNative(native);
 		for (native in cDispatchNatives)
 			lowerNative(native);
-		var metadataDoneAt = Sys.time() * 1000.0;
-		PeakProbe.mark("lower-metadata-done");
-		var allocationAfterMetadata = AllocationMeter.sample();
-		// A build extends the last one's tables when its settings, metadata and function layout are theirs (`HlLoweredTables`).
-		var metadata = symbols.lengths(),
-			slots = relocatable ? slotNames() : null,
-			previousTables = relocatable ? this.previousTables : null,
-			extended = previousTables;
-		if (extended != null && slots != null && extended.fits(symbols, slots, settings))
-			symbols.shareFrom(extended.tables);
-		else
-			extended = null;
-		var chain = extended != null ? extended.chain : previousTables == null ? 0 : previousTables.chain + 1;
-		var current = new compiler.hl.incremental.HlRequestAnswers(requestKeys, symbols, functionIndices,
-			extended == null ? null : extended.answers);
-		answers = current;
-		var entries:Map<String, compiler.hl.incremental.HlLoweredFunction> = [],
-			memos = relocatable ? queries : null,
-			relocated:Array<compiler.hl.incremental.HlLoweredFunction> = [],
-			relocatedTypes:Array<Int> = [],
-			relocatedMoves:Array<Bool> = [];
-		if (memos != null)
-			memos.lowered.reserve(program.functions.length, compiler.ir.model.IrSymbol.functionKeysGiven());
-		for (position in 0...program.functions.length) {
-			var fn = program.functions[position];
-			var kept = trustCache && !regenerated.exists(fn.name)
-				&& published != null ? published.entries.get(fn.name) : null;
-			if (kept != null) {
-				// A frozen function is the code of an earlier signature, or of a lambda the program dropped, kept for closures that still call it; its stale IR lowered against this build is not what it holds.
-				if (checkingTrust && (frozen == null || !frozen(fn.name)))
-					verifyKept(fn, kept.fn);
-				code.functions.push(kept.fn);
-				entries.set(fn.name, kept);
-				relocated.push(kept);
-			} else {
-				// A function whose IR is the one an earlier build lowered, and whose outside facts still hold, is kept as that build
-				// made it: its requests are asked of this build's tables, which then hold what it names (`HlCode.relocations`).
-				var slot = memos == null ? -1 : memos.lowered.slotFor(fn.symbol.functionKey()),
-					entry = memos == null ? null : memos.loweredFor(slot, fn);
-				if (entry != null) {
-					var relocation = compiler.hl.incremental.HlLink.relocate(entry, current, remap);
-					if (relocation != compiler.hl.incremental.HlLink.STALE) {
-						var moves = relocation == compiler.hl.incremental.HlLink.MOVES;
-						code.functions.push(entry.fn);
-						relocated.push(entry);
-						relocatedTypes.push(moves ? remap.get(compiler.hl.incremental.HlRequestKeys.TYPES,
-							entry.fn.type) : entry.fn.type);
-						relocatedMoves.push(moves);
-						reusedFunctions++;
-						if (moves)
-							movedFunctions++;
-						continue;
-					}
-				}
-				try {
-					if (relocatable) {
-						recordedKeys = [];
-						recordedAnswers = [];
-						requestKeys.startFunction();
-						if (memos != null)
-							memos.lowered.begin(memos.database, slot);
-						view.beginFunction();
-					}
-					var lowered = lowerFunction(loweringBody(fn));
-					if (trustCache) {
-						var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, [], []);
-						code.functions.push(lowered);
-						entries.set(fn.name, entry);
-						relocated.push(entry);
-					} else if (relocatable) {
-						// The function's requests were recorded from its start.
-						var keys = recordedKeys;
-						if (keys == null)
-							throw new InternalError("HashLink lowering: a function's requests were not recorded");
-						var entry = new compiler.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, keys,
-							recordedAnswers);
-						view.endFunction();
-						recordedKeys = null;
-						if (checkingLinks)
-							verifyAnswers(entry);
-						if (memos != null)
-							memos.lowered.endChanged(memos.database, slot, entry);
-						relocated.push(entry);
-						relocatedTypes.push(lowered.type);
-						relocatedMoves.push(false);
-						code.functions.push(lowered);
-					} else
-						code.functions.push(lowered);
-				} catch (error:InternalError) {
-					throw new InternalError('HashLink lowering failed for ${fn.name}: ${error.message}', error.span);
-				} catch (missing:HlMissingEntity) {
-					throw new InternalError('HashLink lowering failed for ${fn.name}: ${missing.message}');
-				}
-			}
-		}
-		if (skippedKept.length > 0) {
-			// Once per process, a few names: a test driver reads a child's stderr after it exits, and a line per build fills the pipe.
-			skippedKeptTotal += skippedKept.length;
-			if (!reportedSkips) {
-				reportedSkips = true;
-				Sys.stderr()
-					.writeString('--check-reuse: kept functions could not be lowered again because their objects or fields are gone, e.g. ${skippedKept.slice(0, 3).join(", ")}\n');
-			}
-		}
-		// The String constants' globals each hold the literal's String: its data, its length and its hash, which a string map
-		// computes and keeps on first use. Extended tables keep the last build's while it holds the same literals.
-		if (extended != null && symbols.sameStringConstants(extended.tables))
-			code.constants = extended.constants;
-		else
-			for (literal in symbols.stringConstantGlobals())
-				code.constants.push({
-					global: literal.global,
-					fields: [
-						internString(literal.value),
-						internInt(HlSymbolTable.utf16Length(literal.value)),
-						internInt(0)
-					]
-				});
-		var live = published;
-		if (live != null && trustCache)
-			live.entries = entries;
-		if (slots != null)
-			loweredTables = new compiler.hl.incremental.HlRelocations.HlLoweredTables(metadata, slots, settings,
-				symbols,
-				current, code.constants, chain);
-		var functionsDoneAt = Sys.time() * 1000.0;
-		PeakProbe.mark("lower-functions-done");
-		var allocationAfterFunctions = AllocationMeter.sample();
-		var allocationAfterSpanGroups = allocationAfterFunctions;
-		if (developmentMetadata) {
-			var spanGroups:Array<compiler.hl.HlWriter.HlOpcodeSourceSpanGroup> = [for (fn in code.functions) {
-				index: fn.functionIndex,
-				locations: fn.debugLocations,
-				opcodes: fn.opcodes
-			}];
-			allocationAfterSpanGroups = AllocationMeter.sample();
-			// The groups only point at the functions' locations; the section is encoded when the module is written. It captures
-			// the sources, not `code`, a field: that would keep this lowerer alive with every module.
-			var sources = code.sources;
-			code.debugSections.push(HlDebugSection.lazy(HlWriter.OPCODE_SOURCE_SPANS, 2, 0,
-				() -> HlWriter.encodeOpcodeSourceSpanGroups(spanGroups, sources), HlLz4.FAST));
-		}
-		var debugDoneAt = Sys.time() * 1000.0;
-		var allocationAfterDebug = AllocationMeter.sample();
-
-		code.entryPoint = requireFunction(program.entryPoint);
-		code.ints = symbols.ints;
-		code.floats = symbols.floats;
-		code.strings = symbols.stringTable();
-		code.types = symbols.types;
-		code.globals = symbols.globalTable();
-		code.functionNames = [for (fn in program.functions) fn.name];
-		code.globalNames = symbols.globalNames();
-		if (trustCache)
-			code.typeKeys = symbols.renamedTypeKeys();
-		if (relocatable)
-			code.relocations = new compiler.hl.incremental.HlRelocations(relocated,
-				[for (fn in program.functions) requireFunction(fn.name)], relocatedTypes, relocatedMoves, current,
-				chain);
-		else if (trustCache)
-			code.relocations = compiler.hl.incremental.HlRelocations.identity(relocated, liveChain);
-		var finalizedAt = Sys.time() * 1000.0;
-		var allocationAfterFinalize = AllocationMeter.sample();
-		allocationPhases = [
-			AllocationMeter.delta("backend-metadata", allocationAtStart, allocationAfterMetadata),
-			AllocationMeter.delta("backend-functions", allocationAfterMetadata, allocationAfterFunctions),
-			AllocationMeter.delta("backend-debug", allocationAfterFunctions, allocationAfterDebug),
-			AllocationMeter.delta("backend-debug-span-groups", allocationAfterFunctions, allocationAfterSpanGroups),
-			AllocationMeter.delta("backend-debug-encode", allocationAfterSpanGroups, allocationAfterDebug),
-			AllocationMeter.delta("backend-finalize", allocationAfterDebug, allocationAfterFinalize)
-		];
-		metadataMs = metadataDoneAt - startedAt;
-		functionsMs = functionsDoneAt - metadataDoneAt;
-		debugMs = debugDoneAt - functionsDoneAt;
-		finalizationMs = finalizedAt - debugDoneAt;
 	}
 
 	/** The function layout as the name in each slot. */
@@ -988,14 +1051,7 @@ class HlLower {
 		var nativeLibrary = library ?? "haxeon_runtime", nativeSymbol = symbol ?? name;
 		for (native in natives)
 			if (native.name == name) {
-				if (native.arguments.length != arguments.length
-					|| !IrTypeIdentity.same(native.result, result)
-					|| native.library != nativeLibrary
-					|| native.symbol != nativeSymbol)
-					throw new InternalError('Conflicting HashLink runtime native signature for "$name": ${native.arguments} -> ${native.result}, expected $arguments -> $result');
-				for (index in 0...arguments.length)
-					if (Std.string(native.arguments[index]) != Std.string(arguments[index]))
-						throw new InternalError('Conflicting HashLink runtime native signature for "$name": ${native.arguments} -> ${native.result}, expected $arguments -> $result');
+				checkSameNative(native, arguments, result, nativeLibrary, nativeSymbol);
 				return;
 			}
 		natives.push({
@@ -1006,6 +1062,31 @@ class HlLower {
 			result: result
 		});
 	}
+
+	/** `ensureNative` of `native` on a list whose natives `byName` has by name: a program's whole list is too long to search. */
+	static function addNative(natives:Array<IrNative>, byName:Map<String, IrNative>, native:IrNative):Void {
+		var known = byName.get(native.name);
+		if (known != null) {
+			if (known != native)
+				checkSameNative(known, native.arguments, native.result, native.library, native.symbol);
+			return;
+		}
+		var added:IrNative = {
+			name: native.name,
+			library: native.library,
+			symbol: native.symbol,
+			arguments: native.arguments,
+			result: native.result
+		};
+		natives.push(added);
+		byName.set(native.name, added);
+	}
+
+	static function checkSameNative(native:IrNative, arguments:Array<IrType>, result:IrType, library:String,
+			symbol:String):Void
+		if (native.library != library || native.symbol != symbol || !IrTypeIdentity.same(native.result, result)
+			|| !IrTypeIdentity.sameList(native.arguments, arguments))
+			throw new InternalError('Conflicting HashLink runtime native signature for "${native.name}": ${native.arguments} -> ${native.result}, expected $arguments -> $result');
 
 	function lowerNative(native:IrNative):Void {
 		code.natives.push({

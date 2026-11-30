@@ -1,7 +1,10 @@
 package compiler.hl.incremental;
 
 import compiler.core.InternalError;
+import compiler.hl.HlCode.HlNative;
 import compiler.hl.incremental.HlSymbolRequest.HlRemap;
+import compiler.hl.incremental.HlSymbolTable.HlTableLengths;
+import compiler.ir.model.Ir;
 
 /**
  * The functions of a sectioned build (`HlCode.relocations`), each kept as the build that lowered it made it: its code names
@@ -82,8 +85,11 @@ class HlRelocations {
  * function kept from here asks nothing. Entries no function names any more stay until a build starts afresh.
  */
 class HlLoweredTables {
-	/** How long the tables were as the metadata left them, before any function's requests. */
-	final metadata:compiler.hl.incremental.HlSymbolTable.HlTableLengths;
+	/** How long the tables were as the declarations left them, before any function's requests. */
+	public final metadata:HlTableLengths;
+
+	/** What lowering made of the declarations, or null for tables of a compile that keeps no session, which no build extends. */
+	final declarations:Null<HlLoweredDeclarations>;
 
 	/** The function layout: the name in each slot. */
 	final slots:Array<String>;
@@ -101,12 +107,21 @@ class HlLoweredTables {
 	 */
 	public final chain:Int;
 
-	public function new(metadata:compiler.hl.incremental.HlSymbolTable.HlTableLengths, slots:Array<String>,
-			settings:String,
-			tables:HlSymbolTable, answers:HlRequestAnswers, constants:Array<compiler.hl.HlCode.HlConstant>, chain:Int) {
+	/**
+	 * The number the session gave these tables (`HlFunctionQueries.numberTables`), which no other tables have; 0 for tables of a
+	 * compile that keeps no session.
+	 */
+	public final serial:Int;
+
+	public function new(metadata:HlTableLengths, declarations:Null<HlLoweredDeclarations>, slots:Array<String>,
+			settings:String, tables:HlSymbolTable, answers:HlRequestAnswers,
+			constants:Array<compiler.hl.HlCode.HlConstant>,
+			chain:Int, serial:Int) {
 		this.chain = chain;
+		this.serial = serial;
 		this.settings = settings;
 		this.metadata = metadata;
+		this.declarations = declarations;
 		this.slots = slots;
 		this.tables = tables;
 		this.answers = answers;
@@ -118,7 +133,113 @@ class HlLoweredTables {
 	 * extend.
 	 */
 	public function fits(symbols:HlSymbolTable, slots:Array<String>, settings:String):Bool
-		return symbols != tables && settings == this.settings
-			&& compiler.ir.model.Ir.IrObjectTools.sameNames(slots, this.slots)
+		return symbols != tables && sameLayout(slots, settings)
 			&& HlSymbolTable.sameLengths(symbols.lengths(), metadata) && tables.startsWith(symbols);
+
+	/**
+	 * What lowering made of the declarations these tables start with, when a build with the layout `slots` and `settings` lowers
+	 * declarations that read the same (`HlLoweredDeclarations.holds`): it would make the same, so it extends these tables as they
+	 * are. Null otherwise.
+	 */
+	public function keptDeclarations(program:IrProgram,
+			runtimeEnums:Array<IrEnum>,
+			natives:Array<IrNative>, dispatchNatives:Array<IrNative>,
+			typedEntries:Map<String, Array<IrObjectMethod>>, slots:Array<String>,
+			settings:String):Null<HlLoweredDeclarations> {
+		var kept = declarations;
+		return kept != null && sameLayout(slots, settings)
+			&& kept.holds(program, runtimeEnums, natives, dispatchNatives, typedEntries) ? kept : null;
+	}
+
+	function sameLayout(slots:Array<String>, settings:String):Bool
+		return settings == this.settings && IrObjectTools.sameNames(slots, this.slots);
 }
+
+/**
+ * What lowering made of a program's declarations (enums, interfaces, objects, globals and natives) besides the entries of the
+ * tables: the index of each object and enum type, the bases of each interface, the objects by name and the natives as the module
+ * lists them. It depends on nothing but the declarations it was made from, the function layout and the settings, so a build whose
+ * declarations read the same part by part (`IrDeclarationEquality`) keeps it, with the tables it filled, and lowers none of them.
+ * Nothing changes any of it once made.
+ */
+@:nullSafety(Strict)
+class HlLoweredDeclarations {
+	public final objectTypes:Map<String, Int>;
+	public final enumTypes:Map<String, Int>;
+	public final interfaceBases:Map<String, Array<String>>;
+	public final objectsByName:Map<String, IrObject>;
+	public final nativeVisible:Map<String, Bool>;
+	public final natives:Array<HlNative>;
+
+	final enums:Array<IrEnum>;
+	final runtimeEnums:Array<IrEnum>;
+	final interfaces:Array<IrInterface>;
+	final objects:Array<IrObject>;
+	final staticFields:Array<IrStaticField>;
+	final runtimeNatives:Array<IrNative>;
+	final dispatchNatives:Array<IrNative>;
+	final typedEntries:Map<String, Array<IrObjectMethod>>;
+
+	/** Copies of the lists it was made from: a later stage may add to a program's list. */
+	public function new(program:IrProgram, runtimeEnums:Array<IrEnum>,
+			runtimeNatives:Array<IrNative>, dispatchNatives:Array<IrNative>,
+			typedEntries:Map<String, Array<IrObjectMethod>>,
+			objectTypes:Map<String, Int>,
+			enumTypes:Map<String, Int>, interfaceBases:Map<String, Array<String>>,
+			objectsByName:Map<String, IrObject>, nativeVisible:Map<String, Bool>,
+			natives:Array<HlNative>) {
+		enums = program.enums.copy();
+		this.runtimeEnums = runtimeEnums.copy();
+		interfaces = program.interfaces.copy();
+		objects = program.objects.copy();
+		staticFields = program.staticFields.copy();
+		this.runtimeNatives = runtimeNatives.copy();
+		this.dispatchNatives = dispatchNatives.copy();
+		this.typedEntries = typedEntries;
+		this.objectTypes = objectTypes;
+		this.enumTypes = enumTypes;
+		this.interfaceBases = interfaceBases;
+		this.objectsByName = objectsByName;
+		this.nativeVisible = nativeVisible;
+		this.natives = natives.copy();
+	}
+
+	/** Whether lowering these declarations would make what this holds. */
+	public function holds(program:IrProgram, runtimeEnums:Array<IrEnum>,
+			natives:Array<IrNative>, dispatchNatives:Array<IrNative>,
+			typedEntries:Map<String, Array<IrObjectMethod>>):Bool {
+		return same(enums, program.enums, Equality.sameEnum) && same(this.runtimeEnums, runtimeEnums, Equality.sameEnum)
+			&& same(interfaces, program.interfaces, Equality.sameInterface)
+			&& same(objects, program.objects, Equality.sameObject)
+			&& same(staticFields, program.staticFields, Equality.sameStaticField)
+			&& same(runtimeNatives, natives, Equality.sameNative)
+			&& same(this.dispatchNatives, dispatchNatives, Equality.sameNative) && sameEntries(typedEntries);
+	}
+
+	static function same<T>(kept:Array<T>, now:Array<T>, equal:(T, T) -> Bool):Bool {
+		if (kept.length != now.length)
+			return false;
+		for (index in 0...kept.length)
+			if (!equal(kept[index], now[index]))
+				return false;
+		return true;
+	}
+
+	function sameEntries(now:Map<String, Array<IrObjectMethod>>):Bool {
+		var count = 0;
+		for (name => methods in now) {
+			var kept = typedEntries.get(name);
+			if (kept == null || kept.length != methods.length)
+				return false;
+			for (index in 0...kept.length)
+				if (kept[index].name != methods[index].name || kept[index].functionName != methods[index].functionName)
+					return false;
+			count++;
+		}
+		for (_ in typedEntries)
+			count--;
+		return count == 0;
+	}
+}
+
+private typedef Equality = compiler.ir.model.IrDeclarationEquality;

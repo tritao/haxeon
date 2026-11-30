@@ -56,6 +56,21 @@ class HlFunctionQueries {
 
 	public final loweringAnswers = new compiler.hl.lower.HlLoweringView.HlLoweringAnswers();
 
+	/** How many tables lowering made (`HlLoweredTables.serial`). */
+	var tablesNumbered = 0;
+
+	/**
+	 * By slot of `lowered`, the tables (`HlLoweredTables.serial`) the last build that kept the memo relocated it into, and the index
+	 * of its type there, doubled, plus one when some index it uses moved (`HlLink.relocate`): a build whose tables extend those
+	 * relocates it the same, as every request it makes keeps its answer.
+	 */
+	final relocatedIn:Array<Int> = [];
+
+	final relocatedAs:Array<Int> = [];
+
+	/** The non-null fields the last build's lowering read (`IrNonNullFields.of`), which a build that reads the same takes. */
+	public var nonNullFields:Null<compiler.ir.analysis.IrNonNullFields> = null;
+
 	/** The numbers of the requests the lowered functions made (`HlLoweredFunction.keys`), which only grow. */
 	public final requestKeys = new HlRequestKeys();
 
@@ -83,6 +98,10 @@ class HlFunctionQueries {
 			IrBodyEdges.same, null));
 	}
 
+	/** A number for the tables a build's lowering makes, which no other tables of the session have. */
+	public function numberTables():Int
+		return ++tablesNumbered;
+
 	/**
 	 * The memo of what lowering made of `fn` in `slot` of `lowered`, when it holds for `fn`: made from `fn` or from a function equal
 	 * to it, which `fn` then replaces as its source, and nothing it read changed. Null otherwise.
@@ -100,6 +119,28 @@ class HlFunctionQueries {
 			lowered.replace(slot, entry);
 		}
 		return entry;
+	}
+
+	/** Whether the memo in `slot` was last relocated into the tables numbered `serial` (`relocated`). */
+	public inline function relocatedInto(slot:Int, serial:Int):Bool
+		return slot < relocatedIn.length && relocatedIn[slot] == serial;
+
+	/** The index of the type of the memo in `slot` in the tables it was last relocated into. */
+	public inline function relocatedType(slot:Int):Int
+		return relocatedAs[slot] >> 1;
+
+	/** Whether some index the memo in `slot` uses moved in the tables it was last relocated into. */
+	public inline function relocatedMoves(slot:Int):Bool
+		return (relocatedAs[slot] & 1) != 0;
+
+	/** Records that the memo in `slot` was relocated into the tables numbered `serial`, with its type at `type`. */
+	public function relocated(slot:Int, serial:Int, type:Int, moves:Bool):Void {
+		if (slot >= relocatedIn.length) {
+			compiler.query.QueryKind.QueryRead.extend(relocatedIn, lowered.capacity());
+			compiler.query.QueryKind.QueryRead.extend(relocatedAs, lowered.capacity());
+		}
+		relocatedIn[slot] = serial;
+		relocatedAs[slot] = (type << 1) | (moves ? 1 : 0);
 	}
 
 	/** Whether two lists of natives name the same ones in the same order. */
