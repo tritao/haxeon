@@ -79,5 +79,5 @@ A `String` pads itself to a width, and `Format` lays text out and writes numbers
 | `Format.hex(value, digits = 1)` | an `Int`'s 32 bits in lowercase hexadecimal, zeros before to `digits`: `-1` is `ffffffff` |
 
 Text already as wide is returned as it is, never cut. Widths count code units, as `String.length` does: one for each
-character of most text, two for a character beyond the Basic Multilingual Plane on HashLink.
+character of most text, two for a character beyond the Basic Multilingual Plane, on every target.
 

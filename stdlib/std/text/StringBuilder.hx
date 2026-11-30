@@ -6,7 +6,7 @@ class StringBuilder {
 	final parts:Array<String> = [];
 	var count = 0;
 
-	/** How many code units the text holds, as `String.length` counts them: UTF-16 units on HashLink, UTF-8 bytes on Wasm. */
+	/** How many code units the text holds, as `String.length` counts them: UTF-16 units, on every target. */
 	public var length(get, never):Int;
 
 	/** An empty builder. */
@@ -64,7 +64,7 @@ internal extern function bufferToString(buffer:BufferHandle):String;
 class StringBuilder {
 	final buffer:BufferHandle;
 
-	/** How many code units the text holds, as `String.length` counts them: UTF-16 units on HashLink, UTF-8 bytes on Wasm. */
+	/** How many code units the text holds, as `String.length` counts them: UTF-16 units, on every target. */
 	public var length(get, never):Int;
 
 	/** An empty builder. */

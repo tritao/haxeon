@@ -4,7 +4,7 @@ package std.builtin;
 	String methods written in Haxe instead of built into the compiler. A call `text.name(arguments)` that the compiler does not
 	implement natively is typed as `StringMethods.name(text, arguments)`, so adding a string method means adding a function here.
 
-	They count code units, as `String.length` does (UTF-16 units on HashLink, UTF-8 bytes on Wasm). Whitespace is a space, a tab, a line feed, a vertical tab, a form feed or a carriage
+	They count code units, as `String.length` does: UTF-16 units on every target (Wasm counts them over its UTF-8 storage). Whitespace is a space, a tab, a line feed, a vertical tab, a form feed or a carriage
 	return.
 **/
 class StringMethods {
