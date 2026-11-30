@@ -30,21 +30,21 @@ class LostStructChangeMain {
 		// Must not warn.
 		for (body in [
 			// Read afterwards.
-				"var s = node.style; s.width = 10; node.style = s;",
-				"var s = node.style; s.width = 10; take(s);",
-				"var s = node.style; s.width = 10; node.styles.push(s);",
-				"var s = node.style; s.width = 10; if (s.width > 0) return s.width;",
-				"var s = node.style; s.width = 10; var f = () -> s.width; f();",
-				"var s = node.style; s.width = 10; s.area();",
-				// A write through a reference field changes what others reach.
-				"var s = node.style; s.items.push(1);",
-				// A fresh value is no one else's.
-				"var s = new Style(); s.width = 10;",
-				// Never written.
-				"var s = node.style; var w = s.width;",
-				// In place, on the original.
-				"node.style.width = 10;",
-			])
+			"var s = node.style; s.width = 10; node.style = s;",
+			"var s = node.style; s.width = 10; take(s);",
+			"var s = node.style; s.width = 10; node.styles.push(s);",
+			"var s = node.style; s.width = 10; if (s.width > 0) return s.width;",
+			"var s = node.style; s.width = 10; var f = () -> s.width; f();",
+			"var s = node.style; s.width = 10; s.area();",
+			// A write through a reference field changes what others reach.
+			"var s = node.style; s.items.push(1);",
+			// A fresh value is no one else's.
+			"var s = new Style(); s.width = 10;",
+			// Never written.
+			"var s = node.style; var w = s.width;",
+			// In place, on the original.
+			"node.style.width = 10;",
+		])
 			expect(body, 0);
 		Sys.println("PASS: changes to a struct copy that is never read warn (W1004), and reads, fresh values and shared writes do not");
 	}

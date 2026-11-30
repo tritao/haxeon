@@ -2077,19 +2077,19 @@ class LspProtocolMain {
 	static function hxmlOutputDirectoriesAt(base:String):Void {
 		var files = [
 			// A class path below the HXML: its build and out directories are packages, and the named target is skipped.
-				"nested/build.hxml" => "-cp src\n-main app.Main\n-js src/www/app.js\n",
-				"nested/src/app/Main.hx" => "package app; class Main { public static function main() {} }",
-				"nested/src/build/Tool.hx" => "package build; class Tool {}",
-				"nested/src/out/Writer.hx" => "package out; class Writer {}",
-				"nested/src/www/Generated.hx" => "generated output",
-				"nested/build/Stale.hx" => "outside the class path",
-				// The HXML's own directory as class path: build and out are presumed outputs, and the named target is one too.
-				"flat/flat.hxml" => "-cp .\n-main Flat\n-hl bin/app.hl\n",
-				"flat/Flat.hx" => "class Flat { public static function main() {} }",
-				"flat/build/Generated.hx" => "generated output",
-				"flat/out/Generated.hx" => "generated output",
-				"flat/bin/Generated.hx" => "generated output"
-			];
+			"nested/build.hxml" => "-cp src\n-main app.Main\n-js src/www/app.js\n",
+			"nested/src/app/Main.hx" => "package app; class Main { public static function main() {} }",
+			"nested/src/build/Tool.hx" => "package build; class Tool {}",
+			"nested/src/out/Writer.hx" => "package out; class Writer {}",
+			"nested/src/www/Generated.hx" => "generated output",
+			"nested/build/Stale.hx" => "outside the class path",
+			// The HXML's own directory as class path: build and out are presumed outputs, and the named target is one too.
+			"flat/flat.hxml" => "-cp .\n-main Flat\n-hl bin/app.hl\n",
+			"flat/Flat.hx" => "class Flat { public static function main() {} }",
+			"flat/build/Generated.hx" => "generated output",
+			"flat/out/Generated.hx" => "generated output",
+			"flat/bin/Generated.hx" => "generated output"
+		];
 		for (relative => text in files) {
 			var path = base + "/" + relative;
 			sys.FileSystem.createDirectory(haxe.io.Path.directory(path));

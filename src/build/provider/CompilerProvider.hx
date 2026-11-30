@@ -49,10 +49,10 @@ class CompilerProvider {
 			target = aheadOfTime ? "hlc" : compilerInputs.target,
 			arguments = [
 				// A program compiled ahead of time is C, which the native build compiles (`ArtifactKind.CModule`).
-					"--target=" + target,
-					"--build-mode=" + (live || context.developmentMetadata ? "development" : "release"),
-					"--output=" + output
-				].concat(entry == null ? [] : ["--entry=" + entry]),
+				"--target=" + target,
+				"--build-mode=" + (live || context.developmentMetadata ? "development" : "release"),
+				"--output=" + output
+			].concat(entry == null ? [] : ["--entry=" + entry]),
 			inputs:Array<String> = [];
 		if (context.webHost != null) {
 			arguments.push("--export=haxeon.platform.BrowserHost.tick");

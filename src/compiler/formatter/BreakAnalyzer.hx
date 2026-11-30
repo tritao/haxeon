@@ -130,7 +130,9 @@ class BreakAnalyzer {
 				mustBreak = true;
 				if (beforeComment != null) {
 					canBreak = true;
-					layout = beforeComment;
+					// A comment first in an expanded group came after its opening break, which already went one level in: the
+					// element after the comment is at that element base, not one level further.
+					layout = beforeComment.match(Open) ? Separator : beforeComment;
 				}
 			}
 				else if (left.kind.match(FormatTokenKind.BlockComment) && left.text.indexOf("\n") >= 0)

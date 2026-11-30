@@ -222,10 +222,10 @@ function firstApp(root:String, project:String):Void {
 function uiBasics(example:String, project:String):Void {
 	var expected:Map<String, String> = [
 		// Select the second task, type a title in the form and click Add: the new task is added and selected.
-			"add-task" => '{"tasks":4,"selected":3,"tab":"tasks","dark":false}',
-			// Tick Done, open the Settings tab and turn on the dark theme.
-			"dark-theme" => '{"tasks":3,"selected":0,"tab":"settings","dark":true}'
-		];
+		"add-task" => '{"tasks":4,"selected":3,"tab":"tasks","dark":false}',
+		// Tick Done, open the Settings tab and turn on the dark theme.
+		"dark-theme" => '{"tasks":3,"selected":0,"tab":"settings","dark":true}'
+	];
 	for (name => state in expected) {
 		var script = Path.join([example, "input", '$name.json']),
 			capture = Path.join([project, 'capture-$name']),
