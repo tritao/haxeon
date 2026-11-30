@@ -334,6 +334,16 @@ Decided 2026-11-30, over `std.thread`'s `Condition`.
 - **One condition** guards the queue: every change broadcasts, so a channel has no lock order to get wrong. Like the rest
   of `std.thread`, it is not available on Wasm.
 
+### 19. Command-line arguments: `std.process.ArgumentParser`
+
+Decided 2026-11-30, for the tools that each parsed `Environment.arguments()` by hand.
+
+- **A program declares** its flags (`--verbose`, `-v`), options with a value and a fallback (`--output path`,
+  `--output=path`, `-o path`) and positional arguments, and `parse` answers `Result<ParsedArguments, ArgumentError>`:
+  `HelpRequested`, `Unknown`, `MissingValue`, `UnexpectedValue`, `MissingPositional`, `Extra`. `--` ends the options.
+- **`help()` is written from the declarations,** so usage and descriptions cannot drift from what is parsed.
+- **Not yet:** subcommands, repeated options and combined short flags (`-vx`).
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of

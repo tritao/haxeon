@@ -22,6 +22,7 @@ Look up Haxeon language features, commands, libraries and target behavior.
 
 - [Bytes](BYTES.md) explains how to read and write bytes in place and build them with `std.bytes`.
 - [Files and directories](FILES.md) explains how to read, write and remove files with `std.fs`.
+- [Command-line arguments](ARGUMENTS.md) explains how a program reads its flags, options and arguments with `std.process.ArgumentParser`.
 - [Collections](COLLECTIONS.md) explains the maps and sets keyed by value and the deque of `std.collections`.
 - [Dates and times](DATES.md) explains UTC dates and times and ISO 8601 with `std.time.DateTime`.
 - [Encodings](ENCODING.md) explains Base64 and URL components with `std.encoding`.
