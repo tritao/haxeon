@@ -12,8 +12,8 @@ import compiler.types.TypedAst.TypedSwitchArrayPattern;
 import compiler.types.TypedAst.TypedSwitchPredicate;
 
 /**
- * Changes made to a struct local that nothing sees (W1004): a write into a struct local's own storage (a field, or a
- * struct field held inline in it) that no read of the local can follow. A struct is a value: binding, passing and storing
+ * Changes made to a struct local that nothing sees (W1004): a write into a struct local's own storage (a field, a
+ * property through its setter, or a struct field held inline in it) that no read of the local can follow. A struct is a value: binding, passing and storing
  * one copy it, so `var s = node.style; s.width = 10;` changes only `s`, as does writing `s` after handing it to a node, or
  * writing a parameter, which is the caller's copy. With no read of `s` after the write, the write does nothing: a mistake
  * or dead code either way, so the warning is on by default.
@@ -93,6 +93,8 @@ class LostStructChanges {
 				case TExpression(value, _):
 					switch value.expression {
 						case TPostfixField(object, _, _): baseLocal(object) != null;
+						case TMethodCall(object, functionName, _) if (isSetter(functionName)): baseLocal(object)
+							!= null;
 						default: false;
 					}
 				case TDefer(body, _, _):
@@ -121,6 +123,10 @@ class LostStructChanges {
 		}
 		return false;
 	}
+
+	/** Whether `functionName` is a property's setter, which Haxe names `set_<property>`: a call of it writes the property. */
+	static function isSetter(functionName:String):Bool
+		return StringTools.startsWith(functionName.substr(functionName.lastIndexOf(".") + 1), "set_");
 
 	/** The local at the base of a chain of field accesses, or null. */
 	static function baseLocal(place:TypedExpression):Null<String>
@@ -282,6 +288,14 @@ class LostStructChanges {
 						var target = storageOf(object);
 						wrote(target, span, after.has(target));
 						after.with(target);
+					// `s.x = v` through x's setter: a write, after the value's reads (`s.x += v` reads `s.x` in it).
+					case TMethodCall(object, functionName,
+						arguments) if (isSetter(functionName) && storageOf(object) != null):
+						var target = storageOf(object), live = after;
+						wrote(target, span, after.has(target));
+						for (argument in arguments)
+							live = live.union(reads(argument));
+						live;
 					default:
 						after.union(reads(value));
 				}

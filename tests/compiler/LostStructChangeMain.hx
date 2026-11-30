@@ -10,6 +10,7 @@ class LostStructChangeMain {
 	static final declarations = "struct Inner { public var depth:Int; public function new() depth = 0; } "
 		+ "struct Style { public var width:Int; public var inner:Inner; public var items:Array<Int>; "
 		+ "public function new() { width = 0; inner = new Inner(); items = []; } "
+		+ "public var label(default, set):String = \"\"; function set_label(value:String):String return label = value; "
 		+ "public function area():Int return width; } "
 		+ "class Node { public var style:Style; public var styles:Array<Style>; "
 		+ "public function new() { style = new Style(); styles = [new Style()]; } } "
@@ -38,6 +39,9 @@ class LostStructChangeMain {
 		expect("var s = new Style(); s.width = 1; node.style = s; s.width = 2; s.inner.depth = 3;", 2);
 		// One lost write in each branch.
 		expect("var s = node.style; if (node.styles.length > 0) s.width = 1; else s.width = 2;", 2);
+		// A property written through its setter is a write like any other.
+		expect("var s = node.style; s.label = \"x\";", 1);
+		expect("var s = node.style; s.label = \"x\"; node.style = s;", 0);
 		// A parameter is the caller's copy.
 		expect("widenParameter(node.style);", 1, "function widenParameter(style:Style):Void { style.width = 99; } ");
 		final quiet = [
