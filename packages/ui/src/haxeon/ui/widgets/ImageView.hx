@@ -52,7 +52,7 @@ class ImageView implements View {
 			var nodeId = context.rootId("image");
 			var identity = new StyleIdentity("image", key, key, null, ["image"]);
 			var computed = context.resolveStyled(nodeId, identity, style);
-			var node = context.createNode(nodeId, LayoutVisualKind.Custom, computed.toLayoutStyle());
+			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Image, label);
 			node.onPaint((canvas:Canvas, geometry:ResolvedLayoutItem) -> {

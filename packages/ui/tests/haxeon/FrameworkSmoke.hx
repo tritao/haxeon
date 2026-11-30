@@ -3139,7 +3139,7 @@ class FrameworkSmoke {
 		if (cacheResolver.cacheMisses != 1 || cacheResolver.cacheHits != 1
 			|| cacheResolver.cachedStyleCount != 1
 			|| cachedSecond.getColor(StyleProperty.Background).red != 0.3) return 230;
-		var cachedAxisLayout = cachedSecond.copy().toLayoutStyle();
+		var cachedAxisLayout = cachedSecond.copy().toNodeStyle();
 		if (cachedAxisLayout.width.sizing != LayoutSizing.Grow || cachedAxisLayout.width.min != 100.0
 			|| cachedAxisLayout.width.max != 500.0 || cachedAxisLayout.width.growWeight != 3.0) return 236;
 		cachedFirst.setColor(StyleProperty.Background, Color.rgba(1.0, 0.0, 0.0, 1.0), null);

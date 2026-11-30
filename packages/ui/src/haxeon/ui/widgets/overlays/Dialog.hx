@@ -105,8 +105,8 @@ class Dialog implements View {
 						var headingIdentity = new StyleIdentity("dialog-heading", "title", "title", null,
 							["dialog-heading"]);
 						var headingComputed = context.resolveStyled(headingId, headingIdentity, new LayoutStyle());
-						var node = context.createNode(headingId, LayoutVisualKind.Text,
-							headingComputed.toLayoutStyle());
+						var node = context.createResolvedNode(headingId, LayoutVisualKind.Text,
+							headingComputed.toNodeStyle());
 						context.applyStyled(node, headingIdentity, headingComputed);
 						node.layout.text = title;
 						node.layout.textColor = headingComputed.getColor(haxeon.ui.style.StyleProperty.TextColor);

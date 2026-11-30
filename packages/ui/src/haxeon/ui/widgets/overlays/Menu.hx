@@ -104,7 +104,7 @@ class Menu implements View {
 				["button"],
 				haxeon.ui.style.StyleState.empty()),
 				null);
-			var itemStyle = computed.toLayoutStyle();
+			var itemStyle = computed.toNodeStyle();
 			var typography = context.resolveTextRole(TextRole.Button,
 				TextStyleOverride.paragraph(TextWrap.None));
 			var fontSource = computed.source(StyleProperty.FontSize);

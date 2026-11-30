@@ -351,7 +351,7 @@ class TextField implements View {
 		if (textColor != null) computed.setColor(StyleProperty.TextColor,
 			textColor,
 			new StyleSource("local", "text-field", -1, "local"));
-		var node = context.createNode(id, LayoutVisualKind.Box, computed.toLayoutStyle());
+		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;

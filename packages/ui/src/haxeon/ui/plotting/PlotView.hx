@@ -86,7 +86,7 @@ class PlotView implements View {
 			var nodeId = context.rootId("plot");
 			var identity = new StyleIdentity("plot", key, key, null, ["plot"]);
 			var computed = context.resolveStyled(nodeId, identity, style);
-			var node = context.createNode(nodeId, LayoutVisualKind.Custom, computed.toLayoutStyle());
+			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);
 			node.enabled = enabled;
 			node.hitTestSelf = enabled;

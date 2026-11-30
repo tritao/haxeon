@@ -248,7 +248,7 @@ class BuildContext implements Disposable {
 	public function styled(id:WidgetId, kind:haxeon.ui.LayoutNode.LayoutVisualKind, identity:StyleIdentity,
 			?local:LayoutStyle, ?authored:StyleState, ?localTextColor:haxeon.ui.Color, inherit:Bool = true):RenderNode {
 		var computed = resolveStyled(id, identity, local, authored, localTextColor, inherit);
-		var node = createNode(id, kind, computed.toLayoutStyle());
+		var node = createResolvedNode(id, kind, computed.toNodeStyle());
 		applyStyled(node, identity, computed, authored);
 		return node;
 	}
@@ -471,11 +471,18 @@ class BuildContext implements Disposable {
 		return node;
 	}
 
+	/** `createNode` with a style already resolved (`ComputedStyle.toNodeStyle`), which the node takes as it is. */
+	public function createResolvedNode(id:WidgetId, kind:haxeon.ui.LayoutNode.LayoutVisualKind,
+			style:NodeStyle):RenderNode {
+		var node = createNode(id, kind);
+		node.layout.style = style;
+		return node;
+	}
+
 	/** Live text roots keep the same ownership protocol without adding a field to ordinary text leaves. */
-	internal function createLiveTextNode(id:WidgetId, style:LayoutStyle, value:String):LiveTextNode {
+	internal function createLiveTextNode(id:WidgetId, style:NodeStyle, value:String):LiveTextNode {
 		var owner = rootOwner(id);
-		var node:LiveTextNode = owner == null ? new LiveTextNode(id, style, value) : new ScopeTextRootNode(id,
-			style,
+		var node:LiveTextNode = owner == null ? new LiveTextNode(id, style, value) : new ScopeTextRootNode(id, style,
 			value,
 			owner);
 		if (owner != null) buildingRoot = node;

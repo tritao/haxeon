@@ -3,7 +3,6 @@ package haxeon.ui.style;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutStyle;
 import haxeon.ui.Transform2D;
 import haxeon.ui.style.Decoration;
 import haxeon.ui.style.StyleProperty.StyleAxisProperty;
@@ -209,9 +208,9 @@ class ComputedStyle {
 			if (property.copiedOnRead && isSet(property.slot)) values[property.slot].inspectForRead();
 	}
 
-	/** Materializes the resolved layout subset without mutating any input style. */
-	public function toLayoutStyle(?base:LayoutStyle):LayoutStyle {
-		var result = base ?? new LayoutStyle();
+	/** The resolved layout and paint subset, as a node holds it, without mutating any input style. */
+	public function toNodeStyle():NodeStyle {
+		var result = new NodeStyle();
 		if (isSet(StyleProperty.Width.slot)) result.width = getAxis(StyleProperty.Width);
 		if (isSet(StyleProperty.Height.slot)) result.height = getAxis(StyleProperty.Height);
 		if (isSet(StyleProperty.Direction.slot)) result.direction =

@@ -74,7 +74,7 @@ class NineSliceView implements View {
 				&& decorationSource.selector == "default")
 				computed.setDecorations(DecorationChain.of([new NineSliceDecoration(image, left, top, right, bottom)]),
 					new StyleSource("framework", "nine-slice", -1, "default"));
-			var node = context.createNode(nodeId, LayoutVisualKind.Custom, computed.toLayoutStyle());
+			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Image, label);
 			return node;

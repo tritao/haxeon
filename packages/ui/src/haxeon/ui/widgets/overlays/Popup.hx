@@ -147,7 +147,7 @@ class Popup implements View {
 			if (!modal || !dimBackdrop) backdropComputed.setColor(StyleProperty.Background,
 				Color.rgba(0.0, 0.0, 0.0, 0.0),
 				new StyleSource("local", "popup-backdrop", -1, "local"));
-			var backdrop = context.createNode(backdropId, LayoutVisualKind.Box, backdropComputed.toLayoutStyle());
+			var backdrop = context.createResolvedNode(backdropId, LayoutVisualKind.Box, backdropComputed.toNodeStyle());
 			context.applyStyled(backdrop, backdropIdentity, backdropComputed);
 			if (dismissOnOutside && (hasDismissHandler || onOutsideClick != null)) backdrop.on(UiEventKind.Click,
 				event -> {
@@ -174,7 +174,7 @@ class Popup implements View {
 				panelComputed.setNumber(StyleProperty.RadiusBottomRight, 0.0, source);
 				panelComputed.setNumber(StyleProperty.RadiusBottomLeft, 0.0, source);
 			}
-			var panel = context.createNode(panelId, LayoutVisualKind.Box, panelComputed.toLayoutStyle());
+			var panel = context.createResolvedNode(panelId, LayoutVisualKind.Box, panelComputed.toNodeStyle());
 			context.applyStyled(panel, panelIdentity, panelComputed);
 			if (menuSurface) {
 				var surfaceStyle = new LayoutStyle();

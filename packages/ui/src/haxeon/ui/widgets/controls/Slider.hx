@@ -100,7 +100,7 @@ class Slider implements View implements Observable {
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var identity = new StyleIdentity("slider", key, key, null, ["slider"]);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
-		var node = context.createNode(nodeId, LayoutVisualKind.Custom, computed.toLayoutStyle());
+		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;

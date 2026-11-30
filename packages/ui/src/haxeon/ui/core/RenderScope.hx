@@ -284,7 +284,7 @@ internal class ScopeRootNode extends RenderNode {
 internal class ScopeTextRootNode extends LiveTextNode {
 	var owner:RenderScope;
 
-	public function new(id:WidgetId, style:LayoutStyle, value:String, owner:RenderScope) {
+	public function new(id:WidgetId, style:haxeon.ui.NodeStyle, value:String, owner:RenderScope) {
 		super(id, style, value);
 		this.owner = owner;
 	}

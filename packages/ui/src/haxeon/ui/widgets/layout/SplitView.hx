@@ -135,7 +135,8 @@ class SplitView implements View {
 				var dividerIdentity = new StyleIdentity("split-divider", key.rawValue, key.rawValue + ":divider", null,
 					["split-divider"]);
 				var dividerComputed = context.resolveStyled(dividerId, dividerIdentity, dividerLayoutStyle(horizontal));
-				var divider = context.createNode(dividerId, LayoutVisualKind.Box, dividerComputed.toLayoutStyle());
+				var divider = context.createResolvedNode(dividerId, LayoutVisualKind.Box,
+					dividerComputed.toNodeStyle());
 				context.applyStyled(divider, dividerIdentity, dividerComputed);
 				if (dividerHairline) {
 					var color = divider.layout.style.background;

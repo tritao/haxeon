@@ -155,8 +155,8 @@ class Button implements View {
 			context.styleSheet,
 			style,
 			context.environment);
-		var resolvedStyle = computed.toLayoutStyle();
-		var node = context.createNode(id, LayoutVisualKind.Box, resolvedStyle);
+		var resolvedStyle = computed.toNodeStyle();
+		var node = context.createResolvedNode(id, LayoutVisualKind.Box, resolvedStyle);
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;

@@ -112,7 +112,7 @@ class BinaryControl implements View implements Observable {
 		var identity = new StyleIdentity(toggle ? "toggle" : "checkbox", key, key, null,
 			[toggle ? "toggle" : "checkbox"]);
 		var computed = context.resolveStyled(nodeId, identity, style, authored);
-		var node = context.createNode(nodeId, LayoutVisualKind.Box, computed.toLayoutStyle());
+		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
@@ -140,9 +140,8 @@ class BinaryControl implements View implements Observable {
 		var indicatorIdentity = new StyleIdentity(toggle ? "toggle-indicator" : "checkbox-indicator",
 			key + ":indicator");
 		var indicatorComputed = context.resolveStyled(nodeId, indicatorIdentity, indicatorStyle, authored, null, false);
-		var indicator = context.createNode(context.rootId("indicator"),
-			toggle ? LayoutVisualKind.Box : LayoutVisualKind.Custom,
-			indicatorComputed.toLayoutStyle());
+		var indicator = context.createResolvedNode(context.rootId("indicator"),
+			toggle ? LayoutVisualKind.Box : LayoutVisualKind.Custom, indicatorComputed.toNodeStyle());
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
 		if (toggle) {
 			var thumbStyle = new LayoutStyle();
@@ -152,8 +151,8 @@ class BinaryControl implements View implements Observable {
 			thumbStyle.radiusBottomLeft = thumbStyle.radiusBottomRight = 7.5;
 			var thumbIdentity = new StyleIdentity("toggle-thumb", key + ":thumb", null, null, ["toggle"]);
 			var thumbComputed = context.resolveStyled(nodeId, thumbIdentity, thumbStyle, authored, null, false);
-			var thumb = context.createNode(context.rootId("thumb"), LayoutVisualKind.Box,
-				thumbComputed.toLayoutStyle());
+			var thumb = context.createResolvedNode(context.rootId("thumb"), LayoutVisualKind.Box,
+				thumbComputed.toNodeStyle());
 			context.applyStyled(thumb, thumbIdentity, thumbComputed, authored, nodeId);
 			indicator.add(thumb);
 		}

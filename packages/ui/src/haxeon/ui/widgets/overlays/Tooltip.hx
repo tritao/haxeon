@@ -246,7 +246,7 @@ class Tooltip implements View {
 			var tipId = context.id("tooltip");
 			var identity = new StyleIdentity("tooltip", key.rawValue, key.rawValue, null, ["tooltip"]);
 			var computed = context.resolveStyled(tipId, identity, tipStyle);
-			var tip = context.createNode(tipId, LayoutVisualKind.Custom, computed.toLayoutStyle());
+			var tip = context.createResolvedNode(tipId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(tip, identity, computed);
 			// A hidden tooltip builds no content: showing it rebuilds. The tooltip owns the box around its content, at most 300
 			// wide and as the rail allows; the content's own root is the content view's.

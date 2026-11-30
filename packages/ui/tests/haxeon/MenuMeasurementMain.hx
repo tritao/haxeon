@@ -15,7 +15,7 @@ class MenuMeasurementMain {
 		var button = new Button("Item");
 		var prior = context.resolveStyle(target, button.style);
 		var current = context.resolveStyle(target, null);
-		var a = prior.toLayoutStyle(), b = current.toLayoutStyle();
+		var a = prior.toNodeStyle(), b = current.toNodeStyle();
 		if (a.padding.left != b.padding.left || a.padding.right != b.padding.right
 			|| prior.getNumber(StyleProperty.FontSize) != current.getNumber(StyleProperty.FontSize)
 			|| prior.getNumber(StyleProperty.LetterSpacing) != current.getNumber(StyleProperty.LetterSpacing))

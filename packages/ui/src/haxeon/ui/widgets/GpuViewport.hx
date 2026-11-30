@@ -180,7 +180,7 @@ class GpuViewport implements View {
 			var nodeId = context.rootId("viewport");
 			var identity = new StyleIdentity("gpu-viewport", key, key, null, ["gpu-viewport"]);
 			var computed = context.resolveStyled(nodeId, identity, style);
-			var node = context.createNode(nodeId, LayoutVisualKind.Custom, computed.toLayoutStyle());
+			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);
 			node.enabled = enabled;
 			node.hitTestSelf = enabled;

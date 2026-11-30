@@ -71,7 +71,7 @@ class IconButton implements View {
 			"icon-button"
 		]);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
-		var node = context.createNode(id, LayoutVisualKind.Box, computed.toLayoutStyle());
+		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;

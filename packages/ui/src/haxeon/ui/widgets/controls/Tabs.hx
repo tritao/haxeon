@@ -138,7 +138,7 @@ class Tabs implements View {
 
 		var rootIdentity = new StyleIdentity("tabs", key, key, null, ["tabs"]);
 		var rootComputed = context.resolveStyled(rootId, rootIdentity, style);
-		var root = context.createNode(rootId, LayoutVisualKind.Box, rootComputed.toLayoutStyle());
+		var root = context.createResolvedNode(rootId, LayoutVisualKind.Box, rootComputed.toNodeStyle());
 		context.applyStyled(root, rootIdentity, rootComputed);
 		var tabsSemantics = new Semantics(AccessibilityRole.TabList, "Tabs");
 		tabsSemantics.orientation = AccessibilityOrientation.Horizontal;

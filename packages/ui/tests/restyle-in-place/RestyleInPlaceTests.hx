@@ -626,7 +626,7 @@ private class PopupHost implements View {
 		local.padding = new haxeon.ui.Insets(8, 8, 8, 8);
 		local.background = Color.rgba(0.8, 0.8, 0.8, 1);
 		local.transform = haxeon.ui.Transform2D.translation(9, 9);
-		var materialized = computed.toLayoutStyle(), forked = fork.toLayoutStyle();
+		var materialized = computed.toNodeStyle(), forked = fork.toNodeStyle();
 		check(materialized.padding.left == 1 && materialized.background.red == 0.1 && materialized.transform.tx == 5
 			&& forked.padding.left == 1 && forked.background.red == 0.1 && forked.transform.tx == 5,
 			"A local struct snapshot changed when its input style was edited");
@@ -639,7 +639,7 @@ private class PopupHost implements View {
 		typedStyle.setMatrix(transform, materialized.transform, null);
 		var oldFork = typedStyle.fork();
 		typedStyle.setInsets(padding, new haxeon.ui.Insets(11, 12, 13, 14), null);
-		var after = typedStyle.toLayoutStyle(), oldAfter = oldFork.toLayoutStyle();
+		var after = typedStyle.toNodeStyle(), oldAfter = oldFork.toNodeStyle();
 		check(after.padding.left == 11 && after.background.red == 0.1 && after.transform.tx == 5
 			&& oldAfter.padding.left == 1 && oldAfter.background.red == 0.1 && oldAfter.transform.tx == 5,
 			"Replacing a typed value lost untouched values");
@@ -655,7 +655,7 @@ private class PopupHost implements View {
 		var signs = new haxeon.ui.style.StyleResolver();
 		signs.resolve(new haxeon.ui.style.StyleTarget("sign", "positive"), null, null, null, positive);
 		var signed = signs.resolve(new haxeon.ui.style.StyleTarget("sign",
-			"negative"), null, null, null, negative).toLayoutStyle();
+			"negative"), null, null, null, negative).toNodeStyle();
 		check(1.0 / signed.padding.left == Math.NEGATIVE_INFINITY
 			&& 1.0 / signed.background.red == Math.NEGATIVE_INFINITY
 			&& 1.0 / signed.transform.tx == Math.NEGATIVE_INFINITY,

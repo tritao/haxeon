@@ -47,7 +47,7 @@ class Text implements View {
 		var id = context.rootId("text");
 		var identity = new StyleIdentity("text", null, null, null, ["text"]);
 		var computed = context.resolveStyled(id, identity, style, null, color);
-		var node = createNode(context, id, computed.toLayoutStyle());
+		var node = createNode(context, id, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
 		node.layout.text = value;
 		var resolved = context.resolveTextRole(role, textStyle);
@@ -78,7 +78,6 @@ class Text implements View {
 		return node;
 	}
 
-	function createNode(context:BuildContext, id:WidgetId, style:LayoutStyle):RenderNode return context.createNode(id,
-		LayoutVisualKind.Text,
-		style);
+	function createNode(context:BuildContext, id:WidgetId, style:NodeStyle):RenderNode
+		return context.createResolvedNode(id, LayoutVisualKind.Text, style);
 }

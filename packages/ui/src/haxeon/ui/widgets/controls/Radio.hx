@@ -81,7 +81,7 @@ class Radio implements View {
 		if (!enabled) authored |= StyleState.Disabled;
 		var identity = new StyleIdentity("radio", key.rawValue, key.rawValue, null, ["radio"]);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
-		var node = context.createNode(nodeId, LayoutVisualKind.Box, computed.toLayoutStyle());
+		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
@@ -101,9 +101,8 @@ class Radio implements View {
 		var indicatorIdentity = new StyleIdentity("radio-indicator", key.rawValue + ":indicator", null, null,
 			["radio"]);
 		var indicatorComputed = context.resolveStyled(nodeId, indicatorIdentity, indicatorStyle, authored, null, false);
-		var indicator = context.createNode(context.rootId("indicator"),
-			LayoutVisualKind.Box,
-			indicatorComputed.toLayoutStyle());
+		var indicator = context.createResolvedNode(context.rootId("indicator"),
+			LayoutVisualKind.Box, indicatorComputed.toNodeStyle());
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
 		var dotStyle = new LayoutStyle();
 		dotStyle.width = LayoutAxis.fixed(12.0);
@@ -115,7 +114,7 @@ class Radio implements View {
 		dotStyle.childDistribution = LayoutDistribution.Center;
 		var dotIdentity = new StyleIdentity("radio-dot", key.rawValue + ":dot", null, null, ["radio"]);
 		var dotComputed = context.resolveStyled(nodeId, dotIdentity, dotStyle, authored, null, false);
-		var dot = context.createNode(context.rootId("dot"), LayoutVisualKind.Box, dotComputed.toLayoutStyle());
+		var dot = context.createResolvedNode(context.rootId("dot"), LayoutVisualKind.Box, dotComputed.toNodeStyle());
 		context.applyStyled(dot, dotIdentity, dotComputed, authored, nodeId);
 		var markStyle = new LayoutStyle();
 		markStyle.width = LayoutAxis.fixed(6.0);
@@ -124,7 +123,7 @@ class Radio implements View {
 		markStyle.radiusBottomLeft = markStyle.radiusBottomRight = 3.0;
 		var markIdentity = new StyleIdentity("radio-mark", key.rawValue + ":mark", null, null, ["radio"]);
 		var markComputed = context.resolveStyled(nodeId, markIdentity, markStyle, authored, null, false);
-		var mark = context.createNode(context.rootId("mark"), LayoutVisualKind.Box, markComputed.toLayoutStyle());
+		var mark = context.createResolvedNode(context.rootId("mark"), LayoutVisualKind.Box, markComputed.toNodeStyle());
 		context.applyStyled(mark, markIdentity, markComputed, authored, nodeId);
 		dot.add(mark);
 		indicator.add(dot);

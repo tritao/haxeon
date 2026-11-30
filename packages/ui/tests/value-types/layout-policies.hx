@@ -54,7 +54,7 @@ function main():Int {
 		declarations[index].applyTo(computed, null);
 	}
 	computed.setInteger(StyleProperty.ZIndex, 7, null);
-	var style = computed.toLayoutStyle(), copy = computed.copy().toLayoutStyle();
+	var style = computed.toNodeStyle(), copy = computed.copy().toNodeStyle();
 	if (haxeon.Diff.mask(style, copy) != 0 || style.zIndex != 7
 		|| style.direction != LayoutDirection.LeftToRight || style.childAlignX != LayoutAlignmentX.End
 		|| style.childAlignY != LayoutAlignmentY.Baseline || style.childDistribution != LayoutDistribution.SpaceAround

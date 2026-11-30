@@ -91,7 +91,7 @@ class ProgressBar implements View implements Observable {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		var identity = new StyleIdentity("progress-bar", key, key, null, ["progress-bar"]);
 		var computed = context.resolveStyled(nodeId, identity, style);
-		var node = context.createNode(nodeId, LayoutVisualKind.Custom, computed.toLayoutStyle());
+		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
 		var indeterminate = mode == ProgressMode.Indeterminate;
 		var semantics = new Semantics(AccessibilityRole.ProgressBar,

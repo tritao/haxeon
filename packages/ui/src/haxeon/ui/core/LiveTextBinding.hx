@@ -1,7 +1,6 @@
 package haxeon.ui.core;
 
 import haxeon.ui.LayoutNode;
-import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.style.ComputedStyle;
 import std.reactive.ReactiveDependencySet;
@@ -121,8 +120,9 @@ internal class LiveTextNode extends RenderNode {
 	var submittedText:String;
 	var announcedText:String;
 
-	public function new(id:WidgetId, style:LayoutStyle, value:String) {
-		super(id, LayoutVisualKind.Text, style);
+	public function new(id:WidgetId, style:haxeon.ui.NodeStyle, value:String) {
+		super(id, LayoutVisualKind.Text);
+		layout.style = style;
 		submittedText = value;
 		announcedText = value;
 	}

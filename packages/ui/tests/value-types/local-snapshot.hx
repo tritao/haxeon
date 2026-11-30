@@ -48,7 +48,7 @@ function main():Int {
 	var applied = new ComputedStyle();
 	declared.applyTo(applied, null);
 	StyleValue.width(LayoutAxis.fixed(42)).applyTo(applied, null);
-	var appliedLayout = applied.toLayoutStyle();
+	var appliedLayout = applied.toNodeStyle();
 	if (appliedLayout.background.green != 0.2 || appliedLayout.width.value != 42) return 8;
 	var direction = StyleValue.direction(LayoutDirection.LeftToRight);
 	var genericDirection = StyleValue.direction(LayoutDirection.LeftToRight);
@@ -67,8 +67,8 @@ function main():Int {
 	local.background = Color.rgba(0.8, 0.8, 0.8, 1);
 	local.transform = Transform2D.translation(9, 9);
 	var copy = computed.copy();
-	var a = computed.toLayoutStyle();
-	var b = fork.toLayoutStyle();
+	var a = computed.toNodeStyle();
+	var b = fork.toNodeStyle();
 	if (a.padding.left != 1 || a.background.red != 0.1 || a.transform.tx != 5 || b.padding.top != 2
 		|| b.background.green != 0.2 || b.transform.ty != 6) return 1;
 	if (StyleDiff.compare(computed, copy).changed || computed.getInsets(StyleProperty.Padding).right != 3) return 2;
@@ -89,7 +89,7 @@ function main():Int {
 	negative.transform = Transform2D.translation(minusZero, 5.0);
 	var signs = new StyleResolver();
 	signs.resolve(new StyleTarget("sign", "positive"), null, null, null, positive);
-	var signed = signs.resolve(new StyleTarget("sign", "negative"), null, null, null, negative).toLayoutStyle();
+	var signed = signs.resolve(new StyleTarget("sign", "negative"), null, null, null, negative).toNodeStyle();
 	if (1.0 / signed.padding.left != Math.NEGATIVE_INFINITY || 1.0 / signed.background.red != Math.NEGATIVE_INFINITY
 		|| 1.0 / signed.transform.tx != Math.NEGATIVE_INFINITY) return 3;
 	return 42;

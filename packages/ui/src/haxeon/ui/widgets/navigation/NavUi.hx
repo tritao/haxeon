@@ -36,7 +36,7 @@ internal class NavUi {
 			?classes:Array<String>):RenderNode {
 		var identity = new StyleIdentity(type, key, key, classes, [type]);
 		var computed = context.resolveStyled(id, identity, style);
-		var node = context.createNode(id, LayoutVisualKind.Box, computed.toLayoutStyle());
+		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
 		return node;
 	}

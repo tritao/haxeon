@@ -1,7 +1,6 @@
 package haxeon.ui.component;
 import haxeon.ui.core.ViewRoot;
 
-import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.LiveTextBinding;
 import haxeon.ui.core.RenderNode;
@@ -35,7 +34,7 @@ class BoundText implements View {
 
 private class BoundTextPrimitive extends Text {
 	public function new(value:String) super(value);
-	override function createNode(context:BuildContext, id:WidgetId, style:LayoutStyle):RenderNode {
+	override function createNode(context:BuildContext, id:WidgetId, style:haxeon.ui.NodeStyle):RenderNode {
 		return context.createLiveTextNode(id, style, value);
 	}
 }
