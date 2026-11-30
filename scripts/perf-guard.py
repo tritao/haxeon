@@ -809,12 +809,20 @@ def measure_small_project(hl, out):
     finally:
         if aside:
             os.rename(executable + AOT_ASIDE_SUFFIX, executable)
-    if aside:
-        # The rename changes ctime. Let it settle before warm-up so the digest store can keep the executable's hash
-        # (ContentDigestCache.racyMarginSeconds).
-        time.sleep(3)
+    # A build or the rename above leaves the executable's timestamps recent; the digest store keeps no hash of a file younger
+    # than its racy margin (ContentDigestCache.racyMarginSeconds), so the warm-up would not store it and the measured build
+    # would hash the whole executable again.
+    settle(executable, 3.0)
     metrics.update(measure_small_project_mode(out, "aot", "haxeon-aot"))
     return metrics
+
+
+def settle(path, margin):
+    """Waits until `path`'s modification and change times are more than `margin` seconds old."""
+    info = os.stat(path)
+    wait = max(info.st_mtime, info.st_ctime) + margin + 0.1 - time.time()
+    if wait > 0:
+        time.sleep(wait)
 
 
 def remove_file(path):
