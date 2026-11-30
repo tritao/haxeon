@@ -243,7 +243,8 @@ struct RendererSlot {
     nk_graphics_device backend_device{};
     uint64_t backend_native_device = 0;
     bool active = false;
-    uint32_t frame_steps = 0;
+    /* Frame steps registered and not yet run, which still use the backend: destroy waits for them. */
+    uint32_t steps_to_run = 0;
     nkui::Compositor compositor;
     std::unordered_map<PathCacheKey, PreparedPathCacheEntry, PathCacheKeyHash> paths;
     std::list<PathCacheKey> path_recency;
@@ -513,7 +514,18 @@ struct RenderSubmission {
     uint64_t enqueued_at_ns = 0;
     uint64_t build_time_ns = 0;
     bool render_failed = false;
+    /* Counted in its renderer's steps_to_run until it has run, or is released without running. */
+    bool counted = false;
 };
+
+void finish_counted_step(RenderSubmission &submission) noexcept {
+    if (!submission.counted)
+        return;
+    submission.counted = false;
+    std::lock_guard lock(renderers_mutex);
+    if (auto *slot = resolve(submission.renderer))
+        --slot->steps_to_run;
+}
 
 void retain_text_engine(const std::shared_ptr<nkui::TextEngine> &engine,
                         std::vector<nkui::TextEngine *> &engines,
@@ -572,6 +584,8 @@ void finish_renderer_release(void *data) noexcept {
 /* Releases a renderer's backend before returning, on every platform: a surface cannot close while
    its GPU resources remain. With a render thread the backend belongs to that thread, so the
    release runs there, after the work queued before it that still uses the backend. */
+void run_after_render_work(std::unique_ptr<nkui::UiRenderer> renderer);
+
 void release_renderer_backend(std::unique_ptr<nkui::UiRenderer> renderer) {
     if (!renderer)
         return;
@@ -579,6 +593,12 @@ void release_renderer_backend(std::unique_ptr<nkui::UiRenderer> renderer) {
         renderer.reset();
         return;
     }
+    run_after_render_work(std::move(renderer));
+}
+
+/* Waits for the render work queued so far, releasing `renderer` (when there is one) on the render
+   thread after it. */
+void run_after_render_work(std::unique_ptr<nkui::UiRenderer> renderer) {
     auto release = std::make_shared<RendererRelease>();
     release->renderer = std::move(renderer);
     auto *task = new std::shared_ptr<RendererRelease>(release);
@@ -739,11 +759,7 @@ nkui_result register_ui_frame_step(std::unique_ptr<RenderSubmission> submission,
     submission->frame = submission->frame_target.frame;
     submission->enqueued_at_ns = nk_time_now_ns();
     auto release = [](RenderSubmission *data) noexcept {
-        {
-            std::lock_guard lock(renderers_mutex);
-            if (auto *slot = resolve(data->renderer))
-                --slot->frame_steps;
-        }
+        finish_counted_step(*data);
         delete data;
     };
     std::shared_ptr<RenderSubmission> retained(submission.release(), release);
@@ -751,7 +767,9 @@ nkui_result register_ui_frame_step(std::unique_ptr<RenderSubmission> submission,
         auto &ui = *static_cast<RenderSubmission *>(data);
         if (ui.frame != ticket.frame)
             return NK_ERROR_INVALID_ARGUMENT;
-        return render_sealed_submission(ui, true) ? NK_OK : NK_ERROR_UNKNOWN;
+        const bool rendered = render_sealed_submission(ui, true);
+        finish_counted_step(ui);
+        return rendered ? NK_OK : NK_ERROR_UNKNOWN;
     };
     return nk::core::register_frame_step({std::move(retained), execute}, out_step) == NK_OK
         ? NKUI_OK : NKUI_ERROR_RENDERING;
@@ -3264,13 +3282,28 @@ extern "C" nkui_result nkui_renderer_get_gpu_renderer(
 }
 
 extern "C" nkui_result nkui_renderer_destroy(nkui_renderer renderer) {
+    // A frame submitted before the destroy may not have run its steps yet. With a render thread it runs there, in
+    // order: wait for the work queued so far, outside the lock its execution takes.
+    if (nk::core::render_executor_physical() && !nk_executor_is_current(NK_EXECUTOR_RENDER)) {
+        bool pending = false;
+        {
+            std::lock_guard<std::mutex> lock(renderers_mutex);
+            auto *slot = resolve(renderer);
+            if (!slot)
+                return NKUI_ERROR_INVALID_HANDLE;
+            pending = slot->steps_to_run != 0;
+        }
+        if (pending)
+            run_after_render_work(nullptr);
+    }
     std::unique_ptr<nkui::UiRenderer> backend;
     {
         std::lock_guard<std::mutex> lock(renderers_mutex);
         auto *slot = resolve(renderer);
         if (!slot)
             return NKUI_ERROR_INVALID_HANDLE;
-        if (slot->frame_steps)
+        // Steps of frames not yet submitted could still run.
+        if (slot->steps_to_run)
             return NKUI_ERROR_RESOURCE_LIMIT;
         std::unique_lock<std::shared_mutex> execution_lock;
         if (nk::core::render_executor_physical())
@@ -3990,8 +4023,10 @@ static nkui_result renderer_render_frame_impl(nkui_renderer renderer, nkui_displ
                                                     {}});
             submission->acquired_at_ns = frame_acquired_at_ns;
             submission->build_time_ns = elapsed_ns(build_started_at_ns, nk_time_now_ns());
-            if (out_step)
-                ++renderer_slot->frame_steps;
+            if (out_step) {
+                ++renderer_slot->steps_to_run;
+                submission->counted = true;
+            }
             renderer_lock.unlock();
             lists_lock.unlock();
             resources_lock.unlock();
@@ -4267,8 +4302,10 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                                                 session_state->shared_from_this()});
         submission->acquired_at_ns = frame_acquired_at_ns;
         submission->build_time_ns = elapsed_ns(build_started_at_ns, nk_time_now_ns());
-        if (out_step)
-            ++renderer_slot->frame_steps;
+        if (out_step) {
+            ++renderer_slot->steps_to_run;
+            submission->counted = true;
+        }
         renderer_lock.unlock();
         lists_lock.unlock();
         resources_lock.unlock();
