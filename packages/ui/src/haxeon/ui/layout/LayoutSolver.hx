@@ -100,8 +100,10 @@ class LayoutSolver {
 		viewportHeight = height;
 		solveStamp++;
 		nodesLaidOut = 0;
+		if (!everything && ownsNodes) markChanges();
 		count = 0;
 		collect(root, -1);
+		if (!everything && ownsNodes) keepRechecked();
 		changed = null;
 		nodes = count;
 		if (!ownsNodes && retainedBoxes.length > count) prune();
@@ -542,9 +544,78 @@ class LayoutSolver {
 		return box;
 	}
 
-	function collect(node:LayoutNode, parent:Int):Void {
+	/**
+	 * Stamps, for this solve, the nodes whose inputs or children the changes name, and the ones checked every solve,
+	 * each with its ancestors: `collect` then passes over the rest of the tree as it was (ADR 0011, section 6). Child
+	 * changes made through the nodes' own methods are on their marks already.
+	 */
+	function markChanges():Void {
+		var changes = changed;
+		if (changes != null) {
+			for (id in changes.inputIds) markId(id);
+			for (id in changes.childIds) markId(id);
+		}
+		for (box in rechecked) {
+			var anchor = box.node.anchor, content = box.node.intrinsicContent;
+			if (anchor != null && (anchor.matchAnchor || anchor.limitToRoom)) markNode(box.node);
+			else if (content != null && content.getVersion() != box.contentVersion) markNode(box.node);
+		}
+	}
+
+	function markId(id:Int):Void {
+		var index = indexOf.get(id);
+		if (index >= 0 && index < boxes.length) markNode(boxes[index].node);
+	}
+
+	function markNode(node:LayoutNode):Void {
+		var at:Null<LayoutNode> = node;
+		while (at != null) {
+			var box = at.layoutBox;
+			if (box != null) {
+				if (box.changeStamp == solveStamp) return;
+				box.changeStamp = solveStamp;
+			}
+			at = at.parent;
+		}
+	}
+
+	/** Keeps the nodes checked every solve that this one met: those sized against an anchor, and those with content. */
+	function keepRechecked():Void {
+		var kept = 0;
+		for (box in rechecked) if (box.seen == solveStamp && box.recheckedStamp == solveStamp) rechecked[kept++] = box;
+		rechecked.resize(kept);
+	}
+
+	function recheck(box:LayoutBox):Void {
+		var node = box.node, anchor = node.anchor;
+		if (node.intrinsicContent == null && (anchor == null || !(anchor.matchAnchor || anchor.limitToRoom))) return;
+		if (box.recheckedStamp != solveStamp && box.recheckedStamp != solveStamp - 1) rechecked.push(box);
+		box.recheckedStamp = solveStamp;
+	}
+
+	/** Collects a subtree nothing reached, as it was: its boxes in tree order, none of them changed. */
+	function collectKept(node:LayoutNode, parent:Int):Void {
 		var index = count++;
 		var box = boxOf(node);
+		if (box.seen == solveStamp) throw "Layout node IDs must be unique";
+		box.seen = solveStamp;
+		if (index == boxes.length) boxes.push(box);
+		else boxes[index] = box;
+		box.parent = parent;
+		box.subtreeDirty = false;
+		if (box.recheckedStamp == solveStamp - 1) box.recheckedStamp = solveStamp;
+		for (child in node.children) collectKept(child, index);
+		box.size = count - index;
+	}
+
+	function collect(node:LayoutNode, parent:Int):Void {
+		var box = boxOf(node);
+		if (!everything && ownsNodes && box.laidOut && box.node == node && box.changeStamp != solveStamp
+			&& node.marks == 0) {
+			collectKept(node, parent);
+			return;
+		}
+		var index = count++;
 		if (box.seen == solveStamp) throw "Layout node IDs must be unique";
 		box.seen = solveStamp;
 		if (index == boxes.length) boxes.push(box);
@@ -552,6 +623,7 @@ class LayoutSolver {
 		box.node = node;
 		box.parent = parent;
 		box.flowChildren = 0;
+		recheck(box);
 		var changes = changed;
 		var dirty = everything || !box.laidOut
 			|| (changes != null && (changes.inputsChanged(node.id) || changes.childrenChanged(node.id)));
@@ -1303,6 +1375,8 @@ class LayoutSolver {
 	var locatingIn:Int = -1;
 	final locator:LayoutLocator;
 	final placedLater:Array<Int> = [];
+	/** The boxes checked every solve whatever changed: sized against an anchor, or carrying content. */
+	final rechecked:Array<LayoutBox> = [];
 	final target:AnchorRect = new AnchorRect();
 	final region:AnchorRect = new AnchorRect();
 	final current:AnchorRect = new AnchorRect();
@@ -1545,6 +1619,9 @@ internal class LayoutBox {
 	public var contentMeasures:Null<ContentMeasures> = null;
 	public var item:Null<ResolvedLayoutItem> = null;
 	public var placed:Null<PlacedGeometry> = null;
+	/** The solve that found something changed at or below this node, and the last that checked it every solve. */
+	public var changeStamp:Int = 0;
+	public var recheckedStamp:Int = 0;
 	/** Where the text goes, relative to the box, and its width and height there. */
 	public var textX:Float = 0.0;
 	public var textY:Float = 0.0;
