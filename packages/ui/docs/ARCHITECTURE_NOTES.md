@@ -187,10 +187,31 @@ It needs, in this order:
    nothing ([STRUCTS.md](../../../docs/design/STRUCTS.md#passing-structs-borrowed-parameters-not-needed)).
 2. **Equality through an interface.** Values of an interface that extends `Equatable` are equal when they have one
    dynamic type and its `==` holds. It replaces each component's type check. (Done, `tests/programs/interface-equality.hx`.)
-3. **Callbacks.** Function fields have no synthesized equality, which stays right in general. A UI type whose equality
-   is presence holds event callbacks, called through the newest description as `latestOf` does; a callback the body calls
-   while building keeps identity equality.
-4. **Child views by value**, a framework-wide change to what keeps; measured before it lands.
+3. **Callbacks.** (Done: `Handler<F>`, a generic struct equal by presence, called through the newest description;
+   `Button` holds its callbacks so, the others as they convert.) A callback the body calls while building keeps
+   identity equality.
+4. **Child views by value**, a framework-wide change to what keeps; measured before it lands. Designed below.
+
+### Converting to value descriptions
+
+Only a struct or an enum implements an interface that extends `Equatable`, so `View` cannot become one without every
+component converting at once. The conversion is per component instead:
+
+- **`ValueView extends View, Equatable`.** A component converts by becoming a struct implementing it, with its inputs
+  as fields and its constructor the memberwise initializer. Its default `inputsEqual` is `previous == this` (equality
+  through an interface: same dynamic type and equal fields), so it writes no comparison.
+- **Fields, by kind.** A style is a `LayoutStyle` (a value); an event callback a `Null<Handler<F>>` (presence); a child
+  a `Child`; a list of children an `Array<Child>` (element by element); anything else its type's equality.
+- **`Child`, a struct around a `View`.** Two are equal when both views are `ValueView`s and equal, or when they are the
+  same view: a class component still compares by identity, so a description holding one keeps its body only when the
+  child is the same instance, as today. As components convert, more children compare by value and more bodies keep.
+- **Order.** Leaves first (`Text`, `Icon`, `Spacer`, `Divider`, `Button`), then the containers that hold them (`Row`,
+  `Column`, `Padding`, `Stack`), so each conversion makes the next one's children comparable.
+
+**Measured before and after each batch**, on the showcase's pages and the UI framework suite: the share of scope
+bodies kept on a parent rerun (the retention rate this is for), allocations per frame (a struct boxes when it becomes
+a `View`, as a class description allocates today), and frame time. A batch lands when retention rises and the other
+two do not regress.
 
 Until then each component writes `inputsEqual` by the rules above; a shared base class for its few common terms was
 considered and left out. The conversion changes no caller, since the constructor becomes the memberwise initializer.
