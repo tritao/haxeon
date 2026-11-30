@@ -32,6 +32,12 @@ import compiler.ir.reuse.IrFactReader;
 class IrValueInterfaceBoxes extends IrFunctionPass {
 	public static inline final BOX_PREFIX = "$value-interface-box:";
 	public static inline final UNBOX_PREFIX = "$value-interface-unbox:";
+
+	/**
+	 * The box's one field, the struct it holds: a name no source declares, so a struct method of any name (`value()`) is
+	 * the box's method, not shadowed by its field.
+	 */
+	static inline final PAYLOAD = "$value";
 	static inline final TYPE_ID = "$value-interface-object-type-id";
 
 	/** The fact of an object name: 0 when it is no value object, 1 a value object, 2 one that implements interfaces. */
@@ -242,7 +248,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 							box = new IrValue(freshId(), "$interface-box", Obj(name));
 						[
 							new Located(NewObject(box, name), located.provenance),
-							new Located(FieldSet(box, "value", input), located.provenance),
+							new Located(FieldSet(box, PAYLOAD, input), located.provenance),
 							new Located(ToVirtual(out, box), located.provenance)
 						];
 					}
@@ -358,7 +364,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			isValue: false,
 			base: null,
 			interfaces: value.interfaces.copy(),
-			fields: [{name: "value", type: Obj(valueName)}],
+			fields: [{name: PAYLOAD, type: Obj(valueName)}],
 			methods: methods
 		};
 		// `boxes` keeps the run from making it again; the program's objects gain it from `made`.
@@ -436,7 +442,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			receiver = builder.argument("this", Obj(boxName)),
 			arguments = [for (index in 0...contract.arguments.length) builder.argument('argument$index',
 				contract.arguments[index])],
-			payload = builder.fieldGet(receiver, "value", Obj(valueName));
+			payload = builder.fieldGet(receiver, PAYLOAD, Obj(valueName));
 		var adapted = [for (index in 0...arguments.length)
 			IrGenericOwnerErasure.convert(builder, arguments[index], method.arguments[index + 1], objectMap)];
 		var result = builder.call(method.implementation, [payload].concat(adapted), method.result);
@@ -464,7 +470,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			builder.branch(builder.call("__std_is_of_type", [input, builder.typeValue(Obj(boxName))], Bool), boxed,
 				direct);
 			builder.select(boxed);
-			builder.returnValue(builder.fieldGet(builder.safeCast(input, Obj(boxName)), "value", Obj(valueName)));
+			builder.returnValue(builder.fieldGet(builder.safeCast(input, Obj(boxName)), PAYLOAD, Obj(valueName)));
 			builder.select(direct);
 			builder.returnValue(builder.safeCast(input, Obj(valueName)));
 			new IrFunction(name, builder.arguments, Obj(valueName), builder.blocks,
@@ -541,7 +547,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 					matched, next);
 				builder.select(matched);
 				var payload = builder.safeCast(input, Obj(valueName)), box = builder.newObject(boxName);
-				builder.fieldSet(box, "value", payload);
+				builder.fieldSet(box, PAYLOAD, payload);
 				builder.returnValue(builder.toVirtual(box, Virtual(interfaceName)));
 				builder.select(next);
 			}
