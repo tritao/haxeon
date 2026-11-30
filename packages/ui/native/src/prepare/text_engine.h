@@ -197,6 +197,8 @@ struct TextEngineStats {
     uint64_t prepared_batch_count = 0;
     uint64_t text_layout_cache_hits = 0;
     uint64_t text_layout_cache_misses = 0;
+    /** Misses laid out again from a cached layout's shaping (skb_layout_create_reflowed) instead of shaped. */
+    uint64_t text_layout_reflows = 0;
     uint64_t incremental_ascii_edits = 0;
     uint64_t edit_layout_fallbacks = 0;
     uint64_t atlas_pages = 0;

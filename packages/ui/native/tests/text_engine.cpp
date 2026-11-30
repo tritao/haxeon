@@ -214,6 +214,54 @@ int main() {
                 after_edit.lines.size() == expected_edit.lines.size() && after_edit.lines.size() >= 2 &&
                 after_edit.bounds.width == expected_edit.bounds.width;
         };
+        // A layout of the same text at another width, wrap mode or alignment that its lines do not fit is laid out again
+        // from the cached layout's shaping, and must match a fresh layout exactly.
+        const auto reflow_check = [&](const char *text, TextLayoutOptions first, float first_width,
+                                      TextLayoutOptions second, float second_width) {
+            TextEngine retained(fonts), fresh(fonts);
+            TextLayoutResult before, after, expected;
+            if (!retained.layout_utf8(text, first_width, first, &before)) return false;
+            const auto reflows = retained.stats().text_layout_reflows;
+            if (!retained.layout_utf8(text, second_width, second, &after) ||
+                !fresh.layout_utf8(text, second_width, second, &expected)) return false;
+            if (retained.stats().text_layout_reflows != reflows + 1 || after.id == before.id ||
+                after.lines.size() != expected.lines.size()) return false;
+            const auto same_rect = [](TextRect a, TextRect b) {
+                return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+            };
+            if (!same_rect(after.bounds, expected.bounds) || !same_rect(retained.bounds(), fresh.bounds())) return false;
+            for (std::size_t i = 0; i < after.lines.size(); ++i)
+                if (after.lines[i].text_offset != expected.lines[i].text_offset ||
+                    after.lines[i].text_length != expected.lines[i].text_length ||
+                    !same_rect(after.lines[i].bounds, expected.lines[i].bounds)) return false;
+            const int32_t count = static_cast<int32_t>(fresh.text_count());
+            for (int32_t offset = 0; offset <= count; ++offset) {
+                const auto actual = retained.caret({offset, 0}), wanted = fresh.caret({offset, 0});
+                if (actual.x != wanted.x || actual.y != wanted.y) return false;
+            }
+            const auto actual = retained.published_glyphs(after.id, 0, 0, 1, GlyphMode::Alpha);
+            const auto wanted = fresh.published_glyphs(expected.id, 0, 0, 1, GlyphMode::Alpha);
+            if (!actual || !wanted || actual->vertices.size() != wanted->vertices.size()) return false;
+            for (std::size_t i = 0; i < actual->vertices.size(); ++i)
+                if (actual->vertices[i].x != wanted->vertices[i].x ||
+                    actual->vertices[i].y != wanted->vertices[i].y) return false;
+            return true;
+        };
+        const char *paragraph = "A paragraph long enough to wrap onto several lines at a narrow width";
+        if (!reflow_check(paragraph, word, 400.0f, word, 120.0f)) return 281;
+        if (!reflow_check(paragraph, word, 120.0f, word, 260.0f)) return 282;
+        if (!reflow_check(paragraph, unwrapped, 1000000.0f, word_character, 90.0f)) return 283;
+        TextLayoutOptions centered_word = word;
+        centered_word.alignment = TextAlignment::Center;
+        if (!reflow_check(paragraph, word, 120.0f, centered_word, 150.0f)) return 284;
+        const char *mixed = "Latin caf\xC3\xA9 mixed \xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D text that wraps";
+        if (!reflow_check(mixed, word, 400.0f, word, 90.0f)) return 285;
+        const char *hebrew = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D \xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D";
+        if (!reflow_check(hebrew, word, 400.0f, word, 50.0f)) return 286;
+        TextLayoutOptions tab_word = word;
+        tab_word.tab_width = 4;
+        if (!reflow_check("name\tvalue\tmore words that wrap here", tab_word, 400.0f, tab_word, 110.0f)) return 287;
+
         // Built at the width it is edited at, the edit stays on the fast path; reused there, it relays out in full.
         if (!edit_after_reuse(true)) return 279;
         if (!edit_after_reuse(false)) return 280;

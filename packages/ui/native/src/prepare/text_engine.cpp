@@ -146,6 +146,7 @@ struct TextEngine::State {
     uint64_t prepared_batch_count = 0;
     uint64_t layout_cache_hits = 0;
     uint64_t layout_cache_misses = 0;
+    uint64_t layout_reflows = 0;
     uint64_t incremental_ascii_edits = 0;
     uint64_t edit_layout_fallbacks = 0;
     uint32_t last_scale_key = 0;
@@ -817,24 +818,29 @@ bool TextEngine::layout_utf8(const char *text, float width, const TextLayoutOpti
     const std::string key_text(text);
     auto [first_candidate, last_candidate] =
         state_->layout_index.equal_range(State::layout_key(key_text, options, font_generation));
+    // A layout of the same text shaped the same way, at another width, wrap mode or alignment: a miss lays it out
+    // again from its shaping instead of shaping the text again.
+    std::shared_ptr<const skb_layout_t> reflow_source;
     for (auto candidate = first_candidate; candidate != last_candidate; ++candidate) {
         const auto found = state_->layouts.find(candidate->second);
         if (found == state_->layouts.end())
             continue;
         auto &entry = *found;
         auto &cached = *entry.second;
+        const bool same_shaping = cached.font_generation == font_generation && cached.text == text &&
+            cached.options.font_size == options.font_size &&
+            cached.options.letter_spacing == options.letter_spacing &&
+            cached.options.line_height == options.line_height &&
+            cached.options.tab_width == options.tab_width && cached.options.family == options.family &&
+            cached.options.direction == options.direction;
+        if (same_shaping && !reflow_source)
+            reflow_source = cached.layout;
         const bool same_placement = cached.width == width && cached.options.wrap == options.wrap &&
             cached.options.alignment == options.alignment;
         // The same lines at another width or wrap mode; centered, end-aligned, RTL and wrapped layouts reflow.
         const bool fits = cached.fits_any_width && options.alignment == TextAlignment::Start &&
             (options.wrap == TextWrapMode::None || cached.widest_line <= width);
-        if (cached.font_generation == font_generation && cached.text == text && (same_placement || fits) &&
-            cached.options.font_size == options.font_size &&
-            cached.options.letter_spacing == options.letter_spacing &&
-            cached.options.line_height == options.line_height &&
-            cached.options.tab_width == options.tab_width &&
-            cached.options.family == options.family &&
-            cached.options.direction == options.direction) {
+        if (same_shaping && (same_placement || fits)) {
             if (cached.fits_any_width) cached.place(width, options.wrap);
             cached.last_used = ++state_->layout_use_sequence;
             state_->active_layout_id = entry.first;
@@ -868,15 +874,21 @@ bool TextEngine::layout_utf8(const char *text, float width, const TextLayoutOpti
         skb_attribute_make_text_wrap(wrap), skb_attribute_make_horizontal_align(align),
         skb_attribute_make_text_base_direction(base_direction),
         skb_attribute_make_tab_stop_increment(tab_increment)};
+    // Every layout keeps its shaping, so a later width, wrap mode or alignment reflows it instead of shaping again.
     const skb_layout_params_t params = {.font_collection = state_->font_collection->state_->fonts,
                                         .layout_width = width,
+                                        .flags = SKB_LAYOUT_PARAMS_KEEP_SHAPE,
                                         .layout_attributes =
                                             SKB_ATTRIBUTE_SET_FROM_STATIC_ARRAY(layout_attributes)};
     auto retained = std::make_unique<State::RetainedLayout>();
-    retained->layout = own_native_layout(
-        skb_layout_create_utf8(state_->temporary, &params, text, -1,
-                               SKB_ATTRIBUTE_SET_FROM_STATIC_ARRAY(attributes)),
-        state_->font_collection);
+    skb_layout_t *native = reflow_source
+        ? skb_layout_create_reflowed(reflow_source.get(), state_->temporary, &params) : nullptr;
+    if (native)
+        ++state_->layout_reflows;
+    else
+        native = skb_layout_create_utf8(state_->temporary, &params, text, -1,
+                                        SKB_ATTRIBUTE_SET_FROM_STATIC_ARRAY(attributes));
+    retained->layout = own_native_layout(native, state_->font_collection);
     if (!retained->layout)
         return false;
     retained->text = text;
@@ -2085,6 +2097,7 @@ TextEngineStats TextEngine::stats() const {
     result.prepared_batch_count = state_->prepared_batch_count;
     result.text_layout_cache_hits = state_->layout_cache_hits;
     result.text_layout_cache_misses = state_->layout_cache_misses;
+    result.text_layout_reflows = state_->layout_reflows;
     result.incremental_ascii_edits = state_->incremental_ascii_edits;
     result.edit_layout_fallbacks = state_->edit_layout_fallbacks;
     result.atlas_pages = atlas_texture_count();

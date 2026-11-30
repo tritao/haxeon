@@ -118,6 +118,17 @@ jobs:
           cmake --build out/packages/ui/native-tests --target nativekit_ui_text_engine_test
       - name: Run the UI text engine test
         run: ctest --test-dir out/packages/ui/native-tests -R '^nativekit_ui_text_engine$' --output-on-failure
+      # Skribidi's own tests, built against the dependencies NativeKit UI vendors rather than fetched ones.
+      - name: Build and run Skribidi's tests
+        run: |
+          vendor=packages/ui/native/vendor
+          cmake -S $vendor/skribidi -B out/skribidi-tests -GNinja -DCMAKE_BUILD_TYPE=Debug -DSKRIBIDI_EXAMPLE=OFF \
+            -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_HARFBUZZ=$PWD/$vendor/harfbuzz \
+            -DFETCHCONTENT_SOURCE_DIR_SHEENBIDI=$PWD/$vendor/sheenbidi \
+            -DFETCHCONTENT_SOURCE_DIR_LIBUNIBREAK=$PWD/$vendor/libunibreak \
+            -DFETCHCONTENT_SOURCE_DIR_BUDOUXC=$PWD/$vendor/budouxc
+          cmake --build out/skribidi-tests --target skribidi_test
+          cd out/skribidi-tests/bin && ./skribidi_test
 
   # Windows and macOS render on a thread of their own, which the Linux backend does not have.
   ui-native:
