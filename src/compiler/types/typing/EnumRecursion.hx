@@ -16,14 +16,17 @@ private typedef PayloadDependencyNode = {
 	final used:Map<String, Bool>;
 }
 
-/** Finite declaration dependencies; inline size and boxed descriptor completion are distinct relations. */
+/**
+ * Finite declaration dependencies; inline size and boxed descriptor completion are distinct relations. A node's answer reads only
+ * the declarations its payloads reach, so each question solves the part of the program its root reaches, once per session: a build
+ * that asks about a few enums reads a few declarations, not every enum and value class of the program.
+ */
 class EnumRecursion {
 	final session:TypingSession;
 	final kind:EnumDependencyKind;
 	final nodes:Map<String, PayloadDependencyNode> = [];
 	final edges:Map<String, Map<String, Bool>> = [];
 	final results:Map<String, Bool> = [];
-	var ready = false;
 	var changed = false;
 
 	public function new(session:TypingSession, kind:EnumDependencyKind = ValueLayout) {
@@ -40,50 +43,99 @@ class EnumRecursion {
 			recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Kind,
 				compiler.semantic.DeclarationFacts.KIND_CLASSES);
 		}
-		if (!ready) build();
-		if (!results.exists(name)) {
-			var root = "enum:" + name;
-			results.set(name, reaches(root, root, []));
-		}
-		return results.get(name);
+		var known = results.get(name);
+		if (known != null)
+			return known;
+		var root = "enum:" + name;
+		solve(root);
+		var recursive = reaches(root, root, []);
+		results.set(name, recursive);
+		return recursive;
 	}
 
-	function build():Void {
-		for (declaration in session.enumDecls.withoutReads()) {
-			var arguments = [for (parameter in declaration.typeParameters) TTypeParameter(declaration.name, parameter)];
-			var instance = TInstance(NominalKind.Enum, declaration.name, arguments);
-			add("enum:" + declaration.name, declaration.name, declaration.typeParameters,
-				[for (constructor in declaration.cases) for (parameter in constructor.params)
-				session.representation.enumParameterType(declaration.typeParameters, parameter, instance)]);
-		}
-		for (declaration in session.classDecls.withoutReads()) {
-			var arguments = [for (parameter in declaration.typeParameters) TTypeParameter(declaration.name, parameter)];
-			if (!session.relations.isValueClass(TInstance(NominalKind.Class, declaration.name, arguments))) continue;
-			var substitutions = session.representation.typeParameterSubstitutions(declaration.typeParameters,
-				arguments);
-			var payloads = [for (field in declaration.fields) if (!field.isStatic)
-				session.declarations.types.fieldType(declaration.name, field, substitutions)];
-			if (declaration.base != null) payloads.push(session.representation.semanticType(declaration.base,
-				declaration.span, substitutions));
-			add("value:" + declaration.name, declaration.name, declaration.typeParameters, payloads);
+	/**
+	 * Solves `root` and every node it reaches that no earlier question solved. A solved node's closure is solved, so its parameters'
+	 * uses are final and the new nodes' fixpoint reads them as they are.
+	 */
+	function solve(root:String):Void {
+		if (edges.exists(root))
+			return;
+		var added:Array<PayloadDependencyNode> = [], pending = [root], queued:Map<String, Bool> = [root => true];
+		while (pending.length > 0) {
+			var node = makeNode(pending.pop());
+			if (node == null)
+				continue;
+			nodes.set(node.key, node);
+			added.push(node);
+			var mentioned:Array<String> = [];
+			for (payload in node.payloads)
+				mentions(payload, mentioned);
+			for (key in mentioned)
+				if (!queued.exists(key) && !edges.exists(key)) {
+					queued.set(key, true);
+					pending.push(key);
+				}
 		}
 		// A generic wrapper exposes only the arguments which reach a stored payload.
 		// Solve that finite relation first: E<E<Rec<T>>> must not stop at the second E,
 		// while a phantom argument must not make a parent recursive through a boxed child.
 		do {
 			changed = false;
-			for (node in nodes) for (payload in node.payloads) visit(payload, node, null);
+			for (node in added) for (payload in node.payloads) visit(payload, node, null);
 		} while (changed);
-		for (node in nodes) {
+		for (node in added) {
 			var dependencies:Map<String, Bool> = [];
 			for (payload in node.payloads) visit(payload, node, dependencies);
 			edges.set(node.key, dependencies);
 		}
-		ready = true;
 	}
 
-	function add(key:String, name:String, parameters:Array<String>, payloads:Array<CompilerType>):Void
-		nodes.set(key, {key: key, name: name, parameters: parameters, payloads: payloads, used: []});
+	/** The node of `key` ("enum:" or "value:" and a declaration's name), or null when no enum or value class has the name. */
+	function makeNode(key:String):Null<PayloadDependencyNode> {
+		if (StringTools.startsWith(key, "enum:")) {
+			var declaration = session.enumDecls.withoutReads().get(key.substr("enum:".length));
+			if (declaration == null) return null;
+			var arguments = [for (parameter in declaration.typeParameters) TTypeParameter(declaration.name, parameter)];
+			var instance = TInstance(NominalKind.Enum, declaration.name, arguments);
+			return node(key, declaration.name, declaration.typeParameters,
+				[for (constructor in declaration.cases) for (parameter in constructor.params)
+				session.representation.enumParameterType(declaration.typeParameters, parameter, instance)]);
+		}
+		var declaration = session.classDecls.withoutReads().get(key.substr("value:".length));
+		if (declaration == null) return null;
+		var arguments = [for (parameter in declaration.typeParameters) TTypeParameter(declaration.name, parameter)];
+		if (!session.relations.isValueClass(TInstance(NominalKind.Class, declaration.name, arguments))) return null;
+		var substitutions = session.representation.typeParameterSubstitutions(declaration.typeParameters,
+			arguments);
+		var payloads = [for (field in declaration.fields) if (!field.isStatic)
+			session.declarations.types.fieldType(declaration.name, field, substitutions)];
+		if (declaration.base != null) payloads.push(session.representation.semanticType(declaration.base,
+			declaration.span, substitutions));
+		return node(key, declaration.name, declaration.typeParameters, payloads);
+	}
+
+	static function node(key:String, name:String, parameters:Array<String>,
+			payloads:Array<CompilerType>):PayloadDependencyNode
+		return {key: key, name: name, parameters: parameters, payloads: payloads, used: []};
+
+	/** Adds to `into` the key of every node `visit` can reach through `type`, whatever the arguments' uses turn out to be. */
+	function mentions(type:CompilerType, into:Array<String>):Void switch type {
+		case TInstance(kind, name, arguments):
+			if (kind == NominalKind.Enum || kind == NominalKind.Class)
+				into.push((kind == NominalKind.Enum ? "enum:" : "value:") + name);
+			for (argument in arguments) mentions(argument, into);
+		case TAbstract(_, _, representation), TNullable(representation):
+			mentions(representation, into);
+		case TArray(element), TIterator(element) if (kind == BoxedDescriptor):
+			mentions(element, into);
+		case TMap(key, value), TKeyPath(key, value, _) if (kind == BoxedDescriptor):
+			mentions(key, into);
+			mentions(value, into);
+		case TFunction(arguments, result, _) if (kind == BoxedDescriptor):
+			for (argument in arguments) mentions(argument, into);
+			mentions(result, into);
+		default:
+	};
 
 	function visit(type:CompilerType, current:PayloadDependencyNode,
 			dependencies:Null<Map<String, Bool>>):Void switch type {

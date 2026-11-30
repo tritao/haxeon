@@ -92,6 +92,7 @@ class WarmEditCatalogueMain {
 		var label = "class Label { public function new() {} public function toString():String return \"label\"; }";
 		var chime =
 			"class Chime extends Ring { public function new() super(); public function twice():Int return tone() * 2; }";
+		var figure = "enum Figure { Dot(x:Int); Pair(a:Inner, b:Inner); } enum Inner { Plain(n:Int); }";
 		return [
 			{
 				kind: "remove a function",
@@ -975,6 +976,17 @@ class WarmEditCatalogueMain {
 					"Tri.hx" => null,
 					"Main.hx" => "class Main { static function main():Int return Sides.of(new Shape()); }"
 				]
+			},
+			{
+				kind: "give an enum a case that makes another enum, which a generic enum stores, recursive",
+				files: [
+					"Figure.hx" => figure,
+					"Box.hx" => "enum Box<T> { Hold(v:T, f:Figure); Gone; }",
+					"Main.hx"
+						=> "class Main { static function main():Int { var b:Box<Int> = Hold(1, Pair(Plain(2), Plain(3))); "
+						+ "return switch b { case Hold(v, Pair(Plain(x), _)): v + x; default: 0; } } }"
+				],
+				edit: ["Figure.hx" => swap(figure, "Plain(n:Int);", "Plain(n:Int); Back(f:Figure);")]
 			}
 		];
 	}
