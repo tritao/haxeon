@@ -33,7 +33,7 @@ class GenericElaboration extends TypedTypeMap {
 
 	override public function expression(item:TypedExpression):TypedExpression
 		return switch item.expression {
-			case TParameterConversion(value, kind): conversion(item, expression(value), kind);
+			case TParameterConversion(value, conversionKind): conversion(item, expression(value), conversionKind);
 			case TParameterOperation(operation, arguments):
 				typer.elaborateOperation(switch operation {
 					case LayoutQuery(kind, queried, field): LayoutQuery(kind, type(queried), field);
