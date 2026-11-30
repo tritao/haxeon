@@ -13,34 +13,39 @@ done
 python3 -c 'import PIL' || { echo "Missing Python Pillow" >&2; exit 1; }
 
 "$module_dir/tools/showcase.sh" --build-only >/dev/null
-capture=$(mktemp --suffix=.png)
-trap 'rm -f "$capture"' EXIT
-
+inspector=$(mktemp --suffix=.png)
+lists=$(mktemp --suffix=.png)
+trap 'rm -f "$inspector" "$lists"' EXIT
 export NKUI_TEST_FONT_PATH=${NKUI_TEST_FONT_PATH:-"$module_dir/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"}
 export NKUI_COLOR_FONT_PATH=${NKUI_COLOR_FONT_PATH:-"$module_dir/native/vendor/skribidi/example/data/NotoColorEmoji-Regular.ttf"}
 export NKUI_SHOWCASE_IMAGE_PATH=${NKUI_SHOWCASE_IMAGE_PATH:-"$nativekit_dir/vendor/sokol/assets/logo_s_large.png"}
 export LD_LIBRARY_PATH="$build_dir:$build_dir/nativekit/modules/gpu:$build_dir/nativekit:$haxeon_dir/out:$("$haxeon_dir/scripts/hashlink-path.sh"):${LD_LIBRARY_PATH:-}"
-export INSPECTOR_CAPTURE="$capture"
-export INSPECTOR_ARTIFACT="$build_dir/nativekit_ui_showcase.hl"
-export INSPECTOR_HAXEON_DIR="$haxeon_dir"
+export VISUAL_ARTIFACT="$build_dir/nativekit_ui_showcase.hl"
+export VISUAL_HAXEON_DIR="$haxeon_dir"
 
-xvfb-run -a bash -c '
-    cd "$INSPECTOR_HAXEON_DIR/out"
-    "$("$INSPECTOR_HAXEON_DIR/scripts/hashlink-path.sh")/hl" "$INSPECTOR_ARTIFACT" \
-        --ui-visual-case=34 --ui-visual-frames=1000 >/dev/null 2>&1 &
-    app_pid=$!
-    trap '\''kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true'\'' EXIT
-    for attempt in {1..50}; do
-        window_id=$(xdotool search --name "Haxeon UI Explorer" | head -n 1 || true)
-        [[ -z "$window_id" ]] || break
-        sleep 0.1
-    done
-    [[ -n "$window_id" ]] || { echo "Showcase window did not open" >&2; exit 1; }
-    sleep 1
-    import -display "$DISPLAY" -window "$window_id" "$INSPECTOR_CAPTURE"
-'
+# Captures the showcase window in visual case $1 into $2.
+capture() {
+    VISUAL_CASE=$1 VISUAL_CAPTURE=$2 xvfb-run -a bash -c '
+        cd "$VISUAL_HAXEON_DIR/out"
+        "$("$VISUAL_HAXEON_DIR/scripts/hashlink-path.sh")/hl" "$VISUAL_ARTIFACT" \
+            --ui-visual-case="$VISUAL_CASE" --ui-visual-frames=1000 >/dev/null 2>&1 &
+        app_pid=$!
+        trap '\''kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true'\'' EXIT
+        for attempt in {1..50}; do
+            window_id=$(xdotool search --name "Haxeon UI Explorer" | head -n 1 || true)
+            [[ -z "$window_id" ]] || break
+            sleep 0.1
+        done
+        [[ -n "$window_id" ]] || { echo "Showcase window did not open" >&2; exit 1; }
+        sleep 1
+        import -display "$DISPLAY" -window "$window_id" "$VISUAL_CAPTURE"
+    '
+}
 
-python3 - "$capture" <<'PY'
+capture 34 "$inspector"
+capture 6 "$lists"
+
+python3 - "$inspector" <<'PY'
 import sys
 from PIL import Image
 
@@ -69,4 +74,22 @@ for label, y in (("1.5", 267), ("Blue box", 309), ("#458AFF", 351), ("disabled 0
         raise SystemExit(f"{label} contrast is only {contrast:.2f}:1")
 
 print("PASS: enabled and disabled Inspector values are readable in the light theme")
+PY
+
+# The list jumped to row 415: every row it shows carries its label, though the rows sit far down their content, where
+# only the scroll's translation brings them into the window.
+python3 - "$lists" <<'PY'
+import sys
+from PIL import Image
+
+image = Image.open(sys.argv[1]).convert("RGB")
+if image.size != (1280, 900):
+    raise SystemExit(f"Unexpected showcase size: {image.size}")
+for row in range(11):
+    y = 320 + row * 32
+    pixels = [image.getpixel((x, line)) for line in range(y - 8, y + 8) for x in range(250, 420)]
+    bright = [pixel for pixel in pixels if min(pixel) > 150]
+    if len(bright) < 20:
+        raise SystemExit(f"List row {row + 415} has too few visible text pixels: {len(bright)}")
+print("PASS: the rows of a list jumped far down its content show their labels")
 PY
