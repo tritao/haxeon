@@ -37,7 +37,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	 * The box's one field, the struct it holds: a name no source declares, so a struct method of any name (`value()`) is
 	 * the box's method, not shadowed by its field.
 	 */
-	static inline final PAYLOAD = "$value";
+	public static inline final PAYLOAD = "$value";
 	static inline final TYPE_ID = "$value-interface-object-type-id";
 
 	/** The fact of an object name: 0 when it is no value object, 1 a value object, 2 one that implements interfaces. */

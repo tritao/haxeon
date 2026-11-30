@@ -312,7 +312,8 @@ class IrTypedInterfaceDispatch {
 					entry.throwValue(entry.toDyn(entry.constString('Invalid implementation for $interfaceName.$method')));
 				else {
 					var concrete = entry.safeCast(dynamicValue, Obj(candidate.name)),
-						target = valueName == null ? concrete : entry.fieldGet(concrete, "value", Obj(valueName)),
+						target = valueName == null ? concrete : entry.fieldGet(concrete, IrValueInterfaceBoxes.PAYLOAD,
+							Obj(valueName)),
 						adapted = [for (index in 0...entryArgs.length)
 							IrGenericOwnerErasure.convert(entry, entryArgs[index],
 							implementation.arguments[index + 1].type, byName)],

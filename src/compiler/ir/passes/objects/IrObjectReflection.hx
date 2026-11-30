@@ -378,7 +378,8 @@ class IrObjectReflection {
 						if (entry.observable)
 							recordObservableCreation(inner, result);
 						if (entry.payload != null)
-							inner.fieldSet(result, "value", inner.fieldGet(source, "value", Obj(entry.payload)));
+							inner.fieldSet(result, IrValueInterfaceBoxes.PAYLOAD,
+								inner.fieldGet(source, IrValueInterfaceBoxes.PAYLOAD, Obj(entry.payload)));
 						else
 							for (field in entry.fields)
 								inner.fieldSet(result, field.name, inner.fieldGet(source, field.name, field.type));
@@ -493,7 +494,8 @@ class IrObjectReflection {
 			if (layout.observable)
 				recordObservableCreation(builder, result);
 			if (layout.payload != null)
-				builder.fieldSet(result, "value", builder.fieldGet(typed, "value", Obj(layout.payload)));
+				builder.fieldSet(result, IrValueInterfaceBoxes.PAYLOAD,
+					builder.fieldGet(typed, IrValueInterfaceBoxes.PAYLOAD, Obj(layout.payload)));
 			else
 				for (field in layout.fields)
 					builder.fieldSet(result, field.name, builder.fieldGet(typed, field.name, field.type));
@@ -596,7 +598,8 @@ class IrObjectReflection {
 	}
 
 	static function logicalObject(builder:IrBuilder, layout:ReflectedLayout, typed:IrValue):IrValue
-		return layout.payload == null ? typed : builder.fieldGet(typed, "value", Obj(layout.payload));
+		return layout.payload == null ? typed : builder.fieldGet(typed, IrValueInterfaceBoxes.PAYLOAD,
+			Obj(layout.payload));
 
 	static function zeroValue(builder:IrBuilder, type:IrType):IrValue
 		return switch type {
