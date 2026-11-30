@@ -476,7 +476,8 @@ if(NK_BUILD_EXAMPLES)
         set(NKUI_SHOWCASE_MODULE "${CMAKE_BINARY_DIR}/nativekit_ui_showcase.hl")
         add_custom_target(nativekit_ui_showcase
             COMMAND "${NKUI_HAXEON_CLI}" build --project "${NKUI_PACKAGE_DIR}/examples/ui_showcase"
-                --compiler-only --output "${NKUI_SHOWCASE_MODULE}"
+                --compiler-only --build-dir "${CMAKE_BINARY_DIR}/nativekit_ui_showcase-build"
+                --output "${NKUI_SHOWCASE_MODULE}"
             DEPENDS nativekit_ui
             BYPRODUCTS "${NKUI_SHOWCASE_MODULE}"
             WORKING_DIRECTORY "${NKUI_HAXEON_DIR}"
@@ -484,9 +485,10 @@ if(NK_BUILD_EXAMPLES)
 
         if(NK_BUILD_TESTS)
             set(NKUI_HASHLINK "${NKUI_HAXEON_DIR}/out/sdk/bin/hl${CMAKE_EXECUTABLE_SUFFIX}")
-            # The libraries the module loads, ahead of whatever the environment had when this tree was configured.
-            set(NKUI_SHOWCASE_LIBRARY_DIRS "${CMAKE_BINARY_DIR}" "${CMAKE_BINARY_DIR}/nativekit"
-                "${CMAKE_BINARY_DIR}/nativekit/modules/gpu" "${NKUI_HAXEON_DIR}/out" "${NKUI_HAXEON_DIR}/out/sdk/bin")
+            # The libraries the module loads, wherever each platform's build puts them (Windows keeps NativeKit's DLLs
+            # in bin), ahead of whatever the environment had when this tree was configured.
+            set(NKUI_SHOWCASE_LIBRARY_DIRS "$<TARGET_FILE_DIR:nativekit_ui>" "$<TARGET_FILE_DIR:nativekit>"
+                "$<TARGET_FILE_DIR:nativekit_gpu>" "${NKUI_HAXEON_DIR}/out" "${NKUI_HAXEON_DIR}/out/sdk/bin")
             if(WIN32)
                 set(NKUI_SHOWCASE_LIBRARY_VARIABLE PATH)
             elseif(APPLE)
