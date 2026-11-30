@@ -51,6 +51,9 @@ class ProgramTypeUses {
 	 */
 	public static function add(session:TypingSession, uses:Null<ProgramTypeUses>,
 			type:CompilerType):Null<ProgramTypeUses> {
+		// Most declared types are bare, and every kept declaration without uses has its types walked again each build.
+		if (bare(type))
+			return uses;
 		if (Monomorphs.contains(type) || session.monomorphs.mentionsOpen(type)) {
 			var into = uses ?? new ProgramTypeUses();
 			uses = into;
@@ -61,6 +64,16 @@ class ProgramTypeUses {
 		// Owners are explored once per type.
 		return addOwners(session, uses, type, []);
 	}
+
+	/** Whether `type` holds nothing a registry takes: no structure, type argument, container or function, nor a type variable. */
+	static function bare(type:CompilerType):Bool
+		return switch type {
+			case TInstance(_, _, arguments): arguments.length == 0;
+			case TInt | TInt64 | TBool | TFloat | TString | TBytes | THlBytes | TDynamic | TNativeAbstract(_)
+				| TNativeScalar(_) | TNever
+				| TRange | TVoid | TTypeParameter(_, _) | TNull: true;
+			default: false;
+		};
 
 	/** What `type`'s structures give the program, or null for nothing. */
 	public static function structuresOf(session:TypingSession, type:CompilerType):Null<ProgramTypeUses>

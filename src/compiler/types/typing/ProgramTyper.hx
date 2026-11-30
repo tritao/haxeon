@@ -656,9 +656,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		copyNames.sort(Reflect.compare);
 		for (name in copyNames)
 			typedFunctions.push(dynamicStructures.get(name));
+		// Every declaration and function the program lists was registered when it joined it, so nothing is registered again here.
 		if (retained != null)
 			keepStructures(retained);
-		assembler.registerProgramTypes(typedFunctions, typedClasses, typedInterfaces, typedEnums, typedNatives);
 		var nativeTypeDescriptors = bodyTyper.expressionTyper.nativeTypeDescriptors();
 		var generatedDoneAt = Sys.time() * 1000.0;
 		var allocationAfterGenerated = AllocationMeter.sample();

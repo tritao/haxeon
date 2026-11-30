@@ -1040,6 +1040,19 @@ class WarmEditCatalogueMain {
 				files: keepFiles,
 				edit: ["Keep.hx" => swap(keep, "public var extra = 5;",
 					"public var extra = 5; public var more:Int = 1;")]
+			},
+			{
+				kind: "make a body the first of the program to need a map",
+				files: [
+					"Shelf.hx" => "class Shelf { public var count:Int = 2; public function new() {} }",
+					"User.hx" => "class User { public static function n():Int return new Shelf().count; }",
+					"Main.hx" => "class Main { static function main():Int return User.n(); }"
+				],
+				edit: [
+					"User.hx"
+						=> "class User { public static function n():Int { var m = new Map<String, Int>(); m.set(\"k\", new Shelf().count); "
+						+ "return m.exists(\"k\") ? 1 : 0; } }"
+				]
 			}
 		];
 	}
