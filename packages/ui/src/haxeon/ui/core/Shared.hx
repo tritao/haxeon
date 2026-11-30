@@ -6,7 +6,7 @@ package haxeon.ui.core;
  * cannot hold a class instance in its synthesized equality otherwise: a class has no value equality.
  *
  * `T` must be a class (an interface, a function): `equals` compares through `Dynamic`, which is identity for those but
- * value equality for a struct. The bound that would say so waits for bounded generic structs (docs/design/STRUCTS.md).
+ * value equality for a struct. No bound can say "a reference" yet; that is a TODO in docs/design/STRUCTS.md.
  */
 struct Shared<T> implements Equatable {
 	/** The shared object. */

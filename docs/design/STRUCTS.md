@@ -1608,14 +1608,26 @@ references, as an erased generic class's do (a number in one is boxed), and gene
   (`var p = pair.first; p.x = 1; pair.first = p;`); writing through it in place is rejected (E1027), as for any temporary
   copy. So the value in such a field is only ever replaced, and copying the holder shares it safely: the copy layout
   takes these fields at their stored type, without a nested copy.
-- A generic struct cannot bound its type parameters yet. The shared body is typed with the parameters erased, so it
-  cannot prove a bound where it passes them on; bounded generic structs need that body typed with the bounds known, the
-  generic-typing-once elaboration (GENERIC_TYPING_ONCE.md). Until then, equality and hashing over a type parameter are
-  written by hand (`Handler`'s presence equality) or through `Dynamic`.
+- Its body is typed once with its type parameters as themselves, then elaborated to the shared representation
+  (GENERIC_TYPING_ONCE.md; `ProgramTyper` takes that path for every generic struct, where a generic class takes it only
+  under `--elaborate-generics`). So a struct may bound its type parameters (`struct Key<T:Equatable>`): the bound holds
+  inside the body (interface calls, constructing another instantiation, `==` on an `Equatable` parameter, which reaches
+  the value's own equality) and is checked where the struct is instantiated, as for a class.
 
 Generic structs have no native type descriptor: their layout is not a native one. `generic-struct-values.hx` covers
 copies, inline fields, arrays, `Null<>`, methods returning another instantiation, presence equality over function types,
-and use inside a generic class, on HashLink, Wasm32 and Wasm GC.
+and use inside a generic class; `generic-struct-bounds.hx` covers bounds, in annotated and inferred methods; both run on
+HashLink, Wasm32 and Wasm GC.
+
+Limitations, each a TODO:
+
+- **No bound says "a reference".** `Shared<T>` compares its value by identity through `Dynamic`, which is identity only
+  for a class, interface or function `T`; a struct `T` would compare by value. Nothing can reject that yet. TODO: a
+  reference-type bound, then `struct Shared<T:Reference>`.
+- **Type-parameter fields are references.** A number or struct in one is boxed, one allocation per value stored. TODO:
+  specialized layouts for scalar or struct arguments, only when a profile shows the boxing.
+- **Two typing rules for generic bodies.** Structs are always elaborated, classes only under `--elaborate-generics`.
+  TODO: one rule, once elaboration is the default for classes.
 
 ## Open questions
 
@@ -1625,5 +1637,4 @@ and use inside a generic class, on HashLink, Wasm32 and Wasm GC.
   already agree with `HxiAbi` for every flat field type? If not, the compiler
   has to insert explicit padding fields when it lowers flat structs inside
   GC objects.
-- **Bounded generic structs.** See [Generic structs](#generic-structs): a bound needs the shared body typed with what
-  the bound promises.
+- **Generic struct limits.** See the TODO list under [Generic structs](#generic-structs).

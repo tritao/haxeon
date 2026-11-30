@@ -1011,12 +1011,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Struct "${classDecl.name}" does not use @:repr; native layout is inferred from its fields',
 				classDecl.span);
-		// A generic struct has one body for every instantiation, its type parameters' values held as references; a bound
-		// would need that body typed with what the bound promises, which it is not yet.
-		if (isStruct && classDecl.typeConstraints != null && classDecl.typeConstraints.length > 0)
-			BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
-				'Generic struct "${classDecl.name}" cannot bound its type parameters yet: "${classDecl.typeConstraints[0].parameter}" has a bound',
-				classDecl.span);
 		if (isValue)
 			validateFiniteValueLayout(classDecl, [], []);
 		if ((isValue || isNativeValue) && classDecl.base != null)
@@ -2216,7 +2210,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				var physical = genericDynamic ? DynamicMethods.eraseParameters(method, substitutions) : substitutions,
 					typedMethod = if (!typeBody)
 						methodSignature(method, classDecl.name, physical);
-				else if (genericDynamic || elaborateGenerics && classDecl.typeParameters.length > 0)
+				// A generic struct's body is always typed with its own type parameters, so their bounds hold inside it, then
+				// elaborated to its one representation (docs/design/STRUCTS.md).
+				else if (genericDynamic
+					|| (elaborateGenerics || classDecl.isStruct == true) && classDecl.typeParameters.length > 0)
 					elaboratedMethod(classDecl.name, classDecl.typeParameters, method, physical, specialization);
 				else
 					bodyTyper.typeFunction(method, classDecl.name, method.isStatic, physical,
@@ -2306,7 +2303,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 
 	function isConstrainedOwnerTemplate(name:String):Bool {
 		var declaration = session.classDecls.get(name);
+		// A generic struct is never specialized: its one body is the template's (docs/design/STRUCTS.md).
 		return declaration != null
+			&& declaration.isStruct != true
 			&& declaration.typeParameters.length > 0
 			&& declaration.typeConstraints != null
 			&& declaration.typeConstraints.length > 0;
