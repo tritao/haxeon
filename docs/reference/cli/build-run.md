@@ -41,6 +41,9 @@ haxeon build --target android
 Add `--explain` to show why each artifact is present, and `--timings` to print
 resolution, planning/lowering, and execution wall-clock measurements, and the
 compiler's `diagnostic` reports whatever the verbosity.
+`-W NAME=LEVEL` sets a warning's level (`off`, `warn` or `error`) for this build, after the project's own `warnings`
+setting ([MANIFEST.md](../MANIFEST.md#warnings)), and `-W LEVEL` sets every warning's: `haxeon build -W error` fails on any
+warning, as a CI job may want. The option repeats; `NAME=LEVEL:PATH` limits it to a package or module.
 `--jobs COUNT` controls the number of independent ready actions the executor
 may run at once. Native outputs and action fingerprints live below the
 application's `outputDir`; unchanged native source actions are skipped on later builds.
@@ -135,7 +138,7 @@ and a Haxe target name given to `--target` is refused with Haxeon's (`--target h
 
 `haxeon check` types the project's program as `haxeon build` would and reports the same diagnostics, but generates and
 writes nothing: the compiler takes the request as `--no-output`, Haxe's name for it. It runs only the compile (and the FFI
-imports the compile reads, never the native libraries), for the project's target or `--target`, and takes `--define`,
+imports the compile reads, never the native libraries), for the project's target or `--target`, and takes `--define`, `-W`,
 `--build-mode`, `-v`, `--color`, `--diagnostic-format` and `--timings` as `build` does. It shares the build's compiler
 session, so a check after a build, or a build after a check, reuses what the other typed. It exits with 1 when the program
 has an error.

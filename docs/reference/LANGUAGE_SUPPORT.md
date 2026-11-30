@@ -151,6 +151,9 @@ The current subset includes:
 - `Array.pop` and `shift` return `Null<T>`, null when the array is empty, as in Haxe.
 - A local a body never reads warns (`W1005`), with a fix that renames it `_name`; a name starting with `_`, a parameter
   and a `scoped` local do not. Haxe reports unused locals only in its editor diagnostics, not when it compiles.
+- `@:noWarning("unused-local", ...)` on a type, field or function silences the named warnings inside it, and
+  `@:noWarning` alone every warning; a name no warning has is an error (`E1024`). A project sets levels per package with
+  `warnings` (MANIFEST.md).
 - Closures with generated environments and shared cells for mutable captures
 - Haxe's `Lambda` over arrays, maps and iterables, `flatten` and `flatMap` included. A callback's result that names a type
   parameter nothing has fixed yet is a type variable its body fills, as in Haxe: `Lambda.flatMap(words, w -> w.split(""))`
@@ -585,8 +588,8 @@ annotation instead (`E1002`):
 - In a generic class, an initializer whose type the class's type parameters cannot express (a structure mentioning one):
   the class's initializers are compiled with the parameters erased, so the type is read from typing it with them.
 
-Planned with these rules: a way to silence `W1001`, per project or per expression, for code that relies on the defaults
-on purpose.
+Code that relies on the defaults on purpose silences `W1001` per project (`[warnings] null-default = "off"`, MANIFEST.md) or
+per declaration (`@:noWarning("null-default")`).
 
 ## C header import
 

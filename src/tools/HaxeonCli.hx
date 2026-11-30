@@ -64,6 +64,10 @@ private typedef BuildOptions = {
 
 	final device:Null<String>;
 	final defines:Array<String>;
+
+	/** `-W NAME=LEVEL` or `-W LEVEL` (every warning), repeatable: warning rules after the packages' own (`CompilerInputs.warnings`). */
+	final warnings:Array<compiler.WarningRule>;
+
 	final runtimeArguments:Array<String>;
 	final debugPort:Null<Int>;
 	final launchPlan:Null<String>;
@@ -1020,7 +1024,7 @@ class HaxeonCli {
 				resolutionMs, options.selfHosted, appScope, live, instrument, session,
 				options.buildMode == "development", null, null, options.style,
 				aheadOfTime, program == null ? null : program.scriptModule, null,
-				consoleRelease) catch (error:haxe.Exception) {
+				consoleRelease, null, options.warnings) catch (error:haxe.Exception) {
 					releaseQuietOutput(options, true);
 					throw error;
 				}
@@ -1144,7 +1148,8 @@ class HaxeonCli {
 								options.selfHosted, change.compilerOnly ? Edit : app != null
 								? BuildScope.Module : Full, live,
 								instrument, session,
-								options.buildMode == "development", null, null, options.style);
+								options.buildMode == "development", null, null, options.style, false, null, null, false,
+								null, options.warnings);
 							if (windows)
 								Sys.putEnv("PATH", runPath);
 							return status == 0 ? candidate : null;
@@ -1189,7 +1194,8 @@ class HaxeonCli {
 				options.plan, options.explain, options.timings, resolutionMs, options.selfHosted, scope(options),
 				false,
 				false, null, options.buildMode == "development",
-				targetInfo, null, options.style, false, null, webHost) catch (error:haxe.Exception) {
+				targetInfo, null, options.style, false, null, webHost, false, null,
+				options.warnings) catch (error:haxe.Exception) {
 					releaseQuietOutput(options, true);
 					throw error;
 				}
@@ -1218,7 +1224,8 @@ class HaxeonCli {
 		var buildStatus = try HaxeonProjectBuild.build(project, home, module, options.defines, options.jobs,
 			options.plan, options.explain, options.timings, resolutionMs, options.selfHosted,
 			options.compilerOnly ? scope(options) : BuildScope.Module,
-			false, false, session, true, targetInfo, null, options.style) catch (error:haxe.Exception) {
+			false, false, session, true, targetInfo, null, options.style, false, null, null, false, null,
+			options.warnings) catch (error:haxe.Exception) {
 				releaseQuietOutput(options, true);
 				throw error;
 			}
@@ -1311,7 +1318,7 @@ class HaxeonCli {
 				false,
 				options.timings, resolutionMs, false, Check, false, false, null, options.buildMode == "development",
 				target,
-				null, options.style, false, null, webHost, false, api);
+				null, options.style, false, null, webHost, false, api, options.warnings);
 		reportBuilt(options, api == null ? null : api.output, status, started, describe ? null : "No errors");
 		return status;
 	}
@@ -1695,6 +1702,7 @@ class HaxeonCli {
 			buildDirectory:Null<String> = null,
 			device:Null<String> = null,
 			defines = [],
+			warnings:Array<compiler.WarningRule> = [],
 			runtimeArguments = [],
 			debugPort:Null<Int> = null,
 			launchPlan:Null<String> = null,
@@ -1766,7 +1774,13 @@ class HaxeonCli {
 					throw new UsageError('Option "--profile-output" requires a value');
 				profileOutput = arguments[index++];
 				profile = true;
-			} else if (argument == "-v" || argument == "--verbosity") {
+			} else if (argument == "-W" || argument == "--warning") {
+				if (index >= arguments.length)
+					throw new UsageError('Option "$argument" requires a value');
+				warnings.push(parseWarningRule(arguments[index++]));
+			} else if (StringTools.startsWith(argument, "--warning="))
+				warnings.push(parseWarningRule(argument.substr("--warning=".length)));
+			else if (argument == "-v" || argument == "--verbosity") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				verbosity = parseVerbosity(arguments[index++]);
@@ -1886,6 +1900,7 @@ class HaxeonCli {
 			buildDirectory: buildDirectory,
 			device: device,
 			defines: defines,
+			warnings: warnings,
 			runtimeArguments: runtimeArguments,
 			debugPort: debugPort,
 			launchPlan: launchPlan,
@@ -1932,6 +1947,7 @@ class HaxeonCli {
 			buildDirectory: null,
 			device: null,
 			defines: [],
+			warnings: [],
 			runtimeArguments: runtimeArguments,
 			debugPort: null,
 			launchPlan: null,
@@ -1961,6 +1977,15 @@ class HaxeonCli {
 			},
 			profileOutput: null
 		};
+
+	/** A `-W` value: `NAME=LEVEL[:PATH]` as the compiler's `--warning=` takes it, or a bare `LEVEL` for every warning. */
+	static function parseWarningRule(value:String):compiler.WarningRule {
+		var rule = compiler.WarningRule.parse(value.indexOf("=") < 0 ? compiler.WarningRule.ALL + "=" + value : value);
+		if (rule == null)
+			throw new UsageError('Option "-W" takes NAME=LEVEL or LEVEL, NAME one of ${compiler.WarningRule.NAMES.join(", ")} and '
+				+ 'LEVEL one of ${compiler.WarningRule.WarningLevel.NAMES.join(", ")}, not "$value"');
+		return rule;
+	}
 
 	static function parseVerbosity(value:String):Verbosity {
 		var level = Verbosity.parse(value);

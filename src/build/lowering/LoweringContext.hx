@@ -25,6 +25,9 @@ class LoweringContext {
 	/** Haxeon's home, the SDK the build uses (`HaxeonSdk`); by default the one the checkout being built stages. */
 	public final compilerHome:String;
 	public final extraDefines:Array<String>;
+
+	/** The command line's warning rules (`haxeon build -W`), applied after the packages' own (`CompilerInputs.warnings`). */
+	public final warnings:Array<compiler.WarningRule>;
 	public final selfHosted:Bool;
 
 	/** Module metadata policy, independent of native optimization and debug information. */
@@ -69,7 +72,9 @@ class LoweringContext {
 			?extraDefines:Array<String>, ?selfHosted:Bool, ?sharedNative:Bool, ?live:Bool, ?session:BuildSession,
 			?nativeCache:String,
 			developmentMetadata:Bool = true, ?baseline:String, ?reportStyle:compiler.tools.ReportStyle,
-			?checkOnly:Bool, ?scriptModule:String, ?webHost:String, ?api:ApiDescription) {
+			?checkOnly:Bool, ?scriptModule:String, ?webHost:String, ?api:ApiDescription,
+			?warnings:Array<compiler.WarningRule>) {
+		this.warnings = warnings == null ? [] : warnings.copy();
 		this.api = api;
 		this.webHost = webHost;
 		this.scriptModule = scriptModule;

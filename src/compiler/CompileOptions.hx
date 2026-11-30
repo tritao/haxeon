@@ -2,6 +2,7 @@ package compiler;
 
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.SourcePackages.SourcePackage;
+import compiler.WarningRule.WarningLevel;
 
 /** The options a request sets, each left out for its default. */
 typedef CompileOptionsInit = {
@@ -21,6 +22,7 @@ typedef CompileOptionsInit = {
 	final ?requireDocumentation:Bool;
 	final ?lambdaTrailingValues:Bool;
 	final ?nullSafety:Array<NullSafetyRule>;
+	final ?warnings:Array<WarningRule>;
 	final ?sourcePackages:Array<SourcePackage>;
 	final ?scriptModule:String;
 }
@@ -126,6 +128,13 @@ class CompileOptions {
 	public final nullSafety:Array<NullSafetyRule>;
 
 	/**
+	 * The warning rules of the compile (`--warning=NAME=LEVEL[:PATH]`): what a project's `warnings` setting and the command line's
+	 * `-W` become. Empty by default, so every warning is reported as one. They change only how warnings are reported, never what
+	 * a compile makes, so `key` leaves them out (`Compiler.warnings` applies them).
+	 */
+	public final warnings:Array<WarningRule>;
+
+	/**
 	 * The packages the sources belong to (`--source-package=NAME=DIRECTORY`), which decide where an `internal` declaration may
 	 * be used and how the API model gives each source. A build states every package of its project. They change what a compile
 	 * reports, so `key` keeps them.
@@ -153,27 +162,32 @@ class CompileOptions {
 		requireDocumentation = init != null && init.requireDocumentation == true;
 		lambdaTrailingValues = init != null && init.lambdaTrailingValues == true;
 		nullSafety = init == null || init.nullSafety == null ? [] : init.nullSafety;
+		warnings = init == null || init.warnings == null ? [] : init.warnings;
 		sourcePackages = init == null || init.sourcePackages == null ? [] : init.sourcePackages;
 	}
 
 	/** These options with `inlining` set, the others kept. */
 	public function withInlining(value:Bool):CompileOptions
-		return copy(value, nullSafety, sourcePackages, lambdaTrailingValues);
+		return copy(value, nullSafety, warnings, sourcePackages, lambdaTrailingValues);
 
 	/** These options with the null-safety rules `rules`, the others kept: what a language server takes from the project. */
 	public function withNullSafety(rules:Array<NullSafetyRule>):CompileOptions
-		return copy(inlining, rules, sourcePackages, lambdaTrailingValues);
+		return copy(inlining, rules, warnings, sourcePackages, lambdaTrailingValues);
+
+	/** These options with the warning rules `rules`, the others kept: what a language server takes from the project. */
+	public function withWarnings(rules:Array<WarningRule>):CompileOptions
+		return copy(inlining, nullSafety, rules, sourcePackages, lambdaTrailingValues);
 
 	/** These options with the packages `packages`, the others kept: what a language server takes from the project. */
 	public function withSourcePackages(packages:Array<SourcePackage>):CompileOptions
-		return copy(inlining, nullSafety, packages, lambdaTrailingValues);
+		return copy(inlining, nullSafety, warnings, packages, lambdaTrailingValues);
 
 	/** These options with `lambdaTrailingValues` set, the others kept: what the typed lint's language service asks for. */
 	public function withLambdaTrailingValues(value:Bool):CompileOptions
-		return copy(inlining, nullSafety, sourcePackages, value);
+		return copy(inlining, nullSafety, warnings, sourcePackages, value);
 
-	function copy(inlining:Bool, nullSafety:Array<NullSafetyRule>, sourcePackages:Array<SourcePackage>,
-			lambdaTrailingValues:Bool):CompileOptions
+	function copy(inlining:Bool, nullSafety:Array<NullSafetyRule>, warnings:Array<WarningRule>,
+			sourcePackages:Array<SourcePackage>, lambdaTrailingValues:Bool):CompileOptions
 		return new CompileOptions({
 			inlining: inlining,
 			loadStoreForwarding: loadStoreForwarding,
@@ -191,6 +205,7 @@ class CompileOptions {
 			requireDocumentation: requireDocumentation,
 			lambdaTrailingValues: lambdaTrailingValues,
 			nullSafety: nullSafety,
+			warnings: warnings,
 			sourcePackages: sourcePackages,
 			scriptModule: scriptModule
 		});
@@ -234,6 +249,8 @@ class CompileOptions {
 			flags.push(SCRIPT_MODULE + scriptModule);
 		for (rule in nullSafety)
 			flags.push(NULL_SAFETY + rule.argument());
+		for (rule in warnings)
+			flags.push(WARNING + rule.argument());
 		for (entry in sourcePackages) {
 			flags.push(SOURCE_PACKAGE + entry.argument());
 			for (friend in entry.friends)
@@ -258,6 +275,9 @@ class CompileOptions {
 	/** One null-safety rule (`nullSafety`). */
 	public static inline final NULL_SAFETY = "--null-safety=";
 
+	/** One warning rule (`warnings`). */
+	public static inline final WARNING = "--warning=";
+
 	/** One package and its directory (`sourcePackages`). */
 	public static inline final SOURCE_PACKAGE = "--source-package=";
 
@@ -281,13 +301,13 @@ class CompileOptions {
 
 	/**
 	 * One spelling of the options that change what a compile makes, for a session's identity and a cached result's key: their flags,
-	 * or "" for the defaults. How many threads parse is left out.
+	 * or "" for the defaults. How many threads parse and the warning rules are left out.
 	 */
 	public function key():String
 		return [
 			for (flag in arguments())
-				if (!StringTools.startsWith(flag, PARSE_THREADS) && flag != NO_KEEP_SESSION && flag != PHASE_COLLECTIONS
-				&& flag != NO_PHASE_COLLECTIONS) flag
+				if (!StringTools.startsWith(flag, PARSE_THREADS) && !StringTools.startsWith(flag, WARNING)
+				&& flag != NO_KEEP_SESSION && flag != PHASE_COLLECTIONS && flag != NO_PHASE_COLLECTIONS) flag
 		].join(" ");
 
 	/** Whether `argument` is one of the flags `arguments` writes. */
@@ -299,7 +319,8 @@ class CompileOptions {
 			case NO_KEEP_SESSION, NO_VERIFY_IR, VERIFY_IR, CHECK_IR_BODY, PHASE_COLLECTIONS, NO_PHASE_COLLECTIONS,
 				INLINE_ALLOCATION, REQUIRE_DOCS, LAMBDA_TRAILING_VALUES: true;
 			default: StringTools.startsWith(argument, PARSE_THREADS) || StringTools.startsWith(argument, NULL_SAFETY)
-				|| StringTools.startsWith(argument, SOURCE_PACKAGE) || StringTools.startsWith(argument, PACKAGE_FRIEND)
+				|| StringTools.startsWith(argument, WARNING) || StringTools.startsWith(argument, SOURCE_PACKAGE)
+				|| StringTools.startsWith(argument, PACKAGE_FRIEND)
 				|| StringTools.startsWith(argument, SCRIPT_MODULE);
 		};
 
@@ -323,6 +344,7 @@ class CompileOptions {
 			requireDocumentation: arguments.indexOf(REQUIRE_DOCS) >= 0,
 			lambdaTrailingValues: arguments.indexOf(LAMBDA_TRAILING_VALUES) >= 0,
 			nullSafety: nullSafetyFrom(arguments),
+			warnings: warningsFrom(arguments),
 			sourcePackages: sourcePackagesFrom(arguments),
 			scriptModule: scriptModuleFrom(arguments)
 		});
@@ -370,6 +392,21 @@ class CompileOptions {
 					throw new compiler.core
 						.UsageError('Compiler option "$NULL_SAFETY" takes MODE, MODE:PATH or MODE:PATH:shallow, '
 						+ 'MODE one of ${NullSafetyMode.NAMES.join(", ")}, not "$value"');
+				rules.push(rule);
+			}
+		return rules;
+	}
+
+	/** The rules of the `--warning=` flags among `arguments`, in order. A malformed one is a usage error. */
+	static function warningsFrom(arguments:Array<String>):Array<WarningRule> {
+		var rules:Array<WarningRule> = [];
+		for (argument in arguments)
+			if (StringTools.startsWith(argument, WARNING)) {
+				var value = argument.substr(WARNING.length), rule = WarningRule.parse(value);
+				if (rule == null)
+					throw new compiler.core
+						.UsageError('Compiler option "$WARNING" takes NAME=LEVEL or NAME=LEVEL:PATH, NAME one of '
+						+ '${WarningRule.NAMES.join(", ")} and LEVEL one of ${WarningLevel.NAMES.join(", ")}, not "$value"');
 				rules.push(rule);
 			}
 		return rules;

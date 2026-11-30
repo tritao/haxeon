@@ -99,6 +99,7 @@ Paths are relative to the manifest's directory.
 | `defines` | array of strings | `[]` | Conditional compilation defines, `NAME` or `NAME=VALUE`. |
 | `inline` | boolean | inlining on | `false` builds with `--no-inline`. |
 | `nullSafety` | string | `"off"` | `"strict"`, `"loose"`, `"off"` or `"warn"`: the null-safety checker's mode for this package (below). |
+| `warnings` | table | every warning on | A warning's name, or `all`, to `"off"`, `"warn"` or `"error"`: how this package's warnings are reported (below). |
 | `outputDir` | string | `"build"` | Where builds go. |
 | `dependencies.NAME` | string or table | | One dependency. A version range alone (`ui = "^0.3"`) is a release of the `haxeon` registry, the same as `{ registry = "haxeon", version = "^0.3" }`. A table names its source: `path`, `workspace`, `git` + `rev`, `registry` + `version`, or `haxelib` + `version`. |
 | `patch.REGISTRY.NAME` | table | | `{ path = "DIR" }`: resolve the registry package `NAME` from a local directory instead, without changing the dependencies that name it, as Cargo's `[patch]` (`[patch.haxeon]` below). Only the root project's patches apply. |
@@ -147,6 +148,26 @@ holds only the package (`scopeSourceRoots`), and each top-level package and modu
 `@:nullSafety` metadata in the source applies on top of the setting: `@:nullSafety(Off)` turns the checker off for what it marks,
 and `Loose` cannot lower what `Strict` covers. What the checker reports is in
 [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md#null-safety), "Null safety".
+
+### Warnings
+
+`warnings` sets how the package's own code reports each warning: `"off"` leaves it out, `"warn"` (the default) reports it,
+and `"error"` fails the build with it. The names are those in [ERRORS.md](ERRORS.md) (`null-default` is `W1001`,
+`static-init-cycle` `W1002`, `null-safety` `W1003`, `lost-struct-change` `W1004`, `unused-local` `W1005`, `shader` `W4001`),
+and `all` sets every
+warning before a named one refines it:
+
+```toml
+[warnings]
+all = "error"
+unused-local = "warn"
+```
+
+Each package's setting reaches its own sources, as `nullSafety`'s does. A dependency from a path or the workspace reports
+its warnings by its own setting; one fetched from a registry, git or Haxelib reports none, since the project cannot change
+its code. `haxeon build -W` and `haxeon check -W` apply after the setting ([Build](cli/build-run.md#build)), and
+`@:noWarning` on a type, field or function silences warnings inside it ([LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md)). A
+level changes only what is reported: the build makes the same output, and a change of levels compiles nothing again.
 
 ## How commands find the manifest
 

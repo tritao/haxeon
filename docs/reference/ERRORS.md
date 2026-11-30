@@ -18,6 +18,9 @@ Use `--diagnostic-format=short` for one line per diagnostic, in the form
 `Main.hx:3:19: E1002: message`, with paths relative to the source root.
 See the [CLI reference](CLI.md) for build and check options.
 
+A warning can be turned off or made an error, per package or for one build: see
+[Warnings](MANIFEST.md#warnings) and `@:noWarning`.
+
 ## E0000: Editor request failed
 
 The editor service could not read or handle a request. Check that the editor integration sends valid JSON with a method name. For a valid request, the message gives the underlying failure.

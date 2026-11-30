@@ -67,6 +67,19 @@ class CompilerInputs {
 	 */
 	public final nullSafety:Array<NullSafetyRule>;
 
+	/** Each local package's (a path or a workspace member, the root project among them) warning levels, on its own paths. */
+	final localWarnings:Array<compiler.WarningRule>;
+
+	/** Every warning off on each fetched package's paths (registry, git, Haxelib): the project cannot edit its code. */
+	final fetchedWarnings:Array<compiler.WarningRule>;
+
+	/**
+	 * The compile's warning rules: the local packages' levels, then `commandLine`'s (`haxeon build -W`), which therefore win,
+	 * then the fetched packages' silence, which nothing turns back on.
+	 */
+	public function warnings(commandLine:Array<compiler.WarningRule>):Array<compiler.WarningRule>
+		return localWarnings.concat(commandLine).concat(fetchedWarnings);
+
 	/** Each package and its directory, which owns its sources (`CompileOptions.sourcePackages`). */
 	public final sourcePackages:Array<compiler.SourcePackages.SourcePackage>;
 
@@ -74,7 +87,8 @@ class CompilerInputs {
 			dependencyRoots:Array<String>, sources:Array<String>, ffiInterfaces:Array<String>,
 			ffiProjections:Array<String>,
 			generatedFfi:Array<GeneratedFfiInputs>, defines:Array<String>, inlineEnabled:Bool,
-			nullSafety:Array<NullSafetyRule>, sourcePackages:Array<compiler.SourcePackages.SourcePackage>) {
+			nullSafety:Array<NullSafetyRule>, localWarnings:Array<compiler.WarningRule>,
+			fetchedWarnings:Array<compiler.WarningRule>, sourcePackages:Array<compiler.SourcePackages.SourcePackage>) {
 		this.target = target;
 		this.entry = entry;
 		this.roots = roots;
@@ -87,6 +101,8 @@ class CompilerInputs {
 		this.defines = defines;
 		this.inlineEnabled = inlineEnabled;
 		this.nullSafety = nullSafety;
+		this.localWarnings = localWarnings;
+		this.fetchedWarnings = fetchedWarnings;
 		this.sourcePackages = sourcePackages;
 	}
 
@@ -101,7 +117,9 @@ class CompilerInputs {
 			ffiInterfaces:Array<String> = [],
 			ffiProjections:Array<String> = [],
 			generatedFfi:Array<GeneratedFfiInputs> = [],
-			nullSafety:Array<NullSafetyRule> = [];
+			nullSafety:Array<NullSafetyRule> = [],
+			localWarnings:Array<compiler.WarningRule> = [],
+			fetchedWarnings:Array<compiler.WarningRule> = [];
 		for (resolvedPackage in project.packages.packages) {
 			for (sourceRoot in resolvedPackage.sourceRoots)
 				roots.push(sourceRoot);
@@ -119,9 +137,22 @@ class CompilerInputs {
 					packageRoots.push({packageName: resolvedPackage.name, path: sourceRoot});
 				else
 					unscopedRoots.push(sourceRoot);
-			for (rule in nullSafetyRules(resolvedPackage, unscopedRoots.length < resolvedPackage.sourceRoots.length,
-				unscopedRoots))
-				nullSafety.push(rule);
+			var paths = ownPaths(resolvedPackage, unscopedRoots.length < resolvedPackage.sourceRoots.length,
+				unscopedRoots),
+				mode = resolvedPackage.manifest.nullSafety;
+			if (mode != NullSafetyMode.Off)
+				for (path in paths)
+					nullSafety.push(new NullSafetyRule(path, mode));
+			switch resolvedPackage.source {
+				case Path(_), Workspace(_):
+					for (path in paths)
+						for (rule in resolvedPackage.manifest.warnings)
+							localWarnings.push(new compiler.WarningRule(rule.name, rule.level, path));
+				case Git(_, _), Registry(_, _, _), Haxelib(_, _):
+					for (path in paths)
+						fetchedWarnings.push(new compiler.WarningRule(compiler.WarningRule.ALL,
+							compiler.WarningRule.WarningLevel.Off, path));
+			}
 			for (rule in resolvedPackage.manifest.nullSafetyRules)
 				nullSafety.push(rule);
 			for (source in resolvedPackage.sources)
@@ -148,8 +179,8 @@ class CompilerInputs {
 		for (define in project.manifest.defines)
 			defines.push(define);
 		return new CompilerInputs(compilerTarget(buildTarget), entry, roots, packageRoots, dependencyRoots, sources,
-			ffiInterfaces,
-			ffiProjections, generatedFfi, defines, project.manifest.inlineEnabled != false, nullSafety, [
+			ffiInterfaces, ffiProjections, generatedFfi, defines, project.manifest.inlineEnabled != false, nullSafety,
+			localWarnings, fetchedWarnings, [
 				for (resolvedPackage in project.packages.packages)
 					new compiler.SourcePackages.SourcePackage(resolvedPackage.name, resolvedPackage.root,
 					resolvedPackage.manifest.friends)
@@ -157,15 +188,11 @@ class CompilerInputs {
 	}
 
 	/**
-	 * The rules that give `resolvedPackage`'s own types its manifest's mode, and nothing else's: its package name when it has
-	 * `scoped` roots, and for its `unscopedRoots` each top-level entry they hold among its sources, a directory as a package and a
-	 * file as a module (both recursive, so they reach every type below them).
+	 * The dot paths that reach `resolvedPackage`'s own modules, and nothing else's, where its manifest's settings apply: its
+	 * package name when it has `scoped` roots, and for its `unscopedRoots` each top-level entry they hold among its sources, a
+	 * directory as a package and a file as a module (rules on them reach every module below).
 	 */
-	static function nullSafetyRules(resolvedPackage:ResolvedPackage, scoped:Bool,
-			unscopedRoots:Array<String>):Array<NullSafetyRule> {
-		var mode = resolvedPackage.manifest.nullSafety;
-		if (mode == NullSafetyMode.Off)
-			return [];
+	static function ownPaths(resolvedPackage:ResolvedPackage, scoped:Bool, unscopedRoots:Array<String>):Array<String> {
 		var paths:Array<String> = scoped ? [resolvedPackage.name] : [],
 			entries:Array<String> = [],
 			roots = [for (root in unscopedRoots) Path.addTrailingSlash(Path.normalize(root))];
@@ -185,7 +212,7 @@ class CompilerInputs {
 				entries.push(entry);
 		}
 		entries.sort(Reflect.compare);
-		return [for (path in paths.concat(entries)) new NullSafetyRule(path, mode)];
+		return paths.concat(entries);
 	}
 
 	/** The compiler's name for what a build target runs: Wasm modules for a Wasm target, HashLink code otherwise. */

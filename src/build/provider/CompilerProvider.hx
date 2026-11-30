@@ -139,6 +139,8 @@ class CompilerProvider {
 			arguments.push("--no-inline");
 		for (rule in compilerInputs.nullSafety)
 			arguments.push(CompileOptions.NULL_SAFETY + rule.argument());
+		for (rule in compilerInputs.warnings(context.warnings))
+			arguments.push(CompileOptions.WARNING + rule.argument());
 		// Artifact builds are the default: the module depends only on the source. Live sessions opt in.
 		if (live) {
 			arguments.push("--live");

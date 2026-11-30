@@ -685,17 +685,57 @@ class Compiler {
 		return candidate;
 	}
 
-	/** The warnings the given modules have from their last successful typing, in module and source order. */
+	/**
+	 * The warnings the given modules have from their last parse and successful typing, in module and source order, at the levels
+	 * the warning rules give them (`CompileOptions.warnings`): one turned off or inside a `@:noWarning` declaration is left out,
+	 * and one raised to `error` has error severity.
+	 */
 	public function warnings(moduleNames:Array<String>):Array<Diagnostic> {
 		var result:Array<Diagnostic> = [];
 		for (name in moduleNames) {
 			var state = modules.get(name);
 			if (state != null)
 				for (diagnostic in state.diagnostics)
-					if (diagnostic.severity.match(Warning))
-						result.push(diagnostic);
+					if (diagnostic.severity.match(Warning)) {
+						var leveled = leveledWarning(state, diagnostic);
+						if (leveled != null)
+							result.push(leveled);
+					}
 		}
 		return result;
+	}
+
+	/** `diagnostic`, a warning of module `state`, at the level the rules give it, or null when it is off. */
+	public function leveledWarning(state:ModuleState, diagnostic:Diagnostic):Null<Diagnostic> {
+		var suppressions = state.warningSuppressions;
+		if (suppressions != null && suppressions.suppresses(diagnostic.code, diagnostic.span.start))
+			return null;
+		return switch compiler.WarningRule.levelOf(options.warnings, state.name, diagnostic.code) {
+			case Off: null;
+			case Warn: diagnostic;
+			case Error:
+				var raised = new Diagnostic(diagnostic.code, diagnostic.message, diagnostic.span,
+					DiagnosticSeverity.Error,
+					diagnostic.fixes, diagnostic.unresolvedName);
+				for (note in diagnostic.notes)
+					raised.notes.push(note);
+				raised;
+		};
+	}
+
+	/**
+	 * Reports the given modules' warnings (`warnings`) through `report`, and throws the ones the rules raise to errors, which fail
+	 * the compile as any error does.
+	 */
+	public function reportWarnings(moduleNames:Array<String>, report:Diagnostic->Void):Void {
+		var errors:Array<Diagnostic> = [];
+		for (warning in warnings(moduleNames))
+			if (warning.severity.match(Warning))
+				report(warning);
+			else
+				errors.push(warning);
+		if (errors.length > 0)
+			throw new CompileError(errors[0], errors.slice(1));
 	}
 
 	function refreshEmbeddedInputs():Void {

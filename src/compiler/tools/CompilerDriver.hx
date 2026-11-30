@@ -74,9 +74,9 @@ class CompilerDriver {
 		var result = compiler.compile(request.entry, cancellation, false);
 		var printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
 			warned = diagnostics == null ? report : diagnostics;
-		for (warning in compiler.warnings(result.moduleNames))
-			warned(printer.warning(warning));
 		try {
+			// A warning the rules raise to an error fails the compile here, which takes back the revision it would publish.
+			compiler.reportWarnings(result.moduleNames, warning -> warned(printer.warning(warning)));
 			if (target == HashLinkC)
 				return writeC(compiler, compilerSession, result, request, report, preparedAt);
 			var compiledAt = Sys.time() * 1000.0;
@@ -250,8 +250,7 @@ class CompilerDriver {
 		var result = compiler.analyze(request.entry, cancellation, hasEntry, roots, false),
 			printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
 			warned = diagnostics == null ? report : diagnostics;
-		for (warning in compiler.warnings(result.moduleNames))
-			warned(printer.warning(warning));
+		compiler.reportWarnings(result.moduleNames, warning -> warned(printer.warning(warning)));
 		progressReport("checked " + Std.string(result.moduleNames.length) + " modules");
 		if (describes) {
 			var semantic = compiler.state.semanticProgram;

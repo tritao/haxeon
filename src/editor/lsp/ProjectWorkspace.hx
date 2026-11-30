@@ -35,6 +35,9 @@ class HaxeProjectConfiguration {
 	/** The project's null-safety rules, as its build passes them (`CompilerInputs.nullSafety`). */
 	public final nullSafety:ReadOnlyArray<compiler.NullSafetyRule>;
 
+	/** The project's warning rules, as its build passes them (`CompilerInputs.warnings`). */
+	public final warnings:ReadOnlyArray<compiler.WarningRule>;
+
 	/** The project's packages and their directories, as its build passes them (`CompilerInputs.sourcePackages`). */
 	public final sourcePackages:ReadOnlyArray<compiler.SourcePackages.SourcePackage>;
 
@@ -44,7 +47,8 @@ class HaxeProjectConfiguration {
 	public function new(file:String, classPaths:Array<String>, entries:Array<String>, defines:Array<String>,
 			libraries:Array<String>,
 			?ffi:compiler.ffi.FfiRegistry.FfiConfiguration, ?nullSafety:Array<compiler.NullSafetyRule>,
-			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String) {
+			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
+			?warnings:Array<compiler.WarningRule>) {
 		this.documentedPackage = documentedPackage;
 		this.ffi = ffi == null ? new compiler.ffi.FfiRegistry.FfiConfiguration() : ffi;
 		ffiIdentity = TextDigest.sha256(haxe.Json.stringify({
@@ -58,6 +62,7 @@ class HaxeProjectConfiguration {
 		this.libraries = sortedCopy(libraries);
 		this.nullSafety = nullSafety == null ? [] : nullSafety.copy();
 		this.sourcePackages = sourcePackages == null ? [] : sourcePackages.copy();
+		this.warnings = warnings == null ? [] : warnings.copy();
 		scopeId = TextDigest.sha256([
 			file,
 			this.classPaths.join("|"),
@@ -68,7 +73,8 @@ class HaxeProjectConfiguration {
 		id = TextDigest.sha256(scopeId + "\n" + this.defines.join("|") + "\n"
 			+ [for (rule in this.nullSafety) rule.argument()].join("|") + "\n"
 			+ [for (entry in this.sourcePackages) entry.argument() + ":" + entry.friends.join(",")].join("|") + "\n"
-			+ (documentedPackage ?? ""));
+			+ (documentedPackage ?? "") + "\n"
+			+ [for (rule in this.warnings) rule.argument()].join("|"));
 	}
 
 	public function owns(path:String):Bool {
@@ -579,7 +585,7 @@ class ProjectWorkspace {
 			var defines = inputs.defines.concat(compiler.tools.CompilerDriver.targetDefines(inputs.target));
 			return new HaxeProjectConfiguration(file, roots, inputs.entry == null ? [] : [inputs.entry], defines, [],
 				ffi, inputs.nullSafety, inputs.sourcePackages,
-				resolved.manifest.documentationRequired ? resolved.rootPackage.name : null);
+				resolved.manifest.documentationRequired ? resolved.rootPackage.name : null, inputs.warnings([]));
 		}
 		var value:Dynamic = Json.parse(File.getContent(file)),
 			base = Path.directory(file),

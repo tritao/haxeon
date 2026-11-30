@@ -22,6 +22,7 @@ class CliHelp {
 		"  --target TARGET              host, android, wasm32, wasm-gc or OS-ARCH (default: the project's; see haxeon platforms)",
 		"  --build-mode MODE            development (default) or release",
 		"  --define NAME[=VALUE]        Add a conditional compilation define (repeatable)",
+		"  -W NAME=LEVEL, -W LEVEL      Set a warning's level (off, warn, error), or every warning's (repeatable; -W error fails on any)",
 		"  --output PATH                Write the module to PATH",
 		"  --build-dir PATH             Keep the build's state and outputs in PATH instead of the project's outputDir",
 		"  -v, --verbosity LEVEL        quiet, minimal (default), normal, detailed or diagnostic",

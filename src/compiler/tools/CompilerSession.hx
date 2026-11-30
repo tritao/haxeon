@@ -177,6 +177,9 @@ class CompilerSession {
 			takeBackRefusedRevisions(request, report);
 		// `report` is caller code, so nothing proved about the field survives a call to it; a local does.
 		existing = compiler;
+		// The session's identity leaves out what changes no output, such as the warning rules: each request brings its own.
+		if (existing != null)
+			existing.options = request.options;
 		if (existing == null) {
 			var resumed = baseline != null ? resumeBaseline(baseline, interfaces, projections,
 				report) : request.live ? resumeLiveModule(request, identity, interfaces, projections, report) : null;

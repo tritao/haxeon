@@ -50,7 +50,8 @@ class HaxeonProjectBuild {
 			live:Bool = false, instrument:Bool = false,
 			?session:BuildSession, developmentMetadata:Bool = true, ?target:Target, ?baseline:String,
 			?style:ReportStyle, aheadOfTime:Bool = false, ?scriptModule:String, ?webHost:String,
-			consoleProgram:Bool = false, ?api:build.lowering.LoweringContext.ApiDescription):Int {
+			consoleProgram:Bool = false, ?api:build.lowering.LoweringContext.ApiDescription,
+			?warnings:Array<compiler.WarningRule>):Int {
 		var shown = style == null ? ReportStyle.DEFAULT : style;
 		var buildTarget = target == null ? Target.detectHost() : target;
 		if (!buildTarget.isWasm() && !buildTarget.isAndroid() && !buildTarget.equals(Target.detectHost()))
@@ -87,7 +88,8 @@ class HaxeonProjectBuild {
 					scope == Check,
 					scriptModule,
 					webHost,
-					api
+					api,
+					warnings
 				));
 		switch scope {
 			case Full:

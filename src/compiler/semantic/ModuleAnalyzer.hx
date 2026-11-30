@@ -158,6 +158,7 @@ class ModuleAnalyzer {
 			state.parseWarnings = parsed.warnings;
 			state.tokens = buildSemanticModels || keepsTokens && !state.packageCode ? parsed.tokens : TokenTable.empty;
 			state.ast = parsed.ast;
+			state.warningSuppressions = compiler.WarningRule.WarningSuppressions.of(parsed.ast);
 			declarationOwners.release(state.name);
 			if (!state.source.isStandardLibrarySource)
 				checkStandardTypeNames(state.name, state.parsedAst());

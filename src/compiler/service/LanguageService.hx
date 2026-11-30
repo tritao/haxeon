@@ -293,7 +293,8 @@ class LanguageService {
 	public function configure(identity:String, scopeIdentity:String, defines:Array<String>,
 			?ffi:compiler.ffi.FfiRegistry.FfiConfiguration,
 			ffiIdentity:String = "", ?nullSafety:Array<compiler.NullSafetyRule>,
-			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String):Void {
+			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
+			?warnings:Array<compiler.WarningRule>):Void {
 		this.documentedPackage = documentedPackage;
 		var key = haxe.Json.stringify({scope: scopeIdentity, ffi: ffiIdentity});
 		if (activeConfiguration != key) {
@@ -322,7 +323,8 @@ class LanguageService {
 		compiler.configure(identity, scopeIdentity, defines);
 		compiler.options = compiler.options.withNullSafety(nullSafety == null ? [] : nullSafety)
 			.withSourcePackages(sourcePackages == null ? [] : sourcePackages)
-			.withLambdaTrailingValues(recordsLambdaTrailingValues);
+			.withLambdaTrailingValues(recordsLambdaTrailingValues)
+			.withWarnings(warnings == null ? [] : warnings);
 	}
 
 	public function compile(entryModule:String, ?token:CancellationToken):CompileResult
@@ -402,6 +404,7 @@ class LanguageService {
 			?token:CancellationToken):compiler.Compiler.ValidationResult
 		return compiler.validate(path, source, entryModule, token);
 
+	/** The document's diagnostics: its errors, and its warnings at the levels the warning rules give them (`Compiler.warnings`). */
 	public function diagnostics(path:String):Array<Diagnostic> {
 		var state = stateFor(path);
 		return state == null ? [] : moduleDiagnostics(state);
@@ -409,7 +412,7 @@ class LanguageService {
 
 	/** What the editor shows for `state`: its compile's diagnostics, and E1032 for what its package requires documented. */
 	public function moduleDiagnostics(state:ModuleState):Array<Diagnostic>
-		return state.diagnostics.concat(missingDocumentation(state));
+		return shown(state).concat(missingDocumentation(state));
 
 	/**
 	 * The package that requires its documentation (`package.documentation`), whose files the editor checks as `haxeon check`
@@ -436,11 +439,25 @@ class LanguageService {
 		];
 	}
 
+	/** `state`'s diagnostics with each warning at its level (`Compiler.leveledWarning`), the ones turned off left out. */
+	function shown(state:ModuleState):Array<Diagnostic> {
+		var result:Array<Diagnostic> = [];
+		for (diagnostic in state.diagnostics)
+			if (!diagnostic.severity.match(Warning))
+				result.push(diagnostic);
+			else {
+				var leveled = compiler.leveledWarning(state, diagnostic);
+				if (leveled != null)
+					result.push(leveled);
+			}
+		return result;
+	}
+
 	public function codeActions(path:String, start:Int, end:Int):Array<CodeAction> {
 		var state = stateFor(path), result:Array<CodeAction> = [];
 		if (state == null)
 			return result;
-		for (diagnostic in state.diagnostics) {
+		for (diagnostic in shown(state)) {
 			if (diagnostic.span.end < start || diagnostic.span.start > end)
 				continue;
 			for (fix in diagnostic.fixes)

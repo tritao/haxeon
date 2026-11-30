@@ -96,21 +96,33 @@ API is the set of roots.
 
 ## Control
 
-- **Per project and per path.** `CompileOptions.warnings: Array<WarningRule>`, modelled on `NullSafetyRule`. Each rule has
-  a warning name (`unused-local`, `unused-private`, `null-default`, ...), a level (`off`, `warn`, `error`) and a path
-  (package, module or type, as null-safety paths read). It is set from the manifest (`[warnings]`) and from the command
-  line (`-W unused-local=off`). It replaces the ad-hoc silencing of `W1001` that the roadmap asks for.
-- **Per declaration.** A `@:warning("-unused-local")`-style metadata on a field or type, read with the same rules.
-- **Warnings as errors.** `-W error` raises every warning that is on. CI uses it on the project's own packages.
-- **Whose code.** Warnings are reported only for the project's own source packages (`CompileOptions.sourcePackages`), not
-  for std or dependencies. Std is still checked in its own CI, with every warning set to error.
+Implemented (step 2).
+
+- **Rules.** `CompileOptions.warnings: Array<WarningRule>` (`--warning=NAME=LEVEL[:PATH]`). A rule names a warning
+  (`unused-local`, `null-default`, ...) or `all`, a level (`off`, `warn`, `error`) and a package or module path (whole
+  segments; empty for every module). The last rule that matches decides, so a later, narrower rule refines an earlier one.
+- **Applied when reported, not when found.** `Compiler.warnings` (and the language service's `diagnostics`) levels each
+  stored warning: off drops it, error raises its severity, and `Compiler.reportWarnings` fails the compile with the raised
+  ones. A compile finds the same warnings whatever the rules say, so `CompileOptions.key` leaves them out: changing them
+  compiles nothing again, and a compile server session takes each request's rules without a reset. This also lets a parse
+  warning (`W1005`) obey rules without a re-parse.
+- **Per project.** The manifest's `[warnings]` table (name or `all` → level; `all` applied first). The build moves each
+  package's setting onto its own paths (`CompilerInputs`, the paths null safety uses). A local package (path, workspace,
+  the root) uses its own setting; a fetched one (registry, git, Haxelib) gets `all=off`.
+- **Per build.** `haxeon build|check -W NAME=LEVEL[:PATH]` or `-W LEVEL` (every warning). The order is: local packages'
+  rules, then the command line's, then the fetched packages' silence, so `-W error` raises every warning the project can
+  fix and nothing turns a fetched package's back on.
+- **Per declaration.** `@:noWarning("unused-local", ...)` on a type, field or function silences the named warnings inside
+  its span; with no argument, all of them; an unknown name is `E1024`. The ranges are read at parse
+  (`ModuleState.warningSuppressions`).
+- **Standard library.** The parser does not check it for unused locals; other warnings inside it are reported as before.
 
 ## Order
 
 1. Done: `LocalBindingChecker`, parse-warning plumbing, `W1005`, the rename fix and the `Unnecessary` tag, with what it found
    in `src/`, `packages/`, `benchmarks/` and the test harnesses cleaned up. Test inputs (`tests/programs`, `differential`,
    `fixtures`, `formatter`, `dap`, the UI value-type cases, the error examples) keep theirs.
-2. `WarningRule` options, the manifest and CLI, the metadata, and `-W error`. `W1001` moves onto them.
+2. Done: `WarningRule` options, the manifest and CLI, `@:noWarning`, and `-W error`; `W1001` is silenced through them.
 3. `W1006` unused private declarations.
 4. The `unreachable` lint.
 5. Separately, as the roadmap already plans: `E1012` after a `try` that always returns becomes a warning. Every

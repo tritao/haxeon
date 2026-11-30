@@ -216,6 +216,12 @@ class PackageManifest {
 	 */
 	public final nullSafetyRules:Array<NullSafetyRule>;
 
+	/**
+	 * The package's warning levels (`warnings`), as rules on every path: the build moves them onto the package's own paths
+	 * (`CompilerInputs.warnings`). Empty when the manifest says nothing, so every warning is reported.
+	 */
+	public final warnings:Array<compiler.WarningRule>;
+
 	public final outputDir:String;
 
 	/** Shader module names mapped to named preprocessor define sets. */
@@ -251,8 +257,9 @@ class PackageManifest {
 			nullSafety:NullSafetyMode, nullSafetyRules:Array<NullSafetyRule>, ?instrument:InstrumentManifest,
 			?app:AppManifest, ?packageVersion:String, ?publish:PublishManifest,
 			?patches:Map<String, Map<String, String>>, ?shaderVariants:Map<String, Map<String, Array<String>>>,
-			?friends:Array<String>, documentationRequired:Bool = false) {
+			?friends:Array<String>, documentationRequired:Bool = false, ?warnings:Array<compiler.WarningRule>) {
 		this.version = version;
+		this.warnings = warnings == null ? [] : warnings.copy();
 		this.packageName = packageName;
 		this.friends = friends == null ? [] : friends.copy();
 		this.documentationRequired = documentationRequired;
@@ -291,7 +298,7 @@ class PackageManifest {
 			native, ffi,
 			compatibility, inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish,
 			patches,
-			shaderVariants, friends, documentationRequired);
+			shaderVariants, friends, documentationRequired, warnings);
 
 	/** The manifest `haxeon create` writes and every lookup prefers. */
 	public static inline final TOML_NAME = "haxeon.toml";
@@ -343,7 +350,8 @@ class PackageManifest {
 	static final FIELD_ORDER = [
 		"version", "name", "entry", "sources", "sourceRoots", "unscopedSourceRoots", "scopeSourceRoots", "workspace",
 		"target",
-		"defines", "inline", "nullSafety", "outputDir", "package", "app", "dependencies", "patch", "native", "ffi",
+		"defines", "inline", "nullSafety", "warnings", "outputDir", "package", "app", "dependencies", "patch", "native",
+		"ffi",
 		"format", "compatibility", "publish", "instrument", "shaderVariants"
 	];
 
@@ -508,7 +516,7 @@ class PackageManifest {
 			packageData == null ? null : optionalNullableString(packageData, "version", '$path package'),
 			parsePublish(raw, path), parsePatches(raw, path), parseShaderVariants(raw, path),
 			packageData == null ? [] : stringArray(packageData, "friends", '$path package', []),
-			packageData != null && parseDocumentation(packageData, path));
+			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path));
 	}
 
 	/** `package.documentation`: "required", or left out. */
@@ -519,6 +527,31 @@ class PackageManifest {
 		if (value != "required")
 			throw new UsageError('$path "package.documentation" is "required" or left out, not "$value"');
 		return true;
+	}
+
+	/** `warnings`: a table from a warning's name, or `all`, to its level (`[warnings] unused-local = "off"`). */
+	static function parseWarnings(raw:Dynamic, path:String):Array<compiler.WarningRule> {
+		var value:Dynamic = Reflect.field(raw, "warnings");
+		if (value == null)
+			return [];
+		if (!isObject(value))
+			throw new UsageError('$path "warnings" must be a table from a warning\'s name to its level');
+		var rules:Array<compiler.WarningRule> = [], names = Reflect.fields(value);
+		// `all` first, so a named warning's own level refines it.
+		names.sort((left, right) -> left == right ? 0 : left == compiler.WarningRule.ALL ? -1 : right
+			== compiler.WarningRule.ALL ? 1 : Reflect.compare(left, right));
+		for (name in names) {
+			var levelText:Dynamic = Reflect.field(value, name),
+				level = Std.isOfType(levelText, String) ? compiler.WarningRule.WarningLevel.parse(levelText) : null;
+			if (compiler.WarningRule.NAMES.indexOf(name) < 0)
+				throw new UsageError('$path "warnings" names no warning "$name"; the names are '
+					+ compiler.WarningRule.NAMES.join(", "));
+			if (level == null)
+				throw new UsageError('$path "warnings.$name" must be one of '
+					+ [for (level in compiler.WarningRule.WarningLevel.NAMES) '"$level"'].join(", "));
+			rules.push(new compiler.WarningRule(name, level));
+		}
+		return rules;
 	}
 
 	/** `publish`: false, or a table with `exclude` and `vendor` (PublishManifest). */
@@ -678,8 +711,9 @@ class PackageManifest {
 			minCall == null ? InstrumentManifest.DEFAULT_MIN_CALL_MICROS : (minCall:Float));
 	}
 
+	/** Whether `value` is a table: `Reflect.isObject` is true of a string and an array too. */
 	static function isObject(value:Dynamic):Bool
-		return value != null && Reflect.isObject(value) && !Std.isOfType(value, Array);
+		return value != null && Reflect.isObject(value) && !Std.isOfType(value, Array) && !Std.isOfType(value, String);
 
 	static function requiredValueString(value:Dynamic, field:String, path:String):String {
 		if (!Std.isOfType(value, String) || (cast value:String).length == 0)
