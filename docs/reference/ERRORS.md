@@ -331,6 +331,12 @@ Static initialization reaches a class that is already being initialized. Break t
 
 Null safety found a possible null use in a package configured to warn. Guard the value or make the receiving type nullable where null is intended.
 
+## W1004: Change to a struct copy is lost
+
+A struct is copied when it is bound, so writing a field of a local bound from another value changes only the local:
+`var s = node.style; s.width = 10;` leaves `node.style` as it was. When the local is not read afterwards, the change
+is lost. Assign the local back (`node.style = s;`) or change the original in place (`node.style.width = 10;`).
+
 ## W4001: Shader compilation warning
 
 The shader tool reported a warning for this source location. Read its message and adjust the shader if needed.

@@ -259,6 +259,7 @@ class TestCatalog {
 		"ImplicitConstructorMain",
 		"ClosureEffectsMain",
 		"TypingWarningsMain",
+		"LostStructChangeMain",
 		"StaticInitLoopWarningMain",
 		"EnumVisibilityMain",
 		"EnumImportOrderMain",

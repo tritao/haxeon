@@ -387,6 +387,9 @@ class BodyTyper implements BodyTyping {
 		}) && !ControlFlow.returnsOnEveryPath(statements,
 			(type, cases) -> this.exhaustiveSwitch(type, cases)))
 			fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function ${fn.name} does not return on every path', fn.span);
+		// Once per source function: a specialization's body is the same code at other types.
+		if (specializedName == null)
+			compiler.types.analysis.LostStructChanges.check(statements, session.relations, session.warn);
 		// Typed with its own type parameters, the body is made into the code of the representation asked for, in its context.
 		if (elaboration != null) {
 			statements = elaboration.statements(statements);
