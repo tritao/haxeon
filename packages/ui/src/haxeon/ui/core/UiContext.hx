@@ -448,6 +448,15 @@ class UiContext implements Disposable {
 		report(difference);
 	}
 
+	/** Reports changes the comparison found that the frame's touched set missed, as a retention mismatch (ADR 0011). */
+	function reportUncoveredChanges(found:Array<String>):Void {
+		if (found.length == 0) return;
+		var difference = "Changes outside the frame's touched set:\n  " + found.slice(0, 5).join("\n  ");
+		var report = onRetentionMismatch;
+		if (report == null) throw difference;
+		report(difference);
+	}
+
 	function stateStoreDescription(node:RenderNode):String return (node.styleType
 		== null ? "" : node.styleType + " ") + stateStore.describe(node.id);
 
@@ -601,12 +610,16 @@ class UiContext implements Disposable {
 		if (!unpublished) layoutChanges.clear();
 		comparisonFrame.topology = submittedTopology;
 		comparisonFrame.preserveRevisions = false;
+		// A frame whose root is a new node built everything again and is compared whole; one that kept its root must
+		// have touched whatever changed.
+		comparisonFrame.checkCoverage = verifyRetentionEvery > 0 && !verifying && root != null && next == root;
 		var styleInvalidation = TreeDiff.compare(root,
 			next,
 			previousNodesById,
 			currentNodesById,
 			buildContext.patchedPriors(),
 			comparisonFrame);
+		reportUncoveredChanges(comparisonFrame.endCoverage());
 		buildContext.endPatchFrame();
 		// The comparison above resets paint revisions, so custom paint that only reacts to hover is invalidated after it. On a
 		// full rebuild a node may have been replaced by a fresh one, which paints anyway; invalidating the old one is harmless.

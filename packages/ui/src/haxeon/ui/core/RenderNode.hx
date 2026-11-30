@@ -212,6 +212,18 @@ class RenderNode {
 	}
 
 	/**
+	 * The build context that made this node, or that the frame comparison adopted it into; told when its children
+	 * change, so a frame knows what it touched.
+	 */
+	@:allow(haxeon.ui.core.BuildContext) @:allow(haxeon.ui.core.TreeDiff) var builtBy:Null<BuildContext> = null;
+	@:allow(haxeon.ui.core.BuildContext) var touchedEpoch:Int = -1;
+
+	inline function childrenChanged():Void {
+		var context = builtBy;
+		if (context != null) context.touch(this);
+	}
+
+	/**
 	 * Adds `root`, a node made here or the root a view's build returned, as the node's last child, and returns it. Throws
 	 * when it already has a parent or contains this node.
 	 */
@@ -229,6 +241,7 @@ class RenderNode {
 		if (children == NoChildren) children = [];
 		children.push(child);
 		layout.add(child.layout);
+		childrenChanged();
 		return child;
 	}
 
@@ -247,6 +260,7 @@ class RenderNode {
 		children.insert(index, child);
 		layout.children.insert(index, child.layout);
 		child.parent = this;
+		childrenChanged();
 		return child;
 	}
 
@@ -257,6 +271,7 @@ class RenderNode {
 		previous.children.remove(this);
 		previous.layout.remove(layout);
 		parent = null;
+		previous.childrenChanged();
 		return this;
 	}
 
@@ -298,6 +313,7 @@ class RenderNode {
 		children[index] = next;
 		layout.children[index] = next.layout;
 		next.parent = this;
+		childrenChanged();
 		previous.parent = null;
 		return next;
 	}

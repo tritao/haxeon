@@ -75,7 +75,13 @@ class TreeDiff {
 
 		var result = new TreeDiff(0, 0, UiDirtyFlag.empty(), 0, 0, 0, 0, 0, 0,
 			previous == null && current != null, false);
+		var checked:Null<TreeDiffFrame> = frame != null && frame.checkCoverage ? frame : null;
+		var coverage = checked == null ? null : checked.beginCoverage(priorOverrides);
 		var matched = current == null ? 0 : compareNode(current, previousIndex, currentIndex, frame, result);
+		if (checked != null && coverage != null)
+			for (id => _ in previousIndex)
+				if (!currentIndex.exists(id) && !coverage.touchedOrAncestor(id, checked.topology))
+					coverage.uncovered.push('node $id was removed, and neither it nor an ancestor was touched');
 		// Every visited prior was matched by ID; a smaller count means a node was removed.
 		if (previous != null && !result.treeChanged && matched != previousIndex.size()) result.treeChanged = true;
 		if (result.treeChanged) result.invalidationFlags |= UiDirtyFlag.NeedsBuild;
@@ -89,6 +95,8 @@ class TreeDiff {
 	static function compareNode(node:RenderNode, previousIndex:Map<Int, RenderNode>, currentIndex:Map<Int, RenderNode>,
 			frame:Null<TreeDiffFrame>, result:TreeDiff):Int {
 		currentIndex.set(node.id.value, node);
+		// A node made without its context (`new RenderNode`) joins it once submitted, so its later edits are announced.
+		if (frame != null && node.builtBy == null) node.builtBy = frame.context;
 		var prior = previousIndex.get(node.id.value);
 		var content = node.layout.intrinsicContent;
 		if (frame != null && !frame.preserveRevisions && content != null) {
@@ -116,6 +124,19 @@ class TreeDiff {
 		var diff = StyleDiff.compare(prior == null ? null : prior.computedStyle, node.computedStyle);
 		if (frame == null || !frame.preserveRevisions) node.syncRevisions(prior, diff, false);
 		var flags = node.invalidationFlags;
+		var checked:Null<TreeDiffFrame> = frame;
+		var coverage = checked == null ? null : checked.coverage;
+		if (checked != null && coverage != null && !coverage.touched(node.id.value)) {
+			var topology = checked.topology;
+			var moved = prior != null
+				&& topology.parent(node.id.value) != (node.parent == null ? 0 : node.parent.id.value);
+			// A new or moved node entered through a parent whose children changed; any other change is the node's own.
+			var covered = prior == null || moved ? coverage.touchedAbove(node) : flags == UiDirtyFlag.None
+				&& topology.sameChildren(node);
+			if (!covered)
+				coverage.uncovered
+					.push('node ${node.id.value} (${node.styleType}) changed (new ${prior == null}, moved $moved, flags $flags) untouched');
+		}
 		if (diff.changed)
 			result.styleChangedNodes++;
 		else
@@ -162,6 +183,23 @@ internal class TreeDiffFrame {
 	public final changes:LayoutChanges;
 	internal var topology:RenderTreeTopology;
 	public var preserveRevisions:Bool = false;
+	/** Whether to check that the frame's touched set covers every change the comparison finds (ADR 0011). */
+	public var checkCoverage:Bool = false;
+	public var coverage(default, null):Null<TouchedCoverage> = null;
+
+	internal function beginCoverage(priors:Null<Map<Int, RenderNode>>):TouchedCoverage {
+		var next = new TouchedCoverage();
+		for (node in context.touchedNodes()) next.ids.set(node.id.value, 0);
+		if (priors != null) for (id => _ in priors) next.ids.set(id, 0);
+		coverage = next;
+		return next;
+	}
+
+	internal function endCoverage():Array<String> {
+		var found = coverage == null ? [] : coverage.uncovered;
+		coverage = null;
+		return found;
+	}
 
 	internal function new(context:BuildContext, changes:LayoutChanges, topology:RenderTreeTopology) {
 		this.context = context;
@@ -217,5 +255,35 @@ internal class RenderTreeTopology {
 		for (child in 0...node.children.length)
 			if (children[offset + child] != node.children[child].id.value) return false;
 		return true;
+	}
+}
+
+/** A frame's touched IDs, and the changes the comparison found outside them. */
+internal class TouchedCoverage {
+	public final ids:IntIndex = new IntIndex();
+	public final uncovered:Array<String> = [];
+
+	public function new() {}
+
+	public inline function touched(id:Int):Bool return ids.get(id) >= 0;
+
+	/** Whether one of `node`'s ancestors in the current tree was touched: adding or moving a subtree touches its parent. */
+	public function touchedAbove(node:RenderNode):Bool {
+		var at = node.parent;
+		while (at != null) {
+			if (touched(at.id.value)) return true;
+			at = at.parent;
+		}
+		return false;
+	}
+
+	/** Whether `id` or one of its ancestors in the submitted tree was touched: removing a subtree touches its parent. */
+	public function touchedOrAncestor(id:Int, topology:RenderTreeTopology):Bool {
+		var at = id;
+		while (at != 0) {
+			if (touched(at)) return true;
+			at = topology.parent(at);
+		}
+		return false;
 	}
 }

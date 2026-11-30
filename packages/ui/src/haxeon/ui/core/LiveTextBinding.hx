@@ -83,7 +83,10 @@ internal class LiveTextBinding extends ReactiveDependencySet implements Disposab
 	public function flush(root:RenderNode):Void {
 		if (disposed || node == null || !context.attachedToRoot(node, root)) return;
 		try {
-			if (dirty) evaluate();
+			if (dirty) {
+				evaluate();
+				if (node != null) context.touch(node);
+			}
 			pending = false;
 		} catch (error:Dynamic) {
 			markFailed();

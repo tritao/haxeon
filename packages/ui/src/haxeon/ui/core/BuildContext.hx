@@ -467,6 +467,7 @@ class BuildContext implements Disposable {
 		var owner = rootOwner(id);
 		var node = owner != null ? new ScopeRootNode(id, kind, style, owner) : new RenderNode(id, kind, style);
 		if (owner != null) buildingRoot = node;
+		node.builtBy = this;
 		return node;
 	}
 
@@ -478,6 +479,7 @@ class BuildContext implements Disposable {
 			value,
 			owner);
 		if (owner != null) buildingRoot = node;
+		node.builtBy = this;
 		return node;
 	}
 
@@ -685,7 +687,26 @@ class BuildContext implements Disposable {
 	/** The nodes component reruns and announced edits replaced this frame, by ID, so the frame comparison can see what changed. */
 	public function patchedPriors():Map<Int, RenderNode> return patchPriors;
 
+	/**
+	 * The nodes this frame touched besides the priors: those whose children changed, and live text a binding set. With
+	 * the priors' IDs they are everything that can differ from the submitted tree (ADR 0011): a node that is new or
+	 * moved entered through a parent whose children changed, and a node none of them reaches is as it was submitted.
+	 */
+	final frameTouched:Array<RenderNode> = [];
+
+	var touchEpoch:Int = 0;
+
+	@:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core.RenderNode) function touch(node:RenderNode):Void {
+		if (node.touchedEpoch == touchEpoch) return;
+		node.touchedEpoch = touchEpoch;
+		frameTouched.push(node);
+	}
+
+	internal function touchedNodes():Array<RenderNode> return frameTouched;
+
 	internal function endPatchFrame():Void {
+		frameTouched.resize(0);
+		touchEpoch++;
 		patchPriors.clear();
 		submittedInstances = null;
 	}
