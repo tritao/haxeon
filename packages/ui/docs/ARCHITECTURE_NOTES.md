@@ -182,8 +182,9 @@ built afresh each run compares its old and new label by identity today, so it ne
 
 It needs, in this order:
 
-1. **Borrowed struct parameters** ([STRUCTS.md](../../../docs/design/STRUCTS.md#borrowed-parameters-proposed-design)), then
-   `LayoutStyle` as a struct, gated on the live-memory census and frame time.
+1. **`LayoutStyle` as a struct**, gated on the live-memory census and frame time. Borrowed struct parameters, once
+   thought its prerequisite, are not needed: passing a struct down calls allocates nothing
+   ([STRUCTS.md](../../../docs/design/STRUCTS.md#passing-structs-borrowed-parameters-not-needed)).
 2. **Equality through an interface.** Values of an interface that extends `Equatable` are equal when they have one
    dynamic type and its `==` holds. It replaces each component's type check. (Done, `tests/programs/interface-equality.hx`.)
 3. **Callbacks.** Function fields have no synthesized equality, which stays right in general. A UI type whose equality
