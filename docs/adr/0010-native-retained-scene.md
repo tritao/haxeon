@@ -117,6 +117,33 @@ for, so each resolves absolute bounds when queried: GTK's extents, the macOS ele
 asked), UI Automation's bounding rectangle, Android's node info, and the web host's layout pass. A scroll then updates
 the scrolled content's node and the rows entering the window.
 
+### 5. The render plan is kept, and a frame visits what changed
+
+With rendering translation-independent, a scroll frame on the large scene compiles 2 of 1,387 segments and prepares 4
+of 1,390 meshes, yet compiling the plan still takes about 3.45 ms (optimised build): every frame resets the frame's
+resources, visits every primitive in paint order (segment lookup, the content-generation hash of section 3, a glyph
+currency check, a resource binding, a command pushed), and the executor then hashes every command of every pass
+(`runtime_pass_hash`), the window pass included, though that hash is only read for effect and raster passes and by
+passes that sample the target. The cost is per primitive and per command, spread thin, so it is removed by not
+visiting what did not change, in three parts:
+
+- **5a, the changes reach the compiler.** The session accumulates the nodes the submits since the last compile
+  changed (the patch's records, topology and layer changes, a frame-size change, a font or atlas generation change
+  meaning all). A primitive whose node is not among them reuses its segment without hashing its content or checking
+  its glyphs: nothing it was prepared from can have changed. The content generation is still computed, and compared,
+  for the nodes that changed and under verification.
+- **5b, the executor hashes only what is read.** A pass's runtime hash is computed for effect and raster passes and for
+  passes whose target a later pass samples, not for the window pass.
+- **5c, unchanged runs are kept whole.** On top of the patched snapshot (section 2), whose index knows each node's run
+  of primitives, the compiler keeps the commands and resource bindings of each run between frames, with resource ids
+  stable per run rather than allocated per frame. A frame recompiles the runs the changes touch and copies the rest as
+  blocks; a run under a moved scroll container takes the container's new translation into its commands' transforms.
+  Raster roots and clip runs are runs like any other.
+
+The compiler's verify mode (incremental against full, byte for byte) and the renderer's (retained against full
+preparation and encoding) cover all three; 5a also keeps a check, under verification, that every skipped primitive's
+content generation is unchanged.
+
 ### Order and gates
 
 Each step lands alone, measured on both scroll scenes before and after, with `ui-verified`, the framework and layout
@@ -125,18 +152,19 @@ suites, and NativeKit's tests where it changes NativeKit:
 1. Kept text layouts (section 1). Landed.
 2. The epoch from the patch, the hash deleted (section 2, first part). Landed.
 3. Translation-independent rendering: the compiler (3a), then the renderer's retained meshes (3b) (section 3).
-4. The patched snapshot, with the verify-mode comparison (section 2, second part).
-5. Relative accessibility bounds, across the five NativeKit backends (section 4).
+4. The changes reach the compiler (5a) and the executor hashes only what is read (5b): each alone, measured.
+5. The patched snapshot, with the verify-mode comparison (section 2, second part), then unchanged plan runs kept whole
+   on its index (5c), designed together since the snapshot's index is what tells the plan which runs changed.
+6. Relative accessibility bounds, across the five NativeKit backends (section 4).
 
 What each should reach, from the measurements above: step 1 most of the 8.5 ms of text lookups (it reached 1.5); step
-2 the hash's 1.4; step 3 the recompiled third of segments (3a) and of meshes (3b) down to the rows entering the window; step 4 the snapshot's 3.6 down to what the patch touched; step 5 the accessibility nodes
-a scroll sends down likewise.
+2 the hash's 1.4; step 3 the recompiled third of segments (3a) and of meshes (3b) down to the rows entering the window; step 4 the plan's per-primitive work for unchanged nodes and the window pass's hash; step 5 the
+snapshot's 3.6 and the plan's remaining walk down to what the patch touched; step 6 the accessibility nodes a scroll
+sends down likewise.
 
 ## Consequences
 
 - A scroll's cost becomes proportional to the rows entering the window and the layers that moved, on both sides of
   the boundary, where today the native half grows with the whole scene.
 - The native side gains state between submits (text layouts, the snapshot's index), released with the session.
-- What this leaves: execution on software GL (about 4.8 ms a frame here) is the rasteriser, not the scene, and is to be
-  judged on a real GPU; and the render plan is still walked every frame, which layer-level command reuse could remove
-  later if measurement on a large scene says it matters.
+- What this leaves: execution on software GL is the rasteriser, not the scene, and is to be judged on a real GPU.
