@@ -115,9 +115,7 @@ class ScrollView implements View {
 			}
 			// Virtual content is built by the surrounding owner before ScrollView builds. Subscribe that owner to
 			// offset changes, so translating retained rows cannot leave an obsolete materialization window on screen.
-			var contentRevision:Null<State<Int>> = contentFollowsOffset ? context.state(context.id("content-revision"),
-				0) : null;
-			if (contentRevision != null) contentRevision.value;
+			if (contentFollowsOffset) controller.revision;
 			var builtOffsetX = controller.offsetX, builtOffsetY = controller.offsetY;
 			var builtViewportWidth = controller.viewportWidth, builtViewportHeight = controller.viewportHeight;
 			// Fully materialized content only moves in place; it reads no scroll-dependent signal.
@@ -185,8 +183,8 @@ class ScrollView implements View {
 					|| (axis != ScrollAxis.Vertical && builtOffsetX != controller.offsetX);
 				// Content whose size depends on its own window (a viewport that fits its rows) can disagree again after
 				// that rebuild; it settles on the next frame rather than by unbounded rebuilds.
-				if (contentRevision != null && context.buildFeedbackPass == 0 && (offsetChanged || viewportChanged)) {
-					contentRevision.update(contentRevision.value + 1);
+				if (context.buildFeedbackPass == 0 && (offsetChanged || viewportChanged) && controller.followed()) {
+					controller.moved();
 					context.requestBuildFeedbackBeforeLayout();
 				}
 				visibility.value.setAvailable(scrollbar && controller.maxScrollY > 0 && controller.viewportHeight > 0);
@@ -199,11 +197,11 @@ class ScrollView implements View {
 				// A scroll from input or an animation moves the window: tell the owner. An offset set while a view is
 				// building (an owner keeping its anchor or a selection in view) is already in the window being built,
 				// and writing state there is forbidden; the resolved-geometry check below covers any later change.
-				if (contentRevision != null && !std.reactive.ReactiveRuntime.isTracking()
+				if (!std.reactive.ReactiveRuntime.isTracking()
 					&& (lastOffsetX != controller.offsetX || lastOffsetY != controller.offsetY)) {
 					lastOffsetX = controller.offsetX;
 					lastOffsetY = controller.offsetY;
-					contentRevision.update(contentRevision.value + 1);
+					controller.moved();
 				}
 				// Layout moves the content, and places the scrollbars, from the new offset.
 				context.requestLayout();

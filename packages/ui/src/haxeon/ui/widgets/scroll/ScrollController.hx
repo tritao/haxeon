@@ -36,6 +36,28 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 	/** Whether a layout has measured the viewport and content yet. */
 	public var hasMetrics(default, null):Bool;
+
+	/**
+	 * Changes whenever a scroll or a layout moves the offset or resizes the viewport. Reading it in a build makes that
+	 * view build again when they move, before the frame showing the move is published; the offset and metrics are
+	 * read as plain fields after it.
+	 */
+	public var revision(get, never):Int;
+	final revisionSignal:std.reactive.Signal<Int> = new std.reactive.Signal(0);
+	var moves:Int = 0;
+
+	inline function get_revision():Int
+		return revisionSignal.value;
+
+	/** Moves `revision`, outside a build: its scroll view does, once an input, animation or layout has moved it. */
+	@:allow(haxeon.ui.widgets.scroll.ScrollView)
+	function moved():Void
+		revisionSignal.update(++moves);
+
+	/** Whether any view reads `revision`, and so needs a move announced before the frame is published. */
+	@:allow(haxeon.ui.widgets.scroll.ScrollView)
+	function followed():Bool
+		return revisionSignal.hasFieldReaders(0);
 	/** Fling decay: velocity is multiplied by this much per second, so about 2 s bring 4000 px/s to rest. */
 	static inline var FlingFriction:Float = 0.135;
 	/** A fling slower than this (px/s) is not started, and one that decays below it stops. */

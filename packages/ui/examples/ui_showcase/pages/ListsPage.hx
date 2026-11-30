@@ -95,7 +95,7 @@ private class ShowcaseListModel implements ListViewModel {
 		return explorer.state.lightTheme ? 1 : 2;
 }
 
-/** The rows the list shows, in a scope of its own: it reads the scroll offset, so scrolling reruns only it. */
+/** The rows the list shows, in a scope of its own: it follows the list's scroll, so scrolling reruns only it. */
 private class ListRangeStatus implements View {
 	final explorer:UiExplorer;
 
@@ -111,6 +111,7 @@ private class ListRangeStatus implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		var controller = explorer.state.listController;
+		controller.revision;
 		var first = Std.int(controller.offsetY / UiExplorer.LIST_ROW_HEIGHT) + 1;
 		var last = Std.int((controller.offsetY + Math.max(0.0, controller.viewportHeight)) / UiExplorer.LIST_ROW_HEIGHT)
 			+ 1;
