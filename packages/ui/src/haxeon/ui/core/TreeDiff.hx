@@ -238,6 +238,16 @@ internal class TreeDiffFrame {
 
 	internal function replace(id:Int, submitted:RenderNode):Void replaced.set(id, submitted);
 
+	/** Lets go of every node kept from earlier comparisons, as when the context releases its tree; the next compares whole. */
+	internal function release():Void {
+		visited.resize(0);
+		removed.resize(0);
+		replaced.clear();
+		decorations.clear();
+		contentIds.clear();
+		topology.clear();
+	}
+
 	/** The node submitted with `id`: the one the last comparison replaced, or the one still indexed. */
 	internal function submittedNode(id:Int, currentIndex:Map<Int, RenderNode>):Null<RenderNode> {
 		var node = replaced.get(id);

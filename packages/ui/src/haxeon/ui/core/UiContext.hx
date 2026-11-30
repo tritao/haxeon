@@ -896,6 +896,7 @@ class UiContext implements Disposable {
 		submittedNodes.resize(0);
 		submittedPaintNodes.resize(0);
 		keptRoot = null;
+		comparisonFrame.release();
 		inspectionNode = null;
 		submittedBuildKey = null;
 		currentNodesById.clear();
