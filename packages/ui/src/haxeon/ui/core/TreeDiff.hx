@@ -118,7 +118,11 @@ class TreeDiff {
 		var kept = currentIndex.get(id);
 		var prior = priors.get(id);
 		if (prior == null) prior = kept;
-		if (kept != null && kept != node) frame.replace(id, kept);
+		if (kept != null && kept != node) {
+			frame.replace(id, kept);
+			// A node built again in the place of another takes its layout state, as layout keeps it by node.
+			node.layout.adoptLayoutState(kept.layout);
+		}
 		currentIndex.set(id, node);
 		compareOne(node, prior, frame, result);
 		for (child in node.children) {

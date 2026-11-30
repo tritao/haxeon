@@ -60,6 +60,17 @@ class LayoutNode {
 	/** Set by LayoutTransaction to the encode that last visited this node, so duplicates are found without a lookup table. */
 	@:allow(haxeon.ui.LayoutTransaction)
 	var encodeStamp:Int;
+	/** The layout state its session's solver keeps for it (ADR 0011, section 6). */
+	@:allow(haxeon.ui.layout.LayoutSolver)
+	var layoutBox:Null<haxeon.ui.layout.LayoutSolver.LayoutBox> = null;
+
+	/** Takes the layout state of `previous`, the node this one replaces with the same ID, when it has none of its own. */
+	@:allow(haxeon.ui.core.TreeDiff)
+	function adoptLayoutState(previous:LayoutNode):Void {
+		if (previous == this || layoutBox != null) return;
+		layoutBox = previous.layoutBox;
+		previous.layoutBox = null;
+	}
 
 	/** A node of `visualKind`. Throws when `id` is not positive. */
 	public function new(id:Int, visualKind:LayoutVisualKind = LayoutVisualKind.Box,

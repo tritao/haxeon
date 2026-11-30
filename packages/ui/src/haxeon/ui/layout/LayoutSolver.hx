@@ -29,14 +29,12 @@ import haxeon.ui.Transform2D;
  */
 class LayoutSolver {
 	final boxes:Array<LayoutBox> = [];
-	final texts:Map<Int, TextSize> = new Map();
-	final contents:Map<Int, ContentMeasures> = new Map();
-	/** Each node's item from the last resolution, and from this one; swapped after each, so removed nodes drop out. */
-	var previousItems:Map<Int, ResolvedLayoutItem> = new Map();
-	var nextItems:Map<Int, ResolvedLayoutItem> = new Map();
-	/** Each node's geometry as last encoded, and as this resolution has it; swapped like the items. */
-	var previousPlaced:Map<Int, PlacedGeometry> = new Map();
-	var nextPlaced:Map<Int, PlacedGeometry> = new Map();
+	/**
+	 * Whether this solver keeps each node's box on the node (ADR 0011, section 6), as a session's solver does: a box
+	 * lives as long as its node, and a node built again takes the box of the one it replaced. A solver that does not
+	 * (a verification reference, laying out the same nodes) keeps its boxes by node ID instead.
+	 */
+	final ownsNodes:Bool;
 	final resolvedItems:Array<ResolvedLayoutItem> = [];
 	final indexOf:IntIndex = new IntIndex();
 	final measure:TextMeasure = new TextMeasure();
@@ -62,7 +60,8 @@ class LayoutSolver {
 	public var measureHits(default, null):Int = 0;
 	public var measureCalls(default, null):Int = 0;
 
-	public function new() {
+	public function new(ownsNodes:Bool = true) {
+		this.ownsNodes = ownsNodes;
 		locator = new LayoutLocator(function(id:Int, out:LayoutLocator):Bool {
 			var index = indexOf.get(id);
 			var content = locatingIn;
@@ -105,7 +104,7 @@ class LayoutSolver {
 		collect(root, -1);
 		changed = null;
 		nodes = count;
-		if (retainedBoxes.length > count) prune();
+		if (!ownsNodes && retainedBoxes.length > count) prune();
 		indexOf.clear();
 		for (index in 0...count) {
 			var box = boxes[index];
@@ -157,7 +156,7 @@ class LayoutSolver {
 		return null;
 	}
 
-	/** Boxes kept between solves by node ID, every one of them, and the solve that collects them now. */
+	/** Boxes kept between solves by node ID, when the solver does not own its nodes, and the solve that collects them now. */
 	final retainedById:IntIndex = new IntIndex();
 	final retainedBoxes:Array<LayoutBox> = [];
 	var solveStamp:Int = 0;
@@ -177,9 +176,6 @@ class LayoutSolver {
 		for (box in retainedBoxes) if (box.seen == solveStamp) {
 			retainedById.set(box.node.id, kept);
 			retainedBoxes[kept++] = box;
-		} else {
-			texts.remove(box.node.id);
-			contents.remove(box.node.id);
 		}
 		retainedBoxes.resize(kept);
 	}
@@ -238,7 +234,7 @@ class LayoutSolver {
 			var baseline = box.ownBaseline ? single(box.y + box.outBaseline) : 0.0;
 			var text = box.text;
 			var shown = text == null ? null : text.shown;
-			var previous = previousItems.get(box.node.id);
+			var previous = box.item;
 			var item = previous != null && previous.shownText == shown && previous.flags == flags && previous.x == box.x
 				&& previous.y == box.y
 				&& previous.width == box.outWidth && previous.height == box.outHeight && previous.baseline == baseline
@@ -254,25 +250,17 @@ class LayoutSolver {
 				new Rect(left, top, right - left, bottom - top),
 				new Transform2D(box.wa, box.wb, box.wc, box.wd, box.wtx,
 				box.wty), baseline, shown);
-			nextItems.set(box.node.id, item);
-			var placed = previousPlaced.get(box.node.id);
+			box.item = item;
+			var placed = box.placed;
 			if (placed == null || !placed.matches(box)) {
 				if (placed == null) placed = new PlacedGeometry();
 				placed.take(box);
 				changedNodes.push(box.node.id);
 			}
-			nextPlaced.set(box.node.id, placed);
+			box.placed = placed;
 			resolvedItems[index] = item;
 		}
-		var last = previousItems;
-		last.clear();
-		previousItems = nextItems;
-		nextItems = last;
 		resolveHitTesting();
-		var lastPlaced = previousPlaced;
-		lastPlaced.clear();
-		previousPlaced = nextPlaced;
-		nextPlaced = lastPlaced;
 		return resolvedItems;
 	}
 
@@ -443,15 +431,16 @@ class LayoutSolver {
 		}
 	}
 
-	/** The text the node with ID `id` shows instead of its own, as last resolved; null when it shows all of it. */
 	/** The node laid out with `id` in the last solve, or null when it is not in that tree. */
 	public function laidOutNode(id:Int):Null<LayoutNode> {
 		var index = indexOf.get(id);
 		return index < 0 ? null : boxes[index].node;
 	}
 
+	/** The text the node with ID `id` shows instead of its own, as last resolved; null when it shows all of it. */
 	public function shownText(id:Int):Null<String> {
-		var item = previousItems.get(id);
+		var index = indexOf.get(id);
+		var item = index < 0 ? null : boxes[index].item;
 		return item == null ? null : item.shownText;
 	}
 
@@ -535,15 +524,27 @@ class LayoutSolver {
 	 * what the frame comparison reported, new nodes, text, content versions and children; and nodes always laid out
 	 * again, those whose size follows another node's (a popup sized against its anchor).
 	 */
+	/** `node`'s box: on the node when this solver owns its nodes, else by ID; a new one for a node seen first. */
+	function boxOf(node:LayoutNode):LayoutBox {
+		if (ownsNodes) {
+			var box = node.layoutBox;
+			if (box == null) {
+				box = new LayoutBox();
+				node.layoutBox = box;
+			}
+			return box;
+		}
+		var at = retainedById.get(node.id);
+		if (at >= 0) return retainedBoxes[at];
+		var box = new LayoutBox();
+		retainedById.set(node.id, retainedBoxes.length);
+		retainedBoxes.push(box);
+		return box;
+	}
+
 	function collect(node:LayoutNode, parent:Int):Void {
 		var index = count++;
-		var at = retainedById.get(node.id);
-		var box:LayoutBox;
-		if (at < 0) {
-			box = new LayoutBox();
-			retainedById.set(node.id, retainedBoxes.length);
-			retainedBoxes.push(box);
-		} else box = retainedBoxes[at];
+		var box = boxOf(node);
 		if (box.seen == solveStamp) throw "Layout node IDs must be unique";
 		box.seen = solveStamp;
 		if (index == boxes.length) boxes.push(box);
@@ -592,11 +593,12 @@ class LayoutSolver {
 
 	// Text
 
-	function textSize(node:LayoutNode):TextSize {
-		var size = texts.get(node.id);
+	function textSize(box:LayoutBox):TextSize {
+		var node = box.node;
+		var size = box.textSize;
 		if (size == null) {
 			size = new TextSize();
-			texts.set(node.id, size);
+			box.textSize = size;
 		}
 		var textStyle = node.peekTextStyle(), paragraph = node.peekParagraphStyle();
 		if (size.text != node.text || size.fontSize != textStyle.fontSize || size.font != textStyle.font
@@ -623,7 +625,7 @@ class LayoutSolver {
 	/** Measures a text node's unwrapped text, unless it was measured for the same text and styles; returns whether it was. */
 	function measureUnwrapped(box:LayoutBox):Bool {
 		var node = box.node;
-		var size = textSize(node);
+		var size = textSize(box);
 		box.text = size;
 		if (size.measured) return false;
 		var started = Sys.time();
@@ -732,10 +734,10 @@ class LayoutSolver {
 		var constraints = new LayoutMeasureConstraints(minWidth, maxWidth, limit(style.height, true, viewportHeight),
 			limit(style.height, false, viewportHeight));
 		var version = content != null ? content.getVersion() : node.measureVersion;
-		var cached = contents.get(node.id);
+		var cached = box.contentMeasures;
 		if (cached == null) {
 			cached = new ContentMeasures();
-			contents.set(node.id, cached);
+			box.contentMeasures = cached;
 		}
 		measureRequests++;
 		var source:Dynamic = content != null ? content : fallback;
@@ -1498,7 +1500,8 @@ class LayoutSolver {
 }
 
 /** One node's layout state for a solve. */
-private class LayoutBox {
+/** A node's layout state: what the solver computed for it, and what it keeps of earlier solves. */
+internal class LayoutBox {
 	public var node:LayoutNode = null;
 	public var parent:Int = -1;
 	/** Boxes in this subtree, itself included: the next sibling's box is this many after this one. */
@@ -1537,6 +1540,11 @@ private class LayoutBox {
 	public var line:Int = 0;
 	public var lines:Int = 0;
 	public var text:Null<TextSize> = null;
+	/** Kept across solves: the text measured, the content measurements, and the item and geometry last resolved. */
+	public var textSize:Null<TextSize> = null;
+	public var contentMeasures:Null<ContentMeasures> = null;
+	public var item:Null<ResolvedLayoutItem> = null;
+	public var placed:Null<PlacedGeometry> = null;
 	/** Where the text goes, relative to the box, and its width and height there. */
 	public var textX:Float = 0.0;
 	public var textY:Float = 0.0;

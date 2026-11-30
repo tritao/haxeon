@@ -92,7 +92,7 @@ class LayoutSession implements Disposable {
 		solver.solve(root, frame.width, frame.height, changes);
 		if (verifyLayout && changes != null) {
 			var reference = referenceSolver;
-			if (reference == null) referenceSolver = reference = new haxeon.ui.layout.LayoutSolver();
+			if (reference == null) referenceSolver = reference = new haxeon.ui.layout.LayoutSolver(false);
 			reference.attach(this, measureFunction);
 			reference.solve(root, frame.width, frame.height);
 			reference.takeChanged(null);
