@@ -2509,6 +2509,9 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
                                            : state_->alpha_glyph_pipeline;
         // A retained paragraph can contain millions of offscreen glyphs.
         // Cull transformed quads before appending to the bounded GPU streams.
+        // A prepared mesh is not culled: it is kept in its own space and
+        // placed by each draw's translation, which can bring any of it into
+        // view; the compiler windows a line to its clip instead.
         std::vector<GlyphVertex> vertices;
         std::vector<uint32_t> indices;
         for (uint32_t quad = 0; quad + 3 < batch.vertex_count; quad += 4) {
@@ -2534,9 +2537,8 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
                 right = std::max(right, vertex.x);
                 bottom = std::max(bottom, vertex.y);
             }
-            if (right <= 0.0f || bottom <= 0.0f ||
-                left >= (state_->preparing ? state_->prepare_width : state_->width) ||
-                top >= (state_->preparing ? state_->prepare_height : state_->height))
+            if (!state_->preparing &&
+                (right <= 0.0f || bottom <= 0.0f || left >= state_->width || top >= state_->height))
                 continue;
             const uint32_t base = static_cast<uint32_t>(vertices.size());
             vertices.insert(vertices.end(), corners.begin(), corners.end());
