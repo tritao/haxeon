@@ -11,7 +11,12 @@ class LayoutNode {
 	public var visualKind(default, set):LayoutVisualKind;
 
 	/** Its layout and box style, resolved. */
-	public var style(default, set):NodeStyle;
+	public var style(get, set):NodeStyle;
+	/**
+	 * Behind a getter, so writing a field in place (`node.style.width = x`) is a compile error (E1027) instead of a
+	 * change the node never hears of: a style changes only as a whole value, through the setter that marks it.
+	 */
+	var storedStyle:NodeStyle;
 
 	/** The text a text node shows. */
 	public var text(default, set):String;
@@ -164,7 +169,7 @@ class LayoutNode {
 			throw "Layout node IDs must be positive";
 		this.id = id;
 		this.visualKind = visualKind;
-		this.style = style == null ? new NodeStyle() : NodeStyle.of(style);
+		storedStyle = style == null ? new NodeStyle() : NodeStyle.of(style);
 		text = "";
 		textColor = DefaultTextColor;
 		hitSelf = true;
@@ -325,9 +330,11 @@ class LayoutNode {
 		return value;
 	}
 
+	inline function get_style():NodeStyle return storedStyle;
+
 	function set_style(value:NodeStyle):NodeStyle {
-		if (value != style) {
-			style = value;
+		if (value != storedStyle) {
+			storedStyle = value;
 			markInputs();
 		}
 		return value;
