@@ -4,8 +4,9 @@ Date: 2026-11-30
 
 ## Status
 
-Accepted, and in progress: the change set and the comparison of what it reaches have landed (steps 1 and 2 merged,
-first part); see Order and gates. It continues [ADR 0002](0002-reactive-ui-model.md) (retained views: a frame re-runs only the scopes whose
+Accepted, and in progress: the change set, the comparison of what it reaches, and the patch encoder have landed (steps
+1 and 2 merged). Section 6, added after them, is proposed: it revises how the remaining steps are built, and the
+retained copies the landed ones introduced; see Order and gates. It continues [ADR 0002](0002-reactive-ui-model.md) (retained views: a frame re-runs only the scopes whose
 inputs changed) and [ADR 0009](0009-retained-layout-engine.md) (retained layout: a solve lays out again only what a
 change reaches) into the passes around them, and is the Haxe half of what
 [ADR 0010](0010-native-retained-scene.md) did natively.
@@ -100,6 +101,38 @@ frame, with one rebuilt from the tree. Composed world geometry is compared with 
 encoded patch with a full encode (`verifyTree` already compares the tree). A difference fails the frame, as the
 existing checks do. The scroll measure scenes now pass all three verification modes, so they gate this work too.
 
+### 6. One retained tree, with changes flagged on it (proposed revision)
+
+The steps that landed made each pass incremental by giving it its own copy of the tree to update: the comparison keeps
+an index, a per-node topology and the content and decoration nodes; the encoder keeps every submitted node's child
+list and the content nodes; the solver, as planned, would keep its box list and ID index too, beside its own
+`retainedById`. Each copy is right and verified, but each is state that must follow the tree, a check to keep it
+honest, and memory; and a node's state is split between `RenderNode`, `LayoutNode` and the solver's `LayoutBox`, with
+values copied between them every frame (revisions, hit policy, paint kind). The remaining steps would add more of the
+same. Instead, the remaining work changes the foundation, as retained UI engines do (Flutter's render objects, the
+browsers' layout trees): one tree carries the state and the marks of what changed, and every pass reads them.
+
+- **State lives on the node.** The solver's per-node state (`LayoutBox`) becomes part of `LayoutNode`, so the solver
+  walks the layout tree itself: no box list, no ID index, no `collect`. `LayoutNode` stays the layout layer's node,
+  usable without `RenderNode` (the layout session's API takes it alone); `RenderNode` keeps one, and what `RenderNode`
+  holds only to copy into it each frame moves to it.
+- **Changes are marked where they happen.** A layout input's setter marks its node's inputs changed; adding, removing
+  or reordering children marks the parent's children changed, and a removal records the removed node with the parent;
+  each mark also marks the ancestors as holding a change, up to the root. `LayoutNode`'s inputs become properties for
+  this, which a whole-value `LayoutStyle` makes cheap (style becomes a value assigned whole, not edited in place).
+- **Every pass descends only into marked subtrees** of that one tree: the comparison where scopes re-ran, the solve,
+  placement and resolution (with positions relative, section 4), and the encoder, which takes changed records, changed
+  child lists and recorded removals from the marks. A pass clears what it consumed; the publish clears the rest.
+- **Comparison remains only where a subtree is built again.** A scope rerun replaces nodes; their new inputs are
+  compared with the old ones there, and the differences become marks. Edits outside builds mark directly, so the edit
+  priors (`recordPrior`, `RetainedEditCache`) that exist for a later comparison to find an edit go.
+
+What it retires, once each pass reads the marks: the comparison's topology, index of kept nodes (beyond the node
+lookups callers need) and touched list; the encoder's submitted child lists; the solver's box list, ID index and
+`retainedById`; the per-frame input syncs between `RenderNode` and `LayoutNode`. Prunes and the focus order follow
+mounts and unmounts read the same way. Verification is unchanged in kind: every incremental solve, encode and comparison
+is compared with a full one, and a missed mark shows as a difference.
+
 ### Order and gates
 
 Each step lands alone, measured on both scroll scenes and on a frame that changes nothing, interleaved with the build
@@ -119,10 +152,13 @@ over every scope), and the encoder's search for removals and changed records.
    the prunes' scans.
 2. Polled inputs announced (section 1), then comparison, settling, input sync and encoding visiting the re-run scopes
    and the announced nodes (section 3).
-3. The solver's box list and index kept, and `collect` visiting re-run subtrees (part of section 2, for the solver).
+3. Under section 6, the layout tree carries the marks and the solver's state: `LayoutBox` into `LayoutNode`, inputs as
+   marking properties, child changes and removals recorded on the parent, and the solver descending marked subtrees
+   (no `collect`). Designed with the `LayoutStyle` value work, which touches the same inputs.
 4. Relative placement, with `place` and `resolve` visiting what moved or changed (section 4), and world geometry
    composed on demand.
-5. Focus order and the hit-test structure kept (section 2), on the relative geometry.
+5. The encoder and the comparison read the marks, retiring the copies the earlier steps kept (section 6); prunes,
+   focus order and the hit-test structure follow mounts and unmounts.
 
 What each should reach, from the table: step 1 the indexing and the prunes (about 1 ms); step 2 the comparison,
 settling, input sync and encoding search (about 2 ms with the encoder's part); step 3 `collect` (0.7 ms); step 4 `place` and
