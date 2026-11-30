@@ -134,6 +134,7 @@ class DiffIntrinsics {
 				return BlockExpression(statements, TemporaryVariable(result, span), span);
 			case "mask":
 				expectArguments(name, arguments, 2, span);
+				sameValueType(name, arguments, 2, typeOf, span);
 				var declaration = classOf(session, typeOf(arguments[0]), name, span),
 					left = hold(session, "left", span),
 					right = hold(session, "right", span),
@@ -152,6 +153,7 @@ class DiffIntrinsics {
 				return BlockExpression(statements, TemporaryVariable(mask, span), span);
 			case "apply":
 				expectArguments(name, arguments, 3, span);
+				sameValueType(name, arguments, 3, typeOf, span);
 				var declaration = classOf(session, typeOf(arguments[0]), name, span),
 					target = hold(session, "target", span),
 					before = hold(session, "before", span),
@@ -180,6 +182,7 @@ class DiffIntrinsics {
 				return BlockExpression(statements, TemporaryVariable(mask, span), span);
 			case "assign":
 				expectArguments(name, arguments, 3, span);
+				sameValueType(name, arguments, 2, typeOf, span);
 				var declaration = classOf(session, typeOf(arguments[0]), name, span),
 					target = hold(session, "target", span),
 					source = hold(session, "source", span),
@@ -336,6 +339,24 @@ class DiffIntrinsics {
 			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				UnresolvedNameKind.WantedClass, name, span));
 		return declaration;
+	}
+
+	/**
+	 * The first `count` arguments are values of one type: the operation's fields are that type's, and a value of another
+	 * type with fields of the same names would otherwise pass by name.
+	 */
+	static function sameValueType(name:String, arguments:Array<AstExpression>, count:Int,
+			typeOf:AstExpression->CompilerType,
+			span:SourceSpan):Void {
+		var first = typeOf(arguments[0]);
+		for (index in 1...count) {
+			var other = typeOf(arguments[index]);
+			if (!compiler.types.TypeRelations.equals(compiler.types.Monomorphs.follow(first),
+				compiler.types.Monomorphs.follow(other)))
+				fail(DiagnosticCode.VALUE_CONVERSION,
+					'$name takes values of one type: "${compiler.semantic.SemanticSignature.display(first)}" and "${compiler.semantic.SemanticSignature.display(other)}" differ',
+					span);
+		}
 	}
 
 	static function expectArguments(name:String, arguments:Array<AstExpression>, count:Int, span:SourceSpan):Void
