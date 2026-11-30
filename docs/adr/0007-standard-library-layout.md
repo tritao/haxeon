@@ -311,6 +311,17 @@ Decided 2026-11-30, for the codecs spread over `haxe.crypto` and hand-written es
 - **Hexadecimal stays with bytes** (`toHex`, `ofHex`), and typed JSON and MessagePack are `std.wire`'s; hashing and
   ciphers are cryptography, a package of its own.
 
+### 17. Dates: `std.time.DateTime`
+
+Decided 2026-11-30, beside section 12's clocks.
+
+- **A point in time in UTC with its calendar fields,** on the proleptic Gregorian calendar for every year: `of(year,
+  month, day, ...)` and `parseIso(text)` answer `Result<DateTime, DateError>` (`Invalid(position)`, `OutOfRange(field)`);
+  `toIso()` writes ISO 8601. It is an abstract over Unix seconds, so it costs nothing to pass, orders as the seconds do,
+  and is exact to the millisecond.
+- **Offsets are read, not kept:** text with `+01:00` is converted to UTC. Time zones and local time are a package of their
+  own when one is made; Haxe's `Date` keeps local time as Haxe has it.
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of
