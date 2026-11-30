@@ -56,6 +56,9 @@ class RetainedGeometry {
         std::vector<uint8_t> commands;
         std::vector<uint32_t> images;
         uint64_t used = 0, first_frame = 0;
+        /* Prepared, even when it drew nothing: a command wholly outside its pass keeps that answer instead of being
+           prepared again every frame. Until then the entry only marks that its key was seen. */
+        bool prepared = false;
     };
     struct Page {
         nkgpu_buffer buffer{};
@@ -80,7 +83,7 @@ class RetainedGeometry {
             return nullptr;
         }
         found->second.used = frame_;
-        if (found->second.meshes.empty()) return nullptr;
+        if (!found->second.prepared) return nullptr;
         ++hits;
         return &found->second;
     }
@@ -104,7 +107,7 @@ class RetainedGeometry {
     }
     Entry *insert(const GeometryKey &key, const std::vector<GeometryMesh> &source) {
         ++misses;
-        if (full_ || source.empty()) return nullptr;
+        if (full_) return nullptr;
         while (entries_.size() >= 4096 && !entries_.contains(key))
             if (!evict()) { full_ = true; return nullptr; }
         for (const auto &mesh : source)
@@ -112,6 +115,7 @@ class RetainedGeometry {
                 return nullptr;
         Entry entry;
         entry.used = frame_;
+        entry.prepared = true;
         for (const auto &source_mesh : source) {
             Mesh mesh;
             mesh.pipeline = source_mesh.pipeline; mesh.sampler = source_mesh.sampler; mesh.image = source_mesh.image;
