@@ -433,3 +433,58 @@ both, the UI app's live session 300.63 → 300.52 MB, the small project's 7.86 M
 within 0.1% (its check on the VM +0.06%, the JIT compiling the added code); the cold self-compile is byte-identical, its
 instructions −0.09%.
 
+
+### The typer's floors in a body edit
+
+The edit-scaling session (perf-guard's: a development-mode body edit on the compile-speed benchmark's generated program at 300
+and 1,200 units) showed what the pieces above left: the typer's program-wide steps were 13.5% of the 1,200-unit edit's
+compile-thread instructions, and each grew with the program though the edit retypes the same few functions. Each now reads only
+what the build asks or changed; the typer is 3.8% of that edit.
+
+- **An enum's recursion** (`EnumRecursion`, which `drainRuntimeTypes` asks of every enum specialization it lists) built a node for
+  every enum and value class of the program on its first question. A node's answer reads only the declarations its payloads reach,
+  so a question solves its root's closure, once per session, and a later one only what no earlier one solved. Nothing is kept
+  across builds, so there is nothing to check.
+- **Enum validation** (`validateEnums`): a program refreshed from one an earlier build typed (`SemanticProgram.replaceBodies`)
+  says which enums it took from the current sources as other objects (`replacedEnums`, a module parsed or canonicalized again); the
+  typer validates those and the enums a selected function is a member of (an inferred result type of theirs may have moved). Any
+  other enum is the declaration validated then, and what its validation reads of other declarations is unchanged with it.
+  `--check-reuse` validates the kept ones too and fails on one that no longer passes.
+- **The class refresh** finds each cached class's declaration at its position (the cached program lists the declared classes
+  first, in the program's order; by name only when that does not hold), instead of two maps of every class by name; it asks for a
+  base specialization only of a class with a base, and seeds only a class with an unannotated field.
+- **Purity's tables.** Typing a body with a loop made a `PurityInference` whose tables (what is overridden, the accessors, the
+  enum constructors) read every class and signature. `ProgramPurity`, kept up to date by every build, holds an inference over the
+  same declarations, so the typer takes its tables (`ProgramFacts.inference`) with its own declarations and answers;
+  `--check-reuse` makes the tables afresh from the typed declarations and fails where they differ.
+- **Registration.** Every declaration and function was registered a second time once the generated code was complete, though
+  each had been registered when it joined the program; the second pass is gone. A kept declaration with nothing to register keeps
+  no uses, so its types are walked again each build; a bare type (a scalar, a class or enum without arguments, a type parameter)
+  now gives nothing at once.
+- Two loops made a key of every method of the program to ask a map about it (`checkNativeBoundBodies`, and
+  `typeReachedBodies`' search for the classes declaring a missing body); they make keys only of candidates.
+
+The cold self-compile is byte-identical. The warm-edit catalogue gained the edits these rules need: an enum that a generic enum
+stores made recursive, a body edit in the module of an enum with its own equality beside an unchanged module's `Equatable` enum,
+`Equatable` taken from an enum, three edits beside a class with an unannotated field and a generic base (a body elsewhere, the
+field's initializer, a field added), and a body made the first of the program to need a map.
+
+Measured (perf-guard, all four parts, origin/main at 176624252 and this change built in two worktrees and run back to back on one
+machine): body edit per generated unit 1.420M → 1.277M main-thread instructions (−10.1%; 300 units 472.1M → 424.1M, 1,200 units
+1,750.5M → 1,573.5M), no-op 338.1M → 299.6M (−11.4%), body edit 1.537G → 1.488G (−3.2%), signature edit 20.22G → 20.08G (−0.7%);
+allocation of the no-op 35.9 → 31.5 MB and of the body edit 141.7 → 136.6 MB; the session's live data 914.25 → 913.83 MB, the UI
+app's live session 266.02 → 265.81 MB, the small project's 7.34 MB both, its builds and checks within 0.05%. The cold self-compile
+is byte-identical, 65.71G → 65.52G instructions, its live data at the phase boundaries the same within a census step (a first version held the
+program purity's inference in the facts past typing, 1.9 MB of a compile that keeps no session; the facts now give it on request).
+
+Not built, with the reasons:
+
+- **The registration of kept declarations.** Every class, interface, enum and the natives are still visited each build (their
+  kept uses looked up by name, a bare type tested): the registries are the build's, so a kept declaration's uses must be given to
+  them again. Visiting only what changed needs the registries kept across builds as summaries over the declarations'
+  contributions (piece 2's rule applied to the registries themselves), or a mark that a declaration had nothing to register, which
+  costs an entry per declaration of the session's live data.
+- **`checkNoReturnOverrides`** (0.7% of the edit) validates every class's overrides each build. Skipping kept classes needs to know
+  that a body edit cannot change a method's `@:noReturn`, which the module change analysis does not say today.
+- `DeclarationTypeTable.new` (`bindSemantic`), `reflectNewClasses`, the codec generators' scans and the alignment check of the
+  cached classes are smaller program-wide loops, under 0.5% each.
