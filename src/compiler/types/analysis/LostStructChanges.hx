@@ -3,6 +3,7 @@ package compiler.types.analysis;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
+import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedStatement;
@@ -11,53 +12,65 @@ import compiler.types.TypedAst.TypedSwitchArrayPattern;
 import compiler.types.TypedAst.TypedSwitchPredicate;
 
 /**
- * Changes made to a copy and then lost (W1004): a struct local bound to a copy of another value (a field, an array element,
- * a call's result held elsewhere: any `TCopy`), whose own storage is written and which is never read afterwards. Binding a
- * struct copies it, so `var s = node.style; s.width = 10;` changes `s` and leaves `node.style` as it was; with `s` never
- * read, the write does nothing. It is a mistake or dead code either way, so the warning is on by default.
+ * Changes made to a struct local that nothing sees (W1004): a write into a struct local's own storage (a field, or a
+ * struct field held inline in it) that no read of the local can follow. A struct is a value: binding, passing and storing
+ * one copy it, so `var s = node.style; s.width = 10;` changes only `s`, as does writing `s` after handing it to a node, or
+ * writing a parameter, which is the caller's copy. With no read of `s` after the write, the write does nothing: a mistake
+ * or dead code either way, so the warning is on by default.
  *
- * A local counts as read wherever it appears other than as the base of a write into its own storage: passed, returned,
- * stored, compared, captured by a lambda, a method called on it (which may read it), a field read (outside the value
- * written back into the same local, as `s.x += 1` reads `s.x` only to write it), or a write through a field holding a
- * reference (which changes something others reach). A local that is never written is not reported, nor is one bound to
- * a value made in place (a constructor's or a literal's), which no one else holds.
+ * It is a backward liveness analysis of the function's locals over its structured control flow: branches join, loops
+ * iterate to a fixed point with their `break` and `continue` targets, a statement in a `try` may continue in any of its
+ * catches, and `return` and `throw` leave. A use of the local anywhere other than as the base of a write into its storage
+ * reads it: passing, returning, storing, comparing, a method called on it, a field read, a write through a field holding
+ * a reference. It is conservative where precision would cost more than it finds: whole locals rather than their fields,
+ * a block inside an expression only read, and a local a lambda captures or a `defer` reads is not analyzed.
  */
 class LostStructChanges {
 	final relations:TypeRelations;
-	final warn:Diagnostic->Void;
 
-	/** The candidates: locals some binding or assignment gave a copy, by binding id. */
-	final copies:Map<String, Bool> = [];
+	/** The locals analyzed: struct locals and parameters that no lambda captures and no `defer` reads. */
+	final candidates:Map<String, Bool> = [];
 
-	/** The first write into each candidate's own storage. */
-	final writes:Map<String, SourceSpan> = [];
+	/** Names that must not be analyzed: captured, or read in a `defer`. */
+	final excluded:Map<String, Bool> = [];
 
-	final reads:Map<String, Bool> = [];
+	/** Per write, by its span's start: whether the last pass found it read afterwards, with the local and span. */
+	final writes:Map<Int, {name:String, span:SourceSpan, live:Bool}> = [];
 
-	/** The locals whose reads are not counted: inside the value written back into them. */
-	final suppressed:Array<String> = [];
+	/** The innermost loops, for `break` and `continue`: what is live after the loop and at its next iteration. */
+	final loops:Array<{exit:Live, next:Live}> = [];
 
-	function new(relations:TypeRelations, warn:Diagnostic->Void) {
+	/** What is live where a statement in the enclosing `try` bodies throws: their catches' entries. */
+	var throwing:Live = new Live();
+
+	/** Reads found by the current `reads` walk. */
+	var found:Live = new Live();
+
+	function new(relations:TypeRelations)
 		this.relations = relations;
-		this.warn = warn;
-	}
 
-	/** Reports the lost changes in a function body. */
-	public static function check(statements:Array<TypedStatement>, relations:TypeRelations,
-			warn:Diagnostic->Void):Void {
-		var analysis = new LostStructChanges(relations, warn);
-		analysis.collect(statements);
-		if (!analysis.copies.iterator().hasNext())
+	/** Reports the lost changes in a function body with `arguments`. */
+	public static function check(statements:Array<TypedStatement>, arguments:Array<{name:String, type:CompilerType}>,
+			relations:TypeRelations, warn:Diagnostic->Void):Void {
+		var analysis = new LostStructChanges(relations);
+		if (!analysis.hasStructWrite(statements))
 			return;
-		analysis.statements(statements);
-		var lost = [for (name => span in analysis.writes) if (!analysis.reads.exists(name)) {name: name, span: span}];
+		for (argument in arguments)
+			analysis.consider(argument.name, argument.type);
+		analysis.declarations(statements);
+		for (name in analysis.excluded.keys())
+			analysis.candidates.remove(name);
+		if (!analysis.candidates.iterator().hasNext())
+			return;
+		analysis.block(statements, new Live());
+		var lost = [for (write in analysis.writes) if (!write.live) write];
 		lost.sort((a, b) -> a.span.start - b.span.start);
-		for (item in lost) {
-			var shown = displayName(item.name);
+		for (write in lost) {
+			var shown = displayName(write.name);
 			warn(new Diagnostic(DiagnosticCode.LOST_STRUCT_CHANGE,
-				'This changes "$shown", a copy of the struct it was bound from, and "$shown" is not read afterwards, so the change is lost; '
-				+ 'assign it back, or change the original in place',
-				item.span, Warning, []));
+				'This changes "$shown", a struct value of its own, and nothing reads "$shown" afterwards, so the change is lost; '
+				+ 'change the value where it is kept, or assign "$shown" back to it',
+				write.span, Warning, []));
 		}
 	}
 
@@ -67,115 +80,247 @@ class LostStructChanges {
 		return StringTools.startsWith(id, "$l") && colon >= 0 ? id.substr(colon + 1) : id;
 	}
 
-	function collect(list:Array<TypedStatement>):Void
-		for (item in list)
-			switch item {
-				case TVar(name, initializer, _) | TAssign(name, initializer, _) if (isCopy(initializer)):
-					copies.set(name, true);
-				case TDefer(body, _, _):
-					collect(body);
-				case TTry(body, catches, _):
-					collect(body);
-					for (caught in catches)
-						collect(caught.statements);
-				case TIf(_, thenBranch, elseBranch, _):
-					collect(thenBranch);
-					collect(elseBranch);
-				case TWhile(_, body, _), TDoWhile(body, _, _), TForIn(_, _, _, body, _):
-					collect(body);
-				case TSwitch(_, cases, defaultBranch, _, _):
-					for (switchCase in cases)
-						collect(switchCase.statements);
-					collect(defaultBranch);
-				default:
-			}
+	function consider(name:String, type:CompilerType):Void
+		if (name != "this" && relations.isValueClass(type))
+			candidates.set(name, true);
 
-	static function isCopy(value:TypedExpression):Bool
-		return switch value.expression {
-			case TCopy(_, _): true;
-			default: false;
+	/** Whether any statement writes a field of a local: the cheap test that skips almost every function. */
+	function hasStructWrite(list:Array<TypedStatement>):Bool {
+		for (item in list) {
+			var writes = switch item {
+				case TFieldAssign(object, _, _, _):
+					baseLocal(object) != null;
+				case TExpression(value, _):
+					switch value.expression {
+						case TPostfixField(object, _, _): baseLocal(object) != null;
+						default: false;
+					}
+				case TDefer(body, _, _):
+					hasStructWrite(body);
+				case TTry(body, catches, _):
+					var any = hasStructWrite(body);
+					for (caught in catches)
+						if (hasStructWrite(caught.statements))
+							any = true;
+					any;
+				case TIf(_, thenBranch, elseBranch, _):
+					hasStructWrite(thenBranch) || hasStructWrite(elseBranch);
+				case TWhile(_, body, _), TDoWhile(body, _, _), TForIn(_, _, _, body, _):
+					hasStructWrite(body);
+				case TSwitch(_, cases, defaultBranch, _, _):
+					var any = hasStructWrite(defaultBranch);
+					for (switchCase in cases)
+						if (hasStructWrite(switchCase.statements))
+							any = true;
+					any;
+				default:
+					false;
+			}
+			if (writes)
+				return true;
+		}
+		return false;
+	}
+
+	/** The local at the base of a chain of field accesses, or null. */
+	static function baseLocal(place:TypedExpression):Null<String>
+		return switch place.expression {
+			case TLocal(name): name;
+			case TField(object, _): baseLocal(object);
+			default: null;
 		};
 
-	/** The candidate whose own storage `place` is (the local, or a struct field held inline in it), or null. */
+	/** Finds the struct locals, and the names to leave alone: captured by a lambda, or read in a `defer`. */
+	function declarations(list:Array<TypedStatement>):Void
+		for (item in list)
+			switch item {
+				case TVar(name, initializer, _):
+					consider(name, initializer.type);
+					reads(initializer);
+				case TDeclare(name, type, _):
+					consider(name, type);
+				case TDefer(body, _, _):
+					var saved = found;
+					found = new Live();
+					nestedStatements(body);
+					for (name in found.names())
+						excluded.set(name, true);
+					found = saved;
+				case TTry(body, catches, _):
+					declarations(body);
+					for (caught in catches)
+						declarations(caught.statements);
+				case TIf(condition, thenBranch, elseBranch, _):
+					reads(condition);
+					declarations(thenBranch);
+					declarations(elseBranch);
+				case TWhile(condition, body, _), TDoWhile(body, condition, _):
+					reads(condition);
+					declarations(body);
+				case TForIn(_, _, iterable, body, _):
+					reads(iterable);
+					declarations(body);
+				case TSwitch(subject, cases, defaultBranch, _, _):
+					reads(subject);
+					for (switchCase in cases)
+						declarations(switchCase.statements);
+					declarations(defaultBranch);
+				default:
+					// The other statements' expressions are walked for their captures (`capture`), which exclude.
+					var saved = found;
+					found = new Live();
+					nestedStatements([item]);
+					found = saved;
+			}
+
+	/** What is live before `list`, given what is live after it. */
+	function block(list:Array<TypedStatement>, after:Live):Live {
+		var live = after;
+		var index = list.length;
+		while (index > 0) {
+			index--;
+			live = statement(list[index], live);
+			if (!throwing.isEmpty())
+				live = live.union(throwing);
+		}
+		return live;
+	}
+
+	function statement(item:TypedStatement, after:Live):Live
+		return switch item {
+			case TDeclare(name, _, _):
+				after.without(name);
+			case TVar(name, value, _), TAssign(name, value, _):
+				after.without(name).union(reads(value));
+			case TCapturedAssign(_, value, _), TStaticFieldAssign(_, _, value, _):
+				after.union(reads(value));
+			case TFieldAssign(object, _, value, span):
+				var target = storageOf(object);
+				if (target != null) {
+					wrote(target, span, after.has(target));
+					after.union(reads(value));
+				} else
+					after.union(reads(object)).union(reads(value));
+			case TIndexAssign(array, index, value, _):
+				after.union(reads(array)).union(reads(index)).union(reads(value));
+			case TMapAssign(target, key, value, _):
+				after.union(reads(target)).union(reads(key)).union(reads(value));
+			case TReturn(value, _), TThrow(value, _):
+				reads(value);
+			case TReturnVoid(_):
+				new Live();
+			case TBreak(_):
+				loops.length == 0 ? after : loops[loops.length - 1].exit;
+			case TContinue(_):
+				loops.length == 0 ? after : loops[loops.length - 1].next;
+			case TIncrement(_, _, _, _), TCapturedIncrement(_, _, _, _):
+				after;
+			case TDefer(_, _, _):
+				// What it reads is not analyzed (`declarations`), and its writes are not judged.
+				after;
+			case TTry(body, catches, _):
+				var entries = new Live();
+				for (caught in catches)
+					entries = entries.union(block(caught.statements, after));
+				var outer = throwing;
+				throwing = outer.union(entries);
+				var live = block(body, after).union(entries);
+				throwing = outer;
+				live;
+			case TIf(condition, thenBranch, elseBranch, _):
+				reads(condition).union(block(thenBranch, after)).union(block(elseBranch, after));
+			case TWhile(condition, body, _):
+				// Before the condition: the condition's reads, what follows the loop, and what the body needs.
+				var head = reads(condition).union(after);
+				while (true) {
+					loops.push({exit: after, next: head});
+					var next = reads(condition).union(after).union(block(body, head));
+					loops.pop();
+					if (next.equals(head))
+						break;
+					head = next;
+				}
+				head;
+			case TDoWhile(body, condition, _):
+				// After the body: the condition, then either the loop again or what follows it.
+				var entry = new Live();
+				while (true) {
+					var check = reads(condition).union(after).union(entry);
+					loops.push({exit: after, next: check});
+					var next = block(body, check);
+					loops.pop();
+					if (next.equals(entry))
+						break;
+					entry = next;
+				}
+				entry;
+			case TForIn(keyName, valueName, iterable, body, _):
+				var head = after;
+				while (true) {
+					loops.push({exit: after, next: head});
+					var next = after.union(block(body, head)).without(keyName);
+					loops.pop();
+					if (valueName != null)
+						next = next.without(valueName);
+					if (next.equals(head))
+						break;
+					head = next;
+				}
+				reads(iterable).union(head);
+			case TSwitch(subject, cases, defaultBranch, hasDefault, _):
+				var live = reads(subject);
+				for (switchCase in cases) {
+					for (arm in switchCase.arms)
+						live = live.union(armReads(arm));
+					live = live.union(block(switchCase.statements, after));
+				}
+				live.union(hasDefault ? block(defaultBranch, after) : after);
+			case TExpression(value, span):
+				switch value.expression {
+					// `s.x++` as a statement reads `s.x` only to write it back.
+					case TPostfixField(object, _, _) if (storageOf(object) != null):
+						var target = storageOf(object);
+						wrote(target, span, after.has(target));
+						after.with(target);
+					default:
+						after.union(reads(value));
+				}
+		};
+
+	/** The analyzed local whose own storage `place` is (the local, or a struct field held inline in it), or null. */
 	function storageOf(place:TypedExpression):Null<String>
 		return switch place.expression {
-			case TLocal(name) if (copies.exists(name)): name;
+			case TLocal(name) if (candidates.exists(name)): name;
 			case TField(object, _) if (relations.isValueClass(place.type)): storageOf(object);
 			default: null;
 		};
 
-	function wrote(name:String, span:SourceSpan):Void
-		if (!writes.exists(name))
-			writes.set(name, span);
+	/** Records a write and whether something reads its local afterwards; a loop's last pass, with its final sets, decides. */
+	function wrote(name:String, span:SourceSpan, live:Bool):Void
+		writes.set(span.start, {name: name, span: span, live: live});
 
-	function statements(list:Array<TypedStatement>):Void
-		for (item in list)
-			statement(item);
+	// What an expression reads: every local it names, in any position, and every local its lambdas capture.
 
-	function statement(item:TypedStatement):Void
-		switch item {
-			case TDeclare(_, _, _), TReturnVoid(_), TBreak(_), TContinue(_), TIncrement(_, _, _, _),
-				TCapturedIncrement(_, _, _, _):
-			case TVar(_, value, _), TAssign(_, value, _), TCapturedAssign(_, value, _),
-				TStaticFieldAssign(_, _, value, _),
-				TReturn(value, _), TThrow(value, _):
-				expression(value);
-			case TFieldAssign(object, _, value, span):
-				var target = storageOf(object);
-				if (target != null) {
-					wrote(target, span);
-					suppressed.push(target);
-					expression(value);
-					suppressed.pop();
-				} else {
-					expression(object);
-					expression(value);
-				}
-			case TIndexAssign(array, index, value, _):
-				expression(array);
-				expression(index);
-				expression(value);
-			case TMapAssign(target, key, value, _):
-				expression(target);
-				expression(key);
-				expression(value);
-			case TDefer(body, _, _):
-				statements(body);
-			case TTry(body, catches, _):
-				statements(body);
-				for (caught in catches)
-					statements(caught.statements);
-			case TIf(condition, thenBranch, elseBranch, _):
-				expression(condition);
-				statements(thenBranch);
-				statements(elseBranch);
-			case TWhile(condition, body, _), TDoWhile(body, condition, _):
-				expression(condition);
-				statements(body);
-			case TForIn(_, _, iterable, body, _):
-				expression(iterable);
-				statements(body);
-			case TSwitch(subject, cases, defaultBranch, _, _):
-				expression(subject);
-				for (switchCase in cases) {
-					for (arm in switchCase.arms)
-						switchArm(arm);
-					statements(switchCase.statements);
-				}
-				statements(defaultBranch);
-			case TExpression(value, span):
-				switch value.expression {
-					// `s.x++` as a statement only writes.
-					case TPostfixField(object, _, _) if (storageOf(object) != null):
-						wrote(storageOf(object), span);
-					default:
-						expression(value);
-				}
-		}
+	function reads(item:TypedExpression):Live {
+		var saved = found;
+		found = new Live();
+		expression(item);
+		var result = found;
+		found = saved;
+		return result;
+	}
 
-	function read(name:String):Void
-		if (suppressed.indexOf(name) < 0)
-			reads.set(name, true);
+	function armReads(arm:TypedSwitchArm):Live {
+		var saved = found;
+		found = new Live();
+		switchArm(arm);
+		var result = found;
+		found = saved;
+		return result;
+	}
+
+	inline function read(name:String):Void
+		found.add(name);
 
 	function optional(item:Null<TypedExpression>):Void
 		if (item != null)
@@ -187,9 +332,11 @@ class LostStructChanges {
 
 	function capture(item:TypedCapture):Void {
 		read(item.bindingId);
+		excluded.set(item.bindingId, true);
 		switch item.source {
 			case CaptureLocal(name), CaptureCellLocal(name, _):
 				read(name);
+				excluded.set(name, true);
 			case CaptureExpression(value):
 				expression(value);
 			default:
@@ -213,6 +360,52 @@ class LostStructChanges {
 	function predicates(list:Array<TypedSwitchPredicate>):Void
 		for (predicate in list)
 			optional(predicate.value);
+
+	/** Every local a statement nested in an expression names counts as read there. */
+	function nestedStatements(list:Array<TypedStatement>):Void
+		for (item in list)
+			switch item {
+				case TDeclare(_, _, _), TReturnVoid(_), TBreak(_), TContinue(_), TIncrement(_, _, _, _),
+					TCapturedIncrement(_, _, _, _):
+				case TVar(_, value, _), TAssign(_, value, _), TCapturedAssign(_, value, _),
+					TStaticFieldAssign(_, _, value, _), TReturn(value, _), TThrow(value, _), TExpression(value, _):
+					expression(value);
+				case TFieldAssign(object, _, value, _):
+					expression(object);
+					expression(value);
+				case TIndexAssign(array, index, value, _):
+					expression(array);
+					expression(index);
+					expression(value);
+				case TMapAssign(target, key, value, _):
+					expression(target);
+					expression(key);
+					expression(value);
+				case TDefer(body, _, _):
+					nestedStatements(body);
+				case TTry(body, catches, _):
+					nestedStatements(body);
+					for (caught in catches)
+						nestedStatements(caught.statements);
+				case TIf(condition, thenBranch, elseBranch, _):
+					expression(condition);
+					nestedStatements(thenBranch);
+					nestedStatements(elseBranch);
+				case TWhile(condition, body, _), TDoWhile(body, condition, _):
+					expression(condition);
+					nestedStatements(body);
+				case TForIn(_, _, iterable, body, _):
+					expression(iterable);
+					nestedStatements(body);
+				case TSwitch(subject, cases, defaultBranch, _, _):
+					expression(subject);
+					for (switchCase in cases) {
+						for (arm in switchCase.arms)
+							switchArm(arm);
+						nestedStatements(switchCase.statements);
+					}
+					nestedStatements(defaultBranch);
+			}
 
 	function expression(item:TypedExpression):Void {
 		if (item.mapKeySource != null)
@@ -253,7 +446,7 @@ class LostStructChanges {
 				expression(whenTrue);
 				expression(whenFalse);
 			case TBlockExpression(body, result):
-				statements(body);
+				nestedStatements(body);
 				expression(result);
 			case TSwitchExpression(subject, cases, defaultExpression):
 				expression(subject);
@@ -291,5 +484,65 @@ class LostStructChanges {
 				expression(start);
 				optional(end);
 		}
+	}
+}
+
+/** A set of local names, live at a point of a function. Small: a function has few struct locals. */
+private class Live {
+	final items:Array<String>;
+
+	public function new(?items:Array<String>)
+		this.items = items ?? [];
+
+	public function isEmpty():Bool
+		return items.length == 0;
+
+	public function has(name:String):Bool
+		return items.indexOf(name) >= 0;
+
+	public function add(name:String):Void
+		if (items.indexOf(name) < 0)
+			items.push(name);
+
+	public function names():Array<String>
+		return items;
+
+	public function with(name:String):Live {
+		if (has(name))
+			return this;
+		var result = items.copy();
+		result.push(name);
+		return new Live(result);
+	}
+
+	public function without(name:String):Live {
+		var index = items.indexOf(name);
+		if (index < 0)
+			return this;
+		var result = items.copy();
+		result.splice(index, 1);
+		return new Live(result);
+	}
+
+	public function union(other:Live):Live {
+		if (other.items.length == 0)
+			return this;
+		var result:Null<Array<String>> = null;
+		for (name in other.items)
+			if (items.indexOf(name) < 0) {
+				if (result == null)
+					result = items.copy();
+				result.push(name);
+			}
+		return result == null ? this : new Live(result);
+	}
+
+	public function equals(other:Live):Bool {
+		if (items.length != other.items.length)
+			return false;
+		for (name in items)
+			if (other.items.indexOf(name) < 0)
+				return false;
+		return true;
 	}
 }
