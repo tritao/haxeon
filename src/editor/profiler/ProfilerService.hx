@@ -91,14 +91,15 @@ class ProfilerService {
 			token = optionalString(options, "token");
 		if (requestedMaxEntries < 1)
 			throw new InternalError("Profiler maxEntries must be positive");
-		session = new ProfilerSession(new HldiClient(host, port, timeout, token));
+		var created = new ProfilerSession(new HldiClient(host, port, timeout, token));
+		session = created;
 		viewModel.reset();
 		emittedMetadataChanges = 0;
 		resetTimelineStream();
 		if (Reflect.hasField(options, "leafCapacity"))
-			session.leafCapacity = requiredInt(options, "leafCapacity");
+			created.leafCapacity = requiredInt(options, "leafCapacity");
 		if (Reflect.hasField(options, "eventCapacity"))
-			session.eventCapacity = requiredInt(options, "eventCapacity");
+			created.eventCapacity = requiredInt(options, "eventCapacity");
 		maxEntries = requestedMaxEntries;
 		ensureWorker();
 		return currentSnapshot();

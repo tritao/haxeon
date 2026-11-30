@@ -46,9 +46,11 @@ class CompilationTransaction {
 			var failedDiagnostics:Map<String, Array<Diagnostic>> = [];
 			for (name => state in candidate.modules)
 				failedDiagnostics.set(name, state.diagnostics.copy());
-			for (name => diagnostics in failedDiagnostics)
-				if (compiler.modules.exists(name))
-					compiler.modules.get(name).diagnostics = diagnostics;
+			for (name => diagnostics in failedDiagnostics) {
+				var module = compiler.modules.get(name);
+				if (module != null)
+					module.diagnostics = diagnostics;
+			}
 			throw error;
 		}
 	}

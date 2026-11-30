@@ -917,13 +917,15 @@ class UiContext implements Disposable {
 	public function updateAccessibility(surface:Surface):Void {
 		ensureLive();
 		if (surface == null || surface.isDisposed()) throw "Accessibility projection requires a live NativeKit surface";
-		if (accessibilitySurface != surface) {
-			if (accessibilityBridge != null) accessibilityBridge.dispose();
+		var bridge = accessibilityBridge;
+		if (accessibilitySurface != surface || bridge == null) {
+			if (bridge != null) bridge.dispose();
 			accessibilitySurface = surface;
-			accessibilityBridge = new AccessibilityBridge(surface);
+			bridge = new AccessibilityBridge(surface);
+			accessibilityBridge = bridge;
 		}
-		accessibilityBridge.coordinateScale = platformCoordinateScale;
-		accessibilityBridge.update(root, focus.focusedId);
+		bridge.coordinateScale = platformCoordinateScale;
+		bridge.update(root, focus.focusedId);
 	}
 
 	/** Builds, lays out and draws the UI into `surface` for `frame`. */
@@ -1401,7 +1403,7 @@ class UiContext implements Disposable {
 
 	function get_frameMetrics():Null<UiFrameMetrics> {
 		if (pendingReusedMetrics) {
-			lastFrameMetrics = new UiFrameMetrics(frameNumber,
+			var reused = new UiFrameMetrics(frameNumber,
 				submittedNodeCount,
 				0,
 				0,
@@ -1421,8 +1423,9 @@ class UiContext implements Disposable {
 				true,
 				0,
 				submittedNodeCount, 1, 0);
-			lastFrameMetrics.markReusedSubmission();
-			if (reusedMetricsHoverNodes >= 0) lastFrameMetrics.hoverPaintUpdatedNodes = reusedMetricsHoverNodes;
+			lastFrameMetrics = reused;
+			reused.markReusedSubmission();
+			if (reusedMetricsHoverNodes >= 0) reused.hoverPaintUpdatedNodes = reusedMetricsHoverNodes;
 			pendingReusedMetrics = false;
 		}
 		return lastFrameMetrics;

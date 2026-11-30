@@ -680,10 +680,10 @@ class StatementTyper {
 		var objectName = name.substring(0, dot),
 			fieldName = name.substring(dot + 1, name.length),
 			declaredObject = bodyTyper.typeExpression(Variable(objectName, span), scope),
-			object = TypeParameterMembers.receiver(session, bodyTyper, BodyTyper.unwrapNullable(declaredObject),
+			object = TypeParameterMembers.receiver(session, bodyTyper,
+				bodyTyper.requiredReceiver(declaredObject, fieldName, BodyTyper.referencePrefixSpan(name, span), scope),
 				fieldName,
 				span);
-		session.nullSafety.checkReceiver(declaredObject, fieldName, BodyTyper.referencePrefixSpan(name, span));
 		if (sameType(object.type, TDynamic))
 			return dynamicFieldAssignment(object, fieldName, expression, span, scope, assigned);
 		var methodStore = methodAssignment(object, fieldName, expression, span, scope, assigned);
@@ -840,11 +840,12 @@ class StatementTyper {
 			span:SourceSpan,
 			scope:Scope, ?assigned:AssignedValue):TypedStatement {
 		var declaredObject = bodyTyper.typeExpression(receiverExpression, scope),
-			object = TypeParameterMembers.receiver(session, bodyTyper, BodyTyper.unwrapNullable(declaredObject),
+			object = TypeParameterMembers.receiver(session, bodyTyper,
+				bodyTyper.requiredReceiver(declaredObject, fieldName,
+				NullSafety.memberSpan(declaredObject.span, fieldName,
+				span), scope),
 				fieldName,
 				span);
-		session.nullSafety.checkReceiver(declaredObject, fieldName,
-			NullSafety.memberSpan(declaredObject.span, fieldName, span));
 		if (sameType(object.type, TDynamic))
 			return dynamicFieldAssignment(object, fieldName, expression, span, scope, assigned);
 		var methodStore = methodAssignment(object, fieldName, expression, span, scope, assigned);

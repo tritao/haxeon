@@ -179,29 +179,29 @@ class CompilerSession {
 			var created = resumed == null ? new Compiler() : resumed;
 			compiler = created;
 			if (resumed == null) {
-				compiler.enablePublicationTracking();
-				CompilerIntrinsics.register(compiler);
+				created.enablePublicationTracking();
+				CompilerIntrinsics.register(created);
 			}
 			var defines = request.defines.concat(CompilerDriver.targetDefines(request.target));
-			compiler.configure("cli:" + request.target + ":" + defines.join("|"), "cli:" + request.target, defines);
-			compiler.options = request.options;
+			created.configure("cli:" + request.target + ":" + defines.join("|"), "cli:" + request.target, defines);
+			created.options = request.options;
 			if (resumed == null) {
 				for (source in projections) {
 					if (request.verbosity.atLeast(Verbosity.Detailed))
 						report("loading FFI projection " + source.path);
-					compiler.addFfiProjection(source.path, source.text);
+					created.addFfiProjection(source.path, source.text);
 				}
 				for (source in HxiInterfaceOrder.dependenciesFirst(interfaces)) {
 					if (request.verbosity.atLeast(Verbosity.Detailed))
 						report("loading FFI interface " + source.path);
-					compiler.addFfiInterface(source.path, source.text);
+					created.addFfiInterface(source.path, source.text);
 				}
 			}
-			compiler.addStandardLibrarySourceRoot(request.stdlib);
+			created.addStandardLibrarySourceRoot(request.stdlib);
 			for (root in request.roots)
-				compiler.addSourceRoot(root, request.dependencyRoots.indexOf(root) >= 0);
+				created.addSourceRoot(root, request.dependencyRoots.indexOf(root) >= 0);
 			for (root in request.packageRoots)
-				compiler.addPackageSourceRoot(root.packageName, root.path,
+				created.addPackageSourceRoot(root.packageName, root.path,
 					request.dependencyRoots.indexOf(root.path) >= 0);
 			configuration = identity;
 		} else {

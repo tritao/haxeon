@@ -400,6 +400,12 @@ class TestMain {
 		// With no check to lose, the read is rejected because the value may be null, not because a check stopped holding.
 		expectCompileError('class Value { public final number:Int = 42; public function new() { } } class Holder { public var value:Null<Value> = null; public function new(value:Null<Value>) { this.value = value; } } function main():Int { var holder = new Holder(new Value()); return holder.value.number; }',
 			'Field "number" requires an object: "holder.value" may be null. Check it first ("if (value != null) ...").');
+		// A write through a value that may be null needs the same check as a read, for a class and for a struct held inline.
+		expectCompileError('class Value { public var number:Int = 0; public function new() { } } class Holder { public var value:Null<Value> = null; public function new() { } } function main():Int { var holder = new Holder(); holder.value.number = 1; return 42; }',
+			'Field "number" requires an object: "holder.value" may be null. Check it first ("if (value != null) ...").');
+		expectCompileError('struct Value { public var number:Int; public function new() number = 0; } class Holder { public final value:Null<Value>; public function new(?value:Value) { this.value = value; this.value.number = 1; } } function main():Int { new Holder(); return 42; }',
+			'Field "number" requires an object: the null check on "this.value" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
+		Frontend.compile('struct Value { public var number:Int; public function new() number = 0; } class Holder { public var value:Null<Value> = null; public function new() { } } function main():Int { var holder = new Holder(); if (holder.value != null) holder.value.number = 1; return 42; }');
 		Frontend.compile('function make():String return "value"; function main():Int { var value = null; if (true) value = make(); return value == null ? 0 : 42; }');
 		Frontend.compile('function make():String return "value"; function main():Int { var values = []; values.push(make()); return values.length; }');
 		Frontend.compile('function main():Int { var values = [3, 1, 2]; values.sort(function(left, right) return left - right); return values[0] + values[1] + values[2] + 36; }');

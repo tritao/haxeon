@@ -961,6 +961,13 @@ private class PurityWalker {
 			&& inference.freshField(freshReceiver, field);
 	}
 
+	/** Records that the function stores into an array element, when stores are being recorded. */
+	function storesIndexed():Void {
+		var recorded = stores;
+		if (recorded != null)
+			recorded.indexed = true;
+	}
+
 	function expression(value:AstExpression):Bool {
 		return switch value {
 			case AnnotatedExpression(_, inner, _): expression(inner);
@@ -1049,7 +1056,7 @@ private class PurityWalker {
 			case Call(name, arguments, _) if (isMapReadCall(name) || isStringCall(name) || isStringArrayJoinCall(name)):
 				all(arguments);
 			case Call(name, arguments, _) if (stores != null && isArrayStorageCall(name)):
-				stores.indexed = true;
+				storesIndexed();
 				all(arguments);
 			case Call(name, arguments, _) if (isPrivateMapOperation(name)):
 				all(arguments);
@@ -1078,7 +1085,7 @@ private class PurityWalker {
 				if (isStringOperation(name) && isStringReceiver(object) || name == "join"
 				&& isStringArrayReceiver(object)): expression(object) && all(arguments);
 			case MethodCall(object, name, arguments, _) if (stores != null && isArrayStorageOperation(name)
-				&& isArrayReceiver(object)): stores.indexed = true;
+				&& isArrayReceiver(object)): storesIndexed();
 				expression(object) && all(arguments);
 			case MethodCall(Variable("this", _), _, _, _) if (freshReceiver != null): false;
 			case MethodCall(object, name, arguments, _):

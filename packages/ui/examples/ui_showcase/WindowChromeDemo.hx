@@ -209,7 +209,7 @@ class WindowChromeDemo implements Disposable {
 	}
 
 	function renderFrame(framebufferWidth:Int, framebufferHeight:Int):Void {
-		var target = nativeSurface;
+		var target = nativeSurface, frame = this.frame;
 		if (!ready || disposed || context == null || renderer == null || frame == null
 			|| frameInfo == null || target == null || framebufferWidth <= 0 || framebufferHeight <= 0) return;
 		frame.setViewport(width, height);

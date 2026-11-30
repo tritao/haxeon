@@ -2521,16 +2521,36 @@ class BodyTyper implements BodyTyping {
 		};
 	}
 
-	public function typedMemberWithFlow(object:TypedExpression, name:String, span:SourceSpan,
-			scope:Scope):TypedExpression {
+	/**
+	 * The object whose member `name` is read or written, as flow has narrowed it. Where null safety checks, a nullable one is
+	 * its finding, as in Haxe; elsewhere it needs a null check first, for a write as for a read (`requiredReceiver`).
+	 */
+	public function memberReceiver(object:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression {
 		var refinedObject = scope.resolveAccess(object);
 		if (refinedObject != null && !sameType(object.type, refinedObject))
 			object = new TypedExpression(TCast(object), refinedObject, object.span);
-		// Where null safety checks, a read through a nullable is its finding, as in Haxe; elsewhere it needs a null check.
 		session.nullSafety.checkReceiver(object, name, span);
 		if (session.nullSafety.active())
 			object = unwrapNullable(object);
 		explainNullableReceiver(object, name, span, scope);
+		return object;
+	}
+
+	/** `memberReceiver` for a write: a field of a value that may be null cannot be assigned before it is checked. */
+	public function requiredReceiver(object:TypedExpression, name:String, span:SourceSpan,
+			scope:Scope):TypedExpression {
+		object = memberReceiver(object, name, span, scope);
+		switch object.type {
+			case TNullable(_):
+				fail(DiagnosticCode.NAME_OR_MEMBER, 'Field "$name" requires an object', span);
+			default:
+		}
+		return object;
+	}
+
+	public function typedMemberWithFlow(object:TypedExpression, name:String, span:SourceSpan,
+			scope:Scope):TypedExpression {
+		object = memberReceiver(object, name, span, scope);
 		var property = AbstractProperties.find(session, object.type, name);
 		if (property != null)
 			return callResolver.typeAbstractAccessorCall(object, AbstractProperties.accessor(session, property, true,
