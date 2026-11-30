@@ -35,8 +35,16 @@ class DiagnosticPrinter {
 	final request:CompilerRequest;
 	var physicalPaths:Null<Map<String, String>> = null;
 
-	public function new(request:CompilerRequest)
+	/**
+	 * What the full format's text depends on besides the diagnostic and its file, which a rendering is kept for: the colors and the
+	 * directory paths are given from. The files the request compiled are its session's, which a diagnostic does not outlive.
+	 */
+	final presentation:String;
+
+	public function new(request:CompilerRequest) {
 		this.request = request;
+		presentation = (request.color ? "color:" : "plain:") + (request.diagnosticDirectory ?? "");
+	}
 
 	/** Diagnostics that failed the compile; the full format ends them with how many errors there were. */
 	public function errors(diagnostics:Array<Diagnostic>):String {
@@ -55,6 +63,16 @@ class DiagnosticPrinter {
 		return request.diagnosticFormat == DiagnosticFormat.Short ? diagnostic.format() : render(diagnostic) + "\n";
 
 	function render(diagnostic:Diagnostic):String {
+		var kept = diagnostic.rendered;
+		if (kept != null && diagnostic.renderedIn == presentation)
+			return kept;
+		var text = renderNow(diagnostic);
+		diagnostic.rendered = text;
+		diagnostic.renderedIn = presentation;
+		return text;
+	}
+
+	function renderNow(diagnostic:Diagnostic):String {
 		var error = diagnostic.severity == DiagnosticSeverity.Error,
 			accent = error ? RED : YELLOW,
 			label = paint(accent, (error ? "error" : "warning") + "[" + diagnostic.code + "]") + ": "

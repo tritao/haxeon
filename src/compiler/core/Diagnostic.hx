@@ -35,6 +35,14 @@ class Diagnostic {
 	public final unresolvedName:Null<UnresolvedName>;
 	public final notes:Array<String> = [];
 
+	/**
+	 * The text the full format last rendered this diagnostic as (`DiagnosticPrinter`), for presentation `renderedIn`: kept with the
+	 * diagnostic, which a module keeps while its text and warnings stay, so a build that reports it again renders nothing.
+	 */
+	public var rendered:Null<String> = null;
+
+	public var renderedIn:Null<String> = null;
+
 	public function new(code:DiagnosticCode, message, span, ?severity = Error, ?fixes:Array<DiagnosticFix>,
 			?unresolvedName:UnresolvedName) {
 		// A name an import made ambiguous resolves to a marker that matches nothing, so whichever check rejects it first
