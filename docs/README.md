@@ -123,6 +123,7 @@ Runtime and tools:
 - [0006](adr/0006-haxeon-only-compiler-source.md): the compiler's source may require Haxeon (accepted, gated).
 - [0007](adr/0007-standard-library-layout.md): the standard library under one `std` prefix, Haxe's API as a package (proposed).
 - [0008](adr/0008-native-layers.md): the native layers: the VM in the repository, one host library, NativeKit for apps (proposed).
+- [0012](adr/0012-text-model.md): text is UTF-8 on every target, and positions in it are an opaque `TextIndex` (accepted, staged).
 
 ## Reports
 
