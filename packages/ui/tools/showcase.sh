@@ -26,9 +26,16 @@ if [[ ! -x "$haxeon_dir/.tools/haxe/haxe" ]]; then
     exit 1
 fi
 
-# Optimised with symbols, as an app's native code is built, so what the showcase measures is what an app pays.
-cmake -S "$module_dir/native" -B "$build_dir" -DNKUI_NATIVEKIT_DIR="$repo_dir" -DNK_BUILD_EXAMPLES=ON \
-    -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE:-RelWithDebInfo}"
+# The showcase's own build is optimised with symbols, as an app's native code is built, so what it measures is what
+# an app pays. A build directory a caller passes keeps the type it was configured with: changing it would rebuild
+# the whole native tree under the caller. CMAKE_BUILD_TYPE chooses one explicitly.
+build_type=()
+if [[ -n "${CMAKE_BUILD_TYPE:-}" ]]; then
+    build_type=(-DCMAKE_BUILD_TYPE="$CMAKE_BUILD_TYPE")
+elif [[ -z "${NATIVEKIT_BUILD_DIR:-}" ]] && ! grep -qE '^CMAKE_BUILD_TYPE:[A-Z]+=.+' "$build_dir/CMakeCache.txt" 2>/dev/null; then
+    build_type=(-DCMAKE_BUILD_TYPE=RelWithDebInfo)
+fi
+cmake -S "$module_dir/native" -B "$build_dir" -DNKUI_NATIVEKIT_DIR="$repo_dir" -DNK_BUILD_EXAMPLES=ON ${build_type[@]+"${build_type[@]}"}
 cmake --build "$build_dir" --target nativekit_ui
 HAXEON_DIR="$haxeon_dir" "$module_dir/tools/update-haxeon-hxi.sh" --check
 if [[ -x "$haxeon_dir/scripts/build-runtime.sh" ]]; then
