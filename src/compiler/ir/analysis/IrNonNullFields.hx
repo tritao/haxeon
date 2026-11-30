@@ -258,11 +258,34 @@ class IrNonNullFields {
 		return result;
 	}
 
-	/** `fieldsOf(type)` as text, sorted: what a lowering that read it records. */
-	public function describe(type:String):String {
-		var names = [for (name in fieldsOf(type).keys()) name];
-		names.sort(Reflect.compare);
-		return names.join(",");
+	/**
+	 * The names of `fieldsOf(type)` in declaration order, the class's own before its bases': what a lowering that read them
+	 * records (`HlLoweringView`), compared with `hasNames` in a later build.
+	 */
+	public function namesOf(type:String):Array<String> {
+		var names:Array<String> = [];
+		var index = indices.get(type), depth = 0;
+		while (index != null && index >= 0 && depth++ < 256) {
+			var slot = slots[index];
+			for (field in objects[index].fields)
+				if (candidates[slot++])
+					names.push(field.name);
+			index = bases[index];
+		}
+		return names;
+	}
+
+	/** Whether `namesOf(type)` would be `names`, without making it. */
+	public function hasNames(type:String, names:Array<String>):Bool {
+		var index = indices.get(type), depth = 0, position = 0;
+		while (index != null && index >= 0 && depth++ < 256) {
+			var slot = slots[index];
+			for (field in objects[index].fields)
+				if (candidates[slot++] && (position >= names.length || names[position++] != field.name))
+					return false;
+			index = bases[index];
+		}
+		return position == names.length;
 	}
 
 	function new(program:IrProgram, kept:Null<IrFunctionValues<IrFieldStores>>, keys:IrFieldKeys, checks:Bool) {

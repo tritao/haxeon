@@ -3,13 +3,16 @@ package compiler.hl.lower;
 import compiler.ir.model.Ir.IrObject;
 
 /**
- * The answers lowering's facts were last worked out from, by fact (`IrStageFacts`), typed: an object, or a key's text. The session
+ * The answers lowering's facts were last worked out from, by fact (`IrStageFacts`), typed: an object, a class's non-null field
+ * names (`IrNonNullFields.namesOf`), or a key's text. The session
  * keeps them with its lowered functions (`HlFunctionQueries`): a fact keeps its value while its answer is the same, and takes another
  * when it is not.
  */
 @:nullSafety(Strict)
 class HlLoweringAnswers {
 	public final objects:Array<Null<IrObject>> = [];
+	/** By fact id, only for the non-null fields facts, which are few beside the others. */
+	public final fieldNames:Map<Int, Array<String>> = [];
 	public final texts:Array<Null<String>> = [];
 
 	public function new() {}
@@ -123,6 +126,9 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	@:processWide("an empty set of fields, only ever read")
 	static final NO_FIELDS:Map<String, Bool> = [];
 
+	@:processWide("no field names, only ever read")
+	static final NO_NAMES:Array<String> = [];
+
 	/** The key under which dispatch function `name` registers its method table, or null for any other function. */
 	public function typedInterfaceKey(name:String):Null<String> {
 		read(TYPED, name);
@@ -149,14 +155,17 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 					.InternalError('--check-reuse: object ${after.name} compares the same as the one lowering read, but is not');
 			return same ? last : last + 1;
 		}
-		var fields = nonNullFields,
-			text = switch kind {
-				case NON_NULL: fields == null ? "" : fields.describe(key);
-				case TYPED: typedKeys.get(key);
-				case _: settings;
-			},
-				after = text == null ? "-" : text,
-				before = textAnswers[id];
+		if (kind == NON_NULL) {
+			// Compared in place: the names are made only when they changed.
+			var fields = nonNullFields, before = answers.fieldNames.get(id);
+			var same = before != null && (fields == null ? before.length == 0 : fields.hasNames(key, before));
+			if (!same)
+				answers.fieldNames.set(id, fields == null ? NO_NAMES : fields.namesOf(key));
+			return known && same ? last : last + 1;
+		}
+		var text = kind == TYPED ? typedKeys.get(key) : settings,
+			after = text == null ? "-" : text,
+			before = textAnswers[id];
 		textAnswers[id] = after;
 		return known && before == after ? last : last + 1;
 	}
