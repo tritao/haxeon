@@ -546,6 +546,8 @@ class HlLower {
 			relocatedMoves:Array<Bool> = [];
 		if (memos != null)
 			memos.lowered.reserve(program.functions.length, compiler.ir.model.IrSymbol.functionKeysGiven());
+		if (memos != null)
+			memos.startLowering(view.space);
 		// The number of the tables this build makes, and of those it extends, whose functions it relocates as they were relocated
 		// there (`HlFunctionQueries.relocated`).
 		var serial = memos == null ? 0 : memos.numberTables(),
@@ -622,7 +624,7 @@ class HlLower {
 						if (checkingLinks)
 							verifyAnswers(entry);
 						if (memos != null) {
-							memos.lowered.endChanged(memos.database, slot, entry);
+							memos.keepLowered(slot, entry);
 							memos.relocated(slot, serial, lowered.type, false);
 						}
 						relocated.push(entry);

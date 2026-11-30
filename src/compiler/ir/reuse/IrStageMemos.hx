@@ -304,14 +304,8 @@ class IrStageQueries {
 
 	var requests:Map<Int, Array<IrStageRequest>> = [];
 
-	/**
-	 * By slot, the run of the stage that found a fact its memo read changed (`IrStageFacts.markReaders`), or `ALWAYS` for a memo
-	 * that read more than facts: such a key is verified when the stage runs; any other whose memo was verified in the stage's last
-	 * run is taken as it is (`unchanged`), so a held key costs no verification of each fact it read.
-	 */
-	var visit:Array<Int> = [];
-
-	static inline final ALWAYS = -1;
+	/** Which memos read a fact that changed (`IrFactVisits`). */
+	public final visits:IrStageFacts.IrFactVisits<IrFunction>;
 
 	/**
 	 * A stage that runs once per part of the program (once per value array element type, `IrValueArrayProgramRewrite`) keys each
@@ -323,11 +317,14 @@ class IrStageQueries {
 
 	final sharedParts:Map<String, Map<Int, Int>> = [];
 
-	var functionsByKey:Array<Int> = [];
+	final functionsByKey:Array<Int> = [];
 
 	public function new(database:compiler.query.QueryDatabase, name:String, same:(IrFunction, IrFunction) -> Bool) {
+		// A local, so that naming a key does not read the queries before they are made.
+		var byKey = functionsByKey;
 		functions = database.register(new compiler.query.ComputedQueryKind<IrFunction>(name, same, null,
-			key -> IrStageMemos.functionName(functionsByKey.length > 0 ? functionsByKey[key] : key)));
+			key -> IrStageMemos.functionName(byKey.length > 0 ? byKey[key] : key)));
+		visits = new IrStageFacts.IrFactVisits<IrFunction>(functions);
 	}
 
 	/** The keys of the functions of part `name` (`partKey`). */
@@ -417,37 +414,6 @@ class IrStageQueries {
 		}
 	}
 
-	/** Marks the memo in `slot` as one that read a fact that changed in `run` (`IrStageFacts.markReaders`). */
-	public inline function changed(slot:Int, run:Int):Void
-		if (slot >= visit.length || visit[slot] != ALWAYS)
-			mark(slot, run);
-
-	/** Whether no fact the memo in `slot` read changed in `run`, and it read nothing else. */
-	public inline function unchanged(slot:Int, run:Int):Bool
-		return slot >= visit.length || visit[slot] != run && visit[slot] != ALWAYS;
-
-	function mark(slot:Int, run:Int):Void {
-		if (slot >= visit.length)
-			compiler.query.QueryKind.QueryRead.extend(visit, functions.capacity());
-		visit[slot] = run;
-	}
-
-	/** Records, of the memo in `slot` just computed (`made`), that it read each fact it read (`IrStageFacts.addReader`). */
-	public function readersOf(slot:Int, facts:IrStageFacts):Void {
-		var kind = functions, only = true, index = facts.index;
-		for (position in 0...kind.readsMade(slot)) {
-			var read = kind.readMade(slot, position);
-			if (compiler.query.QueryKind.QueryRead.kind(read) == index)
-				facts.addReader(compiler.query.QueryKind.QueryRead.key(read), slot);
-			else
-				only = false;
-		}
-		if (!only)
-			mark(slot, ALWAYS);
-		else if (slot < visit.length)
-			visit[slot] = 0;
-	}
-
 	/** Asks `pass` again for the helpers the memo in `slot` asked for, in order. */
 	public inline function replay(slot:Int, pass:compiler.ir.pipeline.IrFunctionPass):Void
 		if (slot < asks.length && asks[slot] != 0)
@@ -469,12 +435,12 @@ class IrStageQueries {
 		functions.clear();
 		inputs = [];
 		summaries = [];
-		visit = [];
+		visits.clear();
 		asks = [];
 		requests = [];
 		parts.clear();
 		sharedParts.clear();
-		functionsByKey = [];
+		functionsByKey.resize(0);
 	}
 }
 

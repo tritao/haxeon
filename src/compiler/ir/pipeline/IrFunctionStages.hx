@@ -104,7 +104,7 @@ class IrFunctionStages {
 		pass.prepare(functions, summaries, names);
 		// A held key whose memo was verified in the stage's last run and read no fact that changed since is taken without verifying
 		// it: the run brings the facts its memos read up to date first, and marks the readers of those that changed.
-		facts.markReaders(database, space, stage);
+		facts.markReaders(database, space, stage.visits);
 		var reader = new IrFactReader(pass, facts, database),
 			output:Array<IrFunction> = [],
 			since = IrFunction.versionsGiven(),
@@ -113,7 +113,7 @@ class IrFunctionStages {
 		output.resize(count);
 		for (index in 0...count) {
 			var slot = slots[index], same = slot >= 0;
-			if (same && previous != 0 && kind.verifiedIn(slot) == previous && stage.unchanged(slot, run))
+			if (same && previous != 0 && kind.verifiedIn(slot) == previous && stage.visits.unchanged(slot, run))
 				kind.hold(database, slot);
 			else if (!same || !kind.current(database, slot))
 				same = false;
@@ -136,7 +136,7 @@ class IrFunctionStages {
 			// but never the same.
 			output[index] = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
 			stage.made(slot, fn.version, summaries[index], reader.requests());
-			stage.readersOf(slot, facts);
+			stage.visits.readersOf(slot, facts);
 		}
 		if (shared)
 			memos.columnsTaken = false;

@@ -51,6 +51,12 @@ class HlFunctionQueries {
 	 */
 	public final lowered:ComputedQueryKind<HlLoweredFunction>;
 
+	/** Which memos of `lowered` read a fact of lowering that changed (`IrFactVisits`), and the run they are marked for. */
+	final loweredVisits:compiler.ir.reuse.IrStageFacts.IrFactVisits<HlLoweredFunction>;
+
+	var loweringRun = 0;
+	var previousLowering = 0;
+
 	/** The facts lowering reads, of the session's kind of them (`IrStageFacts`), and the answers they were worked out from. */
 	public final facts:compiler.ir.reuse.IrStageFacts;
 
@@ -85,6 +91,7 @@ class HlFunctionQueries {
 		lowered = database.register(new ComputedQueryKind<HlLoweredFunction>("hl-lowered",
 			(left, right) -> left == right,
 			null, key -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name));
+		loweredVisits = new compiler.ir.reuse.IrStageFacts.IrFactVisits<HlLoweredFunction>(lowered);
 		abi = new compiler.abi.RuntimeAbi.RuntimeAbiTexts(database);
 		natives = new IrFunctionValues<Array<IrNative>>(database, "hl-runtime-natives", sameNatives);
 		fieldStores = new IrFunctionValues<IrFieldStores>(database, "hl-field-stores",
@@ -103,16 +110,33 @@ class HlFunctionQueries {
 		return ++tablesNumbered;
 
 	/**
+	 * Starts lowering a build's functions in the run of lowering's facts in `space` (`HlLoweringView`): brings the facts the memos
+	 * read up to date and marks the readers of those that changed, so `loweredFor` verifies only those.
+	 */
+	public function startLowering(space:Int):Void {
+		facts.markReaders(database, space, loweredVisits);
+		loweringRun = facts.runOf(space);
+		previousLowering = facts.previousRun(space);
+	}
+
+	/**
 	 * The memo of what lowering made of `fn` in `slot` of `lowered`, when it holds for `fn`: made from `fn` or from a function equal
-	 * to it, which `fn` then replaces as its source, and nothing it read changed. Null otherwise.
+	 * to it, which `fn` then replaces as its source, and nothing it read changed. A memo verified in lowering's last run that read
+	 * no fact that changed since is taken without verifying each fact it read (`startLowering`). Null otherwise.
 	 */
 	public function loweredFor(slot:Int, fn:IrFunction):Null<HlLoweredFunction> {
-		if (lowered.verifiedIn(slot) == 0)
+		var verified = lowered.verifiedIn(slot);
+		if (verified == 0)
 			return null;
 		var entry = lowered.value(slot), source = entry.source;
 		if (source != fn && !compiler.ir.codec.IrFunctionStateEquality.same(source, fn))
 			return null;
-		if (!lowered.current(database, slot))
+		if (previousLowering != 0 && verified == previousLowering && loweredVisits.unchanged(slot, loweringRun)) {
+			if (database.checkReuse && !lowered.current(database, slot))
+				throw new compiler.core
+					.InternalError('--check-reuse: the lowering of ${fn.name} was taken as held, but a fact it read changed');
+			lowered.hold(database, slot);
+		} else if (!lowered.current(database, slot))
 			return null;
 		if (source != fn) {
 			entry = entry.from(fn);
@@ -141,6 +165,12 @@ class HlFunctionQueries {
 		}
 		relocatedIn[slot] = serial;
 		relocatedAs[slot] = (type << 1) | (moves ? 1 : 0);
+	}
+
+	/** Keeps `entry`, which lowering made of the function in `slot` of `lowered` as it began (`ComputedQueryKind.begin`). */
+	public function keepLowered(slot:Int, entry:HlLoweredFunction):Void {
+		lowered.endChanged(database, slot, entry);
+		loweredVisits.readersOf(slot, facts);
 	}
 
 	/** Whether two lists of natives name the same ones in the same order. */

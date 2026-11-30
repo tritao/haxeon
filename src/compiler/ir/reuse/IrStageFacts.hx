@@ -1,7 +1,6 @@
 package compiler.ir.reuse;
 
 import compiler.ir.pipeline.IrFunctionPass.IrFactSource;
-import compiler.ir.reuse.IrStageMemos.IrStageQueries;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
@@ -23,6 +22,9 @@ import compiler.query.QueryKind.QueryRead;
 class IrStageFacts extends QueryKindBase {
 	/** A value never equal to itself: a fact the stage cannot state per key, so every memo that read it is computed again. */
 	public static inline final UNKNOWN = -0x7fffffff;
+
+	/** The mark of a memo that read more than facts, which a run always verifies (`IrFactVisits`). */
+	public static inline final ALWAYS_VISITED = -1;
 
 	/** By space and kind (`run`, `id`), the id of each key's fact. */
 	final ids:Array<Array<Map<String, Int>>> = [];
@@ -63,8 +65,8 @@ class IrStageFacts extends QueryKindBase {
 	var edgeNext:Array<Int> = [];
 	var edgesKept = 0;
 
-	/** By space, the stage kind whose keys read its facts (`markReaders`). */
-	final readerKinds:Array<Null<IrStageQueries>> = [];
+	/** By space, the memos whose keys read its facts (`markReaders`). */
+	final readerKinds:Array<Null<IrFactReaders>> = [];
 
 	final free:Array<Int> = [];
 	var lastRun = 0;
@@ -210,10 +212,10 @@ class IrStageFacts extends QueryKindBase {
 
 	/**
 	 * Brings every fact of `space` that a memo of `stage` read up to date, at the start of the space's run, and marks the readers of
-	 * each that changed (`IrStageQueries.changed`): the keys of `stage` whose memos may not hold, which the run verifies, while
+	 * each that changed (`IrFactReaders.changed`): the keys of `stage` whose memos may not hold, which the run verifies, while
 	 * it takes the others as they are.
 	 */
-	public function markReaders(database:QueryDatabase, space:Int, stage:IrStageQueries):Void {
+	public function markReaders(database:QueryDatabase, space:Int, stage:IrFactReaders):Void {
 		readerKinds[space] = stage;
 		var revision = database.revision, run = runs[space];
 		for (id in spaceFacts[space]) {
@@ -242,7 +244,7 @@ class IrStageFacts extends QueryKindBase {
 				var slot = edgeReader[edge];
 				if (slot >= seen.length)
 					QueryRead.extend(seen, slot + 1 + (slot >> 1));
-				if (seen[slot] != id + 1 && stage != null && stage.functions.verifiedIn(slot) != 0) {
+				if (seen[slot] != id + 1 && stage != null && stage.holds(slot)) {
 					seen[slot] = id + 1;
 					readers.push(slot);
 					next.push(head - 1);
@@ -330,4 +332,67 @@ class IrStageFacts extends QueryKindBase {
 		}
 		return dropped;
 	}
+}
+
+/** The memos of a kind whose keys read a space's facts, which `IrStageFacts.markReaders` marks. */
+interface IrFactReaders {
+	/** Marks the memo in `slot` as one that read a fact that changed in `run`. */
+	function changed(slot:Int, run:Int):Void;
+
+	/** Whether the kind holds a memo in `slot`. */
+	function holds(slot:Int):Bool;
+}
+
+/**
+ * Which memos of `kind` read a fact that changed (`IrStageFacts.markReaders`): by slot, the run that found one, or `IrStageFacts.ALWAYS_VISITED` for a
+ * memo that read more than facts. A key whose memo was verified in its stage's last run and is `unchanged` is taken as it is,
+ * so a held key costs no verification of each fact it read. Empty until a slot has a mark.
+ *
+ * `@:generic`: one per value type of the kind.
+ */
+@:generic
+class IrFactVisits<V> implements IrFactReaders {
+	final kind:compiler.query.ComputedQueryKind<V>;
+
+	var visit:Array<Int> = [];
+
+	public function new(kind:compiler.query.ComputedQueryKind<V>)
+		this.kind = kind;
+
+	public inline function changed(slot:Int, run:Int):Void
+		if (slot >= visit.length || visit[slot] != IrStageFacts.ALWAYS_VISITED)
+			mark(slot, run);
+
+	public inline function holds(slot:Int):Bool
+		return kind.verifiedIn(slot) != 0;
+
+	/** Whether no fact the memo in `slot` read changed in `run`, and it read nothing else. */
+	public inline function unchanged(slot:Int, run:Int):Bool
+		return slot >= visit.length || visit[slot] != run && visit[slot] != IrStageFacts.ALWAYS_VISITED;
+
+	function mark(slot:Int, run:Int):Void {
+		if (slot >= visit.length)
+			QueryRead.extend(visit, kind.capacity());
+		visit[slot] = run;
+	}
+
+	/** Records, of the memo in `slot` just computed, that it read each fact it read (`IrStageFacts.addReader`). */
+	public function readersOf(slot:Int, facts:IrStageFacts):Void {
+		var only = true, index = facts.index;
+		for (position in 0...kind.readsMade(slot)) {
+			var read = kind.readMade(slot, position);
+			if (QueryRead.kind(read) == index)
+				facts.addReader(QueryRead.key(read), slot);
+			else
+				only = false;
+		}
+		if (!only)
+			mark(slot, IrStageFacts.ALWAYS_VISITED);
+		else if (slot < visit.length)
+			visit[slot] = 0;
+	}
+
+	/** Forgets every mark, with the memos (`IrStageMemos.clear`). */
+	public function clear():Void
+		visit = [];
 }
