@@ -85,7 +85,7 @@ class WorkspaceBuild {
 			var project = resolve(member.manifestPath);
 			if (project.manifest.target != "host")
 				throw new InternalError('Workspace project "${member.name}" targets "${project.manifest.target}"; workspace builds support "host" only');
-			var output = Path.join([project.root, project.manifest.outputDir, "host", "main.hl"]),
+			var output = Path.join([project.buildDirectory, "host", "main.hl"]),
 				plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
 					NativeArtifactDemand.Shared),
 				execution = PlanLowerer.lower(plan,

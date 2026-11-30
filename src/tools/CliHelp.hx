@@ -23,6 +23,7 @@ class CliHelp {
 		"  --build-mode MODE            development (default) or release",
 		"  --define NAME[=VALUE]        Add a conditional compilation define (repeatable)",
 		"  --output PATH                Write the module to PATH",
+		"  --build-dir PATH             Keep the build's state and outputs in PATH instead of the project's outputDir",
 		"  -v, --verbosity LEVEL        quiet, minimal (default), normal, detailed or diagnostic",
 		"  --color WHEN                 Colour diagnostics: auto (default; honours NO_COLOR), always or never",
 		"  --diagnostic-format FORMAT   full (default) or short, one line per diagnostic",

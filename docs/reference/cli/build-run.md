@@ -44,6 +44,10 @@ compiler's `diagnostic` reports whatever the verbosity.
 `--jobs COUNT` controls the number of independent ready actions the executor
 may run at once. Native outputs and action fingerprints live below the
 application's `outputDir`; unchanged native source actions are skipped on later builds.
+`--build-dir PATH` keeps them, and every other output and record of the build, in
+PATH instead, so a build of a project writes nothing beside its sources: a CI job
+or another build system (CMake building an example, say) gives each build a
+directory of its own.
 CMake package builds are delegated on every invocation, allowing CMake to check
 its own source, header, generated-file, and library dependencies. Configure
 fingerprints cover `CMakeLists.txt` and explicit `native.cmake.inputs`; use those

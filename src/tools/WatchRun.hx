@@ -233,9 +233,7 @@ class WatchRun {
 			}
 		}
 		// The build's own output changes on every build and is never an edit.
-		var output = project.manifest.outputDir;
-		return DirectoryWatcher.create(directories,
-			[Path.isAbsolute(output) ? output : Path.join([project.root, output])]);
+		return DirectoryWatcher.create(directories, [project.buildDirectory]);
 	}
 
 	static function normalize(path:String):String {

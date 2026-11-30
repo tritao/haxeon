@@ -26,7 +26,7 @@ class HaxeonProjectBuild {
 	 * its compiler worker, module and instrumented native libraries never mix with the ordinary build's.
 	 */
 	public static function outputDirectory(project:ResolvedProject, instrument:Bool):String
-		return TargetLayout.projectBuildDirectory(project.root, project.manifest.outputDir, instrument);
+		return project.buildDirectory + (instrument ? "-instrument" : "");
 
 	/** The compiler defines that turn on the instrumented flavor's probes and scope them. */
 	public static function instrumentDefines(project:ResolvedProject):Array<String> {

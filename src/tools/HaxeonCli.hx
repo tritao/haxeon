@@ -58,6 +58,10 @@ private typedef BuildOptions = {
 	final buildMode:String;
 	final buildModeExplicit:Bool;
 	final output:Null<String>;
+
+	/** `--build-dir PATH`: keep the build's state and outputs in PATH instead of the manifest's `outputDir`. */
+	final buildDirectory:Null<String>;
+
 	final device:Null<String>;
 	final defines:Array<String>;
 	final runtimeArguments:Array<String>;
@@ -889,9 +893,11 @@ class HaxeonCli {
 		var requestedTarget:Null<Target> = options.target == null ? null : parseTarget(options.target);
 		// A checkout whose compiler built ahead of time is stale says so once, unless the build prints no progress.
 		AotCompiler.announceStale = !options.quiet && !options.plan && options.verbosity.atLeast(Verbosity.Minimal);
-		function resolveProject():ResolvedProject
-			return program != null ? ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
+		function resolveProject():ResolvedProject {
+			var resolved = program != null ? ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
 				program.manifest) : discoverProject(projectConfigPath, requestedTarget);
+			return options.buildDirectory == null ? resolved : resolved.withBuildDirectory(options.buildDirectory);
+		}
 		var resolveStarted = Sys.time() * 1000.0,
 			project = resolveProject(),
 			resolutionMs = Sys.time() * 1000.0 - resolveStarted,
@@ -1663,12 +1669,20 @@ class HaxeonCli {
 		return "java";
 	}
 
+	/** A `--build-dir` value, absolute: relative to the directory the command runs in. */
+	static function buildDirectoryOption(value:String):String {
+		if (value.length == 0)
+			throw new UsageError('Option "--build-dir" requires a directory');
+		return resolvePath(value, Sys.getCwd());
+	}
+
 	static function parseBuildOptions(arguments:Array<String>):BuildOptions {
 		var projectPath = ".",
 			target:Null<String> = null,
 			buildMode = "development",
 			buildModeExplicit = false,
 			output:Null<String> = null,
+			buildDirectory:Null<String> = null,
 			device:Null<String> = null,
 			defines = [],
 			runtimeArguments = [],
@@ -1760,7 +1774,7 @@ class HaxeonCli {
 			else if (StringTools.startsWith(argument, "--diagnostic-format="))
 				diagnosticFormat = parseDiagnosticFormat(argument.substr("--diagnostic-format=".length));
 			else if (argument == "--project" || argument == "--target" || argument == "--build-mode"
-				|| argument == "--output" || argument == "--define"
+				|| argument == "--output" || argument == "--build-dir" || argument == "--define"
 				|| argument == "--device" || argument == "--jobs" || argument == "--gradle-inputs"
 				|| argument == "--debug-port" || argument == "--launch-plan") {
 				if (index >= arguments.length)
@@ -1777,6 +1791,8 @@ class HaxeonCli {
 						buildModeExplicit = true;
 					case "--output":
 						output = value;
+					case "--build-dir":
+						buildDirectory = buildDirectoryOption(value);
 					case "--define":
 						defines.push(value);
 					case "--device":
@@ -1809,6 +1825,8 @@ class HaxeonCli {
 				buildModeExplicit = true;
 			} else if (StringTools.startsWith(argument, "--output="))
 				output = argument.substr("--output=".length);
+			else if (StringTools.startsWith(argument, "--build-dir="))
+				buildDirectory = buildDirectoryOption(argument.substr("--build-dir=".length));
 			else if (StringTools.startsWith(argument, "--device="))
 				device = argument.substr("--device=".length);
 			else if (StringTools.startsWith(argument, "--jobs=")) {
@@ -1855,6 +1873,7 @@ class HaxeonCli {
 			buildMode: buildMode,
 			buildModeExplicit: buildModeExplicit,
 			output: output,
+			buildDirectory: buildDirectory,
 			device: device,
 			defines: defines,
 			runtimeArguments: runtimeArguments,
@@ -1900,6 +1919,7 @@ class HaxeonCli {
 			buildMode: buildMode,
 			buildModeExplicit: true,
 			output: null,
+			buildDirectory: null,
 			device: null,
 			defines: [],
 			runtimeArguments: runtimeArguments,

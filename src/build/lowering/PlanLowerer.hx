@@ -2,7 +2,7 @@ package build.lowering;
 
 import build.Artifact.ArtifactKind;
 import build.BuildPlan;
-import build.TargetLayout;
+import build.HaxeonProjectBuild;
 import build.execution.ActionId;
 import build.execution.ActionMerge;
 import build.execution.ExecutionAction;
@@ -31,8 +31,7 @@ class PlanLowerer {
 
 		var project = context.project;
 		if (project != null) {
-			var buildDirectory = TargetLayout.projectBuildDirectory(project.root, project.manifest.outputDir,
-				context.environment.instrument != null),
+			var buildDirectory = HaxeonProjectBuild.outputDirectory(project, context.environment.instrument != null),
 				shaderRoot = ShaderInputs.output(buildDirectory, context.environment.target),
 				shaders = ShaderProvider.action(project, context, shaderRoot);
 			if (shaders != null)
