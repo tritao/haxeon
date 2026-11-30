@@ -345,6 +345,19 @@ Decided 2026-11-30, for the tools that each parsed `Environment.arguments()` by 
   supplies them natively, is the host process's.
 - **Not yet:** subcommands, repeated options and combined short flags (`-vx`).
 
+### 20. Logging: `std.log`
+
+Decided 2026-11-30, for programs that each printed their own diagnostics with `trace` or a hand-rolled prefix.
+
+- **A logger has a name and a level, and writes records to a sink.** A `Record` holds its time, level, logger name,
+  message and fields; `Level` is `Debug`, `Info`, `Warn` and `Error`, ordered through `Comparable`.
+- **Fields are text,** written `key=value` beside the message: a structured value is the caller's to format, as
+  interpolation does, so the record's shape is the same on every target and in every sink.
+- **The process's sink and level are read when a logger writes,** not when it is made, so loggers made at a module's top
+  follow what `main` configures. The sink starts as `TextSink` on the standard error and the level as `Info`.
+- **Logging never fails the caller:** a sink that cannot write drops the record, and `Sink.write` answers nothing.
+- **Not yet:** a JSON sink, per-name levels and an asynchronous sink.
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of

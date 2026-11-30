@@ -26,6 +26,7 @@ Look up Haxeon language features, commands, libraries and target behavior.
 - [Collections](COLLECTIONS.md) explains the maps and sets keyed by value and the deque of `std.collections`.
 - [Dates and times](DATES.md) explains UTC dates and times and ISO 8601 with `std.time.DateTime`.
 - [Encodings](ENCODING.md) explains Base64 and URL components with `std.encoding`.
+- [Logging](LOGGING.md) explains how to write records by level and logger name to a sink with `std.log`.
 - [Random numbers](RANDOM.md) explains the seeded generator of `std.random`, the same on every target.
 - [Streams](IO.md) explains how to read and write a source or sink of bytes a part at a time with `std.io`, the standard input, output and error included.
 - [Processes](PROCESSES.md) explains how to run programs and read what they write with `std.process`.
