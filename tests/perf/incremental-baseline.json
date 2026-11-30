@@ -65,7 +65,7 @@
 			"raise_reason": "the frozen input moved from b3a22d6bf to 4df7d3229, whose stdlib declares intrinsics as bodyless externs (the old input's stub bodies are E1021): the larger compiler of that revision, measured on it; on the old input the compiler change was within tolerance of every metric"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 152713144,
+			"value": 149657112,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
 		},
@@ -91,7 +91,7 @@
 			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
 		},
 		"body_edit_instructions": {
-			"value": 1534930044,
+			"value": 1220333535,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed."
 		},
@@ -112,17 +112,17 @@
 			"raise_reason": "the frozen input moved from 6652fbf72 to 37c0831b6 and now takes the checkout's standard library (a pinned one broke on every compiler-stdlib coupling, as std.bytes.BytesBounds did): about 2k more lines of program and the current stdlib, measured on it"
 		},
 		"generated_300_body_edit_instructions": {
-			"value": 470334825,
+			"value": 365347797,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions)."
 		},
 		"generated_1200_body_edit_instructions": {
-			"value": 1748984506,
+			"value": 1331938399,
 			"tolerance": 0.03,
 			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope."
 		},
 		"generated_body_edit_per_unit_instructions": {
-			"value": 1420722,
+			"value": 1073990,
 			"tolerance": 0.03,
 			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'."
 		}
