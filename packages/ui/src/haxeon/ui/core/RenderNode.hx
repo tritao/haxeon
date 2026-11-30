@@ -578,7 +578,7 @@ class RenderNode {
 		|| decorations != null || hasStyleDecorations();
 
 	/** Normalize styled boxes before comparing or submitting native layout. */
-	@:allow(haxeon.ui.core.UiContext) function syncPaintKind():Void {
+	@:allow(haxeon.ui.core.TreeDiff) function syncPaintKind():Void {
 		if (!hasPaintHandler() || layout.visualKind == LayoutVisualKind.Custom) return;
 		if (layout.visualKind
 			!= LayoutVisualKind.Box) throw "Custom decorations require a Box or Custom render node (" + styleKey + ")";
@@ -603,12 +603,11 @@ class RenderNode {
 		}
 	}
 
-	/** Synchronize the complete native input tree without allocating a visitor closure for each frame. */
+	/** Copies this node's native inputs into its layout node, and lists it in `changes` when they changed. */
 	@:allow(haxeon.ui.core.UiContext) function syncLayoutInputs(changes:LayoutChanges):Void {
 		syncHitTestPolicy();
 		syncSceneRevisions();
 		if ((invalidationFlags & UiDirtyFlag.NativeInputs) != UiDirtyFlag.empty()) changes.inputs.set(id.value, 0);
-		for (child in children) child.syncLayoutInputs(changes);
 	}
 
 	/** Copies retained scene revisions into the native layout transaction payload. */

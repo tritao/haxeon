@@ -147,8 +147,8 @@ class UiContext implements Disposable {
 	final currentNodesById:Map<Int, RenderNode>;
 	final submittedNodes:Array<RenderNode> = [];
 	final submittedPaintNodes:Array<RenderNode> = [];
-	var submittedTopology:RenderTreeTopology = new RenderTreeTopology();
-	var nextTopology:RenderTreeTopology = new RenderTreeTopology();
+	/** The root whose shape and index the comparison keeps; a frame that kept it compares what it touched. */
+	var keptRoot:Null<RenderNode> = null;
 
 	/** Reuses integer storage for the current native result's ID-to-position index. */
 	final resolvedById:IntIndex;
@@ -199,7 +199,7 @@ class UiContext implements Disposable {
 			null,
 			interactionStates,
 			commands);
-		comparisonFrame = new TreeDiffFrame(buildContext, layoutChanges, submittedTopology);
+		comparisonFrame = new TreeDiffFrame(buildContext, layoutChanges);
 		buildContext.setCommandContext(commandContext);
 		if (fonts != null) this.session.setFonts(fonts);
 		focus = new FocusManager();
@@ -448,10 +448,10 @@ class UiContext implements Disposable {
 		report(difference);
 	}
 
-	/** Reports changes the comparison found that the frame's touched set missed, as a retention mismatch (ADR 0011). */
-	function reportUncoveredChanges(found:Array<String>):Void {
+	/** Reports where what a comparison of touched nodes kept differs from the tree, as a retention mismatch (ADR 0011). */
+	function reportKeptDifferences(found:Array<String>):Void {
 		if (found.length == 0) return;
-		var difference = "Changes outside the frame's touched set:\n  " + found.slice(0, 5).join("\n  ");
+		var difference = "The kept index or tree shape differs from the tree:\n  " + found.join("\n  ");
 		var report = onRetentionMismatch;
 		if (report == null) throw difference;
 		report(difference);
@@ -501,7 +501,6 @@ class UiContext implements Disposable {
 		node.setResolved(item);
 		if (node.layout.visualKind == haxeon.ui.LayoutNode.LayoutVisualKind.Custom
 			|| node.cachePolicy != CachePolicy.None) submittedPaintNodes.push(node);
-		nextTopology.append(node);
 	}
 
 	// Every caller states whether it reconciles focus and which pass of the frame this is.
@@ -597,9 +596,6 @@ class UiContext implements Disposable {
 		next = settleStructure(next);
 		buildContext.flushTextBindings(next);
 		if (inspectionEnabled) appendInspectionOverlay(next, frame);
-		// Decorations may be assigned by view wrappers after widget construction.
-		// Promote those boxes before invalidation compares their native visual kind.
-		next.walk(node -> node.syncPaintKind());
 		diagnosticStage = 5;
 		var treeBuiltAllocatedAt = AllocationProbe.now();
 		// Nodes changed in place since the last frame are compared against how they were (currentNodesById is still that frame's).
@@ -608,25 +604,23 @@ class UiContext implements Disposable {
 		buildContext.takeRetainedEdits(currentNodesById);
 		// Changes accumulate over a frame's passes until it publishes.
 		if (!unpublished) layoutChanges.clear();
-		comparisonFrame.topology = submittedTopology;
 		comparisonFrame.preserveRevisions = false;
-		// A frame whose root is a new node built everything again and is compared whole; one that kept its root must
-		// have touched whatever changed.
-		comparisonFrame.checkCoverage = verifyRetentionEvery > 0 && !verifying && root != null && next == root;
-		var styleInvalidation = TreeDiff.compare(root,
-			next,
-			previousNodesById,
-			currentNodesById,
-			buildContext.patchedPriors(),
-			comparisonFrame);
-		reportUncoveredChanges(comparisonFrame.endCoverage());
+		// A frame that kept its root compares what it touched (ADR 0011); one with a new root, or rebuilding everything
+		// for verification, compares the whole tree.
+		var touchedOnly = !verifying && root != null && next == root && keptRoot == root;
+		var styleInvalidation = touchedOnly ? TreeDiff.compareTouched(next, previousNodesById, currentNodesById,
+			buildContext.patchedPriors(), comparisonFrame) : TreeDiff.compare(root, next, previousNodesById,
+			currentNodesById, buildContext.patchedPriors(), comparisonFrame);
+		keptRoot = next;
+		if (touchedOnly && verifyRetentionEvery > 0)
+			reportKeptDifferences(comparisonFrame.differencesFromTree(next, currentNodesById));
 		buildContext.endPatchFrame();
 		// The comparison above resets paint revisions, so custom paint that only reacts to hover is invalidated after it. On a
 		// full rebuild a node may have been replaced by a fresh one, which paints anyway; invalidating the old one is harmless.
 		for (node in patchFramePaintNodes) node.invalidatePaint();
 		patchFramePaintNodes.resize(0);
 		var compareAllocatedAt = AllocationProbe.now();
-		next.syncLayoutInputs(layoutChanges);
+		for (node in comparisonFrame.visited) node.syncLayoutInputs(layoutChanges);
 		var syncAllocatedAt = AllocationProbe.now();
 		var previousById = previousNodesById;
 		var nodesById = currentNodesById;
@@ -672,7 +666,6 @@ class UiContext implements Disposable {
 		diagnosticStage = 7;
 		submittedNodes.resize(0);
 		submittedPaintNodes.resize(0);
-		nextTopology.clear();
 		visitResolved = resolved;
 		next.walk(visitResolvedNode);
 		visitResolved = null;
@@ -711,9 +704,6 @@ class UiContext implements Disposable {
 			|| buildContext.consumeBuildFeedbackBeforeLayout();
 		var nativeLayoutEndedAt = Sys.time();
 		var nativeLayoutEndAllocatedAt = AllocationProbe.now();
-		var previousTopology = submittedTopology;
-		submittedTopology = nextTopology;
-		nextTopology = previousTopology;
 		// Geometry callbacks run after the tracked build. If one updates a signal read by that tree, rebuild before
 		// returning so the first submitted frame reflects the synchronized value.
 		var callbackBuildFeedback = buildContext.consumeBuildFeedback();
@@ -910,8 +900,7 @@ class UiContext implements Disposable {
 		root = null;
 		submittedNodes.resize(0);
 		submittedPaintNodes.resize(0);
-		submittedTopology.clear();
-		nextTopology.clear();
+		keptRoot = null;
 		inspectionNode = null;
 		submittedBuildKey = null;
 		previousNodesById.clear();
