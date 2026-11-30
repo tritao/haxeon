@@ -7,14 +7,16 @@
 			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"first_noop_allocated_bytes": {
-			"value": 81598880,
+			"value": 93109768,
 			"tolerance": 0.02,
-			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement."
+			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement.",
+			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
 		},
 		"noop_allocated_bytes": {
-			"value": 31557752,
+			"value": 44158728,
 			"tolerance": 0.02,
-			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module."
+			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module.",
+			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
 		},
 		"noop_retyped_functions": {
 			"value": 0,
@@ -27,9 +29,10 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 110806968,
+			"value": 120520264,
 			"tolerance": 0.02,
-			"why": "A body-only edit of the entry module: deterministic for a given source tree."
+			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
+			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -37,9 +40,10 @@
 			"why": "Only the edited function and what is typed with it; one more absorbs a change to the edited function's shape."
 		},
 		"body_edit_invalidated_artifacts": {
-			"value": 1,
+			"value": 11,
 			"tolerance_abs": 1,
-			"why": "The edited body alone."
+			"why": "The edited body alone.",
+			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request), which names the standard library by --stdlib rather than listing it as a root: the body edit also invalidates std.io.Stdio's artifacts (module-semantic-snapshot, source-revision), which the old request's listed stdlib kept; a method change, not a compiler change"
 		},
 		"body_edit_regenerated_functions": {
 			"value": 3,
@@ -47,9 +51,10 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"signature_edit_allocated_bytes": {
-			"value": 973960520,
+			"value": 1010200336,
 			"tolerance": 0.03,
-			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth."
+			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth.",
+			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
 		},
 		"signature_edit_retyped_functions": {
 			"value": 1665,
@@ -64,9 +69,10 @@
 			"raise_reason": "the frozen input moved from b3a22d6bf to 4df7d3229, whose stdlib declares intrinsics as bodyless externs (the old input's stub bodies are E1021): the larger compiler of that revision, measured on it; on the old input the compiler change was within tolerance of every metric"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 95873360,
+			"value": 107353440,
 			"tolerance": 0.02,
-			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
+			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
+			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,
@@ -85,15 +91,16 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"noop_instructions": {
-			"value": 301405845,
+			"value": 465502931,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module.",
-			"raise_reason": "re-recorded for the guard's method change: the measured programs and trees are under a fixed-length root (/tmp/haxeon-perf-guard) instead of the checkout's out/perf-guard, and a server build's count ends before the collection the server makes after it; the value also takes in main's drift since the last record, which was within tolerance"
+			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
 		},
 		"body_edit_instructions": {
-			"value": 953674537,
+			"value": 1110616083,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed."
+			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed.",
+			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
 		},
 		"body_edit_collections": {
 			"value": 0.0,
@@ -112,19 +119,22 @@
 			"raise_reason": "the frozen input moved from 6652fbf72 to 37c0831b6 and now takes the checkout's standard library (a pinned one broke on every compiler-stdlib coupling, as std.bytes.BytesBounds did): about 2k more lines of program and the current stdlib, measured on it"
 		},
 		"generated_300_body_edit_instructions": {
-			"value": 260256599,
+			"value": 267584899,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions)."
+			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions).",
+			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
 		},
 		"generated_1200_body_edit_instructions": {
-			"value": 920359199,
+			"value": 951553220,
 			"tolerance": 0.03,
-			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope."
+			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope.",
+			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
 		},
 		"generated_body_edit_per_unit_instructions": {
-			"value": 733447,
+			"value": 759965,
 			"tolerance": 0.03,
-			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'."
+			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'.",
+			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
 		}
 	}
 }

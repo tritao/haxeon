@@ -78,7 +78,8 @@ def main(arguments):
     extract(base, tree, None)
     guard.list_sources(tree, os.path.join(tree, "sources.txt"))
 
-    session = guard.CompileServer([hl, server], tree, os.path.join(out, "server.log"), reports=False)
+    session = guard.CompileServer([hl, server], tree, guard.compiler_arguments("sources.txt", "warm.hl") + ["--check-reuse"],
+                                  os.path.join(out, "server.log"), reports=False)
     failures, previous = [], base
     try:
         for step, revision in enumerate([base] + edits):
@@ -88,9 +89,9 @@ def main(arguments):
             started = time.monotonic()
             # The fresh build runs beside the warm one: they share nothing but the sources, which neither writes.
             with open(os.path.join(out, f"cold-{step}.log"), "w") as log:
-                cold = subprocess.Popen(guard.compile_command(hl, compiler, "sources.txt", "cold.hl"), cwd=tree, stdout=log,
-                                        stderr=subprocess.STDOUT)
-            responses = session.request({"arguments": guard.compile_arguments("sources.txt", "warm.hl") + ["--check-reuse"]})
+                cold = subprocess.Popen([hl, compiler] + guard.compiler_arguments("sources.txt", "cold.hl"), cwd=tree,
+                                        stdout=log, stderr=subprocess.STDOUT)
+            responses = session.request({"arguments": session.arguments})
             cold_status = cold.wait()
             messages = [response["message"] for response in responses if "message" in response]
             with open(os.path.join(out, f"warm-{step}.log"), "w") as log:

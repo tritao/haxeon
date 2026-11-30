@@ -29,7 +29,9 @@ counts are regression guards: they keep a change from making the rest worse, and
 Two compiles, both in release mode: the tool-cache compiler builds the compiler from the checkout, and that build, which carries
 the checkout's own code generation, compiles the frozen input: the compiler's sources at the revision the self-compile baseline
 names (`input_revision`, extracted with git archive), the same for every checkout, so a change that adds code does not grow
-what it is measured on, with the checkout's standard library, which ships with the compiler. The second compile is the one measured:
+what it is measured on, with the checkout's standard library, which ships with the compiler. The second compile is the one measured,
+and like every compile the guard measures it is the request `haxeon build` sends for the program (cli_request, which lists the
+few deliberate differences), so what the CLI's request makes each build do is measured too:
   allocated bytes   the driver's allocation phases summed (deterministic)
   collections       the driver phases' GC count
   live bytes        live data at the phase boundaries (tables, IR, backend), from a heap census taken there in a second
@@ -138,15 +140,64 @@ def hashlink():
     return os.path.join(directory, "hl")
 
 
-def compile_arguments(sources, output, entry=ENTRY):
-    # The reports this reads (driver allocation phases) come at the detailed verbosity, which costs what a user's build does; the
-    # diagnostic one adds the IR pass reports and what metering the passes costs.
-    return ["--build-mode=release", "--verbosity=detailed", f"--entry={entry}"] + [f"--root={root}" for root in SOURCE_ROOTS] + [
+def compiler_arguments(sources, output, entry=ENTRY):
+    """The arguments that build the program `entry` of the compiler's sources (SOURCE_ROOTS, listed in `sources`) in release
+    mode, as the compiler's own build does: the guard's tools, not a request it measures (cli_request)."""
+    return ["--build-mode=release", f"--entry={entry}"] + [f"--root={root}" for root in SOURCE_ROOTS] + [
         f"--sources-file={sources}", f"--output={output}"]
 
 
-def compile_command(hl, compiler, sources, output, entry=ENTRY):
-    return [hl, compiler] + compile_arguments(sources, output, entry)
+def build_compiler(hl, compiler, sources, output, entry, log_path):
+    """Builds the checkout's `entry` with `compiler` (compiler_arguments)."""
+    with open(log_path, "w") as log:
+        status = subprocess.run([hl, compiler] + compiler_arguments(sources, output, entry), cwd=ROOT, stdout=log,
+                                stderr=subprocess.STDOUT).returncode
+    if status != 0:
+        raise SystemExit(f"perf-guard: building {entry} failed (exit {status}); log: {log_path}")
+
+
+# The verbosity the guard's requests ask for (cli_request).
+REPORTS = "detailed"
+
+
+def cli_request(project, package, entry, roots, stdlib, build_mode, sources=None, verbosity="minimal"):
+    """The compile request `haxeon build` sends for `project`, a HashLink program of one package, `package` with its source
+    `roots`, run from `project` without a terminal (build.provider.CompilerProvider, then compiler.tools.ReportStyle's
+    presentation); writes the listing of its sources where the CLI does, at the output's side. `sources` are the manifest's
+    when it lists them, else every `.hx` file under the roots, as the CLI collects them; `build_mode` is the CLI's
+    `--build-mode`. Change this with CompilerProvider: every request the guard measures is this one.
+
+    The guard's requests differ from the CLI's only in:
+      verbosity   REPORTS: the reports the guard reads (driver allocation phases) come at the detailed level, which costs what a
+                  user's build does; the CLI asks for minimal, and the diagnostic level adds the IR pass reports and metering
+      stdlib      a copy of the checkout's standard library under MEASURED (measured_stdlib), not the SDK's: a compile's work
+                  follows the length of the paths it reads
+    and benchmarks/compile-speed/run.py sends it as is."""
+    output = os.path.join(project, "build", "host", "main.hl")
+    if sources is None:
+        sources = sorted(os.path.join(directory, name) for root in roots for directory, _, names in os.walk(root)
+                         for name in names if name.endswith(".hx"))
+    os.makedirs(os.path.dirname(output), exist_ok=True)
+    with open(output + ".sources.txt", "w") as listing:
+        listing.write("".join(path + "\n" for path in sources))
+    return (["--target=hl", f"--build-mode={build_mode}", f"--output={output}", f"--entry={entry}",
+             f"--inputs-output={output}.inputs.json", f"--source-package={package}={project}"]
+            + [f"--root={root}" for root in roots]
+            + [f"--sources-file={output}.sources.txt", f"--stdlib={stdlib}", f"--verbosity={verbosity}",
+               "--diagnostic-format=full", "--color=never", f"--diagnostic-directory={project}"])
+
+
+def measured_stdlib():
+    """The copy of the checkout's standard library under MEASURED that every measured request names (cli_request), written
+    by frozen_input."""
+    return os.path.join(MEASURED, "stdlib")
+
+
+def frozen_request(tree):
+    """The request for the frozen input at `tree` (a copy of it): the compiler's program as one package, in release mode, the
+    mode its baselines are taken in."""
+    return cli_request(tree, "compiler", ENTRY, [os.path.join(tree, root) for root in PROGRAM_ROOTS],
+                       measured_stdlib(), "release", verbosity=REPORTS)
 
 
 def list_sources(tree, listing_path):
@@ -160,8 +211,8 @@ def list_sources(tree, listing_path):
 
 
 def frozen_input(out):
-    """The frozen input's tree and its source listing: the program at the baseline's revision (extracted once per revision),
-    with the checkout's standard library."""
+    """The frozen input's tree: the program at the baseline's revision (extracted once per revision); and the checkout's
+    standard library, copied to measured_stdlib."""
     with open(BASELINE) as source:
         revision = json.load(source)["input_revision"]
     tree = os.path.join(out, "input-" + revision[:12])
@@ -170,10 +221,9 @@ def frozen_input(out):
         os.makedirs(tree)
         extract(ROOT, revision, PROGRAM_ROOTS, tree)
         open(os.path.join(tree, ".extracted"), "w").close()
-    shutil.rmtree(os.path.join(tree, "stdlib"), ignore_errors=True)
-    shutil.copytree(os.path.join(ROOT, "stdlib"), os.path.join(tree, "stdlib"))
-    list_sources(tree, os.path.join(tree, "sources.txt"))
-    return tree, os.path.join(tree, "sources.txt")
+    shutil.rmtree(measured_stdlib(), ignore_errors=True)
+    shutil.copytree(os.path.join(ROOT, "stdlib"), measured_stdlib())
+    return tree
 
 
 def extract(repository, revision, paths, tree):
@@ -221,18 +271,19 @@ def performance_cores():
     return [], "cpu/"
 
 
-def measure(hl, compiler, sources, output, log_path, cwd):
-    """Runs one compile in `cwd`; returns its metrics."""
+def measure(hl, compiler, tree, log_path):
+    """Runs one compile of the frozen input at `tree`, from there as the CLI's compile without a server does; returns its
+    metrics."""
     env = dict(os.environ, HL_GC_MARK_SERIAL="1")
     skip = perf_unavailable()
-    command, prefix = compile_command(hl, compiler, sources, output), ""
+    command, prefix = [hl, compiler] + frozen_request(tree), ""
     if skip is None:
         pin, prefix = performance_cores()
         command = pin + command
     events = {prefix + "instructions/u": "main_thread_instructions", prefix + "cycles/u": "main_thread_cycles"}
     started = time.monotonic()
     with open(log_path, "w") as log:
-        process = subprocess.Popen(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(command, cwd=tree, env=env, stdout=log, stderr=subprocess.STDOUT)
         counter = None
         if skip is None:
             counter = subprocess.Popen(["perf", "stat", "--per-thread", "-x,", "-e", ",".join(events), "-p", str(process.pid)],
@@ -267,11 +318,11 @@ def measure(hl, compiler, sources, output, log_path, cwd):
 BOUNDARIES = ["tables", "ir", "backend"]
 
 
-def measure_live(hl, compiler, sources, output, log_path, cwd):
-    """Runs the compile again in `cwd` with a heap census at each phase boundary; returns the live bytes there."""
+def measure_live(hl, compiler, tree, log_path):
+    """Runs the compile again with a heap census at each phase boundary; returns the live bytes there."""
     env = dict(os.environ, HL_GC_MARK_SERIAL="1", HAXEON_PEAK_CENSUS=",".join(f"{name}-end" for name in BOUNDARIES))
     with open(log_path, "w") as log:
-        status = subprocess.run(compile_command(hl, compiler, sources, output), cwd=cwd, env=env, stdout=log,
+        status = subprocess.run([hl, compiler] + frozen_request(tree), cwd=tree, env=env, stdout=log,
                                 stderr=subprocess.STDOUT).returncode
     with open(log_path) as source:
         log = source.read()
@@ -333,10 +384,9 @@ class CompileServer:
     leaves it; the runtime marks serially only with one mark thread (HL_GC_THREADS=1), which no session sets, so marking runs on
     the collector's mark threads, outside the main thread's counters."""
 
-    def __init__(self, command, tree, log_path, reports=True, serial_mark=True, arguments=None):
-        self.tree, self.log_path, self.reports = tree, log_path, reports
-        # What each build asks for: the frozen input's compile unless the session compiles another program.
-        self.arguments = arguments or compile_arguments("sources.txt", "out.hl")
+    def __init__(self, command, tree, arguments, log_path, reports=True, serial_mark=True):
+        # `arguments`: what each build asks for (cli_request).
+        self.tree, self.arguments, self.log_path, self.reports = tree, arguments, log_path, reports
         state = os.path.join(tree, "server.json")
         env = dict(os.environ, HAXEON_COMPILER_IDLE_SECONDS="900")
         if serial_mark:
@@ -440,11 +490,7 @@ def edit(tree, change, forward=True):
 def build_server(hl, compiler, out):
     """The compile server, built with `compiler` from the checkout's sources."""
     server = os.path.join(MEASURED, "compiler-server.hl")
-    with open(os.path.join(out, "server-build.log"), "w") as log:
-        status = subprocess.run(compile_command(hl, compiler, os.path.join(out, "sources.txt"), server, SERVER_ENTRY),
-                                cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode
-    if status != 0:
-        raise SystemExit(f"perf-guard: building the compile server failed (exit {status}); log: {os.path.join(out, 'server-build.log')}")
+    build_compiler(hl, compiler, os.path.join(out, "sources.txt"), server, SERVER_ENTRY, os.path.join(out, "server-build.log"))
     return server
 
 
@@ -454,7 +500,7 @@ def measure_incremental(hl, compiler, out, frozen):
     server = build_server(hl, compiler, out)
     tree = copy_frozen(frozen, os.path.join(MEASURED, "incremental"))
     open(os.path.join(out, "server-messages.log"), "w").close()
-    session = CompileServer([hl, server], tree, os.path.join(out, "server.log"))
+    session = CompileServer([hl, server], tree, frozen_request(tree), os.path.join(out, "server.log"))
     try:
         builds = [session.compile("cold"), session.compile("first no-op"), session.compile("no-op")]
         for index in range(BODY_EDITS):
@@ -490,9 +536,8 @@ def copy_frozen(frozen, tree):
     """A fresh copy of the frozen input at `tree`, for a compile server to edit."""
     shutil.rmtree(tree, ignore_errors=True)
     os.makedirs(tree)
-    for root in SOURCE_ROOTS:
+    for root in PROGRAM_ROOTS:
         shutil.copytree(os.path.join(frozen, root), os.path.join(tree, root))
-    shutil.copyfile(os.path.join(frozen, "sources.txt"), os.path.join(tree, "sources.txt"))
     return tree
 
 
@@ -580,7 +625,8 @@ def measure_edit_cost(hl, server, frozen, out, signature_edit=True):
     tree = copy_frozen(frozen, os.path.join(MEASURED, "edit-cost"))
     skip = perf_unavailable()
     pin, prefix = performance_cores() if skip is None else ([], "")
-    session = CompileServer(pin + [hl, server], tree, os.path.join(out, "edit-cost-server.log"), reports=False)
+    session = CompileServer(pin + [hl, server], tree, frozen_request(tree), os.path.join(out, "edit-cost-server.log"),
+                            reports=False)
 
     def counted(label):
         return session.compile(label) if skip is not None else counted_build(session, label, prefix, out)
@@ -623,6 +669,16 @@ GENERATOR = os.path.join(ROOT, "benchmarks", "compile-speed", "gen.py")
 SCALING_UNITS = (300, 1200)
 
 
+def generated_request(tree, stdlib, verbosity):
+    """The request for the generated program at `tree`, from the manifest gen.py writes there, in development mode, the mode
+    `haxeon build` asks for."""
+    with open(os.path.join(tree, "haxeon.json")) as source:
+        manifest = json.load(source)
+    return cli_request(tree, manifest["package"]["name"], manifest["entry"],
+                       [os.path.join(tree, root) for root in manifest["sourceRoots"]], stdlib, "development",
+                       [os.path.join(tree, path) for path in manifest["sources"]], verbosity)
+
+
 def generated_program(units, tree, edit=None):
     """The generated program of `units` units, or its form after `edit` (gen.py's `--edit`), written afresh at `tree`."""
     shutil.rmtree(tree, ignore_errors=True)
@@ -654,15 +710,8 @@ def measure_edit_scaling(hl, server, out):
                     before, after = left.read(), right.read()
                 if before != after:
                     changed.append((path, before, after))
-        # The checkout's standard library, copied into the tree as the frozen input's is, so that the build sees no path outside
-        # MEASURED.
-        shutil.copytree(os.path.join(ROOT, "stdlib"), os.path.join(tree, "stdlib"))
-        with open(os.path.join(tree, "sources.txt"), "w") as listing:
-            listing.write("src/Main.hx\n")
-        arguments = ["--build-mode=development", "--verbosity=detailed", "--entry=Main", "--root=src", "--stdlib=stdlib",
-                     "--sources-file=sources.txt", "--output=out.hl"]
-        session = CompileServer(pin + [hl, server], tree, os.path.join(out, f"scaling-{units}-server.log"), reports=False,
-                                arguments=arguments)
+        session = CompileServer(pin + [hl, server], tree, generated_request(tree, measured_stdlib(), REPORTS),
+                                os.path.join(out, f"scaling-{units}-server.log"), reports=False)
         body = []
         try:
             session.compile(f"scaling {units} cold")
@@ -689,8 +738,8 @@ def measure_edit_wall(executable, frozen, out):
     built ahead of time (`executable`, haxeon-aot's `serve`), the server a user's edits run on, with the collector marking as a
     user's does. Reported, never compared: wall varies with the machine's load."""
     tree = copy_frozen(frozen, os.path.join(MEASURED, "edit-wall"))
-    session = CompileServer([executable, "serve"], tree, os.path.join(out, "edit-wall-server.log"), reports=False,
-                            serial_mark=False)
+    session = CompileServer([executable, "serve"], tree, frozen_request(tree), os.path.join(out, "edit-wall-server.log"),
+                            reports=False, serial_mark=False)
     try:
         session.compile("aot cold")
         session.compile("aot first no-op")
@@ -1585,18 +1634,12 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
                                                             ENTRY]).strip()
         sources = os.path.join(out, "sources.txt")
         list_sources(ROOT, sources)
-        frozen, frozen_sources = frozen_input(MEASURED)
+        frozen = frozen_input(MEASURED)
         compiler = os.path.join(MEASURED, "compiler.hl")
-        with open(os.path.join(out, "build.log"), "w") as log:
-            status = subprocess.run(compile_command(hl, tool, sources, compiler), cwd=ROOT, stdout=log,
-                                    stderr=subprocess.STDOUT).returncode
-        if status != 0:
-            raise SystemExit(f"perf-guard: building the compiler failed (exit {status}); log: {os.path.join(out, 'build.log')}")
+        build_compiler(hl, tool, sources, compiler, ENTRY, os.path.join(out, "build.log"))
     if "self-compile" in parts:
-        metrics, skip = measure(hl, compiler, frozen_sources, os.path.join(MEASURED, "self-compile.hl"),
-                                os.path.join(out, "self-compile.log"), frozen)
-        metrics.update(measure_live(hl, compiler, frozen_sources, os.path.join(MEASURED, "self-compile-census.hl"),
-                                    os.path.join(out, "self-compile-census.log"), frozen))
+        metrics, skip = measure(hl, compiler, frozen, os.path.join(out, "self-compile.log"))
+        metrics.update(measure_live(hl, compiler, frozen, os.path.join(out, "self-compile-census.log")))
         cycles = metrics.get("main_thread_cycles")
         print(f"perf-guard: self-compile wall {metrics['wall_seconds']} s"
               + (f", main-thread cycles {cycles / 1e9:.2f}G" if cycles else "") + " (not compared)")

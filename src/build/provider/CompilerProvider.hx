@@ -188,6 +188,7 @@ class CompilerProvider {
 			for (path in paths)
 				inputs.push(path);
 		// Presentation, added as the compile runs; the committed bootstrap compiler predates it, so a self-hosted compile goes without.
+		// scripts/perf-guard.py measures this request as its `cli_request` writes it: a change here goes there too.
 		var reported = arguments.concat(context.reportStyle.arguments());
 		var session = context.session;
 		if (context.live && !context.selfHosted && session != null)

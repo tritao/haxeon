@@ -98,6 +98,16 @@ main-thread `instructions:u` (and `cycles:u`, printed, never compared) where per
 and the machine has hardware counters (some virtual machines have none; the guard tries one count first, and otherwise says why it
 skipped the metric). Wall time is printed, never compared. It measures on Linux x86-64 only and passes elsewhere.
 
+Every compile the guard measures, one-shot or in a compile server (self-compile, incremental, edit cost, edit wall, edit
+scaling), sends the request `haxeon build` sends for that program: `cli_request` in `scripts/perf-guard.py`, which mirrors
+`build.provider.CompilerProvider` and `ReportStyle`, so a per-build cost the CLI's request causes (the inputs report, the
+diagnostic directory, the sources listing beside the output) is guarded; `benchmarks/compile-speed/run.py`'s `haxeon-server`
+mode sends the same request. It differs from the CLI's only where its docstring says: `--verbosity=detailed`, for the driver
+reports the guard reads, and a copy of the checkout's standard library under the guard's directory, so paths have the same
+length from any checkout. The frozen input is one package in release mode, the generated program the package its manifest
+names in development mode. A change to the CLI's request goes into `cli_request` in the same commit, with the baselines it moves
+raised.
+
 It then measures incremental builds, which the one-shot compile never exercises: the same build's compile server, whose session
 keeps its state, on a copy of the frozen input, through a cold build, two no-op rebuilds, a body-only edit of the entry module made
 and taken back six times, and an optional argument added to `InternalError`'s constructor, which most modules call. For each it

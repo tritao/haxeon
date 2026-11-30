@@ -649,14 +649,10 @@ class HaxeonDirect(HaxeonServer):
         server = HASHLINK_DIR / "haxeon-aot"
         if not server.exists():
             raise Skip("run scripts/haxeon dev aot")
-        output = work / "build" / "host" / "main.hl"
-        output.parent.mkdir(parents=True, exist_ok=True)
-        (work / ".sources.txt").write_text(f"{work / 'src' / 'Main.hx'}\n")
-        # The arguments `haxeon build` sends for this project.
-        self.arguments = ["--target=hl", "--build-mode=development", f"--output={output}", "--entry=Main",
-                          f"--inputs-output={output}.inputs.json", f"--source-package=bench={work}", f"--root={work / 'src'}",
-                          f"--sources-file={work / '.sources.txt'}", f"--stdlib={ROOT / 'stdlib'}", "--verbosity=minimal",
-                          "--diagnostic-format=full", "--color=never", f"--diagnostic-directory={work}"]
+        if self.guard is None:
+            self.guard = perf_guard()
+        # The request `haxeon build` sends for this project.
+        self.arguments = self.guard.generated_request(str(work), str(ROOT / "stdlib"), "minimal")
         scope.run(None, timeout, line=f"{shlex.quote(str(server))} serve .server.json > haxeon-server.log 2>&1 &")
         scope.wait(lambda: (work / ".server.json").exists(), 60)
 
