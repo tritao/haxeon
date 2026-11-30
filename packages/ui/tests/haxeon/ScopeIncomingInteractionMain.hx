@@ -85,7 +85,7 @@ import std.reactive.Signal;
 		ui.stateStore.endFrame();
 		ui.root.walk(node -> {
 			ui.submittedNodes.push(node);
-			ui.submittedTopology.append(node);
+			ui.comparisonFrame.topology.set(node);
 			ui.currentNodesById.set(node.id.value, node);
 		});
 		ui.submittedBuildKey = "incoming";
