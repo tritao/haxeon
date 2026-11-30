@@ -72,6 +72,16 @@ This waits for section 3: the snapshot holds each node's resolved world geometry
 under the scrolled content there, and patching saves little on the frames that matter until the snapshot keeps
 geometry relative to the scroll container and the translation-independent compiler composes it.
 
+(Tried after step 4, and not landed. On the optimised build the large scene's whole native submit is about 1.4 ms
+a frame, not the 15 ms measured at `-O0`: parsing 0.13, preparing 0.09, the text step 0.45, the snapshot 0.6 to
+0.8. A build that took each unchanged node's item, text layout and primitives from the last snapshot, and resolved
+again only the nodes a patch set and the subtrees whose inherited geometry came out different, matched a full build
+on every frame of both scroll scenes, but made the snapshot no faster: 0.62 to 0.68 ms against 0.58 to 0.94 in
+interleaved runs, its text step a little slower. What remains there is copying a node's parts, not computing them,
+and every scroll frame of the measure scenes changes topology (a row enters and one leaves), so the snapshot's
+order moves anyway. A profile put the plan's compilation at about four times the snapshot's cost, so section 5's
+third part comes first; the snapshot is patched in place when 5c needs its index of runs, if then.)
+
 Verification follows ADR 0009's: under `HAXEON_UI_VERIFY_LAYOUT=1` (and so in the `ui-verified` suite) each patched
 snapshot is compared with a full rebuild of the same input, and a difference fails the frame.
 
