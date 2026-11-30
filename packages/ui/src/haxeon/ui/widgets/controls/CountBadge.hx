@@ -18,7 +18,7 @@ class CountBadge implements View {
 	final count:Int;
 	/** A badge showing `count`, for a control whose own accessible label already says it. */
 	public function new(count:Int) this.count = count;
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fit(22);
 		style.height = LayoutAxis.fixed(18);

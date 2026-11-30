@@ -144,7 +144,7 @@ class TableView implements View {
 		cellIds = new Map();
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			columnRevisionState = context.state(context.id("column-revision"), columnRevision);
 			columnRevision = columnRevisionState.value;
@@ -327,7 +327,7 @@ private class TableHeader implements View {
 		this.sortAscending = sortAscending;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var viewportStyle = new LayoutStyle();
 			viewportStyle.width = LayoutAxis.grow();
@@ -386,7 +386,7 @@ private class TableHeaderCell implements View {
 		this.onSort = onSort;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.fixed(column.width);
@@ -454,7 +454,7 @@ private class TableSelectionCell implements View {
 		this.selected = selected;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.grow();

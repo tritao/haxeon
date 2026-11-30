@@ -8,28 +8,28 @@ import haxeon.ui.core.View;
 
 import haxeon.ui.core.RenderScope;
 /** A tracked, independently re-running plain Haxe view body. */
-class TrackedScope implements ScopeView {
+class TrackedScope implements View {
 	static final DefaultStyle = new LayoutStyle();
 	final key:String;
-	final body:Void->View;
+	final describeView:Void->View;
 	final style:Null<LayoutStyle>;
 
 	/** A scope keyed `key` that runs `body` again on its own when what it read changes. */
 	public function new(key:String, body:Void->View, ?style:LayoutStyle) {
 		if (key == null || key.length == 0 || body == null) throw "A re-running scope needs a key and body";
 		this.key = key;
-		this.body = body;
+		describeView = body;
 		this.style = style;
 	}
-	public function scopeKey():String return key;
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function scopeKey():Null<String> return key;
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, TrackedScope)) return false;
 		var other:TrackedScope = cast previous;
-		return body == other.body
+		return describeView == other.describeView
 			&& (style == other.style || style != null && other.style != null && haxeon.Diff.mask(style,
 			other.style) == 0);
 	}
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		// Description construction can build helper nodes; only the returned body's root owns this identity.
 		var reserved = context.deferRootIdentity();
 		var result = describe(context, reserved);
@@ -40,7 +40,7 @@ class TrackedScope implements ScopeView {
 	}
 	function describe(context:BuildContext, reserved:Null<haxeon.ui.core.WidgetId>):View {
 		try {
-			var result = body();
+			var result = describeView();
 			context.restoreRootIdentity(reserved);
 			return result;
 		} catch (error:Dynamic) {
@@ -48,5 +48,4 @@ class TrackedScope implements ScopeView {
 			throw error;
 		}
 	}
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 }

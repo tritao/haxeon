@@ -28,7 +28,7 @@ class WindowChrome implements View {
 		this.cursor = cursor;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var modifier = new haxeon.ui.core.RootModifier();
 		modifier.windowDecoration = kind;
 		modifier.windowDecorationCursor = cursor;

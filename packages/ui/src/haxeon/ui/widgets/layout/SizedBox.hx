@@ -28,7 +28,7 @@ class SizedBox implements View {
 		style.height = height == null ? LayoutAxis.fit() : height;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var id = context.rootId("sized-box");
 			var node = context.styled(id, LayoutVisualKind.Box,

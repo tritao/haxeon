@@ -40,7 +40,7 @@ class Text implements View {
 		this.role = role == null ? TextRole.Body : role;
 	}
 
-	public function build(context:BuildContext):ViewRoot return makeNode(context);
+	public function body(context:BuildContext):ViewRoot return makeNode(context);
 
 	/** The text node itself, for a widget that composes text into a node of its own, as highlighted or shortened text does. */
 	public function makeNode(context:BuildContext):RenderNode {

@@ -22,6 +22,6 @@ class DefaultTextStyle implements View {
 		this.style = style;
 	}
 
-	public function build(context:BuildContext):ViewRoot
+	public function body(context:BuildContext):ViewRoot
 		return context.withTextStyle(style, () -> child.build(context));
 }

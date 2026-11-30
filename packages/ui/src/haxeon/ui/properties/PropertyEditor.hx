@@ -182,7 +182,7 @@ class PropertyEditor implements View implements Observable {
 		revision++;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var children:Array<KeyedView> = [];
 		var categoryKeys:Map<String, Bool> = new Map();
 		for (descriptor in descriptors) {
@@ -393,7 +393,7 @@ class PropertyEditor implements View implements Observable {
  * One property's row, as a component: its inputs are the editor options it lays out with, and its body depends on the
  * property's value and on the error and pending edit of its row state.
  */
-private class PropertyEditorRow implements ScopeView {
+private class PropertyEditorRow implements View {
 	final owner:PropertyEditor;
 	final descriptor:PropertyDescriptor;
 	final enabled:Bool;
@@ -410,22 +410,21 @@ private class PropertyEditorRow implements ScopeView {
 		searchQuery = options.searchQuery;
 	}
 
-	public function scopeKey():String return descriptor.id;
+	public function scopeKey():Null<String> return descriptor.id;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, PropertyEditorRow)) return false;
 		var other:PropertyEditorRow = cast previous;
 		return owner == other.owner && descriptor == other.descriptor && enabled == other.enabled
 			&& labelWidth == other.labelWidth && stackedRows == other.stackedRows && searchQuery == other.searchQuery;
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var value = descriptor.readValue();
 		return new PropertyEditorRowContent(owner, descriptor, value).buildWithId(context,
 			context.rootId("property-row-root"));
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 }
 
 private class PropertyEditorRowContent implements View {
@@ -468,7 +467,7 @@ private class PropertyEditorRowContent implements View {
 		this.value = value;
 	}
 
-	public function build(context:BuildContext):ViewRoot return buildWithId(context, null);
+	public function body(context:BuildContext):ViewRoot return buildWithId(context, null);
 
 	function buildRoot(context:BuildContext, id:Null<WidgetId>, children:Array<KeyedView>,
 			style:LayoutStyle):RenderNode {

@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
@@ -17,7 +18,7 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.TextRole;
 
 /** Selectable radio option; use RadioGroup for exclusive selection and arrow keys. */
-class Radio implements ScopeView {
+class Radio implements View {
 	final key:Key;
 	/** The text beside the button, and its accessible name. */
 	public final label:String;
@@ -60,9 +61,9 @@ class Radio implements ScopeView {
 			: onSelect;
 	}
 
-	public function scopeKey():String return key.rawValue;
+	public function scopeKey():Null<String> return key.rawValue;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, Radio)) return false;
 		var other:Radio = cast previous;
 		return key == other.key && label == other.label && value == other.value && selected == other.selected
@@ -70,10 +71,9 @@ class Radio implements ScopeView {
 			&& haxeon.Diff.mask(style, other.style) == 0;
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot return buildRadio(context, context.rootId("radio"));
+	public function body(context:BuildContext):ViewRoot return buildRadio(context, context.rootId("radio"));
 
 	// Hover and press change only how the option looks: they rerun this scope, and the panel around it stays cached.
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
 	function buildRadio(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
 		// The indicator, its dot and its mark take the row's states.

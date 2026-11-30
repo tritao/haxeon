@@ -13,16 +13,16 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 
-private class Body implements ScopeView {
+private class Body implements View {
 	final size:Signal<Int>;
 
 	public function new(size:Signal<Int>) this.size = size;
 
-	public function scopeKey():String return "body";
+	public function scopeKey():Null<String> return "body";
 
-	public function inputsEqual(previous:ScopeView):Bool return false;
+	public function inputsEqual(previous:View):Bool return false;
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(size.value);
 		style.height = LayoutAxis.fixed(20);
@@ -31,7 +31,6 @@ private class Body implements ScopeView {
 		return node;
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 }
 
 private class Caller implements View {
@@ -42,7 +41,7 @@ private class Caller implements View {
 
 	public function new() {}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(200 + outer.value);
 		style.height = LayoutAxis.fixed(100);

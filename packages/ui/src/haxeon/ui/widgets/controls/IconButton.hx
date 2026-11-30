@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
@@ -14,7 +15,7 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.widgets.Icon;
 
 /** Accessible icon-only button with a required non-visual label. */
-class IconButton implements ScopeView {
+class IconButton implements View {
 	/** Identifies the button among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -50,9 +51,9 @@ class IconButton implements ScopeView {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, IconButton)) return false;
 		var other:IconButton = cast previous;
 		return key == other.key && haxeon.Equality.equals(icon, other.icon) && label == other.label
@@ -60,10 +61,9 @@ class IconButton implements ScopeView {
 			other.style) == 0 && enabled == other.enabled && (onClick == null) == (other.onClick == null);
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot return buildButton(context,
+	public function body(context:BuildContext):ViewRoot return buildButton(context,
 		context.rootId("icon-button"));
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
 	function buildButton(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;

@@ -31,7 +31,7 @@ import haxeon.ui.style.StyleState;
 		this.flag = flag;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var selected = version.value;
 		context.retainStateIds(incomingIds);
 		context.retainStateIds(outgoingIds);
@@ -142,7 +142,7 @@ import haxeon.ui.style.StyleState;
 		this.flag = flag;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		builds++;
 		var id = context.rootId("leaf");
 		var node = context.createNode(id, LayoutVisualKind.Box);

@@ -8,8 +8,8 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RenderScope.ScopeView;
 import haxeon.ui.core.State;
+import haxeon.ui.core.View;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.KeyedView;
@@ -21,7 +21,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.collections.VirtualViewport;
 /** Fixed-height virtual list composed from ordinary rows inside ScrollView. */
-class VirtualList implements ScopeView {
+class VirtualList implements View {
 	/**
 	 * Identifies the list among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
@@ -89,15 +89,13 @@ class VirtualList implements ScopeView {
 		materializedLast = 0;
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
 	/** One instance is one list: what it shows changes only through the state and controller its body reads. */
-	public function inputsEqual(previous:ScopeView):Bool return previous == this;
+	public function inputsEqual(previous:View):Bool return previous == this;
 
-	/** A scope of its own: scrolling moves the window, which runs this body again, not the views around it. */
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		// Retain an internally owned controller, but never replace one supplied
 		// by the caller. Keyboard reveal and scrolling must share one instance.
 		if (!suppliedController) {
@@ -183,7 +181,7 @@ private class VirtualCollectionRow implements View {
 		this.metadata = metadata;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.grow();

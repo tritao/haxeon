@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.reactive.Signal;
@@ -19,7 +20,7 @@ import haxeon.ui.widgets.controls.SearchField;
 import haxeon.ui.widgets.scroll.ScrollView;
 
 /** A searchable list of choices for a sheet (single or multi select); items are indented by `depth`. */
-class ChoiceList implements ScopeView {
+class ChoiceList implements View {
 	static inline var RowHeight:Float = 52.0;
 	static inline var IndentPerDepth:Float = 16.0;
 
@@ -54,9 +55,9 @@ class ChoiceList implements ScopeView {
 			|| searchPlaceholder.length == 0 ? "Search" : searchPlaceholder;
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, ChoiceList)) return false;
 		var other:ChoiceList = cast previous;
 		if (key != other.key || multi != other.multi || onChange != other.onChange
@@ -71,12 +72,11 @@ class ChoiceList implements ScopeView {
 		return true;
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var id = context.rootId("choice-list");
 		return buildList(context, id);
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
 	function isSelected(itemId:String):Bool return selected.indexOf(itemId) >= 0;
 
@@ -225,7 +225,7 @@ private class RenderNodeView implements haxeon.ui.core.View {
 
 	public function new(node:RenderNode) this.node = node;
 
-	public function build(context:BuildContext):ViewRoot return node;
+	public function body(context:BuildContext):ViewRoot return node;
 }
 
 /** One option in a ChoiceList; `depth` indents nested options. */

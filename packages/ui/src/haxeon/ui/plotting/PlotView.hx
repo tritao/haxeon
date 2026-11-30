@@ -81,7 +81,7 @@ class PlotView implements View {
 		this.padding = padding;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("plot");
 			var identity = new StyleIdentity("plot", key, key, null, ["plot"]);

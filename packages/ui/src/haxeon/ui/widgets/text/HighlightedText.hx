@@ -54,7 +54,7 @@ class HighlightedText implements View {
 		return merged;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var node = new Text(value, style, color, textStyle, role).makeNode(context);
 		var ranges = matches(value, query);
 		var fonts = context.fonts;

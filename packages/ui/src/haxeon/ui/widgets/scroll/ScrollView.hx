@@ -91,7 +91,7 @@ class ScrollView implements View {
 		this.scrollbarOverlayHost = scrollbarOverlayHost;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var viewportStyle = style.copy();
 			var id = context.rootId("scroll");
@@ -661,5 +661,5 @@ private class ScrollbarBody implements View {
 
 	public function new(make:BuildContext->RenderNode) this.make = make;
 
-	public function build(context:BuildContext):ViewRoot return make(context);
+	public function body(context:BuildContext):ViewRoot return make(context);
 }

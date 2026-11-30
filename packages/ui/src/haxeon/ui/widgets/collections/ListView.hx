@@ -9,10 +9,10 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Dependencies;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RenderScope.ScopeView;
 import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.View;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
@@ -28,7 +28,7 @@ import haxeon.ui.widgets.collections.VirtualViewport;
  * window. Unmeasured rows use the model estimate until they enter that
  * window, so variable-height scroll positions can converge as rows are seen.
  */
-class ListView implements ScopeView {
+class ListView implements View {
 	/**
 	 * Identifies the list among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
@@ -160,17 +160,13 @@ class ListView implements ScopeView {
 		return controller.jumpTo(controller.offsetX, target);
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
 	/** One instance is one list: what it shows changes only through the state, controller and model its body reads. */
-	public function inputsEqual(previous:ScopeView):Bool return previous == this;
+	public function inputsEqual(previous:View):Bool return previous == this;
 
-	/**
-	 * A scope of its own: scrolling moves the window, which runs this body again, not the views around the list.
-	 */
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		// A range revealed since the last frame moves the offset now, so the window is built where it lands.
 		controller.revealBeforeBuild();
 		ensureModelMetrics(context);
@@ -406,7 +402,7 @@ class ListView implements ScopeView {
  * One row, a scope of its own: it holds what it shows and calls its list for the rest, so a row that stays in the
  * window with the same item, place and state is kept, and only rows that come into view build.
  */
-private class ListViewRow implements ScopeView {
+private class ListViewRow implements View {
 	final list:ListView;
 	final itemKey:String;
 	final setSize:Int;
@@ -428,9 +424,9 @@ private class ListViewRow implements ScopeView {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():String return "row";
+	public function scopeKey():Null<String> return "row";
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, ListViewRow)) return false;
 		var other:ListViewRow = cast previous;
 		return other.list == list && other.itemKey == itemKey && other.setSize == setSize && other.index == index
@@ -438,9 +434,8 @@ private class ListViewRow implements ScopeView {
 			&& other.enabled == enabled;
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		// Built here, so what the item reads reruns this row alone.
 		var child = list.model.buildItem(index);
 		if (child == null) throw 'ListView model returned null for index $index';

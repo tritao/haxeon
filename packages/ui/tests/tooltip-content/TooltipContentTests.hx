@@ -22,7 +22,7 @@ import haxeon.ui.widgets.text.Text;
 class WidthBox implements View {
 	public function new() {}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var width = context.state(context.id("box-width"), -1.0);
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.stretch();

@@ -16,7 +16,7 @@ import haxeon.ui.widgets.layout.Column;
 @:access(haxeon.ui.core.ViewRoot) private class ButtonsView implements View {
 	public var handler:UiEvent->Void;
 	public function new(handler:UiEvent->Void) this.handler = handler;
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(120);
 		style.height = LayoutAxis.fixed(40);

@@ -36,7 +36,7 @@ class Align implements View {
 		this.style.childDistribution = LayoutDistribution.Center;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var id = context.rootId("align");
 			var node = context.styled(id, LayoutVisualKind.Box,

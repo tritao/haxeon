@@ -5,7 +5,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.RenderScope.ScopeView;
+import haxeon.ui.core.View;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.KeyedView;
@@ -96,20 +96,20 @@ private class ShowcaseListModel implements ListViewModel {
 }
 
 /** The rows the list shows, in a scope of its own: it reads the scroll offset, so scrolling reruns only it. */
-private class ListRangeStatus implements ScopeView {
+private class ListRangeStatus implements View {
 	final explorer:UiExplorer;
 
 	public function new(explorer:UiExplorer) {
 		this.explorer = explorer;
 	}
 
-	public function scopeKey():String
+	public function scopeKey():Null<String>
 		return "list-range-status";
 
-	public function inputsEqual(previous:ScopeView):Bool
+	public function inputsEqual(previous:View):Bool
 		return Std.isOfType(previous, ListRangeStatus) && (cast previous:ListRangeStatus).explorer == explorer;
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var controller = explorer.state.listController;
 		var first = Std.int(controller.offsetY / UiExplorer.LIST_ROW_HEIGHT) + 1;
 		var last = Std.int((controller.offsetY + Math.max(0.0, controller.viewportHeight)) / UiExplorer.LIST_ROW_HEIGHT)
@@ -122,6 +122,4 @@ private class ListRangeStatus implements ScopeView {
 			context.theme.tokens.success).build(context);
 	}
 
-	public function build(context:BuildContext):ViewRoot
-		return context.mountComponent(this);
 }

@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.LayoutAxis;
@@ -17,7 +18,7 @@ import haxeon.ui.widgets.navigation.NavigationController;
  * A stack of screens; the top one is shown full size. Pushes slide the new screen in from the right and pops slide the
  * old one out (220 ms). Back is `NavigationController.handleBack`.
  */
-class NavigationStack implements ScopeView {
+class NavigationStack implements View {
 	/** Identifies the stack among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -36,20 +37,19 @@ class NavigationStack implements ScopeView {
 		this.style = style == null ? new LayoutStyle() : style.copy();
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		// Screens come from callbacks that may read application state, so the stack is rebuilt with its parent. Its controller
 		// is observable: a push, a pop or a step of the slide reruns only the stack.
 		return false;
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var id = context.rootId("navigation-stack");
 		return buildStack(context, id);
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
 	function buildStack(context:BuildContext, id:WidgetId):RenderNode {
 		startTransition(context);

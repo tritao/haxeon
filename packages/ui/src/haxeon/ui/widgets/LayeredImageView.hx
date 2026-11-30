@@ -71,7 +71,7 @@ class LayeredImageView implements View {
 		this.style = style == null ? new LayoutStyle() : style.copy();
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var node = context.createNode(context.rootId("layered-image"), LayoutVisualKind.Custom, style);
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Image, label);

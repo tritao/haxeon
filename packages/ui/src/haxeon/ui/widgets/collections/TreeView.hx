@@ -12,10 +12,10 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Dependencies;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RenderScope.ScopeView;
 import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.View;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.icons.IconName;
@@ -30,7 +30,7 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 
 /** Model-backed virtual tree with lazy visible-branch indexing and stable selection state. */
-class TreeView implements ScopeView {
+class TreeView implements View {
 	/**
 	 * Identifies the tree among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
@@ -460,15 +460,13 @@ class TreeView implements ScopeView {
 		controller.revealRange(true, start, start + (cachedUniform ? cachedEstimatedExtent : model.extentAt(nodeKey)));
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
 	/** One instance is one tree: what it shows changes only through the state, controller and model its body reads. */
-	public function inputsEqual(previous:ScopeView):Bool return previous == this;
+	public function inputsEqual(previous:View):Bool return previous == this;
 
-	/** A scope of its own: scrolling moves the window, which runs this body again, not the views around it. */
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		// Model reads are tracked at their fields; child rows retain only the fields they actually read.
 		var guideVisibility = context.resourceState(context.id("guide-visibility"),
 			() -> new TreeGuideVisibility(context),
@@ -1170,7 +1168,7 @@ private class TreeViewRow implements View {
 		this.onContextMenu = onContextMenu;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var id = context.rootId("tree-item");
 			var flags = context.interactionStates.peek(id);
@@ -1300,7 +1298,7 @@ private class TreeDisclosure implements View {
 		this.onToggle = onToggle;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.fixed(20.0);

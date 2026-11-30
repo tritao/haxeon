@@ -147,7 +147,7 @@ class Shape implements View {
 			cacheKey);
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("shape");
 			var node = context.styled(nodeId, LayoutVisualKind.Custom,

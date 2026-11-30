@@ -59,7 +59,7 @@ class Spinner implements View {
 		this.running = running;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var node = context.createNode(context.rootId("spinner"), LayoutVisualKind.Custom, style);
 			var semantics = new Semantics(AccessibilityRole.ProgressBar, label, running ? "Indeterminate" : "Paused");

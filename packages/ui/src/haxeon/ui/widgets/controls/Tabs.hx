@@ -26,7 +26,7 @@ import haxeon.ui.icons.IconName;
  * Scrollable tab strip over the selected tab's page. A local strip keeps the user's selection itself; a controlled one
  * shows the caller's `selectedKey` and only reports the user's choice through `onChange`.
  */
-class Tabs implements ScopeView {
+class Tabs implements View {
 	/** Identifies the strip among its siblings, so its selection survives rebuilds: required, and never empty. */
 	public final key:String;
 	/** The tabs, in header order. */
@@ -101,9 +101,9 @@ class Tabs implements ScopeView {
 		}
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, Tabs)) return false;
 		var other:Tabs = cast previous;
 		if (key != other.key || selectionMode != other.selectionMode || items.length != other.items.length
@@ -117,9 +117,8 @@ class Tabs implements ScopeView {
 		return true;
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var rootId = context.rootId("tabs");
 		var selection = context.lazyState(context.id("selected-tab"), () -> new Signal<String>(selectedKey))
 			.value;
@@ -505,7 +504,7 @@ private class TabDragState {
 private class TabsStripView implements View {
 	final strip:RenderNode;
 	public function new(strip:RenderNode) this.strip = strip;
-	public function build(context:BuildContext):ViewRoot return strip;
+	public function body(context:BuildContext):ViewRoot return strip;
 }
 
 private class TabsScrollState {

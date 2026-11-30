@@ -43,7 +43,7 @@ class Toolbar implements View {
 		this.style.direction = LayoutDirection.LeftToRight;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var commands = registry == null ? context.commands : registry;
 		var children:Array<KeyedView> = [];
 		for (commandId in commandIds)

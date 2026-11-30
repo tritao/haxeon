@@ -118,7 +118,7 @@ private class PopupDockScene implements View {
 	public function new(control:View)
 		this.control = control;
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.grow();

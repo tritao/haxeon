@@ -60,7 +60,7 @@ class Menu implements View {
 		this.selectFirstOnOpen = selectFirstOnOpen;
 	}
 
-	public function build(context:BuildContext):haxeon.ui.core.ViewRoot {
+	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
 		var children:Array<KeyedView> = [];
 		var widestItem = 160.0;
 		var focusState:MenuFocusState = context.resourceState(context.id("menu-focus"),

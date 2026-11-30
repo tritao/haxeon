@@ -40,7 +40,7 @@ class AudioLabView implements View {
 		this.lab = lab;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var rootStyle = new LayoutStyle();
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.height = LayoutAxis.grow();

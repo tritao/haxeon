@@ -64,7 +64,7 @@ class SearchField implements View {
 		this.onSubmit = onSubmit;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var value = this.value;
 		return context.withScope(new Key(key), () -> {
 			// What the user typed last, until the caller gives a different query.

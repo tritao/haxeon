@@ -23,7 +23,7 @@ class CommandScope implements View {
 		this.child = child;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var modifier = new RootModifier();
 		modifier.commandScope = scope;
 		return context.build(child, modifier);

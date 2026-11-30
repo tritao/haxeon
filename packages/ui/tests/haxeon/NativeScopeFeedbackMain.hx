@@ -16,27 +16,26 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleState;
 
 /** A component the outer scope describes with equal inputs every time, so its body is kept. */
-class FeedbackBody implements ScopeView {
+class FeedbackBody implements View {
 	final value:Int;
 	final revision:Signal<Int>;
 	public function new(value:Int, revision:Signal<Int>) {
 		this.value = value;
 		this.revision = revision;
 	}
-	public function scopeKey():String return "body";
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function scopeKey():Null<String> return "body";
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, FeedbackBody)) return false;
 		var other:FeedbackBody = cast previous;
 		return value == other.value && revision == other.revision;
 	}
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
-	public function buildBody(context:BuildContext):ViewRoot return new FeedbackGeometry(revision).build(context);
+	public function body(context:BuildContext):ViewRoot return new FeedbackGeometry(revision).build(context);
 }
 
 class FeedbackGeometry implements View {
 	final revision:Signal<Int>;
 	public function new(revision:Signal<Int>) this.revision = revision;
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(100);
 		style.height = LayoutAxis.fixed(100);

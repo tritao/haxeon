@@ -34,7 +34,7 @@ private class SheetMotion {
  * Slides up from the bottom over a scrim; drag the handle down or tap the scrim (or press Escape) to dismiss. It is an
  * overlay like Dialog, so place it last among the siblings it covers; the caller removes it in `onDismiss`.
  */
-class BottomSheet implements ScopeView {
+class BottomSheet implements View {
 	static inline var MaxHeightFraction:Float = 0.85;
 	static inline var DismissDrag:Float = 80.0;
 
@@ -63,20 +63,19 @@ class BottomSheet implements ScopeView {
 		this.style = style == null ? new LayoutStyle() : style.copy();
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		// The content view is rebuilt with its caller's state.
 		return false;
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var id = context.rootId("bottom-sheet");
 		var motion = context.lazyState(context.id("sheet-motion"), () -> new SheetMotion()).value;
 		return buildSheet(context, id, motion);
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
 	function dismiss():Void {
 		if (onDismiss != null) onDismiss();

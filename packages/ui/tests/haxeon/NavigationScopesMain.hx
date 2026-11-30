@@ -17,7 +17,7 @@ private class Screen implements View {
 
 	public function new(name:String) this.name = name;
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(40);
 		style.height = LayoutAxis.fixed(40);

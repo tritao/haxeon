@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
@@ -26,7 +27,7 @@ import haxeon.ui.style.StyleState;
  * The caller owns the value: an edit sets this instance's observable `value`, which reruns the slider's scope at once,
  * and reports it through `onChange`; a parent that builds again with another value replaces it.
  */
-class Slider implements ScopeView implements Observable {
+class Slider implements View implements Observable {
 	/** Identifies the slider among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -81,9 +82,9 @@ class Slider implements ScopeView implements Observable {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, Slider)) return false;
 		var other:Slider = cast previous;
 		return key == other.key && accessibleName == other.accessibleName && value == other.value
@@ -91,9 +92,8 @@ class Slider implements ScopeView implements Observable {
 			&& (onChange == null) == (other.onChange == null) && haxeon.Diff.mask(style, other.style) == 0;
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
-	public function buildBody(context:BuildContext):ViewRoot return buildControl(context, context.rootId("slider"));
+	public function body(context:BuildContext):ViewRoot return buildControl(context, context.rootId("slider"));
 
 	function buildControl(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
 		// The user's last setting, until the caller gives a different value; the handlers below change it between builds.

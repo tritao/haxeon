@@ -47,7 +47,7 @@ class ImageView implements View {
 		this.fit = fit;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("image");
 			var identity = new StyleIdentity("image", key, key, null, ["image"]);

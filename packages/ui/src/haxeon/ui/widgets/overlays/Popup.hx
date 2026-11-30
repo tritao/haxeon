@@ -118,7 +118,7 @@ class Popup implements View {
 		this.onOutsideClick = onOutsideClick;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var rootStyle = new LayoutStyle();
 			rootStyle.width = LayoutAxis.grow();

@@ -26,7 +26,7 @@ class Stack implements View {
 		this.style = style == null ? defaultStyle() : style.copy();
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var id = context.rootId("stack");
 			var root = context.styled(id, LayoutVisualKind.Box,

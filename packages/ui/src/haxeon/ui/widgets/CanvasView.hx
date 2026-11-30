@@ -89,7 +89,7 @@ class CanvasView implements View {
 		return this;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("canvas");
 			var node = context.styled(nodeId, LayoutVisualKind.Custom,

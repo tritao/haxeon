@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.Insets;
@@ -14,7 +15,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
 
 /** Pill chip: label, optional trailing chevron or clear (x); `active` uses the dark fill. */
-class Chip implements ScopeView {
+class Chip implements View {
 	/** Identifies the chip among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -45,9 +46,9 @@ class Chip implements ScopeView {
 		this.style = style == null ? new LayoutStyle() : style.copy();
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, Chip)) return false;
 		var other:Chip = cast previous;
 		return key == other.key && label == other.label && (onClick == null) == (other.onClick == null)
@@ -64,9 +65,8 @@ class Chip implements ScopeView {
 		};
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot return buildChip(context, context.rootId("chip"));
+	public function body(context:BuildContext):ViewRoot return buildChip(context, context.rootId("chip"));
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
 	function buildChip(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
 		var rootStyle = style.copy();

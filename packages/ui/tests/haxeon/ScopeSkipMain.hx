@@ -14,7 +14,7 @@ import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.controls.IconButton;
 
 /** A component that counts how often its body runs. */
-private class Counted implements ScopeView {
+private class Counted implements View {
 	public static var runs = 0;
 
 	final label:String;
@@ -25,15 +25,15 @@ private class Counted implements ScopeView {
 		this.own = own;
 	}
 
-	public function scopeKey():String return "counted";
+	public function scopeKey():Null<String> return "counted";
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, Counted)) return false;
 		var other:Counted = cast previous;
 		return label == other.label && own == other.own;
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		runs++;
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(20 + own.value);
@@ -43,7 +43,6 @@ private class Counted implements ScopeView {
 		return node;
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 }
 
 private class Parent implements View {
@@ -54,7 +53,7 @@ private class Parent implements View {
 
 	public function new() {}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		builds++;
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(200 + outer.value);
@@ -73,7 +72,7 @@ private class ClickParent implements View {
 
 	public function new() {}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var run = ++generation;
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(200 + outer.value);

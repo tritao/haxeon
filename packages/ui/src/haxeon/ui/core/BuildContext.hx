@@ -779,7 +779,7 @@ class BuildContext implements Disposable {
 	public function build(view:View, ?modifier:RootModifier):ViewRoot {
 		if (view == null) throw "A view is required";
 		if (modifier == null) return view.build(this);
-		if (!Std.isOfType(view, haxeon.ui.core.RenderScope.ScopeView)) {
+		if (view.scopeKey() == null) {
 			var node = view.build(this).node();
 			// A plain view that returned a component's root unchanged, such as a wrapper: the component applies the
 			// modifier after each body run, with its direct caller's.
@@ -816,11 +816,13 @@ class BuildContext implements Disposable {
 	}
 
 	/** Capture inherited values on the native owner, with no mount-path build closures or layout wrapper. */
-	public function mountComponent(component:haxeon.ui.core.RenderScope.ScopeView):RenderNode {
+	public function mountComponent(component:View):RenderNode {
+		var key = component.scopeKey();
+		if (key == null) throw "Only a component, a view with a scope key, mounts in a scope of its own";
 		var modifier = pendingModifier;
 		pendingModifier = null;
 		var previousScope = scope;
-		scope = scope.child(new Key(component.scopeKey()));
+		scope = scope.child(new Key(key));
 		defer scope = previousScope;
 		// Widget IDs occupy the positive 31-bit namespace. Native owners use the
 		// negative half, so a stateful body can use its own root ID independently.
@@ -868,7 +870,7 @@ class BuildContext implements Disposable {
 	/** The latest mounted scope of each component identity, for keeping a body whose inputs are equal. */
 	final mountedScopes:Map<Int, RenderScope> = new Map();
 
-	function canReuseScope(previous:RenderScope, component:haxeon.ui.core.RenderScope.ScopeView, rootId:WidgetId,
+	function canReuseScope(previous:RenderScope, component:View, rootId:WidgetId,
 			text:Array<ResolvedTextStyle>):Bool {
 		var root = previous.root;
 		// A root this build already claimed is a second mount of one identity, which must be rejected, not kept.
@@ -896,7 +898,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** The instance mounted for a root `mountComponent` returned: an equal description keeps the earlier one. */
-	public function mountedComponent(root:RenderNode):Null<haxeon.ui.core.RenderScope.ScopeView> {
+	public function mountedComponent(root:RenderNode):Null<View> {
 		var owner = root.scopeOwner();
 		return owner == null ? null : owner.component;
 	}
@@ -905,7 +907,7 @@ class BuildContext implements Disposable {
 	 * For a component's body: the newest description of `component`, as handlers that outlive this run must read callbacks.
 	 * A parent run with equal inputs keeps the body and only records its new description.
 	 */
-	public function latestOf<T:haxeon.ui.core.RenderScope.ScopeView>(component:T):Void->T {
+	public function latestOf<T:View>(component:T):Void->T {
 		var owner = activeRenderScope;
 		if (owner == null || owner.component != component) return () -> component;
 		return () -> cast owner.latest;
@@ -980,10 +982,10 @@ class BuildContext implements Disposable {
 	}
 
 	/** Keep tracking cleanup local to the direct call, including a throwing body. */
-	function readComponentBody(component:haxeon.ui.core.RenderScope.ScopeView, capture:Dependencies):RenderNode {
+	function readComponentBody(component:View, capture:Dependencies):RenderNode {
 		var frame = ReactiveRuntime.enterTracking(capture);
 		defer ReactiveRuntime.leaveTracking(frame);
-		return component.buildBody(this).node();
+		return component.body(this).node();
 	}
 
 	/** Resource liveness follows the current mounted tree, including bodies rerun outside a full build. */

@@ -106,7 +106,7 @@ class SplitView implements View {
 		this.dividerStyle = dividerStyle == null ? defaultDividerStyle() : dividerStyle.copy();
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var horizontal = orientation == SplitOrientation.Horizontal;
 			var rootStyle = style.copy();

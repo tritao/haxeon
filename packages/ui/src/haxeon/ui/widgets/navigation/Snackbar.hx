@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.Insets;
@@ -12,7 +13,7 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.semantics.Semantics;
 
 /** A transient message bar with an optional action. The caller decides when to show and hide it. */
-class Snackbar implements ScopeView {
+class Snackbar implements View {
 	/** Identifies the bar among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -38,9 +39,9 @@ class Snackbar implements ScopeView {
 		this.style = style == null ? new LayoutStyle() : style.copy();
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, Snackbar)) return false;
 		var other:Snackbar = cast previous;
 		return key == other.key && text == other.text && actionLabel == other.actionLabel
@@ -48,9 +49,8 @@ class Snackbar implements ScopeView {
 			&& haxeon.Diff.mask(style, other.style) == 0;
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot return buildBar(context, context.rootId("snackbar"));
+	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId("snackbar"));
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
 	function buildBar(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
 		var rootStyle = style.copy();

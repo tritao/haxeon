@@ -26,7 +26,7 @@ class Column implements View {
 		this.style.direction = LayoutDirection.TopToBottom;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var id = context.withScope(key, () -> context.rootId("column"));
 		return buildWithId(context, id);
 	}

@@ -56,7 +56,7 @@ private class SelectionIndicatorView implements View {
 		this.open = open;
 		this.withFrame = withFrame;
 	}
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var indicator = overlay(context, key);
 		if (kind == 1 || withFrame) paintFrame(context, indicator);
 		if (kind == 0) paintSearch(indicator);

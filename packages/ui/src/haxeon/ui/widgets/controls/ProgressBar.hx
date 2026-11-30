@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
@@ -25,7 +26,7 @@ import haxeon.ui.style.StyleProperty;
  * Read-only progress indicator painted from a normalized numeric range. Its fields are observable: setting `value` or
  * `mode` reruns the bar's scope.
  */
-class ProgressBar implements ScopeView implements Observable {
+class ProgressBar implements View implements Observable {
 	/**
 	 * Identifies the bar among its siblings, so its animation carries on across rebuilds: required, and never empty.
 	 */
@@ -76,9 +77,9 @@ class ProgressBar implements ScopeView implements Observable {
 		this.animationDuration = animationDuration;
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, ProgressBar)) return false;
 		var other:ProgressBar = cast previous;
 		return key == other.key && label == other.label && value == other.value && minimum == other.minimum
@@ -86,9 +87,8 @@ class ProgressBar implements ScopeView implements Observable {
 			&& haxeon.Diff.mask(style, other.style) == 0;
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot return buildControl(context, context.rootId("progress"));
+	public function body(context:BuildContext):ViewRoot return buildControl(context, context.rootId("progress"));
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
 	function buildControl(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
 		var identity = new StyleIdentity("progress-bar", key, key, null, ["progress-bar"]);

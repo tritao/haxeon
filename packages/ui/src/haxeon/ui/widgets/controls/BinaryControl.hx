@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
@@ -25,7 +26,7 @@ import haxeon.ui.theme.TextRole;
  * this instance's observable `checked`, which reruns the control's scope at once, and reports it through `onChange`; a
  * parent that builds again with another value replaces it.
  */
-class BinaryControl implements ScopeView implements Observable {
+class BinaryControl implements View implements Observable {
 	/** Identifies the control among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
 
@@ -73,9 +74,9 @@ class BinaryControl implements ScopeView implements Observable {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, BinaryControl)) return false;
 		var other:BinaryControl = cast previous;
 		return key == other.key && label == other.label && accessibilityLabel == other.accessibilityLabel
@@ -84,6 +85,7 @@ class BinaryControl implements ScopeView implements Observable {
 			&& haxeon.Diff.mask(style, other.style) == 0;
 	}
 
+	/** Mounts the control as `View.build` does, then reads the live control's `checked` in the enclosing scope. */
 	public function build(context:BuildContext):ViewRoot {
 		var root = context.mountComponent(this);
 		// The enclosing scope reads the live control's `checked` too, so activation reruns it: callers commonly keep the
@@ -98,7 +100,7 @@ class BinaryControl implements ScopeView implements Observable {
 
 	function readChecked():Bool return checked;
 
-	public function buildBody(context:BuildContext):ViewRoot return buildControl(context,
+	public function body(context:BuildContext):ViewRoot return buildControl(context,
 		context.rootId(toggle ? "toggle" : "checkbox"));
 
 	function buildControl(context:BuildContext,

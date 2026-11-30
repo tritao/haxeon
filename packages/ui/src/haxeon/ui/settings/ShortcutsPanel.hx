@@ -158,7 +158,7 @@ class ShortcutsPanel implements View implements Observable {
 		return result;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var searchStyle = new LayoutStyle();
 		searchStyle.width = LayoutAxis.grow();
 		var rows:Array<KeyedView> = [];
@@ -269,7 +269,7 @@ private class ShortcutCapture implements View {
 		this.panel = panel;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		if (!recording) return button.build(context);
 		var modifier = new haxeon.ui.core.RootModifier();
 		modifier.on(UiEventKind.KeyDown, (event:UiEvent) -> {

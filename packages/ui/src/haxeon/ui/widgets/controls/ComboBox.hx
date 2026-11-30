@@ -84,7 +84,7 @@ class ComboBox<T> implements View {
 		this.enabled = enabled;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		// What the user picks while this build is shown; the field stays the caller's input.
 		var value = this.value;
 		return context.withScope(key, () -> {

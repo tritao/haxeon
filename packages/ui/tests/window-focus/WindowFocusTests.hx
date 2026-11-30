@@ -20,7 +20,7 @@ import nativekit.ffi.NativeKitTypes.WindowStateFlags;
 	public var enableFirst = true;
 	public var trapSecond = false;
 	public function new() {}
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(120);
 		style.height = LayoutAxis.fixed(40);

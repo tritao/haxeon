@@ -22,7 +22,7 @@ import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
 
 /** Compositional Haxe button; the native engine sees only box and text nodes. */
-class Button implements ScopeView {
+class Button implements View {
 	/** Identifies the button among its siblings, so its state survives rebuilds; defaults to the label. */
 	public final key:String;
 
@@ -121,9 +121,9 @@ class Button implements ScopeView {
 			? null : onClickEvent != null ? onClickEvent : onClick == null ? null : (_:UiEvent) -> onClick();
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, Button)) return false;
 		var other:Button = cast previous;
 		if (classes.length != other.classes.length) return false;
@@ -140,9 +140,8 @@ class Button implements ScopeView {
 			&& (onClickEvent == null) == (other.onClickEvent == null);
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot return buildButton(context, context.rootId("button"));
+	public function body(context:BuildContext):ViewRoot return buildButton(context, context.rootId("button"));
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
 	function buildButton(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
 		var identity = styleIdentity();

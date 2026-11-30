@@ -50,7 +50,7 @@ class AppShell implements View {
 		this.bodyStyle.direction = LayoutDirection.LeftToRight;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var bodyChildren:Array<KeyedView> = [];
 			if (sidebar != null)

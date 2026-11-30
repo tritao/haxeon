@@ -55,7 +55,7 @@ class CommandMenu implements View {
 		this.selectFirstOnOpen = selectFirstOnOpen;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var commands = registry == null ? context.commands : registry;
 		var actualContext = invocationContext == null ? context.commandContext : invocationContext;
 		var items:Array<MenuItem> = [];

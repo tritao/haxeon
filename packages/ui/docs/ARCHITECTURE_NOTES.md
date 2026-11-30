@@ -9,8 +9,8 @@ the questions that were settled along the way.
 The model is **declarative build over a retained tree**: authors write builds as if the whole UI were rebuilt each
 frame, and the framework skips what it can prove unchanged.
 
-- A component (`ScopeView`) keeps its body while its parent describes it with equal inputs and nothing the body read
-  changed; `TrackedScope` makes one from a plain body. The dock's pane and panel caches reuse built subtrees while
+- A component (a `View` with a `scopeKey`) keeps its body while its parent describes it with equal inputs and nothing
+  the body read changed; `TrackedScope` makes one from a plain body. The dock's pane and panel caches reuse built subtrees while
   their recorded dependencies match: widget-state values and tracked reads, interaction states included.
 - Components run alone when something their body read changes, and keep their body while their parent describes them
   with equal inputs; nothing changes a submitted node outside a build. A frame with only these builds no view.
@@ -161,8 +161,9 @@ The rules the whole UI follows:
   Widgets that compose a text primitive into a node of their own use its `makeNode` factory.
 - **The render tree is output-only.** Scroll offsets, fades and animated transforms are layer properties (ADR 0002
   stage 7); independent nodes are placed after layout without another solve (stage 6); `willEditRetained` goes.
-- **One kind of view.** `View` and `ScopeView` merge into one component interface, with a cheap form for small bodies
-  that hold no state and read nothing.
+- **One kind of view.** `View` is the one interface: a view writes its `body`, and naming a `scopeKey` (with
+  `inputsEqual`) makes it a component with a scope of its own; without one it is the cheap plain form, built in its
+  parent's scope. `View.build`, a default, mounts a component or builds a plain body. (Done: `ScopeView` is gone.)
 - **The frame is a pipeline of typed stages:** input, settle state, run components, settle structure, compare, layout
   and its feedback, paint and composite, semantics. Reference and verify modes are options of the pipeline.
 - **Events are typed enums**, not strings.
@@ -202,6 +203,6 @@ considered and left out. The conversion changes no caller, since the constructor
    [NAMED_ARGUMENTS.md](../../../docs/design/NAMED_ARGUMENTS.md)). Then every component an immutable description with a
    named-argument constructor (done, 2026-11-28: no view class has a writable input left).
 3. The `willEditRetained` survey, then ADR 0002 stages 6 and 7.
-4. The `View`/`ScopeView` merge and the frame pipeline.
+4. The `View`/`ScopeView` merge (done: one `View`, components by `scopeKey`) and the frame pipeline.
 5. Descriptions as values ([above](#beyond-the-end-state-descriptions-as-values)), which replaces generating parts of
    `inputsEqual`.

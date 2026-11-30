@@ -28,7 +28,7 @@ class GestureDetector implements View {
 		this.style = style == null ? new LayoutStyle() : style.copy();
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var node = context.createNode(context.rootId("gesture-detector"), LayoutVisualKind.Box, style);
 			node.hitTestSelf = false;

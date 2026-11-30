@@ -35,7 +35,7 @@ class SidebarHost implements View {
 		this.onSelect = onSelect;
 		this.headerActions = headerActions;
 	}
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		if (!model.visible) return new haxeon.ui.widgets.layout.Spacer(key, LayoutAxis.fixed(0),
 			LayoutAxis.fixed(0)).build(context);
 		var selected = model.selected();
@@ -63,5 +63,5 @@ class SidebarHost implements View {
 private class SidebarPage implements View {
 	final mode:SidebarMode;
 	public function new(mode:SidebarMode) this.mode = mode;
-	public function build(context:BuildContext):ViewRoot return mode.provider().build(context);
+	public function body(context:BuildContext):ViewRoot return mode.provider().build(context);
 }

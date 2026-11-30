@@ -11,7 +11,7 @@ import haxeon.ui.theme.Theme;
 
 @:access(haxeon.ui.core.ViewRoot) class ScopeLeaf implements View {
 	public function new() {}
-	public function build(context:BuildContext):ViewRoot return context.createNode(context.rootId("leaf"),
+	public function body(context:BuildContext):ViewRoot return context.createNode(context.rootId("leaf"),
 		LayoutVisualKind.Box);
 }
 
@@ -19,7 +19,7 @@ import haxeon.ui.theme.Theme;
 	final key:String;
 	public static var released = 0;
 	public function new(key:String) this.key = key;
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		context.resourceState(context.id("resource-" + key), () -> key, _ -> released++);
 		return context.createNode(context.rootId("resource-leaf"), LayoutVisualKind.Box);
 	}

@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.Insets;
@@ -14,7 +15,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
 
 /** Bottom navigation: equal items with icon 22 and label 12; the active item is accent and the bar clears the safe area. */
-class BottomBar implements ScopeView {
+class BottomBar implements View {
 	/**
 	 * The bottom safe-area inset new bars start with. The kit's build context cannot see the host, so the application
 	 * sets this from `UiHostContext.safeBottom` before building (or sets `bottomInset` on one bar).
@@ -52,9 +53,9 @@ class BottomBar implements ScopeView {
 		this.bottomInset = bottomInset;
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, BottomBar)) return false;
 		var other:BottomBar = cast previous;
 		if (key != other.key || selected != other.selected || onSelect != other.onSelect
@@ -69,9 +70,8 @@ class BottomBar implements ScopeView {
 		return true;
 	}
 
-	public function buildBody(context:BuildContext):ViewRoot return buildBar(context, context.rootId("bottom-bar"));
+	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId("bottom-bar"));
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
 	function buildBar(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
 		var rootStyle = style.copy();

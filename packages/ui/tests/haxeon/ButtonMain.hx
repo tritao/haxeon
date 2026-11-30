@@ -142,7 +142,7 @@ import haxeon.ui.widgets.controls.Button;
 @:access(haxeon.ui.core.ViewRoot) private class ButtonDecoration implements View {
 	public var builds = 0;
 	public function new() {}
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		if (context.inheritedStyle == null) throw "Button child did not inherit computed style";
 		builds++;
 		return context.createNode(context.rootId("decoration"), LayoutVisualKind.Box);

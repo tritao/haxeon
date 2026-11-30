@@ -63,5 +63,5 @@ import haxeon.ui.core.WidgetId;
 
 @:access(haxeon.ui.core.ViewRoot) private class ResourceBody implements View {
 	public function new() {}
-	public function build(context:BuildContext):ViewRoot return context.createNode(context.rootId("body"));
+	public function body(context:BuildContext):ViewRoot return context.createNode(context.rootId("body"));
 }

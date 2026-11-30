@@ -65,7 +65,7 @@ class CommandPalette implements View {
 		this.onResult = onResult;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var commands = registry == null ? context.commands : registry;
 			var actualContext = invocationContext == null ? context.commandContext : invocationContext;
@@ -176,7 +176,7 @@ private class CommandPaletteItem implements View {
 		this.hovered = hovered;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var color = !enabled ? context.theme.tokens.textDisabled : selected
 			? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary;
 		var rowStyle = new LayoutStyle();

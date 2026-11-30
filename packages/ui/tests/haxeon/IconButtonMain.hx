@@ -1,3 +1,4 @@
+import haxeon.ui.core.View;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -76,22 +77,21 @@ import haxeon.ui.widgets.controls.IconButton;
 }
 
 /** A component whose only input is the model its undo button calls. */
-@:access(haxeon.ui.core.ViewRoot) private class HistoryRow implements ScopeView {
+@:access(haxeon.ui.core.ViewRoot) private class HistoryRow implements View {
 	public static var builds = 0;
 	public static var button:Null<IconButton>;
 	final owner:HistoryOwner;
 
 	public function new(owner:HistoryOwner) this.owner = owner;
 
-	public function scopeKey():String return "history";
+	public function scopeKey():Null<String> return "history";
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		return Std.isOfType(previous, HistoryRow) && (cast previous:HistoryRow).owner == owner;
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		builds++;
 		var model = owner;
 		var undo = new IconButton("history", IconName.Undo, "Undo", () -> model.calls++);

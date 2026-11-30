@@ -21,7 +21,7 @@ class BoundText implements View {
 		this.key = key;
 		this.read = read;
 	}
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var state:State<LiveTextBinding> = context.resourceState(context.id("bound-text:" + key),
 			() -> new LiveTextBinding(read, context),
 			binding -> binding.dispose());

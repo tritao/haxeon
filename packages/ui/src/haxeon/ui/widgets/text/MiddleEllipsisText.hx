@@ -47,7 +47,7 @@ class MiddleEllipsisText implements View {
 		return resolved != null && resolved.shownText != null;
 	}
 
-	public function build(context:BuildContext):ViewRoot return makeNode(context);
+	public function body(context:BuildContext):ViewRoot return makeNode(context);
 
 	/** The text node itself, for a widget that shows it as its own text, as an unfocused text field does. */
 	public function makeNode(context:BuildContext):RenderNode {

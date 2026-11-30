@@ -26,7 +26,7 @@ class CircuitHud implements View {
 		this.toggleSound = toggleSound;
 	}
 
-	public function build(buildContext:BuildContext):ViewRoot {
+	public function body(buildContext:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.fixed(height);

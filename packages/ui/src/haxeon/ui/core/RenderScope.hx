@@ -20,10 +20,10 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	@:allow(haxeon.ui.core.BuildContext) var parentScope:Null<RenderScope>;
 
 	/** The instance whose body is mounted: its reads are this scope's subscriptions. */
-	public final component:ScopeView;
+	public final component:View;
 
 	/** The newest equal description of it, whose callbacks a kept body calls. */
-	public var latest(default, null):ScopeView;
+	public var latest(default, null):View;
 
 	public var capturedScope(default, null):KeyScope;
 	public var capturedParent(default, null):Null<ComputedStyle>;
@@ -56,7 +56,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	public function new(resourceId:ScopeResourceId,
 			identityId:Int,
 			context:BuildContext,
-			component:ScopeView,
+			component:View,
 			scope:KeyScope,
 			parent:Null<ComputedStyle>,
 			text:Array<ResolvedTextStyle>) {
@@ -233,7 +233,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	}
 
 	/** Keeps the body for a parent run that described this component with equal inputs, under its context. */
-	@:allow(haxeon.ui.core.BuildContext) function keep(description:ScopeView, scope:KeyScope,
+	@:allow(haxeon.ui.core.BuildContext) function keep(description:View, scope:KeyScope,
 			parent:Null<ComputedStyle>, text:Array<ResolvedTextStyle>):Void {
 		latest = description;
 		capturedScope = scope;
@@ -265,18 +265,6 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	public function attached(submittedRoot:Null<RenderNode>):Bool {
 		return !disposed && context.attachedToRoot(root, submittedRoot);
 	}
-}
-
-/** A component is its structural description; its native owner runs this body directly. */
-interface ScopeView extends View {
-	/** Identifies this component among its siblings: its state lives as long as each build gives it the same key. */
-	function scopeKey():String;
-
-	/** Whether `previous`, the description this one replaces, has the same inputs, so its body would build the same. */
-	function inputsEqual(previous:ScopeView):Bool;
-
-	/** Builds the component's content inside its own scope, which `BuildContext.mountComponent` opens for it. */
-	function buildBody(context:BuildContext):ViewRoot;
 }
 
 /** A component's actual body root carries its native owner; ordinary descendants carry no owner field. */

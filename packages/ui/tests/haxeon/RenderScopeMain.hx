@@ -1,3 +1,4 @@
+import haxeon.ui.core.View;
 import haxeon.reactive.Signal;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -152,15 +153,14 @@ import haxeon.ui.theme.Theme;
 }
 
 /** A test component supplies changing bodies; the native mount path supplies no callback adapters. */
-@:access(haxeon.ui.core.ViewRoot) private class NativeScopeFixture implements ScopeView {
+@:access(haxeon.ui.core.ViewRoot) private class NativeScopeFixture implements View {
 	final key:String;
 	final make:BuildContext->RenderNode;
 	public function new(key:String, make:BuildContext->RenderNode) {
 		this.key = key;
 		this.make = make;
 	}
-	public function scopeKey():String return key;
-	public function inputsEqual(previous:ScopeView):Bool return previous == this;
-	public function buildBody(context:BuildContext):ViewRoot return make(context);
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
+	public function scopeKey():Null<String> return key;
+	public function inputsEqual(previous:View):Bool return previous == this;
+	public function body(context:BuildContext):ViewRoot return make(context);
 }

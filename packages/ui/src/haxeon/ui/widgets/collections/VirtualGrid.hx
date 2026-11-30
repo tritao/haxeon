@@ -13,9 +13,9 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RenderScope.ScopeView;
 import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
+import haxeon.ui.core.View;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
@@ -23,7 +23,7 @@ import haxeon.ui.widgets.layout.Spacer;
 
 import haxeon.ui.widgets.collections.VirtualViewport;
 /** Fixed-row virtual grid with optional variable-width columns. */
-class VirtualGrid implements ScopeView {
+class VirtualGrid implements View {
 	/**
 	 * Identifies the grid among its siblings, so its scroll position and selection survive rebuilds: required, and
 	 * never empty.
@@ -120,15 +120,13 @@ class VirtualGrid implements ScopeView {
 		this.fallbackViewportHeight = viewportHeight;
 	}
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
 	/** One instance is one grid: what it shows changes only through the state and controller its body reads. */
-	public function inputsEqual(previous:ScopeView):Bool return previous == this;
+	public function inputsEqual(previous:View):Bool return previous == this;
 
-	/** A scope of its own: scrolling moves the window, which runs this body again, not the views around it. */
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var stateId = context.id("scroll-state");
 		var stored:State<ScrollController> = context.state(stateId, controller);
 		controller = stored.value;
@@ -281,7 +279,7 @@ private class VirtualGridRow implements View {
 		this.onCellBuilt = onCellBuilt;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var children:Array<KeyedView> = [];
 			children.push(new KeyedView("before",
@@ -362,7 +360,7 @@ private class VirtualGridCell implements View {
 		this.onCellBuilt = onCellBuilt;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.fixed(columnWidth);

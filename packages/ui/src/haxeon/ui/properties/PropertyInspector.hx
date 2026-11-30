@@ -179,7 +179,7 @@ class PropertyInspector implements View {
 		return editor == null ? false : editor.applyValue(context, descriptor, value, coalesceKey);
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var observed = context.buildProbe != null;
 		var started = observed ? Sys.time() : 0.0;
 		var result = context.withScope(new Key(key), () -> {
@@ -279,7 +279,7 @@ private class PropertyInspectorSectionHeader implements View {
 		this.onToggle = onToggle;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		// Keep the header's text inside its available width when the dock narrows.

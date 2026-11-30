@@ -42,7 +42,7 @@ class CubeView implements View {
 		this.speed = speed;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var id = context.id("cube-view");
 			var painterState:State<CubeViewPainter> = context.resourceState(id,

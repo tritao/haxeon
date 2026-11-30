@@ -132,7 +132,7 @@ class SearchPicker implements View {
 		this.layerZIndex = layerZIndex;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var state = context.lazyState(context.id("search-picker:" + key),
 			() -> new SearchPickerState(selectQuery)).value;
 		var tokens = context.theme.tokens;
@@ -252,7 +252,7 @@ private class SearchPickerInput implements View {
 		this.input = input;
 		this.resolved = resolved;
 	}
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var node = input.build(context);
 		resolved(context, node);
 		return node;
@@ -275,7 +275,7 @@ private class SearchPickerRow implements View {
 		this.activate = activate;
 		this.hover = hover;
 	}
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button,
 			label);
 		semantics.states = selected

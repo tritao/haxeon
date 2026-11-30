@@ -62,7 +62,7 @@ class NineSliceView implements View {
 		this.style = style == null ? new LayoutStyle() : style.copy();
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("nine-slice");
 			var identity = new StyleIdentity("nine-slice", key, key, null, ["nine-slice"]);

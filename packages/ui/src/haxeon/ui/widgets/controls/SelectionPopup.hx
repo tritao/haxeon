@@ -38,7 +38,7 @@ internal class SelectionPopupLink {
  * The popup list shared by Select and ComboBox, as a controlled component: the caller owns the selected value and the
  * active option, and moving through the list or choosing an option reports to it.
  */
-internal class SelectionPopup implements ScopeView {
+internal class SelectionPopup implements View {
 	final options:Array<SelectOption<Dynamic>>;
 	final visibleIndices:Array<Int>;
 	final selectedValue:Dynamic;
@@ -70,9 +70,9 @@ internal class SelectionPopup implements ScopeView {
 		this.onActive = onActive;
 	}
 
-	public function scopeKey():String return "options";
+	public function scopeKey():Null<String> return "options";
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, SelectionPopup)) return false;
 		var other:SelectionPopup = cast previous;
 		if (link != other.link || !sameValue(selectedValue, other.selectedValue) || activeIndex != other.activeIndex
@@ -84,9 +84,8 @@ internal class SelectionPopup implements ScopeView {
 		return true;
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return buildControl(context, context.rootId("selection-popup"));
 	}
 
@@ -278,7 +277,7 @@ internal class SelectionPopup implements ScopeView {
 private class SelectionPopupContent implements View {
 	final node:RenderNode;
 	public function new(node:RenderNode) this.node = node;
-	public function build(context:BuildContext):ViewRoot return node;
+	public function body(context:BuildContext):ViewRoot return node;
 }
 
 private class SelectionPopupScrollState {

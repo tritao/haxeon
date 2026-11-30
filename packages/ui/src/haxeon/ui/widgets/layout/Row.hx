@@ -26,7 +26,7 @@ class Row implements View {
 		this.style.direction = LayoutDirection.LeftToRight;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var id = context.rootId("row");
 			var node = context.styled(id, LayoutVisualKind.Box,

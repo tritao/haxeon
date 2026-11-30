@@ -56,7 +56,7 @@ source are rejected when an earlier computation could observe that value; fresh 
 unread fields can be initialized normally. Each retained computation starts a new capture stamp: two sibling caches that
 read the same field both subscribe, while repeated reads within either cache still use one entry.
 
-**Components** run alone. A component (`ScopeView`, run by `BuildContext.mountComponent`) keeps its body while its
+**Components** run alone. A component (a `View` with a `scopeKey`, mounted by `BuildContext.mountComponent`) keeps its body while its
 parent describes it with equal inputs, and runs its body again, without its parent, when something the body read
 changes: a signal, an `Observable` field, its own `State`, or an interaction state (`BuildContext.styled` depends only on the
 states some rule for the node selects on). A body run builds a new root that replaces the old one in its parent; callers

@@ -42,19 +42,18 @@ import haxeon.ui.widgets.text.TextField;
 /** A control the way a container uses one: built, then given a listener, a style change and an overlay child by its caller. */
 /** Builds a view with a caller's additions: a listener, a placement and an overlay child, passed as a RootModifier. */
 /** Text whose equality can lie: a dishonest probe calls every description equal, so its body keeps a stale label. */
-private class LabelProbe implements ScopeView {
+private class LabelProbe implements View {
 	final label:String;
 	final honest:Bool;
 	public function new(label:String, honest:Bool) {
 		this.label = label;
 		this.honest = honest;
 	}
-	public function scopeKey():String return "labelled";
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function scopeKey():Null<String> return "labelled";
+	public function inputsEqual(previous:View):Bool {
 		return Std.isOfType(previous, LabelProbe) && (!honest || (cast previous:LabelProbe).label == label);
 	}
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
-	public function buildBody(context:BuildContext):ViewRoot return new haxeon.ui.widgets.text.Text(label)
+	public function body(context:BuildContext):ViewRoot return new haxeon.ui.widgets.text.Text(label)
 		.build(context);
 }
 
@@ -75,7 +74,7 @@ private class DecoratedControl implements View {
 	public static function ofNodes(key:String, make:BuildContext->RenderNode):DecoratedControl
 		return new DecoratedControl(key, _ -> new NodeView(make));
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var modifier = new RootModifier();
 		modifier.on(UiEventKind.PointerDown, _ -> presses++);
 		modifier.zIndex = 3;
@@ -107,7 +106,7 @@ private class NodeView implements View {
 
 	public function new(make:BuildContext->RenderNode) this.make = make;
 
-	public function build(context:BuildContext):ViewRoot return make(context);
+	public function body(context:BuildContext):ViewRoot return make(context);
 }
 
 /** Registers listeners during routing to exercise hover preflight and the dispatcher snapshot. */
@@ -115,7 +114,7 @@ private class NodeView implements View {
 	public final events:Array<String> = [];
 	public var alternate:Bool = false;
 	public function new() {}
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var rootStyle = new LayoutStyle();
 		rootStyle.width = LayoutAxis.fixed(160);
 		rootStyle.height = LayoutAxis.fixed(80);
@@ -334,15 +333,14 @@ private class Rig {
 }
 
 /** A component whose label a caller edits in place between frames, announcing it, while its level makes it run again. */
-private class EditedGauge implements ScopeView {
+private class EditedGauge implements View {
 	final key:String;
 	public final level = new Signal(1);
 	public var offset = 0.0;
 	public function new(key:String) this.key = key;
-	public function scopeKey():String return key;
-	public function inputsEqual(previous:ScopeView):Bool return previous == this;
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
-	public function buildBody(context:BuildContext):ViewRoot {
+	public function scopeKey():Null<String> return key;
+	public function inputsEqual(previous:View):Bool return previous == this;
+	public function body(context:BuildContext):ViewRoot {
 		var shown = level.value;
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(100.0);
@@ -375,7 +373,7 @@ private class FieldDecoration implements View {
 		this.onPress = onPress;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var modifier = new RootModifier();
 		modifier.on(UiEventKind.PointerDown, _ -> onPress());
 		return context.build(field, modifier);
@@ -469,7 +467,7 @@ private class PopupRig implements View {
 			return this;
 		});
 	}
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(150);
 		style.height = LayoutAxis.fixed(36);
@@ -540,7 +538,7 @@ private class PopupRig implements View {
 private class PopupHost implements View {
 	final rig:PopupRig;
 	public function new(rig:PopupRig) this.rig = rig;
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.grow();

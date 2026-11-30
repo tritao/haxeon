@@ -46,7 +46,7 @@ import haxeon.ui.widgets.text.TextEditorState;
  * editor state, which wakes it on every change (`TextEditorState.version`). Callbacks run through the newest
  * description; providers it calls while building are inputs, compared by identity.
  */
-class TextField implements ScopeView {
+class TextField implements View {
 	/** Shared only by internal read-only selection paths. */
 	static final NoAdditionalSelections:Array<TextSelection> = [];
 
@@ -266,9 +266,9 @@ class TextField implements ScopeView {
 	/** Use lexical identifier boundaries for code selection and word commands. */
 	public final codeWordBoundaries:Bool;
 
-	public function scopeKey():String return key;
+	public function scopeKey():Null<String> return key;
 
-	public function inputsEqual(previous:ScopeView):Bool {
+	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, TextField)) return false;
 		var other:TextField = cast previous;
 		if (key != other.key || value != other.value || renderWhitespace != other.renderWhitespace
@@ -306,9 +306,8 @@ class TextField implements ScopeView {
 			&& (onLayoutResolved == null) == (other.onLayoutResolved == null);
 	}
 
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
-	public function buildBody(context:BuildContext):ViewRoot return buildField(context, context.rootId("field"));
+	public function body(context:BuildContext):ViewRoot return buildField(context, context.rootId("field"));
 
 	function buildField(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
 		var latest = context.latestOf(this);
