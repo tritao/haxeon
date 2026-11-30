@@ -7,9 +7,9 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 /**
  * Encodes a retained Haxe node tree into the native layout payload: the whole tree, or a patch of what changed since
- * the last commit. A patch costs what changed (ADR 0011): it writes the records of the nodes whose inputs changed and of
- * new subtrees, the child lists that changed, and the nodes that left, found from the changed parents' children as they
- * were submitted.
+ * the last commit. A patch costs what changed (ADR 0011, section 6): it descends the nodes' marks, writing the records
+ * of the nodes marked changed and of new subtrees and the child lists of the parents marked so, and finds the nodes
+ * that left through those parents' removal records and the nodes they replaced.
  */
 internal class LayoutTransaction {
 	var nodes:Array<LayoutNode> = [];
@@ -21,26 +21,34 @@ internal class LayoutTransaction {
 	var nodeCount:Int = 0;
 	static final EmptyText:Bytes = Bytes.alloc(0);
 	final removedIds:Array<Int> = [];
+	/** The nodes whose IDs the patch removes, which NativeKit no longer has once it is committed. */
+	final removedNodes:Array<LayoutNode> = [];
 	/** The parents whose child lists the payload carries. */
 	final changedParents:Array<LayoutNode> = [];
+	/** Of those, the ones in the tree before, whose removal records and replaced nodes name what left. */
+	final keptParents:Array<LayoutNode> = [];
 	var treeCount:Int = 0;
 	var patch:Bool = false;
 	var rootChanged:Bool = false;
 	var captureContentVersions:Bool = true;
-	var changes:Null<LayoutChanges>;
-	/** The solver whose output `encodeInto` is encoding, and whose tree it reads nodes from. */
+	/** The solver whose output `encodeInto` is encoding. */
 	var solver:Null<haxeon.ui.layout.LayoutSolver> = null;
 
-	/** The submitted tree, as the last commit left it: each node's children by ID, and the nodes with content. */
-	final submittedChildren:Map<Int, Array<Int>> = new Map();
-	final submittedContent:Map<Int, Bool> = new Map();
+	/**
+	 * The submitted tree, as the last commit left it: its nodes by ID, which NativeKit keys them by, its root and its
+	 * node count. A node built again in the place of a submitted one replaces it here when the patch carrying it
+	 * commits.
+	 */
+	final submittedById:Map<Int, LayoutNode> = new Map();
 	var submittedRoot:Int = 0;
+	var submittedRootNode:Null<LayoutNode> = null;
 	var submittedCount:Int = 0;
-	/** What the last encode changes in it: everything, or the nodes whose child lists it now has. */
+	/** The replacements this patch met, which take their predecessors' places in `submittedById` on commit. */
+	final replacements:Array<LayoutNode> = [];
+	/** Whether the last encode was a full one, and its root. */
 	var encodedFull:Bool = false;
-	var encodedRoot:Int = 0;
-	final encodedChildren:Array<LayoutNode> = [];
-	/** This encode's IDs: those in the tree (full), or met under a changed parent, added, or removed (patch). */
+	var encodedRoot:Null<LayoutNode> = null;
+	/** This encode's IDs: those in the tree (full), or met under a changed parent or added (patch). */
 	final treeIndex:IntIndex = new IntIndex();
 	final addedIds:IntIndex = new IntIndex();
 	final removedSet:IntIndex = new IntIndex();
@@ -55,31 +63,40 @@ internal class LayoutTransaction {
 
 	/** Acknowledge only a successful native submit; encoding or a failed submit does not advance the base. */
 	public function commit():Void {
-		if (encodedFull) {
-			submittedChildren.clear();
-			submittedContent.clear();
-		}
-		for (id in removedIds) {
-			submittedChildren.remove(id);
-			submittedContent.remove(id);
-		}
-		for (node in encodedChildren) {
-			var children = submittedChildren.get(node.id);
-			if (children == null) {
-				children = [];
-				submittedChildren.set(node.id, children);
-			}
-			children.resize(0);
-			for (child in node.children) children.push(child.id);
-		}
-		for (index in 0...nodeCount) {
-			var node = nodes[index];
-			if (node.intrinsicContent != null) submittedContent.set(node.id, true);
-			else submittedContent.remove(node.id);
-		}
-		submittedRoot = encodedRoot;
+		if (encodedFull) submittedById.clear();
+		for (id in removedIds) submittedById.remove(id);
+		for (index in 0...nodeCount) submittedById.set(nodes[index].id, nodes[index]);
+		for (node in replacements) submittedById.set(node.id, node);
+		removedNodes.resize(0);
+		replacements.resize(0);
+		var root = encodedRoot;
+		submittedRootNode = root;
+		submittedRoot = root == null ? 0 : root.id;
 		submittedCount = treeCount;
 	}
+
+	/**
+	 * Forgets the submitted tree and the nodes the last encode held, so the next encode is a full one: for a tree built
+	 * again from nothing, whose nodes replace none of the submitted ones.
+	 */
+	public function forget():Void {
+		submittedById.clear();
+		replacements.resize(0);
+		submittedRoot = 0;
+		submittedRootNode = null;
+		encodedRoot = null;
+		submittedCount = 0;
+		nodes.resize(0);
+		parents.resize(0);
+		removedNodes.resize(0);
+		changedParents.resize(0);
+		keptParents.resize(0);
+		intrinsicNodes.resize(0);
+	}
+
+	/** Whether NativeKit has a node of `node`'s ID, as sent by this transaction's commits. */
+	inline function known(node:LayoutNode):Bool
+		return submittedById.exists(node.id);
 
 	var output:Null<Bytes>;
 	var outputLength:Int = 0;
@@ -94,11 +111,11 @@ internal class LayoutTransaction {
 		return new LayoutTransaction().encodeInto(root);
 
 	/**
-	 * Encodes `root`'s tree into reusable storage and returns the backing bytes: as a patch of the nodes in `changes`
-	 * since the last commit, given `layout` (the solver that laid the tree out, which also finds its nodes by ID), or
-	 * whole when either is missing or nothing was committed. Positions come from `layout` (zero without one).
+	 * Encodes `root`'s tree into reusable storage and returns the backing bytes: with `retain`, what the nodes' marks show
+	 * changed since the last commit, given `layout` (the solver that laid the tree out); whole without either, or when
+	 * nothing was committed. Positions come from `layout` (zero without one).
 	 */
-	public function encodeInto(root:LayoutNode, ?changes:LayoutChanges, captureContentVersions:Bool = true,
+	public function encodeInto(root:LayoutNode, retain:Bool = false, captureContentVersions:Bool = true,
 			?layout:haxeon.ui.layout.LayoutSolver):Bytes {
 		if (root == null)
 			throw "Layout transaction requires a root node";
@@ -107,18 +124,19 @@ internal class LayoutTransaction {
 		treeCount = 0;
 		treeIndex.clear();
 		removedIds.resize(0);
+		removedNodes.resize(0);
+		replacements.resize(0);
 		changedParents.resize(0);
-		encodedChildren.resize(0);
+		keptParents.resize(0);
 		intrinsicNodes.resize(0);
-		this.changes = changes;
 		this.captureContentVersions = captureContentVersions;
-		patch = changes != null && layout != null && submittedRoot != 0;
+		patch = retain && layout != null && submittedRoot != 0;
 		rootChanged = patch && submittedRoot != root.id;
 		encodeStamp = ++encodeCounter;
-		encodedRoot = root.id;
+		encodedRoot = root;
 		encodedFull = !patch;
 		solver = layout;
-		if (patch && changes != null && layout != null) encodePatch(root, changes, layout);
+		if (patch && layout != null) encodePatch(root, layout);
 		else appendNode(root, -1);
 		solver = null;
 		nodes.resize(nodeCount);
@@ -306,80 +324,118 @@ internal class LayoutTransaction {
 		treeIndex.set(node.id, position);
 		captureContent(node);
 		appendRecord(node, parent);
-		encodedChildren.push(node);
 		for (child in node.children) appendNode(child, position);
 	}
 
 	/**
-	 * Collects a patch: new subtrees under the parents whose children changed (and a new root), with those parents'
-	 * child lists; the records of the nodes whose inputs or content changed; and the nodes the changed parents no
-	 * longer hold, with their subtrees, unless met again under another.
+	 * Collects a patch. Content whose version moved marks its node first; then a descent of the marked subtrees writes
+	 * the records of the nodes marked changed or placed, and for each parent marked with changed children its child
+	 * list and the new subtrees under it (and a new root). The nodes that left are found from those parents: the
+	 * children they had removed, and the children of the nodes they replaced.
 	 */
-	function encodePatch(root:LayoutNode, changes:LayoutChanges, layout:haxeon.ui.layout.LayoutSolver):Void {
+	function encodePatch(root:LayoutNode, layout:haxeon.ui.layout.LayoutSolver):Void {
 		addedIds.clear();
 		removedSet.clear();
 		recordedIds.clear();
 		parentIds.clear();
 		addedCount = 0;
-		if (rootChanged) admit(root);
-		var changedFrom = encodedChildren.length;
-		for (id in changes.childIds) {
-			// A new node's children came with it.
-			if (!submittedChildren.exists(id) || addedIds.get(id) >= 0) continue;
-			var parent = layout.laidOutNode(id);
-			if (parent == null || parentIds.get(id) >= 0) continue;
-			parentIds.set(id, 0);
-			changedParents.push(parent);
-			encodedChildren.push(parent);
-			for (child in parent.children) admit(child);
+		layout.contentNodesInto(intrinsicNodes);
+		for (node in intrinsicNodes) captureContent(node);
+		meet(root);
+		if (!known(root)) admit(root);
+		else descend(root);
+		for (parent in keptParents) {
+			var removed = parent.removedChildren;
+			if (removed != null) for (child in removed) leave(child);
+			leaveReplaced(parent.replaced);
 		}
-		var changedTo = encodedChildren.length;
-		for (id in changes.inputIds) {
-			var node = layout.laidOutNode(id);
-			if (node == null || addedIds.get(id) >= 0) continue;
-			appendChanged(node);
-			// A node that took up content since it was submitted joins the content nodes.
-			if (node.intrinsicContent != null && !submittedContent.exists(id)) intrinsicNodes.push(node);
-		}
-		for (id => _ in submittedContent) {
-			var node = layout.laidOutNode(id);
-			if (node == null) continue;
-			if (captureContent(node) && addedIds.get(id) < 0) appendChanged(node);
-			if (node.intrinsicContent != null) intrinsicNodes.push(node);
-		}
-		for (index in changedFrom...changedTo) {
-			var parent = encodedChildren[index];
-			if (addedIds.get(parent.id) >= 0) continue;
-			var before = submittedChildren.get(parent.id);
-			if (before != null) for (child in before) if (treeIndex.get(child) < 0) remove(child);
-		}
-		if (rootChanged && treeIndex.get(submittedRoot) < 0) remove(submittedRoot);
+		var previousRoot = submittedRootNode;
+		if (rootChanged && previousRoot != null) leave(previousRoot);
 		treeCount = submittedCount + addedCount - removedIds.length;
 	}
 
-	/** Notes `node` as in the tree under a changed parent, appending its subtree when it is new. */
-	function admit(node:LayoutNode):Void {
+	/**
+	 * Writes what `node`'s marks show, a node NativeKit has one of its ID of, and descends to its marked children and to
+	 * the replacements below. Built in the place of a submitted node that nothing adopted (one that left the tree in an
+	 * earlier pass of this frame and came back), it adopts it here.
+	 */
+	function descend(node:LayoutNode):Void {
+		var submitted = submittedById.get(node.id);
+		if (submitted != null && submitted != node) node.adopt(submitted);
+		if (node.replaced != null) {
+			node.settleReplacement();
+			replacements.push(node);
+		}
+		var marks = node.marks;
+		if (marks & (LayoutNode.InputsChanged | LayoutNode.PlacementChanged) != 0) appendChanged(node);
+		if (marks & LayoutNode.ChildrenChanged != 0 && parentIds.get(node.id) < 0) {
+			parentIds.set(node.id, 0);
+			changedParents.push(node);
+			keptParents.push(node);
+			for (child in node.children) {
+				meet(child);
+				if (!known(child)) admit(child);
+			}
+		}
+		if (marks & (LayoutNode.ChangedBelow | LayoutNode.PlacedBelow | LayoutNode.ChildrenChanged) != 0)
+			for (child in node.children)
+				if ((child.marks != 0 || child.replaced != null) && addedIds.get(child.id) < 0) descend(child);
+	}
+
+	/** Notes `node` as in the tree, met under a parent whose children changed or in a new subtree. */
+	inline function meet(node:LayoutNode):Void {
 		treeIndex.set(node.id, 0);
-		if (submittedChildren.exists(node.id) || addedIds.get(node.id) >= 0) return;
+		node.encodeStamp = encodeStamp;
+	}
+
+	/** Appends `node`, which NativeKit does not have, with its subtree, descending to nodes it has moved into it. */
+	function admit(node:LayoutNode):Void {
+		if (addedIds.get(node.id) >= 0) return;
 		addedIds.set(node.id, 0);
 		addedCount++;
-		captureContent(node);
 		appendChanged(node);
-		encodedChildren.push(node);
-		if (node.intrinsicContent != null) intrinsicNodes.push(node);
-		if (node.children.length > 0) changedParents.push(node);
-		for (child in node.children) admit(child);
+		if (node.children.length > 0) {
+			parentIds.set(node.id, 0);
+			changedParents.push(node);
+		}
+		for (child in node.children) {
+			meet(child);
+			if (!known(child)) admit(child);
+			else if (child.marks != 0) descend(child);
+		}
 	}
 
-	function remove(id:Int):Void {
-		if (treeIndex.get(id) >= 0 || removedSet.get(id) >= 0) return;
-		removedSet.set(id, 0);
-		removedIds.push(id);
-		var children = submittedChildren.get(id);
-		if (children != null) for (child in children) remove(child);
+	/**
+	 * Removes `node`, a node that was in the tree, unless it still is or another node of its ID took its place (which
+	 * accounts for its children itself); and looks the same way at the nodes that were below it.
+	 */
+	function leave(node:LayoutNode):Void {
+		if (node.encodeStamp == encodeStamp || node.encodeStamp == -encodeStamp) return;
+		node.encodeStamp = -encodeStamp;
+		if (treeIndex.get(node.id) >= 0) return;
+		if (known(node) && removedSet.get(node.id) < 0) {
+			removedSet.set(node.id, 0);
+			removedIds.push(node.id);
+			removedNodes.push(node);
+		}
+		for (child in node.children) leave(child);
+		var removed = node.removedChildren;
+		if (removed != null) for (child in removed) leave(child);
+		leaveReplaced(node.replaced);
 	}
 
-	/** Takes up a content version that moved since the node was compared; returns whether it did. */
+	/** Looks at the children `replaced` (a node another took the place of) and the nodes it replaced had, and their removals. */
+	function leaveReplaced(replaced:Null<LayoutNode>):Void {
+		var at = replaced;
+		while (at != null) {
+			for (child in at.children) leave(child);
+			var removed = at.removedChildren;
+			if (removed != null) for (child in removed) leave(child);
+			at = at.replaced;
+		}
+	}
+
+	/** Takes up a content version that moved since the node was compared, which marks it; returns whether it did. */
 	function captureContent(node:LayoutNode):Bool {
 		var content = node.intrinsicContent;
 		if (content == null) return false;
@@ -388,8 +444,6 @@ internal class LayoutTransaction {
 		var version = content.getVersion();
 		if (version == node.measureVersion) return false;
 		node.measureVersion = version;
-		var changed = changes;
-		if (changed != null) changed.markInputs(node.id);
 		return true;
 	}
 

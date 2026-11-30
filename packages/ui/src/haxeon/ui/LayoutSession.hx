@@ -81,21 +81,20 @@ class LayoutSession implements Disposable {
 
 	/**
 	 * Lays `root` out and returns its resolved geometry, in tree order, without telling NativeKit: a frame may lay its tree
-	 * out several times while geometry callbacks settle, and `publish` sends the one it settles on. With `changes`, the
-	 * nodes the frame comparison found changed since the last solve, only what they reach is laid out again.
+	 * out several times while geometry callbacks settle, and `publish` sends the one it settles on. With `retain`, only
+	 * what the nodes' marks reach is laid out again (ADR 0011, section 6).
 	 */
-	internal function solve(root:LayoutNode, frame:LayoutFrame, ?changes:LayoutChanges):Array<ResolvedLayoutItem> {
+	internal function solve(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Array<ResolvedLayoutItem> {
 		ensureLive();
 		if (frame == null) throw "Layout session frame cannot be null";
 		var started = measureCost ? Sys.time() : 0.0;
 		solver.attach(this, measureFunction);
-		solver.solve(root, frame.width, frame.height, changes);
-		if (verifyLayout && changes != null) {
+		solver.solve(root, frame.width, frame.height, retain);
+		if (verifyLayout && retain) {
 			var reference = referenceSolver;
 			if (reference == null) referenceSolver = reference = new haxeon.ui.layout.LayoutSolver(false);
 			reference.attach(this, measureFunction);
 			reference.solve(root, frame.width, frame.height);
-			reference.takeChanged(null);
 			var difference = solver.differenceFrom(reference);
 			if (difference != null) throw "The retained layout differs from a full solve: " + difference;
 		}
@@ -110,23 +109,19 @@ class LayoutSession implements Disposable {
 	}
 
 	/**
-	 * Sends NativeKit the tree last laid out by `solve` and its geometry: the nodes in `changes` since the last publish,
-	 * or every node when `forceFull`.
+	 * Sends NativeKit the tree last laid out by `solve` and its geometry: with `retain`, what the nodes' marks show
+	 * changed since the last publish, else every node. Clears the marks.
 	 */
-	internal function publish(root:LayoutNode, frame:LayoutFrame, ?changes:LayoutChanges, forceFull:Bool = false):Void {
+	internal function publish(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();
 		var encodeStarted = measureCost ? Sys.time() : 0.0;
-		solver.takeChanged(forceFull ? null : changes);
-		var transactionBytes:Bytes = transaction.encodeInto(root, forceFull ? null : changes, true, solver);
+		var transactionBytes:Bytes = transaction.encodeInto(root, retain, true, solver);
 		collectRenderableContents();
 		var encodeFinished = measureCost ? Sys.time() : 0.0;
 		UiResult.check(NativeKitUI.nkui_layout_session_submit_slice(value, transactionBytes, 0,
 			transaction.byteLength(),
 			frame.nativeValue()), "layoutSession.submit");
-		if (verifyTransactions) {
-			verifyTree(root);
-			if (!forceFull && changes != null) verifyMarks(changes);
-		}
+		if (verifyTransactions) verifyTree(root);
 		transaction.commit();
 		root.clearMarks();
 		if (measureCost) {
@@ -139,26 +134,26 @@ class LayoutSession implements Disposable {
 	}
 
 	/** Lays `root` out, sends it to NativeKit and returns its resolved geometry, in tree order. */
-	internal function submit(root:LayoutNode, frame:LayoutFrame, ?changes:LayoutChanges,
-			forceFull:Bool = false):Array<ResolvedLayoutItem> {
-		var items = solve(root, frame);
-		publish(root, frame, changes, forceFull);
+	internal function submit(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Array<ResolvedLayoutItem> {
+		var items = solve(root, frame, retain);
+		publish(root, frame, retain);
 		return items;
 	}
 
-	/** Checks that every node the frame found with changed children was marked so by its own child operations. */
-	function verifyMarks(changes:LayoutChanges):Void {
-		for (id in changes.childIds) {
-			var node = solver.laidOutNode(id);
-			if (node != null && node.children.length > 0 && node.marks & LayoutNode.ChildrenChanged == 0)
-				throw 'Layout node $id has changed children but no mark of it';
-		}
+	/**
+	 * Lets go of the submitted tree: the next publish sends the whole tree, as one built again from nothing replaces
+	 * none of the submitted nodes, and the solver lays it all out.
+	 */
+	internal function forgetTree():Void {
+		ensureLive();
+		transaction.forget();
+		solver.invalidate();
 	}
 
 	/** Compare a retained native tree against its complete Haxe input, without replacing the native tree. */
 	public function verifyTree(root:LayoutNode):Void {
 		ensureLive();
-		var reference = referenceTransaction.encodeInto(root, null, false, solver);
+		var reference = referenceTransaction.encodeInto(root, false, false, solver);
 		UiResult.check(NativeKitUI.nkui_layout_session_verify_tree_slice(value, reference, 0,
 			referenceTransaction.byteLength()), "layoutSession.verifyIncrementalTree");
 	}

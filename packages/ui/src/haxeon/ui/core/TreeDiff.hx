@@ -1,7 +1,6 @@
 package haxeon.ui.core;
 
 import haxeon.ui.IntIndex;
-import haxeon.ui.LayoutChanges;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.style.ComputedStyle;
@@ -120,8 +119,8 @@ class TreeDiff {
 		if (prior == null) prior = kept;
 		if (kept != null && kept != node) {
 			frame.replace(id, kept);
-			// A node built again in the place of another takes its layout state, as layout keeps it by node.
-			node.layout.adoptLayoutState(kept.layout);
+			// A node built again in the place of another takes its place in layout, which compares the two for its marks.
+			node.layout.adopt(kept.layout);
 		}
 		currentIndex.set(id, node);
 		compareOne(node, prior, frame, result);
@@ -160,8 +159,6 @@ class TreeDiff {
 				|| !sameChildOrder(prior, node, frame == null ? null : frame.topology))
 				result.treeChanged = true;
 		}
-		if (frame != null && !frame.preserveRevisions && (prior == null || !frame.topology.sameChildren(node)))
-			frame.changes.markChildren(node.id.value);
 		var diff = StyleDiff.compare(prior == null ? null : prior.computedStyle, node.computedStyle);
 		if (frame == null || !frame.preserveRevisions) node.syncRevisions(prior, diff, false);
 		var flags = node.invalidationFlags;
@@ -179,19 +176,6 @@ class TreeDiff {
 		return prior != null;
 	}
 
-	/** Classify announced edits made by geometry callbacks against their existing comparison priors. */
-	internal static function collectLayoutEdits(current:Map<Int, RenderNode>, priors:Map<Int, RenderNode>,
-			changes:LayoutChanges):Void {
-		for (id => prior in priors) {
-			var node = current.get(id);
-			if (node == null) continue;
-			node.syncRevisions(prior, StyleDiff.compare(prior.computedStyle, node.computedStyle), true);
-			node.syncSceneRevisions();
-			if ((node.invalidationFlags & UiDirtyFlag.NativeInputs) != UiDirtyFlag.empty()) changes.markInputs(id);
-			if (!sameChildOrder(prior, node)) changes.markChildren(id);
-		}
-	}
-
 	static function sameChildOrder(previous:RenderNode, current:RenderNode, ?topology:RenderTreeTopology):Bool {
 		if (topology != null) return topology.sameChildren(current);
 		if (previous.children.length != current.children.length)
@@ -206,7 +190,6 @@ class TreeDiff {
 /** Reused comparison inputs keep the frame visitor's capture fixed as the native boundary gains data. */
 internal class TreeDiffFrame {
 	public final context:BuildContext;
-	public final changes:LayoutChanges;
 	/** The submitted tree's shape, kept across comparisons of one root and updated by each. */
 	internal final topology:RenderTreeTopology = new RenderTreeTopology();
 	public var preserveRevisions:Bool = false;
@@ -223,9 +206,8 @@ internal class TreeDiffFrame {
 	/** The submitted nodes this comparison found replaced by another node of their ID. */
 	final replaced:Map<Int, RenderNode> = new Map();
 
-	internal function new(context:BuildContext, changes:LayoutChanges) {
+	internal function new(context:BuildContext) {
 		this.context = context;
-		this.changes = changes;
 	}
 
 	internal function beginVisit():Void {

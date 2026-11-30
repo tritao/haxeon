@@ -85,17 +85,16 @@ class LayoutSolver {
 	}
 
 	/**
-	 * Lays `root` out in a `width` by `height` viewport. With `changes`, the nodes whose inputs changed since the last
-	 * solve (the frame comparison's), it lays out again only what they reach (ADR 0009, decision 3): a subtree none of
-	 * whose nodes changed keeps its sizes when it is given the size it had, and its arrangement when given both. Without
-	 * them, or when the viewport or fonts changed, it lays everything out.
+	 * Lays `root` out in a `width` by `height` viewport. With `retain`, it lays out again only what the nodes' marks reach
+	 * (ADR 0009, decision 3; ADR 0011, section 6): a subtree none of whose nodes changed keeps its sizes when it is given
+	 * the size it had, and its arrangement when given both. Without it, or when the viewport or fonts changed, it lays
+	 * everything out.
 	 */
-	internal function solve(root:LayoutNode, width:Float, height:Float, ?changes:LayoutChanges):Void {
+	internal function solve(root:LayoutNode, width:Float, height:Float, retain:Bool = false):Void {
 		textSeconds = 0.0;
 		var started = Sys.time();
-		everything = changes == null || everythingNext || width != viewportWidth || height != viewportHeight;
+		everything = !retain || everythingNext || width != viewportWidth || height != viewportHeight;
 		everythingNext = false;
-		changed = changes;
 		viewportWidth = width;
 		viewportHeight = height;
 		solveStamp++;
@@ -103,8 +102,7 @@ class LayoutSolver {
 		if (!everything && ownsNodes) markChanges();
 		count = 0;
 		collect(root, -1);
-		if (!everything && ownsNodes) keepRechecked();
-		changed = null;
+		keepRechecked();
 		nodes = count;
 		if (!ownsNodes && retainedBoxes.length > count) prune();
 		indexOf.clear();
@@ -162,10 +160,9 @@ class LayoutSolver {
 	final retainedById:IntIndex = new IntIndex();
 	final retainedBoxes:Array<LayoutBox> = [];
 	var solveStamp:Int = 0;
-	/** Whether this solve lays everything out, the next one must, and the changes this one follows. */
+	/** Whether this solve lays everything out, and the next one must. */
 	var everything:Bool = true;
 	var everythingNext:Bool = false;
-	var changed:Null<LayoutChanges> = null;
 	/** The boxes a layout pass sizes, in tree order: their widths, and then their heights. */
 	final fitted:Array<Int> = [];
 	final widthsAssigned:Array<Int> = [];
@@ -257,7 +254,7 @@ class LayoutSolver {
 			if (placed == null || !placed.matches(box)) {
 				if (placed == null) placed = new PlacedGeometry();
 				placed.take(box);
-				changedNodes.push(box.node.id);
+				if (ownsNodes) box.node.markPlacement();
 			}
 			box.placed = placed;
 			resolvedItems[index] = item;
@@ -521,11 +518,6 @@ class LayoutSolver {
 		nodesLaidOut += heightsAssigned.length;
 	}
 
-	/**
-	 * Collects `node`'s subtree into `boxes`, each node's box kept from the last solve, and finds what changed in it:
-	 * what the frame comparison reported, new nodes, text, content versions and children; and nodes always laid out
-	 * again, those whose size follows another node's (a popup sized against its anchor).
-	 */
 	/** `node`'s box: on the node when this solver owns its nodes, else by ID; a new one for a node seen first. */
 	function boxOf(node:LayoutNode):LayoutBox {
 		if (ownsNodes) {
@@ -545,16 +537,11 @@ class LayoutSolver {
 	}
 
 	/**
-	 * Stamps, for this solve, the nodes whose inputs or children the changes name, and the ones checked every solve,
-	 * each with its ancestors: `collect` then passes over the rest of the tree as it was (ADR 0011, section 6). Child
-	 * changes made through the nodes' own methods are on their marks already.
+	 * Stamps, for this solve, the nodes checked every solve, each with its ancestors: those sized against an anchor, and
+	 * those whose content's version moved. What else changed is on the nodes' marks; `collect` passes over the rest of
+	 * the tree as it was (ADR 0011, section 6).
 	 */
 	function markChanges():Void {
-		var changes = changed;
-		if (changes != null) {
-			for (id in changes.inputIds) markId(id);
-			for (id in changes.childIds) markId(id);
-		}
 		for (box in rechecked) {
 			var anchor = box.node.anchor, content = box.node.intrinsicContent;
 			if (anchor != null && (anchor.matchAnchor || anchor.limitToRoom)) markNode(box.node);
@@ -562,9 +549,9 @@ class LayoutSolver {
 		}
 	}
 
-	function markId(id:Int):Void {
-		var index = indexOf.get(id);
-		if (index >= 0 && index < boxes.length) markNode(boxes[index].node);
+	/** Appends the nodes with content that the last solve laid out to `out`. */
+	internal function contentNodesInto(out:Array<LayoutNode>):Void {
+		for (box in rechecked) if (box.seen == solveStamp && box.node.intrinsicContent != null) out.push(box.node);
 	}
 
 	function markNode(node:LayoutNode):Void {
@@ -608,10 +595,17 @@ class LayoutSolver {
 		box.size = count - index;
 	}
 
+	/**
+	 * Collects `node`'s subtree into `boxes`, each node's box kept from the last solve, and finds what changed in it: what
+	 * the nodes' marks show, new nodes, text, content versions and children; and nodes always laid out again, those
+	 * whose size follows another node's (a popup sized against its anchor).
+	 */
 	function collect(node:LayoutNode, parent:Int):Void {
 		var box = boxOf(node);
+		node.settleReplacement();
+		var marks = node.marks;
 		if (!everything && ownsNodes && box.laidOut && box.node == node && box.changeStamp != solveStamp
-			&& node.marks == 0) {
+			&& marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged | LayoutNode.ChangedBelow) == 0) {
 			collectKept(node, parent);
 			return;
 		}
@@ -624,9 +618,8 @@ class LayoutSolver {
 		box.parent = parent;
 		box.flowChildren = 0;
 		recheck(box);
-		var changes = changed;
 		var dirty = everything || !box.laidOut
-			|| (changes != null && (changes.inputsChanged(node.id) || changes.childrenChanged(node.id)));
+			|| marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged) != 0;
 		if (node.visualKind == LayoutVisualKind.Text) {
 			if (measureUnwrapped(box)) dirty = true;
 		} else box.text = null;
@@ -744,7 +737,7 @@ class LayoutSolver {
 			}
 			size.laidOutAt = box.textWidth;
 			textSeconds += Sys.time() - started;
-			if (size.shown != before) changedNodes.push(node.id);
+			if (size.shown != before && ownsNodes) node.markPlacement();
 		}
 		box.textHeight = size.height;
 	}
@@ -778,15 +771,6 @@ class LayoutSolver {
 	}
 
 	static inline final Ellipsis:String = "…";
-
-	/** Nodes whose geometry or shown text the solves since the last `takeChanged` changed, which NativeKit must hear of. */
-	final changedNodes:Array<Int> = [];
-
-	/** Moves the IDs of the nodes whose geometry or shown text changed into `changes`. */
-	internal function takeChanged(changes:Null<LayoutChanges>):Void {
-		if (changes != null) for (id in changedNodes) changes.markInputs(id);
-		changedNodes.resize(0);
-	}
 
 	// Custom content
 
@@ -1621,7 +1605,8 @@ internal class LayoutBox {
 	public var placed:Null<PlacedGeometry> = null;
 	/** The solve that found something changed at or below this node, and the last that checked it every solve. */
 	public var changeStamp:Int = 0;
-	public var recheckedStamp:Int = 0;
+	/** Never one less than a solve's stamp, so a new box joins the rechecked list on its first solve. */
+	public var recheckedStamp:Int = -1;
 	/** Where the text goes, relative to the box, and its width and height there. */
 	public var textX:Float = 0.0;
 	public var textY:Float = 0.0;

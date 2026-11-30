@@ -140,12 +140,14 @@ A patch contains updated 264-byte node records, removed IDs, and ordered child l
 owns the root. New IDs carry their input records and nonempty child lists. Unchanged records and child lists are absent.
 The header validates exact metadata lengths, final node count and a reserved zero before applying anything.
 
-**One dirty classification.** `TreeDiff.compare` and `RenderNode.syncRevisions` still decide what changed,
-including generated `Diff.mask` style differences, text, intrinsic content, hit policy and retained scene
-revisions. `LayoutChanges` is reusable transport scratch populated from those decisions, not another style cache or
-fingerprint. A patch encode does not walk the tree (ADR 0011): it writes the records of changed and new nodes, the child
-lists of the parents whose children changed, and the nodes those parents no longer hold, found from each submitted node's
-children, which a successful submission commits; failed submissions do not advance the Haxe base. The complete encoder remains for first submits, newly created sessions,
+**One record of what changed: the marks.** Each `LayoutNode` input is a property whose setter marks the node when the
+value changes, and each child operation marks the parent and records what it removed (ADR 0011, section 6). A node
+built again in another's place is compared with it to narrow its marks to what differs. `RenderNode.syncRevisions`
+still decides the retained scene revisions, which reach the node through those setters. The solver and the patch
+encoder descend the marked subtrees: a patch writes the records of marked and new nodes, the child lists of the parents
+marked with changed children, and the nodes that left, found through those parents' removal records and the nodes they
+replaced. A successful submission commits it and the publish clears the marks; failed submissions do not advance the
+Haxe base. The complete encoder remains for first submits, newly created sessions,
 explicit full submits, direct callers without retained dirty information, and verification reference builds.
 
 The previous comparison walked the old tree *after* building had detached retained children from it. Those nodes then

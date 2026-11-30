@@ -9,7 +9,6 @@ import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitTypes.NativeCursorShape;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
-import haxeon.ui.LayoutChanges;
 import haxeon.ui.IntIndex;
 import haxeon.ui.Canvas;
 import haxeon.ui.Renderer;
@@ -44,7 +43,6 @@ class UiContext implements Disposable {
 	var frameNodesLaidOut:Int = 0;
 	/** Whether the tree laid out last differs from the one NativeKit has: passes lay out in Haxe, and a frame publishes once. */
 	var unpublished:Bool = false;
-	final layoutChanges:LayoutChanges = new LayoutChanges();
 	final comparisonFrame:TreeDiffFrame;
 
 	/** The state widgets keep between builds (`BuildContext.state`), by widget and scope. */
@@ -198,7 +196,7 @@ class UiContext implements Disposable {
 			null,
 			interactionStates,
 			commands);
-		comparisonFrame = new TreeDiffFrame(buildContext, layoutChanges);
+		comparisonFrame = new TreeDiffFrame(buildContext);
 		buildContext.setCommandContext(commandContext);
 		if (fonts != null) this.session.setFonts(fonts);
 		focus = new FocusManager();
@@ -599,8 +597,6 @@ class UiContext implements Disposable {
 		if (verifyRetentionEvery > 0 && !verifying) checkUnannouncedEdits(next);
 
 		buildContext.takeRetainedEdits(currentNodesById);
-		// Changes accumulate over a frame's passes until it publishes.
-		if (!unpublished) layoutChanges.clear();
 		comparisonFrame.preserveRevisions = false;
 		// A frame that kept its root compares what it touched (ADR 0011); one with a new root, or rebuilding everything
 		// for verification, compares the whole tree.
@@ -616,7 +612,7 @@ class UiContext implements Disposable {
 		for (node in patchFramePaintNodes) node.invalidatePaint();
 		patchFramePaintNodes.resize(0);
 		var compareAllocatedAt = AllocationProbe.now();
-		for (node in comparisonFrame.visited) node.syncLayoutInputs(layoutChanges);
+		for (node in comparisonFrame.visited) node.syncLayoutInputs();
 		var syncAllocatedAt = AllocationProbe.now();
 		var nodesById = currentNodesById;
 		var nativeLayoutReused = !verifying && !styleInvalidation.nativeLayoutRequired
@@ -640,7 +636,7 @@ class UiContext implements Disposable {
 		} else {
 			session.verifyLayout = verifyLayout || verifyRetentionEvery > 0;
 			// A fresh build for verification lays everything out, as a reference must.
-			resolved = session.solve(next.layout, frame, verifying ? null : layoutChanges);
+			resolved = session.solve(next.layout, frame, !verifying);
 			unpublished = true;
 			frameLayoutSolves++;
 			frameNodesLaidOut += session.lastNodesLaidOut;
@@ -718,8 +714,7 @@ class UiContext implements Disposable {
 		}
 		if (unpublished) {
 			session.verifyTransactions = verifyRetentionEvery > 0;
-			session.publish(next.layout, frame, layoutChanges, verifying);
-			layoutChanges.clear();
+			session.publish(next.layout, frame, !verifying);
 			unpublished = false;
 		}
 		syncWindowDecorations();
@@ -897,6 +892,7 @@ class UiContext implements Disposable {
 		submittedPaintNodes.resize(0);
 		keptRoot = null;
 		comparisonFrame.release();
+		session.forgetTree();
 		inspectionNode = null;
 		submittedBuildKey = null;
 		currentNodesById.clear();

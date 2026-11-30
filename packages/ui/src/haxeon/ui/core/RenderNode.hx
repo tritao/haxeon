@@ -9,7 +9,6 @@ import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle;
 import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 import haxeon.ui.LayoutNode;
-import haxeon.ui.LayoutChanges;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.NodeStyle;
 import haxeon.ui.Canvas;
@@ -602,11 +601,10 @@ class RenderNode {
 		}
 	}
 
-	/** Copies this node's native inputs into its layout node, and lists it in `changes` when they changed. */
-	@:allow(haxeon.ui.core.UiContext) function syncLayoutInputs(changes:LayoutChanges):Void {
+	/** Copies this node's native inputs into its layout node, whose setters mark what changed. */
+	@:allow(haxeon.ui.core.UiContext) function syncLayoutInputs():Void {
 		syncHitTestPolicy();
 		syncSceneRevisions();
-		if ((invalidationFlags & UiDirtyFlag.NativeInputs) != UiDirtyFlag.empty()) changes.markInputs(id.value);
 	}
 
 	/** Copies retained scene revisions into the native layout transaction payload. */
@@ -1031,7 +1029,4 @@ enum abstract UiDirtyFlag(Int) implements Flags {
 	var NeedsSemantics = 1 << 6;
 	/** Resolved transforms, clips, bounds, or paint order must be refreshed. */
 	var NeedsHitGeometry = 1 << 7;
-
-	/** Work that changes a serialized native node; build/child membership is compared separately. */
-	var NativeInputs = NeedsTextLayout | NeedsLayout | NeedsPaint | NeedsComposite | NeedsHitGeometry;
 }

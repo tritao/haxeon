@@ -1,4 +1,3 @@
-import haxeon.ui.LayoutChanges;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
@@ -168,7 +167,7 @@ import std.reactive.Signal;
 	}
 
 	// A frame lays its tree out through solve before it publishes; stopping there sees the tree layout was given.
-	override function solve(root:LayoutNode, frame:LayoutFrame, ?changes:LayoutChanges):Array<ResolvedLayoutItem> {
+	override function solve(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Array<ResolvedLayoutItem> {
 		matched = root.children.length == 1 && root.children[0].style.zIndex == expected;
 		if (root.children.length == 1) revision = root.children[0].contentRevision;
 		throw "incoming layout boundary";

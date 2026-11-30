@@ -59,9 +59,12 @@ class LayoutNode {
 	/** The node holding this one among its children, or null for a root or a detached node. */
 	public var parent(default, null):Null<LayoutNode> = null;
 	/**
-	 * What changed since the marks were last cleared (ADR 0011, section 6): `InputsChanged` when one of this node's own
-	 * inputs was set to another value, `ChildrenChanged` when its children were added, removed or replaced, and
-	 * `ChangedBelow` on each ancestor of such a node, so a pass finds every change by descending the marked subtrees. `removedChildren` holds the children taken out meanwhile, which may have moved.
+	 * What changed since the marks were last cleared, which the publish does (ADR 0011, section 6): `InputsChanged` when
+	 * one of this node's own inputs was set to another value, `ChildrenChanged` when its children were added, removed or
+	 * replaced, and `ChangedBelow` on each ancestor of such a node, so a pass finds every change by descending the
+	 * marked subtrees. The solver adds `PlacementChanged` where a solve moved a node or changed its shown text, with
+	 * `PlacedBelow` on the ancestors; it keeps the two apart so its own descent ignores what it placed. `removedChildren`
+	 * holds the children taken out meanwhile, which may have moved.
 	 */
 	public var marks(default, null):Int = 0;
 	public var removedChildren(default, null):Null<Array<LayoutNode>> = null;
@@ -69,6 +72,16 @@ class LayoutNode {
 	public static inline final ChildrenChanged:Int = 1;
 	public static inline final ChangedBelow:Int = 2;
 	public static inline final InputsChanged:Int = 4;
+	public static inline final PlacementChanged:Int = 8;
+	public static inline final PlacedBelow:Int = 16;
+	/**
+	 * The node of this ID that this one was built to replace, until the publish: a rebuilt subtree's nodes are new
+	 * objects, and what changed is found by comparing each with the one it replaces (`settleReplacement`). The encoder
+	 * finds the children it had, and its removal records, through it.
+	 */
+	@:allow(haxeon.ui.LayoutTransaction)
+	var replaced:Null<LayoutNode> = null;
+
 	static final NoChildren:Array<LayoutNode> = [];
 	/** Set by LayoutTransaction to the encode that last visited this node, so duplicates are found without a lookup table. */
 	@:allow(haxeon.ui.LayoutTransaction)
@@ -77,12 +90,71 @@ class LayoutNode {
 	@:allow(haxeon.ui.layout.LayoutSolver)
 	var layoutBox:Null<haxeon.ui.layout.LayoutSolver.LayoutBox> = null;
 
-	/** Takes the layout state of `previous`, the node this one replaces with the same ID, when it has none of its own. */
+	/**
+	 * Takes the place of `previous`, the node of this ID this one was built to replace: its layout state, and its place in
+	 * what was submitted, with this node's marks kept until `settleReplacement` narrows them to what differs. When
+	 * `previous` replaced another
+	 * since the publish, this one replaces that one, the node NativeKit has, so rebuilds between publishes keep no chain.
+	 */
 	@:allow(haxeon.ui.core.TreeDiff)
-	function adoptLayoutState(previous:LayoutNode):Void {
-		if (previous == this || layoutBox != null) return;
-		layoutBox = previous.layoutBox;
-		previous.layoutBox = null;
+	@:allow(haxeon.ui.LayoutTransaction)
+	function adopt(previous:LayoutNode):Void {
+		if (previous == this || replaced != null || previous.id != id) return;
+		var original = previous.replaced;
+		if (original != null) {
+			marks |= previous.marks & PlacementChanged;
+			replaced = original;
+		} else replaced = previous;
+		if (layoutBox == null) {
+			layoutBox = previous.layoutBox;
+			previous.layoutBox = null;
+		}
+	}
+
+	/**
+	 * Narrows a replacement's own marks to what differs from the node it replaced, and what that node had marked and not
+	 * yet published: each of its own inputs set again by the build that made it, and each child added, marked it
+	 * changed. Repeating it changes nothing. The marks it keeps are those below it and its placement.
+	 */
+	@:allow(haxeon.ui.LayoutTransaction)
+	@:allow(haxeon.ui.layout.LayoutSolver)
+	function settleReplacement():Void {
+		var previous = replaced;
+		if (previous == null) return;
+		var settled = (marks & (ChangedBelow | PlacementChanged | PlacedBelow))
+			| (previous.marks & (InputsChanged | ChildrenChanged | PlacementChanged));
+		if (!sameInputs(previous)) settled |= InputsChanged;
+		if (!sameChildIds(previous)) settled |= ChildrenChanged;
+		marks = settled;
+	}
+
+	function sameInputs(other:LayoutNode):Bool {
+		return visualKind == other.visualKind && style == other.style && text == other.text
+			&& truncation == other.truncation && textColor == other.textColor
+			&& peekTextStyle() == other.peekTextStyle()
+			&& peekParagraphStyle() == other.peekParagraphStyle() && hitSelf == other.hitSelf
+			&& hitChildren == other.hitChildren && intrinsicContent == other.intrinsicContent && anchor == other.anchor
+			&& scroll == other.scroll && placer == other.placer && measureVersion == other.measureVersion
+			&& contentRevision == other.contentRevision && geometryRevision == other.geometryRevision
+			&& compositeRevision == other.compositeRevision;
+	}
+
+	function sameChildIds(other:LayoutNode):Bool {
+		var mine = children, theirs = other.children;
+		if (mine.length != theirs.length) return false;
+		for (index in 0...mine.length) if (mine[index].id != theirs[index].id) return false;
+		return true;
+	}
+
+	/** Marks a node a solve moved or whose shown text it changed, and its ancestors as holding one. */
+	@:allow(haxeon.ui.layout.LayoutSolver)
+	function markPlacement():Void {
+		marks |= PlacementChanged;
+		var at = parent;
+		while (at != null && at.marks & PlacedBelow == 0) {
+			at.marks |= PlacedBelow;
+			at = at.parent;
+		}
 	}
 
 	/** A node of `visualKind`. Throws when `id` is not positive. */
@@ -185,6 +257,7 @@ class LayoutNode {
 		children.insert(index, child);
 		child.parent = this;
 		markChildren();
+		attached(child);
 		return child;
 	}
 
@@ -196,7 +269,9 @@ class LayoutNode {
 		children[index] = next;
 		next.parent = this;
 		detached(previous);
+		next.adopt(previous);
 		markChildren();
+		attached(next);
 		return next;
 	}
 
@@ -206,6 +281,11 @@ class LayoutNode {
 		detached(child);
 		markChildren();
 		return true;
+	}
+
+	/** A child marked before it was attached (a subtree built before it is added) is found below this node. */
+	inline function attached(child:LayoutNode):Void {
+		if (child.marks != 0) marks |= ChangedBelow;
 	}
 
 	function detached(child:LayoutNode):Void {
@@ -359,9 +439,10 @@ class LayoutNode {
 
 	/** Clears the marks of this node and of the marked subtrees below it, once every pass has read them. */
 	public function clearMarks():Void {
-		if (marks == 0 && removedChildren == null) return;
-		var below = marks & ChangedBelow != 0;
+		if (marks == 0 && removedChildren == null && replaced == null) return;
+		var below = marks & (ChangedBelow | PlacedBelow) != 0;
 		marks = 0;
+		replaced = null;
 		var removed = removedChildren;
 		if (removed != null) {
 			removedChildren = null;
