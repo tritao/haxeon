@@ -7110,7 +7110,7 @@ private class DecoratedButtonSmoke implements View {
 		var node = context.createNode(context.rootId("decoration-normalization"), LayoutVisualKind.Box, boxStyle);
 		node.focusable = true;
 		if (decorated) {
-			var computed = context.resolveStyle(new StyleTarget("box", "caller-decoration"), node.layout.style);
+			var computed = context.resolveStyle(new StyleTarget("box", "caller-decoration"), boxStyle);
 			computed.setDecorations(DecorationChain.of([new BorderDecoration(Color.fromBytes(255, 0, 0), 2)]), null);
 			node.computedStyle = computed;
 		}

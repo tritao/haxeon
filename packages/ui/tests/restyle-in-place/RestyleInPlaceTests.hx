@@ -1764,6 +1764,9 @@ private class PopupHost implements View {
 			"A LayoutStyle field is in no invalidation group of the frame comparison");
 		check(haxeon.ui.style.StyleResolver.localFieldsHandled == LayoutStyle.valueFields,
 			"A LayoutStyle field has no style property in local style resolution");
+		// A node's resolved style holds every field a widget's style can set, and nothing more.
+		check(haxeon.Diff.all<haxeon.ui.NodeStyle>() == LayoutStyle.valueFields,
+			"NodeStyle and LayoutStyle no longer have the same fields");
 		var style = new LayoutStyle();
 		style.padding = new haxeon.ui.Insets(1.0, 2.0, 3.0, 4.0);
 		var copied = style;

@@ -9,7 +9,7 @@ import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutPlacer;
 import haxeon.ui.LayoutScroll;
 import haxeon.ui.LayoutSession;
-import haxeon.ui.LayoutStyle;
+import haxeon.ui.NodeStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.TextStyle;
@@ -774,7 +774,7 @@ class LayoutSolver {
 
 	// Sizes
 
-	static inline function gapAlong(style:LayoutStyle, horizontal:Bool):Float {
+	static inline function gapAlong(style:NodeStyle, horizontal:Bool):Float {
 		var gap = horizontal ? style.columnGap : style.rowGap;
 		return gap != 0.0 ? gap : style.childGap;
 	}

@@ -11,6 +11,7 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutChanges;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.NodeStyle;
 import haxeon.ui.Canvas;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.Point;
@@ -348,11 +349,9 @@ class RenderNode {
 	public function snapshotForCompare(shareLayout:Bool = false, ?reuse:RenderNode):RenderNode {
 		var reusable = reuse != null && (reuse.layout == layout) == shareLayout;
 		var prior:RenderNode = reusable ? cast reuse : shareLayout ? new RenderNode(id,
-			layout.visualKind, null, layout) : new RenderNode(id,
-			layout.visualKind,
-			layout.style);
-		if (reusable && !shareLayout) {
-			haxeon.Diff.apply(prior.layout.style, prior.layout.style, layout.style);
+			layout.visualKind, null, layout) : new RenderNode(id, layout.visualKind);
+		if (!shareLayout) {
+			prior.layout.style = layout.style;
 			prior.layout.visualKind = layout.visualKind;
 		}
 		prior.computedStyle = computedStyle;
@@ -826,26 +825,26 @@ class RenderNode {
 	}
 
 	/** LayoutStyle fields by what a change to them invalidates; every field is in at least one (styleFieldsClassified). */
-	static final StyleLayoutFields:Int = haxeon.Diff.bit(\LayoutStyle.width) | haxeon.Diff.bit(\LayoutStyle.height)
-		| haxeon.Diff.bit(\LayoutStyle.aspectRatio) | haxeon.Diff.bit(\LayoutStyle.direction)
-		| haxeon.Diff.bit(\LayoutStyle.childAlignX) | haxeon.Diff.bit(\LayoutStyle.childAlignY)
-		| haxeon.Diff.bit(\LayoutStyle.childDistribution) | haxeon.Diff.bit(\LayoutStyle.positioning)
-		| haxeon.Diff.bit(\LayoutStyle.wrapMode) | haxeon.Diff.bit(\LayoutStyle.rowGap)
-		| haxeon.Diff.bit(\LayoutStyle.columnGap) | haxeon.Diff.bit(\LayoutStyle.alignSelf)
-		| haxeon.Diff.bit(\LayoutStyle.positionX) | haxeon.Diff.bit(\LayoutStyle.positionY)
-		| haxeon.Diff.bit(\LayoutStyle.padding) | haxeon.Diff.bit(\LayoutStyle.childGap);
-	static final StyleHitFields:Int = haxeon.Diff.bit(\LayoutStyle.zIndex) | haxeon.Diff.bit(\LayoutStyle.clipToParent)
-		| haxeon.Diff.bit(\LayoutStyle.overlay) | haxeon.Diff.bit(\LayoutStyle.clipHorizontal)
-		| haxeon.Diff.bit(\LayoutStyle.clipVertical) | haxeon.Diff.bit(\LayoutStyle.visible);
-	static final StylePaintFields:Int = StyleHitFields | haxeon.Diff.bit(\LayoutStyle.background)
-		| haxeon.Diff.bit(\LayoutStyle.radiusTopLeft) | haxeon.Diff.bit(\LayoutStyle.radiusTopRight)
-		| haxeon.Diff.bit(\LayoutStyle.radiusBottomRight) | haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft);
-	static final StyleTransformFields:Int = haxeon.Diff.bit(\LayoutStyle.transform)
-		| haxeon.Diff.bit(\LayoutStyle.transformOriginX) | haxeon.Diff.bit(\LayoutStyle.transformOriginY);
+	static final StyleLayoutFields:Int = haxeon.Diff.bit(\NodeStyle.width) | haxeon.Diff.bit(\NodeStyle.height)
+		| haxeon.Diff.bit(\NodeStyle.aspectRatio) | haxeon.Diff.bit(\NodeStyle.direction)
+		| haxeon.Diff.bit(\NodeStyle.childAlignX) | haxeon.Diff.bit(\NodeStyle.childAlignY)
+		| haxeon.Diff.bit(\NodeStyle.childDistribution) | haxeon.Diff.bit(\NodeStyle.positioning)
+		| haxeon.Diff.bit(\NodeStyle.wrapMode) | haxeon.Diff.bit(\NodeStyle.rowGap)
+		| haxeon.Diff.bit(\NodeStyle.columnGap) | haxeon.Diff.bit(\NodeStyle.alignSelf)
+		| haxeon.Diff.bit(\NodeStyle.positionX) | haxeon.Diff.bit(\NodeStyle.positionY)
+		| haxeon.Diff.bit(\NodeStyle.padding) | haxeon.Diff.bit(\NodeStyle.childGap);
+	static final StyleHitFields:Int = haxeon.Diff.bit(\NodeStyle.zIndex) | haxeon.Diff.bit(\NodeStyle.clipToParent)
+		| haxeon.Diff.bit(\NodeStyle.overlay) | haxeon.Diff.bit(\NodeStyle.clipHorizontal)
+		| haxeon.Diff.bit(\NodeStyle.clipVertical) | haxeon.Diff.bit(\NodeStyle.visible);
+	static final StylePaintFields:Int = StyleHitFields | haxeon.Diff.bit(\NodeStyle.background)
+		| haxeon.Diff.bit(\NodeStyle.radiusTopLeft) | haxeon.Diff.bit(\NodeStyle.radiusTopRight)
+		| haxeon.Diff.bit(\NodeStyle.radiusBottomRight) | haxeon.Diff.bit(\NodeStyle.radiusBottomLeft);
+	static final StyleTransformFields:Int = haxeon.Diff.bit(\NodeStyle.transform)
+		| haxeon.Diff.bit(\NodeStyle.transformOriginX) | haxeon.Diff.bit(\NodeStyle.transformOriginY);
 
-	/** Whether every LayoutStyle field invalidates something when it changes: a new field must join a group above. */
+	/** Whether every NodeStyle field invalidates something when it changes: a new field must join a group above. */
 	public static function styleFieldsClassified():Bool return (StyleLayoutFields
-		| StylePaintFields | StyleHitFields | StyleTransformFields) == LayoutStyle.valueFields;
+		| StylePaintFields | StyleHitFields | StyleTransformFields) == haxeon.Diff.all<NodeStyle>();
 
 	/** Classifies concrete LayoutNode mutations that bypass computed styles. */
 	function layoutInputDiffFlags(previous:RenderNode):UiDirtyFlag {

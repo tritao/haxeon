@@ -10,8 +10,8 @@ class LayoutNode {
 	/** What the node draws: a box, text, an image or custom content. */
 	public var visualKind:LayoutVisualKind;
 
-	/** Its layout and box style. */
-	public var style:LayoutStyle;
+	/** Its layout and box style, resolved. */
+	public var style:NodeStyle;
 
 	/** The text a text node shows. */
 	public var text:String;
@@ -91,7 +91,7 @@ class LayoutNode {
 			throw "Layout node IDs must be positive";
 		this.id = id;
 		this.visualKind = visualKind;
-		this.style = style == null ? new LayoutStyle() : style;
+		this.style = style == null ? new NodeStyle() : NodeStyle.of(style);
 		text = "";
 		textColor = DefaultTextColor;
 		hitSelf = true;

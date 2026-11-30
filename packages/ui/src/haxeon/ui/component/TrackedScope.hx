@@ -8,7 +8,6 @@ import haxeon.ui.core.View;
 
 /** A tracked, independently re-running plain Haxe view body. */
 class TrackedScope implements View {
-	static final DefaultStyle = new LayoutStyle();
 	final key:String;
 	final describeView:Void->View;
 	final style:Null<LayoutStyle>;
@@ -32,7 +31,7 @@ class TrackedScope implements View {
 		var result = describe(context, reserved);
 		if (result == null) throw "A re-running scope returned no view";
 		var root = result.build(context).node();
-		if (style != null) haxeon.Diff.apply(root.layout.style, DefaultStyle, style);
+		if (style != null) root.layout.style = root.layout.style.overriddenBy(style);
 		return root;
 	}
 	function describe(context:BuildContext, reserved:Null<haxeon.ui.core.WidgetId>):View {
