@@ -111,7 +111,7 @@ class VirtualGrid implements View {
 		materializedFirst = 0;
 		materializedLast = 0;
 		this.viewportStyle = viewportStyle == null ? defaultViewportStyle(viewportWidth,
-			viewportHeight) : viewportStyle.copy();
+			viewportHeight) : viewportStyle;
 		this.controller = controller == null ? new ScrollController() : controller;
 		this.controller.seedViewport(this.viewportStyle.width.sizing == LayoutSizing.Fixed
 			? this.viewportStyle.width.value : 0.0,

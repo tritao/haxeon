@@ -68,7 +68,7 @@ class LayeredImageView implements View {
 		this.key = key;
 		this.layers = layers.copy();
 		this.label = label;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 	}
 
 	public function body(context:BuildContext):ViewRoot {

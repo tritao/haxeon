@@ -82,7 +82,7 @@ class DockWorkspace implements View {
 		this.key = key;
 		this.model = model;
 		interaction = new DockWorkspaceInteraction(model);
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.panelContents = new Map();
 		if (panelContents != null) for (content in panelContents) {
 			if (content == null

@@ -182,6 +182,10 @@ class AudioLabView implements View {
 			],
 			panelStyle(compact ? null : 400.0));
 
+		// Beside the controls the monitor fills the body's height; stacked, it fits its content.
+		var monitorStyle = panelStyle();
+		if (!compact)
+			monitorStyle.height = LayoutAxis.grow();
 		var monitorPanel = new Column("monitor-panel",
 			[
 				new KeyedView("monitor-title", title("SIGNAL MONITOR")),
@@ -194,7 +198,7 @@ class AudioLabView implements View {
 				new KeyedView("routes-title", label("ACTIVE ROUTES")),
 				new KeyedView("routes", buildRouteSummary())
 			],
-			panelStyle());
+			monitorStyle);
 
 		var keyboard = new Column("keyboard-panel",
 			[
@@ -221,7 +225,6 @@ class AudioLabView implements View {
 		bodyStyle.childGap = 14.0;
 		var controlsStyle = scrollStyle();
 		controlsStyle.width = LayoutAxis.fixed(400.0);
-		monitorPanel.style.height = LayoutAxis.grow();
 		var screenStyle = fitColumnStyle();
 		screenStyle.height = LayoutAxis.grow();
 		screenStyle.childGap = 14.0;

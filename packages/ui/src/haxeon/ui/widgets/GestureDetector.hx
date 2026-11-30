@@ -25,7 +25,7 @@ class GestureDetector implements View {
 		this.key = new Key(key);
 		this.child = child;
 		this.recognizers = recognizers == null ? [] : recognizers.copy();
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 	}
 
 	public function body(context:BuildContext):ViewRoot {

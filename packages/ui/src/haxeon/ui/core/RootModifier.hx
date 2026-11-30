@@ -132,6 +132,7 @@ class RootModifier {
 		if (zIndex != null) style.zIndex = zIndex;
 		if (visible != null) style.visible = visible;
 		if (clipToParent != null) style.clipToParent = clipToParent;
+		root.layout.style = style;
 		if (semantics != null) root.semantics = semantics;
 		if (enabled != null) root.enabled = enabled;
 		if (focusable != null) root.focusable = focusable;
@@ -208,6 +209,7 @@ class AppliedModifier {
 		if (modifier.zIndex != null) style.zIndex = zIndex;
 		if (modifier.visible != null) style.visible = visible;
 		if (modifier.clipToParent != null) style.clipToParent = clipToParent;
+		root.layout.style = style;
 		if (modifier.semantics != null) root.semantics = semantics;
 		if (modifier.enabled != null) root.enabled = enabled;
 		if (modifier.focusable != null) root.focusable = focusable;

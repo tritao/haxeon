@@ -77,7 +77,7 @@ class Slider implements View implements Observable {
 		this.step = step;
 		this.value = clamp(value, minimum, maximum);
 		this.onChange = onChange;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.enabled = enabled;
 	}
 

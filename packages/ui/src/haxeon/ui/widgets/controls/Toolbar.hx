@@ -39,7 +39,7 @@ class Toolbar implements View {
 		this.commandIds = commandIds == null ? [] : commandIds.copy();
 		this.registry = registry;
 		this.invocationContext = invocationContext;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.style.direction = LayoutDirection.LeftToRight;
 	}
 

@@ -253,7 +253,7 @@ internal class StyleResolver {
 			localFingerprints.clear();
 			localFingerprintCount = 0;
 		}
-		localFingerprints.set(fingerprint, new StyleResolverLocalFingerprint(local.copy(), key));
+		localFingerprints.set(fingerprint, new StyleResolverLocalFingerprint(local, key));
 		localFingerprintCount++;
 		return key;
 	}

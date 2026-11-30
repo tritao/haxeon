@@ -63,11 +63,11 @@ class BinaryControl implements View implements Observable {
 		this.checked = checked;
 		this.toggle = toggle;
 		this.onChange = onChange;
-		this.style = style == null ? defaultStyle() : style.copy();
-		this.style.direction = LayoutDirection.LeftToRight;
-		this.style.childAlignY = LayoutAlignmentY.Center;
-		this.style.childGap = 9.0;
-		if (this.style.height.sizing == LayoutSizing.Fit) this.style.height = LayoutAxis.fixed(32.0);
+		var own = defaultStyle().overriddenBy(style);
+		own.direction = LayoutDirection.LeftToRight;
+		own.childAlignY = LayoutAlignmentY.Center;
+		own.childGap = 9.0;
+		this.style = own;
 		this.accessibilityLabel = accessibilityLabel;
 		this.indeterminate = indeterminate;
 		this.enabled = enabled;
@@ -208,6 +208,7 @@ class BinaryControl implements View implements Observable {
 	static function defaultStyle():LayoutStyle {
 		var result = new LayoutStyle();
 		result.padding = new Insets(4.0, 5.0, 4.0, 5.0);
+		result.height = LayoutAxis.fixed(32.0);
 		return result;
 	}
 }

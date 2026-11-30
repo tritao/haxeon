@@ -74,14 +74,7 @@ class Menu implements View {
 		var itemMove:Null<haxeon.ui.core.UiEvent> = null;
 		for (item in items) {
 			if (item.separatorBefore && children.length > 0) {
-				var separatorStyle = new LayoutStyle();
-				separatorStyle.width = LayoutAxis.grow();
-				separatorStyle.height = LayoutAxis.fixed(1);
-				separatorStyle.background = context.theme.tokens.border;
-				var separator = new haxeon.ui.widgets.layout.Spacer(item.key + "-separator",
-					separatorStyle.width,
-					separatorStyle.height);
-				separator.style.background = separatorStyle.background;
+				var separator = new haxeon.ui.widgets.layout.Divider(item.key + "-separator");
 				var separatorContainer = new LayoutStyle();
 				separatorContainer.width = LayoutAxis.grow();
 				children.push(new KeyedView(item.key + "-separator",

@@ -102,14 +102,14 @@ class SplitView implements View {
 		this.collapsed = collapsed;
 		this.onResize = onResize;
 		this.onCollapsedChanged = onCollapsedChanged;
-		this.style = style == null ? defaultStyle() : style.copy();
-		this.dividerStyle = dividerStyle == null ? defaultDividerStyle() : dividerStyle.copy();
+		this.style = defaultStyle().overriddenBy(style);
+		this.dividerStyle = defaultDividerStyle().overriddenBy(dividerStyle);
 	}
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
 			var horizontal = orientation == SplitOrientation.Horizontal;
-			var rootStyle = style.copy();
+			var rootStyle = style;
 			rootStyle.direction = horizontal ? LayoutDirection.LeftToRight : LayoutDirection.TopToBottom;
 			rootStyle.childGap = 0.0;
 			rootStyle.childDistribution = LayoutDistribution.Start;
@@ -341,7 +341,7 @@ class SplitView implements View {
 	}
 
 	function dividerLayoutStyle(horizontal:Bool):LayoutStyle {
-		var result = dividerStyle.copy();
+		var result = dividerStyle;
 		if (horizontal) {
 			result.width = LayoutAxis.fixed(dividerExtent);
 			result.height = LayoutAxis.grow();

@@ -2267,20 +2267,31 @@ class FrameworkSmoke {
 		if (clicks != 5 || context.accessibilityAction(buttonNode.id.value,
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)) return 11;
 
-		var viewportStyle = new LayoutStyle();
-		viewportStyle.width = LayoutAxis.fixed(256.0);
-		viewportStyle.height = LayoutAxis.fixed(80.0);
 		var longContentStyle = new LayoutStyle();
 		longContentStyle.width = LayoutAxis.fixed(256.0);
 		longContentStyle.height = LayoutAxis.fixed(400.0);
-		var scrollView = new ScrollView(
-			"demo-scroll",
-			new Column("long-content", [new KeyedView("message", new Button("Scrollable content"))], longContentStyle),
-			viewportStyle,
-			ScrollAxis.Vertical,
-			// Interaction checks require a visible thumb without advancing the fade animation.
-			scrollbarVisibility: haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Always
-		);
+		// One scroll position across the descriptions below, each the scroll view with its viewport's height: changing the
+		// height is building it again, as a rebuild does.
+		var scrollController = new ScrollController();
+		function scrollViewWithHeight(height:LayoutAxis):ScrollView {
+			var viewportStyle = new LayoutStyle();
+			viewportStyle.width = LayoutAxis.fixed(256.0);
+			viewportStyle.height = height;
+			return new ScrollView(
+				"demo-scroll",
+				new Column("long-content", [new KeyedView("message", new Button("Scrollable content"))],
+					longContentStyle),
+				viewportStyle,
+				ScrollAxis.Vertical,
+				scrollController,
+				// Interaction checks require a visible thumb without advancing the fade animation.
+				scrollbarVisibility: haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Always
+			);
+		}
+		var scrollView = scrollViewWithHeight(LayoutAxis.fixed(80.0));
+		var viewportStyle = new LayoutStyle();
+		viewportStyle.width = LayoutAxis.fixed(256.0);
+		viewportStyle.height = LayoutAxis.fixed(80.0);
 		var scrollFrame = new LayoutFrame(256.0, 80.0);
 		var scrollRoot = context.submit(scrollView, scrollFrame);
 		var contentGeometry:ResolvedLayoutItem = cast scrollRoot.children[0].resolved;
@@ -2288,17 +2299,17 @@ class FrameworkSmoke {
 			|| contentGeometry == null || contentGeometry.clipBounds.height != 80.0) return 25;
 		// Scrollbar geometry must match the new viewport on the first resize frame.
 		scrollRoot = context.submit(scrollView, scrollFrame);
-		scrollView.style.height = LayoutAxis.fixed(160.0);
+		scrollView = scrollViewWithHeight(LayoutAxis.fixed(160.0));
 		scrollRoot = context.submit(scrollView, new LayoutFrame(256.0, 160.0));
 		var resizedTrack:ResolvedLayoutItem = cast scrollRoot.children[1].resolved;
 		if (scrollView.controller.viewportHeight != 160.0 || resizedTrack.height != 156.0) return 249;
 		// A changed window frame must also invalidate native layout without a style edit.
-		scrollView.style.height = LayoutAxis.grow();
+		scrollView = scrollViewWithHeight(LayoutAxis.grow());
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		scrollRoot = context.submit(scrollView, new LayoutFrame(256.0, 160.0));
 		resizedTrack = cast scrollRoot.children[1].resolved;
 		if (scrollView.controller.viewportHeight != 160.0 || resizedTrack.height != 156.0) return 250;
-		scrollView.style.height = LayoutAxis.fixed(80.0);
+		scrollView = scrollViewWithHeight(LayoutAxis.fixed(80.0));
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		context.scroll(4.0, 4.0, 0.0, 50.0);
 		if (scrollView.controller.offsetY != 50.0 || !context.isDirty()) return 26;
@@ -2338,12 +2349,12 @@ class FrameworkSmoke {
 		context.pointerDown(heldX, heldY, 0);
 		if (!context.events.hasPointerCapture(scrollRoot.children[1].children[0].id))
 			throw "Scrollbar resize fixture must capture its visible thumb before resizing";
-		scrollView.style.height = LayoutAxis.fixed(160.0);
+		scrollView = scrollViewWithHeight(LayoutAxis.fixed(160.0));
 		scrollRoot = context.submit(scrollView, new LayoutFrame(256.0, 160.0));
 		context.pointerMove(heldX, heldY - 2.0);
 		if (scrollView.controller.offsetY >= 240.0 || scrollView.controller.offsetY < 230.0) return 270;
 		context.pointerUp(heldX, heldY - 2.0, 0);
-		scrollView.style.height = LayoutAxis.fixed(80.0);
+		scrollView = scrollViewWithHeight(LayoutAxis.fixed(80.0));
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		scrollView.controller.jumpTo(0.0, 160.0);
 		if (!context.focusWidget(scrollRoot.id)) return 244;
@@ -2355,11 +2366,17 @@ class FrameworkSmoke {
 		var shortContentStyle = new LayoutStyle();
 		shortContentStyle.width = LayoutAxis.fixed(256.0);
 		shortContentStyle.height = LayoutAxis.fixed(100.0);
-		var shortScroll = new ScrollView("short-scroll",
-			new Column("short-content", [new KeyedView("message", new Text("Short content"))], shortContentStyle),
-			shortViewportStyle);
+		var shortController = new ScrollController();
+		function shortScrollWithHeight(height:LayoutAxis):ScrollView {
+			var style = shortViewportStyle;
+			style.height = height;
+			return new ScrollView("short-scroll",
+				new Column("short-content", [new KeyedView("message", new Text("Short content"))], shortContentStyle),
+				style, ScrollAxis.Vertical, shortController);
+		}
+		var shortScroll = shortScrollWithHeight(shortViewportStyle.height);
 		context.submit(shortScroll, new LayoutFrame(256.0, 300.0));
-		shortScroll.style.height = LayoutAxis.fixed(200.0);
+		shortScroll = shortScrollWithHeight(LayoutAxis.fixed(200.0));
 		var shortRoot = context.submit(shortScroll, new LayoutFrame(256.0, 200.0));
 		var shortTrack:ResolvedLayoutItem = cast shortRoot.children[1].resolved;
 		if (shortScroll.controller.maxScrollY != 0.0 || shortTrack.visible) return 269;
@@ -4096,7 +4113,7 @@ class FrameworkSmoke {
 		var transformStyle = new LayoutStyle();
 		transformStyle.width = LayoutAxis.fixed(120.0);
 		transformStyle.height = LayoutAxis.fixed(48.0);
-		var transformCanvas = CanvasView.simple("transform-animation", _ -> {}, transformStyle);
+		var transformCanvas = new TranslatedCanvas(transformStyle);
 		var transformFrame = new LayoutFrame(256.0, 192.0);
 		transformFrame.deltaSeconds = 0.0;
 		var transformRoot = context.submit(transformCanvas, transformFrame);
@@ -4107,7 +4124,7 @@ class FrameworkSmoke {
 		var initialGeometryRevision = transformRoot.geometryRevision;
 		var initialCompositeRevision = transformRoot.compositeRevision;
 		var transformAnimation = new AnimationController(context.animations, value -> {
-			transformCanvas.style.transform = Transform2D.translation(value, 0.0);
+			transformCanvas.offset = value;
 		});
 		transformAnimation.play(0.0, 48.0, 1.0, Easing.EaseInOut);
 		transformFrame.deltaSeconds = 0.5;
@@ -6792,6 +6809,23 @@ class FrameworkSmoke {
 		if (!steps || !settled || outerBuilds != builds)
 			Sys.println("style transition frames: reds=" + reds + " outer builds " + builds + "->" + outerBuilds);
 		return steps && settled && outerBuilds == builds;
+	}
+}
+
+/** A canvas an animation moves: the animation sets `offset`, which the canvas's transform takes when it builds. */
+private class TranslatedCanvas implements View {
+	public var offset:Float = 0.0;
+
+	final style:LayoutStyle;
+
+	public function new(style:LayoutStyle)
+		this.style = style;
+
+	public function body(context:BuildContext):ViewRoot {
+		var moved = style;
+		if (offset != 0.0)
+			moved.transform = Transform2D.translation(offset, 0.0);
+		return CanvasView.simple("transform-animation", _ -> {}, moved).build(context);
 	}
 }
 

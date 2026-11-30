@@ -48,7 +48,7 @@ class BottomBar implements View {
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? "" : selected;
 		this.onSelect = onSelect;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 		this.bottomInset = bottomInset;
 	}
 
@@ -73,7 +73,7 @@ class BottomBar implements View {
 
 
 	function buildBar(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
-		var rootStyle = style.copy();
+		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.TopToBottom;
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.background = context.theme.tokens.surfaceRaised;

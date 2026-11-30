@@ -54,7 +54,7 @@ class PlotView implements View {
 		if (key == null || key.length == 0 || model == null) throw "Plots require a stable key and model";
 		this.key = key;
 		this.model = model;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		background = Color.rgba(0.045, 0.05, 0.065, 1.0);
 		gridColor = Color.rgba(0.18, 0.2, 0.24, 0.8);
 		axisColor = Color.rgba(0.55, 0.58, 0.64, 0.9);

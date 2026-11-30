@@ -59,7 +59,7 @@ class BottomSheet implements View {
 		this.title = title == null ? "" : title;
 		this.content = content;
 		this.onDismiss = onDismiss;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 	}
 
 	public function scopeKey():Null<String> return key;
@@ -91,7 +91,7 @@ class BottomSheet implements View {
 		var progress = motion.progress.value;
 		var maxHeight = context.viewportHeight * MaxHeightFraction;
 
-		var rootStyle = style.copy();
+		var rootStyle = style;
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.height = LayoutAxis.grow();
 		rootStyle.positioning = LayoutPositioning.Absolute;

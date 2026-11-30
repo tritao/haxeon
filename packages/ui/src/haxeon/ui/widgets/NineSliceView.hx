@@ -59,7 +59,7 @@ class NineSliceView implements View {
 		this.right = right;
 		this.bottom = bottom;
 		this.label = label;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 	}
 
 	public function body(context:BuildContext):ViewRoot {

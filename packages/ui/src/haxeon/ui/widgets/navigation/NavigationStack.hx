@@ -33,7 +33,7 @@ class NavigationStack implements View {
 			throw "Navigation stacks require a stable key and a controller";
 		this.key = key;
 		this.controller = controller;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 	}
 
 	public function scopeKey():Null<String> return key;
@@ -52,7 +52,7 @@ class NavigationStack implements View {
 
 	function buildStack(context:BuildContext, id:WidgetId):RenderNode {
 		startTransition(context);
-		var rootStyle = style.copy();
+		var rootStyle = style;
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.height = LayoutAxis.grow();
 		rootStyle.clipHorizontal = true;

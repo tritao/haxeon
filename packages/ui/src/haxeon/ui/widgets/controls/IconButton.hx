@@ -46,7 +46,7 @@ class IconButton implements View {
 		this.icon = icon;
 		this.label = label;
 		this.onClick = onClick;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 		this.enabled = enabled;
 	}
 

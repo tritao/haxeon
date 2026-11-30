@@ -27,7 +27,7 @@ class Align implements View {
 		if (child == null) throw "Align requires a child view";
 		this.key = new Key(key);
 		this.child = child;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.style.childAlignX = alignmentX;
 		this.style.childAlignY = alignmentY;
 		// Alignment covers the cross axis; center the child on the main axis too

@@ -78,7 +78,7 @@ class ScrollView implements View {
 		this.key = new Key(key);
 		this.child = child;
 		this.axis = axis;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 		suppliedController = controller != null;
 		this.controller = controller == null ? new ScrollController() : controller;
 		this.onScroll = onScroll;
@@ -93,7 +93,7 @@ class ScrollView implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(key, () -> {
-			var viewportStyle = style.copy();
+			var viewportStyle = style;
 			var id = context.rootId("scroll");
 			var viewport = context.styled(id, LayoutVisualKind.Box,
 				new StyleIdentity("scroll-view", key.rawValue, key.rawValue, null, ["scroll-view"]), viewportStyle);
@@ -413,6 +413,8 @@ class ScrollView implements View {
 				color.green,
 				color.blue,
 				color.alpha * opacity * (visibility.dragging ? 0.85 : active ? 0.65 : 0.4));
+			track.layout.style = nextTrackStyle;
+			visual.layout.style = nextVisualStyle;
 			thumb.hitTestSelf = opacity > 0;
 		}
 		track.onTargetBubble(UiEventKind.HoverEnter, event -> {

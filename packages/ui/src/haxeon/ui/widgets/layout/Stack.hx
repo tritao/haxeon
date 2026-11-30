@@ -23,7 +23,7 @@ class Stack implements View {
 	public function new(key:String, layers:Array<StackChild>, ?style:LayoutStyle) {
 		this.key = new Key(key);
 		this.layers = layers == null ? [] : layers.copy();
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 	}
 
 	public function body(context:BuildContext):ViewRoot {

@@ -1766,11 +1766,10 @@ private class PopupHost implements View {
 			"A LayoutStyle field has no style property in local style resolution");
 		var style = new LayoutStyle();
 		style.padding = new haxeon.ui.Insets(1.0, 2.0, 3.0, 4.0);
-		var copied = style.copy();
+		var copied = style;
 		var styleFingerprint = haxeon.Diff.fingerprint(style);
-		check(copied != style && haxeon.Diff.mask(copied, style) == 0
-			&& styleFingerprint == haxeon.Diff.fingerprint(copied),
-			"LayoutStyle.copy is not an equal copy");
+		check(haxeon.Diff.mask(copied, style) == 0 && styleFingerprint == haxeon.Diff.fingerprint(copied),
+			"A copied LayoutStyle is not equal to its source");
 		var resolver = new haxeon.ui.style.StyleResolver();
 		var target = new haxeon.ui.style.StyleTarget("box", "snapshot-content");
 		resolver.resolve(target, null, null, null, style);
@@ -1778,7 +1777,7 @@ private class PopupHost implements View {
 		check(resolver.cacheMisses == 1 && resolver.cacheHits == 1,
 			"Equal LayoutStyle snapshots must share the style cache despite different identities");
 		copied.childGap = 17.0;
-		check(style.childGap == 0.0, "LayoutStyle.copy shares mutable fields with its source");
+		check(style.childGap == 0.0, "A copied LayoutStyle shares fields with its source");
 		check(styleFingerprint != haxeon.Diff.fingerprint(copied),
 			"LayoutStyle cache fingerprint ignored a changed field");
 		Sys.println("PASS structural: every LayoutStyle field is copied, compared, fingerprinted, classified and resolved");

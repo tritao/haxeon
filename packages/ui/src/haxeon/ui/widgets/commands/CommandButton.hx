@@ -56,7 +56,7 @@ class CommandButton implements View {
 		this.commandId = commandId;
 		this.registry = registry;
 		this.invocationContext = invocationContext;
-		this.style = style == null ? null : style.copy();
+		this.style = style ?? null;
 		this.classes = classes == null ? [] : classes.copy();
 		this.onResult = onResult;
 		this.variant = variant;

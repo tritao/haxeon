@@ -24,9 +24,7 @@ class TrackedScope implements View {
 	public function inputsEqual(previous:View):Bool {
 		if (!Std.isOfType(previous, TrackedScope)) return false;
 		var other:TrackedScope = cast previous;
-		return describeView == other.describeView
-			&& (style == other.style || style != null && other.style != null && haxeon.Diff.mask(style,
-			other.style) == 0);
+		return describeView == other.describeView && style == other.style;
 	}
 	public function body(context:BuildContext):ViewRoot {
 		// Description construction can build helper nodes; only the returned body's root owns this identity.

@@ -102,7 +102,7 @@ class PropertyEditor implements View implements Observable {
 			if (descriptor == null || rows.exists(descriptor.id)) throw "Property descriptor IDs must be unique";
 			rows.set(descriptor.id, new PropertyRowState());
 		}
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.registry = registry == null ? new PropertyEditorRegistry() : registry;
 		options = new PropertyEditorOptions();
 		revision = 0;

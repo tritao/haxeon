@@ -37,7 +37,7 @@ class CubeView implements View {
 		this.key = key;
 		this.rotation = rotation;
 		this.label = label;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.animated = animated;
 		this.speed = speed;
 	}

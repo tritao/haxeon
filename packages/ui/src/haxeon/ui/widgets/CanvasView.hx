@@ -56,7 +56,7 @@ class CanvasView implements View {
 		this.cachePolicy = cachePolicy;
 		this.cacheKey = cacheKey;
 		this.painter = painter;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		handlers = new Map();
 	}
 

@@ -57,7 +57,7 @@ class SearchField implements View {
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;
 		this.placeholder = placeholder == null || placeholder.length == 0 ? "Search" : placeholder;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.style.childAlignY = LayoutAlignmentY.Center;
 		this.label = label == null ? this.placeholder : label;
 		this.enabled = enabled;

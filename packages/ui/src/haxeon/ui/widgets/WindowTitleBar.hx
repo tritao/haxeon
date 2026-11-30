@@ -44,8 +44,9 @@ class WindowTitleBar implements View {
 		style.background = context.theme.tokens.surfaceRaised;
 		// The toolbar is the shrinkable viewport; fixed window controls never
 		// compete with the toolbar's intrinsic content width.
-		var viewport = new SizedBox("titlebar-content", content, LayoutAxis.grow(), LayoutAxis.fixed(height));
-		viewport.style.clipHorizontal = true;
+		var clip = new LayoutStyle();
+		clip.clipHorizontal = true;
+		var viewport = new SizedBox("titlebar-content", content, LayoutAxis.grow(), LayoutAxis.fixed(height), clip);
 		var bar = new Row(key,
 			[
 				new KeyedView("content", viewport),

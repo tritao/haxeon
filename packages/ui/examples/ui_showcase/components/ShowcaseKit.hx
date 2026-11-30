@@ -62,7 +62,7 @@ import haxeon.ui.widgets.text.TextField;
 			enabled:Bool = true,
 			?leadingIcon:IconName,
 			?style:LayoutStyle):Button return new Button(label,
-		style == null ? buttonStyle() : style,
+		buttonStyle().overriddenBy(style),
 		action,
 		key,
 		enabled,

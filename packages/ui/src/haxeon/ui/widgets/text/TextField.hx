@@ -214,7 +214,7 @@ class TextField implements View {
 		this.key = key;
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;
-		this.style = style == null ? defaultStyle(multiline) : style.copy();
+		this.style = style ?? defaultStyle(multiline);
 		this.label = label;
 		this.textStyle = textStyle;
 		this.textColor = textColor;
@@ -473,18 +473,17 @@ class TextField implements View {
 		// Single-line fields use the text node so their full value and theme
 		// foreground update together as the editor content changes.
 		var useTextNode = showsPlaceholder || (!multiline && colorRangeProvider == null && decorationProvider == null);
+		// Absolute nodes paint in their own layers, after flow content: custom glyph content stays above decoration and
+		// selection layers, while a separate measurement-only node supplies their shared intrinsic size.
+		if (!showsPlaceholder && !useTextNode)
+			textNodeStyle.positioning = LayoutPositioning.Absolute;
 		var textNode = context.createNode(context.rootId("text"),
 			useTextNode ? LayoutVisualKind.Text : LayoutVisualKind.Custom,
 			textNodeStyle);
 		if (showsPlaceholder) textNode.layout.text = placeholder;
 		else if (useTextNode) textNode.layout.text = editor.layoutText();
-		else {
-			// Absolute nodes paint in their own layers, after flow content.
-			// Keep glyphs above decoration/selection layers, while a separate
-			// measurement-only node supplies their shared intrinsic size.
-			textNodeStyle.positioning = LayoutPositioning.Absolute;
+		else
 			textNode.layout.intrinsicContent = editor.renderContent;
-		}
 		// The text node owns this style; it can also serve as the working copy for computed font overrides.
 		var textNodeTextStyle = editor.textStyle;
 		var fontSource = computed.source(StyleProperty.FontSize);

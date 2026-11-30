@@ -11,7 +11,7 @@ import haxeon.ui.style.ComputedStyle;
  * this baseline only when one did, which `callerChanges` reports. Stored by value on the native scope.
  */
 @:access(haxeon.ui.core.RenderNode) internal struct ScopeRootBoundary {
-	final style:LayoutStyle;
+	var style:LayoutStyle;
 	final children:Array<RenderNode>;
 	var semantics:Null<Semantics>;
 	var cursor:Null<CursorShape>;
@@ -33,7 +33,7 @@ import haxeon.ui.style.ComputedStyle;
 	var decorations:Int;
 
 	public function new(root:RenderNode) {
-		style = root.layout.style.copy();
+		style = root.layout.style;
 		children = [];
 		reset(root);
 	}

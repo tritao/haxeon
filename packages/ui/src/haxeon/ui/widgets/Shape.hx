@@ -83,7 +83,7 @@ class Shape implements View {
 		this.key = key;
 		this.path = path;
 		this.paint = paint;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.label = label;
 		this.hitTestSelf = hitTestSelf;
 		this.filled = filled;

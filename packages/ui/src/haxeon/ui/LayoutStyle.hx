@@ -2,14 +2,16 @@ package haxeon.ui;
 
 
 /**
- * Haxe-owned mutable layout, paint, visibility, and transform inputs. Field masks are generated from the
- * declaration; the scalar cache fingerprint is explicit and is not a map-key hash.
+ * Haxe-owned layout, paint, visibility, and transform inputs: a struct, so binding one copies it, and two are equal when
+ * every field is, `assigned` included (a style that sets a field overrides the theme there, so it differs from one that
+ * leaves the same value unset). Field masks are generated from the declaration; the scalar cache fingerprint is explicit
+ * and is not a map-key hash.
  *
  * A style records which fields were assigned since it was made (`assigned`), so a widget's style overrides the theme in
  * exactly those fields, a value equal to the default included: a transparent background or zero padding over a theme
  * rule that sets one.
  */
-class LayoutStyle implements Diffable {
+struct LayoutStyle implements Diffable implements Equatable {
 	/** The box's width. */
 	public var width(default, set):LayoutAxis;
 
@@ -140,9 +142,17 @@ class LayoutStyle implements Diffable {
 		assigned = 0;
 	}
 
-	/** Returns an independent style value for compositional widget builders: every field, generated from the declaration. */
-	public function copy():LayoutStyle
-		return haxeon.Diff.copy(this);
+	/**
+	 * This style with the fields `overrides` assigned laid over it: a widget's defaults under the style its caller passed, so the
+	 * caller sets only what it means and the defaults keep the rest. The result has both styles' fields assigned, so all of them
+	 * override the theme, as the defaults alone do.
+	 */
+	public function overriddenBy(overrides:Null<LayoutStyle>):LayoutStyle {
+		var result = this;
+		if (overrides != null)
+			haxeon.Diff.assign(result, overrides, overrides.assigned);
+		return result;
+	}
 
 	inline function set_width(value:LayoutAxis):LayoutAxis {
 		assigned |= haxeon.Diff.bit(\LayoutStyle.width);

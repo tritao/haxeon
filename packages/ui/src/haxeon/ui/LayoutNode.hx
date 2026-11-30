@@ -11,7 +11,7 @@ class LayoutNode {
 	public var visualKind:LayoutVisualKind;
 
 	/** Its layout and box style. */
-	public final style:LayoutStyle;
+	public var style:LayoutStyle;
 
 	/** The text a text node shows. */
 	public var text:String;

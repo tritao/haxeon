@@ -193,7 +193,7 @@ class TreeView implements View {
 			&& selectedKey.length == 0)) throw "TreeView requires a stable key, model, and valid viewport height";
 		this.key = key;
 		this.model = model;
-		this.viewportStyle = viewportStyle == null ? defaultViewportStyle(viewportHeight) : viewportStyle.copy();
+		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
 		this.controller = controller == null ? new ScrollController() : controller;
 		this.controller.seedViewport(0.0,
 			this.viewportStyle.height.sizing == LayoutSizing.Fixed ? this.viewportStyle.height.value : 0.0);

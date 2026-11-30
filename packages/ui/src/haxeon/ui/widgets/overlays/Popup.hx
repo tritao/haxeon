@@ -100,7 +100,7 @@ class Popup implements View {
 		this.child = child;
 		this.x = x;
 		this.y = y;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 		hasDismissHandler = onDismiss != null;
 		this.onDismiss = onDismiss == null ? () -> {}
 			: onDismiss;
@@ -156,7 +156,7 @@ class Popup implements View {
 				});
 			root.add(backdrop);
 
-			var panelStyle = style.copy();
+			var panelStyle = style;
 			panelStyle.positioning = LayoutPositioning.Absolute;
 			// An anchored panel is placed by the layout; its position would offset it from there.
 			panelStyle.positionX = anchor == null ? x : 0.0;

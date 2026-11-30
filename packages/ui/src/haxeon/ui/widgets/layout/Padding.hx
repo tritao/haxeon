@@ -25,7 +25,7 @@ class Padding implements View {
 		this.key = new Key(key);
 		this.child = child;
 		this.insets = insets == null ? new Insets(0.0, 0.0, 0.0, 0.0) : insets;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 		this.style.padding = this.insets;
 	}
 

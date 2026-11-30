@@ -39,15 +39,16 @@ class PopupOverlayTests {
 			selected = value;
 			changes++;
 		};
+		// The control is 160 wide, at its default height.
+		var style = new LayoutStyle();
+		style.width = LayoutAxis.fixed(160);
+		style.height = LayoutAxis.fixed(40);
 		var control:View;
-		if (useSelect) {
-			var select = new Select<String>("overlay-select", options, "one", onChange);
-			select.style.width = LayoutAxis.fixed(160);
-			control = select;
-		} else {
-			var combo = new ComboBox<String>("overlay-combo", options, "one", onChange);
-			combo.style.width = LayoutAxis.fixed(160);
-			control = combo;
+		if (useSelect)
+			control = new Select<String>("overlay-select", options, "one", onChange, style);
+		else {
+			style.clipHorizontal = true;
+			control = new ComboBox<String>("overlay-combo", options, "one", onChange, style);
 		}
 		var view = new PopupDockScene(control);
 		var frame = new LayoutFrame(400, 280);
@@ -129,7 +130,7 @@ private class PopupDockScene implements View {
 		dockStyle.height = LayoutAxis.fixed(60);
 		dockStyle.clipVertical = true;
 		var dock = new RenderNode(context.id("dock"), LayoutVisualKind.Box, dockStyle);
-		var clipStyle = dockStyle.copy();
+		var clipStyle = dockStyle;
 		clipStyle.positioning = LayoutPositioning.Flow;
 		var clipped = new RenderNode(context.id("clipped-dock-content"), LayoutVisualKind.Box, clipStyle);
 		clipped.add(control.build(context));

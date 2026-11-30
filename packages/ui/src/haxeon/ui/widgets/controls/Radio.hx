@@ -54,7 +54,7 @@ class Radio implements View {
 		this.value = value;
 		this.selected = selected;
 		this.enabled = enabled;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		hasSelectHandler = onSelect != null;
 		this.onSelect = onSelect == null ? _ -> {}
 			: onSelect;

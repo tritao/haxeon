@@ -39,7 +39,7 @@ class RadioGroup implements View {
 		this.key = new Key(key);
 		this.options = options == null ? [] : options.copy();
 		this.value = value == null ? "" : value;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		hasChangeHandler = onChange != null;
 		this.onChange = onChange == null ? _ -> {}
 			: onChange;
@@ -58,7 +58,7 @@ class RadioGroup implements View {
 		// What the user picks while this build is shown; the field stays the caller's input.
 		var value = this.value;
 		return context.withScope(key, () -> {
-			var root = context.createNode(context.rootId("radio-group"), LayoutVisualKind.Box, style.copy());
+			var root = context.createNode(context.rootId("radio-group"), LayoutVisualKind.Box, style);
 			root.semantics = new Semantics(AccessibilityRole.Group, "Radio group");
 			// The user's last choice, until the caller gives a different value; a disabled one shows the first enabled.
 			var chosen = context.adopted("value", value);

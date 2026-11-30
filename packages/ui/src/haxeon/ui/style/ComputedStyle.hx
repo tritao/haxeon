@@ -211,7 +211,7 @@ class ComputedStyle {
 
 	/** Materializes the resolved layout subset without mutating any input style. */
 	public function toLayoutStyle(?base:LayoutStyle):LayoutStyle {
-		var result = base == null ? new LayoutStyle() : base.copy();
+		var result = base ?? new LayoutStyle();
 		if (isSet(StyleProperty.Width.slot)) result.width = getAxis(StyleProperty.Width);
 		if (isSet(StyleProperty.Height.slot)) result.height = getAxis(StyleProperty.Height);
 		if (isSet(StyleProperty.Direction.slot)) result.direction =

@@ -43,7 +43,7 @@ class ImageView implements View {
 			this.style = new LayoutStyle();
 			this.style.width = LayoutAxis.fixed(image.width);
 			this.style.height = LayoutAxis.fixed(image.height);
-		} else this.style = style.copy();
+		} else this.style = style;
 		this.fit = fit;
 	}
 

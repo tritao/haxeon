@@ -95,7 +95,7 @@ class Button implements View {
 		this.label = label == null ? "" : label;
 		this.accessibilityLabel = accessibilityLabel;
 		this.key = key == null || key.length == 0 ? (this.label.length == 0 ? "button" : this.label) : key;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.style.direction = LayoutDirection.LeftToRight;
 		this.style.childAlignY = LayoutAlignmentY.Center;
 		if (this.style.childGap == 0.0) this.style.childGap = 8.0;

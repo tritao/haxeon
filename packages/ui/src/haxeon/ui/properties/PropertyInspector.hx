@@ -94,7 +94,7 @@ class PropertyInspector implements View {
 		if (this.sections.length == 0) throw "Property inspectors require at least one section";
 		this.descriptors = collectDescriptors(this.sections);
 		if (descriptors != null && sections != null) validateDescriptorSet(descriptors, this.descriptors);
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.controller = controller == null ? new ScrollController() : controller;
 		initialScrollX = this.controller.offsetX;
 		initialScrollY = this.controller.offsetY;
@@ -125,7 +125,7 @@ class PropertyInspector implements View {
 	/** Updates the container style without discarding editor drafts or section state. */
 	public function setStyle(next:LayoutStyle):Void {
 		if (next == null) throw "Property inspector style cannot be null";
-		style = next.copy();
+		style = next;
 	}
 
 	/**
@@ -193,7 +193,7 @@ class PropertyInspector implements View {
 				children.push(new KeyedView("section:" + section.id + ":header", header));
 				if (section.expanded) children.push(new KeyedView("section:" + section.id + ":body", editor));
 			}
-			var contentStyle = scrollable ? new LayoutStyle() : style.copy();
+			var contentStyle = scrollable ? new LayoutStyle() : style;
 			if (scrollable) {
 				contentStyle.width = LayoutAxis.grow();
 				contentStyle.height = LayoutAxis.fit();

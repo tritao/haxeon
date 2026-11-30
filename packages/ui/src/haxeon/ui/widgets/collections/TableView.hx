@@ -124,7 +124,7 @@ class TableView implements View {
 		this.rowHeight = rowHeight;
 		this.headerHeight = headerHeight;
 		this.viewportStyle = viewportStyle == null ? defaultViewportStyle(viewportWidth,
-			viewportHeight) : viewportStyle.copy();
+			viewportHeight) : viewportStyle;
 		this.cellBuilder = cellBuilder;
 		this.rowKeyForIndex = rowKeyForIndex;
 		this.controller = controller == null ? new ScrollController() : controller;
@@ -201,7 +201,7 @@ class TableView implements View {
 			var tableHeight = viewportStyle.height.sizing
 				== LayoutSizing.Fixed ? viewportStyle.height.value : fallbackViewportHeight;
 			var bodyFallbackHeight = Math.max(1.0, tableHeight - headerHeight);
-			var bodyStyle = viewportStyle.copy();
+			var bodyStyle = viewportStyle;
 			if (viewportStyle.height.sizing == LayoutSizing.Fixed) bodyStyle.height =
 				LayoutAxis.fixed(bodyFallbackHeight);
 			else bodyStyle.height = LayoutAxis.grow();

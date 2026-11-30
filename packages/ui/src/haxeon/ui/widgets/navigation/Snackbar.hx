@@ -35,7 +35,7 @@ class Snackbar implements View {
 		this.text = text;
 		this.actionLabel = actionLabel;
 		this.onAction = onAction;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 	}
 
 	public function scopeKey():Null<String> return key;
@@ -52,7 +52,7 @@ class Snackbar implements View {
 
 
 	function buildBar(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
-		var rootStyle = style.copy();
+		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		rootStyle.childAlignY = LayoutAlignmentY.Center;
 		rootStyle.padding = new Insets(16.0, 0.0, 8.0, 0.0);

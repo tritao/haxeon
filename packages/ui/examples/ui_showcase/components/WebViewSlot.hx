@@ -19,7 +19,7 @@ class WebViewSlot implements View {
 
 	public function new(key:String, ?style:LayoutStyle) {
 		this.key = key;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 	}
 
 	public function body(context:BuildContext):ViewRoot {

@@ -350,7 +350,7 @@ class RenderNode {
 		var prior:RenderNode = reusable ? cast reuse : shareLayout ? new RenderNode(id,
 			layout.visualKind, null, layout) : new RenderNode(id,
 			layout.visualKind,
-			layout.style.copy());
+			layout.style);
 		if (reusable && !shareLayout) {
 			haxeon.Diff.apply(prior.layout.style, prior.layout.style, layout.style);
 			prior.layout.visualKind = layout.visualKind;
@@ -855,7 +855,7 @@ class RenderNode {
 		var beforeStyle = before.style;
 		var afterStyle = layout.style;
 		// Generated from LayoutStyle's fields (haxeon.Diff); styleFieldsClassified checks each is in a group below.
-		var changed = beforeStyle == afterStyle ? 0 : haxeon.Diff.mask(beforeStyle, afterStyle);
+		var changed = haxeon.Diff.mask(beforeStyle, afterStyle);
 		if ((changed & StyleLayoutFields) != 0) flags |= UiDirtyFlag.NeedsLayout;
 		if ((changed & StylePaintFields) != 0 || !haxeon.Equality.equals(before.textColor,
 			after.textColor)) flags |= UiDirtyFlag.NeedsPaint;

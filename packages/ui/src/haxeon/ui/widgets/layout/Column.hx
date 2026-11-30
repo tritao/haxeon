@@ -22,7 +22,7 @@ class Column implements View {
 	public function new(key:String, children:Array<KeyedView>, ?style:LayoutStyle) {
 		this.key = new Key(key);
 		this.children = children == null ? [] : children;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 		this.style.direction = LayoutDirection.TopToBottom;
 	}
 

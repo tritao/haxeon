@@ -71,7 +71,7 @@ class ProgressBar implements View implements Observable {
 		this.value = clamp(value, minimum, maximum);
 		this.minimum = minimum;
 		this.maximum = maximum;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.mode = mode;
 		this.animationDuration = animationDuration;
 	}

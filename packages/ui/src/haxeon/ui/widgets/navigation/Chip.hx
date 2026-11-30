@@ -42,7 +42,7 @@ class Chip implements View {
 		this.onClick = onClick;
 		this.active = active;
 		this.trailing = trailing == null ? ChipTrailing.None : trailing;
-		this.style = style == null ? new LayoutStyle() : style.copy();
+		this.style = style ?? new LayoutStyle();
 	}
 
 	public function scopeKey():Null<String> return key;
@@ -68,7 +68,7 @@ class Chip implements View {
 
 
 	function buildChip(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
-		var rootStyle = style.copy();
+		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		rootStyle.childAlignY = LayoutAlignmentY.Center;
 		rootStyle.childDistribution = LayoutDistribution.Center;

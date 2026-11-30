@@ -45,8 +45,8 @@ class AppShell implements View {
 		this.bottomBar = bottomBar;
 		this.sidebar = sidebar;
 		this.inspector = inspector;
-		this.style = style == null ? defaultStyle() : style.copy();
-		this.bodyStyle = bodyStyle == null ? defaultBodyStyle() : bodyStyle.copy();
+		this.style = defaultStyle().overriddenBy(style);
+		this.bodyStyle = defaultBodyStyle().overriddenBy(bodyStyle);
 		this.bodyStyle.direction = LayoutDirection.LeftToRight;
 	}
 

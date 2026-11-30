@@ -75,8 +75,7 @@ class ComboBox<T> implements View {
 		this.onChange = onChange == null ? (_:T) -> {}
 			: onChange;
 		usesDefaultStyle = style == null;
-		this.style = style == null ? defaultStyle() : style;
-		if (this.style.height.sizing == LayoutSizing.Fit) this.style.height = LayoutAxis.fixed(40.0);
+		this.style = defaultStyle().overriddenBy(style);
 		this.placeholder = placeholder == null || placeholder.length == 0 ? "Search" : placeholder;
 		this.onQueryChange = onQueryChange == null ? (_:String) -> {}
 			: onQueryChange;
@@ -88,7 +87,7 @@ class ComboBox<T> implements View {
 		// What the user picks while this build is shown; the field stays the caller's input.
 		var value = this.value;
 		return context.withScope(key, () -> {
-			var rootStyle = style.copy();
+			var rootStyle = style;
 			rootStyle.direction = LayoutDirection.TopToBottom;
 			rootStyle.padding = new Insets(0.0, 0.0, 0.0, 0.0);
 			rootStyle.childGap = 0.0;
@@ -186,7 +185,7 @@ class ComboBox<T> implements View {
 				else close();
 			};
 
-			var inputStyle = style.copy();
+			var inputStyle = style;
 			if (usesDefaultStyle) inputStyle.background = context.theme.tokens.surface;
 			inputStyle.width = LayoutAxis.grow();
 			var input = new TextField("input", query, next -> {

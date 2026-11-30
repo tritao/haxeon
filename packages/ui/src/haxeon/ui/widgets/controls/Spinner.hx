@@ -55,7 +55,7 @@ class Spinner implements View {
 		this.kind = kind;
 		this.color = color;
 		this.speed = speed;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.running = running;
 	}
 

@@ -32,25 +32,33 @@ private class Items implements TreeViewModel {
 
 class VirtualScrollTests {
 	static function check(value:Bool, message:String):Void if (!value) throw message;
-	static function exercise(fonts:FontCollection, name:String, view:View, controller:ScrollController,
-			first:Void->Int, last:Void->Int, resize:Void->Void):Void {
+	/**
+	 * Scrolls the collection `make` makes, at a viewport height, through jumps, wheel and animated scrolls and a resize; `first`
+	 * and `last` read the rows the latest one materialized. The resize builds it again with a growing viewport, as a
+	 * rebuild does, on the same `controller`.
+	 */
+	static function exercise<T:View>(fonts:FontCollection, name:String, make:LayoutAxis->T, controller:ScrollController,
+			first:T->Int, last:T->Int):Void {
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;
 		var builds = 0;
-		var retained = new TrackedScope("pane", () -> {
-			builds++;
-			return view;
-		});
+		var view = make(LayoutAxis.fixed(240));
+		function pane():TrackedScope
+			return new TrackedScope("pane", () -> {
+				builds++;
+				return view;
+			});
+		var retained = pane();
 		var frame = new LayoutFrame(240, 240);
 		var submit = () -> ui.submitCached(() -> retained, frame, name);
 		var root = submit();
 		function covered():Void {
 			var top = Std.int(Math.floor(controller.offsetY / 24));
 			var bottom = Std.int(Math.ceil((controller.offsetY + controller.viewportHeight) / 24));
-			check(first() <= top && last() >= bottom,
-				name + " left a blank visible range: offset=" + controller.offsetY + " rows=" + first() + ".."
-				+ last());
-			check(last() - first() < 40, name + " materialized the entire collection");
+			check(first(view) <= top && last(view) >= bottom,
+				name + " left a blank visible range: offset=" + controller.offsetY + " rows=" + first(view) + ".."
+				+ last(view));
+			check(last(view) - first(view) < 40, name + " materialized the entire collection");
 			var rowIndex = top + 1;
 			var columnIndex = Std.int(Math.floor(controller.offsetX / 120)) + 1;
 			var expected = name == "grid" ? rowIndex + ":" + columnIndex : "item-" + rowIndex;
@@ -66,7 +74,8 @@ class VirtualScrollTests {
 		covered();
 		controller.jumpTo(0, 2400);
 		root = submit();
-		Sys.println(name + " after jump: offset=" + controller.offsetY + " rows=" + first() + ".." + last() + " builds="
+		Sys.println(name + " after jump: offset=" + controller.offsetY + " rows=" + first(view) + ".." + last(view)
+			+ " builds="
 			+ builds);
 		covered();
 		ui.scroll(80, 80, 0, 720);
@@ -82,8 +91,9 @@ class VirtualScrollTests {
 		controller.jumpTo(0, 0);
 		root = submit();
 		covered();
-		check(first() == 0, name + " did not restore its first rows without a click");
-		resize();
+		check(first(view) == 0, name + " did not restore its first rows without a click");
+		view = make(LayoutAxis.grow());
+		retained = pane();
 		frame.height = 480;
 		root = submit();
 		covered();
@@ -106,24 +116,27 @@ class VirtualScrollTests {
 		var runtime = Runtime.start();
 		var fonts = FontCollection.create();
 		fonts.addDefaultFonts();
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(240);
-		style.height = LayoutAxis.fixed(240);
-		var tree = new TreeView("tree", new Items(), style);
-		exercise(fonts, "tree", tree, tree.controller, () -> tree.materializedFirst, () -> tree.materializedLast,
-			() -> {
-				tree.viewportStyle.height = LayoutAxis.grow();
-			});
-		var list = new VirtualList("list", 10000, 24, i -> new Text("item-" + i), style);
-		exercise(fonts, "list", list, list.controller, () -> list.materializedFirst, () -> list.materializedLast,
-			() -> {
-				list.viewportStyle.height = LayoutAxis.grow();
-			});
-		var grid = new VirtualGrid("grid", 10000, 10, 24, 120, (r, c) -> new Text(r + ":" + c), style);
-		exercise(fonts, "grid", grid, grid.controller, () -> grid.materializedFirst, () -> grid.materializedLast,
-			() -> {
-				grid.viewportStyle.height = LayoutAxis.grow();
-			});
+		function viewport(height:LayoutAxis):LayoutStyle {
+			var style = new LayoutStyle();
+			style.width = LayoutAxis.fixed(240);
+			style.height = height;
+			return style;
+		}
+		var treeController = new ScrollController();
+		exercise(fonts, "tree", height -> new TreeView("tree", new Items(), viewport(height), treeController),
+			treeController, tree -> tree.materializedFirst, tree -> tree.materializedLast);
+		var listController = new ScrollController();
+		exercise(fonts, "list",
+			height -> new VirtualList("list", 10000, 24, i -> new Text("item-" + i), viewport(height), null,
+			listController),
+			listController, list -> list.materializedFirst, list -> list.materializedLast);
+		var gridController = new ScrollController();
+		exercise(fonts, "grid",
+			height -> new VirtualGrid("grid", 10000, 10, 24, 120, (r, c) -> new Text(r + ":" + c), viewport(height),
+			null,
+			gridController),
+			gridController, grid -> grid.materializedFirst, grid -> grid.materializedLast);
+		var style = viewport(LayoutAxis.fixed(240));
 		// Fully materialized content continues scrolling by moving its retained nodes.
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;

@@ -84,7 +84,7 @@ class Tabs implements View {
 		this.items = items == null ? [] : items.copy();
 		this.selectedKey = selectedKey == null ? "" : selectedKey;
 		this.selectionMode = selectionMode == null ? TabsSelectionMode.Local : selectionMode;
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.onChange = onChange;
 		this.onTabDragStart = onTabDragStart;
 		this.onTabDragMove = onTabDragMove;

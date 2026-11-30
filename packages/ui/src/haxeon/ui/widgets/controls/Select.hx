@@ -52,8 +52,7 @@ class Select<T> implements View {
 		hasChangeHandler = onChange != null;
 		this.onChange = onChange == null ? (_:T) -> {}
 			: onChange;
-		this.style = style == null ? defaultStyle() : style.copy();
-		if (this.style.height.sizing == LayoutSizing.Fit) this.style.height = LayoutAxis.fixed(36.0);
+		this.style = defaultStyle().overriddenBy(style);
 
 		var keys:Map<String, Bool> = new Map();
 		for (option in this.options) {
@@ -68,7 +67,7 @@ class Select<T> implements View {
 		// What the user picks while this build is shown; the field stays the caller's input.
 		var value = this.value;
 		return context.withScope(key, () -> {
-			var rootStyle = style.copy();
+			var rootStyle = style;
 			rootStyle.direction = LayoutDirection.TopToBottom;
 			rootStyle.padding = new Insets(0.0, 0.0, 0.0, 0.0);
 			rootStyle.childGap = 0.0;
@@ -152,7 +151,7 @@ class Select<T> implements View {
 
 			var selectedLabel = selectedIndex >= 0 ? options[selectedIndex].label : "Select";
 			if (selectedLabel.length == 0) selectedLabel = "Select";
-			var triggerStyle = style.copy();
+			var triggerStyle = style;
 			triggerStyle.width = LayoutAxis.grow();
 			var triggerSemantics = new Semantics(AccessibilityRole.ComboBox,
 				accessibilityLabel == null ? selectedLabel : accessibilityLabel,

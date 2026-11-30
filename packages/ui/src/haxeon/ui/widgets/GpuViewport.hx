@@ -90,7 +90,7 @@ class GpuViewport implements View {
 		this.content = content;
 		this.camera = camera == null ? new ViewportCamera() : camera;
 		fitted = new ViewportCamera(1.0, 0.0, 0.0, this.camera.minZoom, this.camera.maxZoom);
-		this.style = style == null ? defaultStyle() : style.copy();
+		this.style = defaultStyle().overriddenBy(style);
 		this.background = Color.rgba(0.055, 0.065, 0.08, 1.0);
 		this.backgroundTop = Color.rgba(0.894, 0.910, 0.922, 1.0);
 		this.backgroundBottom = Color.rgba(0.847, 0.867, 0.882, 1.0);
