@@ -218,6 +218,7 @@ class WarmRebuildReuseMain {
 		specializationOfAnEditedStructure(failures);
 		helpersOfAnEditedDeclaration(failures);
 		functionMadeGeneric(failures);
+		genericClassCallingItsOwnMethods(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm plain build equals a fresh one, and reuses its module when nothing changed");
@@ -644,6 +645,32 @@ class WarmRebuildReuseMain {
 				} catch (error:Dynamic) {
 					failures.push('${scenario.label}${check ? ", checked" : ""}: ${Std.string(error)}');
 				}
+	}
+
+	/**
+	 * A `@:generic` class's own body is typed with its parameters erased, and a call of one of its methods there asks for no
+	 * specialization at `Dynamic`, which nothing in the IR names: a rebuild with nothing changed, which keeps that body, has the
+	 * program a fresh build has, and reuses the module.
+	 */
+	static function genericClassCallingItsOwnMethods(failures:Array<String>):Void {
+		var files = [
+			"Tally.hx"
+				=> "@:generic class Tally<T> { public function new() {} public function count(n:Int):Int return step(n); function step(n:Int):Int return n + 1; }",
+			"Main.hx" => "class Main { static function main():Int return new Tally<String>().count(41); }"
+		];
+		for (check in [false, true])
+			try {
+				var compiler = newCompiler(files);
+				compiler.options = new CompileOptions({checkReuse: check});
+				compiler.compile("Main");
+				var reuse = rebuild(compiler, files, files -> {}).metrics.reuse,
+					wanted = check ? "ir" : "ir+module";
+				if (reuse != wanted)
+					throw 'expected reuse "$wanted" but the build reported "$reuse"';
+			} catch (error:Dynamic) {
+				failures.push('a rebuild without an edit of a @:generic class that calls its own methods${check ? ", checked" : ""}: '
+					+ Std.string(error));
+			}
 	}
 
 	/**

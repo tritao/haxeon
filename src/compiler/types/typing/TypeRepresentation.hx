@@ -346,9 +346,12 @@ class TypeRepresentation {
 	 * The owner specialization of `type` as the body being typed stands for it. An elaborated body's own type parameters are its
 	 * representation's (`TypingContext.localTypeRepresentation`): a member of `HashMap<T, Bool>` in `Set<T>`'s body is typed as
 	 * the member of `HashMap<Int, Bool>` that typing `Set<Int>`'s body again reaches, not as the erased owner's. A class's
-	 * instance in its own parameters keeps none (`isOwnInstance`).
+	 * instance in its own parameters keeps none (`isOwnInstance`), and neither does a `@:generic` class's own erased body's
+	 * receiver (`isErasedGenericReceiver`).
 	 */
 	public function representedOwner(type:CompilerType):Null<GenericOwnerRepresentation> {
+		if (isErasedGenericReceiver(type))
+			return null;
 		var representation = session.currentContext.localTypeRepresentation;
 		return genericOwner(representation == null || isOwnInstance(type) ? type : representation(type));
 	}
@@ -1298,7 +1301,7 @@ class TypeRepresentation {
 			case TInstance(Class, _, _) if (isOwnInstance(type)): fieldType(type, name, span);
 			case TInstance(Class, className, _) if (session.classDecls.exists(className)):
 				var declaration = session.classDecls.required(className),
-					specialization = isErasedGenericReceiver(type, declaration) ? null : representedOwner(type),
+					specialization = representedOwner(type),
 					substitutions = specialization == null
 						? erasedNominalSubstitutions(className) : specialization.substitutions,
 					result:Null<CompilerType> = null;
@@ -1314,16 +1317,18 @@ class TypeRepresentation {
 		};
 
 	/**
-	 * Whether `type` is the receiver of the body being typed and an instance of `@:generic` class `declaration` in nothing but
-	 * `Dynamic`: the class's own body, typed with its parameters erased, which is lowered as the class itself. Its fields store as
-	 * the class declares them, erased, as they do in the specialization for `Dynamic`, which only code that names that type asks
-	 * for: a field read in the class's own body does not make it.
+	 * Whether `type` is the receiver of the body being typed and an instance of a `@:generic` class in nothing but `Dynamic`: the
+	 * class's own body, typed with its parameters erased, which is lowered as the class itself. Its fields store, and its methods
+	 * take and return, what the class declares, erased, as in the specialization for `Dynamic`, which only code that names that
+	 * type asks for: a member the class's own body reads or calls does not make it. Nothing in the IR of that body names the
+	 * specialization, so a build that keeps the body would not ask for it again.
 	 */
-	function isErasedGenericReceiver(type:CompilerType, declaration:AstClass):Bool {
-		if (!GenericSpecializationPolicy.isGeneric(declaration))
-			return false;
+	function isErasedGenericReceiver(type:CompilerType):Bool {
 		switch type {
-			case TInstance(_, _, arguments):
+			case TInstance(Class, name, arguments):
+				var declaration = session.classDecls.get(name);
+				if (declaration == null || !GenericSpecializationPolicy.isGeneric(declaration))
+					return false;
 				for (argument in arguments)
 					if (!argument.match(TDynamic))
 						return false;
