@@ -80,9 +80,12 @@ class WarningSettingMain {
 		var output = layout.hashLinkModulePath("main"),
 			plan:ExecutionPlan = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, environment.target,
 				NativeArtifactDemand.Shared),
-				new LoweringContext(environment, null, project, output, build.HaxeonSdk.current(), null, false, null,
-				null, null,
-				null, true, null, null, false, null, null, null, commandLine)),
+				new LoweringContext(environment, {
+					project: project,
+					output: output,
+					compilerHome: build.HaxeonSdk.current(),
+					warnings: commandLine
+				})),
 			flags:Array<String> = [];
 		for (action in plan.actions)
 			switch action.action {

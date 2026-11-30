@@ -81,8 +81,12 @@ class NullSafetySettingMain {
 			var plan:ExecutionPlan = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build,
 				environment.target,
 				NativeArtifactDemand.Shared),
-				new LoweringContext(environment, null, project, output, build.HaxeonSdk.current(), null,
-				selfHosted));
+				new LoweringContext(environment, {
+					project: project,
+					output: output,
+					compilerHome: build.HaxeonSdk.current(),
+					selfHosted: selfHosted
+				}));
 			for (action in plan.actions)
 				switch action.action {
 					case Compiler(_, arguments, _, _, _):

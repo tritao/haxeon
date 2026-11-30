@@ -16,6 +16,51 @@ import compiler.tools.ReportStyle;
 import compiler.tools.Verbosity;
 import project.ResolvedProject;
 
+/** How `HaxeonProjectBuild.build` builds, each left out for its default. */
+typedef ProjectBuildOptions = {
+	/** How many independent actions run at once. */
+	final jobs:Int;
+
+	final ?defines:Array<String>;
+
+	/** The command line's warning rules (`-W`), after the packages' own. */
+	final ?warnings:Array<compiler.WarningRule>;
+
+	/** Print the plan instead of building (`--plan`), with why each artifact is in it when `explain`. */
+	final ?planOnly:Bool;
+
+	final ?explain:Bool;
+
+	/** Print how long resolution, planning and execution took, and the compiler's reports (`--timings`). */
+	final ?timings:Bool;
+
+	/** How long resolving the project took, for the timings. */
+	final ?resolutionMs:Float;
+
+	final ?selfHosted:Bool;
+
+	/** What to build; `Full` by default. */
+	final ?scope:BuildScope;
+
+	final ?live:Bool;
+	final ?instrument:Bool;
+	final ?session:BuildSession;
+
+	/** Module metadata for development; on by default. */
+	final ?developmentMetadata:Bool;
+
+	/** The host by default. */
+	final ?target:Target;
+
+	final ?baseline:String;
+	final ?style:ReportStyle;
+	final ?aheadOfTime:Bool;
+	final ?scriptModule:String;
+	final ?webHost:String;
+	final ?consoleProgram:Bool;
+	final ?api:build.lowering.LoweringContext.ApiDescription;
+}
+
 /**
  * Project-facing structured build path shared by CLI build and run, for the host, Wasm and Android. An Android build compiles
  * the module Gradle packages and the project's native libraries (docs/design/ANDROID_BUILD.md).
@@ -44,20 +89,23 @@ class HaxeonProjectBuild {
 			BuildProfile.Release,
 			target)).hashLinkModulePath("app");
 
-	public static function build(project:ResolvedProject, home:String, output:String, defines:Array<String>, jobs:Int,
-			planOnly:Bool, explain:Bool,
-			timingsEnabled:Bool, resolutionMs:Float, selfHosted:Bool = false, scope:BuildScope = Full,
-			live:Bool = false, instrument:Bool = false,
-			?session:BuildSession, developmentMetadata:Bool = true, ?target:Target, ?baseline:String,
-			?style:ReportStyle, aheadOfTime:Bool = false, ?scriptModule:String, ?webHost:String,
-			consoleProgram:Bool = false, ?api:build.lowering.LoweringContext.ApiDescription,
-			?warnings:Array<compiler.WarningRule>):Int {
-		var shown = style == null ? ReportStyle.DEFAULT : style;
-		var buildTarget = target == null ? Target.detectHost() : target;
+	/** Builds `project` into `output` with the SDK at `home`, as `options` say. */
+	public static function build(project:ResolvedProject, home:String, output:String, options:ProjectBuildOptions):Int {
+		var defines = options.defines == null ? [] : options.defines,
+			jobs = options.jobs,
+			planOnly = options.planOnly == true,
+			explain = options.explain == true,
+			timingsEnabled = options.timings == true,
+			scope = options.scope == null ? BuildScope.Full : options.scope,
+			instrument = options.instrument == true,
+			session = options.session,
+			webHost = options.webHost;
+		var shown = options.style == null ? ReportStyle.DEFAULT : options.style;
+		var buildTarget = options.target == null ? Target.detectHost() : options.target;
 		if (!buildTarget.isWasm() && !buildTarget.isAndroid() && !buildTarget.equals(Target.detectHost()))
 			throw new InternalError('The structured build supports the host, wasm32 and android targets, not "$buildTarget"');
 		var timings = new BuildTimings();
-		timings.add("resolve", resolutionMs);
+		timings.add("resolve", options.resolutionMs == null ? 0.0 : options.resolutionMs);
 		if (instrument)
 			defines = defines.concat(instrumentDefines(project));
 		var environment = new BuildEnvironment(project.root, outputDirectory(project, instrument), BuildProfile.Release,
@@ -65,32 +113,29 @@ class HaxeonProjectBuild {
 			instrument ? project.manifest.instrument : null),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
 				webHost != null ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
-				aheadOfTime, webHost != null, consoleProgram),
+				options.aheadOfTime == true, webHost != null, options.consoleProgram == true),
 			lowerStarted = Sys.time() * 1000.0,
 			execution = PlanLowerer.lower(plan,
-				new LoweringContext(
-					environment,
-					null,
-					project,
-					output,
-					home,
-					defines,
-					selfHosted,
-					false,
-					live,
-					session,
+				new LoweringContext(environment, {
+					project: project,
+					output: output,
+					compilerHome: home,
+					extraDefines: defines,
+					warnings: options.warnings,
+					selfHosted: options.selfHosted,
+					live: options.live,
+					session: session,
 					// Android packages build their own trees, publishing into jniLibs, as Gradle packages them.
-					buildTarget.isAndroid() ? null : NativeCache.root(home, environment),
-					developmentMetadata,
-					baseline,
+					nativeCache: buildTarget.isAndroid() ? null : NativeCache.root(home, environment),
+					developmentMetadata: options.developmentMetadata,
+					baseline: options.baseline,
 					// `--timings` asks for the compiler's reports too: the scripts that measure builds read them.
-					timingsEnabled ? shown.withVerbosity(Verbosity.Diagnostic) : shown,
-					scope == Check,
-					scriptModule,
-					webHost,
-					api,
-					warnings
-				));
+					reportStyle: timingsEnabled ? shown.withVerbosity(Verbosity.Diagnostic) : shown,
+					checkOnly: scope == Check,
+					scriptModule: options.scriptModule,
+					webHost: webHost,
+					api: options.api
+				}));
 		switch scope {
 			case Full:
 			case CompilerOnly | Edit:

@@ -1,7 +1,6 @@
 package tools;
 
 import build.AotCompiler;
-import build.BuildScope;
 import build.BuildSession;
 import build.HaxeonProjectBuild;
 import build.HaxeonSdk;
@@ -64,9 +63,12 @@ class LiveHostBuild {
 			File.saveContent(manifestPath, manifest);
 		var project = ProjectDiscovery.resolve(manifestPath),
 			output = Path.join([HaxeonProjectBuild.outputDirectory(project, instrument), "host", "live-host.hl"]);
-		if (HaxeonProjectBuild.build(project, home, output, [], jobs, false, false, false, 0.0, false, BuildScope.Full,
-			false,
-			instrument, session, true, null, null, style) != 0)
+		if (HaxeonProjectBuild.build(project, home, output, {
+			jobs: jobs,
+			instrument: instrument,
+			session: session,
+			style: style
+		}) != 0)
 			throw new InternalError("Could not build the live development host");
 		return output;
 	}

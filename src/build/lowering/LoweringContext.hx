@@ -15,6 +15,28 @@ typedef ApiDescription = {
 	final standardLibrary:Bool;
 }
 
+/** What a lowering is given beside its environment, each left out for its default (`LoweringContext`). */
+typedef LoweringOptions = {
+	final ?cmakePreset:String;
+	final ?project:ResolvedProject;
+	final ?output:String;
+	final ?compilerHome:String;
+	final ?extraDefines:Array<String>;
+	final ?warnings:Array<compiler.WarningRule>;
+	final ?selfHosted:Bool;
+	final ?sharedNative:Bool;
+	final ?live:Bool;
+	final ?session:BuildSession;
+	final ?nativeCache:String;
+	final ?developmentMetadata:Bool;
+	final ?baseline:String;
+	final ?reportStyle:compiler.tools.ReportStyle;
+	final ?checkOnly:Bool;
+	final ?scriptModule:String;
+	final ?webHost:String;
+	final ?api:ApiDescription;
+}
+
 /** Immutable inputs shared by all providers while lowering one build plan. */
 class LoweringContext {
 	public final environment:BuildEnvironment;
@@ -67,32 +89,28 @@ class LoweringContext {
 	/** What a check also describes, and where it writes that (`haxeon doc`); null for none. */
 	public final api:Null<ApiDescription>;
 
-	public function new(environment:BuildEnvironment, ?cmakePreset:String, ?project:ResolvedProject, ?output:String,
-			?compilerHome:String,
-			?extraDefines:Array<String>, ?selfHosted:Bool, ?sharedNative:Bool, ?live:Bool, ?session:BuildSession,
-			?nativeCache:String,
-			developmentMetadata:Bool = true, ?baseline:String, ?reportStyle:compiler.tools.ReportStyle,
-			?checkOnly:Bool, ?scriptModule:String, ?webHost:String, ?api:ApiDescription,
-			?warnings:Array<compiler.WarningRule>) {
-		this.warnings = warnings == null ? [] : warnings.copy();
-		this.api = api;
-		this.webHost = webHost;
-		this.scriptModule = scriptModule;
-		this.checkOnly = checkOnly == true;
-		this.reportStyle = reportStyle == null ? compiler.tools.ReportStyle.DEFAULT : reportStyle;
-		this.developmentMetadata = developmentMetadata;
-		this.baseline = baseline;
-		this.nativeCache = nativeCache;
-		this.session = session;
-		this.sharedNative = sharedNative == true;
-		this.live = live == true;
+	public function new(environment:BuildEnvironment, ?options:LoweringOptions) {
+		var given:LoweringOptions = options == null ? {} : options;
 		this.environment = environment;
 		this.layout = new TargetLayout(environment);
-		this.cmakePreset = cmakePreset == null ? Std.string(environment.profile) : cmakePreset;
-		this.project = project;
-		this.output = output;
-		this.compilerHome = compilerHome == null ? HaxeonSdk.ofCheckout(environment.projectRoot) : compilerHome;
-		this.extraDefines = extraDefines == null ? [] : extraDefines.copy();
-		this.selfHosted = selfHosted == true;
+		this.cmakePreset = given.cmakePreset == null ? Std.string(environment.profile) : given.cmakePreset;
+		this.project = given.project;
+		this.output = given.output;
+		this.compilerHome = given.compilerHome == null
+			? HaxeonSdk.ofCheckout(environment.projectRoot) : given.compilerHome;
+		this.extraDefines = given.extraDefines == null ? [] : given.extraDefines.copy();
+		this.warnings = given.warnings == null ? [] : given.warnings.copy();
+		this.selfHosted = given.selfHosted == true;
+		this.sharedNative = given.sharedNative == true;
+		this.live = given.live == true;
+		this.session = given.session;
+		this.nativeCache = given.nativeCache;
+		this.developmentMetadata = given.developmentMetadata != false;
+		this.baseline = given.baseline;
+		this.reportStyle = given.reportStyle == null ? compiler.tools.ReportStyle.DEFAULT : given.reportStyle;
+		this.checkOnly = given.checkOnly == true;
+		this.scriptModule = given.scriptModule;
+		this.webHost = given.webHost;
+		this.api = given.api;
 	}
 }

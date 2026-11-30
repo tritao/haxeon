@@ -1019,15 +1019,28 @@ class HaxeonCli {
 			if (options.quiet)
 				BuildOutput.capture();
 			var started = announceBuild(options, project, "host", options.buildMode);
-			var buildStatus = try HaxeonProjectBuild.build(project, home, output, options.defines, options.jobs,
-				options.plan, options.explain, options.timings,
-				resolutionMs, options.selfHosted, appScope, live, instrument, session,
-				options.buildMode == "development", null, null, options.style,
-				aheadOfTime, program == null ? null : program.scriptModule, null,
-				consoleRelease, null, options.warnings) catch (error:haxe.Exception) {
-					releaseQuietOutput(options, true);
-					throw error;
-				}
+			var buildStatus = try HaxeonProjectBuild.build(project, home, output, {
+				defines: options.defines,
+				warnings: options.warnings,
+				jobs: options.jobs,
+				planOnly: options.plan,
+				explain: options.explain,
+				timings: options.timings,
+				resolutionMs: resolutionMs,
+				selfHosted: options.selfHosted,
+				scope: appScope,
+				live: live,
+				instrument: instrument,
+				session: session,
+				developmentMetadata: options.buildMode == "development",
+				style: options.style,
+				aheadOfTime: aheadOfTime,
+				scriptModule: program == null ? null : program.scriptModule,
+				consoleProgram: consoleRelease
+			}) catch (error:haxe.Exception) {
+				releaseQuietOutput(options, true);
+				throw error;
+			}
 			if (app != null && buildStatus == 0 && !options.plan && !options.compilerOnly)
 				buildStatus = AppRunner.build(project, home, AppRunner.hostPlatform(), output, aheadOfTime,
 					options.quiet);
@@ -1143,13 +1156,18 @@ class HaxeonCli {
 								cachedLock = lock;
 							}
 							var candidate = cachedProject;
-							var status = HaxeonProjectBuild.build(candidate, home, output, options.defines,
-								options.jobs, false, false, false, 0.0,
-								options.selfHosted, change.compilerOnly ? Edit : app != null
-								? BuildScope.Module : Full, live,
-								instrument, session,
-								options.buildMode == "development", null, null, options.style, false, null, null, false,
-								null, options.warnings);
+							var status = HaxeonProjectBuild.build(candidate, home, output, {
+								defines: options.defines,
+								warnings: options.warnings,
+								jobs: options.jobs,
+								selfHosted: options.selfHosted,
+								scope: change.compilerOnly ? Edit : app != null ? BuildScope.Module : Full,
+								live: live,
+								instrument: instrument,
+								session: session,
+								developmentMetadata: options.buildMode == "development",
+								style: options.style
+							});
 							if (windows)
 								Sys.putEnv("PATH", runPath);
 							return status == 0 ? candidate : null;
@@ -1190,15 +1208,24 @@ class HaxeonCli {
 			if (options.quiet)
 				BuildOutput.capture();
 			var started = announceBuild(options, project, targetName, options.buildMode);
-			var buildStatus = try HaxeonProjectBuild.build(project, home, output, options.defines, options.jobs,
-				options.plan, options.explain, options.timings, resolutionMs, options.selfHosted, scope(options),
-				false,
-				false, null, options.buildMode == "development",
-				targetInfo, null, options.style, false, null, webHost, false, null,
-				options.warnings) catch (error:haxe.Exception) {
-					releaseQuietOutput(options, true);
-					throw error;
-				}
+			var buildStatus = try HaxeonProjectBuild.build(project, home, output, {
+				defines: options.defines,
+				warnings: options.warnings,
+				jobs: options.jobs,
+				planOnly: options.plan,
+				explain: options.explain,
+				timings: options.timings,
+				resolutionMs: resolutionMs,
+				selfHosted: options.selfHosted,
+				scope: scope(options),
+				developmentMetadata: options.buildMode == "development",
+				target: targetInfo,
+				style: options.style,
+				webHost: webHost
+			}) catch (error:haxe.Exception) {
+				releaseQuietOutput(options, true);
+				throw error;
+			}
 			releaseQuietOutput(options, buildStatus != 0);
 			if (buildStatus == 0 && app != null && !options.plan && !options.compilerOnly)
 				output = AppRunner.bundleWeb(project, app, home, targetInfo, output, webHost);
@@ -1221,14 +1248,23 @@ class HaxeonCli {
 		if (options.quiet)
 			BuildOutput.capture();
 		var started = announceBuild(options, project, "android", "development");
-		var buildStatus = try HaxeonProjectBuild.build(project, home, module, options.defines, options.jobs,
-			options.plan, options.explain, options.timings, resolutionMs, options.selfHosted,
-			options.compilerOnly ? scope(options) : BuildScope.Module,
-			false, false, session, true, targetInfo, null, options.style, false, null, null, false, null,
-			options.warnings) catch (error:haxe.Exception) {
-				releaseQuietOutput(options, true);
-				throw error;
-			}
+		var buildStatus = try HaxeonProjectBuild.build(project, home, module, {
+			defines: options.defines,
+			warnings: options.warnings,
+			jobs: options.jobs,
+			planOnly: options.plan,
+			explain: options.explain,
+			timings: options.timings,
+			resolutionMs: resolutionMs,
+			selfHosted: options.selfHosted,
+			scope: options.compilerOnly ? scope(options) : BuildScope.Module,
+			session: session,
+			target: targetInfo,
+			style: options.style
+		}) catch (error:haxe.Exception) {
+			releaseQuietOutput(options, true);
+			throw error;
+		}
 		// Gradle packages the module next, and says so itself.
 		reportBuilt(options, options.compilerOnly ? module : null, buildStatus, started);
 		releaseQuietOutput(options, buildStatus != 0);
@@ -1314,11 +1350,19 @@ class HaxeonCli {
 			options.buildMode, true),
 			// Nothing is written there: it names the check's source list, beside the build's, in the build's directory.
 			output = Path.join([HaxeonProjectBuild.outputDirectory(project, false), name, "main"]),
-			status = HaxeonProjectBuild.build(project, home, output, options.defines, options.jobs, false,
-				false,
-				options.timings, resolutionMs, false, Check, false, false, null, options.buildMode == "development",
-				target,
-				null, options.style, false, null, webHost, false, api, options.warnings);
+			status = HaxeonProjectBuild.build(project, home, output, {
+				defines: options.defines,
+				warnings: options.warnings,
+				jobs: options.jobs,
+				timings: options.timings,
+				resolutionMs: resolutionMs,
+				scope: Check,
+				developmentMetadata: options.buildMode == "development",
+				target: target,
+				style: options.style,
+				webHost: webHost,
+				api: api
+			});
 		reportBuilt(options, api == null ? null : api.output, status, started, describe ? null : "No errors");
 		return status;
 	}

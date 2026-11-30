@@ -143,7 +143,11 @@ class BuildSystemMain {
 			for (shared in [false, true]) {
 				var target = Target.parse(triple),
 					environment = new BuildEnvironment(root, root + "/build", BuildProfile.Debug, target),
-					context = new LoweringContext(environment, null, project, null, sdk(), null, false, shared),
+					context = new LoweringContext(environment, {
+						project: project,
+						compilerHome: sdk(),
+						sharedNative: shared
+					}),
 					artifact = new Artifact(new ArtifactId("aggregate", ArtifactKind.NativeSharedLibrary, target)),
 					lowered = build.native.NativeCMakeProvider.lowerPackage(project.rootPackage, [artifact], context),
 					action = lowered.actions[1],
@@ -1346,8 +1350,11 @@ class BuildSystemMain {
 		var environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
 			execution = PlanLowerer.lower(plan,
-				new LoweringContext(environment, null, project,
-				new TargetLayout(environment).hashLinkModulePath("main"), sdk())),
+				new LoweringContext(environment, {
+					project: project,
+					output: new TargetLayout(environment).hashLinkModulePath("main"),
+					compilerHome: sdk()
+				})),
 			executionText = execution.toDebugString();
 		expect(plan.toExplainString().indexOf("reason: requested output") >= 0
 			&& plan.toExplainString().indexOf("detail library: foo") >= 0,
@@ -1402,8 +1409,12 @@ class BuildSystemMain {
 				default: [];
 			};
 		}, liveExecution = PlanLowerer.lower(plan,
-			new LoweringContext(environment, null, project, new TargetLayout(environment).hashLinkModulePath("main"),
-			sdk(), null, false, false, true));
+			new LoweringContext(environment, {
+				project: project,
+				output: new TargetLayout(environment).hashLinkModulePath("main"),
+				compilerHome: sdk(),
+				live: true
+			}));
 		expect(compilerArguments(execution).indexOf("--live") < 0,
 			"an ordinary build must not request live compiler history");
 		expect(compilerArguments(liveExecution).indexOf("--live") >= 0,
@@ -1499,8 +1510,11 @@ class BuildSystemMain {
 		var environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
 			execution = PlanLowerer.lower(plan,
-				new LoweringContext(environment, null, project,
-				new TargetLayout(environment).hashLinkModulePath("main"), sdk())),
+				new LoweringContext(environment, {
+					project: project,
+					output: new TargetLayout(environment).hashLinkModulePath("main"),
+					compilerHome: sdk()
+				})),
 			planText = plan.toDebugString(),
 			executionText = execution.toDebugString();
 		expect(planText.indexOf("app:FfiInterface") >= 0
@@ -1567,7 +1581,11 @@ class BuildSystemMain {
 		var environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			execution = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, environment.target,
 				NativeArtifactDemand.Shared),
-				new LoweringContext(environment, null, project, hostLayout.hashLinkModulePath("main"), sdk())),
+				new LoweringContext(environment, {
+					project: project,
+					output: hostLayout.hashLinkModulePath("main"),
+					compilerHome: sdk()
+				})),
 			arguments = switch compilerAction(execution).action {
 				case Compiler(_, arguments, _, _, _): arguments;
 				case _: [];
@@ -1593,9 +1611,13 @@ class BuildSystemMain {
 		function androidCompile(?baseline:String):ExecutionAction
 			return compilerAction(PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, androidTarget,
 				NativeArtifactDemand.Shared),
-				new LoweringContext(androidEnvironment, null, project, module, sdk(), null, null, null, null,
-				null, null,
-				false, baseline)));
+				new LoweringContext(androidEnvironment, {
+					project: project,
+					output: module,
+					compilerHome: sdk(),
+					developmentMetadata: false,
+					baseline: baseline
+				})));
 		function compilerArguments(action:ExecutionAction):Array<String>
 			return switch action.action {
 				case Compiler(_, arguments, _, _, _): arguments;

@@ -89,7 +89,13 @@ class WorkspaceBuild {
 				plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
 					NativeArtifactDemand.Shared),
 				execution = PlanLowerer.lower(plan,
-					new LoweringContext(environment, null, project, output, home, defines, false, true)),
+					new LoweringContext(environment, {
+						project: project,
+						output: output,
+						compilerHome: home,
+						extraDefines: defines,
+						sharedNative: true
+					})),
 				ids:Array<ActionId> = [];
 			for (action in execution.actions) {
 				var key = action.id.key(), existing = merged.get(key);
@@ -125,7 +131,7 @@ class WorkspaceBuild {
 		if (Sys.systemName() == "Windows")
 			throw new InternalError("Workspace tests currently run on Linux and macOS only");
 		var actions = workspace.plan.actions.copy(),
-			context = new LoweringContext(workspace.environment, null, null, null, home, [], false, true),
+			context = new LoweringContext(workspace.environment, {compilerHome: home, sharedNative: true}),
 			hashlink = Path.join([build.HashLinkPath.directory(home), "hl"]),
 			variable = Sys.systemName() == "Mac" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH",
 			existing = Sys.getEnv(variable),

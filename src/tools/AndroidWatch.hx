@@ -93,11 +93,18 @@ class AndroidWatch {
 		])
 			if (FileSystem.exists(output + suffix))
 				FileSystem.deleteFile(output + suffix);
-		var status = try HaxeonProjectBuild.build(project, home, output, defines, jobs, false, false, false, 0.0,
-			selfHosted, CompilerOnly, false, false, session, true, target, baseline) catch (error:Dynamic) {
-				Sys.stderr().writeString("haxeon: " + Std.string(error) + "\n");
-				1;
-			};
+		var status = try HaxeonProjectBuild.build(project, home, output, {
+			defines: defines,
+			jobs: jobs,
+			selfHosted: selfHosted,
+			scope: CompilerOnly,
+			session: session,
+			target: target,
+			baseline: baseline
+		}) catch (error:Dynamic) {
+			Sys.stderr().writeString("haxeon: " + Std.string(error) + "\n");
+			1;
+		};
 		if (status != 0) {
 			Sys.println("haxeon: the edit did not compile; fix it and save again");
 			return null;

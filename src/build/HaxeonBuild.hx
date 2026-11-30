@@ -49,7 +49,7 @@ class HaxeonBuild {
 		if (preset == null)
 			preset = Sys.systemName() == "Windows" ? "windows-msvc" : "release";
 		var plan = BuildPlanner.nativeRuntime(environment, preset),
-			execution = PlanLowerer.lower(plan, new LoweringContext(environment, preset)),
+			execution = PlanLowerer.lower(plan, new LoweringContext(environment, {cmakePreset: preset})),
 			result = new Executor(environment, 1).execute(execution);
 		return result.exitCode;
 	}
