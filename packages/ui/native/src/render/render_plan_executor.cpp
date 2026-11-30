@@ -165,6 +165,35 @@ uint64_t runtime_pass_hash(const RenderPass &pass, const FrameResources &resourc
     return hash ? hash : 1;
 }
 
+/*
+ * Which passes' runtime hashes are read: effect and raster passes key their caches on theirs, and a hash is read
+ * where a pass run later samples the target (a composite of it, an effect's or mask's input) or draws on into it.
+ * Found walking back from the last pass run, so the window pass, read by nothing, is not hashed.
+ */
+std::vector<bool> runtime_hashes_read(const RenderPlan &plan, const std::vector<uint32_t> &order) {
+    std::vector<bool> read(plan.passes.size(), false);
+    std::unordered_set<uint32_t> targets;
+    for (std::size_t scheduled = order.size(); scheduled-- > 0;) {
+        const uint32_t index = order[scheduled];
+        const auto &pass = plan.passes[index];
+        const bool needed = pass.kind == RenderPassKind::Effect || pass.kind == RenderPassKind::Raster ||
+                            targets.contains(pass.target.value);
+        targets.erase(pass.target.value);
+        if (!needed)
+            continue;
+        read[index] = true;
+        if (pass.kind == RenderPassKind::Effect || pass.kind == RenderPassKind::Mask) {
+            targets.insert(pass.input_target.value);
+            continue;
+        }
+        targets.insert(pass.target.value);
+        for (const auto &command : pass.commands)
+            if (command.kind == RenderCommandKind::CompositeTarget)
+                targets.insert(command.resource.value);
+    }
+    return read;
+}
+
 uint64_t frame_effect_cache_key(uint64_t key, const nk_surface_frame_target &window) {
     if (!key)
         return 0;
@@ -310,6 +339,7 @@ bool execute_render_plan(UiRenderer &renderer, const RenderPlan &plan,
     static std::atomic<uint64_t> next_execution_serial{1};
     const uint64_t execution_serial = next_execution_serial.fetch_add(1, std::memory_order_relaxed);
     std::unordered_map<uint32_t, uint64_t> target_runtime_hashes;
+    const auto hashes_read = runtime_hashes_read(plan, pass_order);
     for (uint32_t scheduled_index = 0; scheduled_index < pass_order.size(); ++scheduled_index) {
         const uint32_t pass_index = pass_order[scheduled_index];
         const auto &pass = plan.passes[pass_index];
@@ -324,8 +354,8 @@ bool execute_render_plan(UiRenderer &renderer, const RenderPlan &plan,
                               ? static_cast<int>(std::ceil(pass.target_descriptor.logical_height))
                               : window.frame_target.height;
         const bool window_pass = pass.target.value == window.id.value;
-        const uint64_t runtime_hash =
-            runtime_pass_hash(pass, resources, target_runtime_hashes, execution_serial);
+        const uint64_t runtime_hash = hashes_read[pass_index]
+            ? runtime_pass_hash(pass, resources, target_runtime_hashes, execution_serial) : 0;
         target_runtime_hashes[pass.target.value] = runtime_hash;
         bool effect_cache_hit = false;
         const bool began =

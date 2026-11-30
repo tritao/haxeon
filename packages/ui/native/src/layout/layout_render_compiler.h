@@ -127,7 +127,8 @@ class LayoutRenderCompiler {
                  const CustomPaintPlans *custom_paints = nullptr,
                  const RasterPaintNodes *raster_paint_nodes = nullptr,
                  const CustomPaintComposites *custom_composites = nullptr,
-                 bool incremental = false, bool verify = false) const;
+                 bool incremental = false, bool verify = false,
+                 const std::unordered_set<uint32_t> *changed_nodes = nullptr) const;
 
   private:
     std::shared_ptr<FontCollection> fonts_;

@@ -7,6 +7,7 @@
 #include "render/render_plan_bytes.h"
 
 #include <cstdio>
+#include <optional>
 
 #include <algorithm>
 #include <array>
@@ -353,7 +354,8 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                                    const CustomPaintPlans *custom_paints,
                                    const RasterPaintNodes *raster_paint_nodes,
                                    const CustomPaintComposites *custom_composites,
-                                   bool incremental, bool verify) const {
+                                   bool incremental, bool verify,
+                                   const std::unordered_set<uint32_t> *changed_nodes) const {
     if (error)
         *error = {};
     if (!is_resource_id(main_target, ResourceKind::RenderTarget) || !std::isfinite(pixel_scale) ||
@@ -1001,6 +1003,15 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                     segment->transform.b == segment_transform.b && segment->transform.c == segment_transform.c &&
                     segment->transform.d == segment_transform.d && segment->publication == publication;
             };
+            // A node no submit since the last compile changed keeps what its segment was prepared from, so its content
+            // generation is the segment's; it is computed again only to verify that.
+            const bool node_unchanged = changed_nodes && !changed_nodes->count(primitive.node_id);
+            const auto checked_generation = [&](bool reusable, uint64_t kept, auto compute) -> std::optional<uint64_t> {
+                if (reusable && node_unchanged && !verify) return kept;
+                const uint64_t generation = compute();
+                if (reusable && node_unchanged && generation != kept) return std::nullopt;
+                return generation;
+            };
             // Where this frame puts a command: its scissor, from this frame's clip.
             const auto place_scissor = [&](RenderCommand &command) {
                 command.has_scissor = false;
@@ -1032,10 +1043,15 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                 std::shared_ptr<const PreparedPath> prepared;
                 // Tessellated with the transform's linear part; the command's transform carries the translation.
                 const auto device = device_transform(segment_transform, pixel_scale);
-                auto generation_primitive = primitive;
-                generation_primitive.transform = segment_transform;
-                const auto generation = primitive_content_generation(generation_primitive, nullptr, 0, pixel_scale);
-                if (matches_segment(0) && segment->path && segment->command.content_generation == generation) {
+                const bool reusable = matches_segment(0) && segment->path;
+                const auto checked = checked_generation(reusable, reusable ? segment->command.content_generation : 0, [&] {
+                    auto generation_primitive = primitive;
+                    generation_primitive.transform = segment_transform;
+                    return primitive_content_generation(generation_primitive, nullptr, 0, pixel_scale);
+                });
+                if (!checked) return fail(error, index, "an unchanged node's rectangle content changed");
+                const uint64_t generation = *checked;
+                if (reusable && segment->command.content_generation == generation) {
                     prepared = segment->path;
                     command = segment->command;
                     ++out.reused_segments_;
@@ -1118,12 +1134,16 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                     make_resource_id(ResourceKind::TextLayout, kTransientGeneration,
                                      static_cast<uint16_t>(transient_slot++));
                 RenderCommand command;
-                auto generation_primitive = primitive;
-                generation_primitive.transform = draw_transform;
-                const auto generation = primitive_content_generation(generation_primitive, text,
-                                                                     snapshot->publication_key, pixel_scale);
-                if (matches_segment(snapshot->publication_key) && segment->glyphs == snapshot &&
-                    segment->command.content_generation == generation) {
+                const bool reusable = matches_segment(snapshot->publication_key) && segment->glyphs == snapshot;
+                const auto checked = checked_generation(reusable, reusable ? segment->command.content_generation : 0, [&] {
+                    auto generation_primitive = primitive;
+                    generation_primitive.transform = draw_transform;
+                    return primitive_content_generation(generation_primitive, text, snapshot->publication_key,
+                                                        pixel_scale);
+                });
+                if (!checked) return fail(error, index, "an unchanged node's text content changed");
+                const uint64_t generation = *checked;
+                if (reusable && segment->command.content_generation == generation) {
                     command = segment->command;
                     command.transform = device_transform(draw_transform, pixel_scale);
                     place_scissor(command);

@@ -332,6 +332,10 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
     /* Counts the layout results this session has published; a render plan built from one snapshot stays valid until it
        changes. */
     uint64_t render_epoch = 1;
+    /* The nodes whose records the submits since the last compile carried, or everything: what the render compiler can
+       find changed. A node outside it keeps what its segments were prepared from. */
+    std::unordered_set<uint32_t> compile_changed;
+    bool compile_changed_all = true;
 
     /* What a sealed frame read from a mutable resource when it was built: the resource and its state then. */
     struct PlanDependency {
@@ -1948,6 +1952,7 @@ extern "C" nkui_result nkui_layout_session_set_font_collection(nkui_layout_sessi
             return NKUI_ERROR_OUT_OF_MEMORY;
         state->compiler.set_font_collection(shared_fonts);
         ++state->render_epoch;
+        state->compile_changed_all = true;
         state->reusable_plan = {};
         state->fonts_configured = true;
     }
@@ -2355,6 +2360,13 @@ extern "C" nkui_result nkui_layout_session_submit(nkui_layout_session session,
     auto &updates = state->parsed_updates;
     if (!read_layout_transaction(transaction, transaction_bytes, updates, patch))
         return NKUI_ERROR_INVALID_TRANSACTION;
+    // A patch's records are its changes; the mutation consumes them, so their ids are taken first.
+    std::vector<uint32_t> patched_ids;
+    if (patch) {
+        patched_ids.reserve(updates.size());
+        for (const auto &node : updates)
+            patched_ids.push_back(node.id);
+    }
     LayoutMutation mutation(*state, !patch);
     if (!mutation.apply(transaction, transaction_bytes)) return NKUI_ERROR_INVALID_TRANSACTION;
     const auto nodes = mutation.view();
@@ -2388,6 +2400,10 @@ extern "C" nkui_result nkui_layout_session_submit(nkui_layout_session session,
         patch ? changed.topology || changed.layers || !changed.nodes.empty() : !mutation.unchanged;
     if (records_changed || state->snapshot_width != frame->width || state->snapshot_height != frame->height)
         ++state->render_epoch;
+    if (patch)
+        state->compile_changed.insert(patched_ids.begin(), patched_ids.end());
+    else if (!mutation.unchanged)
+        state->compile_changed_all = true;
     state->snapshot_width = frame->width;
     state->snapshot_height = frame->height;
     if (nkui::layout_cost_enabled())
@@ -4379,8 +4395,11 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
     if (!session_state->compiler.compile(
             session_state->snapshot, compile_target, frame_info->pixel_scale, session_state->frame,
             &compile_error, load_existing != 0, session_state->engine->text_engine(), &custom_plans,
-            &raster_paint_nodes, &custom_composites, true, verify_render))
+            &raster_paint_nodes, &custom_composites, true, verify_render,
+            session_state->compile_changed_all ? nullptr : &session_state->compile_changed))
         return NKUI_ERROR_INVALID_TRANSACTION;
+    session_state->compile_changed.clear();
+    session_state->compile_changed_all = false;
 
     if (render_cost.enabled()) {
         render_cost.segments_compiled = session_state->frame.compiled_segments();
