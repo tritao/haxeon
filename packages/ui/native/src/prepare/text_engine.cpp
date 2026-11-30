@@ -98,6 +98,10 @@ struct TextEngine::State {
     uint64_t layout_use_sequence = 0;
     uint64_t line_revision_sequence = 0;
     std::unordered_map<TextLayoutId, std::unique_ptr<RetainedLayout>> layouts;
+    /* Whether a layout was added since the last prune, and the fonts it pruned for: until one of them changes, a
+       prune finds nothing more to drop than the last one left. */
+    bool layouts_added_since_prune = true;
+    uint64_t pruned_font_generation = 0;
     // The cached layouts by their text, styles and fonts, so a lookup compares a few candidates instead of every layout.
     std::unordered_multimap<uint64_t, TextLayoutId> layout_index;
 
@@ -936,6 +940,7 @@ bool TextEngine::layout_utf8(const char *text, float width, const TextLayoutOpti
         *result = retained->result;
     state_->index_layout(layout_id, *retained);
     state_->layouts.emplace(layout_id, std::move(retained));
+    state_->layouts_added_since_prune = true;
     ++state_->layout_builds;
     return true;
 }
@@ -1127,6 +1132,12 @@ bool TextEngine::edit_utf8(int32_t start, int32_t end, const char *replacement,
 void TextEngine::prune_layout_cache(const std::vector<TextLayoutId> &retained_ids,
                                     std::size_t max_entries) {
     const uint64_t font_generation = state_->font_collection->generation();
+    // The cache only grows by additions, so with none and the same fonts there is nothing over the limit to drop;
+    // layouts no longer retained wait for the next prune that has work.
+    if (!state_->layouts_added_since_prune && state_->pruned_font_generation == font_generation)
+        return;
+    state_->layouts_added_since_prune = false;
+    state_->pruned_font_generation = font_generation;
     const std::unordered_set<TextLayoutId> retained(retained_ids.begin(), retained_ids.end());
 
     for (auto entry = state_->layouts.begin(); entry != state_->layouts.end();) {
