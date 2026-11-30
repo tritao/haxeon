@@ -1257,10 +1257,12 @@ class LayoutSolver {
 			var style = box.node.style;
 			var right = box.width, bottom = box.height;
 			var child = index + 1;
+			// Its children are placed after it: one kept from an earlier solve already has its 32-bit size, one laid out
+			// in this solve not yet, so both are read at 32 bits for the extent to be the same either way.
 			for (_ in 0...box.node.children.length) {
 				var childBox = boxes[child];
-				right = Math.max(right, childBox.relX - style.padding.left + childBox.width);
-				bottom = Math.max(bottom, childBox.relY - style.padding.top + childBox.height);
+				right = Math.max(right, childBox.relX - style.padding.left + single(childBox.width));
+				bottom = Math.max(bottom, childBox.relY - style.padding.top + single(childBox.height));
 				child += childBox.size;
 			}
 			locatingIn = index;
