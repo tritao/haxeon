@@ -101,6 +101,35 @@ class GenericElaborationMain {
 		}
 		sameBytes("a specialization that builds, captures and casts values of its parameters", built.compile("Main"),
 			builtPlain.compile("Main"));
+		// A constrained owner's member of another generic owner at its parameter (as `Set<T>` holds a `HashMap<T, Bool>`) is typed
+		// as that owner's specialization at the substituted types: its method results are the specialization's, not the erased
+		// owner's, so an iterator over them is one of the element type.
+		var kept = [
+			"class Kept<T:Hashable> {",
+			"	final entries = new std.collections.HashMap<T, Bool>();",
+			"	public function new() {}",
+			"	public function add(value:T):Void entries.set(value, true);",
+			"	public function iterator():Iterator<T> return entries.keys().iterator();",
+			"}"
+		],
+			counted = [
+				"class Main {",
+				"	static function main():Int {",
+				"		var kept = new Kept<Int>(), sum = 0;",
+				"		kept.add(2);",
+				"		kept.add(3);",
+				"		for (value in kept) sum += value;",
+				"		return sum;",
+				"	}",
+				"}"
+			];
+		var owned = compiler(true), ownedPlain = compiler(false);
+		for (c in [owned, ownedPlain]) {
+			c.update("Kept.hx", kept.join("\n"));
+			c.update("Main.hx", counted.join("\n"));
+		}
+		sameBytes("a constrained owner that iterates a generic owner's member at its parameter", owned.compile("Main"),
+			ownedPlain.compile("Main"));
 		Sys.println("PASS: a generic class's elaborated code is the code typed again, and its boundaries name their type parameter");
 	}
 

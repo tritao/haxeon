@@ -2651,7 +2651,7 @@ class CallResolver {
 			fail(DiagnosticCode.RUNTIME_SUPPORT, 'super.$name() cannot call a generic method yet', span);
 		var receiver = typeExpressionValue(Variable("this", span), scope),
 			methodOwnerType = projectNominal(receiver.type, methodInfo.owner),
-			physicalOwner = session.representation.genericOwner(methodOwnerType),
+			physicalOwner = session.representation.representedOwner(methodOwnerType),
 			substitutions = session.representation.nominalSubstitutions(methodOwnerType),
 			semanticArguments = typeDeclaredCallArguments(arguments, method, scope, methodKey, span,
 				substitutions),

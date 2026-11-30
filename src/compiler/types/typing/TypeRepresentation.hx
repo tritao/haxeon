@@ -340,6 +340,17 @@ class TypeRepresentation {
 	}
 
 	/**
+	 * The owner specialization of `type` as the body being typed stands for it. An elaborated body's own type parameters are its
+	 * representation's (`TypingContext.localTypeRepresentation`): a member of `HashMap<T, Bool>` in `Set<T>`'s body is typed as
+	 * the member of `HashMap<Int, Bool>` that typing `Set<Int>`'s body again reaches, not as the erased owner's. A class's
+	 * instance in its own parameters keeps none (`isOwnInstance`).
+	 */
+	public function representedOwner(type:CompilerType):Null<GenericOwnerRepresentation> {
+		var representation = session.currentContext.localTypeRepresentation;
+		return genericOwner(representation == null || isOwnInstance(type) ? type : representation(type));
+	}
+
+	/**
 	 * Each instance of a `@:generic` class is a class of its own, which a static would not belong to: Haxe rejects one where the
 	 * class is first made for its arguments, at the static.
 	 */
@@ -1185,7 +1196,7 @@ class TypeRepresentation {
 	} {
 		var projected = projectNominal(receiver, owner),
 			semantic = nominalSubstitutions(projected),
-			specialization = genericOwner(projected),
+			specialization = representedOwner(projected),
 			typedInterface = switch projected {
 				case TInstance(Interface, _, arguments) if (arguments.length > 0): true;
 				default: false;
@@ -1284,7 +1295,7 @@ class TypeRepresentation {
 			case TInstance(Class, _, _) if (isOwnInstance(type)): fieldType(type, name, span);
 			case TInstance(Class, className, _) if (session.classDecls.exists(className)):
 				var declaration = session.classDecls.required(className),
-					specialization = isErasedGenericReceiver(type, declaration) ? null : genericOwner(type),
+					specialization = isErasedGenericReceiver(type, declaration) ? null : representedOwner(type),
 					substitutions = specialization == null
 						? erasedNominalSubstitutions(className) : specialization.substitutions,
 					result:Null<CompilerType> = null;

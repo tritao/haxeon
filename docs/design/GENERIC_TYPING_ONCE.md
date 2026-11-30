@@ -255,3 +255,8 @@ output stays byte-identical. They go to the service lane.
 - **Casts.** An unsafe `cast` where a type parameter is on either side is `TParameterConversion(value, Cast)`; the pass
   makes it at the substituted types (`ObjectMap.get`'s cast from `Dynamic` to a structure `V` keeps the record it is).
 - With the option, 34 programs are still listed. Of item 4, nested generic calls (3) and lambda names (5) remain.
+- **Members of other owners.** A member read or method call on a generic owner at the body's own parameters (`HashMap<T, Bool>`
+  in `Set<T>`) is typed through the owner's specialization at the representation's types
+  (`TypeRepresentation.representedOwner`), not the erased owner's, as typing the body again reaches it. Before, the pass cast
+  the erased result to the substituted type, and `Set<Int>.iterator` failed IR generation on an `Array<Dynamic>` cast to
+  `Array<Int>`. Eleven listed programs no longer differ (std-collections, and the lambda names of the RPC programs among them); 28 are still listed.
