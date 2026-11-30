@@ -593,11 +593,12 @@ class SemanticAssembly {
 			context.state.unitsPending = changedUnits;
 			// A function a change to another declaration made (an implicit constructor, an interface variable's accessor) and
 			// never typed has nothing to be current with. Any other function is new only in a module that changed, which is typed
-			// again as a whole (below).
+			// again as a whole (below). Package code's bodies are typed when the program reaches them (`DemandedBodies`), so one of
+			// its functions never typed is one nothing reached yet, not a new one.
 			for (name in derived) {
 				var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
-				if (state != null && !hasUnitRecord(facts, name, owner) && !state.typedFunctions.exists(name)
-					&& !invalid.exists(name))
+				if (state != null && !state.packageCode && !hasUnitRecord(facts, name, owner)
+					&& !state.typedFunctions.exists(name) && !invalid.exists(name))
 					invalidate(invalid, invalidationReasons, name, SourceRevision, owner, null, "new");
 			}
 		}

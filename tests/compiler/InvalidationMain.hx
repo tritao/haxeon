@@ -174,6 +174,28 @@ class InvalidationMain {
 		expect(Lambdas.among(otherEdit.retyped, "Main.run") == 0,
 			"editing another function leaves the lambda alone: " + otherEdit.retyped);
 
+		// Package code is typed when the program reaches it. A copy of an interface default in a class nothing reaches is never
+		// typed, which must not make it new on every edit elsewhere.
+		var library = new Compiler();
+		library.update("lib/Reader.hx",
+			"package lib; interface Reader { function next():Int; function twice():Int return next() * 2; }", null,
+			null, true);
+		library.update("lib/Source.hx", "package lib; class Source { public static function one():Int return 1; }\n"
+			+ "private class Unread implements Reader { public function new() {} public function next():Int return 3; }",
+			null, null, true);
+		var librarySource = (value:Int) -> "function other():Int return " + value + ";\n"
+			+ "function main():Int return lib.Source.one() + other();";
+		library.update("Main.hx", librarySource(1));
+		library.compile("Main");
+		for (value in [2, 3]) {
+			library.update("Main.hx", librarySource(value));
+			var edited = library.compile("Main");
+			for (entry in edited.invalidations)
+				expect(!StringTools.startsWith(entry.artifact, "lib."),
+					"an edit elsewhere invalidated package code nothing reaches: "
+					+ edited.invalidations);
+		}
+
 		Sys.println("PASS: structured invalidation reasons");
 	}
 
