@@ -15,7 +15,8 @@ struct LayoutInputChanges {
     bool topology = true;
     bool layers = true;
     bool topology_validated = false;
-    std::vector<std::size_t> nodes;
+    /* A patch's records, by node ID, added ones included; empty for a full submit. */
+    std::vector<uint32_t> ids;
 };
 
 enum class LayoutVisualKind : uint8_t {

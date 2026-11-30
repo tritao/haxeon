@@ -292,6 +292,23 @@ bool insert_content_target(const DisplayList &metadata, ResourceId content_targe
     return out.assign_validated(bytes.data(), bytes.size());
 }
 
+
+/*
+ * Whether a cached segment's glyphs are current, given that the caller found them prepared against the atlas as it is
+ * now. A node no submit since the last compile changed has the same layout, which this engine never edits in place and
+ * keeps while the node is shown, so its glyphs are; they are checked anyway under verification, where an unchanged
+ * node's stale glyphs are an error (nullopt).
+ */
+std::optional<bool> glyphs_current(const TextEngine &text, const PreparedGlyphs &glyphs, bool node_unchanged,
+                                   bool verify) {
+    if (node_unchanged && !verify)
+        return true;
+    const bool current = text.prepared_glyphs_current(glyphs);
+    if (node_unchanged && !current)
+        return std::nullopt;
+    return current;
+}
+
 } // namespace
 
 void LayoutRenderFrame::reset() {
@@ -876,14 +893,19 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                 bool prepared = false;
                 if (incremental) {
                     const auto cached = out.segments_.find(primitive.node_id);
+                    const bool node_unchanged = changed_nodes && !changed_nodes->count(primitive.node_id);
                     if (cached != out.segments_.end())
                         for (const auto &segment : cached->second)
                             if (segment.kind == LayoutPrimitiveKind::Text && segment.line == primitive.text_line_index &&
                                 segment.glyphs && segment.glyphs->layout_id == layout_id &&
                                 segment.glyphs->pixel_scale == raster_scale.value &&
                                 segment.font_generation == text->font_collection_generation() &&
-                                segment.atlas_generation == preparation_atlas &&
-                                text->prepared_glyphs_current(*segment.glyphs)) {
+                                segment.atlas_generation == preparation_atlas) {
+                                const auto current = glyphs_current(*text, *segment.glyphs, node_unchanged, verify);
+                                if (!current)
+                                    return fail(error, index, "an unchanged node's glyphs are no longer current");
+                                if (!*current)
+                                    continue;
                                 prepared = reused_atlas = true;
                                 break;
                             }
@@ -1118,10 +1140,14 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                     segment->glyphs->layout_id == layout_id && segment->glyphs->pixel_scale == raster_scale &&
                     segment->font_generation == text->font_collection_generation() &&
                     segment->atlas_generation == atlas_generation &&
-                    segment->window.min_x == window.min_x && segment->window.max_x == window.max_x &&
-                    text->prepared_glyphs_current(*segment->glyphs))
-                    snapshot = segment->glyphs;
-                else snapshot = primitive.text_layout_id
+                    segment->window.min_x == window.min_x && segment->window.max_x == window.max_x) {
+                    const auto current = glyphs_current(*text, *segment->glyphs, node_unchanged, verify);
+                    if (!current)
+                        return fail(error, index, "an unchanged node's glyphs are no longer current");
+                    if (*current)
+                        snapshot = segment->glyphs;
+                }
+                if (!snapshot) snapshot = primitive.text_layout_id
                                     ? text->published_glyphs_for_line(
                                           layout_id, primitive.text_line_index, 0.0f, 0.0f,
                                           raster_scale, GlyphMode::Alpha, tint, {}, GlyphPreparation::PreparedAtlas,

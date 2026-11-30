@@ -2174,7 +2174,7 @@ struct LayoutMutation {
     bool unchanged = false;
 
     LayoutMutation(LayoutSessionState &state, bool full) : state(state), full(full), changes(state.input_changes) {
-        changes.topology = true; changes.layers = true; changes.topology_validated = false; changes.nodes.clear();
+        changes.topology = true; changes.layers = true; changes.topology_validated = false; changes.ids.clear();
     }
     ~LayoutMutation() {
         if (!active) return;
@@ -2233,6 +2233,7 @@ struct LayoutMutation {
         changes.layers = changes.topology;
         for (const auto &node : updates) {
             if (!node.id) return false;
+            changes.ids.push_back(node.id);
             const auto found = storage.find(node.id);
             if (found == storage.end()) {
                 if (!changes.topology) return false;
@@ -2244,7 +2245,6 @@ struct LayoutMutation {
                 changes.layers |= before.style.positioning != node.style.positioning ||
                     before.style.overlay != node.style.overlay || before.style.z_index != node.style.z_index;
                 changes.topology |= before.visual_kind != node.visual_kind;
-                changes.nodes.push_back(found->second->index);
             }
         }
         size_t cursor = static_cast<size_t>(metadata);
@@ -2378,13 +2378,6 @@ extern "C" nkui_result nkui_layout_session_submit(nkui_layout_session session,
     auto &updates = state->parsed_updates;
     if (!read_layout_transaction(transaction, transaction_bytes, updates, patch))
         return NKUI_ERROR_INVALID_TRANSACTION;
-    // A patch's records are its changes; the mutation consumes them, so their ids are taken first.
-    std::vector<uint32_t> patched_ids;
-    if (patch) {
-        patched_ids.reserve(updates.size());
-        for (const auto &node : updates)
-            patched_ids.push_back(node.id);
-    }
     LayoutMutation mutation(*state, !patch);
     if (!mutation.apply(transaction, transaction_bytes)) return NKUI_ERROR_INVALID_TRANSACTION;
     const auto nodes = mutation.view();
@@ -2415,11 +2408,11 @@ extern "C" nkui_result nkui_layout_session_submit(nkui_layout_session session,
     // input.
     const auto &changed = state->input_changes;
     const bool records_changed =
-        patch ? changed.topology || changed.layers || !changed.nodes.empty() : !mutation.unchanged;
+        patch ? changed.topology || changed.layers || !changed.ids.empty() : !mutation.unchanged;
     if (records_changed || state->snapshot_width != frame->width || state->snapshot_height != frame->height)
         ++state->render_epoch;
     if (patch)
-        state->compile_changed.insert(patched_ids.begin(), patched_ids.end());
+        state->compile_changed.insert(changed.ids.begin(), changed.ids.end());
     else if (!mutation.unchanged)
         state->compile_changed_all = true;
     state->snapshot_width = frame->width;
