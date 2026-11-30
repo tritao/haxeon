@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
+#include <vector>
 
 namespace nkui {
 
@@ -86,24 +87,50 @@ struct PreparedImageRef {
 };
 
 /** Reuses binding storage; reset expires values immediately and prunes unused slots one frame later. */
+/*
+ * A frame's bindings by resource id. A frame binds mostly transient ids whose slots (the id's low 16 bits) count up
+ * from one, so a row is kept per slot and found by it, checked against the full id; an id whose slot another id holds
+ * this frame goes to a map beside it. Rows of earlier frames are stale by their frame stamp, so a reset touches only
+ * that map.
+ */
 template <class Value> class FrameBindings {
   public:
     Value &bind(uint32_t id) {
-        auto &row = rows_[id]; row.frame = frame_; return row.value;
+        const uint32_t slot = id & 0xFFFFu;
+        if (slot >= rows_.size())
+            rows_.resize(slot + 1);
+        auto &row = rows_[slot];
+        if (row.frame == frame_ && row.id != id) {
+            auto &other = overflow_[id];
+            other.id = id;
+            other.frame = frame_;
+            return other.value;
+        }
+        row.id = id;
+        row.frame = frame_;
+        return row.value;
     }
     const Value *get(uint32_t id) const {
-        const auto found = rows_.find(id);
-        return found == rows_.end() || found->second.frame != frame_ ? nullptr : &found->second.value;
+        const uint32_t slot = id & 0xFFFFu;
+        if (slot < rows_.size() && rows_[slot].frame == frame_ && rows_[slot].id == id)
+            return &rows_[slot].value;
+        if (overflow_.empty())
+            return nullptr;
+        const auto found = overflow_.find(id);
+        return found == overflow_.end() || found->second.frame != frame_ ? nullptr : &found->second.value;
     }
     void reset() {
-        for (auto row = rows_.begin(); row != rows_.end();)
-            if (row->second.frame != frame_) row = rows_.erase(row); else ++row;
-        if (++frame_ == 0) { rows_.clear(); frame_ = 1; }
+        overflow_.clear();
+        if (++frame_ == 0) {
+            rows_.clear();
+            frame_ = 1;
+        }
     }
   private:
-    struct Row { Value value{}; uint64_t frame = 0; };
+    struct Row { Value value{}; uint32_t id = 0; uint64_t frame = 0; };
     uint64_t frame_ = 1;
-    std::unordered_map<uint32_t, Row> rows_;
+    std::vector<Row> rows_;
+    std::unordered_map<uint32_t, Row> overflow_;
 };
 
 /**
