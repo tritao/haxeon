@@ -23,6 +23,7 @@ Look up Haxeon language features, commands, libraries and target behavior.
 - [Bytes](BYTES.md) explains how to read and write bytes in place and build them with `std.bytes`.
 - [Files and directories](FILES.md) explains how to read, write and remove files with `std.fs`.
 - [Collections](COLLECTIONS.md) explains the maps and sets keyed by value and the deque of `std.collections`.
+- [Random numbers](RANDOM.md) explains the seeded generator of `std.random`, the same on every target.
 - [Streams](IO.md) explains how to read and write a source or sink of bytes a part at a time with `std.io`, the standard input, output and error included.
 - [Processes](PROCESSES.md) explains how to run programs and read what they write with `std.process`.
 - [Networking](NET.md) explains how to open TCP connections and listeners and send UDP datagrams with `std.net`.

@@ -285,6 +285,19 @@ Decided 2026-11-30, beside the built-in `Array` and `Map`.
 - **Not yet:** a sorted map and a priority queue, which wait for a comparison protocol beside `Hashable` (`Comparable`),
   and Haxe's `haxe.ds.List` and `Vector`, which are not supported yet.
 
+### 15. `std.random`
+
+Decided 2026-11-30, for what `Std.random` could not do.
+
+- **A generator is a value, seeded:** `new Random(seed)` gives the same values on every target, for tests, simulations and
+  procedural content; `Random.fromEntropy()` seeds one from the clocks. There is no global generator: code that needs
+  randomness is given one.
+- **xoshiro128**,** seeded by splitmix32: 32-bit operations, so every backend computes it alike, and a test pins its
+  output to an independent implementation's.
+- **Calls cover the common cases:** `nextInt`, `float`, `int(limit)`, `range(min, max)`, `bool`, `pick`, `shuffle`.
+- **Not for cryptography.** Secure random bytes come from the system, in a package of their own with the rest of
+  cryptography.
+
 ## Migration
 
 The compiler's source must keep compiling with stock Haxe until the gates of
