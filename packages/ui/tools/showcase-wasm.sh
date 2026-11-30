@@ -91,7 +91,10 @@ else
 	HAXEON_DIR="$haxeon_dir" "$module_dir/tools/update-haxeon-hxi.sh" --check
 fi
 
-compiler=("$haxe_bin" common.hxml --run compiler.tools.HaxeonCompiler)
+# The checkout's compiler, compiled once per source revision and cached (scripts/haxeon dev tool-path), rather than
+# interpreted from source by stock Haxe on every build.
+compiler=("$("$haxeon_dir/scripts/hashlink-path.sh")/hl" "$("$haxeon_dir/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)")
+export LD_LIBRARY_PATH="$haxeon_dir/out:$("$haxeon_dir/scripts/hashlink-path.sh")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 if [[ ${NATIVEKIT_HAXEON_SELF_HOSTED:-0} == 1 ]]; then
 	compiler=("$haxeon_dir/scripts/hl")
 	if [[ -n ${NATIVEKIT_HAXEON_DIAGNOSTICS_PORT:-} ]]; then
