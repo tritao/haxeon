@@ -12,9 +12,14 @@ import compiler.types.TypedAst.TypedProgram;
 	reused keeps it, and what was deleted drops it. Every module's diagnostics then hold its errors and all its warnings.
 **/
 class TypingWarnings {
+	/**
+	 * `defaultCopies` and `defaultUnits` are the program's interface default copies and defaults (`SemanticAssemblyResult`): a copy
+	 * is written in its interface's file, so its warnings are that module's for as long as the class has the copy.
+	 */
 	public static function publish(context:CompilationContext, entryModule:String, names:Array<String>,
 			typed:TypedProgram,
-			rollbackModules:Map<String, ModuleState>):Void {
+			rollbackModules:Map<String, ModuleState>, defaultCopies:Map<String, String>,
+			defaultUnits:Map<String, String>):Void {
 		var moduleByPath:Map<String, String> = [];
 		for (name in names) {
 			var state = context.state.modules.get(name);
@@ -55,7 +60,8 @@ class TypingWarnings {
 			for (key => warnings in stored) {
 				if (declared == null)
 					declared = declarations(state, entryModule);
-				if (declared.exists(declarationOf(key)))
+				var copied = defaultCopies.get(key);
+				if (declared.exists(declarationOf(key)) || copied != null && defaultUnits.get(copied) == name)
 					next.set(key, warnings);
 				else
 					pruned = true;

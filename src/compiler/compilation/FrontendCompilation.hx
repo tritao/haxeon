@@ -439,7 +439,8 @@ class FrontendCompilation {
 		resolveGraph(build, pendingBody, pendingSignatures, pendingStructural);
 		assembleSemantics(build);
 		typeProgram(build);
-		TypingWarnings.publish(context, entryModule, build.names, build.typed(), rollbackModules);
+		TypingWarnings.publish(context, entryModule, build.names, build.typed(), rollbackModules,
+			build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);
 		rebuildSemanticIndex(build, typedFieldTypes(build));
 		publishObjects(build);
 		publishFunctions(build);

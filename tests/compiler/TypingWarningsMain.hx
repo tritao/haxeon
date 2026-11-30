@@ -54,6 +54,24 @@ class TypingWarningsMain {
 		if (warnings.length != 0)
 			throw 'a deleted function kept its warning: ${describe(warnings)}';
 
+		// A class's copy of an interface default warns in the interface's file. An edit that does not type the copy again keeps the
+		// warning; one that takes the copy from the class drops it.
+		var defaults = new Compiler(null, CompilerIntrinsics.configuration());
+		defaults.update("Measured.hx",
+			'interface Measured { function size():Int; function twice():Int { var m = ["a" => size()]; return m.get("a") * 2; } }');
+		defaults.update("Other.hx", "class Other { public static function value():Int return 1; }");
+		defaults.update("Main.hx", ruler(true, "return new Ruler().twice() + Other.value();"));
+		if (compile(defaults).length != 1)
+			throw 'the copy of a default did not warn: ${describe(compile(defaults))}';
+		defaults.update("Other.hx", "class Other { public static function value():Int return 2; }");
+		warnings = compile(defaults);
+		if (warnings.length != 1)
+			throw 'an edit elsewhere lost the warning of a default\'s copy: ${describe(warnings)}';
+		defaults.update("Main.hx", ruler(false, "return new Ruler().size() + Other.value();"));
+		warnings = compile(defaults);
+		if (warnings.length != 0)
+			throw 'a class without the copy kept its warning: ${describe(warnings)}';
+
 		// The language service publishes the same warnings with the document's diagnostics.
 		var service = new LanguageService();
 		service.update("Main.hx", source("var m = [\"a\" => 40]; return m.get(\"a\") + other();", quiet));
@@ -64,8 +82,12 @@ class TypingWarningsMain {
 		];
 		if (published.length != 1 || !published[0].severity.match(Warning))
 			throw 'the language service did not publish the warning: ${describe(service.diagnostics("Main.hx"))}';
-		Sys.println("PASS: typing warnings survive reuse, leave with their body, and reach the language service");
+		Sys.println("PASS: typing warnings survive reuse, leave with their body or a default's copy, and reach the language service");
 	}
+
+	static function ruler(implementsMeasured:Bool, mainBody:String):String
+		return 'class Ruler${implementsMeasured ? " implements Measured" : ""} { public function new() {} public function size():Int return 10; }'
+			+ ' function main():Int { $mainBody }';
 
 	static function source(mainBody:String, rest:String):String
 		return 'function main():Int { $mainBody } $rest';
