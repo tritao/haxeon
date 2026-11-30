@@ -24,7 +24,10 @@ class ModuleState {
 	 * The text the caller supplied for this module, such as the file as read from disk. It is what an incoming copy of the
 	 * file is compared with, and differs from `source.text` when the compiler generates the text it compiles.
 	 */
-	public var loadedText:String;
+	public var loadedText(default, null):String;
+
+	/** The SHA-256 of `loadedText` once asked for (`loadedDigest`), kept until the caller supplies other text. */
+	var loadedTextDigest:Null<String> = null;
 	public var revision:Int = 1;
 	public var parseVersion:Int = 0;
 	public var typeVersion:Int = 0;
@@ -180,7 +183,16 @@ class ModuleState {
 	/** The caller supplied new text for the module. */
 	public function update(source:SourceFile):Void {
 		loadedText = source.text;
+		loadedTextDigest = null;
 		render(source);
+	}
+
+	/** The SHA-256 of the text the caller supplied, as lowercase hex: made once per text, as every build reports it. */
+	public function loadedDigest():String {
+		var known = loadedTextDigest;
+		if (known == null)
+			loadedTextDigest = known = build.execution.ContentDigest.makeHex(haxe.io.Bytes.ofString(loadedText));
+		return known;
 	}
 
 	/** The compiler replaces the text it compiles; the text the caller supplied stays as it was. */
@@ -200,6 +212,7 @@ class ModuleState {
 	public function copy():ModuleState {
 		var result = new ModuleState(name, source);
 		result.loadedText = loadedText;
+		result.loadedTextDigest = loadedTextDigest;
 		result.revision = revision;
 		result.parseVersion = parseVersion;
 		result.typeVersion = typeVersion;

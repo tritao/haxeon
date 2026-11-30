@@ -392,16 +392,14 @@ class CompilerDriver {
 			// The identity table's text is generated from every other module during the compile; its file is the input.
 			var path = physicalPaths.get(state.source.path);
 			if (path == null) {
-				var standard = haxe.io.Path.join([request.stdlib, state.source.path]);
-				path = !haxe.io.Path.isAbsolute(state.source.path)
-					&& FileSystem.exists(standard) ? FileSystem.fullPath(standard) : state.source.path;
+				path = state.source.path;
+				if (!haxe.io.Path.isAbsolute(path)) {
+					var standard = haxe.io.Path.join([request.stdlib, path]);
+					if (FileSystem.exists(standard))
+						path = FileSystem.fullPath(standard);
+				}
 			}
-			var text = state.loadedText;
-			rows.push([
-				name,
-				path,
-				build.execution.ContentDigest.makeHex(Bytes.ofString(text))
-			]);
+			rows.push([name, path, state.loadedDigest()]);
 			var embedded = state.embeddedInputs.copy();
 			embedded.sort((left, right) -> Reflect.compare(left.path, right.path));
 			for (input in embedded)
