@@ -75,8 +75,7 @@ class NativeCMakeProvider {
 			runDirectory = shared ? source : resolvedPackage.root,
 			publishedDirectory = layout.packageRoot(resolvedPackage.name),
 			publishScript = Path.join([scripts, "haxeon-publish.cmake"]),
-			publishId =
-				new ActionId('native-cmake-publish:${resolvedPackage.name}:${context.environment.target.toString()}'),
+			publishId = publishAction(resolvedPackage.name, context),
 			configuration = context.environment.profile == BuildProfile.Debug ? "Debug" : "Release",
 			configureArguments = [
 				"-S",
@@ -415,6 +414,73 @@ class NativeCMakeProvider {
 			return null;
 		var ccache = compilerLauncher(NativeCache.canonical(context.compilerHome), true);
 		return [for (argument in toolchainArguments(true, ccache)) argument.substr(2)].concat(msvcTreeSettings);
+	}
+
+	/** The action that publishes the runtime libraries of the CMake package `name` to its directory under `native/`. */
+	static function publishAction(name:String, context:LoweringContext):ActionId
+		return new ActionId('native-cmake-publish:${name}:${context.environment.target.toString()}');
+
+	/**
+	 * An action that removes what earlier builds published under `native/` and this plan no longer publishes, or null when
+	 * there is nothing. Programs and scripts put every directory there on their library path, so stale libraries would
+	 * otherwise keep being loaded, ahead of the package that now provides them:
+	 * - the directory of a package this plan does not write at all (it left the project, or lost its native code);
+	 * - the published libraries of a package this plan still writes (native sources, FFI libraries) but that no longer has a
+	 *   publish action (it lost its CMake project): the files its `.haxeon-published` record lists, and the record. The
+	 *   directory and its other files stay. The actions in `actions` that write into such a directory are replaced by ones
+	 *   that run after the prune, since a library the package now builds may have the name it published before.
+	 * Only what `haxeon-publish.cmake` made, recorded in `.haxeon-published`, is removed. `kept` names the packages whose
+	 * directories this plan writes; `actions` are the plan's actions so far, its publish actions among them.
+	 */
+	public static function pruneAction(context:LoweringContext, kept:Map<String, Bool>,
+			actions:Array<ExecutionAction>):Null<ExecutionAction> {
+		if (context.sharedNative || context.nativeCache == null)
+			return null;
+		var root = Path.directory(context.layout.packageRoot("package"));
+		if (!sys.FileSystem.exists(root) || !sys.FileSystem.isDirectory(root))
+			return null;
+		var publishing = [for (action in actions) action.id.key() => true];
+		var stale:Array<String> = [], unpublished:Array<String> = [];
+		for (name in sys.FileSystem.readDirectory(root)) {
+			var directory = Path.join([root, name]);
+			if (name.indexOf(";") >= 0 || !sys.FileSystem.isDirectory(directory)
+				|| !sys.FileSystem.exists(Path.join([directory, ".haxeon-published"])))
+				continue;
+			if (!kept.exists(name))
+				stale.push(directory);
+			else if (!publishing.exists(publishAction(name, context).key()))
+				unpublished.push(directory);
+		}
+		if (stale.length == 0 && unpublished.length == 0)
+			return null;
+		stale.sort(Reflect.compare);
+		unpublished.sort(Reflect.compare);
+		var home = NativeCache.canonical(context.compilerHome),
+			id = new ActionId('native-prune:${context.environment.target.toString()}'),
+			removes = (stale.length == 0 ? [] : ['the libraries of packages the project no longer builds: ${stale.join(", ")}'])
+				.concat(unpublished.length == 0 ? [] : [
+					'the libraries no longer published to ${unpublished.join(", ")}'
+				]);
+		function writesUnpublished(action:ExecutionAction):Bool {
+			for (output in action.outputs)
+				for (directory in unpublished)
+					if (StringTools.startsWith(Path.normalize(output), Path.normalize(directory) + "/"))
+						return true;
+			return false;
+		}
+		for (index in 0...actions.length) {
+			var action = actions[index];
+			if (writesUnpublished(action))
+				actions[index] = new ExecutionAction(action.id, action.dependencies.concat([id]), action.inputs, action.outputs,
+					action.description, action.action, action.fingerprintDependencies, action.alwaysRun,
+					action.jobserverClient, action.directoryOutputs, action.shareable, action.sharedLock);
+		}
+		return ExecutionAction.create(id, [], [], [], 'Remove ${removes.join("; and ")}', Process("cmake", [
+			"-DPRUNE=" + stale.join(";"),
+			"-DUNPUBLISH=" + unpublished.join(";"),
+			"-P",
+			Path.join([build.HaxeonSdk.cmakeDirectory(home), "haxeon-publish.cmake"])
+		], context.environment.projectRoot, new Map()), new ActionFlags().delegated());
 	}
 
 	/** The packages with a CMake project that `resolvedPackage` depends on, directly or not, by name. */
