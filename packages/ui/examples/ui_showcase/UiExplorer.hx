@@ -618,7 +618,15 @@ class UiExplorer implements Disposable {
 			+ ' submit_mode=${metrics.reusedSubmission ? "reused" : "full"}'
 			+ ' submit_ms=${milliseconds(metrics.submitSeconds)}' + ' render_ms=${milliseconds(metrics.renderSeconds)}'
 			+ ' total_ms=${milliseconds(metrics.totalSeconds)}'
-			+ ' scope_bodies=${context.buildContext.scopeBodiesKept} kept,${context.buildContext.scopeBodiesRebuilt} rebuilt');
+			+ ' scope_bodies=${context.buildContext.scopeBodiesKept} kept,${context.buildContext.scopeBodiesRebuilt} rebuilt,${context.buildContext.scopeBodiesStale} stale'
+			+ ' rebuilt_by=${rebuiltBy(context.buildContext.rebuiltByComponent)}');
+	}
+
+	/** The components rebuilt most, as `Name:count,...`. */
+	static function rebuiltBy(counts:Map<String, Int>):String {
+		var names = [for (name in counts.keys()) name];
+		names.sort((a, b) -> counts.get(b) - counts.get(a));
+		return [for (name in names.slice(0, 8)) '$name:${counts.get(name)}'].join(",");
 	}
 
 	static function milliseconds(seconds:Float):String

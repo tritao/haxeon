@@ -875,8 +875,12 @@ class BuildContext implements Disposable {
 			previous.setModifier(modifier);
 			return root;
 		}
-		if (previous != null)
+		if (previous != null && previous.pending)
+			scopeBodiesStale++;
+		else if (previous != null) {
 			scopeBodiesRebuilt++;
+			rebuiltByComponent.set(key, (rebuiltByComponent.get(key) ?? 0) + 1);
+		}
 		var resourceId = stateStore.beginScope();
 		var owner = new RenderScope(resourceId, identity.value, this, component, scope, styleParent, text);
 		owner.parentScope = activeRenderScope;
@@ -909,6 +913,12 @@ class BuildContext implements Disposable {
 	public var scopeBodiesKept(default, null):Int = 0;
 
 	public var scopeBodiesRebuilt(default, null):Int = 0;
+
+	/** Bodies built again because something they read changed (the scope was pending): no description could keep them. */
+	public var scopeBodiesStale(default, null):Int = 0;
+
+	/** `scopeBodiesRebuilt` by scope key, which names a component's kind: which ones to convert to value descriptions next. */
+	public final rebuiltByComponent:Map<String, Int> = [];
 
 	function canReuseScope(previous:RenderScope, component:View, rootId:WidgetId,
 			text:Array<ResolvedTextStyle>):Bool {
