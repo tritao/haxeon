@@ -1412,30 +1412,39 @@ class BuildSystemMain {
 
 	/**
 		haxeon-locked.cmake skips a step that another build ran successfully after this build began, and only then: a run from
-		before this build, a failed run, a different command or a missing output all mean the step runs.
+		before this build, a failed run, a different command, a later run of another command of the same step or of an earlier
+		step, or a missing output all mean the step runs.
 	**/
 	static function testLockedStepsCoalesce():Void {
-		if (ProcessRunner.capture("cmake", ["--version"]).status != 0)
+		if (!cmakeAvailable())
 			return;
 		var root = Path.normalize(temporaryDirectory("locked-coalesce")),
-			// The checkout's script, the one under test, rather than an SDK's copy of it.
-			checkout = Path.join([Sys.getCwd(), "cmake", "haxeon-locked.cmake"]),
-			script = FileSystem.exists(checkout) ? checkout : Path.join([build.HaxeonSdk.cmakeDirectory(sdk()), "haxeon-locked.cmake"]),
+			script = checkoutScript("haxeon-locked.cmake"),
 			lock = Path.join([root, "tree.lock"]),
 			counter = Path.join([root, "runs.txt"]),
 			output = Path.join([root, "output.txt"]),
+			epoch = Path.join([root, "epoch.txt"]),
 			bump = Path.join([root, "bump.cmake"]);
 		File.saveContent(counter, "");
 		File.saveContent(bump, 'file(APPEND "${counter}" "x")\nfile(WRITE "${output}" "made")\n'
+			+ 'file(WRITE "${epoch}" "$$ENV{SOURCE_DATE_EPOCH}")\n'
 			+ 'if("$$ENV{FAIL}")\n  message(FATAL_ERROR "failing")\nendif()\n');
-		function run(started:Null<String>, fail:Bool = false, variant:String = "a"):Int {
+		function variables(started:Null<String>, fail:Bool, ?extra:Map<String, String>):Map<String, String> {
 			var environment = new Map<String, String>();
 			if (started != null)
 				environment.set("HAXEON_BUILD_STARTED_MS", started);
 			environment.set("FAIL", fail ? "1" : "");
+			if (extra != null)
+				for (key in extra.keys())
+					environment.set(key, extra.get(key));
+			return environment;
+		}
+		function run(started:Null<String>, fail:Bool = false, variant:String = "a", step:String = "build",
+				?extra:Map<String, String>):Int
 			return ProcessRunner.run("cmake", [
 				"-DLOCK=" + lock,
 				"-DHOLDER=test",
+				"-DSTEP=" + step,
 				"-DEXPECT=" + output,
 				"-P",
 				script,
@@ -1444,24 +1453,106 @@ class BuildSystemMain {
 				"-DVARIANT=" + variant,
 				"-P",
 				bump
-			], root, environment);
-		}
+			], root, variables(started, fail, extra));
 		function runs():Int
 			return File.getContent(counter).length;
-		function millis(offsetSeconds:Float):String {
-			var now = Sys.time() + offsetSeconds, seconds = Math.ffloor(now);
-			return Std.string(Std.int(seconds)) + StringTools.lpad(Std.string(Std.int((now - seconds) * 1000.0)), "0", 3);
-		}
-		var before = millis(-60);
-		expect(run(millis(-60)) == 0 && runs() == 1, "a first run of a step runs it");
+		var before = millisecondsFromNow(-60);
+		expect(run(millisecondsFromNow(-60)) == 0 && runs() == 1, "a first run of a step runs it");
 		expect(run(before) == 0 && runs() == 1, "a build that began before the last run skips the step");
-		expect(run(millis(0)) == 0 && runs() == 2, "a build that began after the last run runs it");
+		expect(run(millisecondsFromNow(0)) == 0 && runs() == 2, "a build that began after the last run runs it");
 		expect(run(null) == 0 && runs() == 3, "without a start time nothing is skipped");
 		expect(run(before, false, "b") == 0 && runs() == 4, "another command is another step");
+		expect(run(before) == 0 && runs() == 5,
+			"a later run of another command of the step replaces the stamp, so the first command runs again");
+		expect(run(before) == 0 && runs() == 5, "and is then up to date again");
 		FileSystem.deleteFile(output);
-		expect(run(before) == 0 && runs() == 5, "a step whose output is gone runs again");
-		expect(run(millis(0), true) != 0 && runs() == 6, "a failing run fails");
-		expect(run(before) == 0 && runs() == 7, "a failed run leaves nothing to skip to");
+		expect(run(before) == 0 && runs() == 6, "a step whose output is gone runs again");
+		expect(run(millisecondsFromNow(0), true) != 0 && runs() == 7, "a failing run fails");
+		expect(run(before) == 0 && runs() == 8, "a failed run leaves nothing to skip to");
+		expect(run(before, false, "a", "configure") == 0 && runs() == 9, "the configure of the tree runs");
+		expect(run(before) == 0 && runs() == 10, "a configure that ran after the build makes the build run again");
+		expect(run(before, false, "a", "configure") == 0 && run(before) == 0 && runs() == 10, "both are up to date then");
+		expect(run(before, false, "b", "configure") == 0 && run(before) == 0 && runs() == 12,
+			"a configure with another command makes the build run again");
+
+		// SOURCE_DATE_EPOCH fixes string(TIMESTAMP): the stamps must still carry the clock, and the command still sees it.
+		var fixed = ["SOURCE_DATE_EPOCH" => "1"];
+		expect(run(millisecondsFromNow(0), false, "c", "build", fixed) == 0 && runs() == 13
+			&& File.getContent(epoch) == "1", "the command sees SOURCE_DATE_EPOCH");
+		expect(run(before, false, "c", "build", fixed) == 0 && runs() == 13,
+			"with SOURCE_DATE_EPOCH set, a run after this build began is still recognised");
+
+		// A CMake cache of another source is dropped before the step is checked, so the step runs and configures the tree anew.
+		var tree = Path.join([root, "tree"]), cache = Path.join([tree, "CMakeCache.txt"]),
+			writeCache = Path.join([root, "write-cache.cmake"]);
+		FileSystem.createDirectory(tree);
+		File.saveContent(writeCache, 'file(APPEND "${counter}" "x")\nfile(WRITE "${cache}" "CMAKE_HOME_DIRECTORY:INTERNAL=${root}\\n")\n');
+		function configure(started:String):Int
+			return ProcessRunner.run("cmake", [
+				"-DLOCK=" + lock,
+				"-DHOLDER=test",
+				"-DSTEP=configure",
+				"-DCACHE_FILE=" + cache,
+				"-DSOURCE=" + root,
+				"-DEXPECT=" + cache,
+				"-P",
+				script,
+				"--",
+				"cmake",
+				"-P",
+				writeCache
+			], root, variables(started, false));
+		expect(configure(millisecondsFromNow(0)) == 0 && runs() == 14 && configure(before) == 0 && runs() == 14,
+			"a configure is skipped like any step");
+		File.saveContent(cache, "CMAKE_HOME_DIRECTORY:INTERNAL=" + Path.join([root, "elsewhere"]) + "\n");
+		expect(configure(before) == 0 && runs() == 15 && File.getContent(cache).indexOf("elsewhere") < 0,
+			"a cache that another source generated is not taken for this build's configure");
+
+		#if (target.threaded && !eval)
+		// Two builds of one step at once: the second waits for the first, then skips the step.
+		var slow = Path.join([root, "slow.cmake"]), slowOutput = Path.join([root, "slow.txt"]);
+		File.saveContent(slow, 'file(APPEND "${counter}" "x")\nexecute_process(COMMAND "$${CMAKE_COMMAND}" -E sleep 1.5)\n'
+			+ 'file(APPEND "${slowOutput}" "made")\n');
+		function runSlow(lockFile:String, started:String, ?extra:Map<String, String>):Int
+			return ProcessRunner.run("cmake", [
+				"-DLOCK=" + lockFile,
+				"-DHOLDER=test",
+				"-DEXPECT=" + slowOutput,
+				"-P",
+				script,
+				"--",
+				"cmake",
+				"-P",
+				slow
+			], root, variables(started, false, extra));
+		function holding(lockFile:String, started:String):Lock {
+			var done = new Lock();
+			Thread.create(() -> {
+				runSlow(lockFile, started);
+				done.release();
+			});
+			var deadline = Sys.time() + 30;
+			while (!FileSystem.exists(lockFile + ".holder") && Sys.time() < deadline)
+				Sys.sleep(0.02);
+			return done;
+		}
+		var started = millisecondsFromNow(0), together = Path.join([root, "together.lock"]), first = holding(together, started);
+		expect(runSlow(together, started) == 0, "the second build of a step waits for the first");
+		first.wait();
+		expect(runs() == 16, "two builds that start one step together run it once");
+
+		// Told where to report a held lock, a run reports it instead of waiting; a wait-only run then waits and runs nothing.
+		var busy = Path.join([root, "busy"]), reported = Path.join([root, "reported.lock"]);
+		started = millisecondsFromNow(0);
+		FileTree.remove(slowOutput);
+		var holder = holding(reported, started);
+		expect(runSlow(reported, started, ["HAXEON_LOCK_BUSY" => busy]) == 0 && FileSystem.exists(busy),
+			"a held lock is reported to the executor rather than waited for");
+		expect(runSlow(reported, started, ["HAXEON_LOCK_WAIT_ONLY" => "1"]) == 0 && FileSystem.exists(slowOutput),
+			"a wait-only run returns once the other build is done");
+		holder.wait();
+		expect(runs() == 17, "neither the report nor the wait runs the step");
+		#end
 		FileTree.remove(root);
 	}
 
@@ -1473,6 +1564,12 @@ class BuildSystemMain {
 
 	static function cmakeAvailable():Bool
 		return ProcessRunner.capture("cmake", ["--version"]).status == 0;
+
+	/** Milliseconds since the epoch, `offsetSeconds` from now, as the executor hands them to haxeon-locked.cmake. */
+	static function millisecondsFromNow(offsetSeconds:Float):String {
+		var now = Sys.time() + offsetSeconds, seconds = Math.ffloor(now);
+		return Std.string(Std.int(seconds)) + StringTools.lpad(Std.string(Std.int((now - seconds) * 1000.0)), "0", 3);
+	}
 
 	static function testArtifactCache():Void {
 		var cache = temporaryDirectory("artifact-cache-store"),

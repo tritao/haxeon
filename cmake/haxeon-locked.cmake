@@ -1,8 +1,9 @@
 # Runs a command while holding the cross-process lock of a shared native CMake tree (see build/native/NativeCache):
 #
-#   cmake -DLOCK=<file> -DHOLDER=<text> [-DWAIT=<seconds>] [-DCACHE_FILE=<CMakeCache.txt> -DSOURCE=<dir> [-DSEED=<dir>]]
-#         [-DEXPECT=<file>;...] [-DPROBE_SOURCE=<dir> -DPROBE_BUILD=<dir> -DPROBE_CACHE=<file> -DPROBE_ENTRIES=<name=value;...>
-#         -DPROBE_MARK=<file>] -P haxeon-locked.cmake -- <command> [<arguments>...]
+#   cmake -DLOCK=<file> -DHOLDER=<text> [-DWAIT=<seconds>] [-DSTEP=<configure|build|publish|probe>]
+#         [-DCACHE_FILE=<CMakeCache.txt> -DSOURCE=<dir> [-DSEED=<dir>]] [-DEXPECT=<file>;...]
+#         [-DPROBE_SOURCE=<dir> -DPROBE_BUILD=<dir> -DPROBE_CACHE=<file> -DPROBE_ENTRIES=<name=value;...> -DPROBE_MARK=<file>]
+#         -P haxeon-locked.cmake -- <command> [<arguments>...]
 #
 # The `--` keeps CMake from acting on the command's own arguments: without it, a command `cmake ... -P <script>` would also
 # have its script run by this CMake, after this one and outside the lock.
@@ -26,12 +27,15 @@
 # shared tree, one after the other. A run that began after this build began read every source as this build would, so
 # when such a run of the very same command finished successfully, this build has nothing left to do with the tree and
 # skips the command. The executor sets HAXEON_BUILD_STARTED_MS to when its build began; without it nothing is skipped.
-# The holder records when it began in a stamp named after the command, beside the lock, which it removes before it runs
-# and writes back only once the command succeeded, so a failed or killed run leaves no stamp. EXPECT lists files the
-# command produces; a run is only skipped while they all exist.
+# The holder records when it began in a stamp named after the step and the command, beside the lock. Before it runs it
+# removes the stamps of its step and of the steps after it (configure, then build, then publish), whatever their command,
+# and it writes its own back only once the command succeeded. So a stamp always describes the last run of its step on the
+# tree, made after everything before it: a failed or killed run leaves no stamp, and a configure with another command
+# makes the next build run every step again. EXPECT lists files the command produces; a run is only skipped while they all
+# exist.
 #
 # With CACHE_FILE and SOURCE, a CMake cache that another source directory generated is deleted once the lock is held,
-# because CMake refuses to configure a tree for another source.
+# before the coalescing check, because CMake refuses to configure a tree for another source.
 #
 # Toolchain probe (build/native/NativeCache.toolchainProbe): every shared tree's first configure would detect the same MSVC
 # compilers again (project() compiles and runs test programs, about a second per tree). With PROBE_SOURCE the command is the
@@ -42,6 +46,9 @@
 # CMake<LANG>Compiler.cmake, which name no tree path) and CMAKE_PLATFORM_INFO_INITIALIZED, with which CMake loads them
 # instead of detecting, as it does when it configures a tree again. Only the results of this very CMake version are used;
 # a language the probe did not enable is detected as usual.
+#
+# SOURCE_DATE_EPOCH, which reproducible-build environments set, makes string(TIMESTAMP) return that fixed time instead of
+# the clock: it is cleared while this script reads the clock and given back to the command.
 if(WAIT_ONLY)
   # The waiter's child: returns as soon as the lock is free (taking it releases it again when this process ends).
   file(LOCK "${LOCK}" GUARD PROCESS)
@@ -50,6 +57,16 @@ endif()
 
 if(NOT DEFINED WAIT)
   set(WAIT 1800)
+endif()
+if(NOT DEFINED STEP)
+  set(STEP step)
+endif()
+
+set(had_source_date_epoch FALSE)
+if(DEFINED ENV{SOURCE_DATE_EPOCH})
+  set(had_source_date_epoch TRUE)
+  set(source_date_epoch "$ENV{SOURCE_DATE_EPOCH}")
+  unset(ENV{SOURCE_DATE_EPOCH})
 endif()
 # Meant for this script only, not for the command or the tools it starts.
 set(busy_marker "$ENV{HAXEON_LOCK_BUSY}")
@@ -144,25 +161,6 @@ foreach(index RANGE 1 ${last})
   endif()
 endforeach()
 
-string(SHA256 command_key "${command}")
-string(SUBSTRING "${command_key}" 0 16 command_key)
-set(stamp "${LOCK}.${command_key}.done")
-set(build_started "$ENV{HAXEON_BUILD_STARTED_MS}")
-if(build_started MATCHES "^[0-9]+$" AND EXISTS "${stamp}")
-  file(READ "${stamp}" finished_run)
-  string(STRIP "${finished_run}" finished_run)
-  set(outputs_present TRUE)
-  foreach(output IN LISTS EXPECT)
-    if(NOT EXISTS "${output}")
-      set(outputs_present FALSE)
-    endif()
-  endforeach()
-  if(outputs_present AND finished_run MATCHES "^[0-9]+$" AND finished_run GREATER build_started)
-    message(STATUS "haxeon: another build already ran this step on ${LOCK} after this build began; skipped")
-    return()
-  endif()
-endif()
-
 if(DEFINED CACHE_FILE AND DEFINED SOURCE AND EXISTS "${CACHE_FILE}")
   file(STRINGS "${CACHE_FILE}" line REGEX "^CMAKE_HOME_DIRECTORY:" LIMIT_COUNT 1)
   string(REGEX REPLACE "^[^=]*=" "" generated "${line}")
@@ -176,6 +174,25 @@ if(DEFINED CACHE_FILE AND DEFINED SOURCE AND EXISTS "${CACHE_FILE}")
   endif()
   if(NOT generated STREQUAL wanted)
     file(REMOVE "${CACHE_FILE}")
+  endif()
+endif()
+
+string(SHA256 command_key "${command}")
+string(SUBSTRING "${command_key}" 0 16 command_key)
+set(stamp "${LOCK}.${STEP}.${command_key}.done")
+set(build_started "$ENV{HAXEON_BUILD_STARTED_MS}")
+if(build_started MATCHES "^[0-9]+$" AND EXISTS "${stamp}")
+  file(READ "${stamp}" finished_run)
+  string(STRIP "${finished_run}" finished_run)
+  set(outputs_present TRUE)
+  foreach(output IN LISTS EXPECT)
+    if(NOT EXISTS "${output}")
+      set(outputs_present FALSE)
+    endif()
+  endforeach()
+  if(outputs_present AND finished_run MATCHES "^[0-9]+$" AND finished_run GREATER build_started)
+    message(STATUS "haxeon: another build already ran this step on ${LOCK} after this build began; skipped")
+    return()
   endif()
 endif()
 
@@ -194,8 +211,23 @@ if(DEFINED SEED AND DEFINED CACHE_FILE AND NOT EXISTS "${CACHE_FILE}" AND CMAKE_
   list(APPEND command "-DCMAKE_PLATFORM_INFO_INITIALIZED:INTERNAL=1")
 endif()
 
-file(REMOVE "${stamp}")
+# This run replaces whatever its step and the steps after it did to the tree before.
+set(cleared "${STEP}")
+set(steps configure build publish)
+list(FIND steps "${STEP}" position)
+if(position GREATER -1)
+  list(SUBLIST steps ${position} -1 cleared)
+endif()
+foreach(name IN LISTS cleared)
+  file(GLOB stale LIST_DIRECTORIES false "${LOCK}.${name}.*.done")
+  if(stale)
+    file(REMOVE ${stale})
+  endif()
+endforeach()
 haxeon_now_ms(run_started)
+if(had_source_date_epoch)
+  set(ENV{SOURCE_DATE_EPOCH} "${source_date_epoch}")
+endif()
 execute_process(COMMAND ${command} RESULT_VARIABLE status)
 if(DEFINED PROBE_SOURCE)
   if(NOT status EQUAL 0)

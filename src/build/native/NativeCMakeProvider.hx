@@ -172,6 +172,7 @@ class NativeCMakeProvider {
 			])],
 				'Configure CMake package $identity',
 				locked("cmake", configureArguments, [
+					"-DSTEP=configure",
 					"-DCACHE_FILE=" + Path.join([buildDirectory, "CMakeCache.txt"]),
 					"-DSOURCE=" + source,
 					"-DEXPECT=" + Path.join([buildDirectory, "CMakeCache.txt"])
@@ -189,7 +190,7 @@ class NativeCMakeProvider {
 					native.cmake.target,
 					"--config",
 					configuration
-				], ["-DEXPECT=" + outputs.join(";")]),
+				], ["-DSTEP=build", "-DEXPECT=" + outputs.join(";")]),
 				new ActionFlags().delegated().jobserver(ninja).underSharedLock(cached))
 		],
 			artifactActions:Map<String, Array<ActionId>> = [];
@@ -199,6 +200,7 @@ class NativeCMakeProvider {
 				'Detect the native toolchain for shared CMake trees (${probe.key})', Process("cmake", [
 					"-DLOCK=" + probe.root + ".lock",
 					"-DHOLDER=haxeon build " + context.environment.projectRoot,
+					"-DSTEP=probe",
 					"-DPROBE_SOURCE=" + probe.source,
 					"-DPROBE_BUILD=" + probe.build,
 					"-DPROBE_CACHE=" + probe.initialCache,
@@ -232,7 +234,7 @@ class NativeCMakeProvider {
 					"-DTO=" + publishedDirectory,
 					"-P",
 					publishScript
-				], ["-DEXPECT=" + published.join(";")]),
+				], ["-DSTEP=publish", "-DEXPECT=" + published.join(";")]),
 				new ActionFlags().delegated().underSharedLock()));
 		}
 		for (artifact in artifacts)
