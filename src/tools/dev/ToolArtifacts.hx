@@ -3,6 +3,7 @@ package tools.dev;
 import build.CompilerSources;
 import build.HashLinkPath;
 import build.HaxeonSdk;
+import build.execution.CompilerClient;
 import build.execution.ContentDigest;
 import compiler.core.InternalError;
 import haxe.io.Bytes;
@@ -187,7 +188,7 @@ class ToolArtifacts {
 			built = Path.join([temporary, "program.hl"]),
 			status = 1;
 		// The VM finds its runtime libraries on the library path, and the arguments are relative to the checkout.
-		var environment = build.execution.CompilerClient.runtimeLibraryEnvironment(sdk),
+		var environment = CompilerClient.runtimeLibraryEnvironment(sdk),
 			previous = new Map<String, Null<String>>(),
 			previousDirectory = Sys.getCwd(),
 			failure:Null<Dynamic> = null;

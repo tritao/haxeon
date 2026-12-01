@@ -493,17 +493,56 @@ class CompilerClient {
 		if (!FileSystem.exists(script) || File.getContent(script) != content)
 			File.saveContent(script, content);
 		var shell = ProcessRunner.environmentValue("ComSpec");
-		var starter = sys.io.ChildProcess.spawn(shell == null || shell.length == 0 ? "cmd.exe" : shell,
-			["/d", "/c", script], home, keys, values, true);
+		if (shell == null || shell.length == 0)
+			shell = "cmd.exe";
+		#if hl
+		#if haxeon
+		var starter = sys.io.ChildProcess.spawn(shell, ["/d", "/c", script], home, keys, values, true),
+			poll = () -> starter.pollExit(),
+			close = () -> starter.close();
+		#else
+		var starter = spawnStarter(shell, nativeStrings(["/d", "/c", script]), home, nativeStrings(keys),
+			nativeStrings(values), true, true),
+			poll = () -> pollStarter(starter),
+			close = () -> closeStarter(starter);
+		#end
 		// `start /b` returns as soon as the worker exists.
-		var deadline = Sys.time() + 30, status = starter.pollExit();
+		var deadline = Sys.time() + 30, status = poll();
 		while (status == -1 && Sys.time() < deadline) {
 			Sys.sleep(0.01);
-			status = starter.pollExit();
+			status = poll();
 		}
-		starter.close();
+		close();
 		return status;
+		#else
+		// Interpreted (`eval`), `run` compiles one-shot on Windows, so nothing starts a worker here.
+		throw new InternalError("Only a HashLink build of the CLI starts a compiler worker on Windows");
+		#end
 	}
+
+	#if (hl && !haxeon)
+	// `sys.io.ChildProcess` is haxeon's standard library: a CLI built with stock Haxe (HAXEON_BOOTSTRAP_HAXE) declares the
+	// natives it calls here. Stock Haxe passes a native array (`varray`) where haxeon passes an `Array`.
+	@:hlNative("haxeon_runtime", "__process_spawn")
+	static function spawnStarter(command:String, arguments:hl.NativeArray<String>, cwd:String,
+			environmentKeys:hl.NativeArray<String>, environmentValues:hl.NativeArray<String>, detached:Bool,
+			newProcessGroup:Bool):hl.Abstract<"realtime_child_process">
+		return null;
+
+	@:hlNative("haxeon_runtime", "__child_poll_exit")
+	static function pollStarter(child:hl.Abstract<"realtime_child_process">):Int
+		return -1;
+
+	@:hlNative("haxeon_runtime", "__child_close")
+	static function closeStarter(child:hl.Abstract<"realtime_child_process">):Void {}
+
+	static function nativeStrings(values:Array<String>):hl.NativeArray<String> {
+		var result = new hl.NativeArray<String>(values.length);
+		for (index in 0...values.length)
+			result[index] = values[index];
+		return result;
+	}
+	#end
 
 	/** The session directory, created private to this user. */
 	static function preparedSessionDirectory():String {
