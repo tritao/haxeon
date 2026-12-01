@@ -220,18 +220,27 @@ if(DEFINED SEED AND DEFINED CACHE_FILE AND NOT EXISTS "${CACHE_FILE}" AND CMAKE_
   endif()
 endif()
 
-# This run replaces whatever its step and the steps after it did to the tree before.
+# This run replaces whatever its step and the steps after it did to the tree before. Its own stamp goes by name. The
+# others are found by listing the lock's directory and matching names as text: a glob over the path itself would read
+# any [ ] * ? in it (a cache under "C:\src [work]") as a pattern and match nothing, leaving stale stamps behind.
 set(cleared "${STEP}")
 set(steps configure build publish)
 list(FIND steps "${STEP}" position)
 if(position GREATER -1)
   list(SUBLIST steps ${position} -1 cleared)
 endif()
+file(REMOVE "${stamp}")
+get_filename_component(lock_name "${LOCK}" NAME)
+# The directory as a glob pattern that matches only itself: each special character becomes a one-character class.
+string(REGEX REPLACE "([][*?])" "[\\1]" directory_pattern "${directory}")
+file(GLOB stamps LIST_DIRECTORIES false RELATIVE "${directory}" "${directory_pattern}/*.done")
 foreach(name IN LISTS cleared)
-  file(GLOB stale LIST_DIRECTORIES false "${LOCK}.${name}.*.done")
-  if(stale)
-    file(REMOVE ${stale})
-  endif()
+  foreach(candidate IN LISTS stamps)
+    string(FIND "${candidate}" "${lock_name}.${name}." at)
+    if(at EQUAL 0)
+      file(REMOVE "${directory}/${candidate}")
+    endif()
+  endforeach()
 endforeach()
 haxeon_now_ms(run_started)
 if(had_source_date_epoch)
