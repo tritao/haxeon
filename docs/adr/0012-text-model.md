@@ -76,10 +76,14 @@ that confusion enters.
 6. **Widths are code points.** `padStart`, `padEnd` and `Format` widths count code points, not code units. Display
    width (East Asian wide characters, graphemes) is a layout question and is left to the UI's text shaping.
 
-7. **One regex engine, written in Haxe, over UTF-8 bytes.** It is a Pike VM or byte-class DFA, so a match takes time
-   linear in its input, and it has no backreferences. A match answers `TextIndex` ranges, which slice without copying
-   or transcoding. It replaces both `hl_regexp_*` (`native/runtime/regex.c`, which takes UTF-16) and the separate Wasm
-   engine in `stdlib/runtime/Regex.hx`. Haxe's `EReg` stays in the compatibility package.
+7. **One regex engine, `std.regex`, written in Haxe, on every target.** It is a Pike VM (a cached DFA can come later), so
+   a match takes time linear in the text times the pattern, and it finds the match a backtracking engine would find
+   first. Backreferences and lookaround need backtracking, so a pattern using them is refused by name
+   (`RegexError.Unsupported`). A match answers `TextIndex` ranges. It replaces both PCRE2 behind `hl_regexp_*`
+   (`native/runtime/regex.c`, which takes UTF-16) and the separate Wasm backtracker in `stdlib/runtime/Regex.hx`.
+   Haxe's `EReg` stays in the compatibility package and runs on `std.regex`; once it does, PCRE2 leaves the runtime. A
+   benchmark against PCRE2 is recorded before the switch, and a slow result is answered by optimising the engine (a
+   literal prefix scan, the DFA), not by keeping PCRE2.
 
 8. **UTF-16 lives only at the edges.** The LSP server converts positions at its protocol boundary, and Windows calls
    convert at their native boundary. Neither shapes `String`.
@@ -127,5 +131,9 @@ that confusion enters.
   side table of indices. Code points are still not user-perceived characters either.
 - **UTF-16 everywhere:** Wasm, FFI, the wire formats, files and UI text would all transcode just to keep Haxe's model,
   which ADR 0007 already lets go.
+- **PCRE2 on every target:** one engine, full Perl syntax, already in the HashLink runtime. But it is about 54,000 lines
+  of C that a web app would ship as Wasm, its backtracking is bounded only by match limits (a pattern like `(a+)+b`
+  takes exponential time until a limit stops it), and on the GC backend every subject would be copied into linear
+  memory. Results would also still depend on a C library rather than on the standard library's own code.
 - **Ropes or segmented strings as the core string:** that is a document structure, and `TextDocumentBuffer` already is
   one.

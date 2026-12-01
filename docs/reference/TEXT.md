@@ -55,6 +55,48 @@ function main():Int {
 }
 ```
 
+## Regular expressions
+
+`std.regex.Regex.compile(pattern)` answers `Ok(regex)` or `Err(error)`: `Syntax(message, at)` for a pattern that is not
+one, `Unsupported(feature, at)` for one that needs a feature the engine leaves out, and `TooLarge`. A regex matches in time
+proportional to the text times the pattern, never more, on every target: it follows every way the pattern can match at
+once instead of trying them in turn, so neither a pattern nor a text can make it slow. The match it finds is the one a
+backtracking engine finds first: the leftmost, preferring greedy repetition and earlier alternatives.
+
+The syntax is Perl's, PCRE's and JavaScript's common one: literal code points, `.`, sets `[a-z]` and `[^...]`, `\d \w \s`
+and their negations (ASCII), escapes such as `\n`, `\x41` and `\u{1F600}`, anchors `^ $ \A \z \b \B`, groups `(...)`,
+`(?<name>...)` and `(?:...)`, alternation `|`, repetition `* + ? {n} {n,} {n,m}` (lazy with a `?` after), and the flags
+`(?i)` (ASCII case), `(?m)` and `(?s)`, for the rest of the group or as `(?i:...)` for one. Backreferences and lookaround
+need backtracking, so they are refused; Unicode properties (`\p{L}`) and Unicode case folding wait for the Unicode tables.
+
+| Call | Answers |
+| --- | --- |
+| `regex.isMatch(text)`, `regex.matchesWhole(text)` | whether it matches anywhere, or the whole text |
+| `regex.find(text, from)` | the first `Match` at `from` (the start by default) or after it, or null |
+| `regex.findAll(text)` | every match, none overlapping; after an empty match the search goes on one code point later |
+| `regex.replace(text, template)` | every match replaced: `$0`, `$1` to `$99`, `${name}` for groups, `$$` for a `$` |
+| `regex.replaceWith(text, match -> ...)` | every match replaced by what the function gives |
+| `regex.split(text)` | the text cut at every match |
+
+A `Match` has `start` and `end` (`TextIndex` values), `value()`, `group(number)` and `named(name)` (null for a group that
+took no part), `groupStart` and `groupEnd`, and `groupCount()`.
+
+```haxe
+import std.regex.Regex;
+
+function main():Int {
+	var date = switch Regex.compile("(?<year>\\d{4})-(?<month>\\d{2})") {
+		case Ok(regex): regex;
+		case Err(_): return 1;
+	}
+	var found = date.find("due 2026-12, paid");
+	if (found == null || found.named("year") != "2026")
+		return 1;
+	println(date.replace("2026-12 and 2027-01", "${month}/${year}")); // 12/2026 and 01/2027
+	return 0;
+}
+```
+
 ## Numbers from text
 
 | Call | Answers |
