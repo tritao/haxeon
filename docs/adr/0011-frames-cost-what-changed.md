@@ -138,6 +138,33 @@ encodes, solves and hit-test bounds) found two bugs in the marks and guards them
   still rebuilds the whole snapshot from each patch: ADR 0010's patched snapshot.
 - A still frame costs nothing: the context reuses the submitted frame without building.
 
+**Stage 4, designed (proposed).** The solver keeps its boxes in a list in tree order and addresses them by position:
+a child is the next index, a sibling is `size` further on, a parent is an index, and its work lists, stacking
+contexts and lookups by ID hold indices. That is why every solve rebuilds the list (`collect`), and why a row entering
+the window shifts every index after it. Stage 4 makes the boxes address each other through the nodes, so a solve
+touches what changed and nothing else. In four steps, each landing alone behind the randomized test of the marks
+(64 seeds of 300 rounds) and layout verification:
+
+- **4a. Boxes refer to boxes.** A box knows its parent box; its children are its node's children's boxes. Every pass
+  that steps through the list by position (`place`, world geometry, items, hit testing, stacking, anchors) walks
+  boxes instead, and the work lists and stacking contexts hold boxes. Tree order, which a few things still read (paint
+  order ties in hit testing, an anchor's target coming before it, the order geometry callbacks run in, `items()` for
+  tests), comes from order keys numbered by a walk only when a structural change has made them stale and one is
+  read. Lookups by ID (`itemOfId`, `shownText`, `laidOutNode`) go through the node's box. This step may not pay
+  alone: it removes the index arithmetic, not the list.
+- **4b. Changes are found by descending the marks, not by collecting.** What `collect` decides per node (its own
+  change, its text, its content version, an anchor read every solve, its children) is decided on the marked paths
+  only: the nodes the marks reach and the boxes checked every solve with their ancestors, which `markChanges`
+  already stamps. A subtree with no mark is not visited. The box list, `count`, `indexOf` and `collectKept` go.
+- **4c. The layout passes take their boxes from that descent.** Fitting, assigning, text and arranging run over the
+  boxes the descent gathered in tree order (what `fitted`, `widthsAssigned` and `heightsAssigned` hold now), with
+  the rules for keeping widths and arrangements unchanged; no pass scans a range of the tree.
+- **4d. The reference solver shares the code.** A solver that does not own its nodes (the verification reference)
+  keeps its boxes by ID and lays everything out, as now; it walks the same way, with the boxes from its own table.
+
+What it should reach: the solve's `collect` (about 0.7 ms on the large scene, loaded), its index rebuild (0.17) and
+the range scans in `layOut` (part of 0.13), so a scroll frame's solve costs the boxes a change reaches.
+
 ### 5. Verification covers every kept structure
 
 Under `HAXEON_UI_VERIFY_RETENTION=1` and `HAXEON_UI_VERIFY_LAYOUT=1`, each kept index and structure is compared, each
