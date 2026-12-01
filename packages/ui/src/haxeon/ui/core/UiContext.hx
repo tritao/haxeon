@@ -651,7 +651,11 @@ class UiContext implements Disposable {
 		interactionStates.acknowledge();
 		var routedInteractionRevision = interactionStates.revision;
 		var previousFocus = focus.focusedId;
-		focus.rebuild(next);
+		focus.rebuild(next, currentNodesById, comparisonFrame.trapNodes);
+		if (verifyRetentionEvery > 0) {
+			var difference = focus.differenceFromWalk();
+			if (difference != null) reportKeptDifferences([difference]);
+		}
 		var requestedFocus = pendingFocus, requestedLabel = pendingFocusLabel;
 		pendingFocus = null;
 		pendingFocusLabel = null;

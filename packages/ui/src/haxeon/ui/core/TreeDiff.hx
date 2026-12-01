@@ -202,6 +202,8 @@ internal class TreeDiffFrame {
 	/** The nodes with geometry callbacks, and those painted by Haxe (custom content, or cached), kept like decorations. */
 	public final geometryNodes:Map<Int, RenderNode> = new Map();
 	public final paintNodes:Map<Int, RenderNode> = new Map();
+	/** The nodes that trap focus, which the focus manager reads instead of searching the tree. */
+	public final trapNodes:Map<Int, RenderNode> = new Map();
 	/** This comparison's marks: the nodes on a path to something touched, and the nodes visited. */
 	final markedIds:IntIndex = new IntIndex();
 	final visitedIds:IntIndex = new IntIndex();
@@ -231,6 +233,7 @@ internal class TreeDiffFrame {
 		decorations.clear();
 		geometryNodes.clear();
 		paintNodes.clear();
+		trapNodes.clear();
 		contentIds.clear();
 		topology.clear();
 	}
@@ -320,6 +323,7 @@ internal class TreeDiffFrame {
 			decorations.clear();
 			geometryNodes.clear();
 			paintNodes.clear();
+			trapNodes.clear();
 		}
 		for (id in removed) {
 			topology.remove(id);
@@ -327,6 +331,7 @@ internal class TreeDiffFrame {
 			decorations.remove(id);
 			geometryNodes.remove(id);
 			paintNodes.remove(id);
+			trapNodes.remove(id);
 		}
 		for (node in visited) {
 			var id = node.id.value;
@@ -340,6 +345,8 @@ internal class TreeDiffFrame {
 			if (node.layout.visualKind == haxeon.ui.LayoutNode.LayoutVisualKind.Custom
 				|| node.cachePolicy != CachePolicy.None) paintNodes.set(id, node);
 			else paintNodes.remove(id);
+			if (node.focusTrap) trapNodes.set(id, node);
+			else trapNodes.remove(id);
 		}
 	}
 
