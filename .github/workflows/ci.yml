@@ -95,6 +95,12 @@ jobs:
         shell: pwsh
         run: ./.tools/haxe/haxe.exe --cwd . common.hxml --run build.HaxeonBuild bootstrap
 
+      - name: Compiler worker start and program
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        timeout-minutes: 10
+        run: ./tests/integration/test-windows-worker-start.ps1
+
       # The native GC and JIT helper tests (programs linked with libhl.lib, the static VM core, since e7052822), each alone and
       # with a time limit, while the core step below stalls before its first result on Windows. It does not fail the job.
       - name: Native helper tests (diagnostic)

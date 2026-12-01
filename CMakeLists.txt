@@ -479,6 +479,84 @@ if(HAXEON_SELF_HOSTED_CLI OR EXISTS "${HAXEON_PINNED_HAXE}")
       COMMENT "Compiling the Haxeon CLI with the self-hosted compiler"
       VERBATIM
     )
+    # The compiler worker's bytecode, which a build otherwise compiles into the compile server's session directory before
+    # its first compile (build.execution.CompilerClient; 17 to 29 s on Windows): compiled here while the CLI is, with the
+    # arguments the CLI uses (HAXEON_WORKER_ARGUMENTS, build.CompilerSources.selfHostedFlags), and published beside the VM
+    # with the stamp the CLI checks before copying it instead (build.CompilerSources.prebuiltWorker). haxeon-native builds
+    # it; haxeon-command, which every launch brings up to date, does not. The stamp covers every file of the roots, so they
+    # are all inputs. Four steps (cmake/haxeon-compiler-server.cmake): a snapshot of the files' sizes and times, then the
+    # compile and the stamp side by side, then the publication, which checks the snapshot again. The VM only runs the
+    # compiler, so it is ordered before the steps (by the target reference in COMMAND) without being an input of theirs.
+    include("${CMAKE_SOURCE_DIR}/cmake/haxeon-compiler-server.cmake")
+    file(GLOB_RECURSE _haxeon_worker_inputs CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*" "${CMAKE_SOURCE_DIR}/stdlib/*"
+      "${CMAKE_SOURCE_DIR}/lib/haxeon-io/*")
+    set(HAXEON_PREBUILT_WORKER "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-compiler-server.hl")
+    set(_worker_dir "${CMAKE_BINARY_DIR}/compiler-server")
+    set(_worker_script "${CMAKE_SOURCE_DIR}/cmake/haxeon-compiler-server.cmake")
+    set(_worker_script_arguments "-DCHECKOUT=${CMAKE_SOURCE_DIR}" "-DCOMPILER=${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl"
+      "-DSNAPSHOT=${_worker_dir}/snapshot.txt" "-DEXTRA=${_haxeon_cli_sources_file}" "-DSTAMP=${_worker_dir}/stamp.txt")
+    set(_worker_inputs ${_haxeon_worker_inputs} "${_haxeon_cli_sources_file}" "${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl"
+      "${_worker_script}")
+    # Eight steps read the sources in parts, side by side, before the snapshot: on a fresh checkout the virus scanner checks
+    # each file on its first read, which costs the stamp and each compile seconds when they read them one at a time.
+    set(_worker_warmed)
+    list(LENGTH _haxeon_worker_inputs _worker_input_count)
+    foreach(_part RANGE 7)
+      set(_part_files)
+      set(_index ${_part})
+      while(_index LESS _worker_input_count)
+        list(GET _haxeon_worker_inputs ${_index} _file)
+        list(APPEND _part_files "${_file}")
+        math(EXPR _index "${_index} + 8")
+      endwhile()
+      list(JOIN _part_files "\n" _part_text)
+      file(CONFIGURE OUTPUT "${_worker_dir}/warm-${_part}.txt" CONTENT "${_part_text}\n" @ONLY)
+      add_custom_command(OUTPUT "${_worker_dir}/warm-${_part}.done"
+        COMMAND "${CMAKE_COMMAND}" -DMODE=warm "-DLIST=${_worker_dir}/warm-${_part}.txt"
+          "-DDONE=${_worker_dir}/warm-${_part}.done" -P "${_worker_script}"
+        DEPENDS ${_part_files} "${_worker_dir}/warm-${_part}.txt" "${_worker_script}"
+        COMMENT "Reading the compiler worker's sources (${_part})"
+        VERBATIM
+      )
+      list(APPEND _worker_warmed "${_worker_dir}/warm-${_part}.done")
+    endforeach()
+    add_custom_command(OUTPUT "${_worker_dir}/snapshot.txt"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${_worker_dir}"
+      COMMAND "${CMAKE_COMMAND}" -DMODE=snapshot ${_worker_script_arguments} -P "${_worker_script}"
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+      DEPENDS ${_worker_inputs} ${_worker_warmed}
+      COMMENT "Recording the compiler worker's sources"
+      VERBATIM
+    )
+    add_custom_command(OUTPUT "${_worker_dir}/program.hl"
+      COMMAND "$<TARGET_FILE:hl>" "${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl" ${HAXEON_WORKER_ARGUMENTS}
+        "--sources-file=${_haxeon_cli_sources_file}" "--output=${_worker_dir}/program.hl"
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+      DEPENDS "${_worker_dir}/snapshot.txt" ${_worker_inputs}
+      COMMENT "Compiling the compiler worker with the self-hosted compiler"
+      VERBATIM
+    )
+    add_custom_command(OUTPUT "${_worker_dir}/stamp.txt"
+      COMMAND "${CMAKE_COMMAND}" -DMODE=stamp ${_worker_script_arguments} -P "${_worker_script}"
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+      DEPENDS "${_worker_dir}/snapshot.txt" ${_worker_inputs}
+      COMMENT "Stamping the compiler worker"
+      VERBATIM
+    )
+    add_custom_command(OUTPUT "${HAXEON_PREBUILT_WORKER}" "${HAXEON_PREBUILT_WORKER}.sources"
+      COMMAND "${CMAKE_COMMAND}" -DMODE=publish ${_worker_script_arguments} "-DFROM=${_worker_dir}/program.hl"
+        "-DTO=${HAXEON_PREBUILT_WORKER}" -P "${_worker_script}"
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+      DEPENDS "${_worker_dir}/program.hl" "${_worker_dir}/stamp.txt" "${_worker_dir}/snapshot.txt" "${_worker_script}"
+        "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
+      COMMENT "Publishing the compiler worker"
+      VERBATIM
+    )
+    add_custom_target(haxeon-compiler-server DEPENDS "${HAXEON_PREBUILT_WORKER}")
+    # The snapshot and the stamp need no VM, so their own target lets them run from the start of the native build, while
+    # the C compiles do; reading the sources first also spares the two compiles that read them later the virus scanner's
+    # first-read checks. A command two targets share is ordered after what both of them depend on, so not after hl.
+    add_custom_target(haxeon-compiler-server-sources DEPENDS "${_worker_dir}/snapshot.txt" "${_worker_dir}/stamp.txt")
   else()
     file(GLOB_RECURSE _haxeon_cli_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.hx" "${CMAKE_SOURCE_DIR}/lib/*.hx")
     add_custom_command(OUTPUT "${_haxeon_cli_staged}"
@@ -547,6 +625,9 @@ if(TARGET haxeon)
     ${_sdk_native_scripts} ${_shader_tool})
   add_dependencies(haxeon-native haxeon-cli)
   add_dependencies(haxeon-command haxeon-cli)
+endif()
+if(TARGET haxeon-compiler-server)
+  add_dependencies(haxeon-native haxeon-compiler-server haxeon-compiler-server-sources)
 endif()
 foreach(_hooks IN ITEMS hlprof_penter hlprof_hooks)
   if(TARGET ${_hooks})
