@@ -34,8 +34,7 @@ private typedef EnumDynamicRequest = {
 @:nullSafety(Strict)
 class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** Read-only: no type values in a function. */
-	@:processWide("a shared empty map, only ever read")
-	static final noTypeValues:Map<Int, IrType> = [];
+	static final noTypeValues:compiler.core.ReadOnlyMap<Int, IrType> = new Map();
 
 	/** The escape reach of the reflection decision, a session's step (`IrEnumEscapeReach.collectStores`). */
 	static inline final OBSERVED = "enum-dispatch-reach";
@@ -336,7 +335,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				typeValues.set(output.id, type);
 			default:
 		}
-		var types:Map<Int, IrType> = typeValues == null ? noTypeValues : typeValues;
+		var types:compiler.core.ReadOnlyMap<Int, IrType> = typeValues == null ? noTypeValues : typeValues;
 		function named(name:Null<String>):String {
 			if (name == null)
 				throw new InternalError("An enum Dynamic operation of a reached function has no registered helper");

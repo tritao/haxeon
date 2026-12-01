@@ -120,8 +120,7 @@ class IrTypedInterfaceDispatch {
 		return PREFIX + interfaceName + ":" + method + ":" + compiler.core.TextDigest.sha256(signature).substr(0, 32);
 	}
 
-	@:processWide("a shared empty list of requests, only ever read")
-	static final NO_REQUESTS:Array<IrTypedInterfaceRequest> = [];
+	static final NO_REQUESTS:haxe.ds.ReadOnlyArray<IrTypedInterfaceRequest> = [];
 
 	/**
 	 * The dispatchers `functions` call or take as a method value, each request of a name and signature once: in a session, a
@@ -143,7 +142,7 @@ class IrTypedInterfaceDispatch {
 			+ IrTypeIdentity.text(request.result);
 
 	/** Reads the dispatcher requests of `fn` (`requests`). A function read past the encode point is its body; one before it, its objects. */
-	static function readRequests(fn:IrFunction):Array<IrTypedInterfaceRequest> {
+	static function readRequests(fn:IrFunction):haxe.ds.ReadOnlyArray<IrTypedInterfaceRequest> {
 		var found:Null<Array<IrTypedInterfaceRequest>> = null;
 		function request(name:String, arguments:Array<IrType>, result:IrType):Void {
 			var list = found;

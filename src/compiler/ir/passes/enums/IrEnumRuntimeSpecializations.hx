@@ -12,8 +12,7 @@ import compiler.types.typing.EnumRuntimeType;
 /** Select concrete runtime descriptors from current and cached IR, never from an erased template. */
 @:nullSafety(Strict)
 class IrEnumRuntimeSpecializations {
-	@:processWide("a shared empty list of enum names, only ever read")
-	static final NONE:Array<String> = [];
+	static final NONE:haxe.ds.ReadOnlyArray<String> = [];
 
 	/** The specialized enum `type` names (one whose declaration is another), each added to `names` once. */
 	static function mentions(type:IrType, names:Array<String>):Void
@@ -53,7 +52,7 @@ class IrEnumRuntimeSpecializations {
 	 * under the same number is not visited again. A caller that keeps no contribution gives every read one number, and reads only
 	 * what the union so far lacks; one that keeps each function's gives each its own, sharing the marks instead of making them.
 	 */
-	static function readMentions(fn:IrFunction, marks:Array<Int>, read:Int):Array<String> {
+	static function readMentions(fn:IrFunction, marks:Array<Int>, read:Int):haxe.ds.ReadOnlyArray<String> {
 		var names:Array<String> = [], body = fn.body;
 		if (body != null) {
 			inline function visitId(id:Int):Void {

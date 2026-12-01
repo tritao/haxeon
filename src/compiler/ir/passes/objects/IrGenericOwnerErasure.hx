@@ -37,8 +37,7 @@ class IrGenericOwnerErasure {
 	public static inline final ERASED = 1;
 	public static inline final TYPE_TEST = 2;
 
-	@:processWide("a shared empty list of requests, only ever read")
-	static final NO_REQUESTS:Array<IrErasureRequest> = [];
+	static final NO_REQUESTS:haxe.ds.ReadOnlyArray<IrErasureRequest> = [];
 
 	/**
 	 * What `functions` ask for, each request once: in a session, a summary of what each function asks for at `site`, the step
@@ -60,7 +59,7 @@ class IrGenericOwnerErasure {
 		return request.kind + " " + request.name + " " + IrTypeIdentity.listText(request.arguments) + ":"
 			+ IrTypeIdentity.text(request.result);
 
-	static function readRequests(fn:IrFunction):Array<IrErasureRequest> {
+	static function readRequests(fn:IrFunction):haxe.ds.ReadOnlyArray<IrErasureRequest> {
 		var found:Null<Array<IrErasureRequest>> = null;
 		function add(kind:Int, name:String, arguments:Array<IrType>, result:IrType):Void {
 			var list = found;

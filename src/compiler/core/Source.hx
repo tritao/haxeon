@@ -24,16 +24,15 @@ class SourceFile {
 	 * them (`declareAnchors`): their ranges, anchor ids and first lines. Empty until then, which anchors every position to the
 	 * whole file.
 	 */
-	var anchorStarts:Array<Int> = NO_DECLARATIONS;
+	var anchorStarts:haxe.ds.ReadOnlyArray<Int> = NO_DECLARATIONS;
 
-	var anchorEnds:Array<Int> = NO_DECLARATIONS;
-	var anchorIds:Array<Int> = NO_DECLARATIONS;
-	var anchorLines:Array<Int> = NO_DECLARATIONS;
+	var anchorEnds:haxe.ds.ReadOnlyArray<Int> = NO_DECLARATIONS;
+	var anchorIds:haxe.ds.ReadOnlyArray<Int> = NO_DECLARATIONS;
+	var anchorLines:haxe.ds.ReadOnlyArray<Int> = NO_DECLARATIONS;
 	var anchorIndices:Null<Map<Int, Int>> = null;
 	var wholeFile = -1;
 
-	@:processWide("the declarations of a file not parsed yet, never changed")
-	static final NO_DECLARATIONS:Array<Int> = [];
+	static final NO_DECLARATIONS:haxe.ds.ReadOnlyArray<Int> = [];
 
 	public function new(path:String, text:String, isStandardLibrarySource:Bool = false, ?physicalPath:String) {
 		this.path = path;

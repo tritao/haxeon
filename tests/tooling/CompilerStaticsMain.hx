@@ -8,7 +8,8 @@ import sys.io.File;
  * objects or says why it may be shared with `@:processWide("reason")` (a cache of something that cannot change, an identity marker, a
  * diagnostic count), or `@:threadScoped("reason")` for one a run sets and clears on its own thread. A static that can change is a `static
  * var`, or a `static final` that starts as an empty collection or a new map, array, buffer or lock; a constant table with contents
- * is not one.
+ * is not one, and neither is a `static final` declared read-only (`ReadOnlyArray`, `ReadOnlyMap`): an empty value shared by its
+ * owners, which the type keeps them from writing into.
  */
 class CompilerStaticsMain {
 	static final declaration =
@@ -17,6 +18,8 @@ class CompilerStaticsMain {
 	static final newContainer =
 		~/=\s*new\s+([A-Za-z_][A-Za-z0-9_.]*\.)?(Map|StringMap|IntMap|ObjectMap|EnumValueMap|Array|List|StringBuf|BytesBuffer|Tls|Mutex|Lock|Deque)\b/;
 	static final reason = ~/@:(processWide|threadScoped)\("[^"]+"\)/;
+	static final readOnly =
+		~/\bstatic\s+(public\s+|private\s+)?final\s+[A-Za-z_][A-Za-z0-9_]*\s*:\s*([A-Za-z_][A-Za-z0-9_]*\.)*ReadOnly(Array|Map)</;
 
 	static function main():Void {
 		var failures:Array<String> = [], checked = 0;
@@ -27,7 +30,8 @@ class CompilerStaticsMain {
 				if (!declaration.match(line) || declaration.matched(7) != null)
 					continue;
 				var kind = declaration.matched(8), name = declaration.matched(9);
-				if (kind == "final" && !emptyCollection.match(line) && !newContainer.match(line))
+				if (kind == "final"
+					&& (!emptyCollection.match(line) && !newContainer.match(line) || readOnly.match(line)))
 					continue;
 				checked++;
 				if (!annotated(lines, index))

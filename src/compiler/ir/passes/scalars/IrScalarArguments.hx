@@ -53,8 +53,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 */
 	static inline final CHOICE = "scalar-argument-choice";
 
-	@:processWide("an empty list, only ever read")
-	static final NO_NAMES:Array<String> = [];
+	static final NO_NAMES:haxe.ds.ReadOnlyArray<String> = [];
 
 	public static inline final PREFIX = "$scalar-arguments:";
 
@@ -1345,9 +1344,9 @@ class IrScalarChoiceRead {
 	public final whole:Null<IrFunction>;
 
 	/** The functions it takes as closures. */
-	public final closures:Array<String>;
+	public final closures:haxe.ds.ReadOnlyArray<String>;
 
-	public function new(whole:Null<IrFunction>, closures:Array<String>) {
+	public function new(whole:Null<IrFunction>, closures:haxe.ds.ReadOnlyArray<String>) {
 		this.whole = whole;
 		this.closures = closures;
 	}

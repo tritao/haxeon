@@ -234,7 +234,7 @@ class BodyTyper implements BodyTyping {
 		var result:Map<String, CompilerType> = outer == null ? [] : outer.copy();
 		for (index in 0...copied.typeParameters.length)
 			result.set(copied.typeParameters[index],
-				session.declarations.resolve(copied.typeArguments[index], span, outer == null ? [] : outer));
+				session.declarations.resolve(copied.typeArguments[index], span, outer));
 		return result;
 	}
 

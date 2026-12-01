@@ -12,7 +12,7 @@ import compiler.ir.model.Ir.IrObject;
 class HlLoweringAnswers {
 	public final objects:Array<Null<IrObject>> = [];
 	/** By fact id, only for the non-null fields facts, which are few beside the others. */
-	public final fieldNames:Map<Int, Array<String>> = [];
+	public final fieldNames:Map<Int, haxe.ds.ReadOnlyArray<String>> = [];
 	public final texts:Array<Null<String>> = [];
 
 	public function new() {}
@@ -125,17 +125,15 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		nonNullFields = fields;
 
 	/** The fields of class `name` never null once constructed (`IrNonNullFields.fieldsOf`). */
-	public function nonNull(name:String):Map<String, Bool> {
+	public function nonNull(name:String):compiler.core.ReadOnlyMap<String, Bool> {
 		read(NON_NULL, name);
 		var fields = nonNullFields;
 		return fields == null ? NO_FIELDS : fields.fieldsOf(name);
 	}
 
-	@:processWide("an empty set of fields, only ever read")
-	static final NO_FIELDS:Map<String, Bool> = [];
+	static final NO_FIELDS:compiler.core.ReadOnlyMap<String, Bool> = new Map();
 
-	@:processWide("no field names, only ever read")
-	static final NO_NAMES:Array<String> = [];
+	static final NO_NAMES:haxe.ds.ReadOnlyArray<String> = [];
 
 	/** The key under which dispatch function `name` registers its method table, or null for any other function. */
 	public function typedInterfaceKey(name:String):Null<String> {

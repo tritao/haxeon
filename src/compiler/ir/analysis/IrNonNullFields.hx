@@ -193,8 +193,7 @@ class IrObjectInit {
  */
 @:nullSafety(Strict)
 class IrNonNullFields {
-	@:processWide("an empty set of fields, only ever read")
-	static final NONE:Map<String, Bool> = [];
+	static final NONE:compiler.core.ReadOnlyMap<String, Bool> = new Map();
 
 	/** The value of `resolved` for a key not resolved yet. */
 	static inline final UNRESOLVED = -2;
@@ -226,7 +225,7 @@ class IrNonNullFields {
 	var resolved:Array<Int> = [];
 
 	/** By class, the fields known non-null on a receiver of that type, as asked for. */
-	var known:Map<String, Map<String, Bool>> = [];
+	var known:Map<String, compiler.core.ReadOnlyMap<String, Bool>> = [];
 
 	/**
 	 * The table for `program`'s final functions and objects, kept on it while they are the same arrays. `stores` keeps the
@@ -245,7 +244,7 @@ class IrNonNullFields {
 	}
 
 	/** The fields known non-null on a receiver of class `type`; empty for any other type. */
-	public function fieldsOf(type:String):Map<String, Bool> {
+	public function fieldsOf(type:String):compiler.core.ReadOnlyMap<String, Bool> {
 		var fields = known.get(type);
 		if (fields != null)
 			return fields;
@@ -284,7 +283,7 @@ class IrNonNullFields {
 	}
 
 	/** Whether `namesOf(type)` would be `names`, without making it. */
-	public function hasNames(type:String, names:Array<String>):Bool {
+	public function hasNames(type:String, names:haxe.ds.ReadOnlyArray<String>):Bool {
 		var index = indices.get(type), depth = 0, position = 0;
 		while (index != null && index >= 0 && depth++ < 256) {
 			var slot = slots[index];

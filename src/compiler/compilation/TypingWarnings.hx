@@ -178,7 +178,6 @@ class TypingWarnings {
 	}
 
 	/** No warnings: shared by every module without typing warnings, which is why the list is read-only. */
-	@:processWide("an empty list of warnings, only ever read")
 	static final NONE:ReadOnlyArray<Diagnostic> = [];
 
 	/** The typing warnings `byKey` holds (`unique`), without a new list when there are none: most modules have none. */

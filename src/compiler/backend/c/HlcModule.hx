@@ -109,7 +109,7 @@ class HlcModule {
 	final nonNullFields:compiler.ir.analysis.IrNonNullFields;
 
 	/** The fields of class `name` never null once constructed (`IrNonNullFields.fieldsOf`). */
-	public function nonNullFieldsOf(name:String):Map<String, Bool>
+	public function nonNullFieldsOf(name:String):compiler.core.ReadOnlyMap<String, Bool>
 		return nonNullFields.fieldsOf(name);
 
 	public function new(code:HlCode, symbols:HlSymbolTable, program:IrProgram, slots:Map<String, Int>,

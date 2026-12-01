@@ -29,15 +29,13 @@ class IrOperands {
 				MemoryStore(_, _, _): null;
 		};
 
-	/** Borrowed empty view and private predicate result; neither array is mutated. */
-	@:processWide("an identity marker, compared by reference and never added to")
-	static final noInputs:Array<IrValue> = [];
+	/** Borrowed empty view and private predicate result, compared by reference. */
+	static final noInputs:haxe.ds.ReadOnlyArray<IrValue> = [];
 
-	@:processWide("an identity marker, compared by reference and never added to")
-	static final matchedInputs:Array<IrValue> = [];
+	static final matchedInputs:haxe.ds.ReadOnlyArray<IrValue> = [];
 
 	/** Phi inputs are edge uses and are verified separately. */
-	public static inline function inputs(instruction:IrInstruction):Array<IrValue>
+	public static inline function inputs(instruction:IrInstruction):haxe.ds.ReadOnlyArray<IrValue>
 		return operandView(instruction, null);
 
 	/** Tests all SSA values, including phi edge uses, without temporary input arrays. */
@@ -49,7 +47,7 @@ class IrOperands {
 	}
 
 	/** A null predicate returns the input view. Otherwise only the two shared predicate results are returned. */
-	static function operandView(instruction:IrInstruction, test:Null<IrValue->Bool>):Array<IrValue>
+	static function operandView(instruction:IrInstruction, test:Null<IrValue->Bool>):haxe.ds.ReadOnlyArray<IrValue>
 		return switch instruction {
 			case Phi(_, inputs):
 				if (test == null) noInputs else {

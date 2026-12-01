@@ -29,7 +29,7 @@ class IrNonNullFacts {
 	 * `analyzeBody` takes it.
 	 */
 	public function new(fn:IrFunction, checkedDereferences = false, ?objectNamed:String->Null<IrObject>,
-			?fields:String->Map<String, Bool>) {
+			?fields:String->compiler.core.ReadOnlyMap<String, Bool>) {
 		var body = fn.body != null ? fn.body : IrBodyBuilder.encode(fn),
 			tables = new IrNonNullScratch(),
 			receiverClass = receiverClass(body),
@@ -86,7 +86,7 @@ class IrNonNullFacts {
 	 */
 	public static function analyzeBody(body:IrBody, checkedDereferences:Bool, graph:IrBodyGraph,
 			scratch:IrNonNullScratch,
-			receiver = false, ?fields:String->Map<String, Bool>):IrValueMarks {
+			receiver = false, ?fields:String->compiler.core.ReadOnlyMap<String, Bool>):IrValueMarks {
 		scratch.provenRows.clear();
 		var any = false;
 		for (block in 0...body.blockCount()) {
@@ -160,7 +160,7 @@ private class NonNullBodyFlow {
 	final testOnTrue:Array<Bool>;
 	final outgoing:Array<Int>;
 	final receiver:Bool;
-	final fields:Null<String->Map<String, Bool>>;
+	final fields:Null<String->compiler.core.ReadOnlyMap<String, Bool>>;
 
 	/** Per value id, whether it is read from a field never null once constructed. */
 	final fromFields:Array<Bool>;
@@ -170,7 +170,7 @@ private class NonNullBodyFlow {
 
 	public function new(body:IrBody, checkedDereferences:Bool, graph:IrBodyGraph, scratch:IrNonNullScratch,
 			receiver:Bool,
-			fields:Null<String->Map<String, Bool>>) {
+			fields:Null<String->compiler.core.ReadOnlyMap<String, Bool>>) {
 		this.receiver = receiver;
 		this.fields = fields;
 		fromFields = scratch.fromFields;

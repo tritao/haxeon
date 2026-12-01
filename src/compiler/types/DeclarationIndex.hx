@@ -347,14 +347,14 @@ class DeclarationIndex {
 	}
 
 	/** No substitutions: resolution only reads them. */
-	@:processWide("a shared empty value, never added to")
-	static final noSubstitutions:Map<String, CompilerType> = [];
+	static final noSubstitutions:compiler.core.ReadOnlyMap<String, CompilerType> = new Map();
 
 	/**
 	 * `resolving` (the aliases and abstracts being resolved, to report cycles) is made when the first one is entered, and is
 	 * passed down from there: most types name neither.
 	 */
-	public function resolve(type:AstType, ?span:SourceSpan, ?substitutions:Map<String, CompilerType>):CompilerType
+	public function resolve(type:AstType, ?span:SourceSpan,
+			?substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType
 		return resolveInner(type, span == null ? fallbackSpan : span, null,
 			substitutions == null ? noSubstitutions : substitutions);
 
@@ -531,7 +531,7 @@ class DeclarationIndex {
 	}
 
 	function resolveInner(type:AstType, span:SourceSpan, resolving:Null<Map<String, Bool>>,
-			substitutions:Map<String, CompilerType>):CompilerType
+			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType
 		return switch type {
 			case ErrorType(_): TDynamic;
 			case IntType: TInt;
@@ -683,7 +683,7 @@ class DeclarationIndex {
 	 */
 	function fillAnonymousFields(parsedFields:Array<compiler.syntax.Ast.AstAnonymousField>, span:SourceSpan,
 			resolving:Null<Map<String, Bool>>,
-			substitutions:Map<String, CompilerType>, target:Array<AnonymousField>):Void {
+			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>, target:Array<AnonymousField>):Void {
 		var fields:Array<AnonymousField> = [for (field in parsedFields)
 			{
 				name: field.name,
@@ -701,7 +701,7 @@ class DeclarationIndex {
 	}
 
 	function validateTypeArguments(name:String, constraints:Null<Array<AstTypeConstraint>>,
-			substitutions:Map<String, CompilerType>,
+			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>,
 			span:SourceSpan):Void {
 		if (constraints == null)
 			return;
@@ -722,7 +722,7 @@ class DeclarationIndex {
 	}
 
 	function resolveNamedType(name:String, span:SourceSpan, resolving:Null<Map<String, Bool>>,
-			substitutions:Map<String, CompilerType>):CompilerType {
+			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType {
 		var substituted = substitutions.get(name);
 		if (substituted != null)
 			return substituted;
@@ -815,7 +815,7 @@ class DeclarationIndex {
 	 * (`A = B, B = A`, `A = Array<A>`) could never be expanded and is an error.
 	 */
 	function resolveAlias(alias:AstTypeAlias, resolving:Null<Map<String, Bool>>,
-			substitutions:Map<String, CompilerType>):CompilerType {
+			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType {
 		var cacheable = alias.typeParameters.length == 0 && isEmpty(substitutions);
 		if (cacheable) {
 			var cached = resolvedAliases.get(alias.name);
@@ -956,7 +956,8 @@ class DeclarationIndex {
 		}
 
 	/** Identifies one instantiation of a typedef, so a reference can only close the loop on the instantiation it sits in. */
-	static function structureKey(alias:AstTypeAlias, substitutions:Map<String, CompilerType>):String {
+	static function structureKey(alias:AstTypeAlias,
+			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):String {
 		if (alias.typeParameters.length == 0)
 			return alias.name;
 		var arguments = [
@@ -978,11 +979,11 @@ class DeclarationIndex {
 	 * Whether a type resolved now, with no substitutions, is complete and can be kept: not while a typedef's structure is open,
 	 * since a type resolved meanwhile may refer to it before its fields are all in.
 	 */
-	public function resolvesShareable(substitutions:Null<Map<String, CompilerType>>):Bool
+	public function resolvesShareable(substitutions:Null<compiler.core.ReadOnlyMap<String, CompilerType>>):Bool
 		return openDepth == 0 && (substitutions == null || isEmpty(substitutions));
 
 	/** Haxeon's maps count their entries; stock Haxe's only iterate them, and Haxeon's iteration copies the keys out first. */
-	public static function isEmpty(substitutions:Map<String, CompilerType>):Bool {
+	public static function isEmpty(substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):Bool {
 		#if haxeon
 		return substitutions.size() == 0;
 		#else
@@ -993,7 +994,7 @@ class DeclarationIndex {
 	}
 
 	function resolveAbstract(decl:compiler.syntax.Ast.AstAbstract, span:SourceSpan, resolving:Null<Map<String, Bool>>,
-			substitutions:Map<String, CompilerType>):CompilerType {
+			substitutions:compiler.core.ReadOnlyMap<String, CompilerType>):CompilerType {
 		var metadata = decl.metadata;
 		if (metadata != null)
 			for (entry in metadata)

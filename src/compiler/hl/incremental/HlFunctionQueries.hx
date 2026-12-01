@@ -26,7 +26,7 @@ class HlFunctionQueries {
 	public final abi:compiler.abi.RuntimeAbi.RuntimeAbiTexts;
 
 	/** The runtime natives each function's rows call (`HlLower.discoverRuntimeNatives`). */
-	public final natives:IrFunctionValues<Array<IrNative>>;
+	public final natives:IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>;
 
 	/** The field stores each function makes (`IrNonNullFields`), with the field keys they name, which only grow. */
 	public final fieldStores:IrFunctionValues<IrFieldStores>;
@@ -93,7 +93,7 @@ class HlFunctionQueries {
 			null, key -> compiler.ir.model.IrSymbol.ofFunctionKey(key).name));
 		loweredVisits = new compiler.ir.reuse.IrStageFacts.IrFactVisits<HlLoweredFunction>(lowered);
 		abi = new compiler.abi.RuntimeAbi.RuntimeAbiTexts(database);
-		natives = new IrFunctionValues<Array<IrNative>>(database, "hl-runtime-natives", sameNatives);
+		natives = new IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>(database, "hl-runtime-natives", sameNatives);
 		fieldStores = new IrFunctionValues<IrFieldStores>(database, "hl-field-stores",
 			(left, right) -> left.same(right));
 		sharedCalls = new IrFunctionValues<SharedCalls>(database, "hl-shared-calls", SharedCalls.same);
@@ -174,7 +174,7 @@ class HlFunctionQueries {
 	}
 
 	/** Whether two lists of natives name the same ones in the same order. */
-	static function sameNatives(left:Array<IrNative>, right:Array<IrNative>):Bool {
+	static function sameNatives(left:haxe.ds.ReadOnlyArray<IrNative>, right:haxe.ds.ReadOnlyArray<IrNative>):Bool {
 		if (left.length != right.length)
 			return false;
 		for (index in 0...left.length)

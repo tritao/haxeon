@@ -386,7 +386,8 @@ class HlLower {
 	 * rows need. `memo` keeps each function's own list (`functionNatives`) while the function is the same object.
 	 */
 	public static function discoverRuntimeNatives(program:IrProgram, ?baseline:Array<IrNative>,
-			?selected:Array<String>, ?memo:compiler.ir.reuse.IrFunctionValues<Array<IrNative>>):Array<IrNative> {
+			?selected:Array<String>,
+			?memo:compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>):Array<IrNative> {
 		var runtimeNatives = baseline == null ? program.natives.copy() : baseline.copy(),
 			selectedNames:Map<String, Bool> = [],
 			byName:Map<String, IrNative> = [for (native in runtimeNatives) native.name => native];
@@ -428,7 +429,7 @@ class HlLower {
 	}
 
 	/** The runtime natives lowering the rows of `fn` calls, each once, in the order they come; they depend on nothing else. */
-	static function functionNatives(fn:IrFunction):Array<IrNative> {
+	static function functionNatives(fn:IrFunction):haxe.ds.ReadOnlyArray<IrNative> {
 		var own:Array<IrNative> = [],
 			valueArrayRead = compiler.ir.model.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id,
 			body = fn.encodedBody();
@@ -442,8 +443,7 @@ class HlLower {
 		return own.length == 0 ? NO_NATIVES : own;
 	}
 
-	@:processWide("the natives of a function whose rows call none, never changed")
-	static final NO_NATIVES:Array<IrNative> = [];
+	static final NO_NATIVES:haxe.ds.ReadOnlyArray<IrNative> = [];
 
 	/** The runtime natives lowering row `row` of `body` calls, added to `runtimeNatives`. */
 	static function discoverRowNatives(runtimeNatives:Array<IrNative>, body:IrBody, row:Int, valueArrayRead:Int):Void

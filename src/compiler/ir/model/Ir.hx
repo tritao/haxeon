@@ -345,7 +345,7 @@ class IrObjectTools {
 		return left == null || right == null ? left == right : left.size == right.size && left.signed == right.signed;
 
 	/** Whether two lists of names are equal. */
-	public static function sameNames(left:Array<String>, right:Array<String>):Bool {
+	public static function sameNames(left:haxe.ds.ReadOnlyArray<String>, right:haxe.ds.ReadOnlyArray<String>):Bool {
 		if (left.length != right.length)
 			return false;
 		for (index in 0...left.length)

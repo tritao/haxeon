@@ -280,7 +280,7 @@ class IrValueArrayProgramRewrite {
 			default: false;
 		};
 
-	static function readArrayTypes(body:IrBody):Array<Int> {
+	static function readArrayTypes(body:IrBody):haxe.ds.ReadOnlyArray<Int> {
 		var found:Array<Int> = [];
 		function add(id:Int):Void
 			if (id >= 0 && found.indexOf(id) < 0 && namesArray(IrTypeIds.type(id)))
@@ -303,8 +303,7 @@ class IrValueArrayProgramRewrite {
 	}
 
 	/** The array types of a function that names none, shared. */
-	@:processWide("an empty list, only ever read")
-	static final NO_ARRAY_TYPES:Array<Int> = [];
+	static final NO_ARRAY_TYPES:haxe.ds.ReadOnlyArray<Int> = [];
 
 	public static function rewrite(program:IrProgram, element:IrType, pointerBits:Int, target:IrValueLaneTarget):Void {
 		var scratch = new IrPassScratch();

@@ -472,7 +472,7 @@ class IrContributionSummary<T> {
 	 * order is not the program's, so a caller orders what it makes of them itself.
 	 */
 	public function collect(database:compiler.query.QueryDatabase, functions:Array<IrFunction>,
-			read:IrFunction->Array<T>,
+			read:IrFunction->haxe.ds.ReadOnlyArray<T>,
 			text:T->String, checks:Bool, what:String):Array<T> {
 		var summary = keys;
 		summary.open(database);
@@ -490,7 +490,7 @@ class IrContributionSummary<T> {
 		return [for (key in summary.keys(database)) items[key]];
 	}
 
-	function keysOf(named:Array<T>, text:T->String):Array<Int>
+	function keysOf(named:haxe.ds.ReadOnlyArray<T>, text:T->String):Array<Int>
 		return named.length == 0 ? none : [for (item in named) {
 			var identity = text(item), known = ids.get(identity);
 			if (known == null) {

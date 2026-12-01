@@ -734,7 +734,7 @@ class TypingSession {
 	 * The enum abstracts declared in the file at `path`. A bare value name with no expected type resolves
 	 * against them, its own abstract's and the imported ones (which name resolution qualifies), as in Haxe.
 	 */
-	public function enumAbstractsInFile(path:String):Array<compiler.syntax.Ast.AstAbstract> {
+	public function enumAbstractsInFile(path:String):haxe.ds.ReadOnlyArray<compiler.syntax.Ast.AstAbstract> {
 		var index = enumAbstractsByFile;
 		if (index == null) {
 			index = [];
@@ -758,8 +758,7 @@ class TypingSession {
 		return found == null ? noEnumAbstracts : found;
 	}
 
-	@:processWide("a shared empty value, never added to")
-	static final noEnumAbstracts:Array<compiler.syntax.Ast.AstAbstract> = [];
+	static final noEnumAbstracts:haxe.ds.ReadOnlyArray<compiler.syntax.Ast.AstAbstract> = [];
 
 	@:processWide("a shared empty value, never added to")
 	static final noEnums:Array<{

@@ -638,7 +638,7 @@ class ExpressionTyper {
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Duplicate annotation declaration "${declaration.name}"',
 						declaration.span);
 				validateAnnotationMarker(declaration.metadata);
-				var underlying = session.declarations.resolve(declaration.underlying, declaration.span, []);
+				var underlying = session.declarations.resolve(declaration.underlying, declaration.span);
 				if (!isAnnotationScalar(underlying))
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'Annotation enum abstract "${declaration.name}" must use a supported scalar representation',
@@ -654,7 +654,7 @@ class ExpressionTyper {
 		for (name in structSchemas.keys()) {
 			var schema = structSchemas.get(name);
 			for (field in schema.fields) {
-				var expected = session.declarations.resolve(field.type, field.span, []);
+				var expected = session.declarations.resolve(field.type, field.span);
 				if (!isAnnotationScalar(expected))
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'Annotation field "${name}.${field.name}" must use a supported scalar type',
@@ -729,7 +729,7 @@ class ExpressionTyper {
 				}
 				for (index in 0...fields.length) {
 					var field = fields[index],
-						expected = session.declarations.resolve(field.type, field.span, []),
+						expected = session.declarations.resolve(field.type, field.span),
 						expression = argumentsByName.get(field.name);
 					if (expression == null)
 						expression = field.initializer;
@@ -749,7 +749,7 @@ class ExpressionTyper {
 				if (schema == null)
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Unknown annotation "${annotation.name}" on "$owner"',
 						annotation.span);
-				var expected = session.declarations.resolve(schema.underlying, schema.span, []);
+				var expected = session.declarations.resolve(schema.underlying, schema.span);
 				if (annotation.arguments.length != 1)
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'Annotation "${annotation.name}" expects one argument, got ${annotation.arguments.length}',
