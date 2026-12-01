@@ -2,6 +2,7 @@ package compiler.tools;
 
 import compiler.core.Diagnostic;
 import compiler.core.Source.SourceSpan;
+import compiler.tools.SourceManifestLoader.SourcePlaces;
 import haxe.io.Path;
 import sys.FileSystem;
 
@@ -33,7 +34,9 @@ class DiagnosticPrinter {
 	static inline final TAB_WIDTH = 4;
 
 	final request:CompilerRequest;
-	var physicalPaths:Null<Map<String, String>> = null;
+
+	/** Where the request's session placed its files, which the paths are given from. */
+	final places:SourcePlaces;
 
 	/**
 	 * What the full format's text depends on besides the diagnostic and its file, which a rendering is kept for: the colors and the
@@ -41,8 +44,9 @@ class DiagnosticPrinter {
 	 */
 	final presentation:String;
 
-	public function new(request:CompilerRequest) {
+	public function new(request:CompilerRequest, places:SourcePlaces) {
 		this.request = request;
+		this.places = places;
 		presentation = (request.color ? "color:" : "plain:") + (request.diagnosticDirectory ?? "");
 	}
 
@@ -130,14 +134,7 @@ class DiagnosticPrinter {
 	 * file the request compiled, and gives it relative to `--diagnostic-directory` when it lies below that.
 	 */
 	function displayPath(projectPath:String):String {
-		var mapped = physicalPaths;
-		if (mapped == null) {
-			mapped = [];
-			for (path in request.paths)
-				mapped.set(SourceManifestLoader.projectPath(path, request.roots, request.packageRoots), path);
-			physicalPaths = mapped;
-		}
-		var physical = mapped.get(projectPath);
+		var physical = places.file(projectPath);
 		if (physical == null) {
 			var standard = Path.join([request.stdlib, projectPath]);
 			physical = !Path.isAbsolute(projectPath) && FileSystem.exists(standard) ? standard : projectPath;

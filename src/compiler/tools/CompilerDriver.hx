@@ -72,7 +72,8 @@ class CompilerDriver {
 		var allocationAfterPrepare = AllocationMeter.sample();
 		progressReport("compiling entry " + request.entry);
 		var result = compiler.compile(request.entry, cancellation, false);
-		var printer = new DiagnosticPrinter(request), warned = diagnostics == null ? report : diagnostics;
+		var printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
+			warned = diagnostics == null ? report : diagnostics;
 		for (warning in compiler.warnings(result.moduleNames))
 			warned(printer.warning(warning));
 		try {
@@ -234,7 +235,8 @@ class CompilerDriver {
 		var report = progress == null ? (message:String) -> {} : progress,
 			progressReport = request.verbosity.atLeast(Verbosity.Normal) ? report : (message:String) -> {};
 		progressReport("loading " + Std.string(request.paths.length) + " sources");
-		var compiler = (session == null ? new CompilerSession() : session).prepare(request, report),
+		var compilerSession = session == null ? new CompilerSession() : session,
+			compiler = compilerSession.prepare(request, report),
 			apiJsonOutput = request.apiJsonOutput;
 		// A description covers every source it was given, not only what an entry reaches: each loaded module but the standard
 		// library's is typed as a root, or each of the standard library's when it is what is described. Without an entry, those
@@ -246,7 +248,7 @@ class CompilerDriver {
 		var hasEntry = request.entry != ModuleReachability.NO_ENTRY;
 		progressReport(hasEntry ? "checking entry " + request.entry : "checking " + roots.length + " modules");
 		var result = compiler.analyze(request.entry, cancellation, hasEntry, roots, false),
-			printer = new DiagnosticPrinter(request),
+			printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
 			warned = diagnostics == null ? report : diagnostics;
 		for (warning in compiler.warnings(result.moduleNames))
 			warned(printer.warning(warning));

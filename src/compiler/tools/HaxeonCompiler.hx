@@ -32,14 +32,16 @@ class HaxeonCompiler {
 			} else
 				Sys.println(text);
 		}
+		// A failure's diagnostics give their paths as the session placed the files.
+		var session = new CompilerSession();
 		try {
 			if (request.noOutput)
-				CompilerDriver.check(request, Sys.println, null, null, printed);
+				CompilerDriver.check(request, Sys.println, session, null, printed);
 			else
-				CompilerDriver.compile(request, Sys.println, null, null, null, printed);
+				CompilerDriver.compile(request, Sys.println, session, null, null, printed);
 		} catch (failure:CompileError) {
 			// The diagnostics are the whole report: a failed compile is not a crash, so it gets no exception trace.
-			printed(new DiagnosticPrinter(request).errors(failure.diagnostics));
+			printed(new DiagnosticPrinter(request, session.sourcePlaces).errors(failure.diagnostics));
 			return 1;
 		}
 		return 0;
