@@ -28,13 +28,29 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	var idleRemaining:Float = 0.0;
 	var scheduler:Null<AnimationScheduler>;
 	/**
-	 * Bumped when its opacity or the scrollbar's styling changes outside a build. A change made while the scroll view
-	 * builds needs none: the scrollbar is built again in that same pass.
+	 * Bumped when its opacity or the scrollbar's styling changes; a change made during a build is bumped at the next tick,
+	 * since bumping it there would invalidate that build.
 	 */
 	public final changes:Signal<Int> = new Signal(0);
 	var source:Null<ScrollController>;
 
 	public function new() {}
+
+	/**
+	 * What the scroll view's build gives its scrollbar: the clock, the scroll source, the policy and whether the pane is
+	 * hovered. A change this makes needs no signal: the same build goes on to build the scrollbar from it.
+	 */
+	public function syncWithBuild(clock:AnimationScheduler, source:ScrollController, policy:ScrollbarVisibility,
+			reduceMotion:Bool, viewportHovered:Bool):Void {
+		ownerBuilding = true;
+		attach(clock);
+		bindSource(source);
+		configure(policy, reduceMotion);
+		setViewportHovered(viewportHovered);
+		ownerBuilding = false;
+	}
+
+	var ownerBuilding = false;
 
 	public function attach(clock:AnimationScheduler):Void {
 		if (scheduler != null && scheduler != clock) scheduler.remove(this);
@@ -47,7 +63,19 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 			changedWhileDeferring = true;
 			return;
 		}
-		if (!ReactiveRuntime.isTracking()) changes.value = changes.value + 1;
+		if (!ReactiveRuntime.isTracking()) {
+			changes.value = changes.value + 1;
+			return;
+		}
+		// Inside the scroll view's own build the scrollbar is built next, from this state. Inside any other scope's build,
+		// such as one that moves focus off the thumb, writing the signal would invalidate that build, and the scrollbar
+		// would keep what it was built from: show it at the next tick, as a lost overflow is.
+		if (ownerBuilding)
+			return;
+		repaintPending = true;
+		var clock = scheduler;
+		if (clock != null)
+			clock.track(this);
 	}
 
 	public function bindSource(value:ScrollController):Void {

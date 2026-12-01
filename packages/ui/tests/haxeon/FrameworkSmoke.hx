@@ -5875,6 +5875,25 @@ class FrameworkSmoke {
 			"a lost overflow shows the cleared track hover");
 		styled.dispose();
 
+		// The thumb losing focus while another scope builds (a rebuild moving focus away): writing the signal there would
+		// invalidate that build, so the change shows at the next tick, and is not lost.
+		var inBuildClock = new AnimationScheduler();
+		var inBuild = new haxeon.ui.widgets.scroll.ScrollbarVisibilityController();
+		inBuild.attach(inBuildClock);
+		inBuild.setAvailable(true);
+		inBuild.setFocused(true);
+		inBuildClock.advance(1.0);
+		var inBuildChanges = inBuild.changes.value;
+		std.reactive.ReactiveRuntime.withTracking(new std.reactive.ReactiveDependencySet(true), () -> {
+			inBuild.setFocused(false);
+			return true;
+		});
+		scrollbarCheck(inBuild.changes.value == inBuildChanges,
+			"a change inside a build does not write the signal there");
+		inBuildClock.advance(0);
+		scrollbarCheck(inBuild.changes.value > inBuildChanges, "a change inside a build shows at the next tick");
+		inBuild.dispose();
+
 		visibility.configure(haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Auto, true);
 		visibility.setViewportHovered(false);
 		scrollbarCheck(visibility.opacity == 0, "reduced motion hides immediately on exit");

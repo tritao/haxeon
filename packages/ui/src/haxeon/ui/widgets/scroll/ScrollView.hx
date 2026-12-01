@@ -129,14 +129,10 @@ class ScrollView implements View {
 			var visibility = context.resourceState(context.id("scrollbar-visibility"),
 				() -> new ScrollbarVisibilityController(),
 				value -> value.dispose());
-			visibility.value.attach(context.animations);
-			visibility.value.bindSource(controller);
 			var policy:ScrollbarVisibility = scrollbarVisibility == null
 				? context.environment.scrollbarVisibility : scrollbarVisibility;
-			visibility.value.configure(showScrollbar ? policy : ScrollbarVisibility.Hidden,
-				context.environment.reducedMotion);
-
-			visibility.value.setViewportHovered(hovered);
+			visibility.value.syncWithBuild(context.animations, controller,
+				showScrollbar ? policy : ScrollbarVisibility.Hidden, context.environment.reducedMotion, hovered);
 			viewport.onTargetBubble(UiEventKind.HoverEnter, event -> {
 				if (event.target.equals(viewport.id)) visibility.value.setViewportHovered(true);
 			});
@@ -160,11 +156,8 @@ class ScrollView implements View {
 			var horizontalVisibility = context.resourceState(context.id("horizontal-scrollbar-visibility"),
 				() -> new ScrollbarVisibilityController(),
 				value -> value.dispose());
-			horizontalVisibility.value.attach(context.animations);
-			horizontalVisibility.value.bindSource(controller);
-			horizontalVisibility.value.configure(showScrollbar ? policy : ScrollbarVisibility.Hidden,
-				context.environment.reducedMotion);
-			horizontalVisibility.value.setViewportHovered(hovered);
+			horizontalVisibility.value.syncWithBuild(context.animations, controller,
+				showScrollbar ? policy : ScrollbarVisibility.Hidden, context.environment.reducedMotion, hovered);
 			viewport.onTargetBubble(UiEventKind.HoverEnter, event -> {
 				if (event.target.equals(viewport.id)) horizontalVisibility.value.setViewportHovered(true);
 			});
