@@ -6,8 +6,8 @@ Date: 2026-11-29
 
 Proposed; steps 1 (kept text layouts), 2 (the epoch from the patch), 3 (translation-independent rendering, both
 halves), 4 (5a and 5b: the changes reach the compiler, the executor hashes only what is read) and 6 (relative
-accessibility bounds) have landed, with section 6's batching. Section 7, the kept scene and plan, is proposed for
-review. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
+accessibility bounds) have landed, with section 6's batching. Section 7, one tree in Haxe with native rendering
+kept per-node runs, is proposed for review. It is the native half of [ADR 0002](0002-reactive-ui-model.md)'s stage 7 ("retained layers"), whose Haxe half
 has landed, and it builds on [ADR 0009](0009-retained-layout-engine.md), which moved layout into Haxe.
 
 ## Context
@@ -221,7 +221,7 @@ Landed (steps A and B): on the large scroll scene on the real GPU, 1,393 draws a
 run's indices, which a run could keep while its members stay the same.
 It is independent of 5c, which would further keep the commands whose runs did not change.
 
-### 7. The scene and its plan are kept per node (proposed, for review)
+### 7. One tree, in Haxe; native renders kept per-node runs (proposed, for review)
 
 This replaces section 2's second part and 5c, which it designs together, as step 5 required.
 
@@ -231,101 +231,101 @@ Haxe-side encode of 0.05 ms. Of the publish, the scene builder's snapshot is 0.7
 parsing 0.17, preparing 0.07, and about 0.5 the call around them. Each grows with the scene's 1,707 nodes, not with
 the 3 to 6 records a scroll frame sends.
 
-**Why the earlier attempt did not pay.** A build that took each unchanged node's item, text layout and primitives from
-the last snapshot made the snapshot no faster (section 2): it still assembled a new flat `LayoutSnapshot`, so every
-unchanged node was copied rather than computed, and every scroll frame moves rows in or out, so the flat order shifts
-anyway. The plan has the same shape: the compiler walks every primitive in paint order and pushes a command for each,
-reused segment or not. What costs is the flat, rebuilt-per-frame representation itself, so this changes the
-representation, not the patching around it.
+**Why not keep the native scene.** A first version of this section kept the native scene per node and patched it.
+That would keep two trees. Since ADR 0009 Haxe owns layout, and since ADR 0011 it keeps, and verifies, placement
+relative to the parent, world geometry made when asked, clips, visibility, stacking (the solver's `order`, `owner`,
+`ownRank`), the scroll containers and the marks that say what changed. The native scene builder works almost all of
+it out again from the records: world transforms, clips, visibility, stacking contexts and z-order, paint order.
+Keeping it would add a second dirty propagation, a second set of kept indexes and a second verification, in C++,
+for a copy: the duplication ADR 0009 removed for layout, one layer down. The earlier patched snapshot (section 2)
+did not pay for the same reason: it rebuilt a flat copy of what it did not need to own.
 
-#### 7a. Geometry relative to the scroll anchor
+So native stops being a scene. It becomes a retained renderer of per-node paint runs, fed by Haxe's tree.
 
-Items keep their transform and clip relative to their placement anchor (section 6: the nearest scroll container's
-content above them), not in the world. The anchor's own item holds its world placement, scroll offset included. A
-scroll then changes one item, the anchor's, where it now changes every item under it. A clip that a node inside the
-anchor sets is likewise kept in the anchor's space; a clip from outside it (the viewport's) stays in the world.
+#### 7a. What Haxe publishes
 
-Commands follow: a kept mesh is already drawn with its anchor's whole-pixel shift (section 6), and a scissor set
-inside the anchor is shifted by the same amount when the pass is encoded, as vertices are. A command's world placement
-is composed at encode time from its anchor's, which the anchor's run holds.
+For the nodes a frame changed, and only those, a record carries what native draws and where:
 
-World geometry is made when asked, as on the Haxe side (ADR 0011, section 4): raster roots, custom paint placement
-and effects compose it from the anchor chain. Nothing outside native reads it (`get_resolved_items` has no Haxe
-caller), and `LayoutSnapshot::find`, a linear search used 21 times, gives way to the session's index by id.
+- its paint content, as today: background, corner radii, text and its style and colour, custom paint, the clip axes;
+- its placement relative to its anchor (section 6: the nearest scroll container's content above it, or the root),
+  and for an anchor, the anchor's own placement, so a scroll changes one record;
+- its clip, in its anchor's space when the clip is set inside the anchor, else in the window;
+- its paint position: its stacking context's rank and an order key within the context, which native only compares,
+  as the accessibility projection's sibling keys are (ADR 0011, stage 5), so a node coming or going leaves the
+  others theirs;
+- whether it is drawn.
 
-#### 7b. The scene is kept per node
+The solver already computes all of it: paint order is its stacking (contexts ranked as native ranks them: floating
+children by z-index, negative ones before their owner, overlays to the nearest overlay owner; within a context, tree
+order), the anchors are its scroll containers, the clips its own. Haxe's marks and retention verification cover it as
+they cover layout.
 
-The session's retained nodes (`node_storage`, already stable across patches) each hold their scene state: the
-resolved item of 7a, their text layout (section 1's kept layouts, now owned here), and their primitive run, the
-primitives the node paints, text referring to the node's string rather than copying it. A submit updates:
+#### 7b. What native keeps
 
-- the nodes the patch set, added or removed (`LayoutInputChanges.ids`), and below them only while what they pass on
-  changed: visibility, the anchor, a clip, a transform other than the anchor's scroll;
-- for a topology change, the child lists and stacking contexts of the parents whose children changed, not the
-  whole tree's;
-- text, only for nodes whose text inputs changed, as section 1 keeps it now.
+Per node id, only what native is for:
 
-The flat `LayoutSnapshot` (items, primitives, text layouts copied per frame) goes. The full build stays only as
-verification's reference: under `HAXEON_UI_VERIFY_LAYOUT=1` the kept scene is compared with a full build of the same
-nodes, node by node, and a difference fails the frame, as the marks fuzz does for the Haxe side.
+- the shaped text, at the width Haxe gave it: the text engine stays native, as a service (section 1's kept layouts);
+- the prepared paths and meshes (sections 3 and 6);
+- the node's run of compiled commands, with its resource slots, allocated with the run and released with it;
+- for each pass, its runs in paint order, as references kept sorted by the records' paint positions.
 
-#### 7c. The plan is a sequence of kept runs
+The scene builder's geometry resolution, its stacking and ordering, and the flat `LayoutSnapshot` are deleted, not
+optimised. What is left of the native submit is parsing the records, shaping the text that changed, and compiling
+the runs of the nodes that changed.
 
-Each node's run of commands, with its resource bindings, is compiled from its primitive run and kept with the node.
-Resource slots are allocated per run and released with it, not reset and bound again every frame. A pass's content
-becomes a sequence of references to runs in paint order, instead of one command vector rebuilt per frame:
+#### 7c. Runs
 
-- a frame recompiles the runs of the nodes 7b updated, and for a topology change inserts or removes references in
-  the pass's sequence (a move of 8-byte references, not of commands);
-- clip begin and end, raster roots and custom paint are runs like any other, so a nested plan's embedding is kept
-  until its node or its plan changes;
-- the executor and the renderer walk a pass's runs, then each run's commands. Section 6's batching already works on
-  the paint-order stream and joins neighbouring meshes across runs; a batch's index list can be kept while its
-  member runs are the same.
-
-5a's changed set becomes the set of runs to recompile, and 5b's per-pass hash is computed from the runs' own kept
-hashes, so neither walks the commands.
+A frame recompiles the runs of the nodes it received, inserts or removes run references for nodes that came or went
+(a move of 8-byte references, not of commands), and draws every pass by walking its runs, then each run's commands.
+A run's commands carry their placement relative to their anchor (the anchor's whole-pixel shift taken out, as the
+renderer computes a kept mesh's placement now), and a pass's table of anchors gives each anchor's shift, so an
+anchored command does not change when its anchor scrolls by whole pixels. Clips set in the window stay in the
+window; a run whose clip is set inside a moved anchor is compiled again. Section 6's batching works on the
+paint-order stream and joins neighbouring meshes across runs; a batch can keep its index list while its runs are the
+same. Clip begin and end, raster roots (a contiguous range of runs, drawn into their own target) and custom paint
+(a run embedding its plan) are runs like any other. 5a's changed set becomes the runs to compile; 5b's pass hash is
+made from the runs' kept hashes.
 
 #### 7d. Frames in flight
 
-A plan may still be executing on the render thread while the next submit patches the scene. Runs are immutable once
-published: a changed node gets a new run, and the old one is released when no frame in flight references it (shared
-ownership, as `FrameResources` bindings already have for sealed frames). A pass's sequence of references is copied per
-published frame, which costs a pointer per node, not a command per primitive. A sealed frame stays sealed by
-construction.
+A plan may still be executing on the render thread while the next submit arrives. Runs are immutable once published:
+a changed node gets a new run, and the old one is released when no frame in flight references it, as sealed frames'
+bindings already are. A frame copies its passes' run references, a pointer per node.
 
 #### Verification
 
-- The kept scene against a full build (7b), node by node, under layout verification.
-- The kept plan against a full compile, byte for byte, by flattening its runs in order: the compiler's existing
-  verify mode, unchanged in what it compares.
-- The renderer's retained-against-full preparation, and the native visual test's batched-against-unbatched pixels,
-  unchanged.
-- A randomized test like the marks fuzz: random edits and scrolls through a session, each frame's kept scene and plan
-  checked against full ones; and, as for the accessibility projection, each update path disabled in turn must make
-  it fail.
+- Haxe's side as now: retention verification, the marks fuzz, and the layout comparison against a full solve; and,
+  as for the accessibility projection, a full projection of the paint records compared with the kept ones after each
+  publish under verification.
+- Native's kept runs against a full compile of the same records, byte for byte, by flattening the runs in paint
+  order: the compiler's verify mode, in what it compares.
+- The renderer's retained-against-full preparation and the native visual test's batched-against-unbatched pixels,
+  unchanged; the web visual suite, which compares against references.
+- A randomized test of sessions (edits, scrolls, stacking changes), each frame's runs checked against a full compile,
+  which fails with each update path disabled in turn.
 
 #### What it should reach, and order
 
-On the large scroll scene: the publish down from about 1.95 ms to the parse and the anchor's item (target under
-0.3 ms), and plan compilation from about 2 ms to the runs a scroll touches (the anchor's, the rows that come and go,
-the scrollbar's; target under 0.3 ms). Each part lands alone, measured interleaved on the real GPU, with the
-verification above in place first:
+On the large scroll scene: the native publish from about 1.95 ms to parsing a few records (target under 0.3 ms), and
+plan compilation from about 2 ms to the runs a scroll touches (target under 0.3 ms). Before code:
 
-1. 7a, anchor-relative items, commands and scissors, with world geometry made when asked. It changes no structure,
-   and alone it already makes a scroll change one item.
-2. 7b, the kept scene, its full build kept as the verification reference; the flat snapshot deleted.
-3. 7c with 7d, the plan as kept runs; the per-frame reset of commands and bindings deleted.
+1. Check that the solver's stacking gives native's paint order exactly on every showcase page, by comparing, under
+   verification, the order native builds today with one made from the solver's ranks and tree order.
+2. Measure the encode of the added fields (paint positions, anchor-relative placement) on the large scene.
+
+Then, each landing alone, measured interleaved on the real GPU, with its verification first:
+
+3. Haxe publishes the paint positions and anchor-relative placement and clips (7a), native still building its scene,
+   and checks under verification that its order and geometry agree with what native builds.
+4. Native draws from kept runs ordered by the published positions (7b, 7c, 7d); the scene builder's geometry,
+   stacking and snapshot are deleted.
 
 #### Open questions for review
 
-- Whether a pass's run sequence is copied per frame (simple, a pointer per node) or shared persistently between
-  frames (a structure with structural sharing); copying is proposed until measured to matter.
-- Whether text layouts move from the scene builder into the node state (proposed, one owner) or stay as a cache keyed
-  by node, as now.
-- A clip set inside an anchor and shifted at encode time changes the scissor rectangles the renderer receives;
-  batching keys on the scissor, so two runs under the same anchor still batch. Is there a backend that rounds a
-  scissor before encode? (The renderer's own code is the only consumer found.)
+- Whether a frame copies its passes' run references (proposed, a pointer per node) or shares them persistently.
+- Clip begin and end as runs of their own, or as a clip carried by each run (simpler for batching and for kept
+  runs; proposed if the census of clip nesting on the showcase pages agrees).
+- Where the text engine's shaped layouts are owned: by the node's run (proposed, one owner) or a cache keyed by node.
 
 ### Order and gates
 
@@ -336,8 +336,9 @@ suites, and NativeKit's tests where it changes NativeKit:
 2. The epoch from the patch, the hash deleted (section 2, first part). Landed.
 3. Translation-independent rendering: the compiler (3a), then the renderer's retained meshes (3b) (section 3).
 4. The changes reach the compiler (5a) and the executor hashes only what is read (5b): each alone, measured. Landed.
-5. The kept scene and plan (section 7, which replaces section 2's second part and 5c): anchor-relative geometry, the
-   scene kept per node, then the plan as kept runs. Proposed, for review.
+5. One tree in Haxe, native rendering kept per-node runs (section 7, which replaces section 2's second part and 5c):
+   the paint order and geometry checked against native's first, then published from Haxe, then native's scene
+   deleted for kept runs. Proposed, for review.
 6. Relative accessibility bounds, across the six NativeKit backends (section 4). Landed: a scroll frame on the large
    scene sends 3 to 5 records of 1,380, where it sent about 30.
 
