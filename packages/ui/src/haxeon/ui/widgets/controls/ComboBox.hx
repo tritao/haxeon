@@ -222,7 +222,6 @@ class ComboBox<T> implements View {
 				? AccessibilityAction.Collapse : AccessibilityAction.Expand),
 				semanticStates: AccessibilityState.HasPopup
 				| (isOpen ? AccessibilityState.Expanded : AccessibilityState.empty()),
-				overlays: [SelectionIndicator.fieldFrame("input-frame")],
 				onSubmit: _ -> {
 				if (openState.value != true) open();
 				else submitActive();

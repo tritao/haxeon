@@ -14,6 +14,7 @@ import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.FrameInfo;
 import haxeon.ui.Image;
+import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
@@ -709,6 +710,8 @@ class UiExplorer implements Disposable {
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.fit();
 		style.childGap = 16.0;
+		// The scroll view's gutter, which its overlay scrollbar draws in (ExplorerShell).
+		style.padding = new Insets(0.0, 0.0, 22.0, 0.0);
 		var pageContent = new Column("page-content-" + (page == null ? "overview" : page.id), items, style);
 		return new DefaultTextStyle(pageContent,
 			TextStyleOverride.paragraph(TextWrap.WordCharacter));

@@ -14,6 +14,7 @@ import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
+import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.controls.SelectionPopup;
 
@@ -163,7 +164,8 @@ class Select<T> implements View {
 				? AccessibilityAction.Collapse : AccessibilityAction.Expand);
 			triggerSemantics.states |= AccessibilityState.HasPopup;
 			if (isOpen) triggerSemantics.states |= AccessibilityState.Expanded;
-			var trigger = new Button(selectedLabel,
+			var trigger = new Button(
+				selectedLabel,
 				triggerStyle,
 				toggleOpen,
 				"trigger",
@@ -172,18 +174,17 @@ class Select<T> implements View {
 				null,
 				["select-trigger"],
 				null,
+				// In the button's foreground, which keeps contrast with its state's background, as a combo box's toggle.
+				isOpen ? IconName.ChevronUp : IconName.ChevronDown,
 				null,
 				null,
-				SelectionIndicator.chevron("trigger-indicator",
-				enabled ? context.theme.tokens.textPrimary : context.theme.tokens.textDisabled,
-				isOpen,
-				true),
 				null,
 				true,
+				16.0,
 				null,
 				null,
-				null,
-				triggerSemantics);
+				triggerSemantics
+			);
 			var triggerModifier = new RootModifier();
 			triggerModifier.on(UiEventKind.KeyDown, event -> {
 				if (!enabled || firstEnabled < 0) return;

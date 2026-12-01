@@ -20,7 +20,9 @@ class ExplorerShell {
 		var mainStyle = new LayoutStyle();
 		mainStyle.width = LayoutAxis.grow();
 		mainStyle.height = LayoutAxis.grow();
-		mainStyle.padding = new Insets(22.0, 18.0, 22.0, 18.0);
+		// The right padding is the page's own (`buildPage`), inside the scroll view: the overlay scrollbar draws in it, beside
+		// the content rather than over its edge.
+		mainStyle.padding = new Insets(22.0, 18.0, 0.0, 18.0);
 		var scrollStyle = new LayoutStyle();
 		scrollStyle.width = LayoutAxis.grow();
 		scrollStyle.height = LayoutAxis.grow();

@@ -1,9 +1,12 @@
 package haxeon.ui.style;
 
 import haxeon.ui.Canvas;
+import haxeon.ui.Canvas.LineCap;
+import haxeon.ui.Canvas.LineJoin;
 import haxeon.ui.Color;
 import haxeon.ui.Image;
 import haxeon.ui.Paint;
+import haxeon.ui.Path.PathBuilder;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 
@@ -210,15 +213,48 @@ class BorderDecoration extends Decoration {
 	public static function deviceHairline(?color:Color):BorderDecoration
 		return new BorderDecoration(color, null, true);
 
-	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void {
-		var borderColor = color == null ? style.getColor(StyleProperty.BorderColor) : color;
-		var borderWidth = width == null ? style.getNumber(StyleProperty.BorderWidth) : width;
-		if (borderWidth <= 0.0)
+	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void
+		paintBorder(canvas, geometry, style, color == null ? style.getColor(StyleProperty.BorderColor) : color,
+			width == null ? style.getNumber(StyleProperty.BorderWidth) : width, hairline);
+
+	/**
+	 * A border inside the box's edge, `width` wide (one device pixel for a `hairline`). It follows the box's corner radii,
+	 * as its background does; a square box gets the device-aligned rectangle.
+	 */
+	public static function paintBorder(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle, color:Color,
+			width:Float, hairline:Bool = false):Void {
+		if (width <= 0.0 || color.alpha <= 0.0 || geometry.width <= 0.0 || geometry.height <= 0.0)
 			return;
-		if (geometry.width <= 0.0 || geometry.height <= 0.0)
+		var topLeft = style.getNumber(StyleProperty.RadiusTopLeft),
+			topRight = style.getNumber(StyleProperty.RadiusTopRight),
+			bottomRight = style.getNumber(StyleProperty.RadiusBottomRight),
+			bottomLeft = style.getNumber(StyleProperty.RadiusBottomLeft);
+		if (hairline || topLeft <= 0.0 && topRight <= 0.0 && bottomRight <= 0.0 && bottomLeft <= 0.0) {
+			canvas.drawRectBorder(new Rect(0.0, 0.0, geometry.width, geometry.height), hairline ? 0.0 : width, color);
 			return;
-		canvas.drawRectBorder(new Rect(0.0, 0.0, geometry.width, geometry.height), hairline ? 0.0 : borderWidth,
-			borderColor);
+		}
+		// The stroke is centred on the path: inset by half the width, the border stays inside the box.
+		var inset = width * 0.5,
+			left = inset,
+			top = inset,
+			right = geometry.width - inset,
+			bottom = geometry.height - inset;
+		var limit = Math.max(0.0, Math.min(right - left, bottom - top) * 0.5);
+		inline function corner(radius:Float):Float
+			return Math.min(limit, Math.max(0.0, radius - inset));
+		var tl = corner(topLeft), tr = corner(topRight), br = corner(bottomRight), bl = corner(bottomLeft);
+		var path = new PathBuilder().moveTo(left + tl, top)
+			.lineTo(right - tr, top)
+			.arcTo(right, top, right, top + tr, tr)
+			.lineTo(right, bottom - br)
+			.arcTo(right, bottom, right - br, bottom, br)
+			.lineTo(left + bl, bottom)
+			.arcTo(left, bottom, left, bottom - bl, bl)
+			.lineTo(left, top + tl)
+			.arcTo(left, top, left + tl, top, tl)
+			.close()
+			.build();
+		canvas.strokeTransient(path, color, width, LineCap.Butt, LineJoin.Miter);
 	}
 
 	override public function copy():Decoration

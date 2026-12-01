@@ -7,83 +7,30 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Path;
-import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
-import haxeon.ui.style.StyleProperty;
 
-/** Small font-independent affordances shared by selection controls. */
+/** The check a selection list marks its selected option with. */
 internal class SelectionIndicator {
-	public static function fieldFrame(key:String):View return new SelectionIndicatorView(key,
-		1,
-		Color.rgba(0, 0, 0, 0),
-		false,
-		false);
-
-	public static function chevron(key:String,
-			color:Color, open:Bool, withFrame:Bool = false):View return new SelectionIndicatorView(key,
-		2,
-		color,
-		open,
-		withFrame);
-
-	public static function check(key:String, color:Color):View return new SelectionIndicatorView(key,
-		3,
-		color,
-		false,
-		false);
+	/** The check marking a list's selected option. */
+	public static function check(key:String, color:Color):View
+		return new SelectionIndicatorView(key, color);
 }
 
 private class SelectionIndicatorView implements View {
 	final key:String;
-	final kind:Int;
 	final color:Color;
-	final open:Bool;
-	final withFrame:Bool;
-	public function new(key:String, kind:Int, color:Color, open:Bool, withFrame:Bool) {
+
+	public function new(key:String, color:Color) {
 		this.key = key;
-		this.kind = kind;
 		this.color = color;
-		this.open = open;
-		this.withFrame = withFrame;
 	}
+
 	public function body(context:BuildContext):ViewRoot {
 		var indicator = overlay(context, key);
-		if (kind == 1 || withFrame) paintFrame(context, indicator);
-		if (kind == 2) paintChevron(indicator);
-		else if (kind == 3) paintCheck(indicator);
+		paintCheck(indicator);
 		return indicator;
-	}
-
-	function paintFrame(context:BuildContext, indicator:RenderNode):Void {
-		if (context.inheritedStyle == null) return;
-		var color = context.inheritedStyle.getColor(StyleProperty.BorderColor);
-		var width = context.inheritedStyle.getNumber(StyleProperty.BorderWidth);
-		if (color.alpha <= 0.0 || width <= 0.0) return;
-		indicator.onPaint((canvas, geometry) -> {
-			var edge = Math.min(width, Math.min(geometry.width, geometry.height) * 0.5);
-			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, edge), color);
-			canvas.fillRectIfPositive(new Rect(0.0, geometry.height - edge, geometry.width, edge), color);
-			canvas.fillRectIfPositive(new Rect(0.0, edge, edge, geometry.height - edge * 2.0), color);
-			canvas.fillRectIfPositive(new Rect(geometry.width - edge, edge, edge, geometry.height - edge * 2.0), color);
-		}, "selection-field-frame");
-	}
-
-	function paintChevron(indicator:RenderNode):Void {
-		var color = this.color;
-		var open = this.open;
-		indicator.onPaint((canvas, geometry) -> {
-			var centerX = geometry.width - 16.0;
-			var centerY = geometry.height * 0.5;
-			var path = open ? new PathBuilder().moveTo(centerX - 4.0, centerY + 2.0).lineTo(centerX,
-				centerY - 2.0).lineTo(centerX + 4.0,
-				centerY + 2.0).build() : new PathBuilder().moveTo(centerX - 4.0,
-				centerY - 2.0).lineTo(centerX,
-				centerY + 2.0).lineTo(centerX + 4.0,
-				centerY - 2.0).build();
-			canvas.strokeTransient(path, color, 1.75, LineCap.Round, LineJoin.Round);
-		}, "selection-chevron:" + open);
 	}
 
 	function paintCheck(indicator:RenderNode):Void {

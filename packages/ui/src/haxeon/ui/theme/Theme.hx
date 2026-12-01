@@ -142,8 +142,10 @@ class Theme {
 			]);
 		styles.rule(StyleSelector.widget("button").className("navigation").state(StyleState.Selected),
 			[StyleValue.background(tokens.selection)]);
+		// A state rule outranks a class's resting rule, so each class says what it looks like disabled: its resting
+		// background, with the label dimmed, not the base button's sunken one.
 		styles.rule(StyleSelector.widget("button").className("navigation").state(StyleState.Disabled),
-			[StyleValue.background(tokens.surface)]);
+			[StyleValue.background(tokens.surfaceRaised)]);
 		styles.rule(StyleSelector.widget("button").className("secondary"), [
 			StyleValue.background(tokens.surfaceRaised),
 			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
@@ -172,6 +174,8 @@ class Theme {
 			[StyleValue.background(tokens.surfaceHover)]);
 		styles.rule(StyleSelector.widget("button").className("tab-header").state(StyleState.Selected),
 			[StyleValue.background(tokens.surfaceRaised)]);
+		styles.rule(StyleSelector.widget("button").className("tab-header").state(StyleState.Disabled),
+			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0))]);
 		styles.rule(StyleSelector.widget("button").className("tab-header").state(StyleState.Focused),
 			[
 				StyleValue.borderColor(tokens.focusRing),
@@ -244,7 +248,7 @@ class Theme {
 			[StyleValue.background(tokens.surfaceRaised)]);
 		styles.rule(StyleSelector.widget("button").className("select-trigger"), [
 			StyleValue.background(tokens.surfaceSunken),
-			StyleValue.padding(new Insets(12.0, 8.0, 34.0, 8.0)),
+			StyleValue.padding(new Insets(12.0, 8.0, 8.0, 8.0)),
 			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
 		]);
 		styles.rule(StyleSelector.widget("button").className("select-trigger").state(StyleState.Hovered),
@@ -295,6 +299,11 @@ class Theme {
 		styles.rule(StyleSelector.widget("text-field").className("combo-trigger"), [
 			StyleValue.background(tokens.surfaceSunken),
 			StyleValue.padding(new Insets(10.0, 8.0, 4.0, 8.0)),
+			// Corners as a select trigger's: the two sit side by side.
+			StyleValue.radius(StyleProperty.RadiusTopLeft, tokens.radiusMedium),
+			StyleValue.radius(StyleProperty.RadiusTopRight, tokens.radiusMedium),
+			StyleValue.radius(StyleProperty.RadiusBottomRight, tokens.radiusMedium),
+			StyleValue.radius(StyleProperty.RadiusBottomLeft, tokens.radiusMedium),
 			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
 		]);
 		styles.rule(StyleSelector.widget("text-field").className("combo-trigger").state(StyleState.Hovered),

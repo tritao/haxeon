@@ -624,6 +624,16 @@ class RenderNode {
 		if (base == null) return null;
 		var style = computedStyle == null ? null : computedStyle.getDecorationsReadOnly();
 		var result = style != null && style.decorations.length > 0 ? base + "|style-decorations:" + style.key() : base;
+		if (hasStyleBorder()) {
+			var computed:ComputedStyle = cast computedStyle;
+			var color = computed.getColor(StyleProperty.BorderColor);
+			result += '|style-border:${color.red},${color.green},${color.blue},${color.alpha}:'
+				+ computed.getNumber(StyleProperty.BorderWidth) + ":" + computed.getNumber(StyleProperty.RadiusTopLeft)
+				+ ","
+				+ computed.getNumber(StyleProperty.RadiusTopRight) + ","
+				+ computed.getNumber(StyleProperty.RadiusBottomRight)
+				+ "," + computed.getNumber(StyleProperty.RadiusBottomLeft);
+		}
 		// Existing content revisions and routed states invalidate the complete local fingerprint.
 		paintKey = recordsInteraction
 			? result + "|hover:" + (states & haxeon.ui.style.StyleState.Hovered).rawValue : result;
@@ -677,6 +687,11 @@ class RenderNode {
 		if (styleDecorations != null) for (decoration in styleDecorations.decorations) decoration.paint(canvas,
 			resolved,
 			style);
+		if (hasStyleBorder()) {
+			var computed:ComputedStyle = cast style;
+			BorderDecoration.paintBorder(canvas, resolved, computed, computed.getColor(StyleProperty.BorderColor),
+				computed.getNumber(StyleProperty.BorderWidth));
+		}
 		if (decorations != null && decorations.length > 0) {
 			var decorationStyle = style == null ? new ComputedStyle() : style;
 			for (decoration in decorations) decoration.paint(canvas, resolved, decorationStyle);
@@ -744,7 +759,21 @@ class RenderNode {
 	function hasStyleDecorations():Bool {
 		if (computedStyle == null) return false;
 		var value = computedStyle.getDecorationsReadOnly();
-		return value != null && value.decorations.length > 0;
+		return value != null && value.decorations.length > 0 || hasStyleBorder();
+	}
+
+	/**
+	 * Whether the style's border properties draw a border of their own: a visible `borderWidth` and `borderColor`, and no
+	 * explicit border decoration, which would draw it instead. Painted over the background and under the children.
+	 */
+	function hasStyleBorder():Bool {
+		var style = computedStyle;
+		if (style == null || style.getNumber(StyleProperty.BorderWidth) <= 0.0
+			|| style.getColor(StyleProperty.BorderColor).alpha <= 0.0) return false;
+		var chain = style.getDecorationsReadOnly();
+		if (chain != null) for (decoration in chain.decorations) if (decoration.kind == DecorationKind.Border)
+			return false;
+		return true;
 	}
 
 	/**
