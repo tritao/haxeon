@@ -31,10 +31,9 @@ class CompilerProvider {
 			entry = project.manifest.entry;
 		if (entry == null && !describe)
 			throw new InternalError('Root package "${project.rootPackage.name}" must declare an "entry" for a build');
-		// The compiler is built from the sources of the SDK's checkout (or `HAXEON_COMPILER_SOURCE`), with its pinned Haxe; a
-		// release has neither and runs the compiler it ships (`AotCompiler.program`).
-		var suffix = Sys.systemName() == "Windows" ? ".exe" : "",
-			home = context.compilerHome,
+		// The compiler is built from the sources of the SDK's checkout (or `HAXEON_COMPILER_SOURCE`) by its self-hosted compiler
+		// (`CompilerSources.builder`); a release has neither and runs the compiler it ships (`AotCompiler.program`).
+		var home = context.compilerHome,
 			source = HaxeonSdk.source(home),
 			stdlib = HaxeonSdk.stdlib(home),
 			compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
@@ -179,16 +178,17 @@ class CompilerProvider {
 			directory = checkout;
 		} else {
 			// A release runs only what it ships; its action names the VM, which runs the shipped bytecode without the executable.
+			// A checkout's action names the VM too: the worker runs on it, built from the compiler's sources by the self-hosted
+			// compiler (`CompilerSources.builder`, which is an input), so no stock Haxe is needed.
 			var prebuilt = source == null ? AotCompiler.program(home) : null;
-			command = source != null ? haxe.io.Path.join([source, ".tools", "haxe", "haxe" + suffix]) : prebuilt != null
-				? prebuilt.command[0] : build.HashLinkPath.executable(home);
-			argumentsWithLauncher = (compilerSourcePath == null
-				? [] : build.CompilerSources.classPath(compilerSourcePath)
-				.concat(["--run", "compiler.tools.HaxeonCompiler"])).concat(arguments);
+			command = source == null && prebuilt != null ? prebuilt.command[0] : build.HashLinkPath.executable(home);
+			argumentsWithLauncher = arguments;
 			inputs.push(command);
-			if (compilerSourcePath != null)
+			if (compilerSourcePath != null) {
 				for (root in build.CompilerSources.roots(compilerSourcePath))
 					inputs.push(root);
+				inputs.push(build.CompilerSources.builder(compilerSourcePath));
+			}
 			environment = new Map();
 		}
 		inputs.push(stdlib);
