@@ -167,6 +167,14 @@ class HlcFunctionLower {
 		for (local in 0...scalarLocalTypes.length)
 			if (!types.isVoid(scalarLocalTypes[local]))
 				write('\t${types.cType(scalarLocalTypes[local])}${hasTry ? " volatile" : ""} s$local;\n');
+		// A call's result area: words in this frame, which the collector scans with the rest of the stack.
+		eachRow((block, row) -> {
+			if (body.opcode(row) == IrOpcode.Call
+				&& body.symbol(row).name == compiler.ir.passes.scalars.IrHlScalarRef.RESULT_AREA) {
+				var words = Std.int((HlLoweringDecisions.resultAreaSize(body, row) + 7) / 8);
+				write('\tint64 ra${body.output(row)}[$words];\n');
+			}
+		});
 		for (array in viewedArrays.keys()) {
 			module.readsValueArrays = true;
 			write('\tvbyte *${hasTry ? " volatile" : ""} va$array = NULL; int vs$array = 0;\n');
@@ -871,6 +879,15 @@ class HlcFunctionLower {
 			case ScalarRefStore:
 				var reference = body.operand(row, 0), element = types.parameter(typeOf(reference));
 				store('*${v(reference)}', operandAs(row, 1, element), element);
+			case ResultArea:
+				line('${v(output)} = (vbyte*)ra$output;');
+			case AreaStore:
+				var stored = typeOf(body.operand(row, 2));
+				line('*(${types.cType(stored)}*)(${v(body.operand(row, 0))} + ${v(body.operand(row, 1))}) = '
+					+ '${v(body.operand(row, 2))};');
+			case AreaLoad:
+				line('${v(output)} = *(${types.cType(typeOf(output))}*)(${v(body.operand(row, 0))} + '
+					+ '${v(body.operand(row, 1))});');
 			case ArrayPush:
 				lowerArrayPush(row, base);
 			case BytesGet:

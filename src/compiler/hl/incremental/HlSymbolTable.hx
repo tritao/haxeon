@@ -634,6 +634,7 @@ class HlSymbolTable {
 		types.push(switch type {
 			case ManagedBytes: HlTypeDef.Abstract(internString("realtime_bytes"));
 			case RawPtr: HlTypeDef.Simple(HlType.Bytes);
+			case Abstract(_) if (compiler.ir.passes.scalars.IrHlScalarRef.isArea(type)): HlTypeDef.Simple(HlType.Bytes);
 			case Abstract(name): HlTypeDef.Abstract(internString(name));
 			case Iterator(_): HlTypeDef.Abstract(internString("realtime_iterator"));
 			default: HlTypeDef.Simple(switch type {

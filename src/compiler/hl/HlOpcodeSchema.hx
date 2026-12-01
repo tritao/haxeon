@@ -29,7 +29,7 @@ class HlOpcodeSchema {
 				HlOpcode.ToVirtual, HlOpcode.Trap, HlOpcode.CleanupTrap, HlOpcode.ArraySize, HlOpcode.RefData,
 				HlOpcode.Type, HlOpcode.GetType, HlOpcode.JTrue, HlOpcode.JNull, HlOpcode.JFalse, HlOpcode.JNotNull,
 				HlOpcode.Call0,
-				HlOpcode.EnumAlloc, HlOpcode.EnumIndex: 2;
+				HlOpcode.EnumAlloc, HlOpcode.EnumIndex, HlOpcode.StackArea: 2;
 			case HlOpcode.Add, HlOpcode.Sub, HlOpcode.Mul, HlOpcode.SDiv, HlOpcode.SMod, HlOpcode.Shl, HlOpcode.SShr,
 				HlOpcode.UShr, HlOpcode.And,
 				HlOpcode.Or, HlOpcode.Xor, HlOpcode.Call1, HlOpcode.InstanceClosure, HlOpcode.Field, HlOpcode.SetField,
@@ -65,7 +65,7 @@ class HlOpcodeSchema {
 				HlOpcode.ToVirtual,
 				HlOpcode.Trap, HlOpcode.ArraySize, HlOpcode.Type, HlOpcode.GetType, HlOpcode.GetTID, HlOpcode.Ref,
 				HlOpcode.Unref, HlOpcode.Setref, HlOpcode.EnumAlloc, HlOpcode.EnumIndex, HlOpcode.RefData,
-				HlOpcode.CleanupTrap: 2;
+				HlOpcode.CleanupTrap, HlOpcode.StackArea: 2;
 			case HlOpcode.Add, HlOpcode.Sub, HlOpcode.Mul, HlOpcode.SDiv, HlOpcode.UDiv, HlOpcode.SMod, HlOpcode.UMod,
 				HlOpcode.Shl, HlOpcode.SShr, HlOpcode.UShr, HlOpcode.And, HlOpcode.Or, HlOpcode.Xor, HlOpcode.Call1,
 				HlOpcode.InstanceClosure, HlOpcode.VirtualClosure, HlOpcode.Field, HlOpcode.SetField, HlOpcode.DynGet,
@@ -99,7 +99,8 @@ class HlOpcodeSchema {
 		"OSwitch", "ONullCheck", "OTrap", "OEndTrap", "OGetI8", "OGetI16", "OGetMem", "OGetArray", "OSetI8", "OSetI16",
 		"OSetMem", "OSetArray", "ONew", "OArraySize", "OType", "OGetType", "OGetTID", "ORef", "OUnref", "OSetref",
 		"OMakeEnum", "OEnumAlloc", "OEnumIndex", "OEnumField", "OSetEnumField", "OAssert", "ORefData", "ORefOffset",
-		"ONop", "OPrefetch", "OAsm", "OCatch", "OCleanupTrap", "OEndCleanupTrap"
+		"ONop", "OPrefetch", "OAsm", "OCatch", "OCleanupTrap", "OEndCleanupTrap",
+		"OStackArea"
 	];
 
 	public static function validate(opcode:Int, operands:Array<Int>):Void {

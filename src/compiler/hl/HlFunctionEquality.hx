@@ -130,6 +130,11 @@ class HlFunctionEquality {
 					case Ref(otherDestination, otherSource): destination == otherDestination && source == otherSource;
 					default: false;
 				}
+			case StackArea(destination, size):
+				switch b {
+					case StackArea(otherDestination, otherSize): destination == otherDestination && size == otherSize;
+					default: false;
+				}
 			case Unref(destination, reference):
 				switch b {
 					case Unref(otherDestination, otherReference): destination == otherDestination

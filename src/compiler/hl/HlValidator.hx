@@ -256,6 +256,10 @@ class HlValidator {
 				case ToInt(destination, source):
 					requireRegister(fn, destination);
 					requireRegister(fn, source);
+				case StackArea(destination, size):
+					requireRegister(fn, destination);
+					if (size <= 0)
+						throw new InternalError('Invalid stack area size $size');
 				case SafeCast(destination, source), UnsafeCast(destination, source), Ref(destination, source),
 					Unref(destination, source),
 					Setref(destination, source):

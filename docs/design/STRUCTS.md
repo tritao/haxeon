@@ -1602,18 +1602,19 @@ A struct's `inline` accessors are copied into their callers before the value pas
 through setters was used whole through its reference, and stayed on the heap wherever it was built, returned or laid over
 another (`struct-accessor-expansion.hx`).
 
-**Large results pass slot by slot.** A struct returned by a function the inliner leaves alone comes back through one result
-slot per leaf on HashLink: the caller zeroes each slot and passes its reference, and reads it back after the call. For
-`LayoutStyle`, fifty slots, that is about two hundred instructions at each call site, and it is most of what the showcase's
-bytecode grew by (4%) when its styles stopped allocating. A single destination was considered and not built:
+**Results come back through one area.** A struct returned by a function the inliner leaves alone comes back, on HashLink,
+through an area in the caller's frame: the caller makes it (`OStackArea`, a fork opcode: bytes of a constant size, reserved
+in the frame when the function is compiled), passes it as one argument, and loads each leaf back from its word after the
+call (`OGetMem`); the callee stores each leaf there as it returns (`OSetMem`). The stack is scanned conservatively, so leaves
+that are references are kept alive there. HL/C declares the area as a local array. The IR names these
+`IrHlScalarRef.RESULT_AREA`, `AREA_STORE` and `AREA_LOAD`, and once the inliner has put a callee into its caller,
+`IrScalarRefPromotion` turns an area that only moved values from stores to loads back into those values.
 
-- the place being assigned (`holder.style = f()` passing `holder.style`'s object) allocates nothing, but a copy elided
-  into sharing that object, inside the callee, would see the result written into it; that needs the aliasing proof the
-  borrowed parameters above would have needed;
-- a scratch object per struct type, which the callee writes and the caller reads back, halves the slots' cost but is
-  shared state that would have to be per thread.
-
-If startup or the size of AOT output shows the cost matters, the first is the one to build, after that proof.
+It replaced one reference per leaf (`ORef` of a zeroed register before the call, `OUnref` after), which cost four
+instructions a leaf at each call and kept each register on the stack: for `LayoutStyle`, fifty leaves, about two hundred
+instructions a call. A HashLink return of several values was the other way; the area needs one small opcode where that
+needs a calling convention in both JITs. With styles' accessors copied in and results through areas, the showcase allocates
+17% less per frame and its bytecode is 1% smaller than before either.
 
 ## Generic structs
 

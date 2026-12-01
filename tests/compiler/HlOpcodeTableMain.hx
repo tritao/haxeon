@@ -145,7 +145,8 @@ class HlOpcodeTableMain {
 			"Asm" => HlOpcode.Asm,
 			"Catch" => HlOpcode.Catch,
 			"CleanupTrap" => HlOpcode.CleanupTrap,
-			"EndCleanupTrap" => HlOpcode.EndCleanupTrap
+			"EndCleanupTrap" => HlOpcode.EndCleanupTrap,
+			"StackArea" => HlOpcode.StackArea
 		];
 
 	static function expect(condition:Bool, message:String):Void {

@@ -83,7 +83,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			case Function(arguments, result):
 				var found = IrHlScalarRef.element(result) != null || IrValueLaneReference.isCarrier(result);
 				for (argument in arguments)
-					if (IrHlScalarRef.element(argument) != null || IrValueLaneReference.isCarrier(argument))
+					if (IrHlScalarRef.element(argument) != null || IrHlScalarRef.isArea(argument)
+						|| IrValueLaneReference.isCarrier(argument))
 						found = true;
 				found;
 			default: false;
@@ -285,8 +286,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			if (hasValue) {
 				if (!hasScalarLayout(resultType))
 					eligible = false;
-				argumentCount += slots(resultType).length;
-				pinnedArgumentCount += slots(resultType).length;
+				// The results come back through one area, an argument however many leaves it holds.
+				argumentCount++;
+				pinnedArgumentCount++;
 			}
 			for (index in 0...body.argumentCount()) {
 				var arg = body.argument(index), type = body.valueType(arg);
@@ -967,8 +969,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			return id;
 		}
 		var resultType = IrTypeIds.type(source.result),
-			returnSlots = isValue(resultType) ? slots(resultType) : [],
-			outputs:Array<IrValueId> = [];
+			returnSlots = isValue(resultType) ? slots(resultType) : [];
 		// The entry rows, written once the entry block begins: opcode, output, auxiliary field, and up to two operands (-1 for none).
 		var entry:Array<Int> = [];
 		for (index in 0...source.argumentCount()) {
@@ -1003,10 +1004,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				entry.push(leaf);
 			}
 		}
-		for (slot in returnSlots) {
-			var output = define("$hl:result:" + slot.path.join("."), IrHlScalarRef.type(slot.type));
-			outputs.push(output);
-			builder.addArgument(output);
+		var resultArea = IrValueId.of(-1);
+		if (returnSlots.length > 0) {
+			resultArea = define("$hl:results", IrHlScalarRef.AREA);
+			builder.addArgument(resultArea);
 		}
 		for (block in 0...source.blockCount()) {
 			builder.beginBlock(source.blockId(block));
@@ -1040,11 +1041,13 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 					}
 					leaves.push(current);
 				}
-				for (slot in 0...outputs.length) {
-					var ignored = define("$hl:result-store", Void);
-					builder.operandId(outputs[slot]);
+				for (slot in 0...leaves.length) {
+					var offset = define("$hl:result-offset", I32), ignored = define("$hl:result-store", Void);
+					builder.row(IrOpcode.ConstInt, offset, slot * IrHlScalarRef.SLOT_BYTES, where);
+					builder.operandId(resultArea);
+					builder.operandId(offset);
 					builder.operandId(leaves[slot]);
-					builder.row(IrOpcode.Call, ignored, IrSymbol.of(IrHlScalarRef.STORE).id, where);
+					builder.row(IrOpcode.Call, ignored, IrSymbol.of(IrHlScalarRef.AREA_STORE).id, where);
 				}
 				var done = define("$hl:result-done", Void);
 				builder.row(IrOpcode.ConstVoid, done, 0, where);
@@ -1187,6 +1190,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	function applyCalls(body:IrBody, plans:Array<ScalarCallPlan>):Void {
 		inline function fresh(name:String, type:IrType):IrValueId
 			return body.newValue(name, body.typeId(type));
+		var constants:Map<Int, IrValueId> = [];
 		for (plan in plans) {
 			var block = plan.block,
 				row = plan.row,
@@ -1227,22 +1231,14 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			}
 			var targetResult = IrTypeIds.type(target.result),
 				returnSlots = isValue(targetResult) ? slots(targetResult) : [],
-				references:Array<IrValueId> = [];
-			for (slot in returnSlots) {
-				var zero = fresh("$hl:result-zero", slot.type),
-					reference = fresh("$hl:result-ref", IrHlScalarRef.type(slot.type));
+				area = IrValueId.of(-1);
+			if (returnSlots.length > 0) {
+				var size = IrHlScalarRef.entryConstant(body, constants, returnSlots.length * IrHlScalarRef.SLOT_BYTES);
+				area = fresh("$hl:result-area", IrHlScalarRef.AREA);
 				body.beginRow();
-				switch slot.type {
-					case I32, I64: emit(IrOpcode.ConstInt, zero, 0);
-					case F32, F64: emit(IrOpcode.ConstFloat, zero, body.addFloat(0.0));
-					case Bool: emit(IrOpcode.ConstBool, zero, 0);
-					default: emit(IrOpcode.ConstNull, zero, 0);
-				}
-				body.beginRow();
-				body.pushOperand(zero);
-				emit(IrOpcode.Call, reference, IrSymbol.of(IrHlScalarRef.ADDRESS).id);
-				references.push(reference);
-				expanded.push(reference);
+				body.pushOperand(size);
+				emit(IrOpcode.Call, area, IrSymbol.of(IrHlScalarRef.RESULT_AREA).id);
+				expanded.push(area);
 			}
 			var targetName = IrSymbol.of(PREFIX + (plan.pinned ? "$receiver:" : "") + plan.name).id;
 			if (returnSlots.length == 0) {
@@ -1265,12 +1261,14 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				emit(IrOpcode.ValueInit, out, 0);
 				for (index in 0...returnSlots.length) {
 					var slot = returnSlots[index],
+						offset = IrHlScalarRef.entryConstant(body, constants, index * IrHlScalarRef.SLOT_BYTES),
 						leaf = fresh("$hl:result-leaf", slot.type),
 						current = out,
 						currentType = outType;
 					body.beginRow();
-					body.pushOperand(references[index]);
-					emit(IrOpcode.Call, leaf, IrSymbol.of(IrHlScalarRef.LOAD).id);
+					body.pushOperand(area);
+					body.pushOperand(offset);
+					emit(IrOpcode.Call, leaf, IrSymbol.of(IrHlScalarRef.AREA_LOAD).id);
 					for (position in 0...slot.path.length - 1) {
 						var field = fieldOf(currentType, slot.path[position]), child = fresh(field.name, field.type);
 						body.beginRow();

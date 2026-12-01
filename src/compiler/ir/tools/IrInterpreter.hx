@@ -275,6 +275,15 @@ class IrInterpreter {
 				var reference:InterpScalarRef = cast value(values, arguments[0]);
 				reference.values.set(reference.id, value(values, arguments[1]));
 				null;
+			case Call(_, name, _) if (name.name == IrHlScalarRef.RESULT_AREA):
+				new Map<Int, Dynamic>();
+			case Call(_, name, arguments) if (name.name == IrHlScalarRef.AREA_STORE):
+				var area:Map<Int, Dynamic> = cast value(values, arguments[0]);
+				area.set(value(values, arguments[1]), value(values, arguments[2]));
+				null;
+			case Call(_, name, arguments) if (name.name == IrHlScalarRef.AREA_LOAD):
+				var area:Map<Int, Dynamic> = cast value(values, arguments[0]);
+				area.get(value(values, arguments[1]));
 			case Call(_, name, arguments) if (name.name == IrReferenceIdentity.NAME):
 				value(values, arguments[0]) == value(values, arguments[1]);
 			case Call(_, name, arguments) if (name.name == IrReceiverCheck.NAME):

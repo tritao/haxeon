@@ -34,6 +34,12 @@ enum HlCallKind {
 	ScalarRefLoad;
 	ScalarRefStore;
 
+	/** `IrHlScalarRef`: a call's result area in the frame, a store of a result into it, and a load back out. */
+	ResultArea;
+
+	AreaStore;
+	AreaLoad;
+
 	/** An array push: inline while the array has room, the native otherwise. */
 	ArrayPush;
 
@@ -72,6 +78,14 @@ class HlLoweringDecisions {
 	public static inline final NULL_ENUM_TAG = 0;
 
 	/** Whether values of IR type `type` are enum tags (`ENUM_TAG_BIAS`). */
+	/** The bytes of the result area row `row` makes, which its operand defines as a constant. */
+	public static function resultAreaSize(body:IrBody, row:Int):Int {
+		var size = body.definingRow(body.operand(row, 0));
+		if (size < 0 || body.opcode(size) != IrOpcode.ConstInt || body.aux(size) <= 0)
+			throw new InternalError("A result area's size must be a positive constant");
+		return body.aux(size);
+	}
+
 	public static function isEnumTag(type:IrType):Bool
 		return switch type {
 			case EnumTag(_): true;
@@ -145,6 +159,9 @@ class HlLoweringDecisions {
 			case compiler.ir.passes.scalars.IrHlScalarRef.ADDRESS: ScalarRefAddress;
 			case compiler.ir.passes.scalars.IrHlScalarRef.LOAD: ScalarRefLoad;
 			case compiler.ir.passes.scalars.IrHlScalarRef.STORE: ScalarRefStore;
+			case compiler.ir.passes.scalars.IrHlScalarRef.RESULT_AREA: ResultArea;
+			case compiler.ir.passes.scalars.IrHlScalarRef.AREA_STORE: AreaStore;
+			case compiler.ir.passes.scalars.IrHlScalarRef.AREA_LOAD: AreaLoad;
 			case "__array_push_i32", "__array_push_i64", "__array_push_f64", "__array_push_bool", "__array_push_bytes",
 				"__array_push_ref": ArrayPush;
 			case "__bytes_get": BytesGet;

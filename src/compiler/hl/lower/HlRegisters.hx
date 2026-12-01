@@ -41,6 +41,8 @@ class HlRegisters {
 			case Ref(destination, source):
 				use(source, false);
 				use(destination, true);
+			case StackArea(destination, _):
+				use(destination, true);
 			case Unref(destination, reference):
 				use(reference, false);
 				use(destination, true);
@@ -253,6 +255,7 @@ class HlRegisters {
 			case SafeCast(destination, source): SafeCast(rename(destination), rename(source));
 			case UnsafeCast(destination, source): UnsafeCast(rename(destination), rename(source));
 			case Ref(destination, source): Ref(rename(destination), rename(source));
+			case StackArea(destination, size): StackArea(rename(destination), size);
 			case Unref(destination, reference): Unref(rename(destination), rename(reference));
 			case Setref(reference, source): Setref(rename(reference), rename(source));
 			case RefOffset(destination, reference, index): RefOffset(rename(destination), rename(reference),

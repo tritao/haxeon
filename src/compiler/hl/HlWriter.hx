@@ -935,6 +935,11 @@ class HlWriter {
 					put2(destination, source);
 					HlOpcode.Ref;
 				}
+			case StackArea(destination, size):
+				{
+					put2(destination, size);
+					HlOpcode.StackArea;
+				}
 			case Unref(destination, source):
 				{
 					put2(destination, source);

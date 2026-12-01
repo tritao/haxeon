@@ -117,6 +117,12 @@ enum HlInstruction {
 	/** Address of a register, valid only while its owning frame remains active. */
 	Ref(destination:Int, source:Int);
 
+	/**
+	 * Bytes addressing an area of `size` bytes in the function's own frame, the same area each time the instruction runs and
+	 * live until the function returns. Results come back through one (`OStackArea`); it may hold references.
+	 */
+	StackArea(destination:Int, size:Int);
+
 	Unref(destination:Int, reference:Int);
 	Setref(reference:Int, source:Int);
 	RefOffset(destination:Int, reference:Int, index:Int);

@@ -1955,6 +1955,17 @@ class HlLower {
 			case ScalarRefStore:
 				instructions.push(HlInstruction.Setref(requireRegister(body.operand(row, 0), registers),
 					requireRegister(body.operand(row, 1), registers)));
+			case ResultArea:
+				instructions.push(HlInstruction.StackArea(defineRegister(output, registers, registerTypes),
+					HlLoweringDecisions.resultAreaSize(body, row)));
+			case AreaStore:
+				instructions.push(HlInstruction.SetMem(requireRegister(body.operand(row, 0), registers),
+					requireRegister(body.operand(row, 1), registers),
+					requireRegister(body.operand(row, 2), registers)));
+			case AreaLoad:
+				instructions.push(HlInstruction.GetMem(defineRegister(output, registers, registerTypes),
+					requireRegister(body.operand(row, 0), registers),
+					requireRegister(body.operand(row, 1), registers)));
 			case ArrayPush, BytesGet, BytesSet:
 				lowerRuntimeFastPath(row, output, functionName, kind, instructions, registers, registerTypes);
 			case ValueArrayRead:

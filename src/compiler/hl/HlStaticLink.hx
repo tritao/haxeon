@@ -53,13 +53,14 @@ class HlStaticLink {
 	static inline final HTYPE = 13;
 
 	/** Operand counts by opcode, as `link_op_nargs` reads them from opcodes.h: -1 is a call's or a switch's list. */
-	static final NARGS = [
-		2, 2, 2, 2, 2, 2, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 1, 1, 2, 3, 4, 5, 6, -1, -1, -1, -1, 2, 3, 3,
-		2, 2, 3, 3, 2,
-		2, 3, 3, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1, 2, 2, 2, 2, 2, 2, 2, 0, 1, 1, 1, -1, 1, 2, 1, 3, 3, 3, 3,
-		3, 3, 3, 3, 1,
-		2, 2, 2, 2, 2, 2, 2, -1, 2, 2, 4, 3, 0, 2, 3, 0, 3, 3, 1, 2, 1, 0
-	];
+	/**
+	 * The operands opcode `op` takes as the VM reads them (`HlOpcodeSchema.decodeArity`): -1 for a variable count, a switch's
+	 * among them, and null for no opcode.
+	 */
+	static function operandCount(op:Int):Null<Int> {
+		var arity = HlOpcodeSchema.decodeArity(op);
+		return arity == HlOpcodeSchema.UNSUPPORTED ? null : arity == HlOpcodeSchema.SWITCH_ARITY ? -1 : arity;
+	}
 
 	static inline final OINT = 1;
 	static inline final OFLOAT = 2;
@@ -902,12 +903,12 @@ class HlStaticLink {
 	}
 
 	function readOpcode(s:Section, out:Output):Void {
-		var op = byte();
-		if (op >= NARGS.length)
+		var op = byte(), arity = operandCount(op);
+		if (arity == null)
 			malformed("invalid opcode");
 		out.byte(op);
 		var p:Array<Int> = [];
-		switch NARGS[op] {
+		switch arity {
 			case -1:
 				if (op == OSWITCH) {
 					p.push(uindex());
@@ -950,7 +951,7 @@ class HlStaticLink {
 		if (op == OSWITCH) {
 			for (v in p)
 				out.index(v);
-		} else if (NARGS[op] == -1) {
+		} else if (operandCount(op) == -1) {
 			out.index(p[0]);
 			out.index(p[1]);
 			out.byte(p[2]);
