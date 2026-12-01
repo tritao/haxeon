@@ -1,6 +1,5 @@
-import haxeon.platform.Surface;
+import haxeon.platform.Runtime;
 import haxeon.platform.SurfaceFrameSubscription;
-import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
 import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
@@ -10,7 +9,6 @@ import haxeon.ui.FontCollection;
 
 import WindowChromeDemo;
 import haxeon.platform.PlatformError;
-import haxeon.ui.core.NativeInputAdapter;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitGpu;
@@ -98,16 +96,12 @@ class ShowcaseDesktop {
 				&& arg.indexOf("--page=") != 0 && arg.indexOf("--theme=") != 0)
 				return 2;
 
-		var initialized = false;
-		var eventPump:Null<EventPump> = null;
+		// The runtime owns NativeKit, the event pump, and the window with its surface: disposing it releases them all.
+		var runtime:Null<Runtime> = null;
 		var eventSubscription:Null<EventSubscription> = null;
-		var window = WindowHandle.invalid();
-		var surface = SurfaceHandle.invalid();
 		var graphics:Null<Showcase> = null;
 		var explorer:Null<UiExplorer> = null;
 		var chromeDemo:Null<WindowChromeDemo> = null;
-		var explorerInput:Null<NativeInputAdapter> = null;
-		var nativeSurface:Null<Surface> = null;
 		var frameSubscription:Null<SurfaceFrameSubscription> = null;
 		var chromeTestResult:Int = -1;
 		var result = 0;
@@ -115,9 +109,8 @@ class ShowcaseDesktop {
 			var init = new InitOptions();
 			init.set_api_version(NativeKit.nk_api_version());
 			init.set_event_queue_capacity(64);
-			if (NativeKit.nk_init(init) != Result.Ok)
-				return 10;
-			initialized = true;
+			var activeRuntime = Runtime.startNative(init);
+			runtime = activeRuntime;
 
 			var windowOptions = new NativeWindowOptions();
 			windowOptions.set_width(initialWidth);
@@ -126,12 +119,8 @@ class ShowcaseDesktop {
 			windowOptions.set_flags(WindowFlags.Resizable);
 			windowOptions.set_owner(WindowHandle.invalid());
 			windowOptions.set_kind(WindowKind.Normal);
-			var createdWindow = NativeKit.nk_window_create(windowOptions);
-			if (createdWindow.status != Result.Ok) {
-				NativeKit.nk_shutdown();
-				return 11;
-			}
-			window = createdWindow.out_window.borrow();
+			var window = activeRuntime.createWindowNative(windowOptions);
+			var windowId = window.nativeHandle().rawValue;
 
 			var surfaceOptions = new NativeSurfaceOptions();
 			var graphicsApi:GraphicsApi = NativeKitGpu.nkgpu_default_graphics_api();
@@ -145,19 +134,11 @@ class ShowcaseDesktop {
 			surfaceOptions.set_api(graphicsApi);
 			surfaceOptions.set_width(initialWidth);
 			surfaceOptions.set_height(initialHeight);
-			var createdSurface = NativeKit.nk_surface_create(new Handle(window.rawValue), surfaceOptions);
-			if (createdSurface.status != Result.Ok) {
-				NativeKit.nk_window_destroy(window);
-				NativeKit.nk_shutdown();
-				return 12;
-			}
-			surface = createdSurface.out_surface.borrow();
-			var frameSurface = Surface.borrowNativeHandle(surface);
-			nativeSurface = frameSurface;
+			var frameSurface = window.createSurfaceNative(surfaceOptions);
+			var surfaceId = frameSurface.nativeHandle().rawValue;
 			var running = true;
 			var started = Date.now().getTime();
-			var activePump = new EventPump();
-			eventPump = activePump;
+			var activePump = activeRuntime.events;
 			var frameState = new ShowcaseFrameState();
 			frameState.graphicsMode = graphicsMode;
 			frameState.logicalWidth = initialWidth;
@@ -182,8 +163,6 @@ class ShowcaseDesktop {
 							if (frameState.graphicsMode)
 								return;
 							frameState.graphicsMode = true;
-							if (explorerInput != null)
-								explorerInput.detach();
 							var graphicsFonts = FontCollection.create();
 							try {
 								graphicsFonts.addDefaultFonts();
@@ -203,7 +182,7 @@ class ShowcaseDesktop {
 						}
 						try {
 							var theme = explorer == null ? UiExplorer.makeTheme(true) : explorer.currentTheme();
-							chromeDemo = WindowChromeDemo.open(activePump, graphicsApi, window, theme);
+							chromeDemo = WindowChromeDemo.open(activeRuntime, graphicsApi, window, theme);
 							return true;
 						} catch (error:Dynamic) {
 							Sys.println("nativekit_ui_showcase window_chrome: " + Std.string(error));
@@ -218,9 +197,7 @@ class ShowcaseDesktop {
 					fonts.dispose();
 					throw error;
 				}
-				explorer.attachSurface(frameSurface);
-				explorer.attachWindow(window);
-				explorerInput = explorer.attachInput(activePump, new Handle(window.rawValue));
+				explorer.connect(window, frameSurface, activePump);
 				for (option in startOptions)
 					if (!explorer.applyStartOption(option))
 						return 2;
@@ -267,24 +244,23 @@ class ShowcaseDesktop {
 				if (chromeDemo != null)
 					chromeDemo.handleEvent(value);
 				switch (value) {
-					case WindowClose(source) if (source.rawValue == window.rawValue):
+					case WindowClose(source) if (source.rawValue == windowId):
 						running = false;
 						frameState.running = false;
-					case WindowResize(source, width, height) if (source.rawValue == window.rawValue):
-						if (NativeKit.nk_surface_set_bounds(surface, 0, 0, width, height) != Result.Ok)
-							throw "surface resize failed";
+					case WindowResize(source, width, height) if (source.rawValue == windowId):
+						frameSurface.setBounds(0, 0, width, height);
 						frameState.logicalWidth = width;
 						frameState.logicalHeight = height;
-					case WindowScaleChanged(source, newScale) if (source.rawValue == window.rawValue):
+					case WindowScaleChanged(source, newScale) if (source.rawValue == windowId):
 						frameState.scale = newScale;
-					case SurfaceReady(source) if (source.rawValue == surface.rawValue):
+					case SurfaceReady(source) if (source.rawValue == surfaceId):
 						frameState.ready = true;
-						var size = NativeKit.nk_surface_get_framebuffer_size(surface);
+						var size = NativeKit.nk_surface_get_framebuffer_size(frameSurface.nativeHandle());
 						if (size.status != Result.Ok)
 							throw "framebuffer size query failed";
 						frameState.framebufferWidth = size.out_width;
 						frameState.framebufferHeight = size.out_height;
-						var windowScale = NativeKit.nk_window_get_scale(window);
+						var windowScale = NativeKit.nk_window_get_scale(window.nativeHandle());
 						if (windowScale.status != Result.Ok)
 							throw "window scale query failed";
 						frameState.scale = windowScale.out_scale;
@@ -299,20 +275,18 @@ class ShowcaseDesktop {
 								try {
 									if (!uiWindowChromeTest)
 										renderFrame(width, height);
-									if (!uiWindowChromeTest && frameState.running
-										&& NativeKit.nk_surface_request_frame(surface) != Result.Ok)
-										throw "surface frame request failed";
+									if (!uiWindowChromeTest && frameState.running)
+										frameSurface.requestFrame();
 								} catch (error:Dynamic) {
 									frameState.callbackFailed = true;
 									frameState.callbackError = error;
 									frameState.running = false;
 								}
 							});
-						if (NativeKit.nk_surface_request_frame(surface) != Result.Ok)
-							throw "initial surface frame request failed";
+						frameSurface.requestFrame();
 						if (uiWindowChromeTest && chromeDemo == null && explorer != null) {
 							try {
-								chromeDemo = WindowChromeDemo.open(activePump, graphicsApi, window,
+								chromeDemo = WindowChromeDemo.open(activeRuntime, graphicsApi, window,
 									explorer.currentTheme());
 								chromeDemo.enableDiagnosticRun(3, () -> {
 									if (chromeDemo == null)
@@ -342,7 +316,7 @@ class ShowcaseDesktop {
 							}
 						}
 					case SurfaceResize(source, width, height, newFramebufferWidth, newFramebufferHeight)
-						if (source.rawValue == surface.rawValue):
+						if (source.rawValue == surfaceId):
 						frameState.logicalWidth = width;
 						frameState.logicalHeight = height;
 						frameState.framebufferWidth = newFramebufferWidth;
@@ -353,15 +327,15 @@ class ShowcaseDesktop {
 							explorer.setViewport(frameState.logicalWidth, frameState.logicalHeight,
 								frameState.framebufferWidth, frameState.framebufferHeight,
 								frameState.scale);
-					case SurfaceLost(source) if (source.rawValue == surface.rawValue):
+					case SurfaceLost(source) if (source.rawValue == surfaceId):
 						frameState.ready = false;
-					case PointerMove(source, x, y) if (source.rawValue == window.rawValue):
+					case PointerMove(source, x, y) if (source.rawValue == windowId):
 						if (frameState.graphicsMode && graphics != null)
 							graphics.updatePointer(x, y);
-					case PointerButton(source, _, action, _, x, y) if (source.rawValue == window.rawValue):
+					case PointerButton(source, _, action, _, x, y) if (source.rawValue == windowId):
 						if (frameState.graphicsMode && graphics != null)
 							graphics.pointerButton(x, y, action == InputAction.Press);
-					case Key(source, key, _, action, _) if (source.rawValue == window.rawValue
+					case Key(source, key, _, action, _) if (source.rawValue == windowId
 						&& action == InputAction.Press && key == Key.Escape):
 						if (frameState.graphicsMode && explorer != null) {
 							frameState.graphicsMode = false;
@@ -370,8 +344,6 @@ class ShowcaseDesktop {
 								graphics = null;
 							}
 							frameState.graphics = null;
-							if (explorerInput != null)
-								explorerInput.attach(activePump);
 						} else {
 							running = false;
 							frameState.running = false;
@@ -433,24 +405,14 @@ class ShowcaseDesktop {
 			chromeDemo.dispose();
 			chromeDemo = null;
 		}
-		if (explorerInput != null)
-			explorerInput.detach();
 		if (frameSubscription != null)
 			frameSubscription.dispose();
-		if (nativeSurface != null)
-			nativeSurface.releaseBorrowed();
 		if (explorer != null)
 			explorer.dispose();
 		if (eventSubscription != null)
 			eventSubscription.dispose();
-		if (surface.isValid())
-			NativeKit.nk_surface_destroy(surface);
-		if (window.isValid())
-			NativeKit.nk_window_destroy(window);
-		if (initialized)
-			NativeKit.nk_shutdown();
-		if (eventPump != null)
-			eventPump.runtimeShutdown();
+		if (runtime != null)
+			runtime.dispose();
 		return result;
 	}
 }

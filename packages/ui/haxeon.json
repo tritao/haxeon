@@ -7,7 +7,8 @@
       "haxeon-ui-property-tests",
       "haxeon-ui-search-picker-tests",
       "haxeon-ui-showcase",
-      "ui-restyle-in-place-tests"
+      "ui-restyle-in-place-tests",
+      "ui-window-focus-tests"
     ]
   },
   "sourceRoots": [

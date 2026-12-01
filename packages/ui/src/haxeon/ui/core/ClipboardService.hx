@@ -6,8 +6,8 @@ import nativekit.ffi.NativeKit;
 import std.async.Future;
 
 /**
- * The clipboard text fields copy to and paste from. Reads go through the platform's requests, which a host attaches
- * with its surface (`UiSurfaceBinding`); without them, as in a headless test, a read answers `Unsupported`.
+ * The clipboard text fields copy to and paste from. Reads go through the requests of the event pump the context is
+ * connected to (`UiSurfaceBinding`); unconnected, as in a headless test, a read answers `Unsupported`.
  */
 class ClipboardService implements Disposable {
 	final reads:Array<Future<Result<String, NativeKitError>>> = [];
@@ -23,9 +23,14 @@ class ClipboardService implements Disposable {
 		this.requests = requests;
 	}
 
-	/** Stops reading through the attached requests; a read still in flight answers nothing, its reader having gone. */
-	public function detach():Void {
-		requests = null;
+	/**
+	 * Stops reading through `requests` if they are the attached ones; a read still in flight answers nothing, its
+	 * reader having gone. Requests attached since are kept.
+	 */
+	public function detach(requests:Requests):Void {
+		if (this.requests != requests)
+			return;
+		this.requests = null;
 		stopReads();
 	}
 

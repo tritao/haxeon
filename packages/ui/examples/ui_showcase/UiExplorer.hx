@@ -1,5 +1,6 @@
 import haxeon.platform.Surface;
 import haxeon.platform.WebView;
+import haxeon.platform.Window;
 import haxeon.platform.event.EventPump;
 import haxeon.ui.Renderer.RendererStats;
 
@@ -20,7 +21,6 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Renderer;
 import haxeon.ui.animation.AnimationController;
-import haxeon.ui.core.NativeInputAdapter;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
@@ -28,6 +28,7 @@ import haxeon.ui.core.UiFrameMetrics;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
+import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
@@ -103,7 +104,8 @@ class UiExplorer implements Disposable {
 	final demoPixelLinear:Image;
 	final demoPixelNearest:Image;
 	var nativeSurface:Null<Surface>;
-	var nativeWindow:Null<Handle>;
+	var nativeWindow:Null<Window>;
+	var binding:Null<UiSurfaceBinding>;
 	var webView:Null<WebView>;
 	var webViewAttempted:Bool = false;
 	var webViewSupported:Bool = false;
@@ -165,18 +167,20 @@ class UiExplorer implements Disposable {
 		DecorationsPage.installStyles(this);
 	}
 
-	/** Installs the native surface used by text editing, IME state, and accessibility. */
-	/** Attaches the host-owned surface used by this explorer. */
-	public function attachSurface(surface:Surface):Void {
+	/**
+	 * Connects the explorer to the desktop window and surface it draws in, and the pump that feeds them: input,
+	 * clipboard, text editing, accessibility, window chrome and the web view page all go through this connection.
+	 */
+	public function connect(window:Window, surface:Surface, events:EventPump):Void {
+		if (binding != null)
+			throw "The explorer is already connected to a window";
 		nativeSurface = surface;
-		context.attachPlatformSurface(surface);
+		nativeWindow = window;
+		webViewSupported = supportsCapability(Capabilities.webview());
+		binding = UiSurfaceBinding.attach(context, window, surface, events);
 		if (supportsNativeAccessibility())
 			context.updateAccessibility(surface);
 	}
-
-	/** Installs the desktop window that receives the shell's custom chrome regions. */
-	public function attachWindow(window:WindowHandle):Void
-		context.attachPlatformWindow(window);
 
 	/** Opens the separate desktop window used by the custom-chrome showcase page. */
 	public function openWindowChromeDemo():Void {
@@ -214,17 +218,6 @@ class UiExplorer implements Disposable {
 
 	public function currentTheme():Theme
 		return makeTheme(state.lightTheme);
-
-	/** Routes platform input through the framework's standard NativeKit adapter. */
-	public function attachInput(events:EventPump, window:Handle):NativeInputAdapter {
-		nativeWindow = window;
-		webViewSupported = supportsCapability(Capabilities.webview());
-		var accessibilitySource = nativeSurface == null
-			|| !supportsNativeAccessibility() ? window : new Handle(nativeSurface.nativeHandle().rawValue);
-		var input = new NativeInputAdapter(context, window, accessibilitySource);
-		input.attach(events);
-		return input;
-	}
 
 	function supportsNativeAccessibility():Bool
 		return supportsCapability(Capabilities.accessibility());
@@ -297,7 +290,7 @@ class UiExplorer implements Disposable {
 	public function render(timeSeconds:Float):Void {
 		var surface = nativeSurface;
 		if (surface == null)
-			throw "Attach a surface before rendering the explorer";
+			throw "Connect the explorer to a window before rendering it";
 		diagnosticStage = 1;
 		frame.setViewport(width, height);
 		frame.deltaSeconds = previousTime < 0.0 ? 1.0 / TARGET_FPS : Math.max(0.0,
@@ -358,6 +351,10 @@ class UiExplorer implements Disposable {
 			webView.dispose();
 			webView = null;
 		}
+		if (binding != null) {
+			binding.dispose();
+			binding = null;
+		}
 		context.dispose();
 		renderer.dispose();
 		demoNineSliceImage.dispose();
@@ -367,6 +364,7 @@ class UiExplorer implements Disposable {
 		demoOverlayImage.dispose();
 		demoImage.dispose();
 		nativeSurface = null;
+		nativeWindow = null;
 		if (ownsFonts) fonts.dispose();
 	}
 
@@ -390,7 +388,7 @@ class UiExplorer implements Disposable {
 			options.set_y(-10000);
 			options.set_width(1);
 			options.set_height(1);
-			webView = WebView.createNative(parent, options);
+			webView = parent.createWebViewNative(options);
 			webView.show(false);
 			webView.setHtml(webViewDemoHtml());
 		} catch (_:Dynamic) {

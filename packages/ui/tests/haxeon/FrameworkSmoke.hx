@@ -172,6 +172,7 @@ import AccessibilityContract;
 import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostRuntime;
+import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.host.UiApplication;
 
 @:access(haxeon.ui.core.TextInputBridge)
@@ -4974,6 +4975,23 @@ class FrameworkSmoke {
 		while (!ready && Sys.monotonicTime() < deadline)
 			if (!runtime.events.poll()) runtime.events.wait(0.01);
 		if (!ready) throw "UI overlay surface was not ready";
+
+		// A connected context reads the clipboard through its pump, so its text fields paste, and disconnecting ends
+		// those reads. They go through this runtime's pump, which shuts down with it.
+		{
+			var connected = new UiContext(null, fonts);
+			defer connected.dispose();
+			var pasteWaits = () -> {
+				var waiting = true;
+				connected.clipboard.readText(_ -> waiting = false);
+				return waiting;
+			};
+			if (pasteWaits()) throw "An unconnected context did not answer a clipboard read at once";
+			var binding = UiSurfaceBinding.attach(connected, window, surface, runtime.events);
+			if (!pasteWaits()) throw "A connected context did not read the clipboard through its pump";
+			binding.dispose();
+			if (pasteWaits()) throw "A disconnected context still read the clipboard";
+		}
 
 		var overlay = UiOverlay.attach(window, surface, runtime.events, 320, fonts);
 		defer overlay.dispose();

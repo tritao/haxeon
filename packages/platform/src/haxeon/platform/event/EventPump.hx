@@ -25,8 +25,6 @@ class EventPump {
 	var disposed:Bool = false;
 
 	@:allow(haxeon.platform.Runtime)
-	@:allow(ShowcaseDesktop)
-	@:allow(AndroidUiHost)
 	private function new() {
 		requests = new Requests();
 	}
@@ -151,7 +149,6 @@ class EventPump {
 
 	/** Stops the pump after its owning runtime shuts down. */
 	@:allow(haxeon.platform.Runtime)
-	@:allow(ShowcaseDesktop)
 	private function runtimeShutdown():Void {
 		disposed = true;
 		listeners.resize(0);

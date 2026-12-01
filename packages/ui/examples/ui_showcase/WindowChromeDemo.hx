@@ -1,12 +1,12 @@
 import haxeon.platform.PlatformError;
+import haxeon.platform.Runtime;
 import haxeon.platform.Surface;
 import haxeon.platform.SurfaceFrameSubscription;
-import haxeon.platform.event.EventPump;
+import haxeon.platform.Window;
 import haxeon.platform.event.PlatformEvent;
 import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
 
-import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
 import haxeon.ui.FontCollection;
 import haxeon.ui.FrameInfo;
@@ -15,9 +15,9 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Renderer;
-import haxeon.ui.core.NativeInputAdapter;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
+import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.WindowChrome;
@@ -33,13 +33,12 @@ import nativekit.ffi.NativeKitTypes;
 
 /** Owns the second native window used by the custom window-chrome showcase. */
 class WindowChromeDemo implements Disposable {
-	var window:WindowHandle;
-	var surface:SurfaceHandle;
-	var nativeSurface:Null<Surface>;
+	var window:Null<Window>;
+	var surface:Null<Surface>;
 	var fonts:Null<FontCollection>;
 	var context:Null<UiContext>;
 	var renderer:Null<Renderer>;
-	var input:Null<NativeInputAdapter>;
+	var binding:Null<UiSurfaceBinding>;
 	var frame:Null<LayoutFrame>;
 	var frameInfo:Null<FrameInfo>;
 	var frameSubscription:Null<SurfaceFrameSubscription>;
@@ -58,11 +57,11 @@ class WindowChromeDemo implements Disposable {
 	static inline var MIN_WIDTH:Int = 480;
 	static inline var MIN_HEIGHT:Int = 300;
 
-	public static function open(events:EventPump,
-			graphicsApi:GraphicsApi, owner:WindowHandle, theme:Theme):WindowChromeDemo {
+	public static function open(runtime:Runtime,
+			graphicsApi:GraphicsApi, owner:Window, theme:Theme):WindowChromeDemo {
 		var demo = new WindowChromeDemo();
 		try {
-			demo.initialize(events, graphicsApi, owner, theme);
+			demo.initialize(runtime, graphicsApi, owner, theme);
 			return demo;
 		} catch (error:Dynamic) {
 			demo.dispose();
@@ -70,30 +69,23 @@ class WindowChromeDemo implements Disposable {
 		}
 	}
 
-	private function new() {
-		window = WindowHandle.invalid();
-		surface = SurfaceHandle.invalid();
-	}
+	private function new() {}
 
-	function initialize(events:EventPump, graphicsApi:GraphicsApi, owner:WindowHandle, theme:Theme):Void {
-		if (events == null
-			|| owner == null
-			|| !owner.isValid()) throw "Window chrome demo requires a live event pump and owner window";
+	function initialize(runtime:Runtime, graphicsApi:GraphicsApi, owner:Window, theme:Theme):Void {
+		if (runtime == null || runtime.isDisposed() || owner == null
+			|| owner.isDisposed()) throw "Window chrome demo requires a live runtime and owner window";
 
 		var windowOptions = new NativeWindowOptions();
 		windowOptions.set_width(width);
 		windowOptions.set_height(height);
 		windowOptions.set_title("NativeKit Window Chrome Demo");
 		windowOptions.set_flags(WindowFlags.Resizable | WindowFlags.Borderless);
-		windowOptions.set_owner(owner);
+		windowOptions.set_owner(owner.nativeHandle());
 		windowOptions.set_kind(WindowKind.Utility);
-		var createdWindow = NativeKit.nk_window_create(windowOptions);
-		if (createdWindow.status != Result.Ok) throw NativeKitStatus.failure(createdWindow.status,
-			"window.create",
-			NativeKit.nk_last_error());
-		window = createdWindow.out_window.borrow();
-		applySizeLimits();
-		placeNear(owner);
+		var demoWindow = runtime.createWindowNative(windowOptions);
+		window = demoWindow;
+		applySizeLimits(demoWindow);
+		placeNear(demoWindow, owner);
 
 		var surfaceOptions = new NativeSurfaceOptions();
 		var surfaceFlags = SurfaceFlags.Stencil;
@@ -106,53 +98,49 @@ class WindowChromeDemo implements Disposable {
 		surfaceOptions.set_api(graphicsApi);
 		surfaceOptions.set_width(width);
 		surfaceOptions.set_height(height);
-		var createdSurface = NativeKit.nk_surface_create(new Handle(window.rawValue), surfaceOptions);
-		if (createdSurface.status != Result.Ok) throw NativeKitStatus.failure(createdSurface.status,
-			"surface.create",
-			NativeKit.nk_last_error());
-		surface = createdSurface.out_surface.borrow();
-		nativeSurface = Surface.borrowNativeHandle(surface);
+		var demoSurface = demoWindow.createSurfaceNative(surfaceOptions);
+		surface = demoSurface;
 
 		fonts = FontCollection.create();
 		fonts.addDefaultFonts();
-		context = new UiContext(null, fonts, theme == null ? new Theme() : theme);
-		context.attachPlatformSurface(nativeSurface);
-		context.attachPlatformWindow(window);
+		var demoContext = new UiContext(null, fonts, theme == null ? new Theme() : theme);
+		context = demoContext;
 		renderer = Renderer.create();
 		frame = new LayoutFrame(width, height);
 		frameInfo = new FrameInfo(width, height, width, height, scale);
-		input = new NativeInputAdapter(context, new Handle(window.rawValue));
-		input.attach(events);
+		binding = UiSurfaceBinding.attach(demoContext, demoWindow, demoSurface, runtime.events);
 		startFrameLoop();
 	}
 
-	/** Handles window and surface lifecycle events; input is routed by NativeInputAdapter. */
+	/** Handles window and surface lifecycle events; the binding routes input and the clipboard. */
 	public function handleEvent(value:PlatformEvent):Void {
-		if (disposed || value == null) return;
+		var window = this.window, surface = this.surface;
+		if (disposed || value == null || window == null || surface == null) return;
+		var windowId = window.nativeHandle().rawValue, surfaceId = surface.nativeHandle().rawValue;
 		switch (value) {
-			case WindowClose(source) if (source.rawValue == window.rawValue):
+			case WindowClose(source) if (source.rawValue == windowId):
 				closeRequested = true;
-			case WindowResize(source, newWidth, newHeight) if (source.rawValue == window.rawValue):
+			case WindowResize(source, newWidth, newHeight) if (source.rawValue == windowId):
 				width = newWidth;
 				height = newHeight;
-				if (NativeKit.nk_surface_set_bounds(surface, 0, 0, width, height) != Result.Ok) {
-					failure = "surface.resize failed: " + NativeKit.nk_last_error();
+				try surface.setBounds(0, 0, width, height) catch (error:Dynamic) {
+					failure = error;
 					closeRequested = true;
 				}
-			case WindowScaleChanged(source, newScale) if (source.rawValue == window.rawValue):
+			case WindowScaleChanged(source, newScale) if (source.rawValue == windowId):
 				scale = newScale > 0.0 ? newScale : 1.0;
-			case SurfaceReady(source) if (source.rawValue == surface.rawValue):
+			case SurfaceReady(source) if (source.rawValue == surfaceId):
 				try startFrameLoop();
 				catch (error:Dynamic) {
 					failure = error;
 					closeRequested = true;
 				}
 			case SurfaceResize(source,
-				newWidth, newHeight, framebufferWidth, framebufferHeight) if (source.rawValue == surface.rawValue):
+				newWidth, newHeight, framebufferWidth, framebufferHeight) if (source.rawValue == surfaceId):
 				width = newWidth;
 				height = newHeight;
 				frameInfo = new FrameInfo(width, height, framebufferWidth, framebufferHeight, scale);
-			case SurfaceLost(source) if (source.rawValue == surface.rawValue):
+			case SurfaceLost(source) if (source.rawValue == surfaceId):
 				ready = false;
 			case _:
 		}
@@ -190,7 +178,7 @@ class WindowChromeDemo implements Disposable {
 
 	function startFrameLoop():Void {
 		if (disposed || frameSubscription != null) return;
-		var activeSurface = nativeSurface;
+		var activeSurface = surface;
 		if (activeSurface == null) throw "window chrome surface is unavailable";
 		// Each frame brings its framebuffer's size: a surface not ready yet (macOS, before the window's first frame)
 		// reports none.
@@ -198,18 +186,17 @@ class WindowChromeDemo implements Disposable {
 		frameSubscription = activeSurface.onFrame((framebufferWidth, framebufferHeight) -> {
 			try {
 				renderFrame(framebufferWidth, framebufferHeight);
-				if (!closeRequested
-					&& NativeKit.nk_surface_request_frame(surface) != Result.Ok) throw "surface frame request failed";
+				if (!closeRequested) activeSurface.requestFrame();
 			} catch (error:Dynamic) {
 				failure = error;
 				closeRequested = true;
 			}
 		});
-		if (NativeKit.nk_surface_request_frame(surface) != Result.Ok) throw "initial surface frame request failed";
+		activeSurface.requestFrame();
 	}
 
 	function renderFrame(framebufferWidth:Int, framebufferHeight:Int):Void {
-		var target = nativeSurface, frame = this.frame;
+		var target = surface, frame = this.frame;
 		if (!ready || disposed || context == null || renderer == null || frame == null
 			|| frameInfo == null || target == null || framebufferWidth <= 0 || framebufferHeight <= 0) return;
 		frame.setViewport(width, height);
@@ -226,10 +213,10 @@ class WindowChromeDemo implements Disposable {
 		}
 	}
 
-	function placeNear(owner:WindowHandle):Void {
-		var position = NativeKit.nk_window_get_position(owner);
+	function placeNear(demoWindow:Window, owner:Window):Void {
+		var position = NativeKit.nk_window_get_position(owner.nativeHandle());
 		if (position.status != Result.Ok) return;
-		var status = NativeKit.nk_window_set_bounds(window,
+		var status = NativeKit.nk_window_set_bounds(demoWindow.nativeHandle(),
 			position.out_x + WINDOW_POSITION_OFFSET,
 			position.out_y + WINDOW_POSITION_OFFSET,
 			width,
@@ -238,13 +225,13 @@ class WindowChromeDemo implements Disposable {
 			+ NativeKit.nk_last_error());
 	}
 
-	function applySizeLimits():Void {
+	function applySizeLimits(demoWindow:Window):Void {
 		var limits = new WindowSizeLimits();
 		limits.set_min_width(MIN_WIDTH);
 		limits.set_min_height(MIN_HEIGHT);
 		limits.set_max_width(0);
 		limits.set_max_height(0);
-		var status = NativeKit.nk_window_set_size_limits(window, limits);
+		var status = NativeKit.nk_window_set_size_limits(demoWindow.nativeHandle(), limits);
 		if (status != Result.Ok) throw NativeKitStatus.failure(status, "window.set_size_limits",
 			NativeKit.nk_last_error());
 	}
@@ -413,16 +400,14 @@ class WindowChromeDemo implements Disposable {
 	public function dispose():Void {
 		if (disposed) return;
 		disposed = true;
-		if (input != null) input.detach();
+		if (binding != null) binding.dispose();
 		if (frameSubscription != null) frameSubscription.dispose();
 		if (context != null) context.dispose();
 		if (renderer != null) renderer.dispose();
-		if (nativeSurface != null) {
-			nativeSurface.releaseBorrowed();
-			nativeSurface = null;
-		}
-		if (surface.isValid()) NativeKit.nk_surface_destroy(surface);
-		if (window.isValid()) NativeKit.nk_window_destroy(window);
+		// The window releases its surface with it.
+		if (window != null) window.dispose();
+		window = null;
+		surface = null;
 		if (fonts != null) fonts.dispose();
 	}
 }

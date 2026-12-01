@@ -9,8 +9,8 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitTypes.NativeCursorShape;
 
-/** Routes decoded NativeKit window input into one Haxe UiContext. */
-class NativeInputAdapter {
+/** Routes decoded NativeKit window input into one Haxe UiContext. Hosts connect a context with `UiSurfaceBinding`. */
+internal class NativeInputAdapter {
 	final context:UiContext;
 	final source:Handle;
 	/** Surface source for accessibility and transactional text edits. */

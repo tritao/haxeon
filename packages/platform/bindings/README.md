@@ -60,9 +60,9 @@ UTF-8 inputs are marked in the authoritative C headers with `NK_UTF8` or
 strings, so the binding import header does not redeclare public functions.
 
 `Requests` is a request registry owned by the event pump; it never polls
-the native queue. Access it as `runtime.events.requests`. The Haxe UI
-`NativeInputAdapter` can attach to the same pump with `attach(events)` and stop
-receiving events with `detach()`.
+the native queue. Access it as `runtime.events.requests`. The Haxe UI connects a
+context to the same pump with `UiSurfaceBinding.attach(context, window, surface,
+events)`, which routes its input and clipboard reads until disposed.
 
 Request IDs map to one-shot typed completion callbacks.
 Callbacks receive `Success(value)`, `Cancelled`, or `Failure(result, message)`;
