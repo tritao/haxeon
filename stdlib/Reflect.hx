@@ -169,9 +169,6 @@ internal function reflectFieldName(object:Dynamic, index:Int):String {
 @:hlNative("haxeon_runtime", "__reflect_is_function")
 internal extern function reflectIsFunction(value:Dynamic):Bool;
 
-@:hlNative("haxeon_runtime", "__reflect_is_object")
-internal extern function reflectIsObject(value:Dynamic):Bool;
-
 #if !wasm
 @:hlNative("haxeon_runtime", "__reflect_copy")
 internal extern function reflectCopy(object:Dynamic):Dynamic;
@@ -248,7 +245,7 @@ class Reflect {
 	 * a number, a `Bool` or a function.
 	 */
 	public static inline function isObject(value:Dynamic):Bool
-		return reflectIsObject(value);
+		return __reflect_is_object(value);
 
 	/**
 	 * Compares `left` and `right`, numbers by value and strings by their code units: negative when `left` is less, 0 when

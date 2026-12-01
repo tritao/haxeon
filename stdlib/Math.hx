@@ -61,12 +61,6 @@ internal extern function mathLog(value:Float):Float;
 @:pure @:hlNative("haxeon_runtime", "__math_round")
 internal extern function mathRound(value:Float):Int;
 
-@:pure @:hlNative("haxeon_runtime", "__math_ceil")
-internal extern function mathCeil(value:Float):Int;
-
-@:pure @:hlNative("haxeon_runtime", "__math_floor")
-internal extern function mathFloor(value:Float):Int;
-
 /** Mathematical constants and functions on `Float`, in radians where an angle is meant. */
 class Math {
 	/** Pseudo-random value in [0, 1), using the existing portable integer RNG. */
@@ -175,14 +169,14 @@ class Math {
 	 * it a `Float`.
 	 */
 	@:pure public static inline function ceil(value:Float):Int
-		return mathCeil(value);
+		return __math_ceil(value);
 
 	/**
 	 * The largest `Int` not above `value`. A value outside the `Int` range gives an unspecified result: `ffloor` keeps
 	 * it a `Float`.
 	 */
 	@:pure public static inline function floor(value:Float):Int
-		return mathFloor(value);
+		return __math_floor(value);
 
 	/** Largest integral Float not above `value`; NaN, infinities, and values from 2^52 are already integral. */
 	@:pure public static function ffloor(value:Float):Float {

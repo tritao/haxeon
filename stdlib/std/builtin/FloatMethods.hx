@@ -34,9 +34,6 @@ internal extern function expNative(value:Float):Float;
 internal extern function logNative(value:Float):Float;
 
 
-@:pure @:hlNative("haxeon_runtime", "__math_floor")
-internal extern function floorToIntNative(value:Float):Int;
-
 /**
 	Float methods written in Haxe. A call `value.name(arguments)` on a `Float` is typed as `FloatMethods.name(value, arguments)`
 	(ADR 0007, section 24). They answer a `Float`, NaN in and NaN out, except `toInt`, the one conversion to `Int`, and the
@@ -93,7 +90,7 @@ class FloatMethods {
 	**/
 	@:pure public static function toInt(value:Float):Int
 		return value != value ? 0 : value >= 2147483647.0 ? 2147483647 : value <= -2147483648.0
-			? -2147483648 : value < 0 ? -floorToIntNative(-value) : floorToIntNative(value);
+			? -2147483648 : value < 0 ? -__math_floor(-value) : __math_floor(value);
 
 	/** `value.sqrt()`: the square root; NaN below zero. */
 	@:pure public static inline function sqrt(value:Float):Float

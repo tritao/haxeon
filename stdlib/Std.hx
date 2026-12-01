@@ -152,10 +152,6 @@ internal function digitValue(code:Int):Int
 		&& code <= "z".code ? code - "a".code + 10 : code >= "A".code
 		&& code <= "Z".code ? code - "A".code + 10 : 99;
 
-
-@:hlNative("haxeon_runtime", "__std_int_f64")
-internal extern function stdIntFloat(value:Float):Int;
-
 #if !wasm
 @:hlNative("haxeon_runtime", "__std_random")
 internal extern function stdRandom(limit:Int):Int;
@@ -182,9 +178,6 @@ private class RandomState {
 }
 #end
 
-@:hlNative("haxeon_runtime", "__std_string")
-internal extern function stdString(value:Dynamic):String;
-
 /** Conversions between values and strings, numbers, and types, and the random generator. */
 class Std {
 	/**
@@ -198,7 +191,7 @@ class Std {
 		if (Std.isOfType(value, Array))
 			return arrayString(cast value);
 		#end
-		return stdString(value);
+		return __std_string(value);
 	}
 
 	/** `map` as `Map.toString` prints it, `[key => value, ...]`, or `"null"`. */
@@ -243,7 +236,7 @@ class Std {
 	 * `value` truncated toward zero to an `Int`. A value outside the `Int` range, or NaN, gives an unspecified result.
 	 */
 	public static inline function int(value:Float):Int {
-		return stdIntFloat(value);
+		return __std_int_f64(value);
 	}
 
 	/** The integer `value` starts with, as Haxe's: null when it does not start with one. */

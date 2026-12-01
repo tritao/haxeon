@@ -19,18 +19,12 @@ private typedef Declaration = {
  * A runtime native is one symbol declared in one place: a compiler intrinsic when the compiler's lowering emits it, a std
  * extern when only std calls it. This holds the runtime's declarations to that:
  *
- * - No symbol is both an intrinsic and a std extern, but for the ones in DECLARED_TWICE, which only shrinks.
+ * - No symbol is both an intrinsic and a std extern: std calls an intrinsic by its name.
  * - Std's own declarations of one symbol (one per module that calls it) agree on its argument types and on `@:pure`.
  * - Every symbol std declares for HashLink is a native of the runtime's C sources (`DEFINE_PRIM`), which the VM loads.
  */
 class RuntimeNativeContractMain {
 	static inline final LIBRARY = "haxeon_runtime";
-
-	/** Symbols still declared both ways. Remove one when its duplicate goes; this list never grows. */
-	static final DECLARED_TWICE = [
-		"__bytes_get", "__bytes_get_double", "__bytes_get_float", "__bytes_get_i32", "__math_ceil", "__math_floor",
-		"__reflect_is_object", "__std_int_f64", "__std_string", "__sys_print"
-	];
 
 	static var failures = 0;
 
@@ -42,17 +36,10 @@ class RuntimeNativeContractMain {
 		var hashLink = stdDeclarations(["haxeon", "target=hl", "hl"]),
 			wasm = stdDeclarations(["haxeon", "target=wasm-gc", "wasm", "wasmgc"]);
 
-		var stillTwice:Map<String, Bool> = [];
 		for (declaration in hashLink.concat(wasm))
-			if (intrinsics.exists(declaration.symbol)) {
-				stillTwice.set(declaration.symbol, true);
-				if (DECLARED_TWICE.indexOf(declaration.symbol) < 0)
-					fail('${declaration.symbol} is both the intrinsic ${intrinsics.get(declaration.symbol)} and declared in '
-						+ '${declaration.where}: declare it once');
-			}
-		for (symbol in DECLARED_TWICE)
-			if (!stillTwice.exists(symbol))
-				fail('$symbol is declared once now: take it out of DECLARED_TWICE');
+			if (intrinsics.exists(declaration.symbol))
+				fail('${declaration.symbol} is both the intrinsic ${intrinsics.get(declaration.symbol)} and declared in '
+					+ '${declaration.where}: call the intrinsic instead');
 
 		agree(hashLink, "HashLink");
 		agree(wasm, "Wasm");

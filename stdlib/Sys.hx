@@ -123,8 +123,8 @@ internal extern function sysGetChar(echo:Bool):Int;
 internal function sysPrint(value:String):Void
 	haxeon.wasm.HaxeonHost.print(value);
 #else
-@:hlNative("haxeon_runtime", "__sys_print")
-internal extern function sysPrint(value:String):Void;
+internal function sysPrint(value:String):Void
+	__sys_print(value);
 #end
 
 /** The process and its host: time, environment, files and directories, the console, and running commands. */
