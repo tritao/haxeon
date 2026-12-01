@@ -95,7 +95,7 @@ class JsonWireWriter {
 
 	/** Writes `value` as a JSON integer. */
 	public function writeInt(value:Int):Void
-		writeLiteral(Std.string(value));
+		writeLiteral('$value');
 
 	/** Writes `value` as a string `"i64:..."`, which a JSON number could not hold exactly. */
 	public function writeInt64(value:haxe.Int64):Void
@@ -113,7 +113,7 @@ class JsonWireWriter {
 		else if (value == Constants.NEGATIVE_INFINITY)
 			writeString("float:-Infinity");
 		else
-			writeLiteral(Std.string(value));
+			writeLiteral('$value');
 	}
 
 	/** Writes `value` as a JSON string. Throws for null: write `writeNil` instead. */
@@ -155,7 +155,7 @@ class JsonWireWriter {
 
 	/** Writes an object field's name: `"id:name"`, its wire id and its source name. */
 	public function writeFieldKey(id:Int, name:String):Void
-		writeString(Std.string(id) + ":" + name);
+		writeString('$id:$name');
 
 	/** Starts an array of `count` items, which the next `count` writes are. */
 	public function writeArrayHeader(count:Int):Void

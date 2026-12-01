@@ -420,7 +420,22 @@ Decided 2026-11-30, so that `std` stops calling `Math` and `Std.int`, which are 
   however large, and `toInt()` is the one conversion to an `Int`: toward zero, a value beyond the range giving the
   nearest bound and NaN giving 0, so every `Float` has one answer. `value.floor().toInt()` says both steps.
 - **`Math` and `Std.int` are the compatibility package's.** The standard library stops calling them in the same change.
-- **Not yet:** `Std.string` and `Std.isOfType`, which wait on what `std.reflect` keeps (an open question).
+- **`Std.string` and `Std.isOfType`:** these are replaced by the language itself; see section 25.
+
+### 25. Type tests and text conversion: `is` and interpolation
+
+Decided 2026-12-01, so that `std` stops calling `Std.isOfType` and `Std.string`.
+
+- **`value is Type`** tests a value's type at run time. It answers what `Std.isOfType(value, Type)` answers, through
+  the same check: subclasses and interfaces count, generic arguments are erased, and an abstract has no run-time type
+  to test. It binds as tightly as `==`. `is` is a word only between a value and a type name, so it stays usable as a
+  name.
+- **Interpolation converts to text:** `'$value'`, or `'${expression}'`. This is the one conversion. A type's own
+  `toString()` is what interpolation calls, so nothing else is needed.
+- **`Std` is the compatibility package's,** with `isOfType` and `string` defined by the same machinery. The lenient
+  `Std.parseInt` and `Std.parseFloat` stay there as well (section 13).
+- **`std.reflect` stays minimal.** It holds only what a program cannot write another way: reading and writing fields
+  by name, for the wire formats. A `Type`-style registry of classes by name is not part of it.
 
 ## Migration
 
@@ -449,7 +464,7 @@ The order:
 
 - The first-party packages (`haxeon.ui`, `haxeon.gpu`, `haxeon.audio`, ...) carry the brand too. They are packages, not
   the standard library, and this ADR leaves their names as they are.
-- `Dynamic` and reflection: what of `Reflect` and `Type` `std.reflect` keeps, beside the compatibility package.
+- `Dynamic` and reflection: which of `Reflect`'s field operations `std.reflect` keeps (section 25 keeps it minimal).
 - When non-null by default (section 3's prerequisite) lands, against this migration: it changes the meaning of existing
   code, so it is a decision of its own.
 

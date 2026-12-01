@@ -5,9 +5,9 @@ class ValueException extends Exception {
 	/** The value that was thrown. */
 	public var value(default, null):Dynamic;
 
-	/** An exception wrapping `value`, whose message is `Std.string(value)`. */
+	/** An exception wrapping `value`, whose message is `value` as text. */
 	public function new(value:Dynamic, ?previous:Exception, ?native:Dynamic) {
-		super(Std.string(value), previous, native);
+		super('$value', previous, native);
 		this.value = value;
 	}
 

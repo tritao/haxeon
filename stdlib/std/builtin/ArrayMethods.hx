@@ -48,11 +48,11 @@ class ArrayMethods {
 		return {hasNext: () -> current < values.length, next: () -> {key: current, value: values[current++]}};
 	}
 
-	/** Joins elements that are not Strings (which the runtime joins directly) through `Std.string`. */
+	/** Joins elements that are not Strings (which the runtime joins directly) as interpolation writes them. */
 	public static function join<T>(values:Array<T>, separator:String):String {
 		var parts:Array<String> = [];
 		for (value in values)
-			parts.push(Std.string(value));
+			parts.push('$value');
 		return parts.join(separator);
 	}
 

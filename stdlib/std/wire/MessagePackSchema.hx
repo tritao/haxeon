@@ -64,7 +64,7 @@ class MessagePackSchema {
 				formatVersion:Dynamic = Reflect.field(artifact, "formatVersion"),
 				descriptorsValue:Dynamic = Reflect.field(artifact, "descriptors");
 			if ((formatVersion != FORMAT_VERSION && formatVersion != LEGACY_FORMAT_VERSION)
-				|| !Std.isOfType(descriptorsValue, Array))
+				|| !(descriptorsValue is Array))
 				throw new WireFailure(IncompatibleSchema("Unsupported writer descriptor artifact format or missing descriptors"));
 			var descriptors:Array<Dynamic> = cast descriptorsValue;
 			if (descriptors.length > MAX_ITEMS)
@@ -87,7 +87,7 @@ class MessagePackSchema {
 		} catch (failure:WireFailure) {
 			throw failure;
 		} catch (error:Dynamic) {
-			throw new WireFailure(IncompatibleSchema('Invalid writer descriptor artifact: ${Std.string(error)}'));
+			throw new WireFailure(IncompatibleSchema('Invalid writer descriptor artifact: $error'));
 		}
 	}
 
@@ -176,7 +176,7 @@ class MessagePackSchema {
 		var annotations = fieldArray(value, "annotations");
 		checkItems(annotations.length);
 		for (annotation in annotations)
-			if (!Std.isOfType(annotation, String))
+			if (!(annotation is String))
 				throw new WireFailure(IncompatibleSchema("Writer descriptor annotation must be a string"));
 		validateAnnotationValues(fieldArray(value, "annotationValues"));
 		validateNodes(fieldArray(value, "fields"), 0, true);
@@ -200,7 +200,7 @@ class MessagePackSchema {
 		checkItems(values.length);
 		var previous:Null<String> = null;
 		for (value in values) {
-			if (!Std.isOfType(value, String))
+			if (!(value is String))
 				return false;
 			var identity:String = cast value;
 			if (!validInterfaceIdentity(identity) || (previous != null && Reflect.compare(previous, identity) >= 0))
@@ -259,7 +259,7 @@ class MessagePackSchema {
 			var annotations = fieldArray(node, "annotations");
 			checkItems(annotations.length);
 			for (annotation in annotations)
-				if (!Std.isOfType(annotation, String))
+				if (!(annotation is String))
 					throw new WireFailure(IncompatibleSchema("Writer descriptor annotation must be a string"));
 			validateAnnotationValues(fieldArray(node, "annotationValues"));
 			validateDefaultValue(node);
@@ -283,15 +283,15 @@ class MessagePackSchema {
 			constant:Dynamic = Reflect.field(value, "value");
 		if (type == "Float"
 			&& containsFloat32(node)
-			&& (Std.isOfType(constant, Float) || Std.isOfType(constant, Int))
+			&& (constant is Float || constant is Int)
 			&& float32DefaultBits(cast constant) == null)
 			throw new WireFailure(IncompatibleSchema('Writer descriptor Float32 default is not finite at "${fieldString(node, "name")}"'));
 		var valid = switch type {
-			case "Int": Std.isOfType(constant, Int) && integerDefaultTypeAccepted(node, cast constant);
-			case "Float": (Std.isOfType(constant, Int) || Std.isOfType(constant, Float)) && (cast constant).isFinite()
+			case "Int": constant is Int && integerDefaultTypeAccepted(node, cast constant);
+			case "Float": (constant is Int || constant is Float) && (cast constant).isFinite()
 				&& defaultTypeAccepted(node, "Float");
-			case "String": Std.isOfType(constant, String) && defaultTypeAccepted(node, "String");
-			case "Bool": Std.isOfType(constant, Bool) && defaultTypeAccepted(node, "Bool");
+			case "String": constant is String && defaultTypeAccepted(node, "String");
+			case "Bool": constant is Bool && defaultTypeAccepted(node, "Bool");
 			case "Null": constant == null && nullableDefaultType(node);
 			case _:
 				false;
@@ -423,7 +423,7 @@ class MessagePackSchema {
 					if (arguments.length != 1 || fieldString(arguments[0], "type") != "String")
 						throw new WireFailure(IncompatibleSchema('Invalid @:renamedFrom metadata on writer field "$name"'));
 					var aliasValue:Dynamic = Reflect.field(arguments[0], "value");
-					if (!Std.isOfType(aliasValue, String))
+					if (!(aliasValue is String))
 						throw new WireFailure(IncompatibleSchema('Invalid @:renamedFrom name on writer field "$name"'));
 					var alias:String = cast aliasValue;
 					if (alias.length == 0 || alias == name || names.exists(alias))
@@ -450,10 +450,10 @@ class MessagePackSchema {
 				if (name.length == 0 || type.length == 0 || names.exists(name))
 					throw new WireFailure(IncompatibleSchema("Writer annotation argument is incomplete or duplicated"));
 				names.set(name, true);
-				if (value != null && !Std.isOfType(value, String) && !Std.isOfType(value, Bool)
-					&& !Std.isOfType(value, Int) && !Std.isOfType(value, Float))
+				if (value != null && !(value is String) && !(value is Bool)
+					&& !(value is Int) && !(value is Float))
 					throw new WireFailure(IncompatibleSchema("Writer annotation value is not a supported scalar constant"));
-				if (Std.isOfType(value, Float) && !(cast value).isFinite())
+				if (value is Float && !(cast value).isFinite())
 					throw new WireFailure(IncompatibleSchema("Writer annotation value is non-finite"));
 				if (!annotationValueMatches(type, value))
 					throw new WireFailure(IncompatibleSchema('Writer annotation value does not match declared type "$type"'));
@@ -466,12 +466,12 @@ class MessagePackSchema {
 			return type.startsWith("Null<");
 		return switch type {
 			case "Int":
-				Std.isOfType(value, Int);
-			case "Float": Std.isOfType(value, Int) || Std.isOfType(value, Float);
+				value is Int;
+			case "Float": value is Int || value is Float;
 			case "String":
-				Std.isOfType(value, String);
+				value is String;
 			case "Bool":
-				Std.isOfType(value, Bool);
+				value is Bool;
 			default:
 				false;
 		};
@@ -481,7 +481,7 @@ class MessagePackSchema {
 		var canonical = new StringBuf();
 		var version = fieldInt(descriptor, "version");
 		append(canonical, fieldString(descriptor, "type"));
-		append(canonical, Std.string(version));
+		append(canonical, '$version');
 		append(canonical, fieldString(descriptor, "name"));
 		append(canonical, fieldString(descriptor, "type"));
 		if (version == DESCRIPTOR_VERSION) {
@@ -500,7 +500,7 @@ class MessagePackSchema {
 	}
 
 	static function appendNodes(buffer:StringBuf, nodes:Array<Dynamic>):Void {
-		append(buffer, Std.string(nodes.length));
+		append(buffer, '${nodes.length}');
 		for (node in nodes) {
 			append(buffer, fieldString(node, "name"));
 			append(buffer, fieldString(node, "type"));
@@ -529,34 +529,34 @@ class MessagePackSchema {
 		append(buffer, type);
 		if (constant == null)
 			append(buffer, "n");
-		else if (type == "Int" && Std.isOfType(constant, Int))
-			append(buffer, "i" + Std.string(constant));
-		else if (type == "Float" && (Std.isOfType(constant, Float) || Std.isOfType(constant, Int))) {
+		else if (type == "Int" && constant is Int)
+			append(buffer, 'i$constant');
+		else if (type == "Float" && (constant is Float || constant is Int)) {
 			if (containsFloat32(node)) {
 				var bits = float32DefaultBits(cast constant);
-				append(buffer, bits == null ? "f" + Std.string(constant) : "f32i" + Std.string(bits));
+				append(buffer, bits == null ? 'f$constant' : 'f32i$bits');
 			} else
-				append(buffer, "f" + Std.string(constant));
-		} else if (type == "String" && Std.isOfType(constant, String))
-			append(buffer, "s" + Std.string(constant));
-		else if (type == "Bool" && Std.isOfType(constant, Bool))
-			append(buffer, Std.string(constant) == "true" ? "b1" : "b0");
+				append(buffer, 'f$constant');
+		} else if (type == "String" && constant is String)
+			append(buffer, 's$constant');
+		else if (type == "Bool" && constant is Bool)
+			append(buffer, '$constant' == "true" ? "b1" : "b0");
 		else
 			throw new WireFailure(IncompatibleSchema("Writer descriptor default does not match its value type"));
 	}
 
 	static function appendStrings(buffer:StringBuf, values:Array<Dynamic>):Void {
-		append(buffer, Std.string(values.length));
+		append(buffer, '${values.length}');
 		for (value in values)
 			append(buffer, cast value);
 	}
 
 	static function appendAnnotationValues(buffer:StringBuf, values:Array<Dynamic>):Void {
-		append(buffer, Std.string(values.length));
+		append(buffer, '${values.length}');
 		for (annotation in values) {
 			append(buffer, fieldString(annotation, "name"));
 			var arguments = fieldArray(annotation, "arguments");
-			append(buffer, Std.string(arguments.length));
+			append(buffer, '${arguments.length}');
 			for (argument in arguments) {
 				append(buffer, fieldString(argument, "name"));
 				var type = fieldString(argument, "type"),
@@ -564,14 +564,14 @@ class MessagePackSchema {
 				append(buffer, type);
 				if (value == null)
 					append(buffer, "n");
-				else if (type == "Int" && Std.isOfType(value, Int))
-					append(buffer, "i" + Std.string(value));
-				else if (type == "Float" && (Std.isOfType(value, Float) || Std.isOfType(value, Int)))
-					append(buffer, "f" + Std.string(value));
-				else if (Std.isOfType(value, String))
-					append(buffer, "s" + Std.string(value));
-				else if (Std.isOfType(value, Bool))
-					append(buffer, Std.string(value) == "true" ? "b1" : "b0");
+				else if (type == "Int" && value is Int)
+					append(buffer, 'i$value');
+				else if (type == "Float" && (value is Float || value is Int))
+					append(buffer, 'f$value');
+				else if (value is String)
+					append(buffer, 's$value');
+				else if (value is Bool)
+					append(buffer, '$value' == "true" ? "b1" : "b0");
 				else
 					throw new WireFailure(IncompatibleSchema("Writer annotation value does not match its declared type"));
 			}
@@ -579,7 +579,7 @@ class MessagePackSchema {
 	}
 
 	static function appendNullableInt(buffer:StringBuf, value:Dynamic):Void
-		append(buffer, value == null ? "-" : Std.string(value));
+		append(buffer, value == null ? "-" : '$value');
 
 	static function append(buffer:StringBuf, value:String):Void {
 		buffer.add(value.length);
@@ -588,40 +588,40 @@ class MessagePackSchema {
 	}
 
 	static function requireObject(value:Dynamic, label:String):Void
-		if (value == null || Std.isOfType(value, Array) || !Reflect.isObject(value))
+		if (value == null || value is Array || !Reflect.isObject(value))
 			throw new WireFailure(IncompatibleSchema('Invalid writer $label object'));
 
 	static function fieldString(value:Dynamic, name:String):String {
 		var result:Dynamic = Reflect.field(value, name);
-		if (!Std.isOfType(result, String))
+		if (!(result is String))
 			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be a string'));
 		return cast result;
 	}
 
 	static function fieldBool(value:Dynamic, name:String):Bool {
 		var result:Dynamic = Reflect.field(value, name);
-		if (!Std.isOfType(result, Bool))
+		if (!(result is Bool))
 			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be a boolean'));
 		return cast result;
 	}
 
 	static function fieldInt(value:Dynamic, name:String):Int {
 		var result:Dynamic = Reflect.field(value, name);
-		if (!Std.isOfType(result, Int))
+		if (!(result is Int))
 			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an integer'));
 		return cast result;
 	}
 
 	static function fieldNullableInt(value:Dynamic, name:String):Dynamic {
 		var result:Dynamic = Reflect.field(value, name);
-		if (result != null && !Std.isOfType(result, Int))
+		if (result != null && !(result is Int))
 			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an integer or null'));
 		return result;
 	}
 
 	static function fieldArray(value:Dynamic, name:String):Array<Dynamic> {
 		var result:Dynamic = Reflect.field(value, name);
-		if (!Std.isOfType(result, Array))
+		if (!(result is Array))
 			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an array'));
 		return cast result;
 	}

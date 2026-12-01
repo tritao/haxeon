@@ -89,13 +89,13 @@ function parseFloat(text:String):Result<Float, ParseError> {
 /**
  * `value` with exactly `digits` digits after the point (0 to 20), rounded to the nearest, halves away from zero, as the
  * binary value is: `fixed(2.5, 0)` is `"3"`, `fixed(1.005, 2)` is `"1.00"`, since 1.005 is stored a little below it. A
- * value that is not finite, or of 1e21 or more, is written as `Std.string` writes it.
+ * value that is not finite, or of 1e21 or more, is written as interpolation writes it.
  */
 function fixed(value:Float, digits:Int):String {
 	if (digits < 0 || digits > 20)
 		throw new Exception('std.text.Numbers.fixed: $digits digits is not from 0 to 20');
 	if (!value.isFinite() || value.abs() >= 1e21)
-		return Std.string(value);
+		return '$value';
 	var scale = 10.0.pow(digits), scaled = (value.abs() * scale + 0.5).floor();
 	var whole = (scaled / scale).floor(), fraction = scaled - whole * scale;
 	var text = wholeDigits(whole);

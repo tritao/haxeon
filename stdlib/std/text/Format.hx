@@ -16,7 +16,7 @@ function center(text:String, width:Int, fill:String = " "):String {
 
 /** `value` with `separator` between each group of three digits: `grouped(1234567)` is `"1,234,567"`. */
 function grouped(value:Int, separator:String = ","):String {
-	var digits = Std.string(value), negative = digits.startsWith("-");
+	var digits = '$value', negative = digits.startsWith("-");
 	if (negative)
 		digits = digits.substr(1);
 	var builder = new StringBuilder(), first = digits.length % 3;

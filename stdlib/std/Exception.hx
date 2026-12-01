@@ -28,14 +28,14 @@ class Exception {
 
 	/** The thrown exception, or a `ValueException` wrapping a thrown value that is no exception. */
 	@:noCompletion static function caught(value:Dynamic):Exception {
-		if (Std.isOfType(value, Exception))
+		if (value is Exception)
 			return (value:Exception);
 		return new ValueException(value, null, value);
 	}
 
 	/** The value a catch of a type outside `Exception` tests: `caught(value).unwrap()`, without wrapping a value first. */
 	@:noCompletion static function caughtValue(value:Dynamic):Dynamic {
-		if (Std.isOfType(value, Exception))
+		if (value is Exception)
 			return (value:Exception).unwrap();
 		return value;
 	}

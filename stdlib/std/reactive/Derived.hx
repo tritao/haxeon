@@ -27,7 +27,7 @@ class Derived<T> extends ReactiveDependencySet {
 		} catch (error:Dynamic) {
 			// Other failures still subscribe the reader so it can recover when an input changes.
 			// A cycle must never add the edge that would make the dependency graph cyclic.
-			if (!Std.isOfType(error, DerivedCycleError)) recordRead();
+			if (!(error is DerivedCycleError)) recordRead();
 			throw error;
 		}
 		recordRead();

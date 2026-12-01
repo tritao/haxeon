@@ -50,7 +50,7 @@ class JsonWireReader {
 		try
 			envelope = haxe.Json.parse(source)
 		catch (error:Dynamic)
-			throw new WireFailure(Malformed('Invalid JSON: ${Std.string(error)}'));
+			throw new WireFailure(Malformed('Invalid JSON: $error'));
 		if (envelope == null || Reflect.field(envelope, "version") != 1 || !Reflect.hasField(envelope, "value"))
 			throw new WireFailure(Malformed("Unsupported JSON wire version or missing value"));
 		root = Reflect.field(envelope, "value");
@@ -87,7 +87,7 @@ class JsonWireReader {
 
 	function open(map:Bool):Int {
 		var value:Dynamic = take();
-		if (!Std.isOfType(value, Array))
+		if (!(value is Array))
 			throw new WireFailure(Malformed("Expected JSON wire container"));
 		var values:Array<Dynamic> = cast value;
 		return pushFrame(values, map);
@@ -138,14 +138,14 @@ class JsonWireReader {
 
 	/** Whether what comes next is a string. */
 	public function isString():Bool
-		return Std.isOfType(peek(), String);
+		return peek() is String;
 
 	/** Whether what comes next is an object. */
 	public function isObject():Bool
 		return isObjectValue(peek());
 
 	function isObjectValue(value:Dynamic):Bool
-		return Reflect.isObject(value) && !Std.isOfType(value, String) && !Std.isOfType(value, Array);
+		return Reflect.isObject(value) && !(value is String) && !(value is Array);
 
 	/** Reads a null; fails the decode with a `WireFailure` when what comes next is not one. */
 	public function readNil():Void
@@ -155,7 +155,7 @@ class JsonWireReader {
 	/** Reads a boolean; fails the decode with a `WireFailure` when what comes next is not one. */
 	public function readBool():Bool {
 		var value = take();
-		if (!Std.isOfType(value, Bool))
+		if (!(value is Bool))
 			throw new WireFailure(Malformed("Expected JSON boolean"));
 		return cast value;
 	}
@@ -163,7 +163,7 @@ class JsonWireReader {
 	/** Reads an integer; fails the decode with a `WireFailure` when what comes next is not one. */
 	public function readInt():Int {
 		var value = take();
-		if (Std.isOfType(value, String)) {
+		if (value is String) {
 			var key:String = cast value;
 			var colon = key.indexOf(":");
 			if (colon >= 0)
@@ -173,7 +173,7 @@ class JsonWireReader {
 				throw new WireFailure(Malformed("Expected JSON wire integer key"));
 			return parsed;
 		}
-		if (!Std.isOfType(value, Int))
+		if (!(value is Int))
 			throw new WireFailure(Malformed("Expected JSON integer"));
 		return cast value;
 	}
@@ -184,9 +184,9 @@ class JsonWireReader {
 	 */
 	public function readInt64():haxe.Int64 {
 		var value:Dynamic = take();
-		if (Std.isOfType(value, Int))
+		if (value is Int)
 			return haxe.Int64.ofInt(cast value);
-		if (!Std.isOfType(value, String))
+		if (!(value is String))
 			throw new WireFailure(Malformed("Expected JSON Int64"));
 		var encoded:String = cast value;
 		if (!encoded.startsWith("i64:"))
@@ -200,7 +200,7 @@ class JsonWireReader {
 	 */
 	public function readFloat():Float {
 		var value:Dynamic = take();
-		if (Std.isOfType(value, String)) {
+		if (value is String) {
 			return switch (cast value:String) {
 				case "float:NaN": Constants.NaN;
 				case "float:+Infinity": Constants.POSITIVE_INFINITY;
@@ -208,7 +208,7 @@ class JsonWireReader {
 				default: throw new WireFailure(Malformed("Expected JSON float"));
 			};
 		}
-		if (!Std.isOfType(value, Float) && !Std.isOfType(value, Int))
+		if (!(value is Float) && !(value is Int))
 			throw new WireFailure(Malformed("Expected JSON float"));
 		return cast value;
 	}
@@ -216,7 +216,7 @@ class JsonWireReader {
 	/** Reads a string; fails the decode with a `WireFailure` when what comes next is not one. */
 	public function readString():String {
 		var value = take();
-		if (!Std.isOfType(value, String))
+		if (!(value is String))
 			throw new WireFailure(Malformed("Expected JSON string"));
 		return cast value;
 	}
