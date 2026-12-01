@@ -400,9 +400,8 @@ class TestMain {
 		// With no check to lose, the read is rejected because the value may be null, not because a check stopped holding.
 		expectCompileError('class Value { public final number:Int = 42; public function new() { } } class Holder { public var value:Null<Value> = null; public function new(value:Null<Value>) { this.value = value; } } function main():Int { var holder = new Holder(new Value()); return holder.value.number; }',
 			'Field "number" requires an object: "holder.value" may be null. Check it first ("if (value != null) ...").');
-		// A generic struct has one body for every instantiation, so it cannot bound its type parameters yet.
-		expectCompileError('struct Key<T:Equatable> { public final value:T; public function new(value:T) this.value = value; } function main():Int return 42;',
-			'Generic struct "Key" cannot bound its type parameters yet: "T" has a bound');
+		// A generic struct may bound its type parameters (tests/programs/generic-struct-bounds.hx runs them).
+		Frontend.compile('struct Key<T:Equatable> { public final value:T; public function new(value:T) this.value = value; } function main():Int return 42;');
 		// A write through a value that may be null needs the same check as a read, for a class and for a struct held inline.
 		expectCompileError('class Value { public var number:Int = 0; public function new() { } } class Holder { public var value:Null<Value> = null; public function new() { } } function main():Int { var holder = new Holder(); holder.value.number = 1; return 42; }',
 			'Field "number" requires an object: "holder.value" may be null. Check it first ("if (value != null) ...").');
