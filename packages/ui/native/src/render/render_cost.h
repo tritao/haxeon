@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <initializer_list>
 #include <cstdint>
 
@@ -25,6 +26,19 @@ inline bool render_verification_enabled() {
             return value && std::strtol(value, nullptr, 10) > 0;
         };
         return enabled("HAXEON_UI_VERIFY_RETENTION") || enabled("HAXEON_UI_VERIFY_RENDER");
+    }();
+    return enabled;
+}
+
+/**
+ * Whether neighbouring kept meshes are drawn as one (ADR 0010, section 6): on, except under render verification, whose
+ * byte-for-byte packet check needs one draw per mesh, or with NKUI_RENDER_BATCHING=0, which the visual tests use to
+ * compare the two by pixel.
+ */
+inline bool render_batching_enabled() {
+    static const bool enabled = [] {
+        const char *value = std::getenv("NKUI_RENDER_BATCHING");
+        return !render_verification_enabled() && !(value && std::strcmp(value, "0") == 0);
     }();
     return enabled;
 }

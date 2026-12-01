@@ -201,8 +201,8 @@ gains about sixteen times fewer.
 
 Verification: the renderer's verify mode compares retained commands with a full encoding byte for byte, which
 batched draws cannot match by design, so under render verification draws are not batched and that comparison runs as
-before; the batched output is checked by the native and web visual tests, which compare pixels with references. A
-verify-mode check that draws the batched and the unbatched encoding of a frame and compares their pixels is left to do.
+before. The native visual test captures its cases again with batching off (`NKUI_RENDER_BATCHING=0`) and requires the
+batched captures to be identical, pixel for pixel; the lists case merges 131 draws into 116 there.
 
 Landed (steps A and B): on the large scroll scene on the real GPU, 1,393 draws a frame become 100; interleaved over
 355 frames a side, recording draws fell from 1.97 to 1.29 ms, the executor from 2.60 to 1.91 and the GPU replay from

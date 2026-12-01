@@ -869,7 +869,7 @@ bool draw_retained_geometry(UiRendererImpl::State &state, RetainedGeometry::Entr
     }
     if (!state.encoding_pass && !state.recording) {
         if (!encode_retained_geometry(state, entry, images, offset)) return false;
-    } else if (!render_verification_enabled()) {
+    } else if (render_batching_enabled()) {
         // Joined to the run waiting when it shares every binding and uniform and its vertices sit a whole number of
         // vertices after the run's in the same page; its indices are rebased onto the run's (ADR 0010, section 6).
         std::size_t mesh_index = 0;

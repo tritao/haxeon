@@ -15,7 +15,9 @@ python3 -c 'import PIL' || { echo "Missing Python Pillow" >&2; exit 1; }
 "$module_dir/tools/showcase.sh" --build-only >/dev/null
 inspector=$(mktemp --suffix=.png)
 lists=$(mktemp --suffix=.png)
-trap 'rm -f "$inspector" "$lists"' EXIT
+inspector_unbatched=$(mktemp --suffix=.png)
+lists_unbatched=$(mktemp --suffix=.png)
+trap 'rm -f "$inspector" "$lists" "$inspector_unbatched" "$lists_unbatched"' EXIT
 export NKUI_TEST_FONT_PATH=${NKUI_TEST_FONT_PATH:-"$module_dir/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"}
 export NKUI_COLOR_FONT_PATH=${NKUI_COLOR_FONT_PATH:-"$module_dir/native/vendor/skribidi/example/data/NotoColorEmoji-Regular.ttf"}
 export NKUI_SHOWCASE_IMAGE_PATH=${NKUI_SHOWCASE_IMAGE_PATH:-"$nativekit_dir/vendor/sokol/assets/logo_s_large.png"}
@@ -44,6 +46,20 @@ capture() {
 
 capture 34 "$inspector"
 capture 6 "$lists"
+# Batched draws (ADR 0010, section 6) must paint exactly what one draw per mesh paints.
+NKUI_RENDER_BATCHING=0 capture 34 "$inspector_unbatched"
+NKUI_RENDER_BATCHING=0 capture 6 "$lists_unbatched"
+python3 - "$inspector" "$inspector_unbatched" "$lists" "$lists_unbatched" <<'PY'
+import sys
+from PIL import Image, ImageChops
+for batched, unbatched in ((sys.argv[1], sys.argv[2]), (sys.argv[3], sys.argv[4])):
+    first, second = Image.open(batched).convert("RGB"), Image.open(unbatched).convert("RGB")
+    if first.size != second.size:
+        raise SystemExit(f"Batched and unbatched captures differ in size: {first.size} {second.size}")
+    box = ImageChops.difference(first, second).getbbox()
+    if box is not None:
+        raise SystemExit(f"Batched draws paint differently from one draw per mesh, within {box}")
+PY
 
 python3 - "$inspector" <<'PY'
 import sys
