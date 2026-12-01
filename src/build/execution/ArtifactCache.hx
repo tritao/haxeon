@@ -120,7 +120,9 @@ class ArtifactCache {
 		if (ProcessRunner.environmentValue("HAXEON_DISABLE_ARTIFACT_CACHE") == "1"
 			|| action.outputs.length == 0
 			|| action.directoryOutputs.length > 0
-			|| action.alwaysRun)
+			|| action.alwaysRun
+			// It works on a shared native tree or toolchain probe, whose outputs are a small part of what it leaves there.
+			|| action.sharedLock)
 			return false;
 		// A test result describes this checkout's data and runtime, so it stays local.
 		if (StringTools.startsWith(action.id.key(), "test:"))

@@ -32,11 +32,21 @@ class ExecutionAction {
 	 */
 	public final jobserverClient:Bool;
 
+	/**
+	 * The process runs under the cross-process lock of a shared native tree (`cmake/haxeon-locked.cmake`), so much of its time
+	 * can be spent waiting for another build. It holds one of the executor's worker slots while it runs, like any action, but
+	 * not while it waits: the script reports a lock another build holds, and the executor gives the slot back for the wait
+	 * (`Executor.runProcess`). At launch it learns when this build began (`HAXEON_BUILD_STARTED_MS`), so it can skip a step
+	 * that another build ran after that.
+	 */
+	public final sharedLock:Bool;
+
 	public function new(id:ActionId, dependencies:Array<ActionId>, inputs:Array<String>, outputs:Array<String>,
 			description:String, action:ActionKind,
 			fingerprintDependencies:Bool = true, alwaysRun:Bool = false, jobserverClient:Bool = false,
-			?directoryOutputs:Array<String>) {
+			?directoryOutputs:Array<String>, sharedLock:Bool = false) {
 		this.jobserverClient = jobserverClient;
+		this.sharedLock = sharedLock;
 		this.id = id;
 		this.dependencies = dependencies.copy();
 		this.dependencies.sort((left, right) -> Reflect.compare(left.key(), right.key()));
@@ -55,7 +65,59 @@ class ExecutionAction {
 		this.alwaysRun = alwaysRun;
 	}
 
+	/** An action whose scheduling flags are named (`ActionFlags`) rather than passed as a run of booleans. */
+	public static function create(id:ActionId, dependencies:Array<ActionId>, inputs:Array<String>,
+			outputs:Array<String>,
+			description:String, action:ActionKind, flags:ActionFlags):ExecutionAction
+		return new ExecutionAction(id, dependencies, inputs, outputs, description, action,
+			flags.fingerprintDependencies,
+			flags.alwaysRun, flags.jobserverClient, flags.directoryOutputs, flags.sharedLock);
+
 	public function outputExists(output:String):Bool
 		return sys.FileSystem.exists(output)
 			&& sys.FileSystem.isDirectory(output) == (directoryOutputs.indexOf(output) >= 0);
+}
+
+/**
+ * The scheduling flags of an `ExecutionAction`, set by name: `new ActionFlags().delegated().underSharedLock()`. Each setter
+ * documents the field of `ExecutionAction` it sets.
+ */
+class ActionFlags {
+	public var fingerprintDependencies(default, null) = true;
+	public var alwaysRun(default, null) = false;
+	public var jobserverClient(default, null) = false;
+	public var sharedLock(default, null) = false;
+	public var directoryOutputs(default, null):Null<Array<String>> = null;
+
+	public function new() {}
+
+	/** Dependencies order the action and block it when they fail, but do not enter its fingerprint. */
+	public function orderOnly():ActionFlags {
+		fingerprintDependencies = false;
+		return this;
+	}
+
+	/** A delegated build tool that checks its own dependency graph, so the action runs on every build (`alwaysRun`). */
+	public function delegated():ActionFlags {
+		alwaysRun = true;
+		return this;
+	}
+
+	/** The process schedules its own parallel jobs and may share the executor's jobserver (`jobserverClient`). */
+	public function jobserver(enabled:Bool = true):ActionFlags {
+		jobserverClient = enabled;
+		return this;
+	}
+
+	/** The process runs under a shared native tree's cross-process lock (`sharedLock`). */
+	public function underSharedLock(enabled:Bool = true):ActionFlags {
+		sharedLock = enabled;
+		return this;
+	}
+
+	/** Outputs that are directories (`directoryOutputs`). */
+	public function directories(outputs:Array<String>):ActionFlags {
+		directoryOutputs = outputs;
+		return this;
+	}
 }

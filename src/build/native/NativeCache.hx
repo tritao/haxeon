@@ -25,6 +25,17 @@ class NativeCache {
 	static final minimumCMake = [3, 19];
 
 	static var cmakeUsable:Null<Bool> = null;
+
+	/** The version `cmake --version` reports (CMake's `CMAKE_VERSION`), once `cmakeAtLeast` asked. */
+	static var cmakeVersion:Null<String> = null;
+
+	/**
+	 * What a tree configured from the probe's initial cache is set up with beyond the cache entries themselves, which enter the
+	 * key as they are: raise it when that changes (how the cache and the seed are applied), so existing trees, which keep
+	 * the initial cache of their first configure, are replaced instead of silently keeping the old settings.
+	 */
+	static final initialCacheLayout = 1;
+
 	static var scriptHome:Null<String> = null;
 	static final realPaths = new Map<String, String>();
 
@@ -66,10 +77,128 @@ class NativeCache {
 			if (output != null && output != "")
 				real = Path.normalize(output);
 		}
+		return remember(normalized, real);
+	}
+
+	/**
+	 * Finds the real paths of `paths` with one CMake process, so the `canonical` calls that follow answer from memory: each
+	 * process takes some 50 ms on Windows, and lowering a project asks for its home and every CMake package's source. Paths that
+	 * are known already, missing, or contain a `;` or `|` are left to `canonical`.
+	 */
+	public static function resolveAll(paths:Array<String>):Void {
+		if (scriptHome == null)
+			return;
+		var pending:Array<String> = [], seen = new Map<String, Bool>();
+		for (path in paths) {
+			if (path == null || !FileSystem.exists(path))
+				continue;
+			var normalized = Path.normalize(FileSystem.fullPath(path));
+			if (realPaths.exists(normalized) || seen.exists(normalized) || normalized.indexOf(";") >= 0
+				|| normalized.indexOf("|") >= 0)
+				continue;
+			seen.set(normalized, true);
+			pending.push(normalized);
+		}
+		if (pending.length < 2)
+			return;
+		var output = HostCommand.text("cmake", [
+			"-DPATHS=" + pending.join(";"),
+			"-P",
+			Path.join([build.HaxeonSdk.cmakeDirectory(scriptHome), "haxeon-real-path.cmake"])
+		]);
+		if (output == null)
+			return;
+		var reals = output.split("|");
+		// An older script prints one path for P only: then each path is resolved on its own, as before.
+		if (reals.length != pending.length)
+			return;
+		for (index in 0...pending.length)
+			if (StringTools.trim(reals[index]) != "")
+				remember(pending[index], Path.normalize(StringTools.trim(reals[index])));
+	}
+
+	static function remember(normalized:String, real:String):String {
 		if (Sys.systemName() == "Windows" && real.length > 1 && real.charAt(1) == ":")
 			real = real.charAt(0).toLowerCase() + real.substr(1);
 		realPaths.set(normalized, real);
+		// A real path is its own real path, so canonical(canonical(path)) needs no second probe.
+		realPaths.set(real, real);
 		return real;
+	}
+
+	/**
+	 * Where the native toolchain is detected once for every shared tree of a build target (see `toolchainProbe` in
+	 * `cmake/haxeon-locked.cmake`), named by what decides the detection: the target, the toolchain's cache entries, the
+	 * Ninja and the MSVC environment. `entries` are `NAME=value` settings, which the probe and the trees get from `initialCache`.
+	 */
+	public static function toolchainProbe(root:String, layout:TargetLayout, environment:BuildEnvironment,
+			entries:Array<String>, ninja:String):{
+		key:String,
+		root:String,
+		source:String,
+		build:String,
+		initialCache:String,
+		marker:String
+	} {
+		var identity = [environment.target.toString(), ninja].concat(entries).concat([
+			for (name in [
+				"CC",
+				"CXX",
+				"VCToolsVersion",
+				"VisualStudioVersion",
+				"WindowsSDKVersion",
+				"VSCMD_ARG_TGT_ARCH",
+				"INCLUDE",
+				"LIB"
+			])
+				name + "=" + Std.string(Sys.getEnv(name))
+		]).join("\n");
+		if (Sys.systemName() == "Windows" || Sys.systemName() == "Mac")
+			identity = identity.toLowerCase();
+		var key = TextDigest.sha256(identity).substr(0, 10),
+			directory = Path.join([root, layout.targetDirectory(), "toolchain-" + key]),
+			marker = Path.join([directory, "probed"]);
+		forgetUnusableProbe(marker);
+		return {
+			key: key,
+			root: directory,
+			source: Path.join([directory, "source"]),
+			build: Path.join([directory, "build"]),
+			initialCache: Path.join([directory, "initial-cache.cmake"]),
+			marker: marker
+		};
+	}
+
+	/**
+	 * Deletes the probe's mark (its declared output) when it records a failed probe or one that another CMake version ran
+	 * ("<status> <version>", see `haxeon-locked.cmake`), so the probe action runs again: otherwise one bad moment (a virus
+	 * scanner holding a file, an incomplete developer environment) would leave every later tree detecting for itself, and a
+	 * CMake upgrade would leave the trees without a seed, with nothing reporting why.
+	 *
+	 * This runs while lowering, outside the tree lock, so another build's probe may replace the mark between the read and
+	 * the delete. The mark is therefore moved aside first (one rename) and judged again as moved: a good mark that arrived
+	 * in between is put back, unless a newer one is already there; only what was judged unusable is deleted.
+	 */
+	static function forgetUnusableProbe(marker:String):Void {
+		if (!FileSystem.exists(marker))
+			return;
+		var expected = cmakeVersion == null ? null : "0 " + cmakeVersion;
+		function usable(path:String):Bool {
+			var recorded = StringTools.trim(sys.io.File.getContent(path));
+			return recorded == expected || (expected == null && StringTools.startsWith(recorded, "0 "));
+		}
+		var aside = marker + ".unusable-" + Std.random(0x7fffffff);
+		try {
+			if (usable(marker))
+				return;
+			FileSystem.rename(marker, aside);
+			if (usable(aside) && !FileSystem.exists(marker))
+				FileSystem.rename(aside, marker);
+		} catch (_:Dynamic) {}
+		try {
+			if (FileSystem.exists(aside))
+				FileSystem.deleteFile(aside);
+		} catch (_:Dynamic) {}
 	}
 
 	/**
@@ -78,11 +207,12 @@ class NativeCache {
 	 */
 	public static function treeRoot(root:String, layout:TargetLayout, environment:BuildEnvironment,
 			resolvedPackage:ResolvedPackage, source:String,
-			target:String, dependencies:Array<String>):String {
+			target:String, dependencies:Array<String>, ?initialCache:Array<String>):String {
 		// What decides a tree's configuration: the source, the target and profile, the SDK (CMAKE_PROJECT_INCLUDE and the pinned
 		// tools come from it), the compilers and the trees it builds on. The configure arguments are the same for every project
 		// that reaches a package (NativeKit modules are chosen by the packages' own CMakeLists, not by arguments), so nothing
-		// else of a project belongs here.
+		// else of a project belongs here. A tree configured from the toolchain probe's initial cache (`initialCache`, its
+		// `NAME=value` entries) keeps the values of its first configure, so those and `initialCacheLayout` are part of it too.
 		var fullSource = canonical(source),
 			home = scriptHome == null ? "" : canonical(scriptHome),
 			compilers = [for (name in ["CC", "CXX", "VCToolsVersion", "VisualStudioVersion"]) name + "="
@@ -94,7 +224,9 @@ class NativeCache {
 			Std.string(environment.profile),
 			home,
 			compilers
-		].concat(dependencies).join("\n");
+		].concat(dependencies)
+			.concat(initialCache == null ? [] : ['initial cache, layout $initialCacheLayout'].concat(initialCache))
+			.join("\n");
 		// Case-insensitive file systems (Windows, macOS) reach one directory by several spellings.
 		if (Sys.systemName() == "Windows" || Sys.systemName() == "Mac")
 			identity = identity.toLowerCase();
@@ -112,6 +244,9 @@ class NativeCache {
 					var major = Std.parseInt(pattern.matched(1)), minor = Std.parseInt(pattern.matched(2));
 					usable = major > minimumCMake[0] || (major == minimumCMake[0] && minor >= minimumCMake[1]);
 				}
+				var full = new EReg("version ([0-9][^ \t\r\n]*)", "");
+				if (full.match(version))
+					cmakeVersion = full.matched(1);
 			}
 			cmakeUsable = usable;
 		}

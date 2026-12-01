@@ -7,6 +7,7 @@ import build.BuildEnvironment.BuildProfile;
 import build.lowering.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
+import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
 import build.Target;
 import build.Target.TargetAbi;
@@ -26,6 +27,8 @@ class NativeCMakeProvider {
 		var native = resolvedPackage.manifest.native;
 		if (native == null || native.cmake == null)
 			throw new InternalError('Package "${resolvedPackage.name}" has no native.cmake provider');
+		if (!context.sharedNative && context.nativeCache != null)
+			resolveRealPaths(context);
 		var cached = !context.sharedNative && context.nativeCache != null,
 			home = cached ? NativeCache.canonical(context.compilerHome) : context.compilerHome,
 			scripts = build.HaxeonSdk.cmakeDirectory(home),
@@ -93,22 +96,26 @@ class NativeCMakeProvider {
 					"Ninja"
 				].concat(Path.isAbsolute(ninjaProgram) ? ["-DCMAKE_MAKE_PROGRAM=" + ninjaProgram] : []) : []),
 			windowsNinja = ninja && context.environment.target.os == TargetOs.Windows,
-			configureId = new ActionId('native-cmake-configure:$identity:${context.environment.target.toString()}'),
+			configureId = configureAction(identity, context),
 			buildId = buildAction(identity, context),
 			toolchain = new NativeToolchain(context.environment),
-			// On a Windows host ccache is used for MSVC builds with Ninja only: the Visual Studio generator ignores compiler
-			// launchers, and other targets built there are not measured.
-			ccache = Sys.systemName() != "Windows" || windowsNinja ? NativeCompilerCache.executable(home) : null,
+			ccache = compilerLauncher(home, windowsNinja),
 			compilerCache = NativeCompilerCache.environment(ccache, context.environment.projectRoot, source);
 		// A shared tree is checked under its lock, in the configure step (haxeon-locked.cmake).
 		if (!cached)
 			discardCacheOfOtherSource(buildDirectory, source);
-		// MSVC, as the Visual Studio generator would use, even when CC or CXX names another compiler.
-		if (windowsNinja)
-			for (argument in ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"])
+		var toolchainSettings = toolchainArguments(windowsNinja, ccache),
+			entries = initialCacheEntries(context),
+			probe = entries == null ? null : NativeCache.toolchainProbe(context.nativeCache, layout, context.environment,
+				entries, ninjaProgram),
+			probeId = probe == null ? null : new ActionId('native-cmake-toolchain:${probe.key}');
+		if (probe == null)
+			for (argument in toolchainSettings)
 				configureArguments.push(argument);
-		for (argument in NativeCompilerCache.configureArguments(ccache))
-			configureArguments.push(argument);
+		else {
+			configureArguments.push("-C");
+			configureArguments.push(probe.initialCache);
+		}
 		if (native.cmake.libraries.length > 0) {
 			configureArguments.push("-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=" + outputDirectory);
 			configureArguments.push("-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=" + outputDirectory);
@@ -135,6 +142,9 @@ class NativeCMakeProvider {
 			cmakeInputs.push(Path.join([scripts, "haxeon-instrument.cmake"]));
 		// Builds in other worktrees and editors use the same shared trees. Each step holds the tree's lock only while it
 		// runs (an OS file lock, released when the process ends), so the Haxe compiles of different builds still overlap.
+		// A step that another build ran after this one began is skipped under the lock (`EXPECT` names what it leaves).
+		// The build step is not preceded by a hash of its source tree: it always runs, and the executor fingerprints it by
+		// what it produced (`Executor.fingerprintFor`).
 		var lockFile = cached ? sharedRoot + ".lock" : null,
 			locked = (command:String, arguments:Array<String>, ?extra:Array<String>) -> {
 				if (!cached)
@@ -145,23 +155,35 @@ class NativeCMakeProvider {
 				].concat(extra == null ? [] : extra).concat([
 					"-P",
 					Path.join([scripts, "haxeon-locked.cmake"]),
+					"--",
 					command
 				]).concat(arguments), runDirectory, compilerCache);
 			};
+		// A tree's configure needs only what the configures of the trees it builds on generate (their exported targets and
+		// package configuration, which CMake writes without checking that the libraries exist); its build needs their libraries.
+		// So it configures while they still build.
 		var actions:Array<ExecutionAction> = [
-			new ExecutionAction(configureId, [
+			ExecutionAction.create(configureId, [
 				for (dependency in dependencyTrees)
-					buildAction(dependency.identity, context)
-			], cmakeInputs, [Path.join([
+					configureAction(dependency.identity, context)
+			].concat(probeId == null ? [] : [probeId]), cmakeInputs, [Path.join([
 				buildDirectory,
 				"CMakeCache.txt"
 			])],
 				'Configure CMake package $identity',
 				locked("cmake", configureArguments, [
+					"-DSTEP=configure",
 					"-DCACHE_FILE=" + Path.join([buildDirectory, "CMakeCache.txt"]),
-					"-DSOURCE=" + source
-				]), false),
-			new ExecutionAction(buildId, [configureId], [source], outputs,
+					"-DSOURCE=" + source,
+					"-DEXPECT=" + Path.join([buildDirectory, "CMakeCache.txt"])
+				].concat(probe == null ? [] : [
+					"-DSEED=" + Path.join([probe.build, "CMakeFiles"]),
+					"-DSEED_MARK=" + probe.marker
+				])), new ActionFlags().orderOnly().underSharedLock(cached)),
+			ExecutionAction.create(buildId, [configureId].concat([
+				for (dependency in dependencyTrees)
+					buildAction(dependency.identity, context)
+			]), [source], outputs,
 				'Build CMake target ${native.cmake.target} -> ${outputs.join(", ")}',
 				locked("cmake", [
 					"--build",
@@ -170,24 +192,53 @@ class NativeCMakeProvider {
 					native.cmake.target,
 					"--config",
 					configuration
-				]), true, true, ninja)
+				], ["-DSTEP=build", "-DEXPECT=" + outputs.join(";")]),
+				new ActionFlags().delegated().jobserver(ninja).underSharedLock(cached))
 		],
 			artifactActions:Map<String, Array<ActionId>> = [];
+		// Every package of the project lowers the same probe; the plan keeps one (ActionMerge).
+		if (probe != null)
+			actions.unshift(ExecutionAction.create(probeId, [], [], [probe.marker],
+				'Detect the native toolchain for shared CMake trees (${probe.key})', Process("cmake", [
+					"-DLOCK=" + probe.root + ".lock",
+					"-DHOLDER=haxeon build " + context.environment.projectRoot,
+					"-DSTEP=probe",
+					"-DPROBE_SOURCE=" + probe.source,
+					"-DPROBE_BUILD=" + probe.build,
+					"-DPROBE_CACHE=" + probe.initialCache,
+					"-DPROBE_ENTRIES=" + entries.join(";"),
+					"-DPROBE_MARK=" + probe.marker,
+					"-DEXPECT=" + probe.marker,
+					"-P",
+					Path.join([scripts, "haxeon-locked.cmake"]),
+					"--",
+					"cmake",
+					"-C",
+					probe.initialCache,
+					"-S",
+					probe.source,
+					"-B",
+					probe.build,
+					"-G",
+					"Ninja",
+					"-DCMAKE_BUILD_TYPE=Release"
+				].concat(Path.isAbsolute(ninjaProgram) ? ["-DCMAKE_MAKE_PROGRAM=" + ninjaProgram] : []),
+					context.environment.projectRoot, new Map()), new ActionFlags().orderOnly().underSharedLock()));
 		// The tree's runtime libraries, with the DLLs the package's targets leave beside them, reach the directory that programs
 		// and scripts load this project's libraries from. Files that are already identical are left alone, so a library a
 		// running program holds is not rewritten.
-		if (cached)
-			actions.push(new ExecutionAction(publishId, [buildId], [publishScript], [for (output in outputs) Path.join([
-				publishedDirectory,
-				Path.withoutDirectory(output)
-			])],
+		if (cached) {
+			var published = [for (output in outputs) Path.join([publishedDirectory, Path.withoutDirectory(output)])];
+			actions.push(ExecutionAction.create(publishId, [buildId], [publishScript], published,
 				'Publish CMake package $identity -> $publishedDirectory',
 				locked("cmake", [
 					"-DFROM=" + outputDirectory,
 					"-DTO=" + publishedDirectory,
 					"-P",
 					publishScript
-				]), true, true));
+				], ["-DSTEP=publish", "-DEXPECT=" + published.join(";")]),
+				new ActionFlags().delegated().underSharedLock()));
+		}
 		for (artifact in artifacts)
 			if (artifact.id.packageId == resolvedPackage.name && artifact.id.kind == ArtifactKind.NativeSharedLibrary)
 				artifactActions.set(artifact.id.key(), [cached ? publishId : buildId]);
@@ -311,7 +362,7 @@ class NativeCMakeProvider {
 			],
 				root = NativeCache.treeRoot(context.nativeCache, context.layout, context.environment, resolvedPackage,
 					source,
-					cmake.target, dependencies);
+					cmake.target, dependencies, initialCacheEntries(context));
 			return {
 				identity: resolvedPackage.name,
 				source: source,
@@ -325,6 +376,48 @@ class NativeCMakeProvider {
 			root: null,
 			buildDirectory: Path.join([context.layout.packageRoot(resolvedPackage.name), buildTree])
 		};
+	}
+
+	/**
+	 * On a Windows host ccache is used for MSVC builds with Ninja only: the Visual Studio generator ignores compiler launchers,
+	 * and other targets built there are not measured.
+	 */
+	static function compilerLauncher(home:String, windowsNinja:Bool):Null<String>
+		return Sys.systemName() != "Windows" || windowsNinja ? NativeCompilerCache.executable(home) : null;
+
+	/**
+	 * The toolchain a tree is configured with, as `-DNAME=value`: with Ninja on Windows MSVC, as the Visual Studio generator
+	 * would use, even when CC or CXX names another compiler; and ccache as the compiler launcher.
+	 */
+	static function toolchainArguments(windowsNinja:Bool, ccache:Null<String>):Array<String>
+		return (windowsNinja ? ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"] : [])
+			.concat(NativeCompilerCache.configureArguments(ccache));
+
+	/**
+	 * Settings of shared MSVC trees beside the toolchain: try_compile builds Release like the trees, and the DLLs they link
+	 * need no manifest, so the linker writes none and mt.exe never runs.
+	 */
+	static final msvcTreeSettings = [
+		"CMAKE_TRY_COMPILE_CONFIGURATION=Release",
+		"CMAKE_SHARED_LINKER_FLAGS_INIT=/MANIFEST:NO",
+		"CMAKE_MODULE_LINKER_FLAGS_INIT=/MANIFEST:NO"
+	];
+
+	/**
+	 * The initial cache (`NAME=value` entries) of a shared MSVC tree, or null when the trees of this build take their toolchain
+	 * from the command line. Shared MSVC trees detect the toolchain once, in a probe whose results seed each tree's first
+	 * configure (NativeCache.toolchainProbe), and take the toolchain from an initial cache rather than the command line, so a
+	 * C-only tree does not warn that the C++ settings went unused. The probe and every tree get this one list. An initial
+	 * cache only reaches a tree's first configure, so the entries are also part of the tree's name (NativeCache.treeRoot): a
+	 * tree configured with other entries is another tree.
+	 */
+	static function initialCacheEntries(context:LoweringContext):Null<Array<String>> {
+		var cached = !context.sharedNative && context.nativeCache != null;
+		if (!cached || context.environment.target.os != TargetOs.Windows
+			|| !ninjaAvailable(context.environment.target, context.compilerHome))
+			return null;
+		var ccache = compilerLauncher(NativeCache.canonical(context.compilerHome), true);
+		return [for (argument in toolchainArguments(true, ccache)) argument.substr(2)].concat(msvcTreeSettings);
 	}
 
 	/** The packages with a CMake project that `resolvedPackage` depends on, directly or not, by name. */
@@ -350,6 +443,24 @@ class NativeCMakeProvider {
 		names.sort(Reflect.compare);
 		return [for (name in names) found.get(name)];
 	}
+
+	/**
+	 * Resolves the real paths lowering asks NativeCache for (the SDK and every CMake package's source) with one process, before
+	 * the first package asks for them one by one.
+	 */
+	static function resolveRealPaths(context:LoweringContext):Void {
+		var paths = [context.compilerHome], project = context.project;
+		if (project != null)
+			for (resolvedPackage in project.packages.packages) {
+				var native = resolvedPackage.manifest.native;
+				if (native != null && native.cmake != null)
+					paths.push(Path.normalize(Path.join([resolvedPackage.root, native.cmake.source])));
+			}
+		NativeCache.resolveAll(paths);
+	}
+
+	static function configureAction(identity:String, context:LoweringContext):ActionId
+		return new ActionId('native-cmake-configure:$identity:${context.environment.target.toString()}');
 
 	static function buildAction(identity:String, context:LoweringContext):ActionId
 		return new ActionId('native-cmake-build:$identity:${context.environment.target.toString()}');
