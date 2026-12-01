@@ -43,9 +43,10 @@
 			"why": "The edited function, its callers and the adapter: deterministic."
 		},
 		"aot_small_server_live_bytes": {
-			"value": 7340032,
+			"value": 7654605,
 			"tolerance_abs": 262144,
-			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The slack is two and a half of those steps."
+			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The slack is two and a half of those steps.",
+			"raise_reason": "The parent measures 7.55 MB (within the slack of 7.34); this change 7.65 MB, one census step: a live build keeps for the next what lowering made of its declarations, its last object plan and the layout its sections continue, as a plain build does, while the UI app's live data went down (docs/design/DELTA_EMISSION.md, As built in slice 3)"
 		},
 		"aot_small_server_live_growth_bytes": {
 			"value": 0,
@@ -53,10 +54,9 @@
 			"why": "Live data growth over the growth session's edits after those that fill the session, from the same census. A live session must keep about what a plain one keeps; growth here is history kept per revision. The slack is two and a half of the census's 0.1 MB steps."
 		},
 		"aot_ui_server_live_bytes": {
-			"value": 301885030,
+			"value": 301255885,
 			"tolerance": 0.001,
-			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The publications kept to take back share the string and global tables with the current state, each seeing its own prefix. The slack is about five of the census's steps.",
-			"raise_reason": "ui_input_revision moved from 68c263e9 to e4186d3fe: the old frozen UI sources no longer build after the prelude moved to std. On the same compiler the old input measures the old value (+0.1 MB); the growth is the UI code's IR: LayoutStyle made a struct (d88b16b3a, about +14 MB: its copies and arguments lowered field by field, interface boxes for Diffable and Equatable), the resolved NodeStyle (b092c25a6, 71c80f481, b4a8867ad, about +4 MB), theme-resolved control sizes (60d8d4fc1, about +2.5 MB) and the rest of the layout work between the two revisions"
+			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The publications kept to take back share the string and global tables with the current state, each seeing its own prefix. The slack is about five of the census's steps."
 		},
 		"aot_ui_server_live_growth_bytes": {
 			"value": 0,

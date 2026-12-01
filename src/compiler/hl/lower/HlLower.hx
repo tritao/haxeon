@@ -504,15 +504,32 @@ class HlLower {
 			queries == null ? null : queries.enumUses, queries == null ? null : queries.database,
 			checkingLinks || checkingTrust);
 		// A build extends the last one's tables when its settings, declarations and function layout are theirs (`HlLoweredTables`):
-		// declarations that read the same are not lowered again, but taken with the tables they filled.
-		var slots = relocatable ? slotNames() : null,
+		// declarations that read the same are not lowered again, but taken with the tables they filled. A live build's tables are
+		// the published ones, which hold its declarations as the last build lowered them while nothing was renamed or redefined
+		// since (`HlPublishedFunctions.serial`).
+		var live = trustCache ? published : null,
+			slots = relocatable ? slotNames() : null,
 			previousTables = relocatable ? this.previousTables : null,
 			keptDeclarations = previousTables == null || slots == null ? null : previousTables.keptDeclarations(program,
 				runtimeEnums, runtimeNatives, cDispatchNatives, typedInterfaces.entries, slots, settings),
+			liveDeclarations = live == null || live.serial == 0 ? null : live.declarations,
 			extended = previousTables,
 			metadata:compiler.hl.incremental.HlSymbolTable.HlTableLengths,
 			declarations:Null<compiler.hl.incremental.HlRelocations.HlLoweredDeclarations> = null;
-		if (keptDeclarations != null && previousTables != null && !checkingLinks) {
+		if (liveDeclarations != null
+			&& !liveDeclarations.holds(program, runtimeEnums, runtimeNatives, cDispatchNatives,
+			typedInterfaces.entries))
+			liveDeclarations = null;
+		if (liveDeclarations != null && !checkingTrust) {
+			objectTypeIndices = liveDeclarations.objectTypes;
+			enumTypeIndices = liveDeclarations.enumTypes;
+			interfaceBases = liveDeclarations.interfaceBases;
+			view.share(liveDeclarations.objectsByName);
+			nativeVisible = liveDeclarations.nativeVisible;
+			code.natives = liveDeclarations.natives.copy();
+			metadata = symbols.lengths();
+			declarations = liveDeclarations;
+		} else if (keptDeclarations != null && previousTables != null && !checkingLinks) {
 			symbols.shareFrom(previousTables.tables);
 			objectTypeIndices = keptDeclarations.objectTypes;
 			enumTypeIndices = keptDeclarations.enumTypes;
@@ -523,8 +540,11 @@ class HlLower {
 			metadata = previousTables.metadata;
 			declarations = keptDeclarations;
 		} else {
+			var before = symbols.lengths();
 			lowerDeclarations(program, runtimeEnums, runtimeNatives);
 			metadata = symbols.lengths();
+			if (liveDeclarations != null && !compiler.hl.incremental.HlSymbolTable.sameLengths(before, metadata))
+				throw new InternalError('--check-reuse: the declarations read the same as the published ones, but lowering them again added to the tables');
 			// Only a session extends these tables in a later build.
 			if (queries != null)
 				declarations = new compiler.hl.incremental.HlRelocations.HlLoweredDeclarations(program, runtimeEnums,
@@ -554,11 +574,12 @@ class HlLower {
 		if (memos != null)
 			memos.startLowering(view.space);
 		// The number of the tables this build makes, and of those it extends, whose functions it relocates as they were relocated
-		// there (`HlFunctionQueries.relocated`).
-		var serial = memos == null ? 0 : memos.numberTables(),
-			extendedSerial = extended == null ? 0 : extended.serial;
+		// there (`HlFunctionQueries.relocated`). A live build's tables extend the published ones (`HlPublishedFunctions.serial`).
+		var numbering = memos != null ? memos : live != null ? queries : null,
+			serial = numbering == null ? 0 : numbering.numberTables(),
+			extendedSerial = live != null ? live.serial : extended == null ? 0 : extended.serial;
 		// What changed since the build that made the tables this one extends (`HlRelocations.changed`).
-		var changed:Null<Array<Int>> = extendedSerial == 0 || memos == null ? null : [],
+		var changed:Null<Array<Int>> = extendedSerial == 0 || memos == null && live == null ? null : [],
 			retyped = false;
 		for (position in 0...program.functions.length) {
 			var fn = program.functions[position];
@@ -624,6 +645,12 @@ class HlLower {
 						code.functions.push(lowered);
 						entries.set(fn.name, entry);
 						relocated.push(entry);
+						if (changed != null) {
+							changed.push(position);
+							var previous = published == null ? null : published.entries.get(fn.name);
+							if (previous == null || previous.fn.type != lowered.type)
+								retyped = true;
+						}
 					} else if (relocatable) {
 						// The function's requests were recorded from its start.
 						var keys = recordedKeys;
@@ -681,9 +708,11 @@ class HlLower {
 						internInt(0)
 					]
 				});
-		var live = published;
-		if (live != null && trustCache)
+		if (live != null) {
 			live.entries = entries;
+			live.serial = serial;
+			live.declarations = declarations;
+		}
 		if (slots != null)
 			loweredTables = new compiler.hl.incremental.HlRelocations.HlLoweredTables(metadata, declarations, slots,
 				settings,
@@ -724,7 +753,8 @@ class HlLower {
 				[for (fn in program.functions) requireFunction(fn.name)], relocatedTypes, relocatedMoves, current,
 				chain, serial, extendedSerial, changed, retyped);
 		else if (trustCache)
-			code.relocations = compiler.hl.incremental.HlRelocations.identity(relocated, liveChain);
+			code.relocations = compiler.hl.incremental.HlRelocations.identity(relocated, liveChain, serial,
+				extendedSerial, changed, retyped);
 		var finalizedAt = Sys.time() * 1000.0;
 		var allocationAfterFinalize = AllocationMeter.sample();
 		allocationPhases = [

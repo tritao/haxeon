@@ -1180,8 +1180,7 @@ class HlSectionWriter {
 				snapshots[home].push(snapshot);
 			}
 		}
-		// Only a session's build of its own tables is laid out for the next write to continue: a live build's says nothing of what
-		// changed, and keeps its sections by path.
+		// Only a session's build of numbered tables is laid out for the next write to continue.
 		var laidOut = memoize && relocations.serial != 0,
 			entries:Map<String, HlSectionEntry> = [],
 			written:Array<HlSectionEntry> = [],
@@ -1229,7 +1228,8 @@ class HlSectionWriter {
 				entry = HlSectionEntry.of(own, named, {
 					chain: relocations.chain,
 					ownedTypes: ownedTypes[id],
-					ownedDefinitions: laidOut ? null : [for (type in ownedTypes[id]) code.types[type]],
+					// A live build can redefine a type it published (`unchanged`); otherwise a run of tables never does.
+					ownedDefinitions: laidOut && !patchable ? null : [for (type in ownedTypes[id]) code.types[type]],
 					ownedGlobals: ownedGlobals[id],
 					imports: tables.functionImports,
 					importTypes: [for (functionIndex in tables.functionImports)

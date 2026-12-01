@@ -263,7 +263,7 @@ class HlModuleAssembler {
 		result.publishedGlobals = publishedGlobals;
 		result.published = published.copy();
 		result.liveChain = liveChain;
-		result.sectionDigests = sectionDigests.copy();
+		result.sectionDigests = sectionDigests;
 		result.pendingRenames = pendingRenames.copy();
 		result.livePatching = livePatching;
 		result.runtimeNatives = runtimeNatives.copy();
@@ -275,7 +275,7 @@ class HlModuleAssembler {
 		result.irVerified = irVerified;
 		result.retiredFields = [for (name in retiredFields.keys()) name => true];
 		result.renamed = renamed.copy();
-		result.programNames = programNames == null ? null : [for (name in programNames.keys()) name => true];
+		result.programNames = programNames;
 		result.plannedObjects = plannedObjects;
 		result.stubs = stubs.copy();
 		return result;
@@ -453,6 +453,8 @@ class HlModuleAssembler {
 			renamed.set(next == null ? name : next, next == null ? entry : entry.renamed(next));
 		}
 		published.entries = renamed;
+		// What the last sections name by these names is another function now.
+		published.serial = 0;
 	}
 
 	/**
@@ -1148,8 +1150,12 @@ class HlModuleAssembler {
 				reuseLowered = false;
 				startFresh();
 				layout = slotLayout();
-			} else
+			} else {
 				objectLayout = planned.layout;
+				// A reserved slot named redefines its object's type, which the last sections read as it was.
+				if (objectLayout != null && objectLayout.fields.length > 0)
+					published.serial = 0;
+			}
 		}
 		var changed:Array<String> = [];
 		if (initialized)

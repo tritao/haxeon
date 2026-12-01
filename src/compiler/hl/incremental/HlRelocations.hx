@@ -39,7 +39,7 @@ class HlRelocations {
 
 	/**
 	 * What changed since the build that made the tables these extend (`extended`, their serial): the positions whose function is
-	 * another object, or relocates otherwise, than there. Null when no such build is known: the tables are new, or a live build's.
+	 * another object, or relocates otherwise, than there. Null when no such build is known: the tables are new.
 	 */
 	public final changed:Null<Array<Int>>;
 
@@ -65,16 +65,18 @@ class HlRelocations {
 
 	/**
 	 * The relocations of a live build's functions: the live tables only grow within a module identity and never renumber, so each
-	 * function keeps its slot and every index its code uses, and one run of builds (`chain`) lasts while the layout does.
+	 * function keeps its slot and every index its code uses, and one run of builds (`chain`) lasts while the layout does. Tables
+	 * numbered `serial` that extend the published ones (`extended`) say which functions were lowered again (`changed`).
 	 */
-	public static function identity(lowered:Array<HlLoweredFunction>, chain:Int):HlRelocations {
+	public static function identity(lowered:Array<HlLoweredFunction>, chain:Int, serial:Int = 0, extended:Int = 0,
+			?changed:Array<Int>, retyped:Bool = true):HlRelocations {
 		var indices:Array<Int> = [], types:Array<Int> = [], moves:Array<Bool> = [];
 		for (entry in lowered) {
 			indices.push(entry.fn.functionIndex);
 			types.push(entry.fn.type);
 			moves.push(false);
 		}
-		return new HlRelocations(lowered, indices, types, moves, null, chain);
+		return new HlRelocations(lowered, indices, types, moves, null, chain, serial, extended, changed, retyped);
 	}
 
 	/** Fills `remap` with where this build's tables hold each index the function at `position` uses. */

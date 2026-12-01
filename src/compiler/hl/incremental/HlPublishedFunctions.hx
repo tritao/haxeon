@@ -18,6 +18,15 @@ class HlPublishedFunctions {
 	/** The module sections the last live build wrote, for the next to keep the ones it writes alike (`HlSectionWriter`). */
 	public var sections:Null<compiler.hl.HlSectionWriter.HlSectionCache> = null;
 
+	/**
+	 * The number of the tables the functions were lowered into (`HlRelocations.serial`), which the next live build's tables extend
+	 * unless something they name was renamed or redefined since: 0 then, and before any.
+	 */
+	public var serial = 0;
+
+	/** What the last live build made of its declarations, which the next keeps while they read the same (`HlLoweredDeclarations`). */
+	public var declarations:Null<HlRelocations.HlLoweredDeclarations> = null;
+
 	public function new() {}
 
 	public function copy():HlPublishedFunctions {
@@ -26,6 +35,8 @@ class HlPublishedFunctions {
 		entriesShared = true;
 		result.entriesShared = true;
 		result.sections = sections;
+		result.serial = serial;
+		result.declarations = declarations;
 		return result;
 	}
 

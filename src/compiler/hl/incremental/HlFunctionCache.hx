@@ -31,22 +31,39 @@ typedef HlFunctionCacheState = {
  * stable ids are the loader's: each function's slot, which a rename keeps.
  */
 class HlFunctionCache {
-	public final userSlots:Map<String, Int> = [];
-	public final slots:Array<String> = [];
-	public final functions:Map<String, IrFunction> = [];
+	public var userSlots(default, null):Map<String, Int> = [];
+	public var slots(default, null):Array<String> = [];
+	public var functions(default, null):Map<String, IrFunction> = [];
+
+	/** Whether the slots, and the functions, may be shared with a copy: a change copies them first (`ownSlots`, `ownFunctions`). */
+	var slotsShared = false;
+
+	var functionsShared = false;
 
 	public function new() {}
 
+	/** A cache with the same slots and functions, which neither shares a change to with the other. */
 	public function copy():HlFunctionCache {
 		var result = new HlFunctionCache();
-		for (name => slot in userSlots)
-			result.userSlots.set(name, slot);
-		for (name in slots)
-			result.slots.push(name);
-		for (name => fn in functions)
-			result.functions.set(name, fn);
+		result.userSlots = userSlots;
+		result.slots = slots;
+		result.functions = functions;
+		slotsShared = functionsShared = result.slotsShared = result.functionsShared = true;
 		return result;
 	}
+
+	function ownSlots():Void
+		if (slotsShared) {
+			userSlots = userSlots.copy();
+			slots = slots.copy();
+			slotsShared = false;
+		}
+
+	function ownFunctions():Void
+		if (functionsShared) {
+			functions = functions.copy();
+			functionsShared = false;
+		}
 
 	public function exportState():HlFunctionCacheState {
 		var signatureState:Array<HlFunctionSignatureState> = [for (name => fn in functions) {
@@ -100,10 +117,14 @@ class HlFunctionCache {
 	public function update(incoming:Array<IrFunction>):Void {
 		for (fn in incoming) {
 			if (!userSlots.exists(fn.name)) {
+				ownSlots();
 				userSlots.set(fn.name, slots.length);
 				slots.push(fn.name);
 			}
-			functions.set(fn.name, fn);
+			if (functions.get(fn.name) != fn) {
+				ownFunctions();
+				functions.set(fn.name, fn);
+			}
 		}
 	}
 
@@ -124,6 +145,8 @@ class HlFunctionCache {
 				moved.push({from: from, to: to});
 		if (moved.length == 0)
 			return;
+		ownSlots();
+		ownFunctions();
 		var sources:Map<String, Bool> = [for (entry in moved) entry.from => true];
 		for (entry in moved)
 			if (!sources.exists(entry.to) && userSlots.exists(entry.to))
@@ -156,6 +179,7 @@ class HlFunctionCache {
 			throw new InternalError('Cannot replace the code of unknown function $name');
 		if (signature(fn) != signatureOf(name))
 			throw new InternalError('The new code of $name has another signature');
+		ownFunctions();
 		functions.set(name, fn);
 	}
 
@@ -175,6 +199,7 @@ class HlFunctionCache {
 		builder.throwValue(builder.constNull(IrType.Dyn));
 		var vacant = new IrFunction(name, builder.arguments, fn.result, builder.blocks, fn.kind, null, false,
 			fn.retention);
+		ownFunctions();
 		functions.set(name, vacant);
 		return vacant;
 	}
@@ -187,6 +212,8 @@ class HlFunctionCache {
 		var kept = [for (name in slots) if (!isRetired(name)) name];
 		if (kept.length == slots.length)
 			return false;
+		ownSlots();
+		ownFunctions();
 		for (name in slots)
 			if (isRetired(name)) {
 				userSlots.remove(name);
