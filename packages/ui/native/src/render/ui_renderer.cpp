@@ -261,6 +261,25 @@ struct UiRendererImpl::State {
     bool initialized = false;
     bool in_frame = false;
     bool in_pass = false;
+    /*
+     * Kept meshes adjacent in paint order that share every binding and uniform, waiting to be drawn as one (ADR 0010,
+     * section 6): the bindings, the vertex page offset their indices are rebased onto, and the rebased indices.
+     */
+    struct PendingRun {
+        bool active = false;
+        nkgpu_pipeline pipeline{};
+        nkgpu_buffer vertices{};
+        uint32_t vertex_offset = 0, stride = 0;
+        nkgpu_image image{};
+        nkgpu_sampler sampler{};
+        std::vector<uint8_t> vertex_uniforms, fragment_uniforms;
+        std::vector<uint32_t> indices;
+        uint32_t meshes = 0;
+    } pending_run;
+    bool flushing_run = false;
+    /* The scissor last emitted in this pass, so an equal one is not emitted again between a run's meshes. */
+    bool scissor_known = false;
+    std::array<int32_t, 5> scissor{};
     /* Sealed-submission recording for the frame in progress. */
     nkgpu_batch batch{};
     bool recording = false;
@@ -525,7 +544,15 @@ std::vector<uint8_t> &command_bytes(UiRendererImpl::State &state) {
     return state.packet_output ? *state.packet_output : state.record_commands;
 }
 
+bool flush_pending_run(UiRendererImpl::State &state);
+
+/* Anything else emitted draws after the run waiting, so the run is drawn first. */
+inline bool settle_run(UiRendererImpl::State &state) {
+    return !state.pending_run.active || state.flushing_run || flush_pending_run(state);
+}
+
 bool emit_pipeline(UiRendererImpl::State &state, nkgpu_pipeline pipeline) {
+    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_PIPELINE, {pipeline.id});
         return true;
@@ -535,6 +562,7 @@ bool emit_pipeline(UiRendererImpl::State &state, nkgpu_pipeline pipeline) {
 
 bool emit_vertex_buffer(UiRendererImpl::State &state, uint32_t slot, nkgpu_buffer buffer,
                         uint32_t offset) {
+    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_VERTEX_BUFFER,
                       {slot, buffer.id, offset});
@@ -544,6 +572,7 @@ bool emit_vertex_buffer(UiRendererImpl::State &state, uint32_t slot, nkgpu_buffe
 }
 
 bool emit_index_buffer(UiRendererImpl::State &state, nkgpu_buffer buffer, uint32_t offset) {
+    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_INDEX_BUFFER, {buffer.id, offset});
         return true;
@@ -552,6 +581,7 @@ bool emit_index_buffer(UiRendererImpl::State &state, nkgpu_buffer buffer, uint32
 }
 
 bool emit_image(UiRendererImpl::State &state, uint32_t slot, nkgpu_image image) {
+    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_IMAGE, {slot, image.id});
         return true;
@@ -560,6 +590,7 @@ bool emit_image(UiRendererImpl::State &state, uint32_t slot, nkgpu_image image) 
 }
 
 bool emit_graphics_image(UiRendererImpl::State &state, uint32_t slot, nk_graphics_image image) {
+    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_GRAPHICS_IMAGE, {slot, image.id});
         return true;
@@ -568,6 +599,7 @@ bool emit_graphics_image(UiRendererImpl::State &state, uint32_t slot, nk_graphic
 }
 
 bool emit_sampler(UiRendererImpl::State &state, uint32_t slot, nkgpu_sampler sampler) {
+    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_SAMPLER, {slot, sampler.id});
         return true;
@@ -577,6 +609,7 @@ bool emit_sampler(UiRendererImpl::State &state, uint32_t slot, nkgpu_sampler sam
 
 bool emit_uniforms(UiRendererImpl::State &state, uint32_t slot, const uint8_t *data,
                    uint32_t size) {
+    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_u32(command_bytes(state), NKGPU_COMMAND_APPLY_UNIFORMS);
         append_u32(command_bytes(state), 8 + 8 + size);
@@ -590,6 +623,11 @@ bool emit_uniforms(UiRendererImpl::State &state, uint32_t slot, const uint8_t *d
 
 bool emit_scissor(UiRendererImpl::State &state, uint32_t enabled, int32_t x, int32_t y,
                   int32_t width, int32_t height) {
+    const std::array<int32_t, 5> scissor{static_cast<int32_t>(enabled), x, y, width, height};
+    if (state.scissor_known && state.scissor == scissor) return true;
+    if (!settle_run(state)) return false;
+    state.scissor_known = true;
+    state.scissor = scissor;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_SCISSOR,
                       {enabled, static_cast<uint32_t>(x), static_cast<uint32_t>(y),
@@ -600,12 +638,47 @@ bool emit_scissor(UiRendererImpl::State &state, uint32_t enabled, int32_t x, int
 }
 
 bool emit_draw(UiRendererImpl::State &state, uint32_t base, uint32_t count, uint32_t instances) {
+    if (!settle_run(state)) return false;
     if (render_cost_enabled() && !state.packet_output) ++render_cost_draw_count();
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_DRAW, {base, count, instances});
         return true;
     }
     return gpu_result(state, nkgpu_draw(state.renderer, base, count, instances));
+}
+
+bool reserve_stream(UiRendererImpl::State &state, nkgpu_buffer base, uint32_t bytes,
+                    nkgpu_buffer &selected);
+
+/* Draws the run waiting as one draw: its bindings and uniforms once, its rebased indices from a stream page. */
+bool flush_pending_run(UiRendererImpl::State &state) {
+    auto &run = state.pending_run;
+    if (!run.active) return true;
+    run.active = false;
+    state.flushing_run = true;
+    const auto done = [&](bool result) {
+        state.flushing_run = false;
+        return result;
+    };
+    if (run.indices.empty()) return done(true);
+    const uint64_t index_bytes = uint64_t{run.indices.size()} * sizeof(uint32_t);
+    if (index_bytes > UINT32_MAX) return done(fail(state, "UI mesh run exceeds the GPU address range"));
+    nkgpu_buffer page{};
+    uint32_t index_offset = 0;
+    if (!reserve_stream(state, state.indices, static_cast<uint32_t>(index_bytes), page) ||
+        !gpu_result(state, nkgpu_buffer_append(state.renderer, page,
+                                               reinterpret_cast<const uint8_t *>(run.indices.data()),
+                                               static_cast<uint32_t>(index_bytes), &index_offset)))
+        return done(false);
+    if (!emit_pipeline(state, run.pipeline) || !emit_vertex_buffer(state, 0, run.vertices, run.vertex_offset) ||
+        !emit_index_buffer(state, page, index_offset) || (run.image.id && !emit_image(state, 0, run.image)) ||
+        (run.sampler.id && !emit_sampler(state, 0, run.sampler)) ||
+        !emit_uniforms(state, 0, run.vertex_uniforms.data(), static_cast<uint32_t>(run.vertex_uniforms.size())) ||
+        (!run.fragment_uniforms.empty() &&
+         !emit_uniforms(state, 1, run.fragment_uniforms.data(), static_cast<uint32_t>(run.fragment_uniforms.size()))) ||
+        !emit_draw(state, 0, static_cast<uint32_t>(run.indices.size()), 1))
+        return done(false);
+    return done(true);
 }
 
 bool reserve_stream(UiRendererImpl::State &state, nkgpu_buffer base, uint32_t bytes,
@@ -796,6 +869,42 @@ bool draw_retained_geometry(UiRendererImpl::State &state, RetainedGeometry::Entr
     }
     if (!state.encoding_pass && !state.recording) {
         if (!encode_retained_geometry(state, entry, images, offset)) return false;
+    } else if (!render_verification_enabled()) {
+        // Joined to the run waiting when it shares every binding and uniform and its vertices sit a whole number of
+        // vertices after the run's in the same page; its indices are rebased onto the run's (ADR 0010, section 6).
+        std::size_t mesh_index = 0;
+        std::vector<uint8_t> placed;
+        for (const auto &mesh : entry.meshes) {
+            const nkgpu_image image{images[mesh_index++]};
+            placed = mesh.vertex_uniforms;
+            if (mesh.placed && placed.size() >= 4 * sizeof(float))
+                std::memcpy(placed.data() + 2 * sizeof(float), offset.data(), 2 * sizeof(float));
+            const nkgpu_buffer vertices = state.geometry->buffer(mesh.vertices);
+            auto &run = state.pending_run;
+            const bool joins = run.active && run.pipeline.id == mesh.pipeline.id && run.vertices.id == vertices.id &&
+                run.stride == mesh.stride && run.image.id == image.id && run.sampler.id == mesh.sampler.id &&
+                mesh.vertices.offset >= run.vertex_offset && mesh.stride &&
+                (mesh.vertices.offset - run.vertex_offset) % mesh.stride == 0 && run.vertex_uniforms == placed &&
+                run.fragment_uniforms == mesh.fragment_uniforms;
+            if (!joins) {
+                if (!settle_run(state)) return false;
+                run.active = true;
+                run.pipeline = mesh.pipeline;
+                run.vertices = vertices;
+                run.vertex_offset = mesh.vertices.offset;
+                run.stride = mesh.stride;
+                run.image = image;
+                run.sampler = mesh.sampler;
+                run.vertex_uniforms = placed;
+                run.fragment_uniforms = mesh.fragment_uniforms;
+                run.indices.clear();
+                run.meshes = 0;
+            }
+            const uint32_t base = mesh.stride ? (mesh.vertices.offset - run.vertex_offset) / mesh.stride : 0;
+            const auto *indices = reinterpret_cast<const uint32_t *>(state.geometry->data(mesh.indices));
+            for (uint32_t index = 0; index < mesh.count; ++index) run.indices.push_back(indices[index] + base);
+            ++run.meshes;
+        }
     } else {
         const bool rebuild = entry.commands.empty() || entry.images != images || entry.offset != offset;
         if (rebuild || render_verification_enabled()) {
@@ -1137,6 +1246,7 @@ bool begin_target_pass(UiRendererImpl::State &state, UiRendererImpl::State::Targ
     state.width = target.width;
     state.height = target.height;
     state.in_pass = true;
+    state.scissor_known = false;
     ++state.stats.passes;
     return true;
 }
@@ -1869,6 +1979,7 @@ bool UiRendererImpl::beginFrame(bool record, const nk_surface_frame_target *fram
     if (!state_->frame_serial)
         ++state_->frame_serial;
     state_->prepared_command = nullptr;
+    state_->pending_run.active = false;
     state_->recording = record;
     state_->encoding_pass = false;
     state_->has_frame_target = frame_target != nullptr;
@@ -1914,6 +2025,7 @@ bool UiRendererImpl::beginWindowPass(int width, int height, bool clear) {
     state_->width = width;
     state_->height = height;
     state_->in_pass = true;
+    state_->scissor_known = false;
     ++state_->stats.passes;
     return true;
 }
@@ -2876,6 +2988,7 @@ bool UiRendererImpl::compositeImage(nk_graphics_image image, float x, float y, f
 bool UiRendererImpl::endPass() {
     if (!state_->in_pass)
         return fail(*state_, "no UI pass to end");
+    if (!settle_run(*state_)) return false;
     if (state_->recording) {
         /* The recorded pass is validated and retained when it is closed. */
         if (!state_->record_commands.empty()) {

@@ -159,6 +159,8 @@ class RetainedGeometry {
         return true;
     }
     nkgpu_buffer buffer(const Range &range) const { return pages_[range.page].buffer; }
+    /** The CPU copy of a range's bytes, as uploaded. */
+    const uint8_t *data(const Range &range) const { return pages_[range.page].bytes.data() + range.offset; }
     const uint8_t *bytes(const Range &range) const { return pages_[range.page].bytes.data() + range.offset; }
     uint64_t size_bytes() const { return pages_.size() * uint64_t{page_bytes}; }
     bool matches(const Entry &entry, const std::vector<GeometryMesh> &source) const {

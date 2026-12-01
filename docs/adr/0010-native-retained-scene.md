@@ -199,10 +199,15 @@ gains about sixteen times fewer.
 - **Paint order and clipping are unchanged:** a run only joins meshes that are adjacent in paint order and share a
   scissor. No shader, vertex layout or uniform layout changes.
 
-Verification: the renderer's verify mode today compares retained commands with a full encoding byte for byte, which
-batched draws cannot match by design; it gains a check that draws the batched and the unbatched encoding of the same
-frame to two targets and compares their pixels, and the native visual tests (desktop and web) cover the rest. Measured
-on the real GPU (`tools/cost-summary.py`): `executor draw` and `gpu_submit replay` should fall with the number of runs.
+Verification: the renderer's verify mode compares retained commands with a full encoding byte for byte, which
+batched draws cannot match by design, so under render verification draws are not batched and that comparison runs as
+before; the batched output is checked by the native and web visual tests, which compare pixels with references. A
+verify-mode check that draws the batched and the unbatched encoding of a frame and compares their pixels is left to do.
+
+Landed (steps A and B): on the large scroll scene on the real GPU, 1,393 draws a frame become 100; interleaved over
+355 frames a side, recording draws fell from 1.97 to 1.29 ms, the executor from 2.60 to 1.91 and the GPU replay from
+1.07 to 0.32 ms, about 1.5 ms a frame. What remains of recording is the walk over commands and the rebasing of each
+run's indices, which a run could keep while its members stay the same.
 It is independent of 5c, which would further keep the commands whose runs did not change.
 
 ### Order and gates
