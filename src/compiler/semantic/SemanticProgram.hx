@@ -317,6 +317,7 @@ class SemanticProgram {
 			var replacement = currentByName.get(field.name);
 			replacement == null ? field : {
 				name: field.name,
+				nameSpan: field.nameSpan,
 				visibility: field.visibility,
 				metadata: replacement.metadata,
 				type: field.type,

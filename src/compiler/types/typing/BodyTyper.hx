@@ -2297,6 +2297,7 @@ class BodyTyper implements BodyTyping {
 					result.push(Try(discardResult(tryBranch, name), [for (caught in catches)
 						{
 							name: caught.name, type: caught.type, statements: discardResult(caught.statements, name),
+							nameSpan: caught.nameSpan,
 							span: caught.span
 						}], span));
 				case If(test, yes, no, span):

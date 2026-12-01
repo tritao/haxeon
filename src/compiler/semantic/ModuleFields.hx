@@ -36,6 +36,7 @@ class ModuleFields {
 			classes: program.classes.concat([
 				{
 					name: className(moduleName),
+					nameSpan: null,
 					typeParameters: [],
 					visibility: AstVisibility.Unwritten,
 					metadata: [],

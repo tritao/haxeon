@@ -267,6 +267,7 @@ class ImplicitConstructors {
 		}
 		var method:AstFunction = {
 			name: "new",
+			nameSpan: null,
 			isStatic: false,
 			visibility: AstVisibility.Public,
 			metadata: [{name: MEMBERWISE, arguments: [], span: declaration.span}],
@@ -279,6 +280,7 @@ class ImplicitConstructors {
 			method: method,
 			declaration: {
 				name: declaration.name,
+				nameSpan: declaration.nameSpan,
 				isStruct: declaration.isStruct,
 				isExtern: declaration.isExtern,
 				isAbstract: declaration.isAbstract,
@@ -310,6 +312,7 @@ class ImplicitConstructors {
 	static function withoutInitializer(field:AstField):AstField
 		return {
 			name: field.name,
+			nameSpan: field.nameSpan,
 			visibility: field.visibility,
 			metadata: field.metadata,
 			type: field.type,
@@ -356,6 +359,7 @@ class ImplicitConstructors {
 		// Haxe constructs a class without a constructor of its own through its base's, whatever that one's visibility.
 		return {
 			name: "new",
+			nameSpan: null,
 			isStatic: false,
 			visibility: AstVisibility.Public,
 			metadata: [],
@@ -369,6 +373,7 @@ class ImplicitConstructors {
 	static function withMethod(declaration:AstClass, method:AstFunction):AstClass
 		return {
 			name: declaration.name,
+			nameSpan: declaration.nameSpan,
 			isStruct: declaration.isStruct,
 			isExtern: declaration.isExtern,
 			isAbstract: declaration.isAbstract,

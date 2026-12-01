@@ -28,6 +28,7 @@ class AstFunctions {
 			interfaceDefault: fn.interfaceDefault,
 			isDynamic: fn.isDynamic,
 			name: name,
+			nameSpan: fn.nameSpan,
 			isStatic: isStatic,
 			visibility: fn.visibility,
 			isExtern: isExtern ?? fn.isExtern,

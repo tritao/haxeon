@@ -111,7 +111,7 @@ typedef AstField = {
 	final name:String;
 
 	/** Where the parser read the name, for diagnostics at it. */
-	final ?nameSpan:SourceSpan;
+	final nameSpan:Null<SourceSpan>;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 	final metadata:Array<AstMetadata>;
@@ -143,7 +143,7 @@ typedef AstClass = {
 	final name:String;
 
 	/** Where the parser read the name, for diagnostics at it. */
-	final ?nameSpan:SourceSpan;
+	final nameSpan:Null<SourceSpan>;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 
@@ -177,7 +177,7 @@ typedef AstInterface = {
 	final name:String;
 
 	/** Where the parser read the name, for diagnostics at it. */
-	final ?nameSpan:SourceSpan;
+	final nameSpan:Null<SourceSpan>;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 
@@ -201,7 +201,7 @@ typedef AstTypeAlias = {
 	final name:String;
 
 	/** Where the parser read the name, for diagnostics at it. */
-	final ?nameSpan:SourceSpan;
+	final nameSpan:Null<SourceSpan>;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 
@@ -257,7 +257,7 @@ typedef AstEnum = {
 	final name:String;
 
 	/** Where the parser read the name, for diagnostics at it. */
-	final ?nameSpan:SourceSpan;
+	final nameSpan:Null<SourceSpan>;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 
@@ -294,7 +294,7 @@ typedef AstAbstract = {
 	final name:String;
 
 	/** Where the parser read the name, for diagnostics at it. */
-	final ?nameSpan:SourceSpan;
+	final nameSpan:Null<SourceSpan>;
 	/** Its access level as written. */
 	final visibility:AstVisibility;
 
@@ -333,7 +333,7 @@ typedef AstAbstract = {
 /** One typed catch arm in a parsed try statement. */
 typedef AstCatch = {
 	final name:String;
-	final ?nameSpan:SourceSpan;
+	final nameSpan:Null<SourceSpan>;
 	final type:AstType;
 	final statements:Array<AstStatement>;
 	final span:SourceSpan;
@@ -609,7 +609,7 @@ typedef AstFunction = {
 	final name:String;
 
 	/** Where the parser read the name, for diagnostics at it. */
-	final ?nameSpan:SourceSpan;
+	final nameSpan:Null<SourceSpan>;
 	final isStatic:Bool;
 
 	final ?isExtern:Bool;

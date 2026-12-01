@@ -45,6 +45,7 @@ class AccessorSignatures {
 		}];
 		return !changed ? classDecl : {
 			name: classDecl.name,
+			nameSpan: classDecl.nameSpan,
 			isStruct: classDecl.isStruct,
 			isExtern: classDecl.isExtern,
 			isAbstract: classDecl.isAbstract,

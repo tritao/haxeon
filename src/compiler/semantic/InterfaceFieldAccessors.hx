@@ -106,6 +106,7 @@ class InterfaceFieldAccessors {
 				changed = true;
 				({
 					name: declaration.name,
+					nameSpan: declaration.nameSpan,
 					typeParameters: declaration.typeParameters,
 					typeConstraints: declaration.typeConstraints,
 					bases: declaration.bases,
@@ -273,6 +274,7 @@ class InterfaceFieldAccessors {
 			];
 		return {
 			name: name,
+			nameSpan: null,
 			isStatic: false,
 			visibility: AstVisibility.Public,
 			metadata: [{name: GENERATED, arguments: [], span: span}],
@@ -287,6 +289,7 @@ class InterfaceFieldAccessors {
 	public static function withMethods(declaration:AstClass, methods:Array<AstFunction>):AstClass
 		return {
 			name: declaration.name,
+			nameSpan: declaration.nameSpan,
 			isStruct: declaration.isStruct,
 			isExtern: declaration.isExtern,
 			isAbstract: declaration.isAbstract,

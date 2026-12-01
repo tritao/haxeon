@@ -189,6 +189,7 @@ class StatementTyper {
 			},
 				signature:AstFunction = {
 					name: name, visibility: AstVisibility.Unwritten, isStatic: false, isInline: isInline,
+					nameSpan: null,
 					arguments: arguments,
 					result: resultSyntax,
 					statements: body,

@@ -171,6 +171,7 @@ class InterfaceDefaults {
 		];
 		return {
 			name: method.name,
+			nameSpan: method.nameSpan,
 			isStatic: false,
 			visibility: AstVisibility.Public,
 			isOverride: null,

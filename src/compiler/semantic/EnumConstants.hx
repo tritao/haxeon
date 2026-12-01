@@ -68,6 +68,7 @@ class EnumConstants {
 			methods.push(getter(declaration, constant));
 		return {
 			name: declaration.name,
+			nameSpan: declaration.nameSpan,
 			visibility: declaration.visibility,
 			typeParameters: declaration.typeParameters,
 			typeConstraints: declaration.typeConstraints,
@@ -108,6 +109,7 @@ class EnumConstants {
 		return {
 			visibility: constant.visibility,
 			name: getterName(constant.name),
+			nameSpan: null,
 			isStatic: false,
 			isInline: true,
 			metadata: [],

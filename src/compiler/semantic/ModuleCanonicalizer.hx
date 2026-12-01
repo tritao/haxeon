@@ -150,6 +150,7 @@ class ModuleCanonicalizer {
 			packageName:Null<String>):compiler.syntax.Ast.AstTypeAlias
 		return {
 			name: qualifiedTypeName(packageName, alias.name),
+			nameSpan: alias.nameSpan,
 			metadata: alias.metadata,
 			typeParameters: alias.typeParameters,
 			typeConstraints: canonicalConstraints(alias.typeConstraints, aliases, alias.typeParameters),
@@ -165,6 +166,7 @@ class ModuleCanonicalizer {
 		for (parameter in enumDecl.typeParameters) enumAliases.set(parameter, parameter);
 		return {
 			name: qualifiedTypeName(packageName, enumDecl.name),
+			nameSpan: enumDecl.nameSpan,
 			typeParameters: enumDecl.typeParameters,
 			typeConstraints: canonicalConstraints(enumDecl.typeConstraints, aliases, enumDecl.typeParameters),
 			conformances: enumDecl.conformances == null
@@ -227,6 +229,7 @@ class ModuleCanonicalizer {
 			locals:LocalScope):compiler.syntax.Ast.AstAbstract
 		return {
 			name: qualifiedTypeName(packageName, decl.name),
+			nameSpan: decl.nameSpan,
 			isExtern: decl.isExtern,
 			visibility: decl.visibility,
 			metadata: decl.metadata == null ? null : canonicalMetadata(decl.metadata, module, entry, locals, aliases),
@@ -265,6 +268,7 @@ class ModuleCanonicalizer {
 			module:String, entry:String, locals:LocalScope, aliases:AliasTable):compiler.syntax.Ast.AstField
 		return {
 			name: field.name,
+			nameSpan: field.nameSpan,
 			visibility: field.visibility,
 			metadata: canonicalMetadata(field.metadata, module, entry, locals, aliases),
 			type: field.type == null ? null : canonicalType(field.type, aliases, ownerTypeParameters),
@@ -316,6 +320,7 @@ class ModuleCanonicalizer {
 			locals:LocalScope):compiler.syntax.Ast.AstInterface {
 		var canonical:compiler.syntax.Ast.AstInterface = {
 			name: qualifiedTypeName(packageName, interfaceDecl.name),
+			nameSpan: interfaceDecl.nameSpan,
 			typeParameters: interfaceDecl.typeParameters,
 			typeConstraints: canonicalConstraints(interfaceDecl.typeConstraints, aliases, interfaceDecl.typeParameters),
 			documentationMetadata: interfaceDecl.documentationMetadata,
@@ -337,6 +342,7 @@ class ModuleCanonicalizer {
 		var implied = InterfaceFieldAccessors.implied(canonical);
 		return implied.length == 0 ? canonical : {
 			name: canonical.name,
+			nameSpan: canonical.nameSpan,
 			typeParameters: canonical.typeParameters,
 			typeConstraints: canonical.typeConstraints,
 			bases: canonical.bases,
@@ -537,6 +543,7 @@ class ModuleCanonicalizer {
 				[for (catchClause in catches)
 				{
 					name: catchClause.name,
+					nameSpan: catchClause.nameSpan,
 					type: canonicalType(catchClause.type, aliases),
 					statements: canonicalBlock(catchClause.statements, module, entry, locals, aliases,
 						[catchClause.name]),

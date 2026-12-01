@@ -88,6 +88,7 @@ class TypeStatics {
 			fields:Array<AstField>, span:compiler.core.Source.SourceSpan):AstClass
 		return {
 			name: storageName(typeName),
+			nameSpan: null,
 			typeParameters: [],
 			visibility: AstVisibility.Unwritten,
 			// The type's `@:allow` and `@:publicFields` are its statics' too.
@@ -102,6 +103,7 @@ class TypeStatics {
 	static function withoutFields(declaration:AstEnum):AstEnum
 		return {
 			name: declaration.name,
+			nameSpan: declaration.nameSpan,
 			visibility: declaration.visibility,
 			typeParameters: declaration.typeParameters,
 			typeConstraints: declaration.typeConstraints,
@@ -117,6 +119,7 @@ class TypeStatics {
 	static function withFields(declaration:AstAbstract, fields:Array<AstField>):AstAbstract
 		return {
 			name: declaration.name,
+			nameSpan: declaration.nameSpan,
 			isExtern: declaration.isExtern,
 			metadata: declaration.metadata,
 			typeParameters: declaration.typeParameters,

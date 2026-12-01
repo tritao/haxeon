@@ -367,6 +367,7 @@ class SemanticAssembly {
 							generatedByModule);
 					canonicalFields.push({
 						name: field.name,
+						nameSpan: field.nameSpan,
 						visibility: field.visibility,
 						metadata: ModuleCanonicalizer.canonicalMetadata(field.metadata, name, entryModule, locals,
 							classAliases),
@@ -385,6 +386,7 @@ class SemanticAssembly {
 				}
 				classes.push({
 					name: className,
+					nameSpan: null,
 					isStruct: classDecl.isStruct,
 					isExtern: classDecl.isExtern,
 					isAbstract: classDecl.isAbstract,

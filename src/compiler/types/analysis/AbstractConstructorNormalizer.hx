@@ -73,6 +73,7 @@ class AbstractConstructorNormalizer {
 	static function rewriteCatch(entry:AstCatch, resultName:String):AstCatch
 		return {
 			name: entry.name,
+			nameSpan: entry.nameSpan,
 			type: entry.type,
 			statements: rewriteStatements(entry.statements, resultName),
 			span: entry.span

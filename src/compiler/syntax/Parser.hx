@@ -412,6 +412,7 @@ class Parser {
 			checkLocals([], statements);
 			functions.push({
 				name: "main",
+				nameSpan: null,
 				visibility: AstVisibility.Unwritten,
 				isStatic: false,
 				arguments: [],
@@ -1768,7 +1769,9 @@ class Parser {
 				continue;
 			}
 			var methodStart = spanOf(consume(TokenKind.Function)),
-				methodName = textOf(consume(TokenKind.Identifier));
+				methodNameToken = consume(TokenKind.Identifier),
+				methodName = textOf(methodNameToken),
+				methodNameSpan = spanOf(methodNameToken);
 			var typeConstraints:Array<AstTypeConstraint> = [],
 				typeParameters = parseTypeParameters(typeConstraints);
 			consume(TokenKind.LeftParen);
@@ -1822,6 +1825,7 @@ class Parser {
 					memberStart.merge(end)));
 			methods.push({
 				name: methodName,
+				nameSpan: methodNameSpan,
 				isStatic: false,
 				isDynamic: isDynamic ? true : null,
 				visibility: writtenVisibility(false, isPublic, memberStart),
