@@ -873,18 +873,25 @@ bool draw_retained_geometry(UiRendererImpl::State &state, RetainedGeometry::Entr
         // Joined to the run waiting when it shares every binding and uniform and its vertices sit a whole number of
         // vertices after the run's in the same page; its indices are rebased onto the run's (ADR 0010, section 6).
         std::size_t mesh_index = 0;
-        std::vector<uint8_t> placed;
         for (const auto &mesh : entry.meshes) {
             const nkgpu_image image{images[mesh_index++]};
-            placed = mesh.vertex_uniforms;
-            if (mesh.placed && placed.size() >= 4 * sizeof(float))
-                std::memcpy(placed.data() + 2 * sizeof(float), offset.data(), 2 * sizeof(float));
             const nkgpu_buffer vertices = state.geometry->buffer(mesh.vertices);
             auto &run = state.pending_run;
+            // Its vertex uniforms as drawn: a placed mesh's carry this draw's shift in their third and fourth floats.
+            const auto &uniforms = mesh.vertex_uniforms;
+            const bool shifted = mesh.placed && uniforms.size() >= 4 * sizeof(float);
+            const auto same_uniforms = [&] {
+                if (run.vertex_uniforms.size() != uniforms.size()) return false;
+                if (!shifted) return std::memcmp(run.vertex_uniforms.data(), uniforms.data(), uniforms.size()) == 0;
+                return std::memcmp(run.vertex_uniforms.data(), uniforms.data(), 2 * sizeof(float)) == 0 &&
+                    std::memcmp(run.vertex_uniforms.data() + 2 * sizeof(float), offset.data(), 2 * sizeof(float)) == 0 &&
+                    std::memcmp(run.vertex_uniforms.data() + 4 * sizeof(float), uniforms.data() + 4 * sizeof(float),
+                                uniforms.size() - 4 * sizeof(float)) == 0;
+            };
             const bool joins = run.active && run.pipeline.id == mesh.pipeline.id && run.vertices.id == vertices.id &&
                 run.stride == mesh.stride && run.image.id == image.id && run.sampler.id == mesh.sampler.id &&
                 mesh.vertices.offset >= run.vertex_offset && mesh.stride &&
-                (mesh.vertices.offset - run.vertex_offset) % mesh.stride == 0 && run.vertex_uniforms == placed &&
+                (mesh.vertices.offset - run.vertex_offset) % mesh.stride == 0 && same_uniforms() &&
                 run.fragment_uniforms == mesh.fragment_uniforms;
             if (!joins) {
                 if (!settle_run(state)) return false;
@@ -895,14 +902,18 @@ bool draw_retained_geometry(UiRendererImpl::State &state, RetainedGeometry::Entr
                 run.stride = mesh.stride;
                 run.image = image;
                 run.sampler = mesh.sampler;
-                run.vertex_uniforms = placed;
-                run.fragment_uniforms = mesh.fragment_uniforms;
+                run.vertex_uniforms.assign(uniforms.begin(), uniforms.end());
+                if (shifted) std::memcpy(run.vertex_uniforms.data() + 2 * sizeof(float), offset.data(), 2 * sizeof(float));
+                run.fragment_uniforms.assign(mesh.fragment_uniforms.begin(), mesh.fragment_uniforms.end());
                 run.indices.clear();
                 run.meshes = 0;
             }
             const uint32_t base = mesh.stride ? (mesh.vertices.offset - run.vertex_offset) / mesh.stride : 0;
             const auto *indices = reinterpret_cast<const uint32_t *>(state.geometry->data(mesh.indices));
-            for (uint32_t index = 0; index < mesh.count; ++index) run.indices.push_back(indices[index] + base);
+            const std::size_t start = run.indices.size();
+            run.indices.resize(start + mesh.count);
+            uint32_t *rebased = run.indices.data() + start;
+            for (uint32_t index = 0; index < mesh.count; ++index) rebased[index] = indices[index] + base;
             ++run.meshes;
         }
     } else {
