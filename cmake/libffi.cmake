@@ -1,6 +1,8 @@
-# Builds the pinned libffi (vendor/libffi) as a static library into install_dir, for Bootstrap.cmake.
-# Sets LIBFFI_INCLUDE_DIR and LIBFFI_LIBRARY in the caller's scope; on Windows install_dir holds one
-# install per MSVC runtime (msvc-release, msvc-debug) and the two variables name the release one.
+# Builds the pinned libffi (vendor/libffi) as a static library into install_dir.
+#
+# build_pinned_libffi, for Bootstrap.cmake on Linux and macOS, sets LIBFFI_INCLUDE_DIR and LIBFFI_LIBRARY in the
+# caller's scope. On Windows the bootstrap builds none: the default (Release) preset compiles libffi in its own tree
+# (cmake/libffi-msvc.cmake), and a Debug configure has build_pinned_libffi_msvc build the copy it links.
 
 set(LIBFFI_MODULE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
@@ -16,34 +18,58 @@ function(libffi_run description working_dir)
   endif()
 endfunction()
 
+# The standalone MSVC build of the pinned libffi (cmake/libffi) for one CRT, `config` Release (/MD) or Debug (/MDd),
+# installed in install_dir/msvc-<config>, for Haxeon's CMakeLists.txt when a Debug or multi-config configure needs it. An
+# install whose stamp names the same libffi revision, build script and MSVC toolset is kept. With `test`, the build's
+# smoke test runs before it is installed.
+function(build_pinned_libffi_msvc root_dir install_dir config test)
+  set(submodule_dir "${root_dir}/vendor/libffi")
+  if(NOT EXISTS "${submodule_dir}/configure.ac")
+    message(FATAL_ERROR "pinned libffi submodule is missing; initialize vendor/libffi first")
+  endif()
+  string(TOLOWER "${config}" config_lower)
+  set(build_dir "${root_dir}/out/libffi/msvc-x64-static-${config_lower}")
+  set(config_install_dir "${install_dir}/msvc-${config_lower}")
+  find_program(GIT_EXECUTABLE git REQUIRED)
+  execute_process(
+    COMMAND "${GIT_EXECUTABLE}" -c "safe.directory=${submodule_dir}" -C "${submodule_dir}" rev-parse HEAD
+    OUTPUT_VARIABLE revision
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+  file(SHA256 "${LIBFFI_MODULE_DIR}/libffi/CMakeLists.txt" script_hash)
+  set(stamp_file "${config_install_dir}/.build-stamp")
+  set(stamp_value "${revision} ${config} ${script_hash} MSVC $ENV{VCToolsVersion}")
+  if(EXISTS "${stamp_file}" AND EXISTS "${config_install_dir}/lib/ffi.lib")
+    file(STRINGS "${stamp_file}" installed_stamp LIMIT_COUNT 1)
+    if(installed_stamp STREQUAL stamp_value)
+      message(STATUS "Pinned libffi ${config} ${revision} is already installed")
+      return()
+    endif()
+  endif()
+  libffi_run("Configure pinned libffi ${config}" "${root_dir}"
+    "${CMAKE_COMMAND}" -S "${LIBFFI_MODULE_DIR}/libffi" -B "${build_dir}"
+    -G Ninja
+    "-DCMAKE_BUILD_TYPE=${config}"
+    "-DCMAKE_INSTALL_PREFIX=${config_install_dir}")
+  libffi_run("Build pinned libffi ${config}" "${root_dir}"
+    "${CMAKE_COMMAND}" --build "${build_dir}" --parallel)
+  if(test)
+    find_program(CTEST_EXECUTABLE ctest REQUIRED)
+    libffi_run("Test pinned libffi ${config}" "${root_dir}"
+      "${CTEST_EXECUTABLE}" --test-dir "${build_dir}" --output-on-failure -C "${config}")
+  endif()
+  libffi_run("Install pinned libffi ${config}" "${root_dir}"
+    "${CMAKE_COMMAND}" --install "${build_dir}")
+  file(WRITE "${stamp_file}" "${stamp_value}\n")
+endfunction()
+
 function(build_pinned_libffi root_dir install_dir)
   set(submodule_dir "${root_dir}/vendor/libffi")
   if(NOT EXISTS "${submodule_dir}/configure.ac")
     message(FATAL_ERROR "pinned libffi submodule is missing; initialize vendor/libffi first")
   endif()
 
-  if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
-    find_program(CTEST_EXECUTABLE ctest REQUIRED)
-    foreach(config IN ITEMS Release Debug)
-      string(TOLOWER "${config}" config_lower)
-      set(build_dir "${root_dir}/out/libffi/msvc-x64-static-${config_lower}")
-      set(config_install_dir "${install_dir}/msvc-${config_lower}")
-      libffi_run("Configure pinned libffi ${config}" "${root_dir}"
-        "${CMAKE_COMMAND}" -S "${LIBFFI_MODULE_DIR}/libffi" -B "${build_dir}"
-        -G Ninja
-        "-DCMAKE_BUILD_TYPE=${config}"
-        "-DCMAKE_INSTALL_PREFIX=${config_install_dir}")
-      libffi_run("Build pinned libffi ${config}" "${root_dir}"
-        "${CMAKE_COMMAND}" --build "${build_dir}" --parallel)
-      libffi_run("Test pinned libffi ${config}" "${root_dir}"
-        "${CTEST_EXECUTABLE}" --test-dir "${build_dir}" --output-on-failure -C "${config}")
-      libffi_run("Install pinned libffi ${config}" "${root_dir}"
-        "${CMAKE_COMMAND}" --install "${build_dir}")
-    endforeach()
-    set(LIBFFI_INCLUDE_DIR "${install_dir}/msvc-release/include" PARENT_SCOPE)
-    set(LIBFFI_LIBRARY "${install_dir}/msvc-release/lib/ffi.lib" PARENT_SCOPE)
-    return()
-  endif()
 
   find_program(GIT_EXECUTABLE git REQUIRED)
   set(git_safe "-c" "safe.directory=${root_dir}" "-c" "safe.directory=${submodule_dir}")
