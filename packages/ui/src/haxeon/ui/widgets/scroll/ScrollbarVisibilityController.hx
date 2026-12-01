@@ -104,10 +104,14 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 		if (!available) {
 			// The pane can remain hovered while its content stops overflowing.
 			// Retain that state so new overflow reveals without another pointer event.
+			var wasActive = hovered || dragging || focused, previousOpacity = opacity;
 			hovered = false;
 			dragging = false;
 			focused = false;
 			hide();
+			// The track and thumb are styled by these too, so clearing them is a change even when the scrollbar was
+			// already transparent: a track hovered before its fade-in began would otherwise stay built wide.
+			if (wasActive && opacity == previousOpacity) notifyChanged();
 		} else if (policy == ScrollbarVisibility.Always) showAlways();
 		else if (held()) reveal();
 	}

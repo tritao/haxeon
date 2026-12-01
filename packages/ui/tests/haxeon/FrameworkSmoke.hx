@@ -4998,8 +4998,18 @@ class FrameworkSmoke {
 		// Frames are drawn as the surface delivers them, as an app draws: a surface has a drawable only for a frame it
 		// delivers (macOS has none outside one), and the frame brings its framebuffer's size.
 		var frames = new OverlayFrames();
+		// What a stalled frame is reported with: what the surface did around it.
+		scoped var completions = surface.onFrameComplete((_, result) -> {
+			frames.completed++;
+			switch result {
+				case Err(error): frames.lastFailure = '$error';
+				case Ok(_):
+			}
+		});
+		scoped var lost = surface.onLost(() -> frames.lost = true);
 		scoped var subscription = surface.onFrame((width, height) -> {
 			frames.width = width;
+			frames.count++;
 			try {
 				var frame = surface.acquireFrame();
 				defer frame.cancel();
@@ -5010,26 +5020,26 @@ class FrameworkSmoke {
 			}
 			frames.delivered = true;
 		});
-		drawOverlayFrame(surface, runtime.events, frames);
+		drawOverlayFrame(surface, runtime.events, frames, "the first frame");
 		var builds = view.builds;
-		drawOverlayFrame(surface, runtime.events, frames);
+		drawOverlayFrame(surface, runtime.events, frames, "a clean frame");
 		if (builds == 0 || view.builds != builds) throw "The overlay rebuilt a clean view";
 
 		overlay.invalidate();
-		drawOverlayFrame(surface, runtime.events, frames);
+		drawOverlayFrame(surface, runtime.events, frames, "an invalidated frame");
 		if (view.builds <= builds) throw "Overlay invalidation did not rebuild the view";
 		builds = view.builds;
 		context.setStyleSheet(new StyleSheet("overlay-smoke"));
-		drawOverlayFrame(surface, runtime.events, frames);
+		drawOverlayFrame(surface, runtime.events, frames, "a restyled frame");
 		if (view.builds <= builds) throw "A dirty UI context did not rebuild the overlay";
 		builds = view.builds;
 
 		var initialWidth = frames.width;
 		surface.setBounds(0, 0, 288, 160);
 		deadline = Sys.monotonicTime() + 5.0;
-		drawOverlayFrame(surface, runtime.events, frames);
+		drawOverlayFrame(surface, runtime.events, frames, "a resized frame");
 		while (frames.width == initialWidth && Sys.monotonicTime() < deadline)
-			drawOverlayFrame(surface, runtime.events, frames);
+			drawOverlayFrame(surface, runtime.events, frames, "a resized frame");
 		if (frames.width == initialWidth) throw "UI overlay surface did not resize";
 		if (view.builds <= builds) throw "Resizing did not rebuild the overlay";
 
@@ -5039,15 +5049,20 @@ class FrameworkSmoke {
 		if (!fonts.isDisposed()) throw "Overlay disposal did not release the supplied fonts";
 	}
 
-	/** Requests a frame of `surface` and runs `events` until its callback has drawn it, rethrowing what drawing threw. */
-	static function drawOverlayFrame(surface:Surface, events:EventPump, frames:OverlayFrames):Void {
+	/**
+	 * Requests a frame of `surface` and runs `events` until its callback has drawn it, rethrowing what drawing threw. A
+	 * frame that never comes is reported with `step` and what the surface did before it.
+	 */
+	static function drawOverlayFrame(surface:Surface, events:EventPump, frames:OverlayFrames, step:String):Void {
 		frames.delivered = false;
 		surface.requestFrame();
 		var deadline = Sys.monotonicTime() + 5.0;
 		while (!frames.delivered && Sys.monotonicTime() < deadline)
 			if (!events.poll()) events.wait(0.01);
 		if (frames.error != null) throw frames.error;
-		if (!frames.delivered) throw "The UI overlay surface delivered no frame";
+		if (!frames.delivered)
+			throw 'The UI overlay surface delivered no frame for $step: ${frames.count} delivered and ${frames.completed} '
+				+ 'completed before, last failure ${frames.lastFailure ?? "none"}, ${frames.lost ? "surface lost" : "surface not lost"}';
 	}
 
 	static function checkWindowChrome(context:UiContext):Bool {
@@ -5845,6 +5860,20 @@ class FrameworkSmoke {
 		scrollbarCheck(visibility.opacity == 0 && clock.activeCount == 1,
 			"new overflow fades in under a stationary pointer");
 		clock.advance(0.3);
+
+		// The track hovered before its fade-in began, then the overflow lost: the hover the thumb's width shows is cleared,
+		// and that is a change although the opacity stays 0.
+		var styledClock = new AnimationScheduler();
+		var styled = new haxeon.ui.widgets.scroll.ScrollbarVisibilityController();
+		styled.attach(styledClock);
+		styled.setAvailable(true);
+		styled.setHovered(true);
+		var styledChanges = styled.changes.value;
+		styled.setAvailable(false);
+		styledClock.advance(0);
+		scrollbarCheck(styled.opacity == 0 && !styled.hovered && styled.changes.value > styledChanges,
+			"a lost overflow shows the cleared track hover");
+		styled.dispose();
 
 		visibility.configure(haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Auto, true);
 		visibility.setViewportHovered(false);
@@ -7144,6 +7173,10 @@ private class OverlayFrames {
 	public var width = 0;
 	public var error:Null<Dynamic> = null;
 	public var delivered = false;
+	public var count = 0;
+	public var completed = 0;
+	public var lastFailure:Null<String> = null;
+	public var lost = false;
 
 	public function new() {}
 }
