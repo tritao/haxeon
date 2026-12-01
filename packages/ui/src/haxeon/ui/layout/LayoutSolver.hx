@@ -251,6 +251,22 @@ class LayoutSolver {
 	}
 
 	/**
+	 * `box`'s bounds in viewport coordinates intersected with the clip it inherits, as its resolved item's
+	 * `clippedViewportBounds` would be, without making the item.
+	 */
+	internal function clippedBoundsOfBox(box:LayoutBox):Rect {
+		if (box.seen != solveStamp || box.index >= count || boxes[box.index] != box) {
+			var item = box.item;
+			return item == null ? new Rect(0.0, 0.0, 0.0, 0.0) : item.clippedViewportBounds();
+		}
+		worldBounds(box.index, current);
+		var left = Math.max(current.x, box.clipX), top = Math.max(current.y, box.clipY);
+		var right = Math.min(current.x + current.width, box.clipX + box.clipWidth);
+		var bottom = Math.min(current.y + current.height, box.clipY + box.clipHeight);
+		return new Rect(left, top, Math.max(0.0, right - left), Math.max(0.0, bottom - top));
+	}
+
+	/**
 	 * The resolved geometry of `box`, made when asked (ADR 0011, section 4): its layout bounds, world transform, the clip
 	 * it inherits in viewport coordinates, the bounds of its children relative to its padded origin, whether it is
 	 * drawn, and its baseline. One equal to the item it last had is that same item. A box the last solve did not lay out

@@ -37,16 +37,19 @@ internal class AccessibilityBridge implements Disposable {
 	}
 
 	/** Builds a stable, parent-first snapshot for the current resolved tree. */
-	public static function project(root:Null<RenderNode>, focused:Null<WidgetId>):Array<AccessibilitySnapshotNode> {
+	public static function project(root:Null<RenderNode>, focused:Null<WidgetId>,
+			?previous:Map<Int, AccessibilitySnapshotNode>):Array<AccessibilitySnapshotNode> {
 		var result:Array<AccessibilitySnapshotNode> = [];
-		var childCounts:Map<Int, Int> = new Map();
+		// The children numbered so far under each semantic parent on the path: a depth-first walk finishes a parent's
+		// subtree before its next sibling, so one counter per depth holds them.
+		var childCounts:Array<Int> = [0];
 		if (root == null)
 			return result;
 		var semanticRoot = findFocusTrap(root);
 		if (semanticRoot == null)
 			semanticRoot = root;
 		projectNode(semanticRoot, NativeKitConstants.NK_ACCESSIBILITY_ROOT,
-			true, focused, result, childCounts);
+			true, focused, result, childCounts, 0, previous);
 		return result;
 	}
 
@@ -56,7 +59,7 @@ internal class AccessibilityBridge implements Disposable {
 	 */
 	public function update(root:Null<RenderNode>, focused:Null<WidgetId>):Void {
 		ensureLive();
-		var snapshot = project(root, focused);
+		var snapshot = project(root, focused, previous);
 		var requestedFocus = focused == null ? NativeKitConstants.NK_ACCESSIBILITY_ROOT : focused.value;
 		var batch = buildUpdate(snapshot, previous, requestedFocus, coordinateScale, coordinateScale != sentScale);
 		NativeKit.nk_surface_accessibility_update_with_removed_ids_checked(surface.nativeHandle(),
@@ -82,7 +85,7 @@ internal class AccessibilityBridge implements Disposable {
 		var nodes:Array<AccessibilityNode> = [];
 		for (item in snapshot) {
 			var before = previous.get(item.id);
-			if (sendAll || before == null || !before.sameAs(item))
+			if (sendAll || before == null || (before != item && !before.sameAs(item)))
 				nodes.push(toNativeNode(item, coordinateScale));
 		}
 		var removed:Array<Int> = [];
@@ -184,7 +187,8 @@ internal class AccessibilityBridge implements Disposable {
 	}
 
 	static function projectNode(node:RenderNode, semanticParent:Int, ancestorsEnabled:Bool,
-			focused:Null<WidgetId>, output:Array<AccessibilitySnapshotNode>, childCounts:Map<Int, Int>):Void {
+			focused:Null<WidgetId>, output:Array<AccessibilitySnapshotNode>, childCounts:Array<Int>, depth:Int,
+			previous:Null<Map<Int, AccessibilitySnapshotNode>>):Void {
 		if (!node.isDrawn())
 			return;
 		var explicitlyDisabled = false;
@@ -193,11 +197,11 @@ internal class AccessibilityBridge implements Disposable {
 			explicitlyDisabled = declared.states.contains(AccessibilityState.Disabled);
 		}
 		var enabled = ancestorsEnabled && node.enabled && !explicitlyDisabled;
-		var nextParent = semanticParent;
+		var nextParent = semanticParent, childDepth = depth;
 		if (node.semantics != null) {
 			var semantics:Semantics = cast node.semantics;
-			var childIndex = childCounts.exists(semanticParent) ? childCounts.get(semanticParent) : 0;
-			childCounts.set(semanticParent, childIndex + 1);
+			var childIndex = childCounts[depth];
+			childCounts[depth] = childIndex + 1;
 			var states = semantics.states;
 			if (node.focusable && enabled)
 				states |= AccessibilityState.Focusable;
@@ -212,13 +216,19 @@ internal class AccessibilityBridge implements Disposable {
 				actions |= AccessibilityAction.Focus;
 			if (!enabled)
 				actions = AccessibilityAction.empty();
-			output.push(new AccessibilitySnapshotNode(node.id.value, semanticParent,
-				childIndex, semantics.role, states, actions,
-				node.resolved.clippedViewportBounds(), semantics));
+			var bounds = node.clippedViewportBounds();
+			// A node whose projection is what was sent keeps its record: most nodes, most frames.
+			var kept = previous == null ? null : previous.get(node.id.value);
+			output.push(kept != null && kept.projects(semanticParent, childIndex, states, actions, bounds,
+				semantics) ? kept : new AccessibilitySnapshotNode(node.id.value, semanticParent, childIndex,
+				semantics.role, states, actions, bounds, semantics));
 			nextParent = node.id.value;
+			childDepth = depth + 1;
+			if (childDepth == childCounts.length) childCounts.push(0);
+			else childCounts[childDepth] = 0;
 		}
 		for (child in node.children)
-			projectNode(child, nextParent, enabled, focused, output, childCounts);
+			projectNode(child, nextParent, enabled, focused, output, childCounts, childDepth, previous);
 	}
 
 	static function findFocusTrap(node:Null<RenderNode>):Null<RenderNode> {
@@ -346,6 +356,23 @@ internal class AccessibilitySnapshotNode {
 		documentLength = semantics.documentLength;
 		selectionStart = semantics.selectionStart;
 		selectionEnd = semantics.selectionEnd;
+	}
+
+	/** Whether projecting `semantics` with these values would make this record again. */
+	public function projects(parentId:Int, childIndex:Int, states:AccessibilityState, actions:AccessibilityAction,
+			bounds:Rect, semantics:Semantics):Bool {
+		return this.parentId == parentId && this.childIndex == childIndex && role == semantics.role
+			&& this.states == states && this.actions == actions && haxeon.Equality.equals(this.bounds, bounds)
+			&& label == semantics.label && value == semantics.value && sameFloat(numericValue, semantics.numericValue)
+			&& sameFloat(numericMinimum, semantics.numericMinimum)
+			&& sameFloat(numericMaximum, semantics.numericMaximum)
+			&& textStart == semantics.textStart && documentLength == semantics.documentLength
+			&& selectionStart == semantics.selectionStart && selectionEnd == semantics.selectionEnd
+			&& setSize == semantics.setSize && positionInSet == semantics.positionInSet
+			&& rowCount == semantics.rowCount && columnCount == semantics.columnCount
+			&& rowIndex == semantics.rowIndex && columnIndex == semantics.columnIndex && rowSpan == semantics.rowSpan
+			&& columnSpan == semantics.columnSpan && hierarchyLevel == semantics.hierarchyLevel
+			&& orientation == semantics.orientation;
 	}
 
 	/** Whether the native node for `other` would be this one's: then it need not be sent again. */

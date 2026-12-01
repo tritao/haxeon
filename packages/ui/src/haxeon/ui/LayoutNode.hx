@@ -120,6 +120,17 @@ class LayoutNode {
 		return solver != null && @:privateAccess solver.drawnOfBox(box);
 	}
 
+	/** Its bounds in viewport coordinates within the clip it inherits: `resolved.clippedViewportBounds()`, without the item. */
+	public function clippedViewportBounds():Rect {
+		var box = layoutBox;
+		if (box == null) {
+			var geometry = replacedGeometry;
+			return geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.clippedViewportBounds();
+		}
+		var solver = box.solver;
+		return solver == null ? new Rect(0.0, 0.0, 0.0, 0.0) : @:privateAccess solver.clippedBoundsOfBox(box);
+	}
+
 	/** Where the last solve placed it in tree order, or -1 when it is not laid out. */
 	public function treeOrder():Int {
 		var box = layoutBox;

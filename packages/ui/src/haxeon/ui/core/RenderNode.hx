@@ -61,6 +61,13 @@ class RenderNode {
 		return geometry != null && geometry.visible;
 	}
 
+	/** Its bounds in viewport coordinates within its clip, as laid out; empty when it is not. */
+	public function clippedViewportBounds():Rect {
+		if (!resolvedPinned) return layout.clippedViewportBounds();
+		var geometry = pinnedResolved;
+		return geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.clippedViewportBounds();
+	}
+
 	function set_resolved(value:Null<ResolvedLayoutItem>):Null<ResolvedLayoutItem> {
 		resolvedPinned = true;
 		pinnedResolved = value;
