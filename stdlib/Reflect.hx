@@ -90,8 +90,8 @@ internal extern function reflectCompareMethods(left:Dynamic, right:Dynamic):Bool
 @:hlNative("haxeon_runtime", "__reflect_field")
 internal extern function reflectField(object:Dynamic, field:String):Dynamic;
 
-@:hlNative("haxeon_runtime", "__reflect_set_field")
-internal extern function reflectSetField(object:Dynamic, field:String, value:Dynamic):Void;
+internal inline function reflectSetField(object:Dynamic, field:String, value:Dynamic):Void
+	__reflect_set_field(object, field, value);
 
 @:hlNative("haxeon_runtime", "__reflect_has_field")
 internal extern function reflectHasField(object:Dynamic, field:String):Bool;

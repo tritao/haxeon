@@ -788,9 +788,7 @@ class IrProgramAssembler {
 			needsClosureTypeTestRuntime = false,
 			needsExactTypeTestRuntime = false,
 			needsObjectExactTypeTest = false,
-			needsDynamicEquality = false,
 			needsDynamicObjectTypeId = false,
-			needsDynamicObjectRuntime = false,
 			needsInt64ToInt = false,
 			mapRuntimeNames:Map<String, Bool> = [],
 			mapHandleListings:Map<String, Bool> = [];
@@ -824,16 +822,12 @@ class IrProgramAssembler {
 				needsTypeTestRuntime = true;
 			if (flags & IrRuntimeNeeds.CLOSURE_TYPE_TEST != 0)
 				needsClosureTypeTestRuntime = true;
-			if (flags & IrRuntimeNeeds.DYNAMIC_EQUALITY != 0)
-				needsDynamicEquality = true;
 			if (flags & IrRuntimeNeeds.DYNAMIC_OBJECT_TYPE_ID != 0)
 				needsDynamicObjectTypeId = true;
 			if (flags & IrRuntimeNeeds.EXACT_TYPE_TEST != 0)
 				needsExactTypeTestRuntime = true;
 			if (flags & IrRuntimeNeeds.OBJECT_EXACT_TYPE_TEST != 0)
 				needsObjectExactTypeTest = true;
-			if (flags & IrRuntimeNeeds.DYNAMIC_OBJECT != 0)
-				needsDynamicObjectRuntime = true;
 			if (flags & IrRuntimeNeeds.ARRAY != 0)
 				needsArrayRuntime = true;
 			if (flags & IrRuntimeNeeds.TYPED_REF_ARRAY != 0)
@@ -890,14 +884,6 @@ class IrProgramAssembler {
 				arguments: [],
 				result: Void
 			});
-		if (needsDynamicEquality && !hasNative(natives, "__dynamic_equal"))
-			program.natives.push({
-				name: "__dynamic_equal",
-				library: "haxeon_runtime",
-				symbol: "__dynamic_equal",
-				arguments: [Dyn, Dyn],
-				result: Bool
-			});
 		if (needsDynamicObjectTypeId && !hasNative(natives, "__dynamic_object_type_id"))
 			program.natives.push({
 				name: "__dynamic_object_type_id",
@@ -913,22 +899,6 @@ class IrProgramAssembler {
 				symbol: "__int64_to_int",
 				arguments: [I64],
 				result: I32
-			});
-		if (needsDynamicObjectRuntime && !hasNative(natives, "__reflect_dynamic_object"))
-			program.natives.push({
-				name: "__reflect_dynamic_object",
-				library: "haxeon_runtime",
-				symbol: "__reflect_dynamic_object",
-				arguments: [],
-				result: Dyn
-			});
-		if (needsDynamicObjectRuntime && !hasNative(natives, "__reflect_set_field"))
-			program.natives.push({
-				name: "__reflect_set_field",
-				library: "haxeon_runtime",
-				symbol: "__reflect_set_field",
-				arguments: [Dyn, Bytes, Dyn],
-				result: Void
 			});
 		if (needsExceptionRuntime)
 			program.natives.push({
@@ -1433,11 +1403,9 @@ class IrRuntimeNeeds {
 	public static inline final EXCEPTION = 2;
 	public static inline final TYPE_TEST = 4;
 	public static inline final CLOSURE_TYPE_TEST = 8;
-	public static inline final DYNAMIC_EQUALITY = 16;
 	public static inline final DYNAMIC_OBJECT_TYPE_ID = 32;
 	public static inline final EXACT_TYPE_TEST = 64;
 	public static inline final OBJECT_EXACT_TYPE_TEST = 128;
-	public static inline final DYNAMIC_OBJECT = 256;
 	public static inline final ARRAY = 512;
 	public static inline final TYPED_REF_ARRAY = 1024;
 	public static inline final ARRAY_CAST = 2048;
@@ -1507,16 +1475,12 @@ class IrRuntimeNeeds {
 							flags |= TYPE_TEST;
 						if (name == "__closure_is_of_type")
 							flags |= CLOSURE_TYPE_TEST;
-						if (name == "__dynamic_equal")
-							flags |= DYNAMIC_EQUALITY;
 						if (name == "__dynamic_object_type_id")
 							flags |= DYNAMIC_OBJECT_TYPE_ID;
 						if (name == "__std_is_exact_type")
 							flags |= EXACT_TYPE_TEST;
 						if (name == IrExactTypeFacts.TEST)
 							flags |= OBJECT_EXACT_TYPE_TEST;
-						if (name == "__reflect_dynamic_object" || name == "__reflect_set_field")
-							flags |= DYNAMIC_OBJECT;
 						if (name == IrArrayFactory.NAME || StringTools.startsWith(name, "__array_"))
 							flags |= ARRAY;
 						if (name == "__array_alloc_typed_ref")

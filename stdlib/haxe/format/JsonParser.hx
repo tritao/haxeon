@@ -2,8 +2,8 @@
 package haxe.format;
 
 #if !wasm
-@:hlNative("haxeon_runtime", "__reflect_dynamic_object")
-internal extern function jsonDynamicObject():Dynamic;
+internal inline function jsonDynamicObject():Dynamic
+	return __reflect_dynamic_object();
 #else
 internal function jsonDynamicObject():Dynamic
 	return new runtime.DynamicObject();
