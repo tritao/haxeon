@@ -2,9 +2,10 @@
 	"about": "scripts/perf-guard.py, incremental part: the compile server built in release mode from the checkout, compiling a copy of the frozen input (self-compile-baseline.json's input_revision) through cold, no-op, body-edit, signature-edit and late body-edit builds; and a development-mode session on the compile-speed benchmark's generated program at two sizes (the generated_ metrics). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"cold_allocated_bytes": {
-			"value": 3348330920,
+			"value": 3430792104,
 			"tolerance": 0.02,
-			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
+			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth.",
+			"raise_reason": "the frozen input's move to 86a97431a measured +1.95% (b02b7fe47, within tolerance, not written); the checkout's std, which the input compiles with, adds the regex DFA and Unicode text code on top (about +0.5%)"
 		},
 		"first_noop_allocated_bytes": {
 			"value": 81335016,

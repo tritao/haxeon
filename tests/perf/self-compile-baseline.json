@@ -32,10 +32,10 @@
 			"raise_reason": "input re-pinned from 37c0831b6 to e4186d3fe (the old input no longer compiles after a266f74d9's receiver check); the compiler sources grew 1.3% in lines since, and the compiler at bbe15ddb6 measures the same on the new input, so the growth is the input's"
 		},
 		"peak_rss_bytes": {
-			"value": 1505669120,
+			"value": 1630388224,
 			"tolerance": 0.08,
 			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly.",
-			"raise_reason": "the frozen input moved from b3a22d6bf to 4df7d3229, whose stdlib declares intrinsics as bodyless externs (the old input's stub bodies are E1021): the larger compiler of that revision, measured on it; on the old input the compiler change was within tolerance of every metric"
+			"raise_reason": "the frozen input's move to 86a97431a measured +7.5% (b02b7fe47, within tolerance, not written); the checkout's std, which the input compiles with, adds the regex DFA and Unicode text code on top (about +0.8%)"
 		},
 		"main_thread_instructions": {
 			"value": 67937874247,
