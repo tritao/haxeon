@@ -125,6 +125,7 @@ Runtime and tools:
 - [0008](adr/0008-native-layers.md): the native layers: the VM in the repository, one host library, NativeKit for apps (proposed).
 - [0012](adr/0012-text-model.md): text is UTF-8 on every target, and positions in it are an opaque `TextIndex` (accepted, staged).
 - [0013](adr/0013-reference-bound.md): `T:Reference` bounds a type parameter to objects with identity, every class conforming and an interface opting in by extending it (proposed).
+- [0014](adr/0014-read-only-values.md): read-only values in the language: what read-only means, and whether views, checked casts or a type modifier carry it (proposed).
 
 ## Reports
 
