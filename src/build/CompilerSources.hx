@@ -1,5 +1,6 @@
 package build;
 
+import build.execution.ContentDigestCache;
 import haxe.io.Path;
 import sys.FileSystem;
 
@@ -44,6 +45,43 @@ class CompilerSources {
 	/** The checkout's pinned Haxe (`.tools/haxe`), which only tests and dev tools still need; it may be absent. */
 	public static function pinnedHaxe(source:String):String
 		return Path.join([checkout(source), ".tools", "haxe", "haxe" + (Sys.systemName() == "Windows" ? ".exe" : "")]);
+
+	/** The compiler worker's entry point (`CompilerClient` builds it to bytecode when nothing prebuilt is current). */
+	public static inline final WORKER_MAIN = "compiler.tools.CompilerServer";
+
+	/** The worker's bytecode the native build compiles beside the VM (`HAXEON_SELF_HOSTED_CLI` in CMakeLists.txt). */
+	public static inline final PREBUILT_WORKER = "haxeon-compiler-server.hl";
+
+	/**
+	 * The worker's bytecode the native build compiled beside the VM of SDK `home` (`PREBUILT_WORKER`), when it is what building
+	 * it here would make: its stamp (`PREBUILT_WORKER.sources`, written by cmake/haxeon-compiler-server.cmake) names the digest
+	 * of these sources and the standard library (`AotCompiler.sourcesDigest`) and of the self-hosted compiler that built it, and
+	 * both still match. Else null, and the worker is built from the sources.
+	 */
+	public static function prebuiltWorker(home:String, source:String, ?digests:ContentDigestCache):Null<String> {
+		var program = Path.join([HashLinkPath.directory(home), PREBUILT_WORKER]), stamp = program + ".sources";
+		try {
+			if (!FileSystem.exists(program) || !FileSystem.exists(stamp))
+				return null;
+			var expected = workerStamp(home, source, digests);
+			return expected != null && sys.io.File.getContent(stamp) == expected ? program : null;
+		} catch (_:Dynamic) {
+			return null;
+		}
+	}
+
+	/**
+	 * The stamp a prebuilt worker built now from these sources would have (`prebuiltWorker`), or null when the checkout has no
+	 * self-hosted compiler to build it.
+	 */
+	public static function workerStamp(home:String, source:String, ?digests:ContentDigestCache):Null<String> {
+		var compiler = selfHostedCompiler(source);
+		if (compiler == null)
+			return null;
+		if (digests == null)
+			digests = new ContentDigestCache();
+		return 'sources ${AotCompiler.sourcesDigest(home, source, digests)}\nbuilder ${digests.file(compiler)}\n';
+	}
 
 	/** What builds programs from these sources: the self-hosted compiler when there is one, else the pinned Haxe. */
 	public static function builder(source:String):String {

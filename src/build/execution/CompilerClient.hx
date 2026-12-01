@@ -109,7 +109,8 @@ class CompilerClient {
 						program = prebuilt.command.concat(["serve"]);
 					else {
 						var workerArtifact = Path.join([directory, version + ".hl"]);
-						ensureArtifact(compilerSource, workerArtifact, home, "compiler.tools.CompilerServer");
+						ensureArtifact(compilerSource, workerArtifact, home, build.CompilerSources.WORKER_MAIN,
+							session == null ? null : session.digests);
 						program = [build.HashLinkPath.executable(home)];
 						if (profilePort != null) {
 							program.push("--diagnostics");
@@ -303,8 +304,12 @@ class CompilerClient {
 		#end
 	}
 
-	/** Publish complete worker bytecode while holding the session lock. */
-	static function ensureArtifact(compilerSource:Null<String>, artifact:String, home:String, mainClass:String):Void {
+	/**
+	 * Publish complete worker bytecode while holding the session lock. The worker the native build compiled beside the VM is
+	 * copied when it is current (`build.CompilerSources.prebuiltWorker`), so a first build does not compile it again.
+	 */
+	static function ensureArtifact(compilerSource:Null<String>, artifact:String, home:String, mainClass:String,
+			?digests:ContentDigestCache):Void {
 		if (FileSystem.exists(artifact)) {
 			if (Sys.systemName() != "Windows")
 				Sys.command("touch", ["-c", artifact]);
@@ -316,8 +321,13 @@ class CompilerClient {
 			built = Path.join([temporary, "program.hl"]);
 		try {
 			Directories.ensure(temporary);
-			var selfHosted = build.CompilerSources.selfHostedCompiler(sources), status:Int;
-			if (selfHosted != null) {
+			var selfHosted = build.CompilerSources.selfHostedCompiler(sources), status:Int,
+				prebuilt = mainClass == build.CompilerSources.WORKER_MAIN ? build.CompilerSources.prebuiltWorker(home,
+					sources, digests) : null;
+			if (prebuilt != null) {
+				File.copy(prebuilt, built);
+				status = 0;
+			} else if (selfHosted != null) {
 				// As the CLI is built (`HAXEON_SELF_HOSTED_CLI`): the checkout's compiler on the VM, with no stock Haxe.
 				status = ProcessRunner.run(build.HashLinkPath.executable(home),
 					[selfHosted].concat(build.CompilerSources.selfHostedArguments(sources, mainClass, built,
