@@ -15,40 +15,25 @@ class CompilerIntrinsics {
 				native.generatedFunctionDependencies);
 	}
 
-	static final PURE:Array<String> = [
-		"__std_int_f64",
-		"__math_ceil",
-		"__math_floor",
-		"__math_fmod",
-		"__reflect_is_object",
-		"__iterator_has_next",
-		"__string_compare_full",
-		"__string_last_index_of",
-		"__string_last_index_of_from",
-		"__string_index_of_from",
-		"__string_split",
-		"__string_from_bytes",
-		"__string_bytes",
-		"__hl_bytes_ucs2_length",
-		"__bytes_length",
-		"__bytes_get_data",
-		"__bytes_get",
-		"__bytes_get_i32",
-		"__bytes_get_float",
-		"__bytes_get_double",
-		"__bytes_compare",
-		"__bytes_to_string"
-	];
+	/**
+		Whether intrinsic `name` only reads its operands or allocates fresh values, as its definition says (`pureNative`).
+		Calls that can reach user code (`__std_string` and `__dynamic_equal` may run `toString` or comparisons) are not.
+	**/
+	public static function isPure(name:String):Bool {
+		var names = pureNames;
+		if (names == null)
+			pureNames = names = [for (definition in definitions()) if (definition.pure) definition.native.name => true];
+		return name == compiler.ir.names.IrReferenceIdentity.NAME || names.exists(name);
+	}
 
-	/** Intrinsics that only read their operands or allocate fresh values. Calls that can reach user
-	 * code (`__std_string` and `__dynamic_equal` may run `toString` or comparisons) are excluded.
-	 */
-	public static function isPure(name:String):Bool
-		return name == compiler.ir.names.IrReferenceIdentity.NAME || PURE.indexOf(name) >= 0;
+	static var pureNames:Null<Map<String, Bool>> = null;
 
 	/** Immutable native definitions shared by compiler snapshots and services. */
-	public static function configuration():Array<NativeFunction> {
-		var definitions:Array<NativeFunction> = [];
+	public static function configuration():Array<NativeFunction>
+		return [for (definition in definitions()) definition.native];
+
+	static function definitions():Array<IntrinsicDefinition> {
+		var definitions:Array<IntrinsicDefinition> = [];
 		// Language primitives.
 		definitions.push(native("trace", "haxeon_runtime", "__sys_print", [TString], TVoid));
 		// The prelude's printing (ADR 0007 section 2): text to the standard output, println with a newline (`CallResolver`).
@@ -56,7 +41,7 @@ class CompilerIntrinsics {
 		definitions.push(native("println", "haxeon_runtime", "__sys_print", [TString], TVoid));
 		// Std calls the native by its symbol, as it calls every intrinsic, where `print` would mean its own `Sys.print`.
 		definitions.push(native("__sys_print", "haxeon_runtime", "__sys_print", [TString], TVoid));
-		definitions.push(native("__std_int_f64", "haxeon_runtime", "__std_int_f64", [TFloat], TInt));
+		definitions.push(pureNative("__std_int_f64", "haxeon_runtime", "__std_int_f64", [TFloat], TInt));
 		definitions.push(native("__std_int_dynamic", "haxeon_runtime", "__std_int_dynamic", [TDynamic], TInt));
 		definitions.push(native("__std_string", "haxeon_runtime", "__std_string", [TDynamic], TString, [
 			StdlibNames.RYU_FORMAT,
@@ -70,45 +55,49 @@ class CompilerIntrinsics {
 			[TDynamic, TString, TDynamic], TVoid));
 		definitions.push(native("__iterator_new", "haxeon_runtime", "__iterator_new", [TDynamic],
 			TNativeAbstract("realtime_iterator")));
-		definitions.push(native("__iterator_has_next", "haxeon_runtime", "__iterator_has_next",
+		definitions.push(pureNative("__iterator_has_next", "haxeon_runtime", "__iterator_has_next",
 			[TNativeAbstract("realtime_iterator")], TBool));
 		definitions.push(native("__iterator_next", "haxeon_runtime", "__iterator_next",
 			[TNativeAbstract("realtime_iterator")], TDynamic));
-		definitions.push(native("__reflect_is_object", "haxeon_runtime", "__reflect_is_object", [TDynamic], TBool));
-		definitions.push(native("__math_ceil", "haxeon_runtime", "__math_ceil", [TFloat], TInt));
-		definitions.push(native("__math_floor", "haxeon_runtime", "__math_floor", [TFloat], TInt));
-		definitions.push(native("__math_fmod", "haxeon_runtime", "__math_fmod", [TFloat, TFloat], TFloat));
+		definitions.push(pureNative("__reflect_is_object", "haxeon_runtime", "__reflect_is_object", [TDynamic], TBool));
+		definitions.push(pureNative("__math_ceil", "haxeon_runtime", "__math_ceil", [TFloat], TInt));
+		definitions.push(pureNative("__math_floor", "haxeon_runtime", "__math_floor", [TFloat], TInt));
+		definitions.push(pureNative("__math_fmod", "haxeon_runtime", "__math_fmod", [TFloat, TFloat], TFloat));
 
 		// Primitive String methods lowered directly by the typer.
-		definitions.push(native("__string_compare_full", "haxeon_runtime", "__string_compare_full", [TString, TString],
+		definitions.push(pureNative("__string_compare_full", "haxeon_runtime", "__string_compare_full", [
+			TString,
+			TString
+		],
 			TInt));
-		definitions.push(native("__string_last_index_of", "haxeon_runtime", "__string_last_index_of",
+		definitions.push(pureNative("__string_last_index_of", "haxeon_runtime", "__string_last_index_of",
 			[TString, TString], TInt));
-		definitions.push(native("__string_last_index_of_from", "haxeon_runtime", "__string_last_index_of_from", [
+		definitions.push(pureNative("__string_last_index_of_from", "haxeon_runtime", "__string_last_index_of_from", [
 			TString,
 			TString,
 			TInt
 		], TInt));
-		definitions.push(native("__string_index_of_from", "haxeon_runtime", "__string_index_of_from", [
+		definitions.push(pureNative("__string_index_of_from", "haxeon_runtime", "__string_index_of_from", [
 			TString,
 			TString,
 			TInt
 		], TInt));
-		definitions.push(native("__string_split", "haxeon_runtime", "__string_split", [TString, TString],
+		definitions.push(pureNative("__string_split", "haxeon_runtime", "__string_split", [TString, TString],
 			TArray(TString)));
-		definitions.push(native("__string_from_bytes", "haxeon_runtime", "__string_from_bytes", [THlBytes, TInt],
+		definitions.push(pureNative("__string_from_bytes", "haxeon_runtime", "__string_from_bytes", [THlBytes, TInt],
 			TString));
-		definitions.push(native("__string_bytes", "haxeon_runtime", "__string_bytes", [TString], THlBytes));
-		definitions.push(native("__hl_bytes_ucs2_length", "std", "ucs2length", [THlBytes, TInt], TInt));
+		definitions.push(pureNative("__string_bytes", "haxeon_runtime", "__string_bytes", [TString], THlBytes));
+		definitions.push(pureNative("__hl_bytes_ucs2_length", "std", "ucs2length", [THlBytes, TInt], TInt));
 		var bytes:CompilerType = TBytes;
 
 		// Specialized Bytes representation and instance operations.
-		definitions.push(native("__bytes_length", "haxeon_runtime", "__bytes_length", [bytes], TInt));
-		definitions.push(native("__bytes_get_data", "haxeon_runtime", "__bytes_get_data", [bytes], THlBytes));
-		definitions.push(native("__bytes_get", "haxeon_runtime", "__bytes_get", [bytes, TInt], TInt));
-		definitions.push(native("__bytes_get_i32", "haxeon_runtime", "__bytes_get_i32", [bytes, TInt], TInt));
-		definitions.push(native("__bytes_get_float", "haxeon_runtime", "__bytes_get_float", [bytes, TInt], TFloat));
-		definitions.push(native("__bytes_get_double", "haxeon_runtime", "__bytes_get_double", [bytes, TInt], TFloat));
+		definitions.push(pureNative("__bytes_length", "haxeon_runtime", "__bytes_length", [bytes], TInt));
+		definitions.push(pureNative("__bytes_get_data", "haxeon_runtime", "__bytes_get_data", [bytes], THlBytes));
+		definitions.push(pureNative("__bytes_get", "haxeon_runtime", "__bytes_get", [bytes, TInt], TInt));
+		definitions.push(pureNative("__bytes_get_i32", "haxeon_runtime", "__bytes_get_i32", [bytes, TInt], TInt));
+		definitions.push(pureNative("__bytes_get_float", "haxeon_runtime", "__bytes_get_float", [bytes, TInt], TFloat));
+		definitions.push(pureNative("__bytes_get_double", "haxeon_runtime", "__bytes_get_double", [bytes, TInt],
+			TFloat));
 		// Writers return whether the range was inside the bytes; the typer throws Haxe's OutsideBounds when not.
 		definitions.push(native("__bytes_try_set", "haxeon_runtime", "__bytes_try_set", [bytes, TInt, TInt], TBool));
 		definitions.push(native("__bytes_try_set_i32", "haxeon_runtime", "__bytes_try_set_i32", [bytes, TInt, TInt],
@@ -119,21 +108,34 @@ class CompilerIntrinsics {
 			[bytes, TInt, TFloat], TBool));
 		definitions.push(native("__bytes_try_blit", "haxeon_runtime", "__bytes_try_blit",
 			[bytes, TInt, bytes, TInt, TInt], TBool));
-		definitions.push(native("__bytes_compare", "haxeon_runtime", "__bytes_compare", [bytes, bytes], TInt));
-		definitions.push(native("__bytes_to_string", "haxeon_runtime", "__bytes_to_string", [bytes], TString));
+		definitions.push(pureNative("__bytes_compare", "haxeon_runtime", "__bytes_compare", [bytes, bytes], TInt));
+		definitions.push(pureNative("__bytes_to_string", "haxeon_runtime", "__bytes_to_string", [bytes], TString));
 		return definitions;
 	}
 
 	static function native(name:String, library:String, symbol:String, arguments:Array<CompilerType>,
 			result:CompilerType,
-			?generatedFunctionDependencies:Array<String>):NativeFunction
+			?generatedFunctionDependencies:Array<String>):IntrinsicDefinition
 		return {
-			name: name,
-			library: library,
-			symbol: symbol,
-			arguments: arguments,
-			result: result,
-			generatedFunctionDependencies: generatedFunctionDependencies == null
-				? null : generatedFunctionDependencies.copy()
+			native: {
+				name: name,
+				library: library,
+				symbol: symbol,
+				arguments: arguments,
+				result: result,
+				generatedFunctionDependencies: generatedFunctionDependencies == null
+					? null : generatedFunctionDependencies.copy()
+			},
+			pure: false
 		};
+
+	/** An intrinsic that only reads its operands or allocates fresh values: purity inference may assume so. */
+	static function pureNative(name:String, library:String, symbol:String, arguments:Array<CompilerType>,
+			result:CompilerType):IntrinsicDefinition
+		return {native: native(name, library, symbol, arguments, result).native, pure: true};
+}
+
+private typedef IntrinsicDefinition = {
+	final native:NativeFunction;
+	final pure:Bool;
 }
