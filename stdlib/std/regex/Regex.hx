@@ -16,17 +16,19 @@ import std.text.TextIndex;
 
 	- **Characters:** a literal code point; `.` any code point but a line feed; `[abc]`, `[a-z]`, `[^...]` sets;
 	  `\d`, `\w`, `\s` and their negations `\D`, `\W`, `\S` (ASCII digits, word characters and white space); escapes
-	  `\t \n \r \f \v \xhh \x{h...} \uhhhh \u{h...}` and any escaped punctuation.
+	  `\t \n \r \f \v \xhh \x{h...} \uhhhh \u{h...}` and any escaped punctuation; Unicode properties `\p{...}` (a general
+	  category or group of them, as `Lu` or `Letter`, a script, as `Greek`, or `Any`), `\pL` for a one-letter name, and
+	  `\P{...}` or `\p{^...}` for the rest.
 	- **Anchors:** `^` and `$` (the text's start and end, or each line's with `(?m)`), `\A` and `\z` (the text's always),
 	  `\b` and `\B` (a word boundary and its absence).
 	- **Groups:** `(...)` captures, `(?<name>...)` captures under a name, `(?:...)` groups without capturing, `a|b`
 	  alternates.
 	- **Repetition:** `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`, each greedy, or lazy with a `?` after it.
-	- **Flags:** `(?i)` ignores case (ASCII letters), `(?m)` makes `^` and `$` match at lines, `(?s)` lets `.` match a line
+	- **Flags:** `(?i)` ignores case (Unicode simple case folding, as RE2's: `k` matches `K` and the Kelvin sign), `(?m)`
+	  makes `^` and `$` match at lines, `(?s)` lets `.` match a line
 	  feed; `(?-i)` turns one off, and `(?i:...)` sets them for a group only.
 
-	Backreferences, lookahead and lookbehind need backtracking, so the engine refuses them (`RegexError.Unsupported`);
-	Unicode properties (`\p{L}`) and Unicode case folding come with the Unicode tables.
+	Backreferences, lookahead and lookbehind need backtracking, so the engine refuses them (`RegexError.Unsupported`).
 **/
 class Regex {
 	/** The pattern the expression was compiled from. */

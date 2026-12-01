@@ -67,10 +67,12 @@ backtracking engine finds first: the leftmost, preferring greedy repetition and 
 The syntax is Perl's, PCRE's and JavaScript's common one: literal code points, `.`, sets `[a-z]` and `[^...]`, `\d \w \s`
 and their negations (ASCII), escapes such as `\n`, `\x41` and `\u{1F600}`, anchors `^ $ \A \z \b \B`, groups `(...)`,
 `(?<name>...)` and `(?:...)`, alternation `|`, repetition `* + ? {n} {n,} {n,m}` (lazy with a `?` after), and the flags
-`(?i)` (ASCII case), `(?m)` and `(?s)`, for the rest of the group or as `(?i:...)` for one. Backreferences and lookaround
-need backtracking, so they are refused, as are octal escapes such as `\0`, which read like them (`\x{0}` is the same
-code point); Unicode properties (`\p{L}`) and Unicode case folding wait for the Unicode tables. Its matches are checked
-against RE2's, on RE2's own search tests.
+`(?i)` (Unicode case folding, as RE2's), `(?m)` and `(?s)`, for the rest of the group or as `(?i:...)` for one. Unicode
+properties are `\p{...}` with a general category or group of them (`Lu`, `Letter`), a script (`Greek`) or `Any`, `\pL`
+for a one-letter name, and `\P{...}` or `\p{^...}` for the rest. Backreferences and lookaround need backtracking, so
+they are refused, as are octal escapes such as `\0`, which read like them (`\x{0}` is the same code point). Its
+matches are checked against RE2's, on RE2's own search tests. A program that uses regular expressions carries the
+Unicode tables they read, about 15 KB, decoded only when a pattern uses a property or `(?i)`.
 
 Haxe's `EReg`, and the `~/pattern/options` literal, run on this engine too, so they take the same syntax: `$` is the end
 of the text, with no final line feed passed over unless the `m` option is given. Their positions count code units, as

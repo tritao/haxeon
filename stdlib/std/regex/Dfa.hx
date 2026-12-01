@@ -30,7 +30,14 @@ internal class Dfa {
 	static inline final NEWLINE = 2;
 	static inline final WORD = 4;
 
+	/** The most states an automaton keeps, when its classes are few. */
 	static inline final MAX_STATES = 2000;
+
+	/** The most steps (states times classes) it keeps: a pattern with many classes, as `\\p{L}` has, keeps fewer states. */
+	static inline final MAX_STEPS = 1 << 20;
+
+	/** The states this automaton keeps before it drops them: MAX_STATES, or fewer when its classes are many. */
+	final maxStates:Int;
 	/**
 		A search whose states fill up while it reads less text than this (in storage units) for each, as RE2 judges,
 		builds states faster than it uses them: it gives up for the Pike VM.
@@ -120,6 +127,8 @@ internal class Dfa {
 		classFlags = [for (sample in samples) sample == 10 ? NEWLINE : isWord(sample) ? WORD : 0];
 		edgeClass = bounds.length;
 		stride = bounds.length + 1;
+		var byBudget = Std.int(MAX_STEPS / stride);
+		maxStates = byBudget < 16 ? 16 : byBudget > MAX_STATES ? MAX_STATES : byBudget;
 		asciiClasses = [for (code in 0...128) search(code)];
 	}
 
@@ -167,8 +176,8 @@ internal class Dfa {
 					state = entry(false, sideBefore(text, position));
 				}
 			}
-			if (threads.length >= MAX_STATES) {
-				if (position - filledFrom < MIN_READ_PER_STATE * MAX_STATES)
+			if (threads.length >= maxStates) {
+				if (position - filledFrom < MIN_READ_PER_STATE * maxStates)
 					return GAVE_UP;
 				filledFrom = position;
 				var kept = threads[state], side = sides[state];
@@ -196,8 +205,8 @@ internal class Dfa {
 		var position = end, matched = NONE, filledFrom = end;
 		var state = entry(true, end >= textEnd ? EDGE : classFlags[classOf(Storage.codePointAt(text, end))]);
 		while (true) {
-			if (threads.length >= MAX_STATES) {
-				if (filledFrom - position < MIN_READ_PER_STATE * MAX_STATES)
+			if (threads.length >= maxStates) {
+				if (filledFrom - position < MIN_READ_PER_STATE * maxStates)
 					return GAVE_UP;
 				filledFrom = position;
 				var kept = threads[state], side = sides[state];

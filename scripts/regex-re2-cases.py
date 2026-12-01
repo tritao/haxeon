@@ -24,7 +24,6 @@ OUTPUT = os.path.join(ROOT, "tests", "programs", "std-regex-re2.hx")
 # A pattern with one of these needs a feature std.regex leaves out, and must be refused (RegexError.Unsupported or
 # Syntax), not read some other way.
 REFUSED = [
-    (re.compile(r"\\p|\\P"), "Unicode properties, until the Unicode tables"),
     (re.compile(r"\\C"), "\\C matches one byte, and std.regex reads code points"),
     (re.compile(r"\[\[:"), "POSIX classes"),
     (re.compile(r"\\[0-7]"), "octal escapes, which read like backreferences"),

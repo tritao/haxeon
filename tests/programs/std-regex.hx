@@ -67,7 +67,7 @@ function main():Int {
 		|| first("[😀-😂]+", "a😁😂b") != "😁😂" || first("\\u{1F600}", "😀") != "😀" || first("\\x41", "zA") != "A")
 		return 12;
 	if (!refused("(a)\\1", "a backreference") || !refused("a(?=b)", "lookahead") || !refused("(?<!a)b", "lookbehind")
-		|| !refused("\\p{L}", "a Unicode property") || !refused("a++", "a possessive quantifier")
+		|| !refused("a++", "a possessive quantifier")
 		|| !refused("[[:alpha:]]", "a POSIX class"))
 		return 13;
 	if (!invalid("(a") || !invalid("a)") || !invalid("[a") || !invalid("*a") || !invalid("a{3,2}") || !invalid("\\q")
@@ -92,6 +92,17 @@ function main():Int {
 		|| found.value().charAt(found.value().length - 16) != "a" || !wide.isMatch(text)
 		|| !wide.matchesWhole(found.value()))
 		return 17;
+	// Unicode properties: categories and their groups by any name, scripts, negation, and case folding beyond ASCII.
+	if (first("\\p{Lu}+", "abcÉÀBdef") != "ÉÀB" || first("\\pN+", "x٣4²y") != "٣4²"
+		|| first("\\p{Greek}+", "aαβγb") != "αβγ"
+		|| first("\\P{L}+", "ab12, cd") != "12, " || first("\\p{^Letter}+", "ab-1c") != "-1"
+		|| first("[\\p{Nd}\\p{Lu}]+", "aA9Bb") != "A9B" || first("\\p{any}", "😀") != "😀")
+		return 19;
+	if (first("(?i)straße", "STRAẞE") != "STRAẞE" || first("(?i)σ+", "ΣσςΣ") != "ΣσςΣ" || first("(?i)k", "K") != "K"
+		|| first("(?i)[à-å]+", "ÀÅ") != "ÀÅ" || first("(?i)\\p{Lu}+", "abC") != "abC")
+		return 20;
+	if (!invalid("\\p{NoSuchProperty}") || !invalid("\\p{L"))
+		return 21;
 	// Groups come from the Pike VM run over the match the automata found.
 	var dated = compiled("(\\d+)-(\\d+)").find("on 2026-12 and 2027-01");
 	if (dated == null || dated.group(1) != "2026" || dated.group(2) != "12"

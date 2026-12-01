@@ -96,6 +96,20 @@ def general_categories(ucd):
     return runs(values, 0)
 
 
+def category_aliases(ucd):
+    """`names:members` per general category value of PropertyValueAliases.txt, a group's members from its comment."""
+    out = []
+    with open(os.path.join(ucd, "PropertyValueAliases.txt"), encoding="utf-8") as source:
+        for line in source:
+            if not line.startswith("gc ;"):
+                continue
+            body, _, comment = line.partition("#")
+            names = [name.strip() for name in body.split(";")[1:] if name.strip()]
+            members = [member.strip() for member in comment.split("|")] if comment.strip() else [names[0]]
+            out.append("|".join(names) + ":" + ",".join(members))
+    return out
+
+
 def script_names(ucd):
     """The scripts in Scripts.txt's order of first use, each with its aliases from PropertyValueAliases.txt."""
     aliases = {}
@@ -219,6 +233,10 @@ def main():
         "/** The general categories by their index in `generalCategories`. */",
         "internal function categoryNames():Array<String>",
         f'\treturn "{",".join(CATEGORIES)}".split(",");',
+        "",
+        "/** Each general category value's names joined by `|`, then `:` and the categories it covers: `L|Letter:Ll,Lm,Lo,Lt,Lu`. */",
+        "internal function categoryAliases():Array<String>",
+        f'\treturn "{";".join(category_aliases(ucd))}".split(";");',
         "",
         "/** The scripts by their index in `scripts`, each as its names (long, short, others) joined by `|`. */",
         f'internal function scriptNames():Array<String>',

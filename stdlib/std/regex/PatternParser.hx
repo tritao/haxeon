@@ -2,6 +2,7 @@ package std.regex;
 
 import std.text.Storage;
 import std.text.TextIndex;
+import std.text.unicode.Unicode;
 
 /** A pattern as a tree, case-insensitivity already folded into its sets. */
 internal enum PatternNode {
@@ -353,7 +354,7 @@ internal class PatternParser {
 			case "z".code if (!inSet): Assertion(TextEnd);
 			case "x".code: Literal(hex(peek() == "{".code ? -1 : 2, start));
 			case "u".code: Literal(hex(peek() == "{".code ? -1 : 4, start));
-			case "p".code | "P".code: unsupported("a Unicode property", start);
+			case "p".code | "P".code: property(flags, code == "P".code, start);
 			case "k".code: unsupported("a backreference", start);
 			default:
 				if (code >= "1".code && code <= "9".code)
@@ -362,6 +363,40 @@ internal class PatternParser {
 					syntax("unknown escape", start);
 				literal(code, flags);
 		}
+	}
+
+	/**
+		A Unicode property after `\p` or `\P` (`negated`): one letter (`\pL`) or a name in braces (`\p{Greek}`), which a `^`
+		negates (`\p{^Greek}`). The name is `Any`, a general category or group of them (`Lu`, `Letter`), or a script
+		(`Greek`, `Grek`), matched as UAX #44 matches names: case, spaces, hyphens and underscores ignored.
+	**/
+	function property(flags:Flags, negated:Bool, start:Int):PatternNode {
+		if (atEnd())
+			syntax("a Unicode property needs a name", start);
+		var name:String;
+		if (peek() == "{".code) {
+			advance();
+			if (!atEnd() && peek() == "^".code) {
+				advance();
+				negated = !negated;
+			}
+			var nameStart = offset;
+			while (!atEnd() && peek() != "}".code)
+				advance();
+			if (atEnd())
+				syntax("a `\\p{` is never closed", start);
+			name = Storage.slice(pattern, nameStart, offset);
+			advance();
+		} else
+			name = String.fromCharCode(advance());
+		var ranges = Unicode.loose(name) == "any" ? [0, 0x10FFFF] : Unicode.namedCategoryRanges(name);
+		if (ranges == null) {
+			var script = Unicode.scriptIndex(name);
+			if (script < 0)
+				syntax('unknown Unicode property "$name"', start);
+			ranges = Unicode.scriptRanges(script);
+		}
+		return CodePointSet(flags.ignoreCase ? normalize(Unicode.foldClosure(ranges)) : ranges, negated);
 	}
 
 	/** `digits` hexadecimal digits, or, for -1, digits in braces: a code point. */
@@ -393,11 +428,13 @@ internal class PatternParser {
 		return code >= "0".code && code <= "9".code ? code - "0".code : code >= "a".code && code <= "f".code ? code
 			- "a".code + 10 : code >= "A".code && code <= "F".code ? code - "A".code + 10 : -1;
 
+	/** `code`, or with `i` every code point that folds as it does (Unicode simple case folding, as RE2 folds). */
 	function literal(code:Int, flags:Flags):PatternNode {
 		if (!flags.ignoreCase)
 			return Literal(code);
-		var other = otherCase(code);
-		return other == code ? Literal(code) : CodePointSet(normalize([code, code, other, other]), false);
+		var orbit = Unicode.caseOrbit(code);
+		return orbit.length == 1 ? Literal(code) : CodePointSet(normalize([for (each in orbit) for (_ in 0...2) each]),
+			false);
 	}
 
 	static final DIGITS = ["0".code, "9".code];
@@ -408,27 +445,9 @@ internal class PatternParser {
 		return code >= "0".code && code <= "9".code || code >= "A".code && code <= "Z".code || code >= "a".code
 			&& code <= "z".code || code == "_".code;
 
-	/** The other case of an ASCII letter; any other code point is its own. Unicode case folding comes with its tables. */
-	static function otherCase(code:Int):Int
-		return code >= "a".code && code <= "z".code ? code - 32 : code >= "A".code
-			&& code <= "Z".code ? code + 32 : code;
-
-	static function foldRanges(ranges:Array<Int>):Array<Int> {
-		var folded = ranges.copy();
-		var index = 0;
-		while (index < ranges.length) {
-			var low = ranges[index], high = ranges[index + 1];
-			for (pair in [["a".code, "z".code], ["A".code, "Z".code]]) {
-				var from = low > pair[0] ? low : pair[0], to = high < pair[1] ? high : pair[1];
-				if (from <= to) {
-					folded.push(otherCase(from));
-					folded.push(otherCase(to));
-				}
-			}
-			index += 2;
-		}
-		return normalize(folded);
-	}
+	/** `ranges` with every code point that folds as one of theirs does, normalized. */
+	static function foldRanges(ranges:Array<Int>):Array<Int>
+		return normalize(Unicode.foldClosure(normalize(ranges)));
 
 	/** `ranges` sorted, with overlapping and touching ranges merged. */
 	static function normalize(ranges:Array<Int>):Array<Int> {

@@ -28,6 +28,23 @@ internal class Unicode {
 	public static function categoryRanges(wanted:Int->Bool):Array<Int>
 		return categories().ranges(wanted);
 
+	/**
+		The code points of the general category (or group of them, such as `L` or `Letter`) named `name`, matched loosely,
+		as sorted inclusive ranges; null when no category has that name.
+	**/
+	public static function namedCategoryRanges(name:String):Null<Array<Int>> {
+		var wanted = loose(name), names = Tables.categoryNames();
+		for (entry in Tables.categoryAliases()) {
+			var parts = entry.split(":");
+			for (alias in parts[0].split("|"))
+				if (loose(alias) == wanted) {
+					var members = [for (member in parts[1].split(",")) names.indexOf(member)];
+					return categoryRanges(value -> members.indexOf(value) >= 0);
+				}
+		}
+		return null;
+	}
+
 	/** The index of the script named `name` (long or short, matched loosely), or -1. */
 	public static function scriptIndex(name:String):Int {
 		var wanted = loose(name), names = scriptNameList ?? (scriptNameList = Tables.scriptNames());
@@ -88,22 +105,60 @@ internal class Unicode {
 	}
 
 	/** Every code point that folds as `code` does, `code` among them: those a case-insensitive match takes for it. */
-	public static function caseOrbit(code:Int):Array<Int> {
-		var orbits = orbitTable;
-		if (orbits == null) {
-			orbits = [];
-			var table = folds();
-			for (source in table.sources()) {
-				var target = table.map(source), orbit = orbits.get(target);
-				if (orbit == null) {
-					orbit = [target];
-					orbits.set(target, orbit);
-				}
-				orbit.push(source);
+	public static function caseOrbit(code:Int):Array<Int>
+		return orbits().get(fold(code)) ?? [code];
+
+	/** The case orbits: by the code point a set folds to, every code point that folds to it, that one first. */
+	static function orbits():Map<Int, Array<Int>> {
+		var known = orbitTable;
+		if (known != null)
+			return known;
+		var built:Map<Int, Array<Int>> = [], table = folds();
+		for (source in table.sources()) {
+			var target = table.map(source), orbit = built.get(target);
+			if (orbit == null) {
+				orbit = [target];
+				built.set(target, orbit);
 			}
-			orbitTable = orbits;
+			orbit.push(source);
 		}
-		return orbits.get(fold(code)) ?? [code];
+		return orbitTable = built;
+	}
+
+	/**
+		`ranges` (sorted inclusive pairs) with every code point added that folds as one of theirs does: what a
+		case-insensitive match of the set takes. Unsorted; the caller normalizes.
+	**/
+	public static function foldClosure(ranges:Array<Int>):Array<Int> {
+		var out = ranges.copy();
+		for (orbit in orbits()) {
+			var reached = false;
+			for (code in orbit)
+				if (inRanges(ranges, code)) {
+					reached = true;
+					break;
+				}
+			if (reached)
+				for (code in orbit) {
+					out.push(code);
+					out.push(code);
+				}
+		}
+		return out;
+	}
+
+	static function inRanges(ranges:Array<Int>, code:Int):Bool {
+		var low = 0, high = (ranges.length >> 1) - 1;
+		while (low <= high) {
+			var middle = (low + high) >> 1;
+			if (code < ranges[middle * 2])
+				high = middle - 1;
+			else if (code > ranges[middle * 2 + 1])
+				low = middle + 1;
+			else
+				return true;
+		}
+		return false;
 	}
 
 	static function categories():RunTable
