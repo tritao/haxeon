@@ -84,12 +84,13 @@ class TypedProgramAssembler {
 			var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : functions.length > 0
 				? functions[0].name : null;
 			if (classDecl.isValue && !classDecl.isNativeValue && origin != null) {
-				// A generic struct's own declaration is of its own type parameters; each use asks for its equality.
+				// A generic struct's own declaration is of its own type parameters. All its instantiations share one
+				// erased layout, whose fields of a type parameter hold Dynamic values, and that is the runtime type a
+				// Dynamic comparison meets: so its equality is asked for at that erased instantiation, every type
+				// argument Dynamic, even when no source comparison names one.
 				var type = TInstance(NominalKind.Class,
 					classDecl.specializationOrigin == null ? classDecl.name : classDecl.specializationOrigin,
-					classDecl.specializationArguments ?? [
-						for (parameter in classDecl.genericParameters) TTypeParameter(classDecl.name, parameter)
-					]);
+					classDecl.specializationArguments ?? [for (_ in classDecl.genericParameters) TDynamic]);
 				if (!session.representation.containsTypeParameter(type, [])
 					&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
 					ValueEqualityGenerator.request(session, type, origin, classDecl.span);

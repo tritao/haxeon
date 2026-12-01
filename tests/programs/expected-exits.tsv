@@ -759,6 +759,7 @@ generic-nullable-struct-field	42
 generic-struct-values	42
 generic-struct-bounds	42
 reference-bound	42
+generic-struct-equatable	42
 interface-box-uncreated-struct	42
 interface-box-method-names	42
 wide-call-arguments	42

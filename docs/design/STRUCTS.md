@@ -1619,6 +1619,13 @@ copies, inline fields, arrays, `Null<>`, methods returning another instantiation
 and use inside a generic class; `generic-struct-bounds.hx` covers bounds, in annotated and inferred methods; both run on
 HashLink, Wasm32 and Wasm GC.
 
+A generic struct that is `Equatable` has one equality, at its erased instantiation (every type argument `Dynamic`),
+as it has one layout: a comparison through `Dynamic` finds a value's equality by its runtime type alone, which all
+instantiations share, so a helper per instantiation would be used for the others' values too. Its fields of a type
+parameter compare through `Dynamic`. The program asks for that helper for every such struct it declares, since one
+nested in another (`Key<Key<Int>>`) is compared through the erased type parameter without any source comparison naming
+it. `generic-struct-equatable.hx` covers synthesized and declared equality, nesting and `Dynamic` comparisons.
+
 A type parameter that must be an object with identity is bounded `T:Reference`
 ([ADR 0013](../adr/0013-reference-bound.md)): a class, an interface extending `Reference`, or a type parameter bounded
 by one satisfies it, and `==` on such a `T` is identity. `Shared` is `struct Shared<T:Reference>`, comparing its value

@@ -27,11 +27,26 @@ class ValueEqualityGenerator {
 	 */
 	public static function request(session:TypingSession, type:CompilerType, origin:String,
 			span:SourceSpan):CompilerType {
-		type = session.monomorphs.closeReached(type);
+		type = erasedStructs(session, session.monomorphs.closeReached(type));
 		var name = session.helperNames.named(PREFIX, type);
 		session.requestHelper(ValueEqualityHelper(name, {type: type, origin: origin, span: span}));
 		return type;
 	}
+
+	/**
+	 * A generic struct has one layout for every instantiation, its fields of a type parameter holding Dynamic values
+	 * (docs/design/STRUCTS.md), and a Dynamic comparison finds a value's equality by that runtime type alone. So it has
+	 * one equality, at its erased instantiation, every type argument Dynamic: a helper per instantiation would be
+	 * found for the others' values too, and cast their fields to the wrong type.
+	 */
+	static function erasedStructs(session:TypingSession, type:CompilerType):CompilerType
+		return switch type {
+			case TInstance(NominalKind.Class, name,
+				arguments) if (arguments.length > 0 && session.relations.isStruct(type)):
+				TInstance(NominalKind.Class, name, [for (_ in arguments) TDynamic]);
+			case TNullable(element): TNullable(erasedStructs(session, element));
+			default: type;
+		};
 
 	/** Field comparisons may request nested value helpers. Process new requests until no more are needed. */
 	/**
