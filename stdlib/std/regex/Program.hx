@@ -3,9 +3,10 @@ package std.regex;
 import std.regex.PatternParser.AssertionKind;
 import std.regex.PatternParser.PatternNode;
 import std.text.Storage;
+import std.text.StringBuilder;
 
 /** The threads at one position of the text, in priority order, each at most once per instruction. */
-private class ThreadList {
+internal class ThreadList {
 	public final instructions:Array<Int> = [];
 	public final captures:Array<Array<Int>> = [];
 	public var count = 0;
@@ -71,6 +72,12 @@ internal class Program {
 	/** Two capture slots per group, group 0 the whole match. */
 	public final slotCount:Int;
 
+	/** A literal every match starts with, found by a text search; null when the pattern has none. */
+	var startLiteral:Null<String> = null;
+
+	/** The code points a match can start with, as sorted ranges; null when any can, or a match can be empty. */
+	var startRanges:Null<Array<Int>> = null;
+
 	function new(groups:Int)
 		slotCount = (groups + 1) * 2;
 
@@ -85,8 +92,76 @@ internal class Program {
 		} catch (_:ProgramTooLarge) {
 			return null;
 		}
+		program.findStart();
 		return program;
 	}
+
+	/**
+		What every match starts with, so a search can skip the positions where none can start: the code points the one
+		path from the start reads before it branches, or else every code point the first step of any path can read.
+	**/
+	function findStart():Void {
+		var literal = new StringBuilder(), at = 0;
+		while (at < operations.length) {
+			var operation = operations[at];
+			if (operation == SAVE || operation == ASSERT)
+				at++;
+			else if (operation == CODE_POINT && first[at] < 0xD800) {
+				literal.append(String.fromCharCode(first[at]));
+				at++;
+			} else
+				break;
+		}
+		if (literal.length > 0) {
+			startLiteral = literal.toString();
+			return;
+		}
+		var ranges:Array<Int> = [], seen = [for (_ in 0...operations.length) false], pending = [0];
+		while (pending.length > 0) {
+			var at:Int = pending.pop() ?? 0;
+			if (seen[at])
+				continue;
+			seen[at] = true;
+			switch operations[at] {
+				case SAVE | ASSERT:
+					pending.push(at + 1);
+				case JUMP:
+					pending.push(first[at]);
+				case SPLIT:
+					pending.push(first[at]);
+					pending.push(second[at]);
+				case CODE_POINT:
+					ranges.push(first[at]);
+					ranges.push(first[at]);
+				case SET if (!negatedSets[first[at]]):
+					for (bound in sets[first[at]])
+						ranges.push(bound);
+				// Any code point, all but a few, or the empty match: a match can start anywhere.
+				default:
+					return;
+			}
+		}
+		startRanges = merged(ranges);
+	}
+
+	static function merged(ranges:Array<Int>):Array<Int> {
+		var pairs = [for (index in 0...(ranges.length >> 1)) {low: ranges[index * 2], high: ranges[index * 2 + 1]}];
+		pairs.sort((left, right) -> left.low - right.low);
+		var result:Array<Int> = [];
+		for (pair in pairs)
+			if (result.length > 0 && pair.low <= result[result.length - 1] + 1) {
+				if (pair.high > result[result.length - 1])
+					result[result.length - 1] = pair.high;
+			} else {
+				result.push(pair.low);
+				result.push(pair.high);
+			}
+		return result;
+	}
+
+	/** Threads for searches with this program, one at a time; a call that searches again and again keeps them. */
+	public function threads():SearchThreads
+		return new SearchThreads(operations.length, slotCount);
 
 	function emit(operation:Int, a:Int = 0, b:Int = 0):Int {
 		if (operations.length >= MAX_INSTRUCTIONS)
@@ -161,18 +236,26 @@ internal class Program {
 
 	/**
 		The capture slots of the first match in `text` that starts at `start` or later (exactly at `start` when `anchored`),
-		as storage offsets, -1 for a group that took no part; null when there is none. With `toEnd`, only a match that ends
-		where `text` does counts. Each search has its own threads, so a program is shared freely, across threads too.
+		as storage offsets, -1 for a group that took no part; null when there is none. The text ends at `end` for the search,
+		its anchors and its word boundaries alike. With `toEnd`, only a match that ends at `end` counts. With `any`, the
+		first match found is answered, whichever the pattern prefers, which is enough to say whether there is one. The
+		threads are `threads`, which no other search may be using.
 	**/
-	public function search(text:String, start:Int, anchored:Bool, toEnd:Bool):Null<Array<Int>> {
-		var end = Storage.end(text), position = start, matched:Null<Array<Int>> = null;
-		var clist = new ThreadList(operations.length),
-			nlist = new ThreadList(operations.length),
-			empty = [for (_ in 0...slotCount) -1],
-			pending = new PendingThreads();
+	public function search(threads:SearchThreads, text:String, start:Int, end:Int, anchored:Bool, toEnd:Bool,
+			any:Bool):Null<Array<Int>> {
+		var position = start, matched:Null<Array<Int>> = null;
+		var clist = threads.current, nlist = threads.next, pending = threads.pending;
+		clist.clear();
 		while (true) {
-			if (matched == null && (!anchored || position == start))
-				addThread(clist, pending, 0, empty, text, position);
+			if (matched == null && (!anchored || position == start)) {
+				// With no thread running, the next one may as well start where a match can.
+				if (clist.count == 0 && !anchored) {
+					position = nextStart(text, position, end);
+					if (position < 0)
+						break;
+				}
+				addThread(clist, pending, 0, threads.empty, text, position, end);
+			}
 			// With no thread left, the search is over once a match is found or no new thread may start.
 			if (clist.count == 0 && (matched != null || anchored))
 				break;
@@ -187,12 +270,14 @@ internal class Program {
 				if (operation == MATCH) {
 					if (toEnd && position < end)
 						continue;
+					if (any)
+						return slots;
 					matched = slots;
 					break;
 				}
 				if (operation == CODE_POINT ? code == first[instruction] : operation == ANY ? code >= 0
 					&& (code != 10 || first[instruction] == 1) : code >= 0 && inSet(first[instruction], code))
-					addThread(nlist, pending, instruction + 1, slots, text, next);
+					addThread(nlist, pending, instruction + 1, slots, text, next, end);
 			}
 			if (position >= end)
 				break;
@@ -204,12 +289,30 @@ internal class Program {
 		return matched;
 	}
 
+	/** The first position at `position` or after it where a match can start; -1 when there is none. */
+	function nextStart(text:String, position:Int, end:Int):Int {
+		var literal = startLiteral, ranges = startRanges;
+		if (literal != null) {
+			var found = Storage.find(text, literal, position);
+			return found < 0 || found + Storage.end(literal) > end ? -1 : found;
+		}
+		if (ranges == null)
+			return position;
+		var at = position;
+		while (at < end) {
+			if (inRanges(ranges, Storage.codePointAt(text, at)))
+				return at;
+			at = Storage.next(text, at);
+		}
+		return -1;
+	}
+
 	/**
 		Adds the thread at `instruction` to `list`, following jumps, splits, saves and assertions at `position` until each
 		branch reaches an instruction that reads a code point or matches, in priority order.
 	**/
 	function addThread(list:ThreadList, pending:PendingThreads, instruction:Int, slots:Array<Int>, text:String,
-			position:Int):Void {
+			position:Int, end:Int):Void {
 		var pendingInstructions = pending.instructions, pendingCaptures = pending.captures, depth = 1;
 		if (pendingInstructions.length == 0) {
 			pendingInstructions.push(instruction);
@@ -240,7 +343,7 @@ internal class Program {
 						captures[first[at]] = position;
 						at++;
 					case ASSERT:
-						if (!holds(first[at], text, position))
+						if (!holds(first[at], text, position, end))
 							break;
 						at++;
 					default:
@@ -251,47 +354,62 @@ internal class Program {
 		}
 	}
 
-	function holds(kind:Int, text:String, position:Int):Bool {
-		var end = Storage.end(text);
+	static function holds(kind:Int, text:String, position:Int, end:Int):Bool
 		return switch (cast kind:AssertionKind) {
 			case TextStart: position == 0;
 			case TextEnd: position == end;
 			case LineStart: position == 0 || Storage.codePointAt(text, Storage.previous(text, position)) == 10;
 			case LineEnd: position == end || Storage.codePointAt(text, position) == 10;
-			case WordBoundary: wordBefore(text, position) != wordAt(text, position);
-			case NotWordBoundary: wordBefore(text, position) == wordAt(text, position);
+			case WordBoundary: wordBefore(text, position) != wordAt(text, position, end);
+			case NotWordBoundary: wordBefore(text, position) == wordAt(text, position, end);
 		}
-	}
 
 	static function wordBefore(text:String, position:Int):Bool
 		return position > 0 && isWord(Storage.codePointAt(text, Storage.previous(text, position)));
 
-	static function wordAt(text:String, position:Int):Bool
-		return position < Storage.end(text) && isWord(Storage.codePointAt(text, position));
+	static function wordAt(text:String, position:Int, end:Int):Bool
+		return position < end && isWord(Storage.codePointAt(text, position));
 
 	static function isWord(code:Int):Bool
 		return code >= "0".code && code <= "9".code || code >= "A".code && code <= "Z".code || code >= "a".code
 			&& code <= "z".code || code == "_".code;
 
-	function inSet(index:Int, code:Int):Bool {
-		var ranges = sets[index], low = 0, high = (ranges.length >> 1) - 1, found = false;
+	function inSet(index:Int, code:Int):Bool
+		return inRanges(sets[index], code) != negatedSets[index];
+
+	static function inRanges(ranges:Array<Int>, code:Int):Bool {
+		var low = 0, high = (ranges.length >> 1) - 1;
 		while (low <= high) {
 			var middle = (low + high) >> 1;
 			if (code < ranges[middle * 2])
 				high = middle - 1;
 			else if (code > ranges[middle * 2 + 1])
 				low = middle + 1;
-			else {
-				found = true;
-				break;
-			}
+			else
+				return true;
 		}
-		return found != negatedSets[index];
+		return false;
+	}
+}
+
+/** The threads of one search at a time, kept by a call that searches again and again, as `Regex.findAll` does. */
+internal class SearchThreads {
+	public final current:ThreadList;
+	public final next:ThreadList;
+	public final pending = new PendingThreads();
+
+	/** The captures a thread starts with: no group has taken part. A save copies them before it writes. */
+	public final empty:Array<Int>;
+
+	public function new(instructions:Int, slots:Int) {
+		current = new ThreadList(instructions);
+		next = new ThreadList(instructions);
+		empty = [for (_ in 0...slots) -1];
 	}
 }
 
 /** The branches `Program.addThread` has still to follow, kept for the whole search so they are allocated once. */
-private class PendingThreads {
+internal class PendingThreads {
 	public final instructions:Array<Int> = [];
 	public final captures:Array<Array<Int>> = [];
 

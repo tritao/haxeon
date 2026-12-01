@@ -1,5 +1,6 @@
 package std.regex;
 
+import std.regex.Program.SearchThreads;
 import std.text.Storage;
 import std.text.StringBuilder;
 import std.text.TextIndex;
@@ -55,15 +56,17 @@ class Regex {
 
 	/** Whether the pattern matches anywhere in `text`. */
 	public function isMatch(text:String):Bool
-		return program.search(text, 0, false, false) != null;
+		return program.search(program.threads(), text, 0, Storage.end(text), false, false, true) != null;
 
 	/** Whether the pattern matches the whole of `text`, from its start to its end. */
 	public function matchesWhole(text:String):Bool
-		return program.search(text, 0, true, true) != null;
+		return program.search(program.threads(), text, 0, Storage.end(text), true, true, true) != null;
 
 	/** The first match in `text` that starts at `from` (the start by default) or later; null when there is none. */
 	public function find(text:String, ?from:TextIndex):Null<Match> {
-		var slots = program.search(text, from == null ? 0 : boundary(text, from), false, false);
+		var slots = program.search(program.threads(), text, from == null ? 0 : boundary(text, from), Storage.end(text),
+			false, false,
+			false);
 		return slots == null ? null : new Match(text, slots, names);
 	}
 
@@ -72,9 +75,9 @@ class Regex {
 		later, so `a*` in `"baa"` matches `""`, `"aa"` and `""`.
 	**/
 	public function findAll(text:String):Array<Match> {
-		var matches:Array<Match> = [], offset = 0, end = Storage.end(text);
+		var matches:Array<Match> = [], offset = 0, end = Storage.end(text), threads = program.threads();
 		while (offset <= end) {
-			var slots = program.search(text, offset, false, false);
+			var slots = program.search(threads, text, offset, end, false, false, false);
 			if (slots == null)
 				break;
 			matches.push(new Match(text, slots, names));
@@ -155,6 +158,17 @@ class Regex {
 		result.append(Storage.slice(template, literal, end));
 		return result.toString();
 	}
+
+	/** Threads for `searchSlots`, which a caller that searches again and again keeps, as `EReg` does. */
+	internal function threads():SearchThreads
+		return program.threads();
+
+	/**
+		The capture slots of the first match that starts at the storage offset `start` or later, in `text` cut at `end`,
+		which its anchors see as its end; null when there is none. For `EReg`, which matches in part of a text.
+	**/
+	internal function searchSlots(threads:SearchThreads, text:String, start:Int, end:Int):Null<Array<Int>>
+		return program.search(threads, text, start, end, false, false, false);
 
 	static function boundary(text:String, index:TextIndex):Int {
 		var offset = index.offset();
