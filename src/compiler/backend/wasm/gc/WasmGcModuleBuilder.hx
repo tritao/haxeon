@@ -41,7 +41,6 @@ import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmModule.WasmDataSegment;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-import compiler.core.StdlibNames;
 
 /** Owns construction and lowering of a complete Wasm GC module. */
 class WasmGcModuleBuilder {
