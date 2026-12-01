@@ -78,8 +78,9 @@ class WasmLinearRuntime {
 
 	/**
 	 * Builds runtime function `name`, a native the program declares or one of the runtime's own helpers, requesting
-	 * what it calls from `context`. Null when the runtime defines no function of that name, as for natives that
-	 * lowering expands in place.
+	 * what it calls from `context`. A declared native is the runtime function of its symbol, whatever it is declared as
+	 * (a compiler intrinsic is declared as its symbol, a stdlib extern under its own name). Null when the runtime defines
+	 * no function for it, as for natives that lowering expands in place.
 	 */
 	public static function define(context:WasmLinearContext, name:String):Null<Int> {
 		var module = context.module,
@@ -98,20 +99,21 @@ class WasmLinearRuntime {
 			if (runtimeFunction != null)
 				return runtimeFunction;
 		}
-		var mapParts = WasmModuleSupport.mapNativeParts(name);
+		var symbol = native == null || native.symbol == null || native.symbol == "" ? name : native.symbol;
+		var mapParts = WasmModuleSupport.mapNativeParts(symbol);
 		if (mapParts != null)
 			return addMapRuntimeFunction(context, name, mapParts.mapName, mapParts.operation);
-		if (StringTools.startsWith(name, MAP_FIND_PREFIX)) {
-			var mapName = name.substr(MAP_FIND_PREFIX.length), keyType = mapKeyType(mapName);
+		if (StringTools.startsWith(symbol, MAP_FIND_PREFIX)) {
+			var mapName = symbol.substr(MAP_FIND_PREFIX.length), keyType = mapKeyType(mapName);
 			return addMapFind(module, name, keyType, mapValueType(mapName), mapStringEqual(context, keyType));
 		}
-		var stride = WasmLinearArrays.arrayStrideForNative(name);
+		var stride = WasmLinearArrays.arrayStrideForNative(symbol);
 		if (stride != null)
 			return WasmLinearArrays.addArrayAllocator(module, name, stride, allocator);
-		var dynamicArray = WasmLinearDynamicArrays.define(context, name);
+		var dynamicArray = WasmLinearDynamicArrays.define(context, symbol);
 		if (dynamicArray != null)
 			return dynamicArray;
-		return switch name {
+		return switch symbol {
 			case CLOSURE_RECEIVER_QUERY: module.addFunction(closureReceiverQuery(name));
 			case "__haxeon_bytes_data_pointer": addBytesDataPointer(module);
 			case "__haxeon_cstring_copy": addCStringCopy(module, allocator);
@@ -127,6 +129,8 @@ class WasmLinearRuntime {
 				module.addFunction(builder.finish());
 			case "__string_char_code_at": addStringCharCodeAt(module, name);
 			case "__string_concat": addStringConcat(module, name, allocator, requiredStringOffset(strings, "null"));
+			case "__string_to_lower_case": addStringCase(module, name, allocator, true);
+			case "__string_to_upper_case": addStringCase(module, name, allocator, false);
 			case "__string_index_of":
 				addStringSearchWithoutStart(module, name, context.runtimeFunction("__string_index_of_from"), false);
 			case "__string_index_of_from": addStringSearch(module, name, false);
@@ -535,8 +539,6 @@ class WasmLinearRuntime {
 			case "__string_utf8_length": addBytesLength(module, native.name);
 			case "__string_byte_at": addStringByteAt(module, native.name);
 			case "__string_byte_slice": addStringByteSlice(module, native.name, allocator);
-			case "__string_to_lower_case": addStringCase(module, native.name, allocator, true);
-			case "__string_to_upper_case": addStringCase(module, native.name, allocator, false);
 			case "__bytes_set_utf8": addBytesSetUtf8(module, native.name, bytesDataPointer());
 			case "__bytes_compare": addBytesCompare(module, native.name, bytesDataPointer());
 			// -1 outside the bytes, which no byte is: std.bytes.BytesBounds.get throws on it.
