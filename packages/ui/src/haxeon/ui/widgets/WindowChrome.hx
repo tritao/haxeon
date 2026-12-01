@@ -20,7 +20,7 @@ class WindowChrome implements View {
 	/** Marks `child` as a window region of `kind`, such as a drag area or a resize edge, showing `cursor` over it. */
 	public function new(key:String, kind:WindowDecorationRegionKind, child:View,
 			?cursor:CursorShape) {
-		if (key == null || key.length == 0 || kind == null || child == null)
+		if (key == null || key.isEmpty() || kind == null || child == null)
 			throw "Window chrome views require a key, kind, and child";
 		this.key = new haxeon.ui.core.Key(key);
 		this.kind = kind;

@@ -334,7 +334,7 @@ class UiContext implements Disposable {
 	 */
 	public function submitCached(build:Void->View, frame:LayoutFrame, cacheKey:String):RenderNode {
 		if (build == null) throw "Cached UI submissions require a build callback";
-		if (cacheKey == null || cacheKey.length == 0) throw "Cached UI submissions require a non-empty cache key";
+		if (cacheKey == null || cacheKey.isEmpty()) throw "Cached UI submissions require a non-empty cache key";
 		var result = submitInternal(frame, cacheKey, build, true, 0);
 		return maybeVerifyRetention(build, frame, result);
 	}

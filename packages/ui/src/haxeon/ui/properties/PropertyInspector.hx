@@ -87,7 +87,7 @@ class PropertyInspector implements View {
 			scrollable:Bool = true,
 			showScrollbar:Bool = true,
 			?onSectionExpanded:String->Bool->Void) {
-		if (key == null || key.length == 0) throw "Property inspectors require a stable key";
+		if (key == null || key.isEmpty()) throw "Property inspectors require a stable key";
 		this.key = key;
 		this.registry = registry == null ? new PropertyEditorRegistry() : registry;
 		this.sections = sections == null ? groupDescriptors(descriptors == null ? [] : descriptors) : sections.copy();
@@ -226,7 +226,7 @@ class PropertyInspector implements View {
 		for (descriptor in descriptors == null ? [] : descriptors) {
 			if (descriptor == null) throw "Inspector descriptors cannot be null";
 			var category = descriptor.category == null
-				|| descriptor.category.length == 0 ? "General" : descriptor.category;
+				|| descriptor.category.isEmpty() ? "General" : descriptor.category;
 			var id = category == "General" ? "general" : "category:" + category;
 			var values = byCategory.get(id);
 			if (values == null) {

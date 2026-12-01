@@ -354,7 +354,7 @@ class DockWorkspaceCommands {
 	 */
 	public static function install(model:DockWorkspaceModel, registry:CommandRegistry,
 			prefix:String = "dock", scope:String = CommandRegistry.GlobalScope):Void {
-		if (model == null || registry == null || prefix == null || prefix.length == 0)
+		if (model == null || registry == null || prefix == null || prefix.isEmpty())
 			throw "Dock commands require a workspace, registry, and stable prefix";
 		registry.register(Command.contextual(prefix + ".close", "Close panel", context -> {
 			var panelId = context.parameters.getString("panel");

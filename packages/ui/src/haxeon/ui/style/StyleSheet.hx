@@ -27,7 +27,7 @@ class StyleSheet {
 	/** An empty sheet named `name`. */
 	public function new(?name:String) {
 		identity = nextIdentity++;
-		this.name = name == null || name.length == 0 ? "StyleSheet" : name;
+		this.name = name == null || name.isEmpty() ? "StyleSheet" : name;
 		rules = [];
 		transitions = [];
 		revision = 0;
@@ -145,32 +145,32 @@ class StyleSelector {
 
 	/** Matches widgets of `type`, such as "button". */
 	public static function widget(type:String):StyleSelector {
-		if (type == null || type.length == 0) throw "Widget selectors require a type";
+		if (type == null || type.isEmpty()) throw "Widget selectors require a type";
 		return new StyleSelector(type);
 	}
 
 	/** Matches the box keyed `value`. */
 	public static function key(value:String):StyleSelector {
-		if (value == null || value.length == 0) throw "Key selectors require a value";
+		if (value == null || value.isEmpty()) throw "Key selectors require a value";
 		return new StyleSelector(null, value);
 	}
 
 	/** Matches the box with the ID `value`. */
 	public static function id(value:String):StyleSelector {
-		if (value == null || value.length == 0) throw "ID selectors require a value";
+		if (value == null || value.isEmpty()) throw "ID selectors require a value";
 		return new StyleSelector(null, null, value);
 	}
 
 	/** Adds a class constraint and returns this selector for fluent composition. */
 	public function className(value:String):StyleSelector {
-		if (value == null || value.length == 0) throw "Class selectors require a value";
+		if (value == null || value.isEmpty()) throw "Class selectors require a value";
 		classNames.push(value);
 		return this;
 	}
 
 	/** Adds a semantic/tag constraint and returns this selector for fluent composition. */
 	public function tag(value:String):StyleSelector {
-		if (value == null || value.length == 0) throw "Tag selectors require a value";
+		if (value == null || value.isEmpty()) throw "Tag selectors require a value";
 		tagNames.push(value);
 		return this;
 	}

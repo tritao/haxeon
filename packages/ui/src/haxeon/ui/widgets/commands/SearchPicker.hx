@@ -108,7 +108,7 @@ class SearchPicker implements View {
 			dimBackdrop:Bool = false,
 			menuSurface:Bool = true,
 			layerZIndex:Int = 0) {
-		if (key == null || key.length == 0
+		if (key == null || key.isEmpty()
 			|| model == null || buildRow == null) throw "SearchPicker requires a stable key, a model and a row builder";
 		this.key = key;
 		this.model = model;
@@ -180,7 +180,7 @@ class SearchPicker implements View {
 			}
 		});
 		var inputChildren:Array<KeyedView> = [];
-		if (prefix.length > 0) inputChildren.push(new KeyedView("prefix",
+		if (!prefix.isEmpty()) inputChildren.push(new KeyedView("prefix",
 			new Text(prefix, null, tokens.textSecondary, TextStyleOverride.text(15))));
 		inputChildren.push(new KeyedView("field", focusedInput));
 		var inputRowStyle = new LayoutStyle();

@@ -32,12 +32,12 @@ class UiHostOptions {
 	}
 
 	public function validate():Void {
-		if (title == null || title.length == 0 || width <= 0 || height <= 0 || eventQueueCapacity <= 0)
+		if (title == null || title.isEmpty() || width <= 0 || height <= 0 || eventQueueCapacity <= 0)
 			throw haxeon.platform.BindingError.invalidArgument("UiHostOptions", "UI host options are invalid");
 		if (fonts != null)
 			for (font in fonts)
-				if (font == null || font.name == null || font.name.length == 0 || font.uri == null
-					|| font.uri.length == 0)
+				if (font == null || font.name == null || font.name.isEmpty() || font.uri == null
+					|| font.uri.isEmpty())
 					throw haxeon.platform.BindingError.invalidArgument("UiHostOptions", "UI font asset is invalid");
 	}
 }
@@ -107,9 +107,9 @@ class DesktopUiHostOptions extends UiHostOptions {
 		if (minimumWidth < 0 || minimumHeight < 0 || targetFps <= 0.0 || captureSeconds < 0.0
 			|| !Math.isFinite(captureSeconds) || eventHistoryLimit < 0)
 			throw "Desktop UI host options are invalid";
-		if (captureDirectory != null && captureDirectory.length == 0)
+		if (captureDirectory != null && captureDirectory.isEmpty())
 			throw "Desktop UI capture directory cannot be empty";
-		if (recordPath != null && recordPath.length == 0)
+		if (recordPath != null && recordPath.isEmpty())
 			throw "Desktop UI recording path cannot be empty";
 		if (captureSeconds > 0.0 && captureDirectory == null)
 			throw "Timed desktop captures require a directory";

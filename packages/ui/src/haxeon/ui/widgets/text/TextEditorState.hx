@@ -405,7 +405,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	/** Inserts committed text over the current selection. */
 	public function insert(value:String, kind:TextEditorHistoryKind = TextEditorHistoryKind.Typing):Bool {
-		if (value == null || value.length == 0)
+		if (value == null || value.isEmpty())
 			return false;
 		return replace(selectionStart, selectionEnd, value, kind);
 	}

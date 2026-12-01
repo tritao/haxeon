@@ -31,7 +31,7 @@ class Command {
 
 	/** The program `program`, with no arguments yet. */
 	public function new(program:String) {
-		if (program == null || program.length == 0)
+		if (program == null || program.isEmpty())
 			throw new Exception("std.process.Command: the program cannot be empty");
 		this.program = program;
 	}
@@ -44,7 +44,7 @@ class Command {
 	public static function shell(line:String):Command {
 		if (Environment.namesIgnoreCase()) {
 			var shell = Environment.variable("ComSpec");
-			var command = new Command(shell == null || shell.length == 0 ? "cmd.exe" : shell);
+			var command = new Command(shell == null || shell.isEmpty() ? "cmd.exe" : shell);
 			command.arguments.push('/d /s /c "$line"');
 			command.verbatim = true;
 			return command;
@@ -217,6 +217,6 @@ class Command {
 			if (!plain)
 				return "'" + part.split("'").join("'\\''") + "'";
 		}
-		return part.length == 0 ? "''" : part;
+		return part.isEmpty() ? "''" : part;
 	}
 }

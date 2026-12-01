@@ -461,7 +461,7 @@ internal class LayoutTransaction {
 		var layout = solver;
 		var shown = layout == null ? null : layout.shownText(node.id);
 		var value = shown != null ? shown : node.text == null ? "" : node.text;
-		var text = value.length == 0 ? EmptyText : Bytes.ofString(value);
+		var text = value.isEmpty() ? EmptyText : Bytes.ofString(value);
 		var index = nodeCount++;
 		if (index == nodes.length) {
 			nodes.push(node);

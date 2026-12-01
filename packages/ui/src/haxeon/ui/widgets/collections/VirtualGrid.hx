@@ -87,7 +87,7 @@ class VirtualGrid implements View {
 			?onCellBuilt:Int->Int->WidgetId->Void,
 			?columnWidths:Array<Float>,
 			?virtualization:VirtualizationPolicy) {
-		if (key == null || key.length == 0 || rowCount < 0
+		if (key == null || key.isEmpty() || rowCount < 0
 			|| columnCount < 0 || rowHeight <= 0.0 || columnWidth <= 0.0 || !finite(rowHeight) || !finite(columnWidth)
 			|| cellBuilder == null || viewportWidth <= 0.0 || viewportHeight <= 0.0 || !finite(viewportWidth)
 			|| !finite(viewportHeight)) throw "VirtualGrid requires stable keys, valid dimensions, and a cell builder";
@@ -288,7 +288,7 @@ private class VirtualGridRow implements View {
 				new Spacer("before-spacer", LayoutAxis.fixed(beforeWidth), LayoutAxis.grow())));
 			for (column in firstColumn...lastColumn) {
 				var cellKey = keyForCell == null ? '$rowIndex:$column' : keyForCell(rowIndex, column);
-				if (cellKey == null || cellKey.length == 0) throw 'VirtualGrid cell $rowIndex,$column has an empty key';
+				if (cellKey == null || cellKey.isEmpty()) throw 'VirtualGrid cell $rowIndex,$column has an empty key';
 				var cell = cellBuilder(rowIndex, column);
 				if (cell == null) throw 'VirtualGrid cell builder returned null for $rowIndex,$column';
 				var cellWidth = columnWidths == null ? columnWidth : columnWidths[column];

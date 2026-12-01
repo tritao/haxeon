@@ -64,7 +64,7 @@ class Slider implements View implements Observable {
 			?onChange:Float->Void,
 			?style:LayoutStyle,
 			enabled:Bool = true) {
-		if (key == null || key.length == 0
+		if (key == null || key.isEmpty()
 			|| !finite(minimum) || !finite(maximum) || !finite(value) || !finite(step) || maximum <= minimum || step
 			<= 0.0)
 			throw 'Slider "$key" values and range are invalid: value $value, range $minimum to $maximum, step $step';

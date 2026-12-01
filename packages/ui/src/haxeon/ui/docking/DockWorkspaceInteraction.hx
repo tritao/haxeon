@@ -171,7 +171,7 @@ internal class DockDropTarget {
 	public final node:RenderNode;
 
 	public function new(targetPanelId:String, node:RenderNode) {
-		if (targetPanelId == null || targetPanelId.length == 0 || node == null)
+		if (targetPanelId == null || targetPanelId.isEmpty() || node == null)
 			throw "Dock drop targets require a target panel and render node";
 		this.targetPanelId = targetPanelId;
 		this.node = node;
@@ -215,7 +215,7 @@ internal class DockTabDropTarget {
 	public final node:RenderNode;
 
 	public function new(targetPanelId:String, node:RenderNode) {
-		if (targetPanelId == null || targetPanelId.length == 0 || node == null)
+		if (targetPanelId == null || targetPanelId.isEmpty() || node == null)
 			throw "Tab drop targets require a target panel and render node";
 		this.targetPanelId = targetPanelId;
 		this.node = node;

@@ -20,7 +20,7 @@ class ComponentStory {
 	/** A story whose view `factory` builds. */
 	public function new(id:String, title:String, group:String, description:String,
 			factory:Void->View) {
-		if (id == null || id.length == 0 || factory == null)
+		if (id == null || id.isEmpty() || factory == null)
 			throw "Component stories require a stable ID and view factory";
 		this.id = id;
 		this.title = title == null ? id : title;

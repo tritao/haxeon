@@ -33,7 +33,7 @@ class ShortcutKeycaps implements View {
 				new Text("or", null, color, TextStyleOverride.text(11.0))));
 			var chords = ~/\s+/g.split(StringTools.trim(alternative));
 			for (chord in chords) {
-				if (chord.length == 0) continue;
+				if (chord.isEmpty()) continue;
 				var keys = chord.split("+");
 				// A literal '+' key is represented by the final empty pair in Ctrl++.
 				if (StringTools.endsWith(chord, "++")) {
@@ -42,7 +42,7 @@ class ShortcutKeycaps implements View {
 				}
 				var caps:Array<KeyedView> = [];
 				for (key in keys) {
-					if (key.length == 0) continue;
+					if (key.isEmpty()) continue;
 					if (caps.length > 0) caps.push(new KeyedView("plus-" + caps.length,
 						new Text("+", null, color, TextStyleOverride.text(11.0))));
 					caps.push(new KeyedView("key-" + caps.length, new ShortcutKeycap(key, selected)));

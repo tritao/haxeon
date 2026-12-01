@@ -54,7 +54,7 @@ class BottomSheet implements View {
 
 	/** A sheet titled `title` showing `content`. Throws when `key` is empty or there is no content. */
 	public function new(key:String, title:String, content:View, onDismiss:Void->Void, ?style:LayoutStyle) {
-		if (key == null || key.length == 0 || content == null) throw "Bottom sheets require a stable key and content";
+		if (key == null || key.isEmpty() || content == null) throw "Bottom sheets require a stable key and content";
 		this.key = key;
 		this.title = title == null ? "" : title;
 		this.content = content;
@@ -148,7 +148,7 @@ class BottomSheet implements View {
 		var panel = NavUi.child(context, "panel", "bottom-sheet-panel", panelStyle);
 
 		panel.add(buildHeader(context, motion));
-		if (title.length > 0) {
+		if (!title.isEmpty()) {
 			var titleRow = new LayoutStyle();
 			titleRow.width = LayoutAxis.grow();
 			titleRow.padding = new Insets(16.0, 0.0, 16.0, 10.0);

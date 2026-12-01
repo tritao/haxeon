@@ -293,7 +293,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					itemStructure = child;
 					minimumLength = minimum;
 					maximumLength = maximum;
-					itemLabel = label == null || label.length == 0 ? "Item" : label;
+					itemLabel = label == null || label.isEmpty() ? "Item" : label;
 				default:
 			}
 			var children:Array<KeyedView> = [];

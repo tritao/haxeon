@@ -29,7 +29,7 @@ class NavigationStack implements View {
 
 	/** A stack showing `controller`'s top screen. */
 	public function new(key:String, controller:NavigationController, ?style:LayoutStyle) {
-		if (key == null || key.length == 0 || controller == null)
+		if (key == null || key.isEmpty() || controller == null)
 			throw "Navigation stacks require a stable key and a controller";
 		this.key = key;
 		this.controller = controller;

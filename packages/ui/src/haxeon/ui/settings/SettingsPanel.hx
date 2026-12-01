@@ -76,7 +76,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	/** A panel over the settings in `store`. Throws when `key` is empty. */
 	public function new(key:String, store:SettingsStore, ?onChanged:Void->Void, labelWidth:Float = 260.0,
 			compact:Bool = false) {
-		if (key == null || key.length == 0) throw "Settings panels require a stable key";
+		if (key == null || key.isEmpty()) throw "Settings panels require a stable key";
 		this.key = key;
 		catalog = new SettingsCatalog(store);
 		filter = "";
@@ -170,7 +170,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	public function currentInspector():Null<PropertyInspector> {
 		if (storeRevision != catalog.store.revision) refresh();
 		if (selectedCategory == null) return null;
-		var searching = StringTools.trim(filter).length > 0 || restartOnly;
+		var searching = !StringTools.trim(filter).isEmpty() || restartOnly;
 		var nextKey = selectedCategory + "|" + filter + "|" + showAdvanced
 			+ "|" + modifiedOnly + "|" + restartOnly + "|"
 			+ ((modifiedOnly || restartOnly) ? catalog.store.revision : 0);

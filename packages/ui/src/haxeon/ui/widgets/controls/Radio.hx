@@ -47,7 +47,7 @@ class Radio implements View {
 			?onSelect:String->Void,
 			?style:LayoutStyle,
 			enabled:Bool = true) {
-		if (value == null || value.length == 0) throw "Radio value must be non-empty";
+		if (value == null || value.isEmpty()) throw "Radio value must be non-empty";
 		this.key = new Key(key);
 		this.label = label == null ? "" : label;
 		this.value = value;

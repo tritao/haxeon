@@ -68,7 +68,7 @@ class PropertyDescriptor {
 	 */
 	public function new(id:String, label:String, type:PropertyType,
 			read:PropertyReader, write:PropertyWriter, ?settings:PropertyDescriptorOptions) {
-		if (id == null || id.length == 0 || label == null || label.length == 0 || read == null || write == null)
+		if (id == null || id.isEmpty() || label == null || label.isEmpty() || read == null || write == null)
 			throw "Property descriptors require an ID, label, reader, and writer";
 		var config = settings == null ? new PropertyDescriptorOptions() : settings;
 		if (config.minimum != null && config.maximum != null && config.minimum > config.maximum)
@@ -79,7 +79,7 @@ class PropertyDescriptor {
 			throw "Enum properties require options";
 		switch (type) {
 			case PropertyType.Custom(typeId):
-				if (typeId == null || typeId.length == 0)
+				if (typeId == null || typeId.isEmpty())
 					throw "Custom property types require a stable type ID";
 			default:
 		}
@@ -336,7 +336,7 @@ class PropertyInspectorSection implements Observable {
 	/** A section `id` of `descriptors`. Throws for a missing id or label, or duplicate descriptor ids. */
 	public function new(id:String, label:String, descriptors:Array<PropertyDescriptor>,
 			expanded:Bool = true) {
-		if (id == null || id.length == 0 || label == null || label.length == 0 || descriptors == null
+		if (id == null || id.isEmpty() || label == null || label.isEmpty() || descriptors == null
 			|| descriptors.length == 0)
 			throw "Inspector sections require an ID, label, and descriptors";
 		this.id = id;

@@ -71,7 +71,7 @@ class SettingsRegistry {
 
 	/** Whether a path is the prefix itself or lies below it, segment-wise. */
 	public static function covers(prefix:String, path:String):Bool
-		return prefix == null || prefix.length == 0 || path == prefix || StringTools.startsWith(path, prefix + "/");
+		return prefix == null || prefix.isEmpty() || path == prefix || StringTools.startsWith(path, prefix + "/");
 
 	static function sameType(first:PropertyType, second:PropertyType):Bool
 		return switch ([first, second]) {

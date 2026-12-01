@@ -98,7 +98,7 @@ class Dialog implements View {
 			var panel = context.styled(panelId, LayoutVisualKind.Box,
 				new StyleIdentity("dialog-panel", "panel", "panel", null, ["dialog"]), panelStyle);
 			var panelComputed = panel.computedStyle;
-			if (title.length > 0) {
+			if (!title.isEmpty()) {
 				var heading = context.withStyleParent(panelComputed,
 					() -> context.withScope(new Key("title"), () -> {
 						var headingId = context.id("heading");

@@ -105,9 +105,9 @@ class EditHistory implements Observable {
 
 	/** Begins a transaction for a compound edit or a continuous drag. */
 	public function begin(label:String, ?coalesceKey:String):EditTransaction {
-		if (label == null || label.length == 0)
+		if (label == null || label.isEmpty())
 			throw "Edit transactions require a label";
-		if (coalesceKey != null && coalesceKey.length == 0)
+		if (coalesceKey != null && coalesceKey.isEmpty())
 			throw "Edit transaction coalescing keys cannot be empty";
 		if (activeTransaction != null)
 			throw "Edit history does not support nested transactions";
@@ -328,9 +328,9 @@ class EditOperation {
 	public function new(label:String, apply:Void->Void, undo:Void->Void,
 			?coalesceKey:String, ?merge:EditOperation->Bool, ?mergeData:Dynamic,
 			?estimatedRetainedBytes:Int = 256, affectsPersistence:Bool = true) {
-		if (label == null || label.length == 0 || apply == null || undo == null)
+		if (label == null || label.isEmpty() || apply == null || undo == null)
 			throw "Edit operations require a label, apply action, and undo action";
-		if (coalesceKey != null && coalesceKey.length == 0)
+		if (coalesceKey != null && coalesceKey.isEmpty())
 			throw "Edit coalescing keys cannot be empty";
 		this.label = label;
 		this.affectsPersistence = affectsPersistence;

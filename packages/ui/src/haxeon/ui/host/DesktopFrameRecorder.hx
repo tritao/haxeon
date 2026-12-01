@@ -391,7 +391,7 @@ class DesktopFrameRecorder {
 	}
 
 	public static function createDirectories(path:String):Void {
-		if (path == null || path.length == 0 || FileSystem.exists(path)) return;
+		if (path == null || path.isEmpty() || FileSystem.exists(path)) return;
 		var slash = path.lastIndexOf("/");
 		if (slash > 0) createDirectories(path.substr(0, slash));
 		if (!FileSystem.exists(path)) FileSystem.createDirectory(path);

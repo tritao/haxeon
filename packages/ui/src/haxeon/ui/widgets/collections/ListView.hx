@@ -106,7 +106,7 @@ class ListView implements View {
 			activateOnClick:Bool = false,
 			?selectionProvider:Void->Int,
 			?onScroll:UiEvent->Void) {
-		if (key == null || key.length == 0 || model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
+		if (key == null || key.isEmpty() || model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
 			|| selectedIndex < -1) throw "ListView requires a stable key, model, and valid viewport height";
 		this.key = key;
 		this.model = model;
@@ -373,7 +373,7 @@ class ListView implements View {
 		var cached = itemKeys.get(index);
 		if (cached != null) return cached;
 		var itemKey = model.keyAt(index);
-		if (itemKey == null || itemKey.length == 0) throw 'ListView item $index has an empty key';
+		if (itemKey == null || itemKey.isEmpty()) throw 'ListView item $index has an empty key';
 		itemKeys.set(index, itemKey);
 		return itemKey;
 	}

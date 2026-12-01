@@ -95,7 +95,7 @@ class CommandRegistry implements Observable {
 	 * binding. IDs that are not registered yet are kept for when they are.
 	 */
 	public function setShortcuts(id:String, shortcuts:Array<Shortcut>):Void {
-		if (id == null || id.length == 0 || shortcuts == null)
+		if (id == null || id.isEmpty() || shortcuts == null)
 			throw "Custom shortcuts require a command ID and a list";
 		var unique:Array<Shortcut> = [];
 		for (shortcut in shortcuts)
@@ -268,7 +268,7 @@ class CommandRegistry implements Observable {
 			var pathIndex = pathScopes.length - 1;
 			while (pathIndex >= 0) {
 				var pathScope = pathScopes[pathIndex];
-				if (pathScope != null && pathScope.length > 0) {
+				if (pathScope != null && !pathScope.isEmpty()) {
 					validateScope(pathScope);
 					if (!seen.exists(pathScope)) {
 						scopes.push(pathScope);
@@ -355,7 +355,7 @@ class CommandRegistry implements Observable {
 	}
 
 	function validateScope(scope:String):Void {
-		if (scope == null || scope.length == 0)
+		if (scope == null || scope.isEmpty())
 			throw "Command scopes require a stable name";
 	}
 

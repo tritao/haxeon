@@ -31,7 +31,7 @@ class StringMethods {
 		return text.length >= suffix.length && matchesAt(text, suffix, text.length - suffix.length);
 
 	/** `text.isEmpty()`: whether `text` has no code units. */
-	public static function isEmpty(text:String):Bool
+	public static inline function isEmpty(text:String):Bool
 		return text.length == 0;
 
 	/** `text.trim()`: `text` without the whitespace at its start and end. */

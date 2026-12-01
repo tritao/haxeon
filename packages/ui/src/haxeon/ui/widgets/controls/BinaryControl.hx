@@ -57,7 +57,7 @@ class BinaryControl implements View implements Observable {
 	 */
 	public function new(key:String, label:String, checked:Bool, toggle:Bool, ?onChange:Bool->Void, ?style:LayoutStyle,
 			?accessibilityLabel:String, indeterminate:Bool = false, enabled:Bool = true) {
-		if (key == null || key.length == 0) throw "Boolean controls require a stable key";
+		if (key == null || key.isEmpty()) throw "Boolean controls require a stable key";
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.checked = checked;

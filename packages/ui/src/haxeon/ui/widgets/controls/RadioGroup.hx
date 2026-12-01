@@ -136,7 +136,7 @@ class RadioOption {
 
 	/** An option for a `RadioGroup`. Throws when `key` or `value` is empty. */
 	public function new(key:String, label:String, value:String, enabled:Bool = true) {
-		if (key == null || key.length == 0 || value == null || value.length == 0)
+		if (key == null || key.isEmpty() || value == null || value.isEmpty())
 			throw "Radio options require stable keys and non-empty values";
 		this.key = key;
 		this.label = label == null ? "" : label;

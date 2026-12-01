@@ -30,7 +30,7 @@ class Snackbar implements View {
 
 	/** A message bar showing `text`, with an action when `actionLabel` is given. */
 	public function new(key:String, text:String, ?actionLabel:String, ?onAction:Void->Void, ?style:LayoutStyle) {
-		if (key == null || key.length == 0 || text == null) throw "Snackbars require a stable key and text";
+		if (key == null || key.isEmpty() || text == null) throw "Snackbars require a stable key and text";
 		this.key = key;
 		this.text = text;
 		this.actionLabel = actionLabel;
@@ -70,7 +70,7 @@ class Snackbar implements View {
 		messageStyle.width = LayoutAxis.grow();
 		message.layout.style = messageStyle;
 		node.add(message);
-		if (actionLabel != null && actionLabel.length > 0) {
+		if (actionLabel != null && !actionLabel.isEmpty()) {
 			var actionStyle = new LayoutStyle();
 			actionStyle.height = LayoutAxis.fixed(NavUi.touchTarget);
 			actionStyle.padding = new Insets(12.0, 0.0, 12.0, 0.0);

@@ -54,7 +54,7 @@ class StyleTarget {
 	/** What a box is, for matching against selectors. Throws when `widgetType` is empty. */
 	public function new(widgetType:String, ?key:String, ?id:String,
 			?classes:Array<String>, ?tags:Array<String>, states:StyleState = StyleState.empty()) {
-		if (widgetType == null || widgetType.length == 0)
+		if (widgetType == null || widgetType.isEmpty())
 			throw "Style targets require a widget type";
 		this.widgetType = widgetType;
 		this.key = key;

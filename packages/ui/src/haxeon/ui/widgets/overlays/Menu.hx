@@ -124,7 +124,7 @@ class Menu implements View {
 					typography.textStyle,
 					typography.paragraphStyle);
 				var shortcutWidth = 0.0;
-				if (item.shortcut != null && item.shortcut.length > 0) {
+				if (item.shortcut != null && !item.shortcut.isEmpty()) {
 					var shortcutLayout = TextLayout.create(context.fonts,
 						item.shortcut,
 						100000.0,
@@ -146,7 +146,7 @@ class Menu implements View {
 				if (hasDismissHandler) onDismiss();
 			}, item.key, item.enabled, ButtonVariant.Navigation,
 				null, ["menu-item"], null, null, null,
-				item.shortcut != null && item.shortcut.length > 0 ? new Text(item.shortcut,
+				item.shortcut != null && !item.shortcut.isEmpty() ? new Text(item.shortcut,
 				null,
 				context.theme.tokens.textSecondary,
 				TextStyleOverride.fromTextStyle(typography.textStyle)) : null, label, null, null, null, null,
@@ -297,7 +297,7 @@ class MenuItem {
 		this.shortcut = shortcut;
 		this.separatorBefore = separatorBefore;
 		this.isHeading = isHeading;
-		if (key == null || key.length == 0)
+		if (key == null || key.isEmpty())
 			throw "Menu items require stable non-empty keys";
 		this.key = key;
 		this.label = label == null ? "" : label;

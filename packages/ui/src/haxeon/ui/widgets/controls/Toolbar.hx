@@ -33,7 +33,7 @@ class Toolbar implements View {
 	/** A toolbar of the commands named by `commandIds`. Throws when `key` is empty. */
 	public function new(key:String, commandIds:Array<String>, ?registry:CommandRegistry,
 			?invocationContext:CommandContext, ?style:LayoutStyle) {
-		if (key == null || key.length == 0)
+		if (key == null || key.isEmpty())
 			throw "Toolbars require a stable key";
 		this.key = key;
 		this.commandIds = commandIds == null ? [] : commandIds.copy();
@@ -47,7 +47,7 @@ class Toolbar implements View {
 		var commands = registry == null ? context.commands : registry;
 		var children:Array<KeyedView> = [];
 		for (commandId in commandIds)
-			if (commandId != null && commandId.length > 0 && commands.get(commandId) != null)
+			if (commandId != null && !commandId.isEmpty() && commands.get(commandId) != null)
 				{
 				var button = new CommandButton(commandId, commandId, registry, invocationContext,
 					variant: ButtonVariant.Navigation);

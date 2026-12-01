@@ -44,14 +44,14 @@ class ChoiceList implements View {
 	/** A searchable list of `items` with `selected` chosen. Throws when `key` is empty. */
 	public function new(key:String, items:Array<ChoiceItem>, selected:Array<String>, multi:Bool,
 			onChange:Array<String>->Void, ?searchPlaceholder:String) {
-		if (key == null || key.length == 0) throw "Choice lists require a stable key";
+		if (key == null || key.isEmpty()) throw "Choice lists require a stable key";
 		this.key = key;
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? [] : selected.copy();
 		this.multi = multi;
 		this.onChange = onChange;
 		this.searchPlaceholder = searchPlaceholder == null
-			|| searchPlaceholder.length == 0 ? "Search" : searchPlaceholder;
+			|| searchPlaceholder.isEmpty() ? "Search" : searchPlaceholder;
 	}
 
 	public function scopeKey():Null<String> return key;
@@ -127,7 +127,7 @@ class ChoiceList implements View {
 		list.semantics = new Semantics(AccessibilityRole.List, "Choices");
 		var shown = 0;
 		for (item in items) {
-			var matches = needle.length == 0 || item.label.toLowerCase().indexOf(needle) >= 0
+			var matches = needle.isEmpty() || item.label.toLowerCase().indexOf(needle) >= 0
 				|| (item.detail != null && item.detail.toLowerCase().indexOf(needle) >= 0);
 			if (!matches) continue;
 			shown++;
@@ -177,7 +177,7 @@ class ChoiceList implements View {
 		textStyle.childGap = 2.0;
 		var texts = NavUi.child(context, "texts", "choice-row-text", textStyle);
 		texts.add(NavUi.label(context, "label", item.label, 16.0, chosen && !multi ? NavUi.accent : NavUi.text));
-		if (item.detail != null && item.detail.length > 0)
+		if (item.detail != null && !item.detail.isEmpty())
 			texts.add(NavUi.label(context, "detail", item.detail, 13.0, NavUi.secondary));
 		row.add(texts);
 

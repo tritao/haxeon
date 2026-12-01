@@ -50,8 +50,8 @@ class CommandButton implements View {
 			variant:ButtonVariant = ButtonVariant.Secondary,
 			?displayLabel:String,
 			?leadingIcon:IconName, ?classes:Array<String>) {
-		if (key == null || key.length == 0
-			|| commandId == null || commandId.length == 0) throw "Command buttons require stable keys and command IDs";
+		if (key == null || key.isEmpty()
+			|| commandId == null || commandId.isEmpty()) throw "Command buttons require stable keys and command IDs";
 		this.key = key;
 		this.commandId = commandId;
 		this.registry = registry;
@@ -75,7 +75,7 @@ class CommandButton implements View {
 		var flags = invocation == null ? context.commandFlags(commands,
 			commandId) : (command.isEnabled(invocation) ? 1 : 0) | (command.isChecked(invocation) ? 2 : 0);
 		// Visible text names the control; an icon-only presentation retains the command's full name.
-		var accessibleName = displayLabel != null && displayLabel.length == 0 ? command.label : null;
+		var accessibleName = displayLabel != null && displayLabel.isEmpty() ? command.label : null;
 		var button = new Button(displayLabel == null ? command.label : displayLabel, style, () -> {
 			var actualContext = invocation == null ? context.commandContext : invocation;
 			var result = commands.executeContext(commandId, actualContext);

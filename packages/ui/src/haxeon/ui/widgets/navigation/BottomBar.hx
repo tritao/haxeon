@@ -43,7 +43,7 @@ class BottomBar implements View {
 	public function new(key:String, items:Array<BottomBarItem>, selected:String, onSelect:String->Void,
 			?style:LayoutStyle,
 			bottomInset:Float = defaultBottomInset) {
-		if (key == null || key.length == 0) throw "Bottom bars require a stable key";
+		if (key == null || key.isEmpty()) throw "Bottom bars require a stable key";
 		this.key = key;
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? "" : selected;

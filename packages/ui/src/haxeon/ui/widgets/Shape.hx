@@ -72,14 +72,14 @@ class Shape implements View {
 			miterLimit:Float = 4.0,
 			cachePolicy:CachePolicy = CachePolicy.None,
 			?cacheKey:String) {
-		if (key == null || key.length == 0 || path == null || paint == null
+		if (key == null || key.isEmpty() || path == null || paint == null
 			|| path.isDisposed()
 			|| paint.isDisposed()) throw "Shapes require a stable key and live path and paint resources";
 		if (!filled
 			&& (!Math.isFinite(strokeWidth) || strokeWidth <= 0.0))
 			throw "Shape stroke width must be positive and finite";
 		if (!Math.isFinite(miterLimit) || miterLimit <= 0.0) throw "Shape miter limit must be positive and finite";
-		if (cacheKey != null && cacheKey.length == 0) throw "Shape cache keys cannot be empty";
+		if (cacheKey != null && cacheKey.isEmpty()) throw "Shape cache keys cannot be empty";
 		this.key = key;
 		this.path = path;
 		this.paint = paint;

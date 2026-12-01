@@ -48,8 +48,8 @@ class CanvasView implements View {
 			hitTestSelf:Bool = true,
 			cachePolicy:CachePolicy = CachePolicy.None,
 			?cacheKey:String) {
-		if (key == null || key.length == 0 || painter == null) throw "Canvas views require a stable key and painter";
-		if (cacheKey != null && cacheKey.length == 0) throw "Canvas view cache keys cannot be empty";
+		if (key == null || key.isEmpty() || painter == null) throw "Canvas views require a stable key and painter";
+		if (cacheKey != null && cacheKey.isEmpty()) throw "Canvas view cache keys cannot be empty";
 		this.key = key;
 		this.label = label;
 		this.hitTestSelf = hitTestSelf;
@@ -79,7 +79,7 @@ class CanvasView implements View {
 	 */
 	public function on(kind:String, handler:UiEvent->Void):CanvasView {
 		if (kind == null
-			|| kind.length == 0 || handler == null) throw "Canvas view handlers require an event kind and callback";
+			|| kind.isEmpty() || handler == null) throw "Canvas view handlers require an event kind and callback";
 		var values = handlers.get(kind);
 		if (values == null) {
 			values = [];

@@ -14,7 +14,7 @@ import std.math.Constants;
 function parseInt(text:String, radix:Int = 10):Result<Int, ParseError> {
 	if (radix < 2 || radix > 36)
 		throw new Exception('std.text.Numbers.parseInt: radix $radix is not from 2 to 36');
-	if (text.length == 0)
+	if (text.isEmpty())
 		return Err(Empty);
 	var position = 0, negative = false;
 	var first = text.charCodeAt(0);
@@ -44,7 +44,7 @@ function parseInt(text:String, radix:Int = 10):Result<Int, ParseError> {
  * finite.
  */
 function parseFloat(text:String):Result<Float, ParseError> {
-	if (text.length == 0)
+	if (text.isEmpty())
 		return Err(Empty);
 	var position = 0;
 	if (text.charCodeAt(0) == "+".code || text.charCodeAt(0) == "-".code)

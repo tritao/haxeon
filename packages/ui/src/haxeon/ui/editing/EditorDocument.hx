@@ -13,7 +13,7 @@ class EditorDocument implements Observable {
 
 	/** A clean document `id`, with `history` or a new unlimited one. Throws when `id` is empty. */
 	public function new(id:String, ?history:EditHistory) {
-		if (id == null || id.length == 0)
+		if (id == null || id.isEmpty())
 			throw "Editor documents require a stable ID";
 		this.id = id;
 		this.history = history == null ? new EditHistory() : history;

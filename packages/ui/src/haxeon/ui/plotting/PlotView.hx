@@ -51,7 +51,7 @@ class PlotView implements View {
 
 	/** A plot of `model`. Throws when `key` is empty or there is no model. */
 	public function new(key:String, model:PlotModel, ?style:LayoutStyle, ?label:String, enabled:Bool = true) {
-		if (key == null || key.length == 0 || model == null) throw "Plots require a stable key and model";
+		if (key == null || key.isEmpty() || model == null) throw "Plots require a stable key and model";
 		this.key = key;
 		this.model = model;
 		this.style = defaultStyle().overriddenBy(style);

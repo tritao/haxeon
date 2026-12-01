@@ -100,7 +100,7 @@ class StyleEnvironment {
 
 	function get_platform():String return platformValue;
 	function set_platform(value:String):String {
-		if (value == null || value.length == 0)
+		if (value == null || value.isEmpty())
 			throw "Style environment platform must be non-empty";
 		if (platformValue != value) {
 			platformValue = value;

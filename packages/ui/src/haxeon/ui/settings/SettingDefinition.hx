@@ -170,7 +170,7 @@ class SettingDefinition {
 	public static function labelFor(segment:String):String {
 		var words:Array<String> = [];
 		for (word in segment.split("_")) {
-			if (word.length == 0)
+			if (word.isEmpty())
 				continue;
 			if (ACRONYMS.indexOf(word) >= 0)
 				words.push(word.toUpperCase());
@@ -218,10 +218,10 @@ class SettingDefinition {
 	];
 
 	static function validPath(path:String):Bool {
-		if (path == null || path.length == 0)
+		if (path == null || path.isEmpty())
 			return false;
 		for (segment in path.split("/")) {
-			if (segment.length == 0)
+			if (segment.isEmpty())
 				return false;
 			for (index in 0...segment.length) {
 				var code = segment.charCodeAt(index);

@@ -31,7 +31,7 @@ class HighlightedText implements View {
 		var result:Array<{start:Int, end:Int}> = [];
 		var lower = value.toLowerCase();
 		for (term in ~/\s+/g.split(StringTools.trim(query).toLowerCase())) {
-			if (term.length == 0) continue;
+			if (term.isEmpty()) continue;
 			var offset = 0;
 			while (offset < lower.length) {
 				var found = lower.indexOf(term, offset);

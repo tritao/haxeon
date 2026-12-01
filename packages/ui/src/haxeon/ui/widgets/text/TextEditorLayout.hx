@@ -595,7 +595,7 @@ class TextEditorLayout implements Disposable {
 			var record = paragraphs[index];
 			if (record.y >= maxY)
 				break;
-			if (record.text.length > 0) {
+			if (!record.text.isEmpty()) {
 				var previous = record.renderColor;
 				if (previous == null || !haxeon.Equality.equals(previous, color)) {
 					record.layout.setColor(color);

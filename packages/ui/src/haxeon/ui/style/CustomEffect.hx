@@ -96,7 +96,7 @@ struct CustomEffectDefinition implements Equatable {
 			overflow:Null<InkOverflow> = null) {
 		if (id <= 0)
 			throw "Custom effect registrations require a positive ID";
-		if (name == null || name.length == 0)
+		if (name == null || name.isEmpty())
 			throw "Custom effect registrations require a name";
 		if (parameterTypes == null)
 			throw "Custom effect registrations require parameter types";

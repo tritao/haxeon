@@ -84,7 +84,7 @@ class GpuViewport implements View {
 			?label:String,
 			panButton:Int = 0,
 			enabled:Bool = true) {
-		if (key == null || key.length == 0 || content == null) throw "GPU viewports require a stable key and content";
+		if (key == null || key.isEmpty() || content == null) throw "GPU viewports require a stable key and content";
 		this.key = key;
 		this.content = content;
 		this.camera = camera == null ? new ViewportCamera() : camera;
@@ -123,7 +123,7 @@ class GpuViewport implements View {
 	/** Adds `handler` for events of `kind` on the viewport, and returns it, for chaining. */
 	public function on(kind:String, handler:UiEvent->Void):GpuViewport {
 		if (kind == null
-			|| kind.length == 0 || handler == null) throw "GPU viewport handlers require an event kind and callback";
+			|| kind.isEmpty() || handler == null) throw "GPU viewport handlers require an event kind and callback";
 		var values = handlers.get(kind);
 		if (values == null) {
 			values = [];

@@ -78,7 +78,7 @@ class DockWorkspace implements View {
 			headerActionsRevision:String = "",
 			?expandedGroup:Array<String>,
 			?hiddenPanels:Array<String>) {
-		if (key == null || key.length == 0 || model == null) throw "Dock workspaces require a stable key and model";
+		if (key == null || key.isEmpty() || model == null) throw "Dock workspaces require a stable key and model";
 		this.key = key;
 		this.model = model;
 		interaction = new DockWorkspaceInteraction(model);
@@ -999,7 +999,7 @@ class DockPanelContent {
 	 */
 	public function new(panelId:String, build:Null<DockPanelBuilder>,
 			?buildWithWidth:WidthAwareDockPanelBuilder) {
-		if (panelId == null || panelId.length == 0 || (build == null && buildWithWidth == null))
+		if (panelId == null || panelId.isEmpty() || (build == null && buildWithWidth == null))
 			throw "Dock panel content requires a stable panel ID and builder";
 		this.panelId = panelId;
 		this.build = build;

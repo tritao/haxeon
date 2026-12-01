@@ -53,7 +53,7 @@ struct Shortcut implements Hashable {
 
 	/** Reads serialize() output; null when the text names no key or an unknown modifier. */
 	public static function parse(text:String):Null<Shortcut> {
-		if (text == null || text.length == 0)
+		if (text == null || text.isEmpty())
 			return null;
 		var parts = text.toLowerCase().split("+");
 		var modifiers = UiModifier.empty();

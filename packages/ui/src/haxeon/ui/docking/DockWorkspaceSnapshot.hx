@@ -50,7 +50,7 @@ class DockWorkspaceSnapshotCodec {
 
 	/** Returns null for malformed, unsupported, or structurally invalid data. */
 	public static function decode(source:String):Null<DockWorkspaceSnapshot> {
-		if (source == null || StringTools.trim(source).length == 0)
+		if (source == null || StringTools.trim(source).isEmpty())
 			return null;
 		try {
 			var raw:Dynamic = Json.parse(source);
@@ -180,7 +180,7 @@ class DockWorkspaceStorage {
 
 	static function validate(model:DockWorkspaceModel, storage:DockWorkspacePersistence,
 			key:String):Void {
-		if (model == null || storage == null || key == null || key.length == 0)
+		if (model == null || storage == null || key == null || key.isEmpty())
 			throw "Dock workspace storage requires a model, storage, and stable key";
 	}
 }

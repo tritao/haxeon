@@ -6,7 +6,7 @@ import haxe.io.Bytes;
 abstract Key(String) {
 	/** A key for `value`, which identifies a widget among its siblings. Throws when it is empty. */
 	public inline function new(value:String) {
-		if (value == null || value.length == 0) throw "Widget keys must not be empty";
+		if (value == null || value.isEmpty()) throw "Widget keys must not be empty";
 		this = value;
 	}
 
@@ -63,7 +63,7 @@ class KeyScope {
 
 	/** Reuses the exact scoped path for hashing and diagnostic identity. */
 	public function widgetPath(localKey:String):String {
-		if (localKey == null || localKey.length == 0) throw "Local widget keys must not be empty";
+		if (localKey == null || localKey.isEmpty()) throw "Local widget keys must not be empty";
 		if (widgetPaths == null) {
 			widgetPaths = new Map();
 			widgetKeys = [];

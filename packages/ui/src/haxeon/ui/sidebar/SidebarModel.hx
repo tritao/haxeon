@@ -34,7 +34,7 @@ class SidebarModel {
 
 	/** Adds the destination `id`, built by `provider`. Throws when `id` is invalid or taken, or the label is empty. */
 	public function register(id:String, provider:Void->View, options:SidebarModeOptions):Void {
-		if (!validId(id) || provider == null || options == null || options.label.length == 0
+		if (!validId(id) || provider == null || options == null || options.label.isEmpty()
 			|| find(id) != null) throw "Invalid or duplicate sidebar mode";
 		var mode = new SidebarMode(id, provider, options, sequence++);
 		if (savedVisible.exists(id)) mode.visible = savedVisible.get(id);

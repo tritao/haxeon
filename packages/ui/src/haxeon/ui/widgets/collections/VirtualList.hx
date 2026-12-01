@@ -68,7 +68,7 @@ class VirtualList implements View {
 			viewportHeight:Float = 300.0,
 			?virtualization:VirtualizationPolicy,
 			?itemMetadata:ListViewItemMetadata) {
-		if (key == null || key.length == 0
+		if (key == null || key.isEmpty()
 			|| itemCount < 0 || itemHeight <= 0.0 || !finite(itemHeight) || itemBuilder == null || viewportHeight <= 0.0
 			|| !finite(viewportHeight))
 			throw "VirtualList requires a stable key, valid dimensions, and an item builder";
@@ -117,7 +117,7 @@ class VirtualList implements View {
 			new Spacer("before-spacer", LayoutAxis.grow(), LayoutAxis.fixed(beforeHeight))));
 		for (index in first...last) {
 			var rowKey = keyForIndex == null ? Std.string(index) : keyForIndex(index);
-			if (rowKey == null || rowKey.length == 0) throw 'VirtualList item $index has an empty key';
+			if (rowKey == null || rowKey.isEmpty()) throw 'VirtualList item $index has an empty key';
 			var item = itemBuilder(index);
 			if (item == null) throw 'VirtualList item builder returned null for index $index';
 			var row = new VirtualCollectionRow("row", rowKey, item, itemCount, index, itemHeight, itemMetadata);

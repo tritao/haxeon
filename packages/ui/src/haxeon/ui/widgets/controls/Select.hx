@@ -46,7 +46,7 @@ class Select<T> implements View {
 	 */
 	public function new(key:String, options:Array<SelectOption<T>>, value:T, ?onChange:T->Void, ?style:LayoutStyle,
 			enabled:Bool = true, ?accessibilityLabel:String) {
-		if (key == null || key.length == 0) throw "Select requires a stable non-empty key";
+		if (key == null || key.isEmpty()) throw "Select requires a stable non-empty key";
 		this.key = new Key(key);
 		this.options = options == null ? [] : options.copy();
 		this.value = value;
@@ -154,7 +154,7 @@ class Select<T> implements View {
 			};
 
 			var selectedLabel = selectedIndex >= 0 ? options[selectedIndex].label : "Select";
-			if (selectedLabel.length == 0) selectedLabel = "Select";
+			if (selectedLabel.isEmpty()) selectedLabel = "Select";
 			var triggerStyle = style;
 			triggerStyle.width = LayoutAxis.grow();
 			var triggerSemantics = new Semantics(AccessibilityRole.ComboBox,
@@ -296,7 +296,7 @@ class SelectOption<T> {
 
 	/** An option for a `Select` or `ComboBox`. Throws when `key` is empty. */
 	public function new(key:String, label:String, value:T, enabled:Bool = true) {
-		if (key == null || key.length == 0)
+		if (key == null || key.isEmpty())
 			throw "Select options require stable non-empty keys";
 		this.key = key;
 		this.label = label == null ? "" : label;

@@ -63,7 +63,7 @@ class ComboBox<T> implements View {
 			?placeholder:String,
 			?onQueryChange:String->Void,
 			enabled:Bool = true) {
-		if (key == null || key.length == 0) throw "ComboBox requires a stable non-empty key";
+		if (key == null || key.isEmpty()) throw "ComboBox requires a stable non-empty key";
 		this.key = new Key(key);
 		this.options = options == null ? [] : options.copy();
 		var keys:Map<String, Bool> = new Map();
@@ -76,7 +76,7 @@ class ComboBox<T> implements View {
 		this.onChange = onChange == null ? (_:T) -> {}
 			: onChange;
 		this.style = style;
-		this.placeholder = placeholder == null || placeholder.length == 0 ? "Search" : placeholder;
+		this.placeholder = placeholder == null || placeholder.isEmpty() ? "Search" : placeholder;
 		this.onQueryChange = onQueryChange == null ? (_:String) -> {}
 			: onQueryChange;
 		hasQueryChangeHandler = onQueryChange != null;
@@ -124,7 +124,7 @@ class ComboBox<T> implements View {
 			var loweredQuery = query == selectedLabel ? "" : query.toLowerCase();
 			for (index in 0...options.length) {
 				var label = options[index].label.toLowerCase();
-				if (loweredQuery.length == 0 || label.indexOf(loweredQuery) >= 0) filteredIndices.push(index);
+				if (loweredQuery.isEmpty() || label.indexOf(loweredQuery) >= 0) filteredIndices.push(index);
 			}
 
 			var openState:State<Bool> = context.state(context.id("open"), false);

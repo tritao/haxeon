@@ -19,7 +19,7 @@ class PropertyEditorRegistry {
 
 	/** Adds `extension`. Throws when its type id is empty or taken. */
 	public function register(extension:PropertyEditorExtension):Void {
-		if (extension == null || extension.typeId() == null || extension.typeId().length == 0)
+		if (extension == null || extension.typeId() == null || extension.typeId().isEmpty())
 			throw "Property editor extensions require a stable type ID";
 		var id = extension.typeId();
 		if (extensions.exists(id))

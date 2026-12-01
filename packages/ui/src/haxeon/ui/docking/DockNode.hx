@@ -28,12 +28,12 @@ enum DockNode {
 	public function copyExcluding(excluded:Array<String>):DockNode {
 		return switch this {
 			case Empty: Empty;
-			case Panel(id): id == null || id.length == 0 || containsId(excluded, id) ? Empty : Panel(id);
+			case Panel(id): id == null || id.isEmpty() || containsId(excluded, id) ? Empty : Panel(id);
 			case Tabs(ids, active):
 				var filtered:Array<String> = [];
 				if (ids != null)
 					for (id in ids)
-						if (id != null && id.length > 0 && !containsId(excluded, id) && !containsId(filtered, id))
+						if (id != null && !id.isEmpty() && !containsId(excluded, id) && !containsId(filtered, id))
 							filtered.push(id);
 				if (filtered.length == 0)
 					Empty;
@@ -56,12 +56,12 @@ enum DockNode {
 	public function normalize():DockNode {
 		return switch (this) {
 			case Empty: Empty;
-			case Panel(id): id == null || id.length == 0 ? Empty : Panel(id);
+			case Panel(id): id == null || id.isEmpty() ? Empty : Panel(id);
 			case Tabs(ids, active):
 				var filtered:Array<String> = [];
 				if (ids != null)
 					for (id in ids)
-						if (id != null && id.length > 0 && !containsId(filtered, id))
+						if (id != null && !id.isEmpty() && !containsId(filtered, id))
 							filtered.push(id);
 				if (filtered.length == 0)
 					Empty;
@@ -265,7 +265,7 @@ enum DockNode {
 
 	static function validatePanel(id:String, known:Map<String, Bool>,
 			seen:Map<String, Bool>):Null<String> {
-		if (id == null || id.length == 0)
+		if (id == null || id.isEmpty())
 			return "Dock panels require stable IDs";
 		if (known != null && !known.exists(id))
 			return "Dock layout references an unregistered panel: " + id;
@@ -439,7 +439,7 @@ class DockPanelGrouping {
 
 	/** Membership of `group`. */
 	public function new(group:String, shareTabs:Bool = true) {
-		if (group == null || group.length == 0) throw "Dock grouping requires a name";
+		if (group == null || group.isEmpty()) throw "Dock grouping requires a name";
 		this.group = group;
 		this.shareTabs = shareTabs;
 	}
@@ -485,7 +485,7 @@ class DockPanelDescriptor implements Observable {
 	public function new(id:String, title:String, closable:Bool = true, enabled:Bool = true,
 			?icon:IconName, headerMode:DockPanelHeaderMode = DockPanelHeaderMode.Dock,
 			?grouping:DockPanelGrouping) {
-		if (id == null || id.length == 0 || title == null || title.length == 0)
+		if (id == null || id.isEmpty() || title == null || title.isEmpty())
 			throw "Dock panels require a stable ID and title";
 		this.id = id;
 		this.title = title;

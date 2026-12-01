@@ -52,11 +52,11 @@ class SearchField implements View {
 			?label:String,
 			enabled:Bool = true,
 			?onSubmit:String->Void) {
-		if (key == null || key.length == 0) throw "Search fields require a stable key";
+		if (key == null || key.isEmpty()) throw "Search fields require a stable key";
 		this.key = key;
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;
-		this.placeholder = placeholder == null || placeholder.length == 0 ? "Search" : placeholder;
+		this.placeholder = placeholder == null || placeholder.isEmpty() ? "Search" : placeholder;
 		this.style = style;
 		this.label = label == null ? this.placeholder : label;
 		this.enabled = enabled;
@@ -90,7 +90,7 @@ class SearchField implements View {
 				onSubmit:);
 
 			var children:Array<KeyedView> = [new KeyedView("icon", leading), new KeyedView("input", input)];
-			if (value.length > 0) {
+			if (!value.isEmpty()) {
 				var clearStyle = new LayoutStyle();
 				clearStyle.width = LayoutAxis.fixed(24.0);
 				clearStyle.height = LayoutAxis.fixed(24.0);

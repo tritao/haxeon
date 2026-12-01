@@ -221,7 +221,7 @@ class TextField implements View {
 			?pageHeightProvider:Void->Float,
 			?leading:View,
 			?trailing:View) {
-		if (key == null || key.length == 0) throw "Text fields require a stable key";
+		if (key == null || key.isEmpty()) throw "Text fields require a stable key";
 		if (onEdit != null && document == null) throw "Transaction callbacks require a shared EditorKit document";
 		this.key = key;
 		this.value = value == null ? "" : value;
@@ -491,7 +491,7 @@ class TextField implements View {
 			});
 			editorContent.add(whitespaceNode);
 		}
-		var showsPlaceholder = editor.documentLength() == 0 && placeholder != null && placeholder.length > 0;
+		var showsPlaceholder = editor.documentLength() == 0 && placeholder != null && !placeholder.isEmpty();
 		// Single-line fields use the text node so their full value and theme
 		// foreground update together as the editor content changes.
 		var useTextNode = showsPlaceholder || (!multiline && colorRangeProvider == null && decorationProvider == null);

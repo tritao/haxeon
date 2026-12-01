@@ -160,7 +160,7 @@ class PlotSeries implements Observable {
 
 	/** An empty, visible series. Throws for an empty id or label, or a width that is not positive. */
 	public function new(id:String, label:String, color:Color, ?lineWidth:Float = 1.5) {
-		if (id == null || id.length == 0 || label == null || label.length == 0 || !finite(lineWidth)
+		if (id == null || id.isEmpty() || label == null || label.isEmpty() || !finite(lineWidth)
 			|| lineWidth <= 0.0)
 			throw "Plot series require stable labels, a color, and positive line width";
 		this.id = id;

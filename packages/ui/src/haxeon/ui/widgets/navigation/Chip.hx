@@ -36,7 +36,7 @@ class Chip implements View {
 	/** A chip labelled `label`. */
 	public function new(key:String, label:String, onClick:Void->Void, active:Bool = false,
 			trailing:ChipTrailing = None, ?style:LayoutStyle) {
-		if (key == null || key.length == 0 || label == null) throw "Chips require a stable key and a label";
+		if (key == null || key.isEmpty() || label == null) throw "Chips require a stable key and a label";
 		this.key = key;
 		this.label = label;
 		this.onClick = onClick;

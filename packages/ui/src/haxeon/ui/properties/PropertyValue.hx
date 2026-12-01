@@ -83,7 +83,7 @@ enum PropertyValue {
 				value == "false" ? PropertyValue.Bool(false) : null;
 			case Int: integerValue == null || Std.string(integerValue) != value
 				? null : PropertyValue.Int(integerValue);
-			case Float: value.length == 0 || !finite(floatValue)
+			case Float: value.isEmpty() || !finite(floatValue)
 				? null : PropertyValue.Float(floatValue);
 		};
 	}
@@ -183,7 +183,7 @@ class PropertyOption {
 
 	/** An option `key` shown as `label`. Throws for an empty key. */
 	public function new(key:String, label:String, enabled:Bool = true) {
-		if (key == null || key.length == 0)
+		if (key == null || key.isEmpty())
 			throw "Property options require a stable key";
 		this.key = key;
 		this.label = label == null ? key : label;

@@ -176,7 +176,7 @@ class SettingsStore implements Observable {
 
 	/** Saves JSON-compatible application state under the key; null removes it. Listeners are not told. */
 	public function setState(key:String, value:Dynamic):Void {
-		if (key == null || key.length == 0)
+		if (key == null || key.isEmpty())
 			throw "State keys cannot be empty";
 		if (value == null)
 			state.remove(key);
@@ -321,7 +321,7 @@ class SettingsStore implements Observable {
 	}
 
 	static function createDirectories(directory:String):Void {
-		if (directory == null || directory.length == 0 || FileSystem.exists(directory))
+		if (directory == null || directory.isEmpty() || FileSystem.exists(directory))
 			return;
 		createDirectories(Path.directory(directory));
 		FileSystem.createDirectory(directory);

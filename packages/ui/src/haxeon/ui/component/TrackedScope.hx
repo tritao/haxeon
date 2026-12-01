@@ -14,7 +14,7 @@ class TrackedScope implements View {
 
 	/** A scope keyed `key` that runs `body` again on its own when what it read changes. */
 	public function new(key:String, body:Void->View, ?style:LayoutStyle) {
-		if (key == null || key.length == 0 || body == null) throw "A re-running scope needs a key and body";
+		if (key == null || key.isEmpty() || body == null) throw "A re-running scope needs a key and body";
 		this.key = key;
 		describeView = body;
 		this.style = style;

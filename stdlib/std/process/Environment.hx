@@ -103,7 +103,7 @@ class Environment {
 		var names = operatingSystem() == Windows ? ["TMP", "TEMP", "USERPROFILE"] : ["TMPDIR"];
 		for (name in names) {
 			var value = nativeVariable(name);
-			if (value != null && value.length > 0)
+			if (value != null && !value.isEmpty())
 				return Path.of(value);
 		}
 		return Path.of(operatingSystem() == Windows ? "C:/Windows/Temp" : "/tmp");
@@ -126,7 +126,7 @@ class Environment {
 	 * (the system's own `=C:`, a drive's working directory).
 	 */
 	internal static function isName(name:Null<String>):Bool
-		return name != null && name.length > 0 && name.indexOf("=", nativeSystemName() == "Windows" ? 1 : 0) < 0;
+		return name != null && !name.isEmpty() && name.indexOf("=", nativeSystemName() == "Windows" ? 1 : 0) < 0;
 
 	static function checkedName(name:String):String {
 		if (!isName(name))

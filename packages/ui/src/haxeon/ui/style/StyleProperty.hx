@@ -56,7 +56,7 @@ class StyleProperty<T> extends StylePropertyBase {
 	}
 
 	internal static function allocateSlot(name:String):Int {
-		if (name == null || name.length == 0)
+		if (name == null || name.isEmpty())
 			throw "Style properties require a name";
 		return nextSlot++;
 	}

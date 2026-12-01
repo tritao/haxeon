@@ -52,7 +52,7 @@ class CommandPalette implements View {
 	public function new(key:String, ?registry:CommandRegistry, ?invocationContext:CommandContext,
 			x:Float = 0.0, y:Float = 0.0, query:String = "",
 			?onDismiss:Void->Void, ?onResult:CommandResult->Void, centered:Bool = false) {
-		if (key == null || key.length == 0)
+		if (key == null || key.isEmpty())
 			throw "Command palettes require a stable key";
 		this.key = key;
 		this.registry = registry;
@@ -116,7 +116,7 @@ private class CommandPaletteModel implements SearchPickerModel {
 		var needle = query == null ? "" : query.toLowerCase();
 		for (id in registry.ids()) {
 			var command = registry.get(id);
-			if (command != null && (needle.length == 0 || matches(command, needle))) commands.push(command);
+			if (command != null && (needle.isEmpty() || matches(command, needle))) commands.push(command);
 		}
 		this.registry = registry;
 	}

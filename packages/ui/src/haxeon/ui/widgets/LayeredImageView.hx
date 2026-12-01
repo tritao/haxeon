@@ -62,7 +62,7 @@ class LayeredImageView implements View {
 
 	/** A view drawing `layers` one over another. */
 	public function new(key:String, layers:Array<ImageLayer>, ?label:String, ?style:LayoutStyle) {
-		if (key == null || key.length == 0
+		if (key == null || key.isEmpty()
 			|| layers == null
 			|| layers.length == 0) throw "Layered image views require a stable key and at least one layer";
 		this.key = key;

@@ -22,7 +22,7 @@ struct StyleIdentity implements Equatable {
 
 	/** An identity of `type`, which must not be empty. */
 	public function new(type:String, ?key:String, ?id:String, ?classes:Array<String>, ?tags:Array<String>) {
-		if (type == null || type.length == 0) throw "A style identity requires a type";
+		if (type == null || type.isEmpty()) throw "A style identity requires a type";
 		this.type = type;
 		this.key = key;
 		this.id = id;

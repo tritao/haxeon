@@ -86,7 +86,7 @@ class NavigationController implements Observable {
 	}
 
 	static function check(entry:NavigationEntry):Void {
-		if (entry == null || entry.id == null || entry.id.length == 0 || entry.build == null)
+		if (entry == null || entry.id == null || entry.id.isEmpty() || entry.build == null)
 			throw "Navigation entries require an id and a builder";
 	}
 }

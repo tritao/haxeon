@@ -57,7 +57,7 @@ class TextSink implements Sink {
 		};
 
 	static function quoted(value:String):String {
-		var plain = value.length > 0;
+		var plain = !value.isEmpty();
 		for (index in 0...value.length) {
 			var code = value.charCodeAt(index);
 			if (code <= " ".code || code == "\"".code || code == "=".code || code == "\\".code || code == 127)

@@ -48,10 +48,10 @@ class Spinner implements View {
 			?color:Color,
 			speed:Float = 1.0,
 			running:Bool = true) {
-		if (key == null || key.length == 0) throw "Spinners require a stable key";
+		if (key == null || key.isEmpty()) throw "Spinners require a stable key";
 		if (!finite(speed) || speed <= 0.0) throw "Spinner speed must be finite and positive";
 		this.key = key;
-		this.label = label == null || label.length == 0 ? "Loading" : label;
+		this.label = label == null || label.isEmpty() ? "Loading" : label;
 		this.kind = kind;
 		this.color = color;
 		this.speed = speed;

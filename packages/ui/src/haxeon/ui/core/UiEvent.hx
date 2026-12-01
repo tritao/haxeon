@@ -102,7 +102,7 @@ class UiEvent {
 			scancode:Int = 0,
 			pointerId:Int = 0,
 			timestamp:Float = -1.0) {
-		if (kind == null || kind.length == 0 || target == null) throw "Routed events require a kind and target";
+		if (kind == null || kind.isEmpty() || target == null) throw "Routed events require a kind and target";
 		this.kind = kind;
 		this.target = target;
 		this.x = x;

@@ -78,7 +78,7 @@ class RootModifier {
 
 	/** Adds a listener after the root's own, as `RenderNode.on` would. */
 	public function on(kind:String, handler:UiEvent->Void, phase:UiEventPhase = UiEventPhase.Bubble):RootModifier {
-		if (kind == null || kind.length == 0 || handler == null) throw "Modifier listeners require a kind and callback";
+		if (kind == null || kind.isEmpty() || handler == null) throw "Modifier listeners require a kind and callback";
 		listeners.push(new ModifierListener(kind, handler, phase));
 		return this;
 	}

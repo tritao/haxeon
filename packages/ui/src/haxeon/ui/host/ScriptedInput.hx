@@ -67,7 +67,7 @@ internal class ScriptedInput {
 				if (event.modifiers != null
 					&& !Std.isOfType(event.modifiers, Int)) throw "Key modifiers must be an integer";
 			case "text":
-				if (!Std.isOfType(event.text, String) || (event.text:String).length == 0)
+				if (!Std.isOfType(event.text, String) || (event.text:String).isEmpty())
 					throw "Text events require non-empty text";
 			case "checkpoint":
 				if (event.label == null) throw "Checkpoint requires a label";

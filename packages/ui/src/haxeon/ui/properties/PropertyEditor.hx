@@ -91,7 +91,7 @@ class PropertyEditor implements View implements Observable {
 			descriptors:Array<PropertyDescriptor>,
 			?style:LayoutStyle,
 			?registry:PropertyEditorRegistry) {
-		if (key == null || key.length == 0) throw "Property editors require a stable key";
+		if (key == null || key.isEmpty()) throw "Property editors require a stable key";
 		nextGeneration++;
 		generation = nextGeneration;
 		this.key = key;
@@ -185,7 +185,7 @@ class PropertyEditor implements View implements Observable {
 		var categoryKeys:Map<String, Bool> = new Map();
 		for (descriptor in descriptors) {
 			var category = descriptor.category;
-			if (options.showCategories && category.length > 0 && !categoryKeys.exists(category)) {
+			if (options.showCategories && !category.isEmpty() && !categoryKeys.exists(category)) {
 				categoryKeys.set(category, true);
 				children.push(new KeyedView("category:" + category, new Text(category)));
 			}
@@ -514,7 +514,7 @@ private class PropertyEditorRowContent implements View {
 		}
 		var error = owner.errorFor(descriptor.id);
 		if (error == null && descriptor.description == null
-			&& !descriptor.restartRequired && StringTools.trim(owner.options.searchQuery).length == 0) {
+			&& !descriptor.restartRequired && StringTools.trim(owner.options.searchQuery).isEmpty()) {
 			var result = buildRoot(context, id, children, rowStyle);
 			if (observed) context.reportBuild("property:" + descriptor.id, 0.0, Sys.time() - started, result);
 			return result;
@@ -525,14 +525,14 @@ private class PropertyEditorRowContent implements View {
 		var errorStyle = DetailTextStyle;
 		var details:Array<KeyedView> = [new KeyedView("field", row)];
 		if (descriptor.description != null
-			&& descriptor.description.length > 0) details.push(new KeyedView("description",
+			&& !descriptor.description.isEmpty()) details.push(new KeyedView("description",
 			new haxeon.ui.widgets.text.HighlightedText(descriptor.description,
 			owner.options.searchQuery,
 			errorStyle,
 			context.theme.tokens.textSecondary,
 			haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter),
 			haxeon.ui.theme.TextRole.Caption)));
-		if (StringTools.trim(owner.options.searchQuery).length > 0) details.push(new KeyedView("path",
+		if (!StringTools.trim(owner.options.searchQuery).isEmpty()) details.push(new KeyedView("path",
 			new haxeon.ui.widgets.text.HighlightedText(descriptor.id,
 			owner.options.searchQuery,
 			errorStyle,

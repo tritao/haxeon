@@ -51,7 +51,7 @@ class ShortcutsPanel implements View implements Observable {
 
 	/** A panel editing `bindings`. Throws when `key` is empty. */
 	public function new(key:String, bindings:ShortcutBindings, ?onChanged:Void->Void, shortcutWidth:Float = 240.0) {
-		if (key == null || key.length == 0)
+		if (key == null || key.isEmpty())
 			throw "Shortcut panels require a stable key";
 		this.key = key;
 		this.bindings = bindings;
@@ -138,7 +138,7 @@ class ShortcutsPanel implements View implements Observable {
 		var result:Array<ShortcutGroup> = [];
 		var text = StringTools.trim(filter).toLowerCase();
 		for (id in bindings.commands.ids()) {
-			if (text.length > 0 && labelOf(id).toLowerCase().indexOf(text) < 0 && id.indexOf(text) < 0
+			if (!text.isEmpty() && labelOf(id).toLowerCase().indexOf(text) < 0 && id.indexOf(text) < 0
 				&& shortcutText(id).toLowerCase().indexOf(text) < 0)
 				continue;
 			var name = groupOf(id);

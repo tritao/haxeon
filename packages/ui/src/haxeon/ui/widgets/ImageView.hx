@@ -34,7 +34,7 @@ class ImageView implements View {
 
 	/** A view showing `image`. */
 	public function new(key:String, image:Image, ?label:String, ?style:LayoutStyle, fit:ImageFit = ImageFit.Stretch) {
-		if (key == null || key.length == 0
+		if (key == null || key.isEmpty()
 			|| image == null || image.isDisposed()) throw "Image views require a stable key and live image";
 		this.key = key;
 		this.image = image;

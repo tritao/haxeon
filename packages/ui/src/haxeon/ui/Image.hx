@@ -48,7 +48,7 @@ class Image extends NativeKitUIResource {
 	/** Synchronously decodes an image file. Use an application worker for blocking I/O. */
 	public static function loadFile(path:String,
 			filter:ImageFilter = ImageFilter.Linear):Image {
-		if (path == null || path.length == 0)
+		if (path == null || path.isEmpty())
 			throw "Image path must not be empty";
 		var made = NativeKitUI.nkui_image_load_file(path, filter);
 		UiResult.check(made.status, "image.loadFile");

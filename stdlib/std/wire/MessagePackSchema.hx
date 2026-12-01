@@ -161,8 +161,8 @@ class MessagePackSchema {
 		var descriptorVersion = fieldInt(value, "version");
 		if ((formatVersion == LEGACY_FORMAT_VERSION && descriptorVersion != LEGACY_DESCRIPTOR_VERSION)
 			|| (formatVersion == FORMAT_VERSION && descriptorVersion != DESCRIPTOR_VERSION)
-			|| fieldString(value, "name").length == 0
-			|| fieldString(value, "type").length == 0)
+			|| fieldString(value, "name").isEmpty()
+			|| fieldString(value, "type").isEmpty())
 			throw new WireFailure(IncompatibleSchema("Unsupported or incomplete writer descriptor"));
 		if (descriptorVersion == DESCRIPTOR_VERSION) {
 			var sourceKind = fieldString(value, "sourceKind"),
@@ -219,7 +219,7 @@ class MessagePackSchema {
 		if (open <= prefixLength || length <= open + 1 || !value.endsWith(">"))
 			return false;
 		var name = value.substring(prefixLength, open);
-		if (name.length == 0 || name.startsWith(".") || name.endsWith(".")
+		if (name.isEmpty() || name.startsWith(".") || name.endsWith(".")
 			|| name.indexOf("..") >= 0)
 			return false;
 		var depth = 0;
@@ -247,7 +247,7 @@ class MessagePackSchema {
 		for (node in nodes) {
 			requireObject(node, "descriptor node");
 			var name = fieldString(node, "name");
-			if (name.length == 0 || fieldString(node, "type").length == 0)
+			if (name.isEmpty() || fieldString(node, "type").isEmpty())
 				throw new WireFailure(IncompatibleSchema("Writer descriptor node name and type must be nonempty"));
 			if (uniqueNames && names.exists(name))
 				throw new WireFailure(IncompatibleSchema('Writer descriptor contains duplicate field "$name"'));
@@ -426,7 +426,7 @@ class MessagePackSchema {
 					if (!(aliasValue is String))
 						throw new WireFailure(IncompatibleSchema('Invalid @:renamedFrom name on writer field "$name"'));
 					var alias:String = cast aliasValue;
-					if (alias.length == 0 || alias == name || names.exists(alias))
+					if (alias.isEmpty() || alias == name || names.exists(alias))
 						throw new WireFailure(IncompatibleSchema('Rename collision for writer field alias "$alias" on "$name"'));
 					names.set(alias, name);
 				}
@@ -437,7 +437,7 @@ class MessagePackSchema {
 		checkItems(values.length);
 		for (annotation in values) {
 			requireObject(annotation, "annotation value");
-			if (fieldString(annotation, "name").length == 0)
+			if (fieldString(annotation, "name").isEmpty())
 				throw new WireFailure(IncompatibleSchema("Writer annotation name must be nonempty"));
 			var arguments = fieldArray(annotation, "arguments"),
 				names:Map<String, Bool> = [];
@@ -447,7 +447,7 @@ class MessagePackSchema {
 				var name = fieldString(argument, "name"),
 					type = fieldString(argument, "type"),
 					value:Dynamic = Reflect.field(argument, "value");
-				if (name.length == 0 || type.length == 0 || names.exists(name))
+				if (name.isEmpty() || type.isEmpty() || names.exists(name))
 					throw new WireFailure(IncompatibleSchema("Writer annotation argument is incomplete or duplicated"));
 				names.set(name, true);
 				if (value != null && !(value is String) && !(value is Bool)

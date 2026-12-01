@@ -188,9 +188,9 @@ class TreeView implements View {
 			multiSelect:Bool = false,
 			?selectionProvider:Void->Null<String>) {
 		if (key == null
-			|| key.length == 0 || model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
+			|| key.isEmpty() || model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
 			|| (selectedKey != null
-			&& selectedKey.length == 0)) throw "TreeView requires a stable key, model, and valid viewport height";
+			&& selectedKey.isEmpty())) throw "TreeView requires a stable key, model, and valid viewport height";
 		this.key = key;
 		this.model = model;
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
@@ -227,7 +227,7 @@ class TreeView implements View {
 		materializedLast = 0;
 		this.expandedKeys = new Map();
 		if (expandedKeys != null) for (expandedKey in expandedKeys) {
-			if (expandedKey == null || expandedKey.length == 0) throw "TreeView expanded keys must be non-empty";
+			if (expandedKey == null || expandedKey.isEmpty()) throw "TreeView expanded keys must be non-empty";
 			this.expandedKeys.set(expandedKey, true);
 		}
 		expandedState = null;
@@ -254,7 +254,7 @@ class TreeView implements View {
 	public function select(nextKey:Null<String>, notify:Bool = true):Bool {
 		ensureTreeMetrics();
 		if (nextKey != null
-			&& (nextKey.length == 0 || !branchByKey.exists(nextKey))) throw "TreeView selection key is not visible";
+			&& (nextKey.isEmpty() || !branchByKey.exists(nextKey))) throw "TreeView selection key is not visible";
 		if (nextKey == selectedKey && !hasExtraSelection()) return false;
 		extraSelected.clear();
 		selectionAnchor = nextKey;
@@ -766,7 +766,7 @@ class TreeView implements View {
 			var metadata = rootMetadata[index];
 			if (metadata == null) throw 'TreeView root $index returned null metadata';
 			var rootKey = metadata.key;
-			if (rootKey == null || rootKey.length == 0) throw 'TreeView root $index has an empty key';
+			if (rootKey == null || rootKey.isEmpty()) throw 'TreeView root $index has an empty key';
 			rootInitialExpansion.set(rootKey, metadata.initiallyExpanded);
 			roots.push(rootKey);
 		}
@@ -837,7 +837,7 @@ class TreeView implements View {
 		for (childIndex in 0...childCount) {
 			var childKey = model.childKeyAt(branch.key, childIndex);
 			if (childKey == null
-				|| childKey.length == 0) throw 'TreeView child ${branch.key}:$childIndex has an empty key';
+				|| childKey.isEmpty()) throw 'TreeView child ${branch.key}:$childIndex has an empty key';
 			var childGuides = branch.guideContinuation.concat([verticalGuidesOnly || branch.hasNextSibling]);
 			var child = buildBranch(childKey,
 				branch.key,

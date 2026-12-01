@@ -104,7 +104,7 @@ class UiInspector {
 			if (role != null)
 				line += " role=" + Std.string(role.rawValue) + " states="
 					+ Std.string(record.semanticStates.rawValue);
-			if (record.label != null && record.label.length > 0)
+			if (record.label != null && !record.label.isEmpty())
 				line += ' label="' + escape(record.label) + '"';
 			if (record.value != null)
 				line += ' value="' + escape(record.value) + '"';

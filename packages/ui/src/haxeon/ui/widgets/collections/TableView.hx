@@ -106,7 +106,7 @@ class TableView implements View {
 			?onSort:Int->Bool->Void,
 			?onColumnResized:Int->Float->Void,
 			?virtualization:VirtualizationPolicy) {
-		if (key == null || key.length == 0 || rowCount < 0 || columns == null || rowHeight <= 0.0 || headerHeight <= 0.0
+		if (key == null || key.isEmpty() || rowCount < 0 || columns == null || rowHeight <= 0.0 || headerHeight <= 0.0
 			|| !finite(rowHeight) || !finite(headerHeight) || cellBuilder == null || viewportWidth <= 0.0
 			|| viewportHeight
 			<= 0.0 || !finite(viewportWidth) || !finite(viewportHeight) || selectedRow < -1 || selectedRow >= rowCount
@@ -215,7 +215,7 @@ class TableView implements View {
 						selectionRow.value == row && selectionColumn.value == column);
 				}, bodyStyle, (row:Int, column:Int) -> {
 				var rowKey = rowKeyForIndex == null ? Std.string(row) : rowKeyForIndex(row);
-				if (rowKey == null || rowKey.length == 0) throw 'TableView row $row has an empty key';
+				if (rowKey == null || rowKey.isEmpty()) throw 'TableView row $row has an empty key';
 				return '$rowKey:${columns[column].key}';
 			}, controller, fallbackViewportWidth, bodyFallbackHeight, selectCell, (row:Int, column:Int) -> {
 				return selectionRow.value == row && selectionColumn.value == column;
@@ -478,7 +478,7 @@ class TableColumn {
 
 	/** A column headed `label`, `width` pixels wide. */
 	public function new(key:String, label:String, width:Float) {
-		if (key == null || key.length == 0 || width <= 0.0 || !finite(width))
+		if (key == null || key.isEmpty() || width <= 0.0 || !finite(width))
 			throw "Table columns require a stable key and finite positive width";
 		this.key = key;
 		this.label = label == null ? "" : label;

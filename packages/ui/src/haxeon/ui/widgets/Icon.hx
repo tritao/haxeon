@@ -50,7 +50,7 @@ class Icon implements View {
 
 	/** The icon `name`, `size` pixels square. Throws when `key` is empty or `size` is not positive and finite. */
 	public function new(key:String, name:IconName, size:Float = 16.0, ?color:Color, ?label:String) {
-		if (key == null || key.length == 0
+		if (key == null || key.isEmpty()
 			|| size <= 0.0 || !Math.isFinite(size)) throw "Icons require a stable key and positive finite size";
 		this.key = key;
 		this.name = name;

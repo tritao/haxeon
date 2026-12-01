@@ -63,7 +63,7 @@ class SettingsCatalog {
 		if (definition.internal)
 			return false;
 		var text = filter == null ? "" : StringTools.trim(filter).toLowerCase();
-		if (text.length == 0)
+		if (text.isEmpty())
 			return showAdvanced || !definition.advanced;
 		var haystack =
 			(definition.label + " " + definition.path + " " + definition.path.split("/").join(" ").split("_").join(" ")
@@ -110,7 +110,7 @@ class SettingsCatalog {
 			if (!grouped.exists(section)) {
 				var rows:Array<PropertyDescriptor> = [];
 				grouped.set(section, rows);
-				if (section.length == 0)
+				if (section.isEmpty())
 					order.unshift(section);
 				else
 					order.push(section);
@@ -119,9 +119,9 @@ class SettingsCatalog {
 		}
 		var result:Array<PropertyInspectorSection> = [];
 		for (section in order) {
-			var label = section.length == 0
+			var label = section.isEmpty()
 				? labelOf(category) : [for (part in section.split("/")) SettingDefinition.labelFor(part)].join(" › ");
-			result.push(new PropertyInspectorSection(section.length == 0 ? category : category + "/" + section, label,
+			result.push(new PropertyInspectorSection(section.isEmpty() ? category : category + "/" + section, label,
 				grouped.get(section)));
 		}
 		return result;

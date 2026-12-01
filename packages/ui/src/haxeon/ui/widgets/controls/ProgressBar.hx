@@ -61,7 +61,7 @@ class ProgressBar implements View implements Observable {
 			?style:LayoutStyle,
 			mode:ProgressMode = ProgressMode.Determinate,
 			animationDuration:Float = 0.22) {
-		if (key == null || key.length == 0 || !finite(value)
+		if (key == null || key.isEmpty() || !finite(value)
 			|| !finite(minimum) || !finite(maximum)
 			|| maximum <= minimum) throw "Progress values and range are invalid";
 		this.key = key;

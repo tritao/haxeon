@@ -29,7 +29,7 @@ class Command {
 	 */
 	public function new(id:String, label:String, action:Void->Void,
 			?shortcut:Shortcut, ?enabled:Void->Bool, ?checked:Void->Bool) {
-		if (id == null || id.length == 0 || label == null || label.length == 0 || action == null)
+		if (id == null || id.isEmpty() || label == null || label.isEmpty() || action == null)
 			throw "Commands require a stable ID, label, and action";
 		this.id = id;
 		this.label = label;
@@ -142,7 +142,7 @@ class CommandParameters {
 
 	/** Sets the value named `name`. Throws when `name` is empty. */
 	public function set(name:String, value:Dynamic):Void {
-		if (name == null || name.length == 0)
+		if (name == null || name.isEmpty())
 			throw "Command parameter names require a stable name";
 		values.set(name, value);
 	}

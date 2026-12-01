@@ -95,7 +95,7 @@ class Button implements View {
 			?semantics:Semantics) {
 		this.label = label == null ? "" : label;
 		this.accessibilityLabel = accessibilityLabel;
-		this.key = key == null || key.length == 0 ? (this.label.length == 0 ? "button" : this.label) : key;
+		this.key = key == null || key.isEmpty() ? (this.label.isEmpty() ? "button" : this.label) : key;
 		this.style = defaultStyle().overriddenBy(style);
 		this.style.direction = LayoutDirection.LeftToRight;
 		this.style.childAlignY = LayoutAlignmentY.Center;
@@ -179,7 +179,7 @@ class Button implements View {
 		if (labelView != null) {
 			node.add(context.withScope(new Key("label"),
 				() -> context.withStyleParent(computed, () -> labelView.build(context))));
-		} else if (label.length > 0) {
+		} else if (!label.isEmpty()) {
 			var labelNode = context.withScope(new Key("label"), () -> {
 				var fontSource = computed.source(StyleProperty.FontSize);
 				var letterSource = computed.source(StyleProperty.LetterSpacing);

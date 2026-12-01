@@ -484,7 +484,7 @@ class RenderNode {
 	}
 
 	function addHandler(kind:String, handler:UiEvent->Void, phase:HandlerPhase):RenderNode {
-		if (kind == null || kind.length == 0 || handler == null) throw "Event handlers require a kind and callback";
+		if (kind == null || kind.isEmpty() || handler == null) throw "Event handlers require a kind and callback";
 		if (handlers == null) handlers = [];
 		handlers.push(new HandlerEntry(kind, phase, handler));
 		return this;
@@ -576,7 +576,7 @@ class RenderNode {
 	public function onPaint(handler:Canvas->ResolvedLayoutItem->Void, ?cacheKey:String):RenderNode {
 		if (layout.visualKind != LayoutVisualKind.Custom) throw "Custom paint handlers require a Custom render node";
 		if (handler == null) throw "Render paint handlers cannot be null";
-		if (cacheKey != null && cacheKey.length == 0) throw "Render paint cache keys cannot be empty";
+		if (cacheKey != null && cacheKey.isEmpty()) throw "Render paint cache keys cannot be empty";
 		if (paintHandlers == null) {
 			paintHandlers = [];
 			paintCacheKeys = [];
@@ -595,7 +595,7 @@ class RenderNode {
 	public function addDecoration(decoration:Decoration, ?cacheKey:String):RenderNode {
 		if (layout.visualKind != LayoutVisualKind.Custom) throw "Render decorations require a Custom render node";
 		if (decoration == null) throw "Render decorations cannot be null";
-		if (cacheKey != null && cacheKey.length == 0) throw "Render decoration cache keys cannot be empty";
+		if (cacheKey != null && cacheKey.isEmpty()) throw "Render decoration cache keys cannot be empty";
 		if (decorations == null) {
 			decorations = [];
 			decorationCacheKeys = [];

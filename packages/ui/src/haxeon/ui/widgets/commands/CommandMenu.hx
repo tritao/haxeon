@@ -42,7 +42,7 @@ class CommandMenu implements View {
 			?registry:CommandRegistry, ?invocationContext:CommandContext,
 			?onDismiss:Void->Void, ?onResult:CommandResult->Void,
 			selectFirstOnOpen:Bool = false) {
-		if (key == null || key.length == 0)
+		if (key == null || key.isEmpty())
 			throw "Command menus require a stable key";
 		this.key = key;
 		this.commandIds = commandIds == null ? [] : commandIds.copy();
