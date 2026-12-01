@@ -468,11 +468,7 @@ class CompilerDriver {
 		return values.join(" ");
 	}
 
-	/** Defines supplied by the command-line target before user source is analyzed. */
-	/**
-	 * Renames over an existing file. On Windows a rename fails while another process has the destination open, as the
-	 * live host briefly has the stamp every tick, so this retries for up to half a second before giving up.
-	 */
+	/** Creates the folder an output file goes in when it is missing, so a compile can write to a new folder. */
 	static function ensureParentDirectory(path:Null<String>):Void {
 		if (path == null)
 			return;
@@ -485,6 +481,10 @@ class CompilerDriver {
 			throw new InternalError('Could not create the output folder $directory: ${error.message}');
 	}
 
+	/**
+	 * Renames over an existing file. On Windows a rename fails while another process has the destination open, as the
+	 * live host briefly has the stamp every tick, so this retries for up to half a second before giving up.
+	 */
 	public static function replaceFile(from:String, to:String):Void {
 		var attempt = 0;
 		while (true) {
@@ -499,6 +499,7 @@ class CompilerDriver {
 		}
 	}
 
+	/** Defines supplied by the command-line target before user source is analyzed. */
 	public static function targetDefines(target:String):Array<String> {
 		var result = ["haxeon", "target=" + target], backend = BackendTargets.parse(target);
 		switch backend {
