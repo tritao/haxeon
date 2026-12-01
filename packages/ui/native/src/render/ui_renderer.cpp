@@ -52,7 +52,8 @@ class UiRendererImpl final : public UiRenderer {
     bool surfaceIsCurrent(ResourceId target, uint32_t generation,
                           const SurfaceDescriptor &description) const override;
     void markSurfaceCurrent(ResourceId target, uint32_t generation,
-                            const SurfaceDescriptor &description) override;
+                            const SurfaceDescriptor &description,
+                            std::weak_ptr<const void> owner) override;
     bool setScissor(bool enabled, float x, float y, float width, float height) override;
     bool drawPath(const PreparedPathData &path, uint32_t operation_index, float opacity) override;
     bool drawPath(const PreparedPathData &path, uint32_t operation_index, const float transform[6],
@@ -150,6 +151,9 @@ struct UiRendererImpl::State {
         SurfaceAlphaMode alpha = SurfaceAlphaMode::Premultiplied;
         SurfaceFilter filter = SurfaceFilter::Nearest;
         SurfaceColorSpace color_space = SurfaceColorSpace::Linear;
+        /* The surface resource's lifetime, when its producer was bound with one. */
+        std::weak_ptr<const void> owner;
+        bool owned = false;
     };
 
     struct PaintImage {
@@ -985,6 +989,27 @@ void recycle_transient_target(UiRendererImpl::State &state, UiRendererImpl::Stat
     }
     const UiRendererImpl::State::TargetPoolKey key{target.width, target.height};
     state.transient_target_pool[key].push_back(std::move(target));
+}
+
+/*
+ * A producer's target is kept under its resource's ID, which a destroyed resource never returns to. Once the owner the
+ * surface was marked with is gone, nothing can draw the target again: release it with its surface state.
+ */
+void trim_surfaces(UiRendererImpl::State &state) {
+    for (auto it = state.surfaces.begin(); it != state.surfaces.end();) {
+        if (!it->second.owned || !it->second.owner.expired()) {
+            ++it;
+            continue;
+        }
+        const auto target = state.targets.find(it->first);
+        if (target != state.targets.end()) {
+            if (target->second.color.id && state.stats.gpu_resources)
+                --state.stats.gpu_resources;
+            destroy_target(state, target->second);
+            state.targets.erase(target);
+        }
+        it = state.surfaces.erase(it);
+    }
 }
 
 void recycle_transient_targets(UiRendererImpl::State &state) {
@@ -2224,10 +2249,12 @@ bool UiRendererImpl::surfaceIsCurrent(ResourceId target, uint32_t generation,
 }
 
 void UiRendererImpl::markSurfaceCurrent(ResourceId target, uint32_t generation,
-                                        const SurfaceDescriptor &description) {
+                                        const SurfaceDescriptor &description,
+                                        std::weak_ptr<const void> owner) {
+    const bool owned = !owner.expired();
     state_->surfaces[target.value] = {
         generation,        description.width,  description.height,     description.format,
-        description.alpha, description.filter, description.color_space};
+        description.alpha, description.filter, description.color_space, std::move(owner), owned};
 }
 
 bool UiRendererImpl::setScissor(bool enabled, float x, float y, float width, float height) {
@@ -3053,6 +3080,7 @@ bool UiRendererImpl::endFrame() {
         state_->in_frame = false;
         trim_image_cache(*state_);
         trim_atlas_cache(*state_);
+        trim_surfaces(*state_);
         return sealed && submitted;
     }
     if (!gpu_result(*state_, nkgpu_end_frame_deferred_present(state_->renderer)))
@@ -3061,6 +3089,7 @@ bool UiRendererImpl::endFrame() {
     state_->has_frame_target = false;
     trim_image_cache(*state_);
     trim_atlas_cache(*state_);
+    trim_surfaces(*state_);
     return true;
 }
 
@@ -3112,6 +3141,7 @@ UiRendererStats UiRendererImpl::stats() const {
     stats.raster_cache_hits = state_->raster_cache_hits;
     stats.raster_cache_misses = state_->raster_cache_misses;
     stats.raster_cache_entries = state_->raster_cache.size();
+    stats.surface_targets_live = state_->surfaces.size();
     stats.raster_cache_bytes = cached_raster_bytes(*state_);
     if (state_->renderer.id) {
         nkgpu_renderer_stats gpu{};

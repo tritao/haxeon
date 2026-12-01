@@ -273,6 +273,8 @@ typedef struct nkui_renderer_stats {
     uint64_t render_plan_miss_atlas;
     /** Compiles of a first plan, or of a plan not yet confirmed by a second identical build. */
     uint64_t render_plan_miss_unsettled;
+    /** Targets kept for surface producers. Each is released once its surface resource is destroyed. */
+    uint64_t surface_targets_live;
 } nkui_renderer_stats;
 
 /** 16-bit opcode identifying one display-list command record. */

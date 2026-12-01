@@ -110,7 +110,8 @@ struct ResourceSlot {
     std::shared_ptr<nkui::FontCollection> font_collection;
     bool system_fallbacks = false;
     std::shared_ptr<nkui::TextEngine> text;
-    std::unique_ptr<nkui::SurfaceProducer> surface;
+    // Shared so a frame binds it with its lifetime: the renderers release its target once it is gone.
+    std::shared_ptr<nkui::SurfaceProducer> surface;
     nk_graphics_image graphics_image{};
     std::map<std::tuple<int32_t, uint32_t, uint32_t>, std::shared_ptr<nkui::PreparedGlyphs>> visible_text_glyphs;
     std::map<std::pair<int32_t, uint32_t>, std::shared_ptr<const nkui::PreparedGlyphs>> visible_line_glyphs;
@@ -1699,7 +1700,7 @@ extern "C" NKUI_API nkui_result nkui_showcase_cube_create(nkui_resource *out_sur
         allocate_resource(nkui::ResourceKind::RenderTarget, out_surface, &slot);
     if (allocated != NKUI_OK)
         return allocated;
-    slot->surface = std::make_unique<nkui::CubeSurfaceProducer>();
+    slot->surface = std::make_shared<nkui::CubeSurfaceProducer>();
     return NKUI_OK;
 }
 
@@ -3441,6 +3442,7 @@ extern "C" nkui_result nkui_renderer_get_stats(nkui_renderer renderer,
         out_stats->raster_cache_misses =
             slot->stats.raster_cache_misses + ui_stats.raster_cache_misses;
         out_stats->raster_cache_entries = ui_stats.raster_cache_entries;
+        out_stats->surface_targets_live = ui_stats.surface_targets_live;
         out_stats->raster_cache_bytes = ui_stats.raster_cache_bytes;
         out_stats->text_layout_cache_hits = ui_stats.text_layout_cache_hits;
         out_stats->text_layout_cache_misses = ui_stats.text_layout_cache_misses;
@@ -3907,11 +3909,12 @@ static nkui_result renderer_render_frame_impl(nkui_renderer renderer, nkui_displ
                                              command.resource, published, generation))
                                 sealable = false;
                         } else {
+                            const std::weak_ptr<const void> owner = surface_slot->surface;
                             valid = frame_resources.bind_surface(
                                 command.resource, *surface_slot->surface,
-                                static_cast<uint64_t>(surface_slot->surface->generation()));
+                                static_cast<uint64_t>(surface_slot->surface->generation()), owner);
                             if (valid && !owned_resources.bind_surface_snapshot(
-                                             command.resource, *surface_slot->surface))
+                                             command.resource, *surface_slot->surface, owner))
                                 sealable = false;
                         }
                     } else {
@@ -4892,10 +4895,11 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                                 sealable = false;
                         } else {
                             frame_stage = "composite target: bind live surface";
+                            const std::weak_ptr<const void> owner = surface_slot->surface;
                             valid = frame_resources.bind_surface(command.resource,
-                                                                 *surface_slot->surface);
+                                                                 *surface_slot->surface, 0, owner);
                             if (valid && !owned_resources.bind_surface_snapshot(
-                                             command.resource, *surface_slot->surface))
+                                             command.resource, *surface_slot->surface, owner))
                                 sealable = false;
                         }
                     }

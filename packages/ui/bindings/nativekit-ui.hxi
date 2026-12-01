@@ -1898,6 +1898,10 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		 * Compiles of a first plan, or of a plan not yet confirmed by a second identical build.
 		 */
 		render_plan_miss_unsettled: u64;
+		/**
+		 * Targets kept for surface producers. Each is released once its surface resource is destroyed.
+		 */
+		surface_targets_live: u64;
 	}
 	/**
 	 * Payload for NKUI_COMMAND_SET_PAINT and resource-only draw commands.

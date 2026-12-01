@@ -76,7 +76,7 @@ class RecordingRenderer final : public UiRenderer {
     bool surfaceIsCurrent(ResourceId, uint32_t, const SurfaceDescriptor &) const override {
         return false;
     }
-    void markSurfaceCurrent(ResourceId, uint32_t, const SurfaceDescriptor &) override {}
+    void markSurfaceCurrent(ResourceId, uint32_t, const SurfaceDescriptor &, std::weak_ptr<const void>) override {}
 
     bool setScissor(bool enabled, float x, float y, float width, float height) override {
         last_scissor_enabled = enabled;
@@ -1296,7 +1296,7 @@ int main() {
         producer_plan.passes.push_back({main_target, {}, false, {}});
         const ResourceId producer_target = make_resource_id(ResourceKind::RenderTarget, 1, 448);
         producer_plan.dependencies.push_back({producer_target, main_target});
-        if (!producer_resources.bind_surface(producer_target, producer))
+        if (!producer_resources.bind_surface(producer_target, producer, 0, {}))
             return 66;
         RecordingRenderer producer_backend;
         if (!execute_render_plan(producer_backend, producer_plan, producer_resources,
@@ -1381,7 +1381,7 @@ int main() {
     FrameResources cache_resources;
     if (!cache_resources.bind_image(cache_source_image, cache_source_texture, 10) ||
         !cache_resources.bind_image(cache_mask_image, cache_mask_texture, 20) ||
-        !cache_resources.bind_surface(cache_surface, cache_surface_producer))
+        !cache_resources.bind_surface(cache_surface, cache_surface_producer, 0, {}))
         return 29;
 
     RenderPlan cache_plan;
@@ -1637,7 +1637,7 @@ int main() {
     OwnedFrameResources snapshot_resources;
     MutableSurfaceProducer producer;
     producer.generation_value = 42;
-    if (!snapshot_resources.bind_surface_snapshot(unowned_target, producer))
+    if (!snapshot_resources.bind_surface_snapshot(unowned_target, producer, {}))
         return 90;
     auto sealed_snapshot = SealedRenderPlan::seal(std::move(snapshot_source), std::move(snapshot_resources));
     producer.generation_value = 43;

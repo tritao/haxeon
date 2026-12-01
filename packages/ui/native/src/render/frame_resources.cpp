@@ -46,10 +46,11 @@ bool FrameResources::bind_text(ResourceId id, const PreparedGlyphs &glyphs,
 }
 
 bool FrameResources::bind_surface(ResourceId id, const SurfaceProducer &producer,
-                                  uint64_t content_generation) {
+                                  uint64_t content_generation, std::weak_ptr<const void> owner) {
     if (!is_resource_id(id, ResourceKind::RenderTarget))
         return false;
     surfaces_.bind(id.value) = &producer;
+    surface_owners_.bind(id.value) = std::move(owner);
     content_generations_.bind(id.value) = content_generation;
     return true;
 }
@@ -71,6 +72,9 @@ const PreparedGlyphs *FrameResources::text(ResourceId id) const {
 const SurfaceProducer *FrameResources::surface(ResourceId id) const {
     const auto *value = surfaces_.get(id.value); return value ? *value : nullptr;
 }
+std::weak_ptr<const void> FrameResources::surface_owner(ResourceId id) const {
+    const auto *value = surface_owners_.get(id.value); return value ? *value : std::weak_ptr<const void>{};
+}
 const nk_graphics_image *FrameResources::graphics_image(ResourceId id) const { return graphics_images_.get(id.value); }
 uint64_t FrameResources::content_generation(ResourceId id) const {
     const auto *value = content_generations_.get(id.value); return value ? *value : 0;
@@ -84,6 +88,7 @@ void FrameResources::reset() {
     images_.reset();
     texts_.reset();
     surfaces_.reset();
+    surface_owners_.reset();
     graphics_images_.reset();
     content_generations_.reset();
     source_identities_.reset();
@@ -127,9 +132,10 @@ bool OwnedFrameResources::bind_graphics_image(ResourceId id, nk_graphics_image i
     return true;
 }
 
-bool OwnedFrameResources::bind_surface_snapshot(ResourceId id, const SurfaceProducer &producer) {
+bool OwnedFrameResources::bind_surface_snapshot(ResourceId id, const SurfaceProducer &producer,
+                                                std::weak_ptr<const void> owner) {
     auto snapshot = producer.snapshot_for_frame();
-    if (!snapshot || !FrameResources::bind_surface(id, *snapshot, snapshot->generation()))
+    if (!snapshot || !FrameResources::bind_surface(id, *snapshot, snapshot->generation(), std::move(owner)))
         return false;
     owners_.push_back(std::move(snapshot));
     return true;

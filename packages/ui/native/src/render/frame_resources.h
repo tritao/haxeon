@@ -151,13 +151,17 @@ class FrameResources {
     // Its generation must describe the complete bound paint; zero uses id itself.
     bool bind_text(ResourceId id, const PreparedGlyphs &glyphs, uint64_t content_generation = 0,
                    ResourceId source_identity = {});
-    bool bind_surface(ResourceId id, const SurfaceProducer &producer, uint64_t content_generation = 0);
+    // `owner` lives as long as the surface's resource: the renderer keeps the surface's target until it expires.
+    bool bind_surface(ResourceId id, const SurfaceProducer &producer, uint64_t content_generation,
+                      std::weak_ptr<const void> owner);
     bool bind_graphics_image(ResourceId id, nk_graphics_image image,
                              uint64_t content_generation = 0);
     const PreparedPathRef *path(ResourceId id) const;
     const PreparedImageRef *image(ResourceId id) const;
     const PreparedGlyphs *text(ResourceId id) const;
     const SurfaceProducer *surface(ResourceId id) const;
+    /* The owner bound with the surface `id`; empty when there is none. */
+    std::weak_ptr<const void> surface_owner(ResourceId id) const;
     const nk_graphics_image *graphics_image(ResourceId id) const;
     uint64_t content_generation(ResourceId id) const;
     ResourceId source_identity(ResourceId id) const;
@@ -168,6 +172,7 @@ class FrameResources {
     FrameBindings<PreparedImageRef> images_;
     FrameBindings<const PreparedGlyphs *> texts_;
     FrameBindings<const SurfaceProducer *> surfaces_;
+    FrameBindings<std::weak_ptr<const void>> surface_owners_;
     FrameBindings<nk_graphics_image> graphics_images_;
     FrameBindings<uint64_t> content_generations_;
     FrameBindings<ResourceId> source_identities_;
@@ -193,14 +198,14 @@ class OwnedFrameResources final : public FrameResources {
     bool bind_graphics_image(ResourceId id, nk_graphics_image image,
                              uint64_t content_generation = 0);
 
-    bool bind_surface_snapshot(ResourceId id, const SurfaceProducer &producer);
+    bool bind_surface_snapshot(ResourceId id, const SurfaceProducer &producer, std::weak_ptr<const void> owner);
 
     /* Borrowed bindings and live producers cannot belong to an owned set. */
     bool bind_path(ResourceId, const PreparedPathData &, uint32_t, uint64_t) = delete;
     bool bind_path(ResourceId, const PreparedPath &, uint32_t, uint64_t) = delete;
     bool bind_image(ResourceId, const PreparedTexture &, uint64_t) = delete;
     bool bind_text(ResourceId, const PreparedGlyphs &, uint64_t, ResourceId = {}) = delete;
-    bool bind_surface(ResourceId, const SurfaceProducer &, uint64_t) = delete;
+    bool bind_surface(ResourceId, const SurfaceProducer &, uint64_t, std::weak_ptr<const void>) = delete;
 
     void reset();
 

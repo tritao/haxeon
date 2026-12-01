@@ -100,6 +100,7 @@ struct UiRendererStats {
     uint64_t raster_cache_hits = 0;
     uint64_t raster_cache_misses = 0;
     uint64_t raster_cache_entries = 0;
+    uint64_t surface_targets_live = 0;
     uint64_t raster_cache_bytes = 0;
     UiGpuStats gpu{};
 };
@@ -162,8 +163,10 @@ class UiRenderer {
     virtual bool surfaceHasContent(ResourceId target) const = 0;
     virtual bool surfaceIsCurrent(ResourceId target, uint32_t generation,
                                   const SurfaceDescriptor &description) const = 0;
+    /* `owner` lives as long as the surface's resource: once it expires, the renderer releases the surface's target. */
     virtual void markSurfaceCurrent(ResourceId target, uint32_t generation,
-                                    const SurfaceDescriptor &description) = 0;
+                                    const SurfaceDescriptor &description,
+                                    std::weak_ptr<const void> owner) = 0;
     virtual bool setScissor(bool enabled, float x = 0.0f, float y = 0.0f, float width = 0.0f,
                             float height = 0.0f) = 0;
     virtual bool drawPath(const PreparedPathData &path, uint32_t operation_index,

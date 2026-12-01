@@ -323,7 +323,8 @@ bool execute_render_plan(UiRenderer &renderer, const RenderPlan &plan,
         }
         if (render_result != SurfaceRenderResult::Rendered)
             return fail(error, 0, 0, "surface producer render failed");
-        renderer.markSurfaceCurrent(dependency.producer, generation, description);
+        renderer.markSurfaceCurrent(dependency.producer, generation, description,
+                                    resources.surface_owner(dependency.producer));
         rendered_producers.insert(dependency.producer.value);
     }
     render_cost.mark(2);
