@@ -755,6 +755,7 @@ other-names	42
 interface-defaults	42
 interface-equality	42
 struct-argument-passing	42
+struct-setter-construction	42
 generic-nullable-struct-field	42
 generic-struct-values	42
 generic-struct-bounds	42

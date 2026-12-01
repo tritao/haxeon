@@ -1132,7 +1132,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 					&& !terminalOnly.exists(resolved)
 					&& safeArrayEquality(provenance, body))))
 					return null;
-				check = !argumentsOnly && !terminalFresh && !ordinaryFresh;
+				// A struct receiver is never null (its nullable form is another type), as the inliner's expansion assumes:
+				// a check would only keep a fresh value alive past its construction.
+				check = !argumentsOnly && !terminalFresh && !ordinaryFresh && !isValue(body.valueType(receiver));
 				name = resolved;
 				arguments = [];
 				for (index in 0...body.operandCount(row))
