@@ -62,6 +62,86 @@ class ActionFingerprint {
 		return fields.digest();
 	}
 
+	/**
+	 * The fingerprint an action that always runs (`alwaysRun`: CMake builds and the like, which check their own inputs) hands
+	 * to the actions after it, taken once it ran: its command, its dependencies and what it produced. Hashing its inputs instead
+	 * would mean walking a whole source tree (a UI package's is thousands of files) before every build, to learn what the
+	 * delegated tool works out anyway.
+	 *
+	 * The declared outputs are identified by their content, through `digests`, whose stat cache only reads a file again when its
+	 * size or times changed: a library relinked within the same second to the same size (timestamps are whole seconds) still
+	 * gives the next actions new work, and one a delegated build left alone costs a stat. With each file output come the files
+	 * beside it with the same extension that no other action of the plan produces (`otherOutputs`), such as the DLLs a CMake
+	 * target leaves next to the libraries the manifest names. Those are identified by their stat signatures only: there can be
+	 * many, and none is what the next actions were declared to use.
+	 */
+	public static function computeProduced(action:ExecutionAction, target:String, dependencies:Array<Null<String>>,
+			otherOutputs:Map<String, Bool>, ?digests:ContentDigestCache):String {
+		if (digests == null)
+			digests = new ContentDigestCache();
+		var fields = new FingerprintFields();
+		fields.add("produced-v1");
+		fields.add(action.id.key());
+		fields.add(target);
+		fields.add(action.description);
+		switch action.action {
+			case Process(command, arguments, cwd, environment):
+				appendCommandLine(fields, command, arguments, cwd, environment);
+			case Compiler(command, arguments, cwd, environment, _):
+				appendCommandLine(fields, command, arguments, cwd, environment);
+		}
+		var seen = new Map<String, Bool>();
+		for (output in action.outputs) {
+			seen.set(Path.normalize(output), true);
+			fields.add('output:$output');
+			var file = FileSystem.exists(output) && !FileSystem.isDirectory(output);
+			fields.add(file ? digests.file(output) : statSignature(output));
+		}
+		for (output in action.outputs) {
+			if (action.directoryOutputs.indexOf(output) >= 0)
+				continue;
+			var directory = Path.directory(output), extension = Path.extension(output);
+			if (extension == "" || directory == "" || !FileSystem.exists(directory) || !FileSystem.isDirectory(directory))
+				continue;
+			var entries = FileSystem.readDirectory(directory);
+			entries.sort(Reflect.compare);
+			for (entry in entries) {
+				var sibling = Path.normalize(Path.join([directory, entry]));
+				if (Path.extension(entry) != extension || seen.exists(sibling) || otherOutputs.exists(sibling))
+					continue;
+				seen.set(sibling, true);
+				fields.add('beside:$sibling');
+				fields.add(statSignature(sibling));
+			}
+		}
+		var orderedDependencies = action.fingerprintDependencies ? dependencies.copy() : [];
+		orderedDependencies.sort(Reflect.compare);
+		for (dependency in orderedDependencies)
+			fields.push('dependency:$dependency');
+		return fields.digest();
+	}
+
+	static function appendCommandLine(fields:FingerprintFields, command:String, arguments:Array<String>, cwd:String,
+			environment:Map<String, String>):Void {
+		fields.add('command:$command');
+		fields.add('cwd:$cwd');
+		for (argument in arguments)
+			fields.add('argument:$argument');
+		var keys = [for (key in environment.keys()) key];
+		keys.sort(Reflect.compare);
+		for (key in keys)
+			fields.add('environment:$key=${environment.get(key)}');
+	}
+
+	static function statSignature(path:String):String {
+		if (!FileSystem.exists(path))
+			return "missing";
+		if (FileSystem.isDirectory(path))
+			return "directory";
+		var stat = FileSystem.stat(path);
+		return stat.size + ":" + stat.mtime.getTime() + ":" + stat.ctime.getTime();
+	}
+
 	/** Read the compiler's dependency report rather than guessing which source-root modules it loaded. */
 	static function appendCompilerInputs(fields:FingerprintFields, arguments:Array<String>, buildRoot:String,
 			digests:ContentDigestCache, compiledInputs:Bool):Void {
