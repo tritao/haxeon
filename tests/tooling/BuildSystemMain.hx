@@ -24,6 +24,7 @@ import build.execution.DigestStore;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
+import build.execution.ActionMerge;
 import build.execution.ExecutionBackend.ExecutionBackendFactory;
 import build.execution.ExecutionPlan;
 import build.execution.Executor;
@@ -121,6 +122,7 @@ class BuildSystemMain {
 		testToolchainProbeRetries();
 		testSeededTreeSkipsDetection();
 		testNativePackagePrune();
+		testNativeConfigureOrderingAndDedupe();
 		testCMakeLibraryOutputs();
 		testMissingDeclaredOutputs();
 		testDirectoryOutputs();
@@ -1781,6 +1783,76 @@ class BuildSystemMain {
 			&& FileSystem.exists(Path.join([foreign, "notes.txt"])),
 			"published directories of packages the project no longer builds are gone, other directories stay");
 		expect(prune().length == 0, "the next build has nothing to prune");
+		FileTree.remove(root);
+	}
+
+	/**
+		A tree configures once the trees it builds on are configured, while they still build; its build waits for theirs. The
+		plan merges the actions several packages lower (the toolchain probe) into one, and refuses ones that differ.
+	**/
+	static function testNativeConfigureOrderingAndDedupe():Void {
+		var root = Path.normalize(temporaryDirectory("native-ordering")),
+			app = Path.join([root, "app"]),
+			lib = Path.join([root, "lib"]);
+		writePackage(lib,
+			'{"version":1,"package":{"name":"lib"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"lib_native"}}}',
+			["native/CMakeLists.txt"]);
+		writePackage(app,
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lib":{"path":"../lib"}},'
+			+ '"native":{"cmake":{"source":"native","target":"app_native"}}}',
+			["src/Main.hx", "native/CMakeLists.txt"]);
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			context = new LoweringContext(environment, null, project, new TargetLayout(environment).hashLinkModulePath("main"),
+				sdk(), null, false, false, false, null, Path.join([root, "cache"])),
+			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
+			execution = PlanLowerer.lower(plan, context);
+		function find(prefix:String):ExecutionAction {
+			for (action in execution.actions)
+				if (StringTools.startsWith(action.id.key(), prefix))
+					return action;
+			throw 'no action $prefix in ${[for (action in execution.actions) action.id.key()].join(", ")}';
+		}
+		function dependsOn(action:ExecutionAction, dependency:ExecutionAction):Bool
+			return [for (id in action.dependencies) id.key()].indexOf(dependency.id.key()) >= 0;
+		var appConfigure = find("native-cmake-configure:app:"),
+			libConfigure = find("native-cmake-configure:lib:"),
+			appBuild = find("native-cmake-build:app:"),
+			libBuild = find("native-cmake-build:lib:");
+		expect(dependsOn(appConfigure, libConfigure) && !dependsOn(appConfigure, libBuild),
+			"a tree configures once the trees it builds on are configured, not built");
+		expect(dependsOn(appBuild, appConfigure) && dependsOn(appBuild, libBuild),
+			"a tree builds after its configure and the builds of the trees it builds on");
+		var keys = [for (action in execution.actions) action.id.key()], unique = new Map<String, Bool>();
+		for (key in keys)
+			unique.set(key, true);
+		expect([for (key in unique.keys()) key].length == keys.length, "the plan holds every action once");
+		var probes = [for (action in execution.actions) if (StringTools.startsWith(action.id.key(), "native-cmake-toolchain:")) action];
+		// Shared MSVC trees with Ninja have a probe; elsewhere there is none.
+		var probed = Sys.systemName() == "Windows" && build.native.MsvcEnvironment.ensure(build.Target.TargetArch.X64)
+			&& ProcessRunner.capture(NativeCMakeProvider.ninjaExecutable(sdk()), ["--version"]).status == 0;
+		expect(probes.length == (probed ? 1 : 0), 'every package lowers the toolchain probe; the plan keeps one: ${probes.length}');
+		if (probes.length == 1)
+			expect(dependsOn(appConfigure, probes[0]) && dependsOn(libConfigure, probes[0]),
+				"each tree's configure waits for the one probe");
+
+		var first = ExecutionAction.create(new ActionId("merged"), [new ActionId("one")], ["first-input"], ["out"], "merged",
+			Process("cmake", ["-P", "step.cmake"], root, new Map()), new ActionFlags().delegated()),
+			second = ExecutionAction.create(new ActionId("merged"), [new ActionId("two")], ["second-input"], ["out"], "merged",
+				Process("cmake", ["-P", "step.cmake"], root, new Map()), new ActionFlags().delegated()),
+			merged = ActionMerge.dedupe([first, second]);
+		expect(merged.length == 1 && merged[0].dependencies.length == 2 && merged[0].inputs.length == 2 && merged[0].alwaysRun,
+			"actions with one identity merge their dependencies and inputs and keep their flags");
+		expectThrows(() -> ActionMerge.dedupe([
+			first,
+			ExecutionAction.create(new ActionId("merged"), [], [], ["out"], "merged",
+				Process("cmake", ["-P", "step.cmake"], root, new Map()), new ActionFlags().delegated().underSharedLock())
+		]), "actions with one identity and different scheduling flags are a conflict");
+		expectThrows(() -> ActionMerge.dedupe([
+			first,
+			ExecutionAction.create(new ActionId("merged"), [], [], ["out"], "merged",
+				Process("cmake", ["-P", "other.cmake"], root, new Map()), new ActionFlags().delegated())
+		]), "actions with one identity and different commands are a conflict");
 		FileTree.remove(root);
 	}
 
