@@ -5,6 +5,7 @@
 # with, as build.CompilerSources.selfHostedFlags gives them for compiler.tools.CompilerServer, before --sources-file and
 # --output. As a script it runs one step of the rule:
 #
+#   cmake -DMODE=warm -DLIST=<file of paths> -DDONE=<file> -P <this>
 #   cmake -DMODE=snapshot -DCHECKOUT=<checkout> -DCOMPILER=<compiler.hl> -DSNAPSHOT=<file> [-DEXTRA=<file>] -P <this>
 #   cmake -DMODE=stamp -DCHECKOUT=<checkout> -DCOMPILER=<compiler.hl> -DSTAMP=<file> -P <this>
 #   cmake -DMODE=publish -DCHECKOUT=<checkout> -DCOMPILER=<compiler.hl> -DSNAPSHOT=<file> [-DEXTRA=<file>] -DSTAMP=<file>
@@ -23,12 +24,26 @@
 #   - `publish` takes the snapshot again and publishes the bytecode with the stamp only when it is unchanged: then no file
 #     changed between the snapshot and the end of the compile, so the stamp describes what the compile read. Else it
 #     publishes nothing and the CLI builds the worker from the sources as before.
+# `warm` only reads the files LIST names, so that the first read of each, which the virus scanner checks for several
+# milliseconds on a fresh checkout, happens in several processes at once (CMakeLists.txt runs eight) at the start of the
+# native build, instead of one file at a time in the stamp and in each compile. It takes no part in what is published.
 # The old stamp is removed first and the new one written last, so no moment pairs a stamp with bytecode it does not
 # describe.
 
 set(HAXEON_WORKER_ARGUMENTS --build-mode=release --entry=compiler.tools.CompilerServer --root=src --root=stdlib
   --root=lib/haxeon-io)
 if(NOT CMAKE_SCRIPT_MODE_FILE)
+  return()
+endif()
+
+if(MODE STREQUAL "warm")
+  file(STRINGS "${LIST}" paths)
+  foreach(path IN LISTS paths)
+    if(EXISTS "${path}")
+      file(SHA256 "${path}" ignored)
+    endif()
+  endforeach()
+  file(TOUCH "${DONE}")
   return()
 endif()
 

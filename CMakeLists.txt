@@ -482,11 +482,34 @@ if(HAXEON_SELF_HOSTED_CLI OR EXISTS "${HAXEON_PINNED_HAXE}")
       "-DSNAPSHOT=${_worker_dir}/snapshot.txt" "-DEXTRA=${_haxeon_cli_sources_file}" "-DSTAMP=${_worker_dir}/stamp.txt")
     set(_worker_inputs ${_haxeon_worker_inputs} "${_haxeon_cli_sources_file}" "${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl"
       "${_worker_script}")
+    # Eight steps read the sources in parts, side by side, before the snapshot: on a fresh checkout the virus scanner checks
+    # each file on its first read, which costs the stamp and each compile seconds when they read them one at a time.
+    set(_worker_warmed)
+    list(LENGTH _haxeon_worker_inputs _worker_input_count)
+    foreach(_part RANGE 7)
+      set(_part_files)
+      set(_index ${_part})
+      while(_index LESS _worker_input_count)
+        list(GET _haxeon_worker_inputs ${_index} _file)
+        list(APPEND _part_files "${_file}")
+        math(EXPR _index "${_index} + 8")
+      endwhile()
+      list(JOIN _part_files "\n" _part_text)
+      file(CONFIGURE OUTPUT "${_worker_dir}/warm-${_part}.txt" CONTENT "${_part_text}\n" @ONLY)
+      add_custom_command(OUTPUT "${_worker_dir}/warm-${_part}.done"
+        COMMAND "${CMAKE_COMMAND}" -DMODE=warm "-DLIST=${_worker_dir}/warm-${_part}.txt"
+          "-DDONE=${_worker_dir}/warm-${_part}.done" -P "${_worker_script}"
+        DEPENDS ${_part_files} "${_worker_dir}/warm-${_part}.txt" "${_worker_script}"
+        COMMENT "Reading the compiler worker's sources (${_part})"
+        VERBATIM
+      )
+      list(APPEND _worker_warmed "${_worker_dir}/warm-${_part}.done")
+    endforeach()
     add_custom_command(OUTPUT "${_worker_dir}/snapshot.txt"
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${_worker_dir}"
       COMMAND "${CMAKE_COMMAND}" -DMODE=snapshot ${_worker_script_arguments} -P "${_worker_script}"
       WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-      DEPENDS ${_worker_inputs}
+      DEPENDS ${_worker_inputs} ${_worker_warmed}
       COMMENT "Recording the compiler worker's sources"
       VERBATIM
     )
