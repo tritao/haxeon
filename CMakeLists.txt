@@ -39,6 +39,9 @@ set(WITH_UI OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 set(WITH_UV OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 set(WITH_VIDEO OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 set(WITH_HEAPS OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
+# Nothing builds directx.hdll or dx12.hdll, and FindDirectX's four header checks cost 2.5 s of every Windows configure.
+set(WITH_DIRECTX OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
+set(WITH_DX12 OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 # hl is one self-contained file: libhl (here) and the Haxeon runtime (below) are compiled into it.
 set(HL_LIBHL_IN_VM ON CACHE BOOL "Compile libhl into the hl executable" FORCE)
 
@@ -129,33 +132,51 @@ if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
   target_compile_options(haxeon_runtime_objects PRIVATE /experimental:c11atomics)
 endif()
 set(HAXEON_STATIC_LIBFFI_ROOT "${CMAKE_SOURCE_DIR}/.tools/libffi-static")
-if(WIN32)
-  # The runtime has both /MD and /MDd configurations, so its static libffi
-  # archive must use the matching MSVC CRT for each configuration.
-  set(HAXEON_LIBFFI_RELEASE_ROOT "${HAXEON_STATIC_LIBFFI_ROOT}/msvc-release")
-  set(HAXEON_LIBFFI_DEBUG_ROOT "${HAXEON_STATIC_LIBFFI_ROOT}/msvc-debug")
-  find_path(HAXEON_VENDORED_LIBFFI_INCLUDE_DIR NAMES ffi.h
-    PATHS "${HAXEON_LIBFFI_RELEASE_ROOT}/include" "${HAXEON_LIBFFI_DEBUG_ROOT}/include"
-    NO_DEFAULT_PATH
-    REQUIRED
-  )
-  find_library(HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY NAMES ffi libffi ffi-8 libffi-8
-    PATHS "${HAXEON_LIBFFI_RELEASE_ROOT}/lib"
-    NO_DEFAULT_PATH
-    REQUIRED
-  )
-  find_library(HAXEON_VENDORED_LIBFFI_DEBUG_LIBRARY NAMES ffi libffi ffi-8 libffi-8
-    PATHS "${HAXEON_LIBFFI_DEBUG_ROOT}/lib"
-    NO_DEFAULT_PATH
-    REQUIRED
-  )
+get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(MSVC AND NOT _multi_config AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+  # The default Windows preset compiles libffi itself, with its own flags and CRT, alongside the VM.
+  include(cmake/libffi-msvc.cmake)
+  add_library(haxeon_pinned_libffi ALIAS haxeon_libffi)
+elseif(WIN32)
+  # A Debug configuration links a libffi built in a tree of its own, as CMake's Debug flags carry /RTC1 and libffi's
+  # hand-built call frames must not get it; the runtime has /MD and /MDd configurations, so the archive must use the
+  # matching MSVC CRT for each. Each is built here the first time a configure needs it.
+  if(_multi_config)
+    set(_libffi_configs Release Debug)
+  else()
+    set(_libffi_configs Debug)
+  endif()
+  include(cmake/libffi.cmake)
   add_library(haxeon_pinned_libffi STATIC IMPORTED GLOBAL)
+  foreach(_config IN LISTS _libffi_configs)
+    string(TOUPPER "${_config}" _config_upper)
+    string(TOLOWER "${_config}" _config_lower)
+    set(_libffi_root "${HAXEON_STATIC_LIBFFI_ROOT}/msvc-${_config_lower}")
+    build_pinned_libffi_msvc("${CMAKE_SOURCE_DIR}" "${HAXEON_STATIC_LIBFFI_ROOT}" ${_config} FALSE)
+    find_path(HAXEON_VENDORED_LIBFFI_INCLUDE_DIR NAMES ffi.h
+      PATHS "${_libffi_root}/include"
+      NO_DEFAULT_PATH
+      REQUIRED
+    )
+    find_library(HAXEON_VENDORED_LIBFFI_${_config_upper}_LIBRARY NAMES ffi libffi ffi-8 libffi-8
+      PATHS "${_libffi_root}/lib"
+      NO_DEFAULT_PATH
+      REQUIRED
+    )
+    if(_config STREQUAL "Debug")
+      set_property(TARGET haxeon_pinned_libffi APPEND PROPERTY IMPORTED_CONFIGURATIONS DEBUG)
+      set_target_properties(haxeon_pinned_libffi PROPERTIES
+        IMPORTED_LOCATION_DEBUG "${HAXEON_VENDORED_LIBFFI_DEBUG_LIBRARY}")
+    else()
+      set_property(TARGET haxeon_pinned_libffi APPEND PROPERTY IMPORTED_CONFIGURATIONS RELEASE RELWITHDEBINFO MINSIZEREL)
+      set_target_properties(haxeon_pinned_libffi PROPERTIES
+        IMPORTED_LOCATION_RELEASE "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
+        IMPORTED_LOCATION_RELWITHDEBINFO "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
+        IMPORTED_LOCATION_MINSIZEREL "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}")
+    endif()
+  endforeach()
   set_target_properties(haxeon_pinned_libffi PROPERTIES
-    IMPORTED_CONFIGURATIONS "DEBUG;RELEASE;RELWITHDEBINFO;MINSIZEREL"
-    IMPORTED_LOCATION_DEBUG "${HAXEON_VENDORED_LIBFFI_DEBUG_LIBRARY}"
-    IMPORTED_LOCATION_RELEASE "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
-    IMPORTED_LOCATION_RELWITHDEBINFO "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
-    IMPORTED_LOCATION_MINSIZEREL "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_VENDORED_LIBFFI_INCLUDE_DIR}"
   )
 else()
   find_path(HAXEON_VENDORED_LIBFFI_INCLUDE_DIR NAMES ffi.h
@@ -171,11 +192,9 @@ else()
   add_library(haxeon_pinned_libffi STATIC IMPORTED GLOBAL)
   set_target_properties(haxeon_pinned_libffi PROPERTIES
     IMPORTED_LOCATION "${HAXEON_VENDORED_LIBFFI_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_VENDORED_LIBFFI_INCLUDE_DIR}"
   )
 endif()
-set_target_properties(haxeon_pinned_libffi PROPERTIES
-  INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_VENDORED_LIBFFI_INCLUDE_DIR}"
-)
 set(HAXEON_RUNTIME_SYSTEM_LIBRARIES ${CMAKE_DL_LIBS})
 if(WIN32)
   list(APPEND HAXEON_RUNTIME_SYSTEM_LIBRARIES advapi32 bcrypt ws2_32)
@@ -374,17 +393,26 @@ endif()
 
 include(cmake/haxeon-platforms.cmake)
 
-add_subdirectory(tests/native)
+# The GC and JIT test helpers are not part of the default build: the build presets build haxeon-native-tests with
+# haxeon-native for the test scripts, and the bootstrap builds haxeon-native alone. jit_native_properties, which haxeon-native
+# lists, is built either way.
+add_subdirectory(tests/native EXCLUDE_FROM_ALL)
 
 # The wasm32 runtimes committed in stdlib/haxeon/wasm: haxeon-wasm-runtime and haxeon-wasm-runtime-check.
 include(cmake/haxeon-wasm-runtime.cmake)
 
 # The haxeon command: the VM with an entry point that runs the Haxeon CLI's bytecode (native/haxeon_main.c), which is
-# compiled here with the pinned Haxe from the CLI's sources. It needs the pinned Haxe; without it only hl is built.
+# compiled here from the CLI's sources with the pinned Haxe, or with the self-hosted compiler (HAXEON_SELF_HOSTED_CLI). With
+# neither, only hl is built.
 set(HAXEON_PINNED_HAXE "${CMAKE_SOURCE_DIR}/.tools/haxe/haxe${CMAKE_EXECUTABLE_SUFFIX}")
 set(HAXEON_PROGRAM_STAGING_DIR "${CMAKE_BINARY_DIR}/hashlink-staging")
 set(HAXEON_PROGRAMS hl hlprof-live)
-if(EXISTS "${HAXEON_PINNED_HAXE}")
+# HAXEON_SELF_HOSTED_CLI builds the CLI with the checked-in self-hosted compiler (bootstrap/compiler.hl) on the VM built
+# here, as scripts/check-self-hosting.hx builds tools.HaxeonCli: it needs no Haxe and compiles in 6 s where the pinned Haxe
+# takes 12 s, but starts only once hl is linked. The Windows presets turn it on; elsewhere it is off. The committed
+# compiler must be able to compile the current sources, which check-self-hosting checks before a merge.
+option(HAXEON_SELF_HOSTED_CLI "Compile haxeon-cli.hl with bootstrap/compiler.hl instead of the pinned Haxe" OFF)
+if(HAXEON_SELF_HOSTED_CLI OR EXISTS "${HAXEON_PINNED_HAXE}")
   set(HAXEON_CLI_BYTECODE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli.hl")
   add_executable(haxeon native/haxeon_main.c native/haxeon_vm_main.c)
   target_include_directories(haxeon PRIVATE vendor/hashlink/src)
@@ -410,15 +438,41 @@ if(EXISTS "${HAXEON_PINNED_HAXE}")
   endif()
   list(APPEND HAXEON_PROGRAMS haxeon)
 
-  # The CLI's bytecode, rebuilt when a source of the compiler's class paths or the pinned Haxe changes.
-  file(GLOB_RECURSE _haxeon_cli_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.hx" "${CMAKE_SOURCE_DIR}/lib/*.hx")
+  # The CLI's bytecode, rebuilt when a source the compiler reads or the compiler that builds it changes.
   set(_haxeon_cli_staged "${HAXEON_PROGRAM_STAGING_DIR}/haxeon-cli.hl")
-  add_custom_command(OUTPUT "${_haxeon_cli_staged}"
-    COMMAND "${HAXEON_PINNED_HAXE}" --cwd "${CMAKE_SOURCE_DIR}" common.hxml -main tools.HaxeonCli -hl "${_haxeon_cli_staged}"
-    DEPENDS ${_haxeon_cli_sources} "${CMAKE_SOURCE_DIR}/common.hxml" "${HAXEON_PINNED_HAXE}"
-    COMMENT "Compiling the Haxeon CLI"
-    VERBATIM
-  )
+  if(HAXEON_SELF_HOSTED_CLI)
+    # The sources the self-hosted compiler reads, listed as scripts/check-self-hosting.hx lists them: relative to the
+    # checkout, in byte order.
+    set(_haxeon_cli_sources)
+    set(_haxeon_cli_source_list)
+    foreach(_root IN ITEMS src stdlib lib/haxeon-io)
+      file(GLOB_RECURSE _root_sources CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/${_root}/*.hx")
+      list(APPEND _haxeon_cli_source_list ${_root_sources})
+    endforeach()
+    list(SORT _haxeon_cli_source_list)
+    list(TRANSFORM _haxeon_cli_source_list PREPEND "${CMAKE_SOURCE_DIR}/" OUTPUT_VARIABLE _haxeon_cli_sources)
+    list(JOIN _haxeon_cli_source_list "\n" _haxeon_cli_source_text)
+    set(_haxeon_cli_sources_file "${CMAKE_BINARY_DIR}/haxeon-cli-sources.txt")
+    file(CONFIGURE OUTPUT "${_haxeon_cli_sources_file}" CONTENT "${_haxeon_cli_source_text}\n")
+    add_custom_command(OUTPUT "${_haxeon_cli_staged}"
+      COMMAND "$<TARGET_FILE:hl>" "${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl" --build-mode=release --entry=tools.HaxeonCli
+        --root=src --root=stdlib --root=lib/haxeon-io "--sources-file=${_haxeon_cli_sources_file}"
+        "--output=${_haxeon_cli_staged}"
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+      DEPENDS ${_haxeon_cli_sources} "${_haxeon_cli_sources_file}" "${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl" hl
+        "$<TARGET_FILE:hl>"
+      COMMENT "Compiling the Haxeon CLI with the self-hosted compiler"
+      VERBATIM
+    )
+  else()
+    file(GLOB_RECURSE _haxeon_cli_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.hx" "${CMAKE_SOURCE_DIR}/lib/*.hx")
+    add_custom_command(OUTPUT "${_haxeon_cli_staged}"
+      COMMAND "${HAXEON_PINNED_HAXE}" --cwd "${CMAKE_SOURCE_DIR}" common.hxml -main tools.HaxeonCli -hl "${_haxeon_cli_staged}"
+      DEPENDS ${_haxeon_cli_sources} "${CMAKE_SOURCE_DIR}/common.hxml" "${HAXEON_PINNED_HAXE}"
+      COMMENT "Compiling the Haxeon CLI"
+      VERBATIM
+    )
+  endif()
   add_custom_command(OUTPUT "${HAXEON_CLI_BYTECODE}"
     COMMAND "${CMAKE_COMMAND}" "-DFROM=${_haxeon_cli_staged}" "-DTO=${HAXEON_CLI_BYTECODE}"
       -P "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
@@ -426,6 +480,10 @@ if(EXISTS "${HAXEON_PINNED_HAXE}")
     COMMENT "Publishing the Haxeon CLI"
     VERBATIM
   )
+  # Only this target lists the bytecode. Ninja gives a custom command order-only dependencies on every target the target it
+  # is attached to depends on, so attached to haxeon-native or haxeon-command the stock Haxe compile (the longest step of a
+  # cold build) waited for the whole VM; here it starts as soon as the build does.
+  add_custom_target(haxeon-cli DEPENDS "${HAXEON_CLI_BYTECODE}")
 else()
   message(STATUS "No pinned Haxe at ${HAXEON_PINNED_HAXE}: building hl without the haxeon command (scripts/bootstrap-tools.sh installs it)")
 endif()
@@ -464,13 +522,14 @@ foreach(_hooks IN ITEMS hlprof_penter hlprof_hooks)
   endif()
 endforeach()
 
-add_custom_target(haxeon-native DEPENDS ${HAXEON_PUBLISHED_PROGRAMS} ${HAXEON_CLI_BYTECODE} hldump hlvm jit_native_properties
-  haxeon-sdk
-  haxeon-native-tests)
+add_custom_target(haxeon-native DEPENDS ${HAXEON_PUBLISHED_PROGRAMS} hldump hlvm jit_native_properties
+  haxeon-sdk)
 # What the haxeon launchers bring up to date before running it: the command and the CLI's bytecode.
 if(TARGET haxeon)
-  add_custom_target(haxeon-command DEPENDS "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon${CMAKE_EXECUTABLE_SUFFIX}" "${HAXEON_CLI_BYTECODE}"
+  add_custom_target(haxeon-command DEPENDS "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon${CMAKE_EXECUTABLE_SUFFIX}"
     ${_sdk_native_scripts} ${_shader_tool})
+  add_dependencies(haxeon-native haxeon-cli)
+  add_dependencies(haxeon-command haxeon-cli)
 endif()
 foreach(_hooks IN ITEMS hlprof_penter hlprof_hooks)
   if(TARGET ${_hooks})
