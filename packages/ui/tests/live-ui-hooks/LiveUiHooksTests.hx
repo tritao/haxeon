@@ -87,8 +87,9 @@ import haxeon.ui.widgets.layout.Column;
 		// The patched code installs a new handler; the same cache key must still build afresh.
 		view.handler = _ -> newClicks++;
 		root = context.submitCached(build, frame, "buttons");
-		// It builds afresh; the focus it takes back by ID then reruns the factory once, as any newly focused node does.
-		check(builds > buildsBeforeRelease, "the submit after release must build, not reuse the released tree");
+		// It builds afresh, and the focus it takes back by ID then reruns the factory once, as any newly focused node does.
+		check(builds == buildsBeforeRelease + 2,
+			'the submit after release must build afresh and once more for the focus it restores, not reuse the released tree: built ${builds - buildsBeforeRelease} times');
 		check(context.root == root && root.children.length == 2, "the rebuilt tree must be the context's root");
 		check(context.focus.focusedId != null && context.focus.focusedId.equals(second), "focus must come back by ID");
 		click(context);
