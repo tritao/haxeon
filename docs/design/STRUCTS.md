@@ -1597,6 +1597,24 @@ sit in a component's `Equatable` props. A widget lays the fields its caller's st
 (`LayoutStyle.overriddenBy`, over `Diff.assign`). W1004 reports a write to a struct local that no later read sees, which
 is how the migration's lost writes (a style read out of a node and changed, not written back) were found.
 
+A struct's `inline` accessors are copied into their callers before the value passes decide how values are passed
+(`IrValueConstructors`), so a setter is the field writes it is made of; until then a style that records what was assigned
+through setters was used whole through its reference, and stayed on the heap wherever it was built, returned or laid over
+another (`struct-accessor-expansion.hx`).
+
+**Large results pass slot by slot.** A struct returned by a function the inliner leaves alone comes back through one result
+slot per leaf on HashLink: the caller zeroes each slot and passes its reference, and reads it back after the call. For
+`LayoutStyle`, fifty slots, that is about two hundred instructions at each call site, and it is most of what the showcase's
+bytecode grew by (4%) when its styles stopped allocating. A single destination was considered and not built:
+
+- the place being assigned (`holder.style = f()` passing `holder.style`'s object) allocates nothing, but a copy elided
+  into sharing that object, inside the callee, would see the result written into it; that needs the aliasing proof the
+  borrowed parameters above would have needed;
+- a scratch object per struct type, which the callee writes and the caller reads back, halves the slots' cost but is
+  shared state that would have to be per thread.
+
+If startup or the size of AOT output shows the cost matters, the first is the one to build, after that proof.
+
 ## Generic structs
 
 A struct may have type parameters (`struct Pair<A, B>`, `struct Handler<F>`). It is a value like any other, copied on
