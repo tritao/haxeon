@@ -5,6 +5,7 @@ import compiler.modules.ModuleState;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedProgram;
+import haxe.ds.ReadOnlyArray;
 
 /**
 	Keeps the typer's warnings across incremental compiles. A compile types only what changed, so each module remembers its
@@ -32,6 +33,13 @@ class TypingWarnings {
 		function record(module:Null<String>, key:String, warnings:Null<Array<Diagnostic>>):Void {
 			if (module == null)
 				return;
+			// Typed to no warnings, a function matters only when its module keeps some for it, which this then clears: most of
+			// what a build types (every build types the generated helpers) has none, and costs no entry.
+			if (warnings == null || warnings.length == 0) {
+				var state = context.state.modules.get(module);
+				if (state == null || !state.typingWarnings.exists(key))
+					return;
+			}
 			var byKey = typedNow.get(module);
 			if (byKey == null)
 				typedNow.set(module, byKey = []);
@@ -69,20 +77,25 @@ class TypingWarnings {
 			}
 			if (byKey != null)
 				for (key => warnings in byKey)
-					next.set(key, warnings);
+					if (warnings.length == 0)
+						next.remove(key);
+					else
+						next.set(key, warnings);
 			// Typed again to the warnings it had (every build types the generated helpers and the initializers of the classes
 			// it refreshes), the stored ones stand for them.
-			var kept = !pruned && (byKey == null || sameWarningsByKey(stored, next));
-			var warnings = state.parseWarnings.concat(unique(kept ? stored : next)).concat(state.generationWarnings),
-				errors = [for (diagnostic in state.diagnostics) if (!isWarning(diagnostic)) diagnostic];
+			var kept = !pruned && (byKey == null || sameWarningsByKey(stored, next)),
+				typing = typingWarnings(kept ? stored : next);
 			// Nothing typed again to other warnings or deleted, and the diagnostics already list these: leave the module as it
 			// is, so a build copies only the modules whose warnings changed.
-			if (kept && sameWarnings([for (diagnostic in state.diagnostics) if (isWarning(diagnostic)) diagnostic],
-				warnings))
+			if (kept && listsWarnings(state.diagnostics, state.parseWarnings, typing, state.generationWarnings))
 				continue;
+			var diagnostics = [for (diagnostic in state.diagnostics) if (!isWarning(diagnostic)) diagnostic]
+				.concat(state.parseWarnings);
+			for (warning in typing)
+				diagnostics.push(warning);
 			state = context.state.writableState(name, rollbackModules);
 			state.typingWarnings = next;
-			state.diagnostics = errors.concat(warnings);
+			state.diagnostics = diagnostics.concat(state.generationWarnings);
 		}
 	}
 
@@ -164,17 +177,45 @@ class TypingWarnings {
 		return true;
 	}
 
+	/** No warnings: shared by every module without typing warnings, which is why the list is read-only. */
+	@:processWide("an empty list of warnings, only ever read")
+	static final NONE:ReadOnlyArray<Diagnostic> = [];
+
+	/** The typing warnings `byKey` holds (`unique`), without a new list when there are none: most modules have none. */
+	static function typingWarnings(byKey:Map<String, Array<Diagnostic>>):ReadOnlyArray<Diagnostic>
+		return hasWarnings(byKey) ? unique(byKey) : NONE;
+
+	static function hasWarnings(byKey:Map<String, Array<Diagnostic>>):Bool {
+		for (warnings in byKey)
+			if (warnings.length > 0)
+				return true;
+		return false;
+	}
+
+	/** Whether the warnings among `diagnostics` are, in order, `parse`, then `typing`, then `generation`: the same objects. */
+	static function listsWarnings(diagnostics:Array<Diagnostic>, parse:Array<Diagnostic>,
+			typing:ReadOnlyArray<Diagnostic>,
+			generation:Array<Diagnostic>):Bool {
+		var index = 0, count = parse.length + typing.length + generation.length;
+		for (diagnostic in diagnostics)
+			if (isWarning(diagnostic)) {
+				if (index == count || diagnostic != warningAt(index, parse, typing, generation))
+					return false;
+				index++;
+			}
+		return index == count;
+	}
+
+	static function warningAt(index:Int, parse:Array<Diagnostic>, typing:ReadOnlyArray<Diagnostic>,
+			generation:Array<Diagnostic>):Diagnostic {
+		if (index < parse.length)
+			return parse[index];
+		index -= parse.length;
+		return index < typing.length ? typing[index] : generation[index - typing.length];
+	}
+
 	static function isWarning(diagnostic:Diagnostic):Bool
 		return diagnostic.severity.match(Warning);
-
-	static function sameWarnings(left:Array<Diagnostic>, right:Array<Diagnostic>):Bool {
-		if (left.length != right.length)
-			return false;
-		for (index in 0...left.length)
-			if (left[index] != right[index])
-				return false;
-		return true;
-	}
 
 	/**
 	 * Whether `next` holds the warnings `stored` does, key by key (a key without warnings is the same as no key), each raised again
