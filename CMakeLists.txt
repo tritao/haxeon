@@ -39,6 +39,9 @@ set(WITH_UI OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 set(WITH_UV OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 set(WITH_VIDEO OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 set(WITH_HEAPS OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
+# Nothing builds directx.hdll or dx12.hdll, and FindDirectX's four header checks cost 2.5 s of every Windows configure.
+set(WITH_DIRECTX OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
+set(WITH_DX12 OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 # hl is one self-contained file: libhl (here) and the Haxeon runtime (below) are compiled into it.
 set(HL_LIBHL_IN_VM ON CACHE BOOL "Compile libhl into the hl executable" FORCE)
 
@@ -122,33 +125,51 @@ if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
   target_compile_options(haxeon_runtime_objects PRIVATE /experimental:c11atomics)
 endif()
 set(HAXEON_STATIC_LIBFFI_ROOT "${CMAKE_SOURCE_DIR}/.tools/libffi-static")
-if(WIN32)
-  # The runtime has both /MD and /MDd configurations, so its static libffi
-  # archive must use the matching MSVC CRT for each configuration.
-  set(HAXEON_LIBFFI_RELEASE_ROOT "${HAXEON_STATIC_LIBFFI_ROOT}/msvc-release")
-  set(HAXEON_LIBFFI_DEBUG_ROOT "${HAXEON_STATIC_LIBFFI_ROOT}/msvc-debug")
-  find_path(HAXEON_VENDORED_LIBFFI_INCLUDE_DIR NAMES ffi.h
-    PATHS "${HAXEON_LIBFFI_RELEASE_ROOT}/include" "${HAXEON_LIBFFI_DEBUG_ROOT}/include"
-    NO_DEFAULT_PATH
-    REQUIRED
-  )
-  find_library(HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY NAMES ffi libffi ffi-8 libffi-8
-    PATHS "${HAXEON_LIBFFI_RELEASE_ROOT}/lib"
-    NO_DEFAULT_PATH
-    REQUIRED
-  )
-  find_library(HAXEON_VENDORED_LIBFFI_DEBUG_LIBRARY NAMES ffi libffi ffi-8 libffi-8
-    PATHS "${HAXEON_LIBFFI_DEBUG_ROOT}/lib"
-    NO_DEFAULT_PATH
-    REQUIRED
-  )
+get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(MSVC AND NOT _multi_config AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+  # The default Windows preset compiles libffi itself, with its own flags and CRT, alongside the VM.
+  include(cmake/libffi-msvc.cmake)
+  add_library(haxeon_pinned_libffi ALIAS haxeon_libffi)
+elseif(WIN32)
+  # A Debug configuration links a libffi built in a tree of its own, as CMake's Debug flags carry /RTC1 and libffi's
+  # hand-built call frames must not get it; the runtime has /MD and /MDd configurations, so the archive must use the
+  # matching MSVC CRT for each. Each is built here the first time a configure needs it.
+  if(_multi_config)
+    set(_libffi_configs Release Debug)
+  else()
+    set(_libffi_configs Debug)
+  endif()
+  include(cmake/libffi.cmake)
   add_library(haxeon_pinned_libffi STATIC IMPORTED GLOBAL)
+  foreach(_config IN LISTS _libffi_configs)
+    string(TOUPPER "${_config}" _config_upper)
+    string(TOLOWER "${_config}" _config_lower)
+    set(_libffi_root "${HAXEON_STATIC_LIBFFI_ROOT}/msvc-${_config_lower}")
+    build_pinned_libffi_msvc("${CMAKE_SOURCE_DIR}" "${HAXEON_STATIC_LIBFFI_ROOT}" ${_config} FALSE)
+    find_path(HAXEON_VENDORED_LIBFFI_INCLUDE_DIR NAMES ffi.h
+      PATHS "${_libffi_root}/include"
+      NO_DEFAULT_PATH
+      REQUIRED
+    )
+    find_library(HAXEON_VENDORED_LIBFFI_${_config_upper}_LIBRARY NAMES ffi libffi ffi-8 libffi-8
+      PATHS "${_libffi_root}/lib"
+      NO_DEFAULT_PATH
+      REQUIRED
+    )
+    if(_config STREQUAL "Debug")
+      set_property(TARGET haxeon_pinned_libffi APPEND PROPERTY IMPORTED_CONFIGURATIONS DEBUG)
+      set_target_properties(haxeon_pinned_libffi PROPERTIES
+        IMPORTED_LOCATION_DEBUG "${HAXEON_VENDORED_LIBFFI_DEBUG_LIBRARY}")
+    else()
+      set_property(TARGET haxeon_pinned_libffi APPEND PROPERTY IMPORTED_CONFIGURATIONS RELEASE RELWITHDEBINFO MINSIZEREL)
+      set_target_properties(haxeon_pinned_libffi PROPERTIES
+        IMPORTED_LOCATION_RELEASE "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
+        IMPORTED_LOCATION_RELWITHDEBINFO "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
+        IMPORTED_LOCATION_MINSIZEREL "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}")
+    endif()
+  endforeach()
   set_target_properties(haxeon_pinned_libffi PROPERTIES
-    IMPORTED_CONFIGURATIONS "DEBUG;RELEASE;RELWITHDEBINFO;MINSIZEREL"
-    IMPORTED_LOCATION_DEBUG "${HAXEON_VENDORED_LIBFFI_DEBUG_LIBRARY}"
-    IMPORTED_LOCATION_RELEASE "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
-    IMPORTED_LOCATION_RELWITHDEBINFO "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
-    IMPORTED_LOCATION_MINSIZEREL "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_VENDORED_LIBFFI_INCLUDE_DIR}"
   )
 else()
   find_path(HAXEON_VENDORED_LIBFFI_INCLUDE_DIR NAMES ffi.h
@@ -164,11 +185,9 @@ else()
   add_library(haxeon_pinned_libffi STATIC IMPORTED GLOBAL)
   set_target_properties(haxeon_pinned_libffi PROPERTIES
     IMPORTED_LOCATION "${HAXEON_VENDORED_LIBFFI_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_VENDORED_LIBFFI_INCLUDE_DIR}"
   )
 endif()
-set_target_properties(haxeon_pinned_libffi PROPERTIES
-  INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_VENDORED_LIBFFI_INCLUDE_DIR}"
-)
 set(HAXEON_RUNTIME_SYSTEM_LIBRARIES ${CMAKE_DL_LIBS})
 if(WIN32)
   list(APPEND HAXEON_RUNTIME_SYSTEM_LIBRARIES advapi32 bcrypt ws2_32)
