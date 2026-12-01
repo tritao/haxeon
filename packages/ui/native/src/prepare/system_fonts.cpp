@@ -94,10 +94,12 @@ bool has_sfnt_table(const std::string &path, uint32_t wanted_tag) {
 }
 
 bool supports_skribidi_color(const std::string &path) {
-    // Skribidi's current color rasterizer consumes vector COLR/CPAL glyphs.
-    // Do not classify bitmap color fonts (CBDT/CBLC or sbix) as usable color
-    // fallbacks: they have FC_COLOR=true but cannot produce Skribidi quads.
-    return has_sfnt_table(path, SKB_TAG_STR("COLR")) && has_sfnt_table(path, SKB_TAG_STR("CPAL"));
+    // Skribidi paints vector COLR/CPAL glyphs, and the PNG images of bitmap
+    // glyphs (CBDT/CBLC, sbix) through the text engine's image decoder.
+    // SVG-only color fonts still draw nothing.
+    return (has_sfnt_table(path, SKB_TAG_STR("COLR")) && has_sfnt_table(path, SKB_TAG_STR("CPAL"))) ||
+           (has_sfnt_table(path, SKB_TAG_STR("CBDT")) && has_sfnt_table(path, SKB_TAG_STR("CBLC"))) ||
+           has_sfnt_table(path, SKB_TAG_STR("sbix"));
 }
 
 void append_unique(std::vector<SystemFontFallback> &fonts, const std::string &path, bool emoji,
@@ -134,10 +136,9 @@ void append_fontconfig_match(std::vector<SystemFontFallback> &fonts, const char 
 }
 
 void append_fontconfig_emoji_matches(std::vector<SystemFontFallback> &fonts) {
-    // FcFontMatch returns the first preferred font. On Linux that is often
-    // Noto Color Emoji, whose CBDT/CBLC bitmap data is not supported by
-    // Skribidi. Enumerate the color candidates and retain the first COLR/CPAL
-    // font instead of accepting the first FC_COLOR=true result.
+    // Enumerate the color candidates and retain the first one Skribidi can
+    // paint, instead of accepting the first FC_COLOR=true result (which may be
+    // an SVG-only font).
     const char *queries[] = {":charset=1f44b:color=true", ":charset=1f44b"};
     for (const char *query : queries) {
         FcPattern *pattern = FcNameParse(reinterpret_cast<const FcChar8 *>(query));
@@ -319,8 +320,8 @@ void append_windows_fonts(std::vector<SystemFontFallback> &fonts) {
 // Android has no Fontconfig. Its system fonts are plain files in /system/fonts; these cover what the UI's own text
 // uses beyond the bundled faces (arrows, geometric shapes and other symbols, then Roboto's wider Latin and
 // punctuation coverage). The caller checks each font's cmap for the character, so listing a font is not a claim that
-// it has the glyph. Collections (.ttc, CJK) are left out: the loader cannot select a face from them, and bitmap color
-// emoji (CBDT) cannot be drawn by the rasterizer.
+// it has the glyph. Collections (.ttc, CJK) are left out: the loader cannot select a face from them. The emoji font is
+// vector color (COLRv1) since Android 13 and bitmap color (CBDT) before; the rasterizer paints both.
 void append_android_fonts(std::vector<SystemFontFallback> &fonts) {
     static const char *const names[] = {
         "NotoSansSymbols-Regular-Subsetted.ttf",
@@ -337,6 +338,15 @@ void append_android_fonts(std::vector<SystemFontFallback> &fonts) {
         struct stat info {};
         if (stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode))
             append_unique(fonts, path, false, 0);
+    }
+    // Android 13+ keeps its bitmap emoji beside the vector one as NotoColorEmojiLegacy.
+    for (const char *name : {"NotoColorEmoji.ttf", "NotoColorEmojiLegacy.ttf"}) {
+        const std::string path = std::string("/system/fonts/") + name;
+        struct stat info {};
+        if (stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode)) {
+            append_unique(fonts, path, true, 0);
+            break;
+        }
     }
 }
 #endif
@@ -358,12 +368,7 @@ std::vector<SystemFontFallback> discover_system_font_fallbacks() {
         append_fontconfig_match(fonts, ":lang=zh", false, SKB_TAG_STR("Hani"));
         append_fontconfig_match(fonts, ":lang=hi", false, SKB_TAG_STR("Deva"));
         append_fontconfig_match(fonts, ":lang=th", false, SKB_TAG_STR("Thai"));
-        // Prefer a system font selected by actual emoji coverage.  Some
-        // Linux installations expose Noto Color Emoji as CBDT/CBLC bitmap
-        // data, while Skribidi's portable rasterizer consumes outline/COLR
-        // glyphs.  The coverage query lets Fontconfig choose a compatible
-        // installed fallback (for example Symbola) instead of producing an
-        // empty glyph quad.
+        // Prefer a system font selected by actual emoji coverage, color first.
         append_fontconfig_emoji_matches(fonts);
     }
 #elif defined(__APPLE__)

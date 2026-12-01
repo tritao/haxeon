@@ -1662,7 +1662,7 @@ bool UiRendererImpl::initialize() {
                          {{0, offsetof(GlyphVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
                           {1, offsetof(GlyphVertex, u), NKGPU_VERTEXFORMAT_FLOAT2},
                           {2, offsetof(GlyphVertex, red), NKGPU_VERTEXFORMAT_UBYTE4N}},
-                         glyph_options, state_->color_glyph_pipeline) ||
+                         color_options, state_->color_glyph_pipeline) ||
         !create_pipeline(*state_, state_->composite_shader, sizeof(TextureVertex),
                          {{0, offsetof(TextureVertex, x), NKGPU_VERTEXFORMAT_FLOAT2},
                           {1, offsetof(TextureVertex, u), NKGPU_VERTEXFORMAT_FLOAT2}},
@@ -2525,6 +2525,12 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
                 vertex.x = x * transform[0] + y * transform[2] + transform[4];
                 vertex.y = x * transform[1] + y * transform[3] + transform[5];
                 vertex.alpha = static_cast<uint8_t>(vertex.alpha * opacity);
+                // Color glyph vertices are premultiplied: opacity scales every channel.
+                if (batch.mode == GlyphMode::Color) {
+                    vertex.red = static_cast<uint8_t>(vertex.red * opacity);
+                    vertex.green = static_cast<uint8_t>(vertex.green * opacity);
+                    vertex.blue = static_cast<uint8_t>(vertex.blue * opacity);
+                }
                 corners[corner] = vertex;
             }
             // Only native-size alpha bitmaps snap. Scaled, rotated, color and

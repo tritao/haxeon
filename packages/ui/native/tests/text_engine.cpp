@@ -886,6 +886,34 @@ int main() {
     if (!saw_color || !engine.pending_atlas_uploads().empty())
         return 34;
 
+    // The platform's emoji font may be bitmap color (CBDT on Linux and Android, sbix on macOS): its glyphs are PNG
+    // images the engine decodes into the atlas. Where the system has a color emoji font, the glyph must arrive as that
+    // image; a failed decode leaves Skribidi's fallback, the glyph box filled with one flat color.
+    {
+        auto system_fonts = std::make_shared<FontCollection>();
+        if (!system_fonts->add_font(NKUI_TEST_FONT_PATH) || !system_fonts->add_system_fallbacks())
+            return 410;
+        TextEngine system(system_fonts);
+        PreparedGlyphs system_glyphs;
+        if (!system.layout_utf8("👋", 80.0f, 32.0f) ||
+            !system.prepare_glyphs(0.0f, 0.0f, 1.0f, GlyphMode::Color, system_glyphs))
+            return 411;
+        const bool system_color = std::any_of(system_glyphs.batches.begin(), system_glyphs.batches.end(),
+                                              [](const GlyphBatch &batch) { return batch.mode == GlyphMode::Color; });
+        bool varied = false;
+        for (const auto &upload : system.pending_atlas_uploads()) {
+            if (upload.format != AtlasTextureFormat::Rgba8Premultiplied)
+                continue;
+            for (int32_t y = upload.y; y < upload.y + upload.height; ++y)
+                for (int32_t x = upload.x; x < upload.x + upload.width; ++x) {
+                    const uint8_t *pixel = upload.pixels + y * upload.row_pitch + x * 4;
+                    varied |= pixel[3] != 0 && (pixel[0] != pixel[1] || pixel[1] != pixel[2]);
+                }
+        }
+        if (system_color && !varied)
+            return 412;
+    }
+
     const char *unicode_samples[] = {
         "שלום עולם", "नमस्ते दुनिया", "你好世界", "👩‍🚀", "क्‍ष", "office ﬁ á",
     };
@@ -1094,11 +1122,19 @@ int main() {
     TextLayoutResult unicode_layout{};
     if (!engine.layout_utf8("é🙂אבג", 200.0f, published_options, &unicode_layout))
         return 65;
-    const std::vector<GlyphColorRange> unicode_colors{{1, 2, red}, {3, 5, red}};
+    // The emoji is a color glyph: its range's tint sets only its opacity, premultiplied like its texels.
+    const GlyphTint translucent_red{255, 0, 0, 128};
+    const std::vector<GlyphColorRange> unicode_colors{{1, 2, translucent_red}, {3, 5, red}};
     const auto unicode = engine.published_glyphs(unicode_layout.id, 0, 0, 1, GlyphMode::Alpha,
                                                 {}, unicode_colors);
     if (!unicode || unicode->source_ranges.empty())
         return 66;
+    const auto in_color_batch = [&unicode](uint32_t vertex) {
+        return std::any_of(unicode->batches.begin(), unicode->batches.end(), [vertex](const GlyphBatch &batch) {
+            return batch.mode == GlyphMode::Color && vertex >= batch.first_vertex &&
+                   vertex < batch.first_vertex + batch.vertex_count;
+        });
+    };
     bool saw_supplementary = false;
     bool saw_rtl = false;
     for (const auto &source : unicode->source_ranges) {
@@ -1106,9 +1142,14 @@ int main() {
             return 67;
         saw_supplementary |= source.start == 1;
         saw_rtl |= source.start >= 2;
-        const bool is_red = source.start == 1 || source.start >= 3;
-        if (unicode->vertices[source.first_vertex].green != (is_red ? 0 : 255))
+        const auto &vertex = unicode->vertices[source.first_vertex];
+        if (source.start == 1) {
+            if (!in_color_batch(source.first_vertex) || vertex.alpha != 128 || vertex.red != 128 ||
+                vertex.green != 128 || vertex.blue != 128)
+                return 68;
+        } else if (vertex.green != (source.start >= 3 ? 0 : 255)) {
             return 68;
+        }
     }
     if (!saw_supplementary || !saw_rtl)
         return 69;

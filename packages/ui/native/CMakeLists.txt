@@ -54,9 +54,17 @@ option(NKUI_ENABLE_BUDOUX
 include(cmake/SkribidiSubmodules.cmake)
 include(cmake/NanoVGSubmodules.cmake)
 
+# The text engine decodes bitmap color glyphs with it, so its own test programs link it too.
+add_library(nkui_image_decode STATIC src/image_decode.cpp)
+target_compile_features(nkui_image_decode PRIVATE cxx_std_20)
+target_include_directories(nkui_image_decode PRIVATE "${NKUI_VENDOR_DIR}/nanovg/src")
+set_target_properties(nkui_image_decode PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN YES)
+
 add_library(nativekit_ui ${NK_LIBRARY_TYPE}
     src/api.cpp
-    src/image_decode.cpp
     src/compositor/compositor.cpp
     src/compositor/render_plan.cpp
     src/display_list/display_list.cpp
@@ -98,22 +106,26 @@ target_include_directories(nativekit_ui PRIVATE "${NKUI_VENDOR_DIR}/nanovg/src")
 target_include_directories(nativekit_ui PRIVATE "${NKUI_NATIVEKIT_DIR}/src")
 target_include_directories(nativekit_ui PRIVATE "${NKUI_NATIVEKIT_DIR}/modules/gpu/src")
 target_link_libraries(nativekit_ui PUBLIC NativeKit::gpu
-    PRIVATE nkui_skribidi nkui_sheenbidi nkui_nanovg_core)
+    PRIVATE nkui_skribidi nkui_sheenbidi nkui_nanovg_core nkui_image_decode)
 if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN)
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
         pkg_check_modules(FONTCONFIG QUIET IMPORTED_TARGET fontconfig)
     endif()
-    if(TARGET PkgConfig::FONTCONFIG)
-        target_link_libraries(nativekit_ui PRIVATE PkgConfig::FONTCONFIG)
-        target_compile_definitions(nativekit_ui PRIVATE NKUI_HAS_FONTCONFIG=1)
-        if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-            set(NKUI_HAS_FONTCONFIG ON PARENT_SCOPE)
-        endif()
+    if(TARGET PkgConfig::FONTCONFIG AND NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+        set(NKUI_HAS_FONTCONFIG ON PARENT_SCOPE)
     endif()
-elseif(APPLE)
-    target_link_libraries(nativekit_ui PRIVATE "-framework CoreText" "-framework CoreFoundation")
 endif()
+# Every target that compiles src/prepare/system_fonts.cpp finds the platform's fonts as the library does.
+function(nkui_use_system_fonts target)
+    if(TARGET PkgConfig::FONTCONFIG)
+        target_link_libraries(${target} PRIVATE PkgConfig::FONTCONFIG)
+        target_compile_definitions(${target} PRIVATE NKUI_HAS_FONTCONFIG=1)
+    elseif(APPLE)
+        target_link_libraries(${target} PRIVATE "-framework CoreText" "-framework CoreFoundation")
+    endif()
+endfunction()
+nkui_use_system_fonts(nativekit_ui)
 target_compile_definitions(nativekit_ui PRIVATE NKUI_BUILDING_LIBRARY)
 if(NK_ENABLE_SANITIZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(nativekit_ui PRIVATE
@@ -132,7 +144,7 @@ if(NKUI_ENABLE_SECTION_GC AND
    CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
     set(NKUI_SIZE_TARGETS
         nativekit_ui harfbuzz nkui_sheenbidi nkui_libunibreak
-        nkui_skribidi nkui_nanovg_core)
+        nkui_skribidi nkui_nanovg_core nkui_image_decode)
     if(TARGET nkui_budouxc)
         list(APPEND NKUI_SIZE_TARGETS nkui_budouxc)
     endif()
@@ -193,7 +205,8 @@ if(NK_BUILD_TESTS)
         target_include_directories(nativekit_ui_stream_buffers_test PRIVATE src
             "${NKUI_NATIVEKIT_DIR}/modules/gpu/src")
         target_link_libraries(nativekit_ui_stream_buffers_test PRIVATE
-            NativeKit::ui NativeKit::gpu NativeKit::nativekit nkui_nanovg_core nkui_skribidi nkui_sheenbidi)
+            NativeKit::ui NativeKit::gpu NativeKit::nativekit nkui_nanovg_core nkui_skribidi nkui_sheenbidi nkui_image_decode)
+        nkui_use_system_fonts(nativekit_ui_stream_buffers_test)
         find_package(OpenGL REQUIRED)
         target_link_libraries(nativekit_ui_stream_buffers_test PRIVATE OpenGL::GL)
         add_test(NAME nativekit_ui_stream_buffers COMMAND ${NKUI_BACKEND_XVFB_RUN} -a
@@ -236,7 +249,8 @@ if(NK_BUILD_TESTS)
         NKUI_TEST_FONT_PATH="${NKUI_VENDOR_DIR}/skribidi/example/data/IBMPlexSans-Regular.ttf"
         NKUI_TEST_MONO_FONT_PATH="${NKUI_VENDOR_DIR}/skribidi/example/data/IBMPlexMono-Regular.ttf"
         NKUI_TEST_COLOR_FONT_PATH="${NKUI_VENDOR_DIR}/skribidi/example/data/NotoColorEmoji-Regular.ttf")
-    target_link_libraries(nativekit_ui_text_engine_test PRIVATE nkui_skribidi nkui_sheenbidi)
+    target_link_libraries(nativekit_ui_text_engine_test PRIVATE nkui_skribidi nkui_sheenbidi nkui_image_decode)
+    nkui_use_system_fonts(nativekit_ui_text_engine_test)
     add_test(NAME nativekit_ui_text_engine COMMAND nativekit_ui_text_engine_test)
     add_executable(nativekit_ui_system_fonts_test tests/system_fonts.cpp src/prepare/system_fonts.cpp)
     target_include_directories(nativekit_ui_system_fonts_test PRIVATE src)
@@ -244,12 +258,7 @@ if(NK_BUILD_TESTS)
         NKUI_TEST_FONT_PATH="${NKUI_VENDOR_DIR}/skribidi/example/data/IBMPlexSans-Regular.ttf"
         NKUI_TEST_MONO_FONT_PATH="${NKUI_VENDOR_DIR}/skribidi/example/data/IBMPlexMono-Regular.ttf")
     target_link_libraries(nativekit_ui_system_fonts_test PRIVATE nkui_skribidi nkui_sheenbidi)
-    if(TARGET PkgConfig::FONTCONFIG)
-        target_link_libraries(nativekit_ui_system_fonts_test PRIVATE PkgConfig::FONTCONFIG)
-        target_compile_definitions(nativekit_ui_system_fonts_test PRIVATE NKUI_HAS_FONTCONFIG=1)
-    elseif(APPLE)
-        target_link_libraries(nativekit_ui_system_fonts_test PRIVATE "-framework CoreText" "-framework CoreFoundation")
-    endif()
+    nkui_use_system_fonts(nativekit_ui_system_fonts_test)
     add_test(NAME nativekit_ui_system_fonts COMMAND nativekit_ui_system_fonts_test)
     add_executable(nativekit_ui_compositor_test
         tests/compositor.cpp
@@ -287,7 +296,8 @@ if(NK_BUILD_TESTS)
     target_compile_definitions(nativekit_ui_layout_render_compiler_test PRIVATE
         NKUI_TEST_FONT_PATH="${NKUI_VENDOR_DIR}/skribidi/example/data/IBMPlexSans-Regular.ttf")
     target_link_libraries(nativekit_ui_layout_render_compiler_test PRIVATE
-        nkui_nanovg_core nkui_skribidi nkui_sheenbidi NativeKit::nativekit)
+        nkui_nanovg_core nkui_skribidi nkui_sheenbidi NativeKit::nativekit nkui_image_decode)
+    nkui_use_system_fonts(nativekit_ui_layout_render_compiler_test)
     add_test(NAME nativekit_ui_layout_render_compiler
         COMMAND nativekit_ui_layout_render_compiler_test)
     add_executable(nativekit_ui_layout_session_test
@@ -850,8 +860,9 @@ if(NOT EMSCRIPTEN AND NK_LIBRARY_TYPE STREQUAL "STATIC")
     endif()
     set_target_properties(nkui_skribidi PROPERTIES EXPORT_NAME ui_skribidi)
     set_target_properties(nkui_nanovg_core PROPERTIES EXPORT_NAME ui_nanovg_core)
+    set_target_properties(nkui_image_decode PROPERTIES EXPORT_NAME ui_image_decode)
     set(NKUI_INSTALL_TARGETS
-        harfbuzz nkui_sheenbidi nkui_libunibreak nkui_skribidi nkui_nanovg_core)
+        harfbuzz nkui_sheenbidi nkui_libunibreak nkui_skribidi nkui_nanovg_core nkui_image_decode)
     if(TARGET nkui_budouxc)
         list(APPEND NKUI_INSTALL_TARGETS nkui_budouxc)
     endif()

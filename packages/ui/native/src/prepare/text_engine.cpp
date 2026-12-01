@@ -1,6 +1,8 @@
 #include "text_engine.h"
 #include "text_raster.h"
 
+#include "image_decode.h"
+
 #include "system_fonts.h"
 
 #include "skribidi/skb_attributes.h"
@@ -24,6 +26,26 @@
 #include <unordered_set>
 
 namespace nkui {
+
+namespace {
+
+// Bitmap color glyphs (CBDT, sbix) carry PNG images; Skribidi leaves decoding to its embedder.
+uint8_t *decode_glyph_image(void *, const uint8_t *data, int32_t size, int32_t *out_width, int32_t *out_height) {
+    DecodedImage image;
+    if (size <= 0 || !default_image_decoder().decode_memory(data, static_cast<size_t>(size), image))
+        return nullptr;
+    auto *pixels = static_cast<uint8_t *>(std::malloc(image.rgba8.size()));
+    if (!pixels)
+        return nullptr;
+    std::memcpy(pixels, image.rgba8.data(), image.rgba8.size());
+    *out_width = static_cast<int32_t>(image.width);
+    *out_height = static_cast<int32_t>(image.height);
+    return pixels;
+}
+
+void free_glyph_image(void *, uint8_t *pixels) { std::free(pixels); }
+
+} // namespace
 
 struct SystemFontFallbackState {
     std::unordered_map<std::string, skb_font_handle_t> fonts;
@@ -384,8 +406,13 @@ void append_quad(const skb_quad_t &quad, const skb_image_t &atlas, PreparedGlyph
     const float v1 =
         v0 + quad.pattern.height * quad.texture.height / static_cast<float>(atlas.height);
     const uint32_t base = static_cast<uint32_t>(output.vertices.size());
-    const auto vertex = [&quad](float x, float y, float u, float v) {
-        return GlyphVertex{x, y, u, v, quad.color.r, quad.color.g, quad.color.b, quad.color.a};
+    // A color glyph keeps its own colors: its tint is only an opacity, premultiplied like its texels.
+    const bool color = quad.flags & SKB_QUAD_IS_COLOR;
+    const uint8_t red = color ? quad.color.a : quad.color.r;
+    const uint8_t green = color ? quad.color.a : quad.color.g;
+    const uint8_t blue = color ? quad.color.a : quad.color.b;
+    const auto vertex = [&quad, red, green, blue](float x, float y, float u, float v) {
+        return GlyphVertex{x, y, u, v, red, green, blue, quad.color.a};
     };
     output.vertices.push_back(vertex(quad.geom.x, quad.geom.y, u0, v0));
     output.vertices.push_back(vertex(quad.geom.x + quad.geom.width, quad.geom.y, u1, v0));
@@ -596,6 +623,15 @@ void apply_glyph_colors(PreparedGlyphs &glyphs, GlyphTint base,
              index < source.first_vertex + source.vertex_count; ++index)
             paint(glyphs.vertices[index], range->tint);
     }
+    // A color glyph keeps its own colors: the tint is only an opacity, premultiplied like its texels.
+    for (const auto &batch : glyphs.batches) {
+        if (batch.mode != GlyphMode::Color)
+            continue;
+        for (uint32_t index = batch.first_vertex; index < batch.first_vertex + batch.vertex_count; ++index) {
+            auto &vertex = glyphs.vertices[index];
+            vertex.red = vertex.green = vertex.blue = vertex.alpha;
+        }
+    }
 }
 
 FontCollection::FontCollection() : state_(new State) {
@@ -664,7 +700,10 @@ TextEngine::TextEngine(std::shared_ptr<FontCollection> fonts, TextLayoutMutabili
     state_->mutability = mutability;
     // Small paragraph engines grow on demand; avoid a half-megabyte floor per chunk.
     state_->temporary = skb_temp_alloc_create(32 * 1024);
-    state_->rasterizer = skb_rasterizer_create(nullptr);
+    auto rasterizer_config = skb_rasterizer_get_default_config();
+    rasterizer_config.decode_image = decode_glyph_image;
+    rasterizer_config.free_image = free_glyph_image;
+    state_->rasterizer = skb_rasterizer_create(&rasterizer_config);
     // Most engines shape a small editor chunk. Start compact and let Skribidi
     // expand atlas pages to its normal limits as additional glyphs are needed.
     auto atlas_config = skb_image_atlas_get_default_config();

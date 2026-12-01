@@ -20,8 +20,29 @@ class StbImageDecoder final : public ImageDecoder {
         int width = 0;
         int height = 0;
         int channels = 0;
+        stbi_uc *decoded = stbi_load(path, &width, &height, &channels, 4);
+        return take(decoded, width, height, out_image);
+    }
+
+    bool decode_memory(const uint8_t *data, size_t size, DecodedImage &out_image) const override {
+        out_image = {};
+        if (!data || !size || size > static_cast<size_t>(std::numeric_limits<int>::max()))
+            return false;
+
+        int width = 0;
+        int height = 0;
+        int channels = 0;
+        stbi_uc *decoded = stbi_load_from_memory(data, static_cast<int>(size), &width, &height, &channels, 4);
+        return take(decoded, width, height, out_image);
+    }
+
+    const char *name() const override { return "stb_image"; }
+
+  private:
+    // The decode must finish before its size is read, so callers decode into a local first.
+    static bool take(stbi_uc *decoded, int width, int height, DecodedImage &out_image) {
         using StbPixels = std::unique_ptr<uint8_t, decltype(&stbi_image_free)>;
-        StbPixels pixels(stbi_load(path, &width, &height, &channels, 4), stbi_image_free);
+        StbPixels pixels(decoded, stbi_image_free);
         if (!pixels || width <= 0 || height <= 0)
             return false;
 
@@ -34,8 +55,6 @@ class StbImageDecoder final : public ImageDecoder {
         out_image.rgba8.assign(pixels.get(), pixels.get() + static_cast<size_t>(byte_count));
         return true;
     }
-
-    const char *name() const override { return "stb_image"; }
 };
 
 } // namespace
