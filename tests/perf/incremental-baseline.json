@@ -7,16 +7,14 @@
 			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"first_noop_allocated_bytes": {
-			"value": 93109768,
+			"value": 83541776,
 			"tolerance": 0.02,
-			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement.",
-			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
+			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement."
 		},
 		"noop_allocated_bytes": {
-			"value": 44158728,
+			"value": 34582144,
 			"tolerance": 0.02,
-			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module.",
-			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
+			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module."
 		},
 		"noop_retyped_functions": {
 			"value": 0,
@@ -29,10 +27,9 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 120520264,
+			"value": 110953336,
 			"tolerance": 0.02,
-			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
-			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
+			"why": "A body-only edit of the entry module: deterministic for a given source tree."
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -40,10 +37,9 @@
 			"why": "Only the edited function and what is typed with it; one more absorbs a change to the edited function's shape."
 		},
 		"body_edit_invalidated_artifacts": {
-			"value": 11,
+			"value": 2,
 			"tolerance_abs": 1,
-			"why": "The edited body alone.",
-			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request), which names the standard library by --stdlib rather than listing it as a root: the body edit also invalidates std.io.Stdio's artifacts (module-semantic-snapshot, source-revision), which the old request's listed stdlib kept; a method change, not a compiler change"
+			"why": "The edited body alone."
 		},
 		"body_edit_regenerated_functions": {
 			"value": 3,
@@ -69,10 +65,9 @@
 			"raise_reason": "the frozen input moved from b3a22d6bf to 4df7d3229, whose stdlib declares intrinsics as bodyless externs (the old input's stub bodies are E1021): the larger compiler of that revision, measured on it; on the old input the compiler change was within tolerance of every metric"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 107353440,
+			"value": 97787320,
 			"tolerance": 0.02,
-			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
-			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
+			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,
@@ -91,16 +86,14 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"noop_instructions": {
-			"value": 465502931,
+			"value": 317062175,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module.",
-			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
+			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
 		},
 		"body_edit_instructions": {
-			"value": 1110616083,
+			"value": 963419163,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed.",
-			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
+			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed."
 		},
 		"body_edit_collections": {
 			"value": 0.0,
