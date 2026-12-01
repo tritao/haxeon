@@ -66,10 +66,94 @@ class NativeCache {
 			if (output != null && output != "")
 				real = Path.normalize(output);
 		}
+		return remember(normalized, real);
+	}
+
+	/**
+	 * Finds the real paths of `paths` with one CMake process, so the `canonical` calls that follow answer from memory: each
+	 * process takes some 50 ms on Windows, and lowering a project asks for its home and every CMake package's source. Paths that
+	 * are known already, missing, or contain a `;` or `|` are left to `canonical`.
+	 */
+	public static function resolveAll(paths:Array<String>):Void {
+		if (scriptHome == null)
+			return;
+		var pending:Array<String> = [], seen = new Map<String, Bool>();
+		for (path in paths) {
+			if (path == null || !FileSystem.exists(path))
+				continue;
+			var normalized = Path.normalize(FileSystem.fullPath(path));
+			if (realPaths.exists(normalized) || seen.exists(normalized) || normalized.indexOf(";") >= 0
+				|| normalized.indexOf("|") >= 0)
+				continue;
+			seen.set(normalized, true);
+			pending.push(normalized);
+		}
+		if (pending.length < 2)
+			return;
+		var output = HostCommand.text("cmake", [
+			"-DPATHS=" + pending.join(";"),
+			"-P",
+			Path.join([build.HaxeonSdk.cmakeDirectory(scriptHome), "haxeon-real-path.cmake"])
+		]);
+		if (output == null)
+			return;
+		var reals = output.split("|");
+		// An older script prints one path for P only: then each path is resolved on its own, as before.
+		if (reals.length != pending.length)
+			return;
+		for (index in 0...pending.length)
+			if (StringTools.trim(reals[index]) != "")
+				remember(pending[index], Path.normalize(StringTools.trim(reals[index])));
+	}
+
+	static function remember(normalized:String, real:String):String {
 		if (Sys.systemName() == "Windows" && real.length > 1 && real.charAt(1) == ":")
 			real = real.charAt(0).toLowerCase() + real.substr(1);
 		realPaths.set(normalized, real);
+		// A real path is its own real path, so canonical(canonical(path)) needs no second probe.
+		realPaths.set(real, real);
 		return real;
+	}
+
+	/**
+	 * Where the native toolchain is detected once for every shared tree of a build target (see `toolchainProbe` in
+	 * `cmake/haxeon-locked.cmake`), named by what decides the detection: the target, the toolchain's cache entries, the
+	 * Ninja and the MSVC environment. `entries` are `NAME=value` settings, which the probe and the trees get from `initialCache`.
+	 */
+	public static function toolchainProbe(root:String, layout:TargetLayout, environment:BuildEnvironment,
+			entries:Array<String>, ninja:String):{
+		key:String,
+		root:String,
+		source:String,
+		build:String,
+		initialCache:String,
+		marker:String
+	} {
+		var identity = [environment.target.toString(), ninja].concat(entries).concat([
+			for (name in [
+				"CC",
+				"CXX",
+				"VCToolsVersion",
+				"VisualStudioVersion",
+				"WindowsSDKVersion",
+				"VSCMD_ARG_TGT_ARCH",
+				"INCLUDE",
+				"LIB"
+			])
+				name + "=" + Std.string(Sys.getEnv(name))
+		]).join("\n");
+		if (Sys.systemName() == "Windows" || Sys.systemName() == "Mac")
+			identity = identity.toLowerCase();
+		var key = TextDigest.sha256(identity).substr(0, 10),
+			directory = Path.join([root, layout.targetDirectory(), "toolchain-" + key]);
+		return {
+			key: key,
+			root: directory,
+			source: Path.join([directory, "source"]),
+			build: Path.join([directory, "build"]),
+			initialCache: Path.join([directory, "initial-cache.cmake"]),
+			marker: Path.join([directory, "probed"])
+		};
 	}
 
 	/**

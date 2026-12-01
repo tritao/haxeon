@@ -99,7 +99,8 @@ class PlanLowerer {
 				}
 		} else if (actions.length == 0)
 			throw new InternalError('No build provider is registered for artifacts in this plan');
-		// Shared CMake trees are requested by every package that builds the same (source, target).
-		return new ExecutionPlan(context.sharedNative ? ActionMerge.dedupe(actions) : actions);
+		// Shared CMake trees are requested by every package that builds the same (source, target), and the native toolchain
+		// probe by every package of a project whose trees share the native cache.
+		return new ExecutionPlan(ActionMerge.dedupe(actions));
 	}
 }
