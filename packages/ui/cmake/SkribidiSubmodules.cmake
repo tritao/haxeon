@@ -26,7 +26,52 @@ option(NKUI_ENABLE_HARFBUZZ_SIZE_OPTIMIZATION
 set(NKUI_HARFBUZZ_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/third_party/harfbuzz")
 set(NKUI_SAVED_BUILD_SHARED_LIBS "${BUILD_SHARED_LIBS}")
 set(BUILD_SHARED_LIBS OFF)
+# HarfBuzz looks for Python only to run its tests and to generate GObject bindings, neither of which is built here.
+# An outer project may have set the switch itself, so its value is kept and put back afterwards.
+set(_nkui_python_switch_set FALSE)
+if(DEFINED CMAKE_DISABLE_FIND_PACKAGE_Python3)
+    set(_nkui_python_switch_set TRUE)
+    set(_nkui_python_switch_value "${CMAKE_DISABLE_FIND_PACKAGE_Python3}")
+endif()
+if(NOT HB_HAVE_GOBJECT AND NOT HB_HAVE_INTROSPECTION)
+    set(CMAKE_DISABLE_FIND_PACKAGE_Python3 TRUE)
+endif()
+# HarfBuzz's function and header checks cost one try_compile each. With MSVC for x64 their results are known, so they are
+# given here as the checks would cache them; other compilers and targets still run the checks.
+# The results were taken from HarfBuzz 11.0.0 (submodule revision ea6a172f84f2). They are used only while the vendored
+# copy still reports that version in src/hb-version.h; after a submodule bump the real checks run instead.
+set(_nkui_harfbuzz_seed_version "11.0.0")
+set(_nkui_harfbuzz_version "")
+if(EXISTS "${NKUI_VENDOR_DIR}/harfbuzz/src/hb-version.h")
+    file(STRINGS "${NKUI_VENDOR_DIR}/harfbuzz/src/hb-version.h" _nkui_harfbuzz_version_lines
+        REGEX "^#define HB_VERSION_(MAJOR|MINOR|MICRO) [0-9]+")
+    set(_nkui_harfbuzz_parts "")
+    foreach(_nkui_part IN ITEMS MAJOR MINOR MICRO)
+        foreach(_nkui_line IN LISTS _nkui_harfbuzz_version_lines)
+            if(_nkui_line MATCHES "^#define HB_VERSION_${_nkui_part} ([0-9]+)")
+                list(APPEND _nkui_harfbuzz_parts "${CMAKE_MATCH_1}")
+            endif()
+        endforeach()
+    endforeach()
+    string(REPLACE ";" "." _nkui_harfbuzz_version "${_nkui_harfbuzz_parts}")
+endif()
+if(CMAKE_C_COMPILER_ID STREQUAL "MSVC" AND CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "x64"
+        AND _nkui_harfbuzz_version STREQUAL _nkui_harfbuzz_seed_version)
+    foreach(_nkui_check IN ITEMS
+            HAVE_ATEXIT=1 HAVE_MPROTECT= HAVE_SYSCONF= HAVE_GETPAGESIZE= HAVE_MMAP= HAVE_ISATTY=1
+            HAVE_UNISTD_H= HAVE_SYS_MMAN_H= HAVE_STDBOOL_H=1)
+        string(REGEX MATCH "^([A-Z_]+)=(.*)$" _nkui_matched "${_nkui_check}")
+        if(NOT DEFINED CACHE{${CMAKE_MATCH_1}})
+            set(${CMAKE_MATCH_1} "${CMAKE_MATCH_2}" CACHE INTERNAL "Known for MSVC x64")
+        endif()
+    endforeach()
+endif()
 add_subdirectory("${NKUI_VENDOR_DIR}/harfbuzz" "${NKUI_HARFBUZZ_BUILD_DIR}" EXCLUDE_FROM_ALL)
+if(_nkui_python_switch_set)
+    set(CMAKE_DISABLE_FIND_PACKAGE_Python3 "${_nkui_python_switch_value}")
+else()
+    unset(CMAKE_DISABLE_FIND_PACKAGE_Python3)
+endif()
 set(BUILD_SHARED_LIBS "${NKUI_SAVED_BUILD_SHARED_LIBS}")
 unset(NKUI_SAVED_BUILD_SHARED_LIBS)
 set_target_properties(harfbuzz PROPERTIES POSITION_INDEPENDENT_CODE YES)
