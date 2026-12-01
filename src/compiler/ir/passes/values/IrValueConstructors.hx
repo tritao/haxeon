@@ -7,6 +7,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrProgramIndex;
+import compiler.ir.model.IrValueId;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -18,18 +19,24 @@ import compiler.ir.reuse.IrStageMemos;
  * Expand bounded value constructors so newly constructed places can remain scalar. On IR bodies (docs/design/IR_CORE_COLUMNS.md,
  * migration): a straight-line constructor's rows are copied in place of its call, a branching one is expanded as the inliner
  * expands a call (`IrBodyCallExpansion`). Per function (`IrFunctionPass`): a function's summary says whether it calls a function
- * named as a constructor (`.new`); its rewrite reads, for each one it calls, the form a call of it expands to (`CONSTRUCTOR`): 0
- * when it is not expanded, else the version of the constructor, whose body is the form, or never stated when the form expands
- * other constructors too.
+ * named as a constructor (`.new`) or calls a method; its rewrite reads, for each constructor or accessor it calls, the form a call
+ * of it expands to (`CONSTRUCTOR`): 0 when it is not expanded, else the version of the callee, whose body is the form, or never
+ * stated when the form expands other constructors too.
+ *
+ * Accessors are expanded first, everywhere, constructors included: a struct's `inline` methods of one short block that call
+ * nothing, such as the setters of a style that records what was assigned. The inliner would copy them in too, but only after the
+ * value passes have decided, so until then a setter call is a use of the whole value through its reference, and the value, built
+ * or returned, stays on the heap. Copied in, it is the field reads and writes it is made of, which those passes see through.
  */
 @:nullSafety(Strict)
 class IrValueConstructors extends IrFunctionPass {
 	static inline final CONSTRUCTOR = 0;
 
-	/** The summary of a function that calls a function named as a constructor. */
+	/** The summary of a function that calls a function named as a constructor, or a method, which may be an accessor. */
 	static inline final CALLS_CONSTRUCTOR = 1;
 
 	static inline final SUFFIX = ".new";
+
 
 	final program:IrProgram;
 	final scratch:IrPassScratch;
@@ -40,6 +47,12 @@ class IrValueConstructors extends IrFunctionPass {
 
 	var prepared:Map<String, IrBody> = [];
 	final branches:Map<String, IrBody> = [];
+
+	/** By name (`Type.method`), the struct methods a call of is replaced by their rows. */
+	final accessors:Map<String, IrBody> = [];
+
+	/** By name, the struct objects of the program, for resolving a method call on one. */
+	var valueObjects:Map<String, IrObject> = [];
 
 	/** By constructor, the fact of its form (`CONSTRUCTOR`). */
 	final forms:Map<String, Int> = [];
@@ -65,7 +78,8 @@ class IrValueConstructors extends IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call && StringTools.endsWith(body.symbol(row).name, SUFFIX))
+				if (body.opcode(row) == IrOpcode.MethodCall
+					|| body.opcode(row) == IrOpcode.Call && StringTools.endsWith(body.symbol(row).name, SUFFIX))
 					return CALLS_CONSTRUCTOR;
 				row = body.nextRow(row);
 			}
@@ -80,6 +94,14 @@ class IrValueConstructors extends IrFunctionPass {
 		var constructors:Map<String, IrBody> = [],
 			straight:Map<String, IrBody> = [],
 			versions:Map<String, Int> = [];
+		valueObjects = [for (name => object in objects) if (object.isValue) name => object];
+		for (fn in functions) {
+			var body = fn.encodedBody(builder);
+			if (isAccessor(body)) {
+				accessors.set(body.name, snapshot(body));
+				versions.set(body.name, fn.version);
+			}
+		}
 		for (fn in functions) {
 			var owner = switch fn.result {
 				case Obj(name): objects.get(name);
@@ -87,7 +109,7 @@ class IrValueConstructors extends IrFunctionPass {
 			};
 			if (owner == null || !owner.isValue || fn.name != owner.name + SUFFIX)
 				continue;
-			var body = fn.encodedBody(builder);
+			var body = expandAccessors(fn.encodedBody(builder), true);
 			if (body.blockCount() == 0 || body.blockCount() > 16)
 				continue;
 			var safe = true, count = 0;
@@ -123,6 +145,8 @@ class IrValueConstructors extends IrFunctionPass {
 			branches.set(name, expandStraightLine(body, prepared, true));
 		var known = stageMemos;
 		if (known != null) {
+			for (name => _ in accessors)
+				forms.set(name, versions.get(name) ?? 0);
 			for (name => body in prepared)
 				forms.set(name, body == straight.get(name) ? versions.get(name) ?? 0 : IrStageFacts.UNKNOWN);
 			for (name => body in branches)
@@ -144,11 +168,15 @@ class IrValueConstructors extends IrFunctionPass {
 					var name = source.symbol(row).name;
 					if (name != source.name && StringTools.endsWith(name, SUFFIX))
 						reader.read(CONSTRUCTOR, name);
+				} else if (source.opcode(row) == IrOpcode.MethodCall) {
+					var name = methodName(source, row);
+					if (name != null && name != source.name)
+						reader.read(CONSTRUCTOR, name);
 				}
 				row = source.nextRow(row);
 			}
 		}
-		var body = expand(expandStraightLine(source, prepared, false), branches);
+		var body = expand(expandStraightLine(expandAccessors(source, false), prepared, false), branches);
 		return body == source ? fn : IrFunction.ofOwnedBody(body);
 	}
 
@@ -202,6 +230,124 @@ class IrValueConstructors extends IrFunctionPass {
 		for (name in names)
 			prepare(name);
 		return prepared;
+	}
+
+	/**
+	 * Whether calls of `body` are replaced by its rows: an `inline` method of a struct (its receiver `this` a struct, its name
+	 * `Type.method`) of one block ending in a return, within the budget the inliner gives an `inline` method, no row a call or a
+	 * handler.
+	 */
+	function isAccessor(body:IrBody):Bool {
+		if (!body.inlineHint || body.argumentCount() == 0 || body.blockCount() != 1
+			|| body.valueName(body.argument(0)) != "this")
+			return false;
+		var owner = switch body.valueType(body.argument(0)) {
+			case Obj(name) if (valueObjects.exists(name)): name;
+			default: return false;
+		};
+		if (!StringTools.startsWith(body.name, owner + ".") || body.name == owner + SUFFIX)
+			return false;
+		var terminator = body.terminatorRow(0);
+		if (terminator < 0 || body.opcode(terminator) != IrOpcode.Return)
+			return false;
+		var rows = 0, row = body.firstRow(0);
+		while (row >= 0) {
+			if (row != terminator) {
+				switch body.opcode(row) {
+					case IrOpcode.Call | IrOpcode.CNativeCall | IrOpcode.MethodCall | IrOpcode.CallClosure
+						| IrOpcode.Phi | IrOpcode.BeginTry
+						| IrOpcode.EndTry | IrOpcode.Catch:
+						return false;
+					default:
+				}
+				if (++rows > compiler.ir.passes.inlining.IrInliner.HintBudget)
+					return false;
+			}
+			row = body.nextRow(row);
+		}
+		return true;
+	}
+
+	/** The function a method call row of `body` reaches when its receiver is a struct, which no other type extends; or null. */
+	function methodName(body:IrBody, row:Int):Null<String> {
+		if (body.operandCount(row) == 0)
+			return null;
+		return switch body.valueType(body.operand(row, 0)) {
+			case Obj(name) if (valueObjects.exists(name)): name + "." + body.symbol(row).name;
+			default: null;
+		};
+	}
+
+	/** The accessor a method call row of `body` reaches with its arguments, or null. */
+	function accessorCall(body:IrBody, row:Int):Null<IrBody> {
+		if (body.opcode(row) != IrOpcode.MethodCall)
+			return null;
+		var name = methodName(body, row);
+		var callee = name == null || name == body.name ? null : accessors.get(name);
+		return callee != null && callee.argumentCount() == body.operandCount(row) ? callee : null;
+	}
+
+	/**
+	 * `body` with each accessor call replaced by the accessor's rows, the receiver its `this`: on a copy when `copy` or when a
+	 * cache holds `body`, else on `body` itself; `body` when there is none.
+	 */
+	function expandAccessors(body:IrBody, copy:Bool):IrBody {
+		var found = false;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0 && !found) {
+				if (accessorCall(body, row) != null)
+					found = true;
+				row = body.nextRow(row);
+			}
+			if (found)
+				break;
+		}
+		if (!found)
+			return body;
+		var edited = copy ? body.thaw(scratch.bodyBuilder) : body.forEditing(scratch.bodyBuilder);
+		for (block in 0...edited.blockCount()) {
+			var row = edited.firstRow(block);
+			while (row >= 0) {
+				var following = edited.nextRow(row), callee = accessorCall(edited, row);
+				if (callee != null)
+					copyAccessor(edited, block, row, callee);
+				row = following;
+			}
+		}
+		edited.sweepAliases();
+		return edited;
+	}
+
+	/**
+	 * Replaces the method call at `row` of block `block` (an index) by the rows of `callee`, an accessor: its arguments are the
+	 * call's operands, and the call's output is what it returns, a value one of its rows defines or one of its arguments.
+	 */
+	function copyAccessor(body:IrBody, block:Int, row:Int, callee:IrBody):Void {
+		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1), out = body.output(row);
+		for (index in 0...callee.argumentCount())
+			values[callee.argument(index)] = body.resolve(body.operand(row, index));
+		var terminator = callee.terminatorRow(0),
+			source = callee.firstRow(0),
+			returned = callee.operandCount(terminator) > 0 ? (callee.operand(terminator, 0):Int) : -1;
+		while (source >= 0 && source != terminator) {
+			var result = callee.output(source);
+			if (result.exists())
+				values[result] = out.exists()
+					&& (result:Int) == returned ? out : body.newValue(callee.valueName(result),
+					callee.valueTypeId(result));
+			for (index in 0...callee.operandCount(source)) {
+				var operand = callee.operand(source, index);
+				if ((operand:Int) >= values.length || values[operand] < 0)
+					throw new InternalError('Missing accessor operand $operand');
+			}
+			body.linkBefore(block, row, body.copyRow(callee, source, values));
+			source = callee.nextRow(source);
+		}
+		// What an accessor returns without defining it, an argument, stands for the call's output.
+		if (out.exists() && returned >= 0 && values[returned] >= 0 && values[returned] != (out:Int))
+			body.alias(out, IrValueId.of(values[returned]));
+		body.removeRow(block, row);
 	}
 
 	/** A call row of `body` to one of `constructors` other than itself: the constructor, or null. */
