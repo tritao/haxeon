@@ -284,7 +284,13 @@ class LayoutSolver {
 
 	function visitHit(index:Int, x:Float, y:Float):Void {
 		var box = boxes[index];
-		if (!box.visible || !inside(box.hitX, box.hitY, box.hitWidth, box.hitHeight, x, y)) return;
+		if (!box.visible) return;
+		// The pruning bounds are in the box's own space, before its world transform: the point is taken there.
+		var determinant = box.wa * box.wd - box.wb * box.wc;
+		if (Math.abs(determinant) < 0.000001) return;
+		var dx = x - box.wtx, dy = y - box.wty;
+		var localX = (box.wd * dx - box.wc * dy) / determinant, localY = (box.wa * dy - box.wb * dx) / determinant;
+		if (!inside(box.hitX, box.hitY, box.hitWidth, box.hitHeight, localX, localY)) return;
 		if (box.hitChildren) {
 			var child = index + 1;
 			for (_ in 0...box.childCount) {
@@ -305,8 +311,7 @@ class LayoutSolver {
 	}
 
 	function hitsSelf(box:LayoutBox, x:Float, y:Float):Bool {
-		if (!inside(box.worldX, box.worldY, box.worldWidth, box.worldHeight, x, y)
-			|| !inside(box.clipX, box.clipY, box.clipWidth, box.clipHeight, x, y)) return false;
+		if (!inside(box.clipX, box.clipY, box.clipWidth, box.clipHeight, x, y)) return false;
 		var determinant = box.wa * box.wd - box.wb * box.wc;
 		if (Math.abs(determinant) < 0.000001) return false;
 		var dx = x - box.wtx, dy = y - box.wty;
@@ -320,10 +325,51 @@ class LayoutSolver {
 	}
 
 	/**
-	 * Each node's hit-test pruning bounds and paint-order key: the union of the areas it and its descendants take the
-	 * pointer in, and the rank of its stacking context.
+	 * Each node's hit-test pruning bounds and paint-order key. The bounds are in the node's own space, before its world
+	 * transform, so a scroll above it leaves them as they are: they are recomputed only where a mark shows a placement,
+	 * an input or the children changed (ADR 0011, section 4). The stacking order is rebuilt only when the solve changed
+	 * something.
 	 */
 	function resolveHitTesting():Void {
+		if (count == 0) return;
+		var all = everything || !ownsNodes;
+		if (all || stackingChanged) rebuildStacking();
+		stackingChanged = false;
+		refreshHitBounds(0, all);
+	}
+
+	/**
+	 * How the hit-test bounds and paint order the last resolve kept differ from ones rebuilt whole; null when they do
+	 * not. Leaves the rebuilt ones.
+	 */
+	internal function hitTestingDifference():Null<String> {
+		var kept:Array<Float> = [];
+		for (index in 0...count) {
+			var box = boxes[index];
+			kept.push(box.hitX);
+			kept.push(box.hitY);
+			kept.push(box.hitWidth);
+			kept.push(box.hitHeight);
+			kept.push(box.layerRank);
+			kept.push(box.ownerOrder);
+		}
+		if (count > 0) {
+			rebuildStacking();
+			refreshHitBounds(0, true);
+		}
+		for (index in 0...count) {
+			var box = boxes[index], at = index * 6;
+			if (kept[at] != box.hitX || kept[at + 1] != box.hitY || kept[at + 2] != box.hitWidth
+				|| kept[at + 3] != box.hitHeight || kept[at + 4] != box.layerRank || kept[at + 5] != box.ownerOrder)
+				return "node " + box.node.id + " (" + index + ") kept hit bounds " + kept[at] + "," + kept[at + 1] + " "
+					+ kept[at + 2] + "x" + kept[at + 3] + " rank " + kept[at + 4] + ", rebuilt " + box.hitX + ","
+					+ box.hitY + " " + box.hitWidth + "x" + box.hitHeight + " rank " + box.layerRank;
+		}
+		return null;
+	}
+
+	/** What hit testing reads of each node, as laid out, and the stacking contexts and their paint order. */
+	function rebuildStacking():Void {
 		for (index in 0...count) {
 			var box = boxes[index];
 			box.floatingChildren.resize(0);
@@ -333,8 +379,10 @@ class LayoutSolver {
 			box.childCount = node.children.length;
 			box.hitSelf = node.hitSelf;
 			box.hitChildren = node.hitChildren;
-			box.zIndex = node.style.zIndex;
 			var style = node.style;
+			box.zIndex = style.zIndex;
+			box.absolute = style.positioning == LayoutPositioning.Absolute;
+			box.overlay = style.overlay;
 			var parent = box.parent < 0 ? null : boxes[box.parent];
 			if (parent == null) {
 				box.owner = box.overlayOwner = index;
@@ -350,59 +398,82 @@ class LayoutSolver {
 				box.owner = parent.owner;
 				box.overlayOwner = parent.overlayOwner;
 			}
-			worldBounds(index, current);
-			box.worldX = current.x;
-			box.worldY = current.y;
-			box.worldWidth = current.width;
-			box.worldHeight = current.height;
 		}
-		if (count == 0) return;
 		nextRank = 0;
 		rankContext(0);
-		var index = count - 1;
-		while (index >= 0) {
+		for (index in 0...count) {
 			var box = boxes[index];
 			box.layerRank = boxes[box.owner].ownRank;
 			box.ownerOrder = box.owner == 0 ? 0 : box.owner;
-			// What it takes the pointer in itself, clipped, then what its descendants do.
-			var x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0, any = false;
-			if (box.hitSelf && box.visible) {
-				x0 = Math.max(box.worldX, box.clipX);
-				y0 = Math.max(box.worldY, box.clipY);
-				x1 = Math.min(box.worldX + box.worldWidth, box.clipX + box.clipWidth);
-				y1 = Math.min(box.worldY + box.worldHeight, box.clipY + box.clipHeight);
-				any = x1 > x0 && y1 > y0;
-			}
-			if (box.hitChildren && box.visible) {
-				var child = index + 1;
-				for (_ in 0...box.childCount) {
-					var childBox = boxes[child];
-					if (childBox.hitWidth > 0.0 && childBox.hitHeight > 0.0) {
-						if (!any) {
-							x0 = childBox.hitX;
-							y0 = childBox.hitY;
-							x1 = childBox.hitX + childBox.hitWidth;
-							y1 = childBox.hitY + childBox.hitHeight;
-							any = true;
-						} else {
-							x0 = Math.min(x0, childBox.hitX);
-							y0 = Math.min(y0, childBox.hitY);
-							x1 = Math.max(x1, childBox.hitX + childBox.hitWidth);
-							y1 = Math.max(y1, childBox.hitY + childBox.hitHeight);
-						}
-					}
-					child += childBox.size;
-				}
-			}
-			box.hitX = any ? x0 : 0.0;
-			box.hitY = any ? y0 : 0.0;
-			box.hitWidth = any ? x1 - x0 : 0.0;
-			box.hitHeight = any ? y1 - y0 : 0.0;
-			index--;
 		}
 	}
 
+	static inline final HitMarks:Int = LayoutNode.InputsChanged | LayoutNode.ChildrenChanged | LayoutNode.ChangedBelow
+		| LayoutNode.PlacementChanged | LayoutNode.PlacedBelow;
+
+	/**
+	 * Recomputes the pruning bounds of the box at `index` where it or something below it changed, or everywhere with
+	 * `all`: the area it takes the pointer in, its own rectangle when it takes it itself, joined with its children's,
+	 * each brought into its space by the child's own transform. Visibility and inherited clips are left to the hit test,
+	 * so the bounds hold whatever scrolls or hides above.
+	 */
+	function refreshHitBounds(index:Int, all:Bool):Void {
+		var box = boxes[index];
+		if (!all && !box.subtreeDirty && box.node.marks & HitMarks == 0) return;
+		var x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0, any = false;
+		if (box.hitSelf && box.outWidth > 0.0 && box.outHeight > 0.0) {
+			x0 = box.x;
+			y0 = box.y;
+			x1 = box.x + box.outWidth;
+			y1 = box.y + box.outHeight;
+			any = true;
+		}
+		var child = index + 1;
+		for (_ in 0...box.childCount) {
+			refreshHitBounds(child, all);
+			var childBox = boxes[child];
+			if (box.hitChildren && childBox.hitWidth > 0.0 && childBox.hitHeight > 0.0) {
+				// The child's corners through its own transform, which takes its space into this box's.
+				var a = childBox.la,
+					b = childBox.lb,
+					c = childBox.lc,
+					d = childBox.ld,
+					tx = childBox.ltx,
+					ty = childBox.lty;
+				var left = childBox.hitX, top = childBox.hitY;
+				var right = left + childBox.hitWidth, bottom = top + childBox.hitHeight;
+				var ax = a * left + c * top + tx, ay = b * left + d * top + ty;
+				var bx = a * right + c * top + tx, by = b * right + d * top + ty;
+				var cx = a * left + c * bottom + tx, cy = b * left + d * bottom + ty;
+				var ex = a * right + c * bottom + tx, ey = b * right + d * bottom + ty;
+				var minX = Math.min(Math.min(ax, bx), Math.min(cx, ex));
+				var maxX = Math.max(Math.max(ax, bx), Math.max(cx, ex));
+				var minY = Math.min(Math.min(ay, by), Math.min(cy, ey));
+				var maxY = Math.max(Math.max(ay, by), Math.max(cy, ey));
+				if (!any) {
+					x0 = minX;
+					y0 = minY;
+					x1 = maxX;
+					y1 = maxY;
+					any = true;
+				} else {
+					x0 = Math.min(x0, minX);
+					y0 = Math.min(y0, minY);
+					x1 = Math.max(x1, maxX);
+					y1 = Math.max(y1, maxY);
+				}
+			}
+			child += childBox.size;
+		}
+		box.hitX = any ? x0 : 0.0;
+		box.hitY = any ? y0 : 0.0;
+		box.hitWidth = any ? x1 - x0 : 0.0;
+		box.hitHeight = any ? y1 - y0 : 0.0;
+	}
+
 	var nextRank:Int = 0;
+	/** Whether a solve since the last rebuild changed what the stacking order reads, found by `collect`. */
+	var stackingChanged:Bool = true;
 
 	/**
 	 * Ranks the stacking context `owner` and those nested in it in paint order: floating children below zero z-index,
@@ -642,6 +713,14 @@ class LayoutSolver {
 		if (signature != box.childSignature) {
 			box.childSignature = signature;
 			dirty = true;
+			stackingChanged = true;
+		}
+		// What hit testing copied of the node, which a rebuilt stacking order reads again.
+		if (!stackingChanged) {
+			var style = node.style;
+			if (!box.laidOut || box.hitSelf != node.hitSelf || box.hitChildren != node.hitChildren
+				|| box.zIndex != style.zIndex || box.absolute != (style.positioning == LayoutPositioning.Absolute)
+				|| box.overlay != style.overlay) stackingChanged = true;
 		}
 		box.subtreeDirty = dirty || below;
 		box.size = count - index;
@@ -1655,11 +1734,17 @@ internal class LayoutBox {
 	public var childClipY:Float = 0.0;
 	public var childClipWidth:Float = 0.0;
 	public var childClipHeight:Float = 0.0;
-	/** Hit testing: its bounds in viewport coordinates, the area it and its descendants take the pointer in, and its paint-order key. */
-	public var worldX:Float = 0.0;
-	public var worldY:Float = 0.0;
-	public var worldWidth:Float = 0.0;
-	public var worldHeight:Float = 0.0;
+	/**
+	 * Its own transform, which takes its space into its parent's (its style transform about its origin, less its scroll
+	 * offset); with the parent's world transform it makes its own.
+	 */
+	public var la:Float = 1.0;
+	public var lb:Float = 0.0;
+	public var lc:Float = 0.0;
+	public var ld:Float = 1.0;
+	public var ltx:Float = 0.0;
+	public var lty:Float = 0.0;
+	/** Hit testing: the area it and its descendants take the pointer in, in its own space, and its paint-order key. */
 	public var hitX:Float = 0.0;
 	public var hitY:Float = 0.0;
 	public var hitWidth:Float = 0.0;
@@ -1679,6 +1764,8 @@ internal class LayoutBox {
 	public var hitSelf:Bool = false;
 	public var hitChildren:Bool = false;
 	public var zIndex:Int = 0;
+	public var absolute:Bool = false;
+	public var overlay:Bool = false;
 	public final floatingChildren:Array<Int> = [];
 	public final overlayChildren:Array<Int> = [];
 
@@ -1727,6 +1814,12 @@ internal class LayoutBox {
 		var la = transform.a, lb = transform.b, lc = transform.c, ld = transform.d;
 		var ltx = originX + transform.tx - (la * originX + lc * originY) - scrollX;
 		var lty = originY + transform.ty - (lb * originX + ld * originY) - scrollY;
+		this.la = la;
+		this.lb = lb;
+		this.lc = lc;
+		this.ld = ld;
+		this.ltx = ltx;
+		this.lty = lty;
 		if (parent == null) {
 			wa = la;
 			wb = lb;

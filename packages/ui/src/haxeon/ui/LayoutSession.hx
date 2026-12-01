@@ -100,6 +100,10 @@ class LayoutSession implements Disposable {
 		}
 		lastNodesLaidOut = solver.nodesLaidOut;
 		resolved = solver.resolve();
+		if (verifyLayout && retain) {
+			var difference = solver.hitTestingDifference();
+			if (difference != null) throw "The kept hit-test bounds differ from rebuilt ones: " + difference;
+		}
 		if (measureCost)
 			Sys.stderr().writeString("layout-cost solve nodes=" + solver.nodes + " laidOut=" + solver.nodesLaidOut
 				+ " solve=" + solver.solveSeconds
