@@ -110,7 +110,7 @@ class WasmLinearArrays {
 		builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(result);
 		builder.i32Const(0);
-		builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
 		builder.i32Const(0);
 		builder.localSet(index);
 		builder.block(builder -> {

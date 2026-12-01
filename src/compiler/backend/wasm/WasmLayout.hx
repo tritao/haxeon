@@ -372,6 +372,12 @@ class WasmLayout {
 
 	public static inline final STRING_LENGTH_OFFSET = 8;
 	public static inline final STRING_DATA_OFFSET = 16;
+
+	/**
+	 * A string's count of UTF-16 units, set when it is made, in the word where an array keeps its capacity (a string
+	 * never grows): the integer methods read it, and a string whose count is its byte length is ASCII, indexed directly.
+	 */
+	public static inline final STRING_UNITS_OFFSET = 12;
 	public static inline final BYTES_VIEW_MARKER_OFFSET = 4;
 	public static inline final BYTES_VIEW_OWNER_OFFSET = 16;
 	public static inline final BYTES_VIEW_DATA_OFFSET = 20;

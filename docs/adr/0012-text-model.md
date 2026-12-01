@@ -15,7 +15,8 @@ A Haxe `String` is a sequence of UTF-16 code units on HashLink, and its API inde
 
 - **HashLink and the C backend** store UTF-16 (`vstring`, `uchar`), so the integer API is O(1).
 - **Both Wasm backends** store UTF-8 and imitate UTF-16 units over it (`WasmUtf16Strings`): `length`, `charCodeAt`,
-  `indexOf` and `substring` scan from the start, O(n) each.
+  `indexOf` and `substring` scanned from the start, O(n) each. Each string now holds its count of units from when it
+  is made, so ASCII text is indexed directly; other text still scans.
 
 Everything the program talks to is UTF-8:
 
@@ -102,8 +103,8 @@ that confusion enters.
 4. **HashLink stores UTF-8.** This is a rewrite of the project runtime's `strings.c`, about 370 lines in 20 runtime
    files, and about 360 `uchar` lines in 29 files of the fork, plus the HL/C output, `HlLower`'s inline character reads
    and the debugger's string reader.
-   - **Integer methods:** they keep their UTF-16 meaning through the coordinate layer Wasm already has, with an
-     is-ASCII bit per string so that ASCII text (all of the compiler's input today) stays O(1).
+   - **Integer methods:** they keep their UTF-16 meaning through the coordinate layer Wasm has, whose per-string
+     count of units (an ASCII string's being its byte length) keeps ASCII text (all of the compiler's input today) O(1).
    - **Gate:** main-thread instruction counts on self-compile and the edit benchmarks, plus differential tests on
      non-ASCII text against stock Haxe. Self-compile cannot catch a mistake here, because its input is ASCII.
 5. **The integer API leaves core.** This happens once [ADR 0006](0006-haxeon-only-compiler-source.md)'s gates hold, so

@@ -375,6 +375,7 @@ static-field-arithmetic	42
 comprehension-null-narrowing	42
 generic-property-setter	42
 string-substr-negative	42
+string-unit-cache	42
 string-substring-reversed	42
 array-iterator-typed	42
 loop-break-array-bounds	42

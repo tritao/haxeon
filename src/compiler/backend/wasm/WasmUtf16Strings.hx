@@ -2,11 +2,37 @@ package compiler.backend.wasm;
 
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 
+/**
+ * One string as generated code reaches it: its UTF-8 bytes, and the count of its UTF-16 units, which every string holds
+ * from its creation, so an ASCII string, whose count is its byte length, is indexed directly.
+ */
+typedef Utf8String = {
+	/** Pushes the byte length. */
+	final byteLength:Array<WasmInstruction>;
+
+	/** Pushes the byte at the offset in a local. */
+	final byteAt:Int->Array<WasmInstruction>;
+
+	/** Pushes the count of UTF-16 units. */
+	final units:Array<WasmInstruction>;
+}
+
 /** UTF-16 coordinates over the UTF-8 storage shared by the Wasm string ABIs. */
 class WasmUtf16Strings {
-	public static function length(byteLength:Array<WasmInstruction>, byteAt:Int->Array<WasmInstruction>,
-			allocate:Void->Int,
-			destination:Int):Array<WasmInstruction> {
+	/** The string's length in UTF-16 units, which it holds. */
+	public static function length(text:Utf8String, allocate:Void->Int, destination:Int):Array<WasmInstruction>
+		return text.units.concat([LocalSet(destination)]);
+
+	/** Whether the string is ASCII, its UTF-16 units then being its bytes, as 1 or 0. */
+	public static function ascii(text:Utf8String, allocate:Void->Int, destination:Int):Array<WasmInstruction>
+		return length(text, allocate, destination).concat([LocalGet(destination)]).concat(text.byteLength).concat([
+			I32Eq,
+			LocalSet(destination)
+		]);
+
+	/** Counts the UTF-16 units of UTF-8 bytes, for a string made from bytes whose count nothing gives. */
+	public static function count(byteLength:Array<WasmInstruction>, byteAt:Int->Array<WasmInstruction>,
+			allocate:Void->Int, destination:Int):Array<WasmInstruction> {
 		var size = allocate(),
 			offset = allocate(),
 			count = allocate(),
@@ -62,15 +88,40 @@ class WasmUtf16Strings {
 		return body;
 	}
 
-	/** Finds a UTF-8 boundary; half marks the low-surrogate position within a scalar. */
-	public static function byteOffset(byteLength:Array<WasmInstruction>, byteAt:Int->Array<WasmInstruction>,
-			allocate:Void->Int, index:Int, destination:Int,
+	/**
+	 * Finds a UTF-8 boundary; half marks the low-surrogate position within a scalar. `ascii` is a local holding whether
+	 * the string is ASCII, where the unit index is the byte offset.
+	 */
+	public static function byteOffset(text:Utf8String, allocate:Void->Int, ascii:Int, index:Int, destination:Int,
 			half:Int):Array<WasmInstruction> {
-		var size = allocate(),
+		var byteLength = text.byteLength,
+			byteAt = text.byteAt,
+			size = allocate(),
 			offset = allocate(),
 			units = allocate(),
 			lead = allocate(),
 			width = allocate();
+		var direct = byteLength.concat([
+			LocalSet(size),
+			I32Const(0),
+			LocalSet(half),
+			LocalGet(index),
+			LocalSet(destination),
+			LocalGet(destination),
+			I32Const(0),
+			I32LtS,
+			If(null),
+			I32Const(0),
+			LocalSet(destination),
+			End,
+			LocalGet(size),
+			LocalGet(destination),
+			I32LtS,
+			If(null),
+			LocalGet(size),
+			LocalSet(destination),
+			End
+		]);
 		var body = byteLength.concat([
 			LocalSet(size),
 			I32Const(0),
@@ -148,15 +199,15 @@ class WasmUtf16Strings {
 			LocalGet(offset),
 			LocalSet(destination)
 		]);
-		return body;
+		return [LocalGet(ascii), If(null)].concat(direct).concat([Else]).concat(body).concat([End]);
 	}
 
 	/** Copies complete UTF-8 scalars and encodes any selected surrogate half as WTF-8. */
-	public static function substring(byteLength:Array<WasmInstruction>, byteAt:Int->Array<WasmInstruction>,
-			allocateLocal:Void->Int, startArgument:Int,
+	public static function substring(text:Utf8String, allocateLocal:Void->Int, startArgument:Int,
 			endArgument:Int, allocateBuffer:Int->Array<WasmInstruction>,
 			copyBytes:(Int, Int, Int) -> Array<WasmInstruction>,
-			storeByte:(Int, Int) -> Array<WasmInstruction>, finish:Int->Array<WasmInstruction>):Array<WasmInstruction> {
+			storeByte:(Int, Int) -> Array<WasmInstruction>,
+			finish:(Int, Int) -> Array<WasmInstruction>):Array<WasmInstruction> {
 		var size = allocateLocal(),
 			start = allocateLocal(),
 			end = allocateLocal(),
@@ -170,8 +221,9 @@ class WasmUtf16Strings {
 			suffix = allocateLocal(),
 			offset = allocateLocal(),
 			code = allocateLocal(),
-			byte = allocateLocal();
-		var body = length(byteLength, byteAt, allocateLocal, size).concat([
+			byte = allocateLocal(),
+			isAscii = allocateLocal();
+		var body = ascii(text, allocateLocal, isAscii).concat(length(text, allocateLocal, size)).concat([
 			LocalGet(startArgument),
 			LocalSet(start),
 			LocalGet(endArgument),
@@ -217,8 +269,8 @@ class WasmUtf16Strings {
 			LocalSet(end),
 			End
 		]);
-		body = body.concat(byteOffset(byteLength, byteAt, allocateLocal, start, first, firstHalf));
-		body = body.concat(byteOffset(byteLength, byteAt, allocateLocal, end, last, lastHalf));
+		body = body.concat(byteOffset(text, allocateLocal, isAscii, start, first, firstHalf));
+		body = body.concat(byteOffset(text, allocateLocal, isAscii, end, last, lastHalf));
 		body = body.concat([
 			LocalGet(start),
 			LocalGet(end),
@@ -259,7 +311,7 @@ class WasmUtf16Strings {
 		body = body.concat(allocateBuffer(total));
 		body = body.concat(copyBytes(first, prefix, copied));
 		body = body.concat([LocalGet(firstHalf), If(null)]);
-		body = body.concat(charCodeAt(byteLength, byteAt, allocateLocal, start, code));
+		body = body.concat(charCodeAt(text, allocateLocal, start, code));
 		body = body.concat([I32Const(0), LocalSet(offset)]);
 		body = body.concat(writeSurrogate(code, offset, byte, storeByte)).concat([
 			End,
@@ -270,10 +322,12 @@ class WasmUtf16Strings {
 			I32Sub,
 			LocalSet(offset)
 		]);
-		body = body.concat(charCodeAt(byteLength, byteAt, allocateLocal, offset, code));
+		body = body.concat(charCodeAt(text, allocateLocal, offset, code));
 		body = body.concat([LocalGet(prefix), LocalGet(copied), I32Add, LocalSet(offset)]);
 		body = body.concat(writeSurrogate(code, offset, byte, storeByte)).concat([End]);
-		return body.concat(finish(total));
+		// The clamped indexes are units, so the substring's count is their difference.
+		var units = allocateLocal();
+		return body.concat([LocalGet(end), LocalGet(start), I32Sub, LocalSet(units)]).concat(finish(total, units));
 	}
 
 	static function writeSurrogate(code:Int, offset:Int, byte:Int,
@@ -297,11 +351,12 @@ class WasmUtf16Strings {
 	}
 
 	/** Search in UTF-16 units, streaming the UTF-8 storage without allocating converted strings. */
-	public static function indexOf(valueLength:Array<WasmInstruction>, valueAt:Int->Array<WasmInstruction>,
-			needleLength:Array<WasmInstruction>,
-			needleAt:Int->Array<WasmInstruction>, allocate:Void->Int, startArgument:Null<Int>, reverse:Bool,
-			destination:Int):Array<WasmInstruction> {
-		var size = allocate(),
+	public static function indexOf(value:Utf8String, needle:Utf8String, allocate:Void->Int, startArgument:Null<Int>,
+			reverse:Bool, destination:Int):Array<WasmInstruction> {
+		var valueAt = value.byteAt,
+			needleAt = needle.byteAt,
+			valueAscii = allocate(),
+			size = allocate(),
 			needleSize = allocate(),
 			start = allocate(),
 			limit = allocate(),
@@ -315,8 +370,8 @@ class WasmUtf16Strings {
 			inner = allocate(),
 			left = allocate(),
 			right = allocate();
-		var body = length(valueLength, valueAt, allocate,
-			size).concat(length(needleLength, needleAt, allocate, needleSize));
+		var body = ascii(value, allocate, valueAscii).concat(length(value, allocate, size))
+			.concat(length(needle, allocate, needleSize));
 		body = body.concat([I32Const(-1), LocalSet(destination)]);
 		body = body.concat(startArgument == null
 			? (reverse ? [LocalGet(size)] : [I32Const(0)]) : [LocalGet(startArgument)]);
@@ -358,7 +413,7 @@ class WasmUtf16Strings {
 		else
 			body.push(LocalGet(start));
 		body = body.concat([LocalSet(candidate)]);
-		body = body.concat(byteOffset(valueLength, valueAt, allocate, candidate, offset, half));
+		body = body.concat(byteOffset(value, allocate, valueAscii, candidate, offset, half));
 		body = body.concat([
 			Loop(null),
 			LocalGet(candidate),
@@ -534,10 +589,13 @@ class WasmUtf16Strings {
 		return body;
 	}
 
-	public static function charCodeAt(byteLength:Array<WasmInstruction>, byteAt:Int->Array<WasmInstruction>,
-			allocate:Void->Int, index:Int,
+	/** The UTF-16 unit at `index`, which must be in the string: an ASCII string's byte there, read directly. */
+	public static function charCodeAt(text:Utf8String, allocate:Void->Int, index:Int,
 			destination:Int):Array<WasmInstruction> {
-		var size = allocate(),
+		var byteLength = text.byteLength,
+			byteAt = text.byteAt,
+			isAscii = allocate(),
+			size = allocate(),
 			offset = allocate(),
 			units = allocate(),
 			scalar = allocate(),
@@ -688,6 +746,22 @@ class WasmUtf16Strings {
 			Unreachable,
 			End
 		]);
-		return body;
+		// Outside the string, the scan below traps as it did before the cache.
+		return ascii(text, allocate, isAscii).concat([
+			LocalGet(isAscii),
+			LocalGet(index),
+			I32Const(0),
+			I32LtS,
+			I32Eqz,
+			I32And,
+			LocalGet(index)
+		]).concat(byteLength).concat([
+			I32LtS,
+			I32And,
+			If(null)
+		]).concat(byteAt(index)).concat([
+			LocalSet(destination),
+			Else
+		]).concat(body).concat([End]);
 	}
 }

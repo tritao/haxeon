@@ -762,8 +762,11 @@ class WasmGcTypePlan {
 		if (staticDataTypeIndex >= 0)
 			setType(staticDataTypeIndex, true, [], Array({type: Value(I32), mutable: false}));
 		setType(byteArrayTypeIndex, true, [], Array({type: I8, mutable: true}));
+		// A string: its bytes, their offset and length, and its count of UTF-16 units, cached by the integer methods
+		// (WasmUtf16Strings), negative until counted.
 		setType(bytesTypeIndex, true, [], Struct([
 			{type: Value(Ref({nullable: false, heap: Type(byteArrayTypeIndex)})), mutable: true},
+			{type: Value(I32), mutable: true},
 			{type: Value(I32), mutable: true},
 			{type: Value(I32), mutable: true}
 		]));

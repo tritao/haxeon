@@ -364,7 +364,7 @@ class WasmModuleSupport {
 			bytes = HaxeBytes.alloc(WasmLayout.STRING_DATA_OFFSET + raw.length + 1);
 		bytes.setInt32(0, typeIds.id(Bytes));
 		bytes.setInt32(WasmLayout.STRING_LENGTH_OFFSET, raw.length);
-		bytes.setInt32(WasmLayout.ARRAY_CAPACITY_OFFSET, raw.length);
+		bytes.setInt32(WasmLayout.STRING_UNITS_OFFSET, value.length);
 		for (index in 0...raw.length)
 			bytes.set(WasmLayout.STRING_DATA_OFFSET + index, raw.get(index));
 		return bytes;

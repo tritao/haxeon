@@ -121,6 +121,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			ArrayNewData(plan.byteArrayTypeIndex, gc.stringSegment(value)),
 			I32Const(0),
 			I32Const(length),
+			I32Const(value.length),
 			StructNew(plan.bytesTypeIndex),
 			LocalTee(destination),
 			GlobalSet(global),
@@ -1412,14 +1413,16 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			ArrayNewData(plan.byteArrayTypeIndex, table.segment),
 			I32Const(0),
 			LocalGet(length),
+			I32Const(0),
 			StructNew(plan.bytesTypeIndex),
-			LocalSet(result),
+			LocalSet(result)
+		].concat(countUnits(result)).concat([
 			GlobalGet(table.cacheGlobal),
 			LocalGet(name),
 			LocalGet(result),
 			ArraySet(table.cacheTypeIndex),
 			End
-		];
+		]);
 	}
 
 	/** The body of the module's shared Std.string(Dynamic) function. */
@@ -1852,6 +1855,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			I32Const(19),
 			LocalGet(position),
 			I32Sub,
+			I32Const(19),
+			LocalGet(position),
+			I32Sub,
 			StructNew(plan.bytesTypeIndex),
 			LocalSet(outputLocal)
 		]);
@@ -2145,6 +2151,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				LocalGet(position),
 				I32Const(1),
 				I32Add,
+				I32Const(10),
+				LocalGet(position),
+				I32Sub,
 				I32Const(10),
 				LocalGet(position),
 				I32Sub,
@@ -2938,9 +2947,10 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				LocalGet(end),
 				LocalGet(start),
 				I32Sub,
+				I32Const(0),
 				StructNew(plan.bytesTypeIndex),
 				LocalSet(outputLocal)
-			];
+			].concat(countUnits(outputLocal, text));
 		}
 		if (name == "__bytes_set_utf8") {
 			if (!compiler.ir.verify.IrVerifier.sameType(output.type, Void)
@@ -3654,9 +3664,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				default: true;
 			}))
 				throw new InternalError("Invalid Wasm GC string length signature");
-			return compiler.backend.wasm.WasmUtf16Strings.length(stringByteLength(argumentLocals[0]),
-				index -> stringByteAt(argumentLocals[0], index),
-				() -> allocateLocal(I32), outputLocal);
+			return compiler.backend.wasm.WasmUtf16Strings.length(utf8String(argumentLocals[0]),
+				() -> allocateLocal(I32),
+				outputLocal);
 		}
 		if (name == "__string_char_code_at")
 			return stringCharCodeAt(output, arguments, outputLocal, argumentLocals);
@@ -5868,9 +5878,10 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalGet(storage),
 			I32Const(0),
 			LocalGet(length),
+			I32Const(0),
 			StructNew(plan.bytesTypeIndex),
 			LocalSet(destination)
-		];
+		].concat(countUnits(destination));
 	}
 
 	function stringFromAscii(charsLocal:Int, offsetLocal:Int, lengthLocal:Int, destination:Int):Array<WasmInstruction> {
@@ -5941,6 +5952,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalGet(storage),
 			I32Const(0),
 			LocalGet(lengthLocal),
+			LocalGet(lengthLocal),
 			StructNew(plan.bytesTypeIndex),
 			LocalSet(destination)
 		]);
@@ -5968,9 +5980,10 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalGet(storage),
 			I32Const(0),
 			LocalGet(lengthLocal),
+			I32Const(0),
 			StructNew(plan.bytesTypeIndex),
 			LocalSet(destination)
-		]);
+		]).concat(countUnits(destination));
 		return body;
 	}
 
@@ -6101,9 +6114,40 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			default: true;
 		}))
 			throw new InternalError("Invalid Wasm GC string charCodeAt signature");
-		return compiler.backend.wasm.WasmUtf16Strings.charCodeAt(stringByteLength(argumentLocals[0]),
-			index -> stringByteAt(argumentLocals[0], index),
-			() -> allocateLocal(I32), argumentLocals[1], destination);
+		return compiler.backend.wasm.WasmUtf16Strings.charCodeAt(utf8String(argumentLocals[0]),
+			() -> allocateLocal(I32),
+			argumentLocals[1], destination);
+	}
+
+	/** The string in local `source` for WasmUtf16Strings, with the count of UTF-16 units its last field holds. */
+	function utf8String(source:Int):compiler.backend.wasm.WasmUtf16Strings.Utf8String
+		return {
+			byteLength: stringByteLength(source),
+			byteAt: index -> stringByteAt(source, index),
+			units: [LocalGet(source), StructGet(plan.bytesTypeIndex, 3)]
+		};
+
+	/**
+	 * Sets the count of UTF-16 units of the string just made in local `target`: its byte length when it is part of
+	 * `asciiSource` and that string is ASCII, else counted from its bytes.
+	 */
+	function countUnits(target:Int, ?asciiSource:Int):Array<WasmInstruction> {
+		var units = allocateLocal(I32),
+			body = compiler.backend.wasm.WasmUtf16Strings.count(stringByteLength(target),
+				index -> stringByteAt(target, index), () -> allocateLocal(I32), units);
+		if (asciiSource != null)
+			body = [
+				LocalGet(asciiSource),
+				StructGet(plan.bytesTypeIndex, 3),
+				LocalGet(asciiSource),
+				StructGet(plan.bytesTypeIndex, 2),
+				I32Eq,
+				If(null)
+			].concat(stringByteLength(target)).concat([
+				LocalSet(units),
+				Else
+			]).concat(body).concat([End]);
+		return body.concat([LocalGet(target), LocalGet(units), StructSet(plan.bytesTypeIndex, 3)]);
 	}
 
 	function stringByteLength(source:Int):Array<WasmInstruction>
@@ -6143,6 +6187,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				ArrayNewDefault(plan.byteArrayTypeIndex),
 				I32Const(0),
 				I32Const(0),
+				I32Const(0),
 				StructNew(plan.bytesTypeIndex),
 				LocalSet(destination),
 				Else,
@@ -6154,6 +6199,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				ArraySet(plan.byteArrayTypeIndex),
 				LocalGet(storage),
 				I32Const(0),
+				I32Const(1),
 				I32Const(1),
 				StructNew(plan.bytesTypeIndex),
 				LocalSet(destination),
@@ -6184,8 +6230,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			valueLength = allocateLocal(I32),
 			start = allocateLocal(I32),
 			end = allocateLocal(I32),
-			body:Array<WasmInstruction> = compiler.backend.wasm.WasmUtf16Strings.length(stringByteLength(valueLocal),
-				index -> stringByteAt(valueLocal, index), () -> allocateLocal(I32), valueLength)
+			body:Array<WasmInstruction> = compiler.backend.wasm.WasmUtf16Strings.length(utf8String(valueLocal),
+				() -> allocateLocal(I32), valueLength)
 				.concat([
 					I32Const(0),
 					LocalSet(start),
@@ -6289,6 +6335,11 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				LocalGet(storage),
 				I32Const(0),
 				LocalGet(totalLength),
+				LocalGet(leftLocal),
+				StructGet(plan.bytesTypeIndex, 3),
+				LocalGet(rightLocal),
+				StructGet(plan.bytesTypeIndex, 3),
+				I32Add,
 				StructNew(plan.bytesTypeIndex),
 				LocalSet(destination)
 			];
@@ -6391,7 +6442,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				I32Add,
 				LocalSet(scan)
 			];
-		appendSplitPart(body, plan, arrayType, arrayStorage, sourceLocal, result, count, start, scan);
+		appendSplitPart(body, arrayType, arrayStorage, sourceLocal, result, count, start, scan);
 		body = body.concat([Br(0), End, End, Else, I32Const(0), LocalSet(scan), Block(null), Loop(null)]);
 		body = body.concat([
 			LocalGet(scan),
@@ -6439,7 +6490,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			I32Eq,
 			If(null)
 		]);
-		appendSplitPart(body, plan, arrayType, arrayStorage, sourceLocal, result, count, start, scan);
+		appendSplitPart(body, arrayType, arrayStorage, sourceLocal, result, count, start, scan);
 		body = body.concat([
 			LocalGet(scan),
 			LocalGet(separatorLength),
@@ -6457,7 +6508,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			End,
 			End
 		]);
-		appendSplitPart(body, plan, arrayType, arrayStorage, sourceLocal, result, count, start, sourceLength);
+		appendSplitPart(body, arrayType, arrayStorage, sourceLocal, result, count, start, sourceLength);
 		body.push(End);
 		body = body.concat([LocalGet(result), LocalSet(destination)]);
 		return body;
@@ -6482,18 +6533,16 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			I32Eqz,
 			I32And,
 			If(null)
-		].concat(compiler.backend.wasm.WasmUtf16Strings.indexOf(stringByteLength(value), i -> stringByteAt(value, i),
-			stringByteLength(needle),
-			i -> stringByteAt(needle, i), () -> allocateLocal(I32), start, reverse, destination))
+		].concat(compiler.backend.wasm.WasmUtf16Strings.indexOf(utf8String(value), utf8String(needle),
+			() -> allocateLocal(I32), start, reverse, destination))
 			.concat([End]);
 	}
 
 	function stringSubstring(valueLocal:Int, startArgument:Int, endArgument:Int,
 			destination:Int):Array<WasmInstruction> {
 		var storage = allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)}));
-		return compiler.backend.wasm.WasmUtf16Strings.substring(stringByteLength(valueLocal),
-			index -> stringByteAt(valueLocal, index),
-			() -> allocateLocal(I32), startArgument, endArgument, size -> [
+		return compiler.backend.wasm.WasmUtf16Strings.substring(utf8String(valueLocal), () -> allocateLocal(I32),
+			startArgument, endArgument, size -> [
 				LocalGet(size),
 				ArrayNewDefault(plan.byteArrayTypeIndex),
 				LocalSet(storage)
@@ -6514,10 +6563,11 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				LocalGet(offset),
 				LocalGet(byte),
 				ArraySet(plan.byteArrayTypeIndex)
-			], size -> [
+			], (size, units) -> [
 				LocalGet(storage),
 				I32Const(0),
 				LocalGet(size),
+				LocalGet(units),
 				StructNew(plan.bytesTypeIndex),
 				LocalSet(destination)
 			]);
@@ -6605,9 +6655,10 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				LocalGet(storage),
 				I32Const(0),
 				LocalGet(length),
+				I32Const(0),
 				StructNew(plan.bytesTypeIndex),
 				LocalSet(destination)
-			];
+			].concat(countUnits(destination, valueLocal));
 		return body;
 	}
 
@@ -6681,13 +6732,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		return body;
 	}
 
-	static function appendSplitPart(body:Array<WasmInstruction>, plan:WasmGcTypePlan, arrayType:Int, arrayStorage:Int,
-			sourceLocal:Int, resultLocal:Int,
-			countLocal:Int, startLocal:Int, endLocal:Int):Void {
-		body.push(LocalGet(resultLocal));
-		body.push(StructGet(arrayType, WasmGcTypePlan.arrayDataFieldIndex()));
-		body.push(RefCast({nullable: false, heap: Type(arrayStorage)}));
-		body.push(LocalGet(countLocal));
+	function appendSplitPart(body:Array<WasmInstruction>, arrayType:Int, arrayStorage:Int, sourceLocal:Int,
+			resultLocal:Int, countLocal:Int, startLocal:Int, endLocal:Int):Void {
+		var part = allocateLocal(Ref({nullable: false, heap: Type(plan.bytesTypeIndex)}));
 		body.push(LocalGet(sourceLocal));
 		body.push(StructGet(plan.bytesTypeIndex, 0));
 		body.push(LocalGet(sourceLocal));
@@ -6697,7 +6744,16 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		body.push(LocalGet(endLocal));
 		body.push(LocalGet(startLocal));
 		body.push(I32Sub);
+		body.push(I32Const(0));
 		body.push(StructNew(plan.bytesTypeIndex));
+		body.push(LocalSet(part));
+		for (instruction in countUnits(part, sourceLocal))
+			body.push(instruction);
+		body.push(LocalGet(resultLocal));
+		body.push(StructGet(arrayType, WasmGcTypePlan.arrayDataFieldIndex()));
+		body.push(RefCast({nullable: false, heap: Type(arrayStorage)}));
+		body.push(LocalGet(countLocal));
+		body.push(LocalGet(part));
 		body.push(ArraySet(arrayStorage));
 		body.push(LocalGet(resultLocal));
 		body.push(LocalGet(countLocal));
@@ -6726,6 +6782,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			body:Array<WasmInstruction> = [
 				I32Const(0),
 				ArrayNewDefault(plan.byteArrayTypeIndex),
+				I32Const(0),
 				I32Const(0),
 				I32Const(0),
 				StructNew(plan.bytesTypeIndex),

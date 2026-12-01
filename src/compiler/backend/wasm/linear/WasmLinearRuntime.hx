@@ -120,11 +120,7 @@ class WasmLinearRuntime {
 			case "__string_length":
 				var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]});
 				var result = builder.local("length", I32);
-				builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.length([
-					LocalGet(0),
-					I32Load(WasmLayout.STRING_LENGTH_OFFSET)
-				],
-					index -> stringByteAt(0, index),
+				builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.length(utf8String(0),
 					() -> builder.local("utf16-" + builder.locals.length, I32), result));
 				builder.localGet(result);
 				builder.return_();
@@ -661,7 +657,7 @@ class WasmLinearRuntime {
 		builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(result);
 		builder.localGet(length);
-		builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
 		builder.i32Const(0);
 		builder.localSet(index);
 		builder.block(builder -> {
@@ -892,9 +888,8 @@ class WasmLinearRuntime {
 		builder.emit(I32Load(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(result);
-		builder.localGet(bytes);
-		builder.emit(I32Load(WasmLayout.STRING_LENGTH_OFFSET));
-		builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+		builder.i32Const(0);
+		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
 		builder.localGet(result);
 		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
 		builder.i32Add();
@@ -903,6 +898,7 @@ class WasmLinearRuntime {
 		builder.localGet(bytes);
 		builder.emit(I32Load(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.emit(MemoryCopy);
+		builder.emitAll(countUnits(result, () -> builder.local("units-" + builder.locals.length, I32)));
 		builder.localGet(result);
 		builder.return_();
 		return module.addFunction(builder.finish());
@@ -1046,8 +1042,14 @@ class WasmLinearRuntime {
 		builder.localGet(length);
 		builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(result);
-		builder.localGet(length);
-		builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+		if (stringResult) {
+			// Counted once the bytes are in.
+			builder.i32Const(0);
+			builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
+		} else {
+			builder.localGet(length);
+			builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+		}
 		builder.localGet(result);
 		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
 		builder.i32Add();
@@ -1057,6 +1059,8 @@ class WasmLinearRuntime {
 		builder.i32Add();
 		builder.localGet(length);
 		builder.emit(MemoryCopy);
+		if (stringResult)
+			builder.emitAll(countUnits(result, () -> builder.local("units-" + builder.locals.length, I32)));
 		builder.localGet(result);
 		builder.return_();
 		return module.addFunction(builder.finish());
@@ -1198,8 +1202,8 @@ class WasmLinearRuntime {
 		builder.localGet(length);
 		builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(result);
-		builder.localGet(length);
-		builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+		builder.i32Const(0);
+		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
 		builder.localGet(result);
 		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
 		builder.i32Add();
@@ -1207,6 +1211,7 @@ class WasmLinearRuntime {
 		builder.call(builder.functionRef(bytesDataPointer));
 		builder.localGet(length);
 		builder.emit(MemoryCopy);
+		builder.emitAll(countUnits(result, () -> builder.local("units-" + builder.locals.length, I32)));
 		builder.localGet(result);
 		builder.return_();
 		return module.addFunction(builder.finish());
@@ -1551,8 +1556,8 @@ class WasmLinearRuntime {
 			builder.localGet(index);
 			builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
 			builder.localGet(result);
-			builder.localGet(index);
-			builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+			builder.i32Const(0);
+			builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
 			builder.localGet(result);
 			builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
 			builder.i32Add();
@@ -1560,6 +1565,7 @@ class WasmLinearRuntime {
 			builder.localGet(index);
 			builder.emit(MemoryCopy);
 		});
+		builder.emitAll(countUnits(result, () -> builder.local("units-" + builder.locals.length, I32)));
 		builder.localGet(result);
 		builder.return_();
 		return module.addFunction(builder.finish());
@@ -2485,11 +2491,8 @@ class WasmLinearRuntime {
 	static function addStringCharCodeAt(module:WasmModule, name:String):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]});
 		var result = builder.local("code", I32);
-		builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.charCodeAt([
-			LocalGet(0),
-			I32Load(WasmLayout.STRING_LENGTH_OFFSET)
-		],
-			index -> stringByteAt(0, index), () -> builder.local("utf16-" + builder.locals.length, I32), 1, result));
+		builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.charCodeAt(utf8String(0),
+			() -> builder.local("utf16-" + builder.locals.length, I32), 1, result));
 		builder.localGet(result);
 		builder.return_();
 		return module.addFunction(builder.finish());
@@ -2542,8 +2545,8 @@ class WasmLinearRuntime {
 			LocalGet(size),
 			I32Store(WasmLayout.STRING_LENGTH_OFFSET),
 			LocalGet(result),
-			LocalGet(size),
-			I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET),
+			I32Const(0),
+			I32Store(WasmLayout.STRING_UNITS_OFFSET),
 			LocalGet(result),
 			I32Const(WasmLayout.STRING_DATA_OFFSET),
 			I32Add,
@@ -2553,11 +2556,46 @@ class WasmLinearRuntime {
 			LocalGet(1),
 			I32Add,
 			LocalGet(size),
-			MemoryCopy,
-			LocalGet(result),
-			Return
+			MemoryCopy
 		]);
+		builder.emitAll(countUnits(result, () -> builder.local("units-" + builder.locals.length, I32), 0));
+		builder.emitAll([LocalGet(result), Return]);
 		return module.addFunction(builder.finish());
+	}
+
+	/** The string in local `source` for WasmUtf16Strings, with the count of UTF-16 units its header holds. */
+	static function utf8String(source:Int):compiler.backend.wasm.WasmUtf16Strings.Utf8String
+		return {
+			byteLength: [LocalGet(source), I32Load(WasmLayout.STRING_LENGTH_OFFSET)],
+			byteAt: index -> stringByteAt(source, index),
+			units: [LocalGet(source), I32Load(WasmLayout.STRING_UNITS_OFFSET)]
+		};
+
+	/**
+	 * Stores the count of UTF-16 units of the string in local `target`, whose bytes are written: its byte length when it
+	 * is a slice of `asciiSource` and that string is ASCII, else counted from the bytes.
+	 */
+	static function countUnits(target:Int, allocate:Void->Int, ?asciiSource:Int):Array<WasmInstruction> {
+		var units = allocate(),
+			body = compiler.backend.wasm.WasmUtf16Strings.count([
+				LocalGet(target),
+				I32Load(WasmLayout.STRING_LENGTH_OFFSET)
+			],
+				index -> stringByteAt(target, index), allocate, units);
+		if (asciiSource != null)
+			body = [
+				LocalGet(asciiSource),
+				I32Load(WasmLayout.STRING_UNITS_OFFSET),
+				LocalGet(asciiSource),
+				I32Load(WasmLayout.STRING_LENGTH_OFFSET),
+				I32Eq,
+				If(null),
+				LocalGet(target),
+				I32Load(WasmLayout.STRING_LENGTH_OFFSET),
+				LocalSet(units),
+				Else
+			].concat(body).concat([End]);
+		return body.concat([LocalGet(target), LocalGet(units), I32Store(WasmLayout.STRING_UNITS_OFFSET)]);
 	}
 
 	static function stringByteAt(source:Int, index:Int):Array<WasmInstruction>
@@ -2572,13 +2610,12 @@ class WasmLinearRuntime {
 
 	/** Copies a borrowed, NUL-terminated native UTF-8 value into a managed string. */
 	public static function addCStringCopy(module:WasmModule, allocator:Int):Int {
+		// Locals 1 and 2 hold the length and the copy; the count of its units takes the rest.
+		var nextLocal = 3;
 		return module.addFunction(WasmFunctionBuilder.fromRaw("__haxeon_cstring_copy", {
 			parameters: [I32],
 			results: [I32]
-		}, [
-			{type: I32},
-			{type: I32}
-		], [
+		}, [for (_ in 0...7) {type: I32}], [
 			LocalGet(0),
 			I32Eqz,
 			If(null),
@@ -2614,17 +2651,15 @@ class WasmLinearRuntime {
 			LocalGet(1),
 			I32Store(WasmLayout.STRING_LENGTH_OFFSET),
 			LocalGet(2),
-			LocalGet(1),
-			I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET),
-			LocalGet(2),
 			I32Const(WasmLayout.STRING_DATA_OFFSET),
 			I32Add,
 			LocalGet(0),
 			LocalGet(1),
-			MemoryCopy,
+			MemoryCopy
+		].concat(countUnits(2, () -> nextLocal++)).concat([
 			LocalGet(2),
 			Return
-		]));
+		])));
 	}
 
 	/** Concatenates two strings; a null operand is written as "null" (`nullString`, its static data), as Haxe does. */
@@ -2686,10 +2721,12 @@ class WasmLinearRuntime {
 			I32Add,
 			I32Store(WasmLayout.STRING_LENGTH_OFFSET),
 			LocalGet(4),
-			LocalGet(2),
-			LocalGet(3),
+			LocalGet(0),
+			I32Load(WasmLayout.STRING_UNITS_OFFSET),
+			LocalGet(1),
+			I32Load(WasmLayout.STRING_UNITS_OFFSET),
 			I32Add,
-			I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET),
+			I32Store(WasmLayout.STRING_UNITS_OFFSET),
 			LocalGet(4),
 			Return
 		]));
@@ -2718,8 +2755,9 @@ class WasmLinearRuntime {
 		builder.localGet(length);
 		builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(result);
-		builder.localGet(length);
-		builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+		builder.localGet(source);
+		builder.emit(I32Load(WasmLayout.STRING_UNITS_OFFSET));
+		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
 		builder.localGet(result);
 		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
 		builder.i32Add();
@@ -2804,13 +2842,8 @@ class WasmLinearRuntime {
 			Return,
 			End
 		]);
-		b.emitAll(compiler.backend.wasm.WasmUtf16Strings.indexOf([LocalGet(0),
-			I32Load(WasmLayout.STRING_LENGTH_OFFSET)], i -> stringByteAt(0, i),
-			[
-				LocalGet(1),
-				I32Load(WasmLayout.STRING_LENGTH_OFFSET)
-			], i -> stringByteAt(1, i), () -> b.local("search-" + b.locals.length, I32),
-			2, reverse, result));
+		b.emitAll(compiler.backend.wasm.WasmUtf16Strings.indexOf(utf8String(0), utf8String(1),
+			() -> b.local("search-" + b.locals.length, I32), 2, reverse, result));
 		b.emitAll([LocalGet(result), Return]);
 		return module.addFunction(b.finish());
 	}
@@ -2818,11 +2851,8 @@ class WasmLinearRuntime {
 	static function addStringSubstring(module:WasmModule, name:String, allocator:Int):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, I32], results: [I32]});
 		var result = builder.local("result", I32);
-		builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.substring([
-			LocalGet(0),
-			I32Load(WasmLayout.STRING_LENGTH_OFFSET)
-		],
-			index -> stringByteAt(0, index), () -> builder.local("utf16-" + builder.locals.length, I32), 1, 2, size -> [
+		builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.substring(utf8String(0),
+			() -> builder.local("utf16-" + builder.locals.length, I32), 1, 2, size -> [
 				LocalGet(size),
 				I32Const(WasmLayout.STRING_DATA_OFFSET),
 				I32Add,
@@ -2849,7 +2879,7 @@ class WasmLinearRuntime {
 				I32Add,
 				LocalGet(byte),
 				I32Store8(0)
-			], size -> [
+			], (size, units) -> [
 				LocalGet(result),
 				I32Const(module.runtimeTypeId(Bytes)),
 				I32Store(0),
@@ -2857,8 +2887,8 @@ class WasmLinearRuntime {
 				LocalGet(size),
 				I32Store(WasmLayout.STRING_LENGTH_OFFSET),
 				LocalGet(result),
-				LocalGet(size),
-				I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET)
+				LocalGet(units),
+				I32Store(WasmLayout.STRING_UNITS_OFFSET)
 			]));
 		builder.localGet(result);
 		builder.return_();
@@ -2918,10 +2948,8 @@ class WasmLinearRuntime {
 		builder.emit(I32Sub);
 		builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(result);
-		builder.localGet(end);
-		builder.localGet(start);
-		builder.emit(I32Sub);
-		builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+		builder.i32Const(0);
+		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
 		builder.localGet(result);
 		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
 		builder.i32Add();
@@ -2934,6 +2962,7 @@ class WasmLinearRuntime {
 		builder.localGet(start);
 		builder.emit(I32Sub);
 		builder.emit(MemoryCopy);
+		builder.emitAll(countUnits(result, () -> builder.local("units-" + builder.locals.length, I32), source));
 		builder.localGet(result);
 		builder.return_();
 		return module.addFunction(builder.finish());
@@ -3155,11 +3184,8 @@ class WasmLinearRuntime {
 		var size = builder.local("size", I32),
 			start = builder.local("start", I32),
 			end = builder.local("end", I32);
-		builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.length([
-			LocalGet(0),
-			I32Load(WasmLayout.STRING_LENGTH_OFFSET)
-		],
-			index -> stringByteAt(0, index), () -> builder.local("utf16-" + builder.locals.length, I32), size));
+		builder.emitAll(compiler.backend.wasm.WasmUtf16Strings.length(utf8String(0),
+			() -> builder.local("utf16-" + builder.locals.length, I32), size));
 		builder.emitAll([
 			I32Const(0),
 			LocalSet(start),
@@ -3206,7 +3232,7 @@ class WasmLinearRuntime {
 		builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(result);
 		builder.i32Const(1);
-		builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
 		builder.localGet(result);
 		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
 		builder.i32Add();
@@ -3269,7 +3295,7 @@ class WasmLinearRuntime {
 		builder.localGet(digitCount);
 		builder.localGet(isNegative);
 		builder.i32Add();
-		builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
 		builder.localGet(value);
 		builder.localSet(number);
 		builder.localGet(digitCount);
@@ -3623,7 +3649,7 @@ class WasmLinearRuntime {
 		builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(result);
 		builder.localGet(length);
-		builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
+		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
 		builder.localGet(digitCount);
 		builder.i32Const(1);
 		builder.i32Sub();

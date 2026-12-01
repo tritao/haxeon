@@ -899,15 +899,21 @@ class WasmGcInterop implements WasmInteropRepresentation {
 				LocalSet(position),
 				Br(0),
 				End,
-				End,
+				End
+			];
+		var units = allocateLocal(I32);
+		return body.concat(compiler.backend.wasm.WasmUtf16Strings.count([LocalGet(length)],
+			index -> [LocalGet(storage), LocalGet(index), ArrayGetUnsigned(plan.byteArrayTypeIndex)],
+			() -> allocateLocal(I32), units))
+			.concat([
 				LocalGet(storage),
 				I32Const(0),
 				LocalGet(length),
+				LocalGet(units),
 				StructNew(plan.bytesTypeIndex),
 				LocalSet(outputLocal),
 				End
-			];
-		return body;
+			]);
 	}
 
 	function copyGcBytesToLinear(bytesLocal:Int, pointer:Int):Array<WasmInstruction> {

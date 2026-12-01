@@ -29,8 +29,13 @@ strings, bytes and exceptions. Unsupported operations and native signatures prod
 String storage remains UTF-8 for ABI transfers. `String.length`, `charCodeAt`,
 `charAt` and `substring` use UTF-16 coordinates on both targets, matching
 HashLink. Substrings selecting a surrogate half retain it through WTF-8
-storage. `haxe.io.Bytes` still counts bytes. The Wasm regular-expression engine
-uses UTF-16 match positions and consumes whole Unicode scalars.
+storage. Every string holds its count of UTF-16 units from when it is made
+(added up for a concatenation, known for a literal, a substring or a number,
+counted only for text made from bytes), so `length` is a read, and an ASCII
+string, whose count is its byte length, is indexed directly: these methods
+cost what they do on HashLink.
+`haxe.io.Bytes` still counts bytes. `EReg` reports UTF-16 match positions and
+consumes whole Unicode scalars.
 
 ## Standard library on Wasm
 
