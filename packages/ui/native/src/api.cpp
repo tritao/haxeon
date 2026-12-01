@@ -966,7 +966,7 @@ bool read_layout_transaction(const uint8_t *bytes, uint32_t byte_count,
             if (visual_kind < NKUI_LAYOUT_VISUAL_BOX || visual_kind > NKUI_LAYOUT_VISUAL_CUSTOM ||
                 (node_flags &
                  ~(NKUI_LAYOUT_NODE_VISIBLE | NKUI_LAYOUT_NODE_FLOATING | NKUI_LAYOUT_NODE_CLIP_TO_PARENT |
-                   NKUI_LAYOUT_NODE_OVERLAY | NKUI_LAYOUT_NODE_HIDDEN)) != 0 ||
+                   NKUI_LAYOUT_NODE_OVERLAY | NKUI_LAYOUT_NODE_HIDDEN | NKUI_LAYOUT_NODE_SCROLLS)) != 0 ||
                 (overlay && !floating) || (clip_to_parent && !floating) ||
                 z_index < std::numeric_limits<int16_t>::min() || z_index > std::numeric_limits<int16_t>::max() ||
                 !finite_rect(placement.bounds) || !std::isfinite(placement.text_x) ||
@@ -985,6 +985,7 @@ bool read_layout_transaction(const uint8_t *bytes, uint32_t byte_count,
             node.visual_kind = static_cast<nkui::LayoutVisualKind>(visual_kind);
             node.style.visible = (node_flags & NKUI_LAYOUT_NODE_VISIBLE) != 0;
             placement.hidden = (node_flags & NKUI_LAYOUT_NODE_HIDDEN) != 0;
+            placement.scrolls = (node_flags & NKUI_LAYOUT_NODE_SCROLLS) != 0;
             placement.has_baseline = std::isfinite(baseline);
             placement.baseline = placement.has_baseline ? baseline : 0.0f;
             node.style.transform = {transform[0], transform[1], transform[2], transform[3], transform[4], transform[5]};

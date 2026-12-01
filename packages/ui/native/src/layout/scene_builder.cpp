@@ -342,7 +342,7 @@ bool SceneBuilder::Impl::build(const LayoutNodeView &nodes, float width, float h
     const LayoutRect viewport{0.0f, 0.0f, width, height};
     const auto resolve_geometry = [&](auto &&self, std::size_t index,
                                       LayoutTransform parent_transform, bool parent_visible,
-                                      LayoutRect parent_clip, LayoutRect parent_bounds) -> bool {
+                                      LayoutRect parent_clip, LayoutRect parent_bounds, uint32_t anchor) -> bool {
         const auto &node = nodes[index];
         const LayoutTransform transform =
             compose(parent_transform, compose(translated(-nodes[index].placement.scroll_x, -nodes[index].placement.scroll_y),
@@ -366,6 +366,7 @@ bool SceneBuilder::Impl::build(const LayoutNodeView &nodes, float width, float h
         item.index = static_cast<uint32_t>(index);
         item.parent_index =
             node.parent >= 0 ? static_cast<uint32_t>(node.parent) : kInvalidLayoutIndex;
+        item.anchor_index = anchor;
         item.child_offset = static_cast<uint32_t>(out.child_indices.size());
         item.child_count = static_cast<uint32_t>(state.children[index].size());
         for (const std::size_t child : state.children[index])
@@ -439,12 +440,13 @@ bool SceneBuilder::Impl::build(const LayoutNodeView &nodes, float width, float h
                                         node.style.clip_vertical);
         }
         for (const std::size_t child : state.children[index]) {
-            if (!self(self, child, transform, visible, child_clip, node_bounds[index]))
+            if (!self(self, child, transform, visible, child_clip, node_bounds[index],
+                      nodes[index].placement.scrolls ? static_cast<uint32_t>(index) : anchor))
                 return false;
         }
         return true;
     };
-    if (!resolve_geometry(resolve_geometry, root, LayoutTransform{}, true, viewport, viewport))
+    if (!resolve_geometry(resolve_geometry, root, LayoutTransform{}, true, viewport, viewport, kInvalidLayoutIndex))
         return false;
 
     text.prune_layout_cache(retained_text_layouts, kAutomaticTextLayoutCacheEntries);

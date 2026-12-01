@@ -138,6 +138,8 @@ struct LayoutPlacement {
     float scroll_y = 0.0f;
     /** Whether layout hid it: it is neither drawn nor hit. */
     bool hidden = false;
+    /** Whether it is a scroll container's content, which what is below it renders placed against. */
+    bool scrolls = false;
 };
 
 /** A flat, frame-scoped render/layout tree. Parent indices refer to this array. */
@@ -205,6 +207,11 @@ struct LayoutItem {
     uint32_t index = kInvalidLayoutIndex;
     /** Parent index in LayoutSnapshot::items, or kInvalidLayoutIndex for the root. */
     uint32_t parent_index = kInvalidLayoutIndex;
+    /**
+     * The nearest scroll container's content above it (ADR 0010, section 6), whose whole-pixel translation its kept
+     * meshes are drawn with, or kInvalidLayoutIndex.
+     */
+    uint32_t anchor_index = kInvalidLayoutIndex;
     /** Range into LayoutSnapshot::child_indices for direct children. */
     uint32_t child_offset = 0;
     uint32_t child_count = 0;

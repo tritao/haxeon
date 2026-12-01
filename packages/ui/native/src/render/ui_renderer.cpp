@@ -174,6 +174,9 @@ struct UiRendererImpl::State {
 
     std::unique_ptr<RetainedGeometry> geometry;
     std::vector<std::vector<RetainedGeometry::Entry *>> prepared_commands;
+    /* The whole-pixel translation each prepared command's mesh is drawn with, and the selected command's. */
+    std::vector<std::vector<std::array<float, 2>>> prepared_shifts;
+    std::array<float, 2> prepared_shift{};
     RetainedGeometry::Entry *prepared_command = nullptr;
     std::vector<GeometryMesh> *preparing = nullptr;
     int prepare_width = 0, prepare_height = 0;
@@ -745,6 +748,12 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
 /* The whole-pixel part of a command transform's translation, which moves a kept mesh in the vertex stage. */
 std::array<float, 2> placement_shift(const float transform[6]) {
     return {std::floor(transform[4]), std::floor(transform[5])};
+}
+
+/* What moves a command's kept mesh: its scroll container's whole-pixel translation when it has one (ADR 0010,
+   section 6), else the whole-pixel part of its own. */
+std::array<float, 2> command_placement_shift(const RenderCommand &command) {
+    return command.anchored ? command.placement_shift : placement_shift(command.transform.data());
 }
 
 bool encode_retained_geometry(UiRendererImpl::State &state, const RetainedGeometry::Entry &entry,
@@ -1762,6 +1771,8 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
     if (!state_->in_frame || state_->in_pass) return fail(*state_, "geometry preparation requires a frame between passes");
     for (auto &pass : state_->prepared_commands) pass.clear();
     state_->prepared_commands.resize(plan.passes.size());
+    for (auto &pass : state_->prepared_shifts) pass.clear();
+    state_->prepared_shifts.resize(plan.passes.size());
     const auto available = state_->stream_config.memory_budget_bytes - state_->stream_bytes;
     const auto budget = std::min<uint64_t>(4 * 1024 * 1024, std::min<uint64_t>(available,
                                                       state_->stream_config.memory_budget_bytes / 4));
@@ -1774,6 +1785,8 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
         const auto &pass = plan.passes[pass_index];
         auto &prepared = state_->prepared_commands[pass_index];
         prepared.resize(pass.commands.size(), nullptr);
+        auto &shifts = state_->prepared_shifts[pass_index];
+        shifts.resize(pass.commands.size(), std::array<float, 2>{});
         const int pass_width = pass.target_descriptor.width > 0 ? pass.target_descriptor.width :
             pass.target_descriptor.logical_width > 0 ? static_cast<int>(std::ceil(pass.target_descriptor.logical_width)) : width;
         const int pass_height = pass.target_descriptor.height > 0 ? pass.target_descriptor.height :
@@ -1789,9 +1802,10 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
             GeometryKey key;
             key.generation = command.content_generation; key.kind = static_cast<uint32_t>(command.kind);
             key.width = pass_width; key.height = pass_height;
-            // Kept without the whole-pixel part of its translation, which the draw applies: a command a scroll moves by
-            // whole pixels keeps its mesh, and glyphs snap as they would drawn directly.
-            const auto shift = placement_shift(command.transform.data());
+            // Kept without a whole-pixel translation the draw applies, its scroll container's or its own: a command a
+            // scroll moves by whole pixels keeps its mesh, and glyphs snap as they would drawn directly.
+            const auto shift = command_placement_shift(command);
+            shifts[command_index] = shift;
             auto local = command.transform;
             local[4] -= shift[0];
             local[5] -= shift[1];
@@ -1833,6 +1847,7 @@ std::array<uint64_t, 3> UiRendererImpl::geometryCacheStats() const {
 void UiRendererImpl::selectPreparedCommand(std::size_t pass, std::size_t command) {
     state_->prepared_command = pass < state_->prepared_commands.size() && command < state_->prepared_commands[pass].size()
         ? state_->prepared_commands[pass][command] : nullptr;
+    state_->prepared_shift = state_->prepared_command ? state_->prepared_shifts[pass][command] : std::array<float, 2>{};
 }
 
 bool UiRendererImpl::encodePassCommands() {
@@ -2139,7 +2154,7 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
             return fail(*state_, "path transform is not finite");
 
     if (state_->prepared_command && !state_->preparing)
-        return draw_retained_geometry(*state_, *state_->prepared_command, placement_shift(transform));
+        return draw_retained_geometry(*state_, *state_->prepared_command, state_->prepared_shift);
 
     const auto &operation = path.operations()[operation_index];
     nkgpu_image paint_image{};
@@ -2490,7 +2505,7 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
         !std::all_of(transform, transform + 6, [](float value) { return std::isfinite(value); }))
         return fail(*state_, "invalid glyph transform");
     if (state_->prepared_command && !state_->preparing)
-        return draw_retained_geometry(*state_, *state_->prepared_command, placement_shift(transform));
+        return draw_retained_geometry(*state_, *state_->prepared_command, state_->prepared_shift);
     const bool axis_aligned = transform[1] == 0.0f && transform[2] == 0.0f &&
                               transform[0] > 0.0f && transform[3] > 0.0f;
     for (const auto &batch : glyphs.batches) {

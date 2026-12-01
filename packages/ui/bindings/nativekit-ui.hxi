@@ -265,6 +265,10 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		 * Layout hid the node, as a placer hides a scrollbar with nothing to scroll: not drawn.
 		 */
 		NKUI_LAYOUT_NODE_HIDDEN = 16;
+		/**
+		 * A scroll container's content: its scroll offset moves what is below it, which renders placed against it.
+		 */
+		NKUI_LAYOUT_NODE_SCROLLS = 32;
 	}
 	/**
 	 * Flags returned with each resolved item.

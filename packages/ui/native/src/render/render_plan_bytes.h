@@ -58,7 +58,8 @@ class RenderPlanBytes {
         fields(v.kind, v.resource, v.x, v.y, v.width, v.height, v.opacity, v.transform, v.paint,
                v.composite, v.has_scissor, v.scissor_x, v.scissor_y, v.scissor_width, v.scissor_height,
                v.stroke_width, v.line_cap, v.line_join, v.miter_limit, v.custom_payload,
-               v.content_generation, v.retained_node_id, v.box_shadow, v.rect_border, v.source_uv_extent);
+               v.content_generation, v.retained_node_id, v.anchored, v.placement_shift, v.box_shadow, v.rect_border,
+               v.source_uv_extent);
     }
     void write(const RenderPass &v) {
         fields(v.target, v.target_descriptor, v.load_existing, v.commands, v.kind, v.input_target,

@@ -79,6 +79,12 @@ struct RenderCommand {
     uint64_t content_generation = 0;
     /** Versioned retained-scene owner; zero keeps the immediate geometry path. */
     uint32_t retained_node_id = 0;
+    /**
+     * With `anchored`, the whole-pixel translation a kept mesh of this command is drawn with, in device pixels: its
+     * scroll container's (ADR 0010, section 6). Without, the whole-pixel part of its own translation.
+     */
+    bool anchored = false;
+    std::array<float, 2> placement_shift{0.0f, 0.0f};
     BoxShadowDescriptor box_shadow{};
     RectBorderDescriptor rect_border{};
     /** Logical content excludes the padding from whole-pixel target allocation. */

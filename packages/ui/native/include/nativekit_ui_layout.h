@@ -43,7 +43,9 @@ enum NK_FLAGS(nkui_layout_node_flags) {
     /** Floating overlay above ordinary content, scoped to the nearest enclosing overlay. */
     NKUI_LAYOUT_NODE_OVERLAY = 1u << 3,
     /** Layout hid the node, as a placer hides a scrollbar with nothing to scroll: not drawn. */
-    NKUI_LAYOUT_NODE_HIDDEN = 1u << 4
+    NKUI_LAYOUT_NODE_HIDDEN = 1u << 4,
+    /** A scroll container's content: its scroll offset moves what is below it, which renders placed against it. */
+    NKUI_LAYOUT_NODE_SCROLLS = 1u << 5
 };
 
 /** Persistent rendering policy for a retained custom-paint plane. */

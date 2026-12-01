@@ -273,6 +273,7 @@ internal class LayoutTransaction {
 			var nodeFlags = style.visible ? 1 : 0;
 			if (style.overlay) nodeFlags |= 1 << 3;
 			if (hidden) nodeFlags |= 1 << 4;
+			if (node.scroll != null) nodeFlags |= 1 << 5;
 			if (positioning == LayoutPositioning.Absolute) {
 				nodeFlags |= 1 << 1;
 				if (style.clipToParent) nodeFlags |= 1 << 2;

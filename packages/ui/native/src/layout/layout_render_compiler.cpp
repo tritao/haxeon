@@ -1034,6 +1034,18 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                 if (reusable && node_unchanged && generation != kept) return std::nullopt;
                 return generation;
             };
+            // A kept mesh under a scroll container is drawn with the container's whole-pixel translation, so the meshes a
+            // scroll moves together draw with the same uniforms and can share a draw (ADR 0010, section 6).
+            const auto place_anchor = [&](RenderCommand &command) {
+                command.anchored = false;
+                command.placement_shift = {0.0f, 0.0f};
+                if (!scene_item || scene_item->anchor_index == kInvalidLayoutIndex ||
+                    scene_item->anchor_index >= snapshot.items.size())
+                    return;
+                const auto anchor = device_transform(snapshot.items[scene_item->anchor_index].transform, pixel_scale);
+                command.anchored = true;
+                command.placement_shift = {std::floor(anchor[4]), std::floor(anchor[5])};
+            };
             // Where this frame puts a command: its scissor, from this frame's clip.
             const auto place_scissor = [&](RenderCommand &command) {
                 command.has_scissor = false;
@@ -1098,6 +1110,7 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                 }
                 command.transform = {1.0f, 0.0f, 0.0f, 1.0f, device[4], device[5]};
                 place_scissor(command);
+                place_anchor(command);
                 command.resource = id;
                 if (!out.resources_.bind_path(id, *prepared, 0, command.content_generation))
                     return fail(error, index, "layout path resource binding failed");
@@ -1194,6 +1207,7 @@ bool LayoutRenderCompiler::compile(const LayoutSnapshot &snapshot, ResourceId ma
                     segment->font_generation = text->font_collection_generation();
                     segment->atlas_generation = text->atlas_generation_key();
                 }
+                place_anchor(command);
                 command.resource = id;
                 if (!out.resources_.bind_text(id, *snapshot, command.content_generation))
                     return fail(error, index, "layout text resource binding failed");

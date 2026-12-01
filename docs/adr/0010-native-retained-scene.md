@@ -173,7 +173,7 @@ The compiler's verify mode (incremental against full, byte for byte) and the ren
 preparation and encoding) cover all three; 5a also keeps a check, under verification, that every skipped primitive's
 content generation is unchanged.
 
-### 6. Draws are batched where neighbouring meshes differ only in placement (proposed)
+### 6. Draws are batched where neighbouring meshes differ only in placement (accepted, in progress)
 
 On a real GPU, the largest native cost of a large scene's scroll frame is issuing draws, not compiling or executing
 them: about 1,400 commands each draw their retained mesh with its own pipeline, buffers, atlas and uniforms, which
@@ -185,18 +185,19 @@ uniforms before each draw. A varied page gains little (188 meshes in 175 runs on
 on the small scroll scene), but it also draws little; repetitive content (lists, tables, trees), where draws cost,
 gains about sixteen times fewer.
 
-- **The placement shift becomes data.** Each retained mesh gets a placement slot, stable while it is kept, carried by
-  its vertices as an attribute. A frame writes each drawn mesh's shift into a placement table (a small float texture,
-  which every backend reads in the vertex stage, WebGL2 included; a storage buffer would be cleaner where available
-  but needs this as its fallback), uploading only the slots whose shift changed. The vertex stage of every UI shader
-  reads its shift from the table by slot instead of from the uniforms.
+- **Meshes are placed against their scroll container.** A kept mesh is prepared today without the whole-pixel part of
+  its own command's translation and drawn with that shift, so every row's draw carries a different shift. It is
+  prepared instead relative to its placement anchor, the nearest scroll container above it (the node whose content a
+  scroll moves, flagged in its record), and drawn with the anchor's whole-pixel shift; without one, the anchor is the
+  command itself, as now. A scroll moves every mesh under the container by the same shift, so it still prepares
+  nothing again, and the meshes under one container carry the same uniforms. A mesh that moves within its
+  container (a row reordered, a layout change) is prepared again, as a mesh that moves is today.
 - **Neighbouring meshes merge into one draw.** The encoder walks a pass's meshes in paint order and starts a new draw
-  when the pipeline, image, sampler, scissor or fragment uniforms change, or when the next mesh's vertices are in
-  another buffer page. A run's index list (indices rebased onto the page) is kept with the run while its members are
-  the same meshes in the same order, so a scroll that only moves them uploads placements, not indices; a row entering
-  or leaving rebuilds the indices of the runs it joins or leaves.
+  when the pipeline, image, sampler, scissor, vertex or fragment uniforms change, or when the next mesh's vertices
+  are in another buffer page. A run draws its meshes' indices rebased onto the page from one index list, kept with
+  the run while its members are the same meshes in the same order.
 - **Paint order and clipping are unchanged:** a run only joins meshes that are adjacent in paint order and share a
-  scissor.
+  scissor. No shader, vertex layout or uniform layout changes.
 
 Verification: the renderer's verify mode today compares retained commands with a full encoding byte for byte, which
 batched draws cannot match by design; it gains a check that draws the batched and the unbatched encoding of the same
