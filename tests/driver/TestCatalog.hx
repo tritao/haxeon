@@ -226,6 +226,7 @@ class TestCatalog {
 		"SemanticProgramMain",
 		"TyperBoundaryMain",
 		"StdlibNamesMain",
+		"RuntimeNativeContractMain",
 		"FunctionModifiersMain",
 		"AbiMatrixMain",
 		"AddedFunctionLayoutMain",

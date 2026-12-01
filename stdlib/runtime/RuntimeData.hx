@@ -1,5 +1,9 @@
 package runtime;
 
+#if !wasm
+#error "runtime.RuntimeData is the module data the Wasm backends place; other targets have none"
+#end
+
 /**
  * Low-level immutable module data provided by the Wasm backends. wasm32 places the data in
  * linear memory; Wasm GC keeps it in an immutable i32 array, so `loadI32` addresses must be

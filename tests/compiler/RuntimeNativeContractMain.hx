@@ -1,0 +1,173 @@
+import compiler.core.Source.SourceFile;
+import compiler.runtime.CompilerIntrinsics;
+import compiler.syntax.Ast.AstFunction;
+import compiler.syntax.ConditionalCompilation;
+import compiler.syntax.Lexer;
+import compiler.syntax.Parser;
+import haxe.io.Path;
+import sys.FileSystem;
+import sys.io.File;
+
+private typedef Declaration = {
+	final symbol:String;
+	final types:String;
+	final pure:Bool;
+	final where:String;
+}
+
+/**
+ * A runtime native is one symbol declared in one place: a compiler intrinsic when the compiler's lowering emits it, a std
+ * extern when only std calls it. This holds the runtime's declarations to that:
+ *
+ * - No symbol is both an intrinsic and a std extern, but for the ones in DECLARED_TWICE, which only shrinks.
+ * - Std's own declarations of one symbol (one per module that calls it) agree on its argument types and on `@:pure`.
+ * - Every symbol std declares for HashLink is a native of the runtime's C sources (`DEFINE_PRIM`), which the VM loads.
+ */
+class RuntimeNativeContractMain {
+	static inline final LIBRARY = "haxeon_runtime";
+
+	/** Symbols still declared both ways. Remove one when its duplicate goes; this list never grows. */
+	static final DECLARED_TWICE = [
+		"__bytes_get", "__bytes_get_double", "__bytes_get_float", "__bytes_get_i32", "__math_ceil", "__math_floor",
+		"__reflect_is_object", "__std_int_f64", "__std_string", "__sys_print"
+	];
+
+	static var failures = 0;
+
+	static function main():Void {
+		var intrinsics:Map<String, String> = [];
+		for (native in CompilerIntrinsics.configuration())
+			if (native.library == LIBRARY)
+				intrinsics.set(native.symbol, native.name);
+		var hashLink = stdDeclarations(["haxeon", "target=hl", "hl"]),
+			wasm = stdDeclarations(["haxeon", "target=wasm-gc", "wasm", "wasmgc"]);
+
+		var stillTwice:Map<String, Bool> = [];
+		for (declaration in hashLink.concat(wasm))
+			if (intrinsics.exists(declaration.symbol)) {
+				stillTwice.set(declaration.symbol, true);
+				if (DECLARED_TWICE.indexOf(declaration.symbol) < 0)
+					fail('${declaration.symbol} is both the intrinsic ${intrinsics.get(declaration.symbol)} and declared in '
+						+ '${declaration.where}: declare it once');
+			}
+		for (symbol in DECLARED_TWICE)
+			if (!stillTwice.exists(symbol))
+				fail('$symbol is declared once now: take it out of DECLARED_TWICE');
+
+		agree(hashLink, "HashLink");
+		agree(wasm, "Wasm");
+
+		var prims:Map<String, Bool> = [];
+		for (name in tools.RuntimeLibrary.definedIn([for (file in runtimeSources()) File.getContent(file)]))
+			prims.set(name, true);
+		for (declaration in hashLink)
+			if (!prims.exists(declaration.symbol))
+				fail('${declaration.where} declares ${declaration.symbol}, which native/runtime has no DEFINE_PRIM for');
+
+		if (failures > 0) {
+			Sys.println('FAIL: $failures runtime native declarations break the contract');
+			Sys.exit(1);
+		}
+		Sys.println('PASS: ${hashLink.length} HashLink and ${wasm.length} Wasm std natives are declared once each, agree, '
+			+ 'and HashLink defines them');
+	}
+
+	/** Std's declarations of each symbol take the same argument types and agree on `@:pure`. */
+	static function agree(declarations:Array<Declaration>, target:String):Void {
+		var first:Map<String, Declaration> = [];
+		for (declaration in declarations) {
+			var seen = first.get(declaration.symbol);
+			if (seen == null)
+				first.set(declaration.symbol, declaration);
+			else if (seen.types != declaration.types)
+				fail('$target: ${declaration.symbol} takes (${seen.types}) in ${seen.where}, (${declaration.types}) in '
+					+ declaration.where);
+			else if (seen.pure != declaration.pure)
+				fail('$target: ${declaration.symbol} is ${seen.pure ? "" : "not "}@:pure in ${seen.where}, '
+					+ '${declaration.pure ? "" : "not "}in ${declaration.where}');
+		}
+	}
+
+	/** Std's `haxeon_runtime` externs, as `defines` read the standard library. */
+	static function stdDeclarations(defineList:Array<String>):Array<Declaration> {
+		var defines:Map<String, String> = [];
+		for (define in defineList) {
+			var equals = define.indexOf("=");
+			if (equals < 0)
+				defines.set(define, "1");
+			else
+				defines.set(define.substr(0, equals), define.substr(equals + 1));
+		}
+		var result:Array<Declaration> = [];
+		for (path in sources("stdlib")) {
+			var file = new SourceFile(path, File.getContent(path));
+			if (ConditionalCompilation.stops(file, defines))
+				continue;
+			var conditional = ConditionalCompilation.process(file, defines),
+				program = new Parser(new Lexer(file, conditional.text).tokenizeTable(),
+					new compiler.core.EmbeddedText()).parseProgram();
+			var functions = program.functions.copy();
+			for (declaration in program.classes)
+				for (method in declaration.methods)
+					functions.push(method);
+			for (fn in functions) {
+				var symbol = runtimeSymbol(fn);
+				if (symbol != null)
+					result.push({
+						symbol: symbol,
+						types: [for (argument in fn.arguments) Std.string(argument.type)].join(", "),
+						pure: hasMetadata(fn, "pure"),
+						where: '$path ${fn.name}'
+					});
+			}
+		}
+		return result;
+	}
+
+	/** The `haxeon_runtime` symbol `fn` binds with `@:hlNative`, or null. */
+	static function runtimeSymbol(fn:AstFunction):Null<String> {
+		if (fn.metadata != null)
+			for (entry in fn.metadata)
+				if (entry.name == "hlNative" && entry.arguments.length == 2)
+					switch [entry.arguments[0], entry.arguments[1]] {
+						case [StringLiteral(library, _), StringLiteral(symbol, _)] if (library == LIBRARY):
+							return symbol;
+						default:
+					}
+		return null;
+	}
+
+	static function hasMetadata(fn:AstFunction, name:String):Bool {
+		if (fn.metadata != null)
+			for (entry in fn.metadata)
+				if (entry.name == name)
+					return true;
+		return false;
+	}
+
+	static function runtimeSources():Array<String>
+		return [
+			for (name in FileSystem.readDirectory("native/runtime"))
+				if (StringTools.endsWith(name, ".c"))
+				Path.join(["native/runtime", name])
+		];
+
+	static function sources(directory:String):Array<String> {
+		var result:Array<String> = [];
+		for (name in FileSystem.readDirectory(directory)) {
+			var path = Path.join([directory, name]);
+			if (FileSystem.isDirectory(path))
+				result = result.concat(sources(path));
+			else if (StringTools.endsWith(name, ".hx"))
+				result.push(path);
+		}
+		result.sort(Reflect.compare);
+		return result;
+	}
+
+	static function fail(message:String):Void {
+		failures++;
+		if (failures <= 40)
+			Sys.println("  " + message);
+	}
+}

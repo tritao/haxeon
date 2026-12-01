@@ -108,7 +108,7 @@ internal function sysSetCwd(path:String):Bool
 #end
 
 @:hlNative("haxeon_runtime", "__sys_put_env")
-internal extern function sysPutEnv(name:String, value:String):Bool;
+internal extern function sysPutEnv(name:String, value:Null<String>):Bool;
 
 @:hlNative("haxeon_runtime", "__sys_command")
 internal extern function sysCommand(command:String):Int;
