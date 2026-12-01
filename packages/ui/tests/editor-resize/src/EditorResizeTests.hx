@@ -10,8 +10,14 @@ class EditorResizeTests {
 	static function verify(fonts:FontCollection, document:TextDocumentBuffer, layout:TextEditorLayout):Void {
 		var fresh = new TextEditorLayout(fonts, document.text, layout.width,
 			layout.textStyle, layout.paragraphStyle, document);
+		// Unwrapped, a layout shapes paragraph groups as they are needed and its width covers those shaped so far, so
+		// the two match once both have shaped every group: a selection over the whole document does that.
+		var first = new TextPosition(0, 0), last = new TextPosition(document.codepointCount, 0);
+		layout.selectionRects(first, last);
+		fresh.selectionRects(first, last);
 		var a = layout.measure(), b = fresh.measure();
-		if (!near(a.width, b.width) || !near(a.height, b.height)) throw "Resize metrics differ from fresh layout";
+		if (!near(a.width, b.width) || !near(a.height, b.height))
+			throw 'Resize metrics differ from fresh layout at width ${layout.width}: ${a.width} x ${a.height}, fresh ${b.width} x ${b.height}';
 		for (offset in [0, 5, Std.int(document.codepointCount / 2), document.codepointCount]) {
 			var actual = layout.caret(new TextPosition(offset, 0));
 			var expected = fresh.caret(new TextPosition(offset, 0));
