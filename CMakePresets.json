@@ -71,27 +71,27 @@
     {
       "name": "dev",
       "configurePreset": "dev",
-      "targets": ["haxeon-native"]
+      "targets": ["haxeon-native", "haxeon-native-tests"]
     },
     {
       "name": "release",
       "configurePreset": "release",
-      "targets": ["haxeon-native"]
+      "targets": ["haxeon-native", "haxeon-native-tests"]
     },
     {
       "name": "windows-msvc",
       "configurePreset": "windows-msvc",
-      "targets": ["haxeon-native"]
+      "targets": ["haxeon-native", "haxeon-native-tests"]
     },
     {
       "name": "windows-msvc-debug",
       "configurePreset": "windows-msvc-debug",
-      "targets": ["haxeon-native"]
+      "targets": ["haxeon-native", "haxeon-native-tests"]
     },
     {
       "name": "macos-arm64",
       "configurePreset": "macos-arm64",
-      "targets": ["haxeon-native"]
+      "targets": ["haxeon-native", "haxeon-native-tests"]
     }
   ]
 }
