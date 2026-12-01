@@ -173,6 +173,37 @@ The compiler's verify mode (incremental against full, byte for byte) and the ren
 preparation and encoding) cover all three; 5a also keeps a check, under verification, that every skipped primitive's
 content generation is unchanged.
 
+### 6. Draws are batched where neighbouring meshes differ only in placement (proposed)
+
+On a real GPU, the largest native cost of a large scene's scroll frame is issuing draws, not compiling or executing
+them: about 1,400 commands each draw their retained mesh with its own pipeline, buffers, atlas and uniforms, which
+takes about 3.1 ms to record and 2.0 ms to replay on the GPU thread (large scroll scene, Intel Arrow Lake, Mesa).
+A census of neighbouring meshes in paint order found that 1,390 meshes fall into 86 runs that share the pipeline, the
+image or atlas, the sampler, the scissor and the fragment uniforms: within a run, the one difference is the placement
+shift, the whole-pixel part of each command's translation that the renderer writes into two floats of the vertex
+uniforms before each draw. A varied page gains little (188 meshes in 175 runs on the showcase's static page; 89 in 84
+on the small scroll scene), but it also draws little; repetitive content (lists, tables, trees), where draws cost,
+gains about sixteen times fewer.
+
+- **The placement shift becomes data.** Each retained mesh gets a placement slot, stable while it is kept, carried by
+  its vertices as an attribute. A frame writes each drawn mesh's shift into a placement table (a small float texture,
+  which every backend reads in the vertex stage, WebGL2 included; a storage buffer would be cleaner where available
+  but needs this as its fallback), uploading only the slots whose shift changed. The vertex stage of every UI shader
+  reads its shift from the table by slot instead of from the uniforms.
+- **Neighbouring meshes merge into one draw.** The encoder walks a pass's meshes in paint order and starts a new draw
+  when the pipeline, image, sampler, scissor or fragment uniforms change, or when the next mesh's vertices are in
+  another buffer page. A run's index list (indices rebased onto the page) is kept with the run while its members are
+  the same meshes in the same order, so a scroll that only moves them uploads placements, not indices; a row entering
+  or leaving rebuilds the indices of the runs it joins or leaves.
+- **Paint order and clipping are unchanged:** a run only joins meshes that are adjacent in paint order and share a
+  scissor.
+
+Verification: the renderer's verify mode today compares retained commands with a full encoding byte for byte, which
+batched draws cannot match by design; it gains a check that draws the batched and the unbatched encoding of the same
+frame to two targets and compares their pixels, and the native visual tests (desktop and web) cover the rest. Measured
+on the real GPU (`tools/cost-summary.py`): `executor draw` and `gpu_submit replay` should fall with the number of runs.
+It is independent of 5c, which would further keep the commands whose runs did not change.
+
 ### Order and gates
 
 Each step lands alone, measured on both scroll scenes before and after, with `ui-verified`, the framework and layout
