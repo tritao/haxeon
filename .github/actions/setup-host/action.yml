@@ -27,7 +27,10 @@ runs:
       shell: bash
       run: ./scripts/bootstrap-tools.sh
 
+    # The Windows bootstrap fetches stock Haxe only when asked; the Windows CI steps still run it (./.tools/haxe/haxe.exe).
     - name: Bootstrap pinned tools and native runtime
       if: runner.os == 'Windows'
       shell: pwsh
+      env:
+        HAXEON_BOOTSTRAP_HAXE: "1"
       run: ./scripts/setup.ps1
