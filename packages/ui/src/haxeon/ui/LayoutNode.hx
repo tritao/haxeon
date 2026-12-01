@@ -117,6 +117,17 @@ class LayoutNode {
 	}
 
 	/**
+	 * Takes the place of `submitted`, the node of this ID NativeKit has: when this node replaces another that was never
+	 * sent (built and replaced again before a publish), the link moves to the one that was, which is what the marks and
+	 * the removals compare against.
+	 */
+	@:allow(haxeon.ui.LayoutTransaction)
+	function adoptSubmitted(submitted:LayoutNode):Void {
+		if (replaced == null) adopt(submitted);
+		else if (replaced != submitted && submitted.id == id) replaced = submitted;
+	}
+
+	/**
 	 * Narrows a replacement's own marks to what differs from the node it replaced, and what that node had marked and not
 	 * yet published: each of its own inputs set again by the build that made it, and each child added, marked it
 	 * changed. Repeating it changes nothing. The marks it keeps are those below it and its placement.
@@ -450,12 +461,9 @@ class LayoutNode {
 		var below = marks & (ChangedBelow | PlacedBelow) != 0;
 		marks = 0;
 		replaced = null;
-		var removed = removedChildren;
-		if (removed != null) {
-			removedChildren = null;
-			// A node taken out and not put back keeps the marks it had, so a later return still finds them clear.
-			for (child in removed) if (child.parent == null) child.clearMarks();
-		}
+		// A node taken out and not put back keeps its marks: what changed in it since it was laid out, which it takes
+		// back with it if it returns. One moved elsewhere is cleared there.
+		removedChildren = null;
 		if (below) for (child in children) child.clearMarks();
 	}
 

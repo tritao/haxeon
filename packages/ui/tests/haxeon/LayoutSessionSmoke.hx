@@ -255,6 +255,140 @@ class LayoutSessionSmoke {
 		Sys.println("PASS: incremental layout, stable geometry, reorder, add/remove, full reset and missing-delta detection on 1101 nodes");
 	}
 
+	/**
+	 * Random edits through the nodes' own operations, frame after frame, each frame submitted retained under every
+	 * verification: the native tree against a full encode, the retained solve against a full one, and the kept hit-test
+	 * bounds against rebuilt ones. A missed mark or removal shows as a difference.
+	 */
+	static function fuzzMarks(fonts:FontCollection, seed:Int, rounds:Int):Void {
+		var session = LayoutSession.create();
+		session.setFonts(fonts);
+		session.verifyTransactions = true;
+		session.verifyLayout = true;
+		var state = seed;
+		function next(bound:Int):Int {
+			state = (state * 1103515245 + 12345) & 0x7fffffff;
+			return (state >> 8) % bound;
+		}
+		var nextId = 40000 + seed * 1000;
+		function randomStyle(node:LayoutNode):Void {
+			var style = node.style;
+			switch next(8) {
+				case 0: style.width = next(2) == 0 ? LayoutAxis.fixed(next(60)) : LayoutAxis.grow();
+				case 1: style.height = next(2) == 0 ? LayoutAxis.fixed(next(40)) : LayoutAxis.fit();
+				case 2: style.padding = new Insets(next(6), next(6), next(6), next(6));
+				case 3:
+					style.positioning = next(3) == 0 ? LayoutPositioning.Absolute : LayoutPositioning.Flow;
+					style.positionX = next(80);
+					style.positionY = next(80);
+				case 4: style.zIndex = next(5) - 2;
+				case 5:
+					style.transform = next(2) == 0 ? Transform2D.identity() : Transform2D.translation(next(20),
+						next(20)).scaled(1 + next(2), 1);
+				case 6: style.visible = next(5) != 0;
+				default:
+					style.clipHorizontal = next(2) == 0;
+					style.clipVertical = next(2) == 0;
+			}
+			node.style = style;
+		}
+		function fresh(id:Int):LayoutNode {
+			var node = next(3) == 0 ? LayoutNode.textNode(id, "t" + next(1000)) : LayoutNode.box(id);
+			randomStyle(node);
+			return node;
+		}
+		var root = LayoutNode.box(nextId++);
+		var rootStyle = root.style;
+		rootStyle.width = LayoutAxis.fixed(300);
+		rootStyle.height = LayoutAxis.fixed(200);
+		root.style = rootStyle;
+		for (_ in 0...20) {
+			var tree:Array<LayoutNode> = [];
+			collectTree(root, tree);
+			tree[next(tree.length)].add(fresh(nextId++));
+		}
+		var frame = new LayoutFrame(300, 200);
+		session.submit(root, frame);
+		var detached:Array<LayoutNode> = [];
+		for (round in 0...rounds) {
+			for (_ in 0...1 + next(5)) {
+				var tree:Array<LayoutNode> = [];
+				collectTree(root, tree);
+				var node = tree[next(tree.length)];
+				var parent = node.parent;
+				switch next(10) {
+					case 0:
+						if (tree.length < 80) node.insertChild(next(node.children.length + 1), fresh(nextId++));
+					case 1:
+						if (parent != null) {
+							parent.remove(node);
+							detached.push(node);
+						}
+					case 2:
+						// Back from among the removed, whole, possibly in the frame it left.
+						if (detached.length > 0) {
+							var back = detached.splice(next(detached.length), 1)[0];
+							node.insertChild(next(node.children.length + 1), back);
+						}
+					case 3:
+						// A move: out of its parent and into a node outside its subtree.
+						var target = tree[next(tree.length)];
+						if (parent != null && !contains(node, target)) {
+							parent.remove(node);
+							target.insertChild(next(target.children.length + 1), node);
+						}
+					case 4:
+						// Built again in its place with its ID, keeping its children or with new ones.
+						if (parent != null) {
+							var replacement = node.visualKind == LayoutVisualKind.Text ? LayoutNode.textNode(node.id,
+								next(2) == 0 ? node.text : "r" + next(1000)) : LayoutNode.box(node.id);
+							replacement.style = next(2) == 0 ? node.style : fresh(nextId++).style;
+							if (next(2) == 0) for (child in node.children.copy()) {
+								node.remove(child);
+								replacement.add(child);
+							}
+								else replacement.add(fresh(nextId++));
+							parent.replaceChild(node, replacement);
+						}
+					case 5:
+						// Back as another object of a removed node's ID, which nothing adopted.
+						if (detached.length > 0) {
+							var gone = detached.splice(next(detached.length), 1)[0];
+							node.add(next(2) == 0 ? LayoutNode.box(gone.id) : LayoutNode.textNode(gone.id, "back"));
+						}
+					case 6:
+						if (node.visualKind == LayoutVisualKind.Text) node.text = "t" + next(1000);
+						else randomStyle(node);
+					case 7:
+						node.hitSelf = !node.hitSelf;
+					default:
+						randomStyle(node);
+				}
+			}
+			// A frame may lay its tree out more than once before it publishes.
+			if (next(4) == 0) session.solve(root, frame, true);
+			try session.submit(root, frame,
+				true) catch (error:Dynamic) throw 'Mark fuzz seed $seed round $round: $error';
+			// Removed nodes kept across frames may come back later, as the tree no longer holds them.
+			if (detached.length > 12) detached.splice(0, detached.length - 12);
+		}
+		session.dispose();
+	}
+
+	static function collectTree(node:LayoutNode, out:Array<LayoutNode>):Void {
+		out.push(node);
+		for (child in node.children) collectTree(child, out);
+	}
+
+	static function contains(ancestor:LayoutNode, node:LayoutNode):Bool {
+		var at:Null<LayoutNode> = node;
+		while (at != null) {
+			if (at == ancestor) return true;
+			at = at.parent;
+		}
+		return false;
+	}
+
 	static function measuredVersion(fonts:FontCollection):Void {
 		var measurement:Null<LayoutMeasuredContent> = null;
 		var calls = 0;
@@ -446,6 +580,8 @@ class LayoutSessionSmoke {
 		var fonts = FontCollection.create();
 		fonts.add(fontPath);
 		incremental(fonts);
+		for (seed in 1...9) fuzzMarks(fonts, seed, 150);
+		Sys.println("PASS: random edits keep the retained tree, solve and hit testing equal to full ones");
 		measuredVersion(fonts);
 		anchored(fonts);
 		resolvedItemReuse(fonts);

@@ -361,7 +361,7 @@ internal class LayoutTransaction {
 	 */
 	function descend(node:LayoutNode):Void {
 		var submitted = submittedById.get(node.id);
-		if (submitted != null && submitted != node) node.adopt(submitted);
+		if (submitted != null && submitted != node) node.adoptSubmitted(submitted);
 		if (node.replaced != null) {
 			node.settleReplacement();
 			replacements.push(node);
