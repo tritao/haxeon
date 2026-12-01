@@ -550,7 +550,10 @@ In 4a a patch that adds a native is refused by the patch linker, as the planner 
   redefine a type in its slot (a reserved slot named), a kept section's owned definitions must read the same too. The
   section memo lives with the published functions (`HlLoweredCache.sections` of `published`), so it follows the
   assembler, which a refused publication takes back. `.functions` and `functionIndices` are the loader's numbering;
-  `functionIds` stays the compiler's ids, which only `changedFunctions` speaks in.
+  `functionIds` stays the compiler's ids, which only `changedFunctions` speaks in. Since the live compile gap work
+  ([DELTA_EMISSION.md](DELTA_EMISSION.md), "As built in slice 3") a live build's identity relocations are numbered and say
+  which functions were lowered again, so its sections continue the published ones as a plain build's continue the last
+  write's, while nothing they name was renamed or redefined (`HlPublishedFunctions.serial`).
 - **What the running module must have.** A patch's String constants are made of the String object and a patch may call only
   the natives the running module declares (4c appends natives), so a patchable module's shared section defines String and
   declares every native of the layout whether its code uses them or not (`HlSectionWriter.write`, `patchable`).

@@ -1,8 +1,8 @@
 # Delta emission (design note)
 
 Status: accepted, option (a): plain builds keep writing whole files and the edit-to-run loop uses live patches. The
-benchmark row (`haxeon-live` in `benchmarks/compile-speed`), which the numbers below come from, and slice 2 (the inputs
-report from memoized digests) are implemented; slice 3 is next.
+benchmark row (`haxeon-live` in `benchmarks/compile-speed`), which the numbers below come from, slice 2 (the inputs report
+from memoized digests) and slice 3 (the live compile gap, "As built in slice 3") are implemented.
 
 **Question.** Should a build after an edit emit a delta of its output instead of the whole output? Dart's frontend server
 answers a body edit at 3,000 units in about 0.1 s with a kernel delta (`delta.dill`); `haxeon build` takes 1.2 to 1.6 s
@@ -140,11 +140,74 @@ Option (a), with (c)'s cuts, and no delta emission for plain builds now:
    3,000 units.
 3. **Close the live compile gap**: IR verification, `abi`, cache preparation and lowering in live builds, against the plain
    path's numbers above; measured by the `haxeon-live` row and perf-guard's live part. Target: a live body edit no slower
-   than `haxeon-server`.
+   than `haxeon-server`. Landed ("As built in slice 3").
 4. **Revisit (b) only when the whole-file write is a large share**: when a body edit at 3,000 units is under about 0.3 s
    (after the `ir-assembly` floor work), the 28 ms write would be about 10%. Then the cheaper step is likely writing only the
    changed byte ranges of the file in place, or answering the CLI before the write as live builds publish their patch
    first, rather than a second meaning for `.hlp`.
+
+## As built in slice 3
+
+Each part of the gap was whole-program work a live build did on every edit and a plain build does not, or does once per
+change:
+
+- **IR verification** (140–150 ms). A plain build verifies its final IR in the pipeline, with the memoized verifier stage
+  (`IrVerifyStage`: a function is checked again when it was made again or read a fact whose answer changed). A live build
+  skipped that stage and verified in the backend instead (`HlLower`): the program-level checks and the inline-enum check of
+  every function, which decoded every body and left the blocks on it, then the regenerated functions. A live build now
+  verifies in the pipeline as a plain one does, `--check-reuse`'s full check included, and the backend verifies only what the
+  assembler makes after it, the adapters of retired slots. Live initializers say they are generated (`OtherFunction`), which
+  that check asks of every function named like a helper. So per-edit verification is not needed beyond what a plain build
+  does: it protects the lowering from IR a pass got wrong, and the memoized stage gives that for the functions an edit makes.
+- **`abi`** (197 against 61 ms). Planning compared every table of the runtime ABI, aligned every lambda group and split every
+  object description to find the functions prototypes dispatch to, twice. `RuntimeAbi.describe` keeps a table that reads the
+  same, so the planner and the alignment skip a table that is the last one; the dispatched functions are worked out only
+  when a signature changed.
+- **Cache preparation** (168 against 42 ms). The assembler copied its function cache, the last program's names and the
+  section digests for the candidate; made the signature text of every function to find moved ones; and built the program's
+  names four times. The cache is copied on write, the maps a build replaces whole are shared, a function that is the object the
+  cache holds keeps its signature, and the names are made once.
+- **Lowering** (290 against 65 ms). Besides verification: every object was planned for patching (fields interned, prototype
+  names compared) and every declaration lowered again. Objects that read the same as the last plan's (`IrDeclarationEquality`)
+  are not planned again, and a live build keeps what lowering made of its declarations while they read the same and nothing
+  was renamed or redefined (`HlPublishedFunctions.declarations`), as a plain build does (`HlLoweredDeclarations`).
+- **Sections and patch** (80 against 18 ms). A live build's sections were checked one by one against what each reads; a plain
+  build's continue the last layout, holding every section its changed functions do not touch. Live tables only grow within a
+  layout, so a live build's relocations are numbered (`HlRelocations.identity` with a serial) and say which functions were
+  lowered again, and its sections continue the published ones unless a rename or a filled reserved slot changed what they
+  name (`HlPublishedFunctions.serial` is then 0). A live section keeps its owned definitions, which a later build that does
+  not continue compares.
+- **Frontend** (not in the first count). Lambda places (`PositionalName.placeOf`) were read from the decoded blocks of every
+  positionally named function and the parameter defaults made for every function. Places are read from body rows and kept
+  while the files of their anchors read the same (`PositionalPlace`); defaults are asked of the moved functions only.
+
+**Measured** (`run.py --edits --no-cold --only haxeon-live,haxeon-server --sizes 1000,3000`, paired runs of the parent
+and this change, load 12–25, medians of 3):
+
+| units | entry | body edit before | body edit after | signature edit before | signature edit after | peak before | peak after |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1,000 | haxeon-server | 0.301 s | 0.309 s | 2.74 s | 2.83 s | 1,134 MiB | 1,133 MiB |
+| 1,000 | haxeon-live | 0.562 s | 0.400 s | 3.01 s | 2.90 s | 1,801 MiB | 1,729 MiB |
+| 3,000 | haxeon-server | 1.191 s | 1.140 s | 9.30 s | 9.18 s | 3,274 MiB | 3,273 MiB |
+| 3,000 | haxeon-live | 1.982 s | 1.292 s | 9.81 s | 9.06 s | 5,019 MiB | 4,863 MiB |
+
+The live row stops at the patch applied in the running program, from the save: at 3,000 units its body edit is the watch
+(68 ms), the client (17 ms), the compile up to the published patch (1,192 ms, was 1,878 ms) and the apply (16 ms): the
+compile is within 5% of the plain request's 1,140 ms, inside the run-to-run spread of ±10% under this load, and at 1,000 units
+330 ms against 309 ms. The server's work of an edit at 3,000 units, `instructions:u` of its threads but the collector's
+(`perf stat --per-thread`, three edits each): a body edit 9.8G → 3.6G, a signature edit 70.3G → 53.6G. perf-guard's live part,
+the parent and this change one after the other: the UI app's median body edit 1,009 → 431 ms, save to applied (baseline 848
+ms), its signature edit 1,839 → 830 ms; the small program's are within its noise. Its server's live data after the growth
+session is 301.9 → 301.3 MB on the UI app and 7.55 → 7.65 MB on the small program, one step of the census: what a live build now
+keeps for the next (its lowered declarations, its last object plan, the layout its sections continue) outweighs the bodies it no
+longer decodes only on the larger program.
+
+**Memory.** After body edits the live server holds what the plain one does: 1,263 MB of live data against 1,241 MB at 3,000
+units (heap census at the end of each request). The rest of the live session's resident set is the running program (about 0.2
+GB, 0.47 GB after signature edits), the CLI (0.1 GB), the live host's build worker (0.16 GB), and what the live server keeps to
+take back acknowledged publications: up to three (`CompilerPublication.RETRACTABLE`), each with a snapshot of the session, which
+after a signature edit shares little with the current state (+340 MB of live data per signature edit at 3,000 units). The host's
+build worker is no longer kept resident by the watch's pings (`LiveHostBuild.program` builds with a session of its own).
 
 ## Decisions for the user
 
