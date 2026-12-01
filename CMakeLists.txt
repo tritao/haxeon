@@ -466,28 +466,52 @@ if(HAXEON_SELF_HOSTED_CLI OR EXISTS "${HAXEON_PINNED_HAXE}")
     )
     # The compiler worker's bytecode, which a build otherwise compiles into the compile server's session directory before
     # its first compile (build.execution.CompilerClient; 17 to 29 s on Windows): compiled here while the CLI is, with the
-    # arguments the CLI uses (build.CompilerSources.selfHostedArguments), and published beside the VM with the stamp the
-    # CLI checks before copying it instead (build.CompilerSources.prebuiltWorker). haxeon-native builds it; haxeon-command,
-    # which every launch brings up to date, does not. The stamp covers every file of the roots, so they are all inputs.
+    # arguments the CLI uses (HAXEON_WORKER_ARGUMENTS, build.CompilerSources.selfHostedFlags), and published beside the VM
+    # with the stamp the CLI checks before copying it instead (build.CompilerSources.prebuiltWorker). haxeon-native builds
+    # it; haxeon-command, which every launch brings up to date, does not. The stamp covers every file of the roots, so they
+    # are all inputs. Four steps (cmake/haxeon-compiler-server.cmake): a snapshot of the files' sizes and times, then the
+    # compile and the stamp side by side, then the publication, which checks the snapshot again. The VM only runs the
+    # compiler, so it is ordered before the steps (by the target reference in COMMAND) without being an input of theirs.
+    include("${CMAKE_SOURCE_DIR}/cmake/haxeon-compiler-server.cmake")
     file(GLOB_RECURSE _haxeon_worker_inputs CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*" "${CMAKE_SOURCE_DIR}/stdlib/*"
       "${CMAKE_SOURCE_DIR}/lib/haxeon-io/*")
     set(HAXEON_PREBUILT_WORKER "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-compiler-server.hl")
     set(_worker_dir "${CMAKE_BINARY_DIR}/compiler-server")
     set(_worker_script "${CMAKE_SOURCE_DIR}/cmake/haxeon-compiler-server.cmake")
-    set(_worker_stamp_arguments "-DCHECKOUT=${CMAKE_SOURCE_DIR}" "-DCOMPILER=${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl"
-      "-DSTAMP=${_worker_dir}/stamp.txt")
-    add_custom_command(OUTPUT "${HAXEON_PREBUILT_WORKER}" "${HAXEON_PREBUILT_WORKER}.sources"
+    set(_worker_script_arguments "-DCHECKOUT=${CMAKE_SOURCE_DIR}" "-DCOMPILER=${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl"
+      "-DSNAPSHOT=${_worker_dir}/snapshot.txt" "-DEXTRA=${_haxeon_cli_sources_file}" "-DSTAMP=${_worker_dir}/stamp.txt")
+    set(_worker_inputs ${_haxeon_worker_inputs} "${_haxeon_cli_sources_file}" "${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl"
+      "${_worker_script}")
+    add_custom_command(OUTPUT "${_worker_dir}/snapshot.txt"
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${_worker_dir}"
-      COMMAND "${CMAKE_COMMAND}" -DMODE=stamp ${_worker_stamp_arguments} -P "${_worker_script}"
-      COMMAND "$<TARGET_FILE:hl>" "${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl" --build-mode=release
-        --entry=compiler.tools.CompilerServer --root=src --root=stdlib --root=lib/haxeon-io
+      COMMAND "${CMAKE_COMMAND}" -DMODE=snapshot ${_worker_script_arguments} -P "${_worker_script}"
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+      DEPENDS ${_worker_inputs}
+      COMMENT "Recording the compiler worker's sources"
+      VERBATIM
+    )
+    add_custom_command(OUTPUT "${_worker_dir}/program.hl"
+      COMMAND "$<TARGET_FILE:hl>" "${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl" ${HAXEON_WORKER_ARGUMENTS}
         "--sources-file=${_haxeon_cli_sources_file}" "--output=${_worker_dir}/program.hl"
-      COMMAND "${CMAKE_COMMAND}" -DMODE=publish ${_worker_stamp_arguments} "-DFROM=${_worker_dir}/program.hl"
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+      DEPENDS "${_worker_dir}/snapshot.txt" ${_worker_inputs}
+      COMMENT "Compiling the compiler worker with the self-hosted compiler"
+      VERBATIM
+    )
+    add_custom_command(OUTPUT "${_worker_dir}/stamp.txt"
+      COMMAND "${CMAKE_COMMAND}" -DMODE=stamp ${_worker_script_arguments} -P "${_worker_script}"
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+      DEPENDS "${_worker_dir}/snapshot.txt" ${_worker_inputs}
+      COMMENT "Stamping the compiler worker"
+      VERBATIM
+    )
+    add_custom_command(OUTPUT "${HAXEON_PREBUILT_WORKER}" "${HAXEON_PREBUILT_WORKER}.sources"
+      COMMAND "${CMAKE_COMMAND}" -DMODE=publish ${_worker_script_arguments} "-DFROM=${_worker_dir}/program.hl"
         "-DTO=${HAXEON_PREBUILT_WORKER}" -P "${_worker_script}"
       WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-      DEPENDS ${_haxeon_worker_inputs} "${_haxeon_cli_sources_file}" "${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl"
-        "${_worker_script}" "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake" hl "$<TARGET_FILE:hl>"
-      COMMENT "Compiling the compiler worker with the self-hosted compiler"
+      DEPENDS "${_worker_dir}/program.hl" "${_worker_dir}/stamp.txt" "${_worker_dir}/snapshot.txt" "${_worker_script}"
+        "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
+      COMMENT "Publishing the compiler worker"
       VERBATIM
     )
     add_custom_target(haxeon-compiler-server DEPENDS "${HAXEON_PREBUILT_WORKER}")

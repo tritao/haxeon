@@ -1,24 +1,53 @@
-# The stamp of the compiler worker's bytecode that the native build compiles beside the VM (HAXEON_SELF_HOSTED_CLI in
-# CMakeLists.txt), and its publication:
+# The compiler worker's bytecode that the native build compiles beside the VM (HAXEON_SELF_HOSTED_CLI in CMakeLists.txt):
+# its compile arguments, its stamp, and its publication.
 #
-#   cmake -DMODE=stamp -DCHECKOUT=<checkout> -DCOMPILER=<compiler.hl> -DSTAMP=<file> -P cmake/haxeon-compiler-server.cmake
-#   cmake -DMODE=publish -DCHECKOUT=<checkout> -DCOMPILER=<compiler.hl> -DSTAMP=<file> -DFROM=<built> -DTO=<published>
-#     -P cmake/haxeon-compiler-server.cmake
+# Included (CMakeLists.txt), it only sets HAXEON_WORKER_ARGUMENTS: the arguments the self-hosted compiler builds the worker
+# with, as build.CompilerSources.selfHostedFlags gives them for compiler.tools.CompilerServer, before --sources-file and
+# --output. As a script it runs one step of the rule:
 #
-# The stamp is what build.CompilerSources.prebuiltWorker compares before the CLI copies the bytecode instead of compiling
-# the worker: the digest of the compiler's sources and standard library, as build.AotCompiler.sourcesDigest computes it,
-# and the digest of the self-hosted compiler. `stamp` writes it before the compile. `publish` computes it again after the
-# compile and publishes the bytecode with it only when nothing changed meanwhile; else it publishes nothing and the CLI
-# builds the worker from the sources as before. The old stamp is removed first and the new one written last, so no moment
-# pairs a stamp with bytecode it does not describe.
-if(NOT DEFINED MODE OR NOT DEFINED CHECKOUT OR NOT DEFINED COMPILER OR NOT DEFINED STAMP)
-  message(FATAL_ERROR "usage: cmake -DMODE=stamp|publish -DCHECKOUT=<dir> -DCOMPILER=<file> -DSTAMP=<file> "
-    "[-DFROM=<file> -DTO=<file>] -P haxeon-compiler-server.cmake")
+#   cmake -DMODE=snapshot -DCHECKOUT=<checkout> -DCOMPILER=<compiler.hl> -DSNAPSHOT=<file> [-DEXTRA=<file>] -P <this>
+#   cmake -DMODE=stamp -DCHECKOUT=<checkout> -DCOMPILER=<compiler.hl> -DSTAMP=<file> -P <this>
+#   cmake -DMODE=publish -DCHECKOUT=<checkout> -DCOMPILER=<compiler.hl> -DSNAPSHOT=<file> [-DEXTRA=<file>] -DSTAMP=<file>
+#     -DFROM=<built> -DTO=<published> -P <this>
+#
+# The stamp is what build.CompilerSources.workerStamp computes and prebuiltWorker compares before the CLI copies the
+# bytecode instead of compiling the worker: the digest of the compiler's sources and standard library, as
+# build.AotCompiler.sourcesDigest computes it, the digest of the self-hosted compiler, and the compile arguments.
+#
+# The prebuilt worker must be built from the sources its stamp describes. Reading every source to digest it costs
+# seconds on a fresh checkout on Windows, where the virus scanner checks each file on its first read, so the digest is
+# not taken before the compile but beside it:
+#   - `snapshot` records the path, size and modification time (to the microsecond) of every file the stamp covers, which
+#     reads no file;
+#   - the compile and `stamp` run after it, side by side;
+#   - `publish` takes the snapshot again and publishes the bytecode with the stamp only when it is unchanged: then no file
+#     changed between the snapshot and the end of the compile, so the stamp describes what the compile read. Else it
+#     publishes nothing and the CLI builds the worker from the sources as before.
+# The old stamp is removed first and the new one written last, so no moment pairs a stamp with bytecode it does not
+# describe.
+
+set(HAXEON_WORKER_ARGUMENTS --build-mode=release --entry=compiler.tools.CompilerServer --root=src --root=stdlib
+  --root=lib/haxeon-io)
+if(NOT CMAKE_SCRIPT_MODE_FILE)
+  return()
 endif()
 
+if(NOT DEFINED MODE OR NOT DEFINED CHECKOUT OR NOT DEFINED COMPILER)
+  message(FATAL_ERROR "usage: cmake -DMODE=snapshot|stamp|publish -DCHECKOUT=<dir> -DCOMPILER=<file> [-DSNAPSHOT=<file>] "
+    "[-DSTAMP=<file>] [-DFROM=<file> -DTO=<file>] -P haxeon-compiler-server.cmake")
+endif()
+
+# The roots are build.CompilerSources.roots (src, then lib/haxeon-io when it exists) and the SDK's standard library, which
+# a checkout's SDK takes from the checkout.
+set(roots "${CHECKOUT}/src")
+if(EXISTS "${CHECKOUT}/lib/haxeon-io")
+  list(APPEND roots "${CHECKOUT}/lib/haxeon-io")
+endif()
+list(APPEND roots "${CHECKOUT}/stdlib")
+
 # Every file below `root`/`relative`, depth first with each directory's entries in byte order, as `<path> <sha256>` lines
-# (build.AotCompiler.digestTree).
-function(haxeon_digest_tree root relative out)
+# appended to `text` in the caller's scope (build.AotCompiler.digestTree).
+function(haxeon_digest_tree root relative)
   if(relative STREQUAL "")
     set(directory "${root}")
   else()
@@ -26,7 +55,6 @@ function(haxeon_digest_tree root relative out)
   endif()
   file(GLOB entries LIST_DIRECTORIES true RELATIVE "${directory}" "${directory}/*")
   list(SORT entries)
-  set(text "")
   foreach(entry IN LISTS entries)
     if(relative STREQUAL "")
       set(child "${entry}")
@@ -34,56 +62,80 @@ function(haxeon_digest_tree root relative out)
       set(child "${relative}/${entry}")
     endif()
     if(IS_DIRECTORY "${root}/${child}")
-      haxeon_digest_tree("${root}" "${child}" nested)
-      string(APPEND text "${nested}")
+      haxeon_digest_tree("${root}" "${child}")
     else()
       file(SHA256 "${root}/${child}" digest)
       string(APPEND text "${child} ${digest}\n")
     endif()
   endforeach()
-  set(${out} "${text}" PARENT_SCOPE)
+  set(text "${text}" PARENT_SCOPE)
 endfunction()
 
-# The stamp's text. The roots are build.CompilerSources.roots (src, then lib/haxeon-io when it exists) and the SDK's
-# standard library, which a checkout's SDK takes from the checkout.
+# The stamp's text.
 function(haxeon_worker_stamp out)
-  set(roots "${CHECKOUT}/src")
-  if(EXISTS "${CHECKOUT}/lib/haxeon-io")
-    list(APPEND roots "${CHECKOUT}/lib/haxeon-io")
-  endif()
-  list(APPEND roots "${CHECKOUT}/stdlib")
   set(text "format 1\n")
   set(index 0)
   foreach(root IN LISTS roots)
-    haxeon_digest_tree("${root}" "" tree)
-    string(APPEND text "root ${index}\n${tree}")
+    string(APPEND text "root ${index}\n")
+    haxeon_digest_tree("${root}" "")
     math(EXPR index "${index} + 1")
   endforeach()
   string(SHA256 sources "${text}")
   file(SHA256 "${COMPILER}" builder)
-  set(${out} "sources ${sources}\nbuilder ${builder}\n" PARENT_SCOPE)
+  list(JOIN HAXEON_WORKER_ARGUMENTS " " arguments)
+  set(${out} "sources ${sources}\nbuilder ${builder}\narguments ${arguments}\n" PARENT_SCOPE)
 endfunction()
 
-# With LF line ends, which file(WRITE) turns into CRLF on Windows.
-function(haxeon_write_stamp path)
-  file(CONFIGURE OUTPUT "${path}" CONTENT "${current}" NEWLINE_STYLE UNIX)
+# Size and modification time of every file the stamp covers, the compiler and EXTRA (the sources list the compile reads).
+function(haxeon_worker_snapshot out)
+  set(files)
+  foreach(root IN LISTS roots)
+    file(GLOB_RECURSE found LIST_DIRECTORIES false "${root}/*")
+    list(APPEND files ${found})
+  endforeach()
+  list(SORT files)
+  list(APPEND files "${COMPILER}")
+  if(DEFINED EXTRA)
+    list(APPEND files "${EXTRA}")
+  endif()
+  set(text "")
+  foreach(path IN LISTS files)
+    if(EXISTS "${path}")
+      file(SIZE "${path}" size)
+      file(TIMESTAMP "${path}" modified "%s.%f" UTC)
+      string(APPEND text "${path} ${size} ${modified}\n")
+    else()
+      string(APPEND text "${path} missing\n")
+    endif()
+  endforeach()
+  set(${out} "${text}" PARENT_SCOPE)
 endfunction()
 
-haxeon_worker_stamp(current)
-if(MODE STREQUAL "stamp")
-  haxeon_write_stamp("${STAMP}")
+# With LF line ends, which file(WRITE) turns into CRLF on Windows. Only @VAR@ is substituted, which no path or digest has.
+function(haxeon_write path content)
+  file(CONFIGURE OUTPUT "${path}" CONTENT "${content}" @ONLY NEWLINE_STYLE UNIX)
+endfunction()
+
+if(MODE STREQUAL "snapshot")
+  haxeon_worker_snapshot(current)
+  haxeon_write("${SNAPSHOT}" "${current}")
+elseif(MODE STREQUAL "stamp")
+  haxeon_worker_stamp(current)
+  haxeon_write("${STAMP}" "${current}")
 elseif(MODE STREQUAL "publish")
-  if(NOT DEFINED FROM OR NOT DEFINED TO)
-    message(FATAL_ERROR "publish needs -DFROM=<built bytecode> -DTO=<published bytecode>")
+  if(NOT DEFINED FROM OR NOT DEFINED TO OR NOT DEFINED SNAPSHOT OR NOT DEFINED STAMP)
+    message(FATAL_ERROR "publish needs -DSNAPSHOT, -DSTAMP, -DFROM=<built bytecode> and -DTO=<published bytecode>")
   endif()
   file(REMOVE "${TO}.sources")
-  file(READ "${STAMP}" before)
+  haxeon_worker_snapshot(current)
+  file(READ "${SNAPSHOT}" before)
   if(NOT before STREQUAL current)
     message(WARNING "The compiler's sources changed while the worker compiled; the CLI builds it when it needs it")
     return()
   endif()
+  file(READ "${STAMP}" stamp)
   include("${CMAKE_CURRENT_LIST_DIR}/haxeon-replace.cmake")
-  haxeon_write_stamp("${TO}.sources")
+  haxeon_write("${TO}.sources" "${stamp}")
 else()
   message(FATAL_ERROR "Unknown MODE ${MODE}")
 endif()

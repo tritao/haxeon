@@ -72,7 +72,8 @@ class CompilerSources {
 
 	/**
 	 * The stamp a prebuilt worker built now from these sources would have (`prebuiltWorker`), or null when the checkout has no
-	 * self-hosted compiler to build it.
+	 * self-hosted compiler to build it: the sources' digest, the compiler's and the compile arguments (`selfHostedFlags`), so that
+	 * a change to any of them is a stale stamp. cmake/haxeon-compiler-server.cmake writes the same text.
 	 */
 	public static function workerStamp(home:String, source:String, ?digests:ContentDigestCache):Null<String> {
 		var compiler = selfHostedCompiler(source);
@@ -80,7 +81,8 @@ class CompilerSources {
 			return null;
 		if (digests == null)
 			digests = new ContentDigestCache();
-		return 'sources ${AotCompiler.sourcesDigest(home, source, digests)}\nbuilder ${digests.file(compiler)}\n';
+		return 'sources ${AotCompiler.sourcesDigest(home, source, digests)}\nbuilder ${digests.file(compiler)}\n'
+			+ 'arguments ${selfHostedFlags(WORKER_MAIN).join(" ")}\n';
 	}
 
 	/** What builds programs from these sources: the self-hosted compiler when there is one, else the pinned Haxe. */
@@ -101,16 +103,22 @@ class CompilerSources {
 			collect(root, directory, files);
 		files.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));
 		sys.io.File.saveContent(sourcesFile, files.join("\n") + "\n");
+		return selfHostedFlags(mainClass).concat(["--sources-file=" + sourcesFile, "--output=" + output]);
+	}
+
+	/**
+	 * The arguments of `selfHostedArguments` before the sources list and the output, which name no file. For the worker
+	 * (`WORKER_MAIN`) they are part of its stamp (`workerStamp`); CMakeLists.txt builds the prebuilt worker with the same
+	 * (HAXEON_WORKER_ARGUMENTS in cmake/haxeon-compiler-server.cmake).
+	 */
+	public static function selfHostedFlags(mainClass:String):Array<String>
 		return [
 			"--build-mode=" + build.HaxeonBuild.TOOL_BUILD_MODE,
 			"--entry=" + mainClass,
 			"--root=src",
 			"--root=stdlib",
-			"--root=lib/haxeon-io",
-			"--sources-file=" + sourcesFile,
-			"--output=" + output
+			"--root=lib/haxeon-io"
 		];
-	}
 
 	static function collect(root:String, relative:String, into:Array<String>):Void {
 		var path = Path.join([root, relative]);
