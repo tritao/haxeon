@@ -28,7 +28,8 @@ class Main {
 		compiler.update(sourcePath, File.getContent(sourcePath), module);
 		var result = compiler.compile(module);
 		// Warnings go to stderr, as `haxeon build` reports them (CompilerDriver).
-		compiler.reportWarnings(result.moduleNames, warning -> Sys.stderr().writeString(warning.format() + "\n"));
+		compiler.reportWarnings(result.moduleNames, warnings -> for (warning in warnings)
+			Sys.stderr().writeString(warning.format() + "\n"));
 		File.saveBytes(outputPath,
 			BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(result.artifact)).flatten());
 		Sys.println('compiled $sourcePath -> $outputPath');

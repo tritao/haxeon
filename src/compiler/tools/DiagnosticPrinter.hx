@@ -62,9 +62,15 @@ class DiagnosticPrinter {
 			+ paint(BOLD, count == 1 ? "1 error" : '$count errors');
 	}
 
-	/** One diagnostic that did not fail the compile, a warning. */
-	public function warning(diagnostic:Diagnostic):String
-		return request.diagnosticFormat == DiagnosticFormat.Short ? diagnostic.format() : render(diagnostic) + "\n";
+	/**
+	 * Diagnostics that did not fail the compile, warnings, as one text: a build sends them to its client in one message, whatever
+	 * their number.
+	 */
+	public function warnings(diagnostics:Array<Diagnostic>):String
+		return [
+			for (diagnostic in diagnostics)
+				request.diagnosticFormat == DiagnosticFormat.Short ? diagnostic.format() : render(diagnostic) + "\n"
+		].join("\n");
 
 	function render(diagnostic:Diagnostic):String {
 		var kept = diagnostic.rendered;

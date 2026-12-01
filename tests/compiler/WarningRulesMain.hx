@@ -69,7 +69,8 @@ class WarningRulesMain {
 			"raised to an error, it keeps its code: " + describe(raised));
 		var reported:Array<Diagnostic> = [], failed:Array<Diagnostic> = [];
 		try
-			compiler.reportWarnings(result.moduleNames, warning -> reported.push(warning))
+			compiler.reportWarnings(result.moduleNames, warnings -> for (warning in warnings)
+				reported.push(warning))
 		catch (error:compiler.core.Diagnostic.CompileError)
 			failed = error.diagnostics;
 		expect(reported.length == 0 && failed.length == 1, "an error-level warning fails the compile");

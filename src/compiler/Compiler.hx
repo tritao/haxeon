@@ -724,16 +724,18 @@ class Compiler {
 	}
 
 	/**
-	 * Reports the given modules' warnings (`warnings`) through `report`, and throws the ones the rules raise to errors, which fail
-	 * the compile as any error does.
+	 * Reports the given modules' warnings (`warnings`) through `report`, all at once and only when there are some, and throws the
+	 * ones the rules raise to errors, which fail the compile as any error does.
 	 */
-	public function reportWarnings(moduleNames:Array<String>, report:Diagnostic->Void):Void {
-		var errors:Array<Diagnostic> = [];
+	public function reportWarnings(moduleNames:Array<String>, report:Array<Diagnostic>->Void):Void {
+		var shown:Array<Diagnostic> = [], errors:Array<Diagnostic> = [];
 		for (warning in warnings(moduleNames))
 			if (warning.severity.match(Warning))
-				report(warning);
+				shown.push(warning);
 			else
 				errors.push(warning);
+		if (shown.length > 0)
+			report(shown);
 		if (errors.length > 0)
 			throw new CompileError(errors[0], errors.slice(1));
 	}
