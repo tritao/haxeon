@@ -726,7 +726,7 @@ class LanguageServiceMain {
 		try {
 			service.compile("Main");
 			throw "invalid edit unexpectedly compiled";
-		} catch (error:CompileError) {}
+		} catch (_:CompileError) {}
 		var recoveredSymbols = service.documentSymbols("Main.hx"),
 			recoveredCompletion = service.complete("Main.hx", 0),
 			staleRename = service.rename("Main.hx", methodPosition, "display");
@@ -1043,7 +1043,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 				[for (symbol in service.documentSymbols("Lib.hx")) symbol.name => symbol.detail];
 			if (details.get("count") != "count:Array<Int>" || details.get("scale") != "scale():Float"
 				|| details.get("label") != "label:String" || details.get("shout") != "shout():String")
-				throw '$label: document symbols show ${[for (name => detail in details) detail].join(", ")}';
+				throw '$label: document symbols show ${[for (_ => detail in details) detail].join(", ")}';
 			var hovered = service.hover("Lib.hx", lib.indexOf("scale") + 1);
 			if (hovered == null || hovered.indexOf("x:Float") < 0 || hovered.indexOf("Float") < 0)
 				throw '$label: hover on an unannotated function shows $hovered';
@@ -1051,12 +1051,12 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 				for (item in service.complete("Lib.hx", lib.indexOf("Lib.scale") + 4)) item.label => item.detail
 			];
 			if (statics.get("scale") != "scale(Float):Float" || statics.get("count") != "count:Array<Int>")
-				throw '$label: completion of Lib shows ${[for (name => detail in statics) detail].join(", ")}';
+				throw '$label: completion of Lib shows ${[for (_ => detail in statics) detail].join(", ")}';
 			var members:Map<String, String> = [
 				for (item in service.complete("Main.hx", main.indexOf("lib.shout") + 4)) item.label => item.detail
 			];
 			if (members.get("shout") != "shout():String" || members.get("label") != "label:String")
-				throw '$label: completion of a Lib instance shows ${[for (name => detail in members) detail].join(", ")}';
+				throw '$label: completion of a Lib instance shows ${[for (_ => detail in members) detail].join(", ")}';
 		}
 		check("after a build");
 		// Another body of the module fails: the declarations that typed keep their types next to the error.

@@ -621,7 +621,7 @@ class ModuleAnalyzer {
 		var conditional = ConditionalCompilation.process(state.source, defines),
 			tokens = new Lexer(state.source, conditional.text).tokenizeTable(),
 			embedded = new compiler.core.EmbeddedText(),
-			parser = new Parser(tokens, embedded),
+			parser = new Parser(tokens, embedded, conditional.inactive),
 			program = state.name == scriptModule ? parser.parseScriptProgram() : parser.parseProgram();
 		if (!state.source.isStandardLibrarySource)
 			compiler.types.analysis.PrivateDeclarationChecker.check(program, state.source, parser.warnings);

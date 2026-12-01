@@ -48,9 +48,10 @@ pattern binding (`case Some(x)`) and a `catch` variable.
   asks for would change named-argument spellings. Swift does not warn about unused parameters either. Unused parameters
   belong to level 2, where the typer knows the method's contract.
 - **Conditional compilation.** The AST is what is left after `#if`, so a local used only in an inactive branch would look
-  unused. In a file that has `#if`, a candidate is not reported when its name is written after its declaration somewhere
-  the lexer made no token (an inactive branch, or a comment or string, which only drops a warning). Only candidates pay
-  for the check, and only in files with `#if`.
+  unused. The conditional pass records the byte ranges it leaves out (`ConditionalSource.inactive`), and the parser hands
+  them to the check: a candidate is not reported when its name is written as a word in one of those ranges between its
+  declaration and the end of its function. A comment or string that names it does not count, and only candidates pay,
+  over only the left-out code of their own function.
 - **Pattern alternatives.** `case A(x) | B(x)` binds `x` once per alternative. A read of any of them reads all; the warning
   is reported once, and its fix renames every alternative, which must bind the same names.
 - **Fix.** Rename the binding to `_name`, as a `DiagnosticFix`. The parser cannot tell whether an initializer has effects,
@@ -64,9 +65,6 @@ pattern binding (`case Some(x)`) and a `catch` variable.
   name (`nameSpan`, optional trailing parameters and fields, so no existing match changes). `BindingWalker.declare` passes
   it to the `declared` hook, and both checkers report and fix at it; nothing searches the text for a name. A local the
   parser generated has none and gets no fix.
-- **Known limit: `#if`.** The inactive-branch check still looks for the name in the source text, so a comment or string
-  that mentions it also keeps it quiet. Recording the names of each inactive region in the conditional pass would make it
-  exact; the gain is small.
 
 ### 2. Unused private declaration (`W1006`): per module, at parse
 

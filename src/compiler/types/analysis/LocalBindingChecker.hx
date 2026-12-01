@@ -7,11 +7,17 @@ import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
-import compiler.syntax.TokenTable;
-import compiler.syntax.TokenTable.TokenId;
 import compiler.types.analysis.BindingWalker.BindingKind;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
+
+/** The parts of a module `#if` left out (`ConditionalSource.inactive`) that a body may read a local in: those before `end`. */
+typedef InactiveCode = {
+	final ranges:Array<Int>;
+
+	/** Where the body ends. */
+	final end:Int;
+}
 
 /** A local the walk saw declared, and what the body did with it. */
 private class LocalUse {
@@ -52,7 +58,7 @@ class LocalBindingChecker extends BindingWalker {
 	final finals:Map<String, Bool>;
 	final functions:Map<String, Bool> = [];
 	final file:Null<SourceFile>;
-	final tokens:Null<TokenTable>;
+	final inactive:Null<InactiveCode>;
 
 	/** The locals declared, in declaration order, and by declaration. */
 	final order:Array<String> = [];
@@ -68,20 +74,21 @@ class LocalBindingChecker extends BindingWalker {
 	/** The case whose patterns are being bound, for grouping their bindings by name. */
 	var patternCase:Null<String> = null;
 
-	function new(finals:Map<String, Bool>, file:Null<SourceFile>, tokens:Null<TokenTable>) {
+	function new(finals:Map<String, Bool>, file:Null<SourceFile>, inactive:Null<InactiveCode>) {
 		super();
 		this.finals = finals;
 		this.file = file;
-		this.tokens = tokens;
+		this.inactive = inactive;
 	}
 
 	/**
 	 * Checks a body and adds its unused-local warnings to `warnings`; without `file` (the standard library, a recovering parse)
-	 * it only checks writes. `tokens` are the module's, to tell a name written in a branch `#if` left out.
+	 * it only checks writes. `inactive` is the code `#if` left out, where a name written may read the local under another
+	 * configuration.
 	 */
 	public static function check(arguments:Array<AstArgument>, statements:Array<AstStatement>, finals:Map<String, Bool>,
-			?file:SourceFile, ?tokens:TokenTable, ?warnings:Array<Diagnostic>):Void {
-		var checker = new LocalBindingChecker(finals, file, tokens);
+			?file:SourceFile, ?inactive:InactiveCode, ?warnings:Array<Diagnostic>):Void {
+		var checker = new LocalBindingChecker(finals, file, inactive);
 		checker.walkFunction(arguments, statements);
 		if (warnings != null)
 			checker.report(warnings);
@@ -265,8 +272,11 @@ class LocalBindingChecker extends BindingWalker {
 	 * The first byte offset from `from` where `name` is written as a whole word, or -1. Spans count bytes, so the search does
 	 * too: a name is ASCII, and no byte of a multi-byte character is one.
 	 */
-	public static function wordAt(bytes:haxe.io.Bytes, name:String, from:Int):Int {
-		var length = name.length, last = bytes.length - length, first = StringTools.fastCodeAt(name, 0);
+	/** The first offset from `from` before `limit` in `bytes` where `name` is written as a whole word, or -1. */
+	public static function wordAt(bytes:haxe.io.Bytes, name:String, from:Int, limit:Int):Int {
+		var length = name.length,
+			last = (limit > bytes.length ? bytes.length : limit) - length,
+			first = StringTools.fastCodeAt(name, 0);
 		var at = from < 0 ? 0 : from;
 		while (at <= last) {
 			if (bytes.get(at) == first && (at == 0 || !isIdentifierPart(bytes.get(at - 1)))
@@ -283,32 +293,23 @@ class LocalBindingChecker extends BindingWalker {
 	}
 
 	/**
-	 * Whether `name` is written after `from` where the lexer made no token of it: in a branch `#if` left out, which may read the
-	 * local under another configuration. A comment or a string has no token there either, which only leaves a warning out.
+	 * Whether `name` is written after `from`, before the body ends, in code `#if` left out (`inactive`), which may read the
+	 * local under another configuration.
 	 */
 	function mentionedInactive(name:String, from:Int):Bool {
-		var source = file, table = tokens;
-		if (source == null || table == null || source.text.indexOf("#if") < 0)
+		var source = file, code = inactive;
+		if (source == null || code == null)
 			return false;
-		var bytes = source.bytes, at = wordAt(bytes, name, from);
-		while (at >= 0) {
-			if (!tokenStartsAt(table, at))
+		var ranges = code.ranges, index = 0;
+		while (index < ranges.length) {
+			var start = ranges[index], end = ranges[index + 1];
+			index += 2;
+			if (end <= from)
+				continue;
+			if (start >= code.end)
+				break;
+			if (wordAt(source.bytes, name, start < from ? from : start, end < code.end ? end : code.end) >= 0)
 				return true;
-			at = wordAt(bytes, name, at + name.length);
-		}
-		return false;
-	}
-
-	static function tokenStartsAt(table:TokenTable, offset:Int):Bool {
-		var low = 0, high = table.length - 1;
-		while (low <= high) {
-			var middle = (low + high) >> 1, start = table.start(TokenId.ofRow(middle));
-			if (start == offset)
-				return true;
-			if (start < offset)
-				low = middle + 1;
-			else
-				high = middle - 1;
 		}
 		return false;
 	}

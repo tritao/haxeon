@@ -190,6 +190,9 @@ class Parser {
 	final tokens:TokenTable;
 	final embedded:Null<compiler.core.EmbeddedText>;
 
+	/** The byte ranges `#if` left out of the source (`ConditionalSource.inactive`), where a local may be read elsewhere. */
+	final inactive:Array<Int>;
+
 	/** The source's tokens; ids from it on name `inserted` tokens. */
 	final tokenCount:Int;
 
@@ -232,9 +235,10 @@ class Parser {
 
 	var recoveryDiagnostics:Array<compiler.core.Diagnostic> = [];
 
-	public function new(tokens:ParserTokens, ?embedded:compiler.core.EmbeddedText) {
+	public function new(tokens:ParserTokens, ?embedded:compiler.core.EmbeddedText, ?inactive:Array<Int>) {
 		this.tokens = tokens;
 		this.embedded = embedded;
+		this.inactive = inactive ?? [];
 		tokenCount = this.tokens.length;
 	}
 
@@ -244,8 +248,8 @@ class Parser {
 		if (file == null)
 			compiler.types.analysis.LocalBindingChecker.check(arguments, statements, finalLocals);
 		else
-			compiler.types.analysis.LocalBindingChecker.check(arguments, statements, finalLocals, file, tokens,
-				warnings);
+			compiler.types.analysis.LocalBindingChecker.check(arguments, statements, finalLocals, file,
+				{ranges: inactive, end: spanOf(previous()).end}, warnings);
 	}
 
 	static function explicitMain(functions:Array<AstFunction>, classes:Array<AstClass>):Null<AstFunction> {

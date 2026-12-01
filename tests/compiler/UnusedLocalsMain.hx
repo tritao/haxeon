@@ -5,7 +5,8 @@ import compiler.service.LanguageService;
 
 /**
  * W1005: the parser warns about each local a body never reads (`LocalBindingChecker`). Each kind of binding is reported at its
- * name, writing is not reading, and parameters, `_` names and names an inactive `#if` branch reads are not reported. The warning comes from the parse, so it stays while the module is unchanged and goes once the local is read.
+ * name, writing is not reading, and parameters, `_` names and names an inactive `#if` branch of their own function reads
+ * are not reported (a comment that names one does not count). The warning comes from the parse, so it stays while the module is unchanged and goes once the local is read.
  */
 class UnusedLocalsMain {
 	static function main():Void {
@@ -29,6 +30,9 @@ class UnusedLocalsMain {
 			"    case Circle(radius): {}",
 			"    default:",
 			"  }",
+			// A comment is not code another configuration compiles, nor is another function's `#if` branch.
+			"  var commented = 6; // commented",
+			"  var later = 8;",
 			// Not reported: read, read again by itself, read by a lambda, opted out, read only under `#if`.
 			"  var grown = 0;",
 			"  grown = grown + 1;",
@@ -41,7 +45,12 @@ class UnusedLocalsMain {
 			"  #end",
 			"  return total + grown + read() + other(7);",
 			"}",
-			"function other(unusedParameter:Int):Int return 0;"
+			"function other(unusedParameter:Int):Int return 0;",
+			"function after():Void {",
+			"  #if never_defined",
+			"  trace(later);",
+			"  #end",
+			"}"
 		].join("\n"));
 		var warnings = compile(compiler), source = sourceOf(warnings);
 		var expected = [
@@ -53,7 +62,9 @@ class UnusedLocalsMain {
 			"Unused local function helper",
 			"Unused local error",
 			"Unused local b",
-			"Unused local radius"
+			"Unused local radius",
+			"Unused local commented",
+			"Unused local later"
 		];
 		var messages = [for (warning in warnings) warning.message];
 		if (messages.join("; ") != expected.join("; "))

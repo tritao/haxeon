@@ -253,11 +253,9 @@ class FrameworkSmoke {
 		editor.layout.scrollAnchorY = middle;
 		editor.layout.takeScrollShift();
 		var before = editor.layout.measure().height;
-		var above = 0.0;
 		for (line in [250, 9750, 19750]) {
 			var paragraph = new haxeon.editor.TextDocument(editor.text).paragraphRangeAtIndex(line).start;
-			var top = editor.layout.caret(new TextPosition(paragraph, 0)).y;
-			if (line < 10000) above = top;
+			editor.layout.caret(new TextPosition(paragraph, 0));
 		}
 		var shift = editor.layout.takeScrollShift();
 		var moved = editor.layout.measure().height - before;

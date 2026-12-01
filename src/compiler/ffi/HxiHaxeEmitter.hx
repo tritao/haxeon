@@ -515,7 +515,7 @@ class HxiHaxeEmitter {
 				case Constant(name, value, _):
 					if (!isOmitted(omitted, name))
 						constants.push({name: name, value: value});
-				case Enumeration(name, _, _, values, _):
+				case Enumeration(name, _, _, _, _):
 					declarations.set(name, declaration);
 					if (!isOmitted(omitted, name))
 						enumDeclarations.push(declaration);
@@ -735,7 +735,6 @@ class HxiHaxeEmitter {
 					case Callback(name, parameters, _, _, _):
 						var projectedCallback = Lambda.find(plan.callbacks, callback -> callback.nativeName == name);
 						if (projectedCallback != null) {
-							var projectedName = projectedCallback.name;
 							output.add('@:hlNative("haxeon_runtime", "native_callback_close") extern function __hxi_callback_close_$name(callback:hl.Abstract<"native_callback">):Bool;\n');
 							output.add('@:hlNative("haxeon_runtime", "native_callback_from_pointer") extern function __hxi_callback_from_pointer_$name(signature:std.bytes.Bytes, pointerSizes:std.bytes.Bytes, pointerNullable:std.bytes.Bytes, pointer:hl.Abstract<"native_pointer">):hl.Abstract<"native_callback">;\n');
 							var invokeParameters = [for (index in 0...parameters.length) 'arg$index:Dynamic'];
@@ -804,7 +803,7 @@ class HxiHaxeEmitter {
 		if (emitTypes)
 			for (declaration in handleDeclarations)
 				switch declaration {
-					case Handle(name, _, destroySymbol, _):
+					case Handle(name, _, _, _):
 						var projectedHandle = Lambda.find(plan.handles,
 							handle -> handle.nativeName == name && handle.kind == ValueHandle);
 						if (projectedHandle == null)
@@ -1140,7 +1139,7 @@ class HxiHaxeEmitter {
 			output = structureOutput;
 		for (declaration in functionDeclarations)
 			switch declaration {
-				case Function(name, parameters, _, _, _, _, _, _):
+				case Function(_, parameters, _, _, _, _, _, _):
 					for (parameter in parameters)
 						switch parameter.direction {
 							case Out | InOut:
@@ -2700,7 +2699,7 @@ class HxiHaxeEmitter {
 						default: unsigned ? 6 : 5;
 					}
 				};
-			case EnumerationValue(name, 64, sign): {
+			case EnumerationValue(_, 64, sign): {
 				haxeType: "haxe.Int64",
 				nativePointer: false,
 				nullable: false,

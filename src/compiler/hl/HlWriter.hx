@@ -273,7 +273,7 @@ class HlWriter {
 		switch type {
 			case Object(_, _, _, fields, methods, bindings) | Structure(_, _, fields, methods, bindings):
 				writeObjectMembers(fields, methods, bindings);
-			case Virtual(name, fields):
+			case Virtual(_, fields):
 				writeFields(fields);
 			case Enum(_, _, constructors):
 				writeEnumConstructors(constructors);

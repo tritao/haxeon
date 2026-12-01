@@ -162,7 +162,6 @@ class ProcessRunner {
 					waveDirectory,
 					'stderr-$index'
 				]),
-				statusPath = Path.join([waveDirectory, 'status-$index']),
 				command = [
 					for (key in sortedKeys(task.environment))
 						shellQuote('$key=${task.environment.get(key)}')

@@ -8,6 +8,12 @@ import compiler.core.Source.SourceFile;
 typedef ConditionalSource = {
 	final text:String;
 	final defines:Array<String>;
+
+	/**
+	 * The byte ranges of the branches left out, as start and end pairs in source order: code another configuration compiles,
+	 * which `text` blanks. The directives' own lines are not in it.
+	 */
+	final inactive:Array<Int>;
 }
 
 private typedef ConditionalFrame = {
@@ -45,13 +51,14 @@ class ConditionalCompilation {
 	public static function process(file:SourceFile, defines:Map<String, String>,
 			errorDirectives = true):ConditionalSource {
 		if (file.text.indexOf("#") < 0)
-			return {text: file.text, defines: []};
+			return {text: file.text, defines: [], inactive: []};
 		var source = file.bytes,
 			output = new StringBuf(),
 			referenced:Map<String, Bool> = [],
 			frames:Array<ConditionalFrame> = [],
 			cursor = 0,
 			scan = 0,
+			inactive:Array<Int> = [],
 			quote = 0,
 			escaped = false,
 			lineComment = false,
@@ -113,7 +120,7 @@ class ConditionalCompilation {
 				scan++;
 				continue;
 			}
-			output.add(isActive(frames) ? file.slice(cursor, scan) : mask(source, cursor, scan));
+			output.add(isActive(frames) ? file.slice(cursor, scan) : leaveOut(source, cursor, scan, inactive));
 			var directiveEnd = nameEnd;
 			if (name == "if" || name == "elseif") {
 				var lineEnd = findLineEnd(source, nameEnd),
@@ -168,13 +175,14 @@ class ConditionalCompilation {
 		}
 		// A `#` in a comment or string only: the text is the source's own.
 		if (cursor == 0)
-			return {text: file.text, defines: []};
-		output.add(isActive(frames) ? file.slice(cursor, source.length) : mask(source, cursor, source.length));
+			return {text: file.text, defines: [], inactive: []};
+		output.add(isActive(frames) ? file.slice(cursor, source.length) : leaveOut(source, cursor, source.length,
+			inactive));
 		if (frames.length > 0)
 			fail(file, source.length, "Unclosed #if directive");
 		var names = [for (name in referenced.keys()) name];
 		names.sort(Reflect.compare);
-		return {text: output.toString(), defines: names};
+		return {text: output.toString(), defines: names, inactive: inactive};
 	}
 
 	/** Byte extent of one directive, including an inline condition but excluding following Haxe code. */
@@ -230,6 +238,15 @@ class ConditionalCompilation {
 		if (frames.length == 0)
 			fail(file, offset, '$directive without #if');
 		return frames[frames.length - 1];
+	}
+
+	/** `mask` for a branch left out, whose range it adds to `inactive`. */
+	static function leaveOut(source:haxe.io.Bytes, start:Int, end:Int, inactive:Array<Int>):String {
+		if (end > start) {
+			inactive.push(start);
+			inactive.push(end);
+		}
+		return mask(source, start, end);
 	}
 
 	static function mask(source:haxe.io.Bytes, start:Int, end:Int):String {

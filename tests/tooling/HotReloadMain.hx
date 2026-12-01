@@ -288,7 +288,7 @@ class HotReloadMain {
 		try {
 			compiler.compile("Main");
 			throw "incompatible source unexpectedly compiled";
-		} catch (error:CompileError) {}
+		} catch (_:CompileError) {}
 		if (Runtime.callInt(loaded, valueIndex) != 49)
 			throw "compile failure damaged the live generation";
 
