@@ -85,7 +85,7 @@ class ShowcaseWeb implements UiFrameApplication {
 	function new(host:DesktopUiHostContext, config:ShowcaseOptions) {
 		this.host = host;
 		this.config = config;
-		explorer = new UiExplorer(host.fonts, "WEBGL2 · WASM", openGraphics, false, null, null, null, false);
+		explorer = new UiExplorer(host.fonts, "WEBGL2 · WASM", false, null, null, null, false);
 		var opened = false;
 		defer if (!opened) dispose();
 		// The start options web_shell.html takes from its URL and the browser; a visual case then sets its own state.
@@ -94,6 +94,7 @@ class ShowcaseWeb implements UiFrameApplication {
 				throw BindingError.invalidArgument("ShowcaseWeb", 'Unknown or invalid argument $argument');
 		if (config.visualCase >= 0 && !explorer.setVisualCase(config.visualCase))
 			throw BindingError.invalidArgument("ShowcaseWeb", "UI Explorer rejected the visual case");
+		// The page shows the lab or the explorer, chosen by its URL; it never switches between them.
 		if (config.graphics) openGraphics();
 		input = host.events.listen(event -> {
 			var lab = graphics;
@@ -103,12 +104,6 @@ class ShowcaseWeb implements UiFrameApplication {
 					host.requestFrame();
 				case PointerButton(source, _, action, _, x, y) if (lab != null && matches(source)):
 					lab.pointerButton(x, y, action == InputAction.Press);
-					host.requestFrame();
-				// A page has no window to close, so Escape only leaves the graphics lab opened from the explorer.
-				case Key(source, Key.Escape, _, InputAction.Press,
-					_) if (lab != null && !config.graphics && matches(source)):
-					graphics = null;
-					lab.dispose();
 					host.requestFrame();
 				case _:
 			}

@@ -3,7 +3,7 @@
 `ui_showcase` is the flagship interactive example for Haxeon UI, backed by
 NativeKit for native platform and rendering services. A searchable component catalog leads into pages for Overview,
 Controls, Text & Input, Layout, Scrolling & Data, Navigation & Overlays,
-Gestures & Motion, and Graphics Lab, including a dedicated Decorations page. The app includes a global light/dark
+Gestures & Motion, and the Graphics pages, including a dedicated Decorations page. The app includes a global light/dark
 switch and a collapsible inspector. Hover or click a preview widget to inspect
 its resolved bounds, clipping, focus/hover/press state, semantic role/actions,
 and nearby render tree; the inspector also includes a short API synopsis and
@@ -16,12 +16,15 @@ selection, composition, and caret state to NativeKit's platform IME bridge.
 Scrolling & Data demonstrates a model-backed `ListView` with 10,000 items and
 reports the visible row range while materializing only the viewport window.
 
-The Graphics Lab page opens the existing typed-graphics scene. That scene keeps
-its vector paths, Bézier curves, stroke caps and joins, solid and linear
-gradient paints, image clipping and opacity, multilingual shaping and caret
-hit testing, retained display lists, path-cache diagnostics, and depth-tested
-offscreen cube. It remains the deterministic graphics workload used by
-existing visual regressions.
+The Graphics Lab is a separate typed-graphics scene, drawn with the
+lower-level graphics API rather than widgets: vector paths, Bézier curves,
+stroke caps and joins, solid and linear gradient paints, image clipping and
+opacity, multilingual shaping and caret hit testing, retained display lists,
+path-cache diagnostics, and a depth-tested offscreen cube. It is the
+deterministic graphics workload behind the visual regressions and benchmarks.
+A run shows either the explorer or the lab, chosen at start (`--smoke-test` or
+`--static-frame` on desktop, the URL's graphics mode on the web), and never
+switches between them.
 
 Build and run the desktop explorer with:
 

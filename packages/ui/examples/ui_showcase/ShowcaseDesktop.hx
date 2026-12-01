@@ -25,7 +25,6 @@ private class ShowcaseFrameState {
 	public var rendered:Int = 0;
 	public var callbackFailed:Bool = false;
 	public var callbackError:Null<Dynamic> = null;
-	public var graphicsMode:Bool = false;
 	public var graphics:Null<Showcase> = null;
 	public var explorer:Null<UiExplorer> = null;
 }
@@ -84,6 +83,7 @@ class ShowcaseDesktop {
 					return 2;
 				uiVisualFrameLimit = parsed;
 			}
+		// The process shows the Graphics Lab (a fixed rendering workload) or the explorer, chosen here; it never switches.
 		var graphicsMode = smoke || staticFrame;
 		var initialWidth = graphicsMode ? 900 : UiExplorer.INITIAL_WIDTH;
 		var initialHeight = graphicsMode ? 650 : UiExplorer.INITIAL_HEIGHT;
@@ -140,7 +140,6 @@ class ShowcaseDesktop {
 			var started = Date.now().getTime();
 			var activePump = activeRuntime.events;
 			var frameState = new ShowcaseFrameState();
-			frameState.graphicsMode = graphicsMode;
 			frameState.logicalWidth = initialWidth;
 			frameState.logicalHeight = initialHeight;
 
@@ -159,37 +158,24 @@ class ShowcaseDesktop {
 				try {
 					fonts.addDefaultFonts();
 					explorer = new UiExplorer(fonts,
-						'${platformName()} · ${graphicsApiName(graphicsApi)}', () -> {
-							if (frameState.graphicsMode)
-								return;
-							frameState.graphicsMode = true;
-							var graphicsFonts = FontCollection.create();
-							try {
-								graphicsFonts.addDefaultFonts();
-								graphics = new Showcase(graphicsFonts);
-							} catch (error:Dynamic) {
-								graphicsFonts.dispose();
-								throw error;
+						'${platformName()} · ${graphicsApiName(graphicsApi)}', uiStaticFrame || uiScrollMeasure,
+						Sys.getEnv("NKUI_SHOWCASE_IMAGE_PATH"), () -> {
+							if (chromeDemo != null && !chromeDemo.isCloseRequested())
+								return false;
+							if (chromeDemo != null) {
+								chromeDemo.dispose();
+								chromeDemo = null;
 							}
-							graphics.setViewport(frameState.logicalWidth, frameState.logicalHeight);
-							frameState.graphics = graphics;
-						}, uiStaticFrame || uiScrollMeasure, Sys.getEnv("NKUI_SHOWCASE_IMAGE_PATH"), () -> {
-						if (chromeDemo != null && !chromeDemo.isCloseRequested())
-							return false;
-						if (chromeDemo != null) {
-							chromeDemo.dispose();
-							chromeDemo = null;
-						}
-						try {
-							var theme = explorer == null ? UiExplorer.makeTheme(true) : explorer.currentTheme();
-							chromeDemo = WindowChromeDemo.open(activeRuntime, graphicsApi, window, theme);
-							return true;
-						} catch (error:Dynamic) {
-							Sys.println("nativekit_ui_showcase window_chrome: " + Std.string(error));
-							chromeDemo = null;
-							return false;
-						}
-					}, light -> {
+							try {
+								var theme = explorer == null ? UiExplorer.makeTheme(true) : explorer.currentTheme();
+								chromeDemo = WindowChromeDemo.open(activeRuntime, graphicsApi, window, theme);
+								return true;
+							} catch (error:Dynamic) {
+								Sys.println("nativekit_ui_showcase window_chrome: " + Std.string(error));
+								chromeDemo = null;
+								return false;
+							}
+						}, light -> {
 						if (chromeDemo != null)
 							chromeDemo.setTheme(UiExplorer.makeTheme(light));
 					});
@@ -216,7 +202,7 @@ class ShowcaseDesktop {
 				var elapsed = (Date.now().getTime() - started) / 1000.0;
 				if (staticFrame || uiStaticFrame)
 					elapsed = 0.0;
-				if (frameState.graphicsMode && frameState.graphics != null) {
+				if (frameState.graphics != null) {
 					var activeGraphics = frameState.graphics;
 					activeGraphics.encodeFrame(elapsed, frameState.logicalWidth, frameState.logicalHeight,
 						framebufferWidth, framebufferHeight, frameState.scale, staticFrame);
@@ -264,9 +250,9 @@ class ShowcaseDesktop {
 						if (windowScale.status != Result.Ok)
 							throw "window scale query failed";
 						frameState.scale = windowScale.out_scale;
-						if (frameState.graphicsMode && graphics != null)
+						if (graphics != null)
 							graphics.setViewport(frameState.logicalWidth, frameState.logicalHeight);
-						if (!frameState.graphicsMode && explorer != null)
+						if (explorer != null)
 							explorer.setViewport(frameState.logicalWidth, frameState.logicalHeight,
 								frameState.framebufferWidth, frameState.framebufferHeight,
 								frameState.scale);
@@ -321,33 +307,24 @@ class ShowcaseDesktop {
 						frameState.logicalHeight = height;
 						frameState.framebufferWidth = newFramebufferWidth;
 						frameState.framebufferHeight = newFramebufferHeight;
-						if (frameState.graphicsMode && graphics != null)
+						if (graphics != null)
 							graphics.setViewport(frameState.logicalWidth, frameState.logicalHeight);
-						if (!frameState.graphicsMode && explorer != null)
+						if (explorer != null)
 							explorer.setViewport(frameState.logicalWidth, frameState.logicalHeight,
 								frameState.framebufferWidth, frameState.framebufferHeight,
 								frameState.scale);
 					case SurfaceLost(source) if (source.rawValue == surfaceId):
 						frameState.ready = false;
 					case PointerMove(source, x, y) if (source.rawValue == windowId):
-						if (frameState.graphicsMode && graphics != null)
+						if (graphics != null)
 							graphics.updatePointer(x, y);
 					case PointerButton(source, _, action, _, x, y) if (source.rawValue == windowId):
-						if (frameState.graphicsMode && graphics != null)
+						if (graphics != null)
 							graphics.pointerButton(x, y, action == InputAction.Press);
 					case Key(source, key, _, action, _) if (source.rawValue == windowId
 						&& action == InputAction.Press && key == Key.Escape):
-						if (frameState.graphicsMode && explorer != null) {
-							frameState.graphicsMode = false;
-							if (graphics != null) {
-								graphics.dispose();
-								graphics = null;
-							}
-							frameState.graphics = null;
-						} else {
-							running = false;
-							frameState.running = false;
-						}
+						running = false;
+						frameState.running = false;
 					case _:
 				}
 			});

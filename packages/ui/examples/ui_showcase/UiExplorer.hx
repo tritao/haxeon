@@ -90,7 +90,6 @@ class UiExplorer implements Disposable {
 	final frame:LayoutFrame;
 	final frameInfo:FrameInfo;
 	final platformLabel:String;
-	final onOpenGraphics:Void->Void;
 	final onOpenWindowDemo:Null<Void->Bool>;
 	final onThemeChanged:Null<Bool->Void>;
 	final listView:ListView;
@@ -125,7 +124,7 @@ class UiExplorer implements Disposable {
 	var windowChromeStatusMessage:String = "Open a second window to interact with custom chrome.";
 
 	public function new(fonts:FontCollection, platformLabel:String,
-			onOpenGraphics:Void->Void, ?staticSubmitReuse:Bool, ?demoImagePath:String,
+			?staticSubmitReuse:Bool, ?demoImagePath:String,
 			?onOpenWindowDemo:Void->Bool, ?onThemeChanged:Bool->Void, ?ownsFonts:Bool) {
 		if (fonts == null || fonts.isDisposed())
 			throw "UI Explorer requires a live font collection";
@@ -133,7 +132,6 @@ class UiExplorer implements Disposable {
 		this.ownsFonts = ownsFonts != false;
 		state = new ExplorerState();
 		this.platformLabel = platformLabel == null ? "NativeKit runtime" : platformLabel;
-		this.onOpenGraphics = onOpenGraphics == null ? () -> {} : onOpenGraphics;
 		this.onOpenWindowDemo = onOpenWindowDemo;
 		this.onThemeChanged = onThemeChanged;
 		this.staticSubmitReuse = staticSubmitReuse == true;

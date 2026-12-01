@@ -27,27 +27,8 @@ import haxeon.ui.widgets.NineSliceView;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 
-/** The original retained graphics workload, presented as an Explorer page. */
+/** The Graphics catalog pages: focused previews drawn with CanvasView inside ordinary UI. */
 class GraphicsPage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
-		explorer.pageHeading(items, "Graphics Lab",
-			"Focused, inspectable graphics examples backed by the same retained renderer.");
-		items.push(explorer.keyed("graphics-card", explorer.panel("graphics-card", [
-			explorer.keyed("heading", explorer.heading("Explore one graphics system at a time")),
-			explorer.keyed("copy",
-				explorer.caption("Use the Graphics Lab catalog entries for paths and paints, multilingual text shaping, image layers, and retained rendering. Every focused preview participates in layout, inspection, accessibility reporting, and headless visual coverage.")),
-			explorer.keyed("launch", explorer.button("Open full Graphics Lab", "open-graphics-lab",
-				explorer.onOpenGraphics)),
-			explorer.keyed("hint",
-				explorer.caption("The full lab remains the combined renderer stress scene. Press Escape to return."))
-		])));
-		items.push(explorer.keyed("graphics-pipeline", explorer.panel("graphics-pipeline", [
-			explorer.keyed("heading", explorer.heading("One compositor, two authoring levels")),
-			explorer.keyed("copy",
-				explorer.caption("Haxeon previews compose CanvasView with ordinary UI. The full lab exercises the lower-level typed graphics API directly. Both produce retained display lists consumed by the NativeKit rendering dependency."))
-		])));
-	}
-
 	public static function buildPaths(explorer:UiExplorer, items:Array<KeyedView>):Void {
 		explorer.pageHeading(items, "Paths & Paint",
 			"See how path geometry becomes strokes, and how paint, opacity, and clipping change the result.");
