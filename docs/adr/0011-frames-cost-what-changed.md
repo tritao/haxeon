@@ -5,8 +5,8 @@ Date: 2026-11-30
 ## Status
 
 Accepted, and in progress: the change set, the comparison of what it reaches, and the patch encoder have landed (steps
-1 and 2 merged). Section 6, added after them, is proposed: it revises how the remaining steps are built, and the
-retained copies the landed ones introduced; see Order and gates. It continues [ADR 0002](0002-reactive-ui-model.md) (retained views: a frame re-runs only the scopes whose
+1 and 2 merged), and so have the node marks of section 6 with the solver and the encoder reading them. Section 4 was
+made concrete after measuring the passes that remain (see its plan); see Order and gates. It continues [ADR 0002](0002-reactive-ui-model.md) (retained views: a frame re-runs only the scopes whose
 inputs changed) and [ADR 0009](0009-retained-layout-engine.md) (retained layout: a solve lays out again only what a
 change reaches) into the passes around them, and is the Haxe half of what
 [ADR 0010](0010-native-retained-scene.md) did natively.
@@ -93,6 +93,31 @@ composed when asked for:
 
 Clips are kept in the space of the node that clips. A scroll moves nothing it clips with, since the viewport's clip is
 the viewport's own.
+
+**What remains to remove, measured.** With the marks in place, a scroll frame on the large scene (1,703 nodes) still
+walks the whole tree in six places, each once per solve: the solver's kept collect, which rebuilds its box list (about
+0.65 ms), `place` (0.57), the resolved items (0.53), the hit-test pass (0.83), and the context's walk over every node's
+resolved item (0.38); and outside layout, the accessibility projection (about 2.2 ms), which rebuilds a snapshot of
+every node and re-sends every scrolled row's bounds. (Medians on a loaded machine, so high in absolute terms; the
+proportions held across runs.) Layout coordinates are already free of scrolling (a scroll offset travels on the
+scrolled box, and the native records carry both), so a scroll changes few records; what every scrolled row still
+recomputes is the world: its composed transform and clip, its hit-test bounds, and its resolved item, all of which
+take the scroll offsets above it. These go together, in this order, each landing alone:
+
+1. **Hit testing composes as it descends.** The hit-test pass stops computing world bounds and paint ranks for every
+   node. Each box keeps its pruning bounds in its own space, recomputed only below a mark, and the hit test transforms
+   the point into each box's space on the way down, as it already prunes.
+2. **Placement visits what moved.** `place` stops composing world transforms and clips, and descends only where a
+   solve laid out or a mark reaches; a scroll changes the scrolled box's offset and stops.
+3. **World geometry is composed on demand.** `RenderNode.resolved` stays the one way to read a node's geometry, but
+   the item is made when asked, from the node's ancestors, and kept until a placement above it changes (an epoch the
+   solver moves). The per-frame resolved items go, and so does the context's walk: geometry callbacks and custom paint
+   are kept as registries of the nodes that have them, which run when the node or an ancestor was placed.
+4. **The solver walks the nodes.** With the box list no longer read by `place`, `resolve` or hit testing, `collect`
+   goes: the layout pass reads the tree through the nodes, as section 6 planned.
+5. **Accessibility from the marks, with relative bounds** (with [ADR 0010](0010-native-retained-scene.md), step 6):
+   the bridge sends what the marks and the semantics changes show, with bounds relative to the parent node, and a
+   scroll updates the scrolled node and the rows entering the window.
 
 ### 5. Verification covers every kept structure
 
