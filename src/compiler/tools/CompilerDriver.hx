@@ -77,6 +77,13 @@ class CompilerDriver {
 		try {
 			// A warning the rules raise to an error fails the compile here, which takes back the revision it would publish.
 			compiler.reportWarnings(result.moduleNames, warnings -> warned(printer.warnings(warnings)));
+			// An output may go to a folder that does not exist yet; writing into it failed with only "Could not open output file".
+			var outputs:Array<Null<String>> = [
+				request.publishedOutput == null ? request.output : request.publishedOutput, request.output, request.irOutput,
+				request.inputsOutput, request.ffiHeader, request.baselineOutput
+			];
+			for (path in outputs)
+				ensureParentDirectory(path);
 			if (target == HashLinkC)
 				return writeC(compiler, compilerSession, result, request, report, preparedAt);
 			var compiledAt = Sys.time() * 1000.0;
@@ -464,7 +471,19 @@ class CompilerDriver {
 		return values.join(" ");
 	}
 
-	/** Defines supplied by the command-line target before user source is analyzed. */
+	/** Creates the folder an output file goes in when it is missing, so a compile can write to a new folder. */
+	static function ensureParentDirectory(path:Null<String>):Void {
+		if (path == null)
+			return;
+		var directory = haxe.io.Path.directory(path);
+		if (directory == "" || FileSystem.exists(directory))
+			return;
+		try
+			FileSystem.createDirectory(directory)
+		catch (error:haxe.Exception)
+			throw new InternalError('Could not create the output folder $directory: ${error.message}');
+	}
+
 	/**
 	 * Renames over an existing file. On Windows a rename fails while another process has the destination open, as the
 	 * live host briefly has the stamp every tick, so this retries for up to half a second before giving up.
@@ -483,6 +502,7 @@ class CompilerDriver {
 		}
 	}
 
+	/** Defines supplied by the command-line target before user source is analyzed. */
 	public static function targetDefines(target:String):Array<String> {
 		var result = ["haxeon", "target=" + target], backend = BackendTargets.parse(target);
 		switch backend {
