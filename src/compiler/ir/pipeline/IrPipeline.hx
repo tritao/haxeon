@@ -309,8 +309,9 @@ class IrPipeline {
 
 	static function valueDynamicDispatch(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass {
 		var walk = assembly.dispatchWalk;
+		// The created set holds whenever the build walked from its entry, as for the interface boxes (IrProgram.createdClasses).
 		return new IrValueDynamicDispatch(IrProgramIndex.ofAssembly(assembly), assembly.unreached,
-			walk == null || !context.pruneFromEntry ? null : walk.createdClasses);
+			walk == null ? null : walk.createdClasses);
 	}
 
 	static function genericOwnerErasure(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {

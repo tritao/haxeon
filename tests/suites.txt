@@ -36,6 +36,7 @@ self-build                       quick,ci    -- bash tests/integration/test-self
 # Every module of the standard library and of each first-party package type-checks on the host, not only what tests, examples or
 # the site reach: three ui widgets stayed broken on main while only the site's API build compiled them.
 package-modules                  quick,ci    -- bash tests/integration/test-package-modules.sh
+uncreated-library-struct         ci          -- bash tests/integration/test-uncreated-library-struct.sh
 checkout-hashlink                ci          fresh-native -- bash tests/integration/test-checkout-hashlink.sh
 hashlink-launchers               ci          fresh-native -- bash tests/integration/test-hashlink-launchers.sh
 gc-root-index                    ci          -- tests/integration/test-gc-root-index.sh

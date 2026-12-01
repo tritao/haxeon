@@ -478,6 +478,10 @@ class IrProgram {
 	 * whether or not it prunes; null otherwise, where every declared one counts. A helper made for instances of a type (an
 	 * interface box, a cast candidate) reads this: an uncreated struct has no instances, and its methods may be pruned or never
 	 * typed (demand typing).
+	 *
+	 * It is taken before later stages generate code and is not updated after. That is sound because it only ever decides
+	 * about a struct that implements an interface, and those are all declared in source, so the walk saw each one: the value
+	 * objects later stages make (inline enum layouts, scalar replacements, optional scalars) implement none.
 	 */
 	public var createdClasses:Null<Map<String, Bool>> = null;
 
