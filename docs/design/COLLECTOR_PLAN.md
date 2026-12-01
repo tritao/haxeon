@@ -1,0 +1,498 @@
+# Collector plan: young collections, a line heap, evacuation, and counts last
+
+Status: proposal (2026-12-01). Nothing here is implemented. Reviewed once against the source by an independent
+reader the same day; its corrections are folded in and marked "(review)" where they changed the plan. The section
+[Claims to check](#claims-to-check) lists what was verified and what was not.
+
+This plan answers "what would it take to move from the tracing collector to reference counting". The short answer is
+that reference counting comes last, in the form the LXR collector uses it (Zhao, Blackburn, McKinley, PLDI 2022):
+counts reclaim most objects, a trace collects cycles, and an Immix heap manages free space. Everything before that
+step is a prerequisite LXR has anyway, and each prerequisite fixes a measured problem on its own: complete
+write-barrier coverage, collections that do not re-mark the whole live heap, layouts for every block that holds
+pointers, and a heap that reuses and compacts dead space.
+
+All paths are relative to the repository root. "The fork" is `vendor/hashlink` (pin `df24538b`).
+
+## Problems, with their measurements
+
+| Problem | Measurement | Source |
+|---|---|---|
+| Every collection re-marks everything live | UI explorer soak: ~20–24 ms pause per collection for ~12 MB live (130–175k blocks), whatever the trigger; serial and parallel mark the same | session notes, 2026-12-01, real GPU |
+| | Self-compile, 2026-11-18: 41 collections, 8.7 s of ~29 s wall, >1 GB live re-marked each time (later reduced by a 1 GB trigger to 3 collections, 0.55 s of 14.85 s) | session notes |
+| Dead space in part-full pages is not reused or returned | Compiler worker: 43% of page space holds no live block after a cold build, 48% after an edit; releasing 2.4 GB of live data freed 0.8 GB of pages | `docs/reports/2026-11-compiler-memory.md` |
+| | UI: ~93 MB of collector pages resident for ~12 MB live at the default trigger | session notes, 2026-12-01 |
+| The next phase cannot reuse the last phase's holes | Freed blocks sit in pages of the size classes the last phase used | `docs/design/ARENAS.md`, "Problem" |
+| Peak follows the trigger | Peak = survivors + trigger + page overhead; lowering the trigger buys memory with more full marks | `docs/design/ARENAS.md`; UI soak: 69 collections at 64 MB, 542 at 8 MB per 4,000 frames |
+| The existing incremental collector does not help | `HL_GC_INCREMENTAL=1`: self-compile 23.9 s of collection against 8.7 s; UI total pause time 10× higher, more mapped pages | session notes |
+
+Priorities these serve (user-approved 2026-11-22): edit latency and startup first, compile-server live memory over
+one-shot peak, cold self-compile as a regression guard only.
+
+## What the runtime does today
+
+Verified by reading the source on 2026-12-01.
+
+**Heap layout** (`vendor/hashlink/src/gc.c`, `allocator.c`, `allocator.h`)
+
+- The page map has 64 KB granularity (`GC_PAGE_BITS 16`, gc.c:55) and is a two-level table keyed by a hash of the
+  address (`GC_GET_PAGE`, gc.c:85–87). A page (one `gc_pheader`) is 64 KB or more: fixed-class pages double while a
+  class has more than 8 pages (allocator.c:148–163), variable pages are sized to fit, and a block of 1 MB or more
+  gets a page of its own (review). Pages are mapped wherever the OS puts them; the heap is not one contiguous range.
+- A page holds one size class, one kind and one owner class (`GC_PID`, allocator.c:82–91). On 64-bit there are 20 fixed
+  classes (8–128 bytes in steps of 8, then 160/192/224/256), three variable-size partitions (granules of 8, 64 and
+  8192 bytes) and a large partition (allocator.c:57–62).
+- Kinds: `MEM_KIND_DYNAMIC` (typed, starts with `hl_type*`), `MEM_KIND_RAW` (may hold pointers, no layout),
+  `MEM_KIND_NOPTR`, `MEM_KIND_FINALIZER` (hl.h:914–917).
+- Blocks have no header. A block's size is the page's class size, or `sizes[bid] * block_size` on variable pages
+  (`gc_allocator_fast_block_size`, allocator.c:~777).
+- Owner classes (16 plus overflow) give patchable modules and arenas pages of their own (gc.c:92–98). Module
+  reclamation (`docs/internals/HASHLINK_MODULE_RECLAMATION.md`) and `gc_arena.c` depend on this.
+- An allocator interface is written down as `GC_EXTERN_API` (gc.c:124–158): `gc_allocator_alloc`,
+  `_fast_block_size`, `_get_block_id`, `_get_block_interior`, `_before_mark`, `_after_mark`, `gc_iter_pages`,
+  `gc_iter_live_blocks`, `gc_get_stats`. It is not in force (review): the define is commented out, `allocator.c` is
+  `#include`d into `gc.c`, about 74 uses of allocator internals sit outside it (gc.c 29, gc_incremental.c 22,
+  gc_arena.c 16, gc_census.c 7), and allocation buffers and incremental marking are compiled out under it.
+- Small allocations come from a thread-local buffer of reserved runs per size class (`gc_tlab_alloc`, gc.c:1235). The
+  JIT and the C backend allocate inline from it through a descriptor (`hl_jit_alloc_prepare`, gc.c:1170;
+  `hlc_new`, `native/aot/hlc_prelude.h:70`). The descriptor exposes the slot layout, so both consumers change with it.
+
+**Marking** (`gc_flush_mark`, gc.c:1662; `gc_mark`, gc.c:1762)
+
+- Stop-the-world mark, up to four mark threads, then finalizers, then a lazy free-list rebuild per page on next use
+  (`need_flush`, `flush_free_list`).
+- The mark bitmap is one bit per block in a single buffer, zeroed and sliced over the pages again, in page-list
+  order, at the start of every mark (`MZERO(mark_data…)`, `gc_allocator_before_mark`, allocator.c:757). New pages go
+  to the front of their list, so a page's slice moves between collections, and the buffer is reallocated when it
+  grows (review).
+- Only objects, virtuals and enums have a layout (`mark_bits` is set in obj.c:414, obj.c:622, types.c:458). Every
+  other block that may hold pointers is scanned word by word (gc.c:1694–1708): all `MEM_KIND_RAW` blocks, and
+  `MEM_KIND_DYNAMIC` blocks whose type has no `mark_bits`, which includes the storage of every pointer array
+  (`hlt_array`, std/array.c:29), boxes and closures (review).
+- Variable-size blocks (everything over 256 bytes and all finalizer blocks) have their mark bit set when they are
+  allocated; a free block of a fixed-class page can carry a stale mark, which the free-list rebuild ignores
+  (`gc_flush_scan.h:1–6`) (review; the mark-at-allocation lines were not re-read by the author).
+- Heap words must point at a block start (`gc_allocator_get_block_id`). Stack words may point inside a block
+  (`gc_allocator_get_block_interior`, used by `gc_mark_stack`, gc.c:1740).
+- Roots: registered root slots (`hl_add_root`, about 34 call sites in the fork and `native/`), which must hold an
+  exact block start (gc.c:1784); pinned lists; and each thread's stack, saved registers and extra stack data, which
+  are conservative and may point inside a block (gc.c:1797–1803).
+- Finalizer blocks are never scanned.
+
+**Blocks scanned without a layout** (their referents cannot be told from integers). Besides pointer-array storage,
+boxes and closures, named above, the raw ones are:
+
+- Native map headers and value arrays: `_MVALUES_KIND MEM_KIND_RAW` (`std/maps.h:18`, `:78`, `:120`).
+- Dynamic object field storage (`std/obj.c:663`, `:881`, `:1446`).
+- Struct arrays and struct values with pointers (`std/array.c:117`, gc.c:2778, `native/runtime/arrays.c:470`).
+- String buffers, iterators, thread queues, dates (`std/buffer.c:96`, `native/runtime/iterators.c:14`,
+  `std/thread.c:749`, `native/runtime/core.c:233`).
+
+**Write barrier**
+
+- `vendor/hashlink/src/gc_write.h` defines typed mutation helpers (`hl_gc_store_ref`, `hl_gc_copy_values`,
+  `hl_gc_move_values`, `hl_gc_clear_values`, `hl_gc_swap_values`, `hl_gc_copy_packed`, `hl_gc_move_packed`). Each does
+  the write and then calls `hl_gc_record_write`, which is a test of the global `hl_gc_write_barrier_active` and, when
+  set, a call to `hl_gc_write_barrier`.
+- `hl_gc_write_barrier` (`gc_write_tracking.c:74`) looks the page up and puts it on a dirty list. The dirty unit is
+  the whole page, whatever its size, so one store into a large pointer array dirties the whole array (review). It
+  ignores non-heap destinations and pointer-free pages.
+- The body exists only under `GC_INCREMENTAL_SOFTWARE`: Linux, or Apple aarch64 with a test define, and never in
+  `GC_DEBUG`/`GC_MEMCHK` builds (`gc_write_tracking.c:24–29`). Elsewhere it is an empty function (review).
+- The JIT emits the same guarded call after pointer stores and packed copies (`emit_managed_barrier`,
+  `emit_managed_store`, `emit_managed_copy`, `jit_emit.c:954–970`). The aarch64 backend consumes the IR `jit_emit.c`
+  produces (`jit_aarch64.c:26`).
+- The C backend emits `hl_gc_store_ref` and `hl_gc_copy_packed` (`src/compiler/backend/c/HlcFunctionLower.hx:554`,
+  `:651`).
+- The flag is set only during an incremental cycle. Coverage is not certified: `docs/reports/2026-10-gc-profile.md`
+  says the inventory is "a starting inventory, not a certification that all heap writes have been enumerated".
+- Linux soft-dirty page tracking is the active backend for incremental marking; the software list is recorded
+  alongside it. There is a validation mode (`HL_GC_INCREMENTAL_VALIDATE`, `validation_bmp`).
+
+**Address-dependent behaviour**
+
+- Object-keyed maps hash the key's address: `#define hl_hohash(key) ((unsigned int)(int_val)(key))`
+  (`std/maps.c:307`), likewise `hl_mlookup_hash` (`:330`). `hl_ptr_compare` (`std/cast.c:439`) orders by address.
+  Maps iterate in insertion order, so iteration order does not depend on addresses.
+- `__reactive_hash` hashes an object's address, with the comment "HashLink objects do not move"
+  (`native/runtime/reactive.c:13`) (review).
+- Heap words that point inside another block (review): a `vvirtual`'s field pointers into its object or dynamic
+  object storage (obj.c:747, :776; :816 already rebases them when that storage is replaced), and a map's `nexts`
+  into its `cells` (maps.h:123). A registered root slot can live inside a finalizer block
+  (`native/runtime/native_call.c:918`).
+
+**Natives** (review). Natives under `packages/`, `embed/` and `vendor/nativekit` do not include `hl.h`; they receive
+managed values only through the libffi marshalling in `native/runtime/native_call.c`, which hands them raw pointers
+to byte storage (`:1096–1120`). So the barrier audit is the fork and `native/runtime`; the package natives matter for
+pinning.
+
+**Exceptions** are `setjmp`/`longjmp` (`hl_trap`, hl.h:1173). **Weak references** do not exist in `stdlib/`.
+
+## Decisions proposed
+
+1. **Reference counting of locals (Swift-style) stays not planned**, as `docs/design/LANGUAGE_ROADMAP.md:283` says.
+   It needs ownership of every local, argument and return in the IR and in four code generators, release on unwind
+   through `longjmp`, an ownership convention for every native, a `weak` language feature with a source audit
+   (272 `parent`/`owner` fields in 144 of 1,658 `.hx` files, plus closures stored in signals), atomic counts, and it
+   cannot apply to Wasm GC.
+2. **Stacks stay conservative.** Every phase below is designed for conservative stacks and registers.
+3. **The software barrier becomes the one write-discovery mechanism**, on every platform. Linux soft-dirty tracking
+   remains only as a test oracle.
+4. **Young collections by sticky mark bits** before any allocator change. Mark bits are kept between collections; a
+   young collection marks from the roots and from marked blocks on dirty pages only.
+5. **A line heap (Immix layout) replaces size-class pages for small blocks**, as a second allocator behind an
+   interface that phase 3 first has to make real, with fixed 64 KB blocks, kinds and owner classes.
+6. **Every block that holds pointers gets a layout** before anything moves or is counted. A word that only looks like
+   a pointer causes over-retention under tracing; under counting it causes increments and decrements that need not
+   match, which corrupts counts.
+7. **Evacuation is opportunistic and pins what it cannot prove**: anything reached from a word scanned without a
+   layout (stacks, registers, and any block still lacking one) or held by a native.
+8. **The end state is LXR without its concurrent parts**, decided by a gate after phase 4: a field-logging barrier,
+   2-bit counts changed only inside pauses, young evacuation in the pause, and a stop-the-world backup trace off the
+   latency path. Concurrent tracing is a later, separate decision.
+9. **`HL_GC_INCREMENTAL` and the checked-arena runtime are removal candidates** once phases 2 and 3 pass their gates.
+   That is a user decision; the plan only records that they then have no measured use.
+
+## Phases
+
+Each phase lands on its own, behind a runtime switch until its gate passes, and leaves the default collector working.
+Effort figures are estimates, not commitments.
+
+### Phase 0: measurements that the later gates need
+
+No behaviour change. Add counters to the fork, printed under `HL_GC_PROFILE` or the existing census:
+
+- the pause split into stopping threads, marking, finalizers, the empty-page sweep, memory release and free-list
+  rebuild, so that "the pause is the mark" is measured, not assumed (review);
+- bytes and blocks surviving their first collection, per collection (the young survival rate);
+- pointer stores per second by helper family, and how many target a block that was marked at the last collection;
+- pages dirtied between collections, and marked blocks on them (the cost of page-sized against 512-byte cards);
+- blocks that would be pinned: reached from any word scanned without a layout (stack, register, raw block, array
+  storage, box, closure) or from a root registered by a native, counted per source so phase 4 can be ordered;
+- a histogram of live bytes per page.
+
+Workloads, fixed for every later gate:
+
+| Workload | How | Primary numbers |
+|---|---|---|
+| UI | explorer `--ui-soak=4000` on `DISPLAY=:0` (not Xvfb) | pause median/p99/max, collections, collector pages resident, RSS |
+| Compile server | `scripts/perf-guard.py` incremental parts | `body_edit_instructions`, `signature_edit_instructions`, `server_live_bytes`, pages after a forced major collection |
+| One-shot compile | frozen self-compile input | main-thread instructions, `peak_rss_bytes`, output byte-identical |
+| Allocation benchmarks | `tests/bench/bump-allocation`, `tests/bench/gc-owner`, `benchmarks/` binarytrees and merkletrees | instructions |
+
+Exit: the numbers above are recorded. The figure that decides phase 2 is (bytes surviving + bytes re-scanned on
+dirty cards) / live bytes per collection: a young collection pays only when this is well under 1. Survival
+percentage alone misleads, since 30% of a 64 MB trigger is more than the UI's 12 MB live (review). If the ratio is
+near or above 1 on the UI and the server, the plan starts with phase 3.
+
+Estimate: 3–5 days.
+
+### Phase 1: certified barrier coverage
+
+Every later phase is unsound if one heap pointer store bypasses the barrier, so this is first and has no shortcut.
+
+- Enumerate pointer stores into collector blocks in: the fork's `src/std` and `src/*.c`; `native/runtime`,
+  `native/aot`, `native/app`, `native/shared`; the fork `libs/` that are built; natives under `packages/`,
+  `extensions/` and `embed/`; `vendor/nativekit` where it touches managed values. Route each through `gc_write.h`.
+- JIT: confirm every `STORE_MEM` of a pointer-typed value into a heap destination in `jit_emit.c` goes through
+  `emit_managed_store`/`emit_managed_copy` (15 uses of the managed helpers against 20 other store sites today), on
+  both backends.
+- C backend: confirm `HlcFunctionLower.hx` has no pointer store outside the two helper sites, including enum payload
+  and closure environment initialisation.
+- **Make the barrier exist everywhere first** (review): compile `hl_gc_write_barrier` on every platform and in
+  `GC_DEBUG`/`GC_MEMCHK` builds, independent of the incremental collector.
+- **The rule for a store without a barrier** (review): it is allowed only when no safepoint (no allocation, no call
+  that can allocate) lies between the allocation of the destination block and the store. "Not yet published" is not
+  enough, because a collection in between promotes the block. Known violations to fix: loops of
+  `hl_aptr(a,…)[i] = <allocating call>` in std/types.c:475 and :667, std/fun.c:265, std/error.c:261; the bindings
+  loop of `hl_alloc_obj` (gc.c:2785). Known stores that rely on the rule and must stay within it: the JIT's enum
+  payload and box payload (jit_emit.c:2470, :1027, :1039) and the C backend's enum payload
+  (HlcFunctionLower.hx:1186).
+- Check whether `OSetMem` (jit_emit.c:2351) can store a pointer into a block that holds pointers.
+- **Oracle.** With the barrier always on, at every collection compare the software dirty set against a
+  stop-the-world check: any marked block holding a pointer to a block that the barrier-only result would free is a
+  missed store. Run the whole test driver and the UI suites under it. Use soft-dirty as a second signal on Linux,
+  accepting that the kernel reports false positives.
+- **Stress mode** (review): force a collection every N allocations, with N swept down to 1 on small programs.
+  The windows above are a few instructions wide and an oracle that runs only at natural collections will rarely
+  land in one.
+- **Mutation tests.** Remove each barrier family in turn and confirm a test fails, as the GC report already asks.
+- **Unknown natives.** A loaded native library that is not on the audited list disables young collections for the
+  process (full collections only) and says so once. No silent unsoundness.
+
+Gate: zero oracle violations across the test driver, the UI suites, the self-compile and a 4,000-frame UI soak; every
+mutation is caught; macOS and Windows CI pass with soft-dirty absent.
+
+Estimate: 1–2 weeks. Risk: medium; the work is an audit, and the oracle decides when it is done.
+
+### Phase 2: young collections with sticky mark bits
+
+On the current allocator. The review found that "unmarked means young" is false there today in three ways, so this
+phase starts by making it true:
+
+- **Persistent bitmap per page**, allocated with the page, instead of slices of one buffer. Touches `gc_mark`,
+  `gc_allocator_before_mark`, `gc_alloc_page`, `gc_page_attach`/`gc_page_detach`, `gc_allocator_reset_page`, and
+  the arena page pool (gc_arena.c:454).
+- **No mark at allocation** in `gc_alloc_var`; variable-size and finalizer blocks are born unmarked like the rest.
+- **The free-list rebuild clears the marks of the runs it emits**, so a block is never handed out carrying a stale
+  mark.
+- Young mode and the incremental collector (`incremental_bmp`) are mutually exclusive.
+- Allocation buffers need no change: they are emptied at every stop, so reserved blocks stay unmarked.
+
+Then:
+
+- Blocks allocated since the last collection are the unmarked ones; the bitmap is not cleared.
+- A **young collection** marks from registered roots, pinned lists, thread stacks and registers, and re-scans the
+  marked blocks of dirty pages with their normal typed layout. It pushes only blocks it newly marks. Sweep is
+  unchanged: unmarked means free.
+- A **full collection** clears the bitmap first, as today. It runs when the old generation's estimated growth since
+  the last full collection passes a ratio, at explicit requests (`Gc.major`, heap dump, census, arena release,
+  module retirement), and as the fallback whenever young collections are disabled. The functions that call
+  `gc_mark()` directly must clear first too (review): gc.c:2962, :3056, :3127, :3206 (used by hot reload), :3267.
+- **A young collection must not walk the whole heap** (review). Today every collection touches every page in
+  `gc_allocator_before_mark`, scans every page's bitmap in `gc_flush_empty_pages`, walks every finalizer block in
+  `gc_call_finalizers`, and, when a live ratio is set as the compile server does (`ProcessMemory.hx:20–28`),
+  rebuilds every page's free list to count free memory (gc.c:1872). Each needs a form that visits only pages
+  allocated into or dirtied since the last collection, and the live figure must not count dead old blocks.
+- **Cards of 512 bytes from the start**, as a byte array per page (review). The barrier's slow path already has the
+  page, so the finer unit costs one store, and it avoids re-scanning a whole large array or a 512 KB page for one
+  write.
+- The barrier flag is on whenever young collections are enabled. Allocation buffers and inline allocation stay
+  enabled: unlike the incremental collector, a new block needs no special treatment (it is unmarked, hence young).
+- Finalizers, owner classes, the census and the lazy free-list rebuild read the bitmap as they do now.
+- Schedulers: `packages/ui/src/haxeon/ui/host/FrameGcScheduler.hx` and `src/compiler/tools/ProcessMemory.hx` choose
+  between young and full. The server keeps collecting at request boundaries; the trigger for a young collection can
+  be much smaller than the 1 GB one-shot trigger because its cost no longer scales with live data.
+
+Known cost to measure, not assume:
+
+- **Barrier.** Today an always-on barrier is a load, a branch and a call that does a page-map lookup. If phase 0
+  shows this above ~1% of main-thread instructions, replace the page-dirty list with a card table reached without a
+  lookup. That needs the heap in one reserved address range (decision for review, see open questions).
+- **Constructor stores.** Old and young blocks share size-class pages, and a constructor dirties the card it
+  allocates into, so old neighbours on that card get re-scanned. If re-scanned bytes approach marked bytes, skip the
+  barrier for stores the compiler can prove fall under the no-safepoint rule of phase 1 (the IR already has
+  fresh-constructor markers).
+
+Gate:
+
+- UI soak: median young pause ≤ 3 ms and p99 ≤ 8 ms against ~20 ms today, total collection time lower, RSS not
+  higher at the same trigger; then lower the trigger and record the memory saved at equal total pause time.
+- Compile server: `body_edit_instructions` and `signature_edit_instructions` not worse than +1%; time in collection
+  per edit lower.
+- One-shot self-compile: main-thread instructions within +1%, output byte-identical. If the barrier costs more than
+  that here, one-shot compiles run with young collections off (the flag already exists) and the gate applies to the
+  server and UI only.
+
+Estimate: 1–2 weeks after phase 1. Risk: low to medium; the mechanism is small and the fallback is the current
+collector.
+
+### Phase 3: line heap for small blocks
+
+Replace the fixed and small variable partitions with Immix-style blocks.
+
+- **First make the allocator interface real** (review): move the ~74 uses of allocator internals in `gc.c`,
+  `gc_incremental.c`, `gc_arena.c` and `gc_census.c` behind functions, with allocation buffers on the interface's
+  side, and no behaviour change. This is its own commit series and its own gate (byte-identical self-compile, the
+  `test-gc-*` scripts). If decision 9 removes the incremental collector and the arena runtime first, 38 of those
+  uses go with them.
+
+- **Block** = a fixed 64 KB page (line-heap pages do not grow), so the page map, `gc_pheader`, kinds and owner
+  classes stay. A block still
+  holds one kind and one owner class, because the mark loop dispatches on `page_kind` and module reclamation relies
+  on owner pages. Sizes mix within a block; kinds do not.
+- **Lines** of 128 bytes, 512 per block, with one line-mark byte each. A line is free when no marked block touches
+  it.
+- **Allocation** bumps a cursor to a limit through the free lines of a block; a block too fragmented for the request
+  is skipped. Blocks larger than a line use a second overflow cursor into empty blocks, as Immix does. Blocks above
+  ~8 KB and the large partition keep the current code.
+- **Block extents without headers.** Three bitmaps per block at 8-byte granularity (1 KB each, 4.7% together):
+  object start, object end and mark. The type cannot give the size (review): array storage has its length in the
+  separate `varray`, a box's first word is the value's type, and a closure's size depends on its kind. So every
+  block gets an end bit, typed or not.
+- **Interior pointers** from stacks resolve by scanning the start bitmap backwards, bounded by the largest
+  line-heap block.
+- **Sticky marking** carries over: line marks and object marks are both kept between young collections.
+- **Inline allocation.** `hl_jit_alloc_data` changes from a per-class slot to a per-kind cursor and limit. The JIT
+  (`jit_emit.c`, both backends) and `hlc_new` are updated together; guards stay.
+- **Readers of the old layout** move to the two bitmaps: `gc_iter_live_blocks`, `gc_census.c`, heap dump
+  (`hl_gc_dump_memory` and `haxeon heap inspect`), `hl_gc_get_live_objects`, `hl_gc_live_instances`,
+  `hl_gc_find_referrer`, owner live counts, empty-page retention, `GC_DEBUG`/`GC_MEMCHK` fill and bounds checks.
+
+Gate:
+
+- Compiler worker: page space holding no live block after a forced major collection from 43–48% to under 25% on the
+  cold and edit builds of the census in `2026-11-compiler-memory.md`; `server_live_bytes` unchanged (it is a census of
+  live bytes); resident pages lower.
+- UI soak: collector pages resident lower at the same trigger.
+- Allocation benchmarks and the one-shot self-compile: instructions not worse; output byte-identical.
+- All `tests/integration/test-gc-*.sh`, `test-jit-inline-allocation.sh`, `test-jit-boxed-allocation.sh`, the hot
+  reload and module reclamation suites, ARM64 under qemu, and Windows/macOS CI.
+
+Estimate: 3–5 weeks. Risk: high; it is the largest diff in the fork and touches the JIT allocation fast path. It is
+done as a second allocator selected at start-up until the gate passes, then the old one is deleted.
+
+### Phase 4: layouts and the other prerequisites for counting and moving
+
+Needed before anything is counted or moved (decision 6), so it gates phases 5 and 6 alike.
+
+- **Layouts for every block that holds pointers** (review: this is most of the heap's pointers, not a side case).
+  In an order set by phase 0's per-source pinned counts, expected to be: pointer-array storage (all words are
+  pointers; needs only a kind or a layout flag), map value arrays, dynamic-object field storage, closures (scan
+  `value`, and `wrappedFun` when `hasValue == 2`; the one `HFUN` type covers three shapes, fun.c:54 and :418),
+  boxes, struct arrays, then the small raw structures (buffers, iterators, queues).
+- **Heap words that point inside another block**: `vvirtual` field pointers, map `nexts`. Either describe them in
+  layouts as derived from a base pointer, or make their targets unmovable and uncounted through that word.
+- **Blocks that never move**: finalizer blocks (a root slot can live inside one), and byte storage handed to a
+  native through `native_call.c`.
+
+- **Stable identity hash.** Object-keyed maps, `hl_ptr_compare` and `__reactive_hash` must stop depending on
+  addresses. Standard
+  scheme: two state bits per block in a side bitmap (never hashed, hashed, hashed and moved); the hash is the address
+  until the block moves, and a moved block carries its old hash in an extra word. ADR 0004 already requires an
+  identity-hash slot for Wasm GC, so the map code gets one definition for both.
+- **Native contract.** A native may not keep a managed pointer in C memory across a safepoint unless it is in a
+  registered root slot or it has pinned the block. Add `hl_gc_pin`/`hl_gc_unpin`. Audit the same file list as
+  phase 1, plus every place that hands byte storage to a native library that keeps it (GPU uploads, text shaping,
+  file and socket buffers in blocking sections).
+- **Heap references that are not block starts.** `ORef`, `ORefData`, `ORefOffset` and array `data` pointers: list
+  which can be stored in heap slots, and either describe them in layouts or pin their targets.
+
+Gate: phase 0's counters show under 10% of live blocks reached only through words without a layout, on the compiler
+and the UI; and with a debug mode that moves *every* movable block at every full collection, the test driver, the
+UI suites, the self-compile (byte-identical) and the UI soak pass.
+
+Estimate: 4–6 weeks; the layout work is larger than first written.
+
+### Decision point after phase 4
+
+By here the runtime has a certified barrier, young collections, a line heap and layouts. Two ways on, chosen from
+measurements on the compile server and the UI:
+
+- **Stop at tracing** if full collections are rare and off the latency path, and add only mature evacuation
+  (phase 5a) for dead space.
+- **Go to counts** (phase 5b) if old data dies steadily and a full mark is what reclaims it. This is expected on the
+  compile server, where each edit kills the previous IR and lowered code of what changed, and not on the UI.
+
+### Phase 5a: opportunistic evacuation under tracing
+
+- At a full collection, choose the sparsest blocks as candidates when fragmentation is above a threshold.
+- While marking, a reference from a slot with a layout to a candidate copies the object to a fresh block and updates
+  the slot; a forwarding address is left in the old copy and a forwarded bit set.
+- An object is pinned, and its block kept, when it is first reached from a word without a layout or carries a pin
+  from a native.
+- Serial, and only at collections off the latency path (server request boundary, UI idle).
+
+Gate: compiler worker pages after a full collection ≤ 1.2× live bytes (~1.75–1.9× today); the move-everything debug
+mode stays green; `server_live_bytes` unchanged.
+
+Estimate: 3–4 weeks. Risk: high; a wrong pin rule is memory corruption.
+
+### Phase 5b: LXR without concurrency
+
+Replaces phase 2's mechanism rather than adding to it.
+
+- **Field-logging barrier.** One "unlogged" bit per heap word in a side table. The first store to a field in an
+  epoch records the field's address and its old value in a per-thread buffer, and clears the bit. This replaces the
+  card store. It needs the side table reachable from a slot address in a few instructions, which in practice means
+  the heap in one reserved range (open question 1 becomes a requirement).
+- **Counts** of two bits per block in a side table, sticking at the maximum, changed only inside a pause, so none is
+  atomic. Increments come from the logged fields' current values and from surviving young blocks; decrements from the
+  logged old values.
+- **Epoch pause:** stop threads, scan stacks and registers conservatively (what they reach is retained and pinned
+  for the epoch), apply increments, evacuate young survivors out of blocks that were empty at the start of the epoch
+  (only those not pinned), then resume.
+- **Decrements and the frees they cause** run after the pause in bounded slices on the mutator's own thread at
+  allocation slow paths and frame or request boundaries. LXR runs them on concurrent threads; that needs an
+  allocator safe against running mutators and is not in this phase.
+- **Backup trace**, stop-the-world, at request boundaries and idle: collects cycles, repairs stuck counts, and
+  builds the remembered sets for evacuating sparse mature blocks.
+
+Gate: on the compile server, time in collection per edit and resident pages both below phase 2 plus 5a, with
+`body_edit_instructions` not worse than +1%; a count verifier (recompute every count by a full trace and compare)
+green at every epoch across the test driver, UI suites, self-compile and soak, including the stress mode of phase 1.
+
+Estimate: 6–10 weeks, and the least certain figure in this plan.
+
+### Later: concurrent tracing
+
+Only if the stop-the-world backup trace on a multi-gigabyte server heap is too long even at request boundaries. It
+needs the snapshot barrier (already present from 5b), a mark state safe against running mutators, and thread-safe
+frees.
+
+## Out of scope
+
+- Wasm GC (the engine owns the heap) and Linear32's own collector (`WasmLinearGc.hx`, `native/wasm/heap.c`). Linear32
+  could adopt phases 2 and 3 later.
+- Precise stack maps, concurrent marking, parallel evacuation.
+- Any language change. No phase is visible to Haxeon source.
+
+## Relation to existing work
+
+- **ADR 0004 region levels 2–4** (bump allocation in region pages, release by write discovery, evacuation of escaped
+  objects) describe the same mechanisms per arena. Phases 3 and 5a provide them for the whole heap; the ADR section
+  should point here once phase 3 is accepted.
+- **Checked arenas** (`gc_arena.c`, inert since 2026-11-20) and **incremental marking** (`gc_incremental.c`,
+  `gc_write_tracking.c`'s Linux backend): see decision 9.
+- **Inline bump allocation** (`docs/reports/2026-10-bump-allocation-plan.md`): phase 3 gives the cursor-and-limit shape
+  that plan wanted.
+- **The fork stays private** and its diff grows substantially in phases 3, 4 and 5. This is accepted cost, to be
+  confirmed by the user.
+
+## Risks
+
+| Risk | Phase | Defence |
+|---|---|---|
+| A store bypasses the barrier: a live young object is freed | 1, 2 | oracle at every collection in test runs; mutation tests; unaudited natives disable young collections |
+| Barrier slows code that does not benefit (one-shot compile) | 2 | per-process switch; the guard exists today |
+| Coarse cards re-scan most old blocks | 2 | phase 0 measures it; finer cards or fresh-object elision |
+| Inline allocation fast path regresses or breaks on one backend | 3 | both allocators selectable until the gate; allocation tests on x86-64 and aarch64 |
+| Tools read the old page layout | 3 | listed readers are ported in the same phase; census numbers compared across allocators on the same run |
+| Most blocks turn out pinned | 5 | expected today (arrays, maps, closures have no layout); phase 4's layouts and its 10% gate come first |
+| A word without a layout is counted | 5b | decision 6; the count verifier |
+| A young collection still walks the whole heap | 2 | the per-collection costs listed in phase 2 are part of its gate |
+| A native keeps a pointer the collector moved | 5 | pin API, audit, move-everything debug mode |
+| Fork diff becomes hard to rebase | 3–5 | allocator stays behind the existing interface; one file per mechanism |
+
+## Open questions
+
+1. **One reserved address range for the heap?** It makes "is this a heap pointer", the page lookup and a card store
+   single instructions. Cost: a large reservation (configurable), which may be a problem on iOS and Android and
+   under address-space limits. Without it, phase 2 keeps the page-map lookup in the barrier slow path.
+2. **Which `vendor/hashlink/libs` libraries are built and loaded**, since they are in the barrier audit.
+3. **Should one-shot compiles use young collections at all?** With a 1 GB trigger they collect three times; the
+   barrier may cost more than it saves there.
+4. **Tracing or counts after phase 4** (the decision point): which workloads decide it, and is the compile server
+   alone enough reason for 5b?
+5. **Remove the incremental collector and the checked-arena runtime** after phases 2–3 (decision 9)?
+6. **Phase order if phase 0 shows high young survival:** line heap first.
+
+## Claims to check
+
+Verified in the source for this plan (file and line given above): page size and page map; size classes; kinds;
+headerless blocks; owner classes; the allocator interface; the mark loop's typed and conservative paths; exact heap
+pointers and interior stack pointers; roots; raw allocation sites; the barrier helpers, the JIT barrier and the C
+backend's two helper sites; the barrier flag being off outside incremental cycles; address hashing in object maps;
+`setjmp` exceptions.
+
+Checked by the independent review and found correct: the items above, and that the JIT's remaining unbarriered
+stores go to stack slots (`OSetRef` and globals are barriered).
+
+Corrected by the review and folded in: the barrier exists only on Linux and not in debug builds; the dirty unit is a
+page of variable size; the allocator interface is not in force; blocks scanned without a layout include array
+storage, boxes and closures; three ways "unmarked means young" fails today; stores after an intervening allocation;
+heap-proportional work in every collection; direct `gc_mark` callers; pointers inside other blocks; the reactive
+hash; how package natives receive values. The author re-read the barrier guard, page growth, the stale-mark comment,
+the three `mark_bits` sites, the root count and the reactive hash; the rest of the review's line references were
+taken as reported.
+
+Still not verified:
+
+- Whether `OSetMem` can store a pointer into a block that holds pointers.
+- Which fork `libs` are built and loaded.
+- The pause breakdown behind "20 ms for 12 MB live". The review notes that parallel marking hands out work only
+  every 2^16 blocks (gc.c:1688), which may be why serial and parallel measure the same.
+- Young survival, re-scan volume, pinned fractions per source and barrier frequency: unknown until phase 0. The
+  gates are targets chosen from today's measurements, not predictions.
+- The LXR description is from memory of the paper, not re-read for this plan.
+- The session-note measurements in the first table were not re-run.
+- All effort estimates.

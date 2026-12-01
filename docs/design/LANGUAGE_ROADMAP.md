@@ -15,6 +15,12 @@ The rules for every entry:
   general-purpose macros and no aspect-style weaving.
 - **No compatibility layers.** A feature that replaces an existing form ports every use in the same change and deletes
   the old form. Haxeon, its packages and their applications are maintained together.
+- **No mechanism whose failure is silent.** A lifetime or cost property is declared and checked by the compiler, or
+  its misuse is detected when it happens (an expired handle, a checked span). A leak, a dangling pointer or an
+  allocation in a loop that must not allocate gives neither a compile error nor a failing test, so a mechanism that
+  permits one unchecked needs an `unsafe` region. This matters more as more of the code is written by models, which
+  correct what a compiler or a test reports and nothing else; for the same reason properties at function boundaries
+  are declared rather than inferred.
 
 ## Decided
 
@@ -114,6 +120,9 @@ spans, file handles), which today are GC classes with manual release, where a do
 only at run time. They also give `NativeSpan<T>` and `RawPtr` explicit lifetimes. Belongs with
 [NATIVE_MEMORY.md](../reference/NATIVE_MEMORY.md) and `STRUCTS.md` stage 3.
 
+Open (2026-12-01): robotics device handles and the realtime contexts below are a second reason to take this up, apart
+from bugs in practice. The deferral stands until that is decided.
+
 ### `inout` parameters
 
 Passing a struct place to a function that edits it in place, with `&` written at the call site and exclusive access
@@ -187,6 +196,45 @@ Measured by the usual zero-allocation censuses on all targets. A strong fit for 
 `RawPtr` arithmetic, unchecked `NativeSpan` access and other operations whose misuse corrupts memory are allowed only
 inside an `unsafe { ... }` block (or an `unsafe` function), so dangerous code is visible and searchable. Checked
 `NativeSpan` access stays safe. Relevant now that native memory is the default for frame data.
+
+### Checked "no managed allocation" functions
+
+A function declared not to allocate from the collector, verified transitively: no object, array, closure or box
+allocation, no value becoming `Dynamic`, and no call to a function without the declaration. The IR already records
+every allocation site and every boxing row, so the check is a pass over existing data, and its diagnostic names the
+call chain down to the allocation. It turns "this frame or control loop must not allocate" from a census run after
+the fact into a compile error. First step toward the two entries below, and useful without them.
+
+### Realtime contexts
+
+A stricter declaration for robotics control loops: the code touches no collector memory at all, only scalars, flat
+structs, owned storage, handles and move-only resources, and talks to collected code through queues of flat messages
+or moved buffers. A thread that runs only such code need not stop for a collection, which "no allocation" alone does
+not give, since a collection started by another thread stops every thread that can touch the heap. Needs the check
+above and owned storage; whether the runtime can leave such a thread running during a collection is not yet verified.
+
+### Generational handles over owned tables
+
+The recommended shape for entities, scene and UI nodes, component stores, device registries and compile-server
+records: one owner (a world, a session) holds the storage, and everything else holds a handle of a slot and a
+generation. Resolving a handle is a checked lookup that reports an entry that was removed or replaced. A handle does
+not keep its target alive, so cycles are not a memory question, and it can be serialized, sent between threads and
+kept across a hot reload. A library type over flat struct storage, with no language feature beyond what structs and
+generic specialization provide; works unchanged on Wasm GC.
+
+### A collector-free subset
+
+The entries above, with move-only types, `inout` and borrowed views, add up to a subset that needs neither tracing nor
+reference counting: owned containers and strings, borrows that can be parameters or locals but are never stored,
+captured by an escaping closure or returned, closures that do not escape or that own their captures, generics
+specialized per type, and `Result` in place of `throw`. It is a property checked per function inside the collected
+language, not a dialect or a compiler mode. At the boundary: collected code may call it and lend or move owned values
+in; it may not call collected code; owned storage holds a collector reference only through a rooted handle; a
+collected object that holds an owned value releases it by explicit disposal. On Wasm GC owners are engine objects and
+the compiler still runs their cleanup at scope end, so behaviour does not differ by target. Its cost is a second set
+of containers and strings beside `Array`, `Map` and `String`; algorithms written over spans limit the duplication.
+Not planned as a whole. Each part is taken up on its own need, in the order: the allocation check, move-only types,
+borrows and spans, owned containers and realtime contexts.
 
 ### Interface extensions: retroactive conformance and static members
 
@@ -287,9 +335,11 @@ Check each against what Haxeon already supports before designing it.
   verify mode).
 - **Actors and structured concurrency:** revisit if simulation work becomes multithreaded.
 - **Reference counting** (Swift ARC) instead of the tracing GC: cycles leak without manual `weak` links, every pointer
-  copy costs a retain/release unless a large ownership optimizer removes it, and Wasm GC uses the host's tracing
-  collector. Deterministic cleanup comes from the resource layers above; GC cost is addressed by allocation-free values
-  and, if pauses ever matter, generational or incremental collection in HashLink.
+  copy costs a retain/release unless a large ownership optimizer removes it, releases must run when an exception
+  unwinds, every native needs an ownership convention, and Wasm GC uses the host's tracing collector. Deterministic
+  cleanup comes from the resource layers above; GC cost is addressed by allocation-free values and by the collector
+  itself, see [COLLECTOR_PLAN.md](COLLECTOR_PLAN.md) (proposal). That plan may end in counts kept by the runtime for
+  references stored in the heap only, which no source code can observe; it is not this feature.
 
 ## Order
 
