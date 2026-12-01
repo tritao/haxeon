@@ -1026,7 +1026,7 @@ private class PurityWalker {
 				And(left, right, _), Or(left, right, _), Range(left, right, _),
 				Index(left, right, _): expression(left) && expression(right);
 			case Negate(value, _), Not(value, _), Propagate(value, _), ThrowExpression(value, _), Cast(value, _, _),
-				CheckType(value, _, _), GenericCall(value, _, _),
+				CheckType(value, _, _), IsType(value, _, _), GenericCall(value, _, _),
 				NewArray(_, value, _), Capture(_, value, _), Spread(value, _),
 				NamedArgument(_, value, _): expression(value);
 			case Extractor(source, pattern, _): expression(source) && expression(pattern);

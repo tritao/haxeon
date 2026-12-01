@@ -2946,52 +2946,7 @@ class CallResolver {
 				fail(DiagnosticCode.VALUE_CONVERSION, "Std.isOfType expects a type as its second argument", span);
 			if (name == StdlibNames.STD_IS_EXACT_TYPE && !session.classDecls.exists(targetName))
 				fail(DiagnosticCode.VALUE_CONVERSION, "Std.isExactType expects a class as its second argument", span);
-			var targetType:CompilerType = switch targetName {
-				case "Int": TInt;
-				case "Float": TFloat;
-				case "Bool": TBool;
-				case "String": TString;
-				case "Array": TArray(TDynamic);
-				default:
-					// A typedef names what it stands for, as in Haxe; an abstract has no runtime type to test against.
-					if (session.declarations.aliases.exists(targetName))
-						switch session.declarations.resolve(NamedType(targetName), span) {
-							case TInstance(_, path, _): targetName = path;
-							case TAbstract(_, _, _):
-								fail(DiagnosticCode.VALUE_CONVERSION, "Cannot use abstract as value", span);
-							case _:
-						}
-					if (session.declarations.abstractDeclaration(targetName) != null)
-						fail(DiagnosticCode.VALUE_CONVERSION, "Cannot use abstract as value", span);
-					if (!session.classDecls.exists(targetName)
-						&& !session.interfaceDecls.exists(targetName)
-						&& !session.enumDecls.exists(targetName))
-						throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
-							UnresolvedNameKind.WantedType, targetName,
-							span));
-					// Runtime type tests name a declaration, not an instantiation; generic arguments are erased here.
-					if (session.classDecls.exists(targetName)) TInstance(NominalKind.Class, targetName,
-						[
-							for (_ in session.classDecls.required(targetName).typeParameters)
-								TDynamic
-						]);
-					else if (session.interfaceDecls.exists(targetName)) TInstance(NominalKind.Interface, targetName, [
-						for (_ in session.interfaceDecls.required(targetName).typeParameters)
-							TDynamic
-					]);
-					else TInstance(NominalKind.Enum, targetName, [
-						for (_ in session.enumDecls.required(targetName).typeParameters)
-							TDynamic
-					]);
-			};
-			var value = bodyTyper.coerce(typeExpressionValue(arguments[0], scope), TDynamic, "Std.isOfType value",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING),
-				target = new TypedExpression(TClassRef(targetName), targetType, span);
-			return new TypedExpression(TCall(name == StdlibNames.STD_IS_EXACT_TYPE
-				? "__std_is_exact_type" : "__std_is_of_type", [
-					value,
-					target
-				]), TBool, span);
+			return typeTypeTest(arguments[0], targetName, name == StdlibNames.STD_IS_EXACT_TYPE, span, scope);
 		}
 		if (name == StdlibNames.STD_DOWNCAST) {
 			if (arguments.length != 2)
@@ -4204,5 +4159,60 @@ class CallResolver {
 		return new TypedExpression(TBlockExpression([TVar(id, receiver, span)],
 			new TypedExpression(TConditional(empty, nothing, present), resultType, span)),
 			resultType, span);
+	}
+
+	/**
+	 * Whether `value` is, at run time, a value of the type `targetName` (`value is Type`, `Std.isOfType`), or, when `exact`, of
+	 * that class and not a subclass (`Std.isExactType`). A test names a declaration: generic arguments are erased, and an
+	 * abstract has no run-time type to test.
+	 */
+	public function typeTypeTest(valueExpression:AstExpression, targetName:String, exact:Bool, span:SourceSpan,
+			scope:Scope):TypedExpression {
+		var targetType:CompilerType = switch targetName {
+			case "Int": TInt;
+			case "Float": TFloat;
+			case "Bool": TBool;
+			case "String": TString;
+			case "Array": TArray(TDynamic);
+			default:
+				// A typedef names what it stands for, as in Haxe; an abstract has no runtime type to test against.
+				if (session.declarations.aliases.exists(targetName))
+					switch session.declarations.resolve(NamedType(targetName), span) {
+						case TInstance(_, path, _): targetName = path;
+						case TAbstract(_, _, _):
+							fail(DiagnosticCode.VALUE_CONVERSION, "Cannot use abstract as value", span);
+						case _:
+					}
+				if (session.declarations.abstractDeclaration(targetName) != null)
+					fail(DiagnosticCode.VALUE_CONVERSION, "Cannot use abstract as value", span);
+				if (!session.classDecls.exists(targetName)
+					&& !session.interfaceDecls.exists(targetName)
+					&& !session.enumDecls.exists(targetName))
+					throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
+						UnresolvedNameKind.WantedType, targetName,
+						span));
+				// Runtime type tests name a declaration, not an instantiation; generic arguments are erased here.
+				if (session.classDecls.exists(targetName)) TInstance(NominalKind.Class, targetName,
+					[
+						for (_ in session.classDecls.required(targetName).typeParameters)
+							TDynamic
+					]);
+				else if (session.interfaceDecls.exists(targetName)) TInstance(NominalKind.Interface, targetName, [
+					for (_ in session.interfaceDecls.required(targetName).typeParameters)
+						TDynamic
+				]);
+				else TInstance(NominalKind.Enum, targetName, [
+					for (_ in session.enumDecls.required(targetName).typeParameters)
+						TDynamic
+				]);
+		};
+		var value = bodyTyper.coerce(typeExpressionValue(valueExpression, scope), TDynamic, "type test value",
+			DiagnosticCode.ASSIGNMENT_OR_BINDING),
+			target = new TypedExpression(TClassRef(targetName), targetType, span);
+		return new TypedExpression(TCall(exact
+			? "__std_is_exact_type" : "__std_is_of_type", [
+				value,
+				target
+			]), TBool, span);
 	}
 }

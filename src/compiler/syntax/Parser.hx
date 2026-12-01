@@ -2497,6 +2497,12 @@ class Parser {
 
 	function parseComparison():AstExpression {
 		var expression = parseBitOr();
+		// `is` is a word only here, after a value and before a type, so it stays usable as a name.
+		if (check(TokenKind.Identifier) && textOf(current()) == "is" && isNameToken(peekKind(1))) {
+			advance();
+			var type = NamedType(parseQualifiedName());
+			return IsType(expression, type, expressionSpan(expression).merge(spanOf(previous())));
+		}
 		// The `<` of `<<=` (and the `>` of `>>=`, `>>>=`) starts a compound assignment, not a comparison.
 		if ((check(TokenKind.Less) || check(TokenKind.LessEqual) || check(TokenKind.Greater)
 			|| check(TokenKind.EqualEqual) || check(TokenKind.NotEqual))
@@ -4182,7 +4188,7 @@ class Parser {
 				PostfixIncrement(_, _, span), AssignmentValue(_, span), Lambda(_, _, _, span), And(_, _, span),
 				Or(_, _, span), Conditional(_, _, _, span), BlockExpression(_, _, span),
 				ThrowExpression(_, span), Propagate(_, span), BreakExpression(span), ContinueExpression(span),
-				SwitchExpression(_, _, _, span), Cast(_, _, span), CheckType(_, _, span),
+				SwitchExpression(_, _, _, span), Cast(_, _, span), CheckType(_, _, span), IsType(_, _, span),
 				Capture(_, _, span), Extractor(_, _, span), Spread(_, span), NamedArgument(_, _, span),
 				DefaultArgument(span): span;
 			case ObjectLiteral(_, span), ArrayLiteral(_, span), MapLiteral(_, span),

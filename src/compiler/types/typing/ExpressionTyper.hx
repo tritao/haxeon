@@ -172,6 +172,8 @@ class ExpressionTyper {
 				null;
 			case Cast(value, target, span): typeCast(value, target, span, scope, expectedType);
 			case CheckType(value, type, span): typeCheckType(value, type, span, scope);
+			case IsType(value, NamedType(name), span): callResolver.typeTypeTest(value, name, false, span, scope);
+			case IsType(_, _, _): throw new InternalError("`is` is parsed with a type name");
 			case PostfixIncrement(target, delta, span): postfixIncrement(target, delta, span, scope);
 			case AssignmentValue(store, span): bodyTyper.typeAssignmentValue(store, span, scope);
 			case SwitchExpression(subject, cases, defaultExpression, span): typeSwitchExpression(subject, cases,

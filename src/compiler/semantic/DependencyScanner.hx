@@ -141,7 +141,7 @@ class DependencyScanner {
 				if (type != null)
 					scanAnnotation(type, dependencies, typeParameters);
 				scanExpression(value, dependencies, typeParameters);
-			case CheckType(value, type, _):
+			case CheckType(value, type, _), IsType(value, type, _):
 				scanAnnotation(type, dependencies, typeParameters);
 				scanExpression(value, dependencies, typeParameters);
 			case GenericCall(written, typeArguments, _):
