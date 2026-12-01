@@ -25,6 +25,36 @@ them) and `toString()`, which leaves the builder as it was so appending can go o
 appended is copied into one growing buffer in the runtime, so the parts do not stay alive; on Wasm the parts are joined
 once, when `toString` is called. Haxe's `StringBuf` is the same buffer under Haxe's names (`add`, `addChar`, `addSub`).
 
+## Positions in text
+
+A position in a text is a `std.text.TextIndex`, never an `Int` (ADR 0012): it is always
+between two code points, its number is not offered, and it means something only in the text it came from.
+
+| Call | Answers |
+| --- | --- |
+| `text.startIndex()`, `text.endIndex()` | the index before the first code point, and after the last |
+| `text.indexAfter(index)`, `text.indexBefore(index)` | the index one code point on, or back; past either end throws |
+| `text.codePointAt(index)` | the code point that starts at `index`; at the end it throws |
+| `text.find(needle, from)` | where the first `needle` at `from` (the start by default) or after it starts, or null |
+| `text.findLast(needle, before)` | where the last `needle` that ends at `before` (the end by default) or earlier starts, or null |
+| `text.slice(from, to)` | the text between two indices, `to` the end by default; `to` before `from` throws |
+| `text.byteLength()`, `text.codePointCount()` | the size as UTF-8 bytes, and in code points |
+| `text.codePoints()`, `text.indices()` | an iterator of the code points, and of the index where each starts |
+
+Indices compare with `index.isBefore(other)` and `index.equals(other)`. A search answers `Null<TextIndex>`, which is
+checked against null before it is used.
+
+```haxe
+function main():Int {
+	var text = "naïve café";
+	var space = text.find(" ");
+	if (space == null)
+		return 1;
+	println(text.slice(text.startIndex(), space)); // naïve
+	return text.codePointCount() == 10 && text.byteLength() == 12 ? 0 : 1;
+}
+```
+
 ## Numbers from text
 
 | Call | Answers |

@@ -15,8 +15,9 @@ class BuiltinMethods {
 			module: StdlibNames.STRING_METHODS,
 			methods: [
 				"startsWith", "endsWith", "isEmpty", "trim", "trimStart", "trimEnd", "replace", "padStart", "padEnd",
-				"repeat",
-				"lines"
+				"repeat", "lines", "startIndex", "endIndex", "indexAfter", "indexBefore", "codePointAt", "find",
+				"findLast",
+				"slice", "byteLength", "codePointCount", "codePoints", "indices"
 			]
 		},
 		{
