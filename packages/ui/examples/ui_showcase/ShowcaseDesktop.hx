@@ -13,6 +13,7 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitGpu;
 import nativekit.ffi.NativeKitTypes;
+import testing.ExplorerSoak;
 
 private class ShowcaseFrameState {
 	public var running:Bool = true;
@@ -69,6 +70,9 @@ class ShowcaseDesktop {
 		var startOptions:Array<String> = [];
 		var uiVisualCase = -1;
 		var uiVisualFrameLimit = 1;
+		// A random walk of real input over the explorer for this many frames (ExplorerSoak), then its memory checkpoints.
+		var uiSoakFrames = 0;
+		var uiSoakSeed = 1;
 		for (arg in args)
 			if (arg.indexOf("--ui-visual-case=") == 0) {
 				var parsed = Std.parseInt(arg.substr(17));
@@ -82,6 +86,16 @@ class ShowcaseDesktop {
 				if (parsed == null || parsed <= 0)
 					return 2;
 				uiVisualFrameLimit = parsed;
+			} else if (arg.indexOf("--ui-soak=") == 0) {
+				var parsed = Std.parseInt(arg.substr(10));
+				if (parsed == null || parsed < 10)
+					return 2;
+				uiSoakFrames = parsed;
+			} else if (arg.indexOf("--ui-soak-seed=") == 0) {
+				var parsed = Std.parseInt(arg.substr(15));
+				if (parsed == null)
+					return 2;
+				uiSoakSeed = parsed;
 			}
 		// The process shows the Graphics Lab (a fixed rendering workload) or the explorer, chosen here; it never switches.
 		var graphicsMode = smoke || staticFrame;
@@ -93,6 +107,7 @@ class ShowcaseDesktop {
 				&& arg != "--ui-static-frame"
 				&& arg != "--ui-window-chrome-test" && arg != "--static-frame" && arg != "--stats"
 				&& arg.indexOf("--ui-visual-case=") != 0 && arg.indexOf("--ui-visual-frames=") != 0
+				&& arg.indexOf("--ui-soak=") != 0 && arg.indexOf("--ui-soak-seed=") != 0
 				&& arg.indexOf("--page=") != 0 && arg.indexOf("--theme=") != 0)
 				return 2;
 
@@ -209,6 +224,11 @@ class ShowcaseDesktop {
 			}
 			frameState.graphics = graphics;
 			frameState.explorer = explorer;
+			var soak = uiSoakFrames > 0 && explorer != null ? new ExplorerSoak(uiSoakSeed) : null;
+			// The first checkpoint follows a warm-up long enough for the walk to have visited the pages.
+			var soakWarmUp = Std.int(uiSoakFrames * 2 / 5);
+			var soakBefore:Null<testing.ExplorerSoak.SoakMemory> = null;
+			var soakFailure:Null<String> = null;
 			var renderFrame = (framebufferWidth:Int, framebufferHeight:Int) -> {
 				if (!frameState.ready || !frameState.running || framebufferWidth <= 0 || framebufferHeight <= 0)
 					return;
@@ -230,14 +250,34 @@ class ShowcaseDesktop {
 						frameState.explorer.setScrollMeasureFrame(frameState.rendered, uiScrollMeasureLarge ? 260 : 0);
 					else if (uiStaticFrame)
 						frameState.explorer.setSmokeFrame(1);
+					// The two checkpoints each render three frames of the settled state, then read memory.
+					var soakCheckpoint = uiSoakFrames > 0 && (frameState.rendered == soakWarmUp
+						|| frameState.rendered == uiSoakFrames - 1);
+					var soakSettling = uiSoakFrames > 0 && ((frameState.rendered >= soakWarmUp - 2
+						&& frameState.rendered <= soakWarmUp) || frameState.rendered >= uiSoakFrames - 3);
+					if (soak != null) {
+						if (soakSettling)
+							soak.settle(frameState.explorer);
+						else
+							soak.step(frameState.explorer, frameState.logicalWidth, frameState.logicalHeight);
+					}
 					frameState.explorer.setViewport(frameState.logicalWidth, frameState.logicalHeight,
 						framebufferWidth, framebufferHeight, frameState.scale);
 					frameState.explorer.render(elapsed);
+					if (soakCheckpoint) {
+						var reading = ExplorerSoak.measure(frameState.explorer, 'soak-${frameState.rendered}');
+						Sys.println('nativekit_ui_showcase soak frame=${frameState.rendered} $reading');
+						if (soakBefore == null)
+							soakBefore = reading;
+						else
+							soakFailure = ExplorerSoak.growth(soakBefore, reading);
+					}
 				}
 				frameState.rendered++;
 				if (staticFrame || (uiVisualCase >= 0 && frameState.rendered >= uiVisualFrameLimit)
 					|| ((smoke || uiSmoke || uiStaticFrame) && frameState.rendered >= 30)
-					|| (uiScrollMeasure && frameState.rendered >= 60))
+					|| (uiScrollMeasure && frameState.rendered >= 60)
+					|| (uiSoakFrames > 0 && frameState.rendered >= uiSoakFrames))
 					frameState.running = false;
 			};
 
@@ -383,6 +423,16 @@ class ShowcaseDesktop {
 			if (uiSmoke || uiStaticFrame)
 				Sys.println('nativekit_ui_showcase explorer_frames=${frameState.rendered}');
 			result = chromeTestResult < 0 ? (frameState.rendered > 0 ? 0 : 17) : chromeTestResult;
+			if (uiSoakFrames > 0) {
+				if (frameState.rendered < uiSoakFrames) {
+					Sys.println('nativekit_ui_showcase soak: stopped after ${frameState.rendered} of $uiSoakFrames frames');
+					result = 24;
+				} else if (soakFailure != null) {
+					Sys.println('nativekit_ui_showcase soak: $soakFailure (seed $uiSoakSeed)');
+					result = 24;
+				} else
+					Sys.println('nativekit_ui_showcase soak: PASS frames=$uiSoakFrames seed=$uiSoakSeed');
+			}
 		} catch (error:Dynamic) {
 			if (Std.isOfType(error, PlatformError)) {
 				var platformError:PlatformError = cast error;

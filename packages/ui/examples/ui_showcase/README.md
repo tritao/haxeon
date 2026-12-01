@@ -53,6 +53,21 @@ The native `--ui-visual-case=N` mode renders one deterministic Explorer page
 and exits, which is useful for headless captures and focused resize/regression
 checks. Case 33 is the Decorations page.
 
+`--ui-soak=FRAMES` (with `--ui-soak-seed=N`, default 1) drives the explorer with
+a seeded random walk of real input, one action a frame: clicks, drags, wheel
+scrolls, keys and typed text anywhere in the window, page changes and theme
+switches. At two checkpoints, after a warm-up and at the end, it settles on the
+overview and reads what the renderer holds (live GPU resources, render targets,
+images, custom paint and raster cache entries), and exits 24 when that kept
+growing. Run it with `HAXEON_UI_VERIFY_LAYOUT=1 HAXEON_UI_VERIFY_RENDER=1
+HAXEON_UI_VERIFY_RETENTION=1` to check every retained frame against a full one
+on the way, and with `HAXEON_UI_SOAK_CENSUS=1` to print the runtime's heap
+census and the renderer's counts at each checkpoint:
+
+```sh
+tools/showcase.sh --ui-soak=1000
+```
+
 `--page=<id>` starts on a catalog page (`controls`, `text`, `layout`, … as in
 `ExplorerCatalog.hx`), and `--theme=light` or `--theme=dark` in that theme. The
 WebGL host takes both from its URL, as `nativekit_ui_haxeon.html?page=controls&theme=dark`,

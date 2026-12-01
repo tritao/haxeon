@@ -72,6 +72,7 @@ import testing.ExplorerVisualCases;
 @:allow(ExplorerCatalog)
 @:allow(testing.ExplorerVisualCases)
 @:allow(testing.ExplorerFocusSequence)
+@:allow(testing.ExplorerSoak)
 @:allow(components.ShowcaseKit)
 @:allow(shell.OverlayHost)
 class UiExplorer implements Disposable {
