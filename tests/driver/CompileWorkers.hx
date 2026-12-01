@@ -35,8 +35,17 @@ class CompileWorker {
 		this.rendezvous = rendezvous;
 		// The server answers through its socket and prints only when it fails, which is when its output is read (`printed`): no
 		// thread waits on its pipes, as a thread blocked in a read would hold up every collection of this process.
-		process = new Process(command[0], command.slice(1).concat([rendezvous]));
+		// Owned by this driver: a worker exits once the driver is gone, even in the middle of a compile that never ends.
+		process = new Process(command[0], command.slice(1).concat([rendezvous, '--owner=${driverProcessId()}']));
 	}
+
+	#if hl
+	@:hlNative("std", "sys_getpid") static function driverProcessId():Int
+		return 0;
+	#else
+	static function driverProcessId():Int
+		throw "The test driver runs on HashLink";
+	#end
 
 	/** Waits until the server has published how to reach it, and returns its port. */
 	function ready():Int {

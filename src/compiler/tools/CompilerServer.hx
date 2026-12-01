@@ -29,9 +29,27 @@ class CompilerServer {
 		return token;
 	}
 
+	/** Ends this process once `owner` is gone, checked every second from a thread of its own, whatever the server does. */
+	static function exitWithOwner(owner:Int):Void {
+		#if hl
+		sys.thread.Thread.create(() -> {
+			while (processAlive(owner, null))
+				Sys.sleep(1);
+			Sys.exit(OWNER_GONE_EXIT);
+		});
+		#end
+	}
+
+	/** The status an owned worker exits with when its owner is gone. */
+	static inline final OWNER_GONE_EXIT = 3;
+
 	#if hl
 	@:hlNative("haxeon_runtime", "__host_detach_session")
 	static function detachSession():Void {}
+
+	@:hlNative("haxeon_runtime", "__host_process_alive")
+	static function processAlive(pid:Int, executable:Null<String>):Bool
+		return true;
 
 	@:hlNative("haxeon_runtime", "__host_secure_random_token")
 	static function windowsSecureToken():String
@@ -43,17 +61,35 @@ class CompilerServer {
 		throw new InternalError("A secure random token requires the Haxeon runtime");
 	#end
 
-	public static function main():Void {
-		var args = Sys.args();
-		if (args.length != 1)
-			throw new InternalError("CompilerServer requires a rendezvous path");
-		serve(args[0]);
+	public static function main():Void
+		run(Sys.args());
+
+	/**
+		Serves with `arguments`: the rendezvous path, then optionally `--owner=PID`, the process this worker belongs to (a
+		test driver's), whose end ends it too.
+	**/
+	public static function run(arguments:Array<String>):Void {
+		var owner:Null<Int> = null;
+		if (arguments.length == 2 && StringTools.startsWith(arguments[1], OWNER_OPTION))
+			owner = Std.parseInt(arguments[1].substr(OWNER_OPTION.length));
+		if (arguments.length < 1 || arguments.length > 2 || (arguments.length == 2 && owner == null))
+			throw new InternalError("Usage: CompilerServer STATE [" + OWNER_OPTION + "PID]");
+		serve(arguments[0], owner);
 	}
 
-	/** Serves requests until idle, publishing how to reach it at `statePath` (the rendezvous `CompilerClient` reads). */
-	public static function serve(statePath:String):Void {
-		// The worker outlives the build that started it, so whatever stops that build's process group must not stop it.
-		detachSession();
+	static inline final OWNER_OPTION = "--owner=";
+
+	/**
+		Serves requests until idle, publishing how to reach it at `statePath` (the rendezvous `CompilerClient` reads). With an
+		`owner`, the worker belongs to that process: it stays in its session and exits once it is gone.
+	**/
+	public static function serve(statePath:String, ?owner:Int):Void {
+		// A build's worker outlives the build that started it, so whatever stops that build's process group must not stop
+		// it. An owned worker is the opposite: it must not outlive its owner, even in a compile that never ends.
+		if (owner == null)
+			detachSession();
+		else
+			exitWithOwner(owner);
 		ProcessMemory.compileServer();
 		var token = secureToken();
 		var listener = new Socket(), session = new CompilerSession();

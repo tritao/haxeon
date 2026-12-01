@@ -31,9 +31,7 @@ class CompilerExecutable {
 			case "cli":
 				cli(arguments.slice(1));
 			case "serve":
-				if (arguments.length != 2)
-					throw new compiler.core.InternalError("Usage: haxeon-aot serve STATE");
-				compiler.tools.CompilerServer.serve(arguments[1]);
+				compiler.tools.CompilerServer.run(arguments.slice(1));
 			case "lsp":
 				Sys.exit(LspMain.run(arguments.slice(1)));
 			case "lint":
