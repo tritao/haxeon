@@ -6,8 +6,9 @@ import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.UiKey;
 
 /**
- * A seeded random walk of real input over the explorer (`--ui-soak`): clicks, drags, wheel scrolls, keys and typed
- * text anywhere in the window, page changes and theme switches, one action a frame. Run long under the layout, render
+ * A seeded random walk of real input over the explorer (`--ui-soak`), after a tour of every page in both themes:
+ * clicks, drags, wheel scrolls, keys and typed text anywhere in the window, page changes and theme switches, one action
+ * a frame. Run long under the layout, render
  * and retention verification, it reaches sequences no scripted test does. Before a memory checkpoint `settle` brings
  * the explorer to one state, so what is measured there can be compared with another checkpoint.
  */
@@ -20,14 +21,34 @@ class ExplorerSoak {
 	];
 	static final typed = ["a", "Z", "7", " ", "é", "👋", "مرحبا", "こんにちは"];
 
+	/** Frames the tour shows each page for, in each theme. */
+	static inline var TOUR_FRAMES_PER_PAGE = 3;
+
 	var seed:Int;
 	var pressed = false;
 
 	public function new(seed:Int)
 		this.seed = seed == 0 ? 1 : seed;
 
-	/** Takes one action at a random point of the `width` by `height` window. */
-	public function step(explorer:UiExplorer, width:Float, height:Float):Void {
+	/**
+	 * Frames the opening tour takes: every page in the light theme, then in the dark one. A checkpoint after it reads
+	 * what the renderer keeps once each page has been drawn, whatever the seed.
+	 */
+	public static function tourFrames():Int
+		return tourPages().length * TOUR_FRAMES_PER_PAGE * 2;
+
+	/**
+	 * Takes the action for `frame`: the tour's page first, then one action at a random point of the `width` by `height`
+	 * window.
+	 */
+	public function step(explorer:UiExplorer, frame:Int, width:Float, height:Float):Void {
+		if (frame < tourFrames()) {
+			var pages = tourPages();
+			var visit = Std.int(frame / TOUR_FRAMES_PER_PAGE);
+			explorer.setLightTheme(visit < pages.length);
+			explorer.openPage(pages[visit % pages.length]);
+			return;
+		}
 		var context = explorer.context;
 		var x = unit() * width, y = unit() * height;
 		// A drag ends where the next action happens.
@@ -88,17 +109,20 @@ class ExplorerSoak {
 	}
 
 	/**
-	 * What the renderer holds, by its own counts: GPU resources alive (created and not destroyed), render targets,
-	 * custom paint and raster cache. With HAXEON_UI_SOAK_CENSUS set, the runtime's census also prints the live Haxe
-	 * bytes by type, owner and root path to stderr, with the renderer's resources, to compare checkpoints by.
+	 * What the renderer holds, by its own counts: the targets it keeps for surface producers, and its live GPU
+	 * resources (created and not destroyed) beside those its bounded caches hold. Each target in the raster cache, the
+	 * effect cache or the transient pool holds a color and a depth image; those caches fill up to their limits on
+	 * their own, so they are counted apart. With HAXEON_UI_SOAK_CENSUS set, the runtime's census also prints the live
+	 * Haxe bytes by type, owner and root path to stderr, with these counts.
 	 */
 	public static function measure(explorer:UiExplorer, label:String):SoakMemory {
 		var result = NativeKitUI.nkui_renderer_get_stats(@:privateAccess explorer.renderer.value);
 		var stats = result.out_stats;
 		inline function n(value:haxe.Int64):Float return haxe.Int64.toFloat(value);
-		var reading = new SoakMemory(n(stats.get_resource_creations()) - n(stats.get_resource_destructions()),
-			n(stats.get_render_targets_live()), n(stats.get_images_live()), n(stats.get_custom_paint_nodes()),
-			n(stats.get_custom_paint_bytes()), n(stats.get_raster_cache_entries()), n(stats.get_raster_cache_bytes()));
+		var cachedTargets = n(stats.get_raster_cache_entries()) + n(stats.get_effect_cache_entries())
+			+ n(stats.get_transient_target_pool_count());
+		var resources = n(stats.get_resource_creations()) - n(stats.get_resource_destructions());
+		var reading = new SoakMemory(n(stats.get_surface_targets_live()), resources - 2 * cachedTargets, cachedTargets);
 		if (Sys.getEnv("HAXEON_UI_SOAK_CENSUS") != null) {
 			census(label);
 			Sys.stderr().writeString('census $label renderer $reading\n');
@@ -109,16 +133,14 @@ class ExplorerSoak {
 	/**
 	 * Why `after` shows the renderer holding more than at `before`, or null. Both are read in the same settled state,
 	 * after a warm-up that visited every page, so what it holds for that state should be what it held then: a resource
-	 * kept for a node that left the tree adds up over a long walk. The small margins absorb a cache's own churn.
+	 * kept for a node or surface that is gone adds up over a long walk.
 	 */
 	public static function growth(before:SoakMemory, after:SoakMemory):Null<String> {
-		inline function grew(name:String, a:Float, b:Float, slack:Float):Null<String>
-			return b > a + slack ? '$name grew from $a to $b' : null;
-		return grew("live GPU resources", before.resources, after.resources, 8)
-			?? grew("render targets", before.renderTargets, after.renderTargets, 4)
-			?? grew("images", before.images, after.images, 4)
-			?? grew("custom paint entries", before.customPaintNodes, after.customPaintNodes, 64)
-			?? grew("raster cache entries", before.rasterEntries, after.rasterEntries, 4);
+		if (after.surfaceTargets > before.surfaceTargets)
+			return 'surface targets grew from ${before.surfaceTargets} to ${after.surfaceTargets}';
+		if (after.uncachedResources > before.uncachedResources + 8)
+			return 'GPU resources outside the caches grew from ${before.uncachedResources} to ${after.uncachedResources}';
+		return null;
 	}
 
 	static function census(label:String):Void {
@@ -132,9 +154,13 @@ class ExplorerSoak {
 	@:hlNative("std", "gc_census") static function runtimeCensus(label:hl.Bytes):Void {}
 
 	function openRandomPage(explorer:UiExplorer):Void {
-		var pages = [for (page in ExplorerCatalog.all()) if (!avoided.contains(page.id)) page.id];
+		var pages = tourPages();
 		explorer.openPage(pages[below(pages.length)]);
 	}
+
+	/** The catalog's pages the walk shows: all but the avoided ones. */
+	static function tourPages():Array<String>
+		return [for (page in ExplorerCatalog.all()) if (!avoided.contains(page.id)) page.id];
 
 	/** The next number of a xorshift32 sequence. */
 	function next():Int {
@@ -157,26 +183,16 @@ class ExplorerSoak {
 
 /** What the renderer held at a soak checkpoint, by its own counts. */
 class SoakMemory {
-	public final resources:Float;
-	public final renderTargets:Float;
-	public final images:Float;
-	public final customPaintNodes:Float;
-	public final customPaintBytes:Float;
-	public final rasterEntries:Float;
-	public final rasterBytes:Float;
+	public final surfaceTargets:Float;
+	public final uncachedResources:Float;
+	public final cachedTargets:Float;
 
-	public function new(resources:Float, renderTargets:Float, images:Float, customPaintNodes:Float,
-			customPaintBytes:Float, rasterEntries:Float, rasterBytes:Float) {
-		this.resources = resources;
-		this.renderTargets = renderTargets;
-		this.images = images;
-		this.customPaintNodes = customPaintNodes;
-		this.customPaintBytes = customPaintBytes;
-		this.rasterEntries = rasterEntries;
-		this.rasterBytes = rasterBytes;
+	public function new(surfaceTargets:Float, uncachedResources:Float, cachedTargets:Float) {
+		this.surfaceTargets = surfaceTargets;
+		this.uncachedResources = uncachedResources;
+		this.cachedTargets = cachedTargets;
 	}
 
 	public function toString():String
-		return 'resources=$resources render_targets=$renderTargets images=$images custom_paint=$customPaintNodes/$customPaintBytes'
-			+ ' raster=$rasterEntries/$rasterBytes';
+		return 'surface_targets=$surfaceTargets uncached_resources=$uncachedResources cached_targets=$cachedTargets';
 }

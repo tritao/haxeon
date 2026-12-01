@@ -593,6 +593,12 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
                 --ui-scroll-measure)
             set_property(TEST nativekit_ui_scroll_verified APPEND PROPERTY ENVIRONMENT
                 "HAXEON_UI_VERIFY_LAYOUT=1" "HAXEON_UI_VERIFY_RENDER=1" "HAXEON_UI_VERIFY_RETENTION=1")
+            # A seeded random walk of real input over the explorer, every retained frame checked against a full one, and
+            # what the renderer holds compared between two settled checkpoints (testing/ExplorerSoak.hx).
+            nkui_haxeon_test(nativekit_ui_explorer_soak nativekit_ui_showcase "graphics;ui;showcase;soak" 300
+                --ui-soak=1000)
+            set_property(TEST nativekit_ui_explorer_soak APPEND PROPERTY ENVIRONMENT
+                "HAXEON_UI_VERIFY_LAYOUT=1" "HAXEON_UI_VERIFY_RENDER=1" "HAXEON_UI_VERIFY_RETENTION=1")
         endif()
         # A test project with no program and test here is never built or run, and nothing notices: nine went stale that
         # way. Every project under tests/ must run.

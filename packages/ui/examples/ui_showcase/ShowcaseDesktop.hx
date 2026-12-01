@@ -88,7 +88,7 @@ class ShowcaseDesktop {
 				uiVisualFrameLimit = parsed;
 			} else if (arg.indexOf("--ui-soak=") == 0) {
 				var parsed = Std.parseInt(arg.substr(10));
-				if (parsed == null || parsed < 10)
+				if (parsed == null || parsed < ExplorerSoak.tourFrames() + 10)
 					return 2;
 				uiSoakFrames = parsed;
 			} else if (arg.indexOf("--ui-soak-seed=") == 0) {
@@ -225,8 +225,8 @@ class ShowcaseDesktop {
 			frameState.graphics = graphics;
 			frameState.explorer = explorer;
 			var soak = uiSoakFrames > 0 && explorer != null ? new ExplorerSoak(uiSoakSeed) : null;
-			// The first checkpoint follows a warm-up long enough for the walk to have visited the pages.
-			var soakWarmUp = Std.int(uiSoakFrames * 2 / 5);
+			// The first checkpoint follows the tour of every page and some of the walk, at two fifths of the run.
+			var soakWarmUp = Std.int(Math.max(uiSoakFrames * 2 / 5, ExplorerSoak.tourFrames() + 3));
 			var soakBefore:Null<testing.ExplorerSoak.SoakMemory> = null;
 			var soakFailure:Null<String> = null;
 			var renderFrame = (framebufferWidth:Int, framebufferHeight:Int) -> {
@@ -259,7 +259,8 @@ class ShowcaseDesktop {
 						if (soakSettling)
 							soak.settle(frameState.explorer);
 						else
-							soak.step(frameState.explorer, frameState.logicalWidth, frameState.logicalHeight);
+							soak.step(frameState.explorer, frameState.rendered, frameState.logicalWidth,
+								frameState.logicalHeight);
 					}
 					frameState.explorer.setViewport(frameState.logicalWidth, frameState.logicalHeight,
 						framebufferWidth, framebufferHeight, frameState.scale);
