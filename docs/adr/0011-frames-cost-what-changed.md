@@ -119,6 +119,25 @@ take the scroll offsets above it. These go together, in this order, each landing
    the bridge sends what the marks and the semantics changes show, with bounds relative to the parent node, and a
    scroll updates the scrolled node and the rows entering the window.
 
+**Where it stands.** Stages 1 to 3 landed: hit testing keeps bounds in each box's space, refreshed along the marks;
+`place` visits what moved; world geometry and items are made when asked, and the context's walk became registries.
+On the large scene a scroll frame's layout went from about 3.8 to 1.5 ms (interleaved, loaded machine), with the
+solver's `place` from 0.57 to 0.09 ms. A randomized test of the marks (random edits, each frame checked against full
+encodes, solves and hit-test bounds) found two bugs in the marks and guards them. What the measurements then showed:
+
+- `collect` is now most of the solve (about 0.7 ms of 1.1): the box list rebuilt every solve, and on this scene the
+  tree's shape changes every frame (rows enter and leave), so indices shift and no slice of the list can be kept.
+  Stage 4 is the solver walking the nodes, a rewrite of most of it.
+- Accessibility sends about 30 of 1,377 nodes a frame: offscreen rows keep their empty clipped bounds. Relative bounds
+  are therefore not where its cost is; the projection is, a walk over every node. Keeping unchanged records and
+  reading bounds without making items took about 0.8 ms off; the walk itself goes when the projection follows the
+  marks and the semantics changes.
+- The focus order is rebuilt every frame from the whole tree. Skipping the rebuild when nothing it reads changed did
+  not pay here, as the shape changes every frame; it needs the order kept from mounts and unmounts.
+- The native half of a publish (about 1.9 ms: the scene builder's snapshot 1.1, its geometry pass 0.5, parsing 0.2)
+  still rebuilds the whole snapshot from each patch: ADR 0010's patched snapshot.
+- A still frame costs nothing: the context reuses the submitted frame without building.
+
 ### 5. Verification covers every kept structure
 
 Under `HAXEON_UI_VERIFY_RETENTION=1` and `HAXEON_UI_VERIFY_LAYOUT=1`, each kept index and structure is compared, each
