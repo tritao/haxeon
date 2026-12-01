@@ -51,6 +51,7 @@ class ActionFingerprint {
 				appendCommand(fields, command, arguments, cwd, environment, digests);
 				appendCompilerInputs(fields, arguments, buildRoot, digests, compiledInputs);
 		}
+		digests.prefetch(inputFiles(action.inputs, buildRoot));
 		for (input in action.inputs) {
 			fields.add('input:$input');
 			appendPath(fields, input, new Map(), buildRoot, digests);
@@ -275,6 +276,39 @@ class ActionFingerprint {
 		}
 		fields.push('file:$path');
 		fields.push(digests.file(path));
+	}
+
+	/**
+	 * The files `appendPath` hashes for `inputs`, by the same walk, so their digests can be taken side by side first
+	 * (`ContentDigestCache.prefetch`). A compile's inputs are its sources and the compiler's (thousands of files); read one at a
+	 * time, files no process has read yet cost several milliseconds each on Windows, where the virus scanner checks a file on
+	 * its first read, and that wait overlaps when several reads are in flight.
+	 */
+	static function inputFiles(inputs:Array<String>, buildRoot:String):Array<String> {
+		var files:Array<String> = [], visited = new Map<String, Bool>();
+		try {
+			for (input in inputs)
+				collectFiles(input, buildRoot, visited, files);
+		} catch (_:Dynamic) {}
+		return files;
+	}
+
+	static function collectFiles(path:String, buildRoot:String, visited:Map<String, Bool>, files:Array<String>):Void {
+		if (!FileSystem.exists(path))
+			return;
+		if (!FileSystem.isDirectory(path)) {
+			files.push(path);
+			return;
+		}
+		var canonical = Path.normalize(FileSystem.fullPath(path));
+		if (visited.exists(canonical))
+			return;
+		visited.set(canonical, true);
+		for (entry in FileSystem.readDirectory(path)) {
+			var child = Path.join([path, entry]);
+			if (!ignoredDirectoryEntry(entry, child, buildRoot))
+				collectFiles(child, buildRoot, visited, files);
+		}
 	}
 
 	static function appendPortablePath(fields:FingerprintFields, path:String, relative:String,
