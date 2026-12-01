@@ -24,6 +24,12 @@ typedef UnwrappedLine = {
 	final ?newlineBefore:Map<Int, Bool>;
 }
 
+/** An open single-statement body: the bracket nesting it started at, and whether an `if` opened it, as `else` continues one. */
+private typedef BodyLevel = {
+	final nesting:Int;
+	final opensIf:Bool;
+}
+
 class UnwrappedLineTools {
 	/**
 	 * Whether `token` is a comment trailing code on its source line. Layout keeps it there whatever any rule wants (BreakAnalyzer)
@@ -47,7 +53,7 @@ class UnwrappedLineBuilder {
 			depth = 0,
 			blankBefore = 0,
 			pendingNewlines = 0,
-			conditionalBases:Array<{depth:Int, nesting:Int, bodyLevels:Array<Int>}> = [],
+			conditionalBases:Array<{depth:Int, nesting:Int, bodyLevels:Array<BodyLevel>}> = [],
 			switchBases:Array<Int> = [],
 			// The token index of each open switch's closing brace, from the bracket matching: a `}` closes the switch only if it is
 			// that one, not whenever the depth looks like it (a case arm's own block closes at the same depth).
@@ -56,9 +62,9 @@ class UnwrappedLineBuilder {
 			lastClosedBlock = false,
 			trailingComments = new Map<Int, Bool>(),
 			// A control statement's single-statement body (`if (c)` then `x;` on the next line) is indented one level until the
-			// statement ends; each open body records the bracket nesting it started at.
+			// statement ends; each open body records the bracket nesting it started at, and whether an `if` opened it.
 			nesting = 0,
-			bodyLevels:Array<Int> = [],
+			bodyLevels:Array<BodyLevel> = [],
 			pendingDedent = 0,
 			previousSyntax = -1,
 			// The `}` of an empty block (`{}`), which stays on the line of its `{`.
@@ -108,7 +114,7 @@ class UnwrappedLineBuilder {
 
 		/** Ends every single-statement body opened at the current nesting: the statement they indent is complete. */
 		function endBodies():Void {
-			while (bodyLevels.length > 0 && bodyLevels[bodyLevels.length - 1] == nesting) {
+			while (bodyLevels.length > 0 && bodyLevels[bodyLevels.length - 1].nesting == nesting) {
 				bodyLevels.pop();
 				pendingDedent++;
 			}
@@ -231,7 +237,7 @@ class UnwrappedLineBuilder {
 						&& opensSingleBody(tokens, previousSyntax, current, syntax, kind))) {
 						flush();
 						depth++;
-						bodyLevels.push(nesting);
+						bodyLevels.push({nesting: nesting, opensIf: headerIsIf(tokens, previousSyntax, syntax)});
 					}
 					if (kind == TokenKind.Case || kind == TokenKind.Default) {
 						if (switchBases.length > 0) {
@@ -313,12 +319,14 @@ class UnwrappedLineBuilder {
 							if (kind == TokenKind.RightBrace && !continuesAfterBlock(tokens, index, syntax))
 								endBodies();
 						case TokenKind.Semicolon:
-							// `else` next continues the `if` whose body just ended; the bodies around that `if` go on.
+							// `else` next continues the nearest `if` whose body ends here: that body ends, with every body
+							// opened inside it (`if (c) for (x in xs) f(x); else g();`), and the bodies around that `if` go on.
 							var next = FormatTokenTools.nextSyntax(tokens, index);
 							if (next >= 0 && FormatTokenTools.syntaxKind(tokens[next]) == TokenKind.Else) {
-								if (bodyLevels.length > 0 && bodyLevels[bodyLevels.length - 1] == nesting) {
-									bodyLevels.pop();
+								while (bodyLevels.length > 0 && bodyLevels[bodyLevels.length - 1].nesting == nesting) {
 									pendingDedent++;
+									if (bodyLevels.pop().opensIf)
+										break;
 								}
 							} else
 								endBodies();
@@ -355,6 +363,19 @@ class UnwrappedLineBuilder {
 	 * `)` of `if (...)`, `for (...)` or `while (...)` or a bare `else`, at the start of `current` (after a `}` and `else`, for
 	 * `} else if (...)`). An `if` inside an expression (`var x = if (a) 1 else 2;`) does not begin its line and stays as written.
 	 */
+	/** Whether the body that starts after the token at `previous` is an `if`'s: that token closes `if (...)`. */
+	static function headerIsIf(tokens:Array<FormatToken>, previous:Int, syntax:SyntaxInfo):Bool {
+		if (FormatTokenTools.syntaxKind(tokens[previous]) != TokenKind.RightParen)
+			return false;
+		var open = syntax.matching.get(previous);
+		if (open == null)
+			return false;
+		var index = open - 1;
+		while (index >= 0 && !FormatTokenTools.isSyntax(tokens[index]))
+			index--;
+		return index >= 0 && FormatTokenTools.syntaxKind(tokens[index]) == TokenKind.If;
+	}
+
 	static function opensSingleBody(tokens:Array<FormatToken>, previous:Int, current:Array<FormatToken>,
 			syntax:SyntaxInfo,
 			next:TokenKind):Bool {
