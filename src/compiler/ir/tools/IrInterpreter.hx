@@ -1,6 +1,5 @@
 package compiler.ir.tools;
 
-import compiler.core.StdlibNames;
 import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.model.Ir.IrBlock;
 import compiler.ir.model.Ir.IrInstruction;
@@ -450,11 +449,9 @@ class IrInterpreter {
 	}
 
 	function executeNative(declared:String, arguments:Array<Dynamic>):Dynamic {
-		var name = runtimeSymbols.get(declared) ?? declared;
-		if (StringTools.startsWith(name, "__map_string_"))
-			return executeStringMap(name, arguments);
-		if (StringTools.startsWith(name, "$scalar-closure:receiver:")
-			|| StringTools.startsWith(name, "$wasm:closure-receiver:")) {
+		// A closure's receiver query is declared once per closure signature, all under the one symbol it shares.
+		if (StringTools.startsWith(declared, "$scalar-closure:receiver:")
+			|| StringTools.startsWith(declared, "$wasm:closure-receiver:")) {
 			var value = arguments[0], probe = arguments[1];
 			if (!Std.isOfType(value, InterpClosure) || !Std.isOfType(probe, InterpClosure))
 				return null;
@@ -463,6 +460,9 @@ class IrInterpreter {
 			return closure.target == expected.target
 				&& closure.nativeName == expected.nativeName ? closure.receiver : null;
 		}
+		var name = runtimeSymbols.get(declared) ?? declared;
+		if (StringTools.startsWith(name, "__map_string_"))
+			return executeStringMap(name, arguments);
 
 		if (enumKindQueries.exists(name))
 			return Std.isOfType(arguments[0], InterpEnum);
@@ -568,24 +568,22 @@ class IrInterpreter {
 			case "__string_char_code_at": Std.string(arguments[0]).charCodeAt(Std.int(arguments[1]));
 			case "__string_to_lower_case": Std.string(arguments[0]).toLowerCase();
 			case "__string_to_upper_case": Std.string(arguments[0]).toUpperCase();
-			case "__f32_to_i32_bits", "__float_to_f32_bits",
-				StdlibNames.FLOAT_BITS_TO_INT32: haxe.io.FPHelper.floatToI32(arguments[0]);
-			case "__i32_to_f32_bits", "__f32_bits_to_float",
-				StdlibNames.FLOAT_BITS_FROM_INT32: haxe.io.FPHelper.i32ToFloat(arguments[0]);
-			case StdlibNames.FLOAT_BITS_TO_INT64, "__f64_to_i64_bits": haxe.io.FPHelper.doubleToI64(arguments[0]);
-			case StdlibNames.FLOAT_BITS_FROM_INT64, "__i64_to_f64_bits":
+			case "__f32_to_i32_bits", "__float_to_f32_bits": haxe.io.FPHelper.floatToI32(arguments[0]);
+			case "__i32_to_f32_bits", "__f32_bits_to_float": haxe.io.FPHelper.i32ToFloat(arguments[0]);
+			case "__f64_to_i64_bits": haxe.io.FPHelper.doubleToI64(arguments[0]);
+			case "__i64_to_f64_bits":
 				var bits:haxe.Int64 = cast arguments[0];
 				haxe.io.FPHelper.i64ToDouble(bits.low, bits.high);
-			case StdlibNames.INT64_MAKE: haxe.Int64.make(arguments[0], arguments[1]);
-			case StdlibNames.INT64_OF_INT: haxe.Int64.ofInt(arguments[0]);
-			case StdlibNames.INT64_USHR: haxe.Int64.ushr(cast arguments[0], Std.int(arguments[1]));
-			case StdlibNames.INT64_XOR: haxe.Int64.xor(cast arguments[0], cast arguments[1]);
-			case StdlibNames.INT64_MUL: haxe.Int64.mul(cast arguments[0], cast arguments[1]);
-			case StdlibNames.INT64_DIV: haxe.Int64.div(cast arguments[0], cast arguments[1]);
-			case StdlibNames.INT64_MOD: haxe.Int64.mod(cast arguments[0], cast arguments[1]);
-			case StdlibNames.INT64_AND: haxe.Int64.and(cast arguments[0], cast arguments[1]);
-			case StdlibNames.INT64_COMPARE: haxe.Int64.compare(cast arguments[0], cast arguments[1]);
-			case StdlibNames.INT64_TO_INT:
+			case "__int64_make": haxe.Int64.make(arguments[0], arguments[1]);
+			case "__int64_of_int": haxe.Int64.ofInt(arguments[0]);
+			case "__int64_ushr": haxe.Int64.ushr(cast arguments[0], Std.int(arguments[1]));
+			case "__int64_xor": haxe.Int64.xor(cast arguments[0], cast arguments[1]);
+			case "__int64_mul": haxe.Int64.mul(cast arguments[0], cast arguments[1]);
+			case "__int64_div": haxe.Int64.div(cast arguments[0], cast arguments[1]);
+			case "__int64_mod": haxe.Int64.mod(cast arguments[0], cast arguments[1]);
+			case "__int64_and": haxe.Int64.and(cast arguments[0], cast arguments[1]);
+			case "__int64_compare": haxe.Int64.compare(cast arguments[0], cast arguments[1]);
+			case "__int64_to_int":
 				var bits:haxe.Int64 = cast arguments[0];
 				haxe.Int64.toInt(haxe.Int64.shr(haxe.Int64.shl(bits, 32), 32));
 			case "__std_int_f64": Std.int(arguments[0]);
@@ -594,7 +592,7 @@ class IrInterpreter {
 			case "__math_floor": Std.int(Math.floor(arguments[0]));
 			case "__std_string": Std.string(arguments[0]);
 			case "__dynamic_equal": dynamicEqual(arguments[0], arguments[1]);
-			case "__reactive_hash", StdlibNames.REACTIVE_HASH:
+			case "__reactive_hash":
 				var source:InterpObject = cast arguments[0];
 				if (reactiveHashes.exists(source)) reactiveHashes.get(source) else {
 					var hash = reactiveHashState;
