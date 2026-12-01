@@ -1630,6 +1630,8 @@ class BuildSystemMain {
 			lowered();
 			expect(!FileSystem.exists(marker), 'lowering forgets a probe recorded as "$content", so it runs again');
 		}
+		expect([for (name in FileSystem.readDirectory(Path.directory(marker))) if (name.indexOf(".unusable-") >= 0) name].length == 0,
+			"a forgotten probe's mark leaves no copy behind");
 		File.saveContent(marker, "0 " + version + "\n");
 		lowered();
 		expect(FileSystem.exists(marker), "lowering keeps a successful probe of this CMake version");

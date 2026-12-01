@@ -174,16 +174,30 @@ class NativeCache {
 	 * ("<status> <version>", see `haxeon-locked.cmake`), so the probe action runs again: otherwise one bad moment (a virus
 	 * scanner holding a file, an incomplete developer environment) would leave every later tree detecting for itself, and a
 	 * CMake upgrade would leave the trees without a seed, with nothing reporting why.
+	 *
+	 * This runs while lowering, outside the tree lock, so another build's probe may replace the mark between the read and
+	 * the delete. The mark is therefore moved aside first (one rename) and judged again as moved: a good mark that arrived
+	 * in between is put back, unless a newer one is already there; only what was judged unusable is deleted.
 	 */
 	static function forgetUnusableProbe(marker:String):Void {
 		if (!FileSystem.exists(marker))
 			return;
 		var expected = cmakeVersion == null ? null : "0 " + cmakeVersion;
+		function usable(path:String):Bool {
+			var recorded = StringTools.trim(sys.io.File.getContent(path));
+			return recorded == expected || (expected == null && StringTools.startsWith(recorded, "0 "));
+		}
+		var aside = marker + ".unusable-" + Std.random(0x7fffffff);
 		try {
-			var recorded = StringTools.trim(sys.io.File.getContent(marker));
-			if (recorded == expected || (expected == null && StringTools.startsWith(recorded, "0 ")))
+			if (usable(marker))
 				return;
-			FileSystem.deleteFile(marker);
+			FileSystem.rename(marker, aside);
+			if (usable(aside) && !FileSystem.exists(marker))
+				FileSystem.rename(aside, marker);
+		} catch (_:Dynamic) {}
+		try {
+			if (FileSystem.exists(aside))
+				FileSystem.deleteFile(aside);
 		} catch (_:Dynamic) {}
 	}
 
