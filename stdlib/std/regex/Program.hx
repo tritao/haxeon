@@ -51,22 +51,22 @@ internal class ThreadList {
 	the one a backtracking engine would find first.
 **/
 internal class Program {
-	static inline final CODE_POINT = 0;
-	static inline final ANY = 1;
-	static inline final SET = 2;
-	static inline final SPLIT = 3;
-	static inline final JUMP = 4;
-	static inline final SAVE = 5;
-	static inline final ASSERT = 6;
-	static inline final MATCH = 7;
+	internal static inline final CODE_POINT = 0;
+	internal static inline final ANY = 1;
+	internal static inline final SET = 2;
+	internal static inline final SPLIT = 3;
+	internal static inline final JUMP = 4;
+	internal static inline final SAVE = 5;
+	internal static inline final ASSERT = 6;
+	internal static inline final MATCH = 7;
 
 	/** The most instructions a pattern may compile to. */
 	static inline final MAX_INSTRUCTIONS = 100000;
 
-	final operations:Array<Int> = [];
-	final first:Array<Int> = [];
-	final second:Array<Int> = [];
-	final sets:Array<Array<Int>> = [];
+	internal final operations:Array<Int> = [];
+	internal final first:Array<Int> = [];
+	internal final second:Array<Int> = [];
+	internal final sets:Array<Array<Int>> = [];
 	final negatedSets:Array<Bool> = [];
 
 	/** Two capture slots per group, group 0 the whole match. */
@@ -95,6 +95,35 @@ internal class Program {
 		program.findStart();
 		return program;
 	}
+
+	/**
+		`node` read from its end to its start, as a program that matches a text's reverse, for `Dfa` to find where a match
+		that ends at a known place starts; without groups. Null when it would pass the limit of instructions.
+	**/
+	public static function compileReversed(node:PatternNode):Null<Program> {
+		var program = new Program(0);
+		try {
+			program.compileNode(reversed(node));
+			program.emit(MATCH);
+		} catch (_:ProgramTooLarge) {
+			return null;
+		}
+		return program;
+	}
+
+	/** `node` with each sequence in it the other way round; an assertion keeps its meaning at the same place. */
+	static function reversed(node:PatternNode):PatternNode
+		return switch node {
+			case Sequence(nodes): Sequence([for (index in 0...nodes.length) reversed(nodes[nodes.length - 1 - index])]);
+			case Group(inner, _): reversed(inner);
+			case Alternation(branches): Alternation([for (branch in branches) reversed(branch)]);
+			case Repetition(inner, min, max, greedy): Repetition(reversed(inner), min, max, greedy);
+			case _: node;
+		}
+
+	/** Whether a search can skip to where a match can start: the program has a literal prefix or a set of first code points. */
+	internal function hasPrefilter():Bool
+		return startLiteral != null || startRanges != null;
 
 	/**
 		What every match starts with, so a search can skip the positions where none can start: the code points the one
@@ -296,7 +325,7 @@ internal class Program {
 	}
 
 	/** The first position at `position` or after it where a match can start; -1 when there is none. */
-	function nextStart(text:String, position:Int, end:Int):Int {
+	internal function nextStart(text:String, position:Int, end:Int):Int {
 		var literal = startLiteral, ranges = startRanges;
 		if (literal != null) {
 			var found = Storage.find(text, literal, position);
@@ -380,7 +409,7 @@ internal class Program {
 		return code >= "0".code && code <= "9".code || code >= "A".code && code <= "Z".code || code >= "a".code
 			&& code <= "z".code || code == "_".code;
 
-	function inSet(index:Int, code:Int):Bool
+	internal function inSet(index:Int, code:Int):Bool
 		return inRanges(sets[index], code) != negatedSets[index];
 
 	static function inRanges(ranges:Array<Int>, code:Int):Bool {

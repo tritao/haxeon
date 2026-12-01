@@ -77,9 +77,10 @@ that confusion enters.
 6. **Widths are code points.** `padStart`, `padEnd` and `Format` widths count code points, not code units. Display
    width (East Asian wide characters, graphemes) is a layout question and is left to the UI's text shaping.
 
-7. **One regex engine, `std.regex`, written in Haxe, on every target.** It is a Pike VM (a cached DFA can come later), so
-   a match takes time linear in the text times the pattern, and it finds the match a backtracking engine would find
-   first. Backreferences and lookaround need backtracking, so a pattern using them is refused by name
+7. **One regex engine, `std.regex`, written in Haxe, on every target.** As RE2 does, a lazily built DFA finds where a
+   match ends and, run backward, where it starts, and a Pike VM over the match alone finds its groups (or the whole
+   search, when the DFA's bounded states run out), so a match takes time linear in the text times the pattern, and it
+   finds the match a backtracking engine would find first. Backreferences and lookaround need backtracking, so a pattern using them is refused by name
    (`RegexError.Unsupported`). A match answers `TextIndex` ranges. It replaces both PCRE2 behind `hl_regexp_*`
    (`native/runtime/regex.c`, which takes UTF-16) and the separate Wasm backtracker in `stdlib/runtime/Regex.hx`.
    Haxe's `EReg` stays in the compatibility package and runs on `std.regex`, so it takes that syntax: a pattern with a

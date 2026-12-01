@@ -60,7 +60,8 @@ function main():Int {
 `std.regex.Regex.compile(pattern)` answers `Ok(regex)` or `Err(error)`: `Syntax(message, at)` for a pattern that is not
 one, `Unsupported(feature, at)` for one that needs a feature the engine leaves out, and `TooLarge`. A regex matches in time
 proportional to the text times the pattern, never more, on every target: it follows every way the pattern can match at
-once instead of trying them in turn, so neither a pattern nor a text can make it slow. The match it finds is the one a
+once instead of trying them in turn, so neither a pattern nor a text can make it slow. A regex builds an automaton for
+itself as it searches, which makes later searches read each code point once; it is safe to share between threads. The match it finds is the one a
 backtracking engine finds first: the leftmost, preferring greedy repetition and earlier alternatives.
 
 The syntax is Perl's, PCRE's and JavaScript's common one: literal code points, `.`, sets `[a-z]` and `[^...]`, `\d \w \s`

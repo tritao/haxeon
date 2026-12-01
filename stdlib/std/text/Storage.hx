@@ -35,6 +35,10 @@ internal function next(text:String, offset:Int):Int {
 	return offset + width > end(text) ? offset + 1 : offset + width;
 }
 
+/** How much storage the code point `code` takes, as `codePointAt` read it: its UTF-8 bytes. */
+internal inline function width(code:Int):Int
+	return code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+
 /** The offset of the code point that ends at `offset`, which is after the start of `text`. */
 internal function previous(text:String, offset:Int):Int {
 	var at = offset - 1;
@@ -122,7 +126,7 @@ internal inline function end(text:String):Int
 	return text.length;
 
 /** The code point that starts at `offset`, which is before the end of `text`. */
-internal function codePointAt(text:String, offset:Int):Int {
+internal inline function codePointAt(text:String, offset:Int):Int {
 	var code:Int = text.charCodeAt(offset) ?? 0;
 	if (isHighSurrogate(code) && offset + 1 < text.length) {
 		var low:Int = text.charCodeAt(offset + 1) ?? 0;
@@ -133,8 +137,12 @@ internal function codePointAt(text:String, offset:Int):Int {
 }
 
 /** The offset after the code point that starts at `offset`. */
-internal function next(text:String, offset:Int):Int
+internal inline function next(text:String, offset:Int):Int
 	return offset + (codePointAt(text, offset) >= 0x10000 ? 2 : 1);
+
+/** How much storage the code point `code` takes, as `codePointAt` read it: its UTF-16 units. */
+internal inline function width(code:Int):Int
+	return code >= 0x10000 ? 2 : 1;
 
 /** The offset of the code point that ends at `offset`, which is after the start of `text`. */
 internal function previous(text:String, offset:Int):Int

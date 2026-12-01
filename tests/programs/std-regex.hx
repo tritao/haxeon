@@ -80,5 +80,22 @@ function main():Int {
 	var long = "a".repeat(5000);
 	if (compiled("(a+)+b").isMatch(long) || !compiled("(a|aa)*c").isMatch(long + "c"))
 		return 16;
+	// The automaton for "an a sixteen from the end" needs a state per pattern of the last sixteen letters, more than it
+	// keeps: it drops its states, and then leaves the search to the Pike VM, with the same answer.
+	var letters = new StringBuf(), seed = 7;
+	for (_ in 0...20000) {
+		seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+		letters.add((seed >> 16) % 2 == 0 ? "a" : "b");
+	}
+	var text = letters.toString(), wide = compiled("[ab]*a[ab]{15}"), found = wide.find(text);
+	if (found == null || text.slice(text.startIndex(), found.start) != "" || found.value().length < 16
+		|| found.value().charAt(found.value().length - 16) != "a" || !wide.isMatch(text)
+		|| !wide.matchesWhole(found.value()))
+		return 17;
+	// Groups come from the Pike VM run over the match the automata found.
+	var dated = compiled("(\\d+)-(\\d+)").find("on 2026-12 and 2027-01");
+	if (dated == null || dated.group(1) != "2026" || dated.group(2) != "12"
+		|| "on 2026-12 and 2027-01".slice("on 2026-12 and 2027-01".startIndex(), dated.start) != "on ")
+		return 18;
 	return 42;
 }

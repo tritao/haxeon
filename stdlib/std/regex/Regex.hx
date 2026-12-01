@@ -1,5 +1,6 @@
 package std.regex;
 
+import std.regex.PatternParser.PatternNode;
 import std.regex.Program.SearchThreads;
 import std.text.Storage;
 import std.text.StringBuilder;
@@ -15,7 +16,7 @@ import std.text.TextIndex;
 
 	- **Characters:** a literal code point; `.` any code point but a line feed; `[abc]`, `[a-z]`, `[^...]` sets;
 	  `\d`, `\w`, `\s` and their negations `\D`, `\W`, `\S` (ASCII digits, word characters and white space); escapes
-	  `\t \n \r \f \v \0 \xhh \x{h...} \uhhhh \u{h...}` and any escaped punctuation.
+	  `\t \n \r \f \v \xhh \x{h...} \uhhhh \u{h...}` and any escaped punctuation.
 	- **Anchors:** `^` and `$` (the text's start and end, or each line's with `(?m)`), `\A` and `\z` (the text's always),
 	  `\b` and `\B` (a word boundary and its absence).
 	- **Groups:** `(...)` captures, `(?<name>...)` captures under a name, `(?:...)` groups without capturing, `a|b`
@@ -33,11 +34,22 @@ class Regex {
 
 	final program:Program;
 	final names:Map<String, Int>;
+	final node:PatternNode;
 
-	function new(pattern:String, program:Program, names:Map<String, Int>) {
+	/** The automata a search runs before the Pike VM, each built when first needed (`Dfa`). */
+	var leftmost:Null<Dfa> = null;
+
+	var whole:Null<Dfa> = null;
+	var backward:Null<Dfa> = null;
+
+	/** Whether the reversed pattern passes the limit of instructions, so no backward automaton can be built. */
+	var noBackward = false;
+
+	function new(pattern:String, program:Program, names:Map<String, Int>, node:PatternNode) {
 		this.pattern = pattern;
 		this.program = program;
 		this.names = names;
+		this.node = node;
 	}
 
 	/** `pattern` compiled, or why it cannot be. */
@@ -47,7 +59,7 @@ class Regex {
 			case Err(error): return Err(error);
 		};
 		var program = Program.compile(parsed.node, parsed.groups);
-		return program == null ? Err(TooLarge) : Ok(new Regex(pattern, program, parsed.names));
+		return program == null ? Err(TooLarge) : Ok(new Regex(pattern, program, parsed.names, parsed.node));
 	}
 
 	/** How many capturing groups the pattern has. */
@@ -55,18 +67,24 @@ class Regex {
 		return (program.slotCount >> 1) - 1;
 
 	/** Whether the pattern matches anywhere in `text`. */
-	public function isMatch(text:String):Bool
-		return program.search(program.threads(), text, 0, Storage.end(text), false, false, true) != null;
+	public function isMatch(text:String):Bool {
+		var end = Storage.end(text), found = leftmostDfa().forward(text, 0, end, false, true);
+		return found == Dfa.GAVE_UP ? program.search(program.threads(), text, 0, end, false, false, true)
+			!= null : found >= 0;
+	}
 
 	/** Whether the pattern matches the whole of `text`, from its start to its end. */
-	public function matchesWhole(text:String):Bool
-		return program.search(program.threads(), text, 0, Storage.end(text), true, true, true) != null;
+	public function matchesWhole(text:String):Bool {
+		var end = Storage.end(text),
+			automaton = whole ?? (whole = new Dfa(program, true, false)),
+			found = automaton.forward(text, 0, end, true, false);
+		return found == Dfa.GAVE_UP ? program.search(program.threads(), text, 0, end, true, true, true) != null : found
+			== end;
+	}
 
 	/** The first match in `text` that starts at `from` (the start by default) or later; null when there is none. */
 	public function find(text:String, ?from:TextIndex):Null<Match> {
-		var slots = program.search(program.threads(), text, from == null ? 0 : boundary(text, from), Storage.end(text),
-			false, false,
-			false);
+		var slots = searchSlots(null, text, from == null ? 0 : boundary(text, from), Storage.end(text));
 		return slots == null ? null : new Match(text, slots, names);
 	}
 
@@ -77,7 +95,7 @@ class Regex {
 	public function findAll(text:String):Array<Match> {
 		var matches:Array<Match> = [], offset = 0, end = Storage.end(text), threads = program.threads();
 		while (offset <= end) {
-			var slots = program.search(threads, text, offset, end, false, false, false);
+			var slots = searchSlots(threads, text, offset, end);
 			if (slots == null)
 				break;
 			matches.push(new Match(text, slots, names));
@@ -165,10 +183,35 @@ class Regex {
 
 	/**
 		The capture slots of the first match that starts at the storage offset `start` or later, in `text` cut at `end`,
-		which its anchors see as its end; null when there is none. For `EReg`, which matches in part of a text.
+		which its anchors see as its end; null when there is none. For `EReg`, which matches in part of a text, too.
+
+		The forward automaton finds where the match ends, the backward one where it starts, and the Pike VM, run only from
+		that start, its groups; it searches alone when an automaton gives up. `threads` are the Pike VM's, made when
+		needed when null.
 	**/
-	internal function searchSlots(threads:SearchThreads, text:String, start:Int, end:Int):Null<Array<Int>>
-		return program.search(threads, text, start, end, false, false, false);
+	internal function searchSlots(threads:Null<SearchThreads>, text:String, start:Int, end:Int):Null<Array<Int>> {
+		var ends = leftmostDfa().forward(text, start, end, false, false);
+		if (ends == Dfa.NONE)
+			return null;
+		var automaton = ends < 0 ? null : backwardDfa(),
+			starts = automaton == null ? Dfa.GAVE_UP : automaton.backward(text, ends, start, end);
+		if (starts < 0)
+			return program.search(threads ?? program.threads(), text, start, end, false, false, false);
+		if (program.slotCount == 2)
+			return [starts, ends];
+		return program.search(threads ?? program.threads(), text, starts, end, true, false, false);
+	}
+
+	function leftmostDfa():Dfa
+		return leftmost ?? (leftmost = new Dfa(program, false, false));
+
+	function backwardDfa():Null<Dfa> {
+		if (backward != null || noBackward)
+			return backward;
+		var reversed = Program.compileReversed(node);
+		noBackward = reversed == null;
+		return reversed == null ? null : backward = new Dfa(reversed, true, true);
+	}
 
 	static function boundary(text:String, index:TextIndex):Int {
 		var offset = index.offset();
