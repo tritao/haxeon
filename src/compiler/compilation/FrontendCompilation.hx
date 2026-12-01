@@ -2378,20 +2378,24 @@ class FrontendCompilation {
 			if (context.livePatching) {
 				var texts:Map<String, String> =
 					[for (state in context.state.modules) state.source.path => state.source.text],
-					sources = context.sourceAnchors();
+					sources = context.sourceAnchors(),
+					abi = context.options.keepSession ? context.state.hlFunctions.abi : null,
+					found:Map<String, compiler.abi.PositionalName.PositionalPlace> = [];
 				for (fn in cached)
 					if (PositionalName.is(fn.name)) {
-						var place = PositionalName.placeOf(fn, sources),
+						var place = PositionalName.placeOf(fn, sources, abi == null ? null : abi.places, found),
 							parsed = PositionalName.parsePlace(place);
 						if (place == null || parsed == null || !texts.exists(parsed.path))
 							continue;
 						ir.positionalPlaces.set(fn.name, place);
 						ir.positionalSources.set(parsed.path, texts.get(parsed.path));
 					}
+				if (abi != null)
+					abi.places = found;
 			}
 			var semantic = context.state.semanticProgram;
 			if (context.livePatching && !context.isWasmTarget() && semantic != null)
-				ir.parameterDefaults = parameterDefaults(ir, semantic.signatures);
+				ir.parameterDefaults = name -> parameterDefaults(semantic.signatures.get(name));
 			// The passes and their order are `IrPipeline.target`, from the closed enum tag ABI to the frontend verifier.
 			var passes = new compiler.ir.pipeline.IrPipelineContext(context.targetProfile(),
 				context.valueArrayTarget());
@@ -3230,32 +3234,25 @@ class FrontendCompilation {
 		return [for (name in names) byName.get(name)];
 	}
 
-	/** The literal defaults of the optional parameters of `ir`'s functions (`IrProgram.parameterDefaults`). */
-	static function parameterDefaults(ir:IrProgram,
-			signatures:Map<String, compiler.syntax.Ast.AstFunction>):Map<String, Map<String, compiler.ir.model.Ir.IrDefault>> {
-		var result:Map<String, Map<String, compiler.ir.model.Ir.IrDefault>> = [];
-		for (fn in ir.functions) {
-			var signature = signatures.get(fn.name);
-			if (signature == null)
-				continue;
-			var defaults:Map<String, compiler.ir.model.Ir.IrDefault> = [];
-			for (argument in signature.arguments) {
-				var value = argument.defaultValue;
-				var literal:Null<compiler.ir.model.Ir.IrDefault> = value == null
-					? (argument.optional == true ? NullDefault : null) : switch value {
-						case IntegerLiteral(number, _): IntDefault(number);
-						case FloatLiteral(number, _): FloatDefault(number);
-						case BoolLiteral(flag, _): BoolDefault(flag);
-						case NullLiteral(_): NullDefault;
-						default: null;
-					};
-				if (literal != null)
-					defaults.set(argument.name, literal);
-			}
-			if (defaults.keys().hasNext())
-				result.set(fn.name, defaults);
+	/** The literal defaults of the optional parameters of a function declared as `signature` (`IrProgram.parameterDefaults`). */
+	static function parameterDefaults(signature:Null<compiler.syntax.Ast.AstFunction>):Null<Map<String, compiler.ir.model.Ir.IrDefault>> {
+		if (signature == null)
+			return null;
+		var defaults:Map<String, compiler.ir.model.Ir.IrDefault> = [];
+		for (argument in signature.arguments) {
+			var value = argument.defaultValue;
+			var literal:Null<compiler.ir.model.Ir.IrDefault> = value == null
+				? (argument.optional == true ? NullDefault : null) : switch value {
+					case IntegerLiteral(number, _): IntDefault(number);
+					case FloatLiteral(number, _): FloatDefault(number);
+					case BoolLiteral(flag, _): BoolDefault(flag);
+					case NullLiteral(_): NullDefault;
+					default: null;
+				};
+			if (literal != null)
+				defaults.set(argument.name, literal);
 		}
-		return result;
+		return defaults.keys().hasNext() ? defaults : null;
 	}
 
 	/**

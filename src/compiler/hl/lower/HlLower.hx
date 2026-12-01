@@ -179,23 +179,28 @@ class HlLower {
 			trustCache:Bool = false, ?frozen:String->Bool, checkReuse:Bool = false,
 			?sources:compiler.core.SourceAnchor.SourceAnchors, liveChain:Int = 0,
 			?queries:compiler.hl.incremental.HlFunctionQueries,
-			?previousTables:compiler.hl.incremental.HlRelocations.HlLoweredTables):MeasuredHlCode {
+			?previousTables:compiler.hl.incremental.HlRelocations.HlLoweredTables,
+			?unverified:Array<String>):MeasuredHlCode {
 		var startedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		var affected = regenerated;
 		var cacheEmpty = published == null || !published.entries.iterator().hasNext();
-		if (!trustCache || regenerated == null || cacheEmpty) {
-			// The final IR of a plain build is verified where it is made (`FrontendCompilation`), once, whatever the backend.
+		if (irVerified) {
+			// A build's final IR is verified where it is made (`IrPipeline.target`), once, whatever the backend: only what the
+			// assembler made since (`unverified`, the adapters of retired slots) is verified here.
+			if (unverified != null && unverified.length > 0)
+				IrVerifier.verifyFunctions(program, [for (name in unverified) name => true]);
+		} else if (!trustCache || regenerated == null || cacheEmpty) {
 			// A frozen function (a retired signature, or a lambda the program dropped) is code the running module holds for
 			// its closures: the objects it names may be gone from the program, so it is lowered against the published types
 			// and not verified against this program.
-			if (!irVerified && frozen != null) {
+			if (frozen != null) {
 				var selected:Map<String, Bool> = [];
 				for (fn in program.functions)
 					if (!frozen(fn.name))
 						selected.set(fn.name, true);
 				IrVerifier.verifyFunctions(program, selected);
-			} else if (!irVerified)
+			} else
 				IrVerifier.verify(program);
 		} else {
 			// Only regenerated functions are lowered again. Every other function's IR compared equal, provenance included, so its

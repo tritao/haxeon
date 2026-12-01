@@ -224,6 +224,9 @@ class RuntimeAbiTexts {
 
 	public final functions:compiler.ir.reuse.IrFunctionValues<String>;
 
+	/** Where each positionally named function of the last live build starts, by name, for the next (`PositionalName.placeOf`). */
+	public var places:Map<String, PositionalName.PositionalPlace> = [];
+
 	final declarations:compiler.query.ComputedQueryKind<RuntimeAbiText>;
 
 	public function new(database:compiler.query.QueryDatabase) {

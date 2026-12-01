@@ -228,6 +228,18 @@ class IrBody {
 		return null;
 	}
 
+	/** Each location an instruction has, in block order, read from the rows without decoding them. */
+	public function eachLocation(visit:SourceLocation->Void):Void
+		for (block in 0...blockIds.length) {
+			var terminator = terminatorRow(block), row = blockFirstRows[block];
+			while (row >= 0 && row != terminator) {
+				var location = provenance(row).location;
+				if (location != null)
+					visit(location);
+				row = nextRows[row];
+			}
+		}
+
 	public inline function float(row:Int):Float
 		return floats[auxes[row]];
 

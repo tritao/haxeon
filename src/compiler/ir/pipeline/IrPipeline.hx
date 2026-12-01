@@ -104,9 +104,8 @@ class IrPipeline {
 
 	/**
 	 * From the assembled program to the program the backends lower (`FrontendCompilation.run`). A plain HashLink build runs every stage
-	 * but the Wasm ones (`closed-enum-tag-abi` only in release mode); a live HashLink build also skips the closed tag ABI and the
-	 * verifier, which `HlLower` runs instead. Wasm32 and Wasm GC run the Wasm stages in place of the HashLink ones and verify in their
-	 * module builders.
+	 * but the Wasm ones (`closed-enum-tag-abi` only in release mode); a live HashLink build also skips the closed tag ABI. Wasm32 and
+	 * Wasm GC run the Wasm stages in place of the HashLink ones and verify in their module builders.
 	 */
 	public static final target:IrStageList = new IrStageList("target", [
 		IrFunctionStages.programStage("closed-enum-tag-abi", closedEnumTagAbi,
@@ -185,10 +184,10 @@ class IrPipeline {
 			&& (context.laneTarget == IrValueLaneTarget.Wasm32 || context.laneTarget == IrValueLaneTarget.WasmGc);
 
 	static function verifiesHere(program:IrProgram, context:IrPipelineContext):Bool
-		return !context.livePatching && !context.isWasm() && context.options.verifyIr;
+		return !context.isWasm() && context.options.verifyIr;
 
 	static function checksVerification(program:IrProgram, context:IrPipelineContext):Bool
-		return !context.livePatching && !context.isWasm() && context.options.checkReuse;
+		return !context.isWasm() && context.options.checkReuse;
 
 	// Assembly stages.
 

@@ -75,7 +75,11 @@ class LambdaAlignment {
 	 */
 	public static function align(previous:Null<Map<String, String>>, next:Null<Map<String, String>>, tag:String,
 			?places:LambdaPlaces):LambdaAlignmentResult {
-		var steps:Array<NameRewrite> = [], renamed:Array<String> = [], refused:Array<String> = [], after = groups(next);
+		var steps:Array<NameRewrite> = [], renamed:Array<String> = [], refused:Array<String> = [];
+		// The same fingerprints align every group with itself (`RuntimeAbi.describe` keeps the table when they read the same).
+		if (previous != null && previous == next)
+			return {steps: steps, renamed: renamed, refused: refused};
+		var after = groups(next);
 		var names = [for (group in after.keys()) group];
 		// A group nested in a lambda has that lambda's name in its own, so it comes after it and sees it renamed.
 		names.sort((a, b) -> a.length != b.length ? a.length - b.length : Reflect.compare(a, b));

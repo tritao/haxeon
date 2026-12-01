@@ -262,7 +262,8 @@ class IrProgramAssembler {
 				functions.push(generator.generateFunction({
 					name: classDecl.name + "."
 						+ LIVE_INITIALIZER,
-					role: UserFunction,
+					// Made by the compiler, so it says what it is (`IrProviders.check`).
+					role: OtherFunction,
 					owner: classDecl.name,
 					isStatic: false,
 					// Gives it a receiver without a prototype slot, as a constructor has.

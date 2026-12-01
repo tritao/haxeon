@@ -154,6 +154,13 @@ class HlModuleAssembler {
 	 */
 	public var sectionDigests(default, null):Map<String, String> = [];
 
+	/**
+	 * The objects the last plan found the running module holds as they are, by name (`planObjects`): every field in its slot with its
+	 * type and every method in the prototype. An object that reads the same (`IrDeclarationEquality`) is planned alike while nothing
+	 * is renamed, so it is not planned again.
+	 */
+	var plannedObjects:Map<String, IrObject> = [];
+
 	/** The renames since the last assembly (`HlAssemblyResult.renames`). */
 	var pendingRenames:Array<{from:String, to:String}> = [];
 
@@ -218,7 +225,10 @@ class HlModuleAssembler {
 	 */
 	public var queries:Null<HlFunctionQueries> = null;
 
-	/** The IR given to `assemble` was verified already (a plain build verifies its final IR before any backend). */
+	/**
+	 * The IR given to `assemble` was verified already (a build verifies its final IR before any backend): only the adapters the
+	 * assembler makes for retired slots are verified when lowered.
+	 */
 	public var irVerified = false;
 
 	/** Keep the program the last assembly lowered (`lastProgram`), for a backend that lowers it again (the C backend). */
@@ -266,6 +276,7 @@ class HlModuleAssembler {
 		result.retiredFields = [for (name in retiredFields.keys()) name => true];
 		result.renamed = renamed.copy();
 		result.programNames = programNames == null ? null : [for (name in programNames.keys()) name => true];
+		result.plannedObjects = plannedObjects;
 		result.stubs = stubs.copy();
 		return result;
 	}
@@ -385,6 +396,7 @@ class HlModuleAssembler {
 			cache.rename(names);
 			renameLowered(names);
 			recordRenames(renames.concat(symbols.renameTypes(step)));
+			plannedObjects = [];
 			liveChain++;
 			if (programNames != null)
 				programNames = step.keys(programNames);
@@ -450,16 +462,21 @@ class HlModuleAssembler {
 	 * dispatches to (`dispatched`, see `PatchPlanner.dispatchedFunctions`) keeps its slot; the plan reloads for those
 	 * (`PatchPlanner.plan`). Returns the moved names.
 	 */
-	function moveChangedSignatures(program:IrProgram, tag:String, dispatched:Map<String, Bool>):SignatureMoves {
-		var renames:Map<String, String> = [], moved:Array<String> = [];
+	function moveChangedSignatures(program:IrProgram, tag:String, dispatched:() -> Map<String, Bool>):SignatureMoves {
+		var renames:Map<String, String> = [], moved:Array<String> = [], prototypes:Null<Map<String, Bool>> = null;
 		for (fn in program.functions) {
-			var known = cache.signatureOf(fn.name);
+			// The function the cache holds has its own signature.
+			var held = cache.functions.get(fn.name);
+			if (held == null || held == fn || !cache.userSlots.exists(fn.name))
+				continue;
 			// A lambda renamed for this build (`renameLambdas`) still has the signature it was cached with, which names its
 			// environment by its old ordinal; the renamed environment keeps its type, so ordinals do not count.
-			if (known == null
-				|| !cache.userSlots.exists(fn.name)
-				|| IrTypeCodec.withoutOrdinals(known) == IrTypeCodec.withoutOrdinals(HlFunctionCache.signature(fn))
-				|| !PatchPlanner.movesOnSignatureChange(fn.name, dispatched))
+			if (IrTypeCodec.withoutOrdinals(HlFunctionCache.signature(held))
+				== IrTypeCodec.withoutOrdinals(HlFunctionCache.signature(fn)))
+				continue;
+			if (prototypes == null)
+				prototypes = dispatched();
+			if (!PatchPlanner.movesOnSignatureChange(fn.name, prototypes))
 				continue;
 			renames.set(fn.name, RetiredName.movedFunction(fn.name, tag));
 			moved.push(fn.name);
@@ -482,7 +499,7 @@ class HlModuleAssembler {
 				continue;
 			var old = cache.functions.get(name), target = byName.get(from);
 			var adapter = old == null
-				|| target == null ? null : signatureAdapter(name, old, target, program.parameterDefaults.get(from));
+				|| target == null ? null : signatureAdapter(name, old, target, program.parameterDefaults(from));
 			if (adapter != null) {
 				cache.replaceBody(name, adapter);
 				adapted.push(name);
@@ -565,17 +582,16 @@ class HlModuleAssembler {
 
 	/**
 	 * The functions the running module has that this build drops, which closures it stored may still call: those the last
-	 * program had and `program` lacks, lambdas retired by a rename among them. Retired functions an adapter now serves, functions
-	 * moved for a changed signature (`moveChangedSignatures` guards those), and functions still `declared` that the build only
-	 * does not reach, whose slots keep their code, are left out.
+	 * program had and this one (`present`, by name) lacks, lambdas retired by a rename among them. Retired functions an adapter
+	 * now serves, functions moved for a changed signature (`moveChangedSignatures` guards those), and functions still `declared`
+	 * that the build only does not reach, whose slots keep their code, are left out.
 	 */
-	function dropGuards(program:IrProgram, skip:Map<String, Bool>, declared:Map<String, Bool>,
+	function dropGuards(present:Map<String, Bool>, skip:Map<String, Bool>, declared:Map<String, Bool>,
 			sources:SourceAnchors):Array<{
 				name:String,
 				description:String
 			}> {
-		var present:Map<String, Bool> = [for (fn in program.functions) fn.name => true],
-			guards:Array<{name:String, description:String}> = [];
+		var guards:Array<{name:String, description:String}> = [];
 		for (name in cache.slots) {
 			if (present.exists(name)
 				|| skip.exists(name)
@@ -668,6 +684,7 @@ class HlModuleAssembler {
 	function discardPublishedSymbols():Void {
 		symbols = new HlSymbolTable();
 		published = new HlPublishedFunctions();
+		plannedObjects = [];
 		liveChain++;
 		publishedInts = 0;
 		publishedFloats = 0;
@@ -728,32 +745,50 @@ class HlModuleAssembler {
 	 * such as the initializer of fields an earlier patch added. `slots` is the build's function layout, which places the
 	 * migrations.
 	 */
-	function planObjects(program:IrProgram, slots:Map<String, Int>):ObjectPlan {
+	function planObjects(program:IrProgram, functions:Map<String, Bool>, slots:Map<String, Int>):ObjectPlan {
 		var reasons:Array<AbiChange> = [],
 			layout:HlObjectLayout = {fields: [], migrations: []},
-			functions:Map<String, Bool> = [for (fn in program.functions) fn.name => true],
-			byName:Map<String, IrObject> = [for (object in program.objects) object.name => object],
-			valueObjects:Map<String, Bool> = [for (object in program.objects) if (object.isValue) object.name => true], // Runtime natives only reach standard library objects, so the program's own natives name the user's.
-			nativeVisible = HlLower.nativeVisibleObjects(program.objects, [program.natives]);
-		reserveProgramTypes(program);
+			planned:Map<String, IrObject> = [],
+			prepared = false,
+			byName:Map<String, IrObject> = [],
+			valueObjects:Map<String, Bool> = [],
+			nativeVisible:Map<String, Bool> = [];
 		for (object in program.objects) {
 			var published = symbols.objectDefinition(object.name);
 			if (published == null
 				|| object.isValue
 				|| StringTools.startsWith(object.name, compiler.semantic.LambdaName.ENVIRONMENT_PREFIX))
 				continue;
-			switch published.definition {
-				case Object(_, _, _, _, methods, _):
-					planObjectFields(object, published.index, valueObjects, nativeVisible, layout, reasons);
-					planObjectMethods(object, [for (method in methods) symbols.string(method.name)], program.objects,
-						byName, reasons);
-				default:
-					continue;
-			}
+			var last = plannedObjects.get(object.name);
+			if (last != null && compiler.ir.model.IrDeclarationEquality.sameObject(last, object))
+				planned.set(object.name, object);
+			else
+				switch published.definition {
+					case Object(_, _, _, _, methods, _):
+						if (!prepared) {
+							byName = [for (object in program.objects) object.name => object];
+							valueObjects = [for (object in program.objects) if (object.isValue) object.name => true];
+							// Runtime natives only reach standard library objects, so the program's own natives name the user's.
+							nativeVisible = HlLower.nativeVisibleObjects(program.objects, [program.natives]);
+							reserveProgramTypes(program);
+							prepared = true;
+						}
+						var found = reasons.length,
+							added = layout.fields.length,
+							prototype = [for (method in methods) symbols.string(method.name)];
+						planObjectFields(object, published.index, valueObjects, nativeVisible, layout, reasons);
+						planObjectMethods(object, prototype, program.objects, byName, reasons);
+						if (reasons.length == found && layout.fields.length == added
+							&& Lambda.foreach(object.methods, method -> prototype.indexOf(method.name) >= 0))
+							planned.set(object.name, object);
+					default:
+						continue;
+				}
 			var initializer = object.name + "." + IrProgramAssembler.LIVE_INITIALIZER;
 			if (functions.exists(initializer) && slots.exists(initializer))
 				layout.migrations.push({type: published.index, className: object.name, initializer: initializer});
 		}
+		plannedObjects = planned;
 		// Bases first, so a subclass's initializers see the fields of its base initialized.
 		layout.migrations.sort((a, b) -> baseDepth(a.type) - baseDepth(b.type));
 		return {reasons: reasons, layout: layout.fields.length > 0 || layout.migrations.length > 0 ? layout : null};
@@ -947,19 +982,18 @@ class HlModuleAssembler {
 	}
 
 	/**
-	 * `dispatched`: the functions object prototypes dispatch to (`PatchPlanner.dispatchedFunctions`), which keep their slots
-	 * when their signatures change; described from `program` when not given. `resumed`: the functions of the module a session resumed
-	 * from (`SessionState.rehydrationBaseline`), encoded as this assembler's cache held them; a regenerated function equal to its
-	 * resumed form is not a change.
+	 * `dispatched`: gives the functions object prototypes dispatch to (`PatchPlanner.dispatchedFunctions`), which keep their slots
+	 * when their signatures change, asked only when a signature changed; described from `program` when not given. `resumed`: the
+	 * functions of the module a session resumed from (`SessionState.rehydrationBaseline`), encoded as this assembler's cache held
+	 * them; a regenerated function equal to its resumed form is not a change.
 	 */
 	public function assemble(program:IrProgram, regenerated:Array<String>, decision:PatchDecision,
-			?dispatched:Map<String, Bool>, ?resumed:Map<String, haxe.io.Bytes>):HlAssemblyResult {
+			?dispatched:() -> Map<String, Bool>, ?resumed:Map<String, haxe.io.Bytes>):HlAssemblyResult {
 		var startedAt = Sys.time() * 1000.0, sources = this.sources ?? new SourceAnchors([]);
 		// Runtime calls the lowering writes a fast path for go through one helper each (`IrSharedRuntimeCalls`); a helper this module
 		// has not published yet is new code, which a patch must carry. A function that is the same object keeps the form the last
 		// build gave it, so the states a live session keeps to take back share it instead of each holding its own.
-		var shared = compiler.hl.IrSharedRuntimeCalls.apply(program, queries, checkReuse),
-			slotted:Map<String, Bool> = [for (name in cache.slots) name => true];
+		var shared = compiler.hl.IrSharedRuntimeCalls.apply(program, queries, checkReuse);
 		program = shared.program;
 		var reload = switch decision {
 			case Patch: false;
@@ -973,25 +1007,25 @@ class HlModuleAssembler {
 			program = program.copy();
 			program.functions = [for (fn in program.functions) if (!withheld.exists(fn.name)) fn];
 		}
+		var present:Map<String, Bool> = [for (fn in program.functions) fn.name => true];
 		// The cache holds each function as this rewrite left it, so a resumed function is compared in that form.
 		regenerated = resumed == null ? regenerated.copy() : changedSinceResumed(regenerated, program, resumed);
 		if (live) {
 			// A function the build does not reach keeps its slot and its code: it is not lowered again, whatever was regenerated.
-			var reached:Map<String, Bool> = [for (fn in program.functions) fn.name => true];
-			regenerated = [for (name in regenerated) if (reached.exists(name)) name];
+			regenerated = [for (name in regenerated) if (present.exists(name)) name];
 			var listedRegenerated:Map<String, Bool> = [for (name in regenerated) name => true];
 			for (name in enteringReach(program))
 				if (!listedRegenerated.exists(name))
 					regenerated.push(name);
 		}
 		for (name in shared.helpers)
-			if (!slotted.exists(name) && regenerated.indexOf(name) < 0)
+			if (!cache.userSlots.exists(name) && regenerated.indexOf(name) < 0)
 				regenerated.push(name);
-		var guards:Array<{name:String, description:String}> = [];
+		var guards:Array<{name:String, description:String}> = [], adapters:Array<String> = [];
 		if (initialized && !reload) {
 			var tag = Std.string(lastRevision() + 1);
 			var moves = moveChangedSignatures(program, tag,
-				dispatched != null ? dispatched : PatchPlanner.dispatchedFunctions(null,
+				dispatched != null ? dispatched : () -> PatchPlanner.dispatchedFunctions(null,
 				compiler.abi.RuntimeAbi.describe(program)));
 			var listed:Map<String, Bool> = [for (name in regenerated) name => true];
 			function regenerate(name:String):Void
@@ -1004,13 +1038,14 @@ class HlModuleAssembler {
 				regenerate(name);
 			for (name in moves.adapted)
 				regenerate(name);
+			adapters = moves.adapted;
 			if (moves.moved.length > 0)
-				for (name in callersOfMoved(moves.moved, tag, [for (fn in program.functions) fn.name => true]))
+				for (name in callersOfMoved(moves.moved, tag, present))
 					regenerate(name);
 			var declared:Map<String, Bool> = [for (name in program.prunedFunctions.keys()) name => true];
 			for (fn in retained)
 				declared.set(fn.name, true);
-			guards = moves.guards.concat(dropGuards(program, [for (name in moves.adapted) name => true], declared,
+			guards = moves.guards.concat(dropGuards(present, [for (name in moves.adapted) name => true], declared,
 				sources));
 		}
 		// Once this patch applies, no closure the running module holds reaches a guard: the runtime refuses the patch while one
@@ -1033,7 +1068,6 @@ class HlModuleAssembler {
 		// program dropped (`dropGuards`): only closures of the running module call them. Lowering their stale code again could
 		// fail, as it names functions whose signatures changed and objects this program no longer has (a dropped lambda's
 		// environment).
-		var present:Map<String, Bool> = [for (fn in program.functions) fn.name => true];
 		function startFresh():Void {
 			discardPublishedSymbols();
 			// A fresh module keeps nothing of the running one's code: the stubs withheld for it are the functions' code again.
@@ -1107,7 +1141,7 @@ class HlModuleAssembler {
 		var objectReasons:Array<AbiChange> = [],
 			objectLayout:Null<HlObjectLayout> = null;
 		if (reuseLowered) {
-			var planned = planObjects(program, layout);
+			var planned = planObjects(program, present, layout);
 			if (planned.reasons.length > 0) {
 				reload = true;
 				objectReasons = planned.reasons;
@@ -1139,7 +1173,7 @@ class HlModuleAssembler {
 			livePatching ? published : null, irVerified,
 			livePatching,
 			name -> RetiredName.is(name) || !present.exists(name), checkReuse, sources, liveChain,
-			queries, livePatching ? null : loweredTables),
+			queries, livePatching ? null : loweredTables, adapters),
 			module = lowered.code;
 		if (!livePatching)
 			loweredTables = lowered.tables;

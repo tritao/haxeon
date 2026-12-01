@@ -247,7 +247,7 @@ class HashLinkBackendSession implements BackendSession {
 		candidateAssembler.developmentMetadata = context.developmentMetadata || context.livePatching;
 		candidateAssembler.sources = context.sourceAnchors(placedAnchors);
 		candidateAssembler.checkReuse = context.options.checkReuse;
-		candidateAssembler.irVerified = !context.livePatching;
+		candidateAssembler.irVerified = true;
 		candidateAssembler.livePatching = context.livePatching;
 		candidateAssembler.queries = queries;
 		if (plainBuild && queries != null)
@@ -255,9 +255,9 @@ class HashLinkBackendSession implements BackendSession {
 		var assemblerCopiedAt = Sys.time() * 1000.0;
 		var allocationAfterCopy = AllocationMeter.sample();
 		// Only a live build keeps slots for the functions prototypes dispatch to; a plain one lays out a fresh module.
+		var dispatched = nextAbi == null ? null : () -> PatchPlanner.dispatchedFunctions(previousAbi, nextAbi);
 		var assembly = candidateAssembler.assemble(assemblyIr, regenerated, decision,
-			nextAbi == null || !context.livePatching ? null : PatchPlanner.dispatchedFunctions(previousAbi, nextAbi),
-			context.state.rehydrationBaseline);
+			context.livePatching ? dispatched : null, context.state.rehydrationBaseline);
 		for (detail in assembly.layoutReasons)
 			reloadReasons.push(AssemblyLayoutChanged(detail));
 		for (reason in assembly.objectReasons)
@@ -278,8 +278,7 @@ class HashLinkBackendSession implements BackendSession {
 			fresh.developmentMetadata = candidateAssembler.developmentMetadata;
 			fresh.sources = candidateAssembler.sources;
 			fresh.irVerified = candidateAssembler.irVerified;
-			var freshAssembly = fresh.assemble(assemblyIr, regenerated, decision,
-				nextAbi == null ? null : PatchPlanner.dispatchedFunctions(previousAbi, nextAbi),
+			var freshAssembly = fresh.assemble(assemblyIr, regenerated, decision, dispatched,
 				context.state.rehydrationBaseline);
 			if (fresh.developmentMetadata)
 				attachSourceSnapshots(context, freshAssembly.module);

@@ -107,11 +107,14 @@ class PatchPlanner {
 		for (group in renumberedGroups(previous.positional, next.positional, LambdaAlignment.placesOf(previous, next)))
 			reasons.push(GeneratedFunctionsRenumbered(group));
 		if (addsFunctions) {
-			var dispatched = dispatchedFunctions(previous, next);
-			reasons = [
-				for (reason in reasons)
-					if (!keepsLayout(reason, dispatched)) reason
-			];
+			// Only a changed signature asks which functions prototypes dispatch to.
+			var dispatched:Null<Map<String, Bool>> = null;
+			function prototypes():Map<String, Bool> {
+				if (dispatched == null)
+					dispatched = dispatchedFunctions(previous, next);
+				return dispatched;
+			}
+			reasons = [for (reason in reasons) if (!keepsLayout(reason, prototypes)) reason];
 		}
 		reasons.sort((a, b) -> Reflect.compare(Std.string(a), Std.string(b)));
 		return reasons.length == 0 ? Patch : ReloadDomain(reasons);
@@ -169,10 +172,10 @@ class PatchPlanner {
 	public static function movesOnSignatureChange(name:String, dispatched:Map<String, Bool>):Bool
 		return name != "__init" && !dispatched.exists(name);
 
-	static function keepsLayout(reason:AbiChange, dispatched:Map<String, Bool>):Bool
+	static function keepsLayout(reason:AbiChange, dispatched:() -> Map<String, Bool>):Bool
 		return switch reason {
 			case FunctionAdded(_): true;
-			case FunctionSignatureChanged(name): movesOnSignatureChange(name, dispatched);
+			case FunctionSignatureChanged(name): movesOnSignatureChange(name, dispatched());
 			case FunctionRemoved(name): !StringTools.endsWith(name, ".new");
 			case ObjectAdded(_), InterfaceAdded(_): true;
 			case ObjectRemoved(name): isGeneratedType(name);
@@ -229,6 +232,9 @@ class PatchPlanner {
 	static function compare(previous:Map<String, String>, next:Map<String, String>,
 			change:(String, Null<String>, Null<String>) -> Null<AbiChange>,
 			reasons:Array<AbiChange>):Void {
+		// `RuntimeAbi.describe` keeps a table that reads the same.
+		if (previous == next)
+			return;
 		var names:Map<String, Bool> = [];
 		for (name in previous.keys())
 			names.set(name, true);

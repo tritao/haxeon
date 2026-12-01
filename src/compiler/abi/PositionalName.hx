@@ -39,34 +39,49 @@ class PositionalName {
 
 	/**
 	 * Where `fn`'s code starts in `sources`: the earliest source location among its instructions, in the file most of them come
-	 * from (code inlined from elsewhere aside); null when it has none.
+	 * from (code inlined from elsewhere aside); null when it has none. `known` holds the places the last build found, by name: one
+	 * holds for `fn` while it is the same function and its anchors' files read the same (`PositionalPlace`); `found`, when given,
+	 * gets the place for the next build. A function with a body is read from its rows: decoding its blocks would leave them on it.
 	 */
-	public static function placeOf(fn:compiler.ir.model.IrFunction,
-			sources:compiler.core.SourceAnchor.SourceAnchors):Null<String> {
-		var counts:Map<String, Int> = [], earliest:Map<String, {line:Int, start:Int}> = [];
-		for (block in fn.blocks)
-			for (instruction in block.instructions) {
-				var location = instruction.provenance.location;
-				if (location == null)
-					continue;
-				var path = sources.path(location.anchor), start = sources.offset(location.anchor) + location.start;
-				counts.set(path, (counts.exists(path) ? counts.get(path) : 0) + 1);
-				var known = earliest.get(path);
-				if (known == null || start < known.start)
-					earliest.set(path, {line: sources.line(location.anchor) + location.line, start: start});
-			}
+	public static function placeOf(fn:compiler.ir.model.IrFunction, sources:compiler.core.SourceAnchor.SourceAnchors,
+			?known:Map<String, PositionalPlace>, ?found:Map<String, PositionalPlace>):Null<String> {
+		var kept = known == null ? null : known.get(fn.name);
+		if (kept != null && kept.holds(fn, sources)) {
+			if (found != null)
+				found.set(fn.name, kept);
+			return kept.place;
+		}
+		var counts:Map<String, Int> = [], earliest:Map<String, {line:Int, start:Int}> = [], anchors:Map<Int, Bool> = [];
+		function count(location:compiler.ir.model.SourceProvenance.SourceLocation):Void {
+			var path = sources.path(location.anchor), start = sources.offset(location.anchor) + location.start;
+			anchors.set(location.anchor, true);
+			counts.set(path, (counts.exists(path) ? counts.get(path) : 0) + 1);
+			var known = earliest.get(path);
+			if (known == null || start < known.start)
+				earliest.set(path, {line: sources.line(location.anchor) + location.line, start: start});
+		}
+		var body = fn.body;
+		if (body != null)
+			body.eachLocation(count);
+		else
+			for (block in fn.blocks)
+				for (instruction in block.instructions) {
+					var location = instruction.provenance.location;
+					if (location != null)
+						count(location);
+				}
 		var path:Null<String> = null, most = 0;
 		for (candidate => count in counts)
 			if (path == null || count > most || count == most && Reflect.compare(candidate, path) < 0) {
 				path = candidate;
 				most = count;
 			}
-		if (path == null)
-			return null;
-		var location = earliest.get(path);
-		if (location == null)
-			return null;
-		return place(path, location.line, location.start);
+		var location = path == null ? null : earliest.get(path),
+			place = path == null || location == null ? null : place(path, location.line, location.start);
+		if (found != null)
+			found.set(fn.name,
+				new PositionalPlace(fn.version, place, [for (anchor in anchors.keys()) anchor], sources));
+		return place;
 	}
 
 	static function separator(name:String):Int
@@ -124,5 +139,35 @@ class PositionalName {
 		for (name in prints.keys())
 			fold(name);
 		return result;
+	}
+}
+
+/**
+ * A function's place (`PositionalName.placeOf`), with the function it was read from (`IrFunction.version`) and the texts of the
+ * files of its anchors: an anchor is placed alike while its file's text is the same (`SourceAnchors.fileHash`).
+ */
+class PositionalPlace {
+	public final place:Null<String>;
+
+	final version:Int;
+	final anchors:Array<Int>;
+	final hashes:Array<Int>;
+
+	public function new(version:Int, place:Null<String>, anchors:Array<Int>,
+			sources:compiler.core.SourceAnchor.SourceAnchors) {
+		this.version = version;
+		this.place = place;
+		this.anchors = anchors;
+		hashes = [for (anchor in anchors) sources.fileHash(anchor)];
+	}
+
+	/** Whether this is the place of `fn` in `sources`: it is the function read, and every anchor's file reads the same. */
+	public function holds(fn:compiler.ir.model.IrFunction, sources:compiler.core.SourceAnchor.SourceAnchors):Bool {
+		if (fn.version != version)
+			return false;
+		for (index in 0...anchors.length)
+			if (hashes[index] == 0 || sources.fileHash(anchors[index]) != hashes[index])
+				return false;
+		return true;
 	}
 }

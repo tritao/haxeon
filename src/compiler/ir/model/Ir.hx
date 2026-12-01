@@ -426,11 +426,11 @@ class IrProgram {
 	public var positionalFingerprints:Map<String, String> = [];
 
 	/**
-	 * For a live build: the literal defaults of each function's optional parameters, by function and parameter name. A function
+	 * For a live build: the literal defaults of a function's optional parameters, by parameter name, or null for none. A function
 	 * whose signature changes leaves an adapter in its old slot for the closures that hold it (`HlModuleAssembler`), and the
-	 * adapter passes these for the parameters the old calls lack.
+	 * adapter passes these for the parameters the old calls lack; only those functions are asked.
 	 */
-	public var parameterDefaults:Map<String, Map<String, IrDefault>> = [];
+	public var parameterDefaults:String->Null<Map<String, IrDefault>> = noParameterDefaults;
 
 	/**
 	 * Where each positionally named function's code starts in its source (`PositionalName.place`), and the text of each file
@@ -491,6 +491,9 @@ class IrProgram {
 
 	public function new(entryPoint:String)
 		this.entryPoint = entryPoint;
+
+	static function noParameterDefaults(name:String):Null<Map<String, IrDefault>>
+		return null;
 
 	/**
 	 * Takes `from`'s whole-program facts, everything but its tables: a pass that rebuilds a program from another's tables calls this,
