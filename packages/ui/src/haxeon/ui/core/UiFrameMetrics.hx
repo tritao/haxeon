@@ -68,6 +68,12 @@ class UiFrameMetrics {
 	/** Nodes the frame's layout solves laid out again; the others kept their layout from the frame before (ADR 0009). */
 	public var layoutNodesLaidOut(default, null):Int = 0;
 
+	/** Accessibility records the frame sent again or anew, as it changed them; 0 without an accessibility tree. */
+	public var accessibilityRecordsChanged(default, null):Int = 0;
+
+	/** Accessibility subtrees the frame removed. */
+	public var accessibilityRecordsRemoved(default, null):Int = 0;
+
 	/** How long submitting the frame took, building through native layout. */
 	public final submitSeconds:Float;
 
@@ -190,6 +196,11 @@ class UiFrameMetrics {
 	}
 
 	internal function setLayoutWork(nodesLaidOut:Int):Void layoutNodesLaidOut = nodesLaidOut;
+
+	internal function setAccessibilityWork(changed:Int, removed:Int):Void {
+		accessibilityRecordsChanged = changed;
+		accessibilityRecordsRemoved = removed;
+	}
 
 	internal function setSubmitPhases(view:Float, treeAndStyle:Float, nativeLayout:Float,
 			reconcile:Float):Void {

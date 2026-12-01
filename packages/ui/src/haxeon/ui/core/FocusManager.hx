@@ -6,6 +6,11 @@ class FocusManager {
 	/** The mounted nodes by ID, the trap focus is held in, and whether `order` and `eligible` are collected. */
 	var nodesById:Null<Map<Int, RenderNode>> = null;
 	var scope:Null<RenderNode> = null;
+
+	/** The focus trap holding focus: the last mounted, drawn one in tree order; null when none does. */
+	public var trap(get, never):Null<RenderNode>;
+
+	function get_trap():Null<RenderNode> return scope;
 	var collected:Bool = false;
 	var order:Array<RenderNode>;
 	var eligible:Map<Int, RenderNode>;
@@ -147,7 +152,7 @@ class FocusManager {
 		return null;
 	}
 
-	static function searchTrap(node:Null<RenderNode>):Null<RenderNode> {
+	internal static function searchTrap(node:Null<RenderNode>):Null<RenderNode> {
 		if (node == null || !node.isDrawn()) return null;
 		var result:Null<RenderNode> = node.focusTrap ? node : null;
 		for (child in node.children) {

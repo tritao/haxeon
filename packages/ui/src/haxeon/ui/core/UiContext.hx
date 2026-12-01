@@ -18,6 +18,7 @@ import haxeon.ui.FontCollection;
 import nativekit.ffi.NativeKit;
 import haxeon.ui.core.RenderNode.CursorShape as UiCursorShape;
 import haxeon.ui.semantics.AccessibilityBridge;
+import haxeon.ui.semantics.AccessibilityProjection;
 import haxeon.ui.semantics.AccessibilityRequest;
 import haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction;
 import haxeon.ui.semantics.Semantics;
@@ -141,6 +142,11 @@ class UiContext implements Disposable {
 
 
 	var accessibilityBridge:Null<AccessibilityBridge>;
+	/**
+	 * The accessibility tree, kept while a surface shows it or retention verification checks it (ADR 0011, section 5),
+	 * and changed where frames change it.
+	 */
+	var accessibility:Null<AccessibilityProjection> = null;
 	var accessibilitySurface:Null<Surface>;
 	var decorationWindow:Null<WindowHandle>;
 	var decorationCapabilityChecked:Bool;
@@ -219,6 +225,7 @@ class UiContext implements Disposable {
 		});
 		currentNodesById = new Map();
 		accessibilityBridge = null;
+		accessibility = null;
 		accessibilitySurface = null;
 		decorationWindow = null;
 		decorationCapabilityChecked = false;
@@ -577,6 +584,16 @@ class UiContext implements Disposable {
 		patchFramePaintNodes.resize(0);
 		var compareAllocatedAt = AllocationProbe.now();
 		for (node in comparisonFrame.visited) node.syncLayoutInputs();
+		if (accessibility == null && verifyRetentionEvery > 0) accessibility = new AccessibilityProjection();
+		var projection = accessibility;
+		if (projection != null) {
+			// A node edited in place shares its semantics with the prior it is compared with, so a visited node with a
+			// record has it made again, which compares it with the copy the record holds.
+			for (node in comparisonFrame.visited)
+				if (node.invalidationFlags.contains(UiDirtyFlag.NeedsSemantics)) projection.noteChanged(node);
+			else projection.noteVisited(node);
+			for (id in comparisonFrame.removed) projection.noteRemoved(id);
+		}
 		var syncAllocatedAt = AllocationProbe.now();
 		var nodesById = currentNodesById;
 		if (styleInvalidation.treeChanged) mountRevision++;
@@ -643,6 +660,8 @@ class UiContext implements Disposable {
 		}
 		if (unpublished) {
 			session.verifyTransactions = verifyRetentionEvery > 0;
+			// Accessibility follows what the marks hold, which the publish clears.
+			if (accessibility != null) accessibility.noteMarks(next.layout);
 			session.publish(next.layout, frame, !verifying);
 			unpublished = false;
 		}
@@ -732,12 +751,18 @@ class UiContext implements Disposable {
 		submittedBuildKey = cacheKey;
 		submittedTheme = buildContext.theme;
 		submittedStyleSheet = buildContext.styleSheet;
-		if (accessibilityBridge != null && (styleInvalidation.treeChanged
-			|| styleInvalidation.semanticsInvalidatedNodes > 0 || resolvedGeometryChangedNodes > 0 || focusChanged)) {
-			accessibilityBridge.coordinateScale = platformCoordinateScale;
-			accessibilityBridge.update(next, focus.focusedId);
+		if (projection != null) {
+			// It holds what the frame changed, and does nothing when nothing did.
+			projection.update(next, focus.focusedId, focus.trap, currentNodesById);
+			var bridge = accessibilityBridge;
+			if (bridge != null) {
+				bridge.coordinateScale = platformCoordinateScale;
+				bridge.send(projection);
+			}
 			if (verifyRetentionEvery > 0) {
-				var difference = accessibilityBridge.differenceFromLayout(currentNodesById, frame.width, frame.height);
+				var difference = projection.differenceFromFull();
+				if (difference == null)
+					difference = projection.differenceFromLayout(currentNodesById, frame.width, frame.height);
 				if (difference != null) reportKeptDifferences([difference]);
 			}
 		}
@@ -792,6 +817,8 @@ class UiContext implements Disposable {
 			resolvedGeometryReusedNodes,
 			buildFeedbackPass + 1, frameLayoutSolves);
 		lastFrameMetrics.setLayoutWork(frameNodesLaidOut);
+		if (projection != null) lastFrameMetrics.setAccessibilityWork(projection.changedCount(),
+			projection.removed.length);
 		lastFrameMetrics.setSubmitPhases(viewBuiltAt - viewStartedAt,
 			nativeLayoutStartedAt - viewBuiltAt,
 			nativeLayoutEndedAt - nativeLayoutStartedAt,
@@ -857,8 +884,14 @@ class UiContext implements Disposable {
 			bridge = new AccessibilityBridge(surface);
 			accessibilityBridge = bridge;
 		}
+		var projection = accessibility;
+		if (projection == null) {
+			projection = new AccessibilityProjection();
+			accessibility = projection;
+		}
+		projection.update(root, focus.focusedId, focus.trap, currentNodesById);
 		bridge.coordinateScale = platformCoordinateScale;
-		bridge.update(root, focus.focusedId);
+		bridge.send(projection);
 	}
 
 	/** Builds, lays out and draws the UI into `surface` for `frame`. */
@@ -1415,6 +1448,7 @@ class UiContext implements Disposable {
 		root = null;
 		accessibilityBridge = null;
 		accessibilitySurface = null;
+		accessibility = null;
 	}
 
 	function updateCursor():Void {

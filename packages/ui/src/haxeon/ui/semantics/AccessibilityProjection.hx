@@ -1,0 +1,989 @@
+package haxeon.ui.semantics;
+
+import haxeon.ui.LayoutNode;
+import haxeon.ui.LayoutStyle.LayoutPositioning;
+import haxeon.ui.Point;
+import haxeon.ui.Rect;
+import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.WidgetId;
+import haxeon.ui.semantics.Semantics;
+import haxeon.ui.semantics.Semantics.AccessibilityAction;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityState;
+import nativekit.ffi.NativeKitConstants;
+
+/**
+ * The accessibility tree as NativeKit holds it, kept between frames and changed where a frame changed it (ADR 0011,
+ * stage 5): the records sent, each projected node's children in order, and what the frame's comparisons and layout
+ * marks said changed since the last update.
+ *
+ * A record's bounds are relative to its parent node (ADR 0010, section 4), so a scroll changes the scrolled content's
+ * record alone, and its order among its siblings is a key NativeKit only compares, so a node coming or going leaves
+ * the others theirs. An update then visits what changed, as the layout encoder does:
+ *
+ * - a parent whose children changed has its children visited, not their subtrees: the new ones are projected and put
+ *   in place between their neighbours, the kept ones stay;
+ * - a node that left the tree goes with its subtree;
+ * - a node whose semantics or layout inputs changed has its record made again, and its subtree projected afresh when
+ *   what it passes on changed or it starts or stops being projected;
+ * - a node a solve placed has its record, or the records of the first projected nodes below it, made again.
+ *
+ * Retention verification compares the records with a full projection after every update, and their bounds, resolved as
+ * NativeKit resolves them, with the clipped bounds layout gives.
+ */
+internal class AccessibilityProjection {
+	/** Node flags: bounds relative to the parent node. */
+	public static inline final RelativeBounds:Int = 1;
+
+	/** Node flags: relative descendants clipped at its left and right edges. */
+	public static inline final ClipsChildrenHorizontally:Int = 2;
+
+	/** Node flags: relative descendants clipped at its top and bottom edges. */
+	public static inline final ClipsChildrenVertically:Int = 4;
+
+	/** The parent id of a top-level node. */
+	static inline final Top:Int = NativeKitConstants.NK_ACCESSIBILITY_ROOT;
+
+	/** The owner of a node outside the projected tree, as below a focus trap's root. */
+	static inline final Outside:Int = -1;
+
+	/** The key of a node new under its parent, before `orderSiblings` gives it one. */
+	static inline final UnorderedKey:Int = -1;
+
+	/** Room left between keys given in a run, so a node coming between keeps the others theirs. */
+	static inline final KeySpacing:Int = 65536;
+
+	/** Where keys start when a parent's children are numbered afresh: mid-range, with room both ways. */
+	static inline final KeyCenter:Int = 1 << 30;
+
+	/** Keys stay below this: Java's signed int carries them on Android. */
+	static inline final KeyLimit:Int = 0x7fffffff;
+
+	/** What a scroll viewport without semantics of its own is projected as. */
+	static final scrollAreaSemantics:Semantics = new Semantics(AccessibilityRole.ScrollArea);
+
+	/** What scrolled content, or another clip without semantics of its own, is projected as. */
+	static final groupSemantics:Semantics = new Semantics(AccessibilityRole.Group);
+
+	/** The records NativeKit holds, by id. */
+	public final records:Map<Int, AccessibilitySnapshotNode> = new Map();
+
+	/** Each projected node's projected children in order, the top level's under `Top`; none for a leaf. */
+	final childrenOf:Map<Int, Array<Int>> = new Map();
+
+	/** The records given surface-local bounds, which a placement anywhere above them can move. */
+	final surfaceLocalIds:Map<Int, Bool> = new Map();
+
+	/** Nodes whose semantics, or what their subtree inherits from them, changed since the last update. */
+	final deepIds:Map<Int, Bool> = new Map();
+
+	/** Nodes whose children changed since the last update. */
+	final childrenChangedIds:Map<Int, Bool> = new Map();
+
+	/** Nodes the comparisons visited since the last update, without a semantic change of their own. */
+	final visitedIds:Map<Int, Bool> = new Map();
+
+	/** Records whose semantics read their value or range from a source, which can change while the node does not. */
+	final liveIds:Map<Int, Bool> = new Map();
+
+	/** Nodes that left the tree since the last update, as the comparisons found. */
+	final removedIds:Map<Int, Bool> = new Map();
+
+	/** Nodes a solve placed since the last update. */
+	final placedIds:Map<Int, Bool> = new Map();
+
+	/** Whether a solve placed anything since the last update, which can move every surface-local record. */
+	var placementsNoted:Bool = false;
+
+	/** Whether the next update projects everything. */
+	var everything:Bool = true;
+
+	var root:Null<RenderNode> = null;
+	var semanticRoot:Null<RenderNode> = null;
+	var focusedValue:Int = Outside;
+	var focused:Null<WidgetId> = null;
+	var nodesById:Map<Int, RenderNode> = new Map();
+
+	/** The update being made, which `seenAt` and `derivedAt` compare against. */
+	var stamp:Int = 0;
+
+	/** The nodes this update projected, with its stamp. */
+	final seenAt:Map<Int, Int> = new Map();
+
+	/** The regions this update walked, with its stamp. */
+	final derivedAt:Map<Int, Int> = new Map();
+
+	/** The update's new and changed records, by id. */
+	public final changed:Map<Int, AccessibilitySnapshotNode> = new Map();
+
+	/** The ids the update removes: the roots of the subtrees that went. */
+	public final removed:Array<Int> = [];
+
+	/** Nodes a walked region no longer holds, which go unless the update found them elsewhere. */
+	final dropped:Array<Int> = [];
+
+	/** The records one walk made, parent first. */
+	final scratch:Array<AccessibilitySnapshotNode> = [];
+
+	/** The positions in `scratch` of projected nodes whose order keys are not given yet, by parent, as a stack. */
+	final siblings:Array<Int> = [];
+
+	/** An empty projection; its first update projects everything. */
+	public function new() {}
+
+	/** Notes that `node`'s semantics, or what it passes to its subtree, changed. */
+	public function noteChanged(node:RenderNode):Void {
+		deepIds.set(node.id.value, true);
+	}
+
+	/**
+	 * Notes what the layout marks under `node` hold, before a publish clears them: children changed, inputs changed and
+	 * placements.
+	 */
+	public function noteMarks(node:LayoutNode):Void {
+		var marks = node.marks;
+		if (marks & LayoutNode.ChildrenChanged != 0) childrenChangedIds.set(node.id, true);
+		// Its layout inputs hold whether it is shown, what it clips, how it is positioned and transformed, all of which
+		// the projection reads, for it and its subtree.
+		if (marks & LayoutNode.InputsChanged != 0) deepIds.set(node.id, true);
+		// A placer can hide what it places, and its subtree with it: such a placement is a change like a semantic one.
+		if (marks & LayoutNode.PlacementChanged != 0) {
+			placementsNoted = true;
+			if (node.placer != null) deepIds.set(node.id, true);
+			else placedIds.set(node.id, true);
+		}
+		if (marks & (LayoutNode.ChangedBelow | LayoutNode.PlacedBelow) != 0)
+			for (child in node.children) noteMarks(child);
+	}
+
+	/** Notes that the comparison visited `node`: its record, if it has one, is made again. */
+	public function noteVisited(node:RenderNode):Void {
+		visitedIds.set(node.id.value, true);
+	}
+
+	/** Notes that the node `id` left the tree: its record goes, with its subtree's. */
+	public function noteRemoved(id:Int):Void {
+		removedIds.set(id, true);
+	}
+
+	/**
+	 * Brings the records in line with the tree under `root`, whose semantic root is `trap` when a focus trap holds
+	 * focus, and leaves in `changed` and `removed` what NativeKit has to be told.
+	 */
+	public function update(root:Null<RenderNode>, focused:Null<WidgetId>, trap:Null<RenderNode>,
+			nodesById:Map<Int, RenderNode>):Void {
+		stamp++;
+		seenAt.clear();
+		derivedAt.clear();
+		changed.clear();
+		removed.resize(0);
+		dropped.resize(0);
+		this.nodesById = nodesById;
+		var semanticRoot = trap != null ? trap : root;
+		var focusedValue = focused == null ? Outside : focused.value;
+		var previousFocus = this.focusedValue;
+		this.focused = focused;
+		this.focusedValue = focusedValue;
+		// Kept by id, as the comparison and the marks say what changed by id: a tree built again with the same ids
+		// (as retention verification builds it) updates like any other.
+		var sameRoots = !everything && idOf(root) == idOf(this.root) && idOf(semanticRoot) == idOf(this.semanticRoot);
+		this.root = root;
+		this.semanticRoot = semanticRoot;
+		if (!sameRoots) {
+			projectAll();
+		} else {
+			for (id in childrenChangedIds.keys()) {
+				var node = nodesById.get(id);
+				if (node != null) childrenChanged(node);
+			}
+			for (id in deepIds.keys()) {
+				var node = nodesById.get(id);
+				if (node == null) continue;
+				var kept = records.get(id);
+				if (kept != null && node.isDrawn() && semanticsOf(node) != null && ownerOf(node) == kept.parentId) {
+					// Still projected where it was: its record is made again, and its subtree only when what the
+					// subtree takes from it changed.
+					refresh(node);
+					var now = records.get(id);
+					if (now != null && passedOn(now) != passedOn(kept)) projectBelow(node);
+				} else rederiveWithin(node, true);
+			}
+			for (id in placedIds.keys()) {
+				var node = nodesById.get(id);
+				if (node == null) continue;
+				if (records.exists(id)) refresh(node);
+				else refreshBelow(node);
+			}
+			for (id in visitedIds.keys()) refreshKept(id);
+			for (id in liveIds.keys()) refreshKept(id);
+			if (placementsNoted) for (id in surfaceLocalIds.keys()) {
+				var node = nodesById.get(id);
+				if (node != null) refresh(node);
+			}
+			if (previousFocus != focusedValue) {
+				var before = nodesById.get(previousFocus), after = nodesById.get(focusedValue);
+				if (before != null) refresh(before);
+				if (after != null) refresh(after);
+			}
+			for (id in removedIds.keys())
+				if (records.exists(id) && seenAt.get(id) != stamp && !nodesById.exists(id)) dropped.push(id);
+			removeAll([for (id in dropped) if (seenAt.get(id) != stamp && records.exists(id)) id]);
+		}
+		deepIds.clear();
+		childrenChangedIds.clear();
+		removedIds.clear();
+		visitedIds.clear();
+		placedIds.clear();
+		placementsNoted = false;
+		everything = false;
+	}
+
+	static function idOf(node:Null<RenderNode>):Int return node == null ? Outside : node.id.value;
+
+	/** The records in an order NativeKit can apply: each after its parent. */
+	public function parentFirst(all:Bool):Array<AccessibilitySnapshotNode> {
+		var result:Array<AccessibilitySnapshotNode> = [];
+		if (all) {
+			appendSubtree(Top, result);
+			return result;
+		}
+		var depths:Map<Int, Int> = new Map();
+		for (record in changed) result.push(record);
+		result.sort((a, b) -> depthOf(a.id, depths) - depthOf(b.id, depths));
+		return result;
+	}
+
+	/** How many records the last update made new or changed. */
+	public function changedCount():Int {
+		var count = 0;
+		for (_ in changed) count++;
+		return count;
+	}
+
+	/** The focus NativeKit is given: the focused node when it is projected and enabled, else none. */
+	public function focusTarget():Int {
+		var record = records.get(focusedValue);
+		return record == null || record.states.contains(AccessibilityState.Disabled) ? Top : focusedValue;
+	}
+
+	/**
+	 * How the records differ from projecting everything afresh, or null when they agree: the same records but for
+	 * their order keys, and the same order under each parent. Retention verification's check of the updates.
+	 */
+	public function differenceFromFull():Null<String> {
+		var full = new AccessibilityProjection();
+		full.update(root, focused, semanticRoot == root ? null : semanticRoot, nodesById);
+		for (id => record in full.records) {
+			var kept = records.get(id);
+			if (kept == null) return "accessibility node " + id + " is missing from the kept tree";
+			if (!kept.sameAs(record.withChildIndex(kept.childIndex)))
+				return "accessibility node " + id + " differs from a full projection: " + kept.describe() + ", afresh "
+					+ record.describe();
+		}
+		for (id in records.keys())
+			if (!full.records.exists(id)) {
+				var record = records.get(id);
+				return "accessibility node " + id + " is kept but no longer projected: "
+					+ (record == null ? "" : record.describe());
+			}
+		for (id in childrenOf.keys())
+			if (!full.childrenOf.exists(id)) return "accessibility node " + id
+				+ " keeps children a full projection has not";
+		for (id => children in full.childrenOf) {
+			var kept = childrenOf.get(id);
+			if (kept == null || kept.join(",") != children.join(","))
+				return "accessibility node " + id + "'s children are " + (kept == null ? "none" : kept.join(","))
+					+ ", a full projection's " + children.join(",");
+		}
+		return null;
+	}
+
+	/**
+	 * How the bounds NativeKit resolves from what was sent differ from the clipped bounds layout gives each projected
+	 * node, or null when they agree: a check of the relative encoding for retention verification. NativeKit's rule
+	 * (`accessibility_bounds` in core/accessibility_tree.hpp) is applied here, then the viewport's clip, which the window
+	 * applies on the platform side.
+	 */
+	public function differenceFromLayout(nodesById:Map<Int, RenderNode>, viewportWidth:Float,
+			viewportHeight:Float):Null<String> {
+		for (id => record in records) {
+			var node = nodesById.get(id);
+			if (node == null) return "accessibility node " + id + " is not in the tree";
+			var expected = node.clippedViewportBounds();
+			var resolved = resolvedBounds(record, records);
+			var left = Math.max(resolved.x, 0.0), top = Math.max(resolved.y, 0.0);
+			var right = Math.min(resolved.x + resolved.width, viewportWidth);
+			var bottom = Math.min(resolved.y + resolved.height, viewportHeight);
+			var width = Math.max(0.0, right - left), height = Math.max(0.0, bottom - top);
+			var bothEmpty = (width <= 0.0 || height <= 0.0) && (expected.width <= 0.0 || expected.height <= 0.0);
+			if (!bothEmpty && (Math.abs(left - expected.x) > 0.01 || Math.abs(top - expected.y) > 0.01
+				|| Math.abs(width - expected.width) > 0.01 || Math.abs(height - expected.height) > 0.01))
+				return "accessibility node " + id + " resolves to " + left + "," + top + " " + width + "x" + height
+					+ ", layout clips it to " + expected.x + "," + expected.y + " " + expected.width + "x"
+					+ expected.height;
+		}
+		return null;
+	}
+
+	/** Where NativeKit places `record` on the surface, as `accessibility_bounds` resolves it. */
+	static function resolvedBounds(record:AccessibilitySnapshotNode, records:Map<Int, AccessibilitySnapshotNode>):Rect {
+		var space = spaceOf(record, records);
+		var spaceX = space.x, spaceY = space.y;
+		var left = Math.NEGATIVE_INFINITY, top = Math.NEGATIVE_INFINITY;
+		var right = Math.POSITIVE_INFINITY, bottom = Math.POSITIVE_INFINITY;
+		var at = record;
+		while (at.flags & RelativeBounds != 0) {
+			var parent = records.get(at.parentId);
+			if (parent == null) break;
+			at = parent;
+			var origin = spaceOf(at, records);
+			if (at.flags & ClipsChildrenHorizontally != 0) {
+				left = Math.max(left, origin.x + at.bounds.x);
+				right = Math.min(right, origin.x + at.bounds.x + at.bounds.width);
+			}
+			if (at.flags & ClipsChildrenVertically != 0) {
+				top = Math.max(top, origin.y + at.bounds.y);
+				bottom = Math.min(bottom, origin.y + at.bounds.y + at.bounds.height);
+			}
+		}
+		var x = Math.max(spaceX + record.bounds.x, left), y = Math.max(spaceY + record.bounds.y, top);
+		return new Rect(x, y, Math.max(0.0, Math.min(spaceX + record.bounds.x + record.bounds.width, right) - x),
+			Math.max(0.0, Math.min(spaceY + record.bounds.y + record.bounds.height, bottom) - y));
+	}
+
+	/** The surface-local origin of the space `record`'s bounds are given in. */
+	static function spaceOf(record:AccessibilitySnapshotNode, records:Map<Int, AccessibilitySnapshotNode>):Point {
+		var x = 0.0, y = 0.0;
+		var at = record;
+		while (at.flags & RelativeBounds != 0) {
+			var parent = records.get(at.parentId);
+			if (parent == null) break;
+			at = parent;
+			x += at.bounds.x;
+			y += at.bounds.y;
+		}
+		return new Point(x, y);
+	}
+
+	/** Projects everything under the semantic root, keeping the records that are the same. */
+	function projectAll():Void {
+		scratch.resize(0);
+		siblings.resize(0);
+		if (semanticRoot != null)
+			projectNode(semanticRoot, Top, 0.0, 0.0, true, false, true);
+		closeParent(Top, 0);
+		commit();
+		removeAll([for (id in records.keys()) if (seenAt.get(id) != stamp) id]);
+	}
+
+	/**
+	 * Takes in a change of `node`'s children, as the layout encoder does: its children are visited, not their subtrees.
+	 * A child holding projected nodes kept under the owner stays where it is; a child holding none is projected and put
+	 * in place among its neighbours; the subtrees that went are removed apart (`removedIds`). Kept children found out of
+	 * order, as a reorder leaves them, have the owner's region walked whole.
+	 */
+	function childrenChanged(node:RenderNode):Void {
+		var id = node.id.value;
+		var ownerId = records.exists(id) ? id : ownerOf(node);
+		if (ownerId == Outside || derivedAt.get(ownerId) == stamp) return;
+		var last = UnorderedKey;
+		for (child in node.children) {
+			var first = edgeOf(child, ownerId, 1);
+			if (first == Outside) {
+				rederiveWithin(child, false);
+				continue;
+			}
+			if (keyOf(first) <= last) {
+				rederive(ownerId);
+				return;
+			}
+			last = keyOf(edgeOf(child, ownerId, -1));
+		}
+	}
+
+	/**
+	 * Walks again the part of its owner's region `node` holds (it and what is below it, down to projected nodes), and
+	 * puts what it finds in the place its projected nodes held among the owner's children: between the kept projected
+	 * nodes either side of it in tree order, whose keys bound the range. The rest of the owner's children are not
+	 * visited, so a change costs what lies under the node that changed, not the owner's whole region. With `deep`, all
+	 * of it is projected afresh. Without room for the keys, the owner's region is walked whole.
+	 */
+	function rederiveWithin(node:RenderNode, deep:Bool):Void {
+		var ownerId = ownerOf(node);
+		if (ownerId == Outside || derivedAt.get(ownerId) == stamp) return;
+		if (node == semanticRoot) {
+			rederive(Top);
+			return;
+		}
+		var before = neighbour(node, ownerId, -1), after = neighbour(node, ownerId, 1);
+		var low = before == Outside ? UnorderedKey : keyOf(before);
+		var high = after == Outside ? KeyLimit : keyOf(after);
+		// What the owner and the nodes between pass on.
+		var originX = 0.0, originY = 0.0, enabled = true, surfaceLocal = false;
+		var ownerNode = ownerId == Top ? null : nodesById.get(ownerId);
+		if (ownerId != Top) {
+			var record = records.get(ownerId);
+			if (ownerNode == null || record == null) return;
+			var origin = ownerNode.viewportBounds();
+			originX = origin.x;
+			originY = origin.y;
+			enabled = !record.states.contains(AccessibilityState.Disabled);
+			surfaceLocal = record.flags & RelativeBounds == 0;
+		}
+		var at = node.parent;
+		while (at != null && at != ownerNode) {
+			enabled = enabled && ownEnabled(at);
+			surfaceLocal = surfaceLocal || escapes(at);
+			if (at == semanticRoot) break;
+			at = at.parent;
+		}
+		scratch.resize(0);
+		siblings.resize(0);
+		projectNode(node, ownerId, originX, originY, enabled, surfaceLocal, deep);
+		var list = childrenOf.get(ownerId);
+		if (list == null) list = [];
+		// A node found here that the owner holds elsewhere moved within the region: its old place goes first.
+		for (position in siblings) {
+			var id = scratch[position].id;
+			var kept = records.get(id);
+			if (kept != null && kept.parentId == ownerId && (kept.childIndex <= low || kept.childIndex >= high)) {
+				var index = indexOfKey(list, kept.childIndex);
+				if (index >= 0 && list[index] == id) list.splice(index, 1);
+			}
+		}
+		if (!orderSiblings(scratch, siblings, 0, low, high)) {
+			siblings.resize(0);
+			scratch.resize(0);
+			rederive(ownerId);
+			return;
+		}
+		var from = firstAbove(list, low), to = firstAbove(list, high - 1);
+		var gone = list.splice(from, to - from);
+		var found:Map<Int, Bool> = new Map();
+		for (offset in 0...siblings.length) {
+			var id = scratch[siblings[offset]].id;
+			found.set(id, true);
+			list.insert(from + offset, id);
+		}
+		for (id in gone) if (!found.exists(id)) dropped.push(id);
+		if (list.length == 0) childrenOf.remove(ownerId);
+		else childrenOf.set(ownerId, list);
+		siblings.resize(0);
+		commit();
+		if (ownerNode != null && ownerNode.semantics == null && !childrenOf.exists(ownerId)) {
+			dropped.push(ownerId);
+			seenAt.remove(ownerId);
+			derivedAt.remove(ownerOf(ownerNode));
+			rederive(ownerOf(ownerNode));
+		}
+	}
+
+	/**
+	 * The nearest projected node the owner `ownerId` holds before (`step` -1) or after (1) `node` in tree order, not
+	 * below it; `Outside` when none is. Its key bounds `node`'s part of the owner's children.
+	 */
+	function neighbour(node:RenderNode, ownerId:Int, step:Int):Int {
+		var at = node;
+		while (at != semanticRoot) {
+			var parent = at.parent;
+			if (parent == null) return Outside;
+			var children = parent.children;
+			var index = children.indexOf(at) + step;
+			while (index >= 0 && index < children.length) {
+				var found = edgeOf(children[index], ownerId, step);
+				if (found != Outside) return found;
+				index += step;
+			}
+			if (parent.id.value == ownerId) return Outside;
+			at = parent;
+		}
+		return Outside;
+	}
+
+	/** The first (`step` 1) or last (-1) projected node the owner `ownerId` holds in `node`'s subtree, else `Outside`. */
+	function edgeOf(node:RenderNode, ownerId:Int, step:Int):Int {
+		var id = node.id.value;
+		var record = records.get(id);
+		if (record != null) return record.parentId == ownerId ? id : Outside;
+		var children = node.children;
+		var index = step > 0 ? 0 : children.length - 1;
+		while (index >= 0 && index < children.length) {
+			var found = edgeOf(children[index], ownerId, step);
+			if (found != Outside) return found;
+			index += step;
+		}
+		return Outside;
+	}
+
+	function keyOf(id:Int):Int {
+		var record = records.get(id);
+		return record == null ? UnorderedKey : record.childIndex;
+	}
+
+	/** The position of the first id in `list`, ordered by key, whose key is above `key`. */
+	function firstAbove(list:Array<Int>, key:Int):Int {
+		var bottom = 0, top = list.length;
+		while (bottom < top) {
+			var middle = (bottom + top) >> 1;
+			if (keyOf(list[middle]) <= key) bottom = middle + 1;
+			else top = middle;
+		}
+		return bottom;
+	}
+
+	/** The position in `list`, ordered by key, of the id with key `key`, else -1. */
+	function indexOfKey(list:Array<Int>, key:Int):Int {
+		var index = firstAbove(list, key - 1);
+		return index < list.length && keyOf(list[index]) == key ? index : -1;
+	}
+
+	/** Projects the subtree of the projected node `node` afresh, its own record kept. */
+	function projectBelow(node:RenderNode):Void {
+		var id = node.id.value;
+		var record = records.get(id);
+		if (record == null) return;
+		scratch.resize(0);
+		siblings.resize(0);
+		var world = node.viewportBounds();
+		var enabled = !record.states.contains(AccessibilityState.Disabled);
+		var surfaceLocal = record.flags & RelativeBounds == 0;
+		for (child in node.children) projectNode(child, id, world.x, world.y, enabled, surfaceLocal, true);
+		closeParent(id, 0);
+		commit();
+	}
+
+	/** Walks again the region of the projected node `ownerId` (`Top` for the top level), once an update. */
+	function rederive(ownerId:Int):Void {
+		if (ownerId == Outside || derivedAt.get(ownerId) == stamp) return;
+		derivedAt.set(ownerId, stamp);
+		scratch.resize(0);
+		siblings.resize(0);
+		if (ownerId == Top) {
+			if (semanticRoot != null) projectNode(semanticRoot, Top, 0.0, 0.0, true, false, false);
+		} else {
+			var owner = nodesById.get(ownerId), record = records.get(ownerId);
+			if (owner == null || record == null) return;
+			var world = owner.viewportBounds();
+			var enabled = !record.states.contains(AccessibilityState.Disabled);
+			var surfaceLocal = record.flags & RelativeBounds == 0;
+			for (child in owner.children) projectNode(child, ownerId, world.x, world.y, enabled, surfaceLocal, false);
+		}
+		closeParent(ownerId, 0);
+		commit();
+		// A scroll or clip projected for its content goes when its content does.
+		if (ownerId != Top) {
+			var owner = nodesById.get(ownerId);
+			if (owner != null && owner.semantics == null && !childrenOf.exists(ownerId)) {
+				dropped.push(ownerId);
+				seenAt.remove(ownerId);
+				derivedAt.remove(ownerOf(owner));
+				rederive(ownerOf(owner));
+			}
+		}
+	}
+
+	/**
+	 * Projects `node` and what is below it under the projected node `parent`, whose top-left corner in viewport
+	 * coordinates is `originX`, `originY`, into `scratch`. A node a scroll or clip without semantics holds content under
+	 * becomes a node itself (a scroll area, or a group), as its scroll or clip has to be one for the bounds below it to
+	 * be relative to it. Below a transform other than a translation, or from a node that escapes its parent's clip,
+	 * bounds are surface-local and clipped here, as relative bounds could not say where it is.
+	 *
+	 * With `full` false, a projected node reached that is kept under the same parent and did not change keeps its
+	 * subtree: its record alone is made again.
+	 */
+	function projectNode(node:RenderNode, parent:Int, originX:Float, originY:Float, ancestorsEnabled:Bool,
+			surfaceLocal:Bool, full:Bool):Void {
+		var id = node.id.value;
+		if (!full && deepIds.exists(id)) full = true;
+		var kept = records.get(id);
+		var key = kept != null && kept.parentId == parent ? kept.childIndex : UnorderedKey;
+		if (!full && kept != null && key != UnorderedKey) {
+			// Kept where it was: its record and subtree change only through their own changes (inputs, which hold
+			// whether it is shown, semantics, placements), which the update makes apart, so it is taken as it is, at the
+			// cost of a lookup. A scroll or clip whose content went goes with it.
+			if (node.semantics == null && !childrenOf.exists(id)) return;
+			siblings.push(scratch.length);
+			scratch.push(kept);
+			seenAt.set(id, stamp);
+			return;
+		}
+		if (!node.isDrawn()) return;
+		surfaceLocal = surfaceLocal || escapes(node);
+		var enabled = ancestorsEnabled && ownEnabled(node);
+		var semantics = semanticsOf(node);
+		if (semantics == null) {
+			for (child in node.children) projectNode(child, parent, originX, originY, enabled, surfaceLocal, full);
+			return;
+		}
+		var synthesized = node.semantics == null;
+		var world = node.viewportBounds();
+		var at = scratch.length;
+		scratch.push(makeRecord(node, parent, key, world, originX, originY, enabled, surfaceLocal, semantics, kept));
+		siblings.push(at);
+		seenAt.set(id, stamp);
+		var start = siblings.length;
+		for (child in node.children) projectNode(child, id, world.x, world.y, enabled, surfaceLocal, true);
+		closeParent(id, start);
+		if (synthesized && scratch.length == at + 1) {
+			scratch.pop();
+			siblings.pop();
+			seenAt.remove(id);
+		}
+	}
+
+	/** Makes `node`'s record again where its parent and the nodes between say nothing changed: for a placement or focus. */
+	function refresh(node:RenderNode):Void {
+		var id = node.id.value;
+		var kept = records.get(id);
+		// One no longer shown goes by the change that hid it (its inputs, or its placer), not here.
+		if (kept == null || !node.isDrawn()) return;
+		var parentId = kept.parentId;
+		var parentNode = parentId == Top ? null : nodesById.get(parentId);
+		var parentRecord = parentId == Top ? null : records.get(parentId);
+		if (parentId != Top && (parentNode == null || parentRecord == null)) return;
+		var enabled = parentRecord == null || !parentRecord.states.contains(AccessibilityState.Disabled);
+		var surfaceLocal = parentRecord != null && parentRecord.flags & RelativeBounds == 0;
+		// The nodes between it and its parent, which pass their state on but are not projected.
+		var at = node.parent;
+		while (at != null && at != parentNode && node != semanticRoot) {
+			enabled = enabled && ownEnabled(at);
+			surfaceLocal = surfaceLocal || escapes(at);
+			if (at == semanticRoot) break;
+			at = at.parent;
+		}
+		surfaceLocal = surfaceLocal || escapes(node);
+		enabled = enabled && ownEnabled(node);
+		var originX = 0.0, originY = 0.0;
+		if (parentNode != null) {
+			var origin = parentNode.viewportBounds();
+			originX = origin.x;
+			originY = origin.y;
+		}
+		var semantics = semanticsOf(node);
+		if (semantics == null) return;
+		var record = makeRecord(node, parentId, kept.childIndex, node.viewportBounds(), originX, originY, enabled,
+			surfaceLocal, semantics, kept);
+		seenAt.set(id, stamp);
+		keep(record);
+	}
+
+	/** Makes the record of `id` again, if it has one, its subtree too when what it passes on changed. */
+	function refreshKept(id:Int):Void {
+		var kept = records.get(id);
+		var node = nodesById.get(id);
+		if (kept == null || node == null) return;
+		refresh(node);
+		var now = records.get(id);
+		if (now != null && passedOn(now) != passedOn(kept)) projectBelow(node);
+	}
+
+	/** Makes again the records of the first projected nodes below `node`, which a placement of `node` moved. */
+	function refreshBelow(node:RenderNode):Void {
+		for (child in node.children) {
+			if (records.exists(child.id.value)) refresh(child);
+			else refreshBelow(child);
+		}
+	}
+
+	/** The record of `node` with these values: `kept` when it would make that again. */
+	function makeRecord(node:RenderNode, parent:Int, key:Int, world:Rect, originX:Float, originY:Float, enabled:Bool,
+			surfaceLocal:Bool, semantics:Semantics, kept:Null<AccessibilitySnapshotNode>):AccessibilitySnapshotNode {
+		var style = node.layout.style;
+		var clips = (style.clipHorizontal ? ClipsChildrenHorizontally : 0)
+			| (style.clipVertical ? ClipsChildrenVertically : 0);
+		var states = semantics.states;
+		if (node.focusable && enabled)
+			states |= AccessibilityState.Focusable;
+		if (!enabled) {
+			states |= AccessibilityState.Disabled;
+			states = states.remove(AccessibilityState.Focusable | AccessibilityState.Focused);
+		}
+		if (enabled && node.id.value == focusedValue)
+			states |= AccessibilityState.Focused;
+		var actions = semantics.actions;
+		if (node.focusable && enabled)
+			actions |= AccessibilityAction.Focus;
+		if (!enabled)
+			actions = AccessibilityAction.empty();
+		var bounds:Rect, flags:Int;
+		if (surfaceLocal) {
+			bounds = node.clippedViewportBounds();
+			flags = clips;
+		} else {
+			bounds = new Rect(world.x - originX, world.y - originY, world.width, world.height);
+			flags = RelativeBounds | clips;
+		}
+		return kept != null && kept.projects(parent, key, states, actions, bounds, flags, semantics) ? kept
+			: new AccessibilitySnapshotNode(node.id.value, parent, key, semantics.role, states, actions, bounds, flags,
+			semantics);
+	}
+
+	/** The semantics `node` is projected with: its own, a scroll area's or group's for a scroll or clip, or none. */
+	static function semanticsOf(node:RenderNode):Null<Semantics> {
+		if (node.semantics != null) return cast node.semantics;
+		var style = node.layout.style;
+		if (!style.clipHorizontal && !style.clipVertical && node.layout.scroll == null) return null;
+		for (child in node.children)
+			if (child.layout.scroll != null) return scrollAreaSemantics;
+		return groupSemantics;
+	}
+
+	/** Whether `node` gives what is below it surface-local bounds: a transform other than a translation, or an escape. */
+	static function escapes(node:RenderNode):Bool {
+		var style = node.layout.style;
+		var transform = style.transform;
+		return transform.a != 1.0 || transform.b != 0.0 || transform.c != 0.0 || transform.d != 1.0
+			|| (style.positioning == LayoutPositioning.Absolute && !style.clipToParent);
+	}
+
+	/** What `record` passes to its subtree: whether it is disabled, and whether its bounds are relative. */
+	static function passedOn(record:AccessibilitySnapshotNode):Int {
+		return (record.states.contains(AccessibilityState.Disabled) ? 1 : 0) | ((record.flags & RelativeBounds) << 1);
+	}
+
+	/** Whether `node` itself is enabled, by its flag and by its semantics. */
+	static function ownEnabled(node:RenderNode):Bool {
+		if (!node.enabled) return false;
+		if (node.semantics == null) return true;
+		var semantics:Semantics = cast node.semantics;
+		return !semantics.states.contains(AccessibilityState.Disabled);
+	}
+
+	/** The projected node whose region holds `node`: `Top` for the top level, `Outside` when it is not projected. */
+	function ownerOf(node:RenderNode):Int {
+		if (node == semanticRoot) return Top;
+		var at = node.parent;
+		while (at != null) {
+			var id = at.id.value;
+			if (records.exists(id)) return id;
+			if (at == semanticRoot) return Top;
+			at = at.parent;
+		}
+		return Outside;
+	}
+
+	/**
+	 * Gives order keys to the siblings `siblings` holds from `start`, the projected children of `parentId`, notes the
+	 * children it no longer has, and drops them from the stack.
+	 */
+	function closeParent(parentId:Int, start:Int):Void {
+		orderSiblings(scratch, siblings, start);
+		var previous = childrenOf.get(parentId);
+		var count = siblings.length - start;
+		var same = previous != null && previous.length == count;
+		if (same) for (index in 0...count)
+			if (previous[index] != scratch[siblings[start + index]].id) {
+			same = false;
+			break;
+		}
+		if (!same) {
+			var current = [for (index in start...siblings.length) scratch[siblings[index]].id];
+			if (previous != null) {
+				var present:Map<Int, Bool> = [for (id in current) id => true];
+				for (id in previous) if (!present.exists(id)) dropped.push(id);
+			}
+			// A node without projected children keeps no list: most nodes are leaves.
+			if (count == 0) childrenOf.remove(parentId);
+			else childrenOf.set(parentId, current);
+		}
+		siblings.resize(start);
+	}
+
+	/** Keeps the walk's records, noting those that are new or differ. */
+	function commit():Void {
+		for (record in scratch) keep(record);
+		scratch.resize(0);
+	}
+
+	function keep(record:AccessibilitySnapshotNode):Void {
+		var before = records.get(record.id);
+		if (before == record) return;
+		// A node under another parent leaves its old parent's children.
+		if (before != null && before.parentId != record.parentId) {
+			var list = childrenOf.get(before.parentId);
+			if (list != null) {
+				var index = indexOfKey(list, before.childIndex);
+				if (index >= 0 && list[index] == record.id) {
+					list.splice(index, 1);
+					if (list.length == 0) childrenOf.remove(before.parentId);
+				}
+			}
+		}
+		if (before == null || !before.sameAs(record)) changed.set(record.id, record);
+		records.set(record.id, record);
+		if (record.flags & RelativeBounds == 0) surfaceLocalIds.set(record.id, true);
+		else surfaceLocalIds.remove(record.id);
+		if (record.semantics.readsSources()) liveIds.set(record.id, true);
+		else liveIds.remove(record.id);
+	}
+
+	/**
+	 * Removes the nodes `gone` and their subtrees. NativeKit removes a subtree with its root and rejects removing a node
+	 * already removed, so only the roots, whose parents stay, are sent; a node below one that the update found
+	 * elsewhere is sent again with its own subtree, as the removal takes them.
+	 */
+	function removeAll(gone:Array<Int>):Void {
+		if (gone.length == 0) return;
+		// An id can be found going twice, by a walk and by the comparison: it is removed once.
+		var going:Map<Int, Bool> = [for (id in gone) id => true];
+		gone = [for (id in going.keys()) id];
+		for (id in gone) {
+			var record = records.get(id);
+			if (record == null || going.exists(record.parentId)) continue;
+			removed.push(id);
+			// A root leaves its parent's children; the rest go with their parents.
+			var list = childrenOf.get(record.parentId);
+			if (list != null) {
+				var index = indexOfKey(list, record.childIndex);
+				if (index >= 0 && list[index] == id) {
+					list.splice(index, 1);
+					if (list.length == 0) childrenOf.remove(record.parentId);
+				}
+			}
+		}
+		for (id in gone) if (records.exists(id)) forget(id);
+	}
+
+	function forget(id:Int):Void {
+		records.remove(id);
+		surfaceLocalIds.remove(id);
+		liveIds.remove(id);
+		changed.remove(id);
+		var children = childrenOf.get(id);
+		childrenOf.remove(id);
+		if (children == null) return;
+		for (child in children) {
+			var record = records.get(child);
+			if (record == null) continue;
+			if (seenAt.get(child) == stamp && record.parentId != id) resendSubtree(child);
+			else forget(child);
+		}
+	}
+
+	/** Sends `id` and every node below it again, as a removal took them from NativeKit. */
+	function resendSubtree(id:Int):Void {
+		var record = records.get(id);
+		if (record == null) return;
+		changed.set(id, record);
+		var children = childrenOf.get(id);
+		if (children != null) for (child in children) resendSubtree(child);
+	}
+
+	function appendSubtree(id:Int, output:Array<AccessibilitySnapshotNode>):Void {
+		var children = childrenOf.get(id);
+		if (children == null) return;
+		for (child in children) {
+			var record = records.get(child);
+			if (record == null) continue;
+			output.push(record);
+			appendSubtree(child, output);
+		}
+	}
+
+	function depthOf(id:Int, depths:Map<Int, Int>):Int {
+		var known = depths.get(id);
+		if (known != null) return known;
+		var record = records.get(id);
+		var depth = record == null || record.parentId == Top ? 0 : depthOf(record.parentId, depths) + 1;
+		depths.set(id, depth);
+		return depth;
+	}
+
+	/**
+	 * Gives order keys (`child_index`, which NativeKit only compares) to the siblings `siblings` holds from `start`, the
+	 * positions in `output` of one parent's projected children, all between `low` and `high` (exclusive), the keys of
+	 * the kept siblings either side when only a part of the children is ordered. A sibling keeps the key it was sent
+	 * with when the longest increasing run of kept keys in bounds holds it; the others take keys in the gaps around
+	 * them, beside the kept neighbour when a gap is open-ended, so a window sliding over a list resends the nodes that
+	 * come and go alone. Without room, the children are numbered afresh when unbounded, and false is returned when
+	 * bounded, for the caller to order all of them.
+	 */
+	static function orderSiblings(output:Array<AccessibilitySnapshotNode>, siblings:Array<Int>, start:Int,
+			low:Int = UnorderedKey, high:Int = KeyLimit):Bool {
+		var count = siblings.length - start;
+		var last = low, ordered = true;
+		for (index in start...siblings.length) {
+			var key = output[siblings[index]].childIndex;
+			if (key <= last || key >= high) {
+				ordered = false;
+				break;
+			}
+			last = key;
+		}
+		if (ordered) return true;
+		// The longest strictly increasing run of kept keys in bounds (patience sorting, with links back).
+		var keys = [for (index in start...siblings.length) {
+			var key = output[siblings[index]].childIndex;
+			key > low && key < high ? key : UnorderedKey;
+		}];
+		var tails:Array<Int> = [], links:Array<Int> = [for (_ in 0...count) -1];
+		for (index in 0...count) {
+			var key = keys[index];
+			if (key == UnorderedKey) continue;
+			var bottom = 0, top = tails.length;
+			while (bottom < top) {
+				var middle = (bottom + top) >> 1;
+				if (keys[tails[middle]] < key) bottom = middle + 1;
+				else top = middle;
+			}
+			if (bottom > 0) links[index] = tails[bottom - 1];
+			if (bottom == tails.length) tails.push(index);
+			else tails[bottom] = index;
+		}
+		var keep = [for (_ in 0...count) false];
+		var at = tails.length == 0 ? -1 : tails[tails.length - 1];
+		while (at >= 0) {
+			keep[at] = true;
+			at = links[at];
+		}
+		var given = [for (index in 0...count) keep[index] ? keys[index] : UnorderedKey];
+		if (!fillGaps(given, keep, low, high)) {
+			if (low != UnorderedKey || high != KeyLimit) return false;
+			var first = KeyCenter - KeySpacing * (count >> 1);
+			for (index in 0...count) given[index] = first + KeySpacing * index;
+		}
+		for (index in 0...count) {
+			var position = siblings[start + index];
+			var record = output[position];
+			if (record.childIndex != given[index]) output[position] = record.withChildIndex(given[index]);
+		}
+		return true;
+	}
+
+	/**
+	 * Fills `keys` where `keep` is false with increasing keys between the kept ones, and between `low` and `high` at
+	 * the ends; false when a gap is too narrow.
+	 */
+	static function fillGaps(keys:Array<Int>, keep:Array<Bool>, low:Int, high:Int):Bool {
+		var index = 0, count = keys.length;
+		while (index < count) {
+			if (keep[index]) {
+				index++;
+				continue;
+			}
+			var end = index;
+			while (end < count && !keep[end]) end++;
+			var missing = end - index;
+			var below = index == 0 ? low : keys[index - 1];
+			var above = end == count ? high : keys[end];
+			if (above - below - 1 < missing) return false;
+			var openBelow = below == UnorderedKey, openAbove = above == KeyLimit;
+			if (openBelow && openAbove) {
+				var first = KeyCenter - KeySpacing * (missing >> 1);
+				for (offset in 0...missing) keys[index + offset] = first + KeySpacing * offset;
+			} else if (openBelow) {
+				var step = Std.int(Math.min(KeySpacing, (above - below - 1) / missing));
+				for (offset in 0...missing) keys[index + offset] = above - step * (missing - offset);
+			} else if (openAbove) {
+				var step = Std.int(Math.min(KeySpacing, (above - below - 1) / missing));
+				for (offset in 0...missing) keys[index + offset] = below + step * (offset + 1);
+			} else {
+				var step = Std.int((above - below) / (missing + 1));
+				for (offset in 0...missing) keys[index + offset] = below + step * (offset + 1);
+			}
+			index = end;
+		}
+		return true;
+	}
+}

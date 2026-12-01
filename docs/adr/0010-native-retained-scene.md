@@ -123,11 +123,20 @@ which keeps world rectangles from its own solve; nothing reads world geometry ba
 
 ### 4. Accessibility bounds are relative
 
-NativeKit's accessibility node gains bounds relative to its parent node (a flag on the update, so callers choose).
-Every backend already keeps the tree in place (`core/accessibility_tree.hpp`) and computes what the platform asks
-for, so each resolves absolute bounds when queried: GTK's extents, the macOS element frame (already computed when
-asked), UI Automation's bounding rectangle, Android's node info, and the web host's layout pass. A scroll then updates
-the scrolled content's node and the rows entering the window.
+NativeKit's accessibility node carries flags (in what was a reserved field, so zero keeps the old meaning): its bounds
+relative to its parent's top-left corner, and the axes it clips its relative descendants on. Every backend keeps the
+tree in place (`core/accessibility_tree.hpp`) and resolves where a node is when the platform asks, by one rule
+(`accessibility_bounds`): GTK's extents, the macOS frame, iOS element frames, UI Automation's bounding rectangle and
+hit test; Android resolves the same rule in Java over its node map, and the web host nests elements, so relative
+bounds are an element's offset in its parent's and a clipping node clips with overflow per axis.
+
+On the Haxe side, a scroll or clip without semantics that holds content is projected as a node of its own (a scroll
+area for a viewport, a group for the scrolled content), as its scroll or clip has to be a node for the bounds below
+it to be relative to it. Below a transform other than a translation, or from a node escaping its parent's clip,
+bounds stay surface-local. Order among siblings (`child_index`) is a key NativeKit only compares: a kept node keeps
+its key, and nodes coming in take keys in the gaps beside their neighbours, so a window sliding over a list resends
+the rows that come and go rather than every row that moved up a place. A scroll then sends the scrolled content's
+node and the rows entering the window.
 
 ### 5. The render plan is kept, and a frame visits what changed
 
@@ -221,7 +230,8 @@ suites, and NativeKit's tests where it changes NativeKit:
 4. The changes reach the compiler (5a) and the executor hashes only what is read (5b): each alone, measured. Landed.
 5. The patched snapshot, with the verify-mode comparison (section 2, second part), then unchanged plan runs kept whole
    on its index (5c), designed together since the snapshot's index is what tells the plan which runs changed.
-6. Relative accessibility bounds, across the five NativeKit backends (section 4).
+6. Relative accessibility bounds, across the six NativeKit backends (section 4). Landed: a scroll frame on the large
+   scene sends 3 to 5 records of 1,380, where it sent about 30.
 
 What each should reach, from the measurements above: step 1 most of the 8.5 ms of text lookups (it reached 1.5); step
 2 the hash's 1.4; step 3 the recompiled third of segments (3a) and of meshes (3b) down to the rows entering the window; step 4 the plan's per-primitive work for unchanged nodes and the window pass's hash; step 5 the

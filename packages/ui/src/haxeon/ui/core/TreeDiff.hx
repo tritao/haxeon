@@ -207,7 +207,8 @@ internal class TreeDiffFrame {
 	/** This comparison's marks: the nodes on a path to something touched, and the nodes visited. */
 	final markedIds:IntIndex = new IntIndex();
 	final visitedIds:IntIndex = new IntIndex();
-	final removed:Array<Int> = [];
+	/** The ids the last comparison took out of the tree, subtrees included; a node moved elsewhere is not one. */
+	public final removed:Array<Int> = [];
 	/** The submitted nodes this comparison found replaced by another node of their ID. */
 	final replaced:Map<Int, RenderNode> = new Map();
 

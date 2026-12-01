@@ -163,6 +163,9 @@ class Semantics {
 		return numericValue == other.numericValue && numericMaximum == other.numericMaximum;
 	}
 
+	/** Whether its value or range is read from a source as it is now, so it can change while the node does not. */
+	public function readsSources():Bool return valueSource != null || rangeSource != null;
+
 	/** Defers assembling an editable document until a consumer reads its value. */
 	public function setValueSource(source:SemanticsValueSource, length:Int):Void {
 		if (length < 0)
