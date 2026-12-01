@@ -1,7 +1,6 @@
 import compiler.Compiler;
 import compiler.WarningRule;
 import compiler.core.Diagnostic;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * W1006: a private declaration its module never names warns (`PrivateDeclarationChecker`): a private module-level variable, a
@@ -10,7 +9,7 @@ import compiler.runtime.CompilerIntrinsics;
  */
 class UnusedPrivatesMain {
 	static function main():Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.update("Main.hx", [
 			"private var counter = 0;",
 			"private var used = 1;",

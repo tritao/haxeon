@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.service.LanguageService;
 
 /**
@@ -10,7 +9,7 @@ import compiler.service.LanguageService;
  */
 class UnusedLocalsMain {
 	static function main():Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.update("Main.hx", [
 			"enum Shape { Circle(radius:Int); Square(side:Int); Pair(a:Int, b:Int); Swapped(a:Int, b:Int); }",
 			"function main():Int {",

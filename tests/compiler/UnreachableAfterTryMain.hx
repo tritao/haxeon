@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A statement after a `try` whose every branch returns or throws is unreachable, which Haxe accepts: Haxeon warns once
@@ -8,7 +7,7 @@ import compiler.runtime.CompilerIntrinsics;
  */
 class UnreachableAfterTryMain {
 	static function main():Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.update("Main.hx", [
 			"function main():Int {",
 			"  try { return 1; } catch (error:Dynamic) { return 2; }",

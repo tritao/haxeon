@@ -3,7 +3,6 @@ import compiler.Compiler;
 import compiler.WarningRule;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.service.LanguageService;
 
 /**
@@ -55,7 +54,7 @@ class WarningRulesMain {
 	}
 
 	static function testLevels():Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.update("Main.hx", "function main():Int { var unused = 1; return 0; }");
 		var result = compiler.compile("Main");
 		expect(compiler.warnings(result.moduleNames).length == 1, "the unused local warns");
@@ -91,7 +90,7 @@ class WarningRulesMain {
 	}
 
 	static function testMetadata():Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.update("Main.hx", [
 			"class Main {",
 			"  public static function main():Int { var shown = 1; return Quiet.run() + loud(); }",

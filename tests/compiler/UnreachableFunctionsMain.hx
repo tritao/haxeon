@@ -1,5 +1,4 @@
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.service.UnreachableFunctions;
 
 /**
@@ -10,7 +9,7 @@ import compiler.service.UnreachableFunctions;
  */
 class UnreachableFunctionsMain {
 	static function main():Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.options = compiler.options.withInlining(false);
 		compiler.update("Main.hx", [
 			"class Main {",
