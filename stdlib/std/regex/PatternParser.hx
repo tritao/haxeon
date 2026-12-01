@@ -345,7 +345,7 @@ internal class PatternParser {
 			case "v".code: Literal(11);
 			case "f".code: Literal(12);
 			case "r".code: Literal(13);
-			case "0".code: Literal(0);
+			case "0".code: unsupported("an octal escape (write `\\x{0}`)", start);
 			case "b".code if (inSet): Literal(8);
 			case "b".code: Assertion(WordBoundary);
 			case "B".code if (!inSet): Assertion(NotWordBoundary);
@@ -371,9 +371,12 @@ internal class PatternParser {
 			advance();
 		while (braced ? peek() != "}".code : count < digits) {
 			var code = atEnd() ? -1 : advance(), digit = hexDigit(code);
-			if (digit < 0 || count >= 6)
+			if (digit < 0)
 				syntax("expected a hexadecimal code point", start);
 			value = value * 16 + digit;
+			// Checked as the digits come, so leading zeros are free and no count of digits overflows.
+			if (value > 0x10FFFF)
+				syntax("a code point is above U+10FFFF", start);
 			count++;
 		}
 		if (braced) {

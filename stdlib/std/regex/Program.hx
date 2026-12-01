@@ -106,7 +106,8 @@ internal class Program {
 			var operation = operations[at];
 			if (operation == SAVE || operation == ASSERT)
 				at++;
-			else if (operation == CODE_POINT && first[at] < 0xD800) {
+			// NUL ends the literal: a HashLink string cannot hold it.
+			else if (operation == CODE_POINT && first[at] > 0 && first[at] < 0xD800) {
 				literal.append(String.fromCharCode(first[at]));
 				at++;
 			} else
@@ -206,25 +207,30 @@ internal class Program {
 				}
 				for (jump in jumps)
 					first[jump] = operations.length;
+			case Repetition(inner, min, max, greedy) if (max < 0):
+				// `x+` is one body with a split back to it, and `x*` is `(x+)?`, as RE2 compiles them: an iteration that
+				// matches nothing reaches the split after the body, whose way back is taken already, and leaves the loop,
+				// as Perl does, before a less preferred branch of the body can go on.
+				for (_ in 1...min)
+					compileNode(inner);
+				var enter = min == 0 ? emit(SPLIT) : -1, body = operations.length;
+				compileNode(inner);
+				var loop = emit(SPLIT);
+				choose(loop, body, operations.length, greedy);
+				if (enter >= 0)
+					choose(enter, body, operations.length, greedy);
 			case Repetition(inner, min, max, greedy):
 				for (_ in 0...min)
 					compileNode(inner);
-				if (max < 0) {
-					var split = emit(SPLIT), body = operations.length;
+				var splits:Array<Int> = [];
+				for (_ in min...max) {
+					var split = emit(SPLIT);
+					splits.push(split);
+					first[split] = operations.length;
 					compileNode(inner);
-					emit(JUMP, split);
-					choose(split, body, operations.length, greedy);
-				} else {
-					var splits:Array<Int> = [];
-					for (_ in min...max) {
-						var split = emit(SPLIT);
-						splits.push(split);
-						first[split] = operations.length;
-						compileNode(inner);
-					}
-					for (split in splits)
-						choose(split, first[split], operations.length, greedy);
 				}
+				for (split in splits)
+					choose(split, first[split], operations.length, greedy);
 		}
 	}
 

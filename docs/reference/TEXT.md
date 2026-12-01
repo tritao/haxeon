@@ -67,7 +67,9 @@ The syntax is Perl's, PCRE's and JavaScript's common one: literal code points, `
 and their negations (ASCII), escapes such as `\n`, `\x41` and `\u{1F600}`, anchors `^ $ \A \z \b \B`, groups `(...)`,
 `(?<name>...)` and `(?:...)`, alternation `|`, repetition `* + ? {n} {n,} {n,m}` (lazy with a `?` after), and the flags
 `(?i)` (ASCII case), `(?m)` and `(?s)`, for the rest of the group or as `(?i:...)` for one. Backreferences and lookaround
-need backtracking, so they are refused; Unicode properties (`\p{L}`) and Unicode case folding wait for the Unicode tables.
+need backtracking, so they are refused, as are octal escapes such as `\0`, which read like them (`\x{0}` is the same
+code point); Unicode properties (`\p{L}`) and Unicode case folding wait for the Unicode tables. Its matches are checked
+against RE2's, on RE2's own search tests.
 
 Haxe's `EReg`, and the `~/pattern/options` literal, run on this engine too, so they take the same syntax: `$` is the end
 of the text, with no final line feed passed over unless the `m` option is given. Their positions count code units, as
