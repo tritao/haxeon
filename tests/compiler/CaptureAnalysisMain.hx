@@ -35,13 +35,13 @@ class CaptureAnalysisMain {
 		var referenceProgram = compiler.Frontend
 			.compile('class Box { public var n:Int; public function new() n = 1; public function bump():Void n++; } function main():Int { var box = new Box(); var update = () -> box.bump(); update(); return box.n; }');
 		for (object in referenceProgram.objects)
-			expect(!StringTools.startsWith(object.name, "$cell:"),
+			expect(!isMainCell(object.name),
 				"mutating a referenced class must not add a capture cell");
 
 		var factoryReference = compiler.Frontend
 			.compile('class Box { public var n:Int=1; public function new() {} public function bump():Void n++; } function fresh():Box return new Box(); function main():Int { var box=fresh(); var update=()->box.bump(); update(); return box.n; }');
 		for (object in factoryReference.objects)
-			expect(!StringTools.startsWith(object.name, "$cell:"),
+			expect(!isMainCell(object.name),
 				"inferred reference receivers must not add capture cells");
 
 		for (source in [
@@ -53,19 +53,19 @@ class CaptureAnalysisMain {
 		]) {
 			var inferredReference = compiler.Frontend.compile(source);
 			for (object in inferredReference.objects)
-				expect(!StringTools.startsWith(object.name, "$cell:"),
+				expect(!isMainCell(object.name),
 					"inferred reference containers must not add capture cells");
 		}
 
 		var factoryValue = compiler.Frontend
 			.compile('struct Counter { public var n:Int=1; public function new() {} public function bump():Void n++; } function fresh():Counter return new Counter(); function main():Int { var box=fresh(); var update=()->box.bump(); update(); return box.n; }');
 		var hasValueCell = false;
-		for (object in factoryValue.objects) if (StringTools.startsWith(object.name, "$cell:")) hasValueCell = true;
+		for (object in factoryValue.objects) if (isMainCell(object.name)) hasValueCell = true;
 		expect(hasValueCell, "inferred value receivers must keep shared capture storage");
 		var reassignedReference = compiler.Frontend
 			.compile('class Box { public var n:Int=1; public function new() {} } function fresh():Box return new Box(); function main():Int { var box=fresh(); var update=()->{box=fresh();}; update(); return box.n; }');
 		var hasReferenceCell = false;
-		for (object in reassignedReference.objects) if (StringTools.startsWith(object.name, "$cell:"))
+		for (object in reassignedReference.objects) if (isMainCell(object.name))
 			hasReferenceCell = true;
 		expect(hasReferenceCell, "whole reference assignments must keep shared capture storage");
 
@@ -116,4 +116,9 @@ class CaptureAnalysisMain {
 		if (!condition)
 			throw message;
 	}
+
+	/** Whether `name` is a capture cell of the test program's `main`: std every program reaches has cells of its own. */
+	static function isMainCell(name:String):Bool
+		return StringTools.startsWith(name, "$cell:" + compiler.Frontend.functionName("main") + ":");
+
 }
