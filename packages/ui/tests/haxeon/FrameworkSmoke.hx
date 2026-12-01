@@ -4751,18 +4751,20 @@ class FrameworkSmoke {
 			for (i in 0...rects) canvas.fillRect(new Rect(i, 0, 1, 1), color);
 			canvas.fillRect(new Rect(0, 0, 1, 1), color);
 		}
-		function count(entries:Null<Map<String, {path:Path, paint:Paint}>>):Int {
+		function count(entries:Null<Map<haxeon.ui.PaintedRect, {path:Path, paint:Paint}>>):Int {
 			var n = 0;
 			if (entries != null) for (_ in entries) n++;
 			return n;
 		}
 		paint(600);
-		var first = new Map<String, Path>();
-		for (key in canvas.paintedRects.keys()) first.set(key, canvas.paintedRects.get(key).path);
+		var first = new Map<haxeon.ui.PaintedRect, Path>();
+		for (key => entry in canvas.paintedRects) first.set(key, entry.path);
 		paint(600);
 		var reused = count(canvas.paintedRects) == 600;
-		for (key in first.keys()) if (canvas.paintedRects.get(key) == null
-			|| canvas.paintedRects.get(key).path != first.get(key)) reused = false;
+		for (key => path in first) {
+			var entry = canvas.paintedRects.get(key);
+			if (entry == null || entry.path != path) reused = false;
+		}
 		paint(10);
 		canvas.reset();
 		var swept = count(canvas.retainedRects) == 10 && count(canvas.paintedRects) == 0;

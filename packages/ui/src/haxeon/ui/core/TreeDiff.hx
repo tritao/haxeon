@@ -319,7 +319,8 @@ internal class TreeDiffFrame {
 	/** Records the shape and content of what was visited; `everything` when the visit covered the whole tree. */
 	internal function keepVisited(everything:Bool):Void {
 		if (everything) {
-			topology.clear();
+			// The tree's shape is kept, entry by entry, and only what the comparison did not meet is dropped below: clearing
+			// it made every node's entry again after each whole comparison.
 			contentIds.clear();
 			decorations.clear();
 			geometryNodes.clear();
@@ -349,7 +350,13 @@ internal class TreeDiffFrame {
 			if (node.focusTrap) trapNodes.set(id, node);
 			else trapNodes.remove(id);
 		}
+		if (everything)
+			topology.retainOnly(wasVisitedId, unvisitedIds);
 	}
+
+	final unvisitedIds:Array<Int> = [];
+
+	function wasVisitedId(id:Int):Bool return visitedIds.get(id) >= 0;
 
 	/**
 	 * Checks what a comparison of touched nodes kept against the tree: every node indexed as itself and recorded with
@@ -403,6 +410,17 @@ internal class RenderTreeTopology {
 	}
 
 	public function remove(id:Int):Void entries.remove(id);
+
+	/** Forgets every node `kept` says is not: after a comparison that met the whole tree. `scratch` holds the ids it drops. */
+	public function retainOnly(kept:Int->Bool, scratch:Array<Int>):Void {
+		scratch.resize(0);
+		for (id in entries.keys())
+			if (!kept(id))
+				scratch.push(id);
+		for (id in scratch)
+			entries.remove(id);
+		scratch.resize(0);
+	}
 
 	public function parent(id:Int):Int {
 		var entry = entries.get(id);

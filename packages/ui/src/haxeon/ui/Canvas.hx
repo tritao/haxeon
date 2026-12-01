@@ -23,8 +23,8 @@ class Canvas {
 		update did not draw, so a paint of any size keeps its own and no more. Release with `releaseRetained`. */
 	public var retainRectangles = false;
 	// Rectangles drawn by the current update, and those kept from the previous one that it has not drawn yet.
-	var paintedRects:Null<Map<String, {path:Path, paint:Paint}>>;
-	var retainedRects:Null<Map<String, {path:Path, paint:Paint}>>;
+	var paintedRects:Null<Map<PaintedRect, {path:Path, paint:Paint}>>;
+	var retainedRects:Null<Map<PaintedRect, {path:Path, paint:Paint}>>;
 
 	/** An empty canvas whose command buffer starts at `capacity` bytes. */
 	public function new(capacity:Int = 4096) {
@@ -219,8 +219,7 @@ class Canvas {
 				paintedRects = new Map();
 				retainedRects = new Map();
 			}
-			var key = rect.x + "," + rect.y + "," + rect.width + "," + rect.height + "," + color.red + "," + color.green
-				+ "," + color.blue + "," + color.alpha;
+			var key = new PaintedRect(rect, color);
 			var entry = paintedRects.get(key);
 			if (entry == null) {
 				entry = retainedRects.get(key);
@@ -281,7 +280,7 @@ class Canvas {
 		paintedRects = unused;
 	}
 
-	static function disposeRects(entries:Null<Map<String, {path:Path, paint:Paint}>>):Void {
+	static function disposeRects(entries:Null<Map<PaintedRect, {path:Path, paint:Paint}>>):Void {
 		if (entries == null) return;
 		for (entry in entries) {
 			entry.path.dispose();
@@ -501,6 +500,17 @@ private class CanvasState {
 
 /** Alpha compositing modes supported by the UI renderer. */
 typedef CompositeMode = NativeKitUI.UiCompositeMode;
+
+/** A rectangle `retainRectangles` keeps the path and paint of: where it is and its color, compared exactly. */
+internal struct PaintedRect implements Hashable {
+	final rect:Rect;
+	final color:Color;
+
+	public function new(rect:Rect, color:Color) {
+		this.rect = rect;
+		this.color = color;
+	}
+}
 
 /** End-cap styles used by Canvas.stroke. */
 typedef LineCap = NativeKitUI.UiLineCap;

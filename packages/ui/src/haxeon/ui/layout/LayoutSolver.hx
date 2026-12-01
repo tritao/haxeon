@@ -1699,26 +1699,46 @@ class LayoutSolver {
 	}
 
 	/** Whether `a` comes before `b` in tree order: an ancestor before what is below it, siblings in order. */
+	/**
+	 * Whether `a` comes before `b` in tree order: an ancestor before what it holds, else by the order of the two children of
+	 * their nearest common ancestor that hold them; boxes of different trees in neither order. It walks parents and makes
+	 * nothing, as a sort calls it for every comparison.
+	 */
 	static function before(a:LayoutBox, b:LayoutBox):Bool {
-		var pathA = ancestry(a), pathB = ancestry(b);
-		var depth = 0;
-		while (depth < pathA.length && depth < pathB.length && pathA[depth] == pathB[depth]) depth++;
-		if (depth == pathA.length) return depth < pathB.length;
-		if (depth == pathB.length || depth == 0) return false;
-		var parent = pathA[depth - 1];
-		return parent.children.indexOf(pathA[depth]) < parent.children.indexOf(pathB[depth]);
+		var depthA = depthOf(a), depthB = depthOf(b);
+		var x:LayoutBox = a, y:LayoutBox = b;
+		for (_ in depthB...depthA)
+			x = parentOf(x);
+		for (_ in depthA...depthB)
+			y = parentOf(y);
+		if (x == y)
+			return depthA < depthB;
+		var parentX = x.parentBox, parentY = y.parentBox;
+		while (parentX != parentY && parentX != null && parentY != null) {
+			x = parentX;
+			y = parentY;
+			parentX = x.parentBox;
+			parentY = y.parentBox;
+		}
+		return parentX != null && parentX == parentY && parentX.children.indexOf(x) < parentX.children.indexOf(y);
 	}
 
-	/** `box` and its ancestors, from the root down. */
-	static function ancestry(box:LayoutBox):Array<LayoutBox> {
-		var path:Array<LayoutBox> = [];
-		var at:Null<LayoutBox> = box;
+	/** How many ancestors `box` has. */
+	static function depthOf(box:LayoutBox):Int {
+		var depth = 0, at = box.parentBox;
 		while (at != null) {
-			path.push(at);
+			depth++;
 			at = at.parentBox;
 		}
-		path.reverse();
-		return path;
+		return depth;
+	}
+
+	/** `box`'s parent, which a box `depthOf` counted ancestors for has. */
+	static inline function parentOf(box:LayoutBox):LayoutBox {
+		var parent = box.parentBox;
+		if (parent == null)
+			throw "A box has fewer ancestors than its depth";
+		return parent;
 	}
 
 	function room(side:AnchorSide, gap:Float, left:Float, top:Float, right:Float, bottom:Float):Float {
