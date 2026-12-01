@@ -4,7 +4,10 @@ import build.BuildEnvironment;
 import build.execution.ActionResult.ExecutionResult;
 import build.execution.ExecutionAction.ActionKind;
 import compiler.core.InternalError;
+import compiler.core.TextDigest;
 import compiler.tools.Verbosity;
+import haxe.io.Path;
+import sys.FileSystem;
 #if (target.threaded && !eval)
 import sys.thread.Lock;
 import sys.thread.Mutex;
@@ -242,8 +245,11 @@ class Executor implements ExecutionBackend {
 			signal = new Lock(),
 			running = 0,
 			runningCompilers = 0,
-			// Running actions that hold one of the `workerCount` slots: all but those under a shared tree's lock.
-			slotted = 0;
+			// Running actions that hold one of the `workerCount` slots: all of them but those waiting for a shared tree's lock
+			// (`runProcess`). Threads give a slot back for such a wait, so it is read and changed under `mutex`.
+			slotted = 0,
+			// Threads whose wait for a lock ended, each waiting to be granted a slot again; they come before new actions.
+			slotRequests:Array<Lock> = [];
 		for (action in plan.actions)
 			pending.set(action.id.key(), action);
 
@@ -277,17 +283,25 @@ class Executor implements ExecutionBackend {
 				var difference = depth.get(right.id.key()) - depth.get(left.id.key());
 				return difference != 0 ? difference : Reflect.compare(left.id.key(), right.id.key());
 			});
+			mutex.acquire();
+			while (slotRequests.length > 0 && slotted < workerCount) {
+				slotted++;
+				slotRequests.shift().release();
+			}
+			mutex.release();
 			for (action in ready) {
-				// An action under a shared tree's lock may wait minutes for another build, so it takes no slot.
-				if (!action.sharedLock && slotted >= workerCount)
-					continue;
 				var compiler = isCompiler(action);
 				if (compiler && maxConcurrentCompilers > 0 && runningCompilers >= maxConcurrentCompilers)
 					continue;
+				mutex.acquire();
+				var free = slotted < workerCount && slotRequests.length == 0;
+				if (free)
+					slotted++;
+				mutex.release();
+				if (!free)
+					continue;
 				pending.remove(action.id.key());
 				running++;
-				if (!action.sharedLock)
-					slotted++;
 				if (compiler)
 					runningCompilers++;
 				announce(action);
@@ -300,10 +314,30 @@ class Executor implements ExecutionBackend {
 					// scheduler waiting on the lock forever.
 					var server = jobServer,
 						holdsToken = server != null && server.acquire();
+					// Runs `wait` without this action's slot and job token, then takes a slot again, before the scheduler starts
+					// anything new.
+					function outsideSlot(wait:Void->Int):Int {
+						if (holdsToken)
+							server.release();
+						holdsToken = false;
+						mutex.acquire();
+						slotted--;
+						mutex.release();
+						signal.release();
+						var status = try wait() catch (_:Dynamic) 1,
+							granted = new Lock();
+						mutex.acquire();
+						slotRequests.push(granted);
+						mutex.release();
+						signal.release();
+						granted.wait();
+						holdsToken = server != null && server.acquire();
+						return status;
+					}
 					var actionStarted = Sys.time() * 1000.0;
-					var result = try executeAction(currentAction,
-						dependencyFingerprints) catch (error:Dynamic) new ActionResult(currentAction.id, 1, false,
-						false, null, Std.string(error));
+					var result = try executeAction(currentAction, dependencyFingerprints, null, false,
+						outsideSlot) catch (error:Dynamic) new ActionResult(currentAction.id, 1, false, false, null,
+						Std.string(error));
 					result.elapsedMs = Sys.time() * 1000.0 - actionStarted;
 					if (holdsToken)
 						server.release();
@@ -327,8 +361,9 @@ class Executor implements ExecutionBackend {
 			for (item in batch) {
 				var result = item.result;
 				running--;
-				if (!item.action.sharedLock)
-					slotted--;
+				mutex.acquire();
+				slotted--;
+				mutex.release();
 				if (isCompiler(item.action))
 					runningCompilers--;
 				completed.set(item.action.id.key(), result);
@@ -353,6 +388,54 @@ class Executor implements ExecutionBackend {
 		result.set("MAKEFLAGS", server.makeFlags);
 		return result;
 	}
+
+	/**
+	 * Runs a process action. One under a shared tree's lock (`ExecutionAction.sharedLock`) is told where to report that another
+	 * build holds the lock (`HAXEON_LOCK_BUSY`): `haxeon-locked.cmake` then writes that file and exits without waiting. The
+	 * wait (the same command with `HAXEON_LOCK_WAIT_ONLY`, which returns once the lock is free) runs outside the action's slot
+	 * (`outsideSlot`), and the step then runs again in a slot. So the builds of shared trees count against `--jobs` like every
+	 * other action, while a build that waits minutes for another one keeps no ready action from starting. Without
+	 * `outsideSlot` (the wave scheduler) the script waits in the slot, as it does when an older copy ignores the variable.
+	 */
+	function runProcess(action:ExecutionAction, command:String, arguments:Array<String>, cwd:String,
+			variables:Map<String, String>, ?outsideSlot:(Void->Int)->Int):Int {
+		var launch = withBuildStart(action, withJobServer(action, variables));
+		if (!action.sharedLock || outsideSlot == null)
+			return ProcessRunner.run(command, arguments, cwd, launch);
+		var busy = Path.join([
+			environment.buildRoot,
+			".haxeon",
+			"locks",
+			TextDigest.sha256(action.id.key() + "\n" + startedMs + "\n" + Std.random(0x3fffffff)).substr(0, 16) + ".busy"
+		]);
+		Directories.ensure(Path.directory(busy));
+		while (true) {
+			removeQuietly(busy);
+			var status = ProcessRunner.run(command, arguments, cwd, withVariable(launch, "HAXEON_LOCK_BUSY", busy));
+			if (status != 0 || !FileSystem.exists(busy))
+				return status;
+			removeQuietly(busy);
+			var waited = outsideSlot(() -> ProcessRunner.run(command, arguments, cwd,
+				withVariable(launch, "HAXEON_LOCK_WAIT_ONLY", "1")));
+			if (waited != 0)
+				return waited;
+		}
+	}
+
+	static function withVariable(variables:Null<Map<String, String>>, name:String, value:String):Map<String, String> {
+		var result = new Map<String, String>();
+		if (variables != null)
+			for (key in variables.keys())
+				result.set(key, variables.get(key));
+		result.set(name, value);
+		return result;
+	}
+
+	static function removeQuietly(path:String):Void
+		try {
+			if (FileSystem.exists(path))
+				FileSystem.deleteFile(path);
+		} catch (_:Dynamic) {}
 
 	/** Tells an action under a shared tree's lock when this execution began (see `haxeon-locked.cmake`). */
 	function withBuildStart(action:ExecutionAction, variables:Map<String, String>):Map<String, String> {
@@ -430,7 +513,7 @@ class Executor implements ExecutionBackend {
 
 	function executeAction(action:ExecutionAction, dependencyFingerprints:Array<Null<String>>,
 			?preparedFingerprint:String,
-			freshnessChecked:Bool = false):ActionResult {
+			freshnessChecked:Bool = false, ?outsideSlot:(Void->Int)->Int):ActionResult {
 		var fingerprint = preparedFingerprint == null ? fingerprintFor(action,
 			dependencyFingerprints) : preparedFingerprint;
 		if (!freshnessChecked && isUpToDate(action, fingerprint, dependencyFingerprints))
@@ -439,7 +522,7 @@ class Executor implements ExecutionBackend {
 			ensureOutputDirectories(action);
 			var status = switch action.action {
 				case Process(command, arguments, cwd, variables):
-					ProcessRunner.run(command, arguments, cwd, withBuildStart(action, withJobServer(action, variables)));
+					runProcess(action, command, arguments, cwd, variables, outsideSlot);
 				case Compiler(_, _, _, _, invoke):
 					invoke();
 			};

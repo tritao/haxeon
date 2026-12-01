@@ -17,6 +17,11 @@
 # the lock is free, takes it and exits at once; the waiter then takes the lock itself. The child is stopped after 30 s, so
 # the waiter can still report the holder and give up.
 #
+# Waiting outside the executor's slot (build/execution/Executor.runProcess): with HAXEON_LOCK_BUSY set to a file, a lock
+# that another build holds is not waited for: that file is written and the script exits successfully at once, without
+# running the command. The executor then runs the same command line with HAXEON_LOCK_WAIT_ONLY=1, which waits for the lock
+# as above (reporting and giving up alike) and exits once it is free, and runs the step again in a slot.
+#
 # Coalescing: several builds started together (scripts/build.py runs four) each run the same configure and build of a
 # shared tree, one after the other. A run that began after this build began read every source as this build would, so
 # when such a run of the very same command finished successfully, this build has nothing left to do with the tree and
@@ -46,6 +51,11 @@ endif()
 if(NOT DEFINED WAIT)
   set(WAIT 1800)
 endif()
+# Meant for this script only, not for the command or the tools it starts.
+set(busy_marker "$ENV{HAXEON_LOCK_BUSY}")
+set(wait_only "$ENV{HAXEON_LOCK_WAIT_ONLY}")
+unset(ENV{HAXEON_LOCK_BUSY})
+unset(ENV{HAXEON_LOCK_WAIT_ONLY})
 
 # Milliseconds since the epoch, in `out`.
 function(haxeon_now_ms out)
@@ -62,6 +72,10 @@ endfunction()
 get_filename_component(directory "${LOCK}" DIRECTORY)
 file(MAKE_DIRECTORY "${directory}")
 file(LOCK "${LOCK}" GUARD PROCESS TIMEOUT 0 RESULT_VARIABLE locked)
+if(NOT locked STREQUAL "0" AND NOT busy_marker STREQUAL "")
+  file(WRITE "${busy_marker}" "${LOCK}\n")
+  return()
+endif()
 if(NOT locked STREQUAL "0")
   string(TIMESTAMP wait_started "%s" UTC)
   set(waited 0)
@@ -85,6 +99,9 @@ if(NOT locked STREQUAL "0")
     string(TIMESTAMP now "%s" UTC)
     math(EXPR waited "${now} - ${wait_started}")
   endwhile()
+endif()
+if(wait_only)
+  return()
 endif()
 file(WRITE "${LOCK}.holder" "${HOLDER}\n")
 

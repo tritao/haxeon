@@ -22,6 +22,7 @@ import build.execution.CompilerClient;
 import build.execution.ContentDigestCache;
 import build.execution.DigestStore;
 import build.execution.ExecutionAction;
+import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
 import build.execution.ExecutionBackend.ExecutionBackendFactory;
 import build.execution.ExecutionPlan;
@@ -111,7 +112,7 @@ class BuildSystemMain {
 		testDelegatedNativeInvalidation();
 		testAlwaysRunFingerprintsWhatItProduced();
 		#if (target.threaded && !eval)
-		testSharedLockTakesNoSlot();
+		testSharedLockSlots();
 		testCompilesStartFirst();
 		#end
 		testLockedStepsCoalesce();
@@ -1327,27 +1328,61 @@ class BuildSystemMain {
 	}
 
 	#if (target.threaded && !eval)
-	/** An action under a shared tree's lock may wait minutes for another build; it must not keep ready work waiting. */
-	static function testSharedLockTakesNoSlot():Void {
-		var root = temporaryDirectory("shared-lock-slot"),
+	/**
+		A step under a shared tree's lock holds a worker slot while it runs, so `--jobs` bounds the native builds, but not while
+		it waits for another build's lock: then a ready action takes the slot.
+	**/
+	static function testSharedLockSlots():Void {
+		if (!cmakeAvailable())
+			return;
+		var root = Path.normalize(temporaryDirectory("shared-lock-slots")),
+			script = checkoutScript("haxeon-locked.cmake"),
 			environment = new BuildEnvironment(root, Path.join([root, "build"])),
-			quickRan = false,
-			quickRanWhileWaiting = false,
-			waiting = new ExecutionAction(new ActionId("native-cmake-build:waiting"), [], [], [], "waiting",
-				Compiler("fixture-wait", [], root, new Map(), () -> {
-				var deadline = Sys.time() + 2.0;
-				while (!quickRan && Sys.time() < deadline)
-					Sys.sleep(0.01);
-				quickRanWhileWaiting = quickRan;
-				return 0;
-			}), true, true, false, null, true),
-			quick = action("quick-beside-lock", [], "quick", () -> {
-				quickRan = true;
-				0;
-			});
-		var result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([waiting, quick]));
-		expect(result.exitCode == 0 && quickRanWhileWaiting,
-			"with one worker, a ready action runs while an action waits on a shared tree's lock");
+			log = Path.join([root, "log.txt"]),
+			append = Path.join([root, "append.cmake"]);
+		File.saveContent(log, "");
+		File.saveContent(append, 'file(APPEND "${log}" "$${NAME}+")\nif(SLEEP)\n  execute_process(COMMAND "$${CMAKE_COMMAND}" -E sleep $${SLEEP})\nendif()\n'
+			+ 'file(APPEND "${log}" "$${NAME}-")\n');
+		function step(name:String, lock:Null<String>, sleep:String):ActionKind {
+			var command = ["-DNAME=" + name, "-DSLEEP=" + sleep, "-P", append];
+			return lock == null ? Process("cmake", command, root,
+				new Map()) : Process("cmake", ["-DLOCK=" + lock, "-DHOLDER=test", "-P", script, "--", "cmake"].concat(command), root,
+				new Map());
+		}
+		var first = ExecutionAction.create(new ActionId("a-first"), [], [], [], "first",
+			step("a", Path.join([root, "one.lock"]), "0.4"), new ActionFlags().underSharedLock()),
+			second = ExecutionAction.create(new ActionId("b-second"), [], [], [], "second",
+				step("b", Path.join([root, "two.lock"]), "0.4"), new ActionFlags().underSharedLock());
+		var result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([first, second]));
+		expect(result.exitCode == 0 && File.getContent(log) == "a+a-b+b-",
+			'with one worker, steps under the locks of different trees run one at a time: ${File.getContent(log)}');
+
+		File.saveContent(log, "");
+		var held = Path.join([root, "held.lock"]), holderDone = new Lock();
+		Thread.create(() -> {
+			ProcessRunner.run("cmake", [
+				"-DLOCK=" + held,
+				"-DHOLDER=another build",
+				"-P",
+				script,
+				"--",
+				"cmake",
+				"-E",
+				"sleep",
+				"1.5"
+			], root, new Map());
+			holderDone.release();
+		});
+		var deadline = Sys.time() + 30;
+		while (!FileSystem.exists(held + ".holder") && Sys.time() < deadline)
+			Sys.sleep(0.02);
+		var waiting = ExecutionAction.create(new ActionId("a-waiting"), [], [], [], "waiting", step("w", held, "0"),
+			new ActionFlags().underSharedLock()),
+			quick = ExecutionAction.create(new ActionId("b-quick"), [], [], [], "quick", step("q", null, "0"), new ActionFlags());
+		result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([waiting, quick]));
+		holderDone.wait();
+		expect(result.exitCode == 0 && File.getContent(log) == "q+q-w+w-",
+			'with one worker, a step waiting for another build\'s lock gives its slot to a ready action: ${File.getContent(log)}');
 		FileTree.remove(root);
 	}
 
@@ -1355,24 +1390,20 @@ class BuildSystemMain {
 	static function testCompilesStartFirst():Void {
 		var root = temporaryDirectory("compiles-first"),
 			environment = new BuildEnvironment(root, Path.join([root, "build"])),
-			order:Array<String> = [],
-			step = (name:String) -> new ExecutionAction(new ActionId(name), [], [], [], name,
-				Process("sh", ["-c", "true"],
-				root, new Map()), true, true),
-			configure = step("a-configure"),
-			build = new ExecutionAction(new ActionId("a-build"), [configure.id], [], [], "build",
-				Compiler("fixture-build", [], root, new Map(), () -> {
-				order.push("build");
-				0;
-			}), true, true),
-			compile = new ExecutionAction(new ActionId("z-compile"), [], [], [], "compile",
-				Compiler("fixture-compile", [], root, new Map(), () -> {
-				order.push("compile");
-				0;
-			}), true, true);
+			// The order depends on the kind of action, so the configure is a process: HashLink itself, as in
+			// testLaunchEnvironmentCopies, is sure to start on Windows, and `sh` elsewhere.
+			windows = Sys.systemName() == "Windows",
+			configure = ExecutionAction.create(new ActionId("a-configure"), [], [], [], "configure",
+				Process(windows ? Sys.executablePath() : "sh", windows ? ["--version"] : ["-c", "true"], root, new Map()),
+				new ActionFlags().delegated()),
+			build = ExecutionAction.create(new ActionId("a-build"), [configure.id], [], [], "build",
+				Compiler("fixture-build", [], root, new Map(), () -> 0), new ActionFlags().delegated()),
+			compile = ExecutionAction.create(new ActionId("z-compile"), [], [], [], "compile",
+				Compiler("fixture-compile", [], root, new Map(), () -> 0), new ActionFlags().delegated());
 		// The compile is a Compiler action; the configure, a process on a deeper chain, would otherwise go first.
 		var result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([configure, build, compile]));
-		expect(result.exitCode == 0, "the compile and the chain succeed: " + [for (r in result.actions) r.id.key() + "=" + r.exitCode].join(", "));
+		expect(result.exitCode == 0,
+			"the compile and the chain succeed: " + [for (r in result.actions) r.id.key() + "=" + r.exitCode].join(", "));
 		expect(result.actions[0].id.key() == "z-compile",
 			"a ready compile starts before the steps of a longer chain: " + [for (r in result.actions) r.id.key()].join(", "));
 		FileTree.remove(root);
@@ -1433,6 +1464,15 @@ class BuildSystemMain {
 		expect(run(before) == 0 && runs() == 7, "a failed run leaves nothing to skip to");
 		FileTree.remove(root);
 	}
+
+	/** The checkout's copy of a script in `cmake/`, the one under test, rather than an SDK's copy of it. */
+	static function checkoutScript(name:String):String {
+		var checkout = Path.join([Sys.getCwd(), "cmake", name]);
+		return FileSystem.exists(checkout) ? checkout : Path.join([build.HaxeonSdk.cmakeDirectory(sdk()), name]);
+	}
+
+	static function cmakeAvailable():Bool
+		return ProcessRunner.capture("cmake", ["--version"]).status == 0;
 
 	static function testArtifactCache():Void {
 		var cache = temporaryDirectory("artifact-cache-store"),
