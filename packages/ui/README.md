@@ -310,8 +310,8 @@ semantic keyboard/accessibility activation. Raw `Click` events retain their
 mouse button, so secondary/context-menu and middle-button behavior stays
 available without invoking the primary action. Pressed feedback is primary-only,
 and click synthesis requires matching press/release buttons on the same target.
-`tools/test-activation.sh` verifies these rules across shared controls; set
-`NATIVEKIT_BUILD_DIR` when the native UI libraries live outside the default build.
+The `nativekit_ui_activation` test (`tools/run-ui-program.sh nativekit_ui_activation_tests`)
+verifies these rules across shared controls.
 
 Contextual commands use `CommandContext` to receive the active
 `EditorDocument`, selected object IDs, viewport ID, typed parameter accessors,
