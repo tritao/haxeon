@@ -775,7 +775,7 @@ class WasmGcModuleBuilder {
 						case _: [WasmModuleSupport.requireValueType(native.result)];
 					},
 						importModule = native.library == null || native.library == "" ? "env" : native.library,
-						importName = native.symbol == null || native.symbol == "" ? native.name : native.symbol;
+						importName = native.symbol;
 				functions.set(native.name, module.addImport(importModule, importName, {
 					parameters: parameters,
 					results: results
@@ -868,7 +868,8 @@ class WasmGcModuleBuilder {
 		};
 	}
 
-	static function isSupportedGcRuntimeNative(name:String):Bool {
+	/** Whether the Wasm GC runtime implements the native with runtime symbol `name` (checked against std's declarations). */
+	public static function isSupportedGcRuntimeNative(name:String):Bool {
 		if (name == "__value_iterator_new" || name == "__value_iterator_array" || name == "__value_iterator_advance")
 			return true;
 		if (WasmGcValueArrays.supports(name))
@@ -1180,7 +1181,7 @@ class WasmGcModuleBuilder {
 					parameters: parameters, results: results
 				} : WasmCAbi.of(native).importType(parameters, results),
 				importModule = native.library == null || native.library == "" ? "env" : native.library,
-				importName = native.symbol == null || native.symbol == "" ? native.name : native.symbol;
+				importName = native.symbol;
 			functions.set(native.name, module.addImport(importModule, importName, type));
 		}
 	}

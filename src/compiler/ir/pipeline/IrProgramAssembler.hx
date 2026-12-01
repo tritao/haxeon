@@ -802,8 +802,17 @@ class IrProgramAssembler {
 		program.cNatives = cNatives == null ? [] : cNatives;
 		var cNativeNames:Map<String, Bool> = [for (native in program.cNatives) native.name => true],
 			needsUnreachable = false;
+		// A call reaches a runtime native by its symbol, whatever it was declared as (a std extern has its own name).
+		var runtimeSymbols:Map<String, String> = [
+			for (native in program.natives)
+				if (native.symbol != native.name)
+				native.name => native.symbol
+		];
 		var builder = context.passScratch.bodyBuilder;
-		var stageMemos = context.stageMemos, cNativeKey = [for (native in program.cNatives) native.name].join("\n");
+		var bindings = [for (name => symbol in runtimeSymbols) name + "=" + symbol];
+		bindings.sort(Reflect.compare);
+		var stageMemos = context.stageMemos,
+			needsKey = [for (native in program.cNatives) native.name].concat(bindings).join("\n");
 		// What a function needs of the runtime surface.
 		function take(needs:IrRuntimeNeeds):Void {
 			var flags = needs.flags;
@@ -846,7 +855,7 @@ class IrProgramAssembler {
 		}
 		for (index in 0...allFunctions.length) {
 			var fn = allFunctions[index],
-				needs = IrRuntimeNeeds.of(fn, builder, cNativeNames, cNativeKey, stageMemos),
+				needs = IrRuntimeNeeds.of(fn, builder, cNativeNames, runtimeSymbols, needsKey, stageMemos),
 				flags = needs.flags;
 			take(needs);
 			if (flags & IrRuntimeNeeds.C_NATIVES != 0) {
@@ -859,7 +868,7 @@ class IrProgramAssembler {
 		// A live layout's natives come before every function slot, so its runtime surface is what the declared program needs: a
 		// function a later edit reaches then calls only natives the running module has. What C natives a body calls is its own.
 		for (fn in context.unreachedBodies)
-			take(IrRuntimeNeeds.of(fn, builder, cNativeNames, cNativeKey, stageMemos));
+			take(IrRuntimeNeeds.of(fn, builder, cNativeNames, runtimeSymbols, needsKey, stageMemos));
 		program.interfaces = interfaces == null ? [] : interfaces;
 		program.enums = IrEnumRuntimeSpecializations.materialize(enums == null ? [] : enums, allFunctions,
 			objects == null ? [] : objects,
@@ -1442,23 +1451,31 @@ class IrRuntimeNeeds {
 	public final maps:Array<String> = [];
 	public final mapHandles:Array<String> = [];
 
-	/** The C natives the program had when this was read: what `C_NATIVES` was decided against. */
-	public final cNativeKey:String;
+	/**
+		The C natives and the natives' symbols (by the names they were declared as) the program had when this was read: what
+		its flags were decided against.
+	**/
+	public final key:String;
 
-	function new(cNativeKey:String)
-		this.cNativeKey = cNativeKey;
+	function new(key:String)
+		this.key = key;
 
+	/**
+		What `fn` needs of the runtime. A call is read as the runtime native it reaches: `runtimeSymbols` maps a native declared
+		under its own name (a std extern) to its symbol.
+	**/
 	public static function of(fn:IrFunction, builder:IrBodyBuilder, cNativeNames:Map<String, Bool>,
-			cNativeKey:String, stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrRuntimeNeeds {
+			runtimeSymbols:Map<String, String>, key:String,
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrRuntimeNeeds {
 		var version = stageMemos == null ? 0 : fn.version;
 		if (stageMemos == null || version == 0)
-			return read(fn.encodedBody(builder), cNativeNames, cNativeKey);
+			return read(fn.encodedBody(builder), cNativeNames, runtimeSymbols, key);
 		var memo = stageMemos.contribution(IrProgramAssembler.RUNTIME_NEEDS), known = memo.get(version);
-		if (known == null || known.cNativeKey != cNativeKey) {
-			known = read(fn.encodedBody(builder), cNativeNames, cNativeKey);
+		if (known == null || known.key != key) {
+			known = read(fn.encodedBody(builder), cNativeNames, runtimeSymbols, key);
 			memo.keep(version, known);
 		} else if (stageMemos.checks) {
-			var now = read(fn.encodedBody(builder), cNativeNames, cNativeKey);
+			var now = read(fn.encodedBody(builder), cNativeNames, runtimeSymbols, key);
 			if (now.flags != known.flags || now.fastPaths.join(",") != known.fastPaths.join(",")
 				|| now.maps.join(",") != known.maps.join(",") || now.mapHandles.join(",") != known.mapHandles.join(","))
 				throw new InternalError('--check-reuse: the runtime needs reused for ${fn.name} differ from its body');
@@ -1471,16 +1488,17 @@ class IrRuntimeNeeds {
 			list.push(name);
 
 	static function read(body:compiler.ir.model.IrBody, cNativeNames:Map<String, Bool>,
-			cNativeKey:String):IrRuntimeNeeds {
-		var needs = new IrRuntimeNeeds(cNativeKey), flags = 0;
+			runtimeSymbols:Map<String, String>, key:String):IrRuntimeNeeds {
+		var needs = new IrRuntimeNeeds(key), flags = 0;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.Call:
-						var name = body.symbol(row).name;
-						if (cNativeNames.exists(name))
+						var declared = body.symbol(row).name;
+						if (cNativeNames.exists(declared))
 							flags |= C_NATIVES;
+						var name = runtimeSymbols.get(declared) ?? declared;
 						if (name == StdlibNames.INT64_TO_INT)
 							flags |= INT64_TO_INT;
 						if (name == "__exception_matches")

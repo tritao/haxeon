@@ -57,7 +57,7 @@ class WasmLinearRuntime {
 		if (existing != null)
 			return existing;
 		var importModule = native.library == null || native.library == "" ? "env" : native.library,
-			importName = native.symbol == null || native.symbol == "" ? native.name : native.symbol;
+			importName = native.symbol;
 		return module.addImport(importModule, importName,
 			{
 				parameters: [for (argument in native.arguments) WasmModuleSupport.requireValueType(argument)],
@@ -67,7 +67,7 @@ class WasmLinearRuntime {
 
 	static function runtimeImportIndex(module:WasmModule, native:compiler.ir.model.Ir.IrNative):Null<Int> {
 		var importModule = native.library == null || native.library == "" ? "env" : native.library,
-			importName = native.symbol == null || native.symbol == "" ? native.name : native.symbol;
+			importName = native.symbol;
 		for (index in 0...module.imports.length) {
 			var imported = module.imports[index];
 			if (imported.module == importModule && imported.name == importName)
@@ -87,7 +87,10 @@ class WasmLinearRuntime {
 			program = context.program,
 			allocator = context.allocatorFunction,
 			strings = context.strings,
-			native = context.natives.get(name);
+			native = context.natives.get(name),
+			failure = WasmLinearFailure.of(context);
+		function bytesDataPointer():Int
+			return context.runtimeFunction("__haxeon_bytes_data_pointer");
 		if (native != null) {
 			var reflection = WasmLinearReflection.define(context, native);
 			if (reflection != null)
@@ -95,11 +98,8 @@ class WasmLinearRuntime {
 			// Semantic closure signatures stay distinct; this native has one fixed I32 ABI, so they share one body.
 			if (native.symbol == "__closure_receiver_if_match")
 				return context.runtimeFunction(CLOSURE_RECEIVER_QUERY);
-			var runtimeFunction = addRuntimeNativeFunction(context, native);
-			if (runtimeFunction != null)
-				return runtimeFunction;
 		}
-		var symbol = native == null || native.symbol == null || native.symbol == "" ? name : native.symbol;
+		var symbol = native == null ? name : native.symbol;
 		var mapParts = WasmModuleSupport.mapNativeParts(symbol);
 		if (mapParts != null)
 			return addMapRuntimeFunction(context, name, mapParts.mapName, mapParts.operation);
@@ -261,171 +261,7 @@ class WasmLinearRuntime {
 				WasmLinearArrays.addArraySplice(module, name, 4, allocator);
 			case "__array_splice_f64", "__array_splice_i64":
 				WasmLinearArrays.addArraySplice(module, name, 8, allocator);
-			default: null;
-		};
-	}
-
-	/** The one body every `__closure_receiver_if_match` native shares. */
-	static inline final CLOSURE_RECEIVER_QUERY = "$closure-receiver-if-match";
-
-	static inline final STRING_SPLIT_SUBSTRING = "$string-split-byte-substring";
-	static inline final MAP_FIND_PREFIX = "__haxeon_map_find_";
-
-	/** Bound methods compare by function and receiver, matching HashLink and Wasm GC. */
-	/** The receiver of a bound-method closure whose function is the static closure's, or 0. */
-	static function closureReceiverQuery(name:String):WasmFunction
-		return WasmFunctionBuilder.fromRaw(name, {
-			parameters: [I32, I32],
-			results: [I32]
-		}, [], [
-			LocalGet(0),
-			I32Eqz,
-			If(null),
-			I32Const(0),
-			Return,
-			End,
-			LocalGet(0),
-			I32Const(1),
-			I32And,
-			If(null),
-			I32Const(0),
-			Return,
-			End,
-			LocalGet(0),
-			I32Load(0),
-			I32Const(WasmLayout.CLOSURE_TYPE_ID),
-			I32Eq,
-			I32Eqz,
-			If(null),
-			I32Const(0),
-			Return,
-			End,
-			LocalGet(0),
-			I32Load(WasmLayout.CLOSURE_FUNCTION_OFFSET),
-			LocalGet(1),
-			I32Const(-2),
-			I32And,
-			I32Load(WasmLayout.STATIC_CLOSURE_FUNCTION_OFFSET),
-			I32Eq,
-			I32Eqz,
-			If(null),
-			I32Const(0),
-			Return,
-			End,
-			LocalGet(0),
-			I32Load(WasmLayout.CLOSURE_RECEIVER_OFFSET),
-			Return
-		]);
-
-	static function addCompareMethods(module:WasmModule, name:String):Int {
-		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32], results: [I32]}, [], [
-			LocalGet(0),
-			LocalGet(1),
-			I32Eq,
-			If(null),
-			I32Const(1),
-			Return,
-			End,
-			LocalGet(0),
-			I32Eqz,
-			LocalGet(1),
-			I32Eqz,
-			I32Or,
-			If(null),
-			I32Const(0),
-			Return,
-			End,
-			LocalGet(0),
-			I32Const(1),
-			I32And,
-			LocalGet(1),
-			I32Const(1),
-			I32And,
-			I32Or,
-			If(null),
-			LocalGet(0),
-			I32Const(1),
-			I32And,
-			LocalGet(1),
-			I32Const(1),
-			I32And,
-			I32And,
-			I32Eqz,
-			If(null),
-			I32Const(0),
-			Return,
-			End,
-			LocalGet(0),
-			I32Const(-2),
-			I32And,
-			I32Load(WasmLayout.STATIC_CLOSURE_FUNCTION_OFFSET),
-			LocalGet(1),
-			I32Const(-2),
-			I32And,
-			I32Load(WasmLayout.STATIC_CLOSURE_FUNCTION_OFFSET),
-			I32Eq,
-			Return,
-			End,
-			LocalGet(0),
-			I32Load(0),
-			I32Const(WasmLayout.CLOSURE_TYPE_ID),
-			I32Eq,
-			LocalGet(1),
-			I32Load(0),
-			I32Const(WasmLayout.CLOSURE_TYPE_ID),
-			I32Eq,
-			I32And,
-			I32Eqz,
-			If(null),
-			I32Const(0),
-			Return,
-			End,
-			LocalGet(0),
-			I32Load(WasmLayout.CLOSURE_FUNCTION_OFFSET),
-			LocalGet(1),
-			I32Load(WasmLayout.CLOSURE_FUNCTION_OFFSET),
-			I32Eq,
-			LocalGet(0),
-			I32Load(WasmLayout.CLOSURE_RECEIVER_OFFSET),
-			LocalGet(1),
-			I32Load(WasmLayout.CLOSURE_RECEIVER_OFFSET),
-			I32Eq,
-			I32And,
-			Return
-		]));
-	}
-
-	/** Emit a balanced membership test over the header ID already loaded into local 1. */
-	static function appendEnumKindCheck(body:Array<WasmInstruction>, ids:Array<Int>, first:Int, last:Int):Void {
-		if (first == last) {
-			body.push(I32Const(0));
-		} else if (last - first == 1) {
-			body.push(LocalGet(1));
-			body.push(I32Const(ids[first]));
-			body.push(I32Eq);
-		} else {
-			var middle = first + ((last - first) >> 1);
-			body.push(LocalGet(1));
-			body.push(I32Const(ids[middle]));
-			body.push(I32LtS);
-			body.push(If(I32));
-			appendEnumKindCheck(body, ids, first, middle);
-			body.push(Else);
-			appendEnumKindCheck(body, ids, middle, last);
-			body.push(End);
-		}
-	}
-
-	/** Lower the stable haxeon_runtime symbol names used by generated HXI and stdlib code. */
-	static function addRuntimeNativeFunction(context:WasmLinearContext,
-			native:compiler.ir.model.Ir.IrNative):Null<Int> {
-		var module = context.module,
-			program = context.program,
-			allocator = context.allocatorFunction,
-			failure = WasmLinearFailure.of(context);
-		function bytesDataPointer():Int
-			return context.runtimeFunction("__haxeon_bytes_data_pointer");
-		return switch native.symbol {
+			// Natives std and generated bindings declare: only reached for a declared native, which `native` is.
 			case "__reflect_is_enum":
 				if (native.arguments.length != 1
 					|| !compiler.ir.verify.IrVerifier.sameType(native.arguments[0], Dyn)
@@ -595,6 +431,157 @@ class WasmLinearRuntime {
 			case "structSetUtf8": addStructSetUtf8(module, native.name, allocator, bytesDataPointer());
 			default: null;
 		};
+	}
+
+	/** The one body every `__closure_receiver_if_match` native shares. */
+	static inline final CLOSURE_RECEIVER_QUERY = "$closure-receiver-if-match";
+
+	static inline final STRING_SPLIT_SUBSTRING = "$string-split-byte-substring";
+	static inline final MAP_FIND_PREFIX = "__haxeon_map_find_";
+
+	/** Bound methods compare by function and receiver, matching HashLink and Wasm GC. */
+	/** The receiver of a bound-method closure whose function is the static closure's, or 0. */
+	static function closureReceiverQuery(name:String):WasmFunction
+		return WasmFunctionBuilder.fromRaw(name, {
+			parameters: [I32, I32],
+			results: [I32]
+		}, [], [
+			LocalGet(0),
+			I32Eqz,
+			If(null),
+			I32Const(0),
+			Return,
+			End,
+			LocalGet(0),
+			I32Const(1),
+			I32And,
+			If(null),
+			I32Const(0),
+			Return,
+			End,
+			LocalGet(0),
+			I32Load(0),
+			I32Const(WasmLayout.CLOSURE_TYPE_ID),
+			I32Eq,
+			I32Eqz,
+			If(null),
+			I32Const(0),
+			Return,
+			End,
+			LocalGet(0),
+			I32Load(WasmLayout.CLOSURE_FUNCTION_OFFSET),
+			LocalGet(1),
+			I32Const(-2),
+			I32And,
+			I32Load(WasmLayout.STATIC_CLOSURE_FUNCTION_OFFSET),
+			I32Eq,
+			I32Eqz,
+			If(null),
+			I32Const(0),
+			Return,
+			End,
+			LocalGet(0),
+			I32Load(WasmLayout.CLOSURE_RECEIVER_OFFSET),
+			Return
+		]);
+
+	static function addCompareMethods(module:WasmModule, name:String):Int {
+		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32], results: [I32]}, [], [
+			LocalGet(0),
+			LocalGet(1),
+			I32Eq,
+			If(null),
+			I32Const(1),
+			Return,
+			End,
+			LocalGet(0),
+			I32Eqz,
+			LocalGet(1),
+			I32Eqz,
+			I32Or,
+			If(null),
+			I32Const(0),
+			Return,
+			End,
+			LocalGet(0),
+			I32Const(1),
+			I32And,
+			LocalGet(1),
+			I32Const(1),
+			I32And,
+			I32Or,
+			If(null),
+			LocalGet(0),
+			I32Const(1),
+			I32And,
+			LocalGet(1),
+			I32Const(1),
+			I32And,
+			I32And,
+			I32Eqz,
+			If(null),
+			I32Const(0),
+			Return,
+			End,
+			LocalGet(0),
+			I32Const(-2),
+			I32And,
+			I32Load(WasmLayout.STATIC_CLOSURE_FUNCTION_OFFSET),
+			LocalGet(1),
+			I32Const(-2),
+			I32And,
+			I32Load(WasmLayout.STATIC_CLOSURE_FUNCTION_OFFSET),
+			I32Eq,
+			Return,
+			End,
+			LocalGet(0),
+			I32Load(0),
+			I32Const(WasmLayout.CLOSURE_TYPE_ID),
+			I32Eq,
+			LocalGet(1),
+			I32Load(0),
+			I32Const(WasmLayout.CLOSURE_TYPE_ID),
+			I32Eq,
+			I32And,
+			I32Eqz,
+			If(null),
+			I32Const(0),
+			Return,
+			End,
+			LocalGet(0),
+			I32Load(WasmLayout.CLOSURE_FUNCTION_OFFSET),
+			LocalGet(1),
+			I32Load(WasmLayout.CLOSURE_FUNCTION_OFFSET),
+			I32Eq,
+			LocalGet(0),
+			I32Load(WasmLayout.CLOSURE_RECEIVER_OFFSET),
+			LocalGet(1),
+			I32Load(WasmLayout.CLOSURE_RECEIVER_OFFSET),
+			I32Eq,
+			I32And,
+			Return
+		]));
+	}
+
+	/** Emit a balanced membership test over the header ID already loaded into local 1. */
+	static function appendEnumKindCheck(body:Array<WasmInstruction>, ids:Array<Int>, first:Int, last:Int):Void {
+		if (first == last) {
+			body.push(I32Const(0));
+		} else if (last - first == 1) {
+			body.push(LocalGet(1));
+			body.push(I32Const(ids[first]));
+			body.push(I32Eq);
+		} else {
+			var middle = first + ((last - first) >> 1);
+			body.push(LocalGet(1));
+			body.push(I32Const(ids[middle]));
+			body.push(I32LtS);
+			body.push(If(I32));
+			appendEnumKindCheck(body, ids, first, middle);
+			body.push(Else);
+			appendEnumKindCheck(body, ids, middle, last);
+			body.push(End);
+		}
 	}
 
 	static function addBytesAlloc(module:WasmModule, name:String, allocator:Int):Int {

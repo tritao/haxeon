@@ -130,7 +130,7 @@ class WasmModuleSupport {
 				.importType([for (argument in native.arguments) requireValueType(argument)],
 				resultTypes(native.result));
 			var importModule = native.library == null || native.library == "" ? "env" : native.library,
-				importName = native.symbol == null || native.symbol == "" ? native.name : native.symbol;
+				importName = native.symbol;
 			functions.set(native.name, module.addImport(importModule, importName, type));
 		}
 	}

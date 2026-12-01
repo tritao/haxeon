@@ -39,7 +39,7 @@ class IrInterpreter {
 			if (native.library == "haxeon_runtime") {
 				if (native.symbol == "__reflect_is_enum")
 					enumKindQueries.set(native.name, true);
-				else if (native.symbol != null && native.symbol != native.name)
+				else if (native.symbol != native.name)
 					runtimeSymbols.set(native.name, native.symbol);
 			}
 		this.maxSteps = maxSteps;
