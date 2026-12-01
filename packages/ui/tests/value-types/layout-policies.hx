@@ -63,7 +63,10 @@ function main():Int {
 	var escaped:Dynamic = declarations[0].inspect();
 	var checked:LayoutDirection = cast escaped;
 	if (checked != LayoutDirection.LeftToRight) return 3;
-	var bytes = LayoutTransaction.encode(new LayoutNode(1, LayoutVisualKind.Box, style));
+	// The computed style is already resolved: it goes through the node's setter, not the constructor's LayoutStyle.
+	var node = new LayoutNode(1, LayoutVisualKind.Box);
+	node.style = style;
+	var bytes = LayoutTransaction.encode(node);
 	var record = NativeKitUIConstants.NKUI_LAYOUT_TRANSACTION_HEADER_BYTES;
 	// Absolute positioning is the node record's flag 1 << 1.
 	if ((bytes.getInt32(record + NativeKitUIConstants.NKUI_LAYOUT_NODE_FLAGS_OFFSET) & 2) == 0) return 5;
