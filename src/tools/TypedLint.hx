@@ -13,7 +13,10 @@ import compiler.service.LanguageService;
 import compiler.service.SourceEdits;
 import compiler.types.TypedAst.LambdaTrailingValue;
 import compiler.types.TypedAst.NonExceptionThrow;
+import compiler.types.TypedAst.TypedExpression;
+import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.UnboundLocal;
+import compiler.types.TypedChildren;
 import compiler.types.typing.TypingFailure;
 import editor.lsp.ProjectWorkspace;
 import editor.lsp.ProjectWorkspace.HaxeProjectConfiguration;
@@ -41,6 +44,11 @@ typedef TypedFinding = {
  *   expression, which an arrow returns, so it is written as an arrow only when every typing of it shows that changes nothing:
  *   its type returns Void, or the expression is Void (`TypedProgram.lambdaTrailingValues`). A lambda no analysis typed keeps its
  *   form.
+ * - `integer-text`: each use of String's integer positions and sizes (`length`, `charCodeAt`, `charAt`, `substr`,
+ *   `substring`, integer `indexOf` and `lastIndexOf`, `StringBuf.addSub`), which ADR 0012 moves to the compatibility package
+ *   in its step 5. Code that should not depend on them (`std`, `packages/ui`) is held to `TextIndex` and the views by this rule.
+ *   It reads the typed bodies of each file's own module, typed as a root: every function and method of the file, and the
+ *   members of its abstracts that something calls (an instance member nobody calls is checked, and its typed body not kept).
  * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
  *   the program, so it needs the project's entry; it reports in the files named.
  *
@@ -62,6 +70,7 @@ class TypedLint {
 		"module-namespace",
 		"throw-non-exception",
 		"function-lambda",
+		"integer-text",
 		"unreachable"
 	];
 
@@ -76,6 +85,9 @@ class TypedLint {
 	final typed:Map<String, Bool> = [];
 
 	final reportedErrors:Map<String, Bool> = [];
+
+	/** The absolute paths of the files being linted. */
+	final linted:Map<String, Bool> = [];
 
 	/** For `function-lambda`: whether every typing of each lambda ending in an expression agrees with its arrow, by file and offset. */
 	final voidLambdas:Map<String, Map<Int, Bool>> = [];
@@ -113,6 +125,8 @@ class TypedLint {
 			display: path,
 			absolute: Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))
 		}];
+		for (file in files)
+			lint.linted.set(file.absolute, true);
 		if (rule == "unreachable")
 			failed = !lint.findUnreachable([for (file in files) file.absolute]);
 		else
@@ -197,12 +211,16 @@ class TypedLint {
 		if (typed.exists(scope + ":" + module))
 			return true;
 		try {
-			var result = service.analyze(module);
+			// The file's own module is a root for integer-text, so its bodies are typed whether or not anything reaches them.
+			var result = service.analyze(module, null, rule == "integer-text" ? [module] : null);
 			// An analysis types the bodies its entry reaches, so a fix that needs every lambda of a file analyzes that file's own
 			// module, whatever an earlier one reached.
 			if (rule == "function-lambda") {
 				typed.set(scope + ":" + module, true);
 				recordLambdas(result.lambdaTrailingValues);
+			} else if (rule == "integer-text") {
+				typed.set(scope + ":" + module, true);
+				collect(integerText());
 			} else {
 				for (name in result.moduleNames)
 					typed.set(scope + ":" + name, true);
@@ -294,6 +312,44 @@ class TypedLint {
 			case "throw-non-exception": nonExceptions(result.nonExceptionThrows);
 			default: namespaceUses(result.moduleNamespaceUses);
 		};
+
+	/**
+		The uses of String's integer API in the functions the last analysis typed that are written in a file being linted. A body
+		an earlier analysis typed is not typed again, so each analysis is read for every linted file, not only its own.
+	**/
+	function integerText():Array<TypedFinding> {
+		var program = service.compiler.lastTypedProgram, out:Array<TypedFinding> = [];
+		if (program != null)
+			for (fn in program.functions)
+				if (linted.exists(workspace.diskPath(fn.span.file.path)))
+					integerTextIn(fn.statements, out);
+		return out;
+	}
+
+	static function integerTextIn(items:Array<TypedStatement>, out:Array<TypedFinding>):Void
+		for (item in items)
+			TypedChildren.ofStatement(item, value -> integerTextAt(value, out), nested -> integerTextIn(nested, out));
+
+	static function integerTextAt(value:TypedExpression, out:Array<TypedFinding>):Void {
+		var what = switch value.expression {
+			case TStringLength(_): "length";
+			case TStringCharCodeAt(_, _): "charCodeAt";
+			case TStringCharAt(_, _): "charAt";
+			case TStringSubstring(_, _, _): "substr/substring";
+			case TStringIndexOf(_, _), TCall("__string_index_of_from", _): "indexOf";
+			case TCall("__string_last_index_of", _), TCall("__string_last_index_of_from", _): "lastIndexOf";
+			// StringBuf is an abstract: a call of its member is a call of the member's specialization.
+			case TCall(name, _) if (name.indexOf("StringBuf.addSub") >= 0): "StringBuf.addSub";
+			default: null;
+		}
+		if (what != null)
+			out.push({
+				span: value.span,
+				message: '$what reads a String by integer position or size: use TextIndex, a view or a search'
+			});
+		TypedChildren.ofExpression(value.expression, child -> integerTextAt(child, out),
+			nested -> integerTextIn(nested, out));
+	}
 
 	static function unbound(locals:Array<UnboundLocal>):Array<TypedFinding>
 		return [for (local in locals)

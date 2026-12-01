@@ -247,7 +247,8 @@ class CliHelp {
 						"  --fix                        Remove unused imports and sort them, drop redundant argument names, and",
 						"                               write as arrows the function lambdas an arrow means the same as",
 						"  --only RULE                  unused-imports, import-order, redundant-argument-name, function-lambda;",
-						"                               opt-in: unbound-local, module-namespace, throw-non-exception",
+						"                               opt-in: unbound-local, module-namespace, throw-non-exception,",
+						"                               integer-text, unreachable",
 						"  --manifest FILE              A haxeon.toml or haxeon.json whose source roots resolve imports",
 						"  --fix --pin-wire TYPE FILE   Add permanent wire IDs to one declaration"
 					]

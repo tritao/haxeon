@@ -27,8 +27,8 @@ import sys.io.File;
  * `function-lambda`, see FunctionLambdas); `--only` checks one rule. All four read syntax only, though `--fix` hands the lambdas
  * whose syntax cannot show an arrow means the same to the typed tool, which converts those whose types show it does. A file turns a
  * syntax rule off for itself with `// @lint:off RULE` (`rulesOff`). The opt-in rules
- * `unbound-local`, `module-namespace` and `throw-non-exception` (TypedLint) need the compiler's analysis, so each runs only when `--only` names it,
- * through `typedRules`, which runs it in a tool that links the compiler.
+ * `unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text` and `unreachable` (TypedLint) need the compiler's
+ * analysis, so each runs only when `--only` names it, through `typedRules`, which runs it in a tool that links the compiler.
  *
  * Each file's imports resolve against its own project: the source roots of the nearest manifest (haxeon.toml or haxeon.json) and
  * of its path dependencies, the directory its package declaration implies, Haxeon's standard library, and any manifest given with `--manifest`. Never against the
@@ -51,7 +51,7 @@ class LintCommand {
 	/** The rules `--only` selects; the typed ones run only when it names them. */
 	static final RULES =
 		"unused-imports, import-order, redundant-argument-name, function-lambda, unbound-local, module-namespace, throw-non-exception, "
-		+ "unreachable";
+		+ "integer-text, unreachable";
 
 	/**
 	 * Lints the files `arguments` names. `typedRules` runs a typed rule on the expanded files and returns its status: the
@@ -98,7 +98,8 @@ class LintCommand {
 						checkUnused = false;
 						checkOrder = false;
 						checkArguments = false;
-					case rule = "unbound-local" | "module-namespace" | "throw-non-exception" | "unreachable":
+					case rule = "unbound-local" | "module-namespace" | "throw-non-exception" | "integer-text"
+						| "unreachable":
 						checkUnused = false;
 						checkOrder = false;
 						checkArguments = false;
@@ -131,6 +132,7 @@ class LintCommand {
 					case "unbound-local": 'Rule "unbound-local" has no fix: give each local it names a type';
 					case "throw-non-exception": 'Rule "throw-non-exception" has no fix: throw a haxe.Exception subclass at each throw it names';
 					case "unreachable": 'Rule "unreachable" has no fix: remove each function it names, or call it';
+					case "integer-text": 'Rule "integer-text" has no fix: read the text through TextIndex, a view or a search';
 					default: 'Rule "module-namespace" has no fix: import each member it names, or write it in full';
 				});
 			if (typedRules == null)

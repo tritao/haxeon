@@ -329,9 +329,10 @@ class LanguageService {
 	public function compile(entryModule:String, ?token:CancellationToken):CompileResult
 		return compiler.compile(entryModule, token);
 
-	public function analyze(entryModule:String, ?token:CancellationToken):compiler.Compiler.AnalysisResult {
+	public function analyze(entryModule:String, ?token:CancellationToken,
+			?roots:Array<String>):compiler.Compiler.AnalysisResult {
 		try {
-			var result = compiler.analyze(entryModule, token);
+			var result = compiler.analyze(entryModule, token, false, roots);
 			if (workspaceIndexComplete) {
 				for (name in result.moduleNames) {
 					var state = compiler.modules.get(name),
