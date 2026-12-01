@@ -461,24 +461,48 @@ class CompilerClient {
 	}
 
 	/**
-		Windows has no setsid or nohup. `start /b` returns at once, and redirecting all three streams
-		keeps the worker from holding the build's pipes open.
+		Windows has no setsid or nohup: a small script run by `cmd` redirects the worker's three streams to its log and
+		`start /b` returns at once.
+
+		The script is not run through `Sys.command`. That starts `cmd` inheriting every inheritable handle of this
+		process, including the pipes a caller reads this build's output from, and `cmd` hands them on to the worker
+		even with its standard streams redirected. The caller then saw end of output only when the worker exited on its
+		idle timeout, 90 s after the build. `ChildProcess.spawn` lets the child inherit only the three pipes it makes for
+		it, so the worker holds nothing of the caller's. A detached child leaves this process's job where the job
+		allows breakaway and stays inside it otherwise (a sandbox); either way it outlives this process.
+
+		The paths reach the script through the environment: the spawn quotes each argument for C programs, which `cmd`
+		does not parse, and a batch file is read in the OEM code page, which cannot spell every path.
 	**/
 	static function startWindowsWorker(home:String, launchArguments:Array<String>, logPath:String):Int {
-		var quote = (value:String) -> '"' + value + '"';
 		var path = build.HashLinkPath.libraryPath(home)
 			.concat([ProcessRunner.environmentValue("PATH")])
 			.filter(value -> value != null && value.length > 0)
 			.join(";");
-		var launch = launchArguments.map(quote);
 		var threshold = ProcessRunner.environmentValue("HL_GC_MARK_THRESHOLD");
-		return Sys.command('cd /d ${quote(home)} && set "PATH=$path" && set "HL_GC_MARK_THRESHOLD='
-			+ (threshold == null || threshold.length == 0 ? "0.4" : threshold)
-			+ '" && start "" /b '
-			+ launch.join(" ")
-			+ " > "
-			+ quote(logPath)
-			+ " 2>&1 < nul");
+		var keys = ["PATH", "HL_GC_MARK_THRESHOLD", "HAXEON_WORKER_LOG"],
+			values = [path, threshold == null || threshold.length == 0 ? "0.4" : threshold, logPath],
+			launch:Array<String> = [];
+		for (index in 0...launchArguments.length) {
+			keys.push("HAXEON_WORKER_" + index);
+			values.push(launchArguments[index]);
+			launch.push('"%HAXEON_WORKER_$index%"');
+		}
+		var script = Path.join([Path.directory(logPath), "start-worker-" + launchArguments.length + ".cmd"]),
+			content = '@start "" /b ${launch.join(" ")} > "%HAXEON_WORKER_LOG%" 2>&1 < nul\r\n';
+		if (!FileSystem.exists(script) || File.getContent(script) != content)
+			File.saveContent(script, content);
+		var shell = ProcessRunner.environmentValue("ComSpec");
+		var starter = sys.io.ChildProcess.spawn(shell == null || shell.length == 0 ? "cmd.exe" : shell,
+			["/d", "/c", script], home, keys, values, true);
+		// `start /b` returns as soon as the worker exists.
+		var deadline = Sys.time() + 30, status = starter.pollExit();
+		while (status == -1 && Sys.time() < deadline) {
+			Sys.sleep(0.01);
+			status = starter.pollExit();
+		}
+		starter.close();
+		return status;
 	}
 
 	/** The session directory, created private to this user. */
