@@ -22,6 +22,7 @@ private typedef Declaration = {
  * - No symbol is both an intrinsic and a std extern: std calls an intrinsic by its name.
  * - Std's own declarations of one symbol (one per module that calls it) agree on its argument types and on `@:pure`.
  * - Every symbol std declares for HashLink is a native of the runtime's C sources (`DEFINE_PRIM`), which the VM loads.
+ * - Every symbol std declares for Wasm GC is one its backend lowers, or one replaced before any backend sees it.
  */
 class RuntimeNativeContractMain {
 	static inline final LIBRARY = "haxeon_runtime";
@@ -51,12 +52,22 @@ class RuntimeNativeContractMain {
 			if (!prims.exists(declaration.symbol))
 				fail('${declaration.where} declares ${declaration.symbol}, which native/runtime has no DEFINE_PRIM for');
 
+		// Replaced before the backends: reflection helpers by IrObjectReflection, the data address by the typer
+		// (CallResolver.typeRuntimeDataCall).
+		var replaced:Map<String, Bool> =
+			[for (symbol in compiler.ir.passes.objects.IrObjectReflection.helperSymbols()) symbol => true];
+		replaced.set("__runtime_data_address", true);
+		for (declaration in wasm)
+			if (!replaced.exists(declaration.symbol)
+				&& !compiler.backend.wasm.gc.WasmGcModuleBuilder.isSupportedGcRuntimeNative(declaration.symbol))
+				fail('${declaration.where} declares ${declaration.symbol}, which Wasm GC does not lower');
+
 		if (failures > 0) {
 			Sys.println('FAIL: $failures runtime native declarations break the contract');
 			Sys.exit(1);
 		}
 		Sys.println('PASS: ${hashLink.length} HashLink and ${wasm.length} Wasm std natives are declared once each, agree, '
-			+ 'and HashLink defines them');
+			+ 'and HashLink and Wasm GC implement them');
 	}
 
 	/** Std's declarations of each symbol take the same argument types and agree on `@:pure`. */

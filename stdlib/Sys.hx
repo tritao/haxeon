@@ -107,11 +107,20 @@ internal function sysSetCwd(path:String):Bool
 	return runtime.MemoryFileSystem.setCwd(path);
 #end
 
+#if !wasm
 @:hlNative("haxeon_runtime", "__sys_put_env")
 internal extern function sysPutEnv(name:String, value:Null<String>):Bool;
 
 @:hlNative("haxeon_runtime", "__sys_command")
 internal extern function sysCommand(command:String):Int;
+#else
+// Wasm has no process environment to set, and no shell to run a command in.
+internal function sysPutEnv(name:String, value:Null<String>):Bool
+	return false;
+
+internal function sysCommand(command:String):Int
+	throw new Exception('Sys.command: a Wasm module has no shell to run "$command" in');
+#end
 
 @:hlNative("std", "sys_sleep")
 internal extern function sysSleep(seconds:Float):Void;
@@ -216,7 +225,8 @@ class Sys {
 		return sysSetCwd(path);
 
 	/**
-	 * Sets the environment variable `name` to `value` for this process and those it starts. Returns whether it could.
+	 * Sets the environment variable `name` to `value` for this process and those it starts. Returns whether it could:
+	 * never on Wasm, which has no process environment.
 	 */
 	public static inline function putEnv(name:String, value:String):Bool
 		return sysPutEnv(name, value);
@@ -224,7 +234,7 @@ class Sys {
 	/**
 	 * Runs `command` through the system's shell and waits for it, returning its exit code. Each of `args` is quoted for
 	 * the shell, so it reaches the command as one argument; without them, `command` is passed to the shell as written.
-	 * `sys.io.Process` runs a program without a shell and reads its output.
+	 * `sys.io.Process` runs a program without a shell and reads its output. Throws on Wasm, which has no shell.
 	 */
 	public static function command(command:String, ?args:Array<String>):Int {
 		if (args == null || args.length == 0)
