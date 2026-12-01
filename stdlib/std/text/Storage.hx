@@ -39,6 +39,10 @@ internal function next(text:String, offset:Int):Int {
 internal inline function width(code:Int):Int
 	return code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
 
+/** Whether `text` is ASCII: at once, as a string's count of UTF-16 units is its byte count exactly when it is. */
+internal inline function isAscii(text:String):Bool
+	return utf8Length(text) == text.length;
+
 /** The offset of the code point that ends at `offset`, which is after the start of `text`. */
 internal function previous(text:String, offset:Int):Int {
 	var at = offset - 1;
@@ -143,6 +147,14 @@ internal inline function next(text:String, offset:Int):Int
 /** How much storage the code point `code` takes, as `codePointAt` read it: its UTF-16 units. */
 internal inline function width(code:Int):Int
 	return code >= 0x10000 ? 2 : 1;
+
+/** Whether `text` is ASCII: each of its units below 0x80. */
+internal function isAscii(text:String):Bool {
+	for (index in 0...text.length)
+		if ((text.charCodeAt(index) ?? 0) >= 0x80)
+			return false;
+	return true;
+}
 
 /** The offset of the code point that ends at `offset`, which is after the start of `text`. */
 internal function previous(text:String, offset:Int):Int

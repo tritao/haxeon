@@ -376,6 +376,7 @@ comprehension-null-narrowing	42
 generic-property-setter	42
 string-substr-negative	42
 string-unit-cache	42
+string-case-mapping	42
 string-substring-reversed	42
 array-iterator-typed	42
 loop-break-array-bounds	42

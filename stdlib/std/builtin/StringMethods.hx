@@ -2,7 +2,16 @@ package std.builtin;
 
 import std.text.Storage;
 import std.text.TextIndex;
+import std.text.unicode.CaseMapping;
 import std.text.unicode.Graphemes;
+
+/** The runtime's lowercasing of ASCII letters, every other code point kept: `toLowerCase` for ASCII text. */
+@:hlNative("haxeon_runtime", "__string_to_lower_case")
+internal extern function asciiLowerCase(text:String):String;
+
+/** The runtime's uppercasing of ASCII letters, every other code point kept. */
+@:hlNative("haxeon_runtime", "__string_to_upper_case")
+internal extern function asciiUpperCase(text:String):String;
 
 /**
 	String methods written in Haxe instead of built into the compiler. A call `text.name(arguments)` that the compiler does not
@@ -225,6 +234,17 @@ class StringMethods {
 			}
 		};
 	}
+
+	/**
+		`text.toLowerCase()`: `text` lowercased by Unicode's default case conversion, the same on every target: `"ÀÉ"` is
+		`"àé"`, and a capital sigma ending a word becomes `ς`. ASCII text maps its letters in the runtime.
+	**/
+	public static function toLowerCase(text:String):String
+		return Storage.isAscii(text) ? asciiLowerCase(text) : CaseMapping.lower(text);
+
+	/** `text.toUpperCase()`: `text` uppercased by Unicode's default case conversion: `"straße"` is `"STRASSE"`. */
+	public static function toUpperCase(text:String):String
+		return Storage.isAscii(text) ? asciiUpperCase(text) : CaseMapping.upper(text);
 
 	/** The offset of `index`, which must be in `text` and not inside a code point. */
 	static function boundary(text:String, index:TextIndex, method:String):Int {

@@ -127,8 +127,6 @@ class WasmLinearRuntime {
 				module.addFunction(builder.finish());
 			case "__string_char_code_at": addStringCharCodeAt(module, name);
 			case "__string_concat": addStringConcat(module, name, allocator, requiredStringOffset(strings, "null"));
-			case "__string_to_lower_case": addStringCase(module, name, allocator, true);
-			case "__string_to_upper_case": addStringCase(module, name, allocator, false);
 			case "__string_index_of":
 				addStringSearchWithoutStart(module, name, context.runtimeFunction("__string_index_of_from"), false);
 			case "__string_index_of_from": addStringSearch(module, name, false);
@@ -537,6 +535,8 @@ class WasmLinearRuntime {
 			case "__string_utf8_length": addBytesLength(module, native.name);
 			case "__string_byte_at": addStringByteAt(module, native.name);
 			case "__string_byte_slice": addStringByteSlice(module, native.name, allocator);
+			case "__string_to_lower_case": addStringCase(module, native.name, allocator, true);
+			case "__string_to_upper_case": addStringCase(module, native.name, allocator, false);
 			case "__bytes_set_utf8": addBytesSetUtf8(module, native.name, bytesDataPointer());
 			case "__bytes_compare": addBytesCompare(module, native.name, bytesDataPointer());
 			// -1 outside the bytes, which no byte is: std.bytes.BytesBounds.get throws on it.

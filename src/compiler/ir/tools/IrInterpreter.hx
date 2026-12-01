@@ -24,6 +24,9 @@ class IrInterpreter {
 	final program:IrProgram;
 	final functions:Map<String, IrFunction> = [];
 	final enumKindQueries:Map<String, Bool> = [];
+
+	/** The runtime symbol of each native declared under another name (a stdlib extern), which it executes as. */
+	final runtimeSymbols:Map<String, String> = [];
 	final globals:Map<String, Dynamic> = [];
 	var steps:Int;
 	var maxSteps:Int;
@@ -33,8 +36,12 @@ class IrInterpreter {
 	public function new(program:IrProgram, ?maxSteps:Int = 1000000) {
 		this.program = program;
 		for (native in program.natives)
-			if (native.library == "haxeon_runtime" && native.symbol == "__reflect_is_enum")
-				enumKindQueries.set(native.name, true);
+			if (native.library == "haxeon_runtime") {
+				if (native.symbol == "__reflect_is_enum")
+					enumKindQueries.set(native.name, true);
+				else if (native.symbol != null && native.symbol != native.name)
+					runtimeSymbols.set(native.name, native.symbol);
+			}
 		this.maxSteps = maxSteps;
 		for (fn in program.functions)
 			functions.set(fn.name, fn);
@@ -442,7 +449,8 @@ class IrInterpreter {
 		};
 	}
 
-	function executeNative(name:String, arguments:Array<Dynamic>):Dynamic {
+	function executeNative(declared:String, arguments:Array<Dynamic>):Dynamic {
+		var name = runtimeSymbols.get(declared) ?? declared;
 		if (StringTools.startsWith(name, "__map_string_"))
 			return executeStringMap(name, arguments);
 		if (StringTools.startsWith(name, "$scalar-closure:receiver:")

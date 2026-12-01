@@ -26,8 +26,6 @@ class CompilerIntrinsics {
 		"__string_last_index_of",
 		"__string_last_index_of_from",
 		"__string_index_of_from",
-		"__string_to_lower_case",
-		"__string_to_upper_case",
 		"__string_split",
 		"__string_from_bytes",
 		"__string_bytes",
@@ -89,10 +87,6 @@ class CompilerIntrinsics {
 			TString,
 			TInt
 		], TInt));
-		definitions.push(native("__string_to_lower_case", "haxeon_runtime", "__string_to_lower_case", [TString],
-			TString));
-		definitions.push(native("__string_to_upper_case", "haxeon_runtime", "__string_to_upper_case", [TString],
-			TString));
 		definitions.push(native("__string_split", "haxeon_runtime", "__string_split", [TString, TString],
 			TArray(TString)));
 		definitions.push(native("__string_from_bytes", "haxeon_runtime", "__string_from_bytes", [THlBytes, TInt],

@@ -1100,22 +1100,6 @@ class IrProgramAssembler {
 				result: I32
 			});
 		}
-		if (needsStringRuntime && !hasNative(natives, "__string_to_lower_case"))
-			program.natives.push({
-				name: "__string_to_lower_case",
-				library: "haxeon_runtime",
-				symbol: "__string_to_lower_case",
-				arguments: [Bytes],
-				result: Bytes
-			});
-		if (needsStringRuntime && !hasNative(natives, "__string_to_upper_case"))
-			program.natives.push({
-				name: "__string_to_upper_case",
-				library: "haxeon_runtime",
-				symbol: "__string_to_upper_case",
-				arguments: [Bytes],
-				result: Bytes
-			});
 		if (needsStringRuntime)
 			program.natives.push({
 				name: "__string_length",

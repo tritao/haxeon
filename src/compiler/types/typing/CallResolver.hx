@@ -3162,18 +3162,6 @@ class CallResolver {
 			scope:Scope):Null<TypedExpression> {
 		if (!sameType(receiver.type, TString))
 			return null;
-		if (name == "toLowerCase") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM,
-					'Function "String.toLowerCase" expects no arguments, got ${arguments.length}', span);
-			return new TypedExpression(TCall("__string_to_lower_case", [receiver]), TString, span);
-		}
-		if (name == "toUpperCase") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM,
-					'Function "String.toUpperCase" expects no arguments, got ${arguments.length}', span);
-			return new TypedExpression(TCall("__string_to_upper_case", [receiver]), TString, span);
-		}
 		if (name == "indexOf") {
 			if (arguments.length < 1 || arguments.length > 2)
 				fail(DiagnosticCode.CALL_FORM,

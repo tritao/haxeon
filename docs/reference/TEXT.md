@@ -140,6 +140,11 @@ A `String` has these methods beside Haxe's (`indexOf`, `split`, `substring` and 
 | `text.repeat(count)` | `count` copies of `text`; a negative count throws |
 | `text.lines()` | the lines, split at each line feed and without a carriage return before it; `"a\nb\n"` has two |
 
+Haxe's `toLowerCase` and `toUpperCase` map by Unicode's default case conversion, the same on every target: `"ÀÉ"`
+lowercases to `"àé"`, `"straße"` uppercases to `"STRASSE"`, and a capital sigma ending a word lowercases to `ς`. No
+language's own rules apply (Turkish `I`, for one). A text that may change length, as these may, is measured again
+after mapping.
+
 ```haxe
 function main():Int {
 	var lines = "name = value\r\n\n  other = 2\n".lines();
