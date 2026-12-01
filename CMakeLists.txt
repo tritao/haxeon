@@ -500,7 +500,9 @@ if(HAXEON_SELF_HOSTED_CLI OR EXISTS "${HAXEON_PINNED_HAXE}")
   # cold build) waited for the whole VM; here it starts as soon as the build does.
   add_custom_target(haxeon-cli DEPENDS "${HAXEON_CLI_BYTECODE}")
 else()
-  message(STATUS "No pinned Haxe at ${HAXEON_PINNED_HAXE}: building hl without the haxeon command (scripts/bootstrap-tools.sh installs it)")
+  message(STATUS "No pinned Haxe at ${HAXEON_PINNED_HAXE} and HAXEON_SELF_HOSTED_CLI is off: building hl without the haxeon "
+    "command. Turn on HAXEON_SELF_HOSTED_CLI, or fetch the pinned Haxe with "
+    "`cmake -DHAXEON_BOOTSTRAP_HAXE=ON -P cmake/Bootstrap.cmake` (scripts/bootstrap-tools.sh off Windows)")
 endif()
 
 # The programs link in a staging directory and are published to the HashLink directory by rename, never overwritten

@@ -550,11 +550,16 @@ class HaxeonCli {
 
 		if (source == null)
 			Sys.println('ok: Haxeon release ${HaxeonSdk.field(home, "version")} (${HaxeonSdk.field(home, "platform")}, $home)');
-		// A checkout builds the compiler from its sources with the pinned Haxe; a release ships it built.
-		if (source != null)
-			missingRequired = reportPath("pinned Haxe compiler", Path.join([source, ".tools", "haxe", "haxe" + suffix]),
-				true) || missingRequired;
-		else if (AotCompiler.program(home) == null)
+		// A checkout builds the compiler from its sources with its self-hosted compiler; a release ships it built. The pinned
+		// Haxe is only for tests and dev tools (and for the CLI's own build off Windows), so its absence is no failure.
+		if (source != null) {
+			missingRequired = reportPath("self-hosted compiler", Path.join([source, "bootstrap", "compiler.hl"]), true)
+				|| missingRequired;
+			var haxe = Path.join([source, ".tools", "haxe", "haxe" + suffix]);
+			Sys.println(FileSystem.exists(haxe) ? 'ok: pinned Haxe, for tests and dev tools ($haxe)' : 'optional: pinned Haxe, '
+				+ 'for tests and dev tools; the build does not need it ($haxe; '
+				+ '"cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake" installs it)');
+		} else if (AotCompiler.program(home) == null)
 			missingRequired = reportPath("compiler", AotCompiler.bytecode(home), true) || missingRequired;
 		missingRequired = reportPath("HashLink VM, with the Haxeon runtime", hashlinkPath, true) || missingRequired;
 		if (!missingRequired && !RuntimeLibrary.skipped()) {
@@ -564,8 +569,6 @@ class HaxeonCli {
 				missingRequired = true;
 			}
 		}
-		if (source != null)
-			reportPath("self-hosted compiler", Path.join([source, "bootstrap", "compiler.hl"]), false);
 		var aot = AotCompiler.executable(home);
 		if (FileSystem.exists(aot) && AotCompiler.current(home) == null)
 			Sys.println('stale: CLI and compiler built ahead of time ($aot), not built from these sources; the VM runs them. '
