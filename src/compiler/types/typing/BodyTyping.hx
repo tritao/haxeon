@@ -32,6 +32,9 @@ interface BodyTyping {
 	// Expressions, statements and types.
 	function typeExpression(expression:AstExpression, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):TypedExpression;
+	/** `declared`, the receiver of a method call, as the value the method is called on (`BodyTyper.methodReceiver`). */
+	function methodReceiver(declared:TypedExpression):TypedExpression;
+
 	function coerce(value:TypedExpression, expected:CompilerType, context:String, ?code:DiagnosticCode,
 			?use:NullSafetyUse):TypedExpression;
 

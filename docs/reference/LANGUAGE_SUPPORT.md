@@ -138,10 +138,13 @@ The current subset includes:
   (`catch (e:haxe.io.Error)`); a clause catches the values of its type and lets the others reach the next clause.
 - A nullable `Int`, `Float`, `Bool` or `Int64` reads as the plain type wherever one is needed, null giving its default (0,
   0.0, false), as in Haxe: an assignment, argument or return (`var count:Int = map.get(key)` is 0 for a missing key), an
-  arithmetic, bitwise or ordering operand, `++` and `--`, a condition, an array index or a range bound. `==` and `!=` still
+  arithmetic, bitwise or ordering operand, `++` and `--`, a condition, an array index, a range bound or the receiver of a
+  method call (`map.get(key).abs()`). `==` and `!=` still
   see null, and so does a join: `flag ? map.get(key) : 5` and `[map.get(key), 3]` stay nullable. Because the null goes
   away silently, each such read warns (`W1001`), with a fix that writes the default out (`map.get(key) ?? 0`); a value
   checked against null first does not warn.
+- A nullable abstract over a number has no default: it is not read as the abstract in an assignment, and a method is not
+  called on it until it is checked against null (`E1002`), as `text.find(needle)` must be before its index is used.
 - `Array.pop` and `shift` return `Null<T>`, null when the array is empty, as in Haxe.
 - Closures with generated environments and shared cells for mutable captures
 - Haxe's `Lambda` over arrays, maps and iterables, `flatten` and `flatMap` included. A callback's result that names a type

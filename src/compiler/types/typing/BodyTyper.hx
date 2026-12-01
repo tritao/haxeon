@@ -3,6 +3,7 @@ package compiler.types.typing;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.semantic.EnumConstants;
+import compiler.semantic.SemanticSignature;
 import compiler.semantic.TypeStatics;
 import compiler.syntax.Ast.AstArgument;
 import compiler.types.TypeRelations;
@@ -30,7 +31,6 @@ import compiler.types.analysis.MapEscapeAnalysis;
 import compiler.types.analysis.ControlFlow;
 import compiler.types.analysis.Scope;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
-import compiler.semantic.SemanticSignature;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedFunction;
@@ -2811,10 +2811,42 @@ class BodyTyper implements BodyTyping {
 			default: false;
 		};
 
+	/**
+	 * `value` as its non-null type, for a use that reads it (a receiver, an iterable, an array). A nullable scalar, or an
+	 * abstract over one, is a box that holds the value, so it is converted out of the box; any other nullable is the same
+	 * reference as its plain type, and only its type changes.
+	 */
 	public static function unwrapNullable(value:TypedExpression):TypedExpression
 		return switch value.type {
+			case TNullable(element) if (boxedWhenNullable(element)): new TypedExpression(TCast(value), element,
+				value.span);
 			case TNullable(element): new TypedExpression(value.expression, element, value.span);
 			default: value;
+		};
+
+	/**
+	 * `declared`, the receiver of a method call, as the value the method is called on. A nullable number reads as the number,
+	 * null giving its default with W1001, as it does wherever a number is needed. A nullable abstract over a number is not
+	 * read as the abstract, here as in an assignment (E1002): its null has no default, so it is checked first.
+	 */
+	public function methodReceiver(declared:TypedExpression):TypedExpression {
+		switch declared.type {
+			case TNullable(element = TAbstract(_, _, _)) if (boxedWhenNullable(element)):
+				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
+					'${SemanticSignature.display(declared.type)} may be null: check it before calling a method on it',
+					declared.span);
+			case TNullable(element) if (boxedWhenNullable(element)):
+				return coerce(declared, element, "method receiver");
+			default:
+		}
+		return unwrapNullable(declared);
+	}
+
+	static function boxedWhenNullable(type:CompilerType):Bool
+		return switch type {
+			case TInt | TInt64 | TBool | TFloat | TNativeScalar(_): true;
+			case TAbstract(_, _, representation): boxedWhenNullable(representation);
+			default: false;
 		};
 
 	/**
@@ -2862,7 +2894,7 @@ class BodyTyper implements BodyTyping {
 	public function typeMethodCall(object:AstExpression, name:String, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope,
 			?expectedType:CompilerType):TypedExpression {
-		var declared = typeExpression(object, scope), receiver = unwrapNullable(declared);
+		var declared = typeExpression(object, scope), receiver = methodReceiver(declared);
 		if (callResolver.isEnumMatch(receiver, name, arguments))
 			return callResolver.typeEnumMatch(object, arguments[0], span, scope);
 		// A static extension may take the receiver as written, null included (`CallResolver.typeStaticExtensionCall`).

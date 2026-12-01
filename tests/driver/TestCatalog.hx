@@ -154,6 +154,7 @@ class TestCatalog {
 		"ReferenceIdentityMain",
 		"NullableStructIrMain",
 		"NullableScalarFlowMain",
+		"NullableReceiverMain",
 		"NullableScalarResultAbiMain",
 		"NullableArrayFlowMain",
 		"NullableStructIncrementalMain",

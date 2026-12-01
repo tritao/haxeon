@@ -1481,7 +1481,7 @@ class ExpressionTyper {
 			predicate:Null<AstExpression>, value:AstExpression,
 			flattened:Bool, span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		var declaredIterable = bodyTyper.typeExpression(iterable, scope),
-			typedIterable = unwrapNullable(declaredIterable);
+			typedIterable = BodyTyper.unwrapNullable(declaredIterable);
 		session.nullSafety.checkIterable(declaredIterable);
 		if (IterationProtocol.structuralIterator(typedIterable.type))
 			IterationProtocol.invalidateEffects(session, scope);
@@ -1492,7 +1492,7 @@ class ExpressionTyper {
 		if (valueName == null
 			&& IterationProtocol.structuralIterator(typedIterable.type)
 			&& IterationProtocol.method(session.declarations, typedIterable.type, "iterator") != null)
-			typedIterable = unwrapNullable(IterationProtocol.call(session, typedIterable, "iterator"));
+			typedIterable = BodyTyper.unwrapNullable(IterationProtocol.call(session, typedIterable, "iterator"));
 		var originalIterable = typedIterable,
 			loopScope = new Scope(scope),
 			keyType:Null<CompilerType> = null,
@@ -1637,14 +1637,14 @@ class ExpressionTyper {
 			predicate:Null<AstExpression>, key:AstExpression,
 			value:AstExpression, span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		var declaredIterable = bodyTyper.typeExpression(iterable, scope),
-			typedIterable = unwrapNullable(declaredIterable);
+			typedIterable = BodyTyper.unwrapNullable(declaredIterable);
 		session.nullSafety.checkIterable(declaredIterable);
 		if (IterationProtocol.structuralIterator(typedIterable.type))
 			IterationProtocol.invalidateEffects(session, scope);
 		if (valueName == null
 			&& IterationProtocol.structuralIterator(typedIterable.type)
 			&& IterationProtocol.method(session.declarations, typedIterable.type, "iterator") != null)
-			typedIterable = unwrapNullable(IterationProtocol.call(session, typedIterable, "iterator"));
+			typedIterable = BodyTyper.unwrapNullable(IterationProtocol.call(session, typedIterable, "iterator"));
 		var originalIterable = typedIterable,
 			loopScope = new Scope(scope),
 			itemType:Null<CompilerType> = null;
@@ -1775,7 +1775,7 @@ class ExpressionTyper {
 
 	public function typeIndex(array:AstExpression, offset:AstExpression, span:SourceSpan, scope:Scope):TypedExpression {
 		var declaredArray = bodyTyper.typeExpression(array, scope),
-			typedArray = unwrapNullable(declaredArray),
+			typedArray = BodyTyper.unwrapNullable(declaredArray),
 			typedIndex = bodyTyper.typeExpression(offset, scope);
 		session.nullSafety.checkArrayAccess(declaredArray, span);
 		var forwardedArray = AbstractForwarding.arrayStorage(session, typedArray.type, null);
@@ -3387,12 +3387,6 @@ class ExpressionTyper {
 		return switch type {
 			case TNullable(_): true;
 			default: false;
-		};
-
-	static function unwrapNullable(value:TypedExpression):TypedExpression
-		return switch value.type {
-			case TNullable(element): new TypedExpression(value.expression, element, value.span);
-			default: value;
 		};
 
 	@:noReturn

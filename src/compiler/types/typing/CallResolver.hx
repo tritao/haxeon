@@ -438,7 +438,7 @@ class CallResolver {
 			scope:Scope):Null<TypedExpression> {
 		if (receiver.expression.match(TClassRef(_)))
 			return null;
-		var value = unwrapNullable(receiver), extension = staticExtensions.find(receiver.type, name, span);
+		var value = BodyTyper.unwrapNullable(receiver), extension = staticExtensions.find(receiver.type, name, span);
 		if (extension == null && value != receiver)
 			extension = staticExtensions.find(value.type, name, span);
 		if (extension == null)
@@ -1733,7 +1733,7 @@ class CallResolver {
 		// Where null safety checks, calling a nullable function value is its finding, as in Haxe; elsewhere it is no function.
 		if (session.nullSafety.active() && typedCallee.type.match(TNullable(TFunction(_, _, _)))) {
 			session.nullSafety.checkCallee(typedCallee);
-			typedCallee = unwrapNullable(typedCallee);
+			typedCallee = BodyTyper.unwrapNullable(typedCallee);
 		} else
 			session.nullSafety.checkCallee(typedCallee);
 		var functionType = switch typedCallee.type {
@@ -2269,7 +2269,7 @@ class CallResolver {
 		}
 		var declaredReceiver = receiver;
 		if (receiver != null)
-			receiver = unwrapNullable(receiver);
+			receiver = bodyTyper.methodReceiver(receiver);
 		var expectedEnumName = enumName(expectedType);
 		var enumCase = expectedEnumName != null && sourceIsBareReference(span) ? enumCaseInfoOf(expectedEnumName,
 			name.indexOf(".") < 0 ? name : compiler.core.QualifiedName.last(name)) : null;
@@ -2612,12 +2612,6 @@ class CallResolver {
 			return name;
 		return session.enumAbstractName(name);
 	}
-
-	static function unwrapNullable(value:TypedExpression):TypedExpression
-		return switch value.type {
-			case TNullable(element): new TypedExpression(value.expression, element, value.span);
-			default: value;
-		};
 
 	public function typeSuperCall(arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):TypedExpression {
 		var owner = session.currentContext.lexicalOwner,
