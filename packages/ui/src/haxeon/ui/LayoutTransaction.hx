@@ -361,6 +361,8 @@ internal class LayoutTransaction {
 	 * earlier pass of this frame and came back), it adopts it here.
 	 */
 	function descend(node:LayoutNode):Void {
+		// It is in the tree: a parent it left (a tooltip lifted into an overlay) must not also remove it.
+		meet(node);
 		var submitted = submittedById.get(node.id);
 		if (submitted != null && submitted != node) node.adoptSubmitted(submitted);
 		if (node.replaced != null) {
