@@ -4,13 +4,15 @@ import sys.io.Process;
 // sys.io.Process runs a command as Haxe's does: directly with arguments, through the shell without, with its output and
 // error as inputs, its input as an output, and its exit code.
 function main():Int {
-	var arguments = Sys.args(), echo = arguments.indexOf(ECHO);
+	var arguments = Sys.args(), echo = arguments.indexOf(ECHO), echoToFile = arguments.indexOf(ECHO_TO_FILE);
+	if (echoToFile >= 0) {
+		// Sys.command shares this process's output, so its child writes what it received to the file named first.
+		sys.io.File.saveContent(arguments[echoToFile + 1], describe(arguments.slice(echoToFile + 2)));
+		return 0;
+	}
 	if (echo >= 0) {
 		// The child half of the Windows test: each argument it received, length-prefixed, so none can blur into another.
-		var out = new StringBuf();
-		for (argument in arguments.slice(echo + 1))
-			out.add(argument.length + ":" + argument + ";");
-		Sys.stdout().writeString(out.toString());
+		Sys.stdout().writeString(describe(arguments.slice(echo + 1)));
 		Sys.stdout().flush();
 		return 0;
 	}
@@ -56,6 +58,14 @@ function main():Int {
 }
 
 final ECHO = "--stdlib-process-echo";
+final ECHO_TO_FILE = "--stdlib-process-echo-to-file";
+
+function describe(arguments:Array<String>):String {
+	var out = new StringBuf();
+	for (argument in arguments)
+		out.add(argument.length + ":" + argument + ";");
+	return out.toString();
+}
 
 // On Windows sys.io.Process builds one command line, which CreateProcess runs without cmd.exe: arguments must reach the
 // child exactly, cmd.exe's meta characters included, and only the shell form goes through cmd.exe.
@@ -68,18 +78,28 @@ function windows():Int {
 	// On HashLink the executable is the VM, which takes the .hl module first.
 	var prefix = loaded != null && loaded != program ? [loaded, ECHO] : [ECHO];
 	var child = new Process(program, prefix.concat(sent));
-	var expected = new StringBuf();
-	for (argument in sent)
-		expected.add(argument.length + ":" + argument + ";");
+	var expected = describe(sent);
 	var received = child.stdout.readAll().toString();
 	if (child.exitCode() != 0)
 		return 21;
 	child.close();
-	if (received != expected.toString()) {
-		Sys.stderr().writeString('expected ${expected.toString()}
+	if (received != expected) {
+		Sys.stderr().writeString('expected $expected
 received $received
 ');
 		return 22;
+	}
+	// Sys.command runs through cmd.exe too, and must hand the arguments over just as exactly.
+	var file = Sys.getCwd() + "stdlib-process-command-" + Std.random(1000000000) + ".txt";
+	if (Sys.command(program, prefix.concat([ECHO_TO_FILE, file]).concat(sent)) != 0)
+		return 26;
+	var commandReceived = sys.io.File.getContent(file);
+	sys.FileSystem.deleteFile(file);
+	if (commandReceived != expected) {
+		Sys.stderr().writeString('expected $expected
+Sys.command gave $commandReceived
+');
+		return 27;
 	}
 	// Without arguments the line goes to cmd.exe, so its operators work.
 	var shell = new Process("echo one&echo two");
