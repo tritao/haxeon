@@ -163,6 +163,12 @@ visiting what did not change, in three parts:
   2.9 to about 1.7 ms a frame, and what remains is the walk itself, spread thin. Keeping runs whole waits until that
   walk is measured to matter beside execution, which on software GL is most of the frame.
 
+  Measured on a real GPU (Intel Arrow Lake, Mesa, X11; large scroll scene, two runs, medians, machine under other
+  load): execution falls to about 4.0 ms (6.3 on software GL) and the GPU replay to 2.0 (4.9), while plan compilation
+  (2.5 to 2.6 ms), the snapshot (1.5 to 1.7), the scene builder's geometry pass (0.5 to 0.6) and parsing (0.25) stay:
+  about 5 ms of preparation against 4 of execution. The walk now matters beside execution, so 5c and the patched
+  snapshot are worth doing. `packages/ui/tools/cost-summary.py` prints these medians from a run's cost lines.
+
 The compiler's verify mode (incremental against full, byte for byte) and the renderer's (retained against full
 preparation and encoding) cover all three; 5a also keeps a check, under verification, that every skipped primitive's
 content generation is unchanged.
