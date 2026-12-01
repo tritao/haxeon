@@ -325,7 +325,8 @@ class UnwrappedLineBuilder {
 							if (next >= 0 && FormatTokenTools.syntaxKind(tokens[next]) == TokenKind.Else) {
 								while (bodyLevels.length > 0 && bodyLevels[bodyLevels.length - 1].nesting == nesting) {
 									pendingDedent++;
-									if (bodyLevels.pop().opensIf)
+									var level = bodyLevels.pop();
+									if (level != null && level.opensIf)
 										break;
 								}
 							} else

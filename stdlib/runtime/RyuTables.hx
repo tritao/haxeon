@@ -1,5 +1,9 @@
 package runtime;
 
+#if !wasm
+#error "runtime.RyuTables is the Wasm backends' Ryu table; other targets format floats natively"
+#end
+
 import runtime.RyuTableData;
 
 /** Ryū's split-power table, stored as immutable module data rather than a runtime array. */

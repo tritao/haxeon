@@ -263,7 +263,7 @@ class WasmLinearRuntime {
 				WasmLinearArrays.addArraySplice(module, name, 8, allocator);
 			// Natives std and generated bindings declare: only reached for a declared native, which `native` is.
 			case "__reflect_is_enum":
-				if (native.arguments.length != 1
+				if (native == null || native.arguments.length != 1
 					|| !compiler.ir.verify.IrVerifier.sameType(native.arguments[0], Dyn)
 					|| !compiler.ir.verify.IrVerifier.sameType(native.result, Bool))
 					throw new InternalError("Invalid Wasm32 enum kind query signature");
@@ -286,9 +286,9 @@ class WasmLinearRuntime {
 				];
 				appendEnumKindCheck(body, ids, 0, ids.length);
 				body.push(Return);
-				module.addFunction(WasmFunctionBuilder.fromRaw(native.name, {parameters: [I32], results: [I32]},
+				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]},
 					ids.length == 0 ? [] : [{type: I32}], body));
-			case "__reflect_is_function": module.addFunction(WasmFunctionBuilder.fromRaw(native.name, {
+			case "__reflect_is_function": module.addFunction(WasmFunctionBuilder.fromRaw(name, {
 				parameters: [I32],
 				results: [I32]
 			}, [], [
@@ -311,7 +311,7 @@ class WasmLinearRuntime {
 				I32Eq,
 				Return
 			]));
-			case "__haxeon_varargs_call": module.addFunction(WasmFunctionBuilder.fromRaw(native.name, {
+			case "__haxeon_varargs_call": module.addFunction(WasmFunctionBuilder.fromRaw(name, {
 				parameters: [I32, I32],
 				results: [I32]
 			}, [], [
@@ -326,15 +326,15 @@ class WasmLinearRuntime {
 				})),
 				Return
 			]));
-			case "fun_compare": addCompareMethods(module, native.name);
+			case "fun_compare": addCompareMethods(module, name);
 			case "__math_pow", "__math_cos", "__math_sin", "__math_tan", "__math_atan2",
 				"__math_exp", "__math_log":
-				runtimeImportIndex(module, native);
-			case "__math_floor", "__math_ceil", "__math_round": addMathRoundToInt(module, native.name, native.symbol);
-			case "__math_is_finite": addMathIsFinite(module, native.name);
-			case "__math_is_nan": addMathIsNaN(module, native.name);
-			case "__math_sqrt": addMathSqrt(module, native.name);
-			case "__math_abs": module.addFunction(WasmFunctionBuilder.fromRaw(native.name, {
+				native == null ? null : runtimeImportIndex(module, native);
+			case "__math_floor", "__math_ceil", "__math_round": addMathRoundToInt(module, name, symbol);
+			case "__math_is_finite": addMathIsFinite(module, name);
+			case "__math_is_nan": addMathIsNaN(module, name);
+			case "__math_sqrt": addMathSqrt(module, name);
+			case "__math_abs": module.addFunction(WasmFunctionBuilder.fromRaw(name, {
 				parameters: [F64],
 				results: [F64]
 			}, [],
@@ -344,14 +344,14 @@ class WasmLinearRuntime {
 					Return
 				]));
 			case "__math_min", "__math_max":
-				module.addFunction(WasmFunctionBuilder.fromRaw(native.name, {parameters: [F64, F64], results: [F64]},
+				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [F64, F64], results: [F64]},
 					[], [
 						LocalGet(0),
 						LocalGet(1),
-						native.symbol == "__math_min" ? F64Min : F64Max,
+						symbol == "__math_min" ? F64Min : F64Max,
 						Return
 					]));
-			case "__math_fmod": module.addFunction(WasmFunctionBuilder.fromRaw(native.name, {
+			case "__math_fmod": module.addFunction(WasmFunctionBuilder.fromRaw(name, {
 				parameters: [F64, F64],
 				results: [F64]
 			}, WasmFmod.locals(),
@@ -360,75 +360,75 @@ class WasmLinearRuntime {
 				"sys_getpid", "sys_sleep",
 				"sys_get_char", "sys_exit",
 				"native_alloc", "native_free":
-				runtimeImportIndex(module, native);
-			case "__bytes_alloc": addBytesAlloc(module, native.name, allocator);
-			case "__int64_to_string": addInt64ToString(module, native.name, allocator);
-			case "__int64_parse": addInt64Parse(module, native.name, failure);
-			case "__string_starts_with": addStringAffix(module, native.name, false, failure);
-			case "__string_ends_with": addStringAffix(module, native.name, true, failure);
-			case "__runtime_string_from_ascii": addStringFromAscii(module, native.name, allocator);
-			case "__bytes_of_string": addBytesFromString(module, native.name, allocator);
-			case "__bytes_view": addBytesView(module, native.name, allocator);
-			case "__bytes_sub", "structSlice": addBytesSlice(module, native.name, allocator, bytesDataPointer(), false);
-			case "__bytes_length": addBytesLength(module, native.name);
+				native == null ? null : runtimeImportIndex(module, native);
+			case "__bytes_alloc": addBytesAlloc(module, name, allocator);
+			case "__int64_to_string": addInt64ToString(module, name, allocator);
+			case "__int64_parse": addInt64Parse(module, name, failure);
+			case "__string_starts_with": addStringAffix(module, name, false, failure);
+			case "__string_ends_with": addStringAffix(module, name, true, failure);
+			case "__runtime_string_from_ascii": addStringFromAscii(module, name, allocator);
+			case "__bytes_of_string": addBytesFromString(module, name, allocator);
+			case "__bytes_view": addBytesView(module, name, allocator);
+			case "__bytes_sub", "structSlice": addBytesSlice(module, name, allocator, bytesDataPointer(), false);
+			case "__bytes_length": addBytesLength(module, name);
 			// Strings are laid out as bytes are, and are UTF-8 already.
-			case "__string_utf8_length": addBytesLength(module, native.name);
-			case "__string_byte_at": addStringByteAt(module, native.name);
-			case "__string_byte_slice": addStringByteSlice(module, native.name, allocator);
-			case "__bytes_set_utf8": addBytesSetUtf8(module, native.name, bytesDataPointer());
-			case "__bytes_compare": addBytesCompare(module, native.name, bytesDataPointer());
+			case "__string_utf8_length": addBytesLength(module, name);
+			case "__string_byte_at": addStringByteAt(module, name);
+			case "__string_byte_slice": addStringByteSlice(module, name, allocator);
+			case "__bytes_set_utf8": addBytesSetUtf8(module, name, bytesDataPointer());
+			case "__bytes_compare": addBytesCompare(module, name, bytesDataPointer());
 			// -1 outside the bytes, which no byte is: std.bytes.BytesBounds.get throws on it.
-			case "__bytes_get": addBytesLoad(module, native.name, I32, I32Load8U(0), bytesDataPointer(), null, 1, -1);
-			case "getU8": addBytesLoad(module, native.name, I32, I32Load8U(0), bytesDataPointer());
-			case "__bytes_try_blit": addBytesBlit(module, native.name, bytesDataPointer());
-			case "getI8": addBytesLoad(module, native.name, I32, I32Load8S(0), bytesDataPointer());
-			case "getU16": addBytesLoad(module, native.name, I32, I32Load16U(0), bytesDataPointer());
-			case "getI16": addBytesLoad(module, native.name, I32, I32Load16S(0), bytesDataPointer());
-			case "__bytes_get_i32": addBytesLoad(module, native.name, I32, I32Load(0), bytesDataPointer(), null, 4);
-			case "getI32": addBytesLoad(module, native.name, I32, I32Load(0), bytesDataPointer());
-			case "__bytes_get_float": addBytesLoad(module, native.name, F64, F32Load(0), bytesDataPointer(),
+			case "__bytes_get": addBytesLoad(module, name, I32, I32Load8U(0), bytesDataPointer(), null, 1, -1);
+			case "getU8": addBytesLoad(module, name, I32, I32Load8U(0), bytesDataPointer());
+			case "__bytes_try_blit": addBytesBlit(module, name, bytesDataPointer());
+			case "getI8": addBytesLoad(module, name, I32, I32Load8S(0), bytesDataPointer());
+			case "getU16": addBytesLoad(module, name, I32, I32Load16U(0), bytesDataPointer());
+			case "getI16": addBytesLoad(module, name, I32, I32Load16S(0), bytesDataPointer());
+			case "__bytes_get_i32": addBytesLoad(module, name, I32, I32Load(0), bytesDataPointer(), null, 4);
+			case "getI32": addBytesLoad(module, name, I32, I32Load(0), bytesDataPointer());
+			case "__bytes_get_float": addBytesLoad(module, name, F64, F32Load(0), bytesDataPointer(),
 				[F64PromoteF32],
 				4);
-			case "__bytes_get_double": addBytesLoad(module, native.name, F64, F64Load(0), bytesDataPointer(), null, 8);
-			case "getI64": addBytesLoad(module, native.name, I64, I64Load(0), bytesDataPointer());
-			case "getF32": addBytesLoad(module, native.name, F64, F32Load(0), bytesDataPointer(), [F64PromoteF32]);
-			case "getF64": addBytesLoad(module, native.name, F64, F64Load(0), bytesDataPointer());
-			case "setI8", "setU8": addBytesStore(module, native.name, I32, I32Store8(0), bytesDataPointer());
-			case "setI32": addBytesStore(module, native.name, I32, I32Store(0), bytesDataPointer());
-			case "__bytes_try_set": addBytesStore(module, native.name, I32, I32Store8(0), bytesDataPointer(), null, 1);
-			case "__bytes_try_set_i32": addBytesStore(module, native.name, I32, I32Store(0), bytesDataPointer(), null,
+			case "__bytes_get_double": addBytesLoad(module, name, F64, F64Load(0), bytesDataPointer(), null, 8);
+			case "getI64": addBytesLoad(module, name, I64, I64Load(0), bytesDataPointer());
+			case "getF32": addBytesLoad(module, name, F64, F32Load(0), bytesDataPointer(), [F64PromoteF32]);
+			case "getF64": addBytesLoad(module, name, F64, F64Load(0), bytesDataPointer());
+			case "setI8", "setU8": addBytesStore(module, name, I32, I32Store8(0), bytesDataPointer());
+			case "setI32": addBytesStore(module, name, I32, I32Store(0), bytesDataPointer());
+			case "__bytes_try_set": addBytesStore(module, name, I32, I32Store8(0), bytesDataPointer(), null, 1);
+			case "__bytes_try_set_i32": addBytesStore(module, name, I32, I32Store(0), bytesDataPointer(), null,
 				4);
-			case "__bytes_try_set_float": addBytesStore(module, native.name, F64, F32Store(0), bytesDataPointer(),
+			case "__bytes_try_set_float": addBytesStore(module, name, F64, F32Store(0), bytesDataPointer(),
 				[F32DemoteF64], 4);
-			case "__bytes_try_set_double": addBytesStore(module, native.name, F64, F64Store(0), bytesDataPointer(),
+			case "__bytes_try_set_double": addBytesStore(module, name, F64, F64Store(0), bytesDataPointer(),
 				null,
 				8);
-			case "setI16", "setU16": addBytesStore(module, native.name, I32, I32Store16(0), bytesDataPointer());
-			case "setI64": addBytesStore(module, native.name, I64, I64Store(0), bytesDataPointer());
-			case "setF32": addBytesStore(module, native.name, F64, F32Store(0), bytesDataPointer(), [F32DemoteF64]);
-			case "setF64": addBytesStore(module, native.name, F64, F64Store(0), bytesDataPointer());
-			case "__bytes_get_data": addBytesData(module, native.name, bytesDataPointer());
-			case "__bytes_to_string": addBytesToString(module, native.name, allocator, bytesDataPointer());
-			case "__bytes_get_string": addBytesSlice(module, native.name, allocator, bytesDataPointer(), true);
-			case "__string_from_bytes": addBytesPrefix(module, native.name, allocator, bytesDataPointer());
-			case "structCopy": addStructCopy(module, native.name, bytesDataPointer());
-			case "structCopyPointer": addStructCopyPointer(module, native.name, allocator, bytesDataPointer());
-			case "structSetBorrowedBytes": addStructSetBorrowedBytes(module, native.name, bytesDataPointer());
-			case "structWithRoots": addStructWithRoots(module, native.name, allocator, bytesDataPointer());
-			case "structGetRoots": addStructGetRoots(module, native.name);
-			case "structUtf8Copy": addStructUtf8Copy(module, native.name, allocator, bytesDataPointer());
-			case "structGetPointer": addStructGetPointer(module, native.name, bytesDataPointer());
-			case "structFromLinear": addStructFromLinear(module, native.name, allocator);
-			case "structToLinear": addStructToLinear(module, native.name, bytesDataPointer());
+			case "setI16", "setU16": addBytesStore(module, name, I32, I32Store16(0), bytesDataPointer());
+			case "setI64": addBytesStore(module, name, I64, I64Store(0), bytesDataPointer());
+			case "setF32": addBytesStore(module, name, F64, F32Store(0), bytesDataPointer(), [F32DemoteF64]);
+			case "setF64": addBytesStore(module, name, F64, F64Store(0), bytesDataPointer());
+			case "__bytes_get_data": addBytesData(module, name, bytesDataPointer());
+			case "__bytes_to_string": addBytesToString(module, name, allocator, bytesDataPointer());
+			case "__bytes_get_string": addBytesSlice(module, name, allocator, bytesDataPointer(), true);
+			case "__string_from_bytes": addBytesPrefix(module, name, allocator, bytesDataPointer());
+			case "structCopy": addStructCopy(module, name, bytesDataPointer());
+			case "structCopyPointer": addStructCopyPointer(module, name, allocator, bytesDataPointer());
+			case "structSetBorrowedBytes": addStructSetBorrowedBytes(module, name, bytesDataPointer());
+			case "structWithRoots": addStructWithRoots(module, name, allocator, bytesDataPointer());
+			case "structGetRoots": addStructGetRoots(module, name);
+			case "structUtf8Copy": addStructUtf8Copy(module, name, allocator, bytesDataPointer());
+			case "structGetPointer": addStructGetPointer(module, name, bytesDataPointer());
+			case "structFromLinear": addStructFromLinear(module, name, allocator);
+			case "structToLinear": addStructToLinear(module, name, bytesDataPointer());
 			// A borrowed native pointer is its address on Wasm32, and a callback handle its table index.
 			case "nativePointerFromAddress", "nativeCallbackFromIndex", "nativeCallbackIndex":
-				module.addFunction(WasmFunctionBuilder.fromRaw(native.name, {parameters: [I32], results: [I32]}, [], [
+				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]}, [], [
 					LocalGet(0),
 					Return
 				]));
-			case "structSetPointer": addStructSetPointer(module, native.name, bytesDataPointer());
-			case "structGetUtf8": addStructGetUtf8(module, native.name, allocator, bytesDataPointer());
-			case "structSetUtf8": addStructSetUtf8(module, native.name, allocator, bytesDataPointer());
+			case "structSetPointer": addStructSetPointer(module, name, bytesDataPointer());
+			case "structGetUtf8": addStructGetUtf8(module, name, allocator, bytesDataPointer());
+			case "structSetUtf8": addStructSetUtf8(module, name, allocator, bytesDataPointer());
 			default: null;
 		};
 	}

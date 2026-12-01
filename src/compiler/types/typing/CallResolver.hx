@@ -3012,11 +3012,10 @@ class CallResolver {
 				ParameterOf("floor", "v"));
 			return new TypedExpression(TCall("__math_floor", [value]), TInt, span);
 		}
-		if (name == StdlibNames.STD_INT || name == StdlibNames.STD_INT_FLOAT) {
+		if (name == StdlibNames.STD_INT) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'Function "Std.int" expects 1 argument, got ${arguments.length}', span);
-			var value = ConversionResolver.plainValue(bodyTyper.typeExpression(arguments[0], scope,
-				name == StdlibNames.STD_INT_FLOAT ? TFloat : null), bodyTyper);
+			var value = ConversionResolver.plainValue(bodyTyper.typeExpression(arguments[0], scope), bodyTyper);
 			return switch value.type {
 				case TInt: value;
 				case TFloat: new TypedExpression(TCall("__std_int_f64", [value]), TInt, span);
@@ -3031,17 +3030,6 @@ class CallResolver {
 		if (name == StdlibNames.STD_STRING && arguments.length == 1)
 			return StringConversion.convert(session, bodyTyper.typeExpression(arguments[0], scope, TDynamic),
 				bodyTyper, scope);
-		if (name == StdlibNames.STD_STD_STRING) {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, 'Function "Std.string" expects 1 argument, got ${arguments.length}',
-					span);
-			var typed = typeExpressionValue(arguments[0], scope),
-				named = EnumAbstractValues.nameOf(session, typed, span);
-			if (named != null)
-				return named;
-			var value = bodyTyper.coerce(typed, TDynamic, "Std.string value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
-			return new TypedExpression(TCall("__std_string", [value]), TString, span);
-		}
 		if (name == "String.__alloc__") {
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM,

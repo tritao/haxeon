@@ -32,10 +32,8 @@ class StdlibNames {
 	/** `Std.string`, which converts a Float or a Dynamic value to a String. */
 	public static inline final STD = "Std";
 	public static inline final STD_STRING = "Std.string";
-	public static inline final STD_STD_STRING = "Std.stdString";
 	public static inline final STD_ARRAY_STRING = "Std.arrayString";
 	public static inline final STD_INT = "Std.int";
-	public static inline final STD_INT_FLOAT = "Std.stdIntFloat";
 	public static inline final STD_IS_OF_TYPE = "Std.isOfType";
 	public static inline final STD_IS_EXACT_TYPE = "Std.isExactType";
 	public static inline final STD_DOWNCAST = "Std.downcast";
@@ -331,10 +329,8 @@ class StdlibNames {
 		EREG,
 		STD,
 		STD_STRING,
-		STD_STD_STRING,
 		STD_ARRAY_STRING,
 		STD_INT,
-		STD_INT_FLOAT,
 		STD_IS_OF_TYPE,
 		STD_IS_EXACT_TYPE,
 		STD_DOWNCAST,
