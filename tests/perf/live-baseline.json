@@ -43,10 +43,10 @@
 			"why": "The edited function, its callers and the adapter: deterministic."
 		},
 		"aot_small_server_live_bytes": {
-			"value": 8178893,
+			"value": 9751757,
 			"tolerance_abs": 262144,
 			"why": "The server's live data after the growth session's last edit: what a live session keeps from one edit to the next. From the heap census after each build's request (`request-done`, once the build's result and response are gone, after a full collection): the bytes of the live blocks, which do not move with the collector's fragmentation or the machine (three runs agree to the census's 0.1 MB step; a run on four cores from a longer path too). The mapped pages beside them are printed, not compared. The slack is two and a half of those steps.",
-			"raise_reason": "EReg runs on std.regex (Haxe) instead of the PCRE2 binding (ADR 0012), so a program using EReg compiles the engine; the server holds its code"
+			"raise_reason": "the server keeps the std it typed: std.regex's lazy DFA and Unicode tables, and the Unicode case mapping and grapheme code builtin String methods reach"
 		},
 		"aot_small_server_live_growth_bytes": {
 			"value": 0,
