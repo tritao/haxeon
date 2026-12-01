@@ -1,5 +1,6 @@
 package tools.dev;
 
+import build.CompilerSources;
 import build.HashLinkPath;
 import build.HaxeonSdk;
 import build.execution.ContentDigest;
@@ -10,7 +11,10 @@ import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
 
-/** A Haxe entry point of this checkout to build to HashLink bytecode with the pinned stock Haxe. */
+/**
+ * A Haxe entry point of this checkout to build to HashLink bytecode: with the checkout's self-hosted compiler
+ * (`bootstrap/compiler.hl`) when the request adds no class paths or defines, else with the pinned stock Haxe.
+ */
 typedef ToolRequest = {
 	/** The `-main` class, such as `compiler.tools.HaxeonCompiler`. */
 	final main:String;
@@ -23,9 +27,11 @@ typedef ToolRequest = {
 }
 
 /**
- * HashLink builds of this checkout's own entry points (the compiler, the build tool, the CLI, test mains), kept in `out/tools` under a
- * hash of everything the build reads: `common.hxml` and every file under its class paths and the extra ones, the pinned Haxe binary and
- * its standard library, and the request itself. A script asks for a tool by its main class and gets the same file until one of those
+ * HashLink builds of this checkout's own entry points (the compiler, the build tool, the CLI, the language server, test mains), kept in
+ * `out/tools` under a hash of everything the build reads: every file under the class paths, what builds them, and the request itself.
+ * A plain request (no extra class paths or defines) is built as the CLI is, by the self-hosted compiler from `src`, `stdlib` and
+ * `lib/haxeon-io`, so a checkout without the optional pinned Haxe still has its language server and dev tools. Other requests are
+ * built by the pinned Haxe from `common.hxml`, the extra class paths and its standard library. A script asks for a tool by its main class and gets the same file until one of those
  * inputs changes, so no script builds its own temporary copy or hands a path to its children.
  *
  * Builds go to a temporary file renamed into place, so a reader never sees a partial one. Two callers that miss at once both build and
@@ -34,7 +40,7 @@ typedef ToolRequest = {
  */
 class ToolArtifacts {
 	/** Bump when the key's layout or the build command changes. */
-	static inline final FORMAT = 1;
+	static inline final FORMAT = 2;
 
 	static inline final KEEP_PER_MAIN = 3;
 	static inline final PRUNE_AGE_SECONDS = 3600.0;
@@ -82,19 +88,33 @@ class ToolArtifacts {
 	public function haxe():String {
 		var path = Path.join([home, ".tools", "haxe", "haxe" + (Sys.systemName() == "Windows" ? ".exe" : "")]);
 		if (!FileSystem.exists(path))
-			throw new InternalError('Missing pinned Haxe compiler: $path; run scripts/bootstrap-tools.sh first');
+			throw new InternalError('Missing pinned Haxe compiler: $path; fetch it with '
+				+ (Sys.systemName() == "Windows" ? "`cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake`"
+					: "scripts/bootstrap-tools.sh"));
 		return path;
 	}
 
+	/** The self-hosted compiler that builds `request`, or null when the pinned Haxe must. */
+	function selfHostedCompiler(request:ToolRequest):Null<String>
+		return request.classPaths.length == 0 && request.defines.length == 0 ? CompilerSources.selfHostedCompiler(source()) : null;
+
+	function source():String
+		return Path.join([home, "src"]);
+
 	function key(request:ToolRequest):String {
-		var text = new StringBuf();
+		var text = new StringBuf(), compiler = selfHostedCompiler(request), roots:Array<String>;
 		text.add('format $FORMAT\nmain ${request.main}\n');
 		for (define in request.defines)
 			text.add('define $define\n');
-		text.add('haxe ${digestFile(haxe())}\n');
-		text.add('common.hxml ${digestFile(Path.join([home, "common.hxml"]))}\n');
-		var roots = commonClassPaths().concat(request.classPaths);
-		roots.push(Path.join([".tools", "haxe", "std"]));
+		if (compiler != null) {
+			text.add('self-hosted ${digestFile(compiler)}\n');
+			roots = ["src", "stdlib", Path.join(["lib", "haxeon-io"])];
+		} else {
+			text.add('haxe ${digestFile(haxe())}\n');
+			text.add('common.hxml ${digestFile(Path.join([home, "common.hxml"]))}\n');
+			roots = commonClassPaths().concat(request.classPaths);
+			roots.push(Path.join([".tools", "haxe", "std"]));
+		}
 		for (root in roots) {
 			var absolute = absolutePath(root);
 			if (!FileSystem.exists(absolute) || !FileSystem.isDirectory(absolute))
@@ -124,6 +144,11 @@ class ToolArtifacts {
 
 	function build(request:ToolRequest, output:String):Void {
 		ensureDirectory(directory);
+		var compiler = selfHostedCompiler(request);
+		if (compiler != null) {
+			buildSelfHosted(compiler, request.main, output);
+			return;
+		}
 		var temporary = Path.join([
 			directory,
 			'.${Path.withoutDirectory(output)}.${Std.int(Sys.time() * 1000) % 100000000}-${Std.random(1000000)}.hl'
@@ -147,6 +172,68 @@ class ToolArtifacts {
 			removeQuietly(temporary);
 		else
 			FileSystem.rename(temporary, output);
+	}
+
+	/**
+	 * Builds `main` with the self-hosted compiler on this checkout's VM, as the CLI is built (`CompilerSources.selfHostedArguments`).
+	 * The compiler writes files beside its output, so it builds into a temporary directory of which only the bytecode is kept.
+	 */
+	function buildSelfHosted(compiler:String, main:String, output:String):Void {
+		var sdk = HaxeonSdk.ofCheckout(home),
+			temporary = Path.join([
+				directory,
+				'.${Path.withoutDirectory(output)}.${Std.int(Sys.time() * 1000) % 100000000}-${Std.random(1000000)}'
+			]),
+			built = Path.join([temporary, "program.hl"]),
+			status = 1;
+		// The VM finds its runtime libraries on the library path, and the arguments are relative to the checkout.
+		var environment = build.execution.CompilerClient.runtimeLibraryEnvironment(sdk),
+			previous = new Map<String, Null<String>>(),
+			previousDirectory = Sys.getCwd(),
+			failure:Null<Dynamic> = null;
+		try {
+			ensureDirectory(temporary);
+			var arguments = [compiler].concat(CompilerSources.selfHostedArguments(source(), main, built,
+				Path.join([temporary, "sources.txt"])));
+			for (name in environment.keys()) {
+				previous.set(name, Sys.getEnv(name));
+				Sys.putEnv(name, environment.get(name));
+			}
+			Sys.setCwd(home);
+			status = runForwardingToStderr(HashLinkPath.executable(sdk), arguments);
+		} catch (error:Dynamic)
+			failure = error;
+		Sys.setCwd(previousDirectory);
+		for (name in previous.keys()) {
+			var value = previous.get(name);
+			Sys.putEnv(name, value == null ? "" : value);
+		}
+		try {
+			if (failure != null)
+				throw failure;
+			if (status != 0 || !FileSystem.exists(built))
+				throw new InternalError('Building $main with the self-hosted compiler ($compiler) failed (exit $status)');
+			if (!FileSystem.exists(output)) // Else another caller built the same inputs meanwhile; its file is equivalent.
+				FileSystem.rename(built, output);
+		} catch (error:Dynamic) {
+			removeTree(temporary);
+			throw error;
+		}
+		removeTree(temporary);
+	}
+
+	/** Deletes `path`, a file or a directory with everything in it, when it exists. */
+	static function removeTree(path:String):Void {
+		try {
+			if (!FileSystem.exists(path))
+				return;
+			if (FileSystem.isDirectory(path)) {
+				for (entry in FileSystem.readDirectory(path))
+					removeTree(Path.join([path, entry]));
+				FileSystem.deleteDirectory(path);
+			} else
+				FileSystem.deleteFile(path);
+		} catch (_:Dynamic) {}
 	}
 
 	/** Runs a build whose output is diagnostics: both of its streams go to stderr, because stdout carries the resolved path. */
@@ -193,7 +280,7 @@ class ToolArtifacts {
 				continue;
 			if (StringTools.startsWith(entry, ".")) {
 				if (now - time > PRUNE_AGE_SECONDS)
-					removeQuietly(path);
+					removeTree(path);
 			} else if (StringTools.startsWith(entry, main + "-")
 				&& StringTools.endsWith(entry, ".hl")
 				&& entry.length == main.length + 20
