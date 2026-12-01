@@ -276,20 +276,26 @@ class Sys {
 	public static inline function rename(path:String, newPath:String):Bool
 		return sysRename(path, newPath);
 
+	/**
+	 * Runs `command`, with `args` as exactly its arguments. The runtime hands the line to the shell (cmd.exe on Windows),
+	 * so as in Haxe's HashLink target the Windows line is quoted for the C runtime's parser and has cmd.exe's meta
+	 * characters escaped with "^", which cmd.exe removes again.
+	 */
 	public static function command(command:String, ?args:Array<String>):Int {
-		if (args == null || args.length == 0)
+		if (args == null)
 			return sysCommand(command);
-		var windows = systemName() == "Windows";
+		if (systemName() == "Windows")
+			return sysCommand([for (part in [command.split("/").join("\\")].concat(args)) haxe.SysTools.quoteWinArg(part, true)].join(" "));
+		if (args.length == 0)
+			return sysCommand(command);
 		var parts = [command];
 		for (argument in args)
-			parts.push(quoteCommandArgument(argument, windows));
+			parts.push(quoteCommandArgument(argument));
 		return sysCommand(parts.join(" "));
 	}
 
-	static function quoteCommandArgument(value:String, windows:Bool):String {
+	static function quoteCommandArgument(value:String):String {
 		var argument = value == null ? "" : value;
-		if (windows)
-			return "\"" + argument.split("\"").join("\\\"") + "\"";
 		return "'" + argument.split("'").join("'\\''") + "'";
 	}
 

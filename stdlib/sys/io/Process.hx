@@ -146,18 +146,40 @@ class Process {
 
 	/**
 	 * Starts `cmd`. Without `args` the command line goes to the shell; with them `cmd` runs directly with exactly those
-	 * arguments (on Windows they are quoted into the command line, as Haxe does).
+	 * arguments. Windows takes one command line, which the runtime hands to CreateProcess without cmd.exe, so it is built
+	 * here as Haxe's HashLink Process builds it: the shell line becomes `"%COMSPEC%" /C "cmd"`, and with arguments each
+	 * is quoted for the C runtime's parser only. Escaping cmd.exe's meta characters with "^" would reach the child as
+	 * literal carets, since no cmd.exe removes them.
 	 */
 	public function new(cmd:String, ?args:Array<String>, ?detached:Bool) {
 		var command = cmd, arguments = args;
-		if (arguments != null && Sys.systemName() == "Windows") {
-			command = [for (part in [cmd].concat(arguments)) haxe.SysTools.quoteWinArg(part, true)].join(" ");
+		if (Sys.systemName() == "Windows") {
+			command = windowsCommandLine(cmd, args);
 			arguments = null;
 		}
 		handle = processOpen(command, arguments, detached == true);
 		stdout = new ProcessOutput(handle, false);
 		stderr = new ProcessOutput(handle, true);
 		stdin = new ProcessInput(handle);
+	}
+
+	/** The Windows command line for `cmd`: through cmd.exe without `args`, else the program and its quoted arguments. */
+	static function windowsCommandLine(cmd:String, args:Null<Array<String>>):String {
+		if (args == null) {
+			var shell = Sys.getEnv("COMSPEC");
+			if (shell == null || shell == "")
+				shell = "cmd.exe";
+			// cmd.exe drops the first and the last quote of the line after /C, so `cmd` itself keeps its own quotes.
+			return '"$shell" /C "$cmd"';
+		}
+		// CreateProcess ends a quoted program name at the next quote; backslashes there are not escapes.
+		var line = new StringBuf();
+		line.add('"$cmd"');
+		for (argument in args) {
+			line.add(" ");
+			line.add(haxe.SysTools.quoteWinArg(argument, false));
+		}
+		return line.toString();
 	}
 
 	public function getPid():Int
