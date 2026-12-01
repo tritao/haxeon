@@ -310,8 +310,16 @@ On the large scroll scene: the native publish from about 1.95 ms to parsing a fe
 plan compilation from about 2 ms to the runs a scroll touches (target under 0.3 ms). Before code:
 
 1. Check that the solver's stacking gives native's paint order exactly on every showcase page, by comparing, under
-   verification, the order native builds today with one made from the solver's ranks and tree order.
-2. Measure the encode of the added fields (paint positions, anchor-relative placement) on the large scene.
+   verification, the order native builds today with one made from the solver's ranks and tree order. (Done, as a
+   one-off comparison: over 805 publishes (the smoke run's pages, the large scroll scene, and 1,000 frames of the
+   explorer soak's random walk) every painted node's order agreed with the solver's key (context rank, then tree
+   order), and so did every node's world bounds, inherited clip and drawn state. The comparison is sensitive: with
+   tree order alone, the rank left out, it fails hundreds of times on both the smoke run and the soak.)
+2. Measure the encode of the added fields (paint positions, anchor-relative placement) on the large scene. (Done, by
+   counting what would be sent: plain tree indices as paint positions would resend about 1,590 of 1,707 nodes every
+   scroll frame, as a row entering shifts every index after it, so order keys are required; context ranks never
+   change while scrolling, and rarely in the soak (median 0, at most 39 on a page change). The added fields so ride
+   on the records already sent, a few bytes on each of a scroll frame's 3 to 6; step 3 times the real encoder.)
 
 Then, each landing alone, measured interleaved on the real GPU, with its verification first:
 
