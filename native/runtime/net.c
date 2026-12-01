@@ -27,7 +27,26 @@ typedef int realtime_net_fd;
 #define REALTIME_NET_INVALID (-1)
 #define realtime_net_close_fd close
 #define realtime_net_last_error() errno
-#define realtime_net_poll poll
+#include <time.h>
+
+/* poll, waiting again for the rest of the time when a signal (a profiler's sample, a child's exit) interrupts it: an
+   interrupted wait is not a failure, as HashLink's select treats it. */
+static int realtime_net_poll( struct pollfd *wanted, unsigned count, int milliseconds ) {
+	struct timespec start;
+	clock_gettime(CLOCK_MONOTONIC,&start);
+	int left = milliseconds;
+	while( true ) {
+		int ready = poll(wanted,(nfds_t)count,left);
+		if( ready >= 0 || errno != EINTR ) return ready;
+		if( milliseconds > 0 ) {
+			struct timespec now;
+			clock_gettime(CLOCK_MONOTONIC,&now);
+			long long spent = (long long)(now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000;
+			if( spent >= milliseconds ) return 0;
+			left = milliseconds - (int)spent;
+		}
+	}
+}
 #endif
 
 #define REALTIME_NET_ADDRESS 24
