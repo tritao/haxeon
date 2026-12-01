@@ -660,6 +660,10 @@ class CallResolver {
 		if (forwardedArray != null)
 			return typeArrayMethod(session.representation.boundaryCast(receiver, forwardedArray), name, arguments, span,
 				scope);
+		var forwardedMap = AbstractForwarding.mapStorage(session, receiver.type, name);
+		if (forwardedMap != null)
+			return typeMapMethod(session.representation.boundaryCast(receiver, forwardedMap), name, arguments, span,
+				scope);
 		var abstractCall = typeAbstractMethodCall(receiver, name, arguments, span, scope);
 		if (abstractCall != null)
 			return abstractCall;

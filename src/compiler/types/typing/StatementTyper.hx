@@ -1122,6 +1122,10 @@ class StatementTyper {
 		var forwardedArray = AbstractForwarding.arrayStorage(session, typedIterable.type, "iterator");
 		if (forwardedArray != null)
 			typedIterable = session.representation.boundaryCast(typedIterable, forwardedArray);
+		var forwardedMap = AbstractForwarding.mapStorage(session, typedIterable.type,
+			valueName == null ? "iterator" : "keyValueIterator");
+		if (forwardedMap != null)
+			typedIterable = session.representation.boundaryCast(typedIterable, forwardedMap);
 		// Haxe iterates any class instance or structure through its `iterator()` method.
 		if (valueName == null
 			&& IterationProtocol.structuralIterator(typedIterable.type)

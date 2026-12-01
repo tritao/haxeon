@@ -1496,6 +1496,10 @@ class ExpressionTyper {
 		var forwardedArray = AbstractForwarding.arrayStorage(session, typedIterable.type, "iterator");
 		if (forwardedArray != null)
 			typedIterable = session.representation.boundaryCast(typedIterable, forwardedArray);
+		var forwardedMap = AbstractForwarding.mapStorage(session, typedIterable.type,
+			valueName == null ? "iterator" : "keyValueIterator");
+		if (forwardedMap != null)
+			typedIterable = session.representation.boundaryCast(typedIterable, forwardedMap);
 		// Haxe iterates any class instance or structure through its `iterator()` method.
 		if (valueName == null
 			&& IterationProtocol.structuralIterator(typedIterable.type)
@@ -1654,6 +1658,13 @@ class ExpressionTyper {
 		}
 		if (IterationProtocol.structuralIterator(typedIterable.type))
 			IterationProtocol.invalidateEffects(session, scope);
+		var forwardedArray = AbstractForwarding.arrayStorage(session, typedIterable.type, "iterator");
+		if (forwardedArray != null)
+			typedIterable = session.representation.boundaryCast(typedIterable, forwardedArray);
+		var forwardedMap = AbstractForwarding.mapStorage(session, typedIterable.type,
+			valueName == null ? "iterator" : "keyValueIterator");
+		if (forwardedMap != null)
+			typedIterable = session.representation.boundaryCast(typedIterable, forwardedMap);
 		if (valueName == null
 			&& IterationProtocol.structuralIterator(typedIterable.type)
 			&& IterationProtocol.method(session.declarations, typedIterable.type, "iterator") != null)
@@ -1794,6 +1805,9 @@ class ExpressionTyper {
 		var forwardedArray = AbstractForwarding.arrayStorage(session, typedArray.type, null);
 		if (forwardedArray != null)
 			typedArray = session.representation.boundaryCast(typedArray, forwardedArray);
+		var forwardedMap = AbstractForwarding.mapStorage(session, typedArray.type, null);
+		if (forwardedMap != null)
+			typedArray = session.representation.boundaryCast(typedArray, forwardedMap);
 		return switch typedArray.type {
 			case TDynamic:
 				// `dynamicValue[i]`: read when the program runs, as Haxe/HL reads the array the value holds.

@@ -34,6 +34,21 @@ class AbstractForwarding {
 		};
 	}
 
+	/** The `Map` an abstract forwards `member` to (`@:forward`), or with a null `member` its `@:arrayAccess` to; null otherwise. */
+	public static function mapStorage(session:TypingSession, type:CompilerType,
+			member:Null<String>):Null<CompilerType> {
+		return switch type {
+			case TAbstract(name, _, underlying):
+				var declaration = session.declarations.abstracts.get(name);
+				if (declaration == null || !allowed(declaration, member)) null;
+				else switch underlying {
+					case TMap(_, _): underlying;
+					default: null;
+				}
+			default: null;
+		};
+	}
+
 	static function allowed(declaration:AstAbstract, member:Null<String>):Bool {
 		if (declaration.metadata == null)
 			return false;
