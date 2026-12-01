@@ -131,10 +131,17 @@ class LayoutNode {
 		return solver == null ? new Rect(0.0, 0.0, 0.0, 0.0) : @:privateAccess solver.clippedBoundsOfBox(box);
 	}
 
-	/** Where the last solve placed it in tree order, or -1 when it is not laid out. */
-	public function treeOrder():Int {
+	/** Whether the last solve laid it out: it is in that solve's tree. */
+	public function isLaidOut():Bool {
 		var box = layoutBox;
-		return box == null ? -1 : box.index;
+		return box != null && box.attached;
+	}
+
+	/** Whether it comes before `other` in the tree the last solve laid out; both must be laid out. */
+	public function precedes(other:LayoutNode):Bool {
+		var mine = layoutBox, theirs = other.layoutBox;
+		return mine != null && theirs != null && mine != theirs
+			&& @:privateAccess haxeon.ui.layout.LayoutSolver.before(mine, theirs);
 	}
 
 	/**

@@ -585,7 +585,7 @@ class UiContext implements Disposable {
 		var nativeLayoutReused = !verifying && !styleInvalidation.nativeLayoutRequired
 			&& buildContext.layoutRequestRevision == submittedLayoutRequestRevision
 			&& submittedFrameWidth == frame.width && submittedFrameHeight == frame.height
-			&& next.layout.treeOrder() == 0;
+			&& next.layout.isLaidOut();
 		var nativeLayoutStartedAt = Sys.time();
 		var nativeLayoutStartAllocatedAt = AllocationProbe.now();
 		var resolvedGeometryChangedNodes = 0;

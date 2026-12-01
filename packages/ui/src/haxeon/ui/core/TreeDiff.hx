@@ -239,8 +239,8 @@ internal class TreeDiffFrame {
 	internal function mountedInTreeOrder(kept:Map<Int, RenderNode>, index:Map<Int, RenderNode>,
 			out:Array<RenderNode>):Void {
 		out.resize(0);
-		for (id => node in kept) if (index.get(id) == node && node.layout.treeOrder() >= 0) out.push(node);
-		if (out.length > 1) out.sort((a, b) -> a.layout.treeOrder() - b.layout.treeOrder());
+		for (id => node in kept) if (index.get(id) == node && node.layout.isLaidOut()) out.push(node);
+		if (out.length > 1) out.sort((a, b) -> a.layout.precedes(b.layout) ? -1 : b.layout.precedes(a.layout) ? 1 : 0);
 	}
 
 	/** The node submitted with `id`: the one the last comparison replaced, or the one still indexed. */

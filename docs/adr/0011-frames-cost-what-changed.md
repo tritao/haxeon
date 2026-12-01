@@ -138,7 +138,7 @@ encodes, solves and hit-test bounds) found two bugs in the marks and guards them
   still rebuilds the whole snapshot from each patch: ADR 0010's patched snapshot.
 - A still frame costs nothing: the context reuses the submitted frame without building.
 
-**Stage 4, designed (proposed).** The solver keeps its boxes in a list in tree order and addresses them by position:
+**Stage 4.** The solver keeps its boxes in a list in tree order and addresses them by position:
 a child is the next index, a sibling is `size` further on, a parent is an index, and its work lists, stacking
 contexts and lookups by ID hold indices. That is why every solve rebuilds the list (`collect`), and why a row entering
 the window shifts every index after it. Stage 4 makes the boxes address each other through the nodes, so a solve
@@ -164,6 +164,13 @@ touches what changed and nothing else. In four steps, each landing alone behind 
 
 What it should reach: the solve's `collect` (about 0.7 ms on the large scene, loaded), its index rebuild (0.17) and
 the range scans in `layOut` (part of 0.13), so a scroll frame's solve costs the boxes a change reaches.
+
+Landed (4a to 4c together, as they pay only together; 4d needed no change, the reference keeping its boxes by ID).
+Boxes hold their parent box and their own child list, which a solve builds again only for a parent it visits; the
+descent returns at once for a node with no mark; the children that left are found from a visited parent's old list,
+and a box whose node the tree still holds is never detached, as an old list can name a box that moved since. The
+randomized test of the marks found that case. On the large scroll scene, interleaved over 336 frames a side: solve
+0.88 -> 0.30 ms, layout 2.00 -> 1.64 ms; the small scene is flat.
 
 ### 5. Verification covers every kept structure
 
