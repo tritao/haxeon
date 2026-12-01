@@ -70,6 +70,13 @@ class CompilerDriver {
 		for (warning in compiler.warnings(result.moduleNames))
 			warned(printer.warning(warning));
 		try {
+			// An output may go to a folder that does not exist yet; writing into it failed with only "Could not open output file".
+			var outputs:Array<Null<String>> = [
+				request.publishedOutput == null ? request.output : request.publishedOutput, request.output, request.xmlOutput,
+				request.irOutput, request.inputsOutput, request.ffiHeader, request.entryIdOutput, request.baselineOutput
+			];
+			for (path in outputs)
+				ensureParentDirectory(path);
 			if (target == HashLinkC)
 				return writeC(compiler, result, request, report, preparedAt);
 			// Checked before anything is written: a module its host cannot call is not published.
@@ -466,6 +473,18 @@ class CompilerDriver {
 	 * Renames over an existing file. On Windows a rename fails while another process has the destination open, as the
 	 * live host briefly has the stamp every tick, so this retries for up to half a second before giving up.
 	 */
+	static function ensureParentDirectory(path:Null<String>):Void {
+		if (path == null)
+			return;
+		var directory = haxe.io.Path.directory(path);
+		if (directory == "" || FileSystem.exists(directory))
+			return;
+		try
+			FileSystem.createDirectory(directory)
+		catch (error:haxe.Exception)
+			throw new InternalError('Could not create the output folder $directory: ${error.message}');
+	}
+
 	public static function replaceFile(from:String, to:String):Void {
 		var attempt = 0;
 		while (true) {
