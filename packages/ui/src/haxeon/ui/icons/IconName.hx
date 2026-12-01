@@ -23,6 +23,9 @@ enum IconName implements Hashable {
 	/** The chevron right icon. */
 	ChevronRight;
 
+	/** The chevron up icon. */
+	ChevronUp;
+
 	/** The plus icon. */
 	Plus;
 

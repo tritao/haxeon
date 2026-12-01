@@ -625,8 +625,8 @@ class UiExplorer implements Disposable {
 	/** The components rebuilt most, as `Name:count,...`. */
 	static function rebuiltBy(counts:Map<String, Int>):String {
 		var names = [for (name in counts.keys()) name];
-		names.sort((a, b) -> counts.get(b) - counts.get(a));
-		return [for (name in names.slice(0, 8)) '$name:${counts.get(name)}'].join(",");
+		names.sort((a, b) -> (counts.get(b) ?? 0) - (counts.get(a) ?? 0));
+		return [for (name in names.slice(0, 8)) '$name:${counts.get(name) ?? 0}'].join(",");
 	}
 
 	static function milliseconds(seconds:Float):String

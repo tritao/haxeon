@@ -294,7 +294,7 @@ class Theme {
 			[StyleValue.borderColor(tokens.focusRing)]);
 		styles.rule(StyleSelector.widget("text-field").className("combo-trigger"), [
 			StyleValue.background(tokens.surfaceSunken),
-			StyleValue.padding(new Insets(34.0, 8.0, 34.0, 8.0)),
+			StyleValue.padding(new Insets(10.0, 8.0, 4.0, 8.0)),
 			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0)
 		]);
 		styles.rule(StyleSelector.widget("text-field").className("combo-trigger").state(StyleState.Hovered),
@@ -303,6 +303,27 @@ class Theme {
 			StyleValue.background(tokens.surfaceSunken), StyleValue.borderColor(tokens.accent),
 			StyleValue.borderWidth(2.0)
 		]);
+		// A control inside a field (a combo box's toggle): it shows the field's background and border through it, and marks
+		// hover, press and focus inside them. It overrides every state the default `secondary` class sets.
+		styles.rule(StyleSelector.widget("button").className("field-accessory"), [
+			StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0)),
+			StyleValue.padding(new Insets(0.0, 0.0, 0.0, 0.0)),
+			StyleValue.borderWidth(0.0),
+			StyleValue.radius(StyleProperty.RadiusTopLeft, tokens.radiusSmall),
+			StyleValue.radius(StyleProperty.RadiusTopRight, tokens.radiusSmall),
+			StyleValue.radius(StyleProperty.RadiusBottomRight, tokens.radiusSmall),
+			StyleValue.radius(StyleProperty.RadiusBottomLeft, tokens.radiusSmall)
+		]);
+		styles.rule(StyleSelector.widget("button").className("field-accessory").state(StyleState.Hovered),
+			[StyleValue.background(tokens.surfaceRaised)]);
+		styles.rule(StyleSelector.widget("button").className("field-accessory").state(StyleState.Pressed),
+			[StyleValue.background(tokens.surfaceSunken)]);
+		styles.rule(StyleSelector.widget("button").className("field-accessory").state(StyleState.Focused),
+			[StyleValue.borderColor(tokens.focusRing), StyleValue.borderWidth(1.0)]);
+		styles.rule(StyleSelector.widget("button").className("field-accessory").state(StyleState.Selected),
+			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0))]);
+		styles.rule(StyleSelector.widget("button").className("field-accessory").state(StyleState.Disabled),
+			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 0.0))]);
 		styles.rule(StyleSelector.widget("checkbox"), [StyleValue.textColor(tokens.textPrimary)]);
 		styles.rule(StyleSelector.widget("checkbox").state(StyleState.Disabled),
 			[StyleValue.textColor(tokens.textDisabled)]);

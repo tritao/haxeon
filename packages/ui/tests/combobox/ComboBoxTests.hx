@@ -2,6 +2,7 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Rect;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
@@ -58,8 +59,28 @@ class ComboBoxTests {
 		function build():Void {
 			root = ui.submit(combo(), new LayoutFrame(400, 280));
 		}
-		function input():RenderNode return root.children[0].children[0];
-		function arrow():RenderNode return root.children[0].children[1].children[0];
+		function input():RenderNode return root.children[0];
+		// The toggle is the field's trailing accessory: found by what it is, not where it sits.
+		function arrow():RenderNode {
+			function find(node:RenderNode):Null<RenderNode> {
+				var semantics = node.semantics;
+				if (semantics != null && (semantics.label == "Show options" || semantics.label == "Hide options"))
+					return node;
+				for (child in node.children) {
+					var found = find(child);
+					if (found != null) return found;
+				}
+				return null;
+			}
+			var found = find(input());
+			if (found == null) throw "The combo box has no toggle";
+			return found;
+		}
+		// Inside the field's border, against its right side, and as tall as its content.
+		function arrowInside(bounds:Rect, toggle:Rect):Bool
+			return toggle.x + toggle.width <= bounds.x + bounds.width
+				&& bounds.x + bounds.width - toggle.x - toggle.width <= 8.0
+				&& toggle.y >= bounds.y && toggle.y + toggle.height <= bounds.y + bounds.height;
 		function open():Bool return root.children.length == 2;
 		function click(node:RenderNode):Void {
 			var b = node.globalBounds();
@@ -70,8 +91,7 @@ class ComboBoxTests {
 		build();
 		build();
 		var bounds = input().globalBounds(), toggleBounds = arrow().globalBounds();
-		check(Math.abs(toggleBounds.x + toggleBounds.width - bounds.x - bounds.width) < 0.01,
-			"Arrow is not aligned with the editor's right edge");
+		check(arrowInside(bounds, toggleBounds), "Arrow is not inside the field against its right side");
 		var arrowSemantics:Semantics = cast arrow().semantics;
 		check(AccessibilityAudit.isValid(root), "Invalid ComboBox accessibility tree");
 		check(arrowSemantics.role == AccessibilityRole.Button && arrowSemantics.label == "Show options",
@@ -97,7 +117,8 @@ class ComboBoxTests {
 		check(ui.accessibilityAction(arrow().id.value, AccessibilityRequestAction.Expand, null, -1, -1, 1),
 			"Accessible expand failed");
 		build();
-		check(open() && AccessibilityAudit.isValid(root), "Accessible expand did not open a valid tree");
+		check(open() && AccessibilityAudit.isValid(root), "Accessible expand did not open a valid tree: "
+			+ [for (issue in AccessibilityAudit.inspect(root)) issue.code + "@" + issue.nodeId].join(", "));
 		check(ui.accessibilityAction(arrow().id.value, AccessibilityRequestAction.Collapse, null, -1, -1, 1),
 			"Accessible collapse failed");
 		build();
@@ -110,8 +131,7 @@ class ComboBoxTests {
 		build();
 		bounds = input().globalBounds();
 		toggleBounds = arrow().globalBounds();
-		check(Math.abs(toggleBounds.x + toggleBounds.width - bounds.x - bounds.width) < 0.01,
-			"Resize displaced the arrow");
+		check(arrowInside(bounds, toggleBounds), "Resize displaced the arrow");
 		// Keyboard activation goes through the button, not the editor's submit handler.
 		ui.focusWidget(arrow().id);
 		ui.key(UiEventKind.KeyDown, UiKey.Enter);

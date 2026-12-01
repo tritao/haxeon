@@ -23,6 +23,7 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.Transform2D;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RenderScope;
 import haxeon.ui.core.State;
@@ -157,8 +158,17 @@ class TextField implements View {
 	public final semanticActions:AccessibilityAction;
 	/** Semantic states a composite editable control adds, such as a combo box's popup. */
 	public final semanticStates:AccessibilityState;
-	/** Views the field builds over its content with its style as their parent, such as a combo box's frame and icon. */
+	/** Views the field builds over its content with its style as their parent, such as a combo box's frame. */
 	public final overlays:Array<View>;
+
+	/**
+	 * A view laid out before the text, inside the field's border and padding, such as a search icon. It is part of the
+	 * field, and a press on it edits as a press on the text would, unless it is a `FieldControl`.
+	 */
+	public final leading:Null<View>;
+
+	/** A view laid out after the text, as `leading` is before it, such as a combo box's toggle. */
+	public final trailing:Null<View>;
 
 	/**
 	 * A field editing `value`, or `document` when given, which several editors may share; `onEdit` then receives each
@@ -208,7 +218,9 @@ class TextField implements View {
 			?selectionTextProvider:Void->Null<String>,
 			?colorRangeProvider:(Int, Int) -> Array<TextColorRange>,
 			?decorationProvider:(Int, Int) -> Array<TextDecoration>,
-			?pageHeightProvider:Void->Float) {
+			?pageHeightProvider:Void->Float,
+			?leading:View,
+			?trailing:View) {
 		if (key == null || key.length == 0) throw "Text fields require a stable key";
 		if (onEdit != null && document == null) throw "Transaction callbacks require a shared EditorKit document";
 		this.key = key;
@@ -240,6 +252,8 @@ class TextField implements View {
 			? AccessibilityAction.SetValue | AccessibilityAction.SetSelection : semanticActions;
 		this.semanticStates = semanticStates == null ? AccessibilityState.empty() : semanticStates;
 		this.overlays = overlays == null ? [] : overlays.copy();
+		this.leading = leading;
+		this.trailing = trailing;
 		this.onSubmit = onSubmit;
 		this.onSelectionChange = onSelectionChange;
 		this.onCaretRect = onCaretRect;
@@ -283,7 +297,8 @@ class TextField implements View {
 			|| semanticActions != other.semanticActions
 			|| semanticStates != other.semanticStates || tabWidth != other.tabWidth || wrap != other.wrap
 			|| codeWordBoundaries != other.codeWordBoundaries || classes.length != other.classes.length
-			|| overlays.length != other.overlays.length) return false;
+			|| overlays.length != other.overlays.length || leading != other.leading
+			|| trailing != other.trailing) return false;
 		for (index in 0...classes.length) if (classes[index] != other.classes[index]) return false;
 		for (index in 0...overlays.length) if (overlays[index] != other.overlays[index]) return false;
 		// Called while building: inputs, by identity.
@@ -351,7 +366,14 @@ class TextField implements View {
 		if (textColor != null) computed.setColor(StyleProperty.TextColor,
 			textColor,
 			new StyleSource("local", "text-field", -1, "local"));
-		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
+		var nodeStyle = computed.toNodeStyle();
+		// Accessories sit in a row with the text, centred across it.
+		if (leading != null || trailing != null) {
+			nodeStyle.direction = LayoutDirection.LeftToRight;
+			nodeStyle.childAlignY = LayoutAlignmentY.Center;
+			nodeStyle.childGap = context.theme.tokens.spacingMedium;
+		}
+		var node = context.createResolvedNode(id, LayoutVisualKind.Box, nodeStyle);
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
@@ -542,7 +564,10 @@ class TextField implements View {
 			});
 			editorContent.add(paintNode);
 		}
+		var leading = this.leading, trailing = this.trailing;
+		if (leading != null) node.add(buildAccessory(context, computed, "leading", leading));
 		node.add(editorContent);
+		if (trailing != null) node.add(buildAccessory(context, computed, "trailing", trailing));
 		if (overlays.length > 0) context.withStyleParent(computed, () -> {
 			for (overlay in overlays) node.add(overlay.build(context));
 		});
@@ -1156,6 +1181,10 @@ class TextField implements View {
 		return new TextRangeRect(rect.start, rect.end, minX, minY, maxX - minX, maxY - minY, rect.visualLeftIsStart);
 	}
 
+	/** Builds an accessory with the field's style as its parent. */
+	static function buildAccessory(context:BuildContext, computed:ComputedStyle, slot:String, view:View):ViewRoot
+		return context.withStyleParent(computed, () -> context.withScope(new Key(slot), () -> view.build(context)));
+
 	static function defaultStyle(multiline:Bool):LayoutStyle {
 		var result = new LayoutStyle();
 		result.width = LayoutAxis.fixed(240.0);
@@ -1165,5 +1194,32 @@ class TextField implements View {
 		result.radiusBottomLeft = result.radiusBottomRight = 5.0;
 		result.clipHorizontal = true;
 		return result;
+	}
+}
+
+/**
+ * An accessory of a text field that is a control of its own, such as a combo box's toggle: the events the field acts on
+ * stop at it, so a press, a key or text on it does not place the caret, edit or submit, and its focus and activation are
+ * not the editor's. A scroll still reaches the field.
+ */
+class FieldControl implements View {
+	static final STOPS = [
+		UiEventKind.PointerDown, UiEventKind.PointerMove, UiEventKind.PointerUp, UiEventKind.PointerCancel,
+		UiEventKind.KeyDown, UiEventKind.KeyRepeat, UiEventKind.TextInput, UiEventKind.TextEdit, UiEventKind.Activate,
+		UiEventKind.AccessibilitySetValue, UiEventKind.AccessibilitySetSelection, UiEventKind.Focus, UiEventKind.Blur,
+		UiEventKind.FocusLost
+	];
+
+	/** The control. */
+	public final control:View;
+
+	public function new(control:View)
+		this.control = control;
+
+	public function body(context:BuildContext):ViewRoot {
+		var modifier = new RootModifier();
+		for (kind in STOPS)
+			modifier.on(kind, event -> event.stopPropagation());
+		return context.build(control, modifier);
 	}
 }

@@ -15,7 +15,9 @@ import haxeon.ui.core.State;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
+import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.widgets.Icon;
 
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Select;
@@ -189,6 +191,26 @@ class ComboBox<T> implements View {
 			var inputStyle = style;
 			if (this.style == null) inputStyle.background = context.theme.tokens.surface;
 			inputStyle.width = LayoutAxis.grow();
+			// The toggle is the field's trailing accessory, so it sits inside the field's border and shows its background.
+			var toggleSemantics = new Semantics(AccessibilityRole.Button, isOpen ? "Hide options" : "Show options");
+			toggleSemantics.actions = AccessibilityAction.Activate | (isOpen
+				? AccessibilityAction.Collapse : AccessibilityAction.Expand);
+			toggleSemantics.states |= AccessibilityState.HasPopup;
+			if (isOpen) toggleSemantics.states |= AccessibilityState.Expanded;
+			var toggleStyle = new LayoutStyle();
+			toggleStyle.width = LayoutAxis.fixed(24);
+			toggleStyle.height = LayoutAxis.grow();
+			toggleStyle.childAlignX = LayoutAlignmentX.Center;
+			var toggle = new Button("", toggleStyle, () -> {
+				if (openState.value == true) close();
+				else {
+					open();
+					var shown = inputNode;
+					if (shown != null) context.requestFocus(shown.id);
+				}
+			}, "toggle", enabled, null, null, ["field-accessory"],
+				isOpen ? IconName.ChevronUp : IconName.ChevronDown, null, null, null, null, null, 16.0,
+				isOpen ? "Hide options" : "Show options", null, toggleSemantics);
 			var input = new TextField("input", query, next -> {
 				query = next == null ? "" : next;
 				queryState.update(query);
@@ -200,15 +222,13 @@ class ComboBox<T> implements View {
 				? AccessibilityAction.Collapse : AccessibilityAction.Expand),
 				semanticStates: AccessibilityState.HasPopup
 				| (isOpen ? AccessibilityState.Expanded : AccessibilityState.empty()),
-				overlays: [
-					SelectionIndicator.fieldFrame("input-frame"),
-					SelectionIndicator.search("input-search",
-						enabled ? context.theme.tokens.textSecondary : context.theme.tokens.textDisabled)
-				],
+				overlays: [SelectionIndicator.fieldFrame("input-frame")],
 				onSubmit: _ -> {
 				if (openState.value != true) open();
 				else submitActive();
-			});
+			}, leading: new Icon("input-search", IconName.Search, 14.0,
+				enabled ? context.theme.tokens.textSecondary : context.theme.tokens.textDisabled),
+				trailing: new FieldControl(toggle));
 			var inputModifier = new RootModifier();
 			inputModifier.on(UiEventKind.PointerDown, event -> {
 				if (enabled && event.button == 0) open();
@@ -251,57 +271,9 @@ class ComboBox<T> implements View {
 				if (wasOpen) focusOption(filteredPosition(filteredIndices, next));
 				event.preventDefault();
 			});
-			// The arrow is a sibling of the editor, so its events cannot edit the
-			// selection or bubble into the editor's open-on-click handler.
-			var rowStyle = new LayoutStyle();
-			rowStyle.width = LayoutAxis.grow();
-			rowStyle.height = style.height;
-			rowStyle.direction = LayoutDirection.LeftToRight;
-			var triggerRow = context.createNode(context.rootId("trigger-row"), LayoutVisualKind.Box, rowStyle);
-			triggerRow.hitTestSelf = false;
 			var builtInput = context.withScope(new Key("input"), () -> context.build(input, inputModifier));
 			inputNode = builtInput;
-			triggerRow.add(builtInput);
-			var anchorStyle = new LayoutStyle();
-			anchorStyle.width = LayoutAxis.percent(0);
-			anchorStyle.height = LayoutAxis.grow();
-			var arrowAnchor = context.createNode(context.rootId("toggle-anchor"), LayoutVisualKind.Box, anchorStyle);
-			arrowAnchor.hitTestSelf = false;
-			var arrowStyle = new LayoutStyle();
-			arrowStyle.width = LayoutAxis.fixed(32);
-			arrowStyle.height = LayoutAxis.grow();
-			arrowStyle.padding = new Insets(0, 0, 0, 0);
-			var arrowSemantics = new Semantics(AccessibilityRole.Button, isOpen ? "Hide options" : "Show options");
-			arrowSemantics.actions = AccessibilityAction.Activate | (isOpen
-				? AccessibilityAction.Collapse : AccessibilityAction.Expand);
-			arrowSemantics.states |= AccessibilityState.HasPopup;
-			if (isOpen) arrowSemantics.states |= AccessibilityState.Expanded;
-			var arrow = new Button("", arrowStyle, () -> {
-				if (openState.value == true) close();
-				else {
-					open();
-					var shown = inputNode;
-					if (shown != null) context.requestFocus(shown.id);
-				}
-			}, "toggle", enabled, ButtonVariant.Navigation, null, null, null, null, null,
-				SelectionIndicator.chevron("toggle-indicator",
-				enabled ? context.theme.tokens.textPrimary : context.theme.tokens.textDisabled,
-				isOpen), null, null, null, isOpen ? "Hide options" : "Show options", null, arrowSemantics);
-			var arrowModifier = new RootModifier();
-			arrowModifier.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-			arrowModifier.positionX = -32;
-			arrowModifier.zIndex = 3;
-			arrowModifier.clipToParent = false;
-			arrowModifier.on(UiEventKind.KeyDown, event -> {
-				if (event.key == UiKey.Escape && openState.value == true) {
-					close();
-					event.preventDefault();
-				}
-			});
-			var arrowNode = context.withScope(new Key("toggle"), () -> context.build(arrow, arrowModifier));
-			arrowAnchor.add(arrowNode);
-			triggerRow.add(arrowAnchor);
-			root.add(triggerRow);
+			root.add(builtInput);
 
 			root.focusTrap = isOpen;
 			if (isOpen && filteredIndices.length > 0) {

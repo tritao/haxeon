@@ -68,6 +68,7 @@ class IconData {
 				6).build();
 			case IconName.ChevronDown: new PathBuilder().moveTo(6, 9).lineTo(12, 15).lineTo(18, 9).build();
 			case IconName.ChevronRight: new PathBuilder().moveTo(9, 6).lineTo(15, 12).lineTo(9, 18).build();
+			case IconName.ChevronUp: new PathBuilder().moveTo(6, 15).lineTo(12, 9).lineTo(18, 15).build();
 			case IconName.Plus: new PathBuilder().moveTo(12, 5).lineTo(12, 19)
 				.moveTo(5, 12).lineTo(19, 12).build();
 			case IconName.Copy: new PathBuilder().moveTo(8, 8).lineTo(19, 8).lineTo(19, 19)

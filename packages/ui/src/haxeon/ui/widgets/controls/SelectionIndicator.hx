@@ -11,18 +11,10 @@ import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
-import haxeon.ui.icons.IconData;
-import haxeon.ui.icons.IconName;
 import haxeon.ui.style.StyleProperty;
 
 /** Small font-independent affordances shared by selection controls. */
 internal class SelectionIndicator {
-	public static function search(key:String, color:Color):View return new SelectionIndicatorView(key,
-		0,
-		color,
-		false,
-		false);
-
 	public static function fieldFrame(key:String):View return new SelectionIndicatorView(key,
 		1,
 		Color.rgba(0, 0, 0, 0),
@@ -59,21 +51,9 @@ private class SelectionIndicatorView implements View {
 	public function body(context:BuildContext):ViewRoot {
 		var indicator = overlay(context, key);
 		if (kind == 1 || withFrame) paintFrame(context, indicator);
-		if (kind == 0) paintSearch(indicator);
-		else if (kind == 2) paintChevron(indicator);
+		if (kind == 2) paintChevron(indicator);
 		else if (kind == 3) paintCheck(indicator);
 		return indicator;
-	}
-
-	function paintSearch(indicator:RenderNode):Void {
-		var color = this.color;
-		indicator.onPaint((canvas, geometry) -> {
-			canvas.withState(target -> {
-				target.translate(11.0, geometry.height * 0.5 - 7.0);
-				target.scale(14.0 / 24.0, 14.0 / 24.0);
-				target.strokeTransient(IconData.build(IconName.Search), color, 2.0, LineCap.Round, LineJoin.Round);
-			});
-		}, "selection-search");
 	}
 
 	function paintFrame(context:BuildContext, indicator:RenderNode):Void {

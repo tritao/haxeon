@@ -535,7 +535,7 @@ class AccessibilityContract {
 		var combo = comboView();
 		var frame = new LayoutFrame(256.0, 192.0);
 		var root = context.submit(combo, frame);
-		var input = root.children[0].children[0];
+		var input = root.children[0];
 		var semantics:Semantics = cast input.semantics;
 		if (root.children.length != 1 || semantics.role != AccessibilityRole.ComboBox
 			|| semantics.value != "One" || !semantics.states.contains(AccessibilityState.HasPopup)
@@ -549,7 +549,7 @@ class AccessibilityContract {
 		context.key(UiEventKind.KeyDown, UiKey.Escape);
 		root = context.submit(combo, frame);
 		if (root.children.length != 1) return false;
-		input = root.children[0].children[0];
+		input = root.children[0];
 		context.focusWidget(input.id);
 		context.key(UiEventKind.KeyDown, UiKey.Space);
 		root = context.submit(combo, frame);
@@ -557,19 +557,19 @@ class AccessibilityContract {
 		context.key(UiEventKind.KeyDown, UiKey.Escape);
 		root = context.submit(combo, frame);
 		if (root.children.length != 1) return false;
-		input = root.children[0].children[0];
+		input = root.children[0];
 		context.key(UiEventKind.KeyDown, UiKey.A, UiModifier.Control);
 		context.text(UiEventKind.TextInput, "Tw");
 		root = context.submit(combo, frame);
 		if (root.children.length != 2 || popupOptions(root.children[1]).length != 1
 			|| (cast(popupOptions(root.children[1])[0].semantics,
 			Semantics)).label != "Two") return false;
-		input = root.children[0].children[0];
+		input = root.children[0];
 		context.key(UiEventKind.KeyDown, UiKey.A, UiModifier.Control);
 		context.text(UiEventKind.TextInput, "Zed");
 		root = context.submit(combo, frame);
 		if (root.children.length != 1) return false;
-		if (!context.accessibilityAction(root.children[0].children[0].id.value,
+		if (!context.accessibilityAction(root.children[0].id.value,
 			AccessibilityRequestAction.SetValue,
 			"one",
 			-1,
@@ -577,10 +577,10 @@ class AccessibilityContract {
 			1)) return false;
 		root = context.submit(combo, frame);
 		if (root.children.length != 1) return false;
-		input = root.children[0].children[0];
+		input = root.children[0];
 		context.key(UiEventKind.KeyDown, UiKey.Down);
 		root = context.submit(combo, frame);
-		input = root.children[0].children[0];
+		input = root.children[0];
 		semantics = cast input.semantics;
 		var listSemantics:Semantics = cast root.children[1].semantics;
 		if (root.children.length != 2 || !root.focusTrap || !semantics.states.contains(AccessibilityState.Expanded)
@@ -592,7 +592,7 @@ class AccessibilityContract {
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		if (selected != "two" || changes != 1) return false;
 		root = context.submit(comboView(), frame);
-		input = root.children[0].children[0];
+		input = root.children[0];
 		if (root.children.length != 1 || context.focus.focusedId == null
 			|| !context.focus.focusedId.equals(input.id) || !AccessibilityAudit.isValid(root)) return false;
 		if (!context.accessibilityAction(input.id.value, AccessibilityRequestAction.SetValue,
