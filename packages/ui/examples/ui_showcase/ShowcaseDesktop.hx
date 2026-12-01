@@ -106,6 +106,21 @@ class ShowcaseDesktop {
 		var chromeTestResult:Int = -1;
 		var result = 0;
 		try {
+			// Whatever is made below is released however this block ends: at the end, an early return or an error.
+			defer {
+				if (graphics != null)
+					graphics.dispose();
+				if (chromeDemo != null)
+					chromeDemo.dispose();
+				if (frameSubscription != null)
+					frameSubscription.dispose();
+				if (explorer != null)
+					explorer.dispose();
+				if (eventSubscription != null)
+					eventSubscription.dispose();
+				if (runtime != null)
+					runtime.dispose();
+			}
 			var init = new InitOptions();
 			init.set_api_version(NativeKit.nk_api_version());
 			init.set_event_queue_capacity(64);
@@ -376,20 +391,6 @@ class ShowcaseDesktop {
 				Sys.println("nativekit_ui_showcase: " + Std.string(error));
 			result = 20;
 		}
-		if (graphics != null)
-			graphics.dispose();
-		if (chromeDemo != null) {
-			chromeDemo.dispose();
-			chromeDemo = null;
-		}
-		if (frameSubscription != null)
-			frameSubscription.dispose();
-		if (explorer != null)
-			explorer.dispose();
-		if (eventSubscription != null)
-			eventSubscription.dispose();
-		if (runtime != null)
-			runtime.dispose();
 		return result;
 	}
 }
