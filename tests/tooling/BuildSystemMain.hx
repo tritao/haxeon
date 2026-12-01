@@ -1730,17 +1730,24 @@ class BuildSystemMain {
 	}
 
 	/**
-		A package that leaves a project (or loses its CMake project) leaves its published directory behind, which programs put on
-		their library path: the next build removes it, and only directories that haxeon-publish.cmake made.
+		A package that leaves a project (or loses its native code) leaves its published directory behind, which programs put on
+		their library path: the next build removes it, and only directories that haxeon-publish.cmake made. A package the
+		project still builds natively but that lost its CMake project keeps its directory, without the libraries it published.
 	**/
 	static function testNativePackagePrune():Void {
 		if (!cmakeAvailable())
 			return;
 		var root = Path.normalize(temporaryDirectory("native-prune")),
 			app = Path.join([root, "app"]),
+			lost = Path.join([root, "lost"]),
 			publish = checkoutScript("haxeon-publish.cmake"),
 			built = Path.join([root, "built"]);
-		writePackage(app, '{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"]}', ["src/Main.hx"]);
+		writePackage(app,
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lost":{"path":"../lost"}}}',
+			["src/Main.hx"]);
+		// Had a CMake project; now builds its native code from sources, so this plan writes its directory but publishes nothing.
+		writePackage(lost, '{"version":1,"package":{"name":"lost"},"sourceRoots":["src"],"native":{"sources":["native/lost.c"]}}',
+			["src/Lost.hx", "native/lost.c"]);
 		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
@@ -1756,16 +1763,38 @@ class BuildSystemMain {
 		// What earlier builds published, when the project still had these native packages.
 		ensureDirectory(built);
 		File.saveContent(Path.join([built, "library.dll"]), "library");
-		for (name in ["app", "kept"])
+		for (name in ["app", "kept", "lost"])
 			expect(ProcessRunner.run("cmake", ["-DFROM=" + built, "-DTO=" + layout.packageRoot(name), "-P", publish], root,
 				new Map()) == 0, 'the package $name publishes');
+		// A file of the package's own, not published (an FFI library): it stays.
+		File.saveContent(Path.join([layout.packageRoot("lost"), "liblost-ffi.dll"]), "ffi");
 		var foreign = layout.packageRoot("foreign");
 		ensureDirectory(foreign);
 		File.saveContent(Path.join([foreign, "notes.txt"]), "not made by haxeon-publish.cmake");
-		var direct = NativeCMakeProvider.pruneAction(context, ["kept" => true]);
+		var target = environment.target.toString(),
+			publishing = ExecutionAction.create(new ActionId('native-cmake-publish:kept:$target'), [], [], [], "publish kept",
+				Process("cmake", [], root, new Map()), new ActionFlags());
+		var direct = NativeCMakeProvider.pruneAction(context, ["kept" => true, "lost" => true], [publishing]);
 		expect(direct != null && direct.description.indexOf(layout.packageRoot("app")) >= 0
 			&& direct.description.indexOf(layout.packageRoot("kept")) < 0
 			&& direct.description.indexOf(foreign) < 0, "only directories of packages the plan does not write are pruned");
+		expect(direct.description.indexOf("no longer published to " + layout.packageRoot("lost")) >= 0,
+			"a package the plan writes but no longer publishes loses its published libraries");
+		// An action that writes into such a directory runs after the prune: what it builds may have a published name.
+		var writer = ExecutionAction.create(new ActionId("write-lost"), [], [], [Path.join([layout.packageRoot("lost"), "lost.hdll"])],
+			"build lost", Process("cmake", [], root, new Map()), new ActionFlags()),
+			listed = [publishing, writer];
+		NativeCMakeProvider.pruneAction(context, ["kept" => true, "lost" => true], listed);
+		expect([for (dependency in listed[1].dependencies) dependency.key()].indexOf('native-prune:$target') >= 0
+			&& listed[0].dependencies.length == 0, "actions that write into an unpublished directory wait for the prune");
+		var writers = [
+			for (action in PlanLowerer.lower(plan, context).actions)
+				if ([for (output in action.outputs) if (output.indexOf(layout.packageRoot("lost")) == 0) output].length > 0) action
+		];
+		expect(writers.length > 0 && [
+			for (action in writers)
+				if ([for (dependency in action.dependencies) dependency.key()].indexOf('native-prune:$target') < 0) action
+		].length == 0, "the plan builds the package's native code after the prune");
 		var actions = prune();
 		expect(actions.length == 1, "the build plan removes the directories of packages that left");
 		// The checkout's script, the one under test, rather than the SDK's copy the action names.
@@ -1782,6 +1811,11 @@ class BuildSystemMain {
 		expect(!FileSystem.exists(layout.packageRoot("app")) && !FileSystem.exists(layout.packageRoot("kept"))
 			&& FileSystem.exists(Path.join([foreign, "notes.txt"])),
 			"published directories of packages the project no longer builds are gone, other directories stay");
+		var lostRoot = layout.packageRoot("lost");
+		expect(!FileSystem.exists(Path.join([lostRoot, "library.dll"]))
+			&& !FileSystem.exists(Path.join([lostRoot, ".haxeon-published"]))
+			&& FileSystem.exists(Path.join([lostRoot, "liblost-ffi.dll"])),
+			"a package that lost its CMake project loses the libraries it published and their record, nothing else");
 		expect(prune().length == 0, "the next build has nothing to prune");
 		FileTree.remove(root);
 	}

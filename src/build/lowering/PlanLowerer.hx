@@ -71,7 +71,7 @@ class PlanLowerer {
 				for (artifact in plan.artifacts)
 					if (artifact.id.kind == ArtifactKind.FfiInterface)
 						nativePackages.set(artifact.id.packageId, true);
-				var prune = NativeCMakeProvider.pruneAction(context, nativePackages);
+				var prune = NativeCMakeProvider.pruneAction(context, nativePackages, actions);
 				if (prune != null)
 					actions.push(prune);
 			}

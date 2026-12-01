@@ -9,11 +9,14 @@
 # keeps the copy it mapped, and the next program loads the new one. Moved-aside copies that no program holds any more are
 # removed by the next publish.
 #
-# With -DPRUNE=<dir>;... instead, it removes the published directories of packages a project no longer builds natively
-# (build/native/NativeCMakeProvider.pruneAction): only directories that hold the .haxeon-published record, so nothing that
-# this script did not make goes. One a running program still holds is reported and left for the next build.
+# With -DPRUNE=<dir>;... and -DUNPUBLISH=<dir>;... instead, it removes what earlier publishes left that the project no longer
+# publishes (build/native/NativeCMakeProvider.pruneAction). PRUNE names the directories of packages it no longer builds
+# natively: each goes whole, but only if it holds the .haxeon-published record, so nothing that this script did not make
+# goes. UNPUBLISH names directories of packages it still builds (native sources, FFI libraries) that lost their CMake
+# project: the libraries the record lists go, and the record; the directory and its other files stay. What a running
+# program still holds is reported and left (still recorded) for the next build.
 cmake_policy(SET CMP0057 NEW) # IN_LIST is not enabled by the caller's policy scope in cmake -P mode.
-if(DEFINED PRUNE)
+if(DEFINED PRUNE OR DEFINED UNPUBLISH)
   foreach(directory IN LISTS PRUNE)
     if(IS_DIRECTORY "${directory}" AND EXISTS "${directory}/.haxeon-published")
       execute_process(COMMAND "${CMAKE_COMMAND}" -E rm -rf "${directory}" RESULT_VARIABLE ignored ERROR_VARIABLE problem)
@@ -24,6 +27,34 @@ if(DEFINED PRUNE)
       else()
         message(STATUS "haxeon: removed ${directory}, the libraries of a package the project no longer builds")
       endif()
+    endif()
+  endforeach()
+  foreach(directory IN LISTS UNPUBLISH)
+    set(record "${directory}/.haxeon-published")
+    if(NOT EXISTS "${record}")
+      continue()
+    endif()
+    file(STRINGS "${record}" listed)
+    set(left "")
+    set(problems "")
+    foreach(library IN LISTS listed)
+      # A record names files of its own directory; anything else in it is not followed.
+      if(library STREQUAL "" OR library MATCHES "/" OR library MATCHES "\\\\" OR library STREQUAL ".." OR NOT EXISTS "${directory}/${library}")
+        continue()
+      endif()
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E rm -f "${directory}/${library}" RESULT_VARIABLE ignored ERROR_VARIABLE problem)
+      if(EXISTS "${directory}/${library}")
+        list(APPEND left "${library}")
+        string(APPEND problems "${problem}")
+      endif()
+    endforeach()
+    if(left)
+      string(REPLACE ";" "\n" listing "${left}")
+      file(WRITE "${record}" "${listing}\n")
+      message(WARNING "Cannot remove ${left} from ${directory}, libraries no longer published there: a running program probably holds one open, and programs may still load them from there. Stop that program and build again.\n${problems}")
+    else()
+      file(REMOVE "${record}")
+      message(STATUS "haxeon: removed ${listed} from ${directory}, libraries no longer published there")
     endif()
   endforeach()
   return()
