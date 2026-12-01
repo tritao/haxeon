@@ -78,6 +78,10 @@ class AbstractProperties {
 
 	/** Haxe's checks of an abstract's variables (typeloadFields), in Haxe's words. */
 	public static function validate(session:TypingSession, declaration:AstAbstract):Void {
+		if (declaration.conformances != null)
+			for (conformance in declaration.conformances)
+				DeclaredConformance.rejectReference(session, "Abstract", declaration.name,
+					session.declarations.resolve(conformance, declaration.span), declaration.span);
 		for (field in declaration.fields) {
 			// A static is its storage class's (`TypeStatics`).
 			if (field.isStatic)

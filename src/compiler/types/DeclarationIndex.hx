@@ -430,6 +430,7 @@ class DeclarationIndex {
 							var bound = resolve(constraint.type, constraint.span, substitutions);
 							if (TypeRelations.equals(bound, expected)
 								|| inheritance.reaches(bound, expected)
+								|| (isReferenceBound(expected) && isClassType(bound))
 								|| (representationName(bound) == StructProperties.PORTABLE_TYPE_NAME
 								&& representationName(expected) == StructProperties.FLAT_TYPE_NAME)
 								|| typeParameterSatisfiesWithin(bound, expected, visiting.concat([key])))
@@ -470,6 +471,21 @@ class DeclarationIndex {
 					}
 			default:
 		}
+
+	static function isReferenceBound(type:CompilerType):Bool
+		return switch type {
+			case TInstance(NominalKind.Interface, StdlibNames.REFERENCE, _): true;
+			case _: false;
+		};
+
+	/** A class, not a struct: every class conforms to `Reference` without declaring it (ADR 0013). */
+	function isClassType(type:CompilerType):Bool
+		return switch type {
+			case TInstance(NominalKind.Class, name, _):
+				var header = classes.header(name);
+				header != null && header.isStruct != true;
+			case _: false;
+		};
 
 	static function representationName(type:CompilerType):Null<String>
 		return switch type {

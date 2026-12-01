@@ -1007,6 +1007,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						classDecl.span);
 		}
 
+		if (isStruct)
+			for (declared in classDecl.interfaces)
+				DeclaredConformance.rejectReference(session, "Struct", classDecl.name,
+					session.declarations.resolve(declared, classDecl.span,
+					BodyTyper.declarationTypeSubstitutions(classDecl.name, classDecl.typeParameters)), classDecl.span);
 		if (isStruct && isNativeValue)
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Struct "${classDecl.name}" does not use @:repr; native layout is inferred from its fields',
@@ -1368,6 +1373,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		if (declaration.conformances != null)
 			for (conformance in declaration.conformances) {
 				var resolved = session.declarations.resolve(conformance, declaration.span, substitutions);
+				DeclaredConformance.rejectReference(session, "Enum", declaration.name, resolved, declaration.span);
 				validateEnumInterface(declaration, resolved, substitutions);
 			}
 		var type:CompilerType = TInstance(NominalKind.Enum, declaration.name,

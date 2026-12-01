@@ -16,6 +16,8 @@ class StdlibNames {
 	public static inline final EQUATABLE = "std.Equatable";
 	public static inline final HASHABLE = "std.Hashable";
 	public static inline final COMPARABLE = "std.Comparable";
+	/** Objects with identity (ADR 0013): every class conforms without declaring it. */
+	public static inline final REFERENCE = "std.Reference";
 	public static inline final DIFFABLE = "std.Diffable";
 	public static inline final DISPOSABLE = "std.Disposable";
 	/** The interface an observable class implements, whose generated field access calls the reactive runtime. */
@@ -128,6 +130,7 @@ class StdlibNames {
 		EQUATABLE,
 		HASHABLE,
 		COMPARABLE,
+		REFERENCE,
 		DIFFABLE,
 		OBSERVABLE,
 		FLAGS,
@@ -318,6 +321,7 @@ class StdlibNames {
 		EQUATABLE,
 		HASHABLE,
 		COMPARABLE,
+		REFERENCE,
 		DIFFABLE,
 		DISPOSABLE,
 		OBSERVABLE,

@@ -64,7 +64,7 @@ The current subset includes:
   `isOk`, `isErr`, `map`, `mapErr`, `andThen`, `unwrapOr` and `unwrap`, which throws for an `Err`. A failure that is a
   bug throws instead.
 - The prelude is what every module sees without an import: `Result`, `MustUse`, `Equatable`, `Hashable`, `Comparable`,
-  `Diffable`, `Observable`, `Flags`, `Disposable`, `Exception`, `ValueException` and `SourceLocation`, declared in `std`
+  `Reference`, `Diffable`, `Observable`, `Flags`, `Disposable`, `Exception`, `ValueException` and `SourceLocation`, declared in `std`
   (`std.Result`). A module's own declarations, its imports, its package's types and the root package's shadow a prelude
   name, so a program may declare its own `Result`.
 - A value whose type implements the prelude's marker interface `MustUse` (a `Result`) must be used: an expression statement

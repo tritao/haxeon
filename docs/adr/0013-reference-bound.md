@@ -4,7 +4,7 @@ Date: 2026-12-01
 
 ## Status
 
-Proposed.
+Accepted, and implemented.
 
 ## Context
 
@@ -39,8 +39,10 @@ gap is in what the compiler checks, not in a present bug.
 
 ## Decision
 
-1. **`std.Reference` is an interface every class implements.** Its body is empty. Every class conforms to it without
-   declaring it: its instances have identity. As with `Equatable`, the compiler knows it by name (`StdlibNames`).
+1. **`std.Reference` is an interface every class implements.** Its body is empty, and it is in the prelude. Every class
+   conforms to it without declaring it: its instances have identity. As with `Equatable`, the compiler knows it by name
+   (`StdlibNames`). This is Swift's `AnyObject`, which every class conforms to, which bounds a parameter to classes, and
+   which a protocol inherits to admit only classes.
 
 2. **Nothing else implements it.** A struct, enum or abstract that declares `implements Reference` is an error, as is
    one that implements an interface extending `Reference`. `String`, numbers, `Bool`, arrays, functions,
@@ -51,8 +53,9 @@ gap is in what the compiler checks, not in a present bug.
    it does not conform, because a struct may stand behind its values.
 
 4. **`T:Reference` is an ordinary interface bound.** At an instantiation it is checked like any other bound: the
-   argument is a class, an interface extending `Reference`, or a type parameter bounded by one of those. Inside the
-   body, `==` on two `T` values is identity, so it is written as `==` with no `Dynamic` cast.
+   argument is a class, an interface extending `Reference`, or a type parameter bounded by one of those. `Dynamic`
+   satisfies it unchecked, as it does every other bound. Inside the body, `==` on two `T` values is identity, so it is
+   written as `==` with no `Dynamic` cast.
 
 5. **`Shared` takes the bound.** It becomes `struct Shared<T:Reference>`, and `equals` becomes `value ==
    other.value`. `Shared<SomeStruct>` or `Shared<String>` is then a compile error at the instantiation, naming the
@@ -66,8 +69,11 @@ gap is in what the compiler checks, not in a present bug.
   `Observable` conformance needs, which can then extend `Reference` rather than invent its own restriction.
 - **Implicit conformance is new.** No other interface is implemented without being declared. It is limited to this
   one name and to classes, and it changes no layout or dispatch: nothing is added to a class's interface table, since
-  the bound is checked at compile time only and `Reference` declares no members. Casting a value to `Reference` or
-  testing `is Reference` is not part of this decision, and is rejected until a use asks for it.
+  the bound is checked at compile time only and `Reference` declares no members.
+- **Not yet a value type.** Swift also lets `AnyObject` be the type of a value ("any class instance"). Here a class
+  converts to `Reference` only as a bound: `var r:Reference = new Thing()` is a type mismatch, and neither a cast to it
+  nor `is Reference` is offered. That is deferred, not ruled out: it can be added when a use asks for it, without
+  changing the bound.
 - **Arrays are left out** although their `==` is identity: an array also conforms to `Equatable` by its elements, so
   "a reference" would be ambiguous for it. If a need appears, it can be added without changing the rest.
 - **Existing code:** the two `Shared` uses compile unchanged. Code outside the repository that instantiates `Shared`
@@ -76,6 +82,11 @@ gap is in what the compiler checks, not in a present bug.
 
 ## Alternatives considered
 
+- **Let a struct's synthesized equality compare class fields by identity**, as C# records and Kotlin data classes do.
+  `Shared` would be unneeded and no bound would be. It reverses a deliberate rule for every struct (E1025: a struct's
+  value equality does not quietly depend on object identity): a struct holding a mutable model would compare equal
+  while the model changed, implicitly and everywhere. Comparing by identity stays something a field says, through
+  `Shared`.
 - **A keyword bound, as C#'s `where T : class`.** It needs new syntax, and still has to answer the interface
   question. An interface reuses the bound machinery, and lets an interface opt in by extending it.
 - **Keep comparing through `Dynamic`** and document the rule. That is today's state; it leaves a struct argument
@@ -87,10 +98,11 @@ gap is in what the compiler checks, not in a present bug.
 
 1. `stdlib/std/Reference.hx` declares the interface, and `StdlibNames` names it.
 2. In the typer:
-   - conformance of a class type to `Reference` holds without a declaration;
-   - `implements Reference` on a struct, enum or abstract is rejected, directly or through an interface extending it,
-     with a new error code;
-   - bound checking treats a class argument as satisfying `T:Reference`.
+   - `TypeRelations.hasIdentity` says whether a type's values are objects with identity, and a `T:Reference` bound
+     holds for exactly those (and `Dynamic`); a type parameter bounded by a class satisfies it too
+     (`DeclarationIndex.typeParameterSatisfies`). A failure names the argument and says that it has no identity;
+   - `implements Reference` on a struct, enum or abstract is rejected, directly or through an interface extending it
+     (`DeclaredConformance.rejectReference`, E1025 as for a class declaring `Equatable`).
 3. `Shared` takes the bound and drops the cast. STRUCTS.md's TODO is replaced by a reference to this ADR.
 4. Test programs:
    - a class, an interface extending `Reference`, and a bounded type parameter are accepted;

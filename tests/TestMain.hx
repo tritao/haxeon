@@ -1516,6 +1516,35 @@ class TestMain {
 			'Class "Derived" cannot conform to Hashable; use a struct for value equality');
 		expectCompileError('class Base { public function new() {} public function equals():Int return 0; } class Derived extends Base implements Equatable { public function new() super(); } function main():Int return 42;',
 			'Class "Derived" cannot conform to Equatable; use a struct for value equality');
+		// ADR 0013: only a class, or an interface extending Reference, satisfies T:Reference; only a class conforms to it.
+		var shared =
+			'struct Shared<T:Reference> { public final value:T; public function new(value:T) this.value = value; } ';
+		for (rejected in [
+			{
+				argument: 'new Point(1)',
+				declarations: 'struct Point implements Equatable { public final x:Int; public function new(x:Int) this.x = x; }',
+				type: 'Point'
+			},
+			{argument: '"text"', declarations: '', type: 'String'},
+			{argument: 'Red', declarations: 'enum Color { Red; }', type: 'Color'},
+			{argument: '(null : Plain)', declarations: 'interface Plain {}', type: 'Plain'}
+		])
+			expectCompileError(shared + rejected.declarations + ' function main():Int { var s = new Shared('
+				+ rejected.argument + '); return 42; }',
+				'Type argument for "T" on "Shared" does not satisfy constraint "interface:std.Reference<>": '
+				+ rejected.type
+				+ ' has no identity: only a class, or an interface that extends Reference, does');
+		expectCompileError(shared + 'function main():Int { var f = () -> 1; var s = new Shared(f); return 42; }',
+			'Type argument for "T" on "Shared" does not satisfy constraint "interface:std.Reference<>": ()->Int has no identity: only a class, or an interface that extends Reference, does');
+		expectCompileError('interface Owned extends Reference {} struct Bad implements Owned { public function new() {} } function main():Int return 42;',
+			'Struct "Bad" cannot conform to Reference: only a class has identity');
+		expectCompileError('enum E implements Reference { A; } function main():Int return 42;',
+			'Enum "E" cannot conform to Reference: only a class has identity');
+		expectCompileError('enum abstract Access(Int) implements Reference { var Read = 1; } function main():Int return 42;',
+			'Abstract "Access" cannot conform to Reference: only a class has identity');
+		// It is not yet a type a value can have: a class converts to it only as a bound.
+		expectCompileError('class Thing { public function new() {} } function main():Int { var r:Reference = new Thing(); return 42; }',
+			'Type mismatch for local "r": expected Reference, got Thing');
 		expectCompileError('class Base implements Equatable { public final x:Int; public function new(x:Int) this.x = x; public function equals(other:Base):Bool return x % 10 == other.x % 10; } class Derived extends Base implements Hashable { public function new(x:Int) super(x); } function main():Int return 42;',
 			'Class "Base" cannot conform to Equatable; use a struct for value equality');
 		expectCompileError('class Named implements Diffable { public var a:Int = 0; public function new() {} } function main():Int return haxeon.Diff.bit(\\Named.b);',

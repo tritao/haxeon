@@ -503,6 +503,12 @@ class TypeRelations {
 				return equals(actual, expected) || declarations.typeParameterSatisfies(actual, expected);
 			case _:
 		}
+		switch expected {
+			case TInstance(NominalKind.Interface, StdlibNames.REFERENCE, _):
+				// Dynamic satisfies a bound unchecked, as for every other bound.
+				return actual.match(TDynamic) || hasIdentity(actual);
+			case _:
+		}
 		var valueCapability = switch expected {
 			case TInstance(NominalKind.Interface, name,
 				_) if (name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE
@@ -618,6 +624,11 @@ class TypeRelations {
 	}
 
 	public function constraintFailure(actual:CompilerType, expected:CompilerType):Null<String> {
+		switch expected {
+			case TInstance(NominalKind.Interface, StdlibNames.REFERENCE, _):
+				return '${compiler.semantic.SemanticSignature.display(actual)} has no identity: only a class, or an interface that extends Reference, does';
+			case _:
+		}
 		if (recursiveCapabilityFailure(actual, expected)) {
 			var recursive = recursiveAnonymousField(actual, [], null);
 			return 'recursive field "$recursive"; use a struct or class with explicit equals';
@@ -909,6 +920,23 @@ class TypeRelations {
 			case TInstance(NominalKind.NativeValue, _, _): true;
 			default: false;
 		};
+
+	/**
+	 * Whether `type`'s values are objects with identity, which `T:Reference` asks for (ADR 0013): a class, an interface
+	 * extending `Reference` (only classes implement one), or a type parameter bounded by one of those. A struct, enum,
+	 * abstract, function, string, number, array or `Dynamic` is not.
+	 */
+	public function hasIdentity(type:CompilerType):Bool {
+		type = Monomorphs.follow(type);
+		var reference = TInstance(NominalKind.Interface, StdlibNames.REFERENCE, []);
+		return switch type {
+			case TInstance(NominalKind.Class, _, _): !isStruct(type);
+			case TInstance(NominalKind.Interface, name, _): name == StdlibNames.REFERENCE
+				|| nominalReaches(type, reference);
+			case TTypeParameter(_, _): declarations.typeParameterSatisfies(type, reference);
+			case _: false;
+		};
+	}
 
 	function nominalReaches(actual:CompilerType, expected:CompilerType):Bool {
 		return declarations.inheritance.reaches(actual, expected);

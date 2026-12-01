@@ -10,6 +10,21 @@ import compiler.core.StdlibNames;
 
 /** Queries declared value capabilities using the same inheritance graph as interface bounds. */
 class DeclaredConformance {
+	/**
+	 * Only a class has identity (ADR 0013): a struct, enum or abstract whose declared `conformance` is `Reference`, or an
+	 * interface extending it, is rejected. `kind` and `name` name the declaration in the message.
+	 */
+	public static function rejectReference(session:TypingSession, kind:String, name:String, conformance:CompilerType,
+			span:SourceSpan):Void {
+		var isInterface = switch conformance {
+			case TInstance(NominalKind.Interface, _, _): true;
+			default: false;
+		};
+		if (isInterface && session.relations.hasIdentity(conformance))
+			BodyTyper.fail(DiagnosticCode.CONFORMANCE,
+				'$kind "$name" cannot conform to Reference: only a class has identity', span);
+	}
+
 	static function customEqualityName(session:TypingSession, type:CompilerType):Null<String>
 		return switch type {
 			case TAbstract(name, _, representation):

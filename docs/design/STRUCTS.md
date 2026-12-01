@@ -1619,11 +1619,13 @@ copies, inline fields, arrays, `Null<>`, methods returning another instantiation
 and use inside a generic class; `generic-struct-bounds.hx` covers bounds, in annotated and inferred methods; both run on
 HashLink, Wasm32 and Wasm GC.
 
+A type parameter that must be an object with identity is bounded `T:Reference`
+([ADR 0013](../adr/0013-reference-bound.md)): a class, an interface extending `Reference`, or a type parameter bounded
+by one satisfies it, and `==` on such a `T` is identity. `Shared` is `struct Shared<T:Reference>`, comparing its value
+with `==`; a struct, string, function, enum or plain interface argument is rejected where it is instantiated.
+
 Limitations, each a TODO:
 
-- **No bound says "a reference".** `Shared<T>` compares its value by identity through `Dynamic`, which is identity only
-  for a class, interface or function `T`; a struct `T` would compare by value. Nothing can reject that yet. TODO: a
-  reference-type bound, then `struct Shared<T:Reference>`.
 - **Type-parameter fields are references.** A number or struct in one is boxed, one allocation per value stored. TODO:
   specialized layouts for scalar or struct arguments, only when a profile shows the boxing.
 - **Two typing rules for generic bodies.** Structs are always elaborated, classes only under `--elaborate-generics`.

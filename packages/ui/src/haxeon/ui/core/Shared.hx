@@ -5,10 +5,9 @@ package haxeon.ui.core;
  * hold the same instance, so a description built again around the same object equals the last one (`ValueView`). A struct
  * cannot hold a class instance in its synthesized equality otherwise: a class has no value equality.
  *
- * `T` must be a class (an interface, a function): `equals` compares through `Dynamic`, which is identity for those but
- * value equality for a struct. No bound can say "a reference" yet; that is a TODO in docs/design/STRUCTS.md.
+ * `T` is a class, or an interface only classes implement (ADR 0013): `==` on it is identity.
  */
-struct Shared<T> implements Equatable {
+struct Shared<T:Reference> implements Equatable {
 	/** The shared object. */
 	public final value:T;
 
@@ -17,5 +16,5 @@ struct Shared<T> implements Equatable {
 
 	/** The same instance. */
 	public function equals(other:Shared<T>):Bool
-		return (value:Dynamic) == (other.value:Dynamic);
+		return value == other.value;
 }
