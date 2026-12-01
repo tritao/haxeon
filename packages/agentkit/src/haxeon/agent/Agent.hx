@@ -49,7 +49,6 @@ class Agent {
 	public function abort():Void {
 		if (state == Idle)
 			return;
-		var activeRun = run;
 		run++;
 		if (inflight != null) {
 			inflight.cancel();

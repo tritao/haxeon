@@ -66,7 +66,7 @@ class HlSymbolStateCodec {
 				objectMethodIndices: objectMethods,
 				interfaceMethodIndices: interfaceMethods
 			};
-		} catch (error:haxe.io.Eof)
+		} catch (_:haxe.io.Eof)
 			throw new InternalError("Truncated HashLink symbol state");
 	}
 

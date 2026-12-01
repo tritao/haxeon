@@ -1018,20 +1018,20 @@ class BodyTyper implements BodyTyping {
 						default: [call];
 					};
 					output.push(TDefer(typeStatements(cleanup, new Scope(scope), result), span, true));
-				case Return(expression, span):
+				case Return(_, _):
 					throw new InternalError("Simple statement was not dispatched");
-				case ReturnVoid(span):
+				case ReturnVoid(_):
 					throw new InternalError("Simple statement was not dispatched");
-				case Throw(expression, span):
+				case Throw(_, _):
 					throw new InternalError("Simple statement was not dispatched");
 				case Try(tryBranch, catches, span):
 					output.push(statementTyper.typeTry(tryBranch, catches, span, scope, result));
 				case Defer(body, span):
 					validateDeferredControl(body, 0);
 					output.push(TDefer(typeStatements(body, new Scope(scope), result), span, false));
-				case Break(span):
+				case Break(_):
 					throw new InternalError("Simple statement was not dispatched");
-				case Continue(span):
+				case Continue(_):
 					throw new InternalError("Simple statement was not dispatched");
 				case Increment(name, delta, span):
 					output.push(statementTyper.typeIncrement(name, delta, span, scope));
@@ -1079,7 +1079,7 @@ class BodyTyper implements BodyTyping {
 				case Switch(expression, cases, defaultBranch, hasDefault, span):
 					output.push(statementTyper.typeSwitch(expression, cases, defaultBranch, hasDefault, span, scope,
 						result));
-				case Expression(expression, span):
+				case Expression(_, _):
 					throw new InternalError("Simple statement was not dispatched");
 			}
 		}
@@ -2168,7 +2168,7 @@ class BodyTyper implements BodyTyping {
 				} else {
 					var parts = splitPath(name),
 						objectName = parts[0],
-						fieldName = parts[1],
+						_ = parts[1],
 						enumName = leadingParts(name, parts, parts.length - 1),
 						enumCaseName = parts[parts.length - 1];
 					var enumAbstractName = session.enumAbstractName(enumName);
@@ -3292,7 +3292,7 @@ class BodyTyper implements BodyTyping {
 					if (field.name == name)
 						found = field.type;
 				found;
-			case TInstance(Class, className, arguments):
+			case TInstance(Class, className, _):
 				var found:Null<CompilerType> = null;
 				if (session.classDecls.exists(className)) {
 					var classDecl = session.classDecls.required(className);

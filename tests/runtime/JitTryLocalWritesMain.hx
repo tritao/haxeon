@@ -20,7 +20,7 @@ class JitTryLocalWritesMain {
 			x = 10;
 			thrower(true);
 			x = 20;
-		} catch (e:Dynamic) {
+		} catch (_:Dynamic) {
 			return x;
 		}
 		return -1;
@@ -33,11 +33,11 @@ class JitTryLocalWritesMain {
 			try {
 				x = 4;
 				thrower(true);
-			} catch (e:Dynamic) {
+			} catch (_:Dynamic) {
 				x += 10;
 				thrower(true);
 			}
-		} catch (e:Dynamic) {
+		} catch (_:Dynamic) {
 			return x;
 		}
 		return -1;
@@ -49,7 +49,7 @@ class JitTryLocalWritesMain {
 			try {
 				total += i;
 				thrower(i == n - 1);
-			} catch (e:Dynamic) {
+			} catch (_:Dynamic) {
 				return total;
 			}
 		}
@@ -62,7 +62,7 @@ class JitTryLocalWritesMain {
 		try {
 			z = y * 2;
 			thrower(true);
-		} catch (e:Dynamic) {
+		} catch (_:Dynamic) {
 			return z;
 		}
 		return -1;

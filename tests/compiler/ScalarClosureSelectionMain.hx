@@ -16,7 +16,7 @@ class ScalarClosureSelectionMain {
 				methods: [],
 				fields: [{name: "x", type: I32}]
 			});
-			var b = new IrBuilder(), arg = b.argument("v", Obj("Value"));
+			var b = new IrBuilder(), _ = b.argument("v", Obj("Value"));
 			b.returnValue(b.constInt(1));
 			p.functions.push(new IrFunction("callee", b.arguments, I32, b.blocks, Ordinary));
 			b = new IrBuilder();

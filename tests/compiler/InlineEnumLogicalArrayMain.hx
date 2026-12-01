@@ -47,7 +47,7 @@ class InlineEnumLogicalArrayMain {
 			helpers = factory.helpers;
 		var elements = new compiler.ir.passes.arrays.IrValueArrayElements(type, helpers, factory.bridge);
 		elements.useIterator();
-		var prepare = new IrBuilder(), reference = prepare.newObject("Owner"), shape = factory.layout.lanes;
+		var prepare = new IrBuilder(), reference = prepare.newObject("Owner"), _ = factory.layout.lanes;
 		prepare.fieldSet(reference, "code", prepare.constInt(42));
 		var array = prepare.call("__array_alloc_ref", [prepare.constInt(1)], arrayType);
 		prepare.call(helpers.setter(helpers.slot(["tag"])), [array, prepare.constInt(0), prepare.constInt(2)], Void);

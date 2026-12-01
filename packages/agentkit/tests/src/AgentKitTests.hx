@@ -364,7 +364,7 @@ class AgentKitTests {
 			case ToolCalls: "tools";
 			case MaxTokens: "max_tokens";
 			case Aborted: "aborted";
-			case Failed(message): "failed";
+			case Failed(_): "failed";
 		};
 
 	static function bytes(text:String):Bytes

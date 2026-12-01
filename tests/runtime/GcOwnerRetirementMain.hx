@@ -70,7 +70,7 @@ function make():() -> Int { var values = [40, 2]; return function() return value
 
 		// More at once than there are slots: no module retires while anything of its own is held.
 		var loaded = [], retained = [];
-		for (i in 0...20)
+		for (_ in 0...20)
 			load(bytes, compiled.artifact.hashLink().runtimeIdentity, make, loaded, retained);
 		for (module in loaded)
 			Runtime.dispose(module);

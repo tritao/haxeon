@@ -61,7 +61,7 @@ class HlValidator {
 					for (argument in arguments)
 						requireType(code, argument, "function type argument");
 					requireType(code, result, "function type result");
-				case Object(name, base, global, fields, methods, bindings):
+				case Object(name, base, global, fields, methods, _):
 					requireString(code, name, "object name");
 					if (base >= 0)
 						requireType(code, base, "object base");
@@ -80,7 +80,7 @@ class HlValidator {
 							&& !StringTools.startsWith(code.strings[method.name], "$typed-method:"))
 							throw new InternalError("Invalid private typed method key");
 					}
-				case Structure(name, global, fields, methods, bindings):
+				case Structure(name, global, fields, methods, _):
 					requireString(code, name, "structure name");
 					if (global > code.globals.length && global != 0)
 						throw new InternalError('Invalid structure global $global');

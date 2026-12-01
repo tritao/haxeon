@@ -43,7 +43,7 @@ class App {
 		var v = new Array<Float>();
 		for (i in 0...N)
 			u[i] = 1;
-		for (i in 0...10) {
+		for (_ in 0...10) {
 			eval_AtA_times_u(N, u, v);
 			eval_AtA_times_u(N, v, u);
 		}

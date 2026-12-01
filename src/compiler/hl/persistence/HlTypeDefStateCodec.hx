@@ -35,7 +35,7 @@ class HlTypeDefStateCodec {
 				throw new InternalError("Trailing HashLink type state data");
 			validateReferences(result, stringCount, globalCount);
 			return result;
-		} catch (error:haxe.io.Eof)
+		} catch (_:haxe.io.Eof)
 			throw new InternalError("Truncated HashLink type state");
 	}
 

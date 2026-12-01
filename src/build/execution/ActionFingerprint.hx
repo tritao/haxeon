@@ -109,7 +109,7 @@ class ActionFingerprint {
 		for (output in action.outputs)
 			fields.add(action.directoryOutputs.indexOf(output) >= 0 ? "output:directory" : "output:file");
 		switch action.action {
-			case Process(command, arguments, cwd, environment):
+			case Process(command, arguments, _, environment):
 				appendPortableCommand(fields, command, arguments, environment, action, digests);
 			case Compiler(command, arguments, _, environment, _):
 				appendPortableCommand(fields, command, arguments, environment, action, digests);

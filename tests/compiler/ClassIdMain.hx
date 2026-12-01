@@ -80,7 +80,7 @@ class ClassIdMain {
 		var refused = false;
 		try
 			compiler.ir.verify.IrVerifier.verify(broken)
-		catch (error:Dynamic)
+		catch (_:Dynamic)
 			refused = true;
 		expect(refused, "a class id whose output is not an I32 is refused");
 	}

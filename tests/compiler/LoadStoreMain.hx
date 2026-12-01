@@ -215,7 +215,7 @@ class LoadStoreMain {
 		o = b.argument("o", Obj("Box"));
 		var value = b.argument("v", Obj("Value"));
 		b.fieldSet(o, "v", value);
-		var v1 = b.fieldGet(o, "v", Obj("Value")),
+		var _ = b.fieldGet(o, "v", Obj("Value")),
 			v2 = b.fieldGet(o, "v", Obj("Value"));
 		expect(loads(forward(finish(b, v2), IrObjectTable.of(objects))) == 2,
 			"inline value fields must not be forwarded");

@@ -16,7 +16,7 @@ class JitDynamicUnboxMain {
 			try {
 				value = 42;
 				throw "stop";
-			} catch (error:Dynamic) {}
+			} catch (_:Dynamic) {}
 			return value;
 		}
 	}
@@ -28,7 +28,7 @@ class JitDynamicUnboxMain {
 			try {
 				value = 42.5;
 				throw "stop";
-			} catch (error:Dynamic) {}
+			} catch (_:Dynamic) {}
 			return value;
 		}
 	}
@@ -38,7 +38,7 @@ class JitDynamicUnboxMain {
 		try {
 			number = number + 1;
 			throw "stop";
-		} catch (error:Dynamic) {}
+		} catch (_:Dynamic) {}
 		return number;
 	}
 

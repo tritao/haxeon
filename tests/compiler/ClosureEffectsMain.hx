@@ -52,7 +52,7 @@ class ClosureEffectsMain {
 	static function expectError(label:String, body:String, ?extra:String):Void {
 		try {
 			Frontend.compile(wrap(body, extra == null ? "" : extra));
-		} catch (error:CompileError) {
+		} catch (_:CompileError) {
 			return;
 		}
 		throw '$label unexpectedly compiled';

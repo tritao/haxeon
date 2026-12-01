@@ -39,7 +39,7 @@ class NoReturnDeclarations {
 				method:AstFunction,
 				base:String
 			}> {
-		for (className => classDecl in classes) {
+		for (_ => classDecl in classes) {
 			var bases = declaringBases(classes, interfaces, classDecl);
 			if (bases.length == 0)
 				continue;

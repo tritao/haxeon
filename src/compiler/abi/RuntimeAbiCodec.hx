@@ -54,7 +54,7 @@ class RuntimeAbiCodec {
 				globals: globals,
 				positional: positional
 			};
-		} catch (error:haxe.io.Eof) {
+		} catch (_:haxe.io.Eof) {
 			throw new InternalError("Truncated runtime ABI state");
 		}
 	}

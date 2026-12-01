@@ -100,7 +100,7 @@ class LoopFlowMain {
 	static function expectError(label:String, body:String, extra:String = ""):Void {
 		try {
 			Frontend.compile(extra + wrap(body));
-		} catch (error:CompileError) {
+		} catch (_:CompileError) {
 			return;
 		}
 		throw '$label unexpectedly compiled';

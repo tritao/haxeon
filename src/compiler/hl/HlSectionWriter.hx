@@ -310,7 +310,7 @@ class HlSectionWriter {
 			nativePositions.push(-1);
 		while (functionPositions.length < nativePositions.length)
 			functionPositions.push(-1);
-		for (index in 0...code.globals.length)
+		for (_ in 0...code.globals.length)
 			constantOfGlobal.push(-1);
 		for (index in 0...code.constants.length)
 			constantOfGlobal[code.constants[index].global] = index;
@@ -928,7 +928,7 @@ class HlSectionWriter {
 		for (global in ownedGlobals)
 			useType(code.globals[global]);
 		// The section's uses sized at once: a section of many functions names many thousands.
-		var sources = code.sources, found = tables.uses, count = 0;
+		var found = tables.uses, count = 0;
 		for (position in owned)
 			count += usesAt(position).length >> 1;
 		found.resize(count);

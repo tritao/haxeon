@@ -812,7 +812,7 @@ class FrameworkSmoke {
 		affinityEditor.updateLayout(100.0);
 		affinityEditor.placeCaretAt(new TextPosition(0, 2), false);
 		affinityEditor.placeCaretAt(new TextPosition(6, 2), true);
-		for (pass in 0...2) {
+		for (_ in 0...2) {
 			var rects = affinityEditor.layout.selectionRangeRects(affinityEditor.anchorPosition(),
 				affinityEditor.focusPosition());
 			if (rects.length == 0) return 1025;
@@ -2542,7 +2542,7 @@ class FrameworkSmoke {
 		if (largeBuiltRows.length == 0 || largeBuiltRows.length > 16) return 104;
 		largeListController.jumpTo(0.0, 414.0 * 32.0);
 		largeBuiltRows.resize(0);
-		var largeVirtualRoot = context.submit(largeVirtualList, new LayoutFrame(256.0, 350.0));
+		var _ = context.submit(largeVirtualList, new LayoutFrame(256.0, 350.0));
 		if (largeBuiltRows.length == 0
 			|| largeBuiltRows.length > 16 || largeBuiltRows[0] != 413
 			|| largeListController.offsetY != 13248.0) return 103;

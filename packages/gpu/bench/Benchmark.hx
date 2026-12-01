@@ -6,13 +6,13 @@ class Benchmark {
 
 	static function main():Int {
 		var warmup = 0;
-		for (index in 0...10000)
+		for (_ in 0...10000)
 			warmup = NativeKitGpuBenchmark.nkgpu_benchmark_call(warmup);
 
 		var iterations = 1000000;
 		var direct = 0;
 		var directStart = Date.now().getTime();
-		for (index in 0...iterations)
+		for (_ in 0...iterations)
 			direct = NativeKitGpuBenchmark.nkgpu_benchmark_call(direct);
 		var directMs = elapsed(directStart);
 

@@ -34,7 +34,7 @@ import std.reactive.Signal;
 		var runs = 0;
 		context.beginFrame();
 		var scope = new TrackedScope("value", () -> {
-			var value = primary.value ? read.value : alternate.value;
+			var _ = primary.value ? read.value : alternate.value;
 			runs++;
 			return new ScopeLeaf();
 		});
@@ -76,7 +76,7 @@ import std.reactive.Signal;
 		var nested = new TrackedScope("parent", () -> {
 			if (!visible.value) return new ScopeLeaf();
 			return new TrackedScope("child", () -> {
-				var value = childSource.value;
+				var _ = childSource.value;
 				childRuns++;
 				return new ScopeLeaf();
 			});
@@ -109,7 +109,7 @@ import std.reactive.Signal;
 		var rejectReplacement = false;
 		// Each description has a new body, so a parent run builds it again rather than keeping the equal one.
 		function replacement():TrackedScope return new TrackedScope("replacement", () -> {
-			var value = replacementSource.value;
+			var _ = replacementSource.value;
 			if (rejectReplacement) throw "expected replacement failure";
 			replacementRuns++;
 			return new ScopeLeaf();
@@ -139,7 +139,7 @@ import std.reactive.Signal;
 		var cachedMark = context.stateUsageMarker();
 		var cachedSource = new Signal<Int>(0), cachedRuns = 0;
 		var cachedResource = new TrackedScope("cached-resource", () -> {
-			var value = cachedSource.value;
+			var _ = cachedSource.value;
 			cachedRuns++;
 			return new ScopeResourceLeaf("cached");
 		});

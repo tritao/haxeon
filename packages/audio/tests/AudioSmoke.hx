@@ -232,7 +232,7 @@ class AudioSmoke {
 				new Resource("file:///nativekit-audio-bank-missing.wav", "audio/wav", "missing.wav"));
 			if (!bankEntry.isLoading() && !bankEntry.isFailed())
 				throw "Haxe audio bank returned an invalid load state";
-			for (attempt in 0...20) {
+			for (_ in 0...20) {
 				if (bankFailed)
 					break;
 				NativeKit.nk_wait_events_timeout_checked(0.05);
@@ -526,7 +526,7 @@ class AudioSmoke {
 			var cuePosition = cueVoice.position();
 			if (cuePosition.x != 1.0 || cuePosition.y != 2.0 || cuePosition.z != -3.0)
 				throw "Haxe audio cue did not apply its per-play position";
-			for (attempt in 0...20) {
+			for (_ in 0...20) {
 				if (cue.activeVoiceCount() == 0)
 					break;
 				NativeKit.nk_wait_events_timeout_checked(0.05);
@@ -620,7 +620,7 @@ class AudioSmoke {
 			if (secondTrackVoice == null || trackPlayer.currentTrack() != secondTrack || !trackPlayer.isTransitioning()
 				|| !transitionStarted)
 				throw "Haxe audio track player did not schedule its crossfade";
-			for (attempt in 0...20) {
+			for (_ in 0...20) {
 				if (!trackPlayer.isTransitioning())
 					break;
 				NativeKit.nk_wait_events_timeout_checked(0.01);
@@ -635,7 +635,7 @@ class AudioSmoke {
 			trackPlayer.queue(firstTrack);
 			if (trackPlayer.queuedTrack() != firstTrack)
 				throw "Haxe audio track player did not retain its queued track";
-			for (attempt in 0...20) {
+			for (_ in 0...20) {
 				if (trackPlayer.currentTrack() == firstTrack)
 					break;
 				NativeKit.nk_wait_events_timeout_checked(0.01);
@@ -654,7 +654,7 @@ class AudioSmoke {
 			trackPlayer.stop(0.01);
 			if (!trackPlayer.isStopping())
 				throw "Haxe audio track player did not schedule its fade-out";
-			for (attempt in 0...20) {
+			for (_ in 0...20) {
 				if (trackPlayer.currentTrack() == null)
 					break;
 				NativeKit.nk_wait_events_timeout_checked(0.01);
@@ -739,7 +739,7 @@ class AudioSmoke {
 						completed = completed;
 				}
 			});
-			for (attempt in 0...20) {
+			for (_ in 0...20) {
 				if (completed)
 					break;
 				NativeKit.nk_wait_events_timeout_checked(0.05);

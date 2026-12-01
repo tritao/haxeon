@@ -151,7 +151,7 @@ class App {
 		var n = args.length > 0 ? Std.parseInt(args[0]) : 1000;
 		offsetMomentum(bodies);
 		Sys.println(energy(bodies).round9());
-		for (i in 0...n) {
+		for (_ in 0...n) {
 			advance(bodies, DT);
 		}
 		Sys.println(energy(bodies).round9());

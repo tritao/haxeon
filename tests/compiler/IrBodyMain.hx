@@ -370,7 +370,7 @@ class IrBodyMain {
 		var refused = false;
 		try
 			frozen.setAux(frozen.firstRow(0), 0)
-		catch (error:compiler.core.InternalError)
+		catch (_:compiler.core.InternalError)
 			refused = true;
 		expect(refused, "a frozen body refuses edits");
 		construction(source.thaw());

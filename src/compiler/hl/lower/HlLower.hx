@@ -930,7 +930,7 @@ class HlLower {
 		var body = requireBody();
 		var arrayValue = body.operand(row, 0),
 			indexValue = body.operand(row, 1),
-			array = requireRegister(arrayValue, registers),
+			_ = requireRegister(arrayValue, registers),
 			index = requireRegister(indexValue, registers),
 			destination = defineRegister(output, registers, registerTypes),
 			view = valueArrayView(arrayValue, instructions, registers, registerTypes),

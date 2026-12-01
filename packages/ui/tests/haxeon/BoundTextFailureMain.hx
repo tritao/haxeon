@@ -59,7 +59,7 @@ import std.reactive.Signal;
 		context.beginFrame();
 		var rejectedSource = new Signal<Int>(0);
 		var broken = new BoundText("replace", () -> {
-			var value = rejectedSource.value;
+			var _ = rejectedSource.value;
 			throw "expected rebind failure";
 		});
 		var failed = false;

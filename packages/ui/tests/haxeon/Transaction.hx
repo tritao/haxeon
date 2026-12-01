@@ -178,7 +178,7 @@ class Transaction {
 		}
 		if (!ready || rendered != 3)
 			return 17;
-		var stats = renderer.stats();
+		var _ = renderer.stats();
 		renderer.dispose();
 		list.clear();
 		info = list.info();

@@ -1028,7 +1028,6 @@ class WasmScalarAbi {
 				args.push(argument);
 				continue;
 			}
-			var name = objectName(argument.type);
 			prefix.push(new Located(ValueInit(argument), provenance));
 			for (slot in values.leaves(argument.type)) {
 				var scalar = new IrValue(next++, argument.name + ".$field", slot.type);

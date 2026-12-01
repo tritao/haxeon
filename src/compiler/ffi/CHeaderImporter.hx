@@ -132,7 +132,7 @@ class CHeaderImporter {
 				documentation);
 			if (imported != null)
 				switch imported {
-					case Enumeration(name, representation, flags, values, span):
+					case Enumeration(name, representation, flags, values, _):
 						var index = enumGroups.get(name);
 						if (index == null) {
 							enumGroups.set(name, hxiDeclarations.length);

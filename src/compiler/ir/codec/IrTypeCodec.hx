@@ -35,7 +35,7 @@ class IrTypeCodec {
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing IR type state data");
 			return result;
-		} catch (error:haxe.io.Eof) {
+		} catch (_:haxe.io.Eof) {
 			throw new InternalError("Truncated IR type state");
 		}
 	}

@@ -24,7 +24,7 @@ class HxiProjectionPlanner {
 		if (providedProfile != null && providedProfile.interfaceName != null)
 			HxiProjectionProfileValidator.validate(path, source, omitted, visibleDeclarations, profile);
 		var abi = providedAbi == null ? HxiAbi.forInterface(source, visibleDeclarations) : providedAbi,
-			declarations = abi.semanticDeclarations(),
+			_ = abi.semanticDeclarations(),
 			signatures:Map<String, HxiFunctionAbi> = [for (signature in abi.functions()) signature.name => signature],
 			enums:Array<ProjectedEnum> = [],
 			structures:Array<ProjectedStruct> = [],

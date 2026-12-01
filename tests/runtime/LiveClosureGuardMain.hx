@@ -90,7 +90,6 @@ class LiveClosureGuardMain {
 	static function patchesDeletedHandlerNobodyStores():Void {
 		var session = start(handlers(["x -> x + 1", "x -> x * 10"], false));
 		expect(Runtime.callInt(session.live, session.mainId), 2 * 100 + 10, "the handlers before the edit");
-		var before = [for (fn in (session.build.ir:compiler.ir.model.Ir.IrProgram).functions) fn.name];
 		patch(session, handlers(["x -> x * 10"], false), "a handler nobody stores deleted");
 		expect(Runtime.callInt(session.live, session.mainId), 10, "the handlers after the edit");
 		keepsOnlyTheSlotsOfDropped(session);

@@ -59,7 +59,7 @@ class InlineConstantResolver {
 		dependencyCollectors.push(dependencies);
 		// An unannotated constant's type is its value's: the field's type asks for it here (`DeclarationTypeTable`).
 		var typed:Array<ResolvedInlineConstant> = [],
-			syntax = field.initializer,
+			_ = field.initializer,
 			fieldSpan = field.span,
 			constantOwner = owner,
 			constantType = field.type == null ? null : session.declarations.types.fieldType(owner, field),

@@ -25,9 +25,9 @@ class SourceRevisionDeterminismMain {
 			"class Main { static function compute(value:Int=42):Int return value; static function main():Int return compute(); }",
 			"struct Value implements Equatable { public var n:Int; public function new(n:Int) this.n=n; } function main():Int return new Value(1)==new Value(1)?42:1;",
 			"class Main { static var values:Array<Int>=[42]; static function main():Int return values[0]; }",
-			"inline function calc(n:Int):Int {" + [for (i in 0...30) "n=n+1;"].join("")
+			"inline function calc(n:Int):Int {" + [for (_ in 0...30) "n=n+1;"].join("")
 				+ "return n;} function main():Int return calc(12);",
-			"class Main { static inline function calc(n:Int):Int {" + [for (i in 0...30) "n=n+1;"].join("")
+			"class Main { static inline function calc(n:Int):Int {" + [for (_ in 0...30) "n=n+1;"].join("")
 				+ "return n;} static function main():Int return calc(12); }"
 		];
 		for (source in cases) {

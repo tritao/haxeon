@@ -22,7 +22,7 @@ class EqualityHelperEditMain {
 		// Several requests from the edited function, so at least one sorts before the enum's helper.
 		function main(literal:Int):String {
 			var checks = [
-				for (index in 0...8)
+				for (_ in 0...8)
 					'(haxeon.Equality.equals(new Point($literal, $literal), new Point($literal, $literal)) ? 1 : 0)'
 			].join(" + ");
 			return "class Main { public static function main():Int {\n"

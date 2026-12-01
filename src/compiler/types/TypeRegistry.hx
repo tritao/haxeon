@@ -197,7 +197,7 @@ class TypeRegistry {
 			}
 			if (input.position != state.length)
 				throw new InternalError("Trailing type identity data");
-		} catch (error:haxe.io.Eof) {
+		} catch (_:haxe.io.Eof) {
 			throw new InternalError("Truncated type identity state");
 		}
 	}

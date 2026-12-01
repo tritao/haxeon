@@ -914,7 +914,7 @@ class TestMain {
 		// A local stored in the entry and read at the end of a long chain: the read looks through every block.
 		var deepBlockCount = 2048, deepBuilder = new IrLocalsBuilder(new IrSsaScratch());
 		deepBuilder.store("value", deepBuilder.constInt(42));
-		for (index in 1...deepBlockCount) {
+		for (_ in 1...deepBlockCount) {
 			var next = deepBuilder.createBlock();
 			deepBuilder.jump(next);
 			deepBuilder.select(next);
@@ -1665,7 +1665,7 @@ class TestMain {
 		var gcAllocationCountRejectedForWasm32 = false;
 		try {
 			CompilerArguments.parse(["--target=wasm32", "--wasm-gc-allocation-count", "source/Main.hx"]);
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			gcAllocationCountRejectedForWasm32 = true;
 		}
 		if (!gcAllocationCountRejectedForWasm32)
@@ -1673,13 +1673,13 @@ class TestMain {
 		var runtimeNeutralRejectedForHashLink = false;
 		try {
 			CompilerArguments.parse(["--wasm-runtime-neutral", "source/Main.hx"]);
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			runtimeNeutralRejectedForHashLink = true;
 		}
 		var runtimeNeutralRejectedForWasmGc = false;
 		try {
 			CompilerArguments.parse(["--target=wasm-gc", "--wasm-runtime-neutral", "source/Main.hx"]);
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			runtimeNeutralRejectedForWasmGc = true;
 		}
 		if (!runtimeNeutralRejectedForHashLink || !runtimeNeutralRejectedForWasmGc)
@@ -1690,13 +1690,13 @@ class TestMain {
 		var memoryStatsRejectedForHashLink = false;
 		try {
 			CompilerArguments.parse(["--wasm-memory-stats", "source/Main.hx"]);
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			memoryStatsRejectedForHashLink = true;
 		}
 		var gcStressRejectedForHashLink = false;
 		try {
 			CompilerArguments.parse(["--wasm-gc-stress", "source/Main.hx"]);
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			gcStressRejectedForHashLink = true;
 		}
 		if (!gcStressRejectedForHashLink)
@@ -1713,7 +1713,7 @@ class TestMain {
 		var exportsRejectedForHashLink = false;
 		try {
 			CompilerArguments.parse(["--export=Main.run", "source/Main.hx"]);
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			exportsRejectedForHashLink = true;
 		}
 		if (!exportsRejectedForHashLink)
@@ -1761,7 +1761,7 @@ class TestMain {
 			var refused = false;
 			try {
 				CompilerArguments.parse(rejected);
-			} catch (error:Dynamic) {
+			} catch (_:Dynamic) {
 				refused = true;
 			}
 			if (!refused)
@@ -1791,7 +1791,7 @@ class TestMain {
 		var rejectedFfiPair = false;
 		try {
 			CompilerArguments.parse(["--ffi-header=out/sample.h", "source/Main.hx"]);
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			rejectedFfiPair = true;
 		}
 		if (!rejectedFfiPair)
@@ -2689,7 +2689,7 @@ class TestMain {
 		try {
 			compiler.compile("Main");
 			throw '$imports: X is not the one in package $winner';
-		} catch (error:CompileError) {}
+		} catch (_:CompileError) {}
 	}
 
 	static function expectCompileError(source:String, expected:String, modules = false):Void {

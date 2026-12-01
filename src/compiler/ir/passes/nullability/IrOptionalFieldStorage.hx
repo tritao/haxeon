@@ -529,7 +529,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 						case Throw(_): Throw(actual.value);
 						case Rethrow(_): Rethrow(actual.value);
 						case Branch(_, yes, no): Branch(actual.value, yes, no);
-						case Switch(switchValue, switchTargets, switchOtherwise): Switch(actual.value,
+						case Switch(_, switchTargets, switchOtherwise): Switch(actual.value,
 							switchTargets.copy(), switchOtherwise);
 						default: terminator.value;
 					};

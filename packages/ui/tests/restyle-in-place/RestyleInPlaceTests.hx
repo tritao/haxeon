@@ -1442,7 +1442,7 @@ private class PopupHost implements View {
 				new KeyedView("other", new Text("other child"))
 			]);
 		var first = ui.submit(build(), frame), child = first.children[0];
-		for (index in 0...4) {
+		for (_ in 0...4) {
 			var next = ui.submit(build(), frame), metrics = ui.frameMetrics;
 			check(next != first && next.children[0] == child && builds == 1,
 				"The membership fixture did not reparent a retained child");

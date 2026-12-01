@@ -1033,7 +1033,7 @@ class IrVerifier {
 				expect(pointer, RawPtr);
 				expect(byteOffset, I32);
 				expect(out, RawPtr);
-			case MemoryLoad(out, pointer, size, _):
+			case MemoryLoad(_, pointer, size, _):
 				require(values, pointer);
 				expect(pointer, RawPtr);
 				if (size != 1 && size != 2 && size != 4 && size != 8)
@@ -1115,11 +1115,11 @@ class IrVerifier {
 					default: false;
 				}))))
 					throw new InternalError("IR Float-to-Float conversion requires F64/F32 or F32/F64 types");
-			case SafeCast(out, value):
+			case SafeCast(_, value):
 				require(values, value);
 				if (!IrTypeTools.isDynamic(value.type))
 					throw new InternalError('IR safe cast source must be Dyn or a nullable primitive');
-			case BeginTry(catchBlock, afterBlock, _):
+			case BeginTry(_, _, _):
 			case EndTry(_, _):
 			case Catch(out):
 				if ((switch (out.type) {

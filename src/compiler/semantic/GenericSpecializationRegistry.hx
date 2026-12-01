@@ -65,7 +65,7 @@ class GenericSpecializationRegistry {
 			}
 			if (input.position != state.length)
 				throw new InternalError("Trailing generic specialization state");
-		} catch (error:haxe.io.Eof) {
+		} catch (_:haxe.io.Eof) {
 			throw new InternalError("Truncated generic specialization state");
 		}
 	}

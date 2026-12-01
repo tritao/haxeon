@@ -65,7 +65,7 @@ class HlFunctionCacheStateCodec {
 				signatures: signatures,
 				functions: functions
 			};
-		} catch (error:haxe.io.Eof)
+		} catch (_:haxe.io.Eof)
 			throw new InternalError("Truncated function cache state");
 	}
 

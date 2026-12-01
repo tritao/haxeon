@@ -103,7 +103,7 @@ class IrInstructionCodec {
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing IR instruction state data");
 			return result;
-		} catch (error:haxe.io.Eof) {
+		} catch (_:haxe.io.Eof) {
 			throw new InternalError("Truncated IR instruction state");
 		} catch (error:InternalError) {
 			if (StringTools.startsWith(error.message, "Invalid IR") || error.message == "Unknown IR instruction")

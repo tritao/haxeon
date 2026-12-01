@@ -180,7 +180,6 @@ class Tooltip implements View {
 				result.add(tooltipNode);
 				return result;
 			});
-			var anchorNode = root.children[0];
 			var tooltipNode = root.children[1];
 			var tooltipNodeStyle = tooltipNode.layout.style;
 			tooltipNodeStyle.visible = visible;

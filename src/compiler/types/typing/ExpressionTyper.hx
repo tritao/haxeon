@@ -164,7 +164,7 @@ class ExpressionTyper {
 					'A named argument `$name:` passes a declared function\'s parameter; this call has no parameter names',
 					span);
 				null;
-			case DefaultArgument(span):
+			case DefaultArgument(_):
 				throw new InternalError("A default argument placeholder reached expression typing");
 			case Extractor(_, _, span):
 				fail(DiagnosticCode.PATTERN_OR_DEFER,

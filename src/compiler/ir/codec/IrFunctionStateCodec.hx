@@ -279,7 +279,7 @@ class IrFunctionStateCodec {
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing IR function state data");
 			return new IrFunction(name, arguments, result, blocks, kind, debugBindings, inlineHint, retention);
-		} catch (error:haxe.io.Eof) {
+		} catch (_:haxe.io.Eof) {
 			throw new InternalError("Truncated IR function state");
 		}
 	}

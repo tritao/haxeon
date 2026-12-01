@@ -177,7 +177,7 @@ class HashGenerator {
 					}
 					statements.push(TReturn(new TypedExpression(TIntLiteral(0), TInt, span), span));
 				}
-			case TInstance(NominalKind.Class, name, arguments) if (session.relations.isStruct(type)):
+			case TInstance(NominalKind.Class, name, _) if (session.relations.isStruct(type)):
 				var declaration = session.classDecls.get(name);
 				if (declaration == null)
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE,

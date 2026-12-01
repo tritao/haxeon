@@ -61,7 +61,7 @@ class App {
 		while (depth <= maxDepth) {
 			var iteration = 1 << (maxDepth - depth + MIN_DEPTH);
 			var sum = 0;
-			for (i in 1...(iteration + 1)) {
+			for (_ in 1...(iteration + 1)) {
 				var tree = make(depth);
 				tree.calHash();
 				var rootHash = tree.hash;

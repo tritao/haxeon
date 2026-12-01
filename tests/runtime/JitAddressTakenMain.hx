@@ -20,7 +20,7 @@ class JitAddressTakenMain {
 		if (edges.join("|") != "|a||b|" || edges.length != 5)
 			fail(3, "slash split gave " + edges.join("|"));
 		var total = 0;
-		for (round in 0...300)
+		for (_ in 0...300)
 			total += new EReg("[,;]", "g").split("a,b;c,d;e,f").length;
 		if (total != 300 * 6)
 			fail(4, "repeated split totalled " + total);

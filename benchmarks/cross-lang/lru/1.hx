@@ -131,7 +131,7 @@ class App {
 		var hit = 0;
 		var missed = 0;
 		var lru = new LRU(size);
-		for (i in 0...n) {
+		for (_ in 0...n) {
 			var n0 = rng0.next() % mod;
 			lru.put(n0, n0);
 			var n1 = rng1.next() % mod;

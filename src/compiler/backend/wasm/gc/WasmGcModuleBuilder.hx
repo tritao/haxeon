@@ -1310,15 +1310,10 @@ class WasmGcModuleBuilder {
 	static function recordGcClosureType(module:WasmModule, plan:WasmGcTypePlan,
 			closureTypes:Map<String, WasmClosureTypes>, closureType:IrType,
 			includeInstance:Bool):Void {
-		var arguments = switch closureType {
-			case Function(args, _): args;
-			default: throw new InternalError('Wasm GC closure has a non-function type ${Std.string(closureType)}');
-		}, resultType:IrType = switch closureType {
-			case Function(_, result): result;
-			default: Void;
-		}, key = compiler.ir.model.IrTypeIdentity.text(closureType),
+		var key = compiler.ir.model.IrTypeIdentity.text(closureType),
 			closureSignature = plan.closureFunctionType(closureType),
-			staticType = module.typeIndex(closureSignature), existing = closureTypes.get(key);
+			staticType = module.typeIndex(closureSignature),
+			existing = closureTypes.get(key);
 		if (existing == null) {
 			existing = {staticType: staticType, instanceType: null};
 			closureTypes.set(key, existing);

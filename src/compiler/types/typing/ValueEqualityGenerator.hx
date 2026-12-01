@@ -115,7 +115,7 @@ class ValueEqualityGenerator {
 						collect(session, field.type, root, requests, seen);
 			case TInstance(NominalKind.Interface, _, _) if (DeclaredConformance.isEquatableInterface(session, type)):
 				requests.add(ValueEqualityHelper(name, {type: type, origin: root.origin, span: root.span}));
-			case TInstance(NominalKind.Class, className, arguments)
+			case TInstance(NominalKind.Class, className, _)
 				if (session.relations.isStruct(type) && DeclaredConformance.has(session, type, StdlibNames.EQUATABLE)):
 				var declaration = session.classDecls.get(className);
 				if (declaration == null)
@@ -232,7 +232,7 @@ class ValueEqualityGenerator {
 					new TypedExpression(TCast(left), TDynamic, span),
 					new TypedExpression(TCast(right), TDynamic, span)
 				]), TBool, span), span));
-			case TInstance(NominalKind.Class, name, arguments) if (session.relations.isStruct(type)
+			case TInstance(NominalKind.Class, name, _) if (session.relations.isStruct(type)
 				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE)):
 				var declaration = session.classDecls.get(name);
 				if (declaration == null)

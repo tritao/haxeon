@@ -595,7 +595,7 @@ class WasmBackendMain {
 			shiftCount = int64FlagsBuilder.constInt(32),
 			leftShifted = int64FlagsBuilder.call("haxe.Int64.shl", [lowFlag, shiftCount], I64),
 			arithmeticShifted = int64FlagsBuilder.call("haxe.Int64.shr", [leftShifted, shiftCount], I64),
-			logicalShifted = int64FlagsBuilder.call("haxe.Int64.ushr", [arithmeticShifted, shiftCount], I64),
+			_ = int64FlagsBuilder.call("haxe.Int64.ushr", [arithmeticShifted, shiftCount], I64),
 			combinedFlags = int64FlagsBuilder.call("haxe.Int64.or", [highFlag, lowFlag], I64),
 			clearedFlags = int64FlagsBuilder.call("haxe.Int64.xor", [combinedFlags, lowFlag], I64),
 			remainingFlags = int64FlagsBuilder.call("haxe.Int64.and", [clearedFlags, highFlag], I64),

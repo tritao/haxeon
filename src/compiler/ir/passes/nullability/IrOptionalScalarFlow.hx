@@ -301,7 +301,6 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		wrapped.sort((a, b) -> Reflect.compare(a.name, b.name));
 		for (entry in wrapped)
 			declarations.push(entry.declared);
-		var shapes = new IrInlineValueLayout(IrObjectTable.of(objects));
 		return helpers.append(rewritten.concat(made), declarations,
 			(name, value, make) -> derive(name, IrFunctionStages.FROM_NAME, () -> {
 				// A helper reads its value's slots and the declarations of the values it holds.

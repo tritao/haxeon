@@ -372,7 +372,7 @@ class WasmLinearGc {
 			index = builder.register(module),
 			value = builder.parameter("value", 0),
 			header = builder.local("header", I32),
-			unused = builder.local("unused", I32),
+			_ = builder.local("unused", I32),
 			entryCount = builder.local("entryCount", I32),
 			entryIndex = builder.local("entryIndex", I32),
 			backingOwner = builder.local("backingOwner", I32),

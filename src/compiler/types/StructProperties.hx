@@ -78,7 +78,7 @@ class StructProperties {
 					flatPath: null,
 					portablePath: null
 				};
-			case TAbstract(name, _, representation) if (isRawPointer(name)):
+			case TAbstract(name, _, _) if (isRawPointer(name)):
 				{
 					flat: true,
 					portable: false,

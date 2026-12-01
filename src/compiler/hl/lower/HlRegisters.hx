@@ -11,17 +11,17 @@ class HlRegisters {
 			case Move(destination, source):
 				use(source, false);
 				use(destination, true);
-			case LoadInt(destination, constant):
+			case LoadInt(destination, _):
 				use(destination, true);
-			case LoadFloat(destination, constant):
+			case LoadFloat(destination, _):
 				use(destination, true);
-			case LoadString(destination, constant):
+			case LoadString(destination, _):
 				use(destination, true);
-			case LoadBool(destination, value):
+			case LoadBool(destination, _):
 				use(destination, true);
 			case LoadNull(destination):
 				use(destination, true);
-			case LoadType(destination, type):
+			case LoadType(destination, _):
 				use(destination, true);
 			case ToDyn(destination, source), GetType(destination, source):
 				use(source, false);
@@ -51,13 +51,13 @@ class HlRegisters {
 				use(reference, false);
 				use(index, false);
 				use(destination, true);
-			case Trap(destination, target, preserveExceptionStack):
+			case Trap(destination, _, _):
 				use(destination, true);
-			case EndTrap(destination, preserveExceptionStack):
+			case EndTrap(destination, _):
 				use(destination, false);
-			case GlobalGet(destination, global):
+			case GlobalGet(destination, _):
 				use(destination, true);
-			case GlobalSet(global, source):
+			case GlobalSet(_, source):
 				use(source, false);
 			case Add(destination, left, right):
 				use(left, false);
@@ -103,21 +103,21 @@ class HlRegisters {
 				use(left, false);
 				use(right, false);
 				use(destination, true);
-			case Call0(destination, functionIndex):
+			case Call0(destination, _):
 				use(destination, true);
-			case Call1(destination, functionIndex, argument):
+			case Call1(destination, _, argument):
 				use(argument, false);
 				use(destination, true);
-			case Call2(destination, functionIndex, argument1, argument2):
+			case Call2(destination, _, argument1, argument2):
 				use(argument1, false);
 				use(argument2, false);
 				use(destination, true);
-			case CallN(destination, functionIndex, arguments):
+			case CallN(destination, _, arguments):
 				for (register in arguments) use(register, false);
 				use(destination, true);
-			case StaticClosure(destination, functionIndex):
+			case StaticClosure(destination, _):
 				use(destination, true);
-			case InstanceClosure(destination, functionIndex, receiver):
+			case InstanceClosure(destination, _, receiver):
 				use(receiver, false);
 				use(destination, true);
 			case CallClosure(destination, closure, arguments):
@@ -129,15 +129,15 @@ class HlRegisters {
 			case ToVirtual(destination, source):
 				use(source, false);
 				use(destination, true);
-			case CallMethod(destination, method, arguments):
+			case CallMethod(destination, _, arguments):
 				for (register in arguments) use(register, false);
 				use(destination, true);
-			case New(destination, type, extra):
+			case New(destination, _, _):
 				use(destination, true);
-			case FieldGet(destination, object, field):
+			case FieldGet(destination, object, _):
 				use(object, false);
 				use(destination, true);
-			case FieldSet(object, field, source):
+			case FieldSet(object, _, source):
 				use(object, false);
 				use(source, false);
 			case ArrayGet(destination, array, index):
@@ -178,51 +178,51 @@ class HlRegisters {
 			case RefData(destination, array):
 				use(array, false);
 				use(destination, true);
-			case MakeEnum(destination, constructor, arguments):
+			case MakeEnum(destination, _, arguments):
 				for (register in arguments) use(register, false);
 				use(destination, true);
 			case EnumIndex(destination, value):
 				use(value, false);
 				use(destination, true);
-			case EnumField(destination, value, constructor, field):
+			case EnumField(destination, value, _, _):
 				use(value, false);
 				use(destination, true);
-			case JumpSignedLessOrEqual(left, right, target):
+			case JumpSignedLessOrEqual(left, right, _):
 				use(left, false);
 				use(right, false);
-			case JumpSignedLess(left, right, target):
+			case JumpSignedLess(left, right, _):
 				use(left, false);
 				use(right, false);
-			case JumpUnsignedLess(left, right, target):
+			case JumpUnsignedLess(left, right, _):
 				use(left, false);
 				use(right, false);
-			case JumpNull(value, target):
+			case JumpNull(value, _):
 				use(value, false);
-			case JumpEqual(left, right, target):
+			case JumpEqual(left, right, _):
 				use(left, false);
 				use(right, false);
-			case JumpTrue(condition, target):
+			case JumpTrue(condition, _):
 				use(condition, false);
-			case JumpFalse(condition, target):
+			case JumpFalse(condition, _):
 				use(condition, false);
-			case JumpSignedGreaterOrEqual(left, right, target):
+			case JumpSignedGreaterOrEqual(left, right, _):
 				use(left, false);
 				use(right, false);
-			case JumpUnsignedGreaterOrEqual(left, right, target):
+			case JumpUnsignedGreaterOrEqual(left, right, _):
 				use(left, false);
 				use(right, false);
-			case JumpSignedGreater(left, right, target):
+			case JumpSignedGreater(left, right, _):
 				use(left, false);
 				use(right, false);
-			case JumpNotNull(value, target):
+			case JumpNotNull(value, _):
 				use(value, false);
-			case JumpNotEqual(left, right, target):
+			case JumpNotEqual(left, right, _):
 				use(left, false);
 				use(right, false);
-			case JumpNotLess(left, right, target):
+			case JumpNotLess(left, right, _):
 				use(left, false);
 				use(right, false);
-			case JumpNotGreaterOrEqual(left, right, target):
+			case JumpNotGreaterOrEqual(left, right, _):
 				use(left, false);
 				use(right, false);
 			case Return(register):

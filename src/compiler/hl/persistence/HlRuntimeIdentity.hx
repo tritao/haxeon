@@ -165,7 +165,7 @@ class HlRuntimeIdentity {
 				assemblerState: assemblerState,
 				specializationState: specializationState
 			};
-		} catch (error:haxe.io.Eof) {
+		} catch (_:haxe.io.Eof) {
 			throw new InternalError("Truncated compiler identity state");
 		}
 	}

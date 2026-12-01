@@ -845,7 +845,7 @@ class LspProtocolMain {
 		var importService = new LanguageService(),
 			importProtocol = new LspProtocol(importService),
 			helperPath = "/workspace/tools/Helper.hx",
-			helperUri = FileUri.fromPath(helperPath),
+			_ = FileUri.fromPath(helperPath),
 			importUri = "file:///workspace/ImportMain.hx",
 			importSource = "function main():Int return 0; // Hel";
 		importService.update(helperPath,

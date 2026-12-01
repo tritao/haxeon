@@ -9,7 +9,7 @@ class EditorServiceMain {
 			var line:String;
 			try {
 				line = Sys.stdin().readLine();
-			} catch (error:Eof) {
+			} catch (_:Eof) {
 				break;
 			}
 			Sys.println(protocol.handle(line));

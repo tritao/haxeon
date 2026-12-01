@@ -126,7 +126,7 @@ class TooltipContentTests {
 	}
 
 	public static function main():Int {
-		var runtime = Runtime.start();
+		var _ = Runtime.start();
 		var fonts = FontCollection.create();
 		fonts.addDefaultFonts();
 		var ui = new UiContext(null, fonts);

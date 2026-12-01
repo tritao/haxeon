@@ -96,7 +96,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		};
 		var base = display(root);
 		var draftRevision:State<Int> = context.lazyState(context.id(key + ":draft-revision"), () -> 0);
-		var observedDraftRevision = draftRevision.value;
+		var _ = draftRevision.value;
 		var draftState:State<StructuredPropertyDrafts> = context.lazyState(context.id(key + ":drafts"),
 			() -> new StructuredPropertyDrafts(base));
 		var found = retainDrafts ? retainedDrafts.get(descriptor.id) : draftState.value;

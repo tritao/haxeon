@@ -50,7 +50,7 @@ class FunctionTypeSyntaxMain {
 		var mismatch = false;
 		try {
 			Frontend.compile('function main():Int { var read = function(value:Int):Int return "text"; return read(1); }');
-		} catch (error:CompileError)
+		} catch (_:CompileError)
 			mismatch = true;
 		if (!mismatch)
 			throw "A typed lambda accepted a body that does not match its declared result";
@@ -66,7 +66,7 @@ class FunctionTypeSyntaxMain {
 	static function expectCompileError(label:String, source:String):Void {
 		try {
 			Frontend.compile(source);
-		} catch (error:CompileError) {
+		} catch (_:CompileError) {
 			return;
 		}
 		throw '$label unexpectedly compiled';

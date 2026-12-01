@@ -62,7 +62,7 @@ class DirectoryWatcher {
 	public static function create(directories:Array<{path:String, recursive:Bool}>,
 			excluded:Array<String>):Null<DirectoryWatcher> {
 		#if hl
-		var handle = try nativeOpen() catch (error:Dynamic) null;
+		var handle = try nativeOpen() catch (_:Dynamic) null;
 		if (handle == null)
 			return null;
 		for (path in excluded)

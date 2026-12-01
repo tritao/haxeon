@@ -241,7 +241,7 @@ class WasmGcClosureAdapters {
 		try {
 			body = adapterBody(lowering, allocateLocal, source, sourceArguments, sourceResult, targetArguments,
 				targetResult);
-		} catch (error:InternalError) {
+		} catch (_:InternalError) {
 			// A value with no Dynamic form (a borrowed native pointer) cannot cross; such a cast traps.
 			locals = [];
 			body = [Unreachable];

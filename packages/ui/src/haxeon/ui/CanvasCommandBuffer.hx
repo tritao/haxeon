@@ -167,7 +167,7 @@ internal class CanvasCommandBuffer {
 
 	function writeEffect(value:VisualEffect):Void {
 		var matrix:Array<Float> = [];
-		for (index in 0...20)
+		for (_ in 0...20)
 			matrix.push(0.0);
 		var kind = nativeEffectKind(value.kind);
 		switch value.kind {
@@ -210,11 +210,11 @@ internal class CanvasCommandBuffer {
 	}
 
 	function writeEmptyCustom():Void {
-		for (index in 0...4)
+		for (_ in 0...4)
 			word(0);
-		for (index in 0...4)
+		for (_ in 0...4)
 			float(0.0);
-		for (index in 0...NativeKitUIConstants.NKUI_CUSTOM_EFFECT_PARAMETER_COMPONENTS)
+		for (_ in 0...NativeKitUIConstants.NKUI_CUSTOM_EFFECT_PARAMETER_COMPONENTS)
 			float(0.0);
 	}
 
@@ -222,7 +222,7 @@ internal class CanvasCommandBuffer {
 		if (value == null) {
 			word(NativeKitUI.UiMaskKind.None.rawValue);
 			word(0);
-			for (index in 0...8)
+			for (_ in 0...8)
 				float(0.0);
 			return;
 		}

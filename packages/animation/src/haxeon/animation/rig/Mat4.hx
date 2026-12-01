@@ -37,7 +37,7 @@ internal class Mat4 {
 	}
 
 	public static function multiply(a:Array<Float>, b:Array<Float>):Array<Float> {
-		var result:Array<Float> = [for (i in 0...16) 0.0];
+		var result:Array<Float> = [for (_ in 0...16) 0.0];
 		for (column in 0...4)
 			for (row in 0...4) {
 				var sum = 0.0;

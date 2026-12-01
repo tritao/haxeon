@@ -34,7 +34,7 @@ import std.reactive.Signal;
 	public function new(source:Signal<Int>) this.source = source;
 	public function body(context:BuildContext):ViewRoot {
 		builds++;
-		var value = source.value;
+		var _ = source.value;
 		return context.createNode(context.rootId("leaf"), LayoutVisualKind.Box);
 	}
 }
@@ -102,7 +102,7 @@ import std.reactive.Signal;
 		var context = new BuildContext(store, null, null, null, Theme.light());
 		var revision = new Signal<Int>(0), value = new Signal<Int>(0);
 		var view = new TrackedScope("retained-binding", () -> {
-			var current = revision.value;
+			var _ = revision.value;
 			return new PropsChild("stable", 1, () -> new BoundText("text", () -> Std.string(value.value)));
 		});
 		context.beginFrame();
@@ -131,7 +131,7 @@ import std.reactive.Signal;
 		var context = new BuildContext(store, null, null, null, Theme.light());
 		var source = new Signal<Int>(0), revision = new Signal<Int>(0);
 		var view = new TrackedScope("read-boundary", () -> {
-			var value = revision.value;
+			var _ = revision.value;
 			return new PropsChild("leaf", 1, () -> new Leaf(source));
 		});
 		context.beginFrame();

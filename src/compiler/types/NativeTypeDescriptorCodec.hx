@@ -79,7 +79,7 @@ class NativeTypeDescriptorCodec {
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing native type descriptor artifact data");
 			return orderedDescriptors(result);
-		} catch (error:haxe.io.Eof) {
+		} catch (_:haxe.io.Eof) {
 			throw new InternalError("Truncated native type descriptor artifact");
 		}
 	}

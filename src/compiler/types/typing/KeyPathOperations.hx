@@ -41,7 +41,7 @@ class KeyPathOperations {
 						fail(DiagnosticCode.VALUE_CONVERSION, "KeyPath.then requires a key path", span);
 						null;
 				}
-			case TKeyPath(root, value, _) if (name == "toString"):
+			case TKeyPath(_, _, _) if (name == "toString"):
 				if (arguments.length != 0) fail(DiagnosticCode.CALL_FORM, "KeyPath.toString expects no arguments",
 					span);
 				new AnonymousTypeRegistry(session).register(receiver.type);

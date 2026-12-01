@@ -30,19 +30,19 @@ class TextDocument implements Observable {
 	private function storage():TextDocumentBuffer return buffer;
 
 	function get_codepointCount():Int {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.codepointCount;
 	}
 	function get_utf8ByteLength():Int {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.utf8ByteLength;
 	}
 	function get_utf16Length():Int {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.utf16Length;
 	}
 	function get_text():String {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.text;
 	}
 
@@ -58,55 +58,55 @@ class TextDocument implements Observable {
 	 * incrementally or else start over.
 	 */
 	public function editSince(previous:Int):Null<TextDocumentEdit> {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.editSince(previous);
 	}
 
 	/** The text from code point `start` to `end`. Throws when the range is outside the text. */
 	public function sliceCodepoints(start:Int, end:Int):String {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.sliceCodepoints(start, end);
 	}
 
 	/** The UTF-8 byte offset of code point `position`. */
 	public function utf8OffsetForCodepoint(position:Int):Int {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.utf8OffsetForCodepoint(position);
 	}
 
 	/** The UTF-16 offset of code point `position`. */
 	public function utf16OffsetForCodepoint(position:Int):Int {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.utf16OffsetForCodepoint(position);
 	}
 
 	/** The code point at UTF-8 byte offset `position`. */
 	public function codepointOffsetForUtf8(position:Int):Int {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.codepointOffsetForUtf8(position);
 	}
 
 	/** The code point at UTF-16 offset `position`. */
 	public function codepointOffsetForUtf16(position:Int):Int {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.codepointOffsetForUtf16(position);
 	}
 
 	/** How many paragraphs it has: one more than its line breaks. */
 	public function paragraphCount():Int {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.paragraphCount();
 	}
 
 	/** The paragraph that code point `position` is in. */
 	public function paragraphIndexAtOffset(position:Int):Int {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.paragraphIndexAtOffset(position);
 	}
 
 	/** The code points of paragraph `number`, without its line break. Throws when there is no such paragraph. */
 	public function paragraphRangeAtIndex(number:Int):TextRange {
-		var currentRevision = revision;
+		var _ = revision;
 		return buffer.paragraphRangeAtIndex(number);
 	}
 }

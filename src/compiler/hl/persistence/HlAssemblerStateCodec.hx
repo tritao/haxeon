@@ -81,7 +81,7 @@ class HlAssemblerStateCodec {
 			if (input.position != bytes.length)
 				throw new InternalError("Trailing HashLink assembler state data");
 			return HlModuleAssembler.fromState(state);
-		} catch (error:haxe.io.Eof)
+		} catch (_:haxe.io.Eof)
 			throw new InternalError("Truncated HashLink assembler state");
 	}
 

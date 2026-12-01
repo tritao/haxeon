@@ -40,7 +40,7 @@ class LanguageServiceProtocol {
 		var request:Dynamic;
 		try {
 			request = Json.parse(line);
-		} catch (error:Dynamic)
+		} catch (_:Dynamic)
 			return failure(null, DiagnosticCode.EDITOR_REQUEST, "Invalid JSON request");
 		var id:Dynamic = Reflect.field(request, "id"),
 			method:String = Reflect.field(request, "method");
@@ -158,7 +158,7 @@ class LanguageServiceProtocol {
 			token.check();
 			finishRequest(requestKey);
 			return Json.stringify({id: id, ok: true, result: result});
-		} catch (error:CancellationError) {
+		} catch (_:CancellationError) {
 			finishRequest(requestKey);
 			return failure(id, "E_CANCELLED", "Request cancelled");
 		} catch (error:CompileError) {

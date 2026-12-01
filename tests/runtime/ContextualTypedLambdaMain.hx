@@ -45,7 +45,7 @@ class ContextualTypedLambdaMain {
 		 return result + mapped + callback(0) - 2 + optional;
 		}';
 		compiler.update("Main.hx", source);
-		var incremental = compiler.compile("Main");
+		var _ = compiler.compile("Main");
 		var fresh = new Compiler();
 		CompilerIntrinsics.register(fresh);
 		fresh.addStandardLibrarySourceRoot("stdlib");

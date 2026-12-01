@@ -56,7 +56,7 @@ class HldiClient {
 			throw new InternalError("Endpoint did not send an HLDI greeting");
 		}
 		var input = new HldiReader(bytes),
-			magic = input.take(4),
+			_ = input.take(4),
 			version = input.u16(),
 			capabilities = input.u16();
 		if (version != 2) {
@@ -71,7 +71,7 @@ class HldiClient {
 			}
 			try
 				requestService(SERVICE_CONTROL, CONTROL_AUTHENTICATE, Bytes.ofString(token))
-			catch (error:Dynamic) {
+			catch (_:Dynamic) {
 				close();
 				throw new InternalError("HLDI authentication failed");
 			}

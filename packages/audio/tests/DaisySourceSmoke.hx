@@ -51,7 +51,7 @@ class DaisySourceSmoke {
 				for (i in 0...256) if (!Math.isFinite(target.samples.getFloat(i * 4)))
 					throw "Nonfinite DaisySP managed render";
 				engine.render(target, [DspEvent.noteOff(kind)]);
-				for (i in 0...40) engine.render(target, []);
+				for (_ in 0...40) engine.render(target, []);
 				instrument.dispose();
 			}
 		} catch (error:Dynamic) {

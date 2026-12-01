@@ -115,7 +115,7 @@ class ApiModelBuilder {
 			var module = moduleName(fn.span),
 				prefix = module + ".",
 				name = StringTools.startsWith(fn.name, prefix) ? fn.name.substr(prefix.length) : fn.name,
-				signature = semantic.signatures.get(fn.name) ?? fn;
+				_ = semantic.signatures.get(fn.name) ?? fn;
 			moduleOf(fn.span).push(moduleFunction(fn, name));
 		}
 		types.sort((left, right) -> Reflect.compare(left.path, right.path));

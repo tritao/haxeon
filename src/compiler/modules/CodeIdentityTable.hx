@@ -233,7 +233,7 @@ class CodeIdentityTable {
 				hashTree(root, hashes);
 			} else
 				hashes.push(SourceFile.hashBytes(File.getBytes(program)));
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			hashes.push("unreadable:" + program);
 		}
 		known = TextDigest.sha256(hashes.join("\n")).substr(0, 32);

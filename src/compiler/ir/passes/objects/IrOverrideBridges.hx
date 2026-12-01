@@ -134,7 +134,7 @@ class IrOverrideBridges extends IrFunctionPass {
 
 	function adapted(located:Located<IrInstruction>):Null<Array<Located<IrInstruction>>>
 		return switch located.value {
-			case MethodCall(output, receiver, method, arguments, terminal):
+			case MethodCall(output, receiver, method, arguments, _):
 				var slot = slotSignature(receiver.type, method);
 				if (slot == null || callMatches(slot, arguments, output.type)) null;
 				else {

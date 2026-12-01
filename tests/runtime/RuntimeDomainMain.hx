@@ -19,7 +19,7 @@ class RuntimeDomainMain {
 		try {
 			domain.activate(second);
 			throw "runtime domain accepted a second activation";
-		} catch (error:runtime.RuntimeError) {}
+		} catch (_:runtime.RuntimeError) {}
 		domain.reload(second);
 		if (!domain.active
 			|| domain.generation != 2
@@ -31,7 +31,7 @@ class RuntimeDomainMain {
 		try {
 			domain.reload(failing);
 			throw "runtime domain accepted a failed generation";
-		} catch (error:String) {}
+		} catch (_:String) {}
 		if (domain.generation != 2 || !domain.active || events[events.length - 1] != "second.activate")
 			throw "runtime domain did not recover the previous generation";
 		if (events.indexOf("failing.deactivate") >= 0)
@@ -49,7 +49,7 @@ class RuntimeDomainMain {
 		try {
 			ownedFailure.reloadWithModule(saveFailure, saveFailureModule);
 			throw "runtime domain accepted a state-save failure";
-		} catch (error:String) {}
+		} catch (_:String) {}
 		if (!ownedFailure.active
 			|| ownedFailure.generation != 1
 			|| !saveFailureDisposed
@@ -103,7 +103,7 @@ class RuntimeDomainMain {
 		try {
 			domain.reload(candidate);
 			throw "runtime domain accepted failed state restoration";
-		} catch (error:String) {}
+		} catch (_:String) {}
 		var suffix = events.slice(events.length - 6).join(",");
 		if (!domain.active
 			|| domain.generation != 1
@@ -129,7 +129,7 @@ class RuntimeDomainMain {
 		try {
 			domain.reloadWithModule(second, secondModule);
 			throw "runtime domain hid a retirement failure";
-		} catch (error:runtime.RuntimeError) {}
+		} catch (_:runtime.RuntimeError) {}
 		if (!domain.active
 			|| domain.generation != 2
 			|| domain.retainedModuleCount != 1
@@ -153,7 +153,7 @@ class RuntimeDomainMain {
 		try {
 			domain.reloadWithModule(candidate, {});
 			throw "runtime domain accepted a candidate whose cleanup failed";
-		} catch (error:runtime.RuntimeError) {}
+		} catch (_:runtime.RuntimeError) {}
 		if (domain.active
 			|| domain.retainedModuleCount != 1
 			|| disposed != 0
@@ -177,7 +177,7 @@ class RuntimeDomainMain {
 		try {
 			domain.reloadWithModule(candidate, {});
 			throw "runtime domain accepted failed candidate and recovery";
-		} catch (error:runtime.RuntimeError) {}
+		} catch (_:runtime.RuntimeError) {}
 		switch domain.status {
 			case Failed(_):
 			case _:

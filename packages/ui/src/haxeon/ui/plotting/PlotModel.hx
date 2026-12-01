@@ -85,10 +85,10 @@ class PlotModel implements Observable {
 
 	/** Reads every paint input while a reactive effect captures the model and series fields. */
 	public function trackPaintData():Void {
-		var bounds = minimumX + ":" + maximumX + ":" + minimumY + ":" + maximumY;
+		var _ = minimumX + ":" + maximumX + ":" + minimumY + ":" + maximumY;
 		for (series in values) {
-			var visible = series.visible;
-			var count = series.pointCount;
+			var _ = series.visible;
+			var _ = series.pointCount;
 		}
 	}
 

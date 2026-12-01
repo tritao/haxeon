@@ -123,7 +123,7 @@ class StageCostMain {
 			database.newRevision();
 			for (index in 0...count)
 				generation.put(database, keys[index], functions[index]);
-			var list = functions, output:Array<IrFunction> = [];
+			var output:Array<IrFunction> = [];
 			for (stage in 0...stages) {
 				var kind = kinds[stage], previous = stage == 0 ? generation : kinds[stage - 1];
 				var summary = summaries[stage];
@@ -148,7 +148,7 @@ class StageCostMain {
 						continue;
 					}
 					kind.begin(database, slot);
-					var fn = previous.get(database, key), sum = 0;
+					var fn = previous.get(database, key), _ = 0;
 					if (cutoff)
 						summary.has(database, flipKey);
 					else
@@ -157,7 +157,6 @@ class StageCostMain {
 								sum++;
 					output[index] = kind.end(database, slot, cutoff ? fn.withBlocks(fn.blocks) : fn);
 				}
-				list = output;
 			}
 		};
 	}

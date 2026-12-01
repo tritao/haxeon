@@ -149,7 +149,7 @@ class WasmFlattenValueFields {
 							mapped.push({block: input.block, value: actual.value});
 						}
 						replacement.instructions.push(new Located(Phi(out, mapped), located.provenance));
-					case FieldGet(out, object, field) if (aliases.exists(out.id)):
+					case FieldGet(out, object, _) if (aliases.exists(out.id)):
 						// Preserve the original null access point even when the field projection itself has no scalar load.
 						if (!fresh.exists(object.id) && !aliases.exists(object.id)) {
 							var check = new IrValue(next++, "$wasm-gc-holder-check", I32);
@@ -265,7 +265,7 @@ class WasmFlattenValueFields {
 						case Throw(_): Throw(actual.value);
 						case Rethrow(_): Rethrow(actual.value);
 						case Branch(_, yes, no): Branch(actual.value, yes, no);
-						case Switch(switchValue, switchTargets, switchOtherwise): Switch(actual.value,
+						case Switch(_, switchTargets, switchOtherwise): Switch(actual.value,
 							switchTargets.copy(), switchOtherwise);
 						default: terminator.value;
 					};

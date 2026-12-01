@@ -136,7 +136,7 @@ import std.reactive.Signal;
 		// Independent refreshes reuse mounted IDs; two fresh mounts in one build must still reject a duplicate key.
 		context.beginFrame();
 		var duplicate = new NativeScopeFixture("duplicate", build -> {
-			var value = first.value;
+			var _ = first.value;
 			return build.createNode(build.rootId("body"));
 		});
 		var installedRoot = duplicate.build(context).node(), installedOwner = context.renderScopeAt(installedRoot);

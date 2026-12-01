@@ -74,7 +74,7 @@ class CanonicalIrCodec {
 				throw new InternalError("Trailing canonical Haxeon IR data");
 			IrVerifier.verify(program);
 			return program;
-		} catch (error:haxe.io.Eof) {
+		} catch (_:haxe.io.Eof) {
 			throw new InternalError("Truncated canonical Haxeon IR");
 		}
 	}

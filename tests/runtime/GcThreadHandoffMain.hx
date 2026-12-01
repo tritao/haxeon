@@ -46,10 +46,10 @@ class GcThreadHandoffMain {
 			if (i % 50 == 0)
 				hl.Gc.major();
 		}
-		for (t in 0...threads)
+		for (_ in 0...threads)
 			work.add(null);
 		var total = 0;
-		for (t in 0...threads)
+		for (_ in 0...threads)
 			total += results.pop(true);
 		if (total != expected) {
 			Sys.println('FAIL: workers summed $total instead of $expected');

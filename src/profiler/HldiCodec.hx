@@ -86,8 +86,8 @@ class HldiCodec {
 					files.push(input.take(count(input, "debug file bytes")).toString());
 			for (_ in 0...regionCount) {
 				var base = input.u64(),
-					regionSize = input.u64(),
-					flags = input.u32(),
+					_ = input.u64(),
+					_ = input.u32(),
 					regionRevision = schema >= 4 ? input.u32() : revision,
 					functionCount = count(input, "functions");
 				for (_ in 0...functionCount) {

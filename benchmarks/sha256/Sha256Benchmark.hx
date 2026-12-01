@@ -26,14 +26,14 @@ class Sha256Benchmark {
 
 	@:expose public static function fast(rounds:Int):Int {
 		var result = 0;
-		for (i in 0...rounds)
+		for (_ in 0...rounds)
 			result ^= Sha256.make(input).get(0);
 		return result;
 	}
 
 	@:expose public static function portable(rounds:Int):Int {
 		var result = 0;
-		for (i in 0...rounds)
+		for (_ in 0...rounds)
 			result ^= Sha256.portableMake(input).get(0);
 		return result;
 	}

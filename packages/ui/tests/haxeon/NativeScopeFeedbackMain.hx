@@ -61,7 +61,7 @@ class NativeScopeFeedbackMain {
 	static function main():Int {
 		var session = LayoutSession.create(), ui = new UiContext(session), revision = new Signal<Int>(0);
 		var view:View = new TrackedScope("feedback", () -> {
-			var value = revision.value;
+			var _ = revision.value;
 			return new FeedbackBody(1, revision);
 		});
 		ui.verifyRetentionEvery = 1;

@@ -1131,7 +1131,6 @@ class TextEditorLayout implements Disposable {
 		var value = clamp(offset, 0, documentLength);
 		var low = 0;
 		var high = records.length - 1;
-		var result = high;
 		while (low <= high) {
 			var middle = (low + high) >> 1;
 			var record = records[middle];

@@ -48,14 +48,14 @@ class EditHistory implements Observable {
 	/** Whether there is an entry to undo. */
 	public var canUndo(get, never):Bool;
 	inline function get_canUndo():Bool {
-		var currentRevision = revision;
+		var _ = revision;
 		return undoStack.length > 0;
 	}
 
 	/** Whether there is an entry to redo. */
 	public var canRedo(get, never):Bool;
 	inline function get_canRedo():Bool {
-		var currentRevision = revision;
+		var _ = revision;
 		return redoStack.length > 0;
 	}
 

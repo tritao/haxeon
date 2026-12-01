@@ -299,7 +299,7 @@ class IrNestedScalarReplacement {
 					|| !graph.contains(block.id)) return false;
 				switch instruction {
 					case FieldGet(_, target, _) if (aliases.exists(target.id)):
-					case FieldSet(target, _, value) if (aliases.exists(target.id)):
+					case FieldSet(target, _, _) if (aliases.exists(target.id)):
 					default: return false;
 				}
 			}

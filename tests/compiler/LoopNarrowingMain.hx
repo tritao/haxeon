@@ -78,7 +78,7 @@ class LoopNarrowingMain {
 	static function expectCompileError(label:String, source:String):Void {
 		try {
 			Frontend.compile(source);
-		} catch (error:CompileError) {
+		} catch (_:CompileError) {
 			return;
 		}
 		throw '$label unexpectedly compiled';

@@ -476,7 +476,7 @@ class IrTagEscapesPass extends IrFunctionPass implements IrTagEscapeReads {
 		try {
 			return IrSymbol.of(providers.provider(key.charAt(0) == "B", IrTypeIds.type(parts[0]), parts[1],
 				argument < 0 ? null : IrTypeIds.type(argument), IrTypeIds.type(parts[3]))).id;
-		} catch (error:InternalError) {
+		} catch (_:InternalError) {
 			return IrStageFacts.UNKNOWN;
 		}
 	}

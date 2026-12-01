@@ -417,7 +417,7 @@ class IrValueArrayProgramRewrite {
 				declarations()
 			];
 			switch element {
-				case Enum(name):
+				case Enum(_):
 					parts.push('storage ${IrTypeIdentity.text(factory.layout.storage)}');
 				default:
 			}

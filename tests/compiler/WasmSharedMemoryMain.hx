@@ -19,7 +19,7 @@ class WasmSharedMemoryMain {
 			var rejected = false;
 			try
 				CompilerArguments.parse(["--target=wasm32", "--wasm-shared-memory", "Main.hx"].concat(flags))
-			catch (error:Dynamic)
+			catch (_:Dynamic)
 				rejected = true;
 			if (!rejected)
 				throw "Unbounded/unimported shared memory was admitted";
@@ -37,7 +37,7 @@ class WasmSharedMemoryMain {
 		var rejected = false;
 		try
 			WasmEncoder.encode(module)
-		catch (error:Dynamic)
+		catch (_:Dynamic)
 			rejected = true;
 		if (!rejected)
 			throw "Shared memory without maximum was encoded";

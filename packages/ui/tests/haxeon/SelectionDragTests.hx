@@ -159,17 +159,17 @@ class SelectionDragTests {
 		context.pointerMove(edgeBounds.x + 15.0, edgeBounds.y + edgeBounds.height + 20.0);
 		var scrollBeforeTick = edgeEditor.scrollOffsetY;
 		edgeFrame.deltaSeconds = 0.05;
-		for (tick in 0...6) context.submit(edgeArea, edgeFrame);
+		for (_ in 0...6) context.submit(edgeArea, edgeFrame);
 		if (edgeEditor.scrollOffsetY <= scrollBeforeTick || edgeEditor.selectionEnd <= edgeEditor.selectionStart)
 			throw "stationary edge drag did not scroll and extend selection";
 		context.pointerUp(edgeBounds.x + 15.0, edgeBounds.y + edgeBounds.height + 20.0, 0);
 		var stoppedScroll = edgeEditor.scrollOffsetY;
-		for (tick in 0...3) context.submit(edgeArea, edgeFrame);
+		for (_ in 0...3) context.submit(edgeArea, edgeFrame);
 		if (edgeEditor.scrollOffsetY != stoppedScroll) throw "edge scroll continued after pointer release";
 		// A stationary pointer must reach character zero as scrolling settles.
 		context.pointerDown(edgeBounds.x + 15.0, edgeBounds.y + 24.0, 0);
 		context.pointerMove(edgeBounds.x + 15.0, edgeBounds.y - 20.0);
-		for (tick in 0...100) context.submit(edgeArea, edgeFrame);
+		for (_ in 0...100) context.submit(edgeArea, edgeFrame);
 		if (edgeEditor.scrollOffsetY != 0.0 || edgeEditor.selectionFocus != 0)
 			throw "stationary top drag did not include the first character";
 		context.pointerUp(edgeBounds.x + 15.0, edgeBounds.y - 20.0, 0);

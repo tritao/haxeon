@@ -104,7 +104,7 @@ class PluginMain {
 		try {
 			compiler.compile("Main");
 			throw "Invalid plugin edit unexpectedly compiled";
-		} catch (error:CompileError) {}
+		} catch (_:CompileError) {}
 		if (call(live, "Main.cursor") != 7)
 			throw "Invalid plugin edit replaced the last good generation";
 		compiler.update("pragtical/plugins/SearchPlugin.hx", patchedSource);

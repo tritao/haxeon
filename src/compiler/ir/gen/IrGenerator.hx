@@ -2361,9 +2361,9 @@ class IrGenerator {
 			case TStringLiteral(value): builder.constString(value);
 			case TRuntimeDataAddress(bytes): builder.staticDataAddress(bytes);
 			case TBoolLiteral(value): builder.constBool(value);
-			case TEnumLiteral(name,
+			case TEnumLiteral(_,
 				index): builder.makeEnum(compiler.types.typing.EnumRuntimeType.name(expression.type), index, []);
-			case TEnumConstruct(name, index,
+			case TEnumConstruct(_, index,
 				arguments): builder.makeEnum(compiler.types.typing.EnumRuntimeType.name(expression.type), index, [
 					for (operand in lowerOperands(arguments, builder, localTypes))
 						if (!operand.type.match(Void)) operand
@@ -2504,7 +2504,7 @@ class IrGenerator {
 					}
 					builder.instanceClosure(name, object, lowerType(expression.type));
 				}
-			case TAdd(a, b) if ((switch (lowerType(expression.type)) {
+			case TAdd(_, _) if ((switch (lowerType(expression.type)) {
 				case Bytes: true;
 				default: false;
 			})): lowerStringConcat(expression, builder, localTypes);
@@ -2754,7 +2754,7 @@ class IrGenerator {
 							arguments[0] = lowerMapKey(builder, arguments[0], key);
 						lowerSpecializedMapCall(builder, lowered[0], operation, arguments, key, value,
 							lowerType(expression.type));
-					case TMap(key, value) if (operation == "exists" || operation == "remove"):
+					case TMap(key, _) if (operation == "exists" || operation == "remove"):
 						lowered[1] = lowerMapKey(builder, lowered[1], key);
 						builder.call(nativeName, lowered, lowerType(expression.type));
 					default:

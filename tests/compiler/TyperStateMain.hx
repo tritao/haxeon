@@ -59,7 +59,7 @@ class TyperStateMain {
 			var failed = try {
 				compiler.compile("Main");
 				false;
-			} catch (error:CompileError) true;
+			} catch (_:CompileError) true;
 			if (!failed)
 				throw "the broken edit built";
 			// What the next build does first (`SessionState.copyForCandidate`).

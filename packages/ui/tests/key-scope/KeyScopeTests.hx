@@ -22,7 +22,7 @@ class KeyScopeTests {
 		check(!root.prune(_ -> false) && root.cachedEntries() == 0, "empty tree fully pruned");
 		var remounted = root.child(new Key("a"));
 		check(remounted != a && remounted.widgetId("keep").value == original, "remount recreates deterministic ID");
-		for (cycle in 0...20) {
+		for (_ in 0...20) {
 			for (i in 0...8) root.child(new Key("branch" + i)).widgetPath("item");
 			var branchPath = root.child(new Key("branch3")).widgetPath("item");
 			root.prune(path -> path == kept || path == branchPath);
