@@ -3,7 +3,6 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.hl.HlCode;
 import compiler.hl.HlFunction.HlInstruction;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A field never null once constructed (`IrNonNullFields`) lets a reader drop the null check of the value it reads from it. An edit
@@ -72,7 +71,7 @@ class NonNullFieldWarmEditMain {
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

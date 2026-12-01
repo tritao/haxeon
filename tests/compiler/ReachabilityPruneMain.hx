@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * HashLink drops what nothing reaches. A function nothing calls leaves the module; a class no reachable function mentions loses its
@@ -17,7 +16,6 @@ class ReachabilityPruneMain {
 		var compiler = new Compiler();
 		// A plain build prunes; a live one (the default of a `Compiler`) keeps every function.
 		compiler.livePatching = false;
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main", null, false);
@@ -38,7 +36,6 @@ class ReachabilityPruneMain {
 		expect(GeneratedProgramRunner.exitCode(result) == 42,
 			"a method reached only by name through Reflect.field runs");
 		var liveCompiler = new Compiler();
-		CompilerIntrinsics.register(liveCompiler);
 		liveCompiler.addStandardLibrarySourceRoot("stdlib");
 		liveCompiler.update("Main.hx", source);
 		var live = liveCompiler.compile("Main", null, false),
@@ -52,7 +49,6 @@ class ReachabilityPruneMain {
 		// A call on a class nothing constructs keeps the method's slot, as a stub that throws; what the body called is gone.
 		var stubCompiler = new Compiler();
 		stubCompiler.livePatching = false;
-		CompilerIntrinsics.register(stubCompiler);
 		stubCompiler.addStandardLibrarySourceRoot("stdlib");
 		stubCompiler.update("Main.hx",
 			"class Base { public function new() {} public function update():Int return fromBodyOnly(); } "

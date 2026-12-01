@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /**
@@ -13,7 +12,6 @@ class HxiSpanMain {
 		var output = Sys.args()[0],
 			library = Sys.args()[1],
 			compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		compiler.addFfiInterface("spans.hxi",
 			'interface Spans @target("x86_64-linux-gnu") @library("$library") {\n'

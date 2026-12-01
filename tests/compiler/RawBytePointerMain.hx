@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 
 class RawBytePointerMain {
 	static final source = 'import haxe.io.Bytes; @:hlNative("std") class Raw { '
@@ -11,7 +10,7 @@ class RawBytePointerMain {
 		+ 'return Raw.ucs2length(identity(bytes.getData()), 0) + Raw.ucs2length(pointer, 0); }';
 
 	static function compiler():Compiler {
-		var result = new Compiler(null, CompilerIntrinsics.configuration());
+		var result = new Compiler();
 		result.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		result.update("Main.hx", source);
 		return result;

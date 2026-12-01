@@ -10,7 +10,7 @@ import compiler.tools.CompilerDriver;
 
 class FlagsMain {
 	static function makeCompiler(target:String, inlining:Bool):Compiler {
-		var c = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var c = new Compiler();
 		c.addStandardLibrarySourceRoot("stdlib");
 		c.configure("flags-" + target + inlining, "flags",
 			CompilerDriver.targetDefines(target));

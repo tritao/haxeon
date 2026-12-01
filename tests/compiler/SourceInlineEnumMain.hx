@@ -62,7 +62,7 @@ class SourceInlineEnumMain {
 		rejectStaleNativeLayout();
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true]) {
-				var c = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+				var c = new Compiler();
 				c.addStandardLibrarySourceRoot("stdlib");
 				c.configure("first-" + target + inlining, "first",
 					CompilerDriver.targetDefines(target));
@@ -114,7 +114,7 @@ class SourceInlineEnumMain {
 	}
 
 	static function checkNativeMapEnum(target:String, inlining:Bool):Void {
-		var compiler = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.configure("native-map-enum-" + target + inlining, "map-enum",
 			CompilerDriver.targetDefines(target));

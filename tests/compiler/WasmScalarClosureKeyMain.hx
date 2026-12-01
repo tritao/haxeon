@@ -4,13 +4,12 @@ import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.verify.IrVerifier;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerDriver;
 
 /** Scalar closure signatures use the same key when planned by either compiler runtime. */
 class WasmScalarClosureKeyMain {
 	static function plan(exposed:Bool, nullable:Bool = false):WasmScalarAbi {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.configure("scalar-key", "scalar-key", CompilerDriver.targetDefines("wasm32"));
 		var boundary = exposed ? '@:expose function boundary(f:R->Int->Int):Int return 42;' : '';

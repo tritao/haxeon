@@ -16,7 +16,6 @@ import compiler.hl.persistence.HlAssemblerStateCodec;
 import compiler.hl.persistence.HlFunctionCacheStateCodec;
 import compiler.hl.persistence.HlSymbolStateCodec;
 import compiler.ir.codec.IrFunctionStateCodec;
-import compiler.runtime.CompilerIntrinsics;
 import runtime.LoadedModule;
 import runtime.ModuleRetirementStatus.ModuleRetirementFlag;
 import runtime.PatchSet;
@@ -609,7 +608,6 @@ class HotReloadMain {
 		function program(body:String):String
 			return shapes + "function main():Int { " + body + " }";
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		// The test runs in out/.
 		compiler.addStandardLibrarySourceRoot("../stdlib");
 		compiler.update("Main.hx",

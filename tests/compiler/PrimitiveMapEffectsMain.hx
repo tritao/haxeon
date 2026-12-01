@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 
 class PrimitiveMapEffectsMain {
 	static final support = 'class Support { public static var view:View; var flags:Map<String,Bool> = ["x"=>true]; '
@@ -12,7 +11,7 @@ class PrimitiveMapEffectsMain {
 		+ 'function main():Int return new View().run();';
 
 	static function compiler(source:String):Compiler {
-		var result = new Compiler(null, CompilerIntrinsics.configuration());
+		var result = new Compiler();
 		result.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		result.update("Support.hx", source);
 		result.update("Main.hx", mainSource);
@@ -36,7 +35,7 @@ class PrimitiveMapEffectsMain {
 			+ 'public function run(flags:Map<String,Bool>):Int { if (provider == null) return 0; var total = 0; '
 			+ 'for (i in 0...2) if (flags.exists("x")) total += provider.value; return total; } } '
 			+ 'function main():Int return new View().run(["x"=>true]);';
-		var result = new Compiler(null, CompilerIntrinsics.configuration());
+		var result = new Compiler();
 		result.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		result.update("Main.hx", source);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 14)

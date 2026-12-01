@@ -1,13 +1,11 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /** Numeric records need only owned byte storage, including inside pointer-bearing parents. */
 class HxiNumericStorageMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		compiler.addFfiInterface("numeric-storage.hxi",
 			'

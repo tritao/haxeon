@@ -2,14 +2,12 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
-import compiler.runtime.CompilerIntrinsics;
 import runtime.Runtime;
 import sys.io.File;
 
 class StructuralIterationMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.update("Lambda.hx", File.getContent("stdlib/Lambda.hx"));
 		var source = File.getContent("tests/programs/structural-iteration.hx");
 		var collectionStart = source.indexOf("class Collection"),

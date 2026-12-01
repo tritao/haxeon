@@ -1,5 +1,4 @@
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A shared generated helper is a function of its type and operation, never of the function that happened to ask for it first
@@ -26,7 +25,7 @@ class HelperRequesterIndependenceMain {
 		+ "return (AUser.same(l, l, c, c) ? 1 : 0) + (ZUser.same(l, l, c, c) ? 10 : 0); } }";
 
 	static function newCompiler(live:Bool):Compiler {
-		var c = new Compiler(null, CompilerIntrinsics.configuration());
+		var c = new Compiler();
 		c.livePatching = live;
 		c.addStandardLibrarySourceRoot("stdlib");
 		c.configure("independence", "independence", compiler.tools.CompilerDriver.targetDefines("hl"));

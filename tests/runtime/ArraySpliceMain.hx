@@ -1,13 +1,11 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /** Compiles Array.splice across the compiler-owned array ABI specializations. */
 class ArraySpliceMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.update("Main.hx",
 			"class Box {\n"
 			+ "  public var value:Int;\n"

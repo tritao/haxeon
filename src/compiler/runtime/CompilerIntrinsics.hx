@@ -1,6 +1,5 @@
 package compiler.runtime;
 
-import compiler.Compiler;
 import compiler.Compiler.NativeFunction;
 import compiler.core.StdlibNames;
 import compiler.types.Type.CompilerType;
@@ -8,12 +7,6 @@ import compiler.types.Type.CompilerType;
 /** Native operations emitted directly by primitive and language lowering. */
 class CompilerIntrinsics {
 	public static inline var VERSION:Int = 1;
-
-	public static function register(compiler:Compiler):Void {
-		for (native in configuration())
-			compiler.registerNative(native.name, native.library, native.symbol, native.arguments, native.result,
-				native.generatedFunctionDependencies);
-	}
 
 	/**
 		Whether intrinsic `name` only reads its operands or allocates fresh values, as its definition says (`pureNative`).
@@ -26,6 +19,7 @@ class CompilerIntrinsics {
 		return name == compiler.ir.names.IrReferenceIdentity.NAME || names.exists(name);
 	}
 
+	@:processWide("a cache of the intrinsic definitions, which never change")
 	static var pureNames:Null<Map<String, Bool>> = null;
 
 	/** Immutable native definitions shared by compiler snapshots and services. */

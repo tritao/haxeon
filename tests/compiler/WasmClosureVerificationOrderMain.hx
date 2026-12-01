@@ -6,7 +6,6 @@ import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerDriver;
 import sys.io.File;
 
@@ -19,7 +18,7 @@ class WasmClosureVerificationOrderMain {
 		var source = File.getContent("tests/programs/inline-enum-callback-escape.hx");
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true]) {
-				var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+				var compiler = new Compiler();
 				compiler.livePatching = false;
 				compiler.addStandardLibrarySourceRoot("stdlib");
 				compiler.configure("closure-verification-" + target + inlining, "closure-verification",
@@ -34,7 +33,7 @@ class WasmClosureVerificationOrderMain {
 					if (changed.metrics.linkedFunctions == 0)
 						throw "Closure ordering test did not exercise fresh recomputation of linked functions";
 				} else {
-					var fresh = new Compiler(null, CompilerIntrinsics.configuration());
+					var fresh = new Compiler();
 					fresh.livePatching = false;
 					fresh.addStandardLibrarySourceRoot("stdlib");
 					fresh.configure("closure-verification-" + target + inlining, "closure-verification",

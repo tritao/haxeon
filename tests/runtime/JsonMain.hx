@@ -1,13 +1,11 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /** Compiles JSON parsing and printing against the native-target standard library. */
 class JsonMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx",
 			"import haxe.Json; function main():Int {\n"

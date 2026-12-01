@@ -28,7 +28,7 @@ class DispatchDefaultArgumentsMain {
 	}
 
 	static function session(target:String, inlining:Bool):Compiler {
-		var made = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var made = new Compiler();
 		made.addStandardLibrarySourceRoot("stdlib");
 		made.configure("dispatch-defaults-" + target + inlining, "dispatch-defaults",
 			CompilerDriver.targetDefines(target));
@@ -88,7 +88,7 @@ class DispatchDefaultArgumentsMain {
 			"class Doubled extends Counter {\n\toverride public function add(amount:Int, twice:Bool = false, scale:Float = 1.0):Int {\n"
 			+ "\t\ttotal += 1000;\n\t\treturn super.add(amount, twice, scale);\n\t}\n}"),
 			"/*OVERRIDE-USE*/", "Census.counter = new Doubled();\n\t\tif (Census.perform(1) != 1004) return 5;");
-		var incremental = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var incremental = new Compiler();
 		for (step in [source, overridden, source]) {
 			incremental.update("Main.hx", step);
 			var status = GeneratedProgramRunner.exitCode(incremental.compile("Main"));

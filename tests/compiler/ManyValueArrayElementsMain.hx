@@ -2,7 +2,6 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A session build of a program whose arrays hold more value element types than a query database holds kinds: the stages run once
@@ -39,7 +38,7 @@ class ManyValueArrayElementsMain {
 	}
 
 	static function newCompiler(main:String, check:Bool):Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.options = new CompileOptions({checkReuse: check});
 		compiler.addSourceRoot("stdlib");

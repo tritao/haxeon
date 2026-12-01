@@ -1,5 +1,4 @@
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A rebuild in a reused compiler session keeps what unchanged callers still use, and nothing else. `Promise<T>` reaches
@@ -120,7 +119,7 @@ class TypedMetadataMergeMain {
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);

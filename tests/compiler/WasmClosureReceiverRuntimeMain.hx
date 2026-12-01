@@ -70,7 +70,7 @@ class WasmClosureReceiverRuntimeMain {
 	}
 
 	static function checkExecution(target:String, inlining:Bool):Void {
-		var session = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var session = new compiler.Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("closure-receiver-sharing-" + target + inlining, "closure-receiver-sharing",
 			compiler.tools.CompilerDriver.targetDefines(target));

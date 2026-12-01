@@ -1,7 +1,6 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 import compiler.ir.tools.IrInterpreter;
-import compiler.runtime.CompilerIntrinsics;
 
 /** A write through one name invalidates refinements of the same field through aliases; a setter call, what its body can change. */
 class FieldAliasFlowMain {
@@ -21,7 +20,6 @@ class FieldAliasFlowMain {
 				throw 'field alias flow expected $expected, interpreter=$interpreted, HashLink=$native';
 		}
 		var dynamicCompiler = new Compiler();
-		CompilerIntrinsics.register(dynamicCompiler);
 		dynamicCompiler.addStandardLibrarySourceRoot("stdlib");
 		dynamicCompiler.update("Main.hx", 'class Cell { public var item:Null<Int>; public function new() item=null; } '
 			+ 'function main():Int { var first=new Cell(); var alias:Dynamic=first; first.item=null; alias.item=42; '

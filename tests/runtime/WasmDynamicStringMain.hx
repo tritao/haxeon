@@ -1,13 +1,11 @@
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 class WasmDynamicStringMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.configure("wasm-dynamic-string", "wasm-dynamic-string", ["wasm", "target=wasm32"]);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		var source = File.getContent("tests/fixtures/dynamic-string-methods/Main.hx");

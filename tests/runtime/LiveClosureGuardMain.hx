@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import runtime.PatchSet;
 import runtime.Runtime;
 import runtime.RuntimeError;
@@ -437,7 +436,6 @@ class LiveClosureGuardMain {
 		// The test calls these as the live host does, by name: nothing in the programs reaches them.
 		compiler.setExportedFunctions(["Main.finish", "Main.liveRebuild", "Main.liveRelease", "Main.start"]);
 		if (stdlib) {
-			CompilerIntrinsics.register(compiler);
 			compiler.addStandardLibrarySourceRoot("stdlib");
 		}
 		compiler.update("Main.hx", source);

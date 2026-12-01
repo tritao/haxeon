@@ -7,8 +7,8 @@ a Float is only known once it is typed; `companionModules` come with the module 
 method implementations, derived from `PlatformAbi`'s method table, and the reactive runtime with `Observable`). The frontend runs
 once; after typing it checks every recorded dependency is declared and in the program, and fails naming it otherwise.
 
-Blocker 1 is a predicate: `Std` calls compiler intrinsics, and `DynamicOps` and `Reflect` call `Std`, so the three are seeded only
-where the intrinsics are registered (a harness that adds a stdlib root without `CompilerIntrinsics.register` has none of them).
+Blocker 1 was a predicate: `Std` calls compiler intrinsics, and `DynamicOps` and `Reflect` call `Std`, so the three could be seeded
+only where the intrinsics were registered. Every `Compiler` now starts with the intrinsics, so that half of it is gone.
 Blocker 2 is the leak named below, closed in every build: whether the program reflects over object layouts is read from the
 natives reached code calls (`IrObjectReflection.usedByProgram`, which `IrEnumDynamicDispatch` now reads too). Wasm runs the walk
 from the entry without pruning for that answer. A live HashLink build prunes as a one-shot
@@ -50,7 +50,7 @@ type, alias or enum case (`haxeon.DynamicOps` is a single class of static functi
 The build succeeds and produces the program the restart produced. Seeding all eight request-able modules (the 2026-11-10 experiment) saved the same
 66.9M objects. This is the cheapest possible removal of the second pass; what stops it is two things, both still true today:
 
-1. **A module is only valid where its natives exist** (`ReactiveRuntime` on Wasm, `Std` without `CompilerIntrinsics.register`). A seed list needs a
+1. **A module is only valid where its natives exist** (`ReactiveRuntime` on Wasm). A seed list needs a
    target and native predicate per module. `DynamicOps` itself needs none.
 2. **Presence of the module changes the classification of unrelated code.** Reproduced today: with `DynamicOps` seeded, `SourceInlineEnumMain`
    ("Incorrect program-wide enum classification") and `MethodClosureValueMain` ("Enum callback unexpectedly boxed") fail. `CallbackValue`, which

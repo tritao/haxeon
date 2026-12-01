@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * Making an exception changes nothing anyone can see (`@:pure` on haxe.Exception's constructor), and neither does making a
@@ -36,7 +35,6 @@ class ExceptionPurityMain {
 
 	static function compile(source:String):Void {
 		var c = new Compiler();
-		CompilerIntrinsics.register(c);
 		c.addStandardLibrarySourceRoot("stdlib");
 		c.update("Main.hx", source);
 		c.analyze("Main");

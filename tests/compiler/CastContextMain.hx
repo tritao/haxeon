@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 
 class CastContextMain {
 	static final source = 'import haxe.io.Bytes; @:hlNative("haxeon_runtime") class Native { '
@@ -11,7 +10,7 @@ class CastContextMain {
 		+ 'function main():Int { var bytes = Host.roundTrip(Bytes.ofString("ok")); var rejected = false; try { var wrong:hl.Abstract<"wrong_bytes"> = cast bytes; } catch (error:Dynamic) rejected = true; if (!rejected) return 99; return bytes.length; }';
 
 	static function main():Void {
-		var result = new Compiler(null, CompilerIntrinsics.configuration());
+		var result = new Compiler();
 		result.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		result.update("Main.hx", source);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 2)
@@ -28,7 +27,7 @@ class CastContextMain {
 		}
 		if (!rejected)
 			throw "opaque handle implicitly converted to managed bytes";
-		var cold = new Compiler(null, CompilerIntrinsics.configuration());
+		var cold = new Compiler();
 		cold.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		cold.update("Main.hx", invalid);
 		rejected = false;

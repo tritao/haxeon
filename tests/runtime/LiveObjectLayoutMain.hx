@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.abi.PatchPlanner.AbiChange;
-import compiler.runtime.CompilerIntrinsics;
 import runtime.LoadedModule;
 import runtime.PatchSet;
 import runtime.Runtime;
@@ -141,7 +140,6 @@ class LiveObjectLayoutMain {
 
 	static function compiler():Compiler {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		// The test calls these as a host does, by name: nothing in the programs reaches them.
 		compiler.setExportedFunctions([

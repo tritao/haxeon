@@ -19,7 +19,6 @@ import compiler.formatter.FormatConfig;
 import compiler.formatter.Formatter;
 import compiler.modules.ModulePath;
 import compiler.modules.ModuleState;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.semantic.EnumConstants;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.SemanticIndex.SemanticCompletionContext;
@@ -252,7 +251,7 @@ class LanguageService {
 
 	public function new(?identityState:haxe.io.Bytes, stdlib:String = "stdlib") {
 		this.stdlib = stdlib;
-		compiler = new Compiler(identityState, CompilerIntrinsics.configuration());
+		compiler = new Compiler(identityState);
 		compiler.addStandardLibrarySourceRoot(stdlib);
 	}
 
@@ -302,7 +301,7 @@ class LanguageService {
 			// Keep a small cache for navigation between projects; updates reach every cached scope.
 			var selected = configurationCompilers.get(key);
 			if (selected == null) {
-				selected = new Compiler(compiler.exportIdentityState(), CompilerIntrinsics.configuration(), ffi);
+				selected = new Compiler(compiler.exportIdentityState(), ffi);
 				selected.addStandardLibrarySourceRoot(stdlib);
 				for (path => source in editorSources)
 					selected.update(path, source.text, null, source.physicalPath);

@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.hl.HlCode;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A function an edit adds takes the slot after every slot the running module has, and never moves a native: code the edit
@@ -10,7 +9,6 @@ import compiler.runtime.CompilerIntrinsics;
 class AddedFunctionLayoutMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addFfiInterface("fixture.hxi",
 			'interface Fixture @target("x86_64-linux-gnu") @library("fixture") {\n'
 			+ '\textern fn add(left: i32, right: i32) -> i32 @symbol("native_fixture_add");\n' + '}\n');

@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
@@ -20,7 +19,6 @@ class WireFinalWarmMain {
 		compiler.livePatching = false;
 		// Every build checks what it reuses against what a fresh build makes.
 		compiler.options = new CompileOptions({checkReuse: true});
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx", mainSource);
 		compiler.update("WireRecord.hx", record);

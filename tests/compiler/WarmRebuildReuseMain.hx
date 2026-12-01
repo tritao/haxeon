@@ -2,7 +2,6 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.semantic.DeclarationFacts.FactAspect;
 
 /**
@@ -294,7 +293,7 @@ class WarmRebuildReuseMain {
 	 */
 	static function liveFieldInitializer(failures:Array<String>):Void {
 		try {
-			var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+			var compiler = new Compiler();
 			compiler.livePatching = true;
 			compiler.addSourceRoot("stdlib");
 			compiler.update("model/Value.hx",
@@ -724,7 +723,7 @@ class WarmRebuildReuseMain {
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
@@ -18,7 +17,6 @@ class NullableAbstractWarmMain {
 		c.livePatching = false;
 		// Every build checks what it reuses against what a fresh build makes.
 		c.options = new CompileOptions({checkReuse: true});
-		CompilerIntrinsics.register(c);
 		c.addStandardLibrarySourceRoot("stdlib");
 		c.update("Main.hx", entry);
 		c.update("Wrap.hx", source);

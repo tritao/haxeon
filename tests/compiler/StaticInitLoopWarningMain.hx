@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * W1002, Haxe's "maybe loop in static generation" warning: a class the static initialization order reaches while it is still
@@ -13,7 +12,7 @@ class StaticInitLoopWarningMain {
 	static final entry = "class Main {\n\tstatic function main() {\n\ttrace(A.a);\n\t}\n}\n";
 
 	static function main():Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.update("Main.hx", looping + entry);
 		var warnings = compile(compiler);
 		if (warnings.length != 1 || warnings[0].code != "W1002" || !warnings[0].severity.match(Warning)

@@ -26,7 +26,7 @@ class EnumTagPatchMain {
 			+ 'function main():Int return probe(make());\n';
 
 	static function main():Void {
-		var compiler = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx", source(41));
 		var first = compiler.compile("Main");

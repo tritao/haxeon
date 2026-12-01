@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import runtime.Runtime;
 
 /**
@@ -120,7 +119,6 @@ class StringEscapesMain {
 			source += 'function case$index():Int return ${cases[index].body};\n';
 		source += "function main():Int return " + [for (index in 0...cases.length) 'case$index()'].join(" + ") + ";";
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main"),

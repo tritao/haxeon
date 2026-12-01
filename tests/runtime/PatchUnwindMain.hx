@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import runtime.PatchSet;
 import runtime.Runtime;
 
@@ -11,7 +10,6 @@ import runtime.Runtime;
 class PatchUnwindMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		var program = (message:String) -> "import haxe.CallStack;\n"
 			+ "@:noReturn function fail():Void { throw '"

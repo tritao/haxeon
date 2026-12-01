@@ -2,7 +2,6 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.modules.ModulePath;
-import compiler.runtime.CompilerIntrinsics;
 import haxe.io.Path;
 import sys.io.File;
 
@@ -39,7 +38,6 @@ class Main {
 		var compiler = new Compiler();
 		compiler.livePatching = !plain;
 		compiler.options = options;
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		// Modules the file refers to are found beside it, as with `-cp .` in Haxe.
 		compiler.addSourceRoot(directory == "" ? "." : directory);

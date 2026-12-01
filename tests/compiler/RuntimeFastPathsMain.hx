@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.hl.HlFunction.HlInstruction;
-import compiler.runtime.CompilerIntrinsics;
 
 /** Growth, byte bounds (a read or a write outside throws), byte truncation and GC barriers remain correct with inline runtime operations. */
 class RuntimeFastPathsMain {
@@ -36,7 +35,6 @@ class RuntimeFastPathsMain {
 
 	static function create():Compiler {
 		var c = new Compiler();
-		CompilerIntrinsics.register(c);
 		c.addStandardLibrarySourceRoot("stdlib");
 		return c;
 	}

@@ -38,7 +38,7 @@ class InterpreterInt32Main {
 	}
 
 	static function check(target:String, inlining:Bool):Void {
-		var c = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var c = new Compiler();
 		c.addStandardLibrarySourceRoot("stdlib");
 		c.configure("interpreter-scalars-" + target + inlining, "interpreter-scalars",
 			CompilerDriver.targetDefines(target));

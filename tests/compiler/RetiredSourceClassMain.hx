@@ -1,5 +1,4 @@
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /** A removed source declaration cannot be retained as a generated class on a warm build. */
 class RetiredSourceClassMain {
@@ -13,7 +12,6 @@ class RetiredSourceClassMain {
 
 	static function make(source:String):Compiler {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Shared.hx",
 			'struct Shared implements Equatable { public final value:Int; public function new(value:Int) this.value=value; }');

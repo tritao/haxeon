@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import runtime.Runtime;
 import sys.io.File;
 
@@ -8,7 +7,6 @@ import sys.io.File;
 class LoadedArrayCastMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		var source = File.getContent("tests/fixtures/loaded-array-cast/Main.hx");
 		for (incremental in [false, true]) {

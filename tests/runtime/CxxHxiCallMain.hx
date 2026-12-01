@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 class CxxHxiCallMain {
@@ -9,7 +8,6 @@ class CxxHxiCallMain {
 			hxiPath = Sys.args()[1],
 			projectionPath = Sys.args()[2],
 			compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		compiler.addFfiInterface(hxiPath, File.getContent(hxiPath));
 		compiler.update("DisplayList.hx", File.getContent(projectionPath));

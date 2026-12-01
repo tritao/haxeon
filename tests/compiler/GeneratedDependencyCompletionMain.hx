@@ -1,14 +1,13 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.ir.tools.IrInterpreter;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 class GeneratedDependencyCompletionMain {
 	static function main():Void {
 		var source = File.getContent("tests/programs/enum-generated-dependencies.hx");
 		for (inlineEnabled in [false, true]) {
-			var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+			var compiler = new Compiler();
 			compiler.addStandardLibrarySourceRoot("stdlib");
 			compiler.configure("generated-dependencies", "test", []);
 			compiler.options = new CompileOptions({inlining: inlineEnabled});

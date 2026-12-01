@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.types.Type.CompilerType;
 import sys.FileSystem;
 import sys.io.File;
@@ -34,7 +33,6 @@ class BytesAsciiMain {
 		if (built != 0)
 			throw "Could not build byte snapshot guard";
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.registerNative("armSnapshot", "bytes_decode_guards", "arm", [CompilerType.TBytes], CompilerType.TVoid);
 		compiler.registerNative("disarmSnapshot", "bytes_decode_guards", "disarm", [], CompilerType.TInt);

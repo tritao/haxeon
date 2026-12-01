@@ -43,7 +43,6 @@ import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.tools.IrInterpreter;
 import compiler.modules.ModuleReachability;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.semantic.GenericSpecializationRegistry;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.Lexer;
@@ -158,7 +157,7 @@ class TestMain {
 		// Haxe rejects whether or not anything uses it; one in a package is a different path.
 		expectCompileError('class Math { public static function add(a:Int, b:Int):Int return a + b; } function main():Int return Math.add(20, 22);',
 			"Type name Math is redefined from module Main", true);
-		var packagedMath = new Compiler(null, CompilerIntrinsics.configuration());
+		var packagedMath = new Compiler();
 		packagedMath.addStandardLibrarySourceRoot("stdlib");
 		packagedMath.update("app/Main.hx",
 			"package app; class Math { public static function add(a:Int, b:Int):Int return a + b; } function main():Int return Math.add(20, 22);");
@@ -1384,7 +1383,6 @@ class TestMain {
 			|| metadataProgram.enums[0].cases[0].metadata[0].name != "id")
 			throw "Class metadata and top-level visibility were not preserved";
 		var wireCollisionCompiler = new Compiler();
-		CompilerIntrinsics.register(wireCollisionCompiler);
 		wireCollisionCompiler.addStandardLibrarySourceRoot("stdlib");
 		wireCollisionCompiler.update("foo/Bar.hx", "package foo; @:wire class Bar { @:id(1) public var value:Int; }");
 		wireCollisionCompiler.update("foo_Bar.hx", "@:wire class foo_Bar { @:id(1) public var value:Int; }");
@@ -1845,7 +1843,7 @@ class TestMain {
 			'"haxeon.Hashing.hash" is expanded by the compiler at each call and has no function value; call it in a lambda',
 			true);
 		try {
-			var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+			var compiler = new Compiler();
 			compiler.update("haxeon/Diff.hx",
 				"package haxeon; class Diff { public static function copy<T>(value:T):T return value; }");
 			compiler.update("Main.hx", "function main():Int return haxeon.Diff.copy(1);");
@@ -2167,7 +2165,7 @@ class TestMain {
 		Sys.println("PASS: a class used as a value is reported as unsupported, not a crash");
 		// A type's visibility is part of its declaration: making it internal is checked again in a session that analyzed it
 		// public, not taken for an edit of bodies alone.
-		var exposureCompiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var exposureCompiler = new Compiler();
 		exposureCompiler.addStandardLibrarySourceRoot("stdlib");
 		exposureCompiler.update("Helper.hx", "class Helper { public function new() {} }");
 		exposureCompiler.update("Main.hx",
@@ -2694,7 +2692,7 @@ class TestMain {
 	 * an empty `winner` that using `X` reports it as ambiguous.
 	 */
 	static function importedNameCase(imports:String, winner:String):Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("a/A.hx", "package a; class A {} class X { public static function fromA():Int return 1; }");
 		compiler.update("b/B.hx", "package b; class B {} class X { public static function fromB():Int return 2; }");
@@ -2724,7 +2722,7 @@ class TestMain {
 	static function expectCompileError(source:String, expected:String, modules = false):Void {
 		try {
 			if (modules) {
-				var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+				var compiler = new Compiler();
 				compiler.addStandardLibrarySourceRoot("stdlib");
 				compiler.update("Main.hx", source);
 				compiler.compile("Main");
@@ -2748,7 +2746,7 @@ class TestMain {
 		source:String
 	}, expectedSubstring:String,
 			label:String):Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		for (module in initial)
 			compiler.update(module.path, module.source);
 		compiler.compile("Main");

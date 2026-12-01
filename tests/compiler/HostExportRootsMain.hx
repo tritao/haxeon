@@ -4,7 +4,6 @@ import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.backend.wasm.WasmBackend;
 import compiler.ir.model.IrFunction.IrRetention;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
 import compiler.tools.CompilerSession;
@@ -38,7 +37,7 @@ class HostExportRootsMain {
 		if (session.prepare(request, _ -> {}) != declared || !declared.compile(entry).unchanged)
 			throw "Unchanged CLI export roots did not reuse the session";
 		for (inlineEnabled in [false, true]) for (target in ["hl", "wasm32", "wasm-gc"]) {
-			var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+			var compiler = new Compiler();
 			compiler.addStandardLibrarySourceRoot("stdlib");
 			compiler.configure("host-roots-" + target + inlineEnabled, "host-roots",
 				CompilerDriver.targetDefines(target));

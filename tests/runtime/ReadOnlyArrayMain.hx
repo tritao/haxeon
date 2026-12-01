@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /** Exercises the forwarded read surface and rejects writes at type-check time. */
@@ -14,7 +13,6 @@ class ReadOnlyArrayMain {
 		rejectSource('abstract Hidden(Array<{x:Float}>) {} function main():Int { var values:Hidden = [{x: 1}]; return 42; }');
 		rejectSource('abstract MethodOnly(Array<{x:Float}>) { @:from public static function convert(value:Array<{x:Float}>):MethodOnly return cast value; } function main():Int { var values:MethodOnly = [{x: 1}]; return 42; }');
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx",
 			'import haxe.ds.ReadOnlyArray;
@@ -32,7 +30,6 @@ function main():Int {
 
 	static function rejectSource(source:String):Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx", source);
 		try {
@@ -45,7 +42,6 @@ function main():Int {
 
 	static function reject(statement:String):Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx",
 			'import haxe.ds.ReadOnlyArray; function main():Int { var values:ReadOnlyArray<Int> = [1, 2]; ' + statement

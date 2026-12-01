@@ -1,5 +1,4 @@
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * The modules typing can make a body call although its source names none of them are in the graph before anything is typed
@@ -61,7 +60,6 @@ class TypedRuntimeModulesMain {
 
 	static function compile(source:String):compiler.Compiler.CompileResult {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx", source);
 		return compiler.compile("Main", null, false);

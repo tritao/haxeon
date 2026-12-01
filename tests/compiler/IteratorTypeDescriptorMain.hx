@@ -273,7 +273,7 @@ class IteratorTypeDescriptorMain {
 	static function checkAllocations():Void {
 		var source = File.getContent("tests/programs/wasm-bytes-runtime-kinds.hx");
 		for (inlineEnabled in [false, true]) for (target in [Wasm32, WasmGc]) {
-			var runtime = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+			var runtime = new compiler.Compiler();
 			runtime.addStandardLibrarySourceRoot("stdlib");
 			// Typed for the target it is built for, as its standard library differs there (haxe.CallStack's natives).
 			var name = target == WasmGc ? "wasm-gc" : "wasm32";

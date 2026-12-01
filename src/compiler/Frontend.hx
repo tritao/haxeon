@@ -61,7 +61,6 @@ class Frontend {
 	/** `file` typed as the entry module of a build for `target` (`CompilerDriver.targetDefines`). */
 	static function typeFile(file:SourceFile, target:String):{typed:TypedProgram, compiler:Compiler} {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.configure("frontend-" + target, "frontend", CompilerDriver.targetDefines(target));
 		compiler.update(file.path, file.text, ENTRY);

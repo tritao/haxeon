@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.types.TypedAst.UnboundLocal;
 import compiler.types.typing.TypingFailure;
 
@@ -69,7 +68,6 @@ class UnboundLocalsMain {
 
 	static function compiler():Compiler {
 		var c = new Compiler();
-		CompilerIntrinsics.register(c);
 		c.addStandardLibrarySourceRoot("stdlib");
 		return c;
 	}

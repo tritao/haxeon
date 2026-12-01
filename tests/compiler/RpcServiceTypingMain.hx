@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 import sys.FileSystem;
 import sys.io.File;
 import tools.LintCommand;
@@ -45,7 +44,6 @@ class RpcServiceTypingMain {
 	/** `call`, on `connection`, fails with `message`. */
 	static function expectCallError(call:String, message:String):Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx",
 			'import haxeon.rpc.RpcConnection; interface Service { function run(request:Int):Int; }
@@ -63,7 +61,6 @@ class RpcServiceTypingMain {
 
 	static function expectError(methods:String, message:String):Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx",
 			'import haxeon.rpc.RpcConnection; interface Service { $methods }

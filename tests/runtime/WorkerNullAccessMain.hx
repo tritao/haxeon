@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 class WorkerNullAccessMain {
@@ -9,7 +8,6 @@ class WorkerNullAccessMain {
 		var source = File.getContent("tests/fixtures/WorkerNullAccess.hx");
 		for (inlineEnabled in [false, true]) {
 			var compiler = new Compiler();
-			CompilerIntrinsics.register(compiler);
 			compiler.addStandardLibrarySourceRoot("stdlib");
 			compiler.configure("worker-null", "test", []);
 			compiler.options = new CompileOptions({inlining: inlineEnabled});

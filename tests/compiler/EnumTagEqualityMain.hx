@@ -15,7 +15,7 @@ class EnumTagEqualityMain {
 	}
 
 	static function check(target:String, inlining:Bool):Void {
-		var session = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var session = new Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("tag-equality-" + target + inlining, "tag-equality",
 			CompilerDriver.targetDefines(target));

@@ -17,7 +17,7 @@ are excluded, so the package does not replace a host application's `Main`.
 The host CLI supplies the matching standard library and native runtime; this is currently a
 HashLink host package.
 
-Create a compiler with `new Compiler(null, CompilerIntrinsics.configuration())`.
+Create a compiler with `new Compiler()`.
 Register any host interfaces with `addFfiInterface` before the first compile,
 then update source modules and compile an entry module. Add source roots for
 libraries used by generated programs; the compiler does not automatically

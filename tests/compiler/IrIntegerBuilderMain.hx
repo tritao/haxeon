@@ -39,7 +39,7 @@ class IrIntegerBuilderMain {
 		Sys.println("PASS: IR builder preserves integer widths through modulo, bitwise operations and shifts");
 	}
 	static function checkSourceConstructors():Void {
-		var compiler = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var compiler = new compiler.Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("WideConstructors.hx", 'function main():Int { '
 			+ 'var wide = haxe.Int64.make(1, -1); var negative = haxe.Int64.ofInt(-7); '

@@ -2,7 +2,6 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.hl.HlType;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerDriver;
 import runtime.PatchSet;
 import runtime.Runtime;
@@ -20,7 +19,7 @@ class PackedValuePatchMain {
 	}
 
 	static function check(inlining:Bool):Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.configure('packed-patch-' + inlining, 'packed-patch',
 			CompilerDriver.targetDefines('hl'));
 		compiler.options = new CompileOptions({inlining: inlining});

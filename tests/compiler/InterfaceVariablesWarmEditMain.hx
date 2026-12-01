@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A warm build after an interface's variables change gives the bytes of a fresh build of the same sources. The class that
@@ -102,7 +101,7 @@ class InterfaceVariablesWarmEditMain {
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

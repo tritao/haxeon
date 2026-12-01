@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /** Compiles a program against the selectively vendored Haxe standard library. */
@@ -9,7 +8,6 @@ class StdlibMain {
 	static function main():Void {
 		var output = Sys.args()[0];
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx",
 			"import Date; import Math; import Reflect; import haxe.io.Bytes; import haxe.io.BytesInput; import haxe.io.BytesOutput; import sys.FileSystem; import sys.io.File; "
@@ -170,7 +168,6 @@ class StdlibMain {
 		File.saveBytes(output, result.artifact.hashLink().hashLinkBytes().flatten());
 
 		var invalid = new Compiler();
-		CompilerIntrinsics.register(invalid);
 		invalid.addStandardLibrarySourceRoot("stdlib");
 		invalid.update("Main.hx",
 			'import haxe.ds.Option; function main():Int { var value:Option<Int> = Some("bad"); return 0; }');
@@ -180,7 +177,6 @@ class StdlibMain {
 		} catch (_:CompileError) {}
 
 		var missing = new Compiler();
-		CompilerIntrinsics.register(missing);
 		missing.addStandardLibrarySourceRoot("stdlib");
 		missing.update("Main.hx", "import haxe.ds.Missing; function main():Int return 0;");
 		try {

@@ -3,7 +3,6 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * An object literal's structure stays open while its unit is typed, gains the optional fields of the structures it meets, and is
@@ -71,7 +70,7 @@ class OpenLiteralStructureMain {
 	}
 
 	static function compiler(reverse:Bool):Compiler {
-		var c = new Compiler(null, CompilerIntrinsics.configuration());
+		var c = new Compiler();
 		c.livePatching = false;
 		c.options = new CompileOptions({reverseTypingOrder: reverse});
 		c.addSourceRoot("stdlib");

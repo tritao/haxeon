@@ -290,9 +290,9 @@ class Compiler {
 	var cachedCompileEntry:Null<String>;
 	var cachedCompileResult:Null<CompileResult>;
 
-	public function new(?identityState:Bytes, ?nativeConfiguration:Array<NativeFunction>,
-			?ffiConfiguration:FfiConfiguration) {
-		natives = new NativeRegistry(nativeConfiguration);
+	/** A compiler starts with the compiler intrinsics: lowering emits them and std calls them by name. */
+	public function new(?identityState:Bytes, ?ffiConfiguration:FfiConfiguration) {
+		natives = new NativeRegistry(compiler.runtime.CompilerIntrinsics.configuration());
 		if (identityState == null) {
 			moduleId = HlRuntimeIdentity.createModuleId();
 			state = new SessionState(new TypeRegistry(), new GenericSpecializationRegistry(),

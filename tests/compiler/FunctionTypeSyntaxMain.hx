@@ -2,13 +2,11 @@ import compiler.Compiler;
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.ir.tools.IrInterpreter;
-import compiler.runtime.CompilerIntrinsics;
 
 /** Covers Haxe function-type argument labels and inferred collection constructors. */
 class FunctionTypeSyntaxMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.update("Main.hx",
 			"class Collections {\n"
 			+ "  var values:Array<Int>;\n"

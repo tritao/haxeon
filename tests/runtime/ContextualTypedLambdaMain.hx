@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /** Result-annotated callbacks retain contextual parameter inference. */
@@ -20,7 +19,6 @@ class ContextualTypedLambdaMain {
 
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		var prefix =
 			'class Sink {
@@ -47,7 +45,6 @@ class ContextualTypedLambdaMain {
 		compiler.update("Main.hx", source);
 		var _ = compiler.compile("Main");
 		var fresh = new Compiler();
-		CompilerIntrinsics.register(fresh);
 		fresh.addStandardLibrarySourceRoot("stdlib");
 		fresh.update("Main.hx", source);
 		fresh.compile("Main");

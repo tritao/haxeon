@@ -1,11 +1,9 @@
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /** Covers enum constructor aliases not shadowing visible class type names. */
 class TypeConstructorCollisionMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.update("nativekit/ui/core/DockNode.hx",
 			"package nativekit.ui.core; enum DockNode { Empty; Tabs(ids:Array<String>, active:String); "
 			+ "Split(first:DockNode, second:DockNode); }");

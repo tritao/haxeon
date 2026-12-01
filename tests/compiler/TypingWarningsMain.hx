@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.service.LanguageService;
 
 /**
@@ -11,7 +10,7 @@ class TypingWarningsMain {
 	static final quiet = "function other():Int { return 1; }";
 
 	static function main():Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.update("Main.hx", source("var m = [\"a\" => 40]; return m.get(\"a\") + other();", quiet));
 		var warnings = compile(compiler);
 		if (warnings.length != 1 || warnings[0].code != "W1001" || !warnings[0].severity.match(Warning))
@@ -56,7 +55,7 @@ class TypingWarningsMain {
 
 		// A class's copy of an interface default warns in the interface's file. An edit that does not type the copy again keeps the
 		// warning; one that takes the copy from the class drops it.
-		var defaults = new Compiler(null, CompilerIntrinsics.configuration());
+		var defaults = new Compiler();
 		defaults.update("Measured.hx",
 			'interface Measured { function size():Int; function twice():Int { var m = ["a" => size()]; return m.get("a") * 2; } }');
 		defaults.update("Other.hx", "class Other { public static function value():Int return 1; }");

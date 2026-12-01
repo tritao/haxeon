@@ -1,7 +1,6 @@
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
-import compiler.runtime.CompilerIntrinsics;
 import runtime.Runtime;
 import sys.thread.Mutex;
 import sys.thread.Thread;
@@ -15,7 +14,7 @@ class Completion {
 }
 
 function main():Int {
-	var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+	var compiler = new Compiler();
 	compiler.enablePublicationTracking();
 	compiler.update("Helper.hx", "class Helper { public static function answer(value:Int = 42):Int return value; }");
 	compiler.update("Probe.hx",

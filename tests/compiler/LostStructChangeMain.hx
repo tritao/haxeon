@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * W1004: a write into a struct local's own storage that no later read of the local can see is lost. Each case below either
@@ -72,7 +71,7 @@ class LostStructChangeMain {
 	}
 
 	static function expect(body:String, count:Int, extra = ""):Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.update("Main.hx", declarations + extra + 'function run(node:Node):Int { $body return 0; } '
 			+ "function main():Int { run(new Node()); return 42; }");
 		var warnings = [

@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /** Compiles a minimal HXI program whose generated struct is retained in an object field. */
@@ -12,7 +11,6 @@ class HxiRetainedMain {
 		var target = Sys.getEnv("HAXEON_GC_BOUNDARY_TARGET");
 		if (target == null)
 			target = "x86_64-linux-gnu";
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		compiler.addFfiInterface("retained.hxi",
 			'interface FixtureRetained @target("$target") @library("$library") {\n'

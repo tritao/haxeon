@@ -17,7 +17,7 @@ class NominalInterfaceTypeMain {
 			throw "Interpreter interface conformance differs from declared inheritance";
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true]) {
-				var c = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+				var c = new Compiler();
 				c.addStandardLibrarySourceRoot("stdlib");
 				c.configure("nominal-" + target + inlining, "nominal",
 					CompilerDriver.targetDefines(target));

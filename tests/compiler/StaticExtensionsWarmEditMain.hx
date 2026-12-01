@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A warm build after the static extensions a module sees change gives the bytes of a fresh build of the same sources. Main's calls
@@ -133,7 +132,7 @@ class StaticExtensionsWarmEditMain {
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

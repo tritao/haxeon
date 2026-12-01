@@ -1,7 +1,6 @@
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 
 /** An error nobody catches is printed through `toString`, so that has to say where the problem is. */
 class DiagnosticLocationMain {
@@ -33,7 +32,6 @@ class DiagnosticLocationMain {
 			{text: "", at: ""}
 		]) {
 			var c = new Compiler();
-			CompilerIntrinsics.register(c);
 			c.addStandardLibrarySourceRoot("stdlib");
 			c.update("Main.hx", source.text);
 			try {

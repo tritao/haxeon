@@ -5,7 +5,6 @@ import compiler.Compiler;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.pipeline.IrProgramAssembler;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A warm build keeps an anonymous structure's printer (`IrProgramAssembler.anonymousString`) while the structure's object is the
@@ -56,7 +55,7 @@ class StructurePrinterWarmEditMain {
 	}
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.options = new CompileOptions({checkReuse: check});
 		compiler.addSourceRoot("stdlib");

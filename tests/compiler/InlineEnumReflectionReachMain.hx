@@ -16,7 +16,7 @@ class InlineEnumReflectionReachMain {
 	}
 
 	static function check(target:String, inlining:Bool):Void {
-		var driver = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var driver = new Compiler();
 		driver.addStandardLibrarySourceRoot("stdlib");
 		driver.configure("inline-reflection-reach-" + target + "-" + inlining, "inline-reflection-reach",
 			CompilerDriver.targetDefines(target));

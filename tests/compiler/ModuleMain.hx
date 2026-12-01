@@ -15,7 +15,6 @@ import sys.io.File;
 class ModuleMain {
 	static function main():Void {
 		var output = Sys.args()[0], compiler = new Compiler();
-		compiler.registerNative("print", "haxeon_runtime", "__sys_print", [TString], TVoid);
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Int { return a + b; }");
 		compiler.update("Main.hx",
 			"function main():Int { print(\"native registration works\\n\"); return Math.add(20, 22); }");

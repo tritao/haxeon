@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 class HxiCallMain {
@@ -11,7 +10,6 @@ class HxiCallMain {
 		var target = Sys.getEnv("HAXEON_GC_BOUNDARY_TARGET");
 		if (target == null)
 			target = "x86_64-linux-gnu";
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		compiler.addFfiProjection("fixture.hxmap",
 			'{"interface":"Fixture","resultPolicies":{"FixtureResult":{"successValue":"FORTY_TWO","failure":"FixtureError.of","checkedSuffix":"_checked"}}}');

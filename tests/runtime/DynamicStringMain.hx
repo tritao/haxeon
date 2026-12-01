@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /** Use a child VM: a signal must fail the test rather than terminate the test driver. */
@@ -30,7 +29,6 @@ class DynamicStringMain {
 
 	static function configured():Compiler {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		return compiler;
 	}

@@ -3,13 +3,11 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.ir.codec.IrFunctionStateCodec;
 import compiler.ir.model.Ir.IrInstruction;
 import compiler.ir.model.Ir.IrType;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 class NativeMemoryMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("NativeMemory.hx", File.getContent("tests/programs/native-memory.hx"));
 		var result = compiler.compile("NativeMemory"),
@@ -57,7 +55,6 @@ class NativeMemoryMain {
 			throw "Native pointer memory instructions and F32 types must survive IR persistence";
 
 		var u32Compiler = new Compiler();
-		CompilerIntrinsics.register(u32Compiler);
 		u32Compiler.addStandardLibrarySourceRoot("stdlib");
 		u32Compiler.update("NativeU32RuntimeValues.hx", File.getContent("tests/programs/NativeU32RuntimeValues.hx"));
 		var u32Result = u32Compiler.compile("NativeU32RuntimeValues"),
@@ -95,7 +92,6 @@ class NativeMemoryMain {
 			throw "A managed UInt32 field must use the lossless I32 carrier";
 
 		var incrementalFlat = new Compiler();
-		CompilerIntrinsics.register(incrementalFlat);
 		incrementalFlat.addStandardLibrarySourceRoot("stdlib");
 		incrementalFlat.update("model/Packet.hx", "package model; struct Packet { public var value:Int32; }");
 		incrementalFlat.update("app/Reader.hx",
@@ -139,7 +135,6 @@ class NativeMemoryMain {
 		expectCompileError('import runtime.memory.RawPtr; @:value @:repr("C") class Pair { public var value:Int32; } function bad(pointer:RawPtr<Pair>):Int return pointer.ref.value; function main():Int return 0;',
 			"RawPtr.ref requires a Flat struct pointee");
 		var layoutCompiler = new Compiler();
-		CompilerIntrinsics.register(layoutCompiler);
 		layoutCompiler.addStandardLibrarySourceRoot("stdlib");
 		var validLayout =
 			'@:value @:repr("C") @:assertLayout(4, "x", 0) class Pair { public var x:Int; } function main():Int return 0;';
@@ -167,7 +162,6 @@ class NativeMemoryMain {
 
 	static function expectCompileError(source:String, expected:String):Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Negative.hx", source);
 		try {

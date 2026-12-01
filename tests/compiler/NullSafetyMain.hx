@@ -2,7 +2,6 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
 import compiler.core.Diagnostic;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /**
@@ -110,7 +109,7 @@ class NullSafetyMain {
 			throw 'a warn rule should build with one W1003 warning, got ${describe(warned.diagnostics)}';
 		// A rebuild that does not type a checked class's constructor again leaves its fields as that constructor set them: what
 		// it has of the constructor is its signature alone.
-		var session = new Compiler(null, CompilerIntrinsics.configuration());
+		var session = new Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.update("Box.hx",
 			"@:nullSafety(Strict) class Box { public final name:String; public function new() { name = \"a\"; } }");
@@ -132,7 +131,7 @@ class NullSafetyMain {
 			"@:nullSafety(MODE)", '@:nullSafety($mode)');
 
 	static function compile(source:String, ?rules:Array<NullSafetyRule>):{failed:Bool, diagnostics:Array<Diagnostic>} {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		if (rules != null)
 			compiler.options = new CompileOptions({nullSafety: rules});

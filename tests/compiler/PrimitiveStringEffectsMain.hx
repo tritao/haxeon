@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 
 class PrimitiveStringEffectsMain {
 	static final helpers =
@@ -14,7 +13,7 @@ class PrimitiveStringEffectsMain {
 		+ 'function main():Int return new View().run();';
 
 	static function compiler():Compiler {
-		var result = new Compiler(null, CompilerIntrinsics.configuration());
+		var result = new Compiler();
 		result.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		result.update("Support.hx", helpers);
 		result.update("Main.hx", view);

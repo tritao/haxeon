@@ -13,7 +13,6 @@ import compiler.ffi.FfiRegistry.FfiProjectionSource;
 import compiler.ffi.HxiInterfaceOrder;
 import compiler.hl.HlWriter;
 import compiler.modules.CodeIdentityTable;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerRequest.CompileSessionMode;
 import haxe.Json;
 import haxe.io.Bytes;
@@ -187,7 +186,6 @@ class CompilerSession {
 			compiler = created;
 			if (resumed == null) {
 				created.enablePublicationTracking();
-				CompilerIntrinsics.register(created);
 			}
 			var defines = request.defines.concat(CompilerDriver.targetDefines(request.target));
 			created.configure("cli:" + request.target + ":" + defines.join("|"), "cli:" + request.target, defines);
@@ -268,8 +266,7 @@ class CompilerSession {
 	function resumeBaseline(path:String, interfaces:Array<FfiInterfaceSource>, projections:Array<FfiProjectionSource>,
 			report:String->Void):Compiler {
 		report("compiling against the baseline " + path);
-		return new Compiler(File.getBytes(path), CompilerIntrinsics.configuration(),
-			new FfiConfiguration(interfaces, projections));
+		return new Compiler(File.getBytes(path), new FfiConfiguration(interfaces, projections));
 	}
 
 	/** Writes the session's identity state to `path`: the baseline a later request compiles against (`CompilerRequest.baseline`). */
@@ -358,7 +355,6 @@ class CompilerSession {
 				return null;
 			}
 			var resumed = new Compiler(bytes.sub(separator + 1, bytes.length - separator - 1),
-				CompilerIntrinsics.configuration(),
 				new FfiConfiguration(interfaces, projections));
 			report("resuming the published live module " + File.getContent(published + ".live.full"));
 			return resumed;

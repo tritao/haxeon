@@ -4,7 +4,6 @@ import compiler.backend.Backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
 import compiler.hl.HlBackend;
 import compiler.ir.tools.IrInterpreter;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerDriver;
 
 /** A cached value equality helper can keep an enum helper after its owner changes. */
@@ -17,7 +16,7 @@ class EnumEqualityHelperReuseMain {
 	}
 
 	static function check(target:String, inlineEnabled:Bool):Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.configure("enum-equality-helper-reuse-" + target + "-" + inlineEnabled, "enum-equality-helper-reuse",
 			CompilerDriver.targetDefines(target));

@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import runtime.PatchSet;
 import runtime.Runtime;
 
@@ -32,7 +31,6 @@ class ArrayWritePatchMain {
 		Runtime.dispose(live);
 		// The runtime fast paths also introduce Ref/Unref/Setref/RefOffset instructions and Ref types in patches.
 		var fastCompiler = new Compiler();
-		CompilerIntrinsics.register(fastCompiler);
 		fastCompiler.addStandardLibrarySourceRoot("stdlib");
 		var fastProgram =
 			(value:Int) -> 'import haxe.io.Bytes; function main():Int {var a=[0,0,0];a.resize(0);var b=Bytes.alloc(1);a.push($value);b.set(0,a[0]);return b.get(0);}';

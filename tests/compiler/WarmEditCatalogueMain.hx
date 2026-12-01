@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /** How a catalogue program is built in its session. */
 enum CatalogueMode {
@@ -1144,7 +1143,7 @@ class WarmEditCatalogueMain {
 	}
 
 	static function newCompiler(files:Map<String, String>, mode:CatalogueMode):Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = mode == Live;
 		compiler.options = new CompileOptions({checkReuse: true});
 		compiler.addSourceRoot("stdlib");

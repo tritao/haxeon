@@ -5,7 +5,6 @@ import compiler.Compiler.CompileResult;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerDriver;
 import sys.io.File;
 
@@ -50,7 +49,6 @@ function main():Int {
 
 	static function compiler():Compiler {
 		var result = new Compiler();
-		CompilerIntrinsics.register(result);
 		result.addStandardLibrarySourceRoot("stdlib");
 		result.update("shapes/Measured.hx", SOURCE);
 		result.update("shapes/Unrelated.hx", OTHER);
@@ -160,7 +158,7 @@ function main():Int {
 
 	static function wasm(source:Compiler):Void {
 		for (target in [Wasm32, WasmGc]) {
-			var isolated = new Compiler(null, CompilerIntrinsics.configuration());
+			var isolated = new Compiler();
 			isolated.addStandardLibrarySourceRoot("stdlib");
 			isolated.configure("interface-defaults-" + target, "interface-defaults",
 				CompilerDriver.targetDefines(target == Wasm32 ? "wasm32" : "wasm-gc"));

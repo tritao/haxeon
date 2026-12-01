@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * `haxeon check` reports what `haxeon build` reports: the same errors and warnings, from a fresh compiler and from one that ran the
@@ -97,7 +96,6 @@ class CheckBuildParityMain {
 
 	static function fresh(files:Map<String, String>):Compiler {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		var names = [for (name in files.keys()) name];
 		names.sort(Reflect.compare);

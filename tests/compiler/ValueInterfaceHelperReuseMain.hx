@@ -8,7 +8,7 @@ import compiler.tools.CompilerDriver;
 class ValueInterfaceHelperReuseMain {
 	static function main() {
 		for (target in ["hl", "wasm32", "wasm-gc"]) for (inlining in [false, true]) {
-			var c = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+			var c = new Compiler();
 			c.addStandardLibrarySourceRoot("stdlib");
 			c.configure("interface-reuse-" + target + inlining, "interface-reuse",
 				CompilerDriver.targetDefines(target));

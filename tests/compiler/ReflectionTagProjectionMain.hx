@@ -86,7 +86,7 @@ class ReflectionTagProjectionMain {
 	}
 
 	static function checkExecution(target:String, inlining:Bool):Void {
-		var session = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var session = new compiler.Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("reflection-tag-projection-" + target + inlining, "reflection-tag-projection",
 			compiler.tools.CompilerDriver.targetDefines(target));

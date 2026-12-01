@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 class CxxThunkMain {
@@ -10,7 +9,6 @@ class CxxThunkMain {
 			counterPath = Sys.args()[2],
 			functionsPath = Sys.args()[3],
 			compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		compiler.addFfiInterface(hxiPath, File.getContent(hxiPath));
 		compiler.update("Counter.hx", File.getContent(counterPath));

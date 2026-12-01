@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /** Confirms call-site positions are refreshed by an incremental source edit. */
@@ -8,7 +7,6 @@ class SourceLocationMain {
 	static function main():Void {
 		var arguments = Sys.args();
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		var source =
 			"function position(?pos:SourceLocation):SourceLocation { if (pos == null) throw \"missing\"; return pos; }\nfunction main():Int {\n\treturn position().lineNumber;\n}\n";

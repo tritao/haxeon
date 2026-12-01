@@ -1,7 +1,6 @@
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.ir.tools.IrInterpreter;
-import compiler.runtime.CompilerIntrinsics;
 
 /** The reference interpreter and generated code use the same Float value hash. */
 class FloatHashIrMain {
@@ -23,7 +22,7 @@ class FloatHashIrMain {
 			|| interpreted.run(Frontend.functionName("hash"), [negativeNaN]) != 0x7ff80000
 			|| interpreted.run(Frontend.functionName("hash"), [-0.0]) != 0)
 			throw "IR Float hashing mishandled an IEEE edge value";
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Other.hx", "class Other { public static function code():Int return 42; }");
 		compiler.update("Main.hx", "function main():Int return Other.code();");

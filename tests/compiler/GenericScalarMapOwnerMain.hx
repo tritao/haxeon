@@ -3,7 +3,6 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.backend.wasm.WasmBackend;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerDriver;
 import sys.io.File;
 
@@ -68,7 +67,7 @@ class GenericScalarMapOwnerMain {
 			+ 'function main():Int { var map:Map<String,Bool>=[]; var view=new ReadView<Bool>(map); return 0; }');
 		var probe = File.getContent("tests/fixtures/generic-scalar-map-owner/Probe.hx");
 		for (target in ["hl", "wasm32", "wasm-gc"]) for (inlining in [false, true]) {
-			var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+			var compiler = new Compiler();
 			compiler.configure("map-owner-" + target + inlining, "map-owner",
 				CompilerDriver.targetDefines(target));
 			compiler.options = new CompileOptions({inlining: inlining});
@@ -87,7 +86,7 @@ class GenericScalarMapOwnerMain {
 		Sys.println("PASS: unsupported scalar-map owners fail closed; supported concrete and specialized fields remain valid");
 	}
 	static function checkOwnedMaps(target:String, inlining:Bool):Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.configure("owned-map-" + target + inlining, "owned-map",
 			CompilerDriver.targetDefines(target));

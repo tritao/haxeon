@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.semantic.Invalidation.InvalidatedArtifact;
 import compiler.semantic.Invalidation.InvalidationKind;
 
@@ -123,7 +122,6 @@ class InvalidationMain {
 		// a different table, the second called functions pure that the first did not (`MessagePackReader.readFloat` among
 		// them), so cached bodies looked drifted on every edit.
 		var wire = new Compiler();
-		CompilerIntrinsics.register(wire);
 		wire.addStandardLibrarySourceRoot("stdlib");
 		var wireSource = sys.io.File.getContent("tests/programs/messagepack-wire.hx");
 		wire.update("messagepack-wire.hx", wireSource);
@@ -136,7 +134,6 @@ class InvalidationMain {
 		// The typer counts a generated flags helper as pure. The drift check must count it the same way, or a body that calls one
 		// looks drifted whenever purity is inferred again: on every edit anywhere.
 		var flags = new Compiler();
-		CompilerIntrinsics.register(flags);
 		flags.addStandardLibrarySourceRoot("stdlib");
 		flags.update("Perm.hx", "enum abstract Perm(Int) implements Flags { var Read = 1; var Write = 2; }");
 		// A call the typer knows is pure keeps what a check narrowed: `name` stays a String across `contains`.

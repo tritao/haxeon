@@ -1,11 +1,9 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 class GeneratedEqualityProvenanceMain {
 	static function create(sources:Map<String, String>):Compiler {
 		var c = new Compiler();
-		CompilerIntrinsics.register(c);
 		c.addStandardLibrarySourceRoot("stdlib");
 		c.livePatching = false;
 		c.developmentMetadata = true;

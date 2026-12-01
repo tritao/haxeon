@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerDriver;
 
 class ValueConstructorWarmMain {
@@ -17,7 +16,7 @@ class ValueConstructorWarmMain {
 	static var checking:Bool = false;
 
 	static function compiler(source:String, live:Bool):Compiler {
-		var c = new Compiler(null, CompilerIntrinsics.configuration());
+		var c = new Compiler();
 		c.livePatching = live;
 		c.configure('value-warm', 'value-warm',
 			CompilerDriver.targetDefines('hl'));

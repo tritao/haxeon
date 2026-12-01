@@ -2,7 +2,6 @@ import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 class NullReassignmentMain {
@@ -80,7 +79,6 @@ class NullReassignmentMain {
 
 	static function compiler():Compiler {
 		var c = new Compiler();
-		CompilerIntrinsics.register(c);
 		c.addStandardLibrarySourceRoot("stdlib");
 		return c;
 	}

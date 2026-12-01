@@ -15,7 +15,7 @@ class NullaryEnumCacheMain {
 	}
 
 	static function check(target:String, inlining:Bool):Void {
-		var session = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var session = new Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("nullary-" + target + inlining, "nullary",
 			CompilerDriver.targetDefines(target));

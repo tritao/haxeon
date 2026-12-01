@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.types.TypedAst.NonExceptionThrow;
 import compiler.types.typing.TypingFailure;
 
@@ -70,7 +69,6 @@ class NonExceptionThrowsMain {
 
 	static function compiler():Compiler {
 		var c = new Compiler();
-		CompilerIntrinsics.register(c);
 		c.addStandardLibrarySourceRoot("stdlib");
 		return c;
 	}

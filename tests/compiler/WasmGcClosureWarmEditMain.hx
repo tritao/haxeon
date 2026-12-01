@@ -2,7 +2,6 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerDriver;
 
 /** An edit introducing another closure signature must match a fresh Wasm GC build. */
@@ -14,7 +13,7 @@ class WasmGcClosureWarmEditMain {
 		+ 'var c:Dynamic = function(x:Bool):Int return x ? 1 : 0; var g:Bool->Int = cast c; return f(40) + g(true); }';
 
 	static function compiler(inlining:Bool):Compiler {
-		var result = new Compiler(null, CompilerIntrinsics.configuration());
+		var result = new Compiler();
 		result.livePatching = false;
 		result.addStandardLibrarySourceRoot("stdlib");
 		result.configure("gc-closure-warm-" + inlining, "gc-closure-warm",

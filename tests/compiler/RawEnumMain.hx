@@ -8,7 +8,7 @@ import compiler.tools.CompilerDriver;
 
 class RawEnumMain {
 	static function makeCompiler(target:String, inlining:Bool):Compiler {
-		var c = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var c = new Compiler();
 		c.addStandardLibrarySourceRoot("stdlib");
 		c.configure("raw-" + target + inlining, "raw",
 			CompilerDriver.targetDefines(target));

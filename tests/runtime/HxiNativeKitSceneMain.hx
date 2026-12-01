@@ -1,5 +1,4 @@
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import haxeon.platform.Runtime;
 import haxeon.platform.Window;
 import haxeon.platform.event.PlatformEvent;
@@ -14,7 +13,6 @@ class HxiNativeKitSceneMain {
 			nativekitHxi = File.getContent(Sys.args()[4]),
 			gpuHxi = File.getContent(Sys.args()[5]),
 			compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		compiler.addSourceRoot(Sys.getCwd() + "/packages/platform/src");
 		compiler.addSourceRoot(Sys.getCwd() + "/packages/gpu/src");

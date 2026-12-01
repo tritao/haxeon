@@ -1,6 +1,5 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * Typing recovers from a failed body: it records the error, leaves the body out and types the next one, then fails with the errors
@@ -80,7 +79,6 @@ class TypingRecoveryMain {
 
 	static function compiler():Compiler {
 		var c = new Compiler();
-		CompilerIntrinsics.register(c);
 		c.addStandardLibrarySourceRoot("stdlib");
 		return c;
 	}

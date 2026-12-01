@@ -5,7 +5,6 @@ import compiler.Compiler.CompileResult;
 import compiler.backend.Backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerDriver;
 import sys.io.File;
 
@@ -17,7 +16,6 @@ class EnumTypedefConstructorMain {
 
 	static function compiler(alias = 'SourceEdit'):Compiler {
 		var result = new Compiler();
-		CompilerIntrinsics.register(result);
 		result.addStandardLibrarySourceRoot("stdlib");
 		result.update("document/SourceEdit.hx", SOURCE);
 		result.update("document/OtherEdit.hx", OTHER);
@@ -136,7 +134,7 @@ class EnumTypedefConstructorMain {
 		// Compile for each target: production IR already contains the selected target's value ABI.
 		for (target in [Wasm32, WasmGc])
 			for (inlineEnabled in [false, true]) {
-				var isolated = new Compiler(null, CompilerIntrinsics.configuration());
+				var isolated = new Compiler();
 				isolated.addStandardLibrarySourceRoot("stdlib");
 				isolated.configure("enum-typedef-" + target + inlineEnabled, "enum-typedef",
 					CompilerDriver.targetDefines(target == Wasm32

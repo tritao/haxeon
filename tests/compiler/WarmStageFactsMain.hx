@@ -1,7 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A warm build after an edit that changes only a fact an IR stage reads about another function or declaration, and not the
@@ -102,7 +101,7 @@ class WarmStageFactsMain {
 
 	/** Inlining is off, so no callee's body is copied into `Main`: what `Main` reads of its callees goes through the stages' facts. */
 	static function newCompiler(files:Map<String, String>, release:Bool, check:Bool):Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.developmentMetadata = !release;
 		compiler.options = new CompileOptions({inlining: false, checkReuse: check});

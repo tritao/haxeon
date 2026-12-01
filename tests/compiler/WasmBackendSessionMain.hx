@@ -1,5 +1,4 @@
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
 import compiler.tools.CompilerSession;
@@ -20,7 +19,7 @@ class WasmBackendSessionMain {
 		"function main():Int { var values = [1, 2, 3, 4]; var total = 0; for (value in values) total += value; return total + 32; }";
 
 	static function compiler(target:String):Compiler {
-		var result = new Compiler(null, CompilerIntrinsics.configuration());
+		var result = new Compiler();
 		result.livePatching = false;
 		result.developmentMetadata = false;
 		result.addStandardLibrarySourceRoot("stdlib");

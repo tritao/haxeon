@@ -1,13 +1,11 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 /** An abstract's type-only references must load source modules without help from its caller. */
 class AbstractTypeDependencyMain {
 	static function main():Void {
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		var source = File.getContent("tests/programs/bytes-stream-float.hx");
 		for (revision in 0...2) {

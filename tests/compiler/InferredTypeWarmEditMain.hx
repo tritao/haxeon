@@ -3,7 +3,6 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.abi.PatchPlanner.AbiChange;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A warm build after an edit that changes an inferred declaration type gives the bytes of a fresh build of the same sources.
@@ -265,7 +264,7 @@ class InferredTypeWarmEditMain {
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.options = new CompileOptions({checkReuse: true});
 		compiler.addSourceRoot("stdlib");

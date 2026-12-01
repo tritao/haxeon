@@ -38,7 +38,7 @@ class MethodClosureValueMain {
 	static function main() {
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true]) {
-				var c = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+				var c = new Compiler();
 				c.addStandardLibrarySourceRoot("stdlib");
 				c.configure("method-" + target + inlining, "method",
 					CompilerDriver.targetDefines(target));

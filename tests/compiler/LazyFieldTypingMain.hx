@@ -3,7 +3,6 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * An unannotated field's type is its initializer's, typed the first time anything needs it, in its own unit
@@ -85,7 +84,7 @@ class LazyFieldTypingMain {
 	}
 
 	static function compiler(reverse:Bool):Compiler {
-		var c = new Compiler(null, CompilerIntrinsics.configuration());
+		var c = new Compiler();
 		c.livePatching = false;
 		c.options = new CompileOptions({reverseTypingOrder: reverse});
 		c.addSourceRoot("stdlib");

@@ -7,7 +7,7 @@ import sys.io.File;
 /** Generic class fields and methods use the concrete value representation, including inherited owners. */
 class GenericStructOwnerMain {
 	static function main():Void {
-		var referenceRuntime = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var referenceRuntime = new compiler.Compiler();
 		referenceRuntime.addStandardLibrarySourceRoot("stdlib");
 		referenceRuntime.update("Main.hx", File.getContent("tests/programs/generic-erased-reference-checks.hx"));
 		if (new compiler.ir.tools.IrInterpreter(referenceRuntime.compile("Main").ir).run("main") != 42)
@@ -26,7 +26,7 @@ class GenericStructOwnerMain {
 		pointerSource = pointerSource.substring(0, pointerNative) + pointerSource.substring(pointerNativeEnd + 4);
 		pointerSource = pointerSource.substring(0, pointerSource.indexOf("function main():Int"))
 			+ "function main():Int return PointerBoundaryCensus.prepare(null);";
-		var pointerRuntime = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var pointerRuntime = new compiler.Compiler();
 		pointerRuntime.addStandardLibrarySourceRoot("stdlib");
 		pointerRuntime.update("Main.hx", pointerSource);
 		if (new compiler.ir.tools.IrInterpreter(pointerRuntime.compile("Main").ir).run("main") != 42)
@@ -34,7 +34,7 @@ class GenericStructOwnerMain {
 		var callbackSource = File.getContent("tests/programs/generic-erased-native-callback.hx");
 		callbackSource = callbackSource.substring(0, callbackSource.indexOf("function main():Int"))
 			+ "function main():Int return checkCallback(null);";
-		var callbackRuntime = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var callbackRuntime = new compiler.Compiler();
 		callbackRuntime.addStandardLibrarySourceRoot("stdlib");
 		callbackRuntime.update("Main.hx", callbackSource);
 		if (new compiler.ir.tools.IrInterpreter(callbackRuntime.compile("Main").ir).run("main") != 42)
@@ -44,7 +44,7 @@ class GenericStructOwnerMain {
 		var interfaceSource = File.getContent("tests/programs/generic-interface-value-carriers.hx");
 		interfaceSource = StringTools.replace(StringTools.replace(StringTools.replace(interfaceSource,
 			"#if !wasm", ""), "#end", ""), "hl.Gc.totalAllocated()", "0");
-		var interfaceRuntime = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var interfaceRuntime = new compiler.Compiler();
 		interfaceRuntime.addStandardLibrarySourceRoot("stdlib");
 		interfaceRuntime.update("Main.hx", interfaceSource);
 		if (new compiler.ir.tools.IrInterpreter(interfaceRuntime.compile("Main").ir).run("main") != 42)
@@ -89,12 +89,12 @@ class GenericStructOwnerMain {
 		if (start < 0 || end < 0) throw "missing erased-view fixture";
 		var staticSource = StringTools.replace(source.substring(0, start) + source.substring(end),
 			"return box.get().number + owner.id;", "return box.get().number * 2;");
-		var staticRuntime = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var staticRuntime = new compiler.Compiler();
 		staticRuntime.addStandardLibrarySourceRoot("stdlib");
 		staticRuntime.update("Main.hx", staticSource);
 		var staticResult = GeneratedProgramRunner.exitCode(staticRuntime.compile("Main"));
 		if (staticResult != 42) throw 'HashLink static generic value owner returned $staticResult';
-		var runtime = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var runtime = new compiler.Compiler();
 		runtime.addStandardLibrarySourceRoot("stdlib");
 		runtime.update("Main.hx", source);
 		var compiled = runtime.compile("Main"),
@@ -336,7 +336,7 @@ class GenericStructOwnerMain {
 	}
 
 	static function incremental():Void {
-		var compiler = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var compiler = new compiler.Compiler();
 		compiler.update("Payload.hx", 'struct Payload { public var number:Int; public var text:String; '
 			+ 'public function new(number:Int, text:String) { this.number=number; this.text=text; } }');
 		var box = 'class Box<T> { public var value:T; public function new(value:T) this.value=value; '
@@ -355,7 +355,7 @@ class GenericStructOwnerMain {
 	}
 
 	static function incrementalTypeTests():Void {
-		var compiler = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var compiler = new compiler.Compiler();
 		compiler.update("Value.hx",
 			'struct Value { public var number:Int; public function new(number:Int) this.number=number; }');
 		compiler.update("Box.hx",
@@ -381,7 +381,7 @@ class GenericStructOwnerMain {
 	}
 
 	static function incrementalInterfaceDispatch():Void {
-		var compiler = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var compiler = new compiler.Compiler();
 		compiler.update("Reader.hx", 'interface Reader<T> { function read():T; }');
 		compiler.update("Use.hx",
 			'class Use { public static function read(value:Reader<Int>):Int return value.read(); }');
@@ -400,7 +400,7 @@ class GenericStructOwnerMain {
 	}
 
 	static function incrementalRetainedOwner():Void {
-		var compiler = new compiler.Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var compiler = new compiler.Compiler();
 		compiler.update("Value.hx",
 			'struct Value { public var number:Int; public function new(number:Int) this.number=number; }');
 		compiler.update("Box.hx",

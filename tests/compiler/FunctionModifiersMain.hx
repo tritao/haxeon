@@ -9,7 +9,7 @@ import compiler.tools.CompilerDriver;
  */
 class FunctionModifiersMain {
 	static function main():Void {
-		var session = new Compiler(null, compiler.runtime.CompilerIntrinsics.configuration());
+		var session = new Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("function-modifiers", "function-modifiers", CompilerDriver.targetDefines("hl"));
 		session.update("Main.hx",

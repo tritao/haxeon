@@ -3,7 +3,6 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 import compiler.ir.model.IrSymbol;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * The typer's state a compiler session keeps across builds (docs/design/TYPER_STATE.md): each module's declaration keys and
@@ -198,7 +197,7 @@ class TyperStateMain {
 	}
 
 	static function compilerOf(files:Map<String, String>):Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
@@ -259,7 +258,7 @@ class TyperStateMain {
 	}
 
 	static function newCompiler():Compiler {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		compiler.update("Lib.hx", libSource);

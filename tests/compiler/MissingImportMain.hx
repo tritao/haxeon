@@ -1,7 +1,6 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.UnresolvedNameKind;
-import compiler.runtime.CompilerIntrinsics;
 
 class MissingImportMain {
 	static function main():Void {
@@ -40,7 +39,6 @@ class MissingImportMain {
 			}
 		]) {
 			var compiler = new Compiler();
-			CompilerIntrinsics.register(compiler);
 			compiler.addStandardLibrarySourceRoot("stdlib");
 			compiler.update("first/Controls.hx", "package first; class Controls {} class Widget {}");
 			compiler.update("second/Widget.hx", "package second; class Widget {}");
@@ -64,7 +62,6 @@ class MissingImportMain {
 		// The prelude's declarations live in `std` (ADR 0007, section 2): an import of the old root name names a module that
 		// does not exist, which no fallback to the prelude hides.
 		var compiler = new Compiler();
-		CompilerIntrinsics.register(compiler);
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx", "import Equatable;\n\nfunction main():Int\n\treturn 0;\n");
 		var failure:Null<CompileError> = null;

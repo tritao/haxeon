@@ -2,7 +2,6 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.semantic.SemanticSignature;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
@@ -35,7 +34,7 @@ class MemberBoundarySourceMain {
 			"	}",
 			"}"
 		];
-		var c = new Compiler(null, CompilerIntrinsics.configuration());
+		var c = new Compiler();
 		c.livePatching = false;
 		c.options = new CompileOptions();
 		c.addSourceRoot("stdlib");

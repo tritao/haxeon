@@ -43,7 +43,6 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.tools.IrInterpreter;
-import compiler.runtime.CompilerIntrinsics;
 import sys.io.File;
 
 class WasmBackendMain {
@@ -352,7 +351,7 @@ class WasmBackendMain {
 		unusedRuntimeProgram.functions.push(new IrFunction("runtime.Ryu.format", [], Bytes, [], Ordinary));
 		if (IrReachability.withGeneratedRuntimeRoots(unusedRuntimeProgram, "main").exists("runtime.Ryu.format"))
 			throw "Wasm reachability must not root unused generated runtime helpers";
-		var intrinsicCompiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var intrinsicCompiler = new Compiler();
 		intrinsicCompiler.update("Main.hx", "function main():Int { var text = \"value=\" + 42; return text.length; }");
 		var intrinsicProgram = intrinsicCompiler.compile("Main").ir;
 		var intrinsicNative:Null<compiler.ir.model.Ir.IrNative> = null;
@@ -376,7 +375,11 @@ class WasmBackendMain {
 			|| roundTripNative.generatedFunctionDependencies[0] != "runtime.Ryu.format"
 			|| roundTripNative.generatedFunctionDependencies[1] != "Std.arrayString")
 			throw "Canonical IR must preserve generated native lowering dependencies";
-		if (WasmGcRoots.analyze(Frontend.compile("function main():Int return 42;").functions[0]).length != 0)
+		var scalarMain = [
+			for (fn in Frontend.compile("function main():Int return 42;").functions)
+				if (fn.name == Frontend.functionName("main")) fn
+		][0];
+		if (WasmGcRoots.analyze(scalarMain).length != 0)
 			throw "Scalar functions should not have managed GC roots";
 		var boxingProgram =
 			Frontend.compile("class Marker { public function new() {} } function main():Int { var marker = new Marker(); var boxed:Dynamic = 1; return boxed == 1 && marker != null ? 42 : 0; }");

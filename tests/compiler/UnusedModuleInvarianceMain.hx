@@ -1,6 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /**
  * A program's output depends only on what it reaches (docs/design/FRONTEND_RESTART.md): adding a module nothing calls, one that itself calls `Reflect`,
@@ -13,7 +12,7 @@ class UnusedModuleInvarianceMain {
 		+ "public static function poke(object:Dynamic):Void Reflect.setField(object, \"x\", 1); }";
 
 	static function build(withModule:Bool):compiler.Compiler.CompileResult {
-		var c = new Compiler(null, CompilerIntrinsics.configuration());
+		var c = new Compiler();
 		c.livePatching = false;
 		c.addStandardLibrarySourceRoot("stdlib");
 		c.configure("invariance-" + withModule, "invariance", compiler.tools.CompilerDriver.targetDefines("hl"));

@@ -1,10 +1,9 @@
 import compiler.Compiler;
-import compiler.runtime.CompilerIntrinsics;
 
 /** Type-only map dependencies and their specialized owners survive incremental edits. */
 class SpecializedMapIncrementalMain {
 	static function main():Void {
-		var compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Value.hx",
 			"struct Value { public var number:Int; public function new(number:Int) this.number = number; }");

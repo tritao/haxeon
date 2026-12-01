@@ -3,7 +3,6 @@ import compiler.backend.Backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.hl.HlWriter;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.tools.CompilerDriver;
 import sys.io.File;
 
@@ -39,7 +38,6 @@ class CompilerGapsMain {
 
 	static function create(target:BackendTarget):Compiler {
 		var c = new Compiler();
-		CompilerIntrinsics.register(c);
 		c.addStandardLibrarySourceRoot("stdlib");
 		if (target != HashLink) {
 			var name = target == WasmGc ? "wasm-gc" : "wasm32";
