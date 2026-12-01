@@ -754,6 +754,7 @@ type-tests	42
 std-regex	42
 std-regex-re2	42
 unicode-tables	42
+text-graphemes	42
 other-names	42
 interface-defaults	42
 interface-equality	42

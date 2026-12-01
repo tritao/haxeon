@@ -30,4 +30,5 @@ prelude-print	gc-linear-memory	print hands its UTF-8 text to the host through li
 std-log	gc-linear-memory	the default TextSink writes to the standard error, which hands text to the host through linear scratch memory on the GC backend
 std-test	gc-linear-memory	the runner prints its report, which hands text to the host through linear scratch memory on the GC backend
 std-regex-re2	gc-linear-memory	it prints each case std.regex answers differently from RE2, which hands text to the host through linear scratch memory on the GC backend
+text-graphemes	gc-linear-memory	it prints each case that splits differently from Unicode's, which hands text to the host through linear scratch memory on the GC backend
 std-channel	native-only	std.thread starts threads, and a Wasm module runs on one

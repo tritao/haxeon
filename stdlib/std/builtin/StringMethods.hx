@@ -2,6 +2,7 @@ package std.builtin;
 
 import std.text.Storage;
 import std.text.TextIndex;
+import std.text.unicode.Graphemes;
 
 /**
 	String methods written in Haxe instead of built into the compiler. A call `text.name(arguments)` that the compiler does not
@@ -206,6 +207,21 @@ class StringMethods {
 				var index = new TextIndex(offset);
 				offset = Storage.next(text, offset);
 				index;
+			}
+		};
+	}
+
+	/**
+		`text.graphemes()`: an iterator of the user-perceived characters of `text` (UAX #29 extended grapheme clusters), in
+		order, each as the text it spans: `"e\u0301🇵🇹"` is `"é"` (e and a combining accent) and the flag.
+	**/
+	public static function graphemes(text:String):Iterator<String> {
+		var offset = 0, end = Storage.end(text);
+		return {hasNext: () -> offset < end,
+			next: () -> {
+				var start = offset;
+				offset = Graphemes.clusterEnd(text, offset);
+				Storage.slice(text, start, offset);
 			}
 		};
 	}

@@ -40,6 +40,7 @@ between two code points, its number is not offered, and it means something only 
 | `text.slice(from, to)` | the text between two indices, `to` the end by default; `to` before `from` throws |
 | `text.byteLength()`, `text.codePointCount()` | the size as UTF-8 bytes, and in code points |
 | `text.codePoints()`, `text.indices()` | an iterator of the code points, and of the index where each starts |
+| `text.graphemes()` | an iterator of the user-perceived characters (Unicode's extended grapheme clusters), each as text: `"e\u{301}"` is one |
 
 Indices compare with `index.isBefore(other)` and `index.equals(other)`. A search answers `Null<TextIndex>`, which is
 checked against null before it is used.
