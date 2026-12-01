@@ -38,10 +38,10 @@
 			"raise_reason": "the frozen input moved from b3a22d6bf to 4df7d3229, whose stdlib declares intrinsics as bodyless externs (the old input's stub bodies are E1021): the larger compiler of that revision, measured on it; on the old input the compiler change was within tolerance of every metric"
 		},
 		"main_thread_instructions": {
-			"value": 65236898555,
+			"value": 67937874247,
 			"tolerance": 0.03,
 			"why": "Stable to well under a percent with perf; compared only where perf is installed and allowed.",
-			"raise_reason": "re-recorded for the guard's method change: the measured programs and trees are under a fixed-length root (/tmp/haxeon-perf-guard) instead of the checkout's out/perf-guard, and a server build's count ends before the collection the server makes after it; the value also takes in main's drift since the last record, which was within tolerance"
+			"raise_reason": "+0.9% from EReg runs on std.regex (Haxe) instead of the PCRE2 binding (ADR 0012), so a program using EReg compiles the engine and runs it; the other +3.2% was already on main at 77a415268, measured the same day"
 		}
 	}
 }

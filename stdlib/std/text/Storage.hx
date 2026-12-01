@@ -91,6 +91,28 @@ internal function sequenceWidth(lead:Int):Int
 
 internal function isContinuation(byte:Int):Bool
 	return byte & 0xC0 == 0x80;
+/**
+	The storage offset `units` UTF-16 units into `text`, counting on from `fromUnits` units at `fromOffset`, an earlier
+	pair: the Haxe API counts in units, and counting on from the last pair keeps a scan forward linear.
+**/
+internal function offsetOfUnits(text:String, units:Int, fromUnits:Int, fromOffset:Int):Int {
+	var count = fromUnits, offset = fromOffset, end = end(text);
+	while (count < units && offset < end) {
+		count += codePointAt(text, offset) >= 0x10000 ? 2 : 1;
+		offset = next(text, offset);
+	}
+	return offset;
+}
+
+/** How many UTF-16 units come before the storage offset `offset` in `text`, counting on from an earlier pair. */
+internal function unitsOfOffset(text:String, offset:Int, fromUnits:Int, fromOffset:Int):Int {
+	var count = fromUnits, at = fromOffset;
+	while (at < offset) {
+		count += codePointAt(text, at) >= 0x10000 ? 2 : 1;
+		at = next(text, at);
+	}
+	return count;
+}
 #else
 @:hlNative("haxeon_runtime", "__string_utf8_length")
 internal extern function utf8Length(text:String):Int;
@@ -147,4 +169,11 @@ internal function isHighSurrogate(code:Int):Bool
 
 internal function isLowSurrogate(code:Int):Bool
 	return code >= 0xDC00 && code <= 0xDFFF;
+/** The storage offset `units` UTF-16 units into `text`: the units themselves on HashLink. */
+internal inline function offsetOfUnits(text:String, units:Int, fromUnits:Int, fromOffset:Int):Int
+	return units;
+
+/** How many UTF-16 units come before the storage offset `offset` in `text`: the offset itself on HashLink. */
+internal inline function unitsOfOffset(text:String, offset:Int, fromUnits:Int, fromOffset:Int):Int
+	return offset;
 #end

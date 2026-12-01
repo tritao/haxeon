@@ -1,5 +1,5 @@
-// Wasm-only behaviour of the runtime.Regex engine: syntax it refuses at construction (PCRE2 on
-// HashLink accepts some of it), UTF-8 subjects, and loops whose body can match nothing.
+// EReg on std.regex, on every target: the syntax it refuses at construction (backreferences and lookaround among it),
+// non-ASCII subjects with positions in UTF-16 units, loops whose body can match nothing, and `$` at the end only.
 function refuses(pattern:String):Bool {
 	try {
 		new EReg(pattern, "");
@@ -16,7 +16,8 @@ function main():Int {
 		"[a-",
 		"(a)\\1",
 		"(?<=a)b",
-		"(?<name>a)",
+		"(?=.)",
+		"^a(?!b)",
 		"\\p{L}",
 		"a++",
 		"*a",
@@ -34,8 +35,8 @@ function main():Int {
 		badOption = true;
 	if (!badOption)
 		return 2;
-	var lookahead = ~/(?=.)/g;
-	if (lookahead.replace("ab", "_") != "_a_b" || !~/^a(?!b)/.match("ac") || ~/^a(?!b)/.match("ab"))
+	var named = ~/(?<year>\d{4})-(\d\d)/;
+	if (!named.match("in 2026-12") || named.matched(1) != "2026" || named.matched(2) != "12")
 		return 3;
 	var empty = ~/(a*)*b/;
 	if (!empty.match("aaab") || empty.matched(0) != "aaab" || empty.match("aaaa"))
@@ -59,8 +60,13 @@ function main():Int {
 		long.add("ab");
 	if (!~/^(ab)+$/.match(long.toString()) || !~/^.*$/.match(long.toString()))
 		return 8;
-	var dollar = ~/end$/;
-	if (!dollar.match("the end\n") || dollar.match("the end\n\n"))
+	// `$` is the end of the text, as in JavaScript and RE2: a final line feed is not passed over, except by `m`.
+	if (!~/end$/.match("the end") || ~/end$/.match("the end\n") || !~/end$/m.match("the end\n"))
 		return 9;
+	// A part of a text ends, for `$`, where the part does; `^` stays the start of the whole text.
+	var part = ~/b+$/;
+	if (!part.matchSub("abbc", 1, 2) || part.matchedPos().pos != 1 || part.matchSub("abbc", 1)
+		|| ~/^b/.matchSub("abbc", 1))
+		return 10;
 	return 42;
 }

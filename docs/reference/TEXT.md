@@ -69,6 +69,10 @@ and their negations (ASCII), escapes such as `\n`, `\x41` and `\u{1F600}`, ancho
 `(?i)` (ASCII case), `(?m)` and `(?s)`, for the rest of the group or as `(?i:...)` for one. Backreferences and lookaround
 need backtracking, so they are refused; Unicode properties (`\p{L}`) and Unicode case folding wait for the Unicode tables.
 
+Haxe's `EReg`, and the `~/pattern/options` literal, run on this engine too, so they take the same syntax: `$` is the end
+of the text, with no final line feed passed over unless the `m` option is given. Their positions count code units, as
+`String.length` does.
+
 | Call | Answers |
 | --- | --- |
 | `regex.isMatch(text)`, `regex.matchesWhole(text)` | whether it matches anywhere, or the whole text |

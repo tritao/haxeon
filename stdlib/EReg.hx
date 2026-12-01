@@ -1,71 +1,47 @@
+import std.regex.Program.SearchThreads;
+import std.regex.Regex;
+import std.text.Storage;
+
 private typedef ERegMatch = {
 	final pos:Int;
 	final len:Int;
 }
 
-#if !wasm
-private typedef RegexHandle = hl.Abstract<"ereg">;
-
-@:hlNative("haxeon_runtime", "__regexp_new")
-internal extern function regexpNew(pattern:String, options:String):RegexHandle;
-
-@:hlNative("haxeon_runtime", "__regexp_match")
-internal extern function regexpMatch(expression:RegexHandle, value:String, position:Int, length:Int):Bool;
-
-@:hlNative("haxeon_runtime", "__regexp_matched_pos")
-internal extern function regexpMatchedPos(expression:RegexHandle, group:Int):Int;
-
-@:hlNative("haxeon_runtime", "__regexp_matched_length")
-internal extern function regexpMatchedLength(expression:RegexHandle, group:Int):Int;
-
-@:hlNative("haxeon_runtime", "__regexp_matched_num")
-internal extern function regexpMatchedNum(expression:RegexHandle):Int;
-#else
-// Wasm has no PCRE2: runtime.Regex matches in Haxe. See it for the supported syntax.
-private typedef RegexHandle = runtime.Regex;
-
-internal function regexpNew(pattern:String, options:String):RegexHandle
-	return new runtime.Regex(pattern, options);
-
-internal function regexpMatch(expression:RegexHandle, value:String, position:Int, length:Int):Bool
-	return expression.match(value, position, length);
-
-internal function regexpMatchedPos(expression:RegexHandle, group:Int):Int
-	return expression.matchedPos(group);
-
-internal function regexpMatchedLength(expression:RegexHandle, group:Int):Int
-	return expression.matchedLength(group);
-
-internal function regexpMatchedNum(expression:RegexHandle):Int
-	return expression.matchedNum();
-#end
-
 /**
- * A regular expression, in PCRE2 syntax, written `~/pattern/options` or made with `new EReg`. It remembers its last match,
- * which `matched` and the others read. With the `g` option, `replace`, `split` and `map` act on every match, not the first.
+ * A regular expression, written `~/pattern/options` or made with `new EReg`, matched by `std.regex` on every target (ADR
+ * 0012): in time linear in the text, with that engine's syntax, so a pattern with a backreference or lookaround throws. It
+ * remembers its last match, which `matched` and the others read. With the `g` option, `replace`, `split` and `map` act on
+ * every match, not the first. Positions count UTF-16 units, as `String.length` does.
  */
 class EReg {
-	final expression:RegexHandle;
+	final regex:Regex;
+	final threads:SearchThreads;
 	final global:Bool;
 	var last:String = "";
-	var hasMatch:Bool = false;
+
+	/** The last match's capture slots, as storage offsets into `last`; null when there is none. */
+	var slots:Null<Array<Int>> = null;
 
 	/**
 	 * A regular expression of `pattern` with `options`: `i` ignores case, `m` makes `^` and `$` match at each line, `s`
-	 * lets `.` match a newline, `u` matches Unicode, `g` makes `replace`, `split` and `map` global. Throws for another
-	 * option or an invalid pattern.
+	 * lets `.` match a newline, `g` makes `replace`, `split` and `map` global, and `u` is accepted, as matching is by code
+	 * point always. Throws for another option or a pattern `std.regex` refuses.
 	 */
 	public function new(pattern:String, options:String) {
 		global = options.indexOf("g") >= 0;
-		var nativeOptions = "";
+		var flags = "";
 		for (index in 0...options.length) {
 			var option = options.charAt(index);
-			if (option != "g") {
-				if ("ismu".indexOf(option) < 0) throw 'Unsupported regular-expression option "$option"';
-				nativeOptions += option;
-			}
+			if ("gismu".indexOf(option) < 0)
+				throw 'Unsupported regular-expression option "$option"';
+			if (option != "g" && option != "u")
+				flags += option;
 		}
-		expression = regexpNew(pattern, nativeOptions);
+		regex = switch Regex.compile(flags == "" ? pattern : '(?$flags)$pattern') {
+			case Ok(value): value;
+			case Err(error): throw 'Invalid regular expression "$pattern": $error';
+		}
+		threads = regex.threads();
 	}
 
 	/** Whether the expression matches somewhere in `value`, remembered for `matched` and the others. */
@@ -74,134 +50,149 @@ class EReg {
 
 	/**
 	 * Whether the expression matches in the `length` characters of `value` from `position` (the rest of it when
-	 * `length` is negative). Positions the match reports are in `value`.
+	 * `length` is negative). Positions the match reports are in `value`, which ends, for its anchors, where the part does.
 	 */
 	public function matchSub(value:String, position:Int, length:Int = -1):Bool {
-		if (position < 0 || position > value.length) {
-			hasMatch = false;
-			return false;
-		}
+		if (position < 0 || position > value.length)
+			return remember(value, null);
 		var available = value.length - position;
-		if (length < 0 || length > available) length = available;
-		hasMatch = regexpMatch(expression, value, position, length);
-		last = hasMatch ? value : "";
-		return hasMatch;
+		if (length < 0 || length > available)
+			length = available;
+		var start = Storage.offsetOfUnits(value, position, 0, 0);
+		return remember(value, search(value, start, Storage.offsetOfUnits(value, position + length, position, start)));
 	}
 
 	/**
 	 * The text of capture group `group` in the last match (0 for the whole match), or "" when the group took no part.
-	 * Throws when there is no match.
+	 * Throws when there is no match, or no such group.
 	 */
 	public function matched(group:Int):String {
-		requireMatch();
-		var position = regexpMatchedPos(expression, group), length = regexpMatchedLength(expression, group);
-		return position < 0 || length < 0 ? "" : last.substr(position, length);
+		var found = matchSlots();
+		if (group < 0 || group * 2 >= found.length)
+			throw 'The regular expression has no group $group';
+		return found[group * 2] < 0 ? "" : Storage.slice(last, found[group * 2], found[group * 2 + 1]);
 	}
 
 	/** The text before the last match. Throws when there is no match. */
-	public function matchedLeft():String {
-		requireMatch();
-		return last.substr(0, regexpMatchedPos(expression, 0));
-	}
+	public function matchedLeft():String
+		return Storage.slice(last, 0, matchSlots()[0]);
 
 	/** The text after the last match. Throws when there is no match. */
-	public function matchedRight():String {
-		requireMatch();
-		var position = regexpMatchedPos(expression, 0), length = regexpMatchedLength(expression, 0);
-		return last.substr(position + length);
-	}
+	public function matchedRight():String
+		return Storage.slice(last, matchSlots()[1], Storage.end(last));
 
 	/** Where the last match is in the string: its position and length. Throws when there is no match. */
 	public function matchedPos():ERegMatch {
-		requireMatch();
-		return {pos: regexpMatchedPos(expression, 0), len: regexpMatchedLength(expression, 0)};
+		var found = matchSlots(), position = Storage.unitsOfOffset(last, found[0], 0, 0);
+		return {pos: position, len: Storage.unitsOfOffset(last, found[1], position, found[0]) - position};
 	}
 
 	/** How many groups the last match has, the whole match counted. Throws when there is no match. */
-	public function matchedNum():Int {
-		requireMatch();
-		return regexpMatchedNum(expression);
-	}
+	public function matchedNum():Int
+		return matchSlots().length >> 1;
 
 	/**
 	 * `value` with the first match replaced by `replacement`, or every match with `g`. In `replacement`, `$1` to `$9`
 	 * stand for a group and `$$` for `$`.
 	 */
 	public function replace(value:String, replacement:String):String {
-		var output = new StringBuf(), offset = 0;
-		while (offset <= value.length && matchSub(value, offset)) {
-			var position = regexpMatchedPos(expression, 0), length = regexpMatchedLength(expression, 0);
-			output.add(value.substring(offset, position));
+		var output = new StringBuf(), offset = 0, end = Storage.end(value);
+		while (offset <= end) {
+			var found = search(value, offset, end);
+			if (!remember(value, found) || found == null)
+				break;
+			output.add(Storage.slice(value, offset, found[0]));
 			output.add(expandReplacement(replacement));
-			var next = position + length;
+			var next = found[1];
 			if (!global) {
 				offset = next;
 				break;
 			}
-			if (length == 0 && next == offset) {
-				if (next >= value.length) {
-					offset = value.length;
+			// An empty match where the search began: keep the code point after it and search on past it.
+			if (next == found[0] && next == offset) {
+				if (next >= end) {
+					offset = end;
 					break;
 				}
-				var advanced = nextScalarOffset(value, next);
-				output.add(value.substring(next, advanced));
+				var advanced = Storage.next(value, next);
+				output.add(Storage.slice(value, next, advanced));
 				next = advanced;
 			}
 			offset = next;
 		}
-		output.add(value.substring(offset));
+		output.add(Storage.slice(value, offset, end));
 		return output.toString();
 	}
 
 	/** `value` split at the first match, or at every match with `g`, without the matched text. */
 	public function split(value:String):Array<String> {
-		var result:Array<String> = [], offset = 0;
-		while (offset <= value.length && matchSub(value, offset)) {
-			var position = regexpMatchedPos(expression, 0), length = regexpMatchedLength(expression, 0);
-			result.push(value.substring(offset, position));
-			var next = position + length;
+		var result:Array<String> = [], offset = 0, end = Storage.end(value);
+		while (offset <= end) {
+			var found = search(value, offset, end);
+			if (!remember(value, found) || found == null)
+				break;
+			result.push(Storage.slice(value, offset, found[0]));
+			var next = found[1];
 			if (!global) {
 				offset = next;
 				break;
 			}
-			if (length == 0 && next == offset) {
-				if (next >= value.length) break;
-				next = nextScalarOffset(value, next);
+			if (next == found[0] && next == offset) {
+				if (next >= end)
+					break;
+				next = Storage.next(value, next);
 			}
 			offset = next;
 		}
-		result.push(value.substring(offset));
+		result.push(Storage.slice(value, offset, end));
 		return result;
 	}
 
 	/** Replaces each match (or only the first, without `g`) with what `f` returns for it. */
 	public function map(value:String, f:EReg->String):String {
-		var output = new StringBuf(), offset = 0;
-		while (offset < value.length) {
-			if (!matchSub(value, offset)) {
-				output.add(value.substring(offset));
-				offset = value.length;
+		var output = new StringBuf(), offset = 0, end = Storage.end(value);
+		while (offset < end) {
+			var found = search(value, offset, end);
+			if (!remember(value, found) || found == null) {
+				output.add(Storage.slice(value, offset, end));
+				offset = end;
 				break;
 			}
-			var position = regexpMatchedPos(expression, 0), length = regexpMatchedLength(expression, 0);
-			output.add(value.substring(offset, position));
+			output.add(Storage.slice(value, offset, found[0]));
 			output.add(f(this));
-			if (length == 0) {
-				var next = nextScalarOffset(value, position);
-				output.add(value.substring(position, next));
+			if (found[1] == found[0]) {
+				var next = Storage.next(value, found[0]);
+				output.add(Storage.slice(value, found[0], next));
 				offset = next;
 			} else
-				offset = position + length;
+				offset = found[1];
 			if (!global)
 				break;
 		}
-		if (!global && offset < value.length)
-			output.add(value.substring(offset));
+		if (!global && offset < end)
+			output.add(Storage.slice(value, offset, end));
 		return output.toString();
 	}
 
+	function search(value:String, start:Int, end:Int):Null<Array<Int>>
+		return regex.searchSlots(threads, value, start, end);
+
+	/** Remembers `found` in `value` as the last match, answering whether there is one. */
+	function remember(value:String, found:Null<Array<Int>>):Bool {
+		slots = found;
+		last = found == null ? "" : value;
+		return found != null;
+	}
+
+	function matchSlots():Array<Int> {
+		var found = slots;
+		if (found == null)
+			throw "No regular-expression match is available";
+		return found;
+	}
+
 	function expandReplacement(replacement:String):String {
-		var output = new StringBuf(), index = 0;
+		var output = new StringBuf(), index = 0, groups = matchedNum();
 		while (index < replacement.length) {
 			if (replacement.charAt(index) != "$" || index + 1 >= replacement.length) {
 				output.add(replacement.charAt(index++));
@@ -213,8 +204,10 @@ class EReg {
 				index += 2;
 			} else if (code >= 49 && code <= 57) {
 				var group = code - 48;
-				if (group < regexpMatchedNum(expression)) output.add(matched(group));
-				else output.add("$" + replacement.charAt(index + 1));
+				if (group < groups)
+					output.add(matched(group));
+				else
+					output.add("$" + replacement.charAt(index + 1));
 				index += 2;
 			} else
 				output.add(replacement.charAt(index++));
@@ -222,24 +215,13 @@ class EReg {
 		return output.toString();
 	}
 
-	function requireMatch():Void {
-		if (!hasMatch) throw "No regular-expression match is available";
-	}
-
-	static function nextScalarOffset(value:String, offset:Int):Int {
-		if (offset >= value.length) return value.length;
-		var first = value.charCodeAt(offset);
-		return first >= 0xD800 && first <= 0xDBFF && offset + 1 < value.length
-			&& value.charCodeAt(offset + 1) >= 0xDC00
-			&& value.charCodeAt(offset + 1) <= 0xDFFF ? offset + 2 : offset + 1;
-	}
-
 	/** `value` with each character that is special in a pattern escaped, so the expression matches it literally. */
 	public static function escape(value:String):String {
 		var output = new StringBuf();
 		for (index in 0...value.length) {
 			var character = value.charAt(index);
-			if ("\\^$.*+?()[]{}|".indexOf(character) >= 0) output.add("\\");
+			if ("\\^$.*+?()[]{}|".indexOf(character) >= 0)
+				output.add("\\");
 			output.add(character);
 		}
 		return output.toString();

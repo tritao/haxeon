@@ -42,8 +42,8 @@ under `#if wasm`, shared by both targets:
   `runtime.MemoryFileSystem`, a session-only in-memory store that a
   host-backed store can later replace. Failures are the same `FileError`s,
   and the same thrown messages, as on native targets.
-- `EReg` uses `runtime.Regex`, a backtracking engine for the common PCRE subset;
-  unsupported syntax throws when the pattern is compiled.
+- `EReg` runs on `std.regex`, as on every target; syntax that engine refuses
+  throws when the pattern is compiled.
 - `Std.random` is a fixed-seed xorshift generator; `Reflect.compare` follows
   `hl_dyn_compare` for null, strings, numbers and booleans.
 - `hl.Gc` controls are ignored and its counters read zero. `Sys.getEnv` returns

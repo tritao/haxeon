@@ -1,5 +1,5 @@
-// EReg over the pattern forms applications use. HashLink runs PCRE2 and Wasm runs the Haxe
-// engine in runtime.Regex, so the parity suite holds both to the same answers.
+// EReg over the pattern forms applications use, on std.regex everywhere; the parity suite holds the targets to the same
+// answers.
 function anchoredClasses():Int {
 	var hash = ~/^[0-9a-f]{64}$/;
 	var digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";

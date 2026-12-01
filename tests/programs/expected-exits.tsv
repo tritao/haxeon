@@ -325,6 +325,7 @@ field-initializer-dynamic	42
 interface-is-of-type	42
 stdlib-runtime-helpers	42
 ereg-patterns	42
+ereg-engine	42
 virtual-call-without-implementors	42
 switch-branch-if-without-else	42
 lambda-count	42

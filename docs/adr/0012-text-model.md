@@ -81,9 +81,11 @@ that confusion enters.
    first. Backreferences and lookaround need backtracking, so a pattern using them is refused by name
    (`RegexError.Unsupported`). A match answers `TextIndex` ranges. It replaces both PCRE2 behind `hl_regexp_*`
    (`native/runtime/regex.c`, which takes UTF-16) and the separate Wasm backtracker in `stdlib/runtime/Regex.hx`.
-   Haxe's `EReg` stays in the compatibility package and runs on `std.regex`; once it does, PCRE2 leaves the runtime. A
-   benchmark against PCRE2 is recorded before the switch, and a slow result is answered by optimising the engine (a
-   literal prefix scan, the DFA), not by keeping PCRE2.
+   Haxe's `EReg` stays in the compatibility package and runs on `std.regex`, so it takes that syntax: a pattern with a
+   backreference or lookaround throws, and `$` is the end of the text (a final line feed is not passed over without
+   `m`), as in JavaScript and RE2. The runtime no longer calls PCRE2; HashLink's own `libhl` still builds it, which the
+   fork leaves as it is. A benchmark against PCRE2 was recorded before the switch, and a slow result is answered by
+   optimising the engine (a literal prefix scan, the DFA), not by keeping PCRE2.
 
 8. **UTF-16 lives only at the edges.** The LSP server converts positions at its protocol boundary, and Windows calls
    convert at their native boundary. Neither shapes `String`.
