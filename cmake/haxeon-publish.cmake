@@ -8,7 +8,26 @@
 # library is moved aside to <name>.replaced-<random> and the new one is published under its name: the running program
 # keeps the copy it mapped, and the next program loads the new one. Moved-aside copies that no program holds any more are
 # removed by the next publish.
+#
+# With -DPRUNE=<dir>;... instead, it removes the published directories of packages a project no longer builds natively
+# (build/native/NativeCMakeProvider.pruneAction): only directories that hold the .haxeon-published record, so nothing that
+# this script did not make goes. One a running program still holds is reported and left for the next build.
 cmake_policy(SET CMP0057 NEW) # IN_LIST is not enabled by the caller's policy scope in cmake -P mode.
+if(DEFINED PRUNE)
+  foreach(directory IN LISTS PRUNE)
+    if(IS_DIRECTORY "${directory}" AND EXISTS "${directory}/.haxeon-published")
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E rm -rf "${directory}" RESULT_VARIABLE ignored ERROR_VARIABLE problem)
+      if(EXISTS "${directory}")
+        # The record may be gone with the files that could be removed; the next build tries again only where it is.
+        file(TOUCH "${directory}/.haxeon-published")
+        message(WARNING "Cannot remove ${directory}, the libraries of a package the project no longer builds: a running program probably holds one open, and programs may still load them from there. Stop that program and build again.\n${problem}")
+      else()
+        message(STATUS "haxeon: removed ${directory}, the libraries of a package the project no longer builds")
+      endif()
+    endif()
+  endforeach()
+  return()
+endif()
 file(MAKE_DIRECTORY "${TO}")
 file(GLOB libraries LIST_DIRECTORIES false RELATIVE "${FROM}" "${FROM}/*.dll" "${FROM}/*.hdll" "${FROM}/*.so" "${FROM}/*.so.*" "${FROM}/*.dylib")
 set(manifest "${TO}/.haxeon-published")

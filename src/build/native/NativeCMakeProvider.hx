@@ -420,6 +420,38 @@ class NativeCMakeProvider {
 		return [for (argument in toolchainArguments(true, ccache)) argument.substr(2)].concat(msvcTreeSettings);
 	}
 
+	/**
+	 * An action that removes the published directories (`host/native/<package>`) of packages this project no longer builds
+	 * natively, or null when there are none. Programs and scripts put every directory there on their library path, so a
+	 * package that left the project (or lost its CMake project) would otherwise keep serving its old libraries, ahead of the
+	 * package that now provides them. Only directories that `haxeon-publish.cmake` made, which carry its
+	 * `.haxeon-published` record, are removed. `kept` names the packages whose directories this plan writes.
+	 */
+	public static function pruneAction(context:LoweringContext, kept:Map<String, Bool>):Null<ExecutionAction> {
+		if (context.sharedNative || context.nativeCache == null)
+			return null;
+		var root = Path.directory(context.layout.packageRoot("package"));
+		if (!sys.FileSystem.exists(root) || !sys.FileSystem.isDirectory(root))
+			return null;
+		var stale:Array<String> = [];
+		for (name in sys.FileSystem.readDirectory(root)) {
+			var directory = Path.join([root, name]);
+			if (!kept.exists(name) && name.indexOf(";") < 0 && sys.FileSystem.isDirectory(directory)
+				&& sys.FileSystem.exists(Path.join([directory, ".haxeon-published"])))
+				stale.push(directory);
+		}
+		if (stale.length == 0)
+			return null;
+		stale.sort(Reflect.compare);
+		var home = NativeCache.canonical(context.compilerHome);
+		return ExecutionAction.create(new ActionId('native-prune:${context.environment.target.toString()}'), [], [], [],
+			'Remove the libraries of packages the project no longer builds: ${stale.join(", ")}', Process("cmake", [
+				"-DPRUNE=" + stale.join(";"),
+				"-P",
+				Path.join([build.HaxeonSdk.cmakeDirectory(home), "haxeon-publish.cmake"])
+			], context.environment.projectRoot, new Map()), new ActionFlags().delegated());
+	}
+
 	/** The packages with a CMake project that `resolvedPackage` depends on, directly or not, by name. */
 	static function cmakeDependencies(resolvedPackage:ResolvedPackage, context:LoweringContext):Array<ResolvedPackage> {
 		var project = context.project;

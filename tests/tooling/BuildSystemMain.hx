@@ -120,6 +120,7 @@ class BuildSystemMain {
 		testLockedStepsCoalesce();
 		testToolchainProbeRetries();
 		testSeededTreeSkipsDetection();
+		testNativePackagePrune();
 		testCMakeLibraryOutputs();
 		testMissingDeclaredOutputs();
 		testDirectoryOutputs();
@@ -1718,6 +1719,63 @@ class BuildSystemMain {
 		File.saveContent(mark, "0 0.0.1\n");
 		var unseeded = Path.join([root, "unseeded"]);
 		expect(configure(unseeded) == 0 && detected(unseeded), "a seed that another CMake version recorded is not used");
+		FileTree.remove(root);
+	}
+
+	/**
+		A package that leaves a project (or loses its CMake project) leaves its published directory behind, which programs put on
+		their library path: the next build removes it, and only directories that haxeon-publish.cmake made.
+	**/
+	static function testNativePackagePrune():Void {
+		if (!cmakeAvailable())
+			return;
+		var root = Path.normalize(temporaryDirectory("native-prune")),
+			app = Path.join([root, "app"]),
+			publish = checkoutScript("haxeon-publish.cmake"),
+			built = Path.join([root, "built"]);
+		writePackage(app, '{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"]}', ["src/Main.hx"]);
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			layout = new TargetLayout(environment),
+			context = new LoweringContext(environment, null, project, layout.hashLinkModulePath("main"), sdk(), null, false,
+				false, false, null, Path.join([root, "cache"])),
+			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared);
+		function prune():Array<ExecutionAction>
+			return [
+				for (action in PlanLowerer.lower(plan, context).actions)
+					if (StringTools.startsWith(action.id.key(), "native-prune:")) action
+			];
+		expect(prune().length == 0, "a project that never published native libraries prunes nothing");
+		// What earlier builds published, when the project still had these native packages.
+		ensureDirectory(built);
+		File.saveContent(Path.join([built, "library.dll"]), "library");
+		for (name in ["app", "kept"])
+			expect(ProcessRunner.run("cmake", ["-DFROM=" + built, "-DTO=" + layout.packageRoot(name), "-P", publish], root,
+				new Map()) == 0, 'the package $name publishes');
+		var foreign = layout.packageRoot("foreign");
+		ensureDirectory(foreign);
+		File.saveContent(Path.join([foreign, "notes.txt"]), "not made by haxeon-publish.cmake");
+		var direct = NativeCMakeProvider.pruneAction(context, ["kept" => true]);
+		expect(direct != null && direct.description.indexOf(layout.packageRoot("app")) >= 0
+			&& direct.description.indexOf(layout.packageRoot("kept")) < 0
+			&& direct.description.indexOf(foreign) < 0, "only directories of packages the plan does not write are pruned");
+		var actions = prune();
+		expect(actions.length == 1, "the build plan removes the directories of packages that left");
+		// The checkout's script, the one under test, rather than the SDK's copy the action names.
+		var action = switch actions[0].action {
+			case Process(command, arguments, cwd, variables):
+				ExecutionAction.create(actions[0].id, [], [], [], actions[0].description, Process(command, [
+					for (argument in arguments)
+						StringTools.endsWith(argument, "haxeon-publish.cmake") ? publish : argument
+				], cwd, variables), new ActionFlags().delegated());
+			case Compiler(_, _, _, _, _): throw "the prune step is a process";
+		}
+		expect(new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([action])).exitCode == 0,
+			"the prune step succeeds");
+		expect(!FileSystem.exists(layout.packageRoot("app")) && !FileSystem.exists(layout.packageRoot("kept"))
+			&& FileSystem.exists(Path.join([foreign, "notes.txt"])),
+			"published directories of packages the project no longer builds are gone, other directories stay");
+		expect(prune().length == 0, "the next build has nothing to prune");
 		FileTree.remove(root);
 	}
 
