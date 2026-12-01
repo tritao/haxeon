@@ -180,6 +180,25 @@ interface NativeKit @target("portable") @library("nativekit") {
 		NK_ACCESSIBILITY_CAN_SCROLL_INTO_VIEW = 131072;
 	}
 	/**
+	 * Bit flags describing how a node's geometry is given.
+	 */
+	flags nk_accessibility_node_flags : u32 {
+		/**
+		 * The node's x and y are relative to its parent's top-left corner, and the
+		 * node is clipped by what its ancestors clip. Without it they are
+		 * surface-local and final: neither placed nor clipped by the ancestors.
+		 */
+		NK_ACCESSIBILITY_NODE_RELATIVE_BOUNDS = 1;
+		/**
+		 * Descendants with relative bounds are clipped at this node's left and right edges.
+		 */
+		NK_ACCESSIBILITY_NODE_CLIPS_CHILDREN_HORIZONTALLY = 2;
+		/**
+		 * Descendants with relative bounds are clipped at this node's top and bottom edges.
+		 */
+		NK_ACCESSIBILITY_NODE_CLIPS_CHILDREN_VERTICALLY = 4;
+	}
+	/**
 	 * Generic orientation for collections and other directional semantics.
 	 */
 	enum nk_accessibility_orientation : u32 {
@@ -4819,7 +4838,10 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 */
 		parent_id: nk_accessibility_node_id;
 		/**
-		 * Zero-based order among the parent's children.
+		 * Order among the parent's children: lower first, equal ones by id. Only
+		 * compared, so it need not be contiguous: a caller can leave gaps and keep
+		 * a node's value while siblings come and go, sending only those. Below
+		 * 2^31, as Android carries it in a Java int.
 		 */
 		child_index: u32;
 		/**
@@ -4835,15 +4857,15 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 */
 		actions: nk_accessibility_actions;
 		/**
-		 * Reserved; set to zero.
+		 * NK_ACCESSIBILITY_NODE_* flags; zero gives surface-local bounds.
 		 */
-		reserved0: u32;
+		flags: nk_accessibility_node_flags;
 		/**
-		 * Left edge in surface-local logical pixels.
+		 * Left edge in logical pixels, surface-local or relative to the parent (see flags).
 		 */
 		x: f32;
 		/**
-		 * Top edge in surface-local logical pixels.
+		 * Top edge in logical pixels, surface-local or relative to the parent (see flags).
 		 */
 		y: f32;
 		/**
@@ -4944,11 +4966,11 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 */
 		end: nk_accessibility_text_position;
 		/**
-		 * Left edge in surface-local logical pixels.
+		 * Left edge in logical pixels, in the space of its node's x and y.
 		 */
 		x: f32;
 		/**
-		 * Top edge in surface-local logical pixels.
+		 * Top edge in logical pixels, in the space of its node's x and y.
 		 */
 		y: f32;
 		/**

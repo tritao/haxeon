@@ -736,6 +736,10 @@ class UiContext implements Disposable {
 			|| styleInvalidation.semanticsInvalidatedNodes > 0 || resolvedGeometryChangedNodes > 0 || focusChanged)) {
 			accessibilityBridge.coordinateScale = platformCoordinateScale;
 			accessibilityBridge.update(next, focus.focusedId);
+			if (verifyRetentionEvery > 0) {
+				var difference = accessibilityBridge.differenceFromLayout(currentNodesById, frame.width, frame.height);
+				if (difference != null) reportKeptDifferences([difference]);
+			}
 		}
 		// Views composed before layout can observe the new focus on the next frame.
 		if (focusChanged && !verifying && onAnimationFrameRequested != null) onAnimationFrameRequested();

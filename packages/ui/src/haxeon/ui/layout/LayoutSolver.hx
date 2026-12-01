@@ -271,6 +271,16 @@ class LayoutSolver {
 		return new Rect(left, top, Math.max(0.0, right - left), Math.max(0.0, bottom - top));
 	}
 
+	/** `box`'s bounds in viewport coordinates, unclipped, as its resolved item's `viewportBounds` would be. */
+	internal function boundsOfBox(box:LayoutBox):Rect {
+		if (!box.attached) {
+			var item = box.item;
+			return item == null ? new Rect(0.0, 0.0, 0.0, 0.0) : item.viewportBounds();
+		}
+		worldBounds(box, current);
+		return new Rect(current.x, current.y, current.width, current.height);
+	}
+
 	/**
 	 * The resolved geometry of `box`, made when asked (ADR 0011, section 4): its layout bounds, world transform, the clip
 	 * it inherits in viewport coordinates, the bounds of its children relative to its padded origin, whether it is

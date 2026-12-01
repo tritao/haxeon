@@ -131,6 +131,17 @@ class LayoutNode {
 		return solver == null ? new Rect(0.0, 0.0, 0.0, 0.0) : @:privateAccess solver.clippedBoundsOfBox(box);
 	}
 
+	/** Its bounds in viewport coordinates under its world transform, unclipped, as last laid out. */
+	public function viewportBounds():Rect {
+		var box = layoutBox;
+		if (box == null) {
+			var geometry = replacedGeometry;
+			return geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.viewportBounds();
+		}
+		var solver = box.solver;
+		return solver == null ? new Rect(0.0, 0.0, 0.0, 0.0) : @:privateAccess solver.boundsOfBox(box);
+	}
+
 	/** Whether the last solve laid it out: it is in that solve's tree. */
 	public function isLaidOut():Bool {
 		var box = layoutBox;
