@@ -286,6 +286,22 @@ class IterationProtocol {
 		session.invalidateUnknownCall(scope);
 	}
 
+	/**
+	 * The iteration method an abstract `type` declares itself for a loop over it: `keyValueIterator` for one binding keys and values,
+	 * else `iterator`. Haxe loops over such an abstract through that call. Null for any other type, or an abstract without it.
+	 */
+	public static function declaredBy(declarations:DeclarationIndex, type:CompilerType, keyValue:Bool):Null<String> {
+		var declaration = switch type {
+			case TAbstract(name, _, _): declarations.abstracts.get(name);
+			default: null;
+		}, method = keyValue ? "keyValueIterator" : "iterator";
+		if (declaration != null)
+			for (declared in declaration.methods)
+				if (declared.name == method && !declared.isStatic)
+					return method;
+		return null;
+	}
+
 	public static function structuralIterator(type:CompilerType):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, _, _), TInstance(NominalKind.Interface, _, _), TAnonymous(_, _): true;

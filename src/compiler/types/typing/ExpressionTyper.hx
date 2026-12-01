@@ -1485,6 +1485,12 @@ class ExpressionTyper {
 		var declaredIterable = bodyTyper.typeExpression(iterable, scope),
 			typedIterable = BodyTyper.unwrapNullable(declaredIterable);
 		session.nullSafety.checkIterable(declaredIterable);
+		var declared = IterationProtocol.declaredBy(session.declarations, typedIterable.type, valueName != null);
+		if (declared != null) {
+			var call = MethodCall(iterable, declared, [], span);
+			return typeArrayComprehension(keyName, valueName, call, predicate, value, flattened, span, scope,
+				expectedType);
+		}
 		if (IterationProtocol.structuralIterator(typedIterable.type))
 			IterationProtocol.invalidateEffects(session, scope);
 		var forwardedArray = AbstractForwarding.arrayStorage(session, typedIterable.type, "iterator");
@@ -1641,6 +1647,11 @@ class ExpressionTyper {
 		var declaredIterable = bodyTyper.typeExpression(iterable, scope),
 			typedIterable = BodyTyper.unwrapNullable(declaredIterable);
 		session.nullSafety.checkIterable(declaredIterable);
+		var declared = IterationProtocol.declaredBy(session.declarations, typedIterable.type, valueName != null);
+		if (declared != null) {
+			var call = MethodCall(iterable, declared, [], span);
+			return typeMapComprehension(keyName, valueName, call, predicate, key, value, span, scope, expectedType);
+		}
 		if (IterationProtocol.structuralIterator(typedIterable.type))
 			IterationProtocol.invalidateEffects(session, scope);
 		if (valueName == null
@@ -3355,12 +3366,21 @@ class ExpressionTyper {
 		};
 	}
 
-	public static function mapExpectation(type:Null<CompilerType>):Null<{key:CompilerType, value:CompilerType}> {
+	/** The key and value types a map literal takes from `type`: a map's, or those of the map an abstract converts `from`. */
+	function mapExpectation(type:Null<CompilerType>,
+			?visited:Array<String>):Null<{key:CompilerType, value:CompilerType}> {
 		if (type == null)
 			return null;
+		if (visited == null) visited = [];
 		return switch type {
 			case TMap(key, value): {key: key, value: value};
-			case TNullable(element): mapExpectation(element);
+			case TNullable(element): mapExpectation(element, visited);
+			case TAbstract(_, _, _):
+				var key = SemanticSignature.type(type);
+				if (visited.indexOf(key) >= 0) return null;
+				visited.push(key);
+				var representation = session.declarations.conversions.expectedRepresentation(type);
+				representation == null ? null : mapExpectation(representation, visited);
 			default: null;
 		};
 	}

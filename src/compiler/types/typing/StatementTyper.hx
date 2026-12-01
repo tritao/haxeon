@@ -1113,6 +1113,10 @@ class StatementTyper {
 		var declaredIterable = bodyTyper.typeExpression(iterable, scope),
 			typedIterable = BodyTyper.unwrapNullable(declaredIterable);
 		session.nullSafety.checkIterable(declaredIterable);
+		// Haxe iterates an abstract through the `iterator()` or `keyValueIterator()` it declares: the loop runs over that call.
+		var declared = IterationProtocol.declaredBy(session.declarations, typedIterable.type, valueName != null);
+		if (declared != null)
+			return typeForIn(name, valueName, MethodCall(iterable, declared, [], span), body, span, scope, result);
 		if (IterationProtocol.structuralIterator(typedIterable.type))
 			IterationProtocol.invalidateEffects(session, scope);
 		var forwardedArray = AbstractForwarding.arrayStorage(session, typedIterable.type, "iterator");
