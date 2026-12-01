@@ -176,8 +176,10 @@ class NativeCMakeProvider {
 					"-DCACHE_FILE=" + Path.join([buildDirectory, "CMakeCache.txt"]),
 					"-DSOURCE=" + source,
 					"-DEXPECT=" + Path.join([buildDirectory, "CMakeCache.txt"])
-				].concat(probe == null ? [] : ["-DSEED=" + Path.join([probe.build, "CMakeFiles"])])),
-				new ActionFlags().orderOnly().underSharedLock(cached)),
+				].concat(probe == null ? [] : [
+					"-DSEED=" + Path.join([probe.build, "CMakeFiles"]),
+					"-DSEED_MARK=" + probe.marker
+				])), new ActionFlags().orderOnly().underSharedLock(cached)),
 			ExecutionAction.create(buildId, [configureId].concat([
 				for (dependency in dependencyTrees)
 					buildAction(dependency.identity, context)
@@ -360,7 +362,7 @@ class NativeCMakeProvider {
 			],
 				root = NativeCache.treeRoot(context.nativeCache, context.layout, context.environment, resolvedPackage,
 					source,
-					cmake.target, dependencies);
+					cmake.target, dependencies, initialCacheEntries(context));
 			return {
 				identity: resolvedPackage.name,
 				source: source,
@@ -405,7 +407,9 @@ class NativeCMakeProvider {
 	 * The initial cache (`NAME=value` entries) of a shared MSVC tree, or null when the trees of this build take their toolchain
 	 * from the command line. Shared MSVC trees detect the toolchain once, in a probe whose results seed each tree's first
 	 * configure (NativeCache.toolchainProbe), and take the toolchain from an initial cache rather than the command line, so a
-	 * C-only tree does not warn that the C++ settings went unused. The probe and every tree get this one list.
+	 * C-only tree does not warn that the C++ settings went unused. The probe and every tree get this one list. An initial
+	 * cache only reaches a tree's first configure, so the entries are also part of the tree's name (NativeCache.treeRoot): a
+	 * tree configured with other entries is another tree.
 	 */
 	static function initialCacheEntries(context:LoweringContext):Null<Array<String>> {
 		var cached = !context.sharedNative && context.nativeCache != null;

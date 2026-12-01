@@ -32,6 +32,8 @@ import build.execution.OutputCapture;
 import build.execution.ProcessRunner;
 import build.lowering.LoweringContext;
 import build.lowering.PlanLowerer;
+import build.native.NativeCMakeProvider;
+import build.native.NativeCache;
 import build.native.NativeDependencyScanner;
 import build.native.NativeToolchain;
 import haxe.Json;
@@ -116,6 +118,8 @@ class BuildSystemMain {
 		testCompilesStartFirst();
 		#end
 		testLockedStepsCoalesce();
+		testToolchainProbeRetries();
+		testSeededTreeSkipsDetection();
 		testCMakeLibraryOutputs();
 		testMissingDeclaredOutputs();
 		testDirectoryOutputs();
@@ -1556,6 +1560,167 @@ class BuildSystemMain {
 		FileTree.remove(root);
 	}
 
+	/**
+		A failed toolchain probe is not taken for done: the script records the failure without a stamp, and lowering deletes a
+		mark that records a failure or another CMake version, so the next build probes again.
+	**/
+	static function testToolchainProbeRetries():Void {
+		if (!cmakeAvailable())
+			return;
+		var root = Path.normalize(temporaryDirectory("probe-retry")),
+			script = checkoutScript("haxeon-locked.cmake"),
+			version = cmakeVersion(),
+			counter = Path.join([root, "runs.txt"]),
+			probe = Path.join([root, "probe"]),
+			mark = Path.join([probe, "probed"]),
+			initialCache = Path.join([probe, "initial-cache.cmake"]),
+			command = Path.join([root, "command.cmake"]);
+		File.saveContent(counter, "");
+		File.saveContent(command, 'file(APPEND "${counter}" "x")\nif("$$ENV{FAIL}")\n  message(FATAL_ERROR "failing")\nendif()\n');
+		function run(fail:Bool):Int
+			return ProcessRunner.run("cmake", [
+				"-DLOCK=" + probe + ".lock",
+				"-DHOLDER=test",
+				"-DSTEP=probe",
+				"-DPROBE_SOURCE=" + Path.join([probe, "source"]),
+				"-DPROBE_BUILD=" + Path.join([probe, "build"]),
+				"-DPROBE_CACHE=" + initialCache,
+				"-DPROBE_ENTRIES=FIRST=one;SECOND=two",
+				"-DPROBE_MARK=" + mark,
+				"-DEXPECT=" + mark,
+				"-P",
+				script,
+				"--",
+				"cmake",
+				"-P",
+				command
+			], root, ["HAXEON_BUILD_STARTED_MS" => millisecondsFromNow(-60), "FAIL" => (fail ? "1" : "")]);
+		function runs():Int
+			return File.getContent(counter).length;
+		function recorded():String
+			return StringTools.trim(File.getContent(mark));
+		expect(run(true) == 0 && runs() == 1 && StringTools.startsWith(recorded(), "1 "),
+			'a failed probe does not fail the build, and its mark records the failure: ${recorded()}');
+		expect(run(true) == 0 && runs() == 2, "a failed probe leaves nothing to skip to");
+		expect(run(false) == 0 && runs() == 3 && recorded() == "0 " + version,
+			'a successful probe records the CMake version that ran it: ${recorded()}');
+		expect(run(false) == 0 && runs() == 3, "a successful probe is not repeated");
+		expect(File.getContent(initialCache).indexOf('set(SECOND [==[two]==] CACHE STRING "")') >= 0,
+			"the probe writes the initial cache from its entries");
+
+		var saved = Sys.getEnv("HAXEON_NATIVE_CACHE");
+		Sys.putEnv("HAXEON_NATIVE_CACHE", Path.join([root, "cache"]));
+		var environment = new BuildEnvironment(root, Path.join([root, "build"])),
+			cacheRoot = NativeCache.root(sdk(), environment);
+		Sys.putEnv("HAXEON_NATIVE_CACHE", saved == null ? "" : saved);
+		var layout = new TargetLayout(environment),
+			lowered = () -> NativeCache.toolchainProbe(cacheRoot, layout, environment, ["FIRST=one"], "ninja"),
+			marker = lowered().marker;
+		ensureDirectory(Path.directory(marker));
+		for (content in ["1 " + version, "0 0.0.1", "0"]) {
+			File.saveContent(marker, content + "\n");
+			lowered();
+			expect(!FileSystem.exists(marker), 'lowering forgets a probe recorded as "$content", so it runs again');
+		}
+		File.saveContent(marker, "0 " + version + "\n");
+		lowered();
+		expect(FileSystem.exists(marker), "lowering keeps a successful probe of this CMake version");
+		FileTree.remove(root);
+	}
+
+	/**
+		Windows: a tree configured for the first time with the probe's seed takes the probe's compiler and runs no compiler
+		detection of its own; a seed from another CMake version is not used.
+	**/
+	static function testSeededTreeSkipsDetection():Void {
+		if (Sys.systemName() != "Windows" || !cmakeAvailable() || !build.native.MsvcEnvironment.ensure(build.Target.TargetArch.X64))
+			return;
+		var ninja = NativeCMakeProvider.ninjaExecutable(sdk());
+		if (ProcessRunner.capture(ninja, ["--version"]).status != 0)
+			return;
+		var root = Path.normalize(temporaryDirectory("seeded-tree")),
+			script = checkoutScript("haxeon-locked.cmake"),
+			version = cmakeVersion(),
+			probe = Path.join([root, "probe"]),
+			mark = Path.join([probe, "probed"]),
+			initialCache = Path.join([probe, "initial-cache.cmake"]),
+			seed = Path.join([probe, "build", "CMakeFiles"]),
+			source = Path.join([root, "source"]),
+			generator = ["-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release"].concat(Path.isAbsolute(ninja) ? ["-DCMAKE_MAKE_PROGRAM=" + ninja] : []);
+		var status = ProcessRunner.run("cmake", [
+			"-DLOCK=" + probe + ".lock",
+			"-DHOLDER=test",
+			"-DSTEP=probe",
+			"-DPROBE_SOURCE=" + Path.join([probe, "source"]),
+			"-DPROBE_BUILD=" + Path.join([probe, "build"]),
+			"-DPROBE_CACHE=" + initialCache,
+			"-DPROBE_ENTRIES=CMAKE_C_COMPILER=cl;CMAKE_CXX_COMPILER=cl;CMAKE_TRY_COMPILE_CONFIGURATION=Release",
+			"-DPROBE_MARK=" + mark,
+			"-DEXPECT=" + mark,
+			"-P",
+			script,
+			"--",
+			"cmake",
+			"-C",
+			initialCache,
+			"-S",
+			Path.join([probe, "source"]),
+			"-B",
+			Path.join([probe, "build"])
+		].concat(generator), root, new Map());
+		expect(status == 0 && StringTools.trim(File.getContent(mark)) == "0 " + version, "the probe detects the toolchain");
+		expect(FileSystem.exists(Path.join([seed, version, "CompilerIdC"])), "the probe identified the C compiler itself");
+		ensureDirectory(source);
+		// The project reports the compiler it configured with: a seeded tree's cache keeps the initial cache's `cl`, and the
+		// compiler CMake uses comes from the probe's CMakeCCompiler.cmake.
+		File.saveContent(Path.join([source, "CMakeLists.txt"]), "cmake_minimum_required(VERSION 3.19)\nproject(seeded LANGUAGES C)\n"
+			+ 'file(WRITE "$${CMAKE_BINARY_DIR}/compiler.txt" "$${CMAKE_C_COMPILER}")\n');
+		function configure(tree:String):Int
+			return ProcessRunner.run("cmake", [
+				"-DLOCK=" + tree + ".lock",
+				"-DHOLDER=test",
+				"-DSTEP=configure",
+				"-DCACHE_FILE=" + Path.join([tree, "CMakeCache.txt"]),
+				"-DSOURCE=" + source,
+				"-DSEED=" + seed,
+				"-DSEED_MARK=" + mark,
+				"-DEXPECT=" + Path.join([tree, "CMakeCache.txt"]),
+				"-P",
+				script,
+				"--",
+				"cmake",
+				"-C",
+				initialCache,
+				"-S",
+				source,
+				"-B",
+				tree
+			].concat(generator), root, new Map());
+		function cacheEntry(tree:String, name:String):Null<String> {
+			for (line in File.getContent(Path.join([tree, "CMakeCache.txt"])).split("\n"))
+				if (StringTools.startsWith(line, name + ":"))
+					return StringTools.trim(line.substr(line.indexOf("=") + 1));
+			return null;
+		}
+		function detected(tree:String):Bool {
+			var log = Path.join([tree, "CMakeFiles", "CMakeConfigureLog.yaml"]);
+			return FileSystem.exists(Path.join([tree, "CMakeFiles", version, "CompilerIdC"]))
+				|| (FileSystem.exists(log) && File.getContent(log).indexOf("Detecting C compiler ABI info") >= 0);
+		}
+		var seeded = Path.join([root, "seeded"]);
+		expect(configure(seeded) == 0, "a seeded tree configures");
+		var probeCompiler = cacheEntry(Path.join([probe, "build"]), "CMAKE_C_COMPILER"),
+			seededCompiler = StringTools.trim(File.getContent(Path.join([seeded, "compiler.txt"])));
+		expect(probeCompiler != null && Path.isAbsolute(probeCompiler) && seededCompiler == probeCompiler
+			&& cacheEntry(seeded, "CMAKE_PLATFORM_INFO_INITIALIZED") == "1",
+			'a seeded tree configures with the compiler the probe found: $seededCompiler, probe $probeCompiler');
+		expect(!detected(seeded), "a seeded tree runs no compiler detection");
+		File.saveContent(mark, "0 0.0.1\n");
+		var unseeded = Path.join([root, "unseeded"]);
+		expect(configure(unseeded) == 0 && detected(unseeded), "a seed that another CMake version recorded is not used");
+		FileTree.remove(root);
+	}
+
 	/** The checkout's copy of a script in `cmake/`, the one under test, rather than an SDK's copy of it. */
 	static function checkoutScript(name:String):String {
 		var checkout = Path.join([Sys.getCwd(), "cmake", name]);
@@ -1564,6 +1729,12 @@ class BuildSystemMain {
 
 	static function cmakeAvailable():Bool
 		return ProcessRunner.capture("cmake", ["--version"]).status == 0;
+
+	/** CMake's `CMAKE_VERSION`, as `cmake --version` reports it. */
+	static function cmakeVersion():String {
+		var pattern = new EReg("version ([0-9][^ \t\r\n]*)", "");
+		return pattern.match(ProcessRunner.capture("cmake", ["--version"]).output) ? pattern.matched(1) : "";
+	}
 
 	/** Milliseconds since the epoch, `offsetSeconds` from now, as the executor hands them to haxeon-locked.cmake. */
 	static function millisecondsFromNow(offsetSeconds:Float):String {

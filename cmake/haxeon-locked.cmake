@@ -1,7 +1,7 @@
 # Runs a command while holding the cross-process lock of a shared native CMake tree (see build/native/NativeCache):
 #
 #   cmake -DLOCK=<file> -DHOLDER=<text> [-DWAIT=<seconds>] [-DSTEP=<configure|build|publish|probe>]
-#         [-DCACHE_FILE=<CMakeCache.txt> -DSOURCE=<dir> [-DSEED=<dir>]] [-DEXPECT=<file>;...]
+#         [-DCACHE_FILE=<CMakeCache.txt> -DSOURCE=<dir> [-DSEED=<dir> -DSEED_MARK=<file>]] [-DEXPECT=<file>;...]
 #         [-DPROBE_SOURCE=<dir> -DPROBE_BUILD=<dir> -DPROBE_CACHE=<file> -DPROBE_ENTRIES=<name=value;...> -DPROBE_MARK=<file>]
 #         -P haxeon-locked.cmake -- <command> [<arguments>...]
 #
@@ -40,12 +40,14 @@
 # Toolchain probe (build/native/NativeCache.toolchainProbe): every shared tree's first configure would detect the same MSVC
 # compilers again (project() compiles and runs test programs, about a second per tree). With PROBE_SOURCE the command is the
 # configure of a tiny C/C++ project, written here, that detects them once; PROBE_CACHE, the initial cache (`cmake -C`) the
-# probe and the trees configure with, is written from PROBE_ENTRIES. A failed probe only costs the time: its detection is
-# discarded, the trees detect for themselves, and PROBE_MARK is written either way. With SEED (the probe's CMakeFiles), a
-# tree configured for the first time gets the probe's detection results (CMakeFiles/<CMake version>/CMakeSystem.cmake and
+# probe and the trees configure with, is written from PROBE_ENTRIES. PROBE_MARK records the probe's exit status and the
+# CMake version that ran it ("0 3.31.6"). A failed probe only costs the time: its detection is discarded and the trees
+# detect for themselves, and the build that lowers the probe next deletes a mark that records a failure or another CMake
+# version, so the probe runs again (and warns again while it fails). With SEED (the probe's CMakeFiles), a tree configured
+# for the first time gets the probe's detection results (CMakeFiles/<CMake version>/CMakeSystem.cmake and
 # CMake<LANG>Compiler.cmake, which name no tree path) and CMAKE_PLATFORM_INFO_INITIALIZED, with which CMake loads them
-# instead of detecting, as it does when it configures a tree again. Only the results of this very CMake version are used;
-# a language the probe did not enable is detected as usual.
+# instead of detecting, as it does when it configures a tree again. That happens only when SEED_MARK records a successful
+# probe by this very CMake version; a language the probe did not enable is detected as usual.
 #
 # SOURCE_DATE_EPOCH, which reproducible-build environments set, makes string(TIMESTAMP) return that fixed time instead of
 # the clock: it is cleared while this script reads the clock and given back to the command.
@@ -198,17 +200,24 @@ endif()
 
 if(DEFINED SEED AND DEFINED CACHE_FILE AND NOT EXISTS "${CACHE_FILE}" AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.21
     AND EXISTS "${SEED}/${CMAKE_VERSION}/CMakeSystem.cmake")
-  get_filename_component(tree "${CACHE_FILE}" DIRECTORY)
-  file(GLOB detected LIST_DIRECTORIES false "${SEED}/${CMAKE_VERSION}/CMakeSystem.cmake"
-    "${SEED}/${CMAKE_VERSION}/CMake*Compiler.cmake")
-  file(MAKE_DIRECTORY "${tree}/CMakeFiles/${CMAKE_VERSION}")
-  foreach(file IN LISTS detected)
-    get_filename_component(name "${file}" NAME)
-    if(NOT EXISTS "${tree}/CMakeFiles/${CMAKE_VERSION}/${name}")
-      file(COPY_FILE "${file}" "${tree}/CMakeFiles/${CMAKE_VERSION}/${name}")
-    endif()
-  endforeach()
-  list(APPEND command "-DCMAKE_PLATFORM_INFO_INITIALIZED:INTERNAL=1")
+  set(probed "")
+  if(DEFINED SEED_MARK AND EXISTS "${SEED_MARK}")
+    file(READ "${SEED_MARK}" probed)
+    string(STRIP "${probed}" probed)
+  endif()
+  if(probed STREQUAL "0 ${CMAKE_VERSION}")
+    get_filename_component(tree "${CACHE_FILE}" DIRECTORY)
+    file(GLOB detected LIST_DIRECTORIES false "${SEED}/${CMAKE_VERSION}/CMakeSystem.cmake"
+      "${SEED}/${CMAKE_VERSION}/CMake*Compiler.cmake")
+    file(MAKE_DIRECTORY "${tree}/CMakeFiles/${CMAKE_VERSION}")
+    foreach(file IN LISTS detected)
+      get_filename_component(name "${file}" NAME)
+      if(NOT EXISTS "${tree}/CMakeFiles/${CMAKE_VERSION}/${name}")
+        file(COPY_FILE "${file}" "${tree}/CMakeFiles/${CMAKE_VERSION}/${name}")
+      endif()
+    endforeach()
+    list(APPEND command "-DCMAKE_PLATFORM_INFO_INITIALIZED:INTERNAL=1")
+  endif()
 endif()
 
 # This run replaces whatever its step and the steps after it did to the tree before.
@@ -231,10 +240,10 @@ endif()
 execute_process(COMMAND ${command} RESULT_VARIABLE status)
 if(DEFINED PROBE_SOURCE)
   if(NOT status EQUAL 0)
-    message(WARNING "haxeon: the toolchain probe failed (${status}); each native tree detects its compilers itself")
+    message(WARNING "haxeon: the toolchain probe failed (${status}); each native tree detects its compilers itself, and the next build probes again")
     file(REMOVE_RECURSE "${PROBE_BUILD}/CMakeFiles/${CMAKE_VERSION}")
   endif()
-  file(WRITE "${PROBE_MARK}" "${status}\n")
+  file(WRITE "${PROBE_MARK}" "${status} ${CMAKE_VERSION}\n")
   if(NOT status EQUAL 0)
     return()
   endif()

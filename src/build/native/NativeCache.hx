@@ -25,6 +25,17 @@ class NativeCache {
 	static final minimumCMake = [3, 19];
 
 	static var cmakeUsable:Null<Bool> = null;
+
+	/** The version `cmake --version` reports (CMake's `CMAKE_VERSION`), once `cmakeAtLeast` asked. */
+	static var cmakeVersion:Null<String> = null;
+
+	/**
+	 * What a tree configured from the probe's initial cache is set up with beyond the cache entries themselves, which enter the
+	 * key as they are: raise it when that changes (how the cache and the seed are applied), so existing trees, which keep
+	 * the initial cache of their first configure, are replaced instead of silently keeping the old settings.
+	 */
+	static final initialCacheLayout = 1;
+
 	static var scriptHome:Null<String> = null;
 	static final realPaths = new Map<String, String>();
 
@@ -145,15 +156,35 @@ class NativeCache {
 		if (Sys.systemName() == "Windows" || Sys.systemName() == "Mac")
 			identity = identity.toLowerCase();
 		var key = TextDigest.sha256(identity).substr(0, 10),
-			directory = Path.join([root, layout.targetDirectory(), "toolchain-" + key]);
+			directory = Path.join([root, layout.targetDirectory(), "toolchain-" + key]),
+			marker = Path.join([directory, "probed"]);
+		forgetUnusableProbe(marker);
 		return {
 			key: key,
 			root: directory,
 			source: Path.join([directory, "source"]),
 			build: Path.join([directory, "build"]),
 			initialCache: Path.join([directory, "initial-cache.cmake"]),
-			marker: Path.join([directory, "probed"])
+			marker: marker
 		};
+	}
+
+	/**
+	 * Deletes the probe's mark (its declared output) when it records a failed probe or one that another CMake version ran
+	 * ("<status> <version>", see `haxeon-locked.cmake`), so the probe action runs again: otherwise one bad moment (a virus
+	 * scanner holding a file, an incomplete developer environment) would leave every later tree detecting for itself, and a
+	 * CMake upgrade would leave the trees without a seed, with nothing reporting why.
+	 */
+	static function forgetUnusableProbe(marker:String):Void {
+		if (!FileSystem.exists(marker))
+			return;
+		var expected = cmakeVersion == null ? null : "0 " + cmakeVersion;
+		try {
+			var recorded = StringTools.trim(sys.io.File.getContent(marker));
+			if (recorded == expected || (expected == null && StringTools.startsWith(recorded, "0 ")))
+				return;
+			FileSystem.deleteFile(marker);
+		} catch (_:Dynamic) {}
 	}
 
 	/**
@@ -162,11 +193,12 @@ class NativeCache {
 	 */
 	public static function treeRoot(root:String, layout:TargetLayout, environment:BuildEnvironment,
 			resolvedPackage:ResolvedPackage, source:String,
-			target:String, dependencies:Array<String>):String {
+			target:String, dependencies:Array<String>, ?initialCache:Array<String>):String {
 		// What decides a tree's configuration: the source, the target and profile, the SDK (CMAKE_PROJECT_INCLUDE and the pinned
 		// tools come from it), the compilers and the trees it builds on. The configure arguments are the same for every project
 		// that reaches a package (NativeKit modules are chosen by the packages' own CMakeLists, not by arguments), so nothing
-		// else of a project belongs here.
+		// else of a project belongs here. A tree configured from the toolchain probe's initial cache (`initialCache`, its
+		// `NAME=value` entries) keeps the values of its first configure, so those and `initialCacheLayout` are part of it too.
 		var fullSource = canonical(source),
 			home = scriptHome == null ? "" : canonical(scriptHome),
 			compilers = [for (name in ["CC", "CXX", "VCToolsVersion", "VisualStudioVersion"]) name + "="
@@ -178,7 +210,9 @@ class NativeCache {
 			Std.string(environment.profile),
 			home,
 			compilers
-		].concat(dependencies).join("\n");
+		].concat(dependencies)
+			.concat(initialCache == null ? [] : ['initial cache, layout $initialCacheLayout'].concat(initialCache))
+			.join("\n");
 		// Case-insensitive file systems (Windows, macOS) reach one directory by several spellings.
 		if (Sys.systemName() == "Windows" || Sys.systemName() == "Mac")
 			identity = identity.toLowerCase();
@@ -196,6 +230,9 @@ class NativeCache {
 					var major = Std.parseInt(pattern.matched(1)), minor = Std.parseInt(pattern.matched(2));
 					usable = major > minimumCMake[0] || (major == minimumCMake[0] && minor >= minimumCMake[1]);
 				}
+				var full = new EReg("version ([0-9][^ \t\r\n]*)", "");
+				if (full.match(version))
+					cmakeVersion = full.matched(1);
 			}
 			cmakeUsable = usable;
 		}
