@@ -409,7 +409,7 @@ set(HAXEON_PROGRAM_STAGING_DIR "${CMAKE_BINARY_DIR}/hashlink-staging")
 set(HAXEON_PROGRAMS hl hlprof-live)
 # HAXEON_SELF_HOSTED_CLI builds the CLI with the checked-in self-hosted compiler (bootstrap/compiler.hl) on the VM built
 # here, as scripts/check-self-hosting.hx builds tools.HaxeonCli: it needs no Haxe and compiles in 6 s where the pinned Haxe
-# takes 12 s, but starts only once hl is linked. The windows-msvc preset turns it on; elsewhere it is off. The committed
+# takes 12 s, but starts only once hl is linked. The Windows presets turn it on; elsewhere it is off. The committed
 # compiler must be able to compile the current sources, which check-self-hosting checks before a merge.
 option(HAXEON_SELF_HOSTED_CLI "Compile haxeon-cli.hl with bootstrap/compiler.hl instead of the pinned Haxe" OFF)
 if(HAXEON_SELF_HOSTED_CLI OR EXISTS "${HAXEON_PINNED_HAXE}")
@@ -485,7 +485,9 @@ if(HAXEON_SELF_HOSTED_CLI OR EXISTS "${HAXEON_PINNED_HAXE}")
   # cold build) waited for the whole VM; here it starts as soon as the build does.
   add_custom_target(haxeon-cli DEPENDS "${HAXEON_CLI_BYTECODE}")
 else()
-  message(STATUS "No pinned Haxe at ${HAXEON_PINNED_HAXE}: building hl without the haxeon command (scripts/bootstrap-tools.sh installs it)")
+  message(STATUS "No pinned Haxe at ${HAXEON_PINNED_HAXE} and HAXEON_SELF_HOSTED_CLI is off: building hl without the haxeon "
+    "command. Turn on HAXEON_SELF_HOSTED_CLI, or fetch the pinned Haxe with "
+    "`cmake -DHAXEON_BOOTSTRAP_HAXE=ON -P cmake/Bootstrap.cmake` (scripts/bootstrap-tools.sh off Windows)")
 endif()
 
 # The programs link in a staging directory and are published to the HashLink directory by rename, never overwritten

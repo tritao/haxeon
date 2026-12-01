@@ -25,12 +25,10 @@
       }
     },
     {
-      "name": "windows-msvc",
-      "displayName": "Windows MSVC development",
+      "name": "windows-base",
+      "hidden": true,
       "inherits": "dev",
-      "binaryDir": "${sourceDir}/out/cmake/windows-msvc",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
         "HAXEON_SELF_HOSTED_CLI": "ON"
       },
       "condition": {
@@ -40,17 +38,21 @@
       }
     },
     {
+      "name": "windows-msvc",
+      "displayName": "Windows MSVC development",
+      "inherits": "windows-base",
+      "binaryDir": "${sourceDir}/out/cmake/windows-msvc",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
       "name": "windows-msvc-debug",
       "displayName": "Windows MSVC Debug CRT",
-      "inherits": "dev",
+      "inherits": "windows-base",
       "binaryDir": "${sourceDir}/out/cmake/windows-msvc-debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
-      },
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Windows"
       }
     },
     {
