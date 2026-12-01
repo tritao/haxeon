@@ -574,7 +574,7 @@ class Executor implements ExecutionBackend {
 		if (!action.alwaysRun || !dependedOn.exists(action.id.key()))
 			return fingerprint;
 		return ActionFingerprint.computeProduced(action, environment.target.toString(), dependencyFingerprints,
-			planOutputs);
+			planOutputs, digests);
 	}
 
 	function isUpToDate(action:ExecutionAction, fingerprint:String, dependencyFingerprints:Array<Null<String>>):Bool {

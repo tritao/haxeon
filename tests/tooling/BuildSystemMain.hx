@@ -1306,15 +1306,18 @@ class BuildSystemMain {
 			beside = Path.join([root, "out", "beside.dll"]),
 			linked = Path.join([root, "linked.txt"]),
 			rewrite = true,
+			version = "A",
 			links = 0;
 		FileSystem.createDirectory(source);
 		FileSystem.createDirectory(Path.join([root, "out"]));
-		File.saveContent(Path.join([source, "a.c"]), "a");
-		var digests = new ContentDigestCache(false, new DigestStore(Path.join([root, "digests"]))),
+		for (name in ["a", "b", "c", "d", "e"])
+			File.saveContent(Path.join([source, name + ".c"]), name);
+		// Persistent, as a watch session's is: the cache an execution shares with the next one.
+		var digests = new ContentDigestCache(true, new DigestStore(Path.join([root, "digests"]))),
 			delegated = new ExecutionAction(new ActionId("native-cmake-build:produced"), [], [source], [library],
 				"delegated", Compiler("fixture-native", [], root, new Map(), () -> {
 				if (rewrite)
-					File.saveContent(library, "library " + Std.string(Sys.time()));
+					File.saveContent(library, "library " + version);
 				return 0;
 			}), true, true),
 			link = new ExecutionAction(new ActionId("link:produced"), [delegated.id], [], [linked], "link",
@@ -1331,9 +1334,11 @@ class BuildSystemMain {
 		rewrite = false;
 		File.saveContent(Path.join([source, "a.c"]), "edited, but the delegate decides");
 		expect(execute().exitCode == 0 && links == 1, "outputs the delegate left alone keep the next actions up to date");
-		expect(digests.hashes == hashed, "the delegate's source tree is not hashed");
-		Sys.sleep(1.1);
+		expect(digests.hashes - hashed <= 1,
+			'only the declared output is hashed, not the delegate\'s source tree (${digests.hashes - hashed} files hashed)');
+		// The same size, and as a rule within the same second as the first write: only the content tells them apart.
 		rewrite = true;
+		version = "B";
 		expect(execute().exitCode == 0 && links == 2, "outputs the delegate rewrote rerun the next actions");
 		rewrite = false;
 		File.saveContent(beside, "a library a CMake target left beside the declared one");
