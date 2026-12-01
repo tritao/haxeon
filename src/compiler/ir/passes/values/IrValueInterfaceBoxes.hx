@@ -25,8 +25,9 @@ import compiler.ir.reuse.IrFactReader;
  * declares of each object and interface its conversions name (`OBJECT`, `INTERFACE`) and asks for the boxes, unboxes, type tests,
  * casts and the type-id helper it calls; the box objects the helpers need are returned (`made`), not added to the objects given.
  * The helpers are derived (`IrDerivedHelpers`): a box's methods read what the box is made of (`BOX_PLAN`), an interface cast the
- * values it tests (`CAST_PLAN`), the type-id helper the boxes it classifies (`TYPE_IDS`); the unboxes and type tests are made from
- * their names alone.
+ * values it tests (`CAST_PLAN`), the type-id helper the boxes it classifies (`TYPE_IDS`), an unbox or a type test whether its
+ * value has a box (`BOXED`). A struct the entry's walk never creates (`createdClasses`) gets no box: it has no instances, and
+ * its methods may be pruned or never typed.
  */
 @:nullSafety(Strict)
 class IrValueInterfaceBoxes extends IrFunctionPass {
@@ -57,6 +58,9 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	/** The values whose boxes the type-id helper classifies. */
 	static inline final TYPE_IDS = 12;
 
+	/** Whether a value has a box, by value name: what its unbox and type tests check for. */
+	static inline final BOXED = 13;
+
 	// Helper kinds (`request`).
 	static inline final BOX = 0;
 	static inline final UNBOX = 1;
@@ -83,6 +87,9 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	final boxPlans:Map<String, Array<BoxMethod>> = [];
 
 	final castPlans:Map<String, Array<String>> = [];
+
+	/** Whether each value an unbox or type test was made for has a box (`BOXED`). */
+	final boxedValues:Map<String, Bool> = [];
 
 	/** The box objects this run made, in the order it made them, for the caller to add to the program's objects. */
 	public final made:Array<IrObject> = [];
@@ -111,6 +118,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		return switch kind {
 			case BOX_PLAN: boxPlanText(boxPlans.get(key) ?? []);
 			case CAST_PLAN: (castPlans.get(key) ?? []).join("\n");
+			case BOXED: boxedValues.get(key) == true ? "boxed" : "unboxed";
 			case _:
 				var boxed = [for (value in boxes.keys()) value];
 				boxed.sort(Reflect.compare);
@@ -121,8 +129,9 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 
 	/** Rewrites `functions` and adds the box objects it makes to `objects`. */
 	public static function rewrite(functions:Array<IrFunction>, objects:Array<IrObject>, interfaces:Array<IrInterface>,
-			?existingFunctions:Array<IrFunction>):Array<IrFunction> {
-		var pass = new IrValueInterfaceBoxes(IrProgramIndex.ofTables(objects, interfaces), existingFunctions),
+			createdClasses:Null<Map<String, Bool>>, ?existingFunctions:Array<IrFunction>):Array<IrFunction> {
+		var pass = new IrValueInterfaceBoxes(IrProgramIndex.ofTables(objects, interfaces), existingFunctions, null,
+			createdClasses),
 			result = IrFunctionStages.apply(STAGE, pass, functions);
 		for (box in pass.made)
 			objects.push(box);
@@ -136,10 +145,10 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	 */
 	public static function rewriteDerived(stage:String, functions:Array<IrFunction>, declarations:IrProgramIndex,
 			existing:Array<IrFunction>, stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
-			builder:compiler.ir.model.IrBodyBuilder):Array<IrFunction> {
+			builder:compiler.ir.model.IrBodyBuilder, createdClasses:Null<Map<String, Bool>>):Array<IrFunction> {
 		var objects = declarations.objects();
 		var pass = new IrValueInterfaceBoxes(declarations, existing,
-			new IrDerivedHelpers(stage, stageMemos, builder));
+			new IrDerivedHelpers(stage, stageMemos, builder), createdClasses);
 		pass.functionMap = new IrFunctionIndex(stage, existing.concat(functions));
 		if (stageMemos != null)
 			stageMemos.stageFacts.run(stageMemos.database, stage, pass);
@@ -374,7 +383,17 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 
 	/** The methods of the box of `value`, in name order: each interface contract and the value method it calls. */
 	function created(object:IrObject):Bool
-		return createdClasses == null || createdClasses.exists(object.name);
+		return isCreated(object.name);
+
+	function isCreated(valueName:String):Bool
+		return createdClasses == null || createdClasses.exists(valueName);
+
+	/** The box of `valueName` an unbox or type test checks for, made if need be; null for a struct nothing creates. */
+	function checkedBox(valueName:String):Null<String> {
+		var boxName = isCreated(valueName) ? boxFor(valueName) : null;
+		boxedValues.set(valueName, boxName != null);
+		return boxName;
+	}
 
 	function boxPlan(valueName:String, value:IrObject):Array<BoxMethod> {
 		var contracts:Map<String, IrInterfaceMethod> = [], visited:Map<String, Bool> = [];
@@ -458,20 +477,20 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	function unboxFor(valueName:String):String {
 		var existing = unboxes.get(valueName);
 		if (existing != null) return existing;
-		var boxName = boxFor(valueName), name = UNBOX_PREFIX + valueName;
+		var boxName = checkedBox(valueName), name = UNBOX_PREFIX + valueName;
 		unboxes.set(valueName, name);
 		if (index().exists(name)) return name;
-		// Made of its name alone.
-		generated.push(derived.make(name, _ -> {
-			var builder = new IrBuilder(),
-				input = builder.argument("value", Dyn),
-				boxed = builder.createBlock(),
-				direct = builder.createBlock();
-			builder.branch(builder.call("__std_is_of_type", [input, builder.typeValue(Obj(boxName))], Bool), boxed,
-				direct);
-			builder.select(boxed);
-			builder.returnValue(builder.fieldGet(builder.safeCast(input, Obj(boxName)), PAYLOAD, Obj(valueName)));
-			builder.select(direct);
+		generated.push(derived.make(name, reader -> {
+			reader.read(BOXED, valueName);
+			var builder = new IrBuilder(), input = builder.argument("value", Dyn);
+			if (boxName != null) {
+				var boxed = builder.createBlock(), direct = builder.createBlock();
+				builder.branch(builder.call("__std_is_of_type", [input, builder.typeValue(Obj(boxName))], Bool), boxed,
+					direct);
+				builder.select(boxed);
+				builder.returnValue(builder.fieldGet(builder.safeCast(input, Obj(boxName)), PAYLOAD, Obj(valueName)));
+				builder.select(direct);
+			}
 			builder.returnValue(builder.safeCast(input, Obj(valueName)));
 			new IrFunction(name, builder.arguments, Obj(valueName), builder.blocks,
 				Provider(TypeKey.of(Obj(valueName)), ProviderOperation.InterfaceUnbox));
@@ -482,21 +501,26 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	function typeTestFor(valueName:String, exact:Bool):String {
 		var key = (exact ? "exact:" : "instance:") + valueName, existing = typeTests.get(key);
 		if (existing != null) return existing;
-		var name = "$value-interface-type-test:" + key, boxName = boxFor(valueName);
+		// No instance of an uncreated struct exists, boxed or not, so its test checks the value's own type alone.
+		var name = "$value-interface-type-test:" + key, boxName = checkedBox(valueName);
 		typeTests.set(key, name);
 		if (index().exists(name)) return name;
-		// Made of its name alone.
-		generated.push(derived.make(name, _ -> {
+		generated.push(derived.make(name, reader -> {
+			reader.read(BOXED, valueName);
 			var intrinsic = exact ? "__std_is_exact_type" : "__std_is_of_type",
 				builder = new IrBuilder(),
-				input = builder.argument("value", Dyn),
-				matched = builder.createBlock(),
-				boxed = builder.createBlock();
-			builder.branch(builder.call(intrinsic, [input, builder.typeValue(Obj(valueName))], Bool), matched, boxed);
-			builder.select(matched);
-			builder.returnValue(builder.constBool(true));
-			builder.select(boxed);
-			builder.returnValue(builder.call(intrinsic, [input, builder.typeValue(Obj(boxName))], Bool));
+				input = builder.argument("value", Dyn);
+			if (boxName == null) {
+				builder.returnValue(builder.call(intrinsic, [input, builder.typeValue(Obj(valueName))], Bool));
+			} else {
+				var matched = builder.createBlock(), boxed = builder.createBlock();
+				builder.branch(builder.call(intrinsic, [input, builder.typeValue(Obj(valueName))], Bool), matched,
+					boxed);
+				builder.select(matched);
+				builder.returnValue(builder.constBool(true));
+				builder.select(boxed);
+				builder.returnValue(builder.call(intrinsic, [input, builder.typeValue(Obj(boxName))], Bool));
+			}
 			new IrFunction(name, builder.arguments, Bool, builder.blocks,
 				Provider(TypeKey.of(Obj(valueName)),
 				ProviderOperations.detailed(ProviderOperation.InterfaceTypeTest, exact ? "exact" : "instance")));

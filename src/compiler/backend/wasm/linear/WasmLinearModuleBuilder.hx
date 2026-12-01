@@ -112,10 +112,7 @@ class WasmLinearModuleBuilder {
 		logical.interfaces = program.interfaces;
 		logical.enums = program.enums;
 		logical.staticFields = program.staticFields;
-		logical.positionalFingerprints = program.positionalFingerprints;
-		logical.parameterDefaults = program.parameterDefaults;
-		logical.positionalPlaces = program.positionalPlaces;
-		logical.positionalSources = program.positionalSources;
+		logical.keepFacts(program);
 		var boundaryExports = WasmModuleSupport.exportedFunctions(logical,
 			options.exports == null ? [] : options.exports),
 			boundaryPlan = new compiler.backend.wasm.WasmScalarAbi(logical, boundaryExports, true),
@@ -138,7 +135,7 @@ class WasmLinearModuleBuilder {
 			existing = logical.functions.slice(0, originalCount),
 			generated = logical.functions.slice(originalCount);
 		generated = compiler.ir.passes.values.IrValueInterfaceBoxes.rewrite(generated, logical.objects,
-			logical.interfaces, existing);
+			logical.interfaces, logical.createdClasses, existing);
 		generated = compiler.ir.passes.objects.IrCheckedDynamicCasts.rewrite(generated, logical.objects, true,
 			existing);
 		logical.functions = existing.concat(generated);

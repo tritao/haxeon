@@ -35,10 +35,7 @@ class IrArrayFactory {
 		result.staticFields = program.staticFields;
 		result.natives = program.natives.copy();
 		result.cNatives = program.cNatives;
-		result.positionalFingerprints = program.positionalFingerprints;
-		result.parameterDefaults = program.parameterDefaults;
-		result.positionalPlaces = program.positionalPlaces;
-		result.positionalSources = program.positionalSources;
+		result.keepFacts(program);
 		lower(result);
 		return result;
 	}

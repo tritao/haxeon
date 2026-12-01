@@ -25,7 +25,7 @@ class WasmDynamicCalls {
 		return Function([Array(Dyn)], Dyn);
 
 	public static function run(program:IrProgram):IrProgram {
-		var result = new IrProgram(program.entryPoint);
+		var result = new IrProgram(program.entryPoint).keepFacts(program);
 		result.objects = program.objects.copy();
 		result.interfaces = program.interfaces;
 		result.enums = program.enums;

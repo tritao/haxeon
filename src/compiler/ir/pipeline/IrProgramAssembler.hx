@@ -796,6 +796,7 @@ class IrProgramAssembler {
 		program.prunedFunctions = removedByPrune;
 		program.stubbedFunctions = context.stubbed;
 		program.reachedNatives = reachedNativesAfterPrune;
+		program.createdClasses = assembly.dispatchWalk == null ? null : assembly.dispatchWalk.createdClasses;
 		program.objects = objects == null ? [] : objects;
 		program.cNatives = cNatives == null ? [] : cNatives;
 		var cNativeNames:Map<String, Bool> = [for (native in program.cNatives) native.name => true],

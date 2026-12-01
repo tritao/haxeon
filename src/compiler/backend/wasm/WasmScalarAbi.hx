@@ -824,10 +824,7 @@ class WasmScalarAbi {
 		result.interfaces = program.interfaces;
 		result.enums = program.enums;
 		result.staticFields = program.staticFields;
-		result.positionalFingerprints = program.positionalFingerprints;
-		result.parameterDefaults = program.parameterDefaults;
-		result.positionalPlaces = program.positionalPlaces;
-		result.positionalSources = program.positionalSources;
+		result.keepFacts(program);
 		return result;
 	}
 

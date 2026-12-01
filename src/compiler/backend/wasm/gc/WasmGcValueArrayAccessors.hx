@@ -40,10 +40,7 @@ class WasmGcValueArrayAccessors {
 		program.interfaces = source.interfaces;
 		program.enums = source.enums;
 		program.staticFields = source.staticFields;
-		program.positionalFingerprints = source.positionalFingerprints;
-		program.parameterDefaults = source.parameterDefaults;
-		program.positionalPlaces = source.positionalPlaces;
-		program.positionalSources = source.positionalSources;
+		program.keepFacts(source);
 	}
 
 	public static function isScalar(symbol:String):Bool return switch symbol {

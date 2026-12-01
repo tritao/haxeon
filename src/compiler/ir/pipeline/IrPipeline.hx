@@ -360,9 +360,10 @@ class IrPipeline {
 
 	static function valueInterfaceBoxes(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass {
 		var walk = assembly.dispatchWalk;
+		// The walk's created set holds whether or not the build prunes: a Wasm build walks without pruning, and demand typing
+		// leaves an uncreated struct's methods untyped either way.
 		return new IrValueInterfaceBoxes(IrProgramIndex.ofAssembly(assembly), null,
-			derivedHelpers(IrValueInterfaceBoxes.STAGE, context),
-			walk == null || !context.pruneFromEntry ? null : walk.createdClasses);
+			derivedHelpers(IrValueInterfaceBoxes.STAGE, context), walk == null ? null : walk.createdClasses);
 	}
 
 	/** The box objects the value interface boxes made join the program's objects. */
@@ -391,8 +392,9 @@ class IrPipeline {
 		var functions = assembly.functions, start = assembly.generatedStart;
 		if (functions.length > start) {
 			var existing = functions.slice(0, start);
+			var walk = assembly.dispatchWalk;
 			assembly.functions = existing.concat(IrValueInterfaceBoxes.rewrite(functions.slice(start), assembly.objects,
-				assembly.interfaces, existing));
+				assembly.interfaces, walk == null ? null : walk.createdClasses, existing));
 		}
 		return assembly;
 	}

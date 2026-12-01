@@ -113,10 +113,7 @@ class IrInlineEnumLowering {
 			}];
 		result.natives = program.natives.copy();
 		result.cNatives = program.cNatives;
-		result.positionalFingerprints = program.positionalFingerprints;
-		result.positionalPlaces = program.positionalPlaces;
-		result.positionalSources = program.positionalSources;
-		result.parameterDefaults = program.parameterDefaults;
+		result.keepFacts(program);
 		result.interfaces = [for (entry in program.interfaces)
 			{
 				name: entry.name,

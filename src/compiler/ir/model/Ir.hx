@@ -473,12 +473,37 @@ class IrProgram {
 	 */
 	public var reachedNatives:Null<Map<String, Bool>> = null;
 
+	/**
+	 * The classes and structs reached code creates, from the dispatch walk of a build that walks from its entry (`IrTypeAwareWalk`),
+	 * whether or not it prunes; null otherwise, where every declared one counts. A helper made for instances of a type (an
+	 * interface box, a cast candidate) reads this: an uncreated struct has no instances, and its methods may be pruned or never
+	 * typed (demand typing).
+	 */
+	public var createdClasses:Null<Map<String, Bool>> = null;
+
 	/** The generated helpers of this program, by what each serves (`IrProviders`); an index over `functions`, built when asked. */
 	public function providers():Map<String, String>
 		return IrProviders.rows(functions);
 
 	public function new(entryPoint:String)
 		this.entryPoint = entryPoint;
+
+	/**
+	 * Takes `from`'s whole-program facts, everything but its tables: a pass that rebuilds a program from another's tables calls this,
+	 * so a fact added here reaches every later stage and backend.
+	 */
+	public function keepFacts(from:IrProgram):IrProgram {
+		positionalFingerprints = from.positionalFingerprints;
+		parameterDefaults = from.parameterDefaults;
+		positionalPlaces = from.positionalPlaces;
+		positionalSources = from.positionalSources;
+		prunedFunctions = from.prunedFunctions;
+		stubbedFunctions = from.stubbedFunctions;
+		reachedNatives = from.reachedNatives;
+		createdClasses = from.createdClasses;
+		classIds = from.classIds;
+		return this;
+	}
 
 	/** A program with its own function and native lists, sharing everything else with this one. */
 	public function copy():IrProgram {
@@ -490,14 +515,7 @@ class IrProgram {
 		result.interfaces = interfaces;
 		result.enums = enums;
 		result.staticFields = staticFields;
-		result.positionalFingerprints = positionalFingerprints;
-		result.parameterDefaults = parameterDefaults;
-		result.positionalPlaces = positionalPlaces;
-		result.positionalSources = positionalSources;
-		result.prunedFunctions = prunedFunctions;
-		result.stubbedFunctions = stubbedFunctions;
-		result.reachedNatives = reachedNatives;
-		result.classIds = classIds;
+		result.keepFacts(this);
 		return result;
 	}
 }

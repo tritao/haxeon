@@ -372,10 +372,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			{
 				name: field.name, type: physical(field.type)
 			}];
-		result.positionalFingerprints = program.positionalFingerprints;
-		result.parameterDefaults = program.parameterDefaults;
-		result.positionalPlaces = program.positionalPlaces;
-		result.positionalSources = program.positionalSources;
+		result.keepFacts(program);
 		projected = result;
 		return functions;
 	}

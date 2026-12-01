@@ -49,7 +49,8 @@ class WasmScalarClosureEscapes {
 				result.objects.push(pass.generatedObjects[objectCount++]);
 			if (batch.length > 0) {
 				hadGenerated = true;
-				batch = IrValueInterfaceBoxes.rewrite(batch, result.objects, program.interfaces, result.functions);
+				batch = IrValueInterfaceBoxes.rewrite(batch, result.objects, program.interfaces, program.createdClasses,
+					result.functions);
 				batch = IrCheckedDynamicCasts.rewrite(batch, result.objects, true, result.functions);
 				for (fn in batch)
 					result.functions.push(pass.rewriteFunction(fn));
@@ -79,10 +80,7 @@ class WasmScalarClosureEscapes {
 		result.interfaces = program.interfaces;
 		result.enums = program.enums;
 		result.staticFields = program.staticFields;
-		result.positionalFingerprints = program.positionalFingerprints;
-		result.parameterDefaults = program.parameterDefaults;
-		result.positionalPlaces = program.positionalPlaces;
-		result.positionalSources = program.positionalSources;
+		result.keepFacts(program);
 		compiler.ir.passes.enums.IrEnumTagLowering.escapes(result);
 		return result;
 	}

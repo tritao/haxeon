@@ -395,7 +395,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			}];
 		// The adapters' interface boxes and checked casts are derived from each adapter's version, so a kept adapter keeps them.
 		generated = IrValueInterfaceBoxes.rewriteDerived(BOX_STAGE, generated.concat(generatedMakers),
-			IrProgramIndex.of(program), rewritten, stageMemos, scratch.bodyBuilder);
+			IrProgramIndex.of(program), rewritten, stageMemos, scratch.bodyBuilder, program.createdClasses);
 		generated = IrCheckedDynamicCasts.rewriteBodies(CAST_STAGE, generated, IrProgramIndex.of(program), false,
 			rewritten,
 			false,

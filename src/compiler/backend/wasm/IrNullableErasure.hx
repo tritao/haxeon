@@ -17,7 +17,7 @@ class IrNullableErasure {
 	public static function run(program:IrProgram):IrProgram {
 		if (!mentionsNullable(program))
 			return program;
-		var result = new IrProgram(program.entryPoint);
+		var result = new IrProgram(program.entryPoint).keepFacts(program);
 		result.natives = [for (native in program.natives) eraseNative(native)];
 		result.cNatives = [for (native in program.cNatives) eraseCNative(native)];
 		result.functions = [for (fn in program.functions) eraseFunction(fn)];
