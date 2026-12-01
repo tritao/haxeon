@@ -26,7 +26,6 @@ import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-import compiler.core.StdlibNames;
 
 /** One open Wasm structured-control instruction, innermost last. */
 private enum StructureFrame {
@@ -2101,7 +2100,7 @@ class WasmFunctionLower {
 							outputLocal,
 							[for (argument in arguments) requiredLocal(values, argument.id)]);
 						if (!emitIfHandled(body, fallback)
-							&& !lowerInt64Native(body, output, name.name, arguments, values)) {
+							&& !lowerInt64Native(body, output, runtimeName, arguments, values)) {
 							for (argument in arguments) body.push(LocalGet(requiredLocal(values, argument.id)));
 							var mapParts = WasmModuleSupport.mapNativeParts(name.name),
 								projectionIndex:Null<Int> = null;
@@ -2187,12 +2186,23 @@ class WasmFunctionLower {
 		}
 	}
 
+	/** Whether `symbol` is an Int64 native the Wasm backends lower inline (`lowerInt64Native`). */
+	public static function isInt64Native(symbol:String):Bool
+		return switch symbol {
+			case "__int64_add", "__int64_and", "__int64_compare", "__int64_div", "__int64_from_float", "__int64_make",
+				"__int64_mod", "__int64_mul", "__int64_neg", "__int64_of_int", "__int64_or", "__int64_shl",
+				"__int64_shr", "__int64_sub", "__int64_to_int", "__int64_unsigned_compare", "__int64_ushr",
+				"__int64_xor": true;
+			default: false;
+		};
+
+	/** `symbol`, an Int64 native, as Wasm instructions; false when it is not one. */
 	static function lowerInt64Native(body:Array<WasmInstruction>,
 			output:IrValue,
-			name:String,
+			symbol:String,
 			arguments:Array<IrValue>,
 			values:Map<Int, Int>):Bool {
-		if (name == StdlibNames.INT64_OF_INT) {
+		if (symbol == "__int64_of_int") {
 			if (arguments.length != 1 || (switch (arguments[0].type) {
 				case I32:
 					false;
@@ -2209,7 +2219,7 @@ class WasmFunctionLower {
 			body.push(LocalSet(requiredLocal(values, output.id)));
 			return true;
 		}
-		if (name == StdlibNames.INT64_FROM_FLOAT) {
+		if (symbol == "__int64_from_float") {
 			if (arguments.length != 1 || (switch (arguments[0].type) {
 				case F64:
 					false;
@@ -2226,7 +2236,7 @@ class WasmFunctionLower {
 			body.push(LocalSet(requiredLocal(values, output.id)));
 			return true;
 		}
-		if (name == StdlibNames.INT64_TO_INT) {
+		if (symbol == "__int64_to_int") {
 			if (arguments.length != 1 || (switch (output.type) {
 				case I32:
 					false;
@@ -2238,13 +2248,14 @@ class WasmFunctionLower {
 			body.push(LocalSet(requiredLocal(values, output.id)));
 			return true;
 		}
-		if (name == StdlibNames.INT64_COMPARE) {
+		// ucompare orders the words as unsigned: only the first test differs.
+		if (symbol == "__int64_compare" || symbol == "__int64_unsigned_compare") {
 			if (arguments.length != 2 || (switch (output.type) {
 				case I32:
 					false;
 				default:
 					true;
-			})) throw new InternalError("Invalid haxe.Int64.compare Wasm native signature");
+			})) throw new InternalError('Invalid $symbol Wasm native signature');
 			var outputLocal = requiredLocal(values,
 				output.id),
 				leftLocal = requiredLocal(values, arguments[0].id),
@@ -2252,7 +2263,7 @@ class WasmFunctionLower {
 					arguments[1].id);
 			body.push(LocalGet(leftLocal));
 			body.push(LocalGet(rightLocal));
-			body.push(I64LtS);
+			body.push(symbol == "__int64_compare" ? I64LtS : I64LtU);
 			body.push(If(null));
 			body.push(I32Const(-1));
 			body.push(LocalSet(outputLocal));
@@ -2270,13 +2281,13 @@ class WasmFunctionLower {
 			body.push(End);
 			return true;
 		}
-		if (name == StdlibNames.INT64_SHL || name == StdlibNames.INT64_SHR || name == StdlibNames.INT64_USHR) {
+		if (symbol == "__int64_shl" || symbol == "__int64_shr" || symbol == "__int64_ushr") {
 			if (arguments.length != 2 || (switch (output.type) {
 				case I64:
 					false;
 				default:
 					true;
-			})) throw new InternalError('Invalid $name Wasm native signature');
+			})) throw new InternalError('Invalid $symbol Wasm native signature');
 			var valueLocal = requiredLocal(values,
 				arguments[0].id),
 				shiftLocal = requiredLocal(values, arguments[1].id),
@@ -2291,7 +2302,7 @@ class WasmFunctionLower {
 			body.push(I32Eqz);
 			body.push(I32Or);
 			body.push(If(null));
-			if (name == StdlibNames.INT64_SHR) {
+			if (symbol == "__int64_shr") {
 				body.push(LocalGet(valueLocal));
 				body.push(I64Const(0));
 				body.push(I64LtS);
@@ -2310,40 +2321,40 @@ class WasmFunctionLower {
 			body.push(LocalGet(valueLocal));
 			body.push(LocalGet(shiftLocal));
 			body.push(I64ExtendI32U);
-			body.push(name == StdlibNames.INT64_SHL ? I64Shl : name == StdlibNames.INT64_SHR ? I64ShrS : I64ShrU);
+			body.push(symbol == "__int64_shl" ? I64Shl : symbol == "__int64_shr" ? I64ShrS : I64ShrU);
 			body.push(LocalSet(outputLocal));
 			body.push(End);
 			return true;
 		}
-		var operation = switch name {
-			case StdlibNames.INT64_ADD:
+		var operation = switch symbol {
+			case "__int64_add":
 				I64Add;
-			case StdlibNames.INT64_SUB:
+			case "__int64_sub":
 				I64Sub;
-			case StdlibNames.INT64_MUL:
+			case "__int64_mul":
 				I64Mul;
-			case StdlibNames.INT64_AND:
+			case "__int64_and":
 				I64And;
-			case StdlibNames.INT64_OR:
+			case "__int64_or":
 				I64Or;
-			case StdlibNames.INT64_XOR:
+			case "__int64_xor":
 				I64Xor;
 			case _:
 				null;
 		};
 		// Haxe's truncating division and its remainder. A zero divisor traps, Wasm's division by zero; the minimum divided by -1,
 		// which i64.div_s also traps on, is negated instead (wrapping to the minimum), and its remainder is 0.
-		if (name == StdlibNames.INT64_DIV || name == StdlibNames.INT64_MOD) {
+		if (symbol == "__int64_div" || symbol == "__int64_mod") {
 			if (arguments.length != 2 || (switch (output.type) {
 				case I64:
 					false;
 				default:
 					true;
-			})) throw new InternalError('Invalid $name Wasm native signature');
+			})) throw new InternalError('Invalid $symbol Wasm native signature');
 			var dividend = requiredLocal(values, arguments[0].id),
 				divisor = requiredLocal(values, arguments[1].id),
 				result = requiredLocal(values, output.id),
-				division = name == StdlibNames.INT64_DIV;
+				division = symbol == "__int64_div";
 			body.push(LocalGet(divisor));
 			body.push(I64Const(-1));
 			body.push(I64Eq);
@@ -2363,7 +2374,7 @@ class WasmFunctionLower {
 			body.push(End);
 			return true;
 		}
-		if (name == StdlibNames.INT64_NEG) {
+		if (symbol == "__int64_neg") {
 			if (arguments.length != 1 || (switch (output.type) {
 				case I64:
 					false;
@@ -2376,7 +2387,7 @@ class WasmFunctionLower {
 			body.push(LocalSet(requiredLocal(values, output.id)));
 			return true;
 		}
-		if (name == StdlibNames.INT64_MAKE) {
+		if (symbol == "__int64_make") {
 			if (arguments.length != 2 || (switch (output.type) {
 				case I64:
 					false;
@@ -2399,7 +2410,7 @@ class WasmFunctionLower {
 				false;
 			default:
 				true;
-		})) throw new InternalError('Invalid $name Wasm native signature');
+		})) throw new InternalError('Invalid $symbol Wasm native signature');
 		body.push(LocalGet(requiredLocal(values, arguments[0].id)));
 		body.push(LocalGet(requiredLocal(values, arguments[1].id)));
 		body.push(operation);

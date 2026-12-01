@@ -2423,7 +2423,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			return staticDataLoadI32(argumentLocals[0], outputLocal);
 		}
 		// Float32 values live in f64 locals, so a Float rounded to 32 bits (FloatBits.toInt32) converts the same way.
-		if (name == "__f32_to_i32_bits" || name == "__float_to_f32_bits" || name == StdlibNames.FLOAT_BITS_TO_INT32) {
+		if (name == "__f32_to_i32_bits" || name == "__float_to_f32_bits") {
 			if (!compiler.ir.verify.IrVerifier.sameType(output.type, I32)
 				|| arguments.length != 1
 				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, name == "__f32_to_i32_bits" ? F32 : F64)
@@ -2436,7 +2436,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				LocalSet(outputLocal)
 			];
 		}
-		if (name == "__i32_to_f32_bits" || name == "__f32_bits_to_float" || name == StdlibNames.FLOAT_BITS_FROM_INT32) {
+		if (name == "__i32_to_f32_bits" || name == "__f32_bits_to_float") {
 			if (!compiler.ir.verify.IrVerifier.sameType(output.type, name == "__i32_to_f32_bits" ? F32 : F64)
 				|| arguments.length != 1
 				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, I32)
@@ -2449,7 +2449,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				LocalSet(outputLocal)
 			];
 		}
-		if (name == "__f64_to_i64_bits" || name == StdlibNames.FLOAT_BITS_TO_INT64) {
+		if (name == "__f64_to_i64_bits") {
 			if ((switch (output.type) {
 				case I64: false;
 				default: true;
@@ -2460,7 +2460,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				throw new InternalError("Invalid Wasm GC FloatBits.toInt64 signature");
 			return [LocalGet(argumentLocals[0]), I64ReinterpretF64, LocalSet(outputLocal)];
 		}
-		if (name == "__i64_to_f64_bits" || name == StdlibNames.FLOAT_BITS_FROM_INT64) {
+		if (name == "__i64_to_f64_bits") {
 			if ((switch (output.type) {
 				case F64: false;
 				default: true;
@@ -2471,7 +2471,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				throw new InternalError("Invalid Wasm GC FloatBits.fromInt64 signature");
 			return [LocalGet(argumentLocals[0]), F64ReinterpretI64, LocalSet(outputLocal)];
 		}
-		if (name == StdlibNames.MATH_IS_FINITE || name == "__math_is_finite") {
+		if (name == "__math_is_finite") {
 			if ((switch (output.type) {
 				case Bool: false;
 				default: true;
@@ -2492,7 +2492,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				LocalSet(outputLocal)
 			];
 		}
-		if (name == StdlibNames.MATH_IS_NAN || name == "__math_is_nan") {
+		if (name == "__math_is_nan") {
 			if ((switch (output.type) {
 				case Bool: false;
 				default: true;

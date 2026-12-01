@@ -50,8 +50,6 @@ class StdlibNames {
 	public static inline final MATH = "Math";
 	public static inline final MATH_CEIL = "Math.ceil";
 	public static inline final MATH_FLOOR = "Math.floor";
-	public static inline final MATH_IS_NAN = "Math.mathIsNaN";
-	public static inline final MATH_IS_FINITE = "Math.mathIsFinite";
 
 	public static inline final STRING_TOOLS = "StringTools";
 
@@ -170,8 +168,6 @@ class StdlibNames {
 	/** The bits of a Float, which a generated hash of a Float reads as an Int64. */
 	public static inline final FLOAT_BITS = "runtime.FloatBits";
 
-	public static inline final FLOAT_BITS_TO_INT32 = "runtime.FloatBits.toInt32";
-	public static inline final FLOAT_BITS_FROM_INT32 = "runtime.FloatBits.fromInt32";
 	public static inline final FLOAT_BITS_TO_INT64 = "runtime.FloatBits.toInt64";
 	public static inline final FLOAT_BITS_FROM_INT64 = "runtime.FloatBits.fromInt64";
 	public static inline final RYU_FORMAT = "runtime.Ryu.format";
@@ -344,8 +340,6 @@ class StdlibNames {
 		MATH,
 		MATH_CEIL,
 		MATH_FLOOR,
-		MATH_IS_NAN,
-		MATH_IS_FINITE,
 		STRING_TOOLS,
 		INT64,
 		INT64_MAKE,
@@ -398,8 +392,6 @@ class StdlibNames {
 		HL_BYTES,
 		HL_ABSTRACT,
 		FLOAT_BITS,
-		FLOAT_BITS_TO_INT32,
-		FLOAT_BITS_FROM_INT32,
 		FLOAT_BITS_TO_INT64,
 		FLOAT_BITS_FROM_INT64,
 		RYU_FORMAT,
