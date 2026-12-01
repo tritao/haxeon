@@ -270,8 +270,11 @@ class ShowcaseDesktop {
 						Sys.println('nativekit_ui_showcase soak frame=${frameState.rendered} $reading');
 						if (soakBefore == null)
 							soakBefore = reading;
-						else
+						else {
 							soakFailure = ExplorerSoak.growth(soakBefore, reading);
+							Sys.println('nativekit_ui_showcase soak '
+								+ ExplorerSoak.allocation(soakBefore, reading, frameState.rendered - soakWarmUp));
+						}
 					}
 				}
 				frameState.rendered++;

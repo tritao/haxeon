@@ -122,7 +122,9 @@ class ExplorerSoak {
 		var cachedTargets = n(stats.get_raster_cache_entries()) + n(stats.get_effect_cache_entries())
 			+ n(stats.get_transient_target_pool_count());
 		var resources = n(stats.get_resource_creations()) - n(stats.get_resource_destructions());
-		var reading = new SoakMemory(n(stats.get_surface_targets_live()), resources - 2 * cachedTargets, cachedTargets);
+		var gc = hl.Gc.stats();
+		var reading = new SoakMemory(n(stats.get_surface_targets_live()), resources - 2 * cachedTargets, cachedTargets,
+			gc.totalAllocated, gc.allocationCount);
 		if (Sys.getEnv("HAXEON_UI_SOAK_CENSUS") != null) {
 			census(label);
 			Sys.stderr().writeString('census $label renderer $reading\n');
@@ -141,6 +143,16 @@ class ExplorerSoak {
 		if (after.uncachedResources > before.uncachedResources + 8)
 			return 'GPU resources outside the caches grew from ${before.uncachedResources} to ${after.uncachedResources}';
 		return null;
+	}
+
+	/**
+	 * What the walk allocated per frame between two checkpoints `frames` apart, in bytes and allocations, from the
+	 * collector's own counts: comparable between runs of any length, unlike a sampled profile's window.
+	 */
+	public static function allocation(before:SoakMemory, after:SoakMemory, frames:Int):String {
+		var bytes = (after.allocatedBytes - before.allocatedBytes) / frames;
+		var count = (after.allocations - before.allocations) / frames;
+		return 'allocated_per_frame=${Math.round(bytes / 1024)}KB allocations_per_frame=${Math.round(count)}';
 	}
 
 	static function census(label:String):Void {
@@ -187,10 +199,18 @@ class SoakMemory {
 	public final uncachedResources:Float;
 	public final cachedTargets:Float;
 
-	public function new(surfaceTargets:Float, uncachedResources:Float, cachedTargets:Float) {
+	/** What the process had allocated in all, in bytes and in allocations. */
+	public final allocatedBytes:Float;
+
+	public final allocations:Float;
+
+	public function new(surfaceTargets:Float, uncachedResources:Float, cachedTargets:Float, allocatedBytes:Float,
+			allocations:Float) {
 		this.surfaceTargets = surfaceTargets;
 		this.uncachedResources = uncachedResources;
 		this.cachedTargets = cachedTargets;
+		this.allocatedBytes = allocatedBytes;
+		this.allocations = allocations;
 	}
 
 	public function toString():String
