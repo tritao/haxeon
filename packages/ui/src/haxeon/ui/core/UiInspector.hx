@@ -19,10 +19,15 @@ class UiInspector {
 	// Dump-only records never expose or mutate these arrays. Public snapshots retain independent arrays.
 	static final NoEntries:Array<StyleInspectionEntry> = [];
 	static final NoRules:Array<StyleSource> = [];
-	/** Inspect one node without traversing its descendants. */
-	public static function nodeSnapshot(node:RenderNode, focused:Null<WidgetId>):UiNodeSnapshot {
+	/**
+	 * One node of the tree under `root`, with its style details, without its descendants; `focused`, `hovered` and
+	 * `pressed` mark interaction state as in `snapshot`. Its depth is 0.
+	 */
+	public static function nodeSnapshot(root:RenderNode, node:RenderNode, focused:Null<WidgetId>,
+			hovered:Null<WidgetId> = null, pressed:Null<WidgetId> = null):UiNodeSnapshot {
 		var result:Array<UiNodeSnapshot> = [];
-		append(node, node.parent == null ? 0 : node.parent.id.value, 0, focused, null, null, result, false);
+		append(node, node.parent == null ? 0 : node.parent.id.value, 0, focused, interactionOwner(root, hovered),
+			interactionOwner(root, pressed), result, false);
 		return result[0];
 	}
 
@@ -31,8 +36,9 @@ class UiInspector {
 	 * interaction state.
 	 */
 	public static function snapshot(root:Null<RenderNode>, focused:Null<WidgetId>,
-			hovered:Null<WidgetId> = null, pressed:Null<WidgetId> = null):Array<UiNodeSnapshot> {
-		return collect(root, focused, hovered, pressed, true);
+			hovered:Null<WidgetId> = null, pressed:Null<WidgetId> = null,
+			styleDetails:Bool = true):Array<UiNodeSnapshot> {
+		return collect(root, focused, hovered, pressed, styleDetails);
 	}
 
 	static function collect(root:Null<RenderNode>, focused:Null<WidgetId>, hovered:Null<WidgetId>,

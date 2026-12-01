@@ -327,7 +327,7 @@ class DesktopFrameRecorder {
 		}
 		File.saveContent(directory + "/ui-tree.txt", application.context().dumpTree() + "\n");
 		File.saveContent(directory + "/layout.json",
-			Json.stringify(application.context().inspect(), noFunctions, "  ") + "\n");
+			Json.stringify(application.context().inspect(true), noFunctions, "  ") + "\n");
 		File.saveContent(directory + "/app-state.json",
 			Json.stringify(diagnosticState(application), noFunctions, "  ") + "\n");
 		var metrics = application.context().frameMetrics;

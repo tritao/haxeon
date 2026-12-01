@@ -1321,10 +1321,22 @@ class UiContext implements Disposable {
 		tree.add(node);
 	}
 
-	/** Returns a deterministic headless snapshot of the most recently submitted tree. */
-	public function inspect():Array<UiNodeSnapshot> {
+	/**
+	 * A deterministic headless snapshot of the most recently submitted tree: each node's geometry, state and semantics.
+	 * Its computed style entries and matching rules cost far more than the rest and are left empty, unless asked for
+	 * with `styleDetails`; `inspectNode` gives them for one node.
+	 */
+	public function inspect(styleDetails:Bool = false):Array<UiNodeSnapshot> {
 		ensureLive();
-		return UiInspector.snapshot(root, focus.focusedId, events.hoveredId(), events.pressedId());
+		return UiInspector.snapshot(root, focus.focusedId, events.hoveredId(), events.pressedId(), styleDetails);
+	}
+
+	/** The node `id` of the most recently submitted tree with its style details, as `inspect` records it, or null. */
+	public function inspectNode(id:WidgetId):Null<UiNodeSnapshot> {
+		ensureLive();
+		var node = currentNodesById.get(id.value);
+		return node == null || root == null ? null : UiInspector.nodeSnapshot(root, node, focus.focusedId,
+			events.hoveredId(), events.pressedId());
 	}
 
 	/** Timing and style-cache counters captured during the latest submit/render. */

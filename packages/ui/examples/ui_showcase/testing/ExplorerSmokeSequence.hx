@@ -19,6 +19,7 @@ class ExplorerSmokeSequence {
 		state.overlays.popupOpen = false;
 		state.overlays.menuOpen = false;
 		state.inspector.open = true;
+		state.inspector.tab = "preview";
 		state.catalogWidth = -1.0;
 		state.smokeFocusTextField = false;
 		state.smokeSelectManaged = true;
@@ -30,7 +31,10 @@ class ExplorerSmokeSequence {
 			case ExplorerSmokeFrame.FocusedText:
 				state.selectedPage = "text";
 				state.smokeFocusTextField = true;
-			case ExplorerSmokeFrame.Layout: state.selectedPage = "layout";
+			case ExplorerSmokeFrame.Layout:
+				state.selectedPage = "layout";
+				// The inspector's style tab reads one node's style details, which the tree's records leave out.
+				state.inspector.tab = "style";
 			case ExplorerSmokeFrame.Lists: state.selectedPage = "lists";
 			case ExplorerSmokeFrame.Overlays: state.selectedPage = "overlays";
 			case ExplorerSmokeFrame.Dialog:

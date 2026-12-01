@@ -9,6 +9,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.UiInspector;
+import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.AccessibilityAudit;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
@@ -153,9 +154,11 @@ class InspectorPanel {
 					'type=${record.styleType == null ? "(none)" : record.styleType}\nparent=${record.parentId}',
 					explorer.paletteMuted()));
 			case "style":
+				// The tree's records leave style details out; only this node's are needed.
+				var styled = explorer.context.inspectNode(new WidgetId(record.id)) ?? record;
 				children.push(explorer.keyed("style-heading", explorer.text("COMPUTED STYLE", explorer.paletteText())));
 				children.push(PropertyRow.build("style-summary",
-					'${record.styleEntries.length} properties · ${record.matchingStyleRules.length} matching rules',
+					'${styled.styleEntries.length} properties · ${styled.matchingStyleRules.length} matching rules',
 					explorer.paletteMuted()));
 				var metrics = explorer.latestFrameMetrics();
 				children.push(explorer.keyed("style-metrics-heading",
@@ -178,7 +181,7 @@ class InspectorPanel {
 					+ 'total: ${milliseconds(metrics.totalSeconds)} ms',
 					explorer.paletteMuted()));
 				var shownProperties = 0;
-				for (entry in record.styleEntries) {
+				for (entry in styled.styleEntries) {
 					if (shownProperties >= 14) break;
 					var source = entry.source == null ? "framework default" : entry.source.toString();
 					children.push(PropertyRow.build('style-property-$shownProperties',
@@ -189,7 +192,7 @@ class InspectorPanel {
 				children.push(explorer.keyed("style-rules-heading",
 					explorer.text("MATCHING RULES", explorer.paletteText())));
 				var shownRules = 0;
-				for (rule in record.matchingStyleRules) {
+				for (rule in styled.matchingStyleRules) {
 					if (shownRules >= 8) break;
 					children.push(explorer.keyed('style-rule-$shownRules',
 						explorer.text(rule.toString(), explorer.paletteMuted())));
