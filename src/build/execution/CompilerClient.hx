@@ -79,7 +79,7 @@ class CompilerClient {
 		var retried = false;
 		while (true) {
 			var connection:Null<Connection> = null;
-			var release:Null<Void->Void> = null;
+			var release:Null<Void->Void> = null, releaseStart:Null<Void->Void> = null;
 			var statePath:Null<String> = null, received = false;
 			try {
 				var profilePort = ProcessRunner.environmentValue("HAXEON_COMPILER_PROFILE_PORT");
@@ -99,6 +99,14 @@ class CompilerClient {
 					key = version + "-"
 						+ TextDigest.sha256(Json.stringify([projectRoot, buildRoot, output, target])).substr(0, 16);
 				statePath = Path.join([directory, key + ".json"]);
+				var workerArtifact = Path.join([directory, version + ".hl"]),
+					// Whether the native build's worker can be copied, checked before the lock: it walks the compiler's sources.
+					// Only a first build in this session directory needs it.
+					prebuiltWorker = prebuilt == null && compilerSource != null && !FileSystem.exists(workerArtifact)
+						? build.CompilerSources.prebuiltWorker(home, compilerSource, session == null ? null : session.digests) : null;
+				// Only one build starts this worker (`key`); builds of other workers wait for it only while it is published and
+				// launched (`lockSessions`), not while it boots.
+				releaseStart = lockSessions(directory, key);
 				release = lockSessions(directory);
 				connection = connect(statePath);
 				if (connection == null) {
@@ -108,9 +116,8 @@ class CompilerClient {
 					if (prebuilt != null)
 						program = prebuilt.command.concat(["serve"]);
 					else {
-						var workerArtifact = Path.join([directory, version + ".hl"]);
 						ensureArtifact(compilerSource, workerArtifact, home, build.CompilerSources.WORKER_MAIN,
-							session == null ? null : session.digests);
+							session == null ? null : session.digests, true, prebuiltWorker);
 						program = [build.HashLinkPath.executable(home)];
 						if (profilePort != null) {
 							program.push("--diagnostics");
@@ -152,6 +159,8 @@ class CompilerClient {
 						if (status != 0)
 							throw new InternalError("Could not start compiler worker");
 					}
+					release();
+					release = null;
 					var deadline = Sys.time() + 30;
 					while (connection == null && Sys.time() < deadline) {
 						Sys.sleep(0.05);
@@ -159,7 +168,10 @@ class CompilerClient {
 					}
 					if (connection == null)
 						throw new InternalError("Compiler worker did not become ready; see " + logPath);
+					release = lockSessions(directory);
 				}
+				releaseStart();
+				releaseStart = null;
 				if (session != null && !session.workerPings.exists(statePath))
 					session.workerPings.set(statePath, Sys.time());
 				var socket = connection.socket;
@@ -191,6 +203,8 @@ class CompilerClient {
 			} catch (error:Dynamic) {
 				if (release != null)
 					release();
+				if (releaseStart != null)
+					releaseStart();
 				if (connection != null)
 					try
 						connection.socket.close()
@@ -287,10 +301,13 @@ class CompilerClient {
 	static function releaseSessionLock(lock:hl.Abstract<"realtime_file_lock">):Void {}
 	#end
 
-	/** One OS lock serializes startup and cleanup. Keep its file so callers always lock the same inode. */
-	static function lockSessions(directory:String):Void->Void {
+	/**
+	 * One OS lock serializes startup and cleanup; with `key`, the lock of that one worker's start instead. Keep its file so
+	 * callers always lock the same inode.
+	 */
+	static function lockSessions(directory:String, ?key:String):Void->Void {
 		#if hl
-		var path = Path.join([directory, "sessions.lock"]), deadline = Sys.time() + 120;
+		var path = Path.join([directory, key == null ? "sessions.lock" : key + ".lock"]), deadline = Sys.time() + 120;
 		while (true) {
 			var lock = acquireSessionLock(path);
 			if (lock != null)
@@ -306,10 +323,11 @@ class CompilerClient {
 
 	/**
 	 * Publish complete worker bytecode while holding the session lock. The worker the native build compiled beside the VM is
-	 * copied when it is current (`build.CompilerSources.prebuiltWorker`), so a first build does not compile it again.
+	 * copied when it is current (`build.CompilerSources.prebuiltWorker`), so a first build does not compile it again. A caller
+	 * that checked that already passes `prebuiltChecked` and what it found.
 	 */
 	static function ensureArtifact(compilerSource:Null<String>, artifact:String, home:String, mainClass:String,
-			?digests:ContentDigestCache):Void {
+			?digests:ContentDigestCache, prebuiltChecked:Bool = false, ?prebuiltWorker:String):Void {
 		if (FileSystem.exists(artifact)) {
 			if (Sys.systemName() != "Windows")
 				Sys.command("touch", ["-c", artifact]);
@@ -322,8 +340,8 @@ class CompilerClient {
 		try {
 			Directories.ensure(temporary);
 			var selfHosted = build.CompilerSources.selfHostedCompiler(sources), status:Int,
-				prebuilt = mainClass == build.CompilerSources.WORKER_MAIN ? build.CompilerSources.prebuiltWorker(home,
-					sources, digests) : null;
+				prebuilt = mainClass != build.CompilerSources.WORKER_MAIN ? null : prebuiltChecked ? prebuiltWorker : build.CompilerSources.prebuiltWorker(home,
+					sources, digests);
 			if (prebuilt != null) {
 				File.copy(prebuilt, built);
 				status = 0;
