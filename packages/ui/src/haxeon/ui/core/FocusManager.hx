@@ -134,7 +134,7 @@ class FocusManager {
 	}
 
 	function collect(node:RenderNode, ancestorsEnabled:Bool):Void {
-		var visible = node.resolved != null && node.resolved.visible;
+		var visible = node.isDrawn();
 		var enabled = ancestorsEnabled && node.enabled && visible;
 		if (enabled && node.focusable) {
 			eligible.set(node.id.value, node);
@@ -147,7 +147,7 @@ class FocusManager {
 	}
 
 	function findTrap(node:Null<RenderNode>):Null<RenderNode> {
-		if (node == null || node.resolved == null || !node.resolved.visible)
+		if (node == null || !node.isDrawn())
 			return null;
 		var result:Null<RenderNode> = node.focusTrap ? node : null;
 		for (child in node.children) {

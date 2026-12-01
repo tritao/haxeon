@@ -35,7 +35,6 @@ class LayoutSolver {
 	 * (a verification reference, laying out the same nodes) keeps its boxes by node ID instead.
 	 */
 	final ownsNodes:Bool;
-	final resolvedItems:Array<ResolvedLayoutItem> = [];
 	final indexOf:IntIndex = new IntIndex();
 	final measure:TextMeasure = new TextMeasure();
 	final spread:Spread = new Spread();
@@ -103,6 +102,14 @@ class LayoutSolver {
 		count = 0;
 		collect(root, -1);
 		keepRechecked();
+		var kept = 0;
+		for (box in special) {
+			var node = box.node;
+			if (box.seen == solveStamp && (node.scroll != null || node.anchor != null || node.placer != null))
+				special[kept++] = box;
+			else box.special = false;
+		}
+		special.resize(kept);
 		nodes = count;
 		if (!ownsNodes && retainedBoxes.length > count) prune();
 		indexOf.clear();
@@ -116,19 +123,19 @@ class LayoutSolver {
 		layOut(0, -1.0, -1.0, true);
 		rootBox.relX = 0.0;
 		rootBox.relY = 0.0;
+		// World geometry composed before this placement is out of date; what placing reads is composed again.
+		worldEpoch++;
+		placementChanges = 0;
+		var all = everything || !ownsNodes;
+		if (!all) for (box in special) if (box.seen == solveStamp) stampPath(box);
 		// Placed subtrees go after everything else, so their placers read scroll offsets settled anywhere in the tree.
 		placedLater.resize(0);
-		var index = 0;
-		while (index < count) {
-			var box = boxes[index];
-			if (index > 0 && box.node.placer != null && box.node.style.positioning == LayoutPositioning.Absolute) {
-				placedLater.push(index);
-				index += box.size;
-			} else place(index++);
+		placeTree(0, all);
+		for (first in placedLater) for (each in first...first + boxes[first].size) {
+			placeBox(each);
+			boxes[each].laidOut = true;
 		}
-		for (first in placedLater) for (each in first...first + boxes[first].size) place(each);
-		for (index in 0...count)
-			boxes[index].laidOut = true;
+		worldEpoch++;
 		solveSeconds = Sys.time() - started - textSeconds;
 	}
 
@@ -179,89 +186,137 @@ class LayoutSolver {
 		retainedBoxes.resize(kept);
 	}
 
-	/**
-	 * The resolved geometry of the last solve, in tree order: each node's layout bounds, world transform, the clip it
-	 * inherits in viewport coordinates, the bounds of its children relative to its padded origin, whether it is drawn,
-	 * and its baseline. An item equal to the node's previous one is that same item.
-	 */
-	public function resolve():Array<ResolvedLayoutItem> {
-		resolvedItems.resize(count);
-		for (index in 0...count) {
-			var box = boxes[index];
-			var style = box.node.style;
-			var parent = box.parent < 0 ? null : boxes[box.parent];
-			box.visible = (parent == null || parent.visible) && style.visible && !box.hidden;
-			// The inherited clip: the viewport at the root, the parent's clip for its children, and for a floating node
-			// the parent's own clip and bounds when it is clipped to its parent, else nothing but the viewport.
-			if (parent == null) box.setClip(0.0, 0.0, viewportWidth, viewportHeight);
-			else if (style.positioning == LayoutPositioning.Absolute) {
-				if (style.clipToParent) {
-					worldBounds(box.parent, current);
-					box.setClip(parent.clipX, parent.clipY, parent.clipWidth, parent.clipHeight);
-					box.intersectClip(current, true, true);
-				} else box.setClip(0.0, 0.0, viewportWidth, viewportHeight);
-			} else box.setClip(parent.childClipX, parent.childClipY, parent.childClipWidth, parent.childClipHeight);
-			box.childClipX = box.clipX;
-			box.childClipY = box.clipY;
-			box.childClipWidth = box.clipWidth;
-			box.childClipHeight = box.clipHeight;
-			if (style.clipHorizontal || style.clipVertical) {
-				worldBounds(index, current);
-				box.intersectChildClip(current, style.clipHorizontal, style.clipVertical);
-			}
-			var left = 0.0, top = 0.0, right = 0.0, bottom = 0.0, any = false;
-			var originX = box.x + style.padding.left, originY = box.y + style.padding.top;
-			var child = index + 1;
-			for (_ in 0...box.node.children.length) {
-				var childBox = boxes[child];
-				var childLeft = childBox.x - originX, childTop = childBox.y - originY;
-				if (!any) {
-					left = childLeft;
-					top = childTop;
-					right = childLeft + childBox.outWidth;
-					bottom = childTop + childBox.outHeight;
-					any = true;
-				} else {
-					left = Math.min(left, childLeft);
-					top = Math.min(top, childTop);
-					right = Math.max(right, childLeft + childBox.outWidth);
-					bottom = Math.max(bottom, childTop + childBox.outHeight);
-				}
-				child += childBox.size;
-			}
-			var flags = (box.visible ? 1 : 0) | (box.ownBaseline ? 2 : 0);
-			var baseline = box.ownBaseline ? single(box.y + box.outBaseline) : 0.0;
-			var text = box.text;
-			var shown = text == null ? null : text.shown;
-			var previous = box.item;
-			var item = previous != null && previous.shownText == shown && previous.flags == flags && previous.x == box.x
-				&& previous.y == box.y
-				&& previous.width == box.outWidth && previous.height == box.outHeight && previous.baseline == baseline
-				&& previous.clipBounds.x == box.clipX && previous.clipBounds.y == box.clipY
-				&& previous.clipBounds.width == box.clipWidth && previous.clipBounds.height == box.clipHeight
-				&& previous.contentBounds.x == left && previous.contentBounds.y == top
-				&& previous.contentBounds.width == right - left && previous.contentBounds.height == bottom - top
-				&& previous.transform.a == box.wa && previous.transform.b == box.wb && previous.transform.c == box.wc
-				&& previous.transform.d == box.wd && previous.transform.tx == box.wtx
-				&& previous.transform.ty == box.wty ? previous : new ResolvedLayoutItem(box.node.id, flags, box.x,
-				box.y,
-				box.outWidth, box.outHeight, new Rect(box.clipX, box.clipY, box.clipWidth, box.clipHeight),
-				new Rect(left, top, right - left, bottom - top),
-				new Transform2D(box.wa, box.wb, box.wc, box.wd, box.wtx,
-				box.wty), baseline, shown);
-			box.item = item;
-			var placed = box.placed;
-			if (placed == null || !placed.matches(box)) {
-				if (placed == null) placed = new PlacedGeometry();
-				placed.take(box);
-				if (ownsNodes) box.node.markPlacement();
-			}
-			box.placed = placed;
-			resolvedItems[index] = item;
-		}
+	/** Brings the hit-test bounds and paint order up to date with the last solve. */
+	public function resolve():Void {
 		resolveHitTesting();
-		return resolvedItems;
 	}
+
+	/** How many boxes the last solve placed differently from before. */
+	public var placementChanges(default, null):Int = 0;
+
+	/** Moved by each solve's placement: world geometry composed at another epoch is composed again when read. */
+	var worldEpoch:Int = 0;
+
+	/**
+	 * Composes the box at `index`'s world geometry, once per epoch, from its ancestors' (ADR 0011, section 4): its world
+	 * transform; whether it is drawn; the clip it inherits in viewport coordinates (the viewport at the root, the
+	 * parent's clip for its children, and for a floating node the parent's own clip and bounds when it is clipped to its
+	 * parent, else nothing but the viewport); and the clip its children inherit.
+	 */
+	function ensureWorld(index:Int):Void {
+		var box = boxes[index];
+		if (box.worldEpoch == worldEpoch) return;
+		var parent = box.parent < 0 ? null : boxes[box.parent];
+		if (parent != null) ensureWorld(box.parent);
+		box.composeWorld(parent);
+		box.worldEpoch = worldEpoch;
+		var style = box.node.style;
+		ensureVisible(index);
+		if (parent == null) box.setClip(0.0, 0.0, viewportWidth, viewportHeight);
+		else if (style.positioning == LayoutPositioning.Absolute) {
+			if (style.clipToParent) {
+				worldBounds(box.parent, current);
+				box.setClip(parent.clipX, parent.clipY, parent.clipWidth, parent.clipHeight);
+				box.intersectClip(current, true, true);
+			} else box.setClip(0.0, 0.0, viewportWidth, viewportHeight);
+		} else box.setClip(parent.childClipX, parent.childClipY, parent.childClipWidth, parent.childClipHeight);
+		box.childClipX = box.clipX;
+		box.childClipY = box.clipY;
+		box.childClipWidth = box.clipWidth;
+		box.childClipHeight = box.clipHeight;
+		if (style.clipHorizontal || style.clipVertical) {
+			worldBounds(index, current);
+			box.intersectChildClip(current, style.clipHorizontal, style.clipVertical);
+		}
+	}
+
+	/** Whether the box at `index` is drawn, once per epoch: it, and each of its ancestors, visible and not hidden. */
+	function ensureVisible(index:Int):Void {
+		var box = boxes[index];
+		if (box.visibleEpoch == worldEpoch) return;
+		var parent = box.parent < 0 ? null : boxes[box.parent];
+		if (parent != null) ensureVisible(box.parent);
+		box.visible = (parent == null || parent.visible) && box.node.style.visible && !box.hidden;
+		box.visibleEpoch = worldEpoch;
+	}
+
+	/** Whether `box` is drawn, as last laid out: what reading its whole geometry would say, without making it. */
+	internal function drawnOfBox(box:LayoutBox):Bool {
+		if (box.seen != solveStamp || box.index >= count || boxes[box.index] != box) {
+			var item = box.item;
+			return item != null && item.visible;
+		}
+		ensureVisible(box.index);
+		return box.visible;
+	}
+
+	/**
+	 * The resolved geometry of `box`, made when asked (ADR 0011, section 4): its layout bounds, world transform, the clip
+	 * it inherits in viewport coordinates, the bounds of its children relative to its padded origin, whether it is
+	 * drawn, and its baseline. One equal to the item it last had is that same item. A box the last solve did not lay out
+	 * keeps the item it had.
+	 */
+	internal function itemOfBox(box:LayoutBox):Null<ResolvedLayoutItem> {
+		if (box.seen != solveStamp || box.index >= count || boxes[box.index] != box) return box.item;
+		return itemAt(box.index);
+	}
+
+	function itemAt(index:Int):ResolvedLayoutItem {
+		var box = boxes[index];
+		ensureWorld(index);
+		var previous = box.item;
+		if (previous != null && box.itemEpoch == worldEpoch) return previous;
+		var style = box.node.style;
+		var left = 0.0, top = 0.0, right = 0.0, bottom = 0.0, any = false;
+		var originX = box.x + style.padding.left, originY = box.y + style.padding.top;
+		var child = index + 1;
+		for (_ in 0...box.node.children.length) {
+			var childBox = boxes[child];
+			var childLeft = childBox.x - originX, childTop = childBox.y - originY;
+			if (!any) {
+				left = childLeft;
+				top = childTop;
+				right = childLeft + childBox.outWidth;
+				bottom = childTop + childBox.outHeight;
+				any = true;
+			} else {
+				left = Math.min(left, childLeft);
+				top = Math.min(top, childTop);
+				right = Math.max(right, childLeft + childBox.outWidth);
+				bottom = Math.max(bottom, childTop + childBox.outHeight);
+			}
+			child += childBox.size;
+		}
+		var flags = (box.visible ? 1 : 0) | (box.ownBaseline ? 2 : 0);
+		var baseline = box.ownBaseline ? single(box.y + box.outBaseline) : 0.0;
+		var text = box.text;
+		var shown = text == null ? null : text.shown;
+		var item = previous != null && previous.shownText == shown && previous.flags == flags && previous.x == box.x
+			&& previous.y == box.y
+			&& previous.width == box.outWidth && previous.height == box.outHeight && previous.baseline == baseline
+			&& previous.clipBounds.x == box.clipX && previous.clipBounds.y == box.clipY
+			&& previous.clipBounds.width == box.clipWidth && previous.clipBounds.height == box.clipHeight
+			&& previous.contentBounds.x == left && previous.contentBounds.y == top
+			&& previous.contentBounds.width == right - left && previous.contentBounds.height == bottom - top
+			&& previous.transform.a == box.wa && previous.transform.b == box.wb && previous.transform.c == box.wc
+			&& previous.transform.d == box.wd && previous.transform.tx == box.wtx
+			&& previous.transform.ty == box.wty ? previous : new ResolvedLayoutItem(box.node.id, flags, box.x, box.y,
+			box.outWidth, box.outHeight, new Rect(box.clipX, box.clipY, box.clipWidth, box.clipHeight),
+			new Rect(left, top, right - left, bottom - top), new Transform2D(box.wa, box.wb, box.wc, box.wd, box.wtx,
+			box.wty), baseline, shown);
+		box.item = item;
+		box.itemEpoch = worldEpoch;
+		return item;
+	}
+
+	/** The resolved geometry of the node the last solve laid out with `id`, or null when it is not in that tree. */
+	internal function itemOfId(id:Int):Null<ResolvedLayoutItem> {
+		var index = indexOf.get(id);
+		return index < 0 || index >= count ? null : itemAt(index);
+	}
+
+	/** Every node's resolved geometry, in tree order: for tests and tools; a frame asks per node. */
+	internal function items():Array<ResolvedLayoutItem> return [for (index in 0...count) itemAt(index)];
 
 	/**
 	 * The IDs of the nodes from the root down to the topmost one under (`x`, `y`) in viewport coordinates that takes the
@@ -283,6 +338,7 @@ class LayoutSolver {
 	var hitBest:Int = -1;
 
 	function visitHit(index:Int, x:Float, y:Float):Void {
+		ensureWorld(index);
 		var box = boxes[index];
 		if (!box.visible) return;
 		// The pruning bounds are in the box's own space, before its world transform: the point is taken there.
@@ -587,6 +643,12 @@ class LayoutSolver {
 		index = heightsAssigned.length - 1;
 		while (index >= 0) arrange(heightsAssigned[index--]);
 		nodesLaidOut += heightsAssigned.length;
+		// Placement reaches what this pass sized or arranged.
+		for (arranged in heightsAssigned) {
+			var box = boxes[arranged];
+			box.arrangedStamp = solveStamp;
+			stampPath(box);
+		}
 	}
 
 	/** `node`'s box: on the node when this solver owns its nodes, else by ID; a new one for a node seen first. */
@@ -595,6 +657,7 @@ class LayoutSolver {
 			var box = node.layoutBox;
 			if (box == null) {
 				box = new LayoutBox();
+				box.solver = this;
 				node.layoutBox = box;
 			}
 			return box;
@@ -660,6 +723,7 @@ class LayoutSolver {
 		if (index == boxes.length) boxes.push(box);
 		else boxes[index] = box;
 		box.parent = parent;
+		box.index = index;
 		box.subtreeDirty = false;
 		if (box.recheckedStamp == solveStamp - 1) box.recheckedStamp = solveStamp;
 		for (child in node.children) collectKept(child, index);
@@ -688,7 +752,12 @@ class LayoutSolver {
 		box.node = node;
 		box.parent = parent;
 		box.flowChildren = 0;
+		box.index = index;
 		recheck(box);
+		if (!box.special && (node.scroll != null || node.anchor != null || node.placer != null)) {
+			box.special = true;
+			special.push(box);
+		}
 		var dirty = everything || !box.laidOut
 			|| marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged) != 0;
 		if (node.visualKind == LayoutVisualKind.Text) {
@@ -1365,6 +1434,56 @@ class LayoutSolver {
 		}
 	}
 
+	/** The boxes placed every solve whatever changed, as they read what may move without a mark: scroll, placers, anchors. */
+	final special:Array<LayoutBox> = [];
+
+	/** Stamps `box` and its ancestors as reached by this solve's placement. */
+	function stampPath(box:LayoutBox):Void {
+		var at = box;
+		while (at.visitStamp != solveStamp) {
+			at.visitStamp = solveStamp;
+			if (at.parent < 0) break;
+			at = boxes[at.parent];
+		}
+	}
+
+	/**
+	 * Places the box at `index` and the boxes below it that can have moved (ADR 0011, section 4): with `all`, or when it
+	 * moved, became hidden or shown, or arranged its children, every child; else the children a layout pass sized or
+	 * arranged, those in a changed subtree, and the paths to the boxes placed every solve. A box placed differently
+	 * from before is marked placed, for the encoder and hit testing. Placer subtrees wait for `placedLater`.
+	 */
+	function placeTree(index:Int, all:Bool):Void {
+		var box = boxes[index];
+		var x = box.x, y = box.y, hidden = box.hidden;
+		placeBox(index);
+		var moved = all || !box.laidOut || box.x != x || box.y != y || box.hidden != hidden
+			|| box.arrangedStamp == solveStamp;
+		box.laidOut = true;
+		var child = index + 1;
+		for (_ in 0...box.node.children.length) {
+			var childBox = boxes[child];
+			if (childBox.node.placer != null && childBox.node.style.positioning == LayoutPositioning.Absolute)
+				placedLater.push(child);
+			else if (moved || childBox.visitStamp == solveStamp || childBox.subtreeDirty) placeTree(child, all);
+			child += childBox.size;
+		}
+	}
+
+	/** Places one box, and marks it placed when its geometry or shown text differ from what it last published. */
+	function placeBox(index:Int):Void {
+		place(index);
+		var box = boxes[index];
+		var placed = box.placed;
+		if (placed == null || !placed.matches(box)) {
+			if (placed == null) placed = new PlacedGeometry();
+			placed.take(box);
+			box.placed = placed;
+			if (ownsNodes) box.node.markPlacement();
+			placementChanges++;
+		}
+	}
+
 	/**
 	 * Turns positions relative to the parent into layout coordinates, and places anchored nodes. Parents are placed
 	 * before their children, and a referenced node before the node anchored to it, so each placement reads final bounds.
@@ -1411,7 +1530,8 @@ class LayoutSolver {
 			box.scrollX = single(scroll.scrollX());
 			box.scrollY = single(scroll.scrollY());
 		}
-		box.composeWorld(box.parent < 0 ? null : boxes[box.parent]);
+		box.composeLocal();
+		box.worldEpoch = -1;
 		var anchor = box.node.anchor;
 		if (anchor != null) placeAnchored(index, anchor);
 	}
@@ -1489,7 +1609,8 @@ class LayoutSolver {
 			layOut(index, Math.max(0.0, box.width + sizedWidth - w), Math.max(0.0, box.height + sizedHeight - h),
 				false);
 			settleOutputs(box);
-			box.composeWorld(box.parent < 0 ? null : boxes[box.parent]);
+			box.composeLocal();
+			box.worldEpoch = -1;
 			worldBounds(index, current);
 			w = current.width;
 			h = current.height;
@@ -1535,7 +1656,8 @@ class LayoutSolver {
 		// Its descendants are placed after it, from its new position.
 		box.x = single(box.x + dx);
 		box.y = single(box.y + dy);
-		box.composeWorld(box.parent < 0 ? null : boxes[box.parent]);
+		box.composeLocal();
+		box.worldEpoch = -1;
 	}
 
 	function earlier(id:Int, anchored:Int):Int {
@@ -1570,6 +1692,7 @@ class LayoutSolver {
 
 	/** The axis-aligned bounds, in viewport coordinates, of box `index` under its world transform. */
 	function worldBounds(index:Int, out:AnchorRect):Void {
+		ensureWorld(index);
 		var box = boxes[index];
 		var x0 = box.x, y0 = box.y, x1 = box.x + box.outWidth, y1 = box.y + box.outHeight;
 		var ax = box.wa * x0 + box.wc * y0 + box.wtx, ay = box.wb * x0 + box.wd * y0 + box.wty;
@@ -1681,6 +1804,18 @@ internal class LayoutBox {
 	public var textSize:Null<TextSize> = null;
 	public var contentMeasures:Null<ContentMeasures> = null;
 	public var item:Null<ResolvedLayoutItem> = null;
+	/** The world epoch its world geometry and its item were composed at. */
+	public var worldEpoch:Int = -1;
+	public var visibleEpoch:Int = -1;
+	public var itemEpoch:Int = -1;
+	/** Where the last solve that met it put it in tree order, and the solver that owns it. */
+	public var index:Int = 0;
+	public var solver:Null<LayoutSolver> = null;
+	/** The solve whose placement must reach it, and the last that arranged its children. */
+	public var visitStamp:Int = 0;
+	public var arrangedStamp:Int = 0;
+	/** Whether it is on the list of boxes placed every solve. */
+	public var special:Bool = false;
 	public var placed:Null<PlacedGeometry> = null;
 	/** The solve that found something changed at or below this node, and the last that checked it every solve. */
 	public var changeStamp:Int = 0;
@@ -1807,19 +1942,21 @@ internal class LayoutBox {
 	}
 
 	/** The parent's world transform, then this node's scroll offset, then its own transform about its origin. */
-	public function composeWorld(parent:Null<LayoutBox>):Void {
+	/** Its own transform, from its style transform about its origin and its scroll offset. */
+	public function composeLocal():Void {
 		var style = node.style;
 		var transform = style.transform;
 		var originX = x + outWidth * style.transformOriginX, originY = y + outHeight * style.transformOriginY;
-		var la = transform.a, lb = transform.b, lc = transform.c, ld = transform.d;
-		var ltx = originX + transform.tx - (la * originX + lc * originY) - scrollX;
-		var lty = originY + transform.ty - (lb * originX + ld * originY) - scrollY;
-		this.la = la;
-		this.lb = lb;
-		this.lc = lc;
-		this.ld = ld;
-		this.ltx = ltx;
-		this.lty = lty;
+		la = transform.a;
+		lb = transform.b;
+		lc = transform.c;
+		ld = transform.d;
+		ltx = originX + transform.tx - (la * originX + lc * originY) - scrollX;
+		lty = originY + transform.ty - (lb * originX + ld * originY) - scrollY;
+	}
+
+	/** Its world transform: its own after its parent's. */
+	public function composeWorld(parent:Null<LayoutBox>):Void {
 		if (parent == null) {
 			wa = la;
 			wb = lb;

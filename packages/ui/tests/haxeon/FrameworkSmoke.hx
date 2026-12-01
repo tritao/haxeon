@@ -2885,7 +2885,7 @@ class FrameworkSmoke {
 			|| boundedMenuBounds.x < 7.9 || boundedMenuBounds.x + boundedMenuBounds.width > 792.1) return 1021;
 		var hasEllipsis = false, hasFullActionName = false;
 		boundedMenuRoot.walk(node -> {
-			var shown = node.resolved == null ? null : node.resolved.shownText;
+			var shown = node.resolved == null ? null : (cast node.resolved:ResolvedLayoutItem).shownText;
 			if (shown != null && shown != longMenuLabel && StringTools.endsWith(shown, "…")) hasEllipsis = true;
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.MenuItem
 				&& node.semantics.label == longMenuLabel) hasFullActionName = true;
@@ -3621,7 +3621,8 @@ class FrameworkSmoke {
 			|| appShellContentSlot.children[0].layout.visualKind != LayoutVisualKind.Text
 			|| appShellBody.children[2].layout.visualKind != LayoutVisualKind.Text
 			|| appShellContentSlot.resolved == null
-			|| appShellContentSlot.resolved.width <= 0.0 || appShellContentSlot.resolved.height <= 0.0) return 225;
+			|| (cast appShellContentSlot.resolved:ResolvedLayoutItem).width <= 0.0
+			|| (cast appShellContentSlot.resolved:ResolvedLayoutItem).height <= 0.0) return 225;
 		var shellWithBottom = new AppShell("app-shell-bottom-smoke",
 			new Text("Content"),
 			new Text("Top bar"),
@@ -3653,7 +3654,8 @@ class FrameworkSmoke {
 			var contentIndex = hasSidebar ? 1 : 0;
 			var permutationContent = permutationBody.children[contentIndex];
 			if (permutationContent.children.length != 1 || permutationContent.resolved == null
-				|| permutationContent.resolved.width <= 0.0 || permutationContent.resolved.height <= 0.0) return 227;
+				|| (cast permutationContent.resolved:ResolvedLayoutItem).width <= 0.0
+				|| (cast permutationContent.resolved:ResolvedLayoutItem).height <= 0.0) return 227;
 			var rebuiltRoot = context.submit(permutation, new LayoutFrame(320.0, 192.0));
 			var rebuiltBody = rebuiltRoot.children[bodyIndex];
 			if (!permutationRoot.id.equals(rebuiltRoot.id)
@@ -4190,7 +4192,8 @@ class FrameworkSmoke {
 		};
 		var spinnerRoot = context.submit(spinner, spinnerFrame);
 		var spinnerSemantics:Semantics = cast spinnerRoot.semantics;
-		if (spinnerRoot.resolved == null || spinnerRoot.resolved.width != 24.0 || spinnerRoot.resolved.height != 24.0
+		if (spinnerRoot.resolved == null || (cast spinnerRoot.resolved:ResolvedLayoutItem).width != 24.0
+			|| (cast spinnerRoot.resolved:ResolvedLayoutItem).height != 24.0
 			|| spinnerSemantics == null || spinnerSemantics.role != AccessibilityRole.ProgressBar
 			|| spinnerSemantics.label != "Loading" || !spinnerSemantics.states.contains(AccessibilityState.Busy)
 			|| context.animations.activeCount != 1 || animationRequests == 0) return 109;
@@ -5058,7 +5061,8 @@ class FrameworkSmoke {
 			result = root.windowDecoration == WindowDecorationRegionKind.Drag
 				&& root.children.length == 1 && root.children[0].windowDecoration == WindowDecorationRegionKind.Client
 				&& root.cursor == UiCursorShape.Arrow && root.children[0].cursor == UiCursorShape.Arrow
-				&& root.resolved != null && root.resolved.width > 0.0 && root.resolved.height > 0.0;
+				&& root.resolved != null && (cast root.resolved:ResolvedLayoutItem).width > 0.0
+				&& (cast root.resolved:ResolvedLayoutItem).height > 0.0;
 			var diagonal = context.submit(new WindowChrome("chrome-diagonal",
 				WindowDecorationRegionKind.ResizeNortheast, new Text("Resize")),
 				new LayoutFrame(320.0, 192.0));

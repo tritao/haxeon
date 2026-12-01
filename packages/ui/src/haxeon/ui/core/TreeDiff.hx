@@ -199,6 +199,9 @@ internal class TreeDiffFrame {
 	final contentIds:Map<Int, Bool> = new Map();
 	/** The nodes marking window decoration regions. */
 	public final decorations:Map<Int, RenderNode> = new Map();
+	/** The nodes with geometry callbacks, and those painted by Haxe (custom content, or cached), kept like decorations. */
+	public final geometryNodes:Map<Int, RenderNode> = new Map();
+	public final paintNodes:Map<Int, RenderNode> = new Map();
 	/** This comparison's marks: the nodes on a path to something touched, and the nodes visited. */
 	final markedIds:IntIndex = new IntIndex();
 	final visitedIds:IntIndex = new IntIndex();
@@ -226,8 +229,18 @@ internal class TreeDiffFrame {
 		removed.resize(0);
 		replaced.clear();
 		decorations.clear();
+		geometryNodes.clear();
+		paintNodes.clear();
 		contentIds.clear();
 		topology.clear();
+	}
+
+	/** Puts the nodes of `kept` still mounted in `index` into `out`, in tree order. */
+	internal function mountedInTreeOrder(kept:Map<Int, RenderNode>, index:Map<Int, RenderNode>,
+			out:Array<RenderNode>):Void {
+		out.resize(0);
+		for (id => node in kept) if (index.get(id) == node && node.layout.treeOrder() >= 0) out.push(node);
+		if (out.length > 1) out.sort((a, b) -> a.layout.treeOrder() - b.layout.treeOrder());
 	}
 
 	/** The node submitted with `id`: the one the last comparison replaced, or the one still indexed. */
@@ -305,11 +318,15 @@ internal class TreeDiffFrame {
 			topology.clear();
 			contentIds.clear();
 			decorations.clear();
+			geometryNodes.clear();
+			paintNodes.clear();
 		}
 		for (id in removed) {
 			topology.remove(id);
 			contentIds.remove(id);
 			decorations.remove(id);
+			geometryNodes.remove(id);
+			paintNodes.remove(id);
 		}
 		for (node in visited) {
 			var id = node.id.value;
@@ -318,6 +335,11 @@ internal class TreeDiffFrame {
 			else contentIds.remove(id);
 			if (node.windowDecoration != null) decorations.set(id, node);
 			else decorations.remove(id);
+			if (node.resolvedHandlerCount() > 0) geometryNodes.set(id, node);
+			else geometryNodes.remove(id);
+			if (node.layout.visualKind == haxeon.ui.LayoutNode.LayoutVisualKind.Custom
+				|| node.cachePolicy != CachePolicy.None) paintNodes.set(id, node);
+			else paintNodes.remove(id);
 		}
 	}
 

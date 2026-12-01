@@ -185,7 +185,7 @@ internal class AccessibilityBridge implements Disposable {
 
 	static function projectNode(node:RenderNode, semanticParent:Int, ancestorsEnabled:Bool,
 			focused:Null<WidgetId>, output:Array<AccessibilitySnapshotNode>, childCounts:Map<Int, Int>):Void {
-		if (node.resolved == null || !node.resolved.visible)
+		if (!node.isDrawn())
 			return;
 		var explicitlyDisabled = false;
 		if (node.semantics != null) {
@@ -222,7 +222,7 @@ internal class AccessibilityBridge implements Disposable {
 	}
 
 	static function findFocusTrap(node:Null<RenderNode>):Null<RenderNode> {
-		if (node == null || node.resolved == null || !node.resolved.visible)
+		if (node == null || !node.isDrawn())
 			return null;
 		var result:Null<RenderNode> = node.focusTrap ? node : null;
 		for (child in node.children) {

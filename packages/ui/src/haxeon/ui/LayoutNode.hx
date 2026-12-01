@@ -96,6 +96,37 @@ class LayoutNode {
 	var layoutBox:Null<haxeon.ui.layout.LayoutSolver.LayoutBox> = null;
 
 	/**
+	 * Its geometry as last laid out, made when asked (ADR 0011, section 4), or null before it is laid out. A node whose
+	 * place another node of its ID took keeps the geometry it last had.
+	 */
+	public var resolved(get, never):Null<ResolvedLayoutItem>;
+	var replacedGeometry:Null<ResolvedLayoutItem> = null;
+
+	function get_resolved():Null<ResolvedLayoutItem> {
+		var box = layoutBox;
+		if (box == null) return replacedGeometry;
+		var solver = box.solver;
+		return solver == null ? null : @:privateAccess solver.itemOfBox(box);
+	}
+
+	/** Whether it is laid out and drawn: what `resolved.visible` says, without making the geometry. */
+	public function isDrawn():Bool {
+		var box = layoutBox;
+		if (box == null) {
+			var geometry = replacedGeometry;
+			return geometry != null && geometry.visible;
+		}
+		var solver = box.solver;
+		return solver != null && @:privateAccess solver.drawnOfBox(box);
+	}
+
+	/** Where the last solve placed it in tree order, or -1 when it is not laid out. */
+	public function treeOrder():Int {
+		var box = layoutBox;
+		return box == null ? -1 : box.index;
+	}
+
+	/**
 	 * Takes the place of `previous`, the node of this ID this one was built to replace: its layout state, and its place in
 	 * what was submitted, with this node's marks kept until `settleReplacement` narrows them to what differs. When
 	 * `previous` replaced another
@@ -111,7 +142,10 @@ class LayoutNode {
 			replaced = original;
 		} else replaced = previous;
 		if (layoutBox == null) {
-			layoutBox = previous.layoutBox;
+			var box = previous.layoutBox;
+			// The node replaced keeps the geometry it last had, as callbacks may still hold it.
+			if (box != null) previous.replacedGeometry = previous.resolved;
+			layoutBox = box;
 			previous.layoutBox = null;
 		}
 	}

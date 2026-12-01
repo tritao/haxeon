@@ -20,7 +20,6 @@ class LayoutSession implements Disposable {
 	var value:nkui_layout_session;
 	var disposed:Bool;
 	final transaction:LayoutTransaction;
-	var resolved:Array<ResolvedLayoutItem>;
 	final referenceTransaction:LayoutTransaction = new LayoutTransaction();
 	/** Compare the retained native tree with a full encode after every submit while retention verification is enabled. */
 	public var verifyTransactions:Bool = false;
@@ -32,6 +31,11 @@ class LayoutSession implements Disposable {
 
 	/** Nodes the last solve laid out again; the others kept their layout from the solve before. */
 	public var lastNodesLaidOut(default, null):Int = 0;
+	/** How many nodes the last solve placed differently from before. */
+	public var lastPlacementChanges(default, null):Int = 0;
+
+	/** How many nodes the last solve laid out. */
+	public function nodeCount():Int return solver.nodes;
 	var measureFunction:Null<LayoutMeasureCallback>;
 	final renderableContents:Map<Int, LayoutRenderableContent>;
 
@@ -39,7 +43,6 @@ class LayoutSession implements Disposable {
 		this.value = value;
 		disposed = false;
 		transaction = new LayoutTransaction();
-		resolved = [];
 		measureFunction = null;
 		renderableContents = new Map();
 	}
@@ -80,11 +83,11 @@ class LayoutSession implements Disposable {
 	}
 
 	/**
-	 * Lays `root` out and returns its resolved geometry, in tree order, without telling NativeKit: a frame may lay its tree
-	 * out several times while geometry callbacks settle, and `publish` sends the one it settles on. With `retain`, only
-	 * what the nodes' marks reach is laid out again (ADR 0011, section 6).
+	 * Lays `root` out without telling NativeKit: a frame may lay its tree out several times while geometry callbacks
+	 * settle, and `publish` sends the one it settles on. With `retain`, only what the nodes' marks reach is laid out
+	 * again (ADR 0011, section 6). A node's geometry is then made when asked (`LayoutNode.resolved`).
 	 */
-	internal function solve(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Array<ResolvedLayoutItem> {
+	internal function solve(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();
 		if (frame == null) throw "Layout session frame cannot be null";
 		var started = measureCost ? Sys.time() : 0.0;
@@ -99,7 +102,8 @@ class LayoutSession implements Disposable {
 			if (difference != null) throw "The retained layout differs from a full solve: " + difference;
 		}
 		lastNodesLaidOut = solver.nodesLaidOut;
-		resolved = solver.resolve();
+		lastPlacementChanges = solver.placementChanges;
+		solver.resolve();
 		if (verifyLayout && retain) {
 			var difference = solver.hitTestingDifference();
 			if (difference != null) throw "The kept hit-test bounds differ from rebuilt ones: " + difference;
@@ -109,8 +113,10 @@ class LayoutSession implements Disposable {
 				+ " solve=" + solver.solveSeconds
 				+ " text="
 				+ solver.textSeconds + " total=" + (Sys.time() - started) + "\n");
-		return resolved;
 	}
+
+	/** Every node's resolved geometry from the last solve, in tree order: for tests and tools. */
+	internal function items():Array<ResolvedLayoutItem> return solver.items();
 
 	/**
 	 * Sends NativeKit the tree last laid out by `solve` and its geometry: with `retain`, what the nodes' marks show
@@ -129,7 +135,7 @@ class LayoutSession implements Disposable {
 		transaction.commit();
 		root.clearMarks();
 		if (measureCost) {
-			Sys.stderr().writeString("layout-cost haxe nodes=" + resolved.length + " started=" + encodeStarted
+			Sys.stderr().writeString("layout-cost haxe nodes=" + solver.nodes + " started=" + encodeStarted
 				+ " encode="
 				+ (encodeFinished - encodeStarted) + " decode=0\n");
 			Sys.stderr().writeString("layout-delta updated=" + transaction.updatedCount() + " removed="
@@ -137,11 +143,11 @@ class LayoutSession implements Disposable {
 		}
 	}
 
-	/** Lays `root` out, sends it to NativeKit and returns its resolved geometry, in tree order. */
+	/** Lays `root` out, sends it to NativeKit and returns its resolved geometry, in tree order: for tests and tools. */
 	internal function submit(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Array<ResolvedLayoutItem> {
-		var items = solve(root, frame, retain);
+		solve(root, frame, retain);
 		publish(root, frame, retain);
-		return items;
+		return solver.items();
 	}
 
 	/**
@@ -181,10 +187,9 @@ class LayoutSession implements Disposable {
 		ensureLive();
 		if (node == null)
 			throw "Layout item node cannot be null";
-		for (item in resolved)
-			if (item.id == node.id)
-				return item.bounds();
-		throw 'Layout item ${node.id} is not present in the latest resolved frame';
+		var item = solver.itemOfId(node.id);
+		if (item == null) throw 'Layout item ${node.id} is not present in the latest resolved frame';
+		return item.bounds();
 	}
 
 	/** Content measurements this session's layout asked for, answered from earlier ones, and made. */
@@ -326,12 +331,7 @@ class LayoutSession implements Disposable {
 			var content = renderableContents.get(nodeId);
 			if (content == null)
 				continue;
-			var geometry:Null<ResolvedLayoutItem> = null;
-			for (item in resolved)
-				if (item.id == nodeId) {
-					geometry = item;
-					break;
-				}
+			var geometry = solver.itemOfId(nodeId);
 			if (geometry == null || !geometry.visible || geometry.width <= 0.0 || geometry.height <= 0.0
 				|| geometry.clipBounds.width <= 0.0 || geometry.clipBounds.height <= 0.0)
 				continue;

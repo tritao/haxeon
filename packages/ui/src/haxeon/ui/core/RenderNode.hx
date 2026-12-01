@@ -43,8 +43,29 @@ class RenderNode {
 	/** The node this one is a child of; null for a root. */
 	public var parent(default, null):Null<RenderNode>;
 
-	/** Where layout placed the node in the last frame, or null before it has been laid out. */
-	public var resolved:Null<ResolvedLayoutItem>;
+	/**
+	 * Where layout placed the node in the last frame, or null before it has been laid out: its layout node's geometry,
+	 * made when asked (ADR 0011, section 4). Assigning it pins a value instead, as a comparison prior keeps how its node
+	 * was, or a test stands in for layout.
+	 */
+	public var resolved(get, set):Null<ResolvedLayoutItem>;
+	var pinnedResolved:Null<ResolvedLayoutItem> = null;
+	var resolvedPinned:Bool = false;
+
+	function get_resolved():Null<ResolvedLayoutItem> return resolvedPinned ? pinnedResolved : layout.resolved;
+
+	/** Whether layout placed the node and draws it. */
+	public function isDrawn():Bool {
+		if (!resolvedPinned) return layout.isDrawn();
+		var geometry = pinnedResolved;
+		return geometry != null && geometry.visible;
+	}
+
+	function set_resolved(value:Null<ResolvedLayoutItem>):Null<ResolvedLayoutItem> {
+		resolvedPinned = true;
+		pinnedResolved = value;
+		return value;
+	}
 
 	/** Whether the node can take keyboard focus. */
 	public var focusable:Bool;
@@ -163,7 +184,6 @@ class RenderNode {
 		layout = sharedLayout != null ? sharedLayout : new LayoutNode(id.value, kind, style);
 		children = NoChildren;
 		parent = null;
-		resolved = null;
 		focusable = false;
 		focusTrap = false;
 		hitTestSelf = true;
@@ -477,7 +497,8 @@ class RenderNode {
 
 	@:allow(haxeon.ui.core.RootModifier) function handlerCount():Int return handlers == null ? 0 : handlers.length;
 
-	@:allow(haxeon.ui.core.RootModifier) function resolvedHandlerCount():Int return resolvedHandlers == null ? 0
+	@:allow(haxeon.ui.core.RootModifier) @:allow(haxeon.ui.core.TreeDiffFrame)
+	function resolvedHandlerCount():Int return resolvedHandlers == null ? 0
 		: resolvedHandlers.length;
 
 	/** Removes the `count` listeners a modifier added from `start`. */
@@ -667,10 +688,6 @@ class RenderNode {
 			+ maskKey;
 	}
 
-	@:allow(haxeon.ui.core.UiContext) function setResolved(item:Null<ResolvedLayoutItem>):Void {
-		resolved = item;
-	}
-
 	/** Runs after every node in the submitted tree has received this layout pass's geometry. */
 	@:allow(haxeon.ui.core.UiContext) function didResolve():Void {
 		var item = resolved;
@@ -680,7 +697,7 @@ class RenderNode {
 	}
 
 	@:allow(haxeon.ui.core.CustomPaintCache) function paintContent(canvas:Canvas):Bool {
-		if (resolved == null || !resolved.visible || !hasPaintHandler()) return false;
+		if (!isDrawn() || !hasPaintHandler()) return false;
 		var started = RenderCost.time(), encodedBefore = RenderCost.encode;
 		var style = computedStyle;
 		var styleDecorations = style == null ? null : style.getDecorationsReadOnly();
@@ -702,7 +719,7 @@ class RenderNode {
 	}
 
 	@:allow(haxeon.ui.core.CustomPaintCache) function hasCompositePaint():Bool {
-		if (computedStyle == null || resolved == null || !resolved.visible || !hasPaintHandler()) return false;
+		if (computedStyle == null || !isDrawn() || !hasPaintHandler()) return false;
 		var style = computedStyle;
 		var opacity = style.getNumber(StyleProperty.Opacity);
 		var effects = style.getEffectsReadOnly(StyleProperty.Effects);
@@ -734,7 +751,7 @@ class RenderNode {
 	}
 
 	@:allow(haxeon.ui.core.UiContext) function paint(canvas:Canvas):Bool {
-		if (!hasPaintHandler() || resolved == null || !resolved.visible) return false;
+		if (!hasPaintHandler() || !isDrawn()) return false;
 		if (hasCompositePaint()) {
 			var content:Canvas->Void = (target:Canvas) -> {
 				paintContent(target);

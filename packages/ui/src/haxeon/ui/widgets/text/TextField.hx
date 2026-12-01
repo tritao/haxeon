@@ -630,7 +630,7 @@ class TextField implements View {
 			if (resolvedHandler != null) resolvedHandler(editor.layout, geometry);
 			if (multiline && !readOnly
 				&& editorContent.resolved != null
-				&& editor.resolveCaretReveal(editorContent.resolved.height)) refresh();
+				&& editor.resolveCaretReveal((cast editorContent.resolved:ResolvedLayoutItem).height)) refresh();
 			latest().syncCursor(editor, context, id, geometry);
 		});
 		node.on(UiEventKind.Focus, _ -> {
@@ -1058,7 +1058,9 @@ class TextField implements View {
 
 	function pageStep(editor:TextEditorState, editorContent:RenderNode, direction:Int):Int {
 		var height = pageHeightProvider
-			!= null ? pageHeightProvider() : editorContent.resolved == null ? 0.0 : editorContent.resolved.height;
+			!= null ? pageHeightProvider() : editorContent.resolved == null
+			? 0.0 : (cast editorContent.resolved:ResolvedLayoutItem)
+			.height;
 		var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
 		var lineHeight = editor.layout.paragraphStyle.lineHeight;
 		var step = lineHeight == null ? Math.abs(caret.descender - caret.ascender) : lineHeight;

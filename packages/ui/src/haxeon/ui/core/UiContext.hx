@@ -9,7 +9,6 @@ import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitTypes.NativeCursorShape;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
-import haxeon.ui.IntIndex;
 import haxeon.ui.Canvas;
 import haxeon.ui.Renderer;
 import haxeon.ui.FrameInfo;
@@ -129,26 +128,17 @@ class UiContext implements Disposable {
 	/** The dispatcher treats paths as immutable; reuse one while all of its node identities still match. */
 	var retainedHitPath:Null<Array<RenderNode>> = null;
 
-	/** Reuse the resolved-node visitor and counters across submissions. */
-	final visitResolvedNode:RenderNode->Void;
-
-	var visitResolved:Array<ResolvedLayoutItem>;
-	var visitMissing = false;
-	var visitMissingNode:Null<RenderNode>;
-	var visitNodeCount = 0;
-	var visitMountedHash = 0;
-	var visitGeometryChanged = 0;
-	var visitGeometryReused = 0;
 	var disposed:Bool;
 	final customPaint = new CustomPaintCache();
 	final currentNodesById:Map<Int, RenderNode>;
+	/** The mounted nodes with geometry callbacks, and those painted by Haxe, in tree order, for this frame. */
 	final submittedNodes:Array<RenderNode> = [];
 	final submittedPaintNodes:Array<RenderNode> = [];
+	/** Moved whenever a comparison finds the tree's shape changed: what was mounted may differ. */
+	var mountRevision:Int = 0;
 	/** The root whose shape and index the comparison keeps; a frame that kept it compares what it touched. */
 	var keptRoot:Null<RenderNode> = null;
 
-	/** Reuses integer storage for the current native result's ID-to-position index. */
-	final resolvedById:IntIndex;
 
 	var accessibilityBridge:Null<AccessibilityBridge>;
 	var accessibilitySurface:Null<Surface>;
@@ -176,7 +166,6 @@ class UiContext implements Disposable {
 	 * `theme` default to fresh ones.
 	 */
 	public function new(?session:LayoutSession, ?fonts:FontCollection, ?theme:Theme) {
-		visitResolvedNode = collectResolvedNode;
 		this.session = session == null ? LayoutSession.create() : session;
 		stateStore = new StateStore();
 		clipboard = new ClipboardService();
@@ -229,7 +218,6 @@ class UiContext implements Disposable {
 			pendingFocusLabel = buildContext.deferredFocusLabel;
 		});
 		currentNodesById = new Map();
-		resolvedById = new IntIndex();
 		accessibilityBridge = null;
 		accessibilitySurface = null;
 		decorationWindow = null;
@@ -401,13 +389,15 @@ class UiContext implements Disposable {
 	/** Fingerprints of the submitted tree's nodes, by widget ID, while verification is on. */
 	final submittedFingerprints:Map<Int, Int> = new Map();
 
+	/** Every submitted node and its fingerprint, while verify mode checks geometry callbacks. */
+	final callbackNodes:Array<RenderNode> = [];
 	final callbackFingerprints:Array<Int> = [];
 
 	/** Reports the nodes a geometry callback changed, as a retention mismatch: layout already placed them as they were. */
 	function checkCallbackEdits():Void {
 		var found:Array<String> = [];
-		for (index in 0...submittedNodes.length) {
-			var node = submittedNodes[index];
+		for (index in 0...callbackNodes.length) {
+			var node = callbackNodes[index];
 			if (node.fingerprint() != callbackFingerprints[index] && found.length < 5)
 				found.push(stateStoreDescription(node));
 		}
@@ -471,32 +461,6 @@ class UiContext implements Disposable {
 		for (index in line...Std.int(Math.min(left.length, line + 4))) out.add("  - " + left[index] + "\n");
 		for (index in line...Std.int(Math.min(right.length, line + 4))) out.add("  + " + right[index] + "\n");
 		return out.toString();
-	}
-
-	function collectResolvedNode(node:RenderNode):Void {
-		submittedNodes.push(node);
-		visitNodeCount++;
-		visitMountedHash = visitMountedHash * 31 + node.id.value;
-		// Geometry is keyed by the exact LayoutNode ID serialized to NativeUI.
-		var position = resolvedById.get(node.layout.id);
-		var resolved:Array<ResolvedLayoutItem> = cast visitResolved;
-		var item = position < 0 ? null : resolved[position];
-		if (item == null) {
-			visitMissing = true;
-			if (visitMissingNode == null) visitMissingNode = node;
-			return;
-		}
-		var previous = comparisonFrame.submittedNode(node.id.value, currentNodesById);
-		var previousResolved:Null<ResolvedLayoutItem> = previous == null ? null : previous.resolved;
-		var geometryChanged = previousResolved == null || !sameGeometry(previousResolved, item);
-		if (!geometryChanged && previousResolved != null) {
-			item = previousResolved;
-			visitGeometryReused++;
-		} else visitGeometryChanged++;
-		// Resolved callbacks still run when geometry is retained.
-		node.setResolved(item);
-		if (node.layout.visualKind == haxeon.ui.LayoutNode.LayoutVisualKind.Custom
-			|| node.cachePolicy != CachePolicy.None) submittedPaintNodes.push(node);
 	}
 
 	// Every caller states whether it reconciles focus and which pass of the frame this is.
@@ -615,74 +579,39 @@ class UiContext implements Disposable {
 		for (node in comparisonFrame.visited) node.syncLayoutInputs();
 		var syncAllocatedAt = AllocationProbe.now();
 		var nodesById = currentNodesById;
+		if (styleInvalidation.treeChanged) mountRevision++;
+		// The native layout and geometry stay when nothing layout reads changed and the root was laid out; what the marks
+		// hold meanwhile is published with the next layout.
 		var nativeLayoutReused = !verifying && !styleInvalidation.nativeLayoutRequired
 			&& buildContext.layoutRequestRevision == submittedLayoutRequestRevision
-			&& submittedFrameWidth == frame.width && submittedFrameHeight == frame.height;
-		if (nativeLayoutReused) next.walk(node -> {
-			var previous = comparisonFrame.submittedNode(node.id.value, currentNodesById);
-			var previousResolved:Null<ResolvedLayoutItem> = previous == null ? null : previous.resolved;
-			if (previousResolved == null) nativeLayoutReused = false;
-		});
-		var resolved:Array<ResolvedLayoutItem>;
+			&& submittedFrameWidth == frame.width && submittedFrameHeight == frame.height
+			&& next.layout.treeOrder() == 0;
 		var nativeLayoutStartedAt = Sys.time();
 		var nativeLayoutStartAllocatedAt = AllocationProbe.now();
-		if (nativeLayoutReused) {
-			resolved = [];
-			next.walk(node -> {
-				var previous = comparisonFrame.submittedNode(node.id.value, currentNodesById);
-				var previousResolved:Null<ResolvedLayoutItem> = previous == null ? null : previous.resolved;
-				if (previousResolved != null) resolved.push(previousResolved);
-			});
-		} else {
+		var resolvedGeometryChangedNodes = 0;
+		if (!nativeLayoutReused) {
 			session.verifyLayout = verifyLayout || verifyRetentionEvery > 0;
 			// A fresh build for verification lays everything out, as a reference must.
-			resolved = session.solve(next.layout, frame, !verifying);
+			session.solve(next.layout, frame, !verifying);
 			unpublished = true;
 			frameLayoutSolves++;
 			frameNodesLaidOut += session.lastNodesLaidOut;
+			resolvedGeometryChangedNodes = session.lastPlacementChanges;
 		}
 		diagnosticStage = 6;
-		var nodeCount = 0;
-		var mountedHash = 0;
-		var resolvedGeometryChangedNodes = 0;
-		var resolvedGeometryReusedNodes = 0;
-		resolvedById.clear();
-		for (index in 0...resolved.length) resolvedById.set(resolved[index].id, index);
-		visitMissing = false;
-		visitMissingNode = null;
-		visitNodeCount = 0;
-		visitMountedHash = 0;
-		visitGeometryChanged = 0;
-		visitGeometryReused = 0;
+		// Geometry is made when asked (ADR 0011, section 4): what runs per frame is the nodes that registered for it.
+		var nodeCount = session.nodeCount();
+		var resolvedGeometryReusedNodes = nodeCount - resolvedGeometryChangedNodes;
 		diagnosticStage = 7;
-		submittedNodes.resize(0);
-		submittedPaintNodes.resize(0);
-		visitResolved = resolved;
-		next.walk(visitResolvedNode);
-		visitResolved = null;
-		nodeCount = visitNodeCount;
-		mountedHash = visitMountedHash;
-		resolvedGeometryChangedNodes = visitGeometryChanged;
-		resolvedGeometryReusedNodes = visitGeometryReused;
-		if (visitMissing) {
-			var missingNode = visitMissingNode;
-			diagnosticStage = 8;
-			throw "Layout did not return geometry for render node " + Std.string(missingNode
-				== null ? -1 : missingNode.id.value) + " ("
-				+ (missingNode == null ? "unknown" : missingNode.styleType)
-				+ ")" + " reused=" + nativeLayoutReused + " resolved=" + resolved.length + " nodes=" + nodeCount
-				+ " firstResolved=" + (resolved.length == 0 ? -1 : resolved[0].id) + " visible="
-				+ (missingNode
-				== null ? "?" : Std.string(missingNode.layout.style.visible)) + " parent=" + (missingNode == null
-				|| missingNode.parent == null ? "?" : missingNode.parent.styleType) + " parentVisible="
-				+ (missingNode == null
-				|| missingNode.parent == null ? "?" : Std.string(missingNode.parent.layout.style.visible));
-		}
+		comparisonFrame.mountedInTreeOrder(comparisonFrame.geometryNodes, currentNodesById, submittedNodes);
+		comparisonFrame.mountedInTreeOrder(comparisonFrame.paintNodes, currentNodesById, submittedPaintNodes);
 		// Geometry callbacks read the settled layout and never edit the tree; verify mode checks they did not.
 		var checkCallbacks = verifyRetentionEvery > 0;
 		if (checkCallbacks) {
-			callbackFingerprints.resize(submittedNodes.length);
-			for (index in 0...submittedNodes.length) callbackFingerprints[index] = submittedNodes[index].fingerprint();
+			callbackNodes.resize(0);
+			next.walk(node -> callbackNodes.push(node));
+			callbackFingerprints.resize(callbackNodes.length);
+			for (index in 0...callbackNodes.length) callbackFingerprints[index] = callbackNodes[index].fingerprint();
 		}
 		buildContext.inGeometryCallbacks = true;
 		for (index in 0...submittedNodes.length) submittedNodes[submittedNodes.length - 1 - index].didResolve();
@@ -785,7 +714,7 @@ class UiContext implements Disposable {
 		stateStore.endFrame();
 		buildContext.pruneRetainedEdits(nodesById);
 		buildContext.pruneRenderScopes(nodesById);
-		buildContext.pruneKeyCaches(nodesById, mountedHash);
+		buildContext.pruneKeyCaches(nodesById, mountRevision);
 		buildContext.stateStore.prunePaths(nodesById);
 		submittedInteractionRevision = interactionStates.revision;
 		submittedStyleRevision = buildContext.styleRevision;
@@ -896,7 +825,6 @@ class UiContext implements Disposable {
 		inspectionNode = null;
 		submittedBuildKey = null;
 		currentNodesById.clear();
-		resolvedById.clear();
 		events.releaseTree();
 		retainedHitTestProvider = null;
 		retainedHitPath = null;
@@ -1040,7 +968,7 @@ class UiContext implements Disposable {
 		if (root == null || id <= 0) return false;
 		var widgetId = new WidgetId(id);
 		var node = root.find(widgetId);
-		if (node == null || node.semantics == null || node.resolved == null || !node.resolved.visible) return false;
+		if (node == null || node.semantics == null || !node.isDrawn()) return false;
 		var semantics:Semantics = cast node.semantics;
 		var request = AccessibilityRequest.create(action, value, selectionStart, selectionEnd, granularity);
 		var enabled = enabledAlongPath(node);
@@ -1376,8 +1304,8 @@ class UiContext implements Disposable {
 		node.onPaint((canvas, geometry) -> {
 			if (inspectionHighlight <= 0 || root == null) return;
 			var inspected = root.find(new WidgetId(inspectionHighlight));
-			if (inspected == null || inspected.resolved == null || !inspected.resolved.visible) return;
-			var bounds = inspected.resolved.clippedViewportBounds();
+			if (inspected == null || !inspected.isDrawn()) return;
+			var bounds = (cast inspected.resolved:ResolvedLayoutItem).clippedViewportBounds();
 			var x = bounds.x - geometry.x, y = bounds.y - geometry.y;
 			var color = haxeon.ui.Color.fromBytes(80, 180, 255, 220);
 			canvas.fillRectIfPositive(new Rect(x, y, bounds.width, 2), color);
@@ -1483,8 +1411,8 @@ class UiContext implements Disposable {
 		var decorated = [for (node in comparisonFrame.decorations) node];
 		decorated.sort(treeOrder);
 		for (node in decorated) {
-			if (node.resolved == null || !node.resolved.visible) continue;
-			var bounds = node.resolved.clippedViewportBounds();
+			if (!node.isDrawn()) continue;
+			var bounds = (cast node.resolved:ResolvedLayoutItem).clippedViewportBounds();
 			var left = Math.max(0.0, bounds.x);
 			var top = Math.max(0.0, bounds.y);
 			var right = Math.min(buildContext.viewportWidth, bounds.x + bounds.width);
