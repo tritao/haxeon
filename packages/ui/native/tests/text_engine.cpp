@@ -15,6 +15,9 @@
 #ifndef NKUI_TEST_FONT_PATH
 #error NKUI_TEST_FONT_PATH is required
 #endif
+#ifndef NKUI_TEST_BITMAP_EMOJI_FONT_PATH
+#error NKUI_TEST_BITMAP_EMOJI_FONT_PATH is required
+#endif
 #ifndef NKUI_TEST_COLOR_FONT_PATH
 #error NKUI_TEST_COLOR_FONT_PATH is required
 #endif
@@ -886,9 +889,38 @@ int main() {
     if (!saw_color || !engine.pending_atlas_uploads().empty())
         return 34;
 
-    // The platform's emoji font may be bitmap color (CBDT on Linux and Android, sbix on macOS): its glyphs are PNG
-    // images the engine decodes into the atlas. Where the system has a color emoji font, the glyph must arrive as that
-    // image; a failed decode leaves Skribidi's fallback, the glyph box filled with one flat color.
+    // A bitmap color glyph (CBDT on Linux and Android, sbix on macOS) is a PNG image the engine decodes into the atlas.
+    // A failed decode leaves Skribidi's fallback instead: the glyph box filled with one flat color. Whether a layout's
+    // color glyphs arrived as images: some uploaded color pixel is not grey.
+    const auto color_glyph_image = [](TextEngine &engine, const PreparedGlyphs &glyphs) {
+        if (!std::any_of(glyphs.batches.begin(), glyphs.batches.end(),
+                         [](const GlyphBatch &batch) { return batch.mode == GlyphMode::Color; }))
+            return false;
+        for (const auto &upload : engine.pending_atlas_uploads()) {
+            if (upload.format != AtlasTextureFormat::Rgba8Premultiplied)
+                continue;
+            for (int32_t y = upload.y; y < upload.y + upload.height; ++y)
+                for (int32_t x = upload.x; x < upload.x + upload.width; ++x) {
+                    const uint8_t *pixel = upload.pixels + y * upload.row_pitch + x * 4;
+                    if (pixel[3] != 0 && (pixel[0] != pixel[1] || pixel[1] != pixel[2]))
+                        return true;
+                }
+        }
+        return false;
+    };
+    // Always: the test's own bitmap font, one glyph cut from Noto Color Emoji's CBDT build.
+    {
+        TextEngine bitmap;
+        PreparedGlyphs bitmap_glyphs;
+        if (!bitmap.valid() || !bitmap.add_font(NKUI_TEST_FONT_PATH) ||
+            !bitmap.add_font(NKUI_TEST_BITMAP_EMOJI_FONT_PATH, FontFamily::Emoji) ||
+            !bitmap.layout_utf8("👋", 80.0f, 32.0f) ||
+            !bitmap.prepare_glyphs(0.0f, 0.0f, 1.0f, GlyphMode::Color, bitmap_glyphs))
+            return 413;
+        if (!color_glyph_image(bitmap, bitmap_glyphs))
+            return 414;
+    }
+    // And the platform's own emoji font, found as the system fallback, wherever it is a color font.
     {
         auto system_fonts = std::make_shared<FontCollection>();
         if (!system_fonts->add_font(NKUI_TEST_FONT_PATH) || !system_fonts->add_system_fallbacks())
@@ -900,17 +932,7 @@ int main() {
             return 411;
         const bool system_color = std::any_of(system_glyphs.batches.begin(), system_glyphs.batches.end(),
                                               [](const GlyphBatch &batch) { return batch.mode == GlyphMode::Color; });
-        bool varied = false;
-        for (const auto &upload : system.pending_atlas_uploads()) {
-            if (upload.format != AtlasTextureFormat::Rgba8Premultiplied)
-                continue;
-            for (int32_t y = upload.y; y < upload.y + upload.height; ++y)
-                for (int32_t x = upload.x; x < upload.x + upload.width; ++x) {
-                    const uint8_t *pixel = upload.pixels + y * upload.row_pitch + x * 4;
-                    varied |= pixel[3] != 0 && (pixel[0] != pixel[1] || pixel[1] != pixel[2]);
-                }
-        }
-        if (system_color && !varied)
+        if (system_color && !color_glyph_image(system, system_glyphs))
             return 412;
     }
 

@@ -248,7 +248,8 @@ if(NK_BUILD_TESTS)
     target_compile_definitions(nativekit_ui_text_engine_test PRIVATE
         NKUI_TEST_FONT_PATH="${NKUI_VENDOR_DIR}/skribidi/example/data/IBMPlexSans-Regular.ttf"
         NKUI_TEST_MONO_FONT_PATH="${NKUI_VENDOR_DIR}/skribidi/example/data/IBMPlexMono-Regular.ttf"
-        NKUI_TEST_COLOR_FONT_PATH="${NKUI_VENDOR_DIR}/skribidi/example/data/NotoColorEmoji-Regular.ttf")
+        NKUI_TEST_COLOR_FONT_PATH="${NKUI_VENDOR_DIR}/skribidi/example/data/NotoColorEmoji-Regular.ttf"
+        NKUI_TEST_BITMAP_EMOJI_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/NotoColorEmoji-CBDT-subset.ttf")
     target_link_libraries(nativekit_ui_text_engine_test PRIVATE nkui_skribidi nkui_sheenbidi nkui_image_decode)
     nkui_use_system_fonts(nativekit_ui_text_engine_test)
     add_test(NAME nativekit_ui_text_engine COMMAND nativekit_ui_text_engine_test)
