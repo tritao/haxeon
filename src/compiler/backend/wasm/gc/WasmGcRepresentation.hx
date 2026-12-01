@@ -307,9 +307,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				for (slot in plan.values.leaves(signature.result))
 					for (instruction in zeroValue(slot.type))
 						result.push(instruction);
-					else
-						for (instruction in zeroValue(signature.result))
-							result.push(instruction);
+			else
+				for (instruction in zeroValue(signature.result))
+					result.push(instruction);
 		}
 		result.push(LocalGet(exception));
 		result.push(I32Const(1));

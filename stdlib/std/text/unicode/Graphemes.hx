@@ -39,14 +39,17 @@ internal class Graphemes {
 		var value = Unicode.graphemeBreak(code), previous = value & 15;
 		// What the cluster so far has read: a run of regional indicators, an emoji and its extenders (2 once a ZWJ follows
 		// them), and an Indic consonant and its extenders and linkers (2 once a linker is among them).
-		var indicators = previous == REGIONAL_INDICATOR ? 1 : 0, emoji = (value & PICTOGRAPHIC) != 0 ? 1 : 0,
+		var indicators = previous == REGIONAL_INDICATOR ? 1 : 0,
+			emoji = (value & PICTOGRAPHIC) != 0 ? 1 : 0,
 			conjunct = (value >> 5) == CONJUNCT_CONSONANT ? 1 : 0;
 		while (at < end) {
 			var nextValue = Unicode.graphemeBreak(next), property = nextValue & 15, incb = nextValue >> 5;
 			if (breaksBetween(previous, property, nextValue, indicators, emoji, conjunct))
 				return at;
-			emoji = (nextValue & PICTOGRAPHIC) != 0 ? 1 : emoji == 1 && property == EXTEND ? 1 : emoji == 1 && property == ZWJ ? 2 : 0;
-			conjunct = incb == CONJUNCT_CONSONANT ? 1 : conjunct > 0 && incb == CONJUNCT_EXTEND ? conjunct : conjunct > 0
+			emoji = (nextValue & PICTOGRAPHIC) != 0 ? 1 : emoji == 1 && property == EXTEND ? 1 : emoji == 1
+				&& property == ZWJ ? 2 : 0;
+			conjunct = incb == CONJUNCT_CONSONANT ? 1 : conjunct > 0
+				&& incb == CONJUNCT_EXTEND ? conjunct : conjunct > 0
 				&& incb == CONJUNCT_LINKER ? 2 : 0;
 			indicators = property == REGIONAL_INDICATOR ? indicators + 1 : 0;
 			previous = property;
@@ -57,7 +60,8 @@ internal class Graphemes {
 		return at;
 	}
 
-	static function breaksBetween(previous:Int, property:Int, nextValue:Int, indicators:Int, emoji:Int, conjunct:Int):Bool {
+	static function breaksBetween(previous:Int, property:Int, nextValue:Int, indicators:Int, emoji:Int,
+			conjunct:Int):Bool {
 		if (previous == CR && property == LF) // GB3
 			return false;
 		if (previous == CONTROL || previous == CR || previous == LF) // GB4
