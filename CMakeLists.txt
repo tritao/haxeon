@@ -515,6 +515,10 @@ if(HAXEON_SELF_HOSTED_CLI OR EXISTS "${HAXEON_PINNED_HAXE}")
       VERBATIM
     )
     add_custom_target(haxeon-compiler-server DEPENDS "${HAXEON_PREBUILT_WORKER}")
+    # The snapshot and the stamp need no VM, so their own target lets them run from the start of the native build, while
+    # the C compiles do; reading the sources first also spares the two compiles that read them later the virus scanner's
+    # first-read checks. A command two targets share is ordered after what both of them depend on, so not after hl.
+    add_custom_target(haxeon-compiler-server-sources DEPENDS "${_worker_dir}/snapshot.txt" "${_worker_dir}/stamp.txt")
   else()
     file(GLOB_RECURSE _haxeon_cli_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.hx" "${CMAKE_SOURCE_DIR}/lib/*.hx")
     add_custom_command(OUTPUT "${_haxeon_cli_staged}"
@@ -585,7 +589,7 @@ if(TARGET haxeon)
   add_dependencies(haxeon-command haxeon-cli)
 endif()
 if(TARGET haxeon-compiler-server)
-  add_dependencies(haxeon-native haxeon-compiler-server)
+  add_dependencies(haxeon-native haxeon-compiler-server haxeon-compiler-server-sources)
 endif()
 foreach(_hooks IN ITEMS hlprof_penter hlprof_hooks)
   if(TARGET ${_hooks})
