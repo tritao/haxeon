@@ -1,36 +1,122 @@
 # Runs a command while holding the cross-process lock of a shared native CMake tree (see build/native/NativeCache):
 #
 #   cmake -DLOCK=<file> -DHOLDER=<text> [-DWAIT=<seconds>] [-DCACHE_FILE=<CMakeCache.txt> -DSOURCE=<dir>]
-#         -P haxeon-locked.cmake <command> [<arguments>...]
+#         [-DEXPECT=<file>;...] -P haxeon-locked.cmake -- <command> [<arguments>...]
+#
+# The `--` keeps CMake from acting on the command's own arguments: without it, a command `cmake ... -P <script>` would also
+# have its script run by this CMake, after this one and outside the lock.
 #
 # The lock is an operating system file lock, so it is released when this process ends, however it ends; a killed build
 # never blocks the next one. While the holder lives the wait has no fixed end (a cold build of a large package takes
 # minutes): it reports every 30 s who holds the lock, and gives up after WAIT seconds (default 30 minutes) as a safety net.
 # HOLDER is written beside the lock so a waiter can name who has it.
 #
+# Waiting: `file(LOCK ... TIMEOUT n)` retries once a second, so a waiter would notice a released lock up to a second late,
+# at every hand-over. A waiter instead runs a child (this script with WAIT_ONLY) that blocks in the operating system until
+# the lock is free, takes it and exits at once; the waiter then takes the lock itself. The child is stopped after 30 s, so
+# the waiter can still report the holder and give up.
+#
+# Coalescing: several builds started together (scripts/build.py runs four) each run the same configure and build of a
+# shared tree, one after the other. A run that began after this build began read every source as this build would, so
+# when such a run of the very same command finished successfully, this build has nothing left to do with the tree and
+# skips the command. The executor sets HAXEON_BUILD_STARTED_MS to when its build began; without it nothing is skipped.
+# The holder records when it began in a stamp named after the command, beside the lock, which it removes before it runs
+# and writes back only once the command succeeded, so a failed or killed run leaves no stamp. EXPECT lists files the
+# command produces; a run is only skipped while they all exist.
+#
 # With CACHE_FILE and SOURCE, a CMake cache that another source directory generated is deleted once the lock is held,
 # because CMake refuses to configure a tree for another source.
+if(WAIT_ONLY)
+  # The waiter's child: returns as soon as the lock is free (taking it releases it again when this process ends).
+  file(LOCK "${LOCK}" GUARD PROCESS)
+  return()
+endif()
+
 if(NOT DEFINED WAIT)
   set(WAIT 1800)
 endif()
+
+# Milliseconds since the epoch, in `out`.
+function(haxeon_now_ms out)
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.23)
+    string(TIMESTAMP now "%s.%f" UTC)
+    string(REGEX REPLACE "^([0-9]+)\\.([0-9][0-9][0-9]).*$" "\\1\\2" now "${now}")
+  else()
+    string(TIMESTAMP now "%s" UTC)
+    set(now "${now}000")
+  endif()
+  set(${out} "${now}" PARENT_SCOPE)
+endfunction()
+
 get_filename_component(directory "${LOCK}" DIRECTORY)
 file(MAKE_DIRECTORY "${directory}")
 file(LOCK "${LOCK}" GUARD PROCESS TIMEOUT 0 RESULT_VARIABLE locked)
-set(waited 0)
-while(NOT locked STREQUAL "0")
-  set(holder "unknown")
-  if(EXISTS "${LOCK}.holder")
-    file(READ "${LOCK}.holder" holder)
-    string(STRIP "${holder}" holder)
-  endif()
-  if(waited GREATER_EQUAL WAIT)
-    message(FATAL_ERROR "Gave up after ${waited} s waiting for the native build lock ${LOCK}, held by: ${holder}")
-  endif()
-  message(STATUS "haxeon: waiting ${waited} s for another build to finish with ${LOCK} (held by: ${holder})")
-  file(LOCK "${LOCK}" GUARD PROCESS TIMEOUT 30 RESULT_VARIABLE locked)
-  math(EXPR waited "${waited} + 30")
-endwhile()
+if(NOT locked STREQUAL "0")
+  string(TIMESTAMP wait_started "%s" UTC)
+  set(waited 0)
+  set(reported -1)
+  while(NOT locked STREQUAL "0")
+    if(waited GREATER_EQUAL WAIT OR waited GREATER_EQUAL reported)
+      set(holder "unknown")
+      if(EXISTS "${LOCK}.holder")
+        file(READ "${LOCK}.holder" holder)
+        string(STRIP "${holder}" holder)
+      endif()
+      if(waited GREATER_EQUAL WAIT)
+        message(FATAL_ERROR "Gave up after ${waited} s waiting for the native build lock ${LOCK}, held by: ${holder}")
+      endif()
+      message(STATUS "haxeon: waiting ${waited} s for another build to finish with ${LOCK} (held by: ${holder})")
+      math(EXPR reported "${waited} + 30")
+    endif()
+    execute_process(COMMAND "${CMAKE_COMMAND}" "-DLOCK=${LOCK}" -DWAIT_ONLY=1 -P "${CMAKE_CURRENT_LIST_FILE}"
+      TIMEOUT 30 RESULT_VARIABLE ignored OUTPUT_QUIET ERROR_QUIET)
+    file(LOCK "${LOCK}" GUARD PROCESS TIMEOUT 0 RESULT_VARIABLE locked)
+    string(TIMESTAMP now "%s" UTC)
+    math(EXPR waited "${now} - ${wait_started}")
+  endwhile()
+endif()
 file(WRITE "${LOCK}.holder" "${HOLDER}\n")
+
+# Everything after the script path (and the `--` after it) is the command. A semicolon inside an argument is escaped so the
+# list keeps it whole.
+set(command "")
+set(seen FALSE)
+set(skip FALSE)
+math(EXPR last "${CMAKE_ARGC} - 1")
+foreach(index RANGE 1 ${last})
+  set(argument "${CMAKE_ARGV${index}}")
+  if(seen)
+    if(skip)
+      set(skip FALSE)
+    elseif(argument STREQUAL "--" AND command STREQUAL "")
+    else()
+      string(REPLACE ";" "\;" argument "${argument}")
+      list(APPEND command "${argument}")
+    endif()
+  elseif(argument STREQUAL "-P")
+    set(seen TRUE)
+    set(skip TRUE)
+  endif()
+endforeach()
+
+string(SHA256 command_key "${command}")
+string(SUBSTRING "${command_key}" 0 16 command_key)
+set(stamp "${LOCK}.${command_key}.done")
+set(build_started "$ENV{HAXEON_BUILD_STARTED_MS}")
+if(build_started MATCHES "^[0-9]+$" AND EXISTS "${stamp}")
+  file(READ "${stamp}" finished_run)
+  string(STRIP "${finished_run}" finished_run)
+  set(outputs_present TRUE)
+  foreach(output IN LISTS EXPECT)
+    if(NOT EXISTS "${output}")
+      set(outputs_present FALSE)
+    endif()
+  endforeach()
+  if(outputs_present AND finished_run MATCHES "^[0-9]+$" AND finished_run GREATER build_started)
+    message(STATUS "haxeon: another build already ran this step on ${LOCK} after this build began; skipped")
+    return()
+  endif()
+endif()
 
 if(DEFINED CACHE_FILE AND DEFINED SOURCE AND EXISTS "${CACHE_FILE}")
   file(STRINGS "${CACHE_FILE}" line REGEX "^CMAKE_HOME_DIRECTORY:" LIMIT_COUNT 1)
@@ -48,26 +134,10 @@ if(DEFINED CACHE_FILE AND DEFINED SOURCE AND EXISTS "${CACHE_FILE}")
   endif()
 endif()
 
-# Everything after the script path is the command. A semicolon inside an argument is escaped so the list keeps it whole.
-set(command "")
-set(seen FALSE)
-set(skip FALSE)
-math(EXPR last "${CMAKE_ARGC} - 1")
-foreach(index RANGE 1 ${last})
-  set(argument "${CMAKE_ARGV${index}}")
-  if(seen)
-    if(skip)
-      set(skip FALSE)
-    else()
-      string(REPLACE ";" "\;" argument "${argument}")
-      list(APPEND command "${argument}")
-    endif()
-  elseif(argument STREQUAL "-P")
-    set(seen TRUE)
-    set(skip TRUE)
-  endif()
-endforeach()
+file(REMOVE "${stamp}")
+haxeon_now_ms(run_started)
 execute_process(COMMAND ${command} RESULT_VARIABLE status)
 if(NOT status EQUAL 0)
   message(FATAL_ERROR "${command} exited with ${status}")
 endif()
+file(WRITE "${stamp}" "${run_started}\n")

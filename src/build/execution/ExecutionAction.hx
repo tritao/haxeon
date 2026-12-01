@@ -32,11 +32,20 @@ class ExecutionAction {
 	 */
 	public final jobserverClient:Bool;
 
+	/**
+	 * The process runs under the cross-process lock of a shared native tree (`cmake/haxeon-locked.cmake`), so much of its time
+	 * can be spent waiting for another build. It does not count against the executor's worker limit, so a wait never keeps a
+	 * ready action from starting, and at launch it learns when this build began (`HAXEON_BUILD_STARTED_MS`), so it can skip a
+	 * step that another build ran after that.
+	 */
+	public final sharedLock:Bool;
+
 	public function new(id:ActionId, dependencies:Array<ActionId>, inputs:Array<String>, outputs:Array<String>,
 			description:String, action:ActionKind,
 			fingerprintDependencies:Bool = true, alwaysRun:Bool = false, jobserverClient:Bool = false,
-			?directoryOutputs:Array<String>) {
+			?directoryOutputs:Array<String>, sharedLock:Bool = false) {
 		this.jobserverClient = jobserverClient;
+		this.sharedLock = sharedLock;
 		this.id = id;
 		this.dependencies = dependencies.copy();
 		this.dependencies.sort((left, right) -> Reflect.compare(left.key(), right.key()));

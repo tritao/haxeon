@@ -26,6 +26,15 @@ class Executor implements ExecutionBackend {
 	/** Actions whose fingerprint another action consumes; see `fingerprintFor`. */
 	var dependedOn:Map<String, Bool> = [];
 
+	/** Every output of the plan being executed, normalized; see `ActionFingerprint.computeProduced`. */
+	var planOutputs:Map<String, Bool> = [];
+
+	/**
+	 * When this execution began, in milliseconds since the epoch, for the actions that run under a shared tree's lock
+	 * (`ExecutionAction.sharedLock`): a step another build ran after this moment needs no second run.
+	 */
+	var startedMs = "";
+
 	/** Which lines it prints: each action from `normal` up; below, only a failure the compiler's diagnostics do not explain. */
 	final verbosity:Verbosity;
 
@@ -43,9 +52,14 @@ class Executor implements ExecutionBackend {
 	public function execute(plan:ExecutionPlan):ExecutionResult {
 		digests = sharedDigests == null ? new ContentDigestCache() : sharedDigests;
 		dependedOn = [];
-		for (action in plan.actions)
+		planOutputs = [];
+		for (action in plan.actions) {
 			for (dependency in action.dependencies)
 				dependedOn.set(dependency.key(), true);
+			for (output in action.outputs)
+				planOutputs.set(haxe.io.Path.normalize(output), true);
+		}
+		startedMs = millisecondsNow();
 		#if (target.threaded && !eval)
 		var result = executeQueued(plan);
 		#else
@@ -119,7 +133,7 @@ class Executor implements ExecutionBackend {
 								command: command,
 								arguments: arguments,
 								cwd: cwd,
-								environment: variables
+								environment: withBuildStart(action, variables)
 							});
 							processActions.push({action: action, fingerprint: fingerprint});
 						} catch (error:Dynamic) {
@@ -149,6 +163,10 @@ class Executor implements ExecutionBackend {
 					try {
 						if (status == 0)
 							requireOutputs(item.action);
+						if (status == 0)
+							item.fingerprint = producedFingerprint(item.action,
+								[for (dependency in item.action.dependencies) fingerprints.get(dependency.key())],
+								item.fingerprint);
 						if (status == 0 && isCacheable(item.action)) {
 							ActionFingerprint.save(environment.buildRoot, item.action, item.fingerprint);
 							if (ArtifactCache.isShareable(item.action))
@@ -223,7 +241,9 @@ class Executor implements ExecutionBackend {
 			mutex = new Mutex(),
 			signal = new Lock(),
 			running = 0,
-			runningCompilers = 0;
+			runningCompilers = 0,
+			// Running actions that hold one of the `workerCount` slots: all but those under a shared tree's lock.
+			slotted = 0;
 		for (action in plan.actions)
 			pending.set(action.id.key(), action);
 
@@ -247,18 +267,27 @@ class Executor implements ExecutionBackend {
 				}
 			}
 			var ready = [for (action in pending) if (dependenciesSucceeded(action, completed)) action];
+			// Compiles first: each is one long action at the end of its chain (a project's Haxe compile takes many seconds and
+			// waits for nothing but its FFI imports), so it starts the moment it is ready instead of behind the short steps of
+			// longer chains. The rest by the length of the chain below them.
 			ready.sort((left, right) -> {
+				var compilers = (isCompiler(right) ? 1 : 0) - (isCompiler(left) ? 1 : 0);
+				if (compilers != 0)
+					return compilers;
 				var difference = depth.get(right.id.key()) - depth.get(left.id.key());
 				return difference != 0 ? difference : Reflect.compare(left.id.key(), right.id.key());
 			});
 			for (action in ready) {
-				if (running >= workerCount)
-					break;
+				// An action under a shared tree's lock may wait minutes for another build, so it takes no slot.
+				if (!action.sharedLock && slotted >= workerCount)
+					continue;
 				var compiler = isCompiler(action);
 				if (compiler && maxConcurrentCompilers > 0 && runningCompilers >= maxConcurrentCompilers)
 					continue;
 				pending.remove(action.id.key());
 				running++;
+				if (!action.sharedLock)
+					slotted++;
 				if (compiler)
 					runningCompilers++;
 				announce(action);
@@ -298,6 +327,8 @@ class Executor implements ExecutionBackend {
 			for (item in batch) {
 				var result = item.result;
 				running--;
+				if (!item.action.sharedLock)
+					slotted--;
 				if (isCompiler(item.action))
 					runningCompilers--;
 				completed.set(item.action.id.key(), result);
@@ -321,6 +352,26 @@ class Executor implements ExecutionBackend {
 				result.set(key, variables.get(key));
 		result.set("MAKEFLAGS", server.makeFlags);
 		return result;
+	}
+
+	/** Tells an action under a shared tree's lock when this execution began (see `haxeon-locked.cmake`). */
+	function withBuildStart(action:ExecutionAction, variables:Map<String, String>):Map<String, String> {
+		if (!action.sharedLock)
+			return variables;
+		var result = new Map<String, String>();
+		if (variables != null)
+			for (key in variables.keys())
+				result.set(key, variables.get(key));
+		result.set("HAXEON_BUILD_STARTED_MS", startedMs);
+		return result;
+	}
+
+	/** Milliseconds since the epoch as decimal digits; an Int would overflow and a Float could print with an exponent. */
+	static function millisecondsNow():String {
+		var now = Sys.time(), seconds = Math.ffloor(now), milliseconds = Std.int((now - seconds) * 1000.0);
+		if (milliseconds > 999)
+			milliseconds = 999;
+		return Std.string(Std.int(seconds)) + StringTools.lpad(Std.string(milliseconds), "0", 3);
 	}
 
 	/** Length of the longest chain of dependents below each action, counting itself. */
@@ -388,12 +439,14 @@ class Executor implements ExecutionBackend {
 			ensureOutputDirectories(action);
 			var status = switch action.action {
 				case Process(command, arguments, cwd, variables):
-					ProcessRunner.run(command, arguments, cwd, withJobServer(action, variables));
+					ProcessRunner.run(command, arguments, cwd, withBuildStart(action, withJobServer(action, variables)));
 				case Compiler(_, _, _, _, invoke):
 					invoke();
 			};
 			if (status == 0)
 				requireOutputs(action);
+			if (status == 0)
+				fingerprint = producedFingerprint(action, dependencyFingerprints, fingerprint);
 			if (status == 0 && isCacheable(action)) {
 				// Compilation may discover a different set of source dependencies. Save their completed fingerprint.
 				if (isCompiler(action))
@@ -421,13 +474,24 @@ class Executor implements ExecutionBackend {
 	/**
 	 * Fingerprints hash tool binaries and inputs, which is expensive (a 30 MB compiler takes ~25 s to
 	 * hash under the Haxe interpreter). Only cacheable actions and actions others depend on use one;
-	 * every other action always runs, so it gets none.
+	 * every other action always runs, so it gets none. An action that always runs (`alwaysRun`) is never checked, so it is
+	 * fingerprinted only after it ran, by what it produced (`producedFingerprint`): a delegated CMake build does not wait for
+	 * a walk of its whole source tree.
 	 */
 	function fingerprintFor(action:ExecutionAction, dependencyFingerprints:Array<Null<String>>):Null<String> {
-		if (!isCacheable(action) && !dependedOn.exists(action.id.key()))
+		if (action.alwaysRun || (!isCacheable(action) && !dependedOn.exists(action.id.key())))
 			return null;
 		return ActionFingerprint.compute(action, environment.buildRoot, environment.target.toString(),
 			dependencyFingerprints, digests);
+	}
+
+	/** The fingerprint a successful run hands to the actions after it: for one that always runs, its products'. */
+	function producedFingerprint(action:ExecutionAction, dependencyFingerprints:Array<Null<String>>,
+			fingerprint:Null<String>):Null<String> {
+		if (!action.alwaysRun || !dependedOn.exists(action.id.key()))
+			return fingerprint;
+		return ActionFingerprint.computeProduced(action, environment.target.toString(), dependencyFingerprints,
+			planOutputs);
 	}
 
 	function isUpToDate(action:ExecutionAction, fingerprint:String, dependencyFingerprints:Array<Null<String>>):Bool {

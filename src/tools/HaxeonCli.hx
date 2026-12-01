@@ -740,6 +740,39 @@ class HaxeonCli {
 		return 0;
 	}
 
+	/**
+	 * Default `--jobs` of a project build: how many of its actions run at once. The heavy native work does not need these
+	 * slots: each CMake build runs Ninja, which schedules its own parallel compiles, and waits on a shared tree's lock take no
+	 * slot (`ExecutionAction.sharedLock`). The slots run the project's Haxe compile, FFI imports and thunk compiles, configures
+	 * and publishes, mostly one process each, so more than a handful only adds contention, and several builds often run side by
+	 * side (Exosuit's build.py starts four). A quarter of the logical processors, kept between 4 and 8: four builds at 8 each
+	 * stay at one action per processor of a 32-thread machine, and a small machine keeps the old 4.
+	 */
+	static function defaultBuildJobs():Int {
+		var count = logicalProcessors();
+		return count == null ? 4 : Std.int(Math.max(4, Math.min(8, Std.int(count / 4))));
+	}
+
+	/** Logical processors of this machine, or null when they cannot be found out. */
+	static function logicalProcessors():Null<Int> {
+		var windows = Std.parseInt(StringTools.trim(Std.string(Sys.getEnv("NUMBER_OF_PROCESSORS"))));
+		if (windows != null && windows > 0)
+			return windows;
+		if (Sys.systemName() == "Windows")
+			return null;
+		try {
+			var process = new sys.io.Process(Sys.systemName() == "Mac" ? "sysctl" : "nproc",
+				Sys.systemName() == "Mac" ? ["-n", "hw.logicalcpu"] : []),
+				output = StringTools.trim(process.stdout.readAll().toString()),
+				status = process.exitCode();
+			process.close();
+			var count = Std.parseInt(output);
+			if (status == 0 && count != null && count > 0)
+				return count;
+		} catch (_:Dynamic) {}
+		return null;
+	}
+
 	/** Worker count for whole-workspace builds; falls back to 4 where `nproc` is unavailable. */
 	static function cpuCount():Int {
 		try {
@@ -1636,7 +1669,7 @@ class HaxeonCli {
 			restart = false,
 			patchable = false,
 			strictLive = false,
-			jobs = 4,
+			jobs = defaultBuildJobs(),
 			selfHosted = Sys.getEnv("HAXEON_SELF_HOSTED") == "1",
 			profile = false,
 			profileSources:Array<String> = null,
@@ -1856,7 +1889,7 @@ class HaxeonCli {
 			restart: false,
 			patchable: false,
 			strictLive: false,
-			jobs: 4,
+			jobs: defaultBuildJobs(),
 			selfHosted: Sys.getEnv("HAXEON_SELF_HOSTED") == "1",
 			profile: false,
 			profileSources: ProfileCapture.defaultSources(),

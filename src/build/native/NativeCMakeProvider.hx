@@ -135,6 +135,9 @@ class NativeCMakeProvider {
 			cmakeInputs.push(Path.join([scripts, "haxeon-instrument.cmake"]));
 		// Builds in other worktrees and editors use the same shared trees. Each step holds the tree's lock only while it
 		// runs (an OS file lock, released when the process ends), so the Haxe compiles of different builds still overlap.
+		// A step that another build ran after this one began is skipped under the lock (`EXPECT` names what it leaves).
+		// The build step is not preceded by a hash of its source tree: it always runs, and the executor fingerprints it by
+		// what it produced (`Executor.fingerprintFor`).
 		var lockFile = cached ? sharedRoot + ".lock" : null,
 			locked = (command:String, arguments:Array<String>, ?extra:Array<String>) -> {
 				if (!cached)
@@ -145,6 +148,7 @@ class NativeCMakeProvider {
 				].concat(extra == null ? [] : extra).concat([
 					"-P",
 					Path.join([scripts, "haxeon-locked.cmake"]),
+					"--",
 					command
 				]).concat(arguments), runDirectory, compilerCache);
 			};
@@ -159,8 +163,9 @@ class NativeCMakeProvider {
 				'Configure CMake package $identity',
 				locked("cmake", configureArguments, [
 					"-DCACHE_FILE=" + Path.join([buildDirectory, "CMakeCache.txt"]),
-					"-DSOURCE=" + source
-				]), false),
+					"-DSOURCE=" + source,
+					"-DEXPECT=" + Path.join([buildDirectory, "CMakeCache.txt"])
+				]), false, false, false, null, cached),
 			new ExecutionAction(buildId, [configureId], [source], outputs,
 				'Build CMake target ${native.cmake.target} -> ${outputs.join(", ")}',
 				locked("cmake", [
@@ -170,24 +175,23 @@ class NativeCMakeProvider {
 					native.cmake.target,
 					"--config",
 					configuration
-				]), true, true, ninja)
+				], ["-DEXPECT=" + outputs.join(";")]), true, true, ninja, null, cached)
 		],
 			artifactActions:Map<String, Array<ActionId>> = [];
 		// The tree's runtime libraries, with the DLLs the package's targets leave beside them, reach the directory that programs
 		// and scripts load this project's libraries from. Files that are already identical are left alone, so a library a
 		// running program holds is not rewritten.
-		if (cached)
-			actions.push(new ExecutionAction(publishId, [buildId], [publishScript], [for (output in outputs) Path.join([
-				publishedDirectory,
-				Path.withoutDirectory(output)
-			])],
+		if (cached) {
+			var published = [for (output in outputs) Path.join([publishedDirectory, Path.withoutDirectory(output)])];
+			actions.push(new ExecutionAction(publishId, [buildId], [publishScript], published,
 				'Publish CMake package $identity -> $publishedDirectory',
 				locked("cmake", [
 					"-DFROM=" + outputDirectory,
 					"-DTO=" + publishedDirectory,
 					"-P",
 					publishScript
-				]), true, true));
+				], ["-DEXPECT=" + published.join(";")]), true, true, false, null, true));
+		}
 		for (artifact in artifacts)
 			if (artifact.id.packageId == resolvedPackage.name && artifact.id.kind == ArtifactKind.NativeSharedLibrary)
 				artifactActions.set(artifact.id.key(), [cached ? publishId : buildId]);

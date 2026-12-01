@@ -109,6 +109,12 @@ class BuildSystemMain {
 		#end
 		testArtifactCache();
 		testDelegatedNativeInvalidation();
+		testAlwaysRunFingerprintsWhatItProduced();
+		#if (target.threaded && !eval)
+		testSharedLockTakesNoSlot();
+		testCompilesStartFirst();
+		#end
+		testLockedStepsCoalesce();
 		testCMakeLibraryOutputs();
 		testMissingDeclaredOutputs();
 		testDirectoryOutputs();
@@ -1268,6 +1274,163 @@ class BuildSystemMain {
 			Process("cmake", [], root, new Map()));
 		expect(!build.execution.ArtifactCache.isShareable(stampAction),
 			"CMake package stamps cannot restore missing runtime libraries");
+		FileTree.remove(root);
+	}
+
+	/**
+		An action that always runs (a delegated CMake build) is not fingerprinted by its inputs before it runs: the actions after
+		it see what it produced, so they rerun when its outputs change and stay up to date when it had nothing to do.
+	**/
+	static function testAlwaysRunFingerprintsWhatItProduced():Void {
+		var root = temporaryDirectory("always-run-produced"),
+			buildRoot = Path.join([root, "build"]),
+			source = Path.join([root, "source"]),
+			library = Path.join([root, "out", "library.dll"]),
+			beside = Path.join([root, "out", "beside.dll"]),
+			linked = Path.join([root, "linked.txt"]),
+			rewrite = true,
+			links = 0;
+		FileSystem.createDirectory(source);
+		FileSystem.createDirectory(Path.join([root, "out"]));
+		File.saveContent(Path.join([source, "a.c"]), "a");
+		var digests = new ContentDigestCache(false, new DigestStore(Path.join([root, "digests"]))),
+			delegated = new ExecutionAction(new ActionId("native-cmake-build:produced"), [], [source], [library],
+				"delegated", Compiler("fixture-native", [], root, new Map(), () -> {
+				if (rewrite)
+					File.saveContent(library, "library " + Std.string(Sys.time()));
+				return 0;
+			}), true, true),
+			link = new ExecutionAction(new ActionId("link:produced"), [delegated.id], [], [linked], "link",
+				Compiler("fixture-link", [], root, new Map(), () -> {
+				links++;
+				File.saveContent(linked, Std.string(links));
+				return 0;
+			})),
+			plan = new ExecutionPlan([delegated, link]),
+			environment = new BuildEnvironment(root, buildRoot),
+			execute = () -> new Executor(environment, 1, _ -> {}, digests).execute(plan);
+		expect(execute().exitCode == 0 && links == 1, "the first build links");
+		var hashed = digests.hashes;
+		rewrite = false;
+		File.saveContent(Path.join([source, "a.c"]), "edited, but the delegate decides");
+		expect(execute().exitCode == 0 && links == 1, "outputs the delegate left alone keep the next actions up to date");
+		expect(digests.hashes == hashed, "the delegate's source tree is not hashed");
+		Sys.sleep(1.1);
+		rewrite = true;
+		expect(execute().exitCode == 0 && links == 2, "outputs the delegate rewrote rerun the next actions");
+		rewrite = false;
+		File.saveContent(beside, "a library a CMake target left beside the declared one");
+		expect(execute().exitCode == 0 && links == 3, "a library beside the declared outputs counts as produced");
+		File.saveContent(Path.join([root, "out", "notes.txt"]), "other extension");
+		expect(execute().exitCode == 0 && links == 3, "files of other kinds beside the outputs do not");
+		FileTree.remove(root);
+	}
+
+	#if (target.threaded && !eval)
+	/** An action under a shared tree's lock may wait minutes for another build; it must not keep ready work waiting. */
+	static function testSharedLockTakesNoSlot():Void {
+		var root = temporaryDirectory("shared-lock-slot"),
+			environment = new BuildEnvironment(root, Path.join([root, "build"])),
+			quickRan = false,
+			quickRanWhileWaiting = false,
+			waiting = new ExecutionAction(new ActionId("native-cmake-build:waiting"), [], [], [], "waiting",
+				Compiler("fixture-wait", [], root, new Map(), () -> {
+				var deadline = Sys.time() + 2.0;
+				while (!quickRan && Sys.time() < deadline)
+					Sys.sleep(0.01);
+				quickRanWhileWaiting = quickRan;
+				return 0;
+			}), true, true, false, null, true),
+			quick = action("quick-beside-lock", [], "quick", () -> {
+				quickRan = true;
+				0;
+			});
+		var result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([waiting, quick]));
+		expect(result.exitCode == 0 && quickRanWhileWaiting,
+			"with one worker, a ready action runs while an action waits on a shared tree's lock");
+		FileTree.remove(root);
+	}
+
+	/** A compile, the long action at the end of a short chain, starts before the steps of longer chains. */
+	static function testCompilesStartFirst():Void {
+		var root = temporaryDirectory("compiles-first"),
+			environment = new BuildEnvironment(root, Path.join([root, "build"])),
+			order:Array<String> = [],
+			step = (name:String) -> new ExecutionAction(new ActionId(name), [], [], [], name,
+				Process("sh", ["-c", "true"],
+				root, new Map()), true, true),
+			configure = step("a-configure"),
+			build = new ExecutionAction(new ActionId("a-build"), [configure.id], [], [], "build",
+				Compiler("fixture-build", [], root, new Map(), () -> {
+				order.push("build");
+				0;
+			}), true, true),
+			compile = new ExecutionAction(new ActionId("z-compile"), [], [], [], "compile",
+				Compiler("fixture-compile", [], root, new Map(), () -> {
+				order.push("compile");
+				0;
+			}), true, true);
+		// The compile is a Compiler action; the configure, a process on a deeper chain, would otherwise go first.
+		var result = new Executor(environment, 1, _ -> {}).execute(new ExecutionPlan([configure, build, compile]));
+		expect(result.exitCode == 0, "the compile and the chain succeed: " + [for (r in result.actions) r.id.key() + "=" + r.exitCode].join(", "));
+		expect(result.actions[0].id.key() == "z-compile",
+			"a ready compile starts before the steps of a longer chain: " + [for (r in result.actions) r.id.key()].join(", "));
+		FileTree.remove(root);
+	}
+	#end
+
+	/**
+		haxeon-locked.cmake skips a step that another build ran successfully after this build began, and only then: a run from
+		before this build, a failed run, a different command or a missing output all mean the step runs.
+	**/
+	static function testLockedStepsCoalesce():Void {
+		if (ProcessRunner.capture("cmake", ["--version"]).status != 0)
+			return;
+		var root = Path.normalize(temporaryDirectory("locked-coalesce")),
+			// The checkout's script, the one under test, rather than an SDK's copy of it.
+			checkout = Path.join([Sys.getCwd(), "cmake", "haxeon-locked.cmake"]),
+			script = FileSystem.exists(checkout) ? checkout : Path.join([build.HaxeonSdk.cmakeDirectory(sdk()), "haxeon-locked.cmake"]),
+			lock = Path.join([root, "tree.lock"]),
+			counter = Path.join([root, "runs.txt"]),
+			output = Path.join([root, "output.txt"]),
+			bump = Path.join([root, "bump.cmake"]);
+		File.saveContent(counter, "");
+		File.saveContent(bump, 'file(APPEND "${counter}" "x")\nfile(WRITE "${output}" "made")\n'
+			+ 'if("$$ENV{FAIL}")\n  message(FATAL_ERROR "failing")\nendif()\n');
+		function run(started:Null<String>, fail:Bool = false, variant:String = "a"):Int {
+			var environment = new Map<String, String>();
+			if (started != null)
+				environment.set("HAXEON_BUILD_STARTED_MS", started);
+			environment.set("FAIL", fail ? "1" : "");
+			return ProcessRunner.run("cmake", [
+				"-DLOCK=" + lock,
+				"-DHOLDER=test",
+				"-DEXPECT=" + output,
+				"-P",
+				script,
+				"--",
+				"cmake",
+				"-DVARIANT=" + variant,
+				"-P",
+				bump
+			], root, environment);
+		}
+		function runs():Int
+			return File.getContent(counter).length;
+		function millis(offsetSeconds:Float):String {
+			var now = Sys.time() + offsetSeconds, seconds = Math.ffloor(now);
+			return Std.string(Std.int(seconds)) + StringTools.lpad(Std.string(Std.int((now - seconds) * 1000.0)), "0", 3);
+		}
+		var before = millis(-60);
+		expect(run(millis(-60)) == 0 && runs() == 1, "a first run of a step runs it");
+		expect(run(before) == 0 && runs() == 1, "a build that began before the last run skips the step");
+		expect(run(millis(0)) == 0 && runs() == 2, "a build that began after the last run runs it");
+		expect(run(null) == 0 && runs() == 3, "without a start time nothing is skipped");
+		expect(run(before, false, "b") == 0 && runs() == 4, "another command is another step");
+		FileSystem.deleteFile(output);
+		expect(run(before) == 0 && runs() == 5, "a step whose output is gone runs again");
+		expect(run(millis(0), true) != 0 && runs() == 6, "a failing run fails");
+		expect(run(before) == 0 && runs() == 7, "a failed run leaves nothing to skip to");
 		FileTree.remove(root);
 	}
 
