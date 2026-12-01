@@ -64,7 +64,59 @@ class ExecutionAction {
 		this.alwaysRun = alwaysRun;
 	}
 
+	/** An action whose scheduling flags are named (`ActionFlags`) rather than passed as a run of booleans. */
+	public static function create(id:ActionId, dependencies:Array<ActionId>, inputs:Array<String>,
+			outputs:Array<String>,
+			description:String, action:ActionKind, flags:ActionFlags):ExecutionAction
+		return new ExecutionAction(id, dependencies, inputs, outputs, description, action,
+			flags.fingerprintDependencies,
+			flags.alwaysRun, flags.jobserverClient, flags.directoryOutputs, flags.sharedLock);
+
 	public function outputExists(output:String):Bool
 		return sys.FileSystem.exists(output)
 			&& sys.FileSystem.isDirectory(output) == (directoryOutputs.indexOf(output) >= 0);
+}
+
+/**
+ * The scheduling flags of an `ExecutionAction`, set by name: `new ActionFlags().delegated().underSharedLock()`. Each setter
+ * documents the field of `ExecutionAction` it sets.
+ */
+class ActionFlags {
+	public var fingerprintDependencies(default, null) = true;
+	public var alwaysRun(default, null) = false;
+	public var jobserverClient(default, null) = false;
+	public var sharedLock(default, null) = false;
+	public var directoryOutputs(default, null):Null<Array<String>> = null;
+
+	public function new() {}
+
+	/** Dependencies order the action and block it when they fail, but do not enter its fingerprint. */
+	public function orderOnly():ActionFlags {
+		fingerprintDependencies = false;
+		return this;
+	}
+
+	/** A delegated build tool that checks its own dependency graph, so the action runs on every build (`alwaysRun`). */
+	public function delegated():ActionFlags {
+		alwaysRun = true;
+		return this;
+	}
+
+	/** The process schedules its own parallel jobs and may share the executor's jobserver (`jobserverClient`). */
+	public function jobserver(enabled:Bool = true):ActionFlags {
+		jobserverClient = enabled;
+		return this;
+	}
+
+	/** The process runs under a shared native tree's cross-process lock (`sharedLock`). */
+	public function underSharedLock(enabled:Bool = true):ActionFlags {
+		sharedLock = enabled;
+		return this;
+	}
+
+	/** Outputs that are directories (`directoryOutputs`). */
+	public function directories(outputs:Array<String>):ActionFlags {
+		directoryOutputs = outputs;
+		return this;
+	}
 }
