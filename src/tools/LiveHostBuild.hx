@@ -35,7 +35,10 @@ class LiveHostBuild {
 			?style:ReportStyle):String {
 		var shipped = AotCompiler.currentShipped(home, name(instrument), null,
 			session == null ? null : session.digests);
-		return shipped != null ? shipped : build(home, jobs, instrument, session, style);
+		// Built once a watch: the build shares the session's file digests, but not its workers, which the watch keeps resident
+		// (`BuildSession.workerPings`) for its rebuilds.
+		return shipped != null ? shipped : build(home, jobs, instrument,
+			session == null ? null : new BuildSession(session.digests), style);
 	}
 
 	/**
