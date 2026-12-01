@@ -538,6 +538,48 @@ class LayoutSessionSmoke {
 		Sys.println("PASS: component body roots preserve intrinsic, growing and fixed layout");
 	}
 
+	/**
+	 * Order keys stay increasing and stable through random insertions and removals, half of them at one place as a
+	 * list sliding under a fixed sibling inserts them: a member keeps its key unless a window around an exhausted gap is
+	 * spaced again, and the keys that change per insertion stay few on average, not the whole list.
+	 */
+	static function orderKeys(seed:Int, steps:Int):Void {
+		var state = seed;
+		function next(bound:Int):Int {
+			state = (state * 1103515245 + 12345) & 0x7fffffff;
+			return (state >> 8) % bound;
+		}
+		// Member 0 stays, as a sibling after a sliding list does; half the insertions go just before it.
+		var members:Array<Int> = [0], keys:Array<Int> = [haxeon.ui.OrderKeys.Unordered], nextMember = 1;
+		var changed = 0, inserted = 0;
+		for (step in 0...steps) {
+			var fixed = members.indexOf(0);
+			if (members.length > 40 && next(3) == 0) {
+				var at = next(members.length);
+				if (members[at] == 0) continue;
+				members.splice(at, 1);
+				keys.splice(at, 1);
+			} else {
+				var position = next(2) == 0 ? fixed : next(members.length + 1);
+				members.insert(position, nextMember++);
+				keys.insert(position, haxeon.ui.OrderKeys.Unordered);
+				inserted++;
+			}
+			var before = keys.copy();
+			if (!haxeon.ui.OrderKeys.order(keys))
+				throw 'Order keys seed $seed step $step: an unbounded list had no room';
+			for (index in 0...keys.length) {
+				if (index > 0 && keys[index] <= keys[index - 1])
+					throw 'Order keys seed $seed step $step: keys do not increase at $index';
+				if (keys[index] < 0 || keys[index] >= haxeon.ui.OrderKeys.Limit)
+					throw 'Order keys seed $seed step $step: key out of range at $index';
+				if (before[index] != haxeon.ui.OrderKeys.Unordered && before[index] != keys[index]) changed++;
+			}
+		}
+		if (changed > inserted * 8)
+			throw 'Order keys seed $seed: $changed kept keys changed over $inserted insertions';
+	}
+
 	static function main():Int {
 		immutableGeometryReuse();
 		componentRootLayout();
@@ -580,6 +622,8 @@ class LayoutSessionSmoke {
 		var fonts = FontCollection.create();
 		fonts.add(fontPath);
 		incremental(fonts);
+		for (seed in 1...9) orderKeys(seed, 5000);
+		Sys.println("PASS: order keys stay increasing and stable through random insertions and removals");
 		for (seed in 1...9) fuzzMarks(fonts, seed, 150);
 		Sys.println("PASS: random edits keep the retained tree, solve and hit testing equal to full ones");
 		measuredVersion(fonts);

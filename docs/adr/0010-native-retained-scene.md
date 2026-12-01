@@ -324,7 +324,25 @@ plan compilation from about 2 ms to the runs a scroll touches (target under 0.3 
 Then, each landing alone, measured interleaved on the real GPU, with its verification first:
 
 3. Haxe publishes the paint positions and anchor-relative placement and clips (7a), native still building its scene,
-   and checks under verification that its order and geometry agree with what native builds.
+   and checks under verification that its order and geometry agree with what native builds. (Landed. Each record
+   carries only what is its own or a reference: its context rank and order key, its anchor (the nearest box that
+   scrolls or has a transform) with its transform relative to it, its clip source (the box whose clip it inherits:
+   the nearest above it that clips, or the parent a floating box is clipped to, by its bounds on both axes; 0 for the
+   window) and whether it is drawn. Native resolves a clip through the references, from the sources' bounds, so a
+   scroll sends the scrolled content's record, a clip box resized sends its own, a viewport resized sends none, and a
+   transform animating on an anchor sends none. What a node passes to its subtree (whether it clips, is visible,
+   floats, is clipped to its parent, is an anchor) changing, or a subtree moving under another parent, sends the
+   subtree, as every reference and flag below it changes. A first version published each node's resolved world clip
+   instead; it needed a rule for every way an ancestor changes a clip (clip boxes placed again, floating children,
+   the viewport, a registry of the anchors each clip moves with), each found by the fuzz, and was replaced. Native's
+   `verify_tree` compares the published fields with the scene it builds and, through the node's equality, the
+   retained records with a full encode; both are on under transaction verification, so the marks fuzz (64 seeds by 300
+   rounds), the explorer soak and the verified scenes check every publish, and disabling either cascade fails the
+   fuzz. Order keys respace a window around an exhausted gap instead of the whole list: on the large scene every row
+   enters just before a fixed sibling, which emptied a gap every 16 rows and renumbered all 1,605 members. A scroll
+   frame on the large scene now sends 8 records at the median and 31 at most (6 before), and the Haxe encode is about
+   0.07 ms (0.05 before). `OrderKeys`, which the accessibility projection shares, has a property test that fails with
+   whole-list renumbering.)
 4. Native draws from kept runs ordered by the published positions (7b, 7c, 7d); the scene builder's geometry,
    stacking and snapshot are deleted.
 

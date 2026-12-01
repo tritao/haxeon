@@ -17,12 +17,12 @@ extern "C" {
 
 /** Layout bridge and wire-format versions and fixed sizes. */
 enum {
-    NKUI_LAYOUT_API_VERSION = 28,
-    NKUI_LAYOUT_TRANSACTION_VERSION = 22,
-    NKUI_LAYOUT_PATCH_VERSION = 23,
+    NKUI_LAYOUT_API_VERSION = 29,
+    NKUI_LAYOUT_TRANSACTION_VERSION = 24,
+    NKUI_LAYOUT_PATCH_VERSION = 25,
     NKUI_LAYOUT_PATCH_HEADER_BYTES = 32,
     NKUI_LAYOUT_TRANSACTION_HEADER_BYTES = 16,
-    NKUI_LAYOUT_NODE_RECORD_BYTES = 196,
+    NKUI_LAYOUT_NODE_RECORD_BYTES = 236,
     NKUI_LAYOUT_MAX_TRANSACTION_BYTES = 16 * 1024 * 1024,
     NKUI_LAYOUT_RESOLVED_ITEM_BYTES = 96
 };
@@ -45,7 +45,14 @@ enum NK_FLAGS(nkui_layout_node_flags) {
     /** Layout hid the node, as a placer hides a scrollbar with nothing to scroll: not drawn. */
     NKUI_LAYOUT_NODE_HIDDEN = 1u << 4,
     /** A scroll container's content: its scroll offset moves what is below it, which renders placed against it. */
-    NKUI_LAYOUT_NODE_SCROLLS = 1u << 5
+    NKUI_LAYOUT_NODE_SCROLLS = 1u << 5,
+    /** Drawn: it and every ancestor visible and not hidden, as layout resolved it. */
+    NKUI_LAYOUT_NODE_DRAWN = 1u << 6,
+    /**
+     * Clipped by its clip source's bounds on both axes, as a floating node clipped to its parent is, rather than by
+     * the axes the source clips its children on.
+     */
+    NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE = 1u << 7
 };
 
 /** Persistent rendering policy for a retained custom-paint plane. */
@@ -126,7 +133,32 @@ enum {
     /** Bounds/transform/clip revision. */
     NKUI_LAYOUT_NODE_GEOMETRY_REVISION_OFFSET = 188,
     /** Opacity/effects revision. */
-    NKUI_LAYOUT_NODE_COMPOSITE_REVISION_OFFSET = 192
+    NKUI_LAYOUT_NODE_COMPOSITE_REVISION_OFFSET = 192,
+    /**
+     * Where it paints (ADR 0010, section 7): its stacking context's rank, then its order within the context, a key
+     * only compared, with gaps so a node coming or going leaves the others theirs. Lower paints first.
+     */
+    NKUI_LAYOUT_NODE_PAINT_RANK_OFFSET = 196,
+    NKUI_LAYOUT_NODE_PAINT_KEY_OFFSET = 200,
+    /**
+     * Its anchor: the nearest ancestor whose own transform moves its subtree as a whole (a scroll container's
+     * content, or a node with a transform), by node ID, 0 for the window.
+     */
+    NKUI_LAYOUT_NODE_ANCHOR_OFFSET = 204,
+    /** Its transform from layout space to its anchor's: its world transform is the anchor's after this one. */
+    NKUI_LAYOUT_NODE_PLACED_A_OFFSET = 208,
+    NKUI_LAYOUT_NODE_PLACED_B_OFFSET = 212,
+    NKUI_LAYOUT_NODE_PLACED_C_OFFSET = 216,
+    NKUI_LAYOUT_NODE_PLACED_D_OFFSET = 220,
+    NKUI_LAYOUT_NODE_PLACED_TX_OFFSET = 224,
+    NKUI_LAYOUT_NODE_PLACED_TY_OFFSET = 228,
+    /**
+     * Its clip source, by node ID, 0 for the window: the node whose clip it inherits, the nearest above it that clips
+     * its children, or the parent a floating node is clipped to. Its clip is the source's own, narrowed by the source's
+     * bounds on the axes the source clips (both with NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE); a node that moves or resizes
+     * so changes the clips of what refers to it without their records changing.
+     */
+    NKUI_LAYOUT_NODE_CLIP_SOURCE_OFFSET = 232
 };
 
 /** Opaque retained layout session used by a Haxe-owned component tree. */

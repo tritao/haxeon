@@ -2,6 +2,7 @@ package haxeon.ui.semantics;
 
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle.LayoutPositioning;
+import haxeon.ui.OrderKeys;
 import haxeon.ui.Point;
 import haxeon.ui.Rect;
 import haxeon.ui.core.RenderNode;
@@ -48,16 +49,10 @@ internal class AccessibilityProjection {
 	static inline final Outside:Int = -1;
 
 	/** The key of a node new under its parent, before `orderSiblings` gives it one. */
-	static inline final UnorderedKey:Int = -1;
+	static inline final UnorderedKey:Int = OrderKeys.Unordered;
 
-	/** Room left between keys given in a run, so a node coming between keeps the others theirs. */
-	static inline final KeySpacing:Int = 65536;
-
-	/** Where keys start when a parent's children are numbered afresh: mid-range, with room both ways. */
-	static inline final KeyCenter:Int = 1 << 30;
-
-	/** Keys stay below this: Java's signed int carries them on Android. */
-	static inline final KeyLimit:Int = 0x7fffffff;
+	/** Keys stay below this (`OrderKeys`). */
+	static inline final KeyLimit:Int = OrderKeys.Limit;
 
 	/** What a scroll viewport without semantics of its own is projected as. */
 	static final scrollAreaSemantics:Semantics = new Semantics(AccessibilityRole.ScrollArea);
@@ -891,17 +886,12 @@ internal class AccessibilityProjection {
 	}
 
 	/**
-	 * Gives order keys (`child_index`, which NativeKit only compares) to the siblings `siblings` holds from `start`, the
-	 * positions in `output` of one parent's projected children, all between `low` and `high` (exclusive), the keys of
-	 * the kept siblings either side when only a part of the children is ordered. A sibling keeps the key it was sent
-	 * with when the longest increasing run of kept keys in bounds holds it; the others take keys in the gaps around
-	 * them, beside the kept neighbour when a gap is open-ended, so a window sliding over a list resends the nodes that
-	 * come and go alone. Without room, the children are numbered afresh when unbounded, and false is returned when
-	 * bounded, for the caller to order all of them.
+	 * Gives order keys (`child_index`, which NativeKit only compares, `OrderKeys`) to the siblings `siblings` holds from
+	 * `start`, the positions in `output` of one parent's projected children, between `low` and `high`; false when a
+	 * bounded range has no room, for the caller to order all of them.
 	 */
 	static function orderSiblings(output:Array<AccessibilitySnapshotNode>, siblings:Array<Int>, start:Int,
 			low:Int = UnorderedKey, high:Int = KeyLimit):Bool {
-		var count = siblings.length - start;
 		var last = low, ordered = true;
 		for (index in start...siblings.length) {
 			var key = output[siblings[index]].childIndex;
@@ -912,78 +902,14 @@ internal class AccessibilityProjection {
 			last = key;
 		}
 		if (ordered) return true;
-		// The longest strictly increasing run of kept keys in bounds (patience sorting, with links back).
-		var keys = [for (index in start...siblings.length) {
-			var key = output[siblings[index]].childIndex;
-			key > low && key < high ? key : UnorderedKey;
-		}];
-		var tails:Array<Int> = [], links:Array<Int> = [for (_ in 0...count) -1];
-		for (index in 0...count) {
-			var key = keys[index];
-			if (key == UnorderedKey) continue;
-			var bottom = 0, top = tails.length;
-			while (bottom < top) {
-				var middle = (bottom + top) >> 1;
-				if (keys[tails[middle]] < key) bottom = middle + 1;
-				else top = middle;
-			}
-			if (bottom > 0) links[index] = tails[bottom - 1];
-			if (bottom == tails.length) tails.push(index);
-			else tails[bottom] = index;
-		}
-		var keep = [for (_ in 0...count) false];
-		var at = tails.length == 0 ? -1 : tails[tails.length - 1];
-		while (at >= 0) {
-			keep[at] = true;
-			at = links[at];
-		}
-		var given = [for (index in 0...count) keep[index] ? keys[index] : UnorderedKey];
-		if (!fillGaps(given, keep, low, high)) {
-			if (low != UnorderedKey || high != KeyLimit) return false;
-			var first = KeyCenter - KeySpacing * (count >> 1);
-			for (index in 0...count) given[index] = first + KeySpacing * index;
-		}
-		for (index in 0...count) {
+		var keys = [for (index in start...siblings.length) output[siblings[index]].childIndex];
+		if (!OrderKeys.order(keys, low, high)) return false;
+		for (index in 0...keys.length) {
 			var position = siblings[start + index];
 			var record = output[position];
-			if (record.childIndex != given[index]) output[position] = record.withChildIndex(given[index]);
+			if (record.childIndex != keys[index]) output[position] = record.withChildIndex(keys[index]);
 		}
 		return true;
 	}
 
-	/**
-	 * Fills `keys` where `keep` is false with increasing keys between the kept ones, and between `low` and `high` at
-	 * the ends; false when a gap is too narrow.
-	 */
-	static function fillGaps(keys:Array<Int>, keep:Array<Bool>, low:Int, high:Int):Bool {
-		var index = 0, count = keys.length;
-		while (index < count) {
-			if (keep[index]) {
-				index++;
-				continue;
-			}
-			var end = index;
-			while (end < count && !keep[end]) end++;
-			var missing = end - index;
-			var below = index == 0 ? low : keys[index - 1];
-			var above = end == count ? high : keys[end];
-			if (above - below - 1 < missing) return false;
-			var openBelow = below == UnorderedKey, openAbove = above == KeyLimit;
-			if (openBelow && openAbove) {
-				var first = KeyCenter - KeySpacing * (missing >> 1);
-				for (offset in 0...missing) keys[index + offset] = first + KeySpacing * offset;
-			} else if (openBelow) {
-				var step = Std.int(Math.min(KeySpacing, (above - below - 1) / missing));
-				for (offset in 0...missing) keys[index + offset] = above - step * (missing - offset);
-			} else if (openAbove) {
-				var step = Std.int(Math.min(KeySpacing, (above - below - 1) / missing));
-				for (offset in 0...missing) keys[index + offset] = below + step * (offset + 1);
-			} else {
-				var step = Std.int((above - below) / (missing + 1));
-				for (offset in 0...missing) keys[index + offset] = below + step * (offset + 1);
-			}
-			index = end;
-		}
-		return true;
-	}
 }

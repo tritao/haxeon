@@ -955,7 +955,17 @@ bool read_layout_transaction(const uint8_t *bytes, uint32_t byte_count,
                 !read_node_i32(record, NKUI_LAYOUT_NODE_Z_INDEX_OFFSET, z_index) ||
                 !read_node_u32(record, NKUI_LAYOUT_NODE_CONTENT_REVISION_OFFSET, node.content_revision) ||
                 !read_node_u32(record, NKUI_LAYOUT_NODE_GEOMETRY_REVISION_OFFSET, node.geometry_revision) ||
-                !read_node_u32(record, NKUI_LAYOUT_NODE_COMPOSITE_REVISION_OFFSET, node.composite_revision))
+                !read_node_u32(record, NKUI_LAYOUT_NODE_COMPOSITE_REVISION_OFFSET, node.composite_revision) ||
+                !read_node_i32(record, NKUI_LAYOUT_NODE_PAINT_RANK_OFFSET, node.paint.rank) ||
+                !read_node_u32(record, NKUI_LAYOUT_NODE_PAINT_KEY_OFFSET, node.paint.key) ||
+                !read_node_u32(record, NKUI_LAYOUT_NODE_ANCHOR_OFFSET, node.paint.anchor) ||
+                !read_node_float(record, NKUI_LAYOUT_NODE_PLACED_A_OFFSET, node.paint.placed.a) ||
+                !read_node_float(record, NKUI_LAYOUT_NODE_PLACED_B_OFFSET, node.paint.placed.b) ||
+                !read_node_float(record, NKUI_LAYOUT_NODE_PLACED_C_OFFSET, node.paint.placed.c) ||
+                !read_node_float(record, NKUI_LAYOUT_NODE_PLACED_D_OFFSET, node.paint.placed.d) ||
+                !read_node_float(record, NKUI_LAYOUT_NODE_PLACED_TX_OFFSET, node.paint.placed.tx) ||
+                !read_node_float(record, NKUI_LAYOUT_NODE_PLACED_TY_OFFSET, node.paint.placed.ty) ||
+                !read_node_u32(record, NKUI_LAYOUT_NODE_CLIP_SOURCE_OFFSET, node.paint.clip_source))
                 return false;
             const bool floating = (node_flags & NKUI_LAYOUT_NODE_FLOATING) != 0;
             const bool clip_to_parent = (node_flags & NKUI_LAYOUT_NODE_CLIP_TO_PARENT) != 0;
@@ -967,7 +977,8 @@ bool read_layout_transaction(const uint8_t *bytes, uint32_t byte_count,
             if (visual_kind < NKUI_LAYOUT_VISUAL_BOX || visual_kind > NKUI_LAYOUT_VISUAL_CUSTOM ||
                 (node_flags &
                  ~(NKUI_LAYOUT_NODE_VISIBLE | NKUI_LAYOUT_NODE_FLOATING | NKUI_LAYOUT_NODE_CLIP_TO_PARENT |
-                   NKUI_LAYOUT_NODE_OVERLAY | NKUI_LAYOUT_NODE_HIDDEN | NKUI_LAYOUT_NODE_SCROLLS)) != 0 ||
+                   NKUI_LAYOUT_NODE_OVERLAY | NKUI_LAYOUT_NODE_HIDDEN | NKUI_LAYOUT_NODE_SCROLLS |
+                   NKUI_LAYOUT_NODE_DRAWN | NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE)) != 0 ||
                 (overlay && !floating) || (clip_to_parent && !floating) ||
                 z_index < std::numeric_limits<int16_t>::min() || z_index > std::numeric_limits<int16_t>::max() ||
                 !finite_rect(placement.bounds) || !std::isfinite(placement.text_x) ||
@@ -987,6 +998,8 @@ bool read_layout_transaction(const uint8_t *bytes, uint32_t byte_count,
             node.style.visible = (node_flags & NKUI_LAYOUT_NODE_VISIBLE) != 0;
             placement.hidden = (node_flags & NKUI_LAYOUT_NODE_HIDDEN) != 0;
             placement.scrolls = (node_flags & NKUI_LAYOUT_NODE_SCROLLS) != 0;
+            node.paint.drawn = (node_flags & NKUI_LAYOUT_NODE_DRAWN) != 0;
+            node.paint.clipped_to_source = (node_flags & NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE) != 0;
             placement.has_baseline = std::isfinite(baseline);
             placement.baseline = placement.has_baseline ? baseline : 0.0f;
             node.style.transform = {transform[0], transform[1], transform[2], transform[3], transform[4], transform[5]};
@@ -2491,6 +2504,112 @@ extern "C" nkui_result nkui_layout_session_get_resolved_items(nkui_layout_sessio
 }
 
 
+namespace {
+/*
+ * How what Haxe published of where each node paints (ADR 0010, section 7) differs from the scene native built from
+ * the same records, or null when they agree: each node's world transform against its anchor's after its placed one,
+ * its inherited clip, whether it is drawn, and the scene's paint order against the published ranks and keys. Checked
+ * under verification while native still builds its scene, before Haxe's paint records replace it.
+ */
+const char *paint_difference(const LayoutSessionState &state) {
+    static thread_local std::string message;
+    const auto &items = state.snapshot.items;
+    if (items.size() != state.ordered_nodes.size()) return "the scene and the records hold different nodes";
+    std::unordered_map<uint32_t, std::size_t> index_of;
+    index_of.reserve(items.size());
+    for (std::size_t index = 0; index < items.size(); ++index) index_of.emplace(items[index].id, index);
+    const auto near = [](float a, float b) { return std::abs(a - b) <= 0.01f + 0.0001f * std::abs(b); };
+    const auto compose = [](const nkui::LayoutTransform &outer, const nkui::LayoutTransform &inner) {
+        return nkui::LayoutTransform{outer.a * inner.a + outer.c * inner.b, outer.b * inner.a + outer.d * inner.b,
+                                     outer.a * inner.c + outer.c * inner.d, outer.b * inner.c + outer.d * inner.d,
+                                     outer.a * inner.tx + outer.c * inner.ty + outer.tx,
+                                     outer.b * inner.tx + outer.d * inner.ty + outer.ty};
+    };
+    // A node's clip through its clip source: the source's own, narrowed by the source's bounds on the axes it clips.
+    const nkui::LayoutRect viewport{0.0f, 0.0f, state.snapshot_width, state.snapshot_height};
+    std::unordered_map<std::size_t, nkui::LayoutRect> resolved;
+    const auto resolve_clip = [&](auto &&self, std::size_t index, bool &referenced) -> nkui::LayoutRect {
+        if (const auto found = resolved.find(index); found != resolved.end()) return found->second;
+        const auto &paint = state.ordered_nodes[index]->paint;
+        nkui::LayoutRect clip = viewport;
+        if (paint.clip_source) {
+            const auto source = index_of.find(paint.clip_source);
+            if (source == index_of.end()) {
+                referenced = false;
+                return clip;
+            }
+            const auto &style = state.ordered_nodes[source->second]->style;
+            const bool horizontal = paint.clipped_to_source || style.clip_horizontal;
+            const bool vertical = paint.clipped_to_source || style.clip_vertical;
+            clip = self(self, source->second, referenced);
+            const auto &bounds = items[source->second].world_bounds;
+            if (horizontal) {
+                const float left = std::max(clip.x, bounds.x);
+                const float right = std::min(clip.x + clip.width, bounds.x + bounds.width);
+                clip.x = left;
+                clip.width = std::max(0.0f, right - left);
+            }
+            if (vertical) {
+                const float top = std::max(clip.y, bounds.y);
+                const float bottom = std::min(clip.y + clip.height, bounds.y + bounds.height);
+                clip.y = top;
+                clip.height = std::max(0.0f, bottom - top);
+            }
+        }
+        resolved.emplace(index, clip);
+        return clip;
+    };
+    for (std::size_t index = 0; index < items.size(); ++index) {
+        const auto &item = items[index];
+        const auto &paint = state.ordered_nodes[index]->paint;
+        const auto describe = [&](const char *what) {
+            message = std::string(what) + " of node " + std::to_string(item.id);
+            return message.c_str();
+        };
+        if (paint.drawn != item.visible) return describe("drawn");
+        bool referenced = true;
+        const nkui::LayoutRect clip = resolve_clip(resolve_clip, index, referenced);
+        if (!referenced) return describe("clip source");
+        const bool resolved_empty = clip.width <= 0.0f || clip.height <= 0.0f;
+        const bool built_empty = item.clip_bounds.width <= 0.0f || item.clip_bounds.height <= 0.0f;
+        if (resolved_empty != built_empty ||
+            (!built_empty && (!near(clip.x, item.clip_bounds.x) || !near(clip.y, item.clip_bounds.y) ||
+                              !near(clip.width, item.clip_bounds.width) ||
+                              !near(clip.height, item.clip_bounds.height))))
+            return describe("clip");
+        nkui::LayoutTransform anchor{};
+        if (paint.anchor) {
+            const auto found = index_of.find(paint.anchor);
+            if (found == index_of.end()) return describe("anchor");
+            anchor = items[found->second].transform;
+        }
+        const auto world = compose(anchor, paint.placed);
+        if (!near(world.a, item.transform.a) || !near(world.b, item.transform.b) || !near(world.c, item.transform.c) ||
+            !near(world.d, item.transform.d) || !near(world.tx, item.transform.tx) ||
+            !near(world.ty, item.transform.ty))
+            return describe("world transform");
+    }
+    bool first = true;
+    int32_t rank = 0;
+    uint32_t key = 0;
+    std::unordered_set<uint32_t> seen;
+    for (const auto &primitive : state.snapshot.primitives) {
+        if (primitive.kind == nkui::LayoutPrimitiveKind::ClipEnd || !seen.insert(primitive.node_id).second) continue;
+        const auto found = index_of.find(primitive.node_id);
+        if (found == index_of.end()) continue;
+        const auto &paint = state.ordered_nodes[found->second]->paint;
+        if (!first && (paint.rank < rank || (paint.rank == rank && paint.key <= key))) {
+            message = "paint order at node " + std::to_string(primitive.node_id);
+            return message.c_str();
+        }
+        first = false;
+        rank = paint.rank;
+        key = paint.key;
+    }
+    return nullptr;
+}
+} // namespace
+
 extern "C" nkui_result nkui_layout_session_verify_tree(nkui_layout_session session,
                                                        const uint8_t *transaction, uint32_t bytes) {
     std::lock_guard<std::mutex> lock(layout_sessions_mutex);
@@ -2511,6 +2630,17 @@ extern "C" nkui_result nkui_layout_session_verify_tree(nkui_layout_session sessi
             reference[index].placement == retained.placement,
             reference[index].content_revision, reference[index].geometry_revision, reference[index].composite_revision,
             retained.content_revision, retained.geometry_revision, retained.composite_revision);
+        const auto &a = reference[index].paint, &b = retained.paint;
+        if (!(a == b))
+            std::fprintf(stderr, "  paint (full/retained): rank %d/%d key %u/%u anchor %u/%u drawn %d/%d placed %g,%g,%g,%g,%g,%g/%g,%g,%g,%g,%g,%g clip source %u%s/%u%s\n",
+                a.rank, b.rank, a.key, b.key, a.anchor, b.anchor, a.drawn, b.drawn, a.placed.a, a.placed.b, a.placed.c,
+                a.placed.d, a.placed.tx, a.placed.ty, b.placed.a, b.placed.b, b.placed.c, b.placed.d, b.placed.tx,
+                b.placed.ty, a.clip_source, a.clipped_to_source ? " (bounds)" : "", b.clip_source,
+                b.clipped_to_source ? " (bounds)" : "");
+        return NKUI_ERROR_INVALID_TRANSACTION;
+    }
+    if (const char *difference = paint_difference(*state)) {
+        std::fprintf(stderr, "UIKit published paint differs from the scene: %s\n", difference);
         return NKUI_ERROR_INVALID_TRANSACTION;
     }
     return NKUI_OK;

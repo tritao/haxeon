@@ -10,6 +10,7 @@ import haxeon.ui.LayoutPlacer;
 import haxeon.ui.LayoutScroll;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.NodeStyle;
+import haxeon.ui.OrderKeys;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.TextStyle;
@@ -471,16 +472,38 @@ class LayoutSolver {
 		rankContext(root);
 		eachInTreeOrder(root, box -> {
 			var owner = box.owner;
-			box.layerRank = owner == null ? 0 : owner.ownRank;
+			var rank = owner == null ? 0 : owner.ownRank;
+			if (rank != box.layerRank && ownsNodes) box.node.markPlacement();
+			box.layerRank = rank;
 			box.ownerOrder = owner == null || owner == root ? 0 : owner.order;
+			if (owner != null) owner.members.push(box);
+		});
+		// Paint order within each context (ADR 0010, section 7): its members keep the keys they had where the order allows,
+		// so a member coming or going is published alone.
+		eachInTreeOrder(root, box -> {
+			if (box.owner != box) return;
+			var members = box.members;
+			paintKeys.resize(0);
+			for (member in members) paintKeys.push(member.paintKey);
+			if (OrderKeys.ordered(paintKeys)) return;
+			OrderKeys.order(paintKeys);
+			for (index in 0...members.length) {
+				var member = members[index];
+				if (member.paintKey == paintKeys[index]) continue;
+				member.paintKey = paintKeys[index];
+				if (ownsNodes) member.node.markPlacement();
+			}
 		});
 	}
+
+	final paintKeys:Array<Int> = [];
 
 	var nextOrder:Int = 0;
 
 	function stackBox(box:LayoutBox, parent:Null<LayoutBox>):Void {
 		box.order = nextOrder++;
 		box.floatingChildren.resize(0);
+		box.members.resize(0);
 		box.overlayChildren.resize(0);
 		var node = box.node;
 		box.id = node.id;
@@ -619,9 +642,11 @@ class LayoutSolver {
 
 	/**
 	 * Writes the geometry of the node with ID `id` into its record at `record` of `output`, as the last solve placed it,
-	 * and returns whether it is hidden. A node the last solve did not see gets zero geometry.
+	 * with where it paints (ADR 0010, section 7): its paint rank and key, its anchor and its transform relative to it,
+	 * the clip it inherits. Returns the node flags it decides, hidden and drawn. A node the last solve did not see gets
+	 * zero geometry and paints nowhere.
 	 */
-	public function writePlacement(id:Int, output:Bytes, record:Int):Bool {
+	public function writePlacement(id:Int, output:Bytes, record:Int):Int {
 		var box = laidOutBox(id);
 		inline function float(offset:Int, value:Float):Void output.setFloat(record + offset, value);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_X_OFFSET, box == null ? 0.0 : box.x);
@@ -635,7 +660,106 @@ class LayoutSolver {
 			+ box.outBaseline : Math.NaN);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_SCROLL_X_OFFSET, box == null ? 0.0 : box.scrollX);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_SCROLL_Y_OFFSET, box == null ? 0.0 : box.scrollY);
-		return box != null && box.hidden;
+		inline function int(offset:Int, value:Int):Void output.setInt32(record + offset, value);
+		if (box == null) {
+			int(NativeKitUIConstants.NKUI_LAYOUT_NODE_PAINT_RANK_OFFSET, 0);
+			int(NativeKitUIConstants.NKUI_LAYOUT_NODE_PAINT_KEY_OFFSET, 0);
+			int(NativeKitUIConstants.NKUI_LAYOUT_NODE_ANCHOR_OFFSET, 0);
+			int(NativeKitUIConstants.NKUI_LAYOUT_NODE_CLIP_SOURCE_OFFSET, 0);
+			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_B_OFFSET, 0.0);
+			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_C_OFFSET, 0.0);
+			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_TX_OFFSET, 0.0);
+			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_TY_OFFSET, 0.0);
+			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_A_OFFSET, 1.0);
+			float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_D_OFFSET, 1.0);
+			return 0;
+		}
+		ensureWorld(box);
+		var anchor = anchorOf(box);
+		int(NativeKitUIConstants.NKUI_LAYOUT_NODE_PAINT_RANK_OFFSET, box.layerRank);
+		int(NativeKitUIConstants.NKUI_LAYOUT_NODE_PAINT_KEY_OFFSET, box.paintKey);
+		int(NativeKitUIConstants.NKUI_LAYOUT_NODE_ANCHOR_OFFSET, anchor == null ? 0 : anchor.node.id);
+		var a = box.wa, b = box.wb, c = box.wc, d = box.wd, tx = box.wtx, ty = box.wty;
+		if (anchor != null) {
+			// Relative to the anchor: its world transform undone, then the box's.
+			ensureWorld(anchor);
+			var determinant = anchor.wa * anchor.wd - anchor.wb * anchor.wc;
+			var ia = anchor.wd / determinant, ib = -anchor.wb / determinant;
+			var ic = -anchor.wc / determinant, id = anchor.wa / determinant;
+			var itx = -(ia * anchor.wtx + ic * anchor.wty), ity = -(ib * anchor.wtx + id * anchor.wty);
+			var na = ia * a + ic * b, nb = ib * a + id * b, nc = ia * c + ic * d, nd = ib * c + id * d;
+			var ntx = ia * tx + ic * ty + itx, nty = ib * tx + id * ty + ity;
+			a = na;
+			b = nb;
+			c = nc;
+			d = nd;
+			tx = ntx;
+			ty = nty;
+		}
+		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_A_OFFSET, a);
+		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_B_OFFSET, b);
+		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_C_OFFSET, c);
+		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_D_OFFSET, d);
+		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_TX_OFFSET, tx);
+		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_PLACED_TY_OFFSET, ty);
+		// Where its clip comes from, not the clip: what it refers to moves or resizes without this record changing.
+		var source = clipSourceOf(box);
+		int(NativeKitUIConstants.NKUI_LAYOUT_NODE_CLIP_SOURCE_OFFSET, source == null ? 0 : source.node.id);
+		return (box.hidden ? NativeKitUI.NkuiLayoutNodeFlags.Hidden.rawValue : 0)
+			| (box.visible ? NativeKitUI.NkuiLayoutNodeFlags.Drawn.rawValue : 0)
+			| (clippedToSource ? NativeKitUI.NkuiLayoutNodeFlags.ClippedToSource.rawValue : 0);
+	}
+
+	/**
+	 * `box`'s clip source: the box whose clip it inherits, narrowed by that box's bounds; null for the viewport. A flow
+	 * box takes its parent's clip, narrowed when the parent clips, so it refers to the parent then and to the parent's
+	 * source otherwise; a floating box refers to its parent when clipped to it (`clippedToSource`: by its bounds on both
+	 * axes), else to the viewport. Its clip is then the source's own, narrowed by the source's bounds.
+	 */
+	function clipSourceOf(box:LayoutBox):Null<LayoutBox> {
+		clippedToSource = false;
+		var at = box;
+		while (true) {
+			var parent = at.parentBox;
+			if (parent == null) return null;
+			var style = at.node.style;
+			if (style.positioning == LayoutPositioning.Absolute) {
+				if (!style.clipToParent) return null;
+				clippedToSource = true;
+				return parent;
+			}
+			var parentStyle = parent.node.style;
+			if (parentStyle.clipHorizontal || parentStyle.clipVertical) return parent;
+			at = parent;
+		}
+	}
+
+	/** Whether the clip source `clipSourceOf` last found clips by its bounds on both axes. */
+	var clippedToSource:Bool = false;
+
+	/** Whether `box` moves its subtree as a whole by its own transform: a scroll container's content, or a transform. */
+	static inline function isAnchor(box:LayoutBox):Bool return isAnchorNode(box.node, box.parentBox != null);
+
+	static function isAnchorNode(node:LayoutNode, hasParent:Bool):Bool {
+		if (node.scroll != null && hasParent) return true;
+		var transform = node.style.transform;
+		return transform.a != 1.0 || transform.b != 0.0 || transform.c != 0.0 || transform.d != 1.0
+			|| transform.tx != 0.0
+			|| transform.ty != 0.0;
+	}
+
+	/**
+	 * `box`'s anchor: the nearest box above it whose own transform moves its subtree as a whole, a scroll container's
+	 * content or a node with a transform; null for the window. A scroll or a transform there leaves what `box` publishes
+	 * relative to it as it was.
+	 */
+	static function anchorOf(box:LayoutBox):Null<LayoutBox> {
+		var at = box.parentBox;
+		while (at != null) {
+			if (isAnchor(at)) return at;
+			at = at.parentBox;
+		}
+		return null;
 	}
 
 	/**
@@ -780,6 +904,11 @@ class LayoutSolver {
 		var box = boxOf(node);
 		node.settleReplacement();
 		var marks = node.marks;
+		// Under another parent, it and its subtree inherit anew what they publish of where they paint.
+		if (ownsNodes && box.laidOut && box.parentBox != parent && parent != null) {
+			node.markPlacement();
+			markSubtree(box);
+		}
 		box.parentBox = parent;
 		if (!everything && ownsNodes && box.attached && box.laidOut && box.node == node && box.changeStamp != solveStamp
 			&& marks & (LayoutNode.InputsChanged | LayoutNode.ChildrenChanged | LayoutNode.ChangedBelow) == 0)
@@ -828,6 +957,18 @@ class LayoutSolver {
 			box.childSignature = signature;
 			dirty = true;
 			stackingChanged = true;
+		}
+		// What the node passes on to what it paints below it (ADR 0010, section 7): whether it clips, which makes it the
+		// clip source below, whether it is visible, floats or is clipped to its parent, and whether it is an anchor. A
+		// change there changes the references and flags every record below holds; how much it clips, where it is and its
+		// transform do not, as the records refer to it.
+		if (ownsNodes) {
+			var style = node.style;
+			var passed = (style.clipHorizontal || style.clipVertical ? 1 : 0) | (style.visible ? 2 : 0)
+				| (style.positioning == LayoutPositioning.Absolute ? 4 : 0) | (style.clipToParent ? 8 : 0)
+				| (isAnchorNode(node, parent != null) ? 16 : 0);
+			if (box.laidOut && passed != box.passedOn) markSubtree(box);
+			box.passedOn = passed;
 		}
 		// What hit testing copied of the node, which a rebuilt stacking order reads again.
 		if (!stackingChanged) {
@@ -1515,6 +1656,13 @@ class LayoutSolver {
 		}
 	}
 
+	function markSubtree(box:LayoutBox):Void {
+		for (child in box.children) {
+			child.node.markPlacement();
+			markSubtree(child);
+		}
+	}
+
 	/**
 	 * Turns positions relative to the parent into layout coordinates, and places anchored nodes. Parents are placed
 	 * before their children, and a referenced node before the node anchored to it, so each placement reads final bounds.
@@ -1976,6 +2124,15 @@ internal class LayoutBox {
 	public var overlayOwner:Null<LayoutBox> = null;
 	public var ownRank:Int = 0;
 	public var layerRank:Int = 0;
+	/** Its order among its stacking context's members, a key only compared (`OrderKeys`). */
+	public var paintKey:Int = OrderKeys.Unordered;
+	/** For a stacking context's owner, the boxes it paints, in tree order: it and those below it in no other context. */
+	public final members:Array<LayoutBox> = [];
+	/**
+	 * What the node passes on to what it paints below it, when last visited: whether it clips, is visible, floats,
+	 * is clipped to its parent, and is an anchor.
+	 */
+	public var passedOn:Int = 0;
 	public var ownerOrder:Int = 0;
 	/**
 	 * What hit testing reads of the node, as it was when laid out: a reused frame keeps answering queries while the next

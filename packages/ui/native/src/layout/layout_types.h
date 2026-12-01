@@ -143,6 +143,25 @@ struct LayoutPlacement {
 };
 
 /** A flat, frame-scoped render/layout tree. Parent indices refer to this array. */
+/**
+ * Where a node paints, as Haxe resolved it (ADR 0010, section 7): its place in paint order, its transform relative to
+ * its anchor, where its clip comes from and whether it is drawn.
+ */
+struct LayoutPaint {
+    bool operator==(const LayoutPaint &) const = default;
+    /** Its stacking context's rank, then its order within the context; lower paints first. */
+    int32_t rank = 0;
+    uint32_t key = 0;
+    /** The anchor's node ID, or 0 for the window. */
+    uint32_t anchor = 0;
+    /** From its layout space to its anchor's: its world transform is the anchor's after this one. */
+    LayoutTransform placed{};
+    /** The node whose clip it inherits, or 0 for the window; clipped by its bounds on both axes when `clipped_to_source`. */
+    uint32_t clip_source = 0;
+    bool clipped_to_source = false;
+    bool drawn = false;
+};
+
 struct LayoutNode {
     bool operator==(const LayoutNode &) const = default;
     uint32_t id = 0;
@@ -161,6 +180,7 @@ struct LayoutNode {
     uint32_t geometry_revision = 0;
     /** Opacity/effects revision supplied by the retained scene owner. */
     uint32_t composite_revision = 0;
+    LayoutPaint paint{};
 };
 
 /** Borrowed ordered nodes and parent indices. Retained sessions keep node storage stable across topology edits. */

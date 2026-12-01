@@ -225,7 +225,7 @@ internal class LayoutTransaction {
 			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_PARENT_OFFSET, parents[index]);
 			writeInt(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET,
 				node.visualKind.rawValue);
-			var hidden = layout != null && layout.writePlacement(node.id, output, record);
+			var placedFlags = layout == null ? 0 : layout.writePlacement(node.id, output, record);
 			writeColor(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_BACKGROUND_OFFSET, style.background);
 			writeFloat(output, record, NativeKitUIConstants.NKUI_LAYOUT_NODE_RADIUS_TOP_LEFT_OFFSET,
 				style.radiusTopLeft);
@@ -272,7 +272,7 @@ internal class LayoutTransaction {
 				throw "Layout overlays require absolute positioning";
 			var nodeFlags = style.visible ? 1 : 0;
 			if (style.overlay) nodeFlags |= 1 << 3;
-			if (hidden) nodeFlags |= 1 << 4;
+			nodeFlags |= placedFlags;
 			if (node.scroll != null) nodeFlags |= 1 << 5;
 			if (positioning == LayoutPositioning.Absolute) {
 				nodeFlags |= 1 << 1;
