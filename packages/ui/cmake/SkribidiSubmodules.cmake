@@ -26,7 +26,24 @@ option(NKUI_ENABLE_HARFBUZZ_SIZE_OPTIMIZATION
 set(NKUI_HARFBUZZ_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/third_party/harfbuzz")
 set(NKUI_SAVED_BUILD_SHARED_LIBS "${BUILD_SHARED_LIBS}")
 set(BUILD_SHARED_LIBS OFF)
+# HarfBuzz looks for Python only to run its tests and to generate GObject bindings, neither of which is built here.
+if(NOT HB_HAVE_GOBJECT AND NOT HB_HAVE_INTROSPECTION)
+    set(CMAKE_DISABLE_FIND_PACKAGE_Python3 TRUE)
+endif()
+# HarfBuzz's function and header checks cost one try_compile each. With MSVC for x64 their results are known, so they are
+# given here as the checks would cache them; other compilers and targets still run the checks.
+if(CMAKE_C_COMPILER_ID STREQUAL "MSVC" AND CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
+    foreach(_nkui_check IN ITEMS
+            HAVE_ATEXIT=1 HAVE_MPROTECT= HAVE_SYSCONF= HAVE_GETPAGESIZE= HAVE_MMAP= HAVE_ISATTY=1
+            HAVE_UNISTD_H= HAVE_SYS_MMAN_H= HAVE_STDBOOL_H=1)
+        string(REGEX MATCH "^([A-Z_]+)=(.*)$" _nkui_matched "${_nkui_check}")
+        if(NOT DEFINED CACHE{${CMAKE_MATCH_1}})
+            set(${CMAKE_MATCH_1} "${CMAKE_MATCH_2}" CACHE INTERNAL "Known for MSVC x64")
+        endif()
+    endforeach()
+endif()
 add_subdirectory("${NKUI_VENDOR_DIR}/harfbuzz" "${NKUI_HARFBUZZ_BUILD_DIR}" EXCLUDE_FROM_ALL)
+unset(CMAKE_DISABLE_FIND_PACKAGE_Python3)
 set(BUILD_SHARED_LIBS "${NKUI_SAVED_BUILD_SHARED_LIBS}")
 unset(NKUI_SAVED_BUILD_SHARED_LIBS)
 set_target_properties(harfbuzz PROPERTIES POSITION_INDEPENDENT_CODE YES)
