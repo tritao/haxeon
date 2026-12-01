@@ -38,8 +38,10 @@ that confusion enters.
    today, becomes such a decoder.
 
 2. **Positions are `std.text.TextIndex`, an opaque type.** No new API takes or returns a position as a raw `Int`.
-   - **What a `TextIndex` holds:** the target's storage offset. Today that is a UTF-16 unit; after step 4 it is a UTF-8
-     byte. Code that never sees the number cannot tell the difference, which is what lets step 4 change it.
+   - **What a `TextIndex` holds:** the target's storage offset. Today that is a UTF-8 byte on Wasm, which stores UTF-8,
+     and a UTF-16 unit on HashLink; after step 4 it is a UTF-8 byte everywhere. Code that never sees the number cannot
+     tell the difference, which is what lets step 4 change it. `std.text.Storage` is the one module that reads text at
+     these offsets.
    - **Boundaries:** a `TextIndex` is always on a code point boundary. Slicing or reading at an index that is not one
      is a misuse, and it throws.
    - **Where indices come from:** `text.startIndex()`, `text.endIndex()`, a search, or stepping with
@@ -86,7 +88,9 @@ that confusion enters.
 
 1. **`TextIndex`, the views, and search and slice on today's representations.** This needs no runtime change. We also
    correct the documentation that said Wasm counts bytes.
-2. **Regex, the Unicode tables (`graphemes`, case mapping), and code-point widths**, built only on step 1's API.
+2. **Regex, the Unicode tables (`graphemes`, case mapping), and code-point widths**, built only on step 1's API. First,
+   a `TextIndex` on Wasm holds a byte offset, read through two string natives (a byte and a byte range), so code on
+   `TextIndex` costs no UTF-16 scan there and the regex engine is linear on Wasm from its first commit.
 3. **`std` and `packages/ui` off integer indexing.** That is about 120 sites. `Utf8Text` and the three-way offset cache
    in `TextEditorState` are deleted.
 4. **HashLink stores UTF-8.** This is a rewrite of the project runtime's `strings.c`, about 370 lines in 20 runtime

@@ -1,5 +1,6 @@
 package std.builtin;
 
+import std.text.Storage;
 import std.text.TextIndex;
 
 /**
@@ -116,14 +117,14 @@ class StringMethods {
 
 	/** `text.endIndex()`: the index after the last code point of `text`; the start index of an empty text. */
 	public static function endIndex(text:String):TextIndex
-		return new TextIndex(text.length);
+		return new TextIndex(Storage.end(text));
 
 	/** `text.indexAfter(index)`: the index after the code point that starts at `index`; at the end index it throws. */
 	public static function indexAfter(text:String, index:TextIndex):TextIndex {
 		var offset = boundary(text, index, "indexAfter");
-		if (offset == text.length)
+		if (offset == Storage.end(text))
 			throw new Exception("String.indexAfter: the index is at the end of the text");
-		return new TextIndex(offset + unitsAt(text, offset));
+		return new TextIndex(Storage.next(text, offset));
 	}
 
 	/** `text.indexBefore(index)`: the index before the code point that ends at `index`; at the start index it throws. */
@@ -131,17 +132,15 @@ class StringMethods {
 		var offset = boundary(text, index, "indexBefore");
 		if (offset == 0)
 			throw new Exception("String.indexBefore: the index is at the start of the text");
-		return new TextIndex(offset >= 2 && isLowSurrogate(text.charCodeAt(offset - 1))
-			&& isHighSurrogate(text.charCodeAt(offset - 2))
-			? offset - 2 : offset - 1);
+		return new TextIndex(Storage.previous(text, offset));
 	}
 
 	/** `text.codePointAt(index)`: the code point that starts at `index`; at the end index it throws. */
 	public static function codePointAt(text:String, index:TextIndex):Int {
 		var offset = boundary(text, index, "codePointAt");
-		if (offset == text.length)
+		if (offset == Storage.end(text))
 			throw new Exception("String.codePointAt: the index is at the end of the text");
-		return codePointAtOffset(text, offset);
+		return Storage.codePointAt(text, offset);
 	}
 
 	/**
@@ -149,7 +148,7 @@ class StringMethods {
 		after it; null when there is none. The empty needle is found at `from`.
 	**/
 	public static function find(text:String, needle:String, ?from:TextIndex):Null<TextIndex> {
-		var found = text.indexOf(needle, from == null ? 0 : boundary(text, from, "find"));
+		var found = Storage.find(text, needle, from == null ? 0 : boundary(text, from, "find"));
 		return found < 0 ? null : new TextIndex(found);
 	}
 
@@ -158,35 +157,30 @@ class StringMethods {
 		default) or before it starts; null when there is none.
 	**/
 	public static function findLast(text:String, needle:String, ?before:TextIndex):Null<TextIndex> {
-		var limit = (before == null ? text.length : boundary(text, before, "findLast")) - needle.length;
-		var found = limit < 0 ? -1 : text.lastIndexOf(needle, limit);
+		var found = Storage.findLast(text, needle,
+			before == null ? Storage.end(text) : boundary(text, before, "findLast"));
 		return found < 0 ? null : new TextIndex(found);
 	}
 
 	/** `text.slice(from, to)`: the text between the indices `from` and `to` (the end by default); `to` before `from` throws. */
 	public static function slice(text:String, from:TextIndex, ?to:TextIndex):String {
-		var start = boundary(text, from, "slice"), end = to == null ? text.length : boundary(text, to, "slice");
-		if (end < start)
+		var end = Storage.end(text),
+			start = boundary(text, from, "slice"),
+			stop = to == null ? end : boundary(text, to, "slice");
+		if (stop < start)
 			throw new Exception("String.slice: the end index comes before the start index");
-		return start == 0 && end == text.length ? text : text.substring(start, end);
+		return start == 0 && stop == end ? text : Storage.slice(text, start, stop);
 	}
 
 	/** `text.byteLength()`: how many bytes `text` takes as UTF-8. */
-	public static function byteLength(text:String):Int {
-		var count = 0, offset = 0;
-		while (offset < text.length) {
-			var code = codePointAtOffset(text, offset);
-			count += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-			offset += code < 0x10000 ? 1 : 2;
-		}
-		return count;
-	}
+	public static function byteLength(text:String):Int
+		return Storage.byteLength(text);
 
 	/** `text.codePointCount()`: how many code points `text` holds. */
 	public static function codePointCount(text:String):Int {
-		var count = 0, offset = 0;
-		while (offset < text.length) {
-			offset += unitsAt(text, offset);
+		var count = 0, offset = 0, end = Storage.end(text);
+		while (offset < end) {
+			offset = Storage.next(text, offset);
 			count++;
 		}
 		return count;
@@ -194,11 +188,11 @@ class StringMethods {
 
 	/** `text.codePoints()`: an iterator of the code points of `text`, in order. */
 	public static function codePoints(text:String):Iterator<Int> {
-		var offset = 0;
-		return {hasNext: () -> offset < text.length,
+		var offset = 0, end = Storage.end(text);
+		return {hasNext: () -> offset < end,
 			next: () -> {
-				var code = codePointAtOffset(text, offset);
-				offset += code < 0x10000 ? 1 : 2;
+				var code = Storage.codePointAt(text, offset);
+				offset = Storage.next(text, offset);
 				code;
 			}
 		};
@@ -206,11 +200,11 @@ class StringMethods {
 
 	/** `text.indices()`: an iterator of the index where each code point of `text` starts, in order. */
 	public static function indices(text:String):Iterator<TextIndex> {
-		var offset = 0;
-		return {hasNext: () -> offset < text.length,
+		var offset = 0, end = Storage.end(text);
+		return {hasNext: () -> offset < end,
 			next: () -> {
 				var index = new TextIndex(offset);
-				offset += unitsAt(text, offset);
+				offset = Storage.next(text, offset);
 				index;
 			}
 		};
@@ -219,35 +213,12 @@ class StringMethods {
 	/** The offset of `index`, which must be in `text` and not inside a code point. */
 	static function boundary(text:String, index:TextIndex, method:String):Int {
 		var offset = index.offset();
-		if (offset < 0 || offset > text.length)
+		if (offset < 0 || offset > Storage.end(text))
 			throw new Exception('String.$method: the index is outside the text');
-		if (offset > 0 && offset < text.length && isLowSurrogate(text.charCodeAt(offset))
-			&& isHighSurrogate(text.charCodeAt(offset - 1)))
+		if (!Storage.isBoundary(text, offset))
 			throw new Exception('String.$method: the index is inside a code point');
 		return offset;
 	}
-
-	/** How many code units the code point at `offset` takes. */
-	static function unitsAt(text:String, offset:Int):Int
-		return offset + 1 < text.length && isHighSurrogate(text.charCodeAt(offset))
-			&& isLowSurrogate(text.charCodeAt(offset + 1)) ? 2 : 1;
-
-	/** The code point at `offset`; a surrogate without its pair stands for itself. */
-	static function codePointAtOffset(text:String, offset:Int):Int {
-		var code:Int = text.charCodeAt(offset);
-		if (isHighSurrogate(code) && offset + 1 < text.length) {
-			var low:Int = text.charCodeAt(offset + 1);
-			if (isLowSurrogate(low))
-				return 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
-		}
-		return code;
-	}
-
-	static function isHighSurrogate(code:Null<Int>):Bool
-		return code != null && code >= 0xD800 && code <= 0xDBFF;
-
-	static function isLowSurrogate(code:Null<Int>):Bool
-		return code != null && code >= 0xDC00 && code <= 0xDFFF;
 
 	static function matchesAt(text:String, part:String, offset:Int):Bool {
 		for (index in 0...part.length)

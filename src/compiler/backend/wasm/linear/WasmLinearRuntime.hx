@@ -539,6 +539,8 @@ class WasmLinearRuntime {
 			case "__bytes_length": addBytesLength(module, native.name);
 			// Strings are laid out as bytes are, and are UTF-8 already.
 			case "__string_utf8_length": addBytesLength(module, native.name);
+			case "__string_byte_at": addStringByteAt(module, native.name);
+			case "__string_byte_slice": addStringByteSlice(module, native.name, allocator);
 			case "__bytes_set_utf8": addBytesSetUtf8(module, native.name, bytesDataPointer());
 			case "__bytes_compare": addBytesCompare(module, native.name, bytesDataPointer());
 			// -1 outside the bytes, which no byte is: std.bytes.BytesBounds.get throws on it.
@@ -2490,6 +2492,71 @@ class WasmLinearRuntime {
 			index -> stringByteAt(0, index), () -> builder.local("utf16-" + builder.locals.length, I32), 1, result));
 		builder.localGet(result);
 		builder.return_();
+		return module.addFunction(builder.finish());
+	}
+
+	/**
+	 * A string's byte at an offset, -1 outside it: std.text.Storage reads a string at its byte offsets, which are what a
+	 * TextIndex holds on Wasm (ADR 0012).
+	 */
+	static function addStringByteAt(module:WasmModule, name:String):Int {
+		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]});
+		builder.emitAll([
+			LocalGet(1),
+			I32Const(0),
+			I32LtS,
+			LocalGet(0),
+			I32Load(WasmLayout.STRING_LENGTH_OFFSET),
+			LocalGet(1),
+			I32LeS,
+			I32Or
+		]);
+		builder.if_(builder -> {
+			builder.i32Const(-1);
+			builder.return_();
+		});
+		builder.emitAll(stringByteAt(0, 1));
+		builder.return_();
+		return module.addFunction(builder.finish());
+	}
+
+	/** A new string of the bytes from `start` to `end` of a string, offsets std.text.Storage has checked. */
+	static function addStringByteSlice(module:WasmModule, name:String, allocator:Int):Int {
+		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, I32], results: [I32]}),
+			size = builder.local("size", I32),
+			result = builder.local("result", I32);
+		builder.emitAll([
+			LocalGet(2),
+			LocalGet(1),
+			I32Sub,
+			LocalSet(size),
+			LocalGet(size),
+			I32Const(WasmLayout.STRING_DATA_OFFSET),
+			I32Add,
+			Call(allocator),
+			LocalSet(result),
+			LocalGet(result),
+			I32Const(module.runtimeTypeId(Bytes)),
+			I32Store(0),
+			LocalGet(result),
+			LocalGet(size),
+			I32Store(WasmLayout.STRING_LENGTH_OFFSET),
+			LocalGet(result),
+			LocalGet(size),
+			I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET),
+			LocalGet(result),
+			I32Const(WasmLayout.STRING_DATA_OFFSET),
+			I32Add,
+			LocalGet(0),
+			I32Const(WasmLayout.STRING_DATA_OFFSET),
+			I32Add,
+			LocalGet(1),
+			I32Add,
+			LocalGet(size),
+			MemoryCopy,
+			LocalGet(result),
+			Return
+		]);
 		return module.addFunction(builder.finish());
 	}
 

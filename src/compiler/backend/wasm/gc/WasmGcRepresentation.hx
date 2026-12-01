@@ -2874,6 +2874,74 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				LocalSet(outputLocal)
 			];
 		}
+		// std.text.Storage reads a string at its byte offsets, which are what a TextIndex holds on Wasm (ADR 0012).
+		if (name == "__string_byte_at") {
+			if (!compiler.ir.verify.IrVerifier.sameType(output.type, I32)
+				|| arguments.length != 2
+				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, Bytes)
+				|| !compiler.ir.verify.IrVerifier.sameType(arguments[1].type, I32)
+				|| argumentLocals.length != 2)
+				throw new InternalError("Invalid Wasm GC String byte signature");
+			var text = argumentLocals[0], offset = argumentLocals[1];
+			// -1 outside the string, which no byte is.
+			return [
+				LocalGet(offset),
+				I32Const(0),
+				I32LtS,
+				LocalGet(text),
+				StructGet(plan.bytesTypeIndex, 2),
+				LocalGet(offset),
+				I32LeS,
+				I32Or,
+				If(null),
+				I32Const(-1),
+				LocalSet(outputLocal),
+				Else
+			].concat(stringByteAt(text, offset)).concat([
+				LocalSet(outputLocal),
+				End
+			]);
+		}
+		if (name == "__string_byte_slice") {
+			if (!compiler.ir.verify.IrVerifier.sameType(output.type, Bytes)
+				|| arguments.length != 3
+				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, Bytes)
+				|| !compiler.ir.verify.IrVerifier.sameType(arguments[1].type, I32)
+				|| !compiler.ir.verify.IrVerifier.sameType(arguments[2].type, I32)
+				|| argumentLocals.length != 3)
+				throw new InternalError("Invalid Wasm GC String byte slice signature");
+			// A copy, as substring makes: a slice sharing the bytes would keep a long text alive for a short piece of it.
+			var text = argumentLocals[0],
+				start = argumentLocals[1],
+				end = argumentLocals[2],
+				storage = allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)}));
+			return [
+				LocalGet(end),
+				LocalGet(start),
+				I32Sub,
+				ArrayNewDefault(plan.byteArrayTypeIndex),
+				LocalSet(storage),
+				LocalGet(storage),
+				I32Const(0),
+				LocalGet(text),
+				StructGet(plan.bytesTypeIndex, 0),
+				LocalGet(text),
+				StructGet(plan.bytesTypeIndex, 1),
+				LocalGet(start),
+				I32Add,
+				LocalGet(end),
+				LocalGet(start),
+				I32Sub,
+				ArrayCopy(plan.byteArrayTypeIndex, plan.byteArrayTypeIndex),
+				LocalGet(storage),
+				I32Const(0),
+				LocalGet(end),
+				LocalGet(start),
+				I32Sub,
+				StructNew(plan.bytesTypeIndex),
+				LocalSet(outputLocal)
+			];
+		}
 		if (name == "__bytes_set_utf8") {
 			if (!compiler.ir.verify.IrVerifier.sameType(output.type, Void)
 				|| arguments.length != 3
