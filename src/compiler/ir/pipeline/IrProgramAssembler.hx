@@ -60,6 +60,14 @@ class IrProgramAssembler {
 			objects = objectsFrom(bare, typed),
 			generator = bare.withObjects(objects);
 		var functions = [for (fn in typed.functions) generator.generateFunction(fn)];
+		// A class only named as a type (an unread static's) keeps its methods as signatures; with no prune here to drop its
+		// object, the object names only the methods this program typed. A constructed class has all of them.
+		var typedNames = [for (fn in functions) fn.name => true];
+		objects = [
+			for (object in objects)
+				object.methods.length == 0 ? object : compiler.ir.model.Ir.IrObjectTools.withMethods(object,
+				[for (method in object.methods) if (typedNames.exists(method.functionName.name)) method])
+		];
 		var natives = registered == null ? [] : registered.copy();
 		for (native in nativesFrom(generator, typed)) {
 			for (existing in natives)
@@ -788,6 +796,7 @@ class IrProgramAssembler {
 			needsClosureTypeTestRuntime = false,
 			needsExactTypeTestRuntime = false,
 			needsObjectExactTypeTest = false,
+			needsDynamicEquality = false,
 			needsDynamicObjectTypeId = false,
 			needsInt64ToInt = false,
 			mapRuntimeNames:Map<String, Bool> = [],
@@ -822,6 +831,8 @@ class IrProgramAssembler {
 				needsTypeTestRuntime = true;
 			if (flags & IrRuntimeNeeds.CLOSURE_TYPE_TEST != 0)
 				needsClosureTypeTestRuntime = true;
+			if (flags & IrRuntimeNeeds.DYNAMIC_EQUALITY != 0)
+				needsDynamicEquality = true;
 			if (flags & IrRuntimeNeeds.DYNAMIC_OBJECT_TYPE_ID != 0)
 				needsDynamicObjectTypeId = true;
 			if (flags & IrRuntimeNeeds.EXACT_TYPE_TEST != 0)
@@ -883,6 +894,15 @@ class IrProgramAssembler {
 				symbol: "__unreachable",
 				arguments: [],
 				result: Void
+			});
+		// IR passes emit dynamic equality (`IrValueDynamicDispatch`, `IrEnumDynamicDispatch`) where no typed code declared it.
+		if (needsDynamicEquality && !hasNative(natives, "__dynamic_equal"))
+			program.natives.push({
+				name: "__dynamic_equal",
+				library: "haxeon_runtime",
+				symbol: "__dynamic_equal",
+				arguments: [Dyn, Dyn],
+				result: Bool
 			});
 		if (needsDynamicObjectTypeId && !hasNative(natives, "__dynamic_object_type_id"))
 			program.natives.push({
@@ -1403,6 +1423,7 @@ class IrRuntimeNeeds {
 	public static inline final EXCEPTION = 2;
 	public static inline final TYPE_TEST = 4;
 	public static inline final CLOSURE_TYPE_TEST = 8;
+	public static inline final DYNAMIC_EQUALITY = 16;
 	public static inline final DYNAMIC_OBJECT_TYPE_ID = 32;
 	public static inline final EXACT_TYPE_TEST = 64;
 	public static inline final OBJECT_EXACT_TYPE_TEST = 128;
@@ -1475,6 +1496,8 @@ class IrRuntimeNeeds {
 							flags |= TYPE_TEST;
 						if (name == "__closure_is_of_type")
 							flags |= CLOSURE_TYPE_TEST;
+						if (name == "__dynamic_equal")
+							flags |= DYNAMIC_EQUALITY;
 						if (name == "__dynamic_object_type_id")
 							flags |= DYNAMIC_OBJECT_TYPE_ID;
 						if (name == "__std_is_exact_type")
