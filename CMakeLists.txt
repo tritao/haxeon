@@ -409,9 +409,8 @@ set(HAXEON_PROGRAM_STAGING_DIR "${CMAKE_BINARY_DIR}/hashlink-staging")
 set(HAXEON_PROGRAMS hl hlprof-live)
 # HAXEON_SELF_HOSTED_CLI builds the CLI with the checked-in self-hosted compiler (bootstrap/compiler.hl) on the VM built
 # here, as scripts/check-self-hosting.hx builds tools.HaxeonCli: it needs no Haxe and compiles in 6 s where the pinned Haxe
-# takes 12 s, but starts only once hl is linked. As of 2026-12-01 the CLI it builds runs child processes with wrongly quoted
-# arguments on Windows (the stdlib's sys.io.Process escapes them for cmd.exe, which does not run them), so `haxeon --version`
-# and `haxeon doctor` misreport; it stays off until that is fixed.
+# takes 12 s, but starts only once hl is linked. The windows-msvc preset turns it on; elsewhere it is off. The committed
+# compiler must be able to compile the current sources, which check-self-hosting checks before a merge.
 option(HAXEON_SELF_HOSTED_CLI "Compile haxeon-cli.hl with bootstrap/compiler.hl instead of the pinned Haxe" OFF)
 if(HAXEON_SELF_HOSTED_CLI OR EXISTS "${HAXEON_PINNED_HAXE}")
   set(HAXEON_CLI_BYTECODE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli.hl")

@@ -30,7 +30,8 @@
       "inherits": "dev",
       "binaryDir": "${sourceDir}/out/cmake/windows-msvc",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_BUILD_TYPE": "Release",
+        "HAXEON_SELF_HOSTED_CLI": "ON"
       },
       "condition": {
         "type": "equals",
