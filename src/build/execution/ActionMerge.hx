@@ -35,14 +35,16 @@ class ActionMerge {
 			problems.push('command "${commandLine(existing)}" vs "${commandLine(incoming)}"');
 		if (existing.alwaysRun != incoming.alwaysRun
 			|| existing.fingerprintDependencies != incoming.fingerprintDependencies
-			|| existing.jobserverClient != incoming.jobserverClient)
+			|| existing.jobserverClient != incoming.jobserverClient
+			|| existing.sharedLock != incoming.sharedLock)
 			problems.push("scheduling flags differ");
 		if (problems.length > 0)
 			throw new InternalError('Action ${existing.id} differs between $earlier and $later: ${problems.join("; ")}');
 		return new ExecutionAction(existing.id, union(existing.dependencies, incoming.dependencies, id -> id.key()),
 			union(existing.inputs, incoming.inputs, path -> path), existing.outputs, existing.description,
 			existing.action, existing.fingerprintDependencies,
-			existing.alwaysRun, existing.jobserverClient);
+			existing.alwaysRun, existing.jobserverClient, existing.directoryOutputs,
+			existing.shareable && incoming.shareable, existing.sharedLock);
 	}
 
 	static function union<T>(left:Array<T>, right:Array<T>, key:T->String):Array<T> {

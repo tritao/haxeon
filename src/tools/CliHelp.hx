@@ -28,7 +28,7 @@ class CliHelp {
 		"  -v, --verbosity LEVEL        quiet, minimal (default), normal, detailed or diagnostic",
 		"  --color WHEN                 Colour diagnostics: auto (default; honours NO_COLOR), always or never",
 		"  --diagnostic-format FORMAT   full (default) or short, one line per diagnostic",
-		"  --jobs COUNT                 Run up to COUNT independent actions at once (default 4)",
+		"  --jobs COUNT                 Run up to COUNT independent actions at once (default: a quarter of the processors, 4 to 8)",
 		"  --self-hosted                Compile with bootstrap/compiler.hl",
 	];
 

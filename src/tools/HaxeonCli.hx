@@ -638,7 +638,7 @@ class HaxeonCli {
 			skipTags:Array<String> = [],
 			only:Array<String> = [],
 			showActions = false,
-			jobs = cpuCount(),
+			requestedJobs:Null<Int> = null,
 			compilers = 3,
 			noTestCache = false;
 		if (subcommand != "plan" && subcommand != "build" && subcommand != "test")
@@ -666,13 +666,14 @@ class HaxeonCli {
 					if (count == null || count < 1)
 						throw new UsageError('Option "$argument" requires a positive integer');
 					if (argument == "--jobs")
-						jobs = count;
+						requestedJobs = count;
 					else
 						compilers = count;
 				}
 			} else
 				throw new UsageError('Unknown workspace option "$argument"');
 		}
+		var jobs = requestedJobs != null ? requestedJobs : defaultWorkspaceJobs();
 		var workspace = WorkspaceManifest.load(resolvePath(path, Sys.getCwd())),
 			selected = [for (member in workspace.projects) {
 				var skipped = only.length > 0 ? only.indexOf(member.name) < 0 : false;
@@ -755,10 +756,59 @@ class HaxeonCli {
 		return 0;
 	}
 
-	/** Worker count for whole-workspace builds; falls back to 4 where `nproc` is unavailable. */
-	static function cpuCount():Int {
+	/**
+	 * Default `--jobs` of a project build: how many of its actions run at once. Every action holds one of these slots while it
+	 * runs: the project's Haxe compile, FFI imports and thunk compiles, and the configure, build and publish of each native
+	 * CMake tree (only a wait for another build's lock on a shared tree holds none, `Executor.runProcess`). A native build runs
+	 * Ninja, which schedules its own parallel compiles, so a slot can stand for many processors, and several builds often run
+	 * side by side. So the default is a share of the logical processors, `buildsSideBySide` builds' worth, kept between
+	 * `minimumBuildJobs` and `maximumBuildJobs`: on a 32-thread machine four builds at 8 each stay at one action per processor.
+	 */
+	static function defaultBuildJobs():Int {
+		var count = logicalProcessors();
+		if (count == null)
+			return minimumBuildJobs;
+		var share = Std.int(count / buildsSideBySide);
+		return share < minimumBuildJobs ? minimumBuildJobs : share > maximumBuildJobs ? maximumBuildJobs : share;
+	}
+
+	/** How many project builds the default `--jobs` expects to run at once: Exosuit's build.py starts four. */
+	static final buildsSideBySide = 4;
+
+	/**
+	 * The least default `--jobs`, also used when the processors cannot be counted: a project's compile, its FFI imports and a
+	 * native build still overlap on a small machine (it was the default before the default depended on the machine).
+	 */
+	static final minimumBuildJobs = 4;
+
+	/**
+	 * The most default `--jobs` of a project build: a project rarely has more actions ready at once, and the native builds
+	 * among them each run in parallel already.
+	 */
+	static final maximumBuildJobs = 8;
+
+	/**
+	 * Default `--jobs` of a whole-workspace build: one action per logical processor, since it is the only build running, or
+	 * `minimumBuildJobs` when the processors cannot be counted.
+	 */
+	static function defaultWorkspaceJobs():Int {
+		var count = logicalProcessors();
+		return count == null ? minimumBuildJobs : count;
+	}
+
+	/**
+	 * Logical processors of this machine, or null when they cannot be found out: NUMBER_OF_PROCESSORS on Windows (and wherever
+	 * it is set), otherwise `nproc`, or `sysctl` on macOS. Only called when `--jobs` is not given, as it may start a process.
+	 */
+	static function logicalProcessors():Null<Int> {
+		var windows = Std.parseInt(StringTools.trim(Std.string(Sys.getEnv("NUMBER_OF_PROCESSORS"))));
+		if (windows != null && windows > 0)
+			return windows;
+		if (Sys.systemName() == "Windows")
+			return null;
 		try {
-			var process = new sys.io.Process("nproc"),
+			var process = new sys.io.Process(Sys.systemName() == "Mac" ? "sysctl" : "nproc",
+				Sys.systemName() == "Mac" ? ["-n", "hw.logicalcpu"] : []),
 				output = StringTools.trim(process.stdout.readAll().toString()),
 				status = process.exitCode();
 			process.close();
@@ -766,7 +816,7 @@ class HaxeonCli {
 			if (status == 0 && count != null && count > 0)
 				return count;
 		} catch (_:Dynamic) {}
-		return 4;
+		return null;
 	}
 
 	/** `haxeon ffi import|audit ...`: the C and C++ header importer and the cross-target C ABI auditor. */
@@ -1765,7 +1815,7 @@ class HaxeonCli {
 			restart = false,
 			patchable = false,
 			strictLive = false,
-			jobs = 4,
+			jobs:Null<Int> = null,
 			selfHosted = Sys.getEnv("HAXEON_SELF_HOSTED") == "1",
 			profile = false,
 			profileSources:Array<String> = null,
@@ -1961,7 +2011,7 @@ class HaxeonCli {
 			restart: restart,
 			patchable: patchable,
 			strictLive: strictLive,
-			jobs: jobs,
+			jobs: jobs != null ? jobs : defaultBuildJobs(),
 			selfHosted: selfHosted,
 			profile: profile,
 			profileSources: profileSources == null ? ProfileCapture.defaultSources() : profileSources,
@@ -2008,7 +2058,7 @@ class HaxeonCli {
 			restart: false,
 			patchable: false,
 			strictLive: false,
-			jobs: 4,
+			jobs: defaultBuildJobs(),
 			selfHosted: Sys.getEnv("HAXEON_SELF_HOSTED") == "1",
 			profile: false,
 			profileSources: ProfileCapture.defaultSources(),

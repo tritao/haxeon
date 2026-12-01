@@ -121,7 +121,9 @@ class ArtifactCache {
 			|| action.outputs.length == 0
 			|| action.directoryOutputs.length > 0
 			|| action.alwaysRun
-			|| !action.shareable)
+			|| !action.shareable
+			// It works on a shared native tree or toolchain probe, whose outputs are a small part of what it leaves there.
+			|| action.sharedLock)
 			return false;
 		return switch action.action {
 			case Process(_, _, _, _): true;
