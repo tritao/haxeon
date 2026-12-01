@@ -36,7 +36,10 @@ class CompilerClient {
 		// A checkout's stamp check already walked the stdlib. A release's stamp is checked against its manifest.
 		if (program == null || compilerSource == null)
 			inputs.push(build.HaxeonSdk.stdlib(home));
-		var identity = new ExecutionAction(new ActionId("compiler-session-v10"
+		// What builds the worker's bytecode from the sources (`build.CompilerSources.builder`) is part of its identity.
+		if (program == null && compilerSource != null)
+			inputs.push(build.CompilerSources.builder(compilerSource));
+		var identity = new ExecutionAction(new ActionId("compiler-session-v11"
 			+ (profilePort == null ? "" : ":profile:" + profilePort)
 			+ (program != null && program.native ? ":aot" : "")), [], inputs, [], "",
 			ExecutionAction.ActionKind.Process(command, roots, home, new Map()));
@@ -60,8 +63,9 @@ class CompilerClient {
 	}
 
 	/**
-	 * Compiles `arguments` in the project's worker. `command` is the pinned Haxe that builds the compiler from `compilerSource`,
-	 * which is null for a release: it has only the compiler it ships (`build.AotCompiler.program`).
+	 * Compiles `arguments` in the project's worker. `command` is the program the compile action names (the VM in a checkout);
+	 * the worker is built from `compilerSource` by `build.CompilerSources.builder`. `compilerSource` is null for a release: it
+	 * has only the compiler it ships (`build.AotCompiler.program`).
 	 */
 	public static function run(command:String, compilerSource:Null<String>, arguments:Array<String>, home:String,
 			buildRoot:String, projectRoot:String, output:String, target:String,
@@ -105,7 +109,7 @@ class CompilerClient {
 						program = prebuilt.command.concat(["serve"]);
 					else {
 						var workerArtifact = Path.join([directory, version + ".hl"]);
-						ensureArtifact(command, compilerSource, workerArtifact, home, "compiler.tools.CompilerServer");
+						ensureArtifact(compilerSource, workerArtifact, home, "compiler.tools.CompilerServer");
 						program = [build.HashLinkPath.executable(home)];
 						if (profilePort != null) {
 							program.push("--diagnostics");
@@ -300,48 +304,86 @@ class CompilerClient {
 	}
 
 	/** Publish complete worker bytecode while holding the session lock. */
-	static function ensureArtifact(command:String, compilerSource:Null<String>, artifact:String, home:String,
-			mainClass:String):Void {
+	static function ensureArtifact(compilerSource:Null<String>, artifact:String, home:String, mainClass:String):Void {
 		if (FileSystem.exists(artifact)) {
 			if (Sys.systemName() != "Windows")
 				Sys.command("touch", ["-c", artifact]);
 			return;
 		}
 		var sources = buildableSources(compilerSource, home),
-			temporary = artifact + ".tmp." + Std.string(Std.random(0x3fffffff));
+			// A directory: the self-hosted compiler writes files beside its output, of which only the bytecode is kept.
+			temporary = artifact + ".tmp." + Std.string(Std.random(0x3fffffff)),
+			built = Path.join([temporary, "program.hl"]);
 		try {
-			var status = ProcessRunner.run(command, build.CompilerSources.classPath(sources).concat([
-				"-hl", temporary, "-main", mainClass
-			]), home, new Map());
-			if (status != 0)
+			Directories.ensure(temporary);
+			var selfHosted = build.CompilerSources.selfHostedCompiler(sources), status:Int;
+			if (selfHosted != null) {
+				// As the CLI is built (`HAXEON_SELF_HOSTED_CLI`): the checkout's compiler on the VM, with no stock Haxe.
+				status = ProcessRunner.run(build.HashLinkPath.executable(home),
+					[selfHosted].concat(build.CompilerSources.selfHostedArguments(sources, mainClass, built,
+						Path.join([temporary, "sources.txt"]))),
+					build.CompilerSources.checkout(sources), runtimeLibraryEnvironment(home));
+			} else {
+				var haxe = build.CompilerSources.pinnedHaxe(sources);
+				if (!FileSystem.exists(haxe))
+					throw new InternalError('Cannot build $mainClass: the checkout has neither its self-hosted compiler '
+						+ '(bootstrap/compiler.hl) nor its pinned Haxe ($haxe)');
+				status = ProcessRunner.run(haxe, build.CompilerSources.classPath(sources).concat([
+					"-hl", built, "-main", mainClass
+				]), home, new Map());
+			}
+			if (status != 0 || !FileSystem.exists(built))
 				throw new InternalError("Could not compile " + mainClass);
-			FileSystem.rename(temporary, artifact);
+			FileSystem.rename(built, artifact);
+			removeTree(temporary);
 		} catch (error:haxe.Exception) {
-			if (FileSystem.exists(temporary))
-				FileSystem.deleteFile(temporary);
+			removeTree(temporary);
 			throw error;
 		}
 	}
 
+	/** Deletes `path`, a file or a directory with everything in it, when it exists. */
+	static function removeTree(path:String):Void {
+		try {
+			if (!FileSystem.exists(path))
+				return;
+			if (FileSystem.isDirectory(path)) {
+				for (entry in FileSystem.readDirectory(path))
+					removeTree(Path.join([path, entry]));
+				FileSystem.deleteDirectory(path);
+			} else
+				FileSystem.deleteFile(path);
+		} catch (_:Dynamic) {}
+	}
+
 	/**
-	 * Compiles once without a resident worker by running the compiler as a HashLink program, which is several
-	 * times faster than interpreting it. `fallback` (the interpreter) remains for hosts without that path.
+	 * The last fallback: the compiler interpreted by the checkout's pinned Haxe (`haxe --run`), when it has one. A default
+	 * Windows checkout has none; the HashLink one-shot compile comes before this.
 	 */
+	static function interpret(compilerSource:Null<String>, arguments:Array<String>, home:String):Int {
+		var sources = buildableSources(compilerSource, home), haxe = build.CompilerSources.pinnedHaxe(sources);
+		if (!FileSystem.exists(haxe)) {
+			build.BuildOutput.error('No compiler could run: no compiler worker, no one-shot compiler, and no pinned Haxe ($haxe) '
+				+ "to interpret the compiler with");
+			return 1;
+		}
+		return ProcessRunner.run(haxe, build.CompilerSources.classPath(sources).concat([
+			"--run",
+			"compiler.tools.HaxeonCompiler"
+		]).concat(arguments), home, new Map());
+	}
+
 	/**
 	 * Compiles as every `haxeon` command does: in the project's resident compile server, else in a one-shot HashLink build of the
-	 * compiler, else in the compiler interpreted by the pinned Haxe (`haxe`). The arguments are the compiler's own
-	 * (`CompilerArguments`).
+	 * compiler, else in the compiler interpreted by the pinned Haxe when the checkout has it (`interpret`). The arguments are the
+	 * compiler's own (`CompilerArguments`).
 	 */
-	public static function compile(haxe:String, compilerSource:Null<String>, arguments:Array<String>, home:String,
+	public static function compile(command:String, compilerSource:Null<String>, arguments:Array<String>, home:String,
 			buildRoot:String,
 			projectRoot:String, output:String, target:String, ?session:build.BuildSession):Int
-		return run(haxe, compilerSource, arguments, home, buildRoot, projectRoot, output, target,
-			() -> runOneShot(haxe, compilerSource, arguments, home, buildRoot, runtimeLibraryEnvironment(home),
-			() -> ProcessRunner.run(haxe,
-			build.CompilerSources.classPath(buildableSources(compilerSource, home)).concat([
-				"--run",
-				"compiler.tools.HaxeonCompiler"
-			]).concat(arguments), home, new Map())), session);
+		return run(command, compilerSource, arguments, home, buildRoot, projectRoot, output, target,
+			() -> runOneShot(command, compilerSource, arguments, home, buildRoot, runtimeLibraryEnvironment(home),
+			() -> interpret(compilerSource, arguments, home)), session);
 
 	/** The roots of the compiler's sources, none for a release. */
 	static function compilerRoots(compilerSource:Null<String>):Array<String>
@@ -371,6 +413,10 @@ class CompilerClient {
 		return environment;
 	}
 
+	/**
+	 * Compiles once without a resident worker by running the compiler as a HashLink program, which is several times faster
+	 * than interpreting it. `fallback` (the interpreter) remains for hosts without that path.
+	 */
 	public static function runOneShot(command:String, compilerSource:Null<String>, arguments:Array<String>, home:String,
 			buildRoot:String,
 			environment:Map<String, String>, fallback:Void->Int):Int {
@@ -379,16 +425,19 @@ class CompilerClient {
 		if (prebuilt != null)
 			return ProcessRunner.run(prebuilt.command[0], prebuilt.command.slice(1).concat(arguments), home,
 				environment);
-		if (Sys.systemName() != "Linux" && Sys.systemName() != "Mac")
+		// Elsewhere only a one-shot compiler built by the self-hosted compiler runs on the VM; else the interpreter does.
+		if (Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
+			&& (compilerSource == null || build.CompilerSources.selfHostedCompiler(compilerSource) == null))
 			return fallback();
-		var hashlink = Path.join([build.HashLinkPath.directory(home), "hl"]),
+		var hashlink = build.HashLinkPath.executable(home),
 			artifact:String;
 		try {
 			if (!FileSystem.exists(hashlink))
 				throw new InternalError("missing " + hashlink);
 			var directory = preparedSessionDirectory(),
-				identity = new ExecutionAction(new ActionId("compiler-one-shot-v1"), [],
-					compilerRoots(compilerSource).concat([build.HaxeonSdk.stdlib(home)]), [], "",
+				identity = new ExecutionAction(new ActionId("compiler-one-shot-v2"), [],
+					compilerRoots(compilerSource).concat([build.HaxeonSdk.stdlib(home)])
+						.concat(compilerSource == null ? [] : [build.CompilerSources.builder(compilerSource)]), [], "",
 					ExecutionAction.ActionKind.Process(command, compilerRoots(compilerSource), home, new Map()));
 			artifact = Path.join([
 				directory,
@@ -396,7 +445,7 @@ class CompilerClient {
 			]);
 			var release = lockSessions(directory);
 			try {
-				ensureArtifact(command, compilerSource, artifact, home, "compiler.tools.HaxeonCompiler");
+				ensureArtifact(compilerSource, artifact, home, "compiler.tools.HaxeonCompiler");
 				removeStaleFiles(directory);
 			} catch (error:haxe.Exception) {
 				release();
@@ -616,7 +665,7 @@ class CompilerClient {
 					|| (logName.match(entry) && !FileSystem.exists(Path.withExtension(path, "json")))
 					|| temporaryName.match(entry);
 				if (stale && FileSystem.stat(path).mtime.getTime() < cutoff)
-					FileSystem.deleteFile(path);
+					removeTree(path);
 			} catch (_:Dynamic) {}
 		}
 	}

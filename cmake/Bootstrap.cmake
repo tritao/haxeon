@@ -2,10 +2,16 @@ cmake_minimum_required(VERSION 3.24)
 
 # Installs Haxeon's toolchain and builds the native preset: `cmake -P cmake/Bootstrap.cmake`.
 #
-# Fetching the pinned tools (Haxe, plus Ninja on Linux and macOS), fetching ccache (Windows) and updating the submodules
-# (then building libffi, off Windows) are independent, so they run at once, each in a process of this script given
+# Fetching the pinned Haxe, fetching Ninja (Linux and macOS), fetching ccache (Windows) and updating the submodules (then
+# building libffi, off Windows) are independent, so they run at once, each in a process of this script given
 # HAXEON_BOOTSTRAP_STEP. The download steps' standard output is a pipe nobody reads (execute_process chains its commands'
 # streams), so they report on standard error. The native preset's configure and build follow.
+#
+# On Windows the default build needs no stock Haxe: the windows-msvc preset builds the CLI with the self-hosted compiler
+# (HAXEON_SELF_HOSTED_CLI) and the compiler worker is built the same way (build.CompilerSources), so the pinned Haxe is
+# fetched only with -DHAXEON_BOOTSTRAP_HAXE=ON (or that environment variable set to 1). The tests and dev tools that still
+# run it (docs/stock-haxe-uses.md in Exosuit) can fetch it alone: `cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake`.
+# Linux and macOS still build the CLI with it, so they always fetch it.
 
 get_filename_component(HAXEON_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(TOOLS_DIR "${HAXEON_ROOT}/.tools")
@@ -108,11 +114,18 @@ function(bootstrap_sources)
   endif()
 endfunction()
 
-# The pinned Haxe, and on Linux and macOS the pinned Ninja.
-function(bootstrap_tools)
+# The pinned Haxe, checked by running it.
+function(bootstrap_haxe)
   download_checked("${haxe_url}" "${haxe_archive}" "${haxe_sha256}")
   extract_single_directory("${haxe_archive}" "${TOOLS_DIR}/haxe")
+  execute_process(COMMAND "${haxe_executable}" --version RESULT_VARIABLE haxe_check OUTPUT_QUIET ERROR_QUIET)
+  if(NOT haxe_check EQUAL 0)
+    message(FATAL_ERROR "Haxe version check failed with exit code ${haxe_check}")
+  endif()
+endfunction()
 
+# On Linux and macOS, the pinned Ninja.
+function(bootstrap_tools)
   # Ninja 1.13 can join Haxeon's job server, so native builds share one job limit with Haxeon's own
   # actions; older system copies cannot. Windows uses the Ninja that ships with Visual Studio (see
   # src/build/native/MsvcEnvironment.hx).
@@ -203,9 +216,12 @@ if(DEFINED HAXEON_BOOTSTRAP_STEP)
   return()
 endif()
 
-set(steps tools sources)
+set(steps haxe tools sources)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
-  set(steps tools ccache sources)
+  set(steps ccache sources)
+  if(HAXEON_BOOTSTRAP_HAXE OR "$ENV{HAXEON_BOOTSTRAP_HAXE}" STREQUAL "1")
+    set(steps haxe ccache sources)
+  endif()
 endif()
 set(pipeline)
 foreach(step IN LISTS steps)
@@ -231,7 +247,6 @@ run_checked("Native CMake configuration"
 # Without the GC and JIT test helpers the build presets add (haxeon-native-tests), which only the test scripts run.
 run_checked("Native build"
   "${CMAKE_COMMAND}" --build --preset "${native_preset}" --target haxeon-native)
-run_checked("Haxe version check" "${haxe_executable}" --version)
 run_checked("HashLink version check" "${hashlink_executable}" --version)
 
 message(STATUS "Haxeon toolchain is ready")
