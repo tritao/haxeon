@@ -112,6 +112,30 @@ the JIT and allocated nothing, against Clay's 3.3 ms, with sizes differing from 
    another viewport or offset asks for its rebuild there, and the scrollbars learn whether there is anything to
    scroll. A range reveal (`ScrollController.revealBeforeBuild`) moves the offset before a virtual list builds its
    window, so a reveal costs no extra pass; a viewport or content that changes size still does.
+
+   Proposed again (2026-12-02), once the native frame cost what changed. On the large scroll scene
+   (`--ui-scroll-measure-large`, a `ListView` scrolled a row a frame beside 260 still rows), a frame's Haxe submit is
+   about 3 ms, and the list's window rebuild is its largest part: 0.27 ms median (0.52 ms at most) to run the list's
+   body again, which measures the window, builds the scroll view and its spacers again and matches the window's 30 keyed
+   rows, though one row came and one went; then the comparison and the layout of what it rebuilt. The design:
+
+   - The scroll view's content is a window node: a `LayoutNode` carrying a builder (the count, each item's key and
+     extent, and a function that builds the item at an index), in place of the column of rows and spacers.
+   - During the solve, once the offset settles (decision 6), the solver works out the range the viewport and overscan
+     need, asks the builder only for the items entering it, detaches those leaving, and places the items at their
+     offsets in a content of the total extent. Items are kept by key, so a scroll builds the rows that appear.
+   - An item builds in the scope the list's body captured, as a `RenderScope` keeps its own (`capturedScope`), and is
+     a render scope of its own as `ListViewRow` is now, so what it reads reruns that item alone. The solver lays out the
+     new items with the rest of what changed.
+   - After the solve the new items are compared with what their keys held, as a scope refresh is; the window node's
+     changed children reach accessibility, focus and NativeKit through its marks, as any other change does.
+   - The list's body no longer reads the offset: it runs again for the model, the selection or the viewport's size.
+     Items of uneven extent are measured by the builder as they enter, where the body measures the window now.
+   - What an item build may do mid-solve is what a geometry callback may: it reads, and edits only its own new
+     subtree; verify mode checks it, and its full rebuild runs the same builder, so the window it lays out is compared
+     with the kept one as today.
+   - `ListView` first, then `VirtualList`, `VirtualGrid`, `TreeView` and `TableView` on the same builder; the window
+     rebuild pass (`requestBuildFeedbackBeforeLayout`) goes with the last of them.
 5. Done: retained relayout, checked against a full solve in verify mode; geometry callbacks only read, which verify mode
    checks. Stage 7's Haxe half deleted `willEditRetained` and `RetainedAnimation` (ADR 0002).
 
