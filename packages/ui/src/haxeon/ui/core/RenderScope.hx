@@ -140,13 +140,6 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 			if (existing == null || existing.disposed || existing.sameSlot(this)) next.setScopeOwner(this);
 			if (previous == null) boundary = new ScopeRootBoundary(next);
 			else if (next != previous) {
-				// Several scopes can forward the same physical body root: each records the new body as its own.
-				var ancestor = parentScope;
-				while (ancestor != null && ancestor.root == previous) {
-					ancestor.boundary.reset(next);
-					ancestor.root = next;
-					ancestor = ancestor.parentScope;
-				}
 				boundary.reset(next);
 				if (previous.parent != null) previous.parent.replaceChild(previous, next);
 				else if (parent != null) parent.insertChild(slot, next);
@@ -155,7 +148,20 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 				if (parent != null && next.parent == null) parent.insertChild(slot, next);
 			}
 			root = next;
-			if (previous != null) applySharedModifiers(next);
+			if (previous != null) {
+				for (modifier in modifiers) applied.push(modifier.apply(next));
+				// Several scopes can forward the same physical body root: each records the new body as its own body built
+				// it, with the modifiers of the scopes inside it applied and before its own.
+				var ancestor = parentScope;
+				while (ancestor != null && (ancestor.root == previous || ancestor.root == next)) {
+					if (ancestor.root != next) {
+						ancestor.boundary.reset(next);
+						ancestor.root = next;
+					}
+					for (modifier in ancestor.modifiers) ancestor.applied.push(modifier.apply(next));
+					ancestor = ancestor.parentScope;
+				}
+			}
 			finishDependencies();
 		} catch (error:Dynamic) {
 			if (previous != null && parent != null && previous.parent != parent) {
