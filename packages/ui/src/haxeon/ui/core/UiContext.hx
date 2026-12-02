@@ -119,6 +119,12 @@ class UiContext implements Disposable {
 	var submittedFrameWidth:Float;
 	var submittedFrameHeight:Float;
 	var submittedBuildKey:Null<String>;
+
+	/** The root `submit` was last given, which the next one is compared with when it is a component. */
+	var submittedRootView:Null<View>;
+
+	/** The build key of a component root equal to the last one (`submit`). */
+	static inline final EQUAL_COMPONENT_ROOT = "$equal-component-root";
 	var submittedTheme:Null<Theme>;
 	var submittedStyleSheet:Null<StyleSheet>;
 	final hitTestIds:Array<Int>;
@@ -208,6 +214,7 @@ class UiContext implements Disposable {
 		submittedFrameWidth = -1.0;
 		submittedFrameHeight = -1.0;
 		submittedBuildKey = null;
+		submittedRootView = null;
 		submittedTheme = null;
 		submittedStyleSheet = null;
 		hitTestIds = [];
@@ -301,11 +308,19 @@ class UiContext implements Disposable {
 		decorationWindow = null;
 	}
 
-	/** Builds a fresh view tree, resolves native layout, and reconnects geometry by stable ID. */
+	/**
+	 * Builds `view` as the frame's root, resolves native layout, and reconnects geometry by stable ID. A root that is a
+	 * component equal to the last one submitted (`View.inputsEqual`) is submitted as unchanged: when nothing it read has
+	 * changed since, the submitted frame is reused, and only components that did are built again. An application's root
+	 * is such a component over observed state (`UiApplication`); a plain view is built whole every time.
+	 */
 	public function submit(view:View, frame:LayoutFrame):RenderNode {
 		var build = () -> view;
 		var focusBefore = focus.focusedId;
-		var result = submitInternal(frame, null, build, true, 0);
+		var previous = submittedRootView;
+		var unchanged = view != null && view.scopeKey() != null && previous != null && view.inputsEqual(previous);
+		var result = submitInternal(frame, unchanged ? EQUAL_COMPONENT_ROOT : null, build, true, 0);
+		submittedRootView = view;
 		// Focus moved during this frame: the nodes take on their focused state in the next one, so this frame's tree is
 		// not yet what a rebuild would give. The check waits for the following frame.
 		if (focus.focusedId != focusBefore)

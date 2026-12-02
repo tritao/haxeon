@@ -4348,6 +4348,21 @@ class FrameworkSmoke {
 		cachedMetrics = context.frameMetrics;
 		if (cachedBuilds != 1
 			|| jitteredRoot != cachedRoot || cachedMetrics == null || !cachedMetrics.reusedSubmission) return 110;
+
+		// A component root over observed state, submitted with `submit` every frame as an application does: equal and with
+		// nothing it read changed, nothing builds, and from the frame after the first equal one the whole frame is reused; a
+		// change to what it read builds it again.
+		var rootState = new SmokeRootState(), rootBuilds = new SmokeBuildCount();
+		context.submit(new SmokeComponentRoot(rootState, rootBuilds), cachedFrame);
+		context.submit(new SmokeComponentRoot(rootState, rootBuilds), cachedFrame);
+		context.submit(new SmokeComponentRoot(rootState, rootBuilds), cachedFrame);
+		var rootMetrics:Null<UiFrameMetrics> = context.frameMetrics;
+		if (rootBuilds.count != 1 || rootMetrics == null || !rootMetrics.reusedSubmission) return 265;
+		rootState.label = "Changed";
+		var changedRoot = context.submit(new SmokeComponentRoot(rootState, rootBuilds), cachedFrame);
+		var shown = false;
+		changedRoot.walk(node -> if (node.semantics != null && node.semantics.label == "Changed") shown = true);
+		if (rootBuilds.count != 2 || !shown) return 266;
 		if (!checkWindowChrome(context)) return 231;
 		checkUiOverlay();
 
@@ -7212,5 +7227,38 @@ private class OverlaySmokeView implements View {
 	public function body(context:BuildContext):ViewRoot {
 		builds++;
 		return new Text("Retained overlay").build(context);
+	}
+}
+
+/** What the component root smoke check observes. */
+private class SmokeRootState implements Observable {
+	public var label:String = "Root";
+
+	public function new() {}
+}
+
+/** How many times the component root's body ran. */
+private class SmokeBuildCount {
+	public var count = 0;
+
+	public function new() {}
+}
+
+/** A component root over observed state, as an application's (UiApplication). */
+private struct SmokeComponentRoot implements haxeon.ui.core.ValueView {
+	final state:haxeon.ui.core.Shared<SmokeRootState>;
+	final builds:haxeon.ui.core.Shared<SmokeBuildCount>;
+
+	public function new(state:SmokeRootState, builds:SmokeBuildCount) {
+		this.state = new haxeon.ui.core.Shared(state);
+		this.builds = new haxeon.ui.core.Shared(builds);
+	}
+
+	public function scopeKey():Null<String>
+		return "smoke-root";
+
+	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
+		builds.value.count++;
+		return new Text(state.value.label).build(context);
 	}
 }

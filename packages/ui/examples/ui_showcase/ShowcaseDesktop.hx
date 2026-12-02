@@ -191,7 +191,7 @@ class ShowcaseDesktop {
 				try {
 					fonts.addDefaultFonts();
 					explorer = new UiExplorer(fonts,
-						'${platformName()} · ${graphicsApiName(graphicsApi)}', uiStaticFrame || uiScrollMeasure,
+						'${platformName()} · ${graphicsApiName(graphicsApi)}',
 						Sys.getEnv("NKUI_SHOWCASE_IMAGE_PATH"), () -> {
 							if (chromeDemo != null && !chromeDemo.isCloseRequested())
 								return false;

@@ -85,7 +85,7 @@ class ShowcaseWeb implements UiFrameApplication {
 	function new(host:DesktopUiHostContext, config:ShowcaseOptions) {
 		this.host = host;
 		this.config = config;
-		explorer = new UiExplorer(host.fonts, "WEBGL2 · WASM", false, null, null, null, false);
+		explorer = new UiExplorer(host.fonts, "WEBGL2 · WASM", null, null, null, false);
 		var opened = false;
 		defer if (!opened) dispose();
 		// The start options web_shell.html takes from its URL and the browser; a visual case then sets its own state.

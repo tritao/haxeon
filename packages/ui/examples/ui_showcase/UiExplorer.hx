@@ -96,7 +96,6 @@ class UiExplorer implements Disposable {
 	final listView:ListView;
 	final tweenController:AnimationController;
 	final springController:SpringController;
-	final staticSubmitReuse:Bool;
 	final demoImage:Image;
 	final demoOverlayImage:Image;
 	final demoNineSliceImage:Image;
@@ -124,7 +123,7 @@ class UiExplorer implements Disposable {
 	var diagnosticStage:Int = 0;
 
 	public function new(fonts:FontCollection, platformLabel:String,
-			?staticSubmitReuse:Bool, ?demoImagePath:String,
+			?demoImagePath:String,
 			?onOpenWindowDemo:Void->Bool, ?onThemeChanged:Bool->Void, ?ownsFonts:Bool) {
 		if (fonts == null || fonts.isDisposed())
 			throw "UI Explorer requires a live font collection";
@@ -134,7 +133,6 @@ class UiExplorer implements Disposable {
 		this.platformLabel = platformLabel == null ? "NativeKit runtime" : platformLabel;
 		this.onOpenWindowDemo = onOpenWindowDemo;
 		this.onThemeChanged = onThemeChanged;
-		this.staticSubmitReuse = staticSubmitReuse == true;
 		context = new UiContext(null, fonts, makeTheme(state.lightTheme));
 		EffectsPage.installStyles(this);
 		context.buildContext.styleSheet.rule(StyleSelector.key("retained-layer"), [
@@ -653,11 +651,12 @@ class UiExplorer implements Disposable {
 	static function milliseconds(seconds:Float):String
 		return Std.string(Std.int(seconds * 1000.0 * 100.0) / 100.0);
 
-	/** Submits the explorer's root, a component (ExplorerRoot): every submission of this context goes through here. */
+	/**
+	 * Submits the explorer's root, a component (ExplorerRoot), which a frame that changed nothing it read reuses whole:
+	 * every submission of this context goes through here.
+	 */
 	function submitRoot(layout:LayoutFrame):haxeon.ui.core.RenderNode
-		return staticSubmitReuse ? context.submitCached(() -> new ExplorerRoot(this), layout,
-			"showcase-static-controls")
-			: context.submit(new ExplorerRoot(this), layout);
+		return context.submit(new ExplorerRoot(this), layout);
 
 	function buildRoot():Stack {
 		var rootStyle = new LayoutStyle();

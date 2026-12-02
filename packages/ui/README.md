@@ -273,12 +273,18 @@ primitives rather than becoming one combined widget. `VirtualList` can remain
 as a small fixed-row primitive while callers migrate to a uniform ListView
 model where model semantics are needed.
 
-For a static or mostly static Haxe tree, `UiContext.submitCached(build, frame,
-cacheKey)` can reuse the previously submitted tree and layout. Reuse is
-invalidated by state, interaction, stylesheet/theme, animation, and gesture
-revisions; `frame.deltaSeconds` is still advanced by the animation and gesture
-systems, but ordinary frame-time jitter does not invalidate an otherwise static
-submission. The cache key must identify the caller's build inputs.
+An application's root is a component (a `ValueView`) over observed state,
+submitted with `UiContext.submit` every frame. When it equals the root submitted
+before and nothing it read has changed, the submitted tree and layout are reused
+whole; a change rebuilds only the components that read it. Reuse is invalidated
+by state, interaction, stylesheet/theme, animation, and gesture revisions;
+`frame.deltaSeconds` is still advanced by the animation and gesture systems, but
+ordinary frame-time jitter does not invalidate an otherwise unchanged frame.
+What a root shows of its own frames (metrics, a snapshot of the tree) is
+sampled into observed state after a frame, never read while building: a build
+that reads anything else keeps showing what it read when it last ran.
+`UiContext.submitCached(build, frame, cacheKey)` reuses a plain tree under a key
+the caller chooses.
 
 ## Commands, shortcuts, and edit history
 
