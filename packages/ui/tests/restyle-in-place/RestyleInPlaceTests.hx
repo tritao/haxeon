@@ -1620,19 +1620,19 @@ private class PopupHost implements View {
 		ui.pointerMove(10, 10);
 		check(probe.events.join(",") == "root,direct,capture,child,added,bubble",
 			"Hover routing lost a phase or a newly added listener");
-		var firstPath = ui.retainedHitPath;
+		var firstPath = ui.submitted.hitPath;
 		ui.pointerMove(11, 11);
-		check(firstPath != null && ui.retainedHitPath == firstPath, "Unchanged hit paths were not retained");
+		check(firstPath != null && ui.submitted.hitPath == firstPath, "Unchanged hit paths were not retained");
 		ui.pointerLeave();
 		check(probe.events.indexOf("leave") >= 0, "Hover leave did not bubble to its ancestor");
 		probe.alternate = true;
 		ui.submit(probe, new LayoutFrame(200, 100));
-		check(ui.retainedHitPath == null, "A replaced node kept an old hit path alive");
+		check(ui.submitted.hitPath == null, "A replaced node kept an old hit path alive");
 		ui.releaseRetained();
-		check(ui.retainedHitPath == null, "Releasing the tree retained its hit path");
+		check(ui.submitted.hitPath == null, "Releasing the tree retained its hit path");
 		ui.submit(probe, new LayoutFrame(200, 100));
 		ui.pointerMove(10, 10);
-		check(ui.retainedHitPath != null && ui.retainedHitPath != firstPath,
+		check(ui.submitted.hitPath != null && ui.submitted.hitPath != firstPath,
 			"A rebuilt tree reused nodes from its old hit path");
 		ui.dispose();
 	}

@@ -191,13 +191,13 @@ class FrameworkSmoke {
 		// normalize its native kind before layout reuse compares either frame.
 		var undecorated = context.submit(new DecoratedButtonSmoke(false), new LayoutFrame(256, 192));
 		if (undecorated.layout.visualKind != LayoutVisualKind.Box) throw "Undecorated button must stay Box";
-		if (context.submittedPaintNodes.indexOf(undecorated) >= 0) throw "Plain box entered the painter index";
+		if (context.submitted.paintNodes.indexOf(undecorated) >= 0) throw "Plain box entered the painter index";
 		context.key(UiEventKind.KeyDown, UiKey.Tab);
 		if (context.focus.focusedId == null
 			|| !context.focus.focusedId.equals(undecorated.id)) throw "Tab must enter an unfocused interface";
 		var decorated = context.submit(new DecoratedButtonSmoke(true), new LayoutFrame(256, 192));
 		if (decorated.layout.visualKind != LayoutVisualKind.Custom) throw "Decorated button must become Custom";
-		if (context.submittedPaintNodes.indexOf(decorated) < 0) throw "Decorated box missing from the painter index";
+		if (context.submitted.paintNodes.indexOf(decorated) < 0) throw "Decorated box missing from the painter index";
 		var outlineCanvas = new Canvas();
 		outlineCanvas.fillRect(new Rect(0, 0, 10, 10), Color.fromBytes(255, 0, 0));
 		var outlineList = DisplayList.create();
@@ -207,13 +207,15 @@ class FrameworkSmoke {
 		outlineList.dispose();
 		var plainAgain = context.submit(new DecoratedButtonSmoke(false), new LayoutFrame(256, 192));
 		if (plainAgain.layout.visualKind != LayoutVisualKind.Box) throw "Removed decoration must restore Box";
-		if (context.submittedPaintNodes.indexOf(plainAgain) >= 0)
+		if (context.submitted.paintNodes.indexOf(plainAgain) >= 0)
 			throw "Removed decoration stayed in the painter index";
 		if (context.submittingView != null) throw "A finished submit kept the root it built";
+		var released = context.submitted;
 		context.releaseRetained();
-		if (context.submittedPaintNodes.length != 0) throw "Released tree retained its painter index";
-		// The root view holds its widgets' handlers; a live patch that removes their code is refused while one is reachable.
-		if (context.submittedRootView != null) throw "Released tree kept its root view";
+		// What was kept for the tree holds its nodes, root view and their handlers; a live patch that removes their code is
+		// refused while one is reachable, so the release replaces all of it.
+		if (context.submitted == released || context.submitted.view != null || context.submitted.paintNodes.length != 0)
+			throw "Released tree kept what was kept for it";
 		context.dispose();
 		return true;
 	}
