@@ -101,7 +101,21 @@ int main(int argc, char **argv) {
 	for(int i=0;i<6;i++) hl_gc_major();
 	heap=hl_gc_heap_bytes();
 	if(heap > 2*(double)(1<<20)) { fprintf(stderr,"old peak not shed: %.0f\n",heap); return 9; }
+	/* A collection the program does not ask to finish (hl_gc_collect, as at frame ends and between requests) leaves the
+	   empty pages to the sweeper thread, which gives them back after the pause. */
+	for(int i=0;i<32*1024;i++) hl_gc_alloc_noptr(1024);
+	if(hl_gc_heap_bytes() < 24*(double)(1<<20)) { fprintf(stderr,"garbage not allocated: %.0f\n",hl_gc_heap_bytes()); return 11; }
+	hl_gc_collect();
+	for(int wait=0; wait<500 && hl_gc_heap_bytes() > (4+2)*(double)(1<<20); wait++) {
+#ifdef _WIN32
+		Sleep(10);
+#else
+		usleep(10000);
+#endif
+	}
+	heap=hl_gc_heap_bytes();
+	if(heap > (4+2)*(double)(1<<20)) { fprintf(stderr,"empty pages not given back after a collection: %.0f\n",heap); return 12; }
 	hl_unregister_thread(); hl_global_free();
-	puts("PASS: empty-page budget, reuse, release, zeroing, padding, finalizers and heap shrink");
+	puts("PASS: empty-page budget, reuse, release, zeroing, padding, finalizers and heap shrink, in the pause and after it");
 	return 0;
 }
