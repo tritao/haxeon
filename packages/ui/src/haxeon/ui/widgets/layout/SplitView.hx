@@ -160,8 +160,8 @@ class SplitView implements View {
 						var device = (horizontal ? transform.transformedX(geometry.x + center,
 							geometry.y) : transform.transformedY(geometry.x,
 							geometry.y + center)) * density;
-						var start = center + (Math.round(device) - device) / scale;
-						var thickness = 1.0 / Math.abs(scale);
+						var start = center + (device.round().toInt() - device) / scale;
+						var thickness = 1.0 / scale.abs();
 						// The border primitive uses a solid device mesh, avoiding path-fill
 						// antialias fringes. A tiny outset survives float conversion before
 						// its inward pixel snap; the resulting narrow rectangle is one pixel.
@@ -345,7 +345,7 @@ class SplitView implements View {
 	}
 
 	static function extentAxis(paneExtent:Float):LayoutAxis {
-		return LayoutAxis.fixed(Math.max(0.0, paneExtent));
+		return LayoutAxis.fixed(paneExtent.max(0.0));
 	}
 
 	function bounded(value:Float):Float {

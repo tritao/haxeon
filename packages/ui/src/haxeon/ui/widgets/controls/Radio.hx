@@ -62,7 +62,7 @@ class Radio implements View {
 	public function scopeKey():Null<String> return key.rawValue;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, Radio)) return false;
+		if (!(previous is Radio)) return false;
 		var other:Radio = cast previous;
 		return key == other.key && label == other.label && value == other.value && selected == other.selected
 			&& enabled == other.enabled && hasSelectHandler == other.hasSelectHandler

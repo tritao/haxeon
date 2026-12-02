@@ -23,9 +23,9 @@ import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.scroll.ScrollView;
-
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Select;
+
 /** What a popup's caller reads back from its last build: the IDs of its option rows, to move focus to them. */
 internal class SelectionPopupLink {
 	public final optionIds:Array<WidgetId> = [];
@@ -72,7 +72,7 @@ internal class SelectionPopup implements View {
 	public function scopeKey():Null<String> return "options";
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, SelectionPopup)) return false;
+		if (!(previous is SelectionPopup)) return false;
 		var other:SelectionPopup = cast previous;
 		if (link != other.link || !sameValue(selectedValue, other.selectedValue) || activeIndex != other.activeIndex
 			|| !trigger.equals(other.trigger) || options.length != other.options.length
@@ -92,12 +92,12 @@ internal class SelectionPopup implements View {
 		var latest = context.latestOf(this);
 		link.optionIds.resize(0);
 		var scrollController:Null<ScrollController> = null;
-		var edge = Math.min(8.0, context.viewportWidth * 0.5);
+		var edge = (context.viewportWidth * 0.5).min(8.0);
 		var rowHeight = 32.0;
 		var dropdownStyle = new LayoutStyle();
 		// Its options' width, at least the trigger's, below the trigger or above it where there is more room, and no taller than
 		// the room there: layout places it (LayoutAnchor) and its options scroll in what it is given.
-		dropdownStyle.width = LayoutAxis.fit(0.0, Math.max(1.0, context.viewportWidth - edge * 2.0));
+		dropdownStyle.width = LayoutAxis.fit(0.0, (context.viewportWidth - edge * 2.0).max(1.0));
 		dropdownStyle.height = LayoutAxis.fit();
 		dropdownStyle.direction = LayoutDirection.TopToBottom;
 		dropdownStyle.positioning = LayoutPositioning.Absolute;

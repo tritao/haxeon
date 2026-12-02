@@ -202,7 +202,7 @@ class AudioLabEngine implements Disposable {
 			if (active[index].voiceId == voiceId) active.splice(index, 1);
 		}
 		pendingNotes.push(new PendingNote(voiceId, note, clamp(velocity, 0.0, 1.0)));
-		active.push(new ActiveVoice(voiceId, frame + Std.int(SAMPLE_RATE * 0.42)));
+		active.push(new ActiveVoice(voiceId, frame + (SAMPLE_RATE * 0.42).toInt()));
 		activeVoices = active.length;
 	}
 
@@ -240,7 +240,7 @@ class AudioLabEngine implements Disposable {
 	public function advance(deltaSeconds:Float):Void {
 		if (deltaSeconds < 0.0)
 			deltaSeconds = 0.0;
-		elapsed += Math.min(deltaSeconds, 0.1);
+		elapsed += deltaSeconds.min(0.1);
 		if (liveDsp != null) {
 			var minimumFrame = haxe.Int64.add(Mixer.timeFrames(), haxe.Int64.ofInt(BLOCK_SIZE * 2));
 			if (haxe.Int64.compare(nextLiveFrame, minimumFrame) < 0)
@@ -278,7 +278,7 @@ class AudioLabEngine implements Disposable {
 		var survivors:Array<ActiveVoice> = [];
 		for (voice in active) {
 			if (voice.releaseFrame < frame + BLOCK_SIZE) {
-				var offset = Std.int(Math.max(0, voice.releaseFrame - frame));
+				var offset = (voice.releaseFrame - frame).max(0);
 				events.push(DspEvent.noteOff(voice.voiceId, offset));
 				if (liveDsp != null) liveEvents.push(DspEvent.noteOff(voice.voiceId, offset));
 			} else {
@@ -313,16 +313,16 @@ class AudioLabEngine implements Disposable {
 		var scopeLength = scope.length;
 		for (index in 0...BLOCK_SIZE) {
 			var sample = floatFromBits(target.samples.getInt32(index * CHANNELS * 4));
-			var magnitude = Math.abs(sample);
+			var magnitude = sample.abs();
 			if (magnitude > highest)
 				highest = magnitude;
 			total += sample * sample;
-			var scopeIndex = Std.int(index * scopeLength / BLOCK_SIZE);
+			var scopeIndex = (index * scopeLength / BLOCK_SIZE).toInt();
 			if (scopeIndex < scopeLength)
 				scope[scopeIndex] = sample;
 		}
 		peak = highest;
-		rms = Math.pow(total / BLOCK_SIZE, 0.5);
+		rms = (total / BLOCK_SIZE).pow(0.5);
 		renderMilliseconds = (std.time.Clock.processCpuTime() - startedAt) * 1000.0;
 		frame += BLOCK_SIZE;
 		activeVoices = active.length;
@@ -348,6 +348,6 @@ class AudioLabEngine implements Disposable {
 		if (exponent == 255)
 			return 0.0;
 		var mantissa = exponent == 0 ? (bits & 0x7fffff) << 1 : (bits & 0x7fffff) | 0x800000;
-		return sign * mantissa * Math.pow(2.0, exponent - 150);
+		return sign * mantissa * (2.0).pow(exponent - 150);
 	}
 }

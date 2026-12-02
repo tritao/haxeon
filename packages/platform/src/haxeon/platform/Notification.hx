@@ -61,7 +61,7 @@ class Notification {
 		return ended;
 
 	internal function key():String
-		return Std.string(request);
+		return '$request';
 
 	internal function receive(signal:NotificationSignal):Void
 		switch signal {

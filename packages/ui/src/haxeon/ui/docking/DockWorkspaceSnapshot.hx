@@ -50,11 +50,11 @@ class DockWorkspaceSnapshotCodec {
 
 	/** Returns null for malformed, unsupported, or structurally invalid data. */
 	public static function decode(source:String):Null<DockWorkspaceSnapshot> {
-		if (source == null || StringTools.trim(source).isEmpty())
+		if (source == null || source.trim().isEmpty())
 			return null;
 		try {
 			var raw:Dynamic = Json.parse(source);
-			var version = Std.int(Reflect.field(raw, "version"));
+			var version = (Reflect.field(raw, "version"):Float).toInt();
 			if (version != DockWorkspaceSnapshot.CurrentVersion)
 				return null;
 			var root = decodeNode(Reflect.field(raw, "root"));
@@ -103,7 +103,7 @@ class DockWorkspaceSnapshotCodec {
 			case "tabs":
 				var rawPanels:Dynamic = Reflect.field(raw, "panels");
 				var activePanelId = castString(Reflect.field(raw, "active"));
-				if (rawPanels == null || !Std.isOfType(rawPanels, Array) || activePanelId == null)
+				if (rawPanels == null || !(rawPanels is Array) || activePanelId == null)
 					null;
 				else {
 					var panelIds:Array<String> = [];
@@ -132,10 +132,10 @@ class DockWorkspaceSnapshotCodec {
 	}
 
 	static function castString(value:Dynamic):Null<String>
-		return value == null || !Std.isOfType(value, String) ? null : cast value;
+		return value == null || !(value is String) ? null : cast value;
 
 	static function isNumber(value:Dynamic):Bool
-		return Std.isOfType(value, Int) || Std.isOfType(value, Float);
+		return (value is Int) || (value is Float);
 
 	static function axisName(axis:DockSplitAxis):String
 		return axis == DockSplitAxis.Horizontal ? "horizontal" : "vertical";

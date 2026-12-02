@@ -2,10 +2,10 @@ package haxeon.ui.widgets.scroll;
 
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationScheduler;
+import haxeon.ui.widgets.scroll.ScrollView;
 import std.reactive.ReactiveRuntime;
 import std.reactive.Signal;
 
-import haxeon.ui.widgets.scroll.ScrollView;
 /**
  * Mount-owned scrollbar visibility, independent of scroll geometry and paint. Its changes, at animation ticks and on
  * input, bump `changes`, which the scrollbar's own scope reads: a fade frame runs that scope again alone.
@@ -222,18 +222,18 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 		// as several short frames. The idle delay starts after the fade-in ends.
 		if (targetOpacity > 0 && opacity < 1.0) {
 			var duration = (1.0 - opacity) * FadeInSeconds;
-			var elapsed = Math.min(deltaSeconds, duration);
+			var elapsed = deltaSeconds.min(duration);
 			setOpacity(elapsed >= duration ? 1.0 : opacity + elapsed / FadeInSeconds);
 			deltaSeconds -= elapsed;
 		}
 		if (targetOpacity > 0 && opacity == 1.0 && !held()) {
-			var elapsed = Math.min(deltaSeconds, idleRemaining);
-			idleRemaining = Math.max(0.0, idleRemaining - elapsed);
+			var elapsed = deltaSeconds.min(idleRemaining);
+			idleRemaining = (idleRemaining - elapsed).max(0.0);
 			deltaSeconds -= elapsed;
 			if (idleRemaining == 0.0) targetOpacity = 0.0;
 		}
 		if (targetOpacity == 0.0)
-			setOpacity(reducedMotion ? 0.0 : Math.max(0.0, opacity - deltaSeconds / FadeOutSeconds));
+			setOpacity(reducedMotion ? 0.0 : (opacity - deltaSeconds / FadeOutSeconds).max(0.0));
 		return animating();
 	}
 

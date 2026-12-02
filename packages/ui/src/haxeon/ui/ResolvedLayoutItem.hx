@@ -112,22 +112,22 @@ class ResolvedLayoutItem {
 		var topRightX = transform.transformedX(farX, y), topRightY = transform.transformedY(farX, y);
 		var bottomLeftX = transform.transformedX(x, farY), bottomLeftY = transform.transformedY(x, farY);
 		var bottomRightX = transform.transformedX(farX, farY), bottomRightY = transform.transformedY(farX, farY);
-		var left = Math.min(Math.min(topLeftX, topRightX), Math.min(bottomLeftX, bottomRightX));
-		var top = Math.min(Math.min(topLeftY, topRightY), Math.min(bottomLeftY, bottomRightY));
-		var right = Math.max(Math.max(topLeftX, topRightX), Math.max(bottomLeftX, bottomRightX));
-		var bottom = Math.max(Math.max(topLeftY, topRightY), Math.max(bottomLeftY, bottomRightY));
+		var left = topLeftX.min(topRightX).min(bottomLeftX.min(bottomRightX));
+		var top = topLeftY.min(topRightY).min(bottomLeftY.min(bottomRightY));
+		var right = topLeftX.max(topRightX).max(bottomLeftX.max(bottomRightX));
+		var bottom = topLeftY.max(topRightY).max(bottomLeftY.max(bottomRightY));
 		return new Rect(left, top, right - left, bottom - top);
 	}
 
 	/** Returns the transformed bounds intersected with the resolved clip. */
 	public function clippedViewportBounds():Rect {
 		var bounds = viewportBounds();
-		var left = Math.max(bounds.x, clipBounds.x);
-		var top = Math.max(bounds.y, clipBounds.y);
-		var right = Math.min(bounds.x + bounds.width, clipBounds.x + clipBounds.width);
-		var bottom = Math.min(bounds.y + bounds.height, clipBounds.y + clipBounds.height);
-		return new Rect(left, top, Math.max(0.0, right - left),
-			Math.max(0.0, bottom - top));
+		var left = bounds.x.max(clipBounds.x);
+		var top = bounds.y.max(clipBounds.y);
+		var right = (bounds.x + bounds.width).min(clipBounds.x + clipBounds.width);
+		var bottom = (bounds.y + bounds.height).min(clipBounds.y + clipBounds.height);
+		return new Rect(left, top, (right - left).max(0.0),
+			(bottom - top).max(0.0));
 	}
 
 	/** Conservative visible rectangle in node-local coordinates for custom painters. */
@@ -147,17 +147,17 @@ class ResolvedLayoutItem {
 			var viewportY = (corner & 2) == 0 ? visible.y : farY;
 			var localX = viewportToLocalX(viewportX, viewportY);
 			var localY = viewportToLocalY(viewportX, viewportY);
-			left = Math.min(left, localX);
-			top = Math.min(top, localY);
-			right = Math.max(right, localX);
-			bottom = Math.max(bottom, localY);
+			left = left.min(localX);
+			top = top.min(localY);
+			right = right.max(localX);
+			bottom = bottom.max(localY);
 		}
-		left = Math.max(0.0, left);
-		top = Math.max(0.0, top);
-		right = Math.min(width, right);
-		bottom = Math.min(height, bottom);
-		return new Rect(left, top, Math.max(0.0, right - left),
-			Math.max(0.0, bottom - top));
+		left = left.max(0.0);
+		top = top.max(0.0);
+		right = width.min(right);
+		bottom = height.min(bottom);
+		return new Rect(left, top, (right - left).max(0.0),
+			(bottom - top).max(0.0));
 	}
 
 	/** Converts a viewport point back to this node's pre-transform layout space. */

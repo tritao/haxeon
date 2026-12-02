@@ -41,8 +41,8 @@ class DocCheck {
 			var look = haxeon.editor.ViewportLook.preset(preset);
 			check(look.lights.length == 3, "key, fill and rim lights");
 			for (light in look.lights) {
-				var d = light.direction, length = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-				check(Math.abs(length - 1) < 0.000001, "viewport light directions are unit vectors");
+				var d = light.direction, length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+				check((length - 1).abs() < 0.000001, "viewport light directions are unit vectors");
 				check(light.color.length == 3 && light.intensity >= 0 && light.radius >= 0,
 					"lights have an RGB tint, an intensity and a panel size");
 			}
@@ -110,14 +110,14 @@ class DocCheck {
 		asciiGraphemes();
 		editRecords();
 		var content = new StringBuf();
-		for (i in 0...260) content.add(StringTools.lpad(Std.string(i), "0", 4) + " Café e\u0301 🙂 🧑‍💻 漢字 שלום\n");
+		for (i in 0...260) content.add(('$i').padStart(4, "0") + " Café e\u0301 🙂 🧑‍💻 漢字 שלום\n");
 		var expected = content.toString();
 		var doc = new TextDocument(expected);
 		validate(doc, expected, 0);
 		for (step in 1...81) {
 			var map = new TextOffsetMap(expected);
 			var start = (step * 7919) % (doc.codepointCount + 1);
-			var end = Std.int(Math.min(doc.codepointCount, start + step % 5));
+			var end = doc.codepointCount.min(start + step % 5);
 			var insert = switch (step % 5) {
 				case 0: "\n";
 				case 1: "🧑‍💻";
@@ -138,7 +138,7 @@ class DocCheck {
 		for (step in 1...41) {
 			var map = new TextOffsetMap(expected);
 			var start = (step * 2053) % doc.codepointCount;
-			var end = Std.int(Math.min(doc.codepointCount, start + step % 4));
+			var end = doc.codepointCount.min(start + step % 4);
 			var insert = switch (step % 4) {
 				case 0: "\n";
 				case 1: "🧑‍💻";

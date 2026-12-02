@@ -86,7 +86,7 @@ import haxeon.ui.widgets.controls.IconButton;
 	public function scopeKey():Null<String> return "history";
 
 	public function inputsEqual(previous:View):Bool {
-		return Std.isOfType(previous, HistoryRow) && (cast previous:HistoryRow).owner == owner;
+		return (previous is HistoryRow) && (cast previous:HistoryRow).owner == owner;
 	}
 
 

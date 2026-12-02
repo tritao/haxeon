@@ -124,7 +124,7 @@ class Button implements View {
 	public function scopeKey():Null<String> return key;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, Button)) return false;
+		if (!(previous is Button)) return false;
 		var other:Button = cast previous;
 		if (classes.length != other.classes.length) return false;
 		for (index in 0...classes.length) if (classes[index] != other.classes[index]) return false;

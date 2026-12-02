@@ -2,7 +2,7 @@
 
 `HAXEON_UI_LAYOUT_COST=1` enables per-submission timing records in the process output. It is off by default: the
 setting is read once and disabled probes neither read a clock nor format output. Times are seconds, measured with
-`Sys.time()` in Haxe and `steady_clock` in native code. Each successful submit emits solve, native and Haxe records,
+`Clock.unixTime()` in Haxe and `steady_clock` in native code. Each successful submit emits solve, native and Haxe records,
 with a node count in each and the encode start timestamp in the Haxe record. Clean frames that reuse the submitted layout emit no records.
 
 The measured boundaries are:

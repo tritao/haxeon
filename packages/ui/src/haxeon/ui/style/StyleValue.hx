@@ -2,12 +2,13 @@ package haxeon.ui.style;
 
 import haxeon.ui.widgets.layout.Padding;
 
-
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Transform2D;
+import haxeon.ui.style.ComputedStyle;
+import haxeon.ui.style.Decoration;
 import haxeon.ui.style.StyleProperty.StyleAxisProperty;
 import haxeon.ui.style.StyleProperty.StyleColorProperty;
 import haxeon.ui.style.StyleProperty.StyleInsetsProperty;
@@ -15,8 +16,6 @@ import haxeon.ui.style.StyleProperty.StyleInterpolatedProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 
-import haxeon.ui.style.ComputedStyle;
-import haxeon.ui.style.Decoration;
 /** One typed declaration passed to a StyleRule. */
 class StyleValue {
 	/** The property the declaration sets. */
@@ -402,7 +401,7 @@ private class StyleColorValue extends StyleValue {
 	override public function inspect():Dynamic return value;
 	override public function key():String return value.red + "," + value.green + "," + value.blue + "," + value.alpha;
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleColorValue)
+		return other != null && property == other.property && (other is StyleColorValue)
 			&& (cast property:StyleColorProperty).sameColor(value, (cast other:StyleColorValue).value);
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		var typed:StyleColorProperty = cast property;
@@ -421,7 +420,7 @@ private class StyleInsetsValue extends StyleValue {
 	override public function inspect():Dynamic return value;
 	override public function key():String return value.left + "," + value.top + "," + value.right + "," + value.bottom;
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleInsetsValue)
+		return other != null && property == other.property && (other is StyleInsetsValue)
 			&& (cast property:StyleInsetsProperty).sameInsets(value, (cast other:StyleInsetsValue).value);
 }
 
@@ -432,10 +431,10 @@ private class StyleAxisValue extends StyleValue {
 		this.value = value;
 	}
 	override public function inspect():Dynamic return value;
-	override public function key():String return Std.string(value.sizing) + "," + value.value + "," + value.min + ","
+	override public function key():String return value.sizing + "," + value.value + "," + value.min + ","
 		+ value.max + "," + value.growWeight;
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleAxisValue)
+		return other != null && property == other.property && (other is StyleAxisValue)
 			&& (cast property:StyleAxisProperty).sameAxis(value, (cast other:StyleAxisValue).value);
 }
 
@@ -449,7 +448,7 @@ private class StyleTransformValue extends StyleValue {
 	override public function key():String return value.a + "," + value.b + "," + value.c + "," + value.d + ","
 		+ value.tx + "," + value.ty;
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleTransformValue)
+		return other != null && property == other.property && (other is StyleTransformValue)
 			&& (cast property:StyleTransformProperty).sameTransform(value, (cast other:StyleTransformValue).value);
 }
 
@@ -460,9 +459,9 @@ private class StyleFloatValue extends StyleValue {
 		this.value = value;
 	}
 	override public function inspect():Dynamic return value;
-	override public function key():String return Std.string(value);
+	override public function key():String return '$value';
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleFloatValue)
+		return other != null && property == other.property && (other is StyleFloatValue)
 			&& value == (cast other:StyleFloatValue).value;
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		if (!property.hasInterpolation
@@ -479,9 +478,9 @@ private class StyleDirectionValue extends StyleValue {
 		this.value = value;
 	}
 	override public function inspect():Dynamic return value;
-	override public function key():String return Std.string(Type.enumIndex(value));
+	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleDirectionValue)
+		return other != null && property == other.property && (other is StyleDirectionValue)
 			&& value == (cast other:StyleDirectionValue).value;
 }
 
@@ -492,9 +491,9 @@ private class StyleChildAlignXValue extends StyleValue {
 		this.value = value;
 	}
 	override public function inspect():Dynamic return value;
-	override public function key():String return Std.string(Type.enumIndex(value));
+	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleChildAlignXValue)
+		return other != null && property == other.property && (other is StyleChildAlignXValue)
 			&& value == (cast other:StyleChildAlignXValue).value;
 }
 
@@ -505,9 +504,9 @@ private class StyleChildAlignYValue extends StyleValue {
 		this.value = value;
 	}
 	override public function inspect():Dynamic return value;
-	override public function key():String return Std.string(Type.enumIndex(value));
+	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleChildAlignYValue)
+		return other != null && property == other.property && (other is StyleChildAlignYValue)
 			&& value == (cast other:StyleChildAlignYValue).value;
 }
 
@@ -518,9 +517,9 @@ private class StyleChildDistributionValue extends StyleValue {
 		this.value = value;
 	}
 	override public function inspect():Dynamic return value;
-	override public function key():String return Std.string(Type.enumIndex(value));
+	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleChildDistributionValue)
+		return other != null && property == other.property && (other is StyleChildDistributionValue)
 			&& value == (cast other:StyleChildDistributionValue).value;
 }
 
@@ -531,9 +530,9 @@ private class StylePositioningValue extends StyleValue {
 		this.value = value;
 	}
 	override public function inspect():Dynamic return value;
-	override public function key():String return Std.string(Type.enumIndex(value));
+	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StylePositioningValue)
+		return other != null && property == other.property && (other is StylePositioningValue)
 			&& value == (cast other:StylePositioningValue).value;
 }
 
@@ -544,9 +543,9 @@ private class StyleWrapModeValue extends StyleValue {
 		this.value = value;
 	}
 	override public function inspect():Dynamic return value;
-	override public function key():String return Std.string(Type.enumIndex(value));
+	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleWrapModeValue)
+		return other != null && property == other.property && (other is StyleWrapModeValue)
 			&& value == (cast other:StyleWrapModeValue).value;
 }
 
@@ -557,9 +556,9 @@ private class StyleAlignSelfValue extends StyleValue {
 		this.value = value;
 	}
 	override public function inspect():Dynamic return value;
-	override public function key():String return Std.string(Type.enumIndex(value));
+	override public function key():String return '${Type.enumIndex(value)}';
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleAlignSelfValue)
+		return other != null && property == other.property && (other is StyleAlignSelfValue)
 			&& value == (cast other:StyleAlignSelfValue).value;
 }
 
@@ -570,9 +569,9 @@ private class StyleIntegerValue extends StyleValue {
 		this.value = value;
 	}
 	override public function inspect():Dynamic return value;
-	override public function key():String return Std.string(value);
+	override public function key():String return '$value';
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleIntegerValue)
+		return other != null && property == other.property && (other is StyleIntegerValue)
 			&& value == (cast other:StyleIntegerValue).value;
 }
 
@@ -583,9 +582,9 @@ private class StyleBoolValue extends StyleValue {
 		this.value = value;
 	}
 	override public function inspect():Dynamic return value;
-	override public function key():String return Std.string(value);
+	override public function key():String return '$value';
 	override public function sameAs(other:StyleValue):Bool
-		return other != null && property == other.property && Std.isOfType(other, StyleBoolValue)
+		return other != null && property == other.property && (other is StyleBoolValue)
 			&& value == (cast other:StyleBoolValue).value;
 }
 

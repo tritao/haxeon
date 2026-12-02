@@ -14,6 +14,7 @@ import haxeon.audio.DspRenderTarget;
 import haxeon.audio.DspWavetable;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
+import std.math.Constants;
 
 class DspSmoke {
 	public static function run():Void {
@@ -30,7 +31,7 @@ class DspSmoke {
 			engine = DspEngine.create(options);
 			var samples:Array<Float> = [];
 			for (index in 0...32)
-				samples.push(Math.sin(2.0 * Math.PI * index / 32.0));
+				samples.push((2.0 * Constants.PI * index / 32.0).sin());
 			wavetable = DspWavetable.fromSamples(samples);
 			var builder = DspPatch.builder();
 			builder.oscillators[0].wavetable = wavetable;
@@ -59,7 +60,7 @@ class DspSmoke {
 			wavetable.dispose();
 			wavetable = null;
 			instrument.setOscillatorParameter(1, DspOscillatorParameter.Level, 0.2);
-			if (Math.abs(instrument.oscillatorParameter(1, DspOscillatorParameter.Level) - 0.2) > 0.0001)
+			if ((instrument.oscillatorParameter(1, DspOscillatorParameter.Level) - 0.2).abs() > 0.0001)
 				throw "Haxe DSP oscillator parameter did not round-trip";
 			instrument.setParameter(DspParameter.Gain, 0.5);
 			if (instrument.parameter(DspParameter.Gain) != 0.5)

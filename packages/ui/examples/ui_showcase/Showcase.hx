@@ -28,6 +28,7 @@ import haxe.io.Bytes;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
+import std.math.Constants;
 
 /**
  * NativeKit Graphics Lab.
@@ -173,8 +174,8 @@ class Showcase implements Disposable {
 		layoutSession = LayoutSession.create();
 		layoutSession.setFonts(fonts);
 		layoutFrame = new LayoutFrame(LOGICAL_WIDTH, LOGICAL_HEIGHT);
-		frameInfo = new FrameInfo(LOGICAL_WIDTH, LOGICAL_HEIGHT, Std.int(LOGICAL_WIDTH),
-			Std.int(LOGICAL_HEIGHT), 1.0);
+		frameInfo = new FrameInfo(LOGICAL_WIDTH, LOGICAL_HEIGHT, LOGICAL_WIDTH.toInt(),
+			LOGICAL_HEIGHT.toInt(), 1.0);
 		layoutRoot = LayoutNode.box(9001);
 		layoutSidebar = LayoutNode.box(9004);
 		layoutSidebarSpacer = LayoutNode.box(9005);
@@ -378,8 +379,7 @@ class Showcase implements Disposable {
 			animate = !animate;
 		} else if (pointerX >= sidebarBounds.x + 24.0 && pointerX <= sidebarBounds.x + sidebarBounds.width - 24.0
 			&& pointerY >= buttonBounds.y + 64.0 && pointerY <= buttonBounds.y + 104.0) {
-			layerOpacity = Math.max(0.15, Math.min(1.0,
-				(pointerX - sidebarBounds.x - 24.0) / (sidebarBounds.width - 48.0)));
+			layerOpacity = ((pointerX - sidebarBounds.x - 24.0) / (sidebarBounds.width - 48.0)).clamp(0.15, 1.0);
 		} else if (pointerX >= sidebarBounds.x + 24.0 && pointerX <= sidebarBounds.x + sidebarBounds.width - 24.0
 			&& pointerY >= buttonBounds.y + 112.0 && pointerY <= buttonBounds.y + 154.0) {
 			lightTheme = !lightTheme;
@@ -445,7 +445,7 @@ class Showcase implements Disposable {
 		if (staticFrame)
 			cubeRotation = 0.65;
 		else if (animate)
-			cubeRotation += Math.max(0.0, seconds - previousAnimationTime) * 0.8;
+			cubeRotation += (seconds - previousAnimationTime).max(0.0) * 0.8;
 		previousAnimationTime = seconds;
 		ShowcaseCube.setRotation(cubeSurface, cubeRotation);
 		setViewport(logicalWidth, logicalHeight);
@@ -663,13 +663,13 @@ class Showcase implements Disposable {
 	public function printStats():Void {
 		var stats = renderer.stats();
 		var info = list.info();
-		Sys.println("nativekit_ui_showcase");
-		Sys.println("  display_list_commands=" + info.commandCount);
-		Sys.println("  display_list_bytes=" + info.commandBytes);
-		Sys.println("  path_preparations=" + stats.pathPreparations);
-		Sys.println("  path_cache_hits=" + stats.pathCacheHits);
-		Sys.println("  path_cache_misses=" + stats.pathCacheMisses);
-		Sys.println("  path_geometry_bytes_retained=" + stats.pathGeometryBytesRetained);
+		println("nativekit_ui_showcase");
+		println("  display_list_commands=" + info.commandCount);
+		println("  display_list_bytes=" + info.commandBytes);
+		println("  path_preparations=" + stats.pathPreparations);
+		println("  path_cache_hits=" + stats.pathCacheHits);
+		println("  path_cache_misses=" + stats.pathCacheMisses);
+		println("  path_geometry_bytes_retained=" + stats.pathGeometryBytesRetained);
 	}
 
 	public function dispose():Void {
@@ -695,7 +695,7 @@ class Showcase implements Disposable {
 	}
 
 	function format(value:Float):String
-		return Std.string(Math.round(value * 100.0) / 100.0);
+		return '${(value * 100.0).round().toInt() / 100.0}';
 
 	function fillRect(canvas:Canvas, bounds:Rect, paint:Paint):Void {
 		canvas.save();
@@ -769,9 +769,9 @@ class Showcase implements Disposable {
 		var b = new PathBuilder();
 		for (index in 0...(points * 2)) {
 			var radius = index % 2 == 0 ? outer : inner;
-			var angle = -Math.PI * 0.5 + index * Math.PI / points;
-			var x = cx + Math.cos(angle) * radius;
-			var y = cy + Math.sin(angle) * radius;
+			var angle = -Constants.PI * 0.5 + index * Constants.PI / points;
+			var x = cx + angle.cos() * radius;
+			var y = cy + angle.sin() * radius;
 			if (index == 0)
 				b.moveTo(x, y);
 			else
@@ -795,8 +795,8 @@ class Showcase implements Disposable {
 		var pixels = Bytes.alloc(width * height * 4);
 		for (y in 0...height)
 			for (x in 0...width) {
-				var cellX = Std.int(x * IMAGE_TEXTURE_CELLS / width);
-				var cellY = Std.int(y * IMAGE_TEXTURE_CELLS / height);
+				var cellX = (x * IMAGE_TEXTURE_CELLS / width).toInt();
+				var cellY = (y * IMAGE_TEXTURE_CELLS / height).toInt();
 				var bright = ((cellX + cellY) % 2) == 0;
 				var offset = (y * width + x) * 4;
 				pixels.set(offset, bright ? 49 : 18);

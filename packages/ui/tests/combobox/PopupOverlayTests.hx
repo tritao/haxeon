@@ -106,7 +106,7 @@ class PopupOverlayTests {
 		if (selected != "two" || changes != 1)
 			throw "Overlay click did not select exactly once";
 		ui.dispose();
-		Sys.println("PASS: " + (useSelect ? "Select" : "ComboBox")
+		println("PASS: " + (useSelect ? "Select" : "ComboBox")
 			+ " overlays clipped dock panels, preserves modal order and selects exactly once");
 	}
 }

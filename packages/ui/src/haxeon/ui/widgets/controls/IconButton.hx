@@ -53,7 +53,7 @@ class IconButton implements View {
 	public function scopeKey():Null<String> return key;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, IconButton)) return false;
+		if (!(previous is IconButton)) return false;
 		var other:IconButton = cast previous;
 		return key == other.key && haxeon.Equality.equals(icon, other.icon) && label == other.label
 			&& haxeon.Diff.mask(style,

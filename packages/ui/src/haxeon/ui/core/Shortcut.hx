@@ -1,6 +1,8 @@
 package haxeon.ui.core;
 
 import haxeon.ui.core.UiEvent;
+import std.text.Numbers;
+
 /** A normalized key/modifier chord used by application commands. */
 struct Shortcut implements Hashable {
 	/** The key; never a modifier key alone. */
@@ -98,14 +100,14 @@ struct Shortcut implements Hashable {
 			return stable ? character.toLowerCase() : character;
 		}
 		if (key >= 290 && key <= 314)
-			return (stable ? "f" : "F") + Std.string(key - 289);
+			return (stable ? "f" : "F") + '${key - 289}';
 		var index = 0;
 		while (index < NAMED_KEYS.length) {
-			if (NAMED_KEYS[index] == Std.string(key))
+			if (NAMED_KEYS[index] == '$key')
 				return NAMED_KEYS[index + (stable ? 1 : 2)];
 			index += 3;
 		}
-		return "key" + Std.string(key);
+		return "key" + key;
 	}
 
 	static function keyFor(name:String):Int {
@@ -117,21 +119,23 @@ struct Shortcut implements Hashable {
 		}
 		if (name.startsWith("f")) {
 			var digits = name.removePrefix("f");
-			var number = Std.parseInt(digits);
-			if (number != null && number >= 1 && number <= 25 && Std.string(number) == digits)
-				return 289 + number;
+			switch Numbers.parseInt(digits) {
+				case Ok(number) if (number >= 1 && number <= 25 && '$number' == digits): return 289 + number;
+				case _:
+			}
 		}
 		var index = 0;
 		while (index < NAMED_KEYS.length) {
 			if (NAMED_KEYS[index + 1] == name)
-				return Std.parseInt(NAMED_KEYS[index]);
+				return Numbers.parseInt(NAMED_KEYS[index]).unwrap();
 			index += 3;
 		}
 		if (name.startsWith("key")) {
 			var digits = name.removePrefix("key");
-			var code = Std.parseInt(digits);
-			if (code != null && code > 0 && Std.string(code) == digits)
-				return code;
+			switch Numbers.parseInt(digits) {
+				case Ok(code) if (code > 0 && '$code' == digits): return code;
+				case _:
+			}
 		}
 		return 0;
 	}

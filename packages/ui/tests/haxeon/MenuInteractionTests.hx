@@ -93,6 +93,6 @@ class MenuInteractionTests {
 		context.key(UiEventKind.KeyDown, UiKey.Escape);
 		if (emptyDismissals != 1) throw "Empty menus must ignore activation and support Escape";
 		context.submit(returnFocusView, dialogFrame);
-		Sys.println("PASS: menu opening modality, navigation, pointer takeover, activation and focus restoration");
+		println("PASS: menu opening modality, navigation, pointer takeover, activation and focus restoration");
 	}
 }

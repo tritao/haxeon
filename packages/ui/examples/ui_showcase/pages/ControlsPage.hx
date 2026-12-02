@@ -45,7 +45,7 @@ class ControlsPage {
 			new Row("controls-row", [explorer.keyed("buttons", explorer.panel("buttons-card", [explorer.keyed("heading",
 			explorer.heading("Buttons")),
 			explorer.keyed("primary", new Button("Primary action", ShowcaseKit.buttonStyle(), () -> {
-				explorer.state.controls.progress = Math.min(1.0, explorer.state.controls.progress + 0.08);
+				explorer.state.controls.progress = (explorer.state.controls.progress + 0.08).min(1.0);
 			}, "primary-action", true, ButtonVariant.Primary)),
 				explorer.keyed("secondary", explorer.button("Selected", "selected-action", () -> {}, true)),
 				explorer.keyed("disabled", explorer.disabledButton("Disabled action")), explorer.keyed("icon-label",
@@ -85,18 +85,18 @@ class ControlsPage {
 		}))]))], explorer.rowStyle(14.0))));
 		items.push(explorer.keyed("controls-range", explorer.panel("range-card", [explorer.keyed("heading",
 			explorer.heading("Range and progress")), explorer.keyed("slider-label",
-			explorer.label('Opacity / volume  ·  ${Std.int(explorer.state.controls.volume * 100)}%')),
+			explorer.label('Opacity / volume  ·  ${(explorer.state.controls.volume * 100).toInt()}%')),
 			explorer.keyed("slider",
 			explorer.slider()), explorer.keyed("progress-label",
-			explorer.label('Progress  ·  ${Std.int(explorer.state.controls.progress * 100)}%')),
+			explorer.label('Progress  ·  ${(explorer.state.controls.progress * 100).toInt()}%')),
 			explorer.keyed("progress",
 			new ProgressBar("showcase-progress", explorer.state.controls.progress, 0.0, 1.0, "Task progress")),
 			explorer.keyed("indeterminate-label",
 			explorer.label("Indeterminate · waiting for a measurable result")), explorer.keyed("indeterminate",
 			indeterminateProgress()),
 			explorer.keyed("advance", explorer.button("Advance progress", "advance-progress", () -> {
-				explorer.state.controls.progress = explorer.state.controls.progress >= 1.0 ? 0.0 : Math.min(1.0,
-					explorer.state.controls.progress + 0.1);
+				explorer.state.controls.progress = explorer.state.controls.progress >= 1.0
+					? 0.0 : (explorer.state.controls.progress + 0.1).min(1.0);
 			}))])));
 		items.push(explorer.keyed("controls-spinners", explorer.panel("spinners-card", [explorer.keyed("heading",
 			explorer.heading("Indeterminate spinners")), explorer.keyed("description",

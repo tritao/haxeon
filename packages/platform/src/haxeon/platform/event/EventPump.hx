@@ -48,14 +48,14 @@ class EventPump {
 				true;
 			case Exchanged(signal):
 				var exchange = exchanges.get(switch signal {
-					case Headers(id, _) | DataAvailable(id) | Progress(id, _) | Complete(id, _): Std.string(id);
+					case Headers(id, _) | DataAvailable(id) | Progress(id, _) | Complete(id, _): '$id';
 				});
 				if (exchange != null)
 					exchange.receive(signal);
 				true;
 			case Notified(signal):
 				var notification = notifications.get(switch signal {
-					case Delivered(id) | Activated(id, _) | Dismissed(id) | Failed(id, _): Std.string(id);
+					case Delivered(id) | Activated(id, _) | Dismissed(id) | Failed(id, _): '$id';
 				});
 				if (notification != null)
 					notification.receive(signal);

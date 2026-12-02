@@ -31,6 +31,11 @@ import nativekit.ffi.NativeKitTypes.Result as NativeResult;
 import nativekit.ffi.NativeKitTypes.SurfaceFrameMode;
 import nativekit.ffi.NativeKitTypes.WindowFlags;
 
+#if !wasm
+import std.process.Environment;
+#end
+import std.time.Clock;
+import haxeon.ui.core.UiDiagnostics;
 /** Runs a UI application on the current platform. */
 class UiHost {
 	public static function run(create:UiHostContext->UiApplication, options:UiHostOptions):Void {
@@ -84,7 +89,8 @@ class HostedUiApp implements App {
 	var captureToken:Null<haxe.Int64>;
 	var captureSubscription:EventSubscription;
 	var traceSubscription:EventSubscription;
-	final frameGc = FrameGcScheduler.fromEnvironment();
+	final frameGc = FrameGcScheduler.fromSettings(Environment.variable);
+	final diagnostics = UiDiagnostics.parse(Environment.variable);
 	#end
 
 	public function new(runtime:Runtime, options:UiHostOptions, create:UiHostContext->UiApplication) {
@@ -120,7 +126,7 @@ class HostedUiApp implements App {
 		#end
 
 		#if !wasm
-		var desktop = new DesktopUiHostOptions(options).withArguments(Sys.args());
+		var desktop = new DesktopUiHostOptions(options).withArguments(Environment.arguments());
 		desktop.validate();
 		recorder = new DesktopFrameRecorder(desktop);
 		var frames = desktop.captureFrameLimit(runtime.frameLimit);
@@ -166,6 +172,10 @@ class HostedUiApp implements App {
 		if (!readyToStart || remaining != 0 || !session.isActive() || session.state == UiHostLifecycle.Running)
 			return;
 		ui.start(create, true);
+		#if !wasm
+		var app = ui.app();
+		if (app != null) app.context().diagnose(diagnostics);
+		#end
 		surface.requestFrame();
 	}
 
@@ -174,7 +184,7 @@ class HostedUiApp implements App {
 		ui.setScale(tick.width / logicalWidth);
 		ui.resize(logicalWidth, logicalHeight, tick.width, tick.height);
 		ui.setSurfaceReady(true);
-		var now = Sys.time();
+		var now = Clock.unixTime();
 		#if !wasm
 		recorder.begin(surface, tick.timeSeconds, 0, -1, -1, 0);
 		ui.measureFrameTimings = recorder.enabled;
@@ -211,7 +221,7 @@ class HostedUiApp implements App {
 	function poll():Null<Float> {
 		var onPoll = context.onPoll;
 		if (onPoll != null) onPoll();
-		var now = Sys.time();
+		var now = Clock.unixTime();
 		#if !wasm
 		if (capturePending) {
 			capturePending = false;
@@ -234,11 +244,11 @@ class HostedUiApp implements App {
 		#end
 		if ((animationAt >= 0.0 && now >= animationAt) || (caretAt >= 0.0 && now >= caretAt))
 			surface.requestFrame();
-		var nextFrame = animationAt >= 0.0 && caretAt >= 0.0 ? Math.min(animationAt, caretAt)
-			: Math.max(animationAt, caretAt);
+		var nextFrame = animationAt >= 0.0 && caretAt >= 0.0 ? animationAt.min(caretAt)
+			: animationAt.max(caretAt);
 		var wake = onPoll != null ? 1.0 / 60.0 : 0.1;
-		if (nextInput != null) wake = Math.min(wake, nextInput);
-		if (nextFrame >= 0.0) wake = Math.min(wake, Math.max(0.0, nextFrame - now));
+		if (nextInput != null) wake = wake.min(nextInput);
+		if (nextFrame >= 0.0) wake = wake.min((nextFrame - now).max(0.0));
 		#if !wasm
 		if (nextFrame < 0.0 && nextInput == null && (frameLimit == null || !frameLimit.needsFrames())) frameGc.idle();
 		#end

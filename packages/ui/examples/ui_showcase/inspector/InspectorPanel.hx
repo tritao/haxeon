@@ -242,7 +242,7 @@ class InspectorPanel {
 		return '#${record.id} ${WidgetDocsRegistry.visualName(record.visualKind)}${label} · ${WidgetDocsRegistry.roleName(record.role)} · z=${record.zIndex}';
 	}
 
-	static function percent(value:Float):String return Std.string(Std.int(value * 1000.0) / 10.0) + "%";
+	static function percent(value:Float):String return ((value * 1000.0).toInt() / 10.0) + "%";
 
-	static function milliseconds(seconds:Float):String return Std.string(Std.int(seconds * 1000.0 * 100.0) / 100.0);
+	static function milliseconds(seconds:Float):String return '${(seconds * 1000.0 * 100.0).toInt() / 100.0}';
 }

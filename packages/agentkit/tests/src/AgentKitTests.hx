@@ -402,7 +402,7 @@ class AgentKitTests {
 		var all = bytes(stream);
 		var offset = 0;
 		while (offset < all.length) {
-			var size = Std.int(Math.min(7, all.length - offset));
+			var size = (all.length - offset).min(7);
 			transport.sink.chunk(all.sub(offset, size));
 			offset += size;
 		}

@@ -3,8 +3,8 @@ import haxeon.ui.editing.EditHistory;
 import haxeon.ui.properties.PropertyDescriptor.PropertyCommitter;
 
 import haxeon.ui.core.Command;
-
 import haxeon.ui.properties.PropertyDescriptor;
+
 /**
  * Framework-owned bridge between a descriptor and an editor document.
  *
@@ -61,7 +61,7 @@ class PropertyBinding {
 				result = commit(context, value, coalesceKey);
 			}
 				catch (error:Dynamic) {
-				result = Rejected(Std.string(error));
+				result = Rejected('$error');
 			}
 			if (result == null) result = Rejected("Property committer returned no result");
 			switch result {
@@ -83,7 +83,7 @@ class PropertyBinding {
 				descriptor.write(context, value);
 			} catch (error:Dynamic) {
 				return report(value,
-					PropertyEditResult.Rejected(error == null ? "Property edit failed" : Std.string(error)));
+					PropertyEditResult.Rejected(error == null ? "Property edit failed" : '$error'));
 			}
 			return report(value, PropertyEditResult.Applied);
 		}
@@ -105,7 +105,7 @@ class PropertyBinding {
 			context.document.apply(operation, key);
 		} catch (error:Dynamic) {
 			return report(value,
-				PropertyEditResult.Rejected(error == null ? "Property edit failed" : Std.string(error)));
+				PropertyEditResult.Rejected(error == null ? "Property edit failed" : '$error'));
 		}
 		return report(value, PropertyEditResult.Applied);
 	}
@@ -114,7 +114,7 @@ class PropertyBinding {
 		var observer = context.onPropertyEdit;
 		if (observer != null)
 			observer({id: descriptor.id, label: descriptor.label,
-				value: Std.string(value), result: Std.string(result)});
+				value: '$value', result: '$result'});
 		return result;
 	}
 }

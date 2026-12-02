@@ -4,7 +4,6 @@ import haxeon.ui.LayoutStyle;
 
 import haxeon.ui.widgets.controls.Button;
 
-
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -17,8 +16,8 @@ import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleValue;
-
 import haxeon.ui.theme.TextRole;
+
 /** The look of a UI: its tokens, text roles and the built-in rules generated from them. */
 class Theme {
 	/** The colors and metrics the theme is built from. */
@@ -496,7 +495,7 @@ class Theme {
 	/** WCAG relative luminance ratio for opaque UI colors. */
 	public static function contrastRatio(left:Color, right:Color):Float {
 		var a = luminance(left), b = luminance(right);
-		return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+		return (a.max(b) + 0.05) / (a.min(b) + 0.05);
 	}
 
 	static function luminance(color:Color):Float
@@ -515,7 +514,7 @@ class Theme {
 	}
 
 	static inline function channelLuminance(channel:Float):Float
-		return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+		return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055).pow(2.4);
 
 	/** The fill of a check box, toggle or radio indicator in the given state. */
 	public function controlColor(selected:Bool, enabled:Bool):Color {

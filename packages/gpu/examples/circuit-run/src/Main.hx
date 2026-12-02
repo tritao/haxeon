@@ -10,6 +10,7 @@ import haxeon.platform.SurfaceFrame;
 import haxeon.platform.WindowOptions;
 import haxeon.ui.host.UiOverlay;
 import nativekit.ffi.NativeKitTypes;
+import std.process.Environment;
 
 class Main implements App {
 	static inline var stepSeconds = 1.0 / Circuit.ticksPerSecond;
@@ -44,7 +45,7 @@ class Main implements App {
 		window.onClose(() -> running = false);
 		window.onKey(handleKey);
 		snapshotPositions();
-		var recorder = Sys.getEnv("CIRCUIT_RUN_TIMING") == "1"
+		var recorder = Environment.variable("CIRCUIT_RUN_TIMING") == "1"
 			? new FrameRecorder(timing -> println('frame ${timing.frameId} callback=${timing.callbackSeconds} submitted=${timing.submittedSeconds}'),
 			(timing, seconds) -> println('frame ${timing.frameId} presented=${seconds}')) : null;
 		runtime.drive(surface, recorder);

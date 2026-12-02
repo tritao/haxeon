@@ -4,11 +4,12 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.text.TextField;
+import std.process.Environment;
 
 class ScopeTextFieldStateMain {
 	static function main():Int {
 		var fonts = FontCollection.create();
-		var path = Sys.getEnv("NKUI_TEST_FONT_PATH");
+		var path = Environment.variable("NKUI_TEST_FONT_PATH");
 		if (path == null) throw "NKUI_TEST_FONT_PATH is required";
 		fonts.add(path);
 		var context = new BuildContext(new StateStore(), fonts, null, null, Theme.light());

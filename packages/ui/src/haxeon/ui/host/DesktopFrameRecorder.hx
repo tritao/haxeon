@@ -18,6 +18,10 @@ import sys.io.File;
 
 import haxeon.ui.host.UiApplication;
 import haxeon.ui.host.UiHostOptions;
+import std.process.Environment;
+import std.time.Clock;
+import std.process.OperatingSystem;
+import std.process.Command;
 /** Records desktop UI frame timing and writes capture artifacts. */
 class DesktopFrameRecorder {
 
@@ -90,11 +94,11 @@ class DesktopFrameRecorder {
 		return pump.listen(value -> {
 			switch value {
 				case PointerMove(source, _, _) if (source.rawValue == window.rawValue):
-					latestPointerAt = Sys.time();
+					latestPointerAt = Clock.unixTime();
 					if (pointerRequestedAt < 0) pointerRequestedAt = latestPointerAt;
 					pointerMoveCount++;
 				case TextInput(source, _) if (source.rawValue == window.rawValue):
-					lastInputDeliveredAt = Sys.time();
+					lastInputDeliveredAt = Clock.unixTime();
 					if (inputRequestedAt < 0.0) inputRequestedAt = lastInputDeliveredAt;
 					inputRequestCount++;
 				case _:
@@ -105,17 +109,17 @@ class DesktopFrameRecorder {
 	public function event(value:PlatformEvent, name:String):Void {
 		if (!enabled) return;
 		if (name == "TextInput" && lastInputDeliveredAt >= 0.0)
-			inputDispatchSeconds += Sys.time() - lastInputDeliveredAt;
+			inputDispatchSeconds += Clock.unixTime() - lastInputDeliveredAt;
 		increment(eventCounts, name);
 		if (options.eventHistoryLimit > 0) {
-			eventHistory.push(Std.string(value));
+			eventHistory.push('$value');
 			while (eventHistory.length > options.eventHistoryLimit) eventHistory.shift();
 		}
 	}
 
 	public function request(reason:String):Void {
 		if (!enabled) return;
-		requestedAt = Sys.time();
+		requestedAt = Clock.unixTime();
 		requestReason = reason;
 		requestSerial++;
 		increment(frameRequestCounts, reason);
@@ -127,7 +131,7 @@ class DesktopFrameRecorder {
 			scriptedFrameDeliveredAt:Float, scriptedFrameDispatch:Float):Void {
 		if (!enabled) return;
 		presentation = timingRecorder.begin(surface, callbackAt);
-		frameStartedAt = Sys.time();
+		frameStartedAt = Clock.unixTime();
 		gcCountBefore = Gc.collections();
 		gcMicrosBefore = Gc.markMicros();
 		frame = {
@@ -156,16 +160,16 @@ class DesktopFrameRecorder {
 	public function submitted(rendered:Bool):Void {
 		if (!enabled) return;
 		if (rendered && presentation != null) presentation.markSubmitted();
-		collectionStartedAt = Sys.time();
+		collectionStartedAt = Clock.unixTime();
 	}
 
 	public function endRender():Void {
 		if (!enabled) return;
-		collectionSeconds = Sys.time() - collectionStartedAt;
-		callbackSeconds += Sys.time() - frameStartedAt;
+		collectionSeconds = Clock.unixTime() - collectionStartedAt;
+		callbackSeconds += Clock.unixTime() - frameStartedAt;
 	}
 
-	public function finishedAt():Float return enabled ? Sys.time() : 0.0;
+	public function finishedAt():Float return enabled ? Clock.unixTime() : 0.0;
 
 	public function ready():Bool {
 		var check = options.captureReady;
@@ -179,7 +183,7 @@ class DesktopFrameRecorder {
 	public function finishFrame(liveRuntime:UiHostRuntime, repaintOnly:Bool, frameFinishedAt:Float):Void {
 		if (!enabled) return;
 		if (!allocationCensusStarted && startedAt >= 0.0 && frameStartedAt - startedAt >= 4.0
-			&& Sys.getEnv("MATERIA_CAPTURE_ALLOCATIONS") == "1") {
+			&& Environment.variable("MATERIA_CAPTURE_ALLOCATIONS") == "1") {
 			allocationCensusStarted = true;
 			Gc.censusReset();
 			Gc.censusStart(65536);
@@ -206,7 +210,7 @@ class DesktopFrameRecorder {
 			submitAllocatedBytes: liveRuntime.lastSubmitAllocatedBytes,
 			startedAtSeconds: frameStartedAt,
 			presentationFrameId: presentation == null || presentation.frameId == null
-				? null : Std.string(presentation.frameId),
+				? null : '${presentation.frameId}',
 			callbackMonotonicSeconds: presentation == null ? null : presentation.callbackSeconds,
 			submittedMonotonicSeconds: presentation == null ? null : presentation.submittedSeconds,
 			presentedMonotonicSeconds: displayedAt,
@@ -250,7 +254,7 @@ class DesktopFrameRecorder {
 		if (presentation != null && presentation.frameId != null)
 			timingRecorder.track(presentation, seconds -> record.presentedMonotonicSeconds = seconds);
 		frameHistory.push(record);
-		record.bookkeepingSeconds = Sys.time() - frameFinishedAt;
+		record.bookkeepingSeconds = Clock.unixTime() - frameFinishedAt;
 		record.gcCollectionsTotal = Gc.collections();
 		record.gcSecondsTotal = Gc.markMicros() / 1000000.0;
 		record.gcCollections = record.gcCollectionsTotal - gcCountBefore;
@@ -258,7 +262,8 @@ class DesktopFrameRecorder {
 	}
 
 	public function elapsed():Bool
-		return startedAt >= 0.0 && options.captureSeconds > 0.0 && Sys.time() - startedAt >= options.captureSeconds;
+		return startedAt >= 0.0 && options.captureSeconds > 0.0
+			&& Clock.unixTime() - startedAt >= options.captureSeconds;
 
 	public function beginPoll(frames:Int):Void {
 		measuring = startedAt >= 0.0;
@@ -267,7 +272,7 @@ class DesktopFrameRecorder {
 
 	public function endPoll(frames:Int):Void {
 		if (!measuring) return;
-		backgroundStarted = Sys.time();
+		backgroundStarted = Clock.unixTime();
 		loopTiming.loops++;
 		loopTiming.pollSeconds += backgroundStarted - phaseStarted;
 		loopTiming.pollFrameSeconds += callbackSeconds - callbackBeforePhase;
@@ -275,7 +280,7 @@ class DesktopFrameRecorder {
 	}
 
 	public function endBackground():Void {
-		if (measuring) loopTiming.backgroundSeconds += Sys.time() - backgroundStarted;
+		if (measuring) loopTiming.backgroundSeconds += Clock.unixTime() - backgroundStarted;
 	}
 
 	public function beginWait(frames:Int):Void beginPhase(frames);
@@ -283,14 +288,14 @@ class DesktopFrameRecorder {
 	public function endWait(frames:Int):Void {
 		if (!measuring) return;
 		loopTiming.waits++;
-		loopTiming.waitSeconds += Sys.time() - phaseStarted;
+		loopTiming.waitSeconds += Clock.unixTime() - phaseStarted;
 		loopTiming.waitFrameSeconds += callbackSeconds - callbackBeforePhase;
 		loopTiming.waitFrames += frames - framesBeforePhase;
 	}
 
 	function beginPhase(frames:Int):Void {
 		if (!measuring) return;
-		phaseStarted = Sys.time();
+		phaseStarted = Clock.unixTime();
 		callbackBeforePhase = callbackSeconds;
 		framesBeforePhase = frames;
 	}
@@ -311,7 +316,7 @@ class DesktopFrameRecorder {
 		return Reflect.isFunction(value) ? "<function>" : value;
 
 	public static function diagnosticState(application:Null<UiApplication>):Dynamic {
-		if (!Std.isOfType(application, UiDiagnosticsProvider)) return null;
+		if (!(application is UiDiagnosticsProvider)) return null;
 		var provider:UiDiagnosticsProvider = cast application;
 		return provider.diagnosticState();
 	}
@@ -321,7 +326,7 @@ class DesktopFrameRecorder {
 		var renderer:Renderer = cast state.frameRenderer();
 		var directory:String = cast options.captureDirectory;
 		Files.createDirectory(directory).unwrap();
-		if (Sys.getEnv("MATERIA_CAPTURE_ALLOCATIONS") == "1") {
+		if (Environment.variable("MATERIA_CAPTURE_ALLOCATIONS") == "1") {
 			stopCensus();
 			Gc.censusDump(directory + "/allocations.json");
 		}
@@ -348,11 +353,11 @@ class DesktopFrameRecorder {
 				nativeLayoutReused: metrics.nativeLayoutReused
 			},
 			renderer: {
-				pathPreparations: Std.string(stats.pathPreparations),
-				pathCacheHits: Std.string(stats.pathCacheHits),
-				pathCacheMisses: Std.string(stats.pathCacheMisses),
-				rasterCacheHits: Std.string(stats.rasterCacheHits),
-				rasterCacheMisses: Std.string(stats.rasterCacheMisses)
+				pathPreparations: '${stats.pathPreparations}',
+				pathCacheHits: '${stats.pathCacheHits}',
+				pathCacheMisses: '${stats.pathCacheMisses}',
+				rasterCacheHits: '${stats.rasterCacheHits}',
+				rasterCacheMisses: '${stats.rasterCacheMisses}'
 			},
 			scheduling: {
 				eventCounts: countsObject(eventCounts),
@@ -366,19 +371,24 @@ class DesktopFrameRecorder {
 			[for (event in eventHistory) Json.stringify({event: event})].join("\n") + "\n");
 		File.saveContent(directory + "/frame-timeline.jsonl",
 			[for (frame in frameHistory) Json.stringify(frame)].join("\n") + "\n");
-		if (Sys.systemName() == "Linux") {
+		if (Environment.operatingSystem() == OperatingSystem.Linux) {
 			var nativeWindow = NativeKit.nk_window_get_native(window);
 			if (nativeWindow.status != Result.Ok) {
 				File.saveContent(directory + "/screenshot-error.txt", NativeKit.nk_last_error() + "\n");
 			} else if (nativeWindow.out_native.get_kind() == NativeWindowKind.X11) {
 				var xid = nativeWindow.out_native.get_window();
-				var status = Sys.command("import", ["-window", Std.string(xid), directory + "/frame.png"]);
-				if (status != 0)
-					File.saveContent(directory + "/screenshot-error.txt",
-						'ImageMagick import could not capture the application window (exit $status).\n');
+				switch new Command("import").args(["-window", '$xid', directory + "/frame.png"]).status() {
+					case Ok(status) if (status.succeeded()):
+					case Ok(status):
+						File.saveContent(directory + "/screenshot-error.txt",
+							'ImageMagick import could not capture the application window (${status.describe()}).\n');
+					case Err(error):
+						File.saveContent(directory + "/screenshot-error.txt",
+							'ImageMagick import could not run: $error\n');
+				}
 			}
 		}
-		Sys.println("diagnostics captured in " + directory);
+		println("diagnostics captured in " + directory);
 	}
 
 	static function countsObject(counts:Map<String, Int>):Dynamic {

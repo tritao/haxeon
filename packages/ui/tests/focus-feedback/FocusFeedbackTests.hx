@@ -53,7 +53,7 @@ class FocusFeedbackTests {
 		ui.dispose();
 		fonts.dispose();
 		runtime.dispose();
-		Sys.println("Focus feedback: repeated modal open/close passed");
+		println("Focus feedback: repeated modal open/close passed");
 		return 0;
 	}
 }

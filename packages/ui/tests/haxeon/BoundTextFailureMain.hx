@@ -18,7 +18,7 @@ import std.reactive.Signal;
 		var view:View = new BoundText("value", () -> {
 			var value = source.value;
 			if (value == 2) throw "expected binding failure";
-			return Std.string(value);
+			return '$value';
 		});
 		ui.buildContext.setViewport(frame.width, frame.height);
 		ui.buildContext.setEnvironmentViewport(frame.width, frame.height);
@@ -55,7 +55,7 @@ import std.reactive.Signal;
 		var store = new StateStore(), context = new BuildContext(store, null, null, null, Theme.light());
 		var source = new Signal<Int>(1);
 		context.beginFrame();
-		var first = new BoundText("replace", () -> Std.string(source.value));
+		var first = new BoundText("replace", () -> '${source.value}');
 		var node = context.trackReads(() -> first.build(context).node());
 		store.endFrame();
 		context.beginFrame();

@@ -167,13 +167,13 @@ class WindowChromeDemo implements Disposable {
 
 	public function failureMessage():Null<String> {
 		if (failure == null) return null;
-		if (Std.isOfType(failure, PlatformError)) {
+		if (failure is PlatformError) {
 			var platformError:PlatformError = cast failure;
 			var stage = context == null ? 0 : context.getDiagnosticStage();
 			return 'UI ${platformError.operation} failed: ${platformError.message} (stage ${stage}): '
 				+ NativeKitGpu.nkgpu_last_error();
 		}
-		return Std.string(failure);
+		return '$failure';
 	}
 
 	function startFrameLoop():Void {
@@ -221,7 +221,7 @@ class WindowChromeDemo implements Disposable {
 			position.out_y + WINDOW_POSITION_OFFSET,
 			width,
 			height);
-		if (status != Result.Ok) Sys.println("nativekit_ui_showcase window_chrome: could not place demo near owner: "
+		if (status != Result.Ok) println("nativekit_ui_showcase window_chrome: could not place demo near owner: "
 			+ NativeKit.nk_last_error());
 	}
 

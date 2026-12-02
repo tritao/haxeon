@@ -11,6 +11,8 @@ import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.SizedBox;
+import std.process.Environment;
+import std.time.Instant;
 
 private class Files implements TreeViewModel {
 	public function new() {}
@@ -81,15 +83,15 @@ class TreeHoverTests {
 		var samples:Array<Float> = [];
 		for (i in 0...120) {
 			var bounds = rows[i % 8].globalBounds();
-			var start = Sys.time();
+			var start = Instant.now();
 			ui.pointerMove(120, bounds.y + 8);
 			root = ui.submit(new KeyedRoot("files", build), frame);
-			samples.push((Sys.time() - start) * 1000);
+			samples.push((start.elapsed()) * 1000);
 		}
 		samples.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
-		Sys.println("HOVER submit: builds=" + (builds - beforeBuilds) + " p50_ms=" + samples[60] + " p95_ms="
+		println("HOVER submit: builds=" + (builds - beforeBuilds) + " p50_ms=" + samples[60] + " p95_ms="
 			+ samples[114]);
-		if (Sys.args().indexOf("--baseline") < 0) {
+		if (Environment.arguments().indexOf("--baseline") < 0) {
 			check(builds == beforeBuilds, "Crossing file rows rebuilt the view tree");
 			var metrics = ui.frameMetrics;
 			check(metrics != null && metrics.reusedSubmission && !metrics.nativeLayoutSubmitted,
@@ -158,7 +160,7 @@ class TreeHoverTests {
 			ui.submit(new KeyedRoot("button", buildButton), frame);
 			ui.pointerUp(rect.x + rect.width / 2, rect.y + rect.height / 2, 0);
 			check(clicks == 1, "Hover reuse changed button activation");
-			Sys.println("PASS: retained backgrounds, batched pointer moves, leave, stylesheet/selection/resize fallbacks and button activation");
+			println("PASS: retained backgrounds, batched pointer moves, leave, stylesheet/selection/resize fallbacks and button activation");
 		}
 		ui.dispose();
 		fonts.dispose();

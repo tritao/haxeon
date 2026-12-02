@@ -72,7 +72,7 @@ class BinaryControl implements View implements Observable {
 	public function scopeKey():Null<String> return key;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, BinaryControl)) return false;
+		if (!(previous is BinaryControl)) return false;
 		var other:BinaryControl = cast previous;
 		return key == other.key && label == other.label && accessibilityLabel == other.accessibilityLabel
 			&& checked == other.checked && indeterminate == other.indeterminate && enabled == other.enabled

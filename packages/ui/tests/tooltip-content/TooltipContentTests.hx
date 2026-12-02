@@ -165,10 +165,10 @@ class TooltipContentTests {
 		check(visible(overlay), "the overlapping tooltip did not appear");
 		var targetBounds = root.children[0].globalBounds();
 		var overlayBounds = overlay.globalBounds();
-		var px = Math.max(targetBounds.x, overlayBounds.x) + 4;
-		var py = Math.max(targetBounds.y, overlayBounds.y) + 4;
-		check(px < Math.min(targetBounds.x + targetBounds.width, overlayBounds.x + overlayBounds.width)
-			&& py < Math.min(targetBounds.y + targetBounds.height, overlayBounds.y + overlayBounds.height),
+		var px = targetBounds.x.max(overlayBounds.x) + 4;
+		var py = targetBounds.y.max(overlayBounds.y) + 4;
+		check(px < (targetBounds.x + targetBounds.width).min(overlayBounds.x + overlayBounds.width)
+			&& py < (targetBounds.y + targetBounds.height).min(overlayBounds.y + overlayBounds.height),
 			"the regression fixture must overlap the neighbouring button");
 		var path = ui.events.hitTestPath(px, py);
 		check(path.indexOf(root.children[0]) >= 0 && path.indexOf(overlay) < 0,
@@ -185,22 +185,22 @@ class TooltipContentTests {
 
 		// Side-placed tooltip: shown after its hover delay, placed inside the viewport.
 		for (placement in [TooltipPlacement.Below, TooltipPlacement.Above, TooltipPlacement.Right]) {
-			var side = new Tooltip("side-" + Std.string(placement), new Button("Anchor"), new Text("Hint"),
+			var side = new Tooltip("side-" + placement, new Button("Anchor"), new Text("Hint"),
 				placement:, delaySeconds: 0.5);
 			root = ui.submit(side, frame);
-			check(hints(root) == 0, "a hidden " + Std.string(placement) + " tooltip built its content");
+			check(hints(root) == 0, "a hidden " + placement + " tooltip built its content");
 			anchor = cast root.children[0].resolved;
 			ui.pointerMove(anchor.x + 4.0, anchor.y + 4.0);
 			check(!ui.animations.needsFrame && ui.animations.waitSeconds() > 0,
 				"waiting for a tooltip requested continuous rebuilding frames");
 			root = settle(ui, side, frame, 0.2, 2, tree -> hints(tree) > 0);
-			check(hints(root) == 0, "a " + Std.string(placement) + " tooltip appeared before its hover delay");
+			check(hints(root) == 0, "a " + placement + " tooltip appeared before its hover delay");
 			root = settle(ui, side, frame, 0.2, 6, tree -> hints(tree) > 0);
-			check(hints(root) == 1, "a " + Std.string(placement) + " tooltip never showed its content");
+			check(hints(root) == 1, "a " + placement + " tooltip never showed its content");
 			var tip = root.children[1];
-			check(visible(tip), "a " + Std.string(placement) + " tooltip has content but is hidden");
+			check(visible(tip), "a " + placement + " tooltip has content but is hidden");
 			var bounds = tip.globalBounds();
-			check(bounds.width > 0.0 && bounds.height > 0.0, "a " + Std.string(placement) + " tooltip has no size");
+			check(bounds.width > 0.0 && bounds.height > 0.0, "a " + placement + " tooltip has no size");
 			if (placement == TooltipPlacement.Above) {
 				// The anchor is at the top of the frame, so a tooltip above it is above the viewport; it must still sit above the anchor.
 				check(bounds.y + bounds.height <= root.children[0].globalBounds().y + 0.5,
@@ -208,11 +208,11 @@ class TooltipContentTests {
 			} else {
 				check(bounds.x >= -0.5 && bounds.y >= -0.5 && bounds.x + bounds.width <= 256.5
 					&& bounds.y + bounds.height <= 192.5,
-					"a " + Std.string(placement) + " tooltip is outside the viewport");
+					"a " + placement + " tooltip is outside the viewport");
 			}
 			ui.pointerMove(250.0, 190.0);
 			root = settle(ui, side, frame, 0.2, 6, tree -> hints(tree) == 0);
-			check(hints(root) == 0, "a " + Std.string(placement) + " tooltip kept its content after the pointer left");
+			check(hints(root) == 0, "a " + placement + " tooltip kept its content after the pointer left");
 			check(ui.focusWidget(root.children[0].id), "the tooltip anchor cannot receive keyboard focus");
 			root = ui.submit(side, frame);
 			check(hints(root) == 1, "keyboard focus did not show the tooltip");
@@ -229,7 +229,7 @@ class TooltipContentTests {
 		check(hints(root) == 0 && ui.animations.activeCount == 0,
 			"an ineligible positioned tooltip started a timer or showed content");
 		for (mode in ["signal", "feedback", "content"]) checkScopedTooltip(ui, frame, mode);
-		Sys.println("PASS: tooltip content is built only while shown, and shown tooltips are placed");
+		println("PASS: tooltip content is built only while shown, and shown tooltips are placed");
 		fonts.dispose();
 		return 0;
 	}

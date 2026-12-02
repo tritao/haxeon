@@ -73,7 +73,7 @@ class UiHostContext {
 
 	function get_zoom():Float return applicationZoom;
 	function set_zoom(value:Float):Float {
-		if (!Math.isFinite(value) || value <= 0) throw "Application zoom must be positive and finite";
+		if (!value.isFinite() || value <= 0) throw "Application zoom must be positive and finite";
 		if (value != applicationZoom) {
 			applicationZoom = value;
 			if (onZoomChanged != null) onZoomChanged(value);

@@ -1,8 +1,8 @@
 package haxeon.ui;
 
 import NativeKitUI;
-
 import haxeon.ui.TextStyle;
+
 /** A shaped text layout resource with a stable handle and mutable UTF-8 content. */
 class TextLayout extends NativeKitUIResource {
 	/** The text laid out. */
@@ -234,7 +234,7 @@ class TextLayout extends NativeKitUIResource {
 		if (bytes.length % recordBytes != 0)
 			throw "Text selection geometry contains a truncated rectangle";
 		var rectangles:Array<Rect> = [];
-		for (index in 0...Std.int(bytes.length / recordBytes)) {
+		for (index in 0...(bytes.length / recordBytes).toInt()) {
 			var offset = index * recordBytes;
 			if (bytes.getInt32(offset) != recordBytes)
 				throw "Text selection geometry returned an unsupported record size";
@@ -248,7 +248,7 @@ class TextLayout extends NativeKitUIResource {
 	public function lineRects(start:Int, end:Int, minY:Float, maxY:Float):Array<Rect> {
 		var bytes = lineRectBuffer(start, end, minY, maxY);
 		var rectangles:Array<Rect> = [];
-		for (index in 0...Std.int(bytes.length / lineRectRecordBytes))
+		for (index in 0...(bytes.length / lineRectRecordBytes).toInt())
 			rectangles.push(lineRectAt(bytes, index * lineRectRecordBytes));
 		return rectangles;
 	}
@@ -259,14 +259,14 @@ class TextLayout extends NativeKitUIResource {
 
 	@:allow(haxeon.ui.widgets.text.TextEditorLayout)
 	function lineRectBuffer(start:Int, end:Int, minY:Float, maxY:Float):haxe.io.Bytes {
-		if (start < 0 || end < start || !Math.isFinite(minY) || !Math.isFinite(maxY) || maxY < minY)
+		if (start < 0 || end < start || !minY.isFinite() || !maxY.isFinite() || maxY < minY)
 			throw "Text line rectangle arguments are invalid";
 		var result = NativeKitUI.nkui_text_layout_get_line_rects(nativeHandle(), start, end, minY, maxY);
 		UiResult.check(result.status, "textLayout.lineRects");
 		var bytes:haxe.io.Bytes = result.out_buffer;
 		if (bytes.length % lineRectRecordBytes != 0)
 			throw "Text line geometry contains a truncated rectangle";
-		for (index in 0...Std.int(bytes.length / lineRectRecordBytes))
+		for (index in 0...(bytes.length / lineRectRecordBytes).toInt())
 			if (bytes.getInt32(index * lineRectRecordBytes) != lineRectRecordBytes)
 				throw "Text line geometry returned an unsupported record size";
 		return bytes;
@@ -316,11 +316,11 @@ class TextLayout extends NativeKitUIResource {
 			var startBottomX = startCaret.x + startCaret.descender * startCaret.slope;
 			var endTopX = endCaret.x + endCaret.ascender * endCaret.slope;
 			var endBottomX = endCaret.x + endCaret.descender * endCaret.slope;
-			var left = Math.min(Math.min(startTopX, startBottomX), Math.min(endTopX, endBottomX));
-			var right = Math.max(Math.max(startTopX, startBottomX), Math.max(endTopX, endBottomX));
-			var top = Math.min(startCaret.y + startCaret.ascender, endCaret.y + endCaret.ascender);
-			var bottom = Math.max(startCaret.y + startCaret.descender, endCaret.y + endCaret.descender);
-			if (Math.isFinite(left) && Math.isFinite(top) && Math.isFinite(right) && Math.isFinite(bottom)
+			var left = startTopX.min(startBottomX).min(endTopX.min(endBottomX));
+			var right = startTopX.max(startBottomX).max(endTopX.max(endBottomX));
+			var top = (startCaret.y + startCaret.ascender).min(endCaret.y + endCaret.ascender);
+			var bottom = (startCaret.y + startCaret.descender).max(endCaret.y + endCaret.descender);
+			if (left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite()
 				&& right > left && bottom > top)
 				{
 				var rect = new TextRangeRect(cursor, next, left, top, right - left, bottom - top,
@@ -420,8 +420,8 @@ class TextLayout extends NativeKitUIResource {
 		if (exponent == 255)
 			throw "Text selection geometry contains a non-finite value";
 		if (exponent == 0)
-			return sign * fraction * Math.pow(2.0, -149.0);
-		return sign * (0x800000 | fraction) * Math.pow(2.0, exponent - 150.0);
+			return sign * fraction * (2.0).pow(-149.0);
+		return sign * (0x800000 | fraction) * (2.0).pow(exponent - 150.0);
 	}
 }
 

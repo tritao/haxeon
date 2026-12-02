@@ -239,9 +239,9 @@ class BorderDecoration extends Decoration {
 			top = inset,
 			right = geometry.width - inset,
 			bottom = geometry.height - inset;
-		var limit = Math.max(0.0, Math.min(right - left, bottom - top) * 0.5);
+		var limit = ((right - left).min(bottom - top) * 0.5).max(0.0);
 		inline function corner(radius:Float):Float
-			return Math.min(limit, Math.max(0.0, radius - inset));
+			return limit.min((radius - inset).max(0.0));
 		var tl = corner(topLeft), tr = corner(topRight), br = corner(bottomRight), bl = corner(bottomLeft);
 		var path = new PathBuilder().moveTo(left + tl, top)
 			.lineTo(right - tr, top)
@@ -388,14 +388,14 @@ class NineSliceDecoration extends Decoration {
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void {
 		if (geometry.width <= 0.0 || geometry.height <= 0.0)
 			return;
-		var sourceLeft = Math.min(left, image.width);
-		var sourceTop = Math.min(top, image.height);
-		var sourceRight = Math.min(right, image.width - sourceLeft);
-		var sourceBottom = Math.min(bottom, image.height - sourceTop);
-		var destinationLeft = Math.min(left, geometry.width * 0.5);
-		var destinationTop = Math.min(top, geometry.height * 0.5);
-		var destinationRight = Math.min(right, geometry.width - destinationLeft);
-		var destinationBottom = Math.min(bottom, geometry.height - destinationTop);
+		var sourceLeft = left.min(image.width);
+		var sourceTop = top.min(image.height);
+		var sourceRight = right.min(image.width - sourceLeft);
+		var sourceBottom = bottom.min(image.height - sourceTop);
+		var destinationLeft = left.min(geometry.width * 0.5);
+		var destinationTop = top.min(geometry.height * 0.5);
+		var destinationRight = right.min(geometry.width - destinationLeft);
+		var destinationBottom = bottom.min(geometry.height - destinationTop);
 		var sourceX:Array<Float> = [0.0, sourceLeft, image.width - sourceRight];
 		var sourceY:Array<Float> = [0.0, sourceTop, image.height - sourceBottom];
 		var sourceWidth:Array<Float> = [sourceLeft,
@@ -461,7 +461,7 @@ class NineSliceDecoration extends Decoration {
 	}
 
 	override public function describe():String
-		return 'nine-slice(${Std.string(image)},$left,$top,$right,$bottom)';
+		return 'nine-slice(${'$image'},$left,$top,$right,$bottom)';
 }
 
 /** Geometry-based rounded-rectangle shadow; distinct from subtree DropShadowEffect. */

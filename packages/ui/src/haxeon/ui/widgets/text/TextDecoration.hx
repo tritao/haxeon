@@ -37,10 +37,10 @@ class TextDecoration {
 		var rects:Array<Rect> = [];
 		if (start == end) {
 			var caret = layout.caretAt(start, 0);
-			var top = caret.y + Math.min(caret.ascender, caret.descender);
-			var height = Math.abs(caret.descender - caret.ascender);
+			var top = caret.y + caret.ascender.min(caret.descender);
+			var height = (caret.descender - caret.ascender).abs();
 			if (top + height > minY && top < maxY)
-				rects.push(new Rect(0.0, top, layout.width, Math.max(1.0, height)));
+				rects.push(new Rect(0.0, top, layout.width, height.max(1.0)));
 		} else if (kind == WholeLineBackground) {
 			for (rect in layout.wholeLineRects(start, end, minY, maxY))
 				rects.push(rect);
@@ -59,10 +59,10 @@ class TextDecoration {
 			if (rect.width <= 0.0 || rect.height <= 0.0)
 				continue;
 			var previous = merged.length == 0 ? null : merged[merged.length - 1];
-			if (previous != null && Math.abs(previous.y - rect.y) < 0.01
-				&& Math.abs(previous.height - rect.height) < 0.01 && rect.x <= previous.x + previous.width + 0.01)
+			if (previous != null && (previous.y - rect.y).abs() < 0.01
+				&& (previous.height - rect.height).abs() < 0.01 && rect.x <= previous.x + previous.width + 0.01)
 				merged[merged.length - 1] = new Rect(previous.x, previous.y,
-					Math.max(previous.x + previous.width, rect.x + rect.width) - previous.x,
+					(previous.x + previous.width).max(rect.x + rect.width) - previous.x,
 					previous.height);
 			else
 				merged.push(rect);
@@ -73,8 +73,8 @@ class TextDecoration {
 	/** Clips horizontal work to the viewport, including the wavy path's segment count. */
 	public function paint(canvas:Canvas, rects:Array<Rect>, minX:Float, maxX:Float):Void {
 		for (rect in rects) {
-			var left = Math.max(minX, rect.x);
-			var right = Math.min(maxX, rect.x + rect.width);
+			var left = minX.max(rect.x);
+			var right = maxX.min(rect.x + rect.width);
 			if (right <= left)
 				continue;
 			switch kind {
@@ -89,7 +89,7 @@ class TextDecoration {
 					var x = left;
 					var direction = 1.0;
 					while (x < right) {
-						var endX = Math.min(right, x + 3.0);
+						var endX = right.min(x + 3.0);
 						path.quadraticTo((x + endX) * 0.5, baseline + direction * 2.0,
 							endX, baseline);
 						direction = -direction;

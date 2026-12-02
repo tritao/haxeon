@@ -102,7 +102,7 @@ class GraphicsPage {
 	static function cubeStyle(explorer:UiExplorer):LayoutStyle {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.stretch();
-		style.height = LayoutAxis.fixed(Math.max(340.0, Math.min(520.0, explorer.height * 0.42)));
+		style.height = LayoutAxis.fixed((explorer.height * 0.42).clamp(340.0, 520.0));
 		style.background = Color.rgba(0.035, 0.055, 0.09, 1.0);
 		style.radiusTopLeft = style.radiusTopRight = 6.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 6.0;
@@ -271,7 +271,7 @@ class GraphicsPage {
 			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height), background);
 			for (index in 0...18) {
 				var column = index % 6;
-				var row = Std.int(index / 6);
+				var row = (index / 6).toInt();
 				var color = index % 3 == 0 ? Color.rgba(0.18, 0.48, 0.82, 1.0) : index % 3 == 1 ? Color.rgba(0.16, 0.70,
 					0.46, 1.0) : Color.rgba(0.50, 0.28, 0.72, 1.0);
 				canvas.fillRect(new Rect(12.0 + column * 48.0, 14.0 + row * 36.0,
@@ -373,13 +373,13 @@ class GraphicsPage {
 			var bounds = new Rect(14.0, 14.0, geometry.width - 28.0, geometry.height - 28.0);
 			if (kind == 2) {
 				var size = 12.0;
-				var columns = Std.int(Math.ceil(bounds.width / size));
-				var rows = Std.int(Math.ceil(bounds.height / size));
+				var columns = (bounds.width / size).ceil().toInt();
+				var rows = (bounds.height / size).ceil().toInt();
 				for (row in 0...rows)
 					for (column in 0...columns)
 						canvas.fillRectIfPositive(new Rect(bounds.x + column * size,
-							bounds.y + row * size, Math.min(size, bounds.width - column * size),
-							Math.min(size, bounds.height - row * size)),
+							bounds.y + row * size, size.min(bounds.width - column * size),
+							size.min(bounds.height - row * size)),
 							(row + column) % 2 == 0 ? UiExplorer.color(0.82, 0.85, 0.90) : UiExplorer.color(0.96, 0.97,
 							0.99));
 				canvas.fillLinearGradientRect(bounds, bounds.x, bounds.y,

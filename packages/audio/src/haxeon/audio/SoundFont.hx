@@ -82,7 +82,7 @@ class SoundFontPreset implements InstrumentDefinition {
 	final index:Int;
 	final gain:Float;
 	internal function new(font:SoundFont, index:Int, gain:Float) {
-		if (font == null || index < 0 || !Math.isFinite(gain) || gain < 0 || gain > 4)
+		if (font == null || index < 0 || !gain.isFinite() || gain < 0 || gain > 4)
 			throw BindingError.invalidArgument("SoundFontPreset.new", "Invalid SoundFont preset");
 		this.font = font;
 		this.index = index;

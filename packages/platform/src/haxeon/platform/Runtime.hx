@@ -7,6 +7,9 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.InitOptions;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
 
+#if !wasm
+import std.process.Environment;
+#end
 /** Owns one initialized NativeKit generation and all windows created through it. */
 class Runtime implements Disposable {
 	final windows = new DisposalRegistry();
@@ -71,7 +74,7 @@ class Runtime implements Disposable {
 	public static function openApp(create:Runtime->App, ?options:RuntimeOptions):AppLaunch {
 		if (create == null)
 			throw BindingError.invalidArgument("Runtime.openApp", "An application factory is required");
-		var frameLimit = #if wasm 0 #else FrameLimit.fromArguments(Sys.args()) #end;
+		var frameLimit = #if wasm 0 #else FrameLimit.fromArguments(Environment.arguments()) #end;
 		var runtime = start(options);
 		runtime.frameLimit = frameLimit;
 		var app:Null<App> = null;

@@ -23,6 +23,7 @@ import haxeon.ui.gestures.GestureRecognizer;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleState;
 
+import std.time.Clock;
 /** Clipped Haxe scroll container translated from its persistent controller offset. */
 class ScrollView implements View {
 	static inline var ScrollbarHitWidth:Float = 12.0;
@@ -226,7 +227,7 @@ class ScrollView implements View {
 			var touch = context.resourceState(context.id("touch-scroll"), () -> new TouchScrollState(),
 				_ -> {}).value;
 			viewport.on(UiEventKind.PointerDown, event -> {
-				if (event.button != 0 || !Std.isOfType(event.data, UiTouchData)) return;
+				if (event.button != 0 || !(event.data is UiTouchData)) return;
 				if (touch.tracking && touch.scrolling && touch.pointer != event.pointerId) return;
 				controller.stopFling();
 				touch.begin(event.pointerId, event.x, event.y);
@@ -240,8 +241,8 @@ class ScrollView implements View {
 					}
 					var movedX = event.x - touch.startX;
 					var movedY = event.y - touch.startY;
-					var absX = Math.abs(movedX);
-					var absY = Math.abs(movedY);
+					var absX = movedX.abs();
+					var absY = movedY.abs();
 					if (movedX * movedX + movedY * movedY < TouchSlop * TouchSlop) return;
 					var canX = axis != ScrollAxis.Vertical && controller.maxScrollX > 0.0;
 					var canY = axis != ScrollAxis.Horizontal && controller.maxScrollY > 0.0;
@@ -255,7 +256,7 @@ class ScrollView implements View {
 					touch.lastX = event.x;
 					touch.lastY = event.y;
 					touch.velocity.reset();
-					touch.velocity.add(Sys.time(), event.x, event.y);
+					touch.velocity.add(Clock.unixTime(), event.x, event.y);
 					event.capturePointer();
 					event.preventDefault();
 					return;
@@ -264,7 +265,7 @@ class ScrollView implements View {
 				var deltaY = axis != ScrollAxis.Horizontal ? touch.lastY - event.y : 0.0;
 				touch.lastX = event.x;
 				touch.lastY = event.y;
-				touch.velocity.add(Sys.time(), event.x, event.y);
+				touch.velocity.add(Clock.unixTime(), event.x, event.y);
 				controller.jumpTo(controller.offsetX + deltaX, controller.offsetY + deltaY);
 				event.preventDefault();
 			});
@@ -274,8 +275,8 @@ class ScrollView implements View {
 				touch.tracking = false;
 				touch.scrolling = false;
 				if (!wasScrolling) return;
-				touch.velocity.add(Sys.time(), event.x, event.y);
-				touch.velocity.compute(Sys.time());
+				touch.velocity.add(Clock.unixTime(), event.x, event.y);
+				touch.velocity.compute(Clock.unixTime());
 				controller.fling(axis != ScrollAxis.Vertical ? -touch.velocity.velocityX : 0.0,
 					axis != ScrollAxis.Horizontal ? -touch.velocity.velocityY : 0.0);
 				event.preventDefault();
@@ -370,8 +371,8 @@ class ScrollView implements View {
 		var travel = () -> {
 			var trackGeometry = track.resolved, thumbGeometry = thumb.resolved;
 			if (trackGeometry == null || thumbGeometry == null) return 0.0;
-			return Math.max(0.0, vertical ? trackGeometry.height - thumbGeometry.height : trackGeometry.width
-				- thumbGeometry.width);
+			return (vertical ? trackGeometry.height - thumbGeometry.height : trackGeometry.width
+				- thumbGeometry.width).max(0.0);
 		};
 		{
 			var opacity = visibility.opacity;
@@ -453,10 +454,10 @@ class ScrollView implements View {
 		thumb.on(UiEventKind.PointerUp, finish);
 		thumb.on(UiEventKind.PointerCancel, finish);
 		thumb.on(UiEventKind.AccessibilityIncrement, event -> {
-			if (jump(offset() + Math.max(40.0, extent() * 0.1))) event.preventDefault();
+			if (jump(offset() + (extent() * 0.1).max(40.0))) event.preventDefault();
 		});
 		thumb.on(UiEventKind.AccessibilityDecrement, event -> {
-			if (jump(offset() - Math.max(40.0, extent() * 0.1))) event.preventDefault();
+			if (jump(offset() - (extent() * 0.1).max(40.0))) event.preventDefault();
 		});
 		track.on(UiEventKind.PointerDown, event -> {
 			if (event.button != 0 || track.resolved == null) return;
@@ -466,8 +467,7 @@ class ScrollView implements View {
 			var pointer = vertical ? local.y - geometry.y : local.x - geometry.x;
 			var thumbGeometry = thumb.resolved;
 			var thumbExtent = thumbGeometry == null ? 0.0 : vertical ? thumbGeometry.height : thumbGeometry.width;
-			jump(travel() <= 0 ? 0 : Math.max(0.0,
-				Math.min(travel(), pointer - thumbExtent * 0.5)) / travel() * maximum());
+			jump(travel() <= 0 ? 0 : travel().min(pointer - thumbExtent * 0.5).max(0.0) / travel() * maximum());
 			event.preventDefault();
 		});
 		return track;
@@ -611,8 +611,8 @@ private class ContentScroll implements LayoutScroll {
 		var provider = extent;
 		if (provider != null) {
 			var intrinsic = provider(viewportWidth, viewportHeight);
-			contentWidth = Math.max(viewportWidth, intrinsic.width);
-			contentHeight = Math.max(viewportHeight, intrinsic.height);
+			contentWidth = viewportWidth.max(intrinsic.width);
+			contentHeight = viewportHeight.max(intrinsic.height);
 		}
 		controller.settle(viewportWidth, viewportHeight, contentWidth, contentHeight, content);
 		settled();
@@ -647,20 +647,19 @@ private class ScrollbarPlacer implements LayoutPlacer {
 		var viewportExtent = vertical ? controller.viewportHeight : controller.viewportWidth;
 		var contentExtent = vertical ? controller.contentHeight : controller.contentWidth;
 		var maximum = vertical ? controller.maxScrollY : controller.maxScrollX;
-		var length = Math.max(0.0, viewportExtent - inset * 2.0);
+		var length = (viewportExtent - inset * 2.0).max(0.0);
 		out.shown = maximum > 0 && viewportExtent > 0;
 		if (!thumb) {
-			var cross = Math.max(0, (vertical ? parentWidth : parentHeight) - hitWidth - inset);
+			var cross = ((vertical ? parentWidth : parentHeight) - hitWidth - inset).max(0);
 			out.x = vertical ? cross : inset;
 			out.y = vertical ? inset : cross;
 			out.width = vertical ? hitWidth : length;
 			out.height = vertical ? length : hitWidth;
 			return;
 		}
-		var thumbLength = contentExtent <= 0 ? 0 : Math.min(length,
-			Math.max(24.0, length * viewportExtent / contentExtent));
+		var thumbLength = contentExtent <= 0 ? 0 : length.min((length * viewportExtent / contentExtent).max(24.0));
 		var offset = vertical ? controller.offsetY : controller.offsetX;
-		var along = maximum <= 0 ? 0 : offset / maximum * Math.max(0, length - thumbLength);
+		var along = maximum <= 0 ? 0 : offset / maximum * (length - thumbLength).max(0);
 		out.x = vertical ? 0 : along;
 		out.y = vertical ? along : 0;
 		out.width = vertical ? hitWidth : thumbLength;

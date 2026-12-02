@@ -149,8 +149,8 @@ class TreeSelectionTests {
 			"Controlled input did not update its owner");
 		check(controlled.verifyRetention(frame) == null, "Controlled input differs from a fresh tree");
 		controlled.dispose();
-		Sys.println("PASS: tracked controlled selection, clearing, absent keys and input match fresh builds");
-		Sys.println("PASS: range, toggle, anchor, menu and single-select clicks");
+		println("PASS: tracked controlled selection, clearing, absent keys and input match fresh builds");
+		println("PASS: range, toggle, anchor, menu and single-select clicks");
 		ui.dispose();
 		fonts.dispose();
 		runtime.dispose();

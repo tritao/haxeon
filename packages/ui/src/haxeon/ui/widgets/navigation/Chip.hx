@@ -48,7 +48,7 @@ class Chip implements View {
 	public function scopeKey():Null<String> return key;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, Chip)) return false;
+		if (!(previous is Chip)) return false;
 		var other:Chip = cast previous;
 		return key == other.key && label == other.label && (onClick == null) == (other.onClick == null)
 			&& active == other.active

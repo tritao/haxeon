@@ -57,7 +57,7 @@ class HttpRequest {
 		if (body != null)
 			options.set_body_bytes(body);
 		options.set_mode(streaming ? HttpRequestMode.Streaming : HttpRequestMode.Buffered);
-		options.set_timeout_ms(Std.int(timeoutSeconds * 1000));
+		options.set_timeout_ms((timeoutSeconds * 1000).toInt());
 		if (maxResponseBytes > 0)
 			options.set_max_response_size(haxe.Int64.ofInt(maxResponseBytes));
 		return options;

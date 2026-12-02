@@ -69,11 +69,11 @@ class ControlScopesMain {
 		if (slider == null
 			|| !ui.accessibilityAction(slider.id.value, AccessibilityRequestAction.Increment, null, -1, -1, 1))
 			return 2;
-		if (Math.abs(panel.level - 0.6) > 1e-9) return 3;
+		if ((panel.level - 0.6).abs() > 1e-9) return 3;
 		var before = panel.builds;
 		ui.submit(new KeyedRoot("panel", build), frame);
 		// The edit reruns only the slider; the caller's plain field is not read again.
-		if (Math.abs(sliderValue(ui) - 0.6) > 1e-9) return 4;
+		if ((sliderValue(ui) - 0.6).abs() > 1e-9) return 4;
 		if (panel.builds - before > 1) return 5;
 
 		var checkbox = find(ui.root, "checkbox");
@@ -87,7 +87,7 @@ class ControlScopesMain {
 
 		panel.level = 0.2;
 		ui.submit(new KeyedRoot("panel-reset", build), frame);
-		if (Math.abs(sliderValue(ui) - 0.2) > 1e-9) return 9;
+		if ((sliderValue(ui) - 0.2).abs() > 1e-9) return 9;
 		ui.dispose();
 		return 42;
 	}

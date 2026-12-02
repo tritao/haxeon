@@ -3,13 +3,14 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.text.Text;
+import std.process.Environment;
 import std.reactive.Signal;
 
 /** An unobserved idle frame allocates nothing; observed metrics stay independent snapshots. */
 class IdleMetricsMain {
 	static function main():Int {
-		var fontPath = Sys.getEnv("NKUI_TEST_FONT_PATH");
-		if (fontPath == null || Sys.args().length != 1) return 1;
+		var fontPath = Environment.variable("NKUI_TEST_FONT_PATH");
+		if (fontPath == null || Environment.arguments().length != 1) return 1;
 		var fonts = FontCollection.create();
 		fonts.add(fontPath);
 		var ui = new UiContext(null, fonts), frame = new LayoutFrame(300, 80);
@@ -26,7 +27,7 @@ class IdleMetricsMain {
 		hl.Gc.censusStart(0);
 		var result = ui.submit(root, frame);
 		hl.Gc.censusStop();
-		hl.Gc.censusDump(Sys.args()[0]);
+		hl.Gc.censusDump(Environment.arguments()[0]);
 		if (result.layout.text != "one") return 3;
 		var idle = ui.frameMetrics;
 		if (idle == null || !idle.reusedSubmission || idle.nativeLayoutSubmitted || !idle.nativeLayoutReused

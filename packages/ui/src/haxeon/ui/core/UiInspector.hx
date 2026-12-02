@@ -66,7 +66,7 @@ class UiInspector {
 			var prefix = "";
 			for (_ in 0...record.depth)
 				prefix += "  ";
-			var line = prefix + "#" + Std.string(record.id) + " " + visualName(record.visualKind) + " ["
+			var line = prefix + "#" + record.id + " " + visualName(record.visualKind) + " ["
 				+ number(record.bounds.x) + "," + number(record.bounds.y) + " " + number(record.bounds.width) + "x"
 				+ number(record.bounds.height) + "]";
 			if (!record.visible)
@@ -84,15 +84,15 @@ class UiInspector {
 			if (record.isolationReasons.length > 0)
 				line += " isolation=" + record.isolationReasons.join(",");
 			if (record.effectPasses > 0)
-				line += " effectPasses=" + Std.string(record.effectPasses);
+				line += " effectPasses=" + record.effectPasses;
 			if (record.effectDescriptions.length > 0)
 				line += " effects=" + record.effectDescriptions.join(",");
 			if (record.backdropEffectDescriptions.length > 0)
 				line += " backdropEffects=" + record.backdropEffectDescriptions.join(",");
 			if (record.maskPasses > 0)
-				line += " maskPasses=" + Std.string(record.maskPasses);
+				line += " maskPasses=" + record.maskPasses;
 			if (record.estimatedIntermediateTargets > 0)
-				line += " rtTargets=" + Std.string(record.estimatedIntermediateTargets) + " rtBytes="
+				line += " rtTargets=" + record.estimatedIntermediateTargets + " rtBytes="
 					+ number(record.estimatedRenderTargetBytes);
 			var states = record.interactionStates.remove(ignoredInteractionStates);
 			if (!states.isEmpty())
@@ -100,11 +100,11 @@ class UiInspector {
 			if (record.focusable)
 				line += " focusable";
 			if (record.zIndex != 0)
-				line += " z=" + Std.string(record.zIndex);
+				line += " z=" + record.zIndex;
 			var role = record.role;
 			if (role != null)
-				line += " role=" + Std.string(role.rawValue) + " states="
-					+ Std.string(record.semanticStates.rawValue);
+				line += " role=" + role.rawValue + " states="
+					+ record.semanticStates.rawValue;
 			if (record.label != null && !record.label.isEmpty())
 				line += ' label="' + escape(record.label) + '"';
 			if (record.value != null)
@@ -248,7 +248,7 @@ class UiInspector {
 	}
 
 	static function number(value:Float):String
-		return Std.string(Std.int(value * 100.0) / 100.0);
+		return '${(value * 100.0).toInt() / 100.0}';
 
 	static function interactionStateNames(flags:StyleState):String {
 		var names:Array<String> = [];

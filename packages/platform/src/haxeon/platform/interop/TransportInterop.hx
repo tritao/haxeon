@@ -59,14 +59,14 @@ class TransportInterop {
 	/** WebSocket JSON/message transport; NativeKit owns the handshake and control frames. */
 	public static function websocket(host:String, port:Int, path:String, timeout:Float,
 			secure:Bool = false):OwnedTransportHandle {
-		if (!Math.isFinite(timeout) || timeout < 0.001 || timeout > 2147483.0)
+		if (!timeout.isFinite() || timeout < 0.001 || timeout > 2147483.0)
 			throw BindingError.invalidArgument("TransportInterop.websocket", "Invalid WebSocket timeout");
 		var value = options(port, host);
 		value.kind = TransportKind.Websocket;
 		value.flags = TransportFlags.Messages | TransportFlags.Text
 			| (secure ? TransportFlags.Secure : TransportFlags.empty());
 		value.path = path;
-		value.timeout_ms = Std.int(timeout * 1000);
+		value.timeout_ms = (timeout * 1000).toInt();
 		var result = NativeKit.nk_transport_connect(value);
 		if (result.status != Result.Ok)
 			throw NativeKitStatus.failure(result.status, "TransportInterop.websocket", NativeKit.nk_last_error());

@@ -115,7 +115,7 @@ class ClipPlayer {
 			overlayClip = index;
 			overlayTime = 0.0;
 		}
-		overlayWeight = index < 0 ? 0.0 : Math.max(0.0, Math.min(1.0, weight));
+		overlayWeight = index < 0 ? 0.0 : weight.clamp(0.0, 1.0);
 		overlayHold = hold;
 	}
 
@@ -125,7 +125,7 @@ class ClipPlayer {
 
 	/** The current clip's weight: how far its fade-in has run, or one when nothing is fading out. */
 	function currentWeight():Float
-		return outgoing.length == 0 || fadeDuration <= 0.0 ? 1.0 : Math.min(1.0, fadeElapsed / fadeDuration);
+		return outgoing.length == 0 || fadeDuration <= 0.0 ? 1.0 : (fadeElapsed / fadeDuration).min(1.0);
 
 	/** Keeps the instance's spare layers enough: the weakest outgoing clip goes, and the rest rescale. */
 	function dropWeakest():Void {

@@ -97,7 +97,7 @@ class TextInputBridge implements Disposable {
 
 	/** Request one host frame when a focused caret next changes visibility. */
 	public function requestCaretFrameAt(timeSeconds:Float):Void {
-		if (requestedActive && Math.isFinite(timeSeconds) && timeSeconds >= 0.0
+		if (requestedActive && timeSeconds.isFinite() && timeSeconds >= 0.0
 			&& (nextCaretFrameAt < 0.0 || timeSeconds < nextCaretFrameAt))
 			nextCaretFrameAt = timeSeconds;
 	}
@@ -261,7 +261,7 @@ class TextInputBridge implements Disposable {
 	static function encodeRangeRects(rects:Null<Array<TextRangeRect>>):haxe.io.Bytes {
 		if (rects == null || rects.length == 0)
 			return haxe.io.Bytes.alloc(0);
-		if (rects.length > Std.int(0x7fffffff / 32))
+		if (rects.length > (0x7fffffff / 32).toInt())
 			throw "Text input geometry contains too many rectangles";
 		var bytes = haxe.io.Bytes.alloc(rects.length * 32);
 		for (index in 0...rects.length) {

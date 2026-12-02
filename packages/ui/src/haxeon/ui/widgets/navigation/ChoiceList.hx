@@ -57,7 +57,7 @@ class ChoiceList implements View {
 	public function scopeKey():Null<String> return key;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, ChoiceList)) return false;
+		if (!(previous is ChoiceList)) return false;
 		var other:ChoiceList = cast previous;
 		if (key != other.key || multi != other.multi || onChange != other.onChange
 			|| searchPlaceholder != other.searchPlaceholder || items.length != other.items.length
@@ -143,7 +143,7 @@ class ChoiceList implements View {
 		}
 		var scrollStyle = new LayoutStyle();
 		scrollStyle.width = LayoutAxis.grow();
-		scrollStyle.height = LayoutAxis.fit(0.0, Math.max(160.0, context.viewportHeight * 0.55));
+		scrollStyle.height = LayoutAxis.fit(0.0, (context.viewportHeight * 0.55).max(160.0));
 		root.add(new ScrollView("scroll", new RenderNodeView(list), scrollStyle, ScrollAxis.Vertical).build(context));
 		return root;
 	}

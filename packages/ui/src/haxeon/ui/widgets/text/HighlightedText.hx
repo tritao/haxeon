@@ -49,7 +49,7 @@ class HighlightedText implements View {
 		for (range in result) {
 			var previous = merged.length == 0 ? null : merged[merged.length - 1];
 			if (previous != null
-				&& range.start <= previous.end) previous.end = Std.int(Math.max(previous.end, range.end));
+				&& range.start <= previous.end) previous.end = previous.end.max(range.end);
 			else merged.push(range);
 		}
 		return merged;
@@ -87,10 +87,10 @@ private class SearchTextLayout implements Disposable {
 		paragraph = new ParagraphStyle();
 		layout = TextLayout.create(fonts, "", 100000, text, paragraph);
 		measurement = new LayoutMeasuredContent(constraints -> {
-			var width = Math.max(1, Math.min(100000, constraints.maxWidth));
+			var width = constraints.maxWidth.clamp(1, 100000);
 			if (layout.width != width) layout.update(value, width, text, paragraph);
 			var size = layout.measure();
-			return new LayoutMeasureResult(Math.min(width, size.width), size.height);
+			return new LayoutMeasureResult(width.min(size.width), size.height);
 		});
 		content = new LayoutRenderableContent(measurement, (canvas, _) -> {
 			for (range in ranges) for (rect in layout.selectionRects(new TextPosition(range.start, 0),

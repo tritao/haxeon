@@ -27,6 +27,7 @@ import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.properties.PropertyValue;
 
+import std.time.Clock;
 /** Descriptor-driven inspector that routes edits through the active document. */
 class PropertyEditor implements View implements Observable {
 	/** Private input templates: their consumers copy the style before exposing it. */
@@ -344,7 +345,7 @@ class PropertyEditor implements View implements Observable {
 		var slider = new Slider(editorKey + ":slider",
 			accessibleName(descriptor), number, descriptor.minimum, descriptor.maximum, step, next -> {
 				if (descriptor.type == PropertyType.Int) applyValue(context, descriptor,
-					PropertyValue.Int(Std.int(next)));
+					PropertyValue.Int(next.toInt()));
 				else applyValue(context, descriptor, PropertyValue.Float(next));
 			}, GrowInputStyle, enabled: writable);
 		return new Row(editorKey + ":numeric",
@@ -411,7 +412,7 @@ private class PropertyEditorRow implements View {
 	public function scopeKey():Null<String> return descriptor.id;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, PropertyEditorRow)) return false;
+		if (!(previous is PropertyEditorRow)) return false;
 		var other:PropertyEditorRow = cast previous;
 		return owner == other.owner && descriptor == other.descriptor && enabled == other.enabled
 			&& labelWidth == other.labelWidth && stackedRows == other.stackedRows && searchQuery == other.searchQuery;
@@ -481,7 +482,7 @@ private class PropertyEditorRowContent implements View {
 
 	public function buildWithId(context:BuildContext, id:Null<WidgetId>):RenderNode {
 		var observed = context.buildProbe != null;
-		var started = observed ? Sys.time() : 0.0;
+		var started = observed ? Clock.unixTime() : 0.0;
 		var labelStyle = owner.labelStyle();
 		var custom = switch descriptor.type {
 			case Custom(_):
@@ -514,9 +515,9 @@ private class PropertyEditorRowContent implements View {
 		}
 		var error = owner.errorFor(descriptor.id);
 		if (error == null && descriptor.description == null
-			&& !descriptor.restartRequired && StringTools.trim(owner.options.searchQuery).isEmpty()) {
+			&& !descriptor.restartRequired && owner.options.searchQuery.trim().isEmpty()) {
 			var result = buildRoot(context, id, children, rowStyle);
-			if (observed) context.reportBuild("property:" + descriptor.id, 0.0, Sys.time() - started, result);
+			if (observed) context.reportBuild("property:" + descriptor.id, 0.0, Clock.unixTime() - started, result);
 			return result;
 		}
 		var row:View = owner.options.stackedRows ? new Column("row", children, rowStyle) : new Row("row",
@@ -532,7 +533,7 @@ private class PropertyEditorRowContent implements View {
 			context.theme.tokens.textSecondary,
 			haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter),
 			haxeon.ui.theme.TextRole.Caption)));
-		if (!StringTools.trim(owner.options.searchQuery).isEmpty()) details.push(new KeyedView("path",
+		if (!owner.options.searchQuery.trim().isEmpty()) details.push(new KeyedView("path",
 			new haxeon.ui.widgets.text.HighlightedText(descriptor.id,
 			owner.options.searchQuery,
 			errorStyle,
@@ -543,7 +544,7 @@ private class PropertyEditorRowContent implements View {
 			new Text("Requires restart", errorStyle)));
 		if (error != null) details.push(new KeyedView("message", new Text(error, errorStyle)));
 		var result = buildRoot(context, id, details, DetailColumnStyle);
-		if (observed) context.reportBuild("property:" + descriptor.id, 0.0, Sys.time() - started, result);
+		if (observed) context.reportBuild("property:" + descriptor.id, 0.0, Clock.unixTime() - started, result);
 		return result;
 	}
 }

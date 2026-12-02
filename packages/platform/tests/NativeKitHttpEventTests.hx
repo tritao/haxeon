@@ -4,6 +4,8 @@ import haxeon.platform.http.HttpExchange;
 import haxeon.platform.http.HttpRequest;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
 import std.bytes.Bytes;
+import std.process.Environment;
+import std.text.Numbers;
 
 /**
  * Loopback contract test for HttpClient: a buffered request's response and its copied headers, and a streaming one's
@@ -11,8 +13,8 @@ import std.bytes.Bytes;
  */
 class NativeKitHttpEventTests {
 	public static function run(events:EventPump):Bool {
-		var fixturePort = Std.parseInt(Sys.getEnv("NATIVEKIT_HTTP_FIXTURE_PORT"));
-		if (fixturePort == null || fixturePort <= 0)
+		var fixturePort = Numbers.parseInt(Environment.variable("NATIVEKIT_HTTP_FIXTURE_PORT") ?? "").unwrapOr(0);
+		if (fixturePort <= 0)
 			return true; // The test runner omits the optional loopback fixture when Node is unavailable.
 		var client = switch HttpClient.create(events, true) {
 			case Ok(created): created;
@@ -44,7 +46,7 @@ class NativeKitHttpEventTests {
 					completeOk = response.statusCode == 201 && token == "alpha" && state == "beta"
 						&& response.body.toString() == "ticket-ok";
 				case other:
-					trace("buffered HTTP request ended " + Std.string(other));
+					trace("buffered HTTP request ended " + other);
 			});
 			await(events, buffered);
 
@@ -56,7 +58,7 @@ class NativeKitHttpEventTests {
 			streamed.complete.onComplete(outcome -> switch outcome {
 				case Success(Ok(response)): streamOk = response.statusCode == 201 && body.toString() == "ticket-ok";
 				case other:
-					trace("streaming HTTP request ended " + Std.string(other));
+					trace("streaming HTTP request ended " + other);
 			});
 			await(events, streamed);
 			result = headersOk && completeOk && streamOk;
@@ -64,7 +66,7 @@ class NativeKitHttpEventTests {
 				trace('HttpClient smoke incomplete: headers $headersOk, complete $completeOk, stream $streamOk '
 					+ 'body "${body.toString()}"');
 		} catch (error:Dynamic) {
-			trace("HttpClient smoke failed: " + Std.string(error));
+			trace("HttpClient smoke failed: " + error);
 			result = false;
 		}
 		client.dispose();

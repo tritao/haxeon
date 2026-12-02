@@ -1,5 +1,7 @@
 package haxeon.ui.properties;
 
+import std.text.Numbers;
+
 /** Value snapshot exchanged between property descriptors and editors. */
 enum PropertyValue {
 	/** No value can be shown, such as when nothing is selected. */
@@ -48,10 +50,10 @@ enum PropertyValue {
 			case Unavailable: "";
 			case Mixed: mixedText;
 			case Bool(data): data ? "true" : "false";
-			case Int(data): Std.string(data);
+			case Int(data): '$data';
 			case Float(data): formatFloat(data);
 			case Text(data) | Enum(data): data;
-			case Custom(_, data): data == null ? "" : Std.string(data);
+			case Custom(_, data): data == null ? "" : '$data';
 		};
 	}
 
@@ -63,28 +65,30 @@ enum PropertyValue {
 			case Text(data): data;
 			case Enum(data): data;
 			case Bool(data): data ? "true" : "false";
-			case Int(data): Std.string(data);
+			case Int(data): '$data';
 			case Float(data): formatFloat(data);
 			case Unavailable | Mixed: "";
-			case Custom(_, data): data == null ? "" : Std.string(data);
+			case Custom(_, data): data == null ? "" : '$data';
 		};
 	}
 
 	/** Text parsed as a value of `type`, or null when it does not parse. Custom types parse through their registry. */
 	public static function parse(type:PropertyType, text:String):Null<PropertyValue> {
-		var value = text == null ? "" : StringTools.trim(text);
-		var integerValue = Std.parseInt(value);
-		var floatValue = Std.parseFloat(value);
+		var value = text == null ? "" : text.trim();
 		return switch (type) {
 			case Text: PropertyValue.Text(value);
 			case Enum: PropertyValue.Enum(value);
 			case Custom(_): null;
 			case Bool: value == "true" ? PropertyValue.Bool(true) :
 				value == "false" ? PropertyValue.Bool(false) : null;
-			case Int: integerValue == null || Std.string(integerValue) != value
-				? null : PropertyValue.Int(integerValue);
-			case Float: value.isEmpty() || !finite(floatValue)
-				? null : PropertyValue.Float(floatValue);
+			case Int: switch Numbers.parseInt(value) {
+					case Ok(number) if ('$number' == value): PropertyValue.Int(number);
+					case _: null;
+				}
+			case Float: switch Numbers.parseFloat(value) {
+					case Ok(number) if (finite(number)): PropertyValue.Float(number);
+					case _: null;
+				}
 		};
 	}
 
@@ -93,21 +97,21 @@ enum PropertyValue {
 
 	/** Keep editor fields readable without changing the stored numeric value. */
 	static function formatFloat(value:Float):String {
-		if (!finite(value) || Math.abs(value) > 2000.0 || (value != 0.0 && Math.abs(value) < 0.000001))
-			return Std.string(value);
-		var scaled = Math.round(Math.abs(value) * 1000000.0);
-		var whole = Std.int(scaled / 1000000);
+		if (!finite(value) || value.abs() > 2000.0 || (value != 0.0 && value.abs() < 0.000001))
+			return '$value';
+		var scaled = (value.abs() * 1000000.0).round().toInt();
+		var whole = (scaled / 1000000).toInt();
 		var fraction = scaled % 1000000;
-		var result = (value < 0.0 ? "-" : "") + Std.string(whole);
+		var result = (value < 0.0 ? "-" : "") + '$whole';
 		if (fraction == 0)
 			return result;
 		// Trailing zeros dropped: the fraction's digits, read as six places.
 		var places = 6;
 		while (fraction % 10 == 0) {
-			fraction = Std.int(fraction / 10);
+			fraction = (fraction / 10).toInt();
 			places--;
 		}
-		return result + "." + Std.string(fraction).padStart(places, "0");
+		return result + "." + '$fraction'.padStart(places, "0");
 	}
 }
 

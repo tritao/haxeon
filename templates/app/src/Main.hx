@@ -1,7 +1,7 @@
 #if android
 // Keep the greeting until the UI toolkit supports Android.
 function main():Void
-	Sys.println("Hello from {{name}}");
+	println("Hello from {{name}}");
 #else
 import haxeon.platform.AppLaunch;
 import haxeon.ui.Insets;
@@ -21,6 +21,7 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.Text;
 import std.reactive.Signal;
+import std.text.Numbers;
 
 /** The window's content. Change `view` while `haxeon run --watch` runs: the window updates and keeps the count. */
 class App implements UiApplication implements UiDiagnosticsProvider {
@@ -112,10 +113,10 @@ class Main {
 		return rendered;
 
 	public static function saveState():String
-		return Std.string(count.value);
+		return '${count.value}';
 
 	public static function restoreState(state:String):Void
-		count.value = Std.parseInt(state) ?? 0;
+		count.value = Numbers.parseInt(state).unwrapOr(0);
 
 	public static function liveRelease():Void
 		if (app != null)

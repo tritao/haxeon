@@ -64,7 +64,7 @@ class KeyScopeTests {
 		context.pruneKeyCaches(mounted, 9);
 		check(context.diagnosticKeyCounts().ids == 0 && context.diagnosticKeyCounts().paths == 0,
 			"a dropped id takes the scopes it left empty with it");
-		Sys.println("Key scope tests passed");
+		println("Key scope tests passed");
 		return 0;
 	}
 }

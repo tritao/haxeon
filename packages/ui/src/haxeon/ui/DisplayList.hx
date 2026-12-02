@@ -3,6 +3,7 @@ package haxeon.ui;
 import NativeKitUI;
 import haxeon.ui.core.UiFrameMetrics;
 
+import std.time.Clock;
 /** Typed retained display list. Resources referenced by the list stay alive natively until it is cleared or replaced. */
 class DisplayList implements Disposable {
 	var value:nkui_display_list;
@@ -25,7 +26,7 @@ class DisplayList implements Disposable {
 		ensureLive();
 		var started = RenderCost.time();
 		canvas.submitTo(value);
-		if (RenderCost.enabled) RenderCost.encode += Sys.time() - started;
+		if (RenderCost.enabled) RenderCost.encode += Clock.unixTime() - started;
 	}
 
 	/** Removes all commands and releases the list's retained resource references. */

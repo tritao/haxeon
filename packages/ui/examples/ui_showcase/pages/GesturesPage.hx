@@ -52,7 +52,7 @@ class GesturesPage {
 		}, event -> {
 			var sidebar = explorer.width < 760.0 ? 176.0 : 212.0;
 			var inspectorWidth = explorer.state.inspector.open && explorer.width >= 880.0 ? 270.0 : 0.0;
-			var maxX = Math.max(8.0, explorer.width - sidebar - inspectorWidth - 300.0);
+			var maxX = (explorer.width - sidebar - inspectorWidth - 300.0).max(8.0);
 			explorer.state.gestures.dragCardX = UiExplorer.clamp(explorer.state.gestures.dragOriginX + event.deltaX,
 				8.0,
 				maxX);
@@ -108,7 +108,7 @@ class GesturesPage {
 			})), explorer.keyed("spring", explorer.button("Retarget spring", "gesture-retarget-spring", () -> {
 			explorer.springController.setTarget(explorer.state.gestures.springValue < 0.5 ? 1.0 : 0.18);
 		}))], explorer.rowStyle(10.0))), explorer.keyed("motion-values",
-			explorer.caption('Tween ${Std.int(explorer.state.gestures.tweenValue * 100)}%  ·  Spring ${Std.int(explorer.state.gestures.springValue * 100)}%'))])));
+			explorer.caption('Tween ${(explorer.state.gestures.tweenValue * 100).toInt()}%  ·  Spring ${(explorer.state.gestures.springValue * 100).toInt()}%'))])));
 	}
 
 	static function motionMarker(label:String, background:Color):View {

@@ -12,6 +12,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.text.Text;
 
+import std.time.Clock;
 private class Items implements TreeViewModel {
 	public var defaultOpen:Bool = true;
 	public function new() {}
@@ -66,10 +67,10 @@ class TreeExpansionTests {
 		var submit = () -> ui.submit(new KeyedRoot("tree", () -> pane), frame);
 		var root = submit();
 		check(hasText(root, "group") && !hasText(root, "a"), "initial tree fixture is incorrect");
-		var started = Sys.time();
+		var started = Clock.unixTime();
 		check(tree.setExpanded("group", true), "group did not expand logically");
 		root = submit();
-		Sys.println('EXPAND: milliseconds=${(Sys.time()-started)*1000} childrenPainted=${hasText(root,"a")}');
+		println('EXPAND: milliseconds=${(Clock.unixTime()-started)*1000} childrenPainted=${hasText(root,"a")}');
 		check(hasText(root, "a"), "expansion reused stale rows until an unrelated input");
 		// Keep focus on the same arrow so focus changes cannot hide missing state invalidation.
 		for (_ in 0...4) {
@@ -111,7 +112,7 @@ class TreeExpansionTests {
 		ui.dispose();
 		fonts.dispose();
 		runtime.dispose();
-		Sys.println("PASS: cached expansion, focused disclosure clicks, keyboard activation, collapse-all and state hydration");
+		println("PASS: cached expansion, focused disclosure clicks, keyboard activation, collapse-all and state hydration");
 		return 0;
 	}
 }

@@ -9,6 +9,7 @@
 import haxe.io.Path;
 import haxeon.Script;
 import haxeon.Script.ScriptJob;
+import std.process.Environment;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -54,7 +55,7 @@ function main() {
 		fixtures = Path.join([ui, "tests", "value-types"]),
 		hl = Script.vm(),
 		work = Path.join([root, "out", "ui-value-parity"]);
-	var compiler = Sys.getEnv("HAXEON_COMPILER_HL");
+	var compiler = Environment.variable("HAXEON_COMPILER_HL");
 	if (compiler == null || compiler == "")
 		compiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.tools.HaxeonCompiler"]);
 	FileSystem.createDirectory(work);
@@ -62,7 +63,7 @@ function main() {
 	File.saveContent(memory, Fixtures.MEMORY_CONTRACT + "\n");
 	File.saveContent(runner, Fixtures.WASM_RUNNER);
 
-	var groups = Sys.args().length > 0 ? Sys.args() : Fixtures.GROUPS;
+	var groups = Environment.arguments().length > 0 ? Environment.arguments() : Fixtures.GROUPS;
 	for (group in groups)
 		if (Fixtures.GROUPS.indexOf(group) < 0)
 			Script.fail('Unknown UI value fixture group: $group', 2);
@@ -70,7 +71,7 @@ function main() {
 	var rejected = [for (file in Script.files(fixtures, ".hx")) {
 		var name = Path.withoutExtension(file);
 		if (Fixtures.GROUPS.indexOf(name) < 0
-			&& Lambda.exists(groups, group -> StringTools.startsWith(name, group + "-")))
+			&& Lambda.exists(groups, group -> name.startsWith(group + "-")))
 			name;
 	}];
 	var nativeLibraries = [
@@ -78,7 +79,7 @@ function main() {
 		Path.directory(hl),
 		Path.join([root, "out", "packages", "ui", "native"])
 	];
-	var inherited = Sys.getEnv("LD_LIBRARY_PATH");
+	var inherited = Environment.variable("LD_LIBRARY_PATH");
 	if (inherited != null && inherited != "")
 		nativeLibraries.push(inherited);
 	var env = ["LD_LIBRARY_PATH" => nativeLibraries.join(":")];
@@ -151,7 +152,7 @@ function main() {
 		var build = builds[index];
 		if (ran[index] != (build.target == "hl" ? 42 : 0))
 			Script.fail('FAIL: ${build.entry} on ${build.label} exited with ${ran[index]}:\n${File.getContent(build.log + ".run")}');
-		Sys.println('PASS: ${build.entry} on ${build.label}');
+		println('PASS: ${build.entry} on ${build.label}');
 	}
 
 	// Every other fixture is a conversion the typer rejects, which no backend or inlining setting reaches: it is checked once
@@ -177,6 +178,6 @@ function main() {
 		// The status alone would pass a compiler that failed for any other reason, so the rejection must be this one.
 		if (File.getContent(check.log).indexOf(expected) < 0)
 			Script.fail('FAIL: ${check.entry} was rejected on ${check.target} without "$expected":\n${File.getContent(check.log)}');
-		Sys.println('PASS: ${check.entry} rejects ${integerProperty ? "integer writes to an enum property" : "implicit raw-value conversion"} on ${check.target}');
+		println('PASS: ${check.entry} rejects ${integerProperty ? "integer writes to an enum property" : "implicit raw-value conversion"} on ${check.target}');
 	}
 }

@@ -32,7 +32,7 @@ class BrowserHost {
 
 	/** Switches the app to explicit frame times for deterministic captures and benchmarks. */
 	public static function step(timeSeconds:Float):BrowserAppStatus {
-		if (!Math.isFinite(timeSeconds) || timeSeconds < 0.0)
+		if (!timeSeconds.isFinite() || timeSeconds < 0.0)
 			throw BindingError.invalidArgument("BrowserHost.step", "Frame time must be finite and nonnegative");
 		return advance(timeSeconds);
 	}

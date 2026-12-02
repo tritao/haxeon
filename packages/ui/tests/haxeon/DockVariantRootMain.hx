@@ -8,11 +8,12 @@ import haxeon.ui.docking.DockWorkspace;
 import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.text.Text;
+import std.process.Environment;
 
 class DockVariantRootMain {
 	static function main():Int {
 		var fonts = FontCollection.create();
-		fonts.add(Sys.getEnv("NKUI_TEST_FONT_PATH"));
+		fonts.add(Environment.variable("NKUI_TEST_FONT_PATH"));
 		var session = LayoutSession.create();
 		var ui = new UiContext(session, fonts);
 		if (!run(ui)) throw "Dock variant final model callback mismatch";

@@ -103,7 +103,7 @@ class Tabs implements View {
 	public function scopeKey():Null<String> return key;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, Tabs)) return false;
+		if (!(previous is Tabs)) return false;
 		var other:Tabs = cast previous;
 		if (key != other.key || selectionMode != other.selectionMode || items.length != other.items.length
 			|| haxeon.Diff.mask(style, other.style) != 0 || headerTrailing != other.headerTrailing

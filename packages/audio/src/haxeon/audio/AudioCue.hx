@@ -9,6 +9,7 @@ import haxeon.audio.Enums.AudioCueOverflow;
 import haxeon.audio.Enums.AudioCueSelection;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import std.random.Random;
 
 /**
  * A reusable gameplay sound backed by a small pool of NativeKit voices.
@@ -30,6 +31,7 @@ class AudioCue implements Disposable {
 	final active:Array<Voice> = [];
 	final subscription:EventSubscription;
 	var nextVariant:Int = 0;
+	final random = Random.fromEntropy();
 	var disposed:Bool = false;
 
 	/** Linear gain multiplied by the configured per-playback volume range. */
@@ -372,13 +374,13 @@ class AudioCue implements Disposable {
 			nextVariant = (nextVariant + 1) % variants.length;
 			return result;
 		}
-		return Std.random(variants.length);
+		return random.int(variants.length);
 	}
 
 	function randomRange(minimum:Float, maximum:Float):Float {
 		if (minimum == maximum)
 			return minimum;
-		return minimum + (maximum - minimum) * (Std.random(1000000) / 1000000.0);
+		return minimum + (maximum - minimum) * random.float();
 	}
 
 	static function validateOptions(options:AudioCueOptions):Void {

@@ -29,6 +29,7 @@ import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 
+import std.time.Clock;
 /** Model-backed virtual tree with lazy visible-branch indexing and stable selection state. */
 class TreeView implements View {
 	/**
@@ -270,7 +271,7 @@ class TreeView implements View {
 	**/
 	public function focusItem(nodeKey:String):Void {
 		pendingFocusKey = nodeKey;
-		pendingFocusUntil = Sys.time() + 2.0;
+		pendingFocusUntil = Clock.unixTime() + 2.0;
 		bumpSelectionRevision();
 	}
 
@@ -570,7 +571,7 @@ class TreeView implements View {
 					drag.rows.set(nodeKey, node);
 					// Asked again on every build for a moment: the tree can be rebuilt more than once before it settles.
 					if (pendingFocusKey == nodeKey) {
-						if (Sys.time() > pendingFocusUntil
+						if (Clock.unixTime() > pendingFocusUntil
 							|| context.interactionStates.get(node.id).contains(StyleState.Focused))
 							pendingFocusKey = null;
 						else context.requestFocusAfterLayout(node.id, nodeKey);
@@ -706,7 +707,7 @@ class TreeView implements View {
 		var current = indexOfKey(nodeKey);
 		if (current == null || visibleCount == 0) return null;
 		var currentIndex:Int = cast current;
-		var next = Std.int(Math.max(0, Math.min(visibleCount - 1, currentIndex + delta)));
+		var next = (visibleCount - 1).min(currentIndex + delta).max(0);
 		return entryAt(next).key;
 	}
 
@@ -742,7 +743,7 @@ class TreeView implements View {
 		if (extentIndex == null) return 1;
 		var window = requiredExtentIndex();
 		if (window.count == 0) return 1;
-		return Std.int(Math.max(1.0, Math.ceil(window.viewportExtent / Math.max(1.0, window.extentAt(window.first)))));
+		return (window.viewportExtent / window.extentAt(window.first).max(1.0)).ceil().toInt().max(1);
 	}
 
 	function ensureTreeMetrics(?context:BuildContext):Void {
@@ -965,7 +966,7 @@ class TreeView implements View {
 			virtualization.trailingOverscan);
 
 		var correctedOffset = window.startOffset(anchorIndex) + anchorLocalOffset;
-		if (Math.abs(correctedOffset - controller.offsetY) > 0.00001) controller.jumpTo(controller.offsetX,
+		if ((correctedOffset - controller.offsetY).abs() > 0.00001) controller.jumpTo(controller.offsetX,
 			correctedOffset);
 		window.update(viewportHeight, controller.offsetY, virtualization.leadingOverscan,
 			virtualization.trailingOverscan);
@@ -1384,7 +1385,7 @@ internal class PointerClickSequence {
 	public function new() {}
 
 	public function register(key:String, event:UiEvent):Int {
-		var now = event.timestamp >= 0 ? event.timestamp : Sys.time();
+		var now = event.timestamp >= 0 ? event.timestamp : Clock.unixTime();
 		var dx = event.x - previousX, dy = event.y - previousY;
 		var doubleClick = event.button == 0 && key == previousKey && previousTime >= 0
 			&& now >= previousTime && now - previousTime <= 0.5 && dx * dx + dy * dy <= 25;

@@ -123,8 +123,8 @@ class TextPage {
 			? "none"
 			: '${diagnostics.compositionStart}..${diagnostics.compositionEnd}';
 		var caret = diagnostics.caretRect;
-		var caretRect = caret == null ? "unresolved" : '${Std.int(caret.x)}, ${Std.int(caret.y)} '
-			+ '${Std.int(caret.width)} × ${Std.int(caret.height)}';
+		var caretRect = caret == null ? "unresolved" : '${caret.x.toInt()}, ${caret.y.toInt()} '
+			+ '${caret.width.toInt()} × ${caret.height.toInt()}';
 		return 'Focused editor: ${diagnostics.label}\n'
 			+ 'Selection: ${diagnostics.selectionStart}..${diagnostics.selectionEnd}\n'
 			+ 'Caret offset: ${diagnostics.caretOffset}\n'

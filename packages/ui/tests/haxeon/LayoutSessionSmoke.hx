@@ -25,6 +25,7 @@ import haxeon.ui.core.WidgetId;
 import haxe.io.Bytes;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextLayout.TextPosition;
+import std.process.Environment;
 
 class LayoutSessionSmoke {
 	static function rejectsTransaction(node:LayoutNode):Bool {
@@ -249,10 +250,10 @@ class LayoutSessionSmoke {
 		root.children[20].clearMarks();
 		var caught = false;
 		try session.submit(root, frame,
-			true) catch (error:Dynamic) caught = Std.string(error).indexOf("layoutSession.verifyIncrementalTree") >= 0;
+			true) catch (error:Dynamic) caught = '$error'.indexOf("layoutSession.verifyIncrementalTree") >= 0;
 		if (!caught) throw "Verification accepted a native input change whose mark was lost";
 		session.dispose();
-		Sys.println("PASS: incremental layout, stable geometry, reorder, add/remove, full reset and missing-delta detection on 1101 nodes");
+		println("PASS: incremental layout, stable geometry, reorder, add/remove, full reset and missing-delta detection on 1101 nodes");
 	}
 
 	/**
@@ -409,7 +410,7 @@ class LayoutSessionSmoke {
 		if (calls <= before) throw "A measurement's new version was not submitted";
 		session.verifyTree(node);
 		session.dispose();
-		Sys.println("PASS: an intrinsic version changed by measurement is captured as an input, verified, and resubmitted");
+		println("PASS: an intrinsic version changed by measurement is captured as an input, verified, and resubmitted");
 	}
 
 	/** The actual component root preserves intrinsic and authored size without a structural layout node. */
@@ -462,10 +463,10 @@ class LayoutSessionSmoke {
 		}
 		function expect(label:String, anchor:LayoutAnchor, x:Float, y:Float, ?positionX:Float, ?positionY:Float):Void {
 			var placed = place(anchor, positionX, positionY);
-			if (Math.abs(placed.popup.x - x) > 0.01 || Math.abs(placed.popup.y - y) > 0.01)
+			if ((placed.popup.x - x).abs() > 0.01 || (placed.popup.y - y).abs() > 0.01)
 				throw 'Anchored $label at ${placed.popup.x}, ${placed.popup.y} instead of $x, $y';
 			// The subtree moves with its node: the child keeps the popup's padding from it.
-			if (Math.abs(placed.child.x - (x + 4.0)) > 0.01 || Math.abs(placed.child.y - (y + 6.0)) > 0.01)
+			if ((placed.child.x - (x + 4.0)).abs() > 0.01 || (placed.child.y - (y + 6.0)).abs() > 0.01)
 				throw 'The child of anchored $label stayed at ${placed.child.x}, ${placed.child.y}';
 		}
 		var target = AnchorTarget.Node(301);
@@ -535,7 +536,7 @@ class LayoutSessionSmoke {
 			context.dispose();
 		}
 		session.dispose();
-		Sys.println("PASS: component body roots preserve intrinsic, growing and fixed layout");
+		println("PASS: component body roots preserve intrinsic, growing and fixed layout");
 	}
 
 	/**
@@ -616,16 +617,16 @@ class LayoutSessionSmoke {
 		optionalTransform = null;
 		if (optionalColor != null
 			|| optionalAxis != null || optionalTransform != null) throw "Absent style values were lost";
-		var fontPath = Sys.getEnv("NKUI_TEST_FONT_PATH");
+		var fontPath = Environment.variable("NKUI_TEST_FONT_PATH");
 		if (fontPath == null) return 2;
 
 		var fonts = FontCollection.create();
 		fonts.add(fontPath);
 		incremental(fonts);
 		for (seed in 1...9) orderKeys(seed, 5000);
-		Sys.println("PASS: order keys stay increasing and stable through random insertions and removals");
+		println("PASS: order keys stay increasing and stable through random insertions and removals");
 		for (seed in 1...9) fuzzMarks(fonts, seed, 150);
-		Sys.println("PASS: random edits keep the retained tree, solve and hit testing equal to full ones");
+		println("PASS: random edits keep the retained tree, solve and hit testing equal to full ones");
 		measuredVersion(fonts);
 		anchored(fonts);
 		resolvedItemReuse(fonts);
@@ -641,7 +642,7 @@ class LayoutSessionSmoke {
 		repeatedIdRoot.add(LayoutNode.box(83));
 		repeatedIdRoot.add(LayoutNode.box(83));
 		if (!rejectsTransaction(repeatedIdRoot)) return 48;
-		var infinity = Math.pow(2.0, 1024.0);
+		var infinity = (2.0).pow(1024.0);
 		var infiniteFontSize = LayoutNode.textNode(90, "font size");
 		infiniteFontSize.textStyle = new TextStyle(infinity);
 		var infiniteLetterSpacing = LayoutNode.textNode(91, "letter spacing");
@@ -792,7 +793,7 @@ class LayoutSessionSmoke {
 
 		session.dispose();
 		fonts.dispose();
-		Sys.println("PASS: Haxeon layout session transaction");
+		println("PASS: Haxeon layout session transaction");
 		return 0;
 	}
 }

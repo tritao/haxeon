@@ -5,6 +5,8 @@ import haxeon.audio.Voice;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitException;
 import std.bytes.Bytes;
+import std.io.Stdio;
+import std.math.Constants;
 
 enum SoundEffect {
 	Pickup;
@@ -90,19 +92,19 @@ class Sounds implements Disposable {
 
 	function reportUnavailable(reason:String):Void {
 		available = false;
-		Sys.stderr().writeString("Circuit Run audio unavailable: " + reason + "\n");
+		_ = Stdio.stderr().writeText("Circuit Run audio unavailable: " + reason + "\n");
 	}
 
 	static function makeVoice(notes:Array<Int>, noteSeconds:Float):Result<Voice, NativeKitError> {
-		var noteFrames = Std.int(sampleRate * noteSeconds);
+		var noteFrames = (sampleRate * noteSeconds).toInt();
 		var pcm = Bytes.alloc(2 * noteFrames * notes.length);
 		var offset = 0;
 		for (frequency in notes) {
 			for (frame in 0...noteFrames) {
 				var progress = frame / (noteFrames - 1);
-				var envelope = Math.min(1.0, progress * 20.0) * (1.0 - progress);
-				var phase = 2.0 * Math.PI * frequency * frame / sampleRate;
-				var sample = Std.int(3700.0 * envelope * Math.sin(phase));
+				var envelope = (progress * 20.0).min(1.0) * (1.0 - progress);
+				var phase = 2.0 * Constants.PI * frequency * frame / sampleRate;
+				var sample = (3700.0 * envelope * phase.sin()).toInt();
 				pcm.setUInt16(offset, sample);
 				offset += 2;
 			}

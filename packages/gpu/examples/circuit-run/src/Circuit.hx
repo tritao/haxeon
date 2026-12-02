@@ -217,7 +217,7 @@ private class Actor {
 		return interpolate(tile % rowWidth, target % rowWidth);
 
 	public function y():Float
-		return interpolate(Std.int(tile / rowWidth), Std.int(target / rowWidth));
+		return interpolate((tile / rowWidth).toInt(), (target / rowWidth).toInt());
 
 	inline function interpolate(from:Int, to:Int):Float
 		return from + (to - from) * progress / stepsPerTile;

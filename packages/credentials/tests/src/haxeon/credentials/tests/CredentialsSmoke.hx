@@ -5,7 +5,7 @@ import std.bytes.Bytes;
 
 class CredentialsSmoke {
 	static function main():Void {
-		var service = 'org.nativekit.haxeon.tests.${Std.int(std.time.Clock.unixTime() * 1000000)}';
+		var service = 'org.nativekit.haxeon.tests.${(std.time.Clock.unixTime() * 1000000).toInt()}';
 		var account = "binary round trip";
 		var secret = Bytes.alloc(5);
 		secret.set(0, 0);

@@ -182,7 +182,7 @@ class Agent {
 		try
 			tool.execute(input, new ToolContext(call.id), done)
 		catch (error:Dynamic)
-			done(ToolResult.error("Tool failed: " + Std.string(error)));
+			done(ToolResult.error("Tool failed: " + error));
 	}
 
 	function finishCall(current:ToolBatch, token:Int, result:ToolResult):Void {

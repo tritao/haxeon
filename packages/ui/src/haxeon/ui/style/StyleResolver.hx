@@ -11,11 +11,11 @@ import haxeon.ui.Transform2D;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationController;
 import haxeon.ui.animation.AnimationScheduler;
+import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.widgets.layout.Padding;
 
-import haxeon.ui.style.ComputedStyle;
 /** Deterministic framework/inheritance/theme/application/state/local cascade. */
 internal class StyleResolver {
 	static inline var MaxCacheEntries:Int = 8192;

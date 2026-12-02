@@ -18,9 +18,9 @@ import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
-
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Select;
+
 /** Typed editable selection control with filtered, keyboard-navigable options. */
 class ComboBox<T> implements View {
 	final key:Key;

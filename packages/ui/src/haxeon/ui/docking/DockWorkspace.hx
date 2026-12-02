@@ -29,6 +29,7 @@ import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.docking.DockWorkspaceInteraction;
 
+import std.time.Clock;
 /** Renders a DockWorkspaceModel using split panes, tab groups, and lazy panels. */
 class DockWorkspace implements View {
 	/** The draggable thickness of the dividers between panes, in logical pixels. */
@@ -99,7 +100,7 @@ class DockWorkspace implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		var observed = context.buildProbe != null;
-		var started = observed ? Sys.time() : 0.0;
+		var started = observed ? Clock.unixTime() : 0.0;
 		var mounted:State<DockWorkspaceMount> = context.resourceState(context.id("workspace-mount:" + key), () -> {
 			return new DockWorkspaceMount(model, interaction);
 		}, value -> {
@@ -134,7 +135,7 @@ class DockWorkspace implements View {
 		var layout = new SizedBox("layout", content, LayoutAxis.grow(), LayoutAxis.grow());
 		var root = new Column(key, [new KeyedView("content", layout)], style).build(context);
 		// Includes the panels built inside it; subtract their own probes to get the chrome.
-		if (observed) context.reportBuild("dock-workspace", 0.0, Sys.time() - started, root);
+		if (observed) context.reportBuild("dock-workspace", 0.0, Clock.unixTime() - started, root);
 		return root;
 	}
 
@@ -214,13 +215,13 @@ class DockWorkspace implements View {
 			return panelView(visiblePanels[0].id,
 				availableWidth,
 				panelCache);
-		var allWidth = Math.max(0, visiblePanels.length - 1) * 4.0;
+		var allWidth = (visiblePanels.length - 1).max(0) * 4.0;
 		var selectedWidth = allWidth;
 		for (descriptor in visiblePanels) {
 			var iconWidth = 20.0 + (descriptor.icon == null ? 0.0 : 14.0);
 			var labelWidth = tabLabelWidth(descriptor.title, context, labelWidths);
 			var badgeWidth = descriptor.badgeCount > 0
-				? 28.0 + Std.string(descriptor.badgeCount).codePointCount() * 6 : 0.0;
+				? 28.0 + '${descriptor.badgeCount}'.codePointCount() * 6 : 0.0;
 			var labelledWidth = badgeWidth + iconWidth + (descriptor.icon == null ? 0.0 : 8.0) + labelWidth;
 			allWidth += labelledWidth;
 			selectedWidth += descriptor.id == selectedId
@@ -255,13 +256,13 @@ class DockWorkspace implements View {
 				indicatorStyle);
 			indicator.hitTestSelf = false;
 			var tabPreviewKey = tabPreview.sourcePanelId + ":" + tabPreview.targetPanelId + ":"
-				+ Std.string(tabPreview.zone);
+				+ tabPreview.zone;
 			indicator.onPaint((canvas, geometry) -> {
 				var preview = interaction.preview;
 				if (preview == null || preview.targetPanelId != panelId
 					|| (preview.zone != DockDropZone.TabBefore && preview.zone != DockDropZone.TabAfter)) return;
-				var indicatorWidth = Math.max(2.0, Math.min(4.0, geometry.width * 0.08));
-				var x = preview.zone == DockDropZone.TabBefore ? 0.0 : Math.max(0.0, geometry.width - indicatorWidth);
+				var indicatorWidth = (geometry.width * 0.08).clamp(2.0, 4.0);
+				var x = preview.zone == DockDropZone.TabBefore ? 0.0 : (geometry.width - indicatorWidth).max(0.0);
 				canvas.fillRectIfPositive(new Rect(x, 0.0, indicatorWidth, geometry.height),
 					Color.rgba(0.18, 0.52, 0.95, 0.9));
 			}, "tab-drop-indicator:" + panelId + ":" + tabPreviewKey);
@@ -368,7 +369,7 @@ class DockWorkspace implements View {
 		var maximum = available - minimum;
 		if (maximum < minimum) maximum = minimum;
 		var extent = clamp(ratio * available, minimum, maximum);
-		var remaining = Math.max(0.0, available - extent);
+		var remaining = (available - extent).max(0.0);
 		var firstWidth = horizontal ? extent : availableWidth;
 		var firstHeight = horizontal ? availableHeight : extent;
 		var secondWidth = horizontal ? remaining : availableWidth;
@@ -520,7 +521,7 @@ private class DockPanelView implements View {
 			keyB = hash.b;
 		}
 		var cached = keyed ? panelCache.entry(descriptor.id) : null;
-		var hitStarted = context.buildProbe != null ? Sys.time() : 0.0;
+		var hitStarted = context.buildProbe != null ? Clock.unixTime() : 0.0;
 		if (cached != null && !context.bypassRetention && cached.matches(keyA,
 			keyB) && cached.topologyMatches() && cached.statesMatch(context)) {
 			context.retainStateIds(cached.stateIds);
@@ -531,13 +532,13 @@ private class DockPanelView implements View {
 			retained.detach();
 			if (context.buildProbe != null) context.reportBuild("panel-hit:" + descriptor.id,
 				0.0,
-				Sys.time() - hitStarted,
+				Clock.unixTime() - hitStarted,
 				retained);
 			return retained;
 		}
 		if (cached != null) cached.root.detach();
 		var observed = context.buildProbe != null;
-		var preparationStarted = observed ? Sys.time() : 0.0;
+		var preparationStarted = observed ? Clock.unixTime() : 0.0;
 		var stateMarker = context.stateUsageMarker();
 		var dependencyMark = context.dependencyMarker();
 		var buildStarted = 0.0;
@@ -548,12 +549,12 @@ private class DockPanelView implements View {
 			var view = widthBuilder != null ? widthBuilder(context,
 				availableWidth) : builder != null ? builder(context) : null;
 			if (view == null) view = new Text("Panel returned no content: " + descriptor.id);
-			buildStarted = observed ? Sys.time() : 0.0;
+			buildStarted = observed ? Clock.unixTime() : 0.0;
 			return view.build(context);
 		});
 		if (observed) context.reportBuild("panel:" + descriptor.id,
 			buildStarted - preparationStarted,
-			Sys.time() - buildStarted,
+			Clock.unixTime() - buildStarted,
 			root);
 		if (keyed) {
 			var usedStates = context.stateIdsUsedSince(stateMarker);
@@ -860,7 +861,7 @@ private class DockDropTargetView implements View {
 			previewNode.setStyleIdentity(new StyleIdentity("dock-drop-preview", targetPanelId));
 			previewNode.hitTestSelf = false;
 			var previewKey = activePreview.sourcePanelId
-				+ ":" + activePreview.targetPanelId + ":" + Std.string(activePreview.zone);
+				+ ":" + activePreview.targetPanelId + ":" + activePreview.zone;
 			previewNode.onPaint((canvas, geometry) -> {
 				var preview = interaction.preview;
 				if (preview == null || preview.targetPanelId != targetPanelId) return;
@@ -879,9 +880,9 @@ private class DockDropTargetView implements View {
 			case DockDropZone.Center:
 				new Rect(width * 0.2, height * 0.2, width * 0.6, height * 0.6);
 			case DockDropZone.TabBefore:
-				new Rect(0.0, 0.0, Math.max(3.0, width * 0.08), height);
+				new Rect(0.0, 0.0, (width * 0.08).max(3.0), height);
 			case DockDropZone.TabAfter:
-				new Rect(Math.max(0.0, width * 0.92), 0.0, Math.max(3.0, width * 0.08), height);
+				new Rect((width * 0.92).max(0.0), 0.0, (width * 0.08).max(3.0), height);
 			case DockDropZone.Left:
 				new Rect(0.0, 0.0, width * 0.25, height);
 			case DockDropZone.Right:

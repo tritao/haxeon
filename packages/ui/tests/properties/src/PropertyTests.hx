@@ -105,10 +105,10 @@ import haxeon.ui.properties.PropertyEditor;
 				"List import rejects objects");
 			structuredControls();
 			recordControls();
-			Sys.println("Property asynchronous binding, synchronous history and structured value tests passed");
+			println("Property asynchronous binding, synchronous history and structured value tests passed");
 			return 0;
 		} catch (error:Dynamic) {
-			Sys.println(Std.string(error));
+			println('$error');
 			return 1;
 		}
 	}

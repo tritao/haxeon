@@ -12,6 +12,7 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleState;
+import std.process.Environment;
 import std.reactive.Signal;
 
 /** A component the outer scope describes with equal inputs every time, so its body is kept. */
@@ -24,7 +25,7 @@ class FeedbackBody implements View {
 	}
 	public function scopeKey():Null<String> return "body";
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, FeedbackBody)) return false;
+		if (!(previous is FeedbackBody)) return false;
 		var other:FeedbackBody = cast previous;
 		return value == other.value && revision == other.revision;
 	}
@@ -93,7 +94,7 @@ class NativeScopeFeedbackMain {
 	}
 
 	static function liveText():Bool {
-		var fontPath = Sys.getEnv("NKUI_TEST_FONT_PATH");
+		var fontPath = Environment.variable("NKUI_TEST_FONT_PATH");
 		if (fontPath == null) return false;
 		var fonts = FontCollection.create();
 		fonts.add(fontPath);
@@ -111,11 +112,11 @@ class NativeScopeFeedbackMain {
 		ui.submit(root, frame);
 		mounted = ui.root;
 		if (mounted == null) {
-			Sys.println("LIVE TEXT missing changed root");
+			println("LIVE TEXT missing changed root");
 			return false;
 		}
 		if (mounted.layout.text != source.value || mounted.contentRevision != revision + 1) {
-			Sys.println("LIVE TEXT changed: text="
+			println("LIVE TEXT changed: text="
 				+ mounted.layout.text + " revision=" + revision + "->" + mounted.contentRevision);
 			return false;
 		}
@@ -125,7 +126,7 @@ class NativeScopeFeedbackMain {
 		ui.submit(root, frame);
 		mounted = ui.root;
 		if (mounted == null || mounted.contentRevision != revision) {
-			Sys.println("LIVE TEXT unchanged revision");
+			println("LIVE TEXT unchanged revision");
 			return false;
 		}
 		// A binding's announced text must never hide an unrelated style mutation. On the root of a component it is caught as a
@@ -137,7 +138,7 @@ class NativeScopeFeedbackMain {
 		source.value = "another value";
 		var rejected = false;
 		try ui.submit(root, frame) catch (error:Dynamic) {
-			var message = Std.string(error);
+			var message = '$error';
 			rejected = message.indexOf("changed outside a build") >= 0 || message.indexOf("A caller changed") >= 0;
 		}
 		var mountedStyle = mounted.layout.style;
@@ -151,13 +152,13 @@ class NativeScopeFeedbackMain {
 		ui.buildContext.requestBindingFrame();
 		var textRejected = false;
 		try ui.submit(root, frame) catch (error:Dynamic) {
-			textRejected = Std.string(error).indexOf("changed outside a build") >= 0;
+			textRejected = '$error'.indexOf("changed outside a build") >= 0;
 		}
 		ui.dispose();
 		session.dispose();
 		fonts.dispose();
-		if (!rejected) Sys.println("LIVE TEXT unrelated style edit was not rejected");
-		if (!textRejected) Sys.println("LIVE TEXT unannounced text edit was not rejected");
+		if (!rejected) println("LIVE TEXT unrelated style edit was not rejected");
+		if (!textRejected) println("LIVE TEXT unannounced text edit was not rejected");
 		return rejected && textRejected;
 	}
 }

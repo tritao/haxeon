@@ -79,7 +79,7 @@ class KeyChordTests {
 		check(selectAll(fonts, command | UiModifier.Shift) != "x",
 			"Shift+select-all chord was swallowed as select-all");
 		check(selectAll(fonts, command | UiModifier.Alt) != "x", "Alt+select-all chord was swallowed as select-all");
-		Sys.println("PASS: only Ctrl/Cmd+A selects all");
+		println("PASS: only Ctrl/Cmd+A selects all");
 
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;
@@ -119,7 +119,7 @@ class KeyChordTests {
 		consume = false;
 		enterOn("item-0");
 		check(activated.length == 3 && tree.isExpanded("item-0"), "A declining handler did not fall back to toggling");
-		Sys.println("PASS: TreeView onActivate on Enter, with fallback");
+		println("PASS: TreeView onActivate on Enter, with fallback");
 		ui.dispose();
 		fonts.dispose();
 		runtime.dispose();

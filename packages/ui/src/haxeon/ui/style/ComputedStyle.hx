@@ -403,7 +403,7 @@ class StyleInspectionEntry {
 				insets == null ? "null" : '${insets.left}, ${insets.top}, ${insets.right}, ${insets.bottom}';
 			case "width" | "height":
 				var axis:Null<LayoutAxis> = cast value;
-				axis == null ? "null" : Std.string(axis.sizing) + "(" + Std.string(axis.value) + ")";
+				axis == null ? "null" : axis.sizing + "(" + axis.value + ")";
 			case "effects" | "backdropEffects":
 				var effects:EffectChain = cast value;
 				effects == null ? "null" : effects.toString();
@@ -411,7 +411,7 @@ class StyleInspectionEntry {
 				var mask:Mask = cast value;
 				mask == null ? "null" : mask.toString();
 			default:
-				Std.string(value);
+				'$value';
 		};
 	}
 }

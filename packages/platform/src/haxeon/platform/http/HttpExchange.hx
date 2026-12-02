@@ -67,7 +67,7 @@ class HttpExchange {
 		return complete.isComplete();
 
 	internal function key():String
-		return Std.string(request);
+		return '$request';
 
 	internal function receive(signal:HttpSignal):Void {
 		switch signal {

@@ -76,9 +76,9 @@ class Shape implements View {
 			|| path.isDisposed()
 			|| paint.isDisposed()) throw "Shapes require a stable key and live path and paint resources";
 		if (!filled
-			&& (!Math.isFinite(strokeWidth) || strokeWidth <= 0.0))
+			&& (!strokeWidth.isFinite() || strokeWidth <= 0.0))
 			throw "Shape stroke width must be positive and finite";
-		if (!Math.isFinite(miterLimit) || miterLimit <= 0.0) throw "Shape miter limit must be positive and finite";
+		if (!miterLimit.isFinite() || miterLimit <= 0.0) throw "Shape miter limit must be positive and finite";
 		if (cacheKey != null && cacheKey.isEmpty()) throw "Shape cache keys cannot be empty";
 		this.key = key;
 		this.path = path;

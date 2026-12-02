@@ -38,7 +38,7 @@ internal class EventBytes {
 			items = readU32(data, listOffset + 8),
 			strings = readU32(data, listOffset + 12);
 		if (items < listOffset + 16 || strings < items || strings > data.length
-			|| count > Std.int((strings - items) / 16))
+			|| count > ((strings - items) / 16).toInt())
 			throw BindingError.invalidData("EventBytes.decodeResourceList",
 				"NativeKit resource payload has an invalid table");
 		var values:Array<Resource> = [];

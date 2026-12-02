@@ -17,6 +17,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.State;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
+import std.math.Constants;
 
 /** Indeterminate progress indicator rendered from reusable procedural paths. */
 class Spinner implements View {
@@ -192,7 +193,7 @@ internal class SpinnerPainter implements Disposable {
 	public function paintFrame(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
 		if (canvas == null || geometry == null)
 			throw "Spinner painting requires a canvas and geometry";
-		var size = Math.min(geometry.width, geometry.height);
+		var size = geometry.width.min(geometry.height);
 		if (size <= 0.0)
 			return;
 
@@ -231,9 +232,9 @@ internal class SpinnerPainter implements Disposable {
 			if (distance < 0.0)
 				distance += 1.0;
 			var alpha = 0.18 + 0.82 * (1.0 - distance);
-			var angle = normalized * TwoPi - Math.PI * 0.5;
+			var angle = normalized * TwoPi - Constants.PI * 0.5;
 			canvas.withState(dot -> {
-				dot.translate(Math.cos(angle) * 0.74, Math.sin(angle) * 0.74);
+				dot.translate(angle.cos() * 0.74, angle.sin() * 0.74);
 				dot.scale(0.11, 0.11);
 				dot.setAlpha(alpha);
 				dot.fill(circle, paintResource);
@@ -334,10 +335,10 @@ internal class SpinnerClock implements DelayedAnimation {
 		var step = 1.0 / StepsPerSecond;
 		if (pending + Tolerance < step)
 			return true;
-		var count = Std.int((pending + Tolerance) / step);
+		var count = ((pending + Tolerance) / step).toInt();
 		pending -= count * step;
 		phase += count * step * speed;
-		phase -= Std.int(phase);
+		phase -= phase.toInt();
 		steps += count;
 		return true;
 	}

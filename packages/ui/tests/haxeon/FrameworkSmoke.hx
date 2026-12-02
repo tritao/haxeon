@@ -174,12 +174,18 @@ import haxeon.ui.host.UiHostRuntime;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.host.UiApplication;
 
+import std.math.Constants;
+import std.process.Environment as Process;
+import std.text.Numbers;
+import std.time.Instant;
+import haxeon.ui.core.UiDiagnostics;
 @:access(haxeon.ui.core.TextInputBridge)
 @:access(haxeon.platform.event.EventPump)
 class FrameworkSmoke {
 	@:access(haxeon.ui.core.UiContext) static function decorationNormalizationValid(fonts:FontCollection):Bool {
 		var session = LayoutSession.create();
 		var context = new UiContext(session, fonts);
+		context.diagnose(diagnostics);
 		// A wrapper can add decorations to a stock box button. Submission must
 		// normalize its native kind before layout reuse compares either frame.
 		var undecorated = context.submit(new DecoratedButtonSmoke(false), new LayoutFrame(256, 192));
@@ -217,11 +223,12 @@ class FrameworkSmoke {
 	/** A frame whose feedback passes never settle fails naming the code that kept writing what it read. */
 	static function unsettledFeedbackNamesItsWriter(fonts:FontCollection):Bool {
 		var context = new UiContext(null, fonts);
+		context.diagnose(diagnostics);
 		var message = "";
 		try {
 			context.submit(new UnsettledRoot(new std.reactive.Signal(0)), new LayoutFrame(200, 100));
 		} catch (error:Dynamic) {
-			message = Std.string(error);
+			message = '$error';
 		}
 		context.dispose();
 		return message.indexOf("did not converge") >= 0 && message.indexOf("UnsettledRoot") >= 0;
@@ -248,19 +255,19 @@ class FrameworkSmoke {
 				+ expected.length;
 			for (index in 0...actual.length) {
 				var a = actual[index], b = expected[index];
-				if (a.start != b.start || a.end != b.end || Math.abs(a.top - b.top) > 0.001
-					|| Math.abs(a.bottom - b.bottom) > 0.001) throw label + ": row " + index + " is "
+				if (a.start != b.start || a.end != b.end || (a.top - b.top).abs() > 0.001
+					|| (a.bottom - b.bottom).abs() > 0.001) throw label + ": row " + index + " is "
 					+ a.start + "-" + a.end + " at " + a.top + ", fully shaped " + b.start + "-" + b.end + " at "
 					+ b.top;
 			}
-			if (Math.abs(editor.layout.measure().height - full.measure().height) > 0.001) throw label
+			if ((editor.layout.measure().height - full.measure().height).abs() > 0.001) throw label
 				+ ": content height " + editor.layout.measure().height + ", fully shaped " + full.measure().height;
 		}
 		sameAsFull("as opened");
 		// The end of the document: its caret is where the fully shaped layout has it, and only its group was shaped.
 		var end = editor.text.codePointCount();
 		var a = editor.layout.caret(new TextPosition(end, 0)), b = full.caret(new TextPosition(end, 0));
-		if (Math.abs(a.y - b.y) > 0.001) throw "the caret at the end is at " + a.y + ", fully shaped at " + b.y;
+		if ((a.y - b.y).abs() > 0.001) throw "the caret at the end is at " + a.y + ", fully shaped at " + b.y;
 		if (editor.layout.shapedGroups().shaped
 			> 3) throw "reaching the end shaped " + editor.layout.shapedGroups().shaped + " groups";
 		// Groups holding emoji, shaped below and above a scroll anchor in the middle.
@@ -274,7 +281,7 @@ class FrameworkSmoke {
 		}
 		var shift = editor.layout.takeScrollShift();
 		var moved = editor.layout.measure().height - before;
-		if (Math.abs(shift) > Math.abs(moved)
+		if (shift.abs() > moved.abs()
 			+ 0.001) throw "shaping moved content above the anchor by " + shift + " but the document by only " + moved;
 		sameAsFull("after shaping groups across it");
 		full.dispose();
@@ -299,8 +306,8 @@ class FrameworkSmoke {
 				!= fresh.length) throw label + ": " + actual.length + " rows, a fresh layout has " + fresh.length;
 			for (index in 0...actual.length) {
 				var a = actual[index], b = fresh[index];
-				if (a.start != b.start || a.end != b.end || Math.abs(a.top - b.top) > 0.001
-					|| Math.abs(a.bottom - b.bottom)
+				if (a.start != b.start || a.end != b.end || (a.top - b.top).abs() > 0.001
+					|| (a.bottom - b.bottom).abs()
 					> 0.001) throw label + ": row " + index + " is " + a.start + "-" + a.end + " at "
 					+ a.top + "-" + a.bottom + ", a fresh layout's is " + b.start + "-" + b.end + " at " + b.top + "-"
 					+ b.bottom;
@@ -368,8 +375,9 @@ class FrameworkSmoke {
 			var rect = rectangles[index];
 			var hit = native.hitTest(rect.x + rect.width / 2, rect.y + rect.height / 2);
 			var range = native.lineRangeAt(hit.offset), row = rows[index];
-			if (row.start != range.start || Math.abs(row.top - rect.y) > 0.001 || Math.abs(row.bottom
-				- (rect.y + rect.height)) > 0.001) throw "editor visual row differs from its native line rectangle";
+			if (row.start != range.start || (row.top - rect.y).abs() > 0.001 || (row.bottom
+				- (rect.y + rect.height)).abs() > 0.001)
+				throw "editor visual row differs from its native line rectangle";
 		}
 		editor.dispose();
 		native.dispose();
@@ -395,16 +403,16 @@ class FrameworkSmoke {
 			var actual = editor.layout.visualRows(), fresh = expected.visualRows();
 			if (actual.length != fresh.length) throw "unwrapped rows at width " + width + " differ from a fresh layout";
 			for (index in 0...actual.length) if (actual[index].start != fresh[index].start
-				|| actual[index].end != fresh[index].end || Math.abs(actual[index].top - fresh[index].top)
+				|| actual[index].end != fresh[index].end || (actual[index].top - fresh[index].top).abs()
 				> 0.001) throw "unwrapped row " + index + " at width " + width + " differs from a fresh layout";
 			for (offset in probes) {
 				var a = editor.layout.caret(new TextPosition(offset, 0)),
 					b = expected.caret(new TextPosition(offset, 0));
-				if (Math.abs(a.x - b.x) > 0.001 || Math.abs(a.y - b.y) > 0.001) throw "caret at "
+				if ((a.x - b.x).abs() > 0.001 || (a.y - b.y).abs() > 0.001) throw "caret at "
 					+ offset + " for width " + width + " is at " + a.x + ", a fresh layout's at " + b.x;
 			}
 			// Unwrapped content is as wide as the groups shaped so far; the probes have shaped the same ones in both.
-			if (Math.abs(editor.layout.measure().width - expected.measure().width)
+			if ((editor.layout.measure().width - expected.measure().width).abs()
 				> 0.001) throw "unwrapped content width at " + width + " differs from a fresh layout";
 			expected.dispose();
 		}
@@ -454,8 +462,8 @@ class FrameworkSmoke {
 			expected.updateLayout(400.0);
 			var actualSize = editor.layout.measure();
 			var expectedSize = expected.layout.measure();
-			if (Math.abs(actualSize.height - expectedSize.height) > 0.001
-				|| Math.abs(actualSize.width - expectedSize.width)
+			if ((actualSize.height - expectedSize.height).abs() > 0.001
+				|| (actualSize.width - expectedSize.width).abs()
 				> 0.001) throw "newline chunk metrics differ from fresh layout";
 			var current = new haxeon.editor.TextDocument(editor.text);
 			paintedRanges = [];
@@ -487,15 +495,15 @@ class FrameworkSmoke {
 			for (offset in 0...current.codepointCount + 1) {
 				var actual = editor.layout.caret(new TextPosition(offset, 0));
 				var fresh = expected.layout.caret(new TextPosition(offset, 0));
-				if (Math.abs(actual.x - fresh.x) > 0.001 || Math.abs(actual.y - fresh.y)
+				if ((actual.x - fresh.x).abs() > 0.001 || (actual.y - fresh.y).abs()
 					> 0.001) throw "newline chunk caret differs at step " + step + " offset " + offset;
 			}
 			for (paragraph in 0...current.paragraphCount()) {
 				var start = current.paragraphRangeAtIndex(paragraph).start;
 				var actual = editor.layout.paragraphCaret(paragraph);
 				var fresh = expected.layout.caret(new TextPosition(start, 0));
-				if (Math.abs(actual.y - fresh.y) > 0.001
-					|| Math.abs(actual.x - fresh.x) > 0.001 || editor.layout.paragraphIndexAtY(actual.y)
+				if ((actual.y - fresh.y).abs() > 0.001
+					|| (actual.x - fresh.x).abs() > 0.001 || editor.layout.paragraphIndexAtY(actual.y)
 					!= paragraph) throw "logical paragraph geometry differs after newline edit";
 			}
 			expected.dispose();
@@ -541,8 +549,8 @@ class FrameworkSmoke {
 	}
 
 	static function decorationRangesValid(fonts:FontCollection):Bool {
-		var emojiPath = Sys.getEnv("NKUI_TEST_EMOJI_FONT_PATH");
-		var textPath = Sys.getEnv("NKUI_TEST_FONT_PATH");
+		var emojiPath = Process.variable("NKUI_TEST_EMOJI_FONT_PATH");
+		var textPath = Process.variable("NKUI_TEST_FONT_PATH");
 		if (emojiPath == null || textPath == null) throw "Decoration tests require text and emoji fonts";
 		var decorationFonts = FontCollection.create();
 		decorationFonts.add(textPath);
@@ -666,13 +674,13 @@ class FrameworkSmoke {
 				if (actual.length != expected.length) valid = false;
 				else for (index in 0...actual.length) {
 					var a = actual[index], b = expected[index];
-					if (Math.abs(a.x - b.x) > 0.01 || Math.abs(a.y - b.y) > 0.01
-						|| Math.abs(a.width - b.width) > 0.01 || Math.abs(a.height - b.height) > 0.01) valid = false;
+					if ((a.x - b.x).abs() > 0.01 || (a.y - b.y).abs() > 0.01
+						|| (a.width - b.width).abs() > 0.01 || (a.height - b.height).abs() > 0.01) valid = false;
 				}
 			}
 		}
 		layout.dispose();
-		if (valid) Sys.println("PASS: viewport selection paint geometry matches full bidi/wrapped selection");
+		if (valid) println("PASS: viewport selection paint geometry matches full bidi/wrapped selection");
 		return valid;
 	}
 
@@ -693,9 +701,9 @@ class FrameworkSmoke {
 				else for (index in 0...actual.length) {
 					var a = actual[index], b = expected[index];
 					if (a.start != b.start || a.end != b.end
-						|| a.visualLeftIsStart != b.visualLeftIsStart || Math.abs(a.x - b.x) > 0.01
-						|| Math.abs(a.y - b.y) > 0.01
-						|| Math.abs(a.width - b.width) > 0.01 || Math.abs(a.height - b.height) > 0.01) valid = false;
+						|| a.visualLeftIsStart != b.visualLeftIsStart || (a.x - b.x).abs() > 0.01
+						|| (a.y - b.y).abs() > 0.01
+						|| (a.width - b.width).abs() > 0.01 || (a.height - b.height).abs() > 0.01) valid = false;
 				}
 			}
 			fresh.dispose();
@@ -712,6 +720,9 @@ class FrameworkSmoke {
 		return valid;
 	}
 
+	/** The checks and cost reports the environment turns on, read as the desktop host reads them. */
+	static final diagnostics = UiDiagnostics.parse(Process.variable);
+
 	@:access(haxeon.ui.core.TextInputBridge) static function main():Int {
 		var uiModifierMask = (UiModifier.Shift
 			| UiModifier.Control | UiModifier.Alt | UiModifier.Super | UiModifier.CapsLock
@@ -726,7 +737,7 @@ class FrameworkSmoke {
 			throw "Potential hover rules must match structure without fabricating unknown state bits";
 
 		var result = run();
-		if (result != 0) Sys.println("FAIL: FrameworkSmoke check " + result);
+		if (result != 0) println("FAIL: FrameworkSmoke check " + result);
 		return result;
 	}
 
@@ -796,7 +807,7 @@ class FrameworkSmoke {
 		if (anchorIndex.totalExtent != 2400.0 || anchorIndex.indexAtOffset(200.0) != 10) return 260;
 		for (index in 0...10) anchorIndex.setExtent(index, 30.0);
 		if (anchorIndex.startOffset(10) != 300.0 || anchorIndex.startOffset(10) + (200.0 - 200.0) != 300.0) return 261;
-		var fontPath = Sys.getEnv("NKUI_TEST_FONT_PATH");
+		var fontPath = Process.variable("NKUI_TEST_FONT_PATH");
 		if (fontPath == null) return 2;
 		var fonts = FontCollection.create();
 		fonts.add(fontPath);
@@ -813,12 +824,12 @@ class FrameworkSmoke {
 		var reversedAffinityRects = affinityLayout.selectionRangeRects(affinityEnd, affinityStart);
 		if (affinityRects.length != 2 || reversedAffinityRects.length != 2) return 1022;
 		var affinityCaret = affinityLayout.caret(affinityStart);
-		if (Math.abs(affinityRects[0].x - affinityCaret.x) > 0.1) return 1023;
+		if ((affinityRects[0].x - affinityCaret.x).abs() > 0.1) return 1023;
 		for (index in 0...affinityRects.length) {
 			var rect = affinityRects[index], reverse = reversedAffinityRects[index];
 			if (rect.start != index + 1 || rect.end != index + 2 || reverse.start != rect.start
 				|| reverse.end != rect.end
-				|| Math.abs(reverse.x - rect.x) > 0.1 || Math.abs(reverse.width - rect.width) > 0.1) return 1024;
+				|| (reverse.x - rect.x).abs() > 0.1 || (reverse.width - rect.width).abs() > 0.1) return 1024;
 		}
 		affinityLayout.dispose();
 		var affinityEditor = new TextEditorState(fonts, "abc\nabc");
@@ -847,7 +858,7 @@ class FrameworkSmoke {
 		for (rect in boundaryRects) if (rect.start < 256 || rect.end > 259) return 1028;
 		boundaryEditor.dispose();
 
-		Sys.println("PASS: logical affinity range tags, reversed endpoints and chunked cache");
+		println("PASS: logical affinity range tags, reversed endpoints and chunked cache");
 		if (!newlineChunksValid(fonts)) return 310;
 		if (!unwrappedLayoutShapesOnlyWhatIsNeeded(fonts))
 			throw "unwrapped layout shaped more than it needed or placed unshaped groups wrongly";
@@ -856,7 +867,7 @@ class FrameworkSmoke {
 		if (!externalEditsRelayoutCorrectly(fonts)) return 311;
 		if (!unwrappedWidthChangesMatchFreshLayout(fonts)) return 312;
 		if (!nativeLineRowsMatch(fonts)) return 313;
-		Sys.println("PASS: external edits and unwrapped width changes relayout to match a fresh layout, and editor values compare by revision");
+		println("PASS: external edits and unwrapped width changes relayout to match a fresh layout, and editor values compare by revision");
 		if (!foregroundRangesValid(fonts)) return 308;
 		if (!decorationRangesValid(fonts)) return 309;
 		if (!hostRuntimeLifecycleValid(fonts)) return 272;
@@ -884,21 +895,22 @@ class FrameworkSmoke {
 			return 277;
 		}
 		clippingEditor.dispose();
-		if (Sys.getEnv("NKUI_SELECTION_TEST_ONLY") == "1") {
+		if (Process.variable("NKUI_SELECTION_TEST_ONLY") == "1") {
 			fonts.dispose();
-			Sys.println("PASS: selection geometry, cache invalidation, affinity, bidi and clipping");
+			println("PASS: selection geometry, cache invalidation, affinity, bidi and clipping");
 			return 0;
 		}
 		if (!decorationNormalizationValid(fonts)) return 1030;
-		Sys.println("PASS: decorated stock boxes normalize before native layout and restore plain rendering");
-		if (Sys.getEnv("NKUI_DECORATION_TEST_ONLY") == "1") {
+		println("PASS: decorated stock boxes normalize before native layout and restore plain rendering");
+		if (Process.variable("NKUI_DECORATION_TEST_ONLY") == "1") {
 			fonts.dispose();
 			return 0;
 		}
 		var session = LayoutSession.create();
 		var context = new UiContext(session, fonts);
+		context.diagnose(diagnostics);
 
-		if (Sys.getEnv("NKUI_DRAG_TEST_ONLY") == "1") {
+		if (Process.variable("NKUI_DRAG_TEST_ONLY") == "1") {
 			SelectionDragTests.run(fonts, context);
 			context.dispose();
 			fonts.dispose();
@@ -923,10 +935,10 @@ class FrameworkSmoke {
 		if (!externalScrollbarValid(context)) throw "external scrollbar placement or input regression";
 		if (!scrollbarVisibilityValid(context)) throw "scrollbar visibility regression";
 		if (!smoothScrollValid(context)) throw "smooth scrolling motion or lifetime regression";
-		if (Sys.getEnv("NKUI_SCROLL_TEST_ONLY") == "1") {
+		if (Process.variable("NKUI_SCROLL_TEST_ONLY") == "1") {
 			context.dispose();
 			fonts.dispose();
-			Sys.println("PASS: scrollbar pane hover, fade timing, reduced motion and controller lifetime");
+			println("PASS: scrollbar pane hover, fade timing, reduced motion and controller lifetime");
 			return 0;
 		}
 		if (!sidebarValid(context)) throw "sidebar registry, persistence or lazy provider regression";
@@ -944,7 +956,7 @@ class FrameworkSmoke {
 		if (surrounding.text != "á🙂" || surrounding != editor.surroundingText(2048,
 			2048)) throw "unchanged surrounding text did not retain its window";
 		// A large selection does not grow the window: it stays around the caret and reports the selection clamped into it.
-		var long = new TextEditorState(fonts, StringTools.rpad("", "x", 10000));
+		var long = new TextEditorState(fonts, ("").padEnd(10000, "x"));
 		long.setSelection(0, 10000);
 		var bounded = long.surroundingText(2048, 2048);
 		if (bounded.start != 10000 - 2048
@@ -1024,8 +1036,8 @@ class FrameworkSmoke {
 		blinkEditor.resetCaretBlink(10.0);
 		if (!blinkEditor.isCaretVisible(10.49)
 			|| blinkEditor.isCaretVisible(10.5) || !blinkEditor.isCaretVisible(11.0)) return 225;
-		if (Math.abs(blinkEditor.nextCaretBlinkTime(10.49) - 10.5) > 0.0001
-			|| Math.abs(blinkEditor.nextCaretBlinkTime(10.5) - 11.0) > 0.0001) return 304;
+		if ((blinkEditor.nextCaretBlinkTime(10.49) - 10.5).abs() > 0.0001
+			|| (blinkEditor.nextCaretBlinkTime(10.5) - 11.0).abs() > 0.0001) return 304;
 		blinkEditor.focused = false;
 		if (blinkEditor.isCaretVisible(11.1) || blinkEditor.nextCaretBlinkTime(11.1) >= 0.0) return 226;
 		blinkEditor.dispose();
@@ -1554,7 +1566,7 @@ class FrameworkSmoke {
 		var keyboardGeometry:ResolvedLayoutItem = cast keyboardRoot.children[0].resolved;
 		var keyboardViewport = keyboardGeometry.height;
 		var keyboardCaret = keyboardEditor.layout.caret(keyboardEditor.focusPosition());
-		var caretBottom = keyboardCaret.y + Math.max(keyboardCaret.ascender, keyboardCaret.descender);
+		var caretBottom = keyboardCaret.y + keyboardCaret.ascender.max(keyboardCaret.descender);
 		if (keyboardEditor.scrollOffsetY <= 0.0
 			|| caretBottom > keyboardEditor.scrollOffsetY + keyboardViewport + 0.01) return 217;
 		context.key(UiEventKind.KeyDown, UiKey.Home, UiModifier.Control);
@@ -1736,7 +1748,7 @@ class FrameworkSmoke {
 		var imageBytes = haxe.io.Bytes.alloc(16);
 		for (index in 0...16) imageBytes.set(index, 255);
 		var image = Image.create(2, 2, ImageFormat.Rgba8, imageBytes);
-		var loadedImage = Image.loadFile(Sys.getEnv("NKUI_TEST_IMAGE_PATH"), ImageFilter.Nearest);
+		var loadedImage = Image.loadFile(Process.variable("NKUI_TEST_IMAGE_PATH"), ImageFilter.Nearest);
 		if (loadedImage.width != 22 || loadedImage.height != 22
 			|| loadedImage.filter != ImageFilter.Nearest) return 239;
 		loadedImage.dispose();
@@ -1884,7 +1896,7 @@ class FrameworkSmoke {
 		var buttonLocalX = -1.0;
 		var buttonProbe = new RootModifier();
 		buttonProbe.on(UiEventKind.PointerDown, event -> {
-			if (Std.isOfType(event.data, String) && event.data == "coordinate-test") {
+			if ((event.data is String) && event.data == "coordinate-test") {
 				buttonLocalX = event.localX;
 				event.preventDefault();
 			}
@@ -2822,8 +2834,8 @@ class FrameworkSmoke {
 		var menuRoot = context.submit(menu, dialogFrame);
 		var menuGeometry:ResolvedLayoutItem = cast menuRoot.children[2].resolved;
 		if (context.focus.focusedId == null
-			|| menuRoot.children[0].layout.style.background.alpha != 0.0 || Math.abs(menuGeometry.x - Math.max(8.0,
-			Math.min(32.0, dialogFrame.width - menuGeometry.width - 8.0))) > 0.1 || menuGeometry.y != 24.0
+			|| menuRoot.children[0].layout.style.background.alpha != 0.0 || (menuGeometry.x
+			- (dialogFrame.width - menuGeometry.width - 8.0).clamp(8.0, 32.0)).abs() > 0.1 || menuGeometry.y != 24.0
 			|| menuRoot.children[2].layout.style.radiusTopLeft != 0.0)
 			throw 'Menu at ${menuGeometry.x}, ${menuGeometry.y} (${menuGeometry.width} wide) in a ${dialogFrame.width} frame (check 74)';
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
@@ -2844,8 +2856,8 @@ class FrameworkSmoke {
 		// A menu that fits to the right of its anchor opens there.
 		var unavailableMenuBounds = unavailableMenuRoot.children[2].resolved;
 		if (unavailableMenuBounds == null
-			|| Math.abs(unavailableMenuBounds.x - 8.0) > 0.1
-			|| Math.abs(unavailableMenuBounds.y - 8.0) > 0.1) return 1019;
+			|| (unavailableMenuBounds.x - 8.0).abs() > 0.1
+			|| (unavailableMenuBounds.y - 8.0).abs() > 0.1) return 1019;
 		context.key(UiEventKind.KeyDown, UiKey.Escape);
 		if (unavailableMenuDismissals != 1) return 1017;
 
@@ -2864,11 +2876,11 @@ class FrameworkSmoke {
 		if (overflowMenuBounds == null || overflowMenuBounds.x < 0 || overflowMenuBounds.y < 0 || overflowMenuBounds.x
 			+ overflowMenuBounds.width > 256.1 || overflowMenuBounds.y + overflowMenuBounds.height > 120.1) return 1008;
 		// Without room to the right, the menu opens to the left of its anchor.
-		if (Math.abs(overflowMenuBounds.x + overflowMenuBounds.width - 248.0) > 0.1) return 1020;
+		if ((overflowMenuBounds.x + overflowMenuBounds.width - 248.0).abs() > 0.1) return 1020;
 		// The menu surface must follow the panel after edge placement moves it.
 		var overflowSurfaceBounds = overflowMenuRoot.children[2].children[0].resolved;
-		if (overflowSurfaceBounds == null || Math.abs(overflowSurfaceBounds.x - overflowMenuBounds.x) > 0.1
-			|| Math.abs(overflowSurfaceBounds.y - overflowMenuBounds.y) > 0.1) return 1018;
+		if (overflowSurfaceBounds == null || (overflowSurfaceBounds.x - overflowMenuBounds.x).abs() > 0.1
+			|| (overflowSurfaceBounds.y - overflowMenuBounds.y).abs() > 0.1) return 1018;
 		for (overflowIndex in 0...17) {
 			context.key(UiEventKind.KeyDown, UiKey.Down);
 			overflowMenuRoot = context.submit(overflowMenu, overflowMenuFrame);
@@ -2902,7 +2914,7 @@ class FrameworkSmoke {
 		var hasEllipsis = false, hasFullActionName = false;
 		boundedMenuRoot.walk(node -> {
 			var shown = node.resolved == null ? null : (cast node.resolved:ResolvedLayoutItem).shownText;
-			if (shown != null && shown != longMenuLabel && StringTools.endsWith(shown, "…")) hasEllipsis = true;
+			if (shown != null && shown != longMenuLabel && shown.endsWith("…")) hasEllipsis = true;
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.MenuItem
 				&& node.semantics.label == longMenuLabel) hasFullActionName = true;
 		});
@@ -2967,8 +2979,8 @@ class FrameworkSmoke {
 			|| !context.focusWidget(radioRoot.children[0].id)) return 92;
 		var radioIndicator:ResolvedLayoutItem = cast radioRoot.children[0].children[0].resolved;
 		var radioDot:ResolvedLayoutItem = cast radioRoot.children[0].children[0].children[0].resolved;
-		if (Math.abs((radioIndicator.x + radioIndicator.width * 0.5) - (radioDot.x + radioDot.width * 0.5)) > 0.01
-			|| Math.abs((radioIndicator.y + radioIndicator.height * 0.5) - (radioDot.y + radioDot.height * 0.5))
+		if (((radioIndicator.x + radioIndicator.width * 0.5) - (radioDot.x + radioDot.width * 0.5)).abs() > 0.01
+			|| ((radioIndicator.y + radioIndicator.height * 0.5) - (radioDot.y + radioDot.height * 0.5)).abs()
 			> 0.01) return 253;
 		context.key(UiEventKind.KeyDown, UiKey.Right);
 		if (radioValue != "green" || radioChanges != 1
@@ -3320,8 +3332,8 @@ class FrameworkSmoke {
 			0.5);
 		if (custom.components.length != 5 || custom.components[0] != 0.25 || custom.components[4] != 0.4
 			|| !custom.isEqual(customCopy) || custom.inkOverflow().right != 4.0
-			|| Math.abs(customMid.components[0] - 0.5)
-			> 0.00001 || Math.abs(customMid.components[1] - 0.3) > 0.00001) return 250;
+			|| (customMid.components[0] - 0.5).abs()
+			> 0.00001 || (customMid.components[1] - 0.3).abs() > 0.00001) return 250;
 		var customRuntime = new CustomEffect(new CustomEffectDefinition(8, "multiply", [EffectParameterType.Float],
 			new InkOverflow(1.0, 1.0, 1.0, 1.0)),
 			[EffectParameter.scalar(0.75)]);
@@ -4165,7 +4177,7 @@ class FrameworkSmoke {
 			|| opacityRoot.contentRevision != transformRoot.contentRevision || opacityRoot.compositeRevision
 			<= transformRoot.compositeRevision || !(opacityRoot.invalidationFlags).contains(UiDirtyFlag.NeedsComposite)
 			|| (opacityRoot.invalidationFlags).contains(UiDirtyFlag.NeedsHitGeometry)) {
-			Sys.println('revision opacity check failed content=${opacityRoot.contentRevision}/${transformRoot.contentRevision} geometry=${opacityRoot.geometryRevision}/${transformRoot.geometryRevision} composite=${opacityRoot.compositeRevision}/${transformRoot.compositeRevision} flags=${opacityRoot.invalidationFlags}');
+			println('revision opacity check failed content=${opacityRoot.contentRevision}/${transformRoot.contentRevision} geometry=${opacityRoot.geometryRevision}/${transformRoot.geometryRevision} composite=${opacityRoot.compositeRevision}/${transformRoot.compositeRevision} flags=${opacityRoot.invalidationFlags}');
 			return 242;
 		}
 		var opacityMetrics:Null<UiFrameMetrics> = context.frameMetrics;
@@ -4232,12 +4244,12 @@ class FrameworkSmoke {
 		clock.advance(0.5 / SpinnerClock.StepsPerSecond);
 		if (clock.steps != 0
 			|| clock.phase != 0.0
-			|| Math.abs(clock.delaySeconds() - 0.5 / SpinnerClock.StepsPerSecond) > 1e-9) return 110;
+			|| (clock.delaySeconds() - 0.5 / SpinnerClock.StepsPerSecond).abs() > 1e-9) return 110;
 		// A wake within timer jitter of the boundary takes the step rather than scheduling another wake.
 		clock.advance(0.5 / SpinnerClock.StepsPerSecond - 0.001);
 		if (clock.steps != 1 || clock.delaySeconds() <= 1.0 / SpinnerClock.StepsPerSecond) return 110;
 		clock.advance(3.0 / SpinnerClock.StepsPerSecond);
-		if (clock.steps != 4 || Math.abs(clock.phase - 4.0 / SpinnerClock.StepsPerSecond) > 1e-9) return 110;
+		if (clock.steps != 4 || (clock.phase - 4.0 / SpinnerClock.StepsPerSecond).abs() > 1e-9) return 110;
 		spinnerFrame.deltaSeconds = 0.0;
 		spinnerRoot = context.submit(spinnerView(false), spinnerFrame);
 		spinnerSemantics = cast spinnerRoot.semantics;
@@ -4397,13 +4409,14 @@ class FrameworkSmoke {
 		context.dispose();
 		if (cleaned != 1) return 31;
 		fonts.dispose();
-		Sys.println("PASS: Haxe framework, 4,000-node layout pressure, and NativeKit input routing");
+		println("PASS: Haxe framework, 4,000-node layout pressure, and NativeKit input routing");
 		return 0;
 	}
 
 	static function propertyInputContrastValid(fonts:FontCollection):Bool {
 		var theme = haxeon.ui.theme.Theme.light();
 		var context = new UiContext(null, fonts, theme);
+		context.diagnose(diagnostics);
 		var values = ["1.5", "0.1", "Blue box", "#458AFF"];
 		for (index in 0...values.length) {
 			var fieldStyle = new LayoutStyle();
@@ -4435,6 +4448,7 @@ class FrameworkSmoke {
 	static function defaultTextFieldContrastValid(fonts:FontCollection):Bool {
 		for (theme in [haxeon.ui.theme.Theme.light(), haxeon.ui.theme.Theme.dark()]) {
 			var context = new UiContext(null, fonts, theme);
+			context.diagnose(diagnostics);
 			var root = context.submit(new TextField("default-field", "Rename me"), new LayoutFrame(280.0, 48.0));
 			var background:Color = root.computedStyle.getColor(haxeon.ui.style.StyleProperty.Background);
 			var foreground:Color = root.children[0].children[0].layout.textColor;
@@ -4456,6 +4470,7 @@ class FrameworkSmoke {
 	static function localDefaultValueOverridesTheme(fonts:FontCollection):Bool {
 		var theme = haxeon.ui.theme.Theme.light();
 		var context = new UiContext(null, fonts, theme);
+		context.diagnose(diagnostics);
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(200.0);
 		style.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
@@ -4464,6 +4479,7 @@ class FrameworkSmoke {
 		var background:Color = root.computedStyle.getColor(haxeon.ui.style.StyleProperty.Background);
 		context.dispose();
 		var plain = new UiContext(null, fonts, theme);
+		plain.diagnose(diagnostics);
 		var unset = plain.submit(new TextField("themed-field", "Text"), new LayoutFrame(280.0, 48.0));
 		var themed:Color = unset.computedStyle.getColor(haxeon.ui.style.StyleProperty.Background);
 		plain.dispose();
@@ -4625,6 +4641,7 @@ class FrameworkSmoke {
 		var light = Theme.light();
 		var dark = Theme.dark();
 		var context = new UiContext(LayoutSession.create(), fonts, light);
+		context.diagnose(diagnostics);
 		var bar = new BottomBar("tabs", [], "", _ -> {});
 		var stack = new NavigationStack("screens", new NavigationController({id: "home", build: () -> bar}));
 		for (theme in [light, dark, light]) {
@@ -4706,6 +4723,7 @@ class FrameworkSmoke {
 	static function tabHierarchyValid(fonts:FontCollection):Bool {
 		var theme = haxeon.ui.theme.Theme.light();
 		var context = new UiContext(null, fonts, theme);
+		context.diagnose(diagnostics);
 		var tabs = new Tabs("hierarchy-test",
 			[
 				new TabItem("one", "One", new Text("First")),
@@ -4737,7 +4755,7 @@ class FrameworkSmoke {
 	static function contrastRatio(a:Color, b:Color):Float {
 		var aLuminance = colorLuminance(a);
 		var bLuminance = colorLuminance(b);
-		return (Math.max(aLuminance, bLuminance) + 0.05) / (Math.min(aLuminance, bLuminance) + 0.05);
+		return (aLuminance.max(bLuminance) + 0.05) / (aLuminance.min(bLuminance) + 0.05);
 	}
 
 	static function colorLuminance(color:Color):Float {
@@ -4746,8 +4764,7 @@ class FrameworkSmoke {
 	}
 
 	static function linearChannel(channel:Float):Float return channel <= 0.04045
-		? channel / 12.92 : Math.pow((channel + 0.055) / 1.055,
-		2.4);
+		? channel / 12.92 : ((channel + 0.055) / 1.055).pow(2.4);
 
 	static function hostFrameLifecycleValid():Bool {
 		var state = new UiHostFrameState(800, 600);
@@ -4912,8 +4929,8 @@ class FrameworkSmoke {
 		var directMid:GradientDecoration = cast DecorationChain.interpolate(decorationsA, decorationsB,
 			0.5).decorations[1];
 		if (directMid == null
-			|| Math.abs(directMid.start.red - 0.5) > 0.00001
-			|| Math.abs(directMid.end.green - 0.45) > 0.00001) return 264;
+			|| (directMid.start.red - 0.5).abs() > 0.00001
+			|| (directMid.end.green - 0.45).abs() > 0.00001) return 264;
 		var customDecorationA = new Decoration();
 		var customDecorationB = new Decoration();
 		var customChainA = DecorationChain.of([customDecorationA]);
@@ -4972,8 +4989,8 @@ class FrameworkSmoke {
 			decorationTransitionSheet);
 		var midChain:DecorationChain = midDecorated.getDecorations();
 		var midGradient:GradientDecoration = cast midChain.decorations[1];
-		if (midGradient == null || Math.abs(midGradient.start.red - 0.5) > 0.00001
-			|| Math.abs(midGradient.end.green - 0.45) > 0.00001) return 263;
+		if (midGradient == null || (midGradient.start.red - 0.5).abs() > 0.00001
+			|| (midGradient.end.green - 0.45).abs() > 0.00001) return 263;
 		return 0;
 	}
 
@@ -4982,7 +4999,7 @@ class FrameworkSmoke {
 		var fonts = FontCollection.create();
 		defer fonts.dispose();
 		var rejected = false;
-		try UiOverlay.attach(null, null, null, Math.NaN, fonts) catch (error:BindingError) {
+		try UiOverlay.attach(null, null, null, Constants.NaN, fonts) catch (error:BindingError) {
 			rejected = error.kind == BindingErrorKind.InvalidArgument && error.operation == "UiOverlay.attach";
 		}
 		if (!rejected) throw "UiOverlay did not reject an invalid logical width";
@@ -4995,9 +5012,9 @@ class FrameworkSmoke {
 		var surfaceOptions = new NativeSurfaceOptions();
 		surfaceOptions.set_width(320);
 		surfaceOptions.set_height(192);
-		var api = switch Sys.systemName() {
-			case "Mac": GraphicsApi.Metal;
-			case "Windows": GraphicsApi.D3d11;
+		var api = switch Process.operatingSystem() {
+			case MacOs: GraphicsApi.Metal;
+			case Windows: GraphicsApi.D3d11;
 			case _: GraphicsApi.Opengl;
 		};
 		surfaceOptions.set_api(api);
@@ -5010,8 +5027,8 @@ class FrameworkSmoke {
 		var surface = window.createSurfaceNative(surfaceOptions);
 		var ready = false;
 		surface.onReady(() -> ready = true);
-		var deadline = Sys.monotonicTime() + 5.0;
-		while (!ready && Sys.monotonicTime() < deadline)
+		var deadline = Instant.now().after(5.0);
+		while (!ready && Instant.now().isBefore(deadline))
 			if (!runtime.events.poll()) runtime.events.wait(0.01);
 		if (!ready) throw "UI overlay surface was not ready";
 
@@ -5019,6 +5036,7 @@ class FrameworkSmoke {
 		// those reads. They go through this runtime's pump, which shuts down with it.
 		{
 			var connected = new UiContext(null, fonts);
+			connected.diagnose(diagnostics);
 			defer connected.dispose();
 			var pasteWaits = () -> {
 				var waiting = true;
@@ -5077,9 +5095,9 @@ class FrameworkSmoke {
 
 		var initialWidth = frames.width;
 		surface.setBounds(0, 0, 288, 160);
-		deadline = Sys.monotonicTime() + 5.0;
+		deadline = Instant.now().after(5.0);
 		drawOverlayFrame(surface, runtime.events, frames, "a resized frame");
-		while (frames.width == initialWidth && Sys.monotonicTime() < deadline)
+		while (frames.width == initialWidth && Instant.now().isBefore(deadline))
 			drawOverlayFrame(surface, runtime.events, frames, "a resized frame");
 		if (frames.width == initialWidth) throw "UI overlay surface did not resize";
 		if (view.builds <= builds) throw "Resizing did not rebuild the overlay";
@@ -5097,8 +5115,8 @@ class FrameworkSmoke {
 	static function drawOverlayFrame(surface:Surface, events:EventPump, frames:OverlayFrames, step:String):Void {
 		frames.delivered = false;
 		surface.requestFrame();
-		var deadline = Sys.monotonicTime() + 5.0;
-		while (!frames.delivered && Sys.monotonicTime() < deadline)
+		var deadline = Instant.now().after(5.0);
+		while (!frames.delivered && Instant.now().isBefore(deadline))
 			if (!events.poll()) events.wait(0.01);
 		if (frames.error != null) throw frames.error;
 		if (!frames.delivered)
@@ -5190,7 +5208,7 @@ class FrameworkSmoke {
 			return new SplitView("keyboard-leading-split", new Text("Leading"), new Text("Trailing"),
 				resizableSide: SplitSide.Leading, extent: leadingExtent, minimumExtent: 64.0, maximumExtent: 144.0,
 				collapsed: leadingCollapsed, onResize: value -> {
-					leadingResizes = Std.int(value);
+					leadingResizes = value.toInt();
 					leadingExtent = value;
 				}, onCollapsedChanged: collapsed -> {
 				leadingCollapsed = collapsed;
@@ -5786,8 +5804,8 @@ class FrameworkSmoke {
 		var root = context.submit(view, frame);
 		var track = root.children[0], viewport = root.children[1], fixed = root.children[2];
 		var bounds = track.globalBounds(), side = fixed.globalBounds();
-		if (viewport.children.length != 1 || Math.abs(bounds.x + bounds.width - 238) > 0.01
-			|| bounds.x < side.x || Math.abs(controller.viewportWidth - 160) > 0.01) return false;
+		if (viewport.children.length != 1 || (bounds.x + bounds.width - 238).abs() > 0.01
+			|| bounds.x < side.x || (controller.viewportWidth - 160).abs() > 0.01) return false;
 		context.pointerMove(bounds.x + 5, bounds.y + 40);
 		context.scroll(bounds.x + 5, bounds.y + 40, 0, 20);
 		if (controller.offsetY != 20) return false;
@@ -5837,22 +5855,22 @@ class FrameworkSmoke {
 		visibility.reveal();
 		scrollbarCheck(visibility.opacity == 0 && clock.activeCount == 1, "reveal schedules a fade");
 		clock.advance(0.15);
-		scrollbarCheck(Math.abs(visibility.opacity - 0.5) < 0.001, "gradual fade-in");
+		scrollbarCheck((visibility.opacity - 0.5).abs() < 0.001, "gradual fade-in");
 		visibility.reveal();
 		clock.advance(0.15);
 		scrollbarCheck(visibility.opacity == 1, "repeated activity preserves fade progress");
-		scrollbarCheck(!clock.needsFrame && Math.abs(clock.waitSeconds() - 0.5) < 0.001,
+		scrollbarCheck(!clock.needsFrame && (clock.waitSeconds() - 0.5).abs() < 0.001,
 			"idle delay waits for a deadline instead of frames");
 		clock.advance(0.01);
-		scrollbarCheck(Math.abs(clock.waitSeconds() - 0.49) < 0.001, "idle delay counts down");
+		scrollbarCheck((clock.waitSeconds() - 0.49).abs() < 0.001, "idle delay counts down");
 		visibility.reveal();
-		scrollbarCheck(Math.abs(clock.waitSeconds() - 0.5) < 0.001, "activity restarts the idle delay");
+		scrollbarCheck((clock.waitSeconds() - 0.5).abs() < 0.001, "activity restarts the idle delay");
 		clock.advance(0.49);
 		scrollbarCheck(visibility.opacity == 1, "idle delay follows completed fade-in");
 		scrollbarCheck(!clock.needsFrame && clock.waitSeconds() > 0.0 && clock.waitSeconds() < 0.011,
 			"idle delay ends at its deadline");
 		clock.advance(0.11);
-		scrollbarCheck(Math.abs(visibility.opacity - 0.5) < 0.001, "gradual fade-out");
+		scrollbarCheck((visibility.opacity - 0.5).abs() < 0.001, "gradual fade-out");
 		clock.advance(0.11);
 		scrollbarCheck(visibility.opacity == 0 && clock.activeCount == 0, "idle animation stops");
 		visibility.reveal();
@@ -5866,7 +5884,7 @@ class FrameworkSmoke {
 		visibility.setViewportHovered(true);
 		clock.advance(0.15);
 		visibility.setAvailable(true);
-		scrollbarCheck(Math.abs(visibility.opacity - 0.5) < 0.001, "layout does not interrupt the fade");
+		scrollbarCheck((visibility.opacity - 0.5).abs() < 0.001, "layout does not interrupt the fade");
 		clock.advance(0.15);
 		clock.advance(2);
 		scrollbarCheck(visibility.opacity == 1 && clock.activeCount == 0,
@@ -5967,7 +5985,7 @@ class FrameworkSmoke {
 		fine.reveal();
 		coarseClock.advance(0.9);
 		for (_ in 0...9) fineClock.advance(0.1);
-		scrollbarCheck(Math.abs(coarse.opacity - fine.opacity) < 0.001, "frame-rate-independent phase timing");
+		scrollbarCheck((coarse.opacity - fine.opacity).abs() < 0.001, "frame-rate-independent phase timing");
 		coarse.dispose();
 		fine.dispose();
 
@@ -6002,23 +6020,23 @@ class FrameworkSmoke {
 		scrollbarCheck(scrollbarAlpha(root) > 0 && scrollbarAlpha(root) < restingAlpha,
 			"pane hover animates actual thumb paint: alpha=" + scrollbarAlpha(root) + " resting=" + restingAlpha);
 		root = context.submit(view, frame);
-		scrollbarCheck(Math.abs(scrollbarAlpha(root) - restingAlpha) < 0.001
+		scrollbarCheck((scrollbarAlpha(root) - restingAlpha).abs() < 0.001
 			&& controller.offsetY == 0 && controller.viewportWidth == 180,
 			"pane hover reveals without scrolling or reserving width");
 		context.pointerMove(40, 40);
 		frame.deltaSeconds = 1;
 		root = context.submit(view, frame);
-		scrollbarCheck(Math.abs(scrollbarAlpha(root) - restingAlpha) < 0.001,
+		scrollbarCheck((scrollbarAlpha(root) - restingAlpha).abs() < 0.001,
 			"moving between descendants does not hide the scrollbar");
 		var track:ResolvedLayoutItem = cast root.children[1].resolved;
 		context.pointerMove(track.x + 5, track.y + 50);
 		frame.deltaSeconds = 0;
 		root = context.submit(view, frame);
-		scrollbarCheck(Math.abs(scrollbarAlpha(root) - activeAlpha) < 0.001, "track hover retains stronger styling");
+		scrollbarCheck((scrollbarAlpha(root) - activeAlpha).abs() < 0.001, "track hover retains stronger styling");
 		context.pointerMove(20, 20);
 		frame.deltaSeconds = 1;
 		root = context.submit(view, frame);
-		scrollbarCheck(Math.abs(scrollbarAlpha(root) - restingAlpha) < 0.001,
+		scrollbarCheck((scrollbarAlpha(root) - restingAlpha).abs() < 0.001,
 			"leaving the track inside the pane keeps it visible");
 		context.pointerMove(220, 100);
 		frame.deltaSeconds = 0.1;
@@ -6071,7 +6089,7 @@ class FrameworkSmoke {
 			haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Always;
 		root = context.submit(view, frame);
 		root = context.submit(view, frame);
-		scrollbarCheck(Math.abs(scrollbarAlpha(root) - restingAlpha) < 0.001, "always policy paints immediately");
+		scrollbarCheck((scrollbarAlpha(root) - restingAlpha).abs() < 0.001, "always policy paints immediately");
 		context.submit(new Text("unmounted"), frame);
 		context.buildContext.environment.scrollbarVisibility = oldPolicy;
 		scrollbarCheck(context.animations.activeCount == 0, "view unmount cancels visibility animation");
@@ -6100,7 +6118,7 @@ class FrameworkSmoke {
 		fast.scrollBy(1000, 1000);
 		for (_ in 0...3) slow.advance(1.0 / 30.0);
 		for (_ in 0...12) fast.advance(1.0 / 120.0);
-		if (Math.abs(slow.offsetY - fast.offsetY) > 0.000001) return false;
+		if ((slow.offsetY - fast.offsetY).abs() > 0.000001) return false;
 		motion.jumpTo(0, 30);
 		if (motion.advance(0.1) || motion.offsetY != 30) return false;
 		motion.configureAnimation(true, 0);
@@ -6218,7 +6236,7 @@ class FrameworkSmoke {
 		if (!dock.setPanelWidth("editor", 500, 1000, 8)) return false;
 		switch dock.root {
 			case Split(_, ratio, _, _):
-				if (Math.abs(ratio - 0.492) > 0.0001) return false;
+				if ((ratio - 0.492).abs() > 0.0001) return false;
 			case _:
 				return false;
 		}
@@ -6230,7 +6248,7 @@ class FrameworkSmoke {
 		if (!dock.setPanelWidth("sidebar", 240, 1000, 8)) return false;
 		switch dock.root {
 			case Split(_, outerRatio, Split(_, innerRatio, _, _), _):
-				if (outerRatio != 0.6 || Math.abs(innerRatio - 0.4) > 0.0001) return false;
+				if (outerRatio != 0.6 || (innerRatio - 0.4).abs() > 0.0001) return false;
 			case _:
 				return false;
 		}
@@ -6269,7 +6287,7 @@ class FrameworkSmoke {
 			"move before did not reorder");
 		require(model.moveMode("files", null) && ids(model) == "agents,search,scm,files", "move to the end failed");
 		var saved = model.encode();
-		require(StringTools.startsWith(saved, "3|") && StringTools.endsWith(saved, "|agents,search,scm,files"),
+		require(saved.startsWith("3|") && saved.endsWith("|agents,search,scm,files"),
 			"order not encoded: " + saved);
 		// Restoring before registration applies the order as destinations arrive; new ones keep their default slot.
 		var restored = new haxeon.ui.sidebar.SidebarModel();
@@ -6280,7 +6298,7 @@ class FrameworkSmoke {
 			new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions(name, order++));
 		require(ids(restored) == "agents,search,extra,scm,files",
 			"late registration ignored the saved order: " + ids(restored));
-		require(StringTools.endsWith(restored.encode(), "|agents,search,scm,files"),
+		require(restored.encode().endsWith("|agents,search,scm,files"),
 			"untouched restore changed the saved order");
 		// Restoring after registration reorders in place.
 		var late = make(["files", "search", "scm", "agents"]);
@@ -6299,8 +6317,8 @@ class FrameworkSmoke {
 		require(hidden.setModeVisible("search", true) && ids(hidden) == "agents,search,files,scm",
 			"re-added destination moved");
 		// Unregistered destinations keep their saved place for later.
-		require(hidden.unregister("agents") && hidden.moveMode("scm", "search") && StringTools.endsWith(hidden.encode(),
-			"|scm,search,files,agents"),
+		require(hidden.unregister("agents") && hidden.moveMode("scm", "search")
+			&& hidden.encode().endsWith("|scm,search,files,agents"),
 			"move dropped an unregistered destination from the order");
 		// Version 2 layouts migrate to the default order.
 		var legacy = make(["files", "search", "scm", "agents"]);
@@ -6874,7 +6892,7 @@ class FrameworkSmoke {
 		return true;
 	}
 
-	static inline function near(left:Float, right:Float):Bool return Math.abs(left - right) < 0.00001;
+	static inline function near(left:Float, right:Float):Bool return (left - right).abs() < 0.00001;
 
 	/**
 	 * A transition's steps rebuild only what resolved the style they move: a hovered button's background moves across
@@ -6884,6 +6902,7 @@ class FrameworkSmoke {
 		var fonts = FontCollection.create();
 		fonts.addDefaultFonts();
 		var ui = new UiContext(LayoutSession.create(), fonts);
+		ui.diagnose(diagnostics);
 		var sheet = new StyleSheet("TransitionFrames");
 		sheet.rule(StyleSelector.widget("button"), [StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
 		sheet.rule(StyleSelector.widget("button").state(StyleState.Hovered),
@@ -6918,7 +6937,7 @@ class FrameworkSmoke {
 		ui.dispose();
 		fonts.dispose();
 		if (!steps || !settled || outerBuilds != builds)
-			Sys.println("style transition frames: reds=" + reds + " outer builds " + builds + "->" + outerBuilds);
+			println("style transition frames: reds=" + reds + " outer builds " + builds + "->" + outerBuilds);
 		return steps && settled && outerBuilds == builds;
 	}
 }
@@ -7087,20 +7106,20 @@ private class SmokeVectorExtension implements PropertyEditorExtension {
 
 	public function display(value:Dynamic):String {
 		var vector:SmokeVector = cast value;
-		return vector == null ? "" : Std.string(vector.x) + ", " + Std.string(vector.y) + ", " + Std.string(vector.z);
+		return vector == null ? "" : vector.x + ", " + vector.y + ", " + vector.z;
 	}
 
 	public function editableText(value:Dynamic):String {
 		var vector:SmokeVector = cast value;
-		return vector == null ? "" : Std.string(vector.x) + "," + Std.string(vector.y) + "," + Std.string(vector.z);
+		return vector == null ? "" : vector.x + "," + vector.y + "," + vector.z;
 	}
 
 	public function parse(text:String):Null<Dynamic> {
-		var parts = StringTools.trim(text == null ? "" : text).split(",");
+		var parts = (text == null ? "" : text).trim().split(",");
 		if (parts.length != 3) return null;
-		var x = Std.parseFloat(StringTools.trim(parts[0]));
-		var y = Std.parseFloat(StringTools.trim(parts[1]));
-		var z = Std.parseFloat(StringTools.trim(parts[2]));
+		var x = Numbers.parseFloat(parts[0].trim()).unwrapOr(Constants.NaN);
+		var y = Numbers.parseFloat(parts[1].trim()).unwrapOr(Constants.NaN);
+		var z = Numbers.parseFloat(parts[2].trim()).unwrapOr(Constants.NaN);
 		return !finite(x) || !finite(y) || !finite(z) ? null : new SmokeVector(x, y, z);
 	}
 

@@ -28,7 +28,7 @@ internal class NavUi {
 	public static final slideSeconds:Float = 0.22;
 
 	public static function rgb(value:Int, alpha:Float = 1.0):Color {
-		return Color.fromBytes((value >> 16) & 255, (value >> 8) & 255, value & 255, Std.int(alpha * 255.0));
+		return Color.fromBytes((value >> 16) & 255, (value >> 8) & 255, value & 255, (alpha * 255.0).toInt());
 	}
 
 	/** A styled box node under the current scope with the given widget type. */

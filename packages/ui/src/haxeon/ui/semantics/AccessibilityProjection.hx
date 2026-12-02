@@ -12,6 +12,7 @@ import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
 import nativekit.ffi.NativeKitConstants;
+import std.math.Constants;
 
 /**
  * The accessibility tree as NativeKit holds it, kept between frames and changed where a frame changed it (ADR 0011,
@@ -306,13 +307,13 @@ internal class AccessibilityProjection {
 			if (node == null) return "accessibility node " + id + " is not in the tree";
 			var expected = node.clippedViewportBounds();
 			var resolved = resolvedBounds(record, records);
-			var left = Math.max(resolved.x, 0.0), top = Math.max(resolved.y, 0.0);
-			var right = Math.min(resolved.x + resolved.width, viewportWidth);
-			var bottom = Math.min(resolved.y + resolved.height, viewportHeight);
-			var width = Math.max(0.0, right - left), height = Math.max(0.0, bottom - top);
+			var left = resolved.x.max(0.0), top = resolved.y.max(0.0);
+			var right = (resolved.x + resolved.width).min(viewportWidth);
+			var bottom = (resolved.y + resolved.height).min(viewportHeight);
+			var width = (right - left).max(0.0), height = (bottom - top).max(0.0);
 			var bothEmpty = (width <= 0.0 || height <= 0.0) && (expected.width <= 0.0 || expected.height <= 0.0);
-			if (!bothEmpty && (Math.abs(left - expected.x) > 0.01 || Math.abs(top - expected.y) > 0.01
-				|| Math.abs(width - expected.width) > 0.01 || Math.abs(height - expected.height) > 0.01))
+			if (!bothEmpty && ((left - expected.x).abs() > 0.01 || (top - expected.y).abs() > 0.01
+				|| (width - expected.width).abs() > 0.01 || (height - expected.height).abs() > 0.01))
 				return "accessibility node " + id + " resolves to " + left + "," + top + " " + width + "x" + height
 					+ ", layout clips it to " + expected.x + "," + expected.y + " " + expected.width + "x"
 					+ expected.height;
@@ -324,8 +325,8 @@ internal class AccessibilityProjection {
 	static function resolvedBounds(record:AccessibilitySnapshotNode, records:Map<Int, AccessibilitySnapshotNode>):Rect {
 		var space = spaceOf(record, records);
 		var spaceX = space.x, spaceY = space.y;
-		var left = Math.NEGATIVE_INFINITY, top = Math.NEGATIVE_INFINITY;
-		var right = Math.POSITIVE_INFINITY, bottom = Math.POSITIVE_INFINITY;
+		var left = Constants.NEGATIVE_INFINITY, top = Constants.NEGATIVE_INFINITY;
+		var right = Constants.POSITIVE_INFINITY, bottom = Constants.POSITIVE_INFINITY;
 		var at = record;
 		while (at.flags & RelativeBounds != 0) {
 			var parent = records.get(at.parentId);
@@ -333,17 +334,17 @@ internal class AccessibilityProjection {
 			at = parent;
 			var origin = spaceOf(at, records);
 			if (at.flags & ClipsChildrenHorizontally != 0) {
-				left = Math.max(left, origin.x + at.bounds.x);
-				right = Math.min(right, origin.x + at.bounds.x + at.bounds.width);
+				left = left.max(origin.x + at.bounds.x);
+				right = right.min(origin.x + at.bounds.x + at.bounds.width);
 			}
 			if (at.flags & ClipsChildrenVertically != 0) {
-				top = Math.max(top, origin.y + at.bounds.y);
-				bottom = Math.min(bottom, origin.y + at.bounds.y + at.bounds.height);
+				top = top.max(origin.y + at.bounds.y);
+				bottom = bottom.min(origin.y + at.bounds.y + at.bounds.height);
 			}
 		}
-		var x = Math.max(spaceX + record.bounds.x, left), y = Math.max(spaceY + record.bounds.y, top);
-		return new Rect(x, y, Math.max(0.0, Math.min(spaceX + record.bounds.x + record.bounds.width, right) - x),
-			Math.max(0.0, Math.min(spaceY + record.bounds.y + record.bounds.height, bottom) - y));
+		var x = (spaceX + record.bounds.x).max(left), y = (spaceY + record.bounds.y).max(top);
+		return new Rect(x, y, ((spaceX + record.bounds.x + record.bounds.width).min(right) - x).max(0.0),
+			((spaceY + record.bounds.y + record.bounds.height).min(bottom) - y).max(0.0));
 	}
 
 	/** The surface-local origin of the space `record`'s bounds are given in. */

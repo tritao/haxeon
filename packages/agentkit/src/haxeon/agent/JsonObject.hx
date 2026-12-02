@@ -24,9 +24,9 @@ class JsonObject {
 	}
 
 	static function isObject(candidate:Dynamic):Bool
-		return candidate != null && !Std.isOfType(candidate, String) && !Std.isOfType(candidate, Array)
-			&& !Std.isOfType(candidate, Bool)
-			&& !Std.isOfType(candidate, Float) && !Std.isOfType(candidate, Int);
+		return candidate != null && !(candidate is String) && !(candidate is Array)
+			&& !(candidate is Bool)
+			&& !(candidate is Float) && !(candidate is Int);
 
 	/** Canonical JSON text for this object. */
 	public function toString():String
@@ -39,19 +39,19 @@ class JsonObject {
 	/** Field `name` as a string, or `fallback` when it is missing or not a string. */
 	public function string(name:String, fallback:String = ""):String {
 		var field:Dynamic = Reflect.field(value, name);
-		return Std.isOfType(field, String) ? field : fallback;
+		return (field is String) ? field : fallback;
 	}
 
 	/** Field `name` as an integer, truncating a float, or `fallback` when it is not a number. */
 	public function int(name:String, fallback:Int = 0):Int {
 		var field:Dynamic = Reflect.field(value, name);
-		return Std.isOfType(field, Int) ? field : Std.isOfType(field, Float) ? Std.int(field) : fallback;
+		return (field is Int) ? field : (field is Float) ? (field:Float).toInt() : fallback;
 	}
 
 	/** Field `name` as a boolean, or `fallback` when it is not one. */
 	public function bool(name:String, fallback:Bool = false):Bool {
 		var field:Dynamic = Reflect.field(value, name);
-		return Std.isOfType(field, Bool) ? field : fallback;
+		return (field is Bool) ? field : fallback;
 	}
 
 	/** Field `name` as an object, or null when it is not one. */
@@ -64,7 +64,7 @@ class JsonObject {
 	public function objects(name:String):Array<JsonObject> {
 		var field:Dynamic = Reflect.field(value, name);
 		var result:Array<JsonObject> = [];
-		if (Std.isOfType(field, Array)) {
+		if (field is Array) {
 			var items:Array<Dynamic> = field;
 			for (item in items)
 				if (isObject(item))
@@ -77,10 +77,10 @@ class JsonObject {
 	public function strings(name:String):Array<String> {
 		var field:Dynamic = Reflect.field(value, name);
 		var result:Array<String> = [];
-		if (Std.isOfType(field, Array)) {
+		if (field is Array) {
 			var items:Array<Dynamic> = field;
 			for (item in items)
-				if (Std.isOfType(item, String))
+				if (item is String)
 					result.push(item);
 		}
 		return result;

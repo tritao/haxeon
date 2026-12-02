@@ -13,6 +13,7 @@ import haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.controls.ComboBox;
 import haxeon.ui.widgets.controls.Select;
+import std.process.Environment;
 
 class ComboBoxTests {
 	static function check(value:Bool, message:String):Void {
@@ -20,7 +21,7 @@ class ComboBoxTests {
 	}
 	static function main():Void {
 		var fonts = FontCollection.create();
-		fonts.add(Sys.getEnv("NKUI_TEST_FONT_PATH"));
+		fonts.add(Environment.variable("NKUI_TEST_FONT_PATH"));
 		// A retained layout can resolve more than once; a deferred history clear must run only once.
 		var historyProbe = new haxeon.ui.widgets.text.TextEditorState(fonts, "");
 		historyProbe.insert("old");
@@ -173,6 +174,6 @@ class ComboBoxTests {
 		ui.dispose();
 		PopupOverlayTests.run(fonts);
 		fonts.dispose();
-		Sys.println("PASS: ComboBox arrow toggle, accessible activation, query/selection preservation, filtering, dismissal and disabled state");
+		println("PASS: ComboBox arrow toggle, accessible activation, query/selection preservation, filtering, dismissal and disabled state");
 	}
 }

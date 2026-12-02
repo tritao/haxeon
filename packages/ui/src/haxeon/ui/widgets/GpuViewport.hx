@@ -187,7 +187,7 @@ class GpuViewport implements View {
 			node.cachePolicy = CachePolicy.Raster;
 			node.semantics = new Semantics(AccessibilityRole.Group, label == null ? "GPU viewport" : label);
 			var cacheKey = "viewport:" + content.revision()
-				+ ":camera:" + camera.revision + ":fit:" + (fitMargin == null ? "off" : Std.string(fitMargin))
+				+ ":camera:" + camera.revision + ":fit:" + (fitMargin == null ? "off" : '$fitMargin')
 				+ ":appearance:" + appearanceKey() + ":overlay:" + overlayRevision;
 			node.onPaint((canvas, geometry) -> paint(canvas, geometry), cacheKey);
 			node.on(UiEventKind.PointerDown, event -> {
@@ -211,7 +211,7 @@ class GpuViewport implements View {
 			node.on(UiEventKind.Scroll, event -> {
 				if (!enabled || event.deltaY == 0.0) return;
 				takeCamera();
-				camera.zoomAt(Math.pow(1.1, -event.deltaY / 100.0), event.localX, event.localY);
+				camera.zoomAt((1.1).pow(-event.deltaY / 100.0), event.localX, event.localY);
 
 				event.stopPropagation();
 			});
@@ -267,10 +267,10 @@ class GpuViewport implements View {
 		var shown = view();
 		var topLeft = shown.viewportToWorld(0.0, 0.0);
 		var bottomRight = shown.viewportToWorld(geometry.width, geometry.height);
-		var startX = Math.floor(topLeft.x / gridSize) * gridSize;
-		var startY = Math.floor(topLeft.y / gridSize) * gridSize;
-		var endX = Math.ceil(bottomRight.x / gridSize) * gridSize;
-		var endY = Math.ceil(bottomRight.y / gridSize) * gridSize;
+		var startX = (topLeft.x / gridSize).floor().toInt() * gridSize;
+		var startY = (topLeft.y / gridSize).floor().toInt() * gridSize;
+		var endX = (bottomRight.x / gridSize).ceil().toInt() * gridSize;
+		var endY = (bottomRight.y / gridSize).ceil().toInt() * gridSize;
 		var path = new PathBuilder();
 		var count = 0;
 		var x = startX;
@@ -413,10 +413,9 @@ class ViewportCamera implements Observable {
 			|| contentWidth <= 0.0 || contentHeight <= 0.0 || viewportWidth <= 0.0 || viewportHeight <= 0.0
 			|| margin < 0.0)
 			throw "Viewport fit dimensions must be finite and positive";
-		var availableWidth = Math.max(1.0, viewportWidth - margin * 2.0);
-		var availableHeight = Math.max(1.0, viewportHeight - margin * 2.0);
-		var nextZoom = clamp(Math.min(availableWidth / contentWidth,
-			availableHeight / contentHeight), minZoom, maxZoom);
+		var availableWidth = (viewportWidth - margin * 2.0).max(1.0);
+		var availableHeight = (viewportHeight - margin * 2.0).max(1.0);
+		var nextZoom = clamp((availableWidth / contentWidth).min(availableHeight / contentHeight), minZoom, maxZoom);
 		var worldWidth = viewportWidth / nextZoom;
 		var worldHeight = viewportHeight / nextZoom;
 		var nextPanX = (contentWidth - worldWidth) * 0.5;
@@ -439,7 +438,7 @@ class ViewportCamera implements Observable {
 		return new Point(panX + x / zoom, panY + y / zoom);
 
 	static inline function clamp(value:Float, minimum:Float, maximum:Float):Float
-		return Math.max(minimum, Math.min(maximum, value));
+		return minimum.max(maximum.min(value));
 
 	static inline function finite(value:Float):Bool
 		return value == value && value - value == 0.0;

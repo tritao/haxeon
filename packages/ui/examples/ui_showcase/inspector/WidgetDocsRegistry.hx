@@ -259,5 +259,5 @@ class WidgetDocsRegistry {
 		return values.length == 0 ? "(none)" : values.join(", ");
 	}
 
-	public static function rectText(rect:Rect):String return '${Std.int(rect.x)},${Std.int(rect.y)} ${Std.int(rect.width)}×${Std.int(rect.height)}';
+	public static function rectText(rect:Rect):String return '${rect.x.toInt()},${rect.y.toInt()} ${rect.width.toInt()}×${rect.height.toInt()}';
 }

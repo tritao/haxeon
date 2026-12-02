@@ -5,6 +5,7 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.gestures.GestureRecognizer;
 
+import std.time.Clock;
 private class GestureSequence {
 	public final target:WidgetId;
 	public final pointerId:Int;
@@ -35,7 +36,7 @@ private class GestureSequence {
 		suppressed = false;
 		pinch = null;
 		tracker = new VelocityTracker();
-		tracker.add(Sys.time(), event.x, event.y);
+		tracker.add(Clock.unixTime(), event.x, event.y);
 	}
 }
 
@@ -130,7 +131,7 @@ class GestureArena {
 		revision++;
 		sequence.x = event.x;
 		sequence.y = event.y;
-		sequence.tracker.add(Sys.time(), event.x, event.y);
+		sequence.tracker.add(Clock.unixTime(), event.x, event.y);
 		if (sequence.pinch != null) {
 			updatePinch(sequence.pinch);
 			return;
@@ -176,16 +177,16 @@ class GestureArena {
 			return;
 		var dx = event.x - sequence.startX;
 		var dy = event.y - sequence.startY;
-		sequence.tracker.add(Sys.time(), event.x, event.y);
-		sequence.tracker.compute(Sys.time());
+		sequence.tracker.add(Clock.unixTime(), event.x, event.y);
+		sequence.tracker.compute(Clock.unixTime());
 		var velocityX = sequence.tracker.velocityX;
 		var velocityY = sequence.tracker.velocityY;
 		for (recognizer in sequence.recognizers)
 			if (recognizer.kind == GestureKind.Swipe && recognizer.hasHandler) {
 				var swipe:SwipeRecognizer = cast recognizer;
-				var absVelocityX = Math.abs(velocityX);
-				if (Math.abs(dx) > swipe.threshold && absVelocityX > swipe.minVelocity
-					&& absVelocityX > Math.abs(velocityY))
+				var absVelocityX = velocityX.abs();
+				if (dx.abs() > swipe.threshold && absVelocityX > swipe.minVelocity
+					&& absVelocityX > velocityY.abs())
 					swipe.onRecognized(makeEvent(GestureKind.Swipe, sequence, dx, dy, velocityX, velocityY,
 						dx < 0.0 ? SwipeRecognizer.Left : SwipeRecognizer.Right));
 			}
@@ -286,7 +287,7 @@ class GestureArena {
 				continue;
 			var dx = sequence.x - other.x;
 			var dy = sequence.y - other.y;
-			var distance = Math.sqrt(dx * dx + dy * dy);
+			var distance = (dx * dx + dy * dy).sqrt();
 			if (distance < 1.0)
 				continue;
 			if (other.dragging) {
@@ -310,7 +311,7 @@ class GestureArena {
 	function updatePinch(state:PinchState):Void {
 		var dx = state.second.x - state.first.x;
 		var dy = state.second.y - state.first.y;
-		state.scale = Math.sqrt(dx * dx + dy * dy) / state.startDistance;
+		state.scale = (dx * dx + dy * dy).sqrt() / state.startDistance;
 		state.focusX = (state.first.x + state.second.x) * 0.5;
 		state.focusY = (state.first.y + state.second.y) * 0.5;
 		for (recognizer in state.recognizers)

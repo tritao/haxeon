@@ -16,13 +16,13 @@ import haxeon.ui.theme.TextRole;
 import haxeon.ui.theme.Theme;
 import std.reactive.Derived;
 import std.reactive.ReactiveRuntime;
-
 import haxeon.ui.core.Command;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.LiveTextBinding;
 import haxeon.ui.core.RenderScope;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.WidgetId;
+
 /** Frame-local identity scopes backed by a persistent UiContext state store. */
 class BuildContext implements Disposable {
 	/** The state widgets keep between builds; `state` reads it for the widget being built. */
@@ -832,9 +832,9 @@ class BuildContext implements Disposable {
 
 	/**
 	 * Debug check that every caller left component roots to their bodies, passing a modifier instead of editing one. It runs
-	 * with retention verification, or always when this is set; HAXEON_UI_CHECK_COMPONENT_ROOTS=1 sets it.
+	 * with retention verification, or always when this is set (`UiDiagnostics.checkComponentRoots`).
 	 */
-	public var checkComponentRoots:Bool = Sys.getEnv("HAXEON_UI_CHECK_COMPONENT_ROOTS") == "1";
+	public var checkComponentRoots:Bool = false;
 
 	@:allow(haxeon.ui.core.UiContext) function verifyComponentRoots():Void {
 		for (owner in renderScopes) {

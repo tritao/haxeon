@@ -43,7 +43,7 @@ class NativeKitHttpTransport implements HttpTransport {
 		try {
 			return new NativeKitStreamRequest(client.send(outgoing), sink);
 		} catch (error:Dynamic) {
-			sink.fail("Could not start the HTTP request: " + Std.string(error));
+			sink.fail("Could not start the HTTP request: " + error);
 			return new NativeKitStreamRequest(null, sink);
 		}
 	}

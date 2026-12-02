@@ -43,7 +43,7 @@ class PathBuilder {
 			radius:Float):PathBuilder {
 		if (width <= 0.0 || height <= 0.0)
 			throw "Rounded rectangle requires positive bounds";
-		var value = Math.max(0.0, Math.min(radius, Math.min(width, height) * 0.5));
+		var value = radius.min(width.min(height) * 0.5).max(0.0);
 		if (value <= 0.0)
 			return moveTo(x, y).lineTo(x + width, y).lineTo(x + width, y + height)
 				.lineTo(x, y + height).close();

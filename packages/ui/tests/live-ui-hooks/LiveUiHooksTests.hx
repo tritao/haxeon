@@ -103,7 +103,7 @@ import haxeon.ui.widgets.layout.Column;
 		check(fresh.root == null, "a context that never built has no root");
 		context.dispose();
 		fresh.dispose();
-		Sys.println("PASS: UiContext.releaseRetained drops the tree and its handlers, and the next submit rebuilds them");
+		println("PASS: UiContext.releaseRetained drops the tree and its handlers, and the next submit rebuilds them");
 		return 0;
 	}
 }

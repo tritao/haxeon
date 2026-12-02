@@ -37,10 +37,10 @@ internal class VirtualViewport {
 			return;
 		}
 
-		var visibleFirst = Std.int(this.offset / itemExtent);
-		var visibleLast = Std.int((this.offset + viewportExtent) / itemExtent) + 1;
-		first = Std.int(Math.max(0, visibleFirst - leadingOverscan));
-		last = Std.int(Math.min(itemCount, visibleLast + trailingOverscan));
+		var visibleFirst = (this.offset / itemExtent).toInt();
+		var visibleLast = ((this.offset + viewportExtent) / itemExtent).toInt() + 1;
+		first = (visibleFirst - leadingOverscan).max(0);
+		last = itemCount.min(visibleLast + trailingOverscan);
 	}
 
 	public function contains(index:Int):Bool
@@ -49,8 +49,8 @@ internal class VirtualViewport {
 	static function clampOffset(itemCount:Int, itemExtent:Float, viewportExtent:Float,
 			offset:Float):Float {
 		var contentExtent = itemCount * itemExtent;
-		var maxOffset = Math.max(0.0, contentExtent - viewportExtent);
-		return Math.min(offset, maxOffset);
+		var maxOffset = (contentExtent - viewportExtent).max(0.0);
+		return offset.min(maxOffset);
 	}
 
 	static inline function finite(value:Float):Bool
@@ -127,7 +127,7 @@ internal class VirtualExtentViewport {
 			|| trailingOverscan < 0)
 			throw "Variable virtual viewport requires finite dimensions and overscan";
 		this.viewportExtent = viewportExtent;
-		this.offset = Math.min(offset, Math.max(0.0, totalExtent - viewportExtent));
+		this.offset = offset.min((totalExtent - viewportExtent).max(0.0));
 		if (itemCount == 0) {
 			first = 0;
 			last = 0;
@@ -136,8 +136,8 @@ internal class VirtualExtentViewport {
 
 		var visibleFirst = upperBound(this.offset) - 1;
 		var visibleLast = upperBound(this.offset + viewportExtent);
-		first = Std.int(Math.max(0, visibleFirst - leadingOverscan));
-		last = Std.int(Math.min(itemCount, visibleLast + trailingOverscan));
+		first = (visibleFirst - leadingOverscan).max(0);
+		last = itemCount.min(visibleLast + trailingOverscan);
 	}
 
 	/** Returns the item start offset, or the content end for itemCount. */
@@ -252,7 +252,7 @@ internal class VirtualExtentIndex {
 			|| trailingOverscan < 0)
 			throw "Estimated virtual extent index requires finite dimensions and overscan";
 		this.viewportExtent = viewportExtent;
-		this.offset = Math.min(offset, Math.max(0.0, totalExtent - viewportExtent));
+		this.offset = offset.min((totalExtent - viewportExtent).max(0.0));
 		if (itemCount == 0) {
 			first = 0;
 			last = 0;
@@ -260,8 +260,8 @@ internal class VirtualExtentIndex {
 		}
 		var visibleFirst = upperBound(this.offset) - 1;
 		var visibleLast = upperBound(this.offset + viewportExtent);
-		first = Std.int(Math.max(0, visibleFirst - leadingOverscan));
-		last = Std.int(Math.min(itemCount, visibleLast + trailingOverscan));
+		first = (visibleFirst - leadingOverscan).max(0);
+		last = itemCount.min(visibleLast + trailingOverscan);
 	}
 
 	/** Returns the estimated/measured start offset, or content end at itemCount. */
@@ -279,9 +279,9 @@ internal class VirtualExtentIndex {
 			throw "Estimated virtual extent offset must be finite and non-negative";
 		if (itemCount == 0)
 			return 0;
-		var clamped = Math.min(value, Math.max(0.0, totalExtent));
+		var clamped = value.min(totalExtent.max(0.0));
 		var index = upperBound(clamped) - 1;
-		return Std.int(Math.max(0, Math.min(itemCount - 1, index)));
+		return (itemCount - 1).min(index).max(0);
 	}
 
 	function upperBound(value:Float):Int {

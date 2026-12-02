@@ -62,7 +62,7 @@ class SettingsCatalog {
 	public static function visible(definition:SettingDefinition, filter:String, showAdvanced:Bool):Bool {
 		if (definition.internal)
 			return false;
-		var text = filter == null ? "" : StringTools.trim(filter).toLowerCase();
+		var text = filter == null ? "" : filter.trim().toLowerCase();
 		if (text.isEmpty())
 			return showAdvanced || !definition.advanced;
 		var haystack =

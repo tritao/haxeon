@@ -39,7 +39,7 @@ class Mask {
 		if (kind == null)
 			throw "Mask kind is required";
 		for (value in [radius, x0, y0, x1, y1, alpha0, alpha1])
-			if (!Math.isFinite(value))
+			if (!value.isFinite())
 				throw "Mask parameters must be finite";
 		if ((kind == MaskKind.RoundedRect || kind == MaskKind.Circle) && radius < 0.0)
 			throw "Mask radius must be non-negative";

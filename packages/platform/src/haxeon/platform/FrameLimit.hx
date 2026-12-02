@@ -1,5 +1,7 @@
 package haxeon.platform;
 
+import std.text.Numbers;
+
 /** Counts successful presentations toward a diagnostic stop. */
 class FrameLimit {
 	var remaining:Int;
@@ -31,16 +33,16 @@ class FrameLimit {
 	public static function fromArguments(arguments:Array<String>):Int {
 		var count = 0;
 		for (argument in arguments) {
-			if (argument != "--frames" && !StringTools.startsWith(argument, "--frames="))
+			if (argument != "--frames" && !argument.startsWith("--frames="))
 				continue;
 			var value = argument.substr("--frames=".length);
-			if (value.length > 0 && !~/[^0-9]/.match(value)) {
-				var number = Std.parseFloat(value);
-				if (number > 0 && number <= 2147483647.0) {
-					count = Std.int(number);
-					continue;
+			if (!~/[^0-9]/.match(value))
+				switch Numbers.parseInt(value) {
+					case Ok(number) if (number > 0):
+						count = number;
+						continue;
+					case _:
 				}
-			}
 			throw 'Invalid --frames argument "$argument". Expected --frames=N with a positive 32-bit integer.';
 		}
 		return count;

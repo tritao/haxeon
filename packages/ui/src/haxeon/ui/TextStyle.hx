@@ -15,7 +15,7 @@ struct TextStyle implements Hashable {
 	/** A text style. */
 	public function new(fontSize:Float = 16.0, font:FontFamily = FontFamily.Default,
 			letterSpacing:Float = 0.0) {
-		if (fontSize <= 0.0 || Math.isNaN(fontSize) || Math.isNaN(letterSpacing))
+		if (fontSize <= 0.0 || fontSize.isNaN() || letterSpacing.isNaN())
 			throw "Text style values are invalid";
 		this.font = font;
 		this.fontSize = fontSize;

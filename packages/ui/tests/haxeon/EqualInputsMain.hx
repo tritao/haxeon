@@ -21,7 +21,7 @@ import std.reactive.Signal;
 	}
 	public function scopeKey():Null<String> return key;
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, PropsChild)) return false;
+		if (!(previous is PropsChild)) return false;
 		var other:PropsChild = cast previous;
 		return key == other.key && value == other.value;
 	}
@@ -103,7 +103,7 @@ import std.reactive.Signal;
 		var revision = new Signal<Int>(0), value = new Signal<Int>(0);
 		var view = new TrackedScope("retained-binding", () -> {
 			var _ = revision.value;
-			return new PropsChild("stable", 1, () -> new BoundText("text", () -> Std.string(value.value)));
+			return new PropsChild("stable", 1, () -> new BoundText("text", () -> '${value.value}'));
 		});
 		context.beginFrame();
 		var root = context.trackReads(() -> view.build(context).node());
@@ -142,14 +142,14 @@ import std.reactive.Signal;
 		revision.value = 1;
 		context.flushRenderScopes(host);
 		if (Leaf.builds != count || context.rootDependenciesDirty()) {
-			Sys.println("Native read boundary cache refresh: builds="
+			println("Native read boundary cache refresh: builds="
 				+ Leaf.builds + " expected=" + count + " rootDirty=" + context.rootDependenciesDirty());
 			return false;
 		}
 		source.value = 1;
 		context.flushRenderScopes(host);
 		var valid = Leaf.builds == count + 1 && !context.rootDependenciesDirty() && !context.hasPendingRenderScopes();
-		if (!valid) Sys.println("Native read boundary source refresh: builds=" + Leaf.builds + " expected="
+		if (!valid) println("Native read boundary source refresh: builds=" + Leaf.builds + " expected="
 			+ (count + 1) + " rootDirty=" + context.rootDependenciesDirty() + " pending="
 			+ context.hasPendingRenderScopes());
 		context.dispose();
@@ -184,14 +184,14 @@ import std.reactive.Signal;
 		var count = Leaf.builds;
 		var second = mount();
 		if (Leaf.builds != count || first != second || second.children.length != 1) {
-			Sys.println("Reparent remount: builds=" + Leaf.builds + " expected=" + count + " same=" + (first
+			println("Reparent remount: builds=" + Leaf.builds + " expected=" + count + " same=" + (first
 				== second) + " children=" + second.children.length);
 			return false;
 		}
 		outerRevision.value = 1;
 		context.flushRenderScopes(second);
 		if (Leaf.builds != count || context.currentRoot(second).children.length != 1) {
-			Sys.println("Reparent retained refresh: builds=" + Leaf.builds + " expected=" + count);
+			println("Reparent retained refresh: builds=" + Leaf.builds + " expected=" + count);
 			return false;
 		}
 		source.value = 1;
@@ -199,7 +199,7 @@ import std.reactive.Signal;
 		var valid = Leaf.builds == count + 1 && source.hasFieldReaders(0);
 		valid = valid && context.currentRoot(innerRoot) != innerRoot
 			&& context.currentRoot(innerRoot) == context.currentRoot(second).children[0];
-		if (!valid) Sys.println("Reparent child refresh: builds="
+		if (!valid) println("Reparent child refresh: builds="
 			+ Leaf.builds + " expected=" + (count + 1) + " readers=" + source.hasFieldReaders(0));
 		// Pruning swaps entries, so native storage order must not determine parent/child execution order.
 		context.renderScopes.reverse();
@@ -207,7 +207,7 @@ import std.reactive.Signal;
 		source.value = 2;
 		context.flushRenderScopes(second);
 		valid = valid && Leaf.builds == count + 1 && !source.hasFieldReaders(0);
-		if (!valid) Sys.println("Reparent child removal: builds="
+		if (!valid) println("Reparent child removal: builds="
 			+ Leaf.builds + " expected=" + (count + 1) + " readers=" + source.hasFieldReaders(0));
 		context.dispose();
 		return valid;

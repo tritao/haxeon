@@ -13,13 +13,13 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.collections.ListView;
+import haxeon.ui.widgets.collections.VirtualViewport;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 
-import haxeon.ui.widgets.collections.ListView;
-import haxeon.ui.widgets.collections.VirtualViewport;
 /** Fixed-height virtual list composed from ordinary rows inside ScrollView. */
 class VirtualList implements View {
 	/**
@@ -116,7 +116,7 @@ class VirtualList implements View {
 		rowViews.push(new KeyedView("before",
 			new Spacer("before-spacer", LayoutAxis.grow(), LayoutAxis.fixed(beforeHeight))));
 		for (index in first...last) {
-			var rowKey = keyForIndex == null ? Std.string(index) : keyForIndex(index);
+			var rowKey = keyForIndex == null ? '$index' : keyForIndex(index);
 			if (rowKey == null || rowKey.isEmpty()) throw 'VirtualList item $index has an empty key';
 			var item = itemBuilder(index);
 			if (item == null) throw 'VirtualList item builder returned null for index $index';

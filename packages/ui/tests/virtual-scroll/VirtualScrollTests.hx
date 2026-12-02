@@ -53,14 +53,14 @@ class VirtualScrollTests {
 		var submit = () -> ui.submit(new KeyedRoot(name, () -> retained), frame);
 		var root = submit();
 		function covered():Void {
-			var top = Std.int(Math.floor(controller.offsetY / 24));
-			var bottom = Std.int(Math.ceil((controller.offsetY + controller.viewportHeight) / 24));
+			var top = (controller.offsetY / 24).floor().toInt();
+			var bottom = ((controller.offsetY + controller.viewportHeight) / 24).ceil().toInt();
 			check(first(view) <= top && last(view) >= bottom,
 				name + " left a blank visible range: offset=" + controller.offsetY + " rows=" + first(view) + ".."
 				+ last(view));
 			check(last(view) - first(view) < 40, name + " materialized the entire collection");
 			var rowIndex = top + 1;
-			var columnIndex = Std.int(Math.floor(controller.offsetX / 120)) + 1;
+			var columnIndex = (controller.offsetX / 120).floor().toInt() + 1;
 			var expected = name == "grid" ? rowIndex + ":" + columnIndex : "item-" + rowIndex;
 			var painted = false;
 			root.walk(node -> {
@@ -74,7 +74,7 @@ class VirtualScrollTests {
 		covered();
 		controller.jumpTo(0, 2400);
 		root = submit();
-		Sys.println(name + " after jump: offset=" + controller.offsetY + " rows=" + first(view) + ".." + last(view)
+		println(name + " after jump: offset=" + controller.offsetY + " rows=" + first(view) + ".." + last(view)
 			+ " builds="
 			+ builds);
 		covered();
@@ -178,7 +178,7 @@ class VirtualScrollTests {
 		shrinkingUi.dispose();
 		fonts.dispose();
 		runtime.dispose();
-		Sys.println("PASS: cached virtual trees, lists and grids refresh on jump, wheel and animated scroll; ordinary scrolling retains content");
+		println("PASS: cached virtual trees, lists and grids refresh on jump, wheel and animated scroll; ordinary scrolling retains content");
 		return 0;
 	}
 }

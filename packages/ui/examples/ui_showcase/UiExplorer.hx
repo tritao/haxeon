@@ -23,6 +23,7 @@ import haxeon.ui.Renderer;
 import haxeon.ui.animation.AnimationController;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiContext;
+import haxeon.ui.core.UiDiagnostics;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiFrameMetrics;
 import haxeon.ui.core.UiKey;
@@ -168,6 +169,10 @@ class UiExplorer implements Disposable {
 	 * Connects the explorer to the desktop window and surface it draws in, and the pump that feeds them: input,
 	 * clipboard, text editing, accessibility, window chrome and the web view page all go through this connection.
 	 */
+	/** Turns on the UI's checks and cost reports that `diagnostics` asks for. */
+	public function diagnose(diagnostics:UiDiagnostics):Void
+		context.diagnose(diagnostics);
+
 	public function connect(window:Window, surface:Surface, events:EventPump):Void {
 		if (binding != null)
 			throw "The explorer is already connected to a window";
@@ -190,7 +195,7 @@ class UiExplorer implements Disposable {
 				? "Demo window opened — drag the header and resize its edges."
 				: "The demo window is already open.";
 		} catch (error:Dynamic) {
-			state.windowChromeStatus = "Could not open the demo window: " + Std.string(error);
+			state.windowChromeStatus = "Could not open the demo window: " + error;
 		}
 	}
 
@@ -267,7 +272,7 @@ class UiExplorer implements Disposable {
 	 * `--theme=light|dark`; false for any other argument or an unknown page or theme.
 	 */
 	public function applyStartOption(argument:String):Bool {
-		if (StringTools.startsWith(argument, "--page="))
+		if (argument.startsWith("--page="))
 			return openPage(argument.substr(7));
 		return switch argument {
 			case "--theme=light":
@@ -290,8 +295,7 @@ class UiExplorer implements Disposable {
 			throw "Connect the explorer to a window before rendering it";
 		diagnosticStage = 1;
 		frame.setViewport(width, height);
-		frame.deltaSeconds = previousTime < 0.0 ? 1.0 / TARGET_FPS : Math.max(0.0,
-			Math.min(0.1, timeSeconds - previousTime));
+		frame.deltaSeconds = previousTime < 0.0 ? 1.0 / TARGET_FPS : (timeSeconds - previousTime).clamp(0.0, 0.1);
 		previousTime = timeSeconds;
 		frameInfo.set(width, height, framebufferWidth, framebufferHeight, pixelScale);
 		diagnosticStage = 2;
@@ -399,23 +403,21 @@ class UiExplorer implements Disposable {
 		for (record in context.inspect()) {
 			if (record.label != WebViewSlot.SemanticLabel || !record.visible)
 				continue;
-			var left = Math.max(record.bounds.x, record.clipBounds.x);
-			var top = Math.max(record.bounds.y, record.clipBounds.y);
-			var right = Math.min(record.bounds.x + record.bounds.width,
-				record.clipBounds.x + record.clipBounds.width);
-			var bottom = Math.min(record.bounds.y + record.bounds.height,
-				record.clipBounds.y + record.clipBounds.height);
-			var viewWidth = Std.int(Math.max(0.0, right - left));
-			var viewHeight = Std.int(Math.max(0.0, bottom - top));
-			var fullyVisible = Math.abs(left - record.bounds.x) < 0.5 && Math.abs(top - record.bounds.y) < 0.5
-				&& Math.abs(right - record.bounds.x - record.bounds.width) < 0.5
-				&& Math.abs(bottom - record.bounds.y - record.bounds.height) < 0.5;
+			var left = record.bounds.x.max(record.clipBounds.x);
+			var top = record.bounds.y.max(record.clipBounds.y);
+			var right = (record.bounds.x + record.bounds.width).min(record.clipBounds.x + record.clipBounds.width);
+			var bottom = (record.bounds.y + record.bounds.height).min(record.clipBounds.y + record.clipBounds.height);
+			var viewWidth = (right - left).max(0.0).toInt();
+			var viewHeight = (bottom - top).max(0.0).toInt();
+			var fullyVisible = (left - record.bounds.x).abs() < 0.5 && (top - record.bounds.y).abs() < 0.5
+				&& (right - record.bounds.x - record.bounds.width).abs() < 0.5
+				&& (bottom - record.bounds.y - record.bounds.height).abs() < 0.5;
 			if (!fullyVisible || viewWidth < 2 || viewHeight < 2) {
 				setWebViewVisible(false);
 				return;
 			}
-			var viewX = Std.int(left);
-			var viewY = Std.int(top);
+			var viewX = left.toInt();
+			var viewY = top.toInt();
 			if (viewX != webViewX || viewY != webViewY || viewWidth != webViewWidth || viewHeight != webViewHeight) {
 				webView.setBounds(viewX, viewY, viewWidth, viewHeight);
 				webViewX = viewX;
@@ -452,13 +454,13 @@ class UiExplorer implements Disposable {
 		var pixels = Bytes.alloc(width * height * 4);
 		for (y in 0...height)
 			for (x in 0...width) {
-				var horizon = y < Std.int(height * 0.58);
+				var horizon = y < (height * 0.58).toInt();
 				var stripe = ((x + y) % 24) < 12;
-				var red = horizon ? 45 + Std.int(50 * y / height) : (stripe ? 36 : 49);
-				var green = horizon ? 105 + Std.int(80 * y / height) : (stripe ? 122 : 145);
-				var blue = horizon ? 190 + Std.int(45 * y / height) : (stripe ? 82 : 96);
-				var sunX = x - Std.int(width * 0.72);
-				var sunY = y - Std.int(height * 0.28);
+				var red = horizon ? 45 + (50 * y / height).toInt() : (stripe ? 36 : 49);
+				var green = horizon ? 105 + (80 * y / height).toInt() : (stripe ? 122 : 145);
+				var blue = horizon ? 190 + (45 * y / height).toInt() : (stripe ? 82 : 96);
+				var sunX = x - (width * 0.72).toInt();
+				var sunY = y - (height * 0.28).toInt();
 				if (sunX * sunX + sunY * sunY < 13 * 13) {
 					red = 255;
 					green = 190;
@@ -603,8 +605,8 @@ class UiExplorer implements Disposable {
 			hash = hash * 31 + (cast node.states:Int);
 			var placed = node.resolved;
 			if (placed != null)
-				hash = ((hash * 31 + Std.int(placed.x * 4)) * 31 + Std.int(placed.y * 4)) * 31
-					+ Std.int(placed.width * 4) * 7 + Std.int(placed.height * 4);
+				hash = ((hash * 31 + (placed.x * 4).toInt()) * 31 + (placed.y * 4).toInt()) * 31
+					+ (placed.width * 4).toInt() * 7 + (placed.height * 4).toInt();
 		});
 		return hash;
 	}
@@ -667,7 +669,7 @@ class UiExplorer implements Disposable {
 				add(parent);
 				parent = parent.parent;
 			}
-			for (index in 0...Std.int(Math.min(chosen.children.length, MAX_INSPECTED_CHILDREN)))
+			for (index in 0...chosen.children.length.min(MAX_INSPECTED_CHILDREN))
 				add(chosen.children[index]);
 		}
 		live.inspectedId = chosen == null ? 0 : chosen.id.value;
@@ -719,7 +721,7 @@ class UiExplorer implements Disposable {
 		var metrics = latestFrameMetrics();
 		if (metrics == null)
 			return;
-		Sys.println('nativekit_ui_showcase style_frame=${metrics.frameNumber}' + ' nodes=${metrics.nodeCount}'
+		println('nativekit_ui_showcase style_frame=${metrics.frameNumber}' + ' nodes=${metrics.nodeCount}'
 			+ ' style_resolutions=${metrics.styleResolutions}' + ' style_changed=${metrics.styleChangedNodes}'
 			+ ' style_unchanged=${metrics.styleUnchangedNodes}'
 			+ ' invalidated=layout:${metrics.layoutInvalidatedNodes},text:${metrics.textLayoutInvalidatedNodes},'
@@ -743,7 +745,7 @@ class UiExplorer implements Disposable {
 	}
 
 	static function milliseconds(seconds:Float):String
-		return Std.string(Std.int(seconds * 1000.0 * 100.0) / 100.0);
+		return '${(seconds * 1000.0 * 100.0).toInt() / 100.0}';
 
 	/**
 	 * Submits the explorer's root, a component (ExplorerRoot), which a frame that changed nothing it read reuses whole:

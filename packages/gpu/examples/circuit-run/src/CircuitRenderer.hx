@@ -58,12 +58,12 @@ class CircuitRenderer {
 	}
 
 	public function record(game:Circuit, player:Position, drone:Position, width:Int, height:Int):Batch {
-		hudFraction = Math.min(1.0, CircuitHud.height * (width / CircuitRenderer.width) / height);
+		hudFraction = (CircuitHud.height * (width / CircuitRenderer.width) / height).min(1.0);
 		prepareVertices(game, player, drone);
 		commands.reset();
 		commands.applyPipeline(pipeline);
 		commands.applyVertexBuffer(0, buffer, 0);
-		commands.draw(0, Std.int(writeOffset / Maze.Vertex.stride), 1);
+		commands.draw(0, (writeOffset / Maze.Vertex.stride).toInt(), 1);
 		return renderer.batch().windowPass(width, height).commands(commands).seal();
 	}
 
@@ -77,7 +77,7 @@ class CircuitRenderer {
 		rect(0, 0, width, height, background);
 		for (index in 0...(Circuit.width * Circuit.height)) {
 			var x = (index % Circuit.width) * tileSize;
-			var y = Std.int(index / Circuit.width) * tileSize;
+			var y = (index / Circuit.width).toInt() * tileSize;
 			switch game.tile(index) {
 				case Wall:
 					insetTile(x, y, wallInset, 0x303b58);

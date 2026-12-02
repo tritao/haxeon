@@ -105,8 +105,8 @@ class DecorationsPage {
 		style.clipToParent = false;
 		return new CanvasView(key, (canvas:Canvas, geometry) -> {
 			var inset = 18.0;
-			var width = Math.max(30.0, geometry.width - inset * 2.0);
-			var height = Math.max(24.0, geometry.height - inset * 2.0);
+			var width = (geometry.width - inset * 2.0).max(30.0);
+			var height = (geometry.height - inset * 2.0).max(24.0);
 			canvas.fillRoundedRect(new Rect(inset + width * 0.08, inset + height * 0.18,
 				width * 0.84, height * 0.18), 4.0,
 				Color.rgba(1.0, 0.88, 0.34, 0.92));

@@ -11,9 +11,10 @@ import haxeon.ui.core.UiFrameMetrics;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 
+import std.time.Clock;
+import std.io.Stdio;
 /** Batched bridge from a Haxe-owned render tree to NativeKit layout/rendering. */
 class LayoutSession implements Disposable {
-	static final measureCost:Bool = Sys.getEnv("HAXEON_UI_LAYOUT_COST") == "1";
 	static final EmptyBytes:Bytes = Bytes.alloc(0);
 	/** Lays each submitted tree out; native builds the scene from its geometry (ADR 0009). */
 	final solver:haxeon.ui.layout.LayoutSolver = new haxeon.ui.layout.LayoutSolver();
@@ -26,6 +27,9 @@ class LayoutSession implements Disposable {
 
 	/** Compare each retained solve with a full one of the same tree, throwing where they differ. */
 	public var verifyLayout:Bool = false;
+
+	/** Print a cost line for each submission (`UiDiagnostics.layoutCost`). */
+	public var measureCost:Bool = false;
 
 	var referenceSolver:Null<haxeon.ui.layout.LayoutSolver> = null;
 
@@ -90,7 +94,7 @@ class LayoutSession implements Disposable {
 	internal function solve(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();
 		if (frame == null) throw "Layout session frame cannot be null";
-		var started = measureCost ? Sys.time() : 0.0;
+		var started = measureCost ? Clock.unixTime() : 0.0;
 		solver.attach(this, measureFunction);
 		solver.solve(root, frame.width, frame.height, retain);
 		if (verifyLayout && retain) {
@@ -109,10 +113,10 @@ class LayoutSession implements Disposable {
 			if (difference != null) throw "The kept hit-test bounds differ from rebuilt ones: " + difference;
 		}
 		if (measureCost)
-			Sys.stderr().writeString("layout-cost solve nodes=" + solver.nodes + " laidOut=" + solver.nodesLaidOut
+			_ = Stdio.stderr().writeText("layout-cost solve nodes=" + solver.nodes + " laidOut=" + solver.nodesLaidOut
 				+ " solve=" + solver.solveSeconds
 				+ " text="
-				+ solver.textSeconds + " total=" + (Sys.time() - started) + "\n");
+				+ solver.textSeconds + " total=" + (Clock.unixTime() - started) + "\n");
 	}
 
 	/** Every node's resolved geometry from the last solve, in tree order: for tests and tools. */
@@ -124,10 +128,10 @@ class LayoutSession implements Disposable {
 	 */
 	internal function publish(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();
-		var encodeStarted = measureCost ? Sys.time() : 0.0;
+		var encodeStarted = measureCost ? Clock.unixTime() : 0.0;
 		var transactionBytes:Bytes = transaction.encodeInto(root, retain, true, solver);
 		collectRenderableContents();
-		var encodeFinished = measureCost ? Sys.time() : 0.0;
+		var encodeFinished = measureCost ? Clock.unixTime() : 0.0;
 		UiResult.check(NativeKitUI.nkui_layout_session_submit_slice(value, transactionBytes, 0,
 			transaction.byteLength(),
 			frame.nativeValue()), "layoutSession.submit");
@@ -135,10 +139,10 @@ class LayoutSession implements Disposable {
 		transaction.commit();
 		root.clearMarks();
 		if (measureCost) {
-			Sys.stderr().writeString("layout-cost haxe nodes=" + solver.nodes + " started=" + encodeStarted
+			_ = Stdio.stderr().writeText("layout-cost haxe nodes=" + solver.nodes + " started=" + encodeStarted
 				+ " encode="
 				+ (encodeFinished - encodeStarted) + " decode=0\n");
-			Sys.stderr().writeString("layout-delta updated=" + transaction.updatedCount() + " removed="
+			_ = Stdio.stderr().writeText("layout-delta updated=" + transaction.updatedCount() + " removed="
 				+ transaction.removedCount() + " parents=" + transaction.parentCount() + "\n");
 		}
 	}
@@ -264,11 +268,11 @@ class LayoutSession implements Disposable {
 		ensureLive();
 		var started = RenderCost.time();
 		updateRenderablePaints();
-		if (RenderCost.enabled) RenderCost.renderable += Sys.time() - started;
+		if (RenderCost.enabled) RenderCost.renderable += Clock.unixTime() - started;
 		var nativeStarted = RenderCost.time();
 		UiResult.check(NativeKitUI.nkui_layout_session_render_frame(renderer.nativeHandle(), value,
 			surface.nativeHandle(), frame.nativeValue(), false), "layoutSession.render");
-		if (RenderCost.enabled) RenderCost.nativeCall += Sys.time() - nativeStarted;
+		if (RenderCost.enabled) RenderCost.nativeCall += Clock.unixTime() - nativeStarted;
 	}
 
 	/** Composites the last submitted tree over the current surface contents. */
@@ -276,11 +280,11 @@ class LayoutSession implements Disposable {
 		ensureLive();
 		var started = RenderCost.time();
 		updateRenderablePaints();
-		if (RenderCost.enabled) RenderCost.renderable += Sys.time() - started;
+		if (RenderCost.enabled) RenderCost.renderable += Clock.unixTime() - started;
 		var nativeStarted = RenderCost.time();
 		UiResult.check(NativeKitUI.nkui_layout_session_render_frame(renderer.nativeHandle(), value,
 			surface.nativeHandle(), frame.nativeValue(), true), "layoutSession.renderOverlay");
-		if (RenderCost.enabled) RenderCost.nativeCall += Sys.time() - nativeStarted;
+		if (RenderCost.enabled) RenderCost.nativeCall += Clock.unixTime() - nativeStarted;
 	}
 
 	/** Seals the submitted layout for ordered rendering into the acquired frame. */
@@ -337,7 +341,8 @@ class LayoutSession implements Disposable {
 				continue;
 			var started = RenderCost.time(), encodedBefore = RenderCost.encode;
 			var displayList = content.paint(geometry);
-			if (RenderCost.enabled) RenderCost.callbacks += Sys.time() - started - (RenderCost.encode - encodedBefore);
+			if (RenderCost.enabled) RenderCost.callbacks += Clock.unixTime() - started
+				- (RenderCost.encode - encodedBefore);
 			setCustomPaint(nodeId, displayList);
 		}
 	}

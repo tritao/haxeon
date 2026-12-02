@@ -139,7 +139,7 @@ class ActivationTests {
 		exercise(fonts, disabled, "Disabled", () -> calls, true);
 		fonts.dispose();
 		runtime.dispose();
-		Sys.println("PASS: primary-only controls, raw auxiliary clicks, matching releases, cancellation, keyboard and accessibility");
+		println("PASS: primary-only controls, raw auxiliary clicks, matching releases, cancellation, keyboard and accessibility");
 		return 0;
 	}
 }

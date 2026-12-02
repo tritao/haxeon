@@ -5,6 +5,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
+import std.process.Environment;
 
 /** Seed an already submitted tree so all targets exercise the real reuse branch without a native host. */
 @:access(haxeon.ui.LayoutSession)
@@ -49,7 +50,7 @@ class IdleReuseParity {
 		var result = perform(1024);
 		#if !wasm
 		hl.Gc.censusStop();
-		hl.Gc.censusDump(Sys.args()[0]);
+		hl.Gc.censusDump(Environment.arguments()[0]);
 		#end
 		return result == 1024 ? 42 : 1;
 	}

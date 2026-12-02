@@ -22,7 +22,7 @@ class ViewportLight {
 	 * negative.
 	 */
 	public function new(direction:Array<Float>, intensity:Float, color:Array<Float>, radius:Float) {
-		var length = Math.sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+		var length = (direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]).sqrt();
 		if (direction.length != 3 || !(length > 0) || color.length != 3 || !(intensity >= 0) || !(radius >= 0))
 			throw "Invalid viewport light";
 		this.direction = [direction[0] / length, direction[1] / length, direction[2] / length];
@@ -83,7 +83,7 @@ class ViewportLook {
 	/** The edge colour for a surface of sRGB base colour `surface`. */
 	public static function edgeColor(surface:Array<Float>):Array<Float> {
 		function linear(value:Float):Float
-			return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+			return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055).pow(2.4);
 		var luminance = 0.2126 * linear(surface[0]) + 0.7152 * linear(surface[1]) + 0.0722 * linear(surface[2]);
 		return luminance < EdgeContrastLuminance ? edgeOnDark() : edgeOnLight();
 	}

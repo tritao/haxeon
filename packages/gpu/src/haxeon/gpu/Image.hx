@@ -50,7 +50,7 @@ class Image implements Disposable {
 
 	/** Copies tightly packed row-major RGBA8 pixels into a new GPU image. */
 	public static function fromRgba8(renderer:Renderer, width:Int, height:Int, pixels:Bytes):Image {
-		if (width <= 0 || height <= 0 || pixels == null || width > Std.int(536870911 / height)
+		if (width <= 0 || height <= 0 || pixels == null || width > (536870911 / height).toInt()
 			|| pixels.length != width * height * 4)
 			throw BindingError.invalidArgument("Image.fromRgba8",
 				"GPU RGBA8 image dimensions or pixel storage are invalid");

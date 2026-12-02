@@ -83,7 +83,7 @@ class Slider implements View implements Observable {
 	public function scopeKey():Null<String> return key;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, Slider)) return false;
+		if (!(previous is Slider)) return false;
 		var other:Slider = cast previous;
 		return key == other.key && accessibleName == other.accessibleName && value == other.value
 			&& minimum == other.minimum && maximum == other.maximum && step == other.step && enabled == other.enabled
@@ -105,7 +105,7 @@ class Slider implements View implements Observable {
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		var semantics = new Semantics(AccessibilityRole.Slider, accessibleName, Std.string(value));
+		var semantics = new Semantics(AccessibilityRole.Slider, accessibleName, '$value');
 		semantics.actions = AccessibilityAction.SetValue | AccessibilityAction.Increment
 			| AccessibilityAction.Decrement;
 		semantics.numericValue = value;
@@ -119,7 +119,7 @@ class Slider implements View implements Observable {
 		var setValue = (next:Float) -> {
 			if (!enabled || !finite(next)) return false;
 			var bounded = clamp(next, minimum, maximum);
-			var snapped = minimum + Std.int((bounded - minimum) / step + 0.5) * step;
+			var snapped = minimum + ((bounded - minimum) / step + 0.5).toInt() * step;
 			bounded = clamp(snapped, minimum, maximum);
 			if (bounded == value) return false;
 			value = bounded;
@@ -132,7 +132,7 @@ class Slider implements View implements Observable {
 			if (node.resolved == null) return false;
 			var geometry:ResolvedLayoutItem = cast node.resolved;
 			var point = geometry.viewportToLayout(event.x, event.y);
-			var usableWidth = Math.max(1.0, geometry.width - 20.0);
+			var usableWidth = (geometry.width - 20.0).max(1.0);
 			var fraction = clamp((point.x - geometry.x - 10.0) / usableWidth, 0.0, 1.0);
 			return setValue(minimum + fraction * (maximum - minimum));
 		};
@@ -143,10 +143,10 @@ class Slider implements View implements Observable {
 			var foreground = liveStyle.getColor(StyleProperty.SliderThumbColor);
 			var y = geometry.height * 0.5;
 			var start = 10.0;
-			var end = Math.max(start + 1.0, geometry.width - 10.0);
+			var end = (start + 1.0).max(geometry.width - 10.0);
 			var knob = start + (end - start) * ((value - minimum) / (maximum - minimum));
 			canvas.fillRect(new Rect(start, y - 2.0, end - start, 4.0), muted);
-			canvas.fillRect(new Rect(start, y - 2.0, Math.max(1.0, knob - start), 4.0), accent);
+			canvas.fillRect(new Rect(start, y - 2.0, (knob - start).max(1.0), 4.0), accent);
 			canvas.fillRect(new Rect(knob - 6.0, y - 8.0, 12.0, 16.0), foreground);
 		}, "value:" + value + ":" + minimum + ":" + maximum);
 		node.on(UiEventKind.PointerDown, event -> {

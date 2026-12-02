@@ -14,6 +14,7 @@ import haxeon.ui.style.Density;
 import nativekit.ffi.NativeKitTypes;
 
 import haxeon.ui.host.UiSurfaceBinding;
+import std.time.Clock;
 /** Shared application, input, frame, and disposal ownership used by host adapters. */
 class UiHostRuntime implements Disposable {
 	public final session:UiHostSession;
@@ -131,9 +132,9 @@ class UiHostRuntime implements Disposable {
 			var delta = frameState.nextDelta(timeSeconds, animationWait >= 0.0 ? animationWait + 0.1 : 0.1);
 			frame.configure(frameState.layoutWidth, frameState.layoutHeight, framebufferWidth, framebufferHeight,
 				frameState.renderScale, delta);
-			var custom:Null<UiFrameApplication> = acquired != null && Std.isOfType(application, UiFrameApplication)
+			var custom:Null<UiFrameApplication> = acquired != null && (application is UiFrameApplication)
 				? cast application : null;
-			var phaseStarted = Sys.time();
+			var phaseStarted = Clock.unixTime();
 			var phaseAllocated = AllocationProbe.now();
 			var submitted = custom != null && custom.submitFrame(acquired, frame.dimensions, timeSeconds);
 			if (submitted) {
@@ -147,9 +148,9 @@ class UiHostRuntime implements Disposable {
 					defer ProfileSpan.end("ui.prepare");
 					context.setGpuRenderer(frame.prepare(renderer));
 				}
-				lastPrepareSeconds = Sys.time() - phaseStarted;
+				lastPrepareSeconds = Clock.unixTime() - phaseStarted;
 				lastPrepareAllocatedBytes = AllocationProbe.now() - phaseAllocated;
-				phaseStarted = Sys.time();
+				phaseStarted = Clock.unixTime();
 				phaseAllocated = AllocationProbe.now();
 				context.repaintOnly = repaintOnly;
 				application.context().buildContext.environment.pixelDensity = frameState.renderScale;
@@ -158,7 +159,7 @@ class UiHostRuntime implements Disposable {
 					defer ProfileSpan.end("ui.submit");
 					application.submit(frame.layout);
 				}
-				lastApplicationSubmitSeconds = Sys.time() - phaseStarted;
+				lastApplicationSubmitSeconds = Clock.unixTime() - phaseStarted;
 				lastSubmitAllocatedBytes = AllocationProbe.now() - phaseAllocated;
 				context.repaintOnly = false;
 				if (session.state != UiHostLifecycle.Running || disposeRequested) {
@@ -166,14 +167,14 @@ class UiHostRuntime implements Disposable {
 					if (callbackDepth == 0 && disposeRequested) disposeNow();
 					return false;
 				}
-				phaseStarted = Sys.time();
+				phaseStarted = Clock.unixTime();
 				{
 					ProfileSpan.begin("ui.render");
 					defer ProfileSpan.end("ui.render");
 					frame.render(application.context(), renderer, acquired);
 				}
 			}
-			lastContextRenderSeconds = Sys.time() - phaseStarted;
+			lastContextRenderSeconds = Clock.unixTime() - phaseStarted;
 			lastPaintSeconds = lastContextRenderSeconds;
 			lastFrameAllocatedBytes = AllocationProbe.now() - allocatedAt;
 			ProfileCounter.set("ui.frame.allocated_bytes", lastFrameAllocatedBytes);
@@ -205,7 +206,7 @@ class UiHostRuntime implements Disposable {
 		} catch (error:Dynamic) {
 			context.repaintOnly = false;
 			if (callbackDepth > 0) callbackDepth--;
-			if (Std.isOfType(error, UiException)) {
+			if (error is UiException) {
 				var uiError:UiException = cast error;
 				if (uiError.failure == ResourceLimit) {
 					lastRenderResourceError = uiError.message;
@@ -293,8 +294,8 @@ class UiHostFrameState {
 		this.framebufferHeight = framebufferHeight;
 	}
 
-	public function setScale(value:Float):Void if (Math.isFinite(value) && value > 0.0) scale = value;
-	public function setZoom(value:Float):Void if (Math.isFinite(value) && value > 0.0) zoom = value;
+	public function setScale(value:Float):Void if (value.isFinite() && value > 0.0) scale = value;
+	public function setZoom(value:Float):Void if (value.isFinite() && value > 0.0) zoom = value;
 
 	public function setSurfaceAvailable(value:Bool):Void {
 		if (surfaceAvailable != value) previousTime = -1.0;
@@ -308,7 +309,7 @@ class UiHostFrameState {
 
 	/** Elapsed time since the last frame, capped so a stall does not jump an animation. */
 	public function nextDelta(timeSeconds:Float, maxSeconds:Float = 0.1):Float {
-		var delta = previousTime < 0.0 ? 0.0 : Math.max(0.0, Math.min(maxSeconds, timeSeconds - previousTime));
+		var delta = previousTime < 0.0 ? 0.0 : maxSeconds.min(timeSeconds - previousTime).max(0.0);
 		previousTime = timeSeconds;
 		return delta;
 	}
@@ -331,7 +332,7 @@ class UiHostError extends haxe.Exception {
 	public final diagnosticStack:String;
 
 	public function new(stage:String, cause:Dynamic) {
-		super(Std.string(cause), Std.isOfType(cause, haxe.Exception) ? cast cause : null);
+		super('$cause', (cause is haxe.Exception) ? cast cause : null);
 		this.stage = stage;
 		this.cause = cause;
 		this.diagnosticStack = haxe.CallStack.toString(haxe.CallStack.exceptionStack());

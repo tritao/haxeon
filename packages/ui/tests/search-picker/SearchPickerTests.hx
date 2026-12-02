@@ -144,7 +144,7 @@ class SearchPickerTests {
 		ui.dispose();
 		fonts.dispose();
 		runtime.dispose();
-		Sys.println("PASS: picker virtualization, input focus, reveal, filtering, paging, disabled/primary activation and command palette integration");
+		println("PASS: picker virtualization, input focus, reveal, filtering, paging, disabled/primary activation and command palette integration");
 		return 0;
 	}
 }

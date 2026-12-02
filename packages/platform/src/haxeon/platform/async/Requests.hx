@@ -152,7 +152,7 @@ class Requests {
 		ensureLive();
 		if (task == null || decode == null) throw BindingError.invalidArgument("Requests.trackTask",
 			"Task and decoder cannot be null");
-		return register("task:" + Std.string(task.nativeHandle().rawValue), (value, _) -> switch value {
+		return register("task:" + task.nativeHandle().rawValue, (value, _) -> switch value {
 			// register() catches decoder exceptions separately from completion-observer exceptions.
 			case Answered(TaskComplete(_, data)): Success(Ok(decode(data)));
 			case Answered(TaskFailed(_, error, _)): settled(Err(error));
@@ -172,7 +172,7 @@ class Requests {
 			?cancelNative:Void->Void):Future<T> {
 		if (request == haxe.Int64.ofInt(0)) throw BindingError.invalidArgument("Requests.registerRequest",
 			"Request ID cannot be zero");
-		return register("request:" + Std.string(request), decode, cancelNative);
+		return register("request:" + request, decode, cancelNative);
 	}
 
 	function register<T>(key:String, decode:Delivery->Bool->Outcome<T>,
@@ -258,19 +258,19 @@ class Requests {
 	static function completionKey(completion:Completion):String
 		return switch completion {
 			case TaskProgress(task, _) | TaskComplete(task, _) | TaskFailed(task, _, _) | TaskCancelled(task):
-				"task:" + Std.string(task.rawValue);
+				"task:" + task.rawValue;
 			case ClipboardText(id, _) | ClipboardFiles(id, _) | ClipboardResources(id, _) | DialogResources(id, _)
 				| DialogMessage(id, _) | WebViewEvaluation(id, _) | ResourceCommit(id, _) | ResourceData(id, _):
-				"request:" + Std.string(id);
+				"request:" + id;
 		};
 
 	static function eventKey(value:PlatformEvent):Null<String> {
 		var key:Null<String> = switch value {
-			case WebViewNavigationRequest(_, id, _): Std.string(id);
-			case ResourceAssetReady(_, id): Std.string(id);
-			case ResourceAssetLoadFailed(_, id, _): Std.string(id);
+			case WebViewNavigationRequest(_, id, _): '$id';
+			case ResourceAssetReady(_, id): '$id';
+			case ResourceAssetLoadFailed(_, id, _): '$id';
 			// An answer with no typed case.
-			case Raw(_, _, id, _, _, _, _): Std.string(id);
+			case Raw(_, _, id, _, _, _, _): '$id';
 			case _: null;
 		};
 		return key == null || key == "0" ? null : "request:" + key;

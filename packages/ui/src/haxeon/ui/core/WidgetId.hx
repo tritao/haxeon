@@ -20,7 +20,7 @@ class WidgetId {
 
 	/** The id as text, for diagnostics. */
 	public function toString():String
-		return Std.string(value);
+		return '$value';
 }
 
 /** A scalar ownership-list entry. The low bit is the domain; the sign is payload. */

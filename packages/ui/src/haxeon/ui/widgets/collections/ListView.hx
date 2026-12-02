@@ -17,12 +17,12 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.collections.VirtualViewport;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 
-import haxeon.ui.widgets.collections.VirtualViewport;
 /**
  * Model-backed variable-extent list that materializes only its viewport
  * window. Unmeasured rows use the model estimate until they enter that
@@ -184,7 +184,7 @@ class ListView implements View {
 		}
 		itemKeys = new Map();
 
-		var viewportHeight = controller.hasMetrics ? Math.max(1.0, controller.viewportHeight)
+		var viewportHeight = controller.hasMetrics ? controller.viewportHeight.max(1.0)
 			: (viewportStyle.height.sizing == LayoutSizing.Fixed
 			? viewportStyle.height.value : fallbackViewportHeight);
 		var window = requiredExtentIndex();
@@ -215,7 +215,7 @@ class ListView implements View {
 			rowViews.push(new KeyedView("after",
 				new Spacer("after-spacer",
 				LayoutAxis.grow(),
-				LayoutAxis.fixed(Math.max(0.0, window.totalExtent - window.startOffset(window.last))))));
+				LayoutAxis.fixed((window.totalExtent - window.startOffset(window.last)).max(0.0)))));
 		}
 
 		var contentStyle = new LayoutStyle();
@@ -266,7 +266,7 @@ class ListView implements View {
 				return;
 		}
 		if (cachedCount == 0) return;
-		next = Std.int(Math.max(0, Math.min(cachedCount - 1, next)));
+		next = (cachedCount - 1).min(next).max(0);
 		var step = event.key == UiKey.Up || event.key == UiKey.End || event.key == UiKey.PageUp ? -1 : 1;
 		while (next >= 0 && next < cachedCount && !itemEnabled(next)) next += step;
 		if (next < 0 || next >= cachedCount) return;
@@ -284,8 +284,7 @@ class ListView implements View {
 		if (extentIndex == null) return 1;
 		var viewport = requiredExtentIndex();
 		if (viewport.count == 0) return 1;
-		return Std.int(Math.max(1.0,
-			Math.ceil(viewport.viewportExtent / Math.max(1.0, viewport.extentAt(viewport.first)))));
+		return (viewport.viewportExtent / viewport.extentAt(viewport.first).max(1.0)).ceil().toInt().max(1);
 	}
 
 	function ensureModelMetrics(?context:BuildContext):Void {
@@ -363,7 +362,7 @@ class ListView implements View {
 			virtualization.trailingOverscan);
 
 		var correctedOffset = window.startOffset(anchorIndex) + anchorLocalOffset;
-		if (Math.abs(correctedOffset - controller.offsetY) > 0.00001) controller.jumpTo(controller.offsetX,
+		if ((correctedOffset - controller.offsetY).abs() > 0.00001) controller.jumpTo(controller.offsetX,
 			correctedOffset);
 		window.update(viewportHeight, controller.offsetY, virtualization.leadingOverscan,
 			virtualization.trailingOverscan);
@@ -429,7 +428,7 @@ private class ListViewRow implements View {
 	public function scopeKey():Null<String> return "row";
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, ListViewRow)) return false;
+		if (!(previous is ListViewRow)) return false;
 		var other:ListViewRow = cast previous;
 		return other.list == list && other.itemKey == itemKey && other.setSize == setSize && other.index == index
 			&& other.extent == extent && other.selected == selected && other.label == label

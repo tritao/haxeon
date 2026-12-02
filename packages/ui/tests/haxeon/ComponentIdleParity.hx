@@ -5,7 +5,9 @@ import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.text.Text;
+import std.process.Environment;
 import std.reactive.Signal;
+import std.text.Numbers;
 
 /** Mount either component in memory, then exercise real cached submissions without a native host. */
 @:access(haxeon.ui.LayoutSession)
@@ -52,14 +54,14 @@ class ComponentIdleParity {
 		return count;
 	}
 	static function main():Int {
-		prepare(Std.parseInt(Sys.args()[0]));
+		prepare(Numbers.parseInt(Environment.arguments()[0]).unwrap());
 		#if !wasm
 		hl.Gc.censusStart(0);
 		#end
 		var result = perform(1024);
 		#if !wasm
 		hl.Gc.censusStop();
-		hl.Gc.censusDump(Sys.args()[1]);
+		hl.Gc.censusDump(Environment.arguments()[1]);
 		#end
 		return result == 1024 ? 42 : 1;
 	}

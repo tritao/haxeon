@@ -51,7 +51,7 @@ class Icon implements View {
 	/** The icon `name`, `size` pixels square. Throws when `key` is empty or `size` is not positive and finite. */
 	public function new(key:String, name:IconName, size:Float = 16.0, ?color:Color, ?label:String) {
 		if (key == null || key.isEmpty()
-			|| size <= 0.0 || !Math.isFinite(size)) throw "Icons require a stable key and positive finite size";
+			|| size <= 0.0 || !size.isFinite()) throw "Icons require a stable key and positive finite size";
 		this.key = key;
 		this.name = name;
 		this.color = color;
@@ -62,8 +62,9 @@ class Icon implements View {
 	}
 
 	static function colorKey(color:Color):String {
-		var slot = (Std.int(color.red * 255.0)
-			* 31 + Std.int(color.green * 255.0) * 17 + Std.int(color.blue * 255.0) * 7 + Std.int(color.alpha * 255.0))
+		var slot = ((color.red * 255.0).toInt()
+			* 31 + (color.green * 255.0).toInt() * 17 + (color.blue * 255.0).toInt() * 7
+			+ (color.alpha * 255.0).toInt())
 			& 15;
 		var entry = colorKeys[slot];
 		if (entry.red != color.red
@@ -81,7 +82,7 @@ class Icon implements View {
 		var id = Type.enumIndex(name);
 		var known = namePrefixes.get(id);
 		if (known == null) {
-			known = "icon:" + Std.string(id) + ":";
+			known = "icon:" + id + ":";
 			namePrefixes.set(id, known);
 		}
 		return known;

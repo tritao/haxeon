@@ -77,7 +77,7 @@ class ProgressBar implements View implements Observable {
 	public function scopeKey():Null<String> return key;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, ProgressBar)) return false;
+		if (!(previous is ProgressBar)) return false;
 		var other:ProgressBar = cast previous;
 		return key == other.key && label == other.label && value == other.value && minimum == other.minimum
 			&& maximum == other.maximum && mode == other.mode && animationDuration == other.animationDuration
@@ -96,7 +96,7 @@ class ProgressBar implements View implements Observable {
 		var indeterminate = mode == ProgressMode.Indeterminate;
 		var semantics = new Semantics(AccessibilityRole.ProgressBar,
 			label,
-			indeterminate ? "Indeterminate" : Std.string(value));
+			indeterminate ? "Indeterminate" : '$value');
 		semantics.states = indeterminate ? AccessibilityState.Busy : AccessibilityState.ReadOnly;
 		if (!indeterminate) {
 			semantics.numericValue = value;
@@ -208,8 +208,8 @@ internal class ProgressPainter implements Disposable {
 		var segment = geometry.width * 0.32;
 		var start = reducedMotion
 			? (geometry.width - segment) * 0.5 : loop.phase * (geometry.width + segment) - segment;
-		var left = Math.max(0.0, start);
-		var right = Math.min(geometry.width, start + segment);
+		var left = start.max(0.0);
+		var right = geometry.width.min(start + segment);
 		canvas.fillRectIfPositive(new Rect(left, 0.0, right - left, geometry.height), fill);
 	}
 

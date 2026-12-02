@@ -39,7 +39,7 @@ internal class SseParser {
 		pending = new BytesBuffer();
 		pendingLength = 0;
 		var text = bytes.toString();
-		return StringTools.endsWith(text, "\r") ? text.substr(0, text.length - 1) : text;
+		return text.endsWith("\r") ? text.substr(0, text.length - 1) : text;
 	}
 
 	function line(text:String):Void {

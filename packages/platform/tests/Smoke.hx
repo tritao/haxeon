@@ -21,10 +21,11 @@ import NativeKitHttpEventTests;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
+import std.process.Environment;
 
 class Smoke {
 	static function main():Int {
-		if (Sys.args().contains("--frames=3")) {
+		if (Environment.arguments().contains("--frames=3")) {
 			var app:FrameLimitApp = null;
 			Runtime.launch(runtime -> app = new FrameLimitApp(runtime));
 			if (app == null || !app.disposed || app.presented != 3)
@@ -270,8 +271,8 @@ class Smoke {
 			window.dispose();
 			windowOk = windowOk && window.isDisposed();
 		} catch (error:Dynamic) {
-			trace("NativeKit window/dialog smoke failed: " + Std.string(error));
-			windowOk = !windowCreated && Std.string(error).indexOf("(-4)") >= 0;
+			trace("NativeKit window/dialog smoke failed: " + error);
+			windowOk = !windowCreated && '$error'.indexOf("(-4)") >= 0;
 			if (windowCreated) dialogCancellationOk = false;
 		}
 		var primary = NativeKit.nk_monitor_get_primary();
@@ -287,7 +288,7 @@ class Smoke {
 		var fileWatchOk = NativeKitFileWatchTests.run(events);
 		var lifetimeOk = NativeKitLifetimeTests.run(events);
 		var shutdownObserverError = false;
-		try runtime.dispose() catch (error:Dynamic) shutdownObserverError = Std.string(error) == "shutdown observer";
+		try runtime.dispose() catch (error:Dynamic) shutdownObserverError = '$error' == "shutdown observer";
 		if (!shutdownObserverError) return 28;
 		if (!lifetimeOk || !NativeKitLifetimeTests.afterShutdown(events.requests)) return 27;
 		if (!events.isDisposed() || !lifetimeSubscription.isDisposed())

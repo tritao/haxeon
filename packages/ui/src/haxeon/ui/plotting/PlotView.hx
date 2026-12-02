@@ -110,7 +110,7 @@ class PlotView implements View {
 		var top = padding;
 		var width = geometry.width - padding * 2.0;
 		var height = geometry.height - padding * 2.0;
-		var divisions = gridDivisions < 1 ? 1 : Std.int(Math.min(gridDivisions, 64));
+		var divisions = gridDivisions < 1 ? 1 : gridDivisions.min(64);
 		var grid = new PathBuilder();
 		for (index in 0...(divisions + 1)) {
 			var x = left + width * index / divisions;

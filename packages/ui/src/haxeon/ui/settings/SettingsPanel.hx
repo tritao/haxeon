@@ -89,7 +89,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		inspectorKey = "";
 		refresh();
 		var saved:Dynamic = store.getState(key + ":category");
-		if (Std.isOfType(saved, String)) select(cast saved);
+		if (saved is String) select(cast saved);
 		unsubscribeStore = store.onChanged("", _ -> refresh());
 		this.labelWidth = labelWidth;
 		this.compact = compact;
@@ -170,7 +170,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	public function currentInspector():Null<PropertyInspector> {
 		if (storeRevision != catalog.store.revision) refresh();
 		if (selectedCategory == null) return null;
-		var searching = !StringTools.trim(filter).isEmpty() || restartOnly;
+		var searching = !filter.trim().isEmpty() || restartOnly;
 		var nextKey = selectedCategory + "|" + filter + "|" + showAdvanced
 			+ "|" + modifiedOnly + "|" + restartOnly + "|"
 			+ ((modifiedOnly || restartOnly) ? catalog.store.revision : 0);
@@ -275,7 +275,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 				new KeyedView("status",
 				new Text(catalog.store.lastError != null
 				? catalog.store.lastError
-				: (current == null ? "0 settings" : Std.string(current.descriptors.length) + " settings")
+				: (current == null ? "0 settings" : current.descriptors.length + " settings")
 				+ " · Changes save automatically"))];
 		var restart = catalog.store.restartChanges();
 		if (restart.length > 0 || restartOnly) {
@@ -437,7 +437,7 @@ private class SettingsTreeModel implements TreeViewModel {
 	public function rootRange(start:Int, count:Int):Array<TreeRootMetadata> {
 		var result:Array<TreeRootMetadata> = [];
 		var first = start < 0 ? 0 : start;
-		var last = Std.int(Math.min(roots.length, first + count));
+		var last = roots.length.min(first + count);
 		for (index in first...last) result.push(new TreeRootMetadata(roots[index], true));
 		return result;
 	}
@@ -468,7 +468,7 @@ private class SettingsTreeModel implements TreeViewModel {
 
 	public function buildItem(key:String):View {
 		var count = 0;
-		for (category in categories) if (category == key || StringTools.startsWith(category, key + "/")) {
+		for (category in categories) if (category == key || category.startsWith(key + "/")) {
 			var value = counts.get(category);
 			if (value != null) count += value;
 		}

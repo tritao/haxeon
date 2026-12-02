@@ -139,7 +139,7 @@ internal class LiveTextNode extends RenderNode {
 	}
 
 	override function syncRevisions(previous:Null<RenderNode>, diff:StyleDiff, accumulate:Bool):Void {
-		var beforeText = previous == null ? layout.text : Std.isOfType(previous, LiveTextNode)
+		var beforeText = previous == null ? layout.text : (previous is LiveTextNode)
 			? (cast previous:LiveTextNode).submittedText : previous.layout.text;
 		var beforeContent = previous == null ? contentRevision : previous.contentRevision;
 		var beforePaint = previous == null ? paintRevision : previous.paintRevision;

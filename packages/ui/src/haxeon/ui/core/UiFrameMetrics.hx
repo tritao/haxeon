@@ -2,6 +2,8 @@ package haxeon.ui.core;
 
 import haxeon.ui.core.RenderNode;
 
+import std.time.Clock;
+import std.io.Stdio;
 /** Timing, style-cache, and style-invalidation counters for the most recent UI frame. */
 class UiFrameMetrics {
 	/** Which frame this is, counting from one. */
@@ -257,8 +259,10 @@ internal class AllocationProbe {
 }
 
 /** Opt-in render diagnostics; counters and formatting are untouched on ordinary frames. */
+@:allow(haxeon.ui.core.UiContext)
 internal class RenderCost {
-	public static final enabled:Bool = Sys.getEnv("HAXEON_UI_RENDER_COST") == "1";
+	/** Whether the probes run (`UiDiagnostics.renderCost`). */
+	public static var enabled(default, null):Bool = false;
 	public static var callbacks = 0.0;
 	public static var encode = 0.0;
 	public static var renderable = 0.0;
@@ -266,7 +270,7 @@ internal class RenderCost {
 	/** The node types edited in place since the last submit line. */
 	public static final edits:Array<String> = [];
 
-	public static inline function time():Float return enabled ? Sys.time() : 0.0;
+	public static inline function time():Float return enabled ? Clock.unixTime() : 0.0;
 
 	public static function begin():Void {
 		if (!enabled) return;
@@ -276,8 +280,8 @@ internal class RenderCost {
 	public static function submit(started:Float, viewStarted:Float, nativeStarted:Float,
 			nativeEnded:Float, ended:Float, nodes:Int, solves:Int, pass:Int):Void {
 		if (!enabled) return;
-		Sys.stderr()
-			.writeString('render-cost submit started=$started pass=$pass nodes=$nodes build=${nativeStarted - viewStarted}'
+		_ = Stdio.stderr()
+			.writeText('render-cost submit started=$started pass=$pass nodes=$nodes build=${nativeStarted - viewStarted}'
 			+ ' layout=${nativeEnded - nativeStarted} other=${viewStarted - started + ended - nativeEnded}'
 			+ ' solves=$solves edits=${edits.join(",")}\n');
 		edits.resize(0);
@@ -285,7 +289,7 @@ internal class RenderCost {
 
 	public static function render(started:Float, nativeStarted:Float, ended:Float, nodes:Int):Void {
 		if (!enabled) return;
-		Sys.stderr().writeString('render-cost haxe started=$started nodes=$nodes total=${ended - started}'
+		_ = Stdio.stderr().writeText('render-cost haxe started=$started nodes=$nodes total=${ended - started}'
 			+ ' walk=${nativeStarted - started} callbacks=$callbacks encode=$encode renderable=$renderable native=$nativeCall\n');
 	}
 }

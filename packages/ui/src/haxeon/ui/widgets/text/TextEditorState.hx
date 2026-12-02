@@ -16,6 +16,7 @@ import nativekit.ffi.NativeKitTypes.TextEditAction;
 import haxeon.editor.CodepointOffset;
 
 import haxeon.ui.core.TextInputBridge;
+import std.time.Clock;
 /** Persistent editable text, selection and IME composition state for one widget ID. */
 class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Bumped by `changed` whenever the editor's state changes, so the field showing it builds again. */
@@ -161,7 +162,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		defer replayingHistory = false;
 		applyTransaction(new TextEditTransaction(edit.start, edit.start + removed.codePointCount(),
 			inserted,
-			Std.int(Math.min(selection.anchor, selection.focus)), Std.int(Math.max(selection.anchor, selection.focus)),
+			selection.anchor.min(selection.focus), selection.anchor.max(selection.focus),
 			false, -1, -1, selection.focusAffinity));
 		setAnchoredSelection(selection);
 	}
@@ -232,7 +233,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			this.paragraphStyle, offsets);
 		renderColor = Color.rgba(1.0, 1.0, 1.0, 1.0);
 		renderMeasurement = new LayoutMeasuredContent((constraints:LayoutMeasureConstraints) -> {
-			if (Math.isFinite(constraints.maxWidth) && constraints.maxWidth > 0.0)
+			if (constraints.maxWidth.isFinite() && constraints.maxWidth > 0.0)
 				updateLayout(constraints.maxWidth);
 			return layout.measureForConstraints(constraints);
 		});
@@ -286,7 +287,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		selectionFocusAffinity = 0;
 		resetVerticalNavigation();
 		clearComposition();
-		layout.updateDocument(offsets, Math.max(1.0, lastLayoutWidth), textStyle, paragraphStyle);
+		layout.updateDocument(offsets, lastLayoutWidth.max(1.0), textStyle, paragraphStyle);
 		renderMeasurement.invalidate();
 		lastLayoutRevision = offsets.revision;
 		return true;
@@ -335,9 +336,9 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			clearComposition();
 		}
 		if (sameDocument)
-			relayoutDocument(Math.max(1.0, lastLayoutWidth));
+			relayoutDocument(lastLayoutWidth.max(1.0));
 		else
-			layout.updateDocument(offsets, Math.max(1.0, lastLayoutWidth), textStyle, paragraphStyle);
+			layout.updateDocument(offsets, lastLayoutWidth.max(1.0), textStyle, paragraphStyle);
 		renderMeasurement.invalidate();
 		lastLayoutRevision = offsets.revision;
 		clampScrollOffset();
@@ -359,7 +360,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	internal function updateLayout(width:Float):Void {
 		ensureLive();
-		var nextWidth = Math.max(1.0, width);
+		var nextWidth = width.max(1.0);
 		if (nextWidth != lastLayoutWidth || offsets.revision != lastLayoutRevision) {
 			relayoutDocument(nextWidth);
 			renderMeasurement.invalidate();
@@ -398,7 +399,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			return false;
 		textStyle = nextTextStyle;
 		paragraphStyle = nextParagraphStyle;
-		layout.updateDocument(offsets, Math.max(1.0, lastLayoutWidth), textStyle, paragraphStyle);
+		layout.updateDocument(offsets, lastLayoutWidth.max(1.0), textStyle, paragraphStyle);
 		renderMeasurement.invalidate();
 		lastLayoutRevision = offsets.revision;
 		clampScrollOffset();
@@ -521,13 +522,13 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		var first = selectionFocus;
 		var last = selectionFocus;
 		if (compositionStart >= 0 && compositionEnd >= compositionStart) {
-			first = Std.int(Math.min(first, compositionStart));
-			last = Std.int(Math.max(last, compositionEnd));
+			first = first.min(compositionStart);
+			last = last.max(compositionEnd);
 		}
-		var start = Std.int(Math.max(0, first - Std.int(Math.max(0, maxBefore))));
-		var end = Std.int(Math.min(offsets.codepointCount, last + Std.int(Math.max(0, maxAfter))));
-		var reportedStart = Std.int(Math.max(start, Math.min(end, selectionStart)));
-		var reportedEnd = Std.int(Math.max(start, Math.min(end, selectionEnd)));
+		var start = (first - maxBefore.max(0)).max(0);
+		var end = offsets.codepointCount.min(last + maxAfter.max(0));
+		var reportedStart = start.max(end.min(selectionStart));
+		var reportedEnd = start.max(end.min(selectionEnd));
 		var cached = surroundingWindow;
 		if (cached != null && surroundingDocument == offsets && surroundingRevision == offsets.revision
 			&& cached.start == start && cached.end == end) {
@@ -590,7 +591,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			return false;
 		placeCaret(value.anchor, false, value.anchorAffinity, deferHistoryBreak);
 		placeCaret(value.focus, true, value.focusAffinity, deferHistoryBreak);
-		resetCaretBlink(Sys.time());
+		resetCaretBlink(Clock.unixTime());
 		return true;
 	}
 
@@ -745,7 +746,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		}
 		var lineStep = paragraphStyle.lineHeight == null
 			? absolute(currentCaret.descender - currentCaret.ascender) : paragraphStyle.lineHeight;
-		lineStep = Math.max(1.0, lineStep);
+		lineStep = lineStep.max(1.0);
 
 		var candidate:TextPosition = null;
 		// Hit testing at the next baseline handles wrapped visual lines and keeps
@@ -796,7 +797,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Records the viewport height without moving the scroll position to reveal the caret. */
 	public function setViewportHeight(height:Float):Void {
 		ensureLive();
-		if (!Math.isFinite(height) || height <= 0.0 || viewportHeight == height)
+		if (!height.isFinite() || height <= 0.0 || viewportHeight == height)
 			return;
 		viewportHeight = height;
 		renderMeasurement.invalidate();
@@ -808,7 +809,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		ensureLive();
 		if (viewportHeight <= 0.0)
 			return false;
-		var maximum = Math.max(0.0, layout.measure().height - viewportHeight);
+		var maximum = (layout.measure().height - viewportHeight).max(0.0);
 		var next = clampFloat(scrollOffsetY + delta, 0.0, maximum);
 		if (next == scrollOffsetY)
 			return false;
@@ -821,14 +822,14 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		ensureLive();
 		if (viewportHeight <= 0.0)
 			return true;
-		return scrollOffsetY >= Math.max(0.0, layout.measure().height - viewportHeight) - 0.5;
+		return scrollOffsetY >= (layout.measure().height - viewportHeight).max(0.0) - 0.5;
 	}
 
 	internal function scrollToEnd():Bool {
 		ensureLive();
 		if (viewportHeight <= 0.0)
 			return false;
-		var maximum = Math.max(0.0, layout.measure().height - viewportHeight);
+		var maximum = (layout.measure().height - viewportHeight).max(0.0);
 		if (scrollOffsetY == maximum)
 			return false;
 		scrollOffsetY = maximum;
@@ -843,7 +844,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	internal function resolveCaretReveal(height:Float):Bool {
 		setViewportHeight(height);
-		if (!caretRevealPending || !Math.isFinite(height) || height <= 0.0) return false;
+		if (!caretRevealPending || !height.isFinite() || height <= 0.0) return false;
 		caretRevealPending = false;
 		return ensureCaretVisible(height);
 	}
@@ -851,22 +852,22 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Adjusts internal scrolling so the active caret or selection remains in the viewport. */
 	public function ensureCaretVisible(height:Float):Bool {
 		ensureLive();
-		if (!Math.isFinite(height) || height <= 0.0)
+		if (!height.isFinite() || height <= 0.0)
 			return false;
 		if (viewportHeight != height)
 			renderMeasurement.invalidate();
 		viewportHeight = height;
 		var metrics = layout.measure();
-		var contentHeight = Math.max(height, metrics.height);
+		var contentHeight = height.max(metrics.height);
 		var caret = layout.caretAt(selectionFocusLayoutOffset, selectionFocusAffinity);
-		var top = caret.y + Math.min(caret.ascender, caret.descender);
-		var bottom = caret.y + Math.max(caret.ascender, caret.descender);
+		var top = caret.y + caret.ascender.min(caret.descender);
+		var bottom = caret.y + caret.ascender.max(caret.descender);
 		if (selectionStart != selectionEnd) {
 			var selectionTop = top;
 			var selectionBottom = bottom;
 			for (rect in layout.selectionRects(anchorPosition(), focusPosition())) {
-				selectionTop = Math.min(selectionTop, rect.y);
-				selectionBottom = Math.max(selectionBottom, rect.y + rect.height);
+				selectionTop = selectionTop.min(rect.y);
+				selectionBottom = selectionBottom.max(rect.y + rect.height);
 			}
 			// A selection can be taller than the viewport. In that case both
 			// endpoints cannot be shown simultaneously, so keep the active focus
@@ -881,7 +882,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			next = top;
 		else if (bottom > next + height)
 			next = bottom - height;
-		var maximum = Math.max(0.0, contentHeight - height);
+		var maximum = (contentHeight - height).max(0.0);
 		next = clampFloat(next, 0.0, maximum);
 		if (next == scrollOffsetY)
 			return false;
@@ -932,8 +933,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		if (direction != -1 && direction != 1) throw "Word deletion direction must be -1 or 1";
 		if (selectionStart != selectionEnd) return replace(selectionStart, selectionEnd, "");
 		var other = layout.moveWord(selectionFocus, direction, macStyle);
-		return replace(Std.int(Math.min(other, selectionFocus)),
-			Std.int(Math.max(other, selectionFocus)), "");
+		return replace(other.min(selectionFocus),
+			other.max(selectionFocus), "");
 	}
 
 	/** Deletes the selection, or the grapheme after the caret. Returns whether anything changed. */
@@ -992,22 +993,22 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Restarts the caret blink after keyboard, pointer, or text-edit activity. */
 	public function resetCaretBlink(timeSeconds:Float):Void {
 		if (finite(timeSeconds))
-			caretBlinkResetTime = Math.max(0.0, timeSeconds);
+			caretBlinkResetTime = timeSeconds.max(0.0);
 	}
 
 	/** Returns whether the focused caret should be painted at the given UI time. */
 	public function isCaretVisible(timeSeconds:Float):Bool {
 		if (!focused || !finite(timeSeconds))
 			return false;
-		var elapsed = Math.max(0.0, timeSeconds - caretBlinkResetTime);
-		return Std.int(elapsed / caretBlinkHalfPeriod) % 2 == 0;
+		var elapsed = (timeSeconds - caretBlinkResetTime).max(0.0);
+		return (elapsed / caretBlinkHalfPeriod).toInt() % 2 == 0;
 	}
 
 	/** Wall-clock deadline for the next caret visibility change. */
 	public function nextCaretBlinkTime(timeSeconds:Float):Float {
 		if (!focused || !finite(timeSeconds)) return -1.0;
-		var elapsed = Math.max(0.0, timeSeconds - caretBlinkResetTime);
-		return caretBlinkResetTime + (Math.floor(elapsed / caretBlinkHalfPeriod) + 1.0)
+		var elapsed = (timeSeconds - caretBlinkResetTime).max(0.0);
+		return caretBlinkResetTime + ((elapsed / caretBlinkHalfPeriod).floor().toInt() + 1.0)
 			* caretBlinkHalfPeriod;
 	}
 
@@ -1143,7 +1144,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	function clampScrollOffset():Void {
 		if (viewportHeight <= 0.0)
 			return;
-		var maximum = Math.max(0.0, layout.measure().height - viewportHeight);
+		var maximum = (layout.measure().height - viewportHeight).max(0.0);
 		scrollOffsetY = clampFloat(scrollOffsetY, 0.0, maximum);
 	}
 
@@ -1201,7 +1202,7 @@ private class FieldHistoryEdit {
 		inserted = edit.replacementText == null ? "" : edit.replacementText;
 		this.before = before;
 		this.after = after;
-		time = Sys.time();
+		time = Clock.unixTime();
 		typing = edit.historyKind == TextEditorHistoryKind.Typing;
 		composition = edit.historyKind == TextEditorHistoryKind.Composition;
 		composing = edit.hasComposition;

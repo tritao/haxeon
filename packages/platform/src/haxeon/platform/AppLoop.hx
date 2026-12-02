@@ -115,7 +115,7 @@ class AppLoop implements Disposable {
 				stopped = stopped || app.shouldQuit();
 				var wake = stopped || poll == null ? null : poll();
 				return wait && !hadEvent && !frameRan && (!stopped || pending != null)
-					? (wake == null ? 0.1 : Math.min(0.1, wake)) : null;
+					? (wake == null ? 0.1 : wake.min(0.1)) : null;
 			});
 			if (recorder != null) {
 				var timing = submittedTiming;
@@ -169,7 +169,7 @@ class AppLoop implements Disposable {
 				return;
 			var now = timeSeconds ?? Sys.monotonicTime();
 			var previous = lastFrameAt;
-			var delta = previous == null ? 0.0 : Math.max(0.0, Math.min(now - previous, maxFrameDeltaSeconds));
+			var delta = previous == null ? 0.0 : (now - previous).min(maxFrameDeltaSeconds).max(0.0);
 			var tick = new FrameTick(now, width, height, delta);
 			var timing = recorder == null ? null : recorder.begin(surface, tick.timeSeconds);
 			var frame = surface.acquireFrame();

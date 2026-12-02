@@ -53,6 +53,6 @@ class KeyHashTests {
 					total++;
 				}
 		expect(collisions == 0, "no collisions among " + total + " keys: " + collisions);
-		Sys.println("PASS: key hash separates " + total + " near keys with no collision");
+		println("PASS: key hash separates " + total + " near keys with no collision");
 	}
 }

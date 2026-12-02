@@ -1,7 +1,7 @@
 package haxeon.ui.widgets.scroll;
 
-
 import haxeon.ui.widgets.scroll.ScrollView;
+
 /**
  * Haxe-owned scroll offsets and resolved viewport/content metrics. Its smooth scrolling frames need no rebuild of their own: each
  * offset change goes to the bound callback, which moves content in place or asks for a rebuild itself.
@@ -87,16 +87,16 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	/** The largest horizontal offset: the content's overflow. */
 	public var maxScrollX(get, never):Float;
 	inline function get_maxScrollX():Float
-		return Math.max(0.0, contentWidth - viewportWidth);
+		return (contentWidth - viewportWidth).max(0.0);
 
 	/** The largest vertical offset: the content's overflow. */
 	public var maxScrollY(get, never):Float;
 	inline function get_maxScrollY():Float
-		return Math.max(0.0, contentHeight - viewportHeight);
+		return (contentHeight - viewportHeight).max(0.0);
 
 	/** Sets an absolute offset, clamped to the latest resolved content metrics. */
 	public function jumpTo(x:Float, y:Float):Bool {
-		if (!Math.isFinite(x) || !Math.isFinite(y))
+		if (!x.isFinite() || !y.isFinite())
 			throw "Scroll offsets must be finite";
 		cancelAnimation();
 		var nextX = clampX(x);
@@ -209,7 +209,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	 * exponentially, and an axis stops at its edge. Any other offset change ends the fling.
 	 */
 	public function fling(velocityX:Float, velocityY:Float):Void {
-		if (!Math.isFinite(velocityX) || !Math.isFinite(velocityY)) throw "Fling velocity must be finite";
+		if (!velocityX.isFinite() || !velocityY.isFinite()) throw "Fling velocity must be finite";
 		cancelAnimation();
 		flingX = flingStart(velocityX, offsetX, maxScrollX);
 		flingY = flingStart(velocityY, offsetY, maxScrollY);
@@ -224,7 +224,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 	/** The velocity an axis starts with: none when it is too slow, has no room to scroll, or already sits at the edge it heads for. */
 	function flingStart(velocity:Float, offset:Float, maxScroll:Float):Float {
-		if (Math.abs(velocity) < FlingMinVelocity) return 0.0;
+		if (velocity.abs() < FlingMinVelocity) return 0.0;
 		if (hasMetrics && maxScroll <= 0.0) return 0.0;
 		if (velocity < 0.0 && offset <= 0.0) return 0.0;
 		if (velocity > 0.0 && hasMetrics && offset >= maxScroll) return 0.0;
@@ -234,9 +234,9 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	/** Moves the content by this frame's share of the fling; returns whether momentum remains. */
 	function advanceFling(deltaSeconds:Float):Bool {
 		if (!isFlinging || deltaSeconds <= 0.0) return isFlinging;
-		var decay = Math.pow(FlingFriction, deltaSeconds);
+		var decay = FlingFriction.pow(deltaSeconds);
 		// The distance covered while v decays exponentially: v * (1 - decay) / -ln(friction).
-		var travel = (1.0 - decay) / -Math.log(FlingFriction);
+		var travel = (1.0 - decay) / -FlingFriction.log();
 		var nextX = clampX(offsetX + flingX * travel);
 		var nextY = clampY(offsetY + flingY * travel);
 		if (nextX == offsetX || (flingX < 0.0 && nextX <= 0.0)
@@ -245,8 +245,8 @@ class ScrollController implements haxeon.ui.animation.Animation {
 			|| (flingY > 0.0 && hasMetrics && nextY >= maxScrollY)) flingY = 0.0;
 		flingX *= decay;
 		flingY *= decay;
-		if (Math.abs(flingX) < FlingMinVelocity) flingX = 0.0;
-		if (Math.abs(flingY) < FlingMinVelocity) flingY = 0.0;
+		if (flingX.abs() < FlingMinVelocity) flingX = 0.0;
+		if (flingY.abs() < FlingMinVelocity) flingY = 0.0;
 		targetX = nextX;
 		targetY = nextY;
 		if (nextX != offsetX || nextY != offsetY) {
@@ -259,7 +259,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 	/** Enables time-based exponential movement; jumpTo always remains immediate. */
 	public function configureAnimation(enabled:Bool, duration:Float = 0.12):Void {
-		if (!Math.isFinite(duration) || duration < 0) throw "Scroll duration must be finite and non-negative";
+		if (!duration.isFinite() || duration < 0) throw "Scroll duration must be finite and non-negative";
 		animated = enabled;
 		animationDuration = duration;
 		if (!enabled || duration == 0) jumpTo(targetX, targetY);
@@ -267,7 +267,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 	/** Queues logical-pixel movement. Reversals discard the previous pending direction. */
 	public function scrollBy(x:Float, y:Float):Bool {
-		if (!Math.isFinite(x) || !Math.isFinite(y)) throw "Scroll movement must be finite";
+		if (!x.isFinite() || !y.isFinite()) throw "Scroll movement must be finite";
 		if (!animated || animationDuration == 0) return jumpTo(offsetX + x, offsetY + y);
 		var nextX = clampX((x * (targetX - offsetX) < 0 ? offsetX : targetX) + x);
 		var nextY = clampY((y * (targetY - offsetY) < 0 ? offsetY : targetY) + y);
@@ -280,14 +280,14 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
-		if (!Math.isFinite(deltaSeconds) || deltaSeconds < 0) throw "Scroll time must be finite and non-negative";
+		if (!deltaSeconds.isFinite() || deltaSeconds < 0) throw "Scroll time must be finite and non-negative";
 		var flinging = advanceFling(deltaSeconds);
 		if (deltaSeconds == 0) return flinging || offsetX != targetX || offsetY != targetY;
-		var remaining = animationDuration == 0 ? 0 : Math.pow(0.01, deltaSeconds / animationDuration);
+		var remaining = animationDuration == 0 ? 0 : (0.01).pow(deltaSeconds / animationDuration);
 		var nextX = targetX + (offsetX - targetX) * remaining;
 		var nextY = targetY + (offsetY - targetY) * remaining;
-		if (Math.abs(nextX - targetX) < 0.5) nextX = targetX;
-		if (Math.abs(nextY - targetY) < 0.5) nextY = targetY;
+		if ((nextX - targetX).abs() < 0.5) nextX = targetX;
+		if ((nextY - targetY).abs() < 0.5) nextY = targetY;
 		if (nextX != offsetX || nextY != offsetY) {
 			offsetX = nextX;
 			offsetY = nextY;
@@ -304,8 +304,8 @@ class ScrollController implements haxeon.ui.animation.Animation {
 		targetY = offsetY;
 	}
 
-	inline function clampX(value:Float):Float return Math.max(0, hasMetrics ? Math.min(value, maxScrollX) : value);
-	inline function clampY(value:Float):Float return Math.max(0, hasMetrics ? Math.min(value, maxScrollY) : value);
+	inline function clampX(value:Float):Float return (hasMetrics ? value.min(maxScrollX) : value).max(0);
+	inline function clampY(value:Float):Float return (hasMetrics ? value.min(maxScrollY) : value).max(0);
 
 	@:allow(haxeon.ui.widgets.scroll.ScrollBinding)
 	function bind(callback:ScrollController->Void, ?clock:haxeon.ui.animation.AnimationScheduler,
@@ -348,10 +348,10 @@ class ScrollController implements haxeon.ui.animation.Animation {
 		this.contentWidth = contentWidth;
 		this.contentHeight = contentHeight;
 		hasMetrics = true;
-		targetX = Math.min(targetX, maxScrollX);
-		targetY = Math.min(targetY, maxScrollY);
-		var nextX = Math.min(offsetX, maxScrollX);
-		var nextY = Math.min(offsetY, maxScrollY);
+		targetX = targetX.min(maxScrollX);
+		targetY = targetY.min(maxScrollY);
+		var nextX = offsetX.min(maxScrollX);
+		var nextY = offsetY.min(maxScrollY);
 		if (nextX != offsetX || nextY != offsetY) {
 			offsetX = nextX;
 			offsetY = nextY;
@@ -366,7 +366,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	}
 
 	static function finiteNonNegative(value:Float):Bool
-		return Math.isFinite(value) && value >= 0.0;
+		return value.isFinite() && value >= 0.0;
 }
 
 private class ScrollControllerBindingState {

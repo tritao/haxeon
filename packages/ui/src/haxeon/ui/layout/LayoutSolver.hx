@@ -16,6 +16,9 @@ import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.TextStyle;
 import haxeon.ui.Transform2D;
 
+import std.math.Constants;
+import std.time.Clock;
+import std.time.Instant;
 /**
  * Lays a `LayoutNode` tree out (ADR 0009). Each axis is solved in two passes: fit sizes go up, a box fitting its flow
  * children with padding and gaps, and sizes come down, percent children taking their share of the parent's inner size,
@@ -90,7 +93,7 @@ class LayoutSolver {
 	 */
 	internal function solve(root:LayoutNode, width:Float, height:Float, retain:Bool = false):Void {
 		textSeconds = 0.0;
-		var started = Sys.time();
+		var started = Clock.unixTime();
 		everything = !retain || everythingNext || width != viewportWidth || height != viewportHeight;
 		everythingNext = false;
 		viewportWidth = width;
@@ -134,7 +137,7 @@ class LayoutSolver {
 		placeTree(top, all);
 		for (first in placedLater) placeSubtree(first);
 		worldEpoch++;
-		solveSeconds = Sys.time() - started - textSeconds;
+		solveSeconds = Clock.unixTime() - started - textSeconds;
 	}
 
 	/** Lays everything out on the next solve: what measures text changed, as fonts do. */
@@ -268,10 +271,10 @@ class LayoutSolver {
 			return item == null ? new Rect(0.0, 0.0, 0.0, 0.0) : item.clippedViewportBounds();
 		}
 		worldBounds(box, current);
-		var left = Math.max(current.x, box.clipX), top = Math.max(current.y, box.clipY);
-		var right = Math.min(current.x + current.width, box.clipX + box.clipWidth);
-		var bottom = Math.min(current.y + current.height, box.clipY + box.clipHeight);
-		return new Rect(left, top, Math.max(0.0, right - left), Math.max(0.0, bottom - top));
+		var left = current.x.max(box.clipX), top = current.y.max(box.clipY);
+		var right = (current.x + current.width).min(box.clipX + box.clipWidth);
+		var bottom = (current.y + current.height).min(box.clipY + box.clipHeight);
+		return new Rect(left, top, (right - left).max(0.0), (bottom - top).max(0.0));
 	}
 
 	/** `box`'s bounds in viewport coordinates, unclipped, as its resolved item's `viewportBounds` would be. */
@@ -311,10 +314,10 @@ class LayoutSolver {
 				bottom = childTop + childBox.outHeight;
 				any = true;
 			} else {
-				left = Math.min(left, childLeft);
-				top = Math.min(top, childTop);
-				right = Math.max(right, childLeft + childBox.outWidth);
-				bottom = Math.max(bottom, childTop + childBox.outHeight);
+				left = left.min(childLeft);
+				top = top.min(childTop);
+				right = right.max(childLeft + childBox.outWidth);
+				bottom = bottom.max(childTop + childBox.outHeight);
 			}
 		}
 		var flags = (box.visible ? 1 : 0) | (box.ownBaseline ? 2 : 0);
@@ -384,7 +387,7 @@ class LayoutSolver {
 		if (!box.visible) return;
 		// The pruning bounds are in the box's own space, before its world transform: the point is taken there.
 		var determinant = box.wa * box.wd - box.wb * box.wc;
-		if (Math.abs(determinant) < 0.000001) return;
+		if (determinant.abs() < 0.000001) return;
 		var dx = x - box.wtx, dy = y - box.wty;
 		var localX = (box.wd * dx - box.wc * dy) / determinant, localY = (box.wa * dy - box.wb * dx) / determinant;
 		if (!inside(box.hitX, box.hitY, box.hitWidth, box.hitHeight, localX, localY)) return;
@@ -402,7 +405,7 @@ class LayoutSolver {
 	function hitsSelf(box:LayoutBox, x:Float, y:Float):Bool {
 		if (!inside(box.clipX, box.clipY, box.clipWidth, box.clipHeight, x, y)) return false;
 		var determinant = box.wa * box.wd - box.wb * box.wc;
-		if (Math.abs(determinant) < 0.000001) return false;
+		if (determinant.abs() < 0.000001) return false;
 		var dx = x - box.wtx, dy = y - box.wty;
 		var localX = (box.wd * dx - box.wc * dy) / determinant - box.x;
 		var localY = (box.wa * dy - box.wb * dx) / determinant - box.y;
@@ -469,7 +472,7 @@ class LayoutSolver {
 					+ " key " + box.paintKey + (owners[index] != box.owner ? " (another context)" : "");
 			if (box.owner != box) continue;
 			var before = members[context++], after = box.members;
-			for (member in 0...Std.int(Math.min(before.length, after.length))) if (before[member] != after[member])
+			for (member in 0...before.length.min(after.length)) if (before[member] != after[member])
 				return "context " + box.node.id + " member " + member + " kept node " + before[member].node.id
 				+ ", rebuilt " + after[member].node.id;
 			if (before.length != after.length) return "context " + box.node.id + " kept " + before.length
@@ -583,10 +586,10 @@ class LayoutSolver {
 				var bx = a * right + c * top + tx, by = b * right + d * top + ty;
 				var cx = a * left + c * bottom + tx, cy = b * left + d * bottom + ty;
 				var ex = a * right + c * bottom + tx, ey = b * right + d * bottom + ty;
-				var minX = Math.min(Math.min(ax, bx), Math.min(cx, ex));
-				var maxX = Math.max(Math.max(ax, bx), Math.max(cx, ex));
-				var minY = Math.min(Math.min(ay, by), Math.min(cy, ey));
-				var maxY = Math.max(Math.max(ay, by), Math.max(cy, ey));
+				var minX = ax.min(bx).min(cx.min(ex));
+				var maxX = ax.max(bx).max(cx.max(ex));
+				var minY = ay.min(by).min(cy.min(ey));
+				var maxY = ay.max(by).max(cy.max(ey));
 				if (!any) {
 					x0 = minX;
 					y0 = minY;
@@ -594,10 +597,10 @@ class LayoutSolver {
 					y1 = maxY;
 					any = true;
 				} else {
-					x0 = Math.min(x0, minX);
-					y0 = Math.min(y0, minY);
-					x1 = Math.max(x1, maxX);
-					y1 = Math.max(y1, maxY);
+					x0 = x0.min(minX);
+					y0 = y0.min(minY);
+					x1 = x1.max(maxX);
+					y1 = y1.max(maxY);
 				}
 			}
 		}
@@ -699,7 +702,7 @@ class LayoutSolver {
 	function orderInserted(members:Array<LayoutBox>, at:Int, count:Int):Void {
 		var radius = 4;
 		while (true) {
-			var from = Std.int(Math.max(0, at - radius)), to = Std.int(Math.min(members.length, at + count + radius));
+			var from = (at - radius).max(0), to = members.length.min(at + count + radius);
 			var low = from == 0 ? OrderKeys.Unordered : members[from - 1].paintKey;
 			var high = to == members.length ? OrderKeys.Limit : members[to].paintKey;
 			paintKeys.resize(0);
@@ -811,7 +814,7 @@ class LayoutSolver {
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_Y_OFFSET, box == null ? 0.0 : box.outTextY);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_TEXT_WIDTH_OFFSET, box == null ? 0.0 : box.textWidth);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_BASELINE_OFFSET, box != null && box.ownBaseline ? box.y
-			+ box.outBaseline : Math.NaN);
+			+ box.outBaseline : Constants.NaN);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_SCROLL_X_OFFSET, box == null ? 0.0 : box.scrollX);
 		float(NativeKitUIConstants.NKUI_LAYOUT_NODE_SCROLL_Y_OFFSET, box == null ? 0.0 : box.scrollY);
 		inline function int(offset:Int, value:Int):Void output.setInt32(record + offset, value);
@@ -1199,7 +1202,7 @@ class LayoutSolver {
 			case LayoutSizing.Fixed: axis.value;
 			case LayoutSizing.Percent: available * axis.value;
 			case LayoutSizing.Grow: clamp(available, axis.min, axis.max);
-			default: Math.max(minimum, Math.min(fit, available));
+			default: minimum.max(fit.min(available));
 		}
 	}
 
@@ -1240,7 +1243,7 @@ class LayoutSolver {
 		var size = textSize(box);
 		box.text = size;
 		if (size.measured) return false;
-		var started = Sys.time();
+		var started = Clock.unixTime();
 		var session = this.session;
 		if (session == null) {
 			size.unwrappedWidth = 0.0;
@@ -1251,7 +1254,7 @@ class LayoutSolver {
 			size.unwrappedHeight = measure.height;
 		}
 		size.measured = true;
-		textSeconds += Sys.time() - started;
+		textSeconds += Clock.unixTime() - started;
 		return true;
 	}
 
@@ -1259,14 +1262,13 @@ class LayoutSolver {
 	function layoutText(box:LayoutBox):Void {
 		var node = box.node;
 		var style = node.style;
-		var inner = Math.max(0.0, box.width - style.padding.left - style.padding.right);
+		var inner = (box.width - style.padding.left - style.padding.right).max(0.0);
 		var size = box.text;
 		if (size == null) return;
 		// At the precision the scene record gives NativeKit, which shapes the text at it.
-		box.textWidth = single(style.direction == LayoutDirection.TopToBottom ? inner : Math.min(size.unwrappedWidth,
-			inner));
+		box.textWidth = single(style.direction == LayoutDirection.TopToBottom ? inner : size.unwrappedWidth.min(inner));
 		if (size.laidOutAt != box.textWidth) {
-			var started = Sys.time();
+			var started = Instant.now();
 			var before = size.shown;
 			var session = this.session;
 			size.shown = node.truncation != TextTruncation.None && session != null && node.text != null
@@ -1283,7 +1285,7 @@ class LayoutSolver {
 				size.baseline = measure.baseline;
 			}
 			size.laidOutAt = box.textWidth;
-			textSeconds += Sys.time() - started;
+			textSeconds += started.elapsed();
 			if (size.shown != before && ownsNodes) node.markPlacement();
 		}
 		box.textHeight = size.height;
@@ -1352,8 +1354,8 @@ class LayoutSolver {
 			else if (fallback != null) result = fallback(node.id, constraints);
 			if (result != null) cached.keep(source, version, constraints, result);
 		}
-		if (result == null || !(result.width >= 0.0) || !(result.height >= 0.0) || !Math.isFinite(result.width)
-			|| !Math.isFinite(result.height)) return;
+		if (result == null || !(result.width >= 0.0) || !(result.height >= 0.0) || !result.width.isFinite()
+			|| !result.height.isFinite()) return;
 		box.measured = true;
 		box.measuredWidth = clampRange(result.width, minWidth, maxWidth);
 		box.measuredHeight = clampRange(result.height, constraints.minHeight, constraints.maxHeight);
@@ -1363,16 +1365,16 @@ class LayoutSolver {
 
 	/** An axis's least or greatest size for measuring content, no greater than `available` unless it is fixed. */
 	static function limit(axis:LayoutAxis, minimum:Bool, available:Float):Float {
-		var least = Math.min(Math.max(0.0, axis.min), available);
+		var least = axis.min.max(0.0).min(available);
 		return switch axis.sizing {
 			case LayoutSizing.Fixed: axis.value;
 			case LayoutSizing.Percent: minimum ? 0.0 : available;
-			default: minimum ? least : axis.max > 0.0 ? Math.max(Math.min(axis.max, available), least) : available;
+			default: minimum ? least : axis.max > 0.0 ? axis.max.min(available).max(least) : available;
 		}
 	}
 
 	static inline function clampRange(value:Float, minimum:Float, maximum:Float):Float {
-		return Math.min(Math.max(value, minimum), maximum);
+		return value.max(minimum).min(maximum);
 	}
 
 	// Sizes
@@ -1459,8 +1461,8 @@ class LayoutSolver {
 		var style = node.style;
 		var main = horizontal == (style.direction == LayoutDirection.LeftToRight);
 		var outer = horizontal ? box.width : box.height;
-		var inner = Math.max(0.0, horizontal ? box.width - style.padding.left - style.padding.right : box.height
-			- style.padding.top - style.padding.bottom);
+		var inner = (horizontal ? box.width - style.padding.left - style.padding.right : box.height
+			- style.padding.top - style.padding.bottom).max(0.0);
 		var clips = horizontal ? style.clipHorizontal : style.clipVertical;
 		var used = 0.0, weights = 0.0;
 		for (childBox in box.children) {
@@ -1479,12 +1481,12 @@ class LayoutSolver {
 				}
 			} else if (!main) {
 				// Across the flow a child is kept inside, down to its minimum, unless the parent scrolls there.
-				var room = clips ? Math.max(inner, fit) : inner;
+				var room = clips ? inner.max(fit) : inner;
 				size = switch axis.sizing {
 					case LayoutSizing.Fixed: axis.value;
 					case LayoutSizing.Percent: inner * axis.value;
-					case LayoutSizing.Grow: Math.max(least, axis.max > 0.0 ? Math.min(room, axis.max) : room);
-					default: Math.max(least, Math.min(fit, room));
+					case LayoutSizing.Grow: least.max(axis.max > 0.0 ? room.min(axis.max) : room);
+					default: least.max(fit.min(room));
 				}
 			} else {
 				size = axis.sizing == LayoutSizing.Percent ? inner * axis.value : fit;
@@ -1544,20 +1546,20 @@ class LayoutSolver {
 						second = largest;
 						largest = size;
 						sharing = 1;
-					} else if (Math.abs(size - largest) <= 0.01) sharing++;
+					} else if ((size - largest).abs() <= 0.01) sharing++;
 					else if (size > second) second = size;
 				}
 			}
 			if (sharing == 0) return;
-			var cut = Math.min(excess / sharing, largest - second);
+			var cut = (excess / sharing).min(largest - second);
 			if (cut <= 0.0) cut = excess / sharing;
 			var taken = 0.0;
 			for (childBox in box.children) {
 				if (shrinkable(childBox, horizontal)) {
 					var size = horizontal ? childBox.width : childBox.height;
-					if (Math.abs(size - largest) <= 0.01) {
+					if ((size - largest).abs() <= 0.01) {
 						var least = horizontal ? childBox.minWidth : childBox.minHeight;
-						var next = Math.max(least, size - cut);
+						var next = least.max(size - cut);
 						taken += size - next;
 						if (horizontal) childBox.width = next;
 						else childBox.height = next;
@@ -1648,14 +1650,14 @@ class LayoutSolver {
 		var node = box.node;
 		var style = node.style;
 		var horizontal = style.direction == LayoutDirection.LeftToRight;
-		var innerWidth = Math.max(0.0, box.width - style.padding.left - style.padding.right);
-		var innerHeight = Math.max(0.0, box.height - style.padding.top - style.padding.bottom);
+		var innerWidth = (box.width - style.padding.left - style.padding.right).max(0.0);
+		var innerHeight = (box.height - style.padding.top - style.padding.bottom).max(0.0);
 		box.hasBaseline = false;
 		box.baseline = 0.0;
 		var text = box.text;
 		if (text != null) {
-			var freeWidth = Math.max(0.0, innerWidth - box.textWidth);
-			var freeHeight = Math.max(0.0, innerHeight - box.textHeight);
+			var freeWidth = (innerWidth - box.textWidth).max(0.0);
+			var freeHeight = (innerHeight - box.textHeight).max(0.0);
 			box.textX = style.padding.left
 				+ (horizontal ? distribute(style.childDistribution, 1, freeWidth).leading : 0.0);
 			box.textY = style.padding.top
@@ -1696,14 +1698,14 @@ class LayoutSolver {
 				used += horizontal ? childBox.width : childBox.height;
 				if (horizontal
 					&& alignmentY(childBox.node.style.alignSelf, style.childAlignY) == LayoutAlignmentY.Baseline)
-					baseline = Math.max(baseline, childBox.hasBaseline ? childBox.baseline : childBox.height);
+					baseline = baseline.max(childBox.hasBaseline ? childBox.baseline : childBox.height);
 			}
 		}
 		var flow = box.flowChildren;
 		var gap = gapAlong(style, horizontal);
 		if (flow > 1) used += gap * (flow - 1);
 		var spread = distribute(style.childDistribution, flow,
-			Math.max(0.0, (horizontal ? innerWidth : innerHeight) - used));
+			((horizontal ? innerWidth : innerHeight) - used).max(0.0));
 		var cursor = spread.leading;
 		gap += spread.gap;
 		for (childBox in box.children) {
@@ -1738,7 +1740,7 @@ class LayoutSolver {
 			total += lineCross(box, each, horizontal, false);
 			if (each > 0) total += crossGap;
 		}
-		var crossFree = Math.max(0.0, (horizontal ? innerHeight : innerWidth) - total);
+		var crossFree = ((horizontal ? innerHeight : innerWidth) - total).max(0.0);
 		var crossOffset = horizontal ? alignY(style.childAlignY, crossFree) : alignX(style.childAlignX, crossFree);
 		for (childBox in box.children) {
 			var childStyle = childBox.node.style;
@@ -1753,13 +1755,12 @@ class LayoutSolver {
 			for (childBox in box.children) {
 				if (childBox.node.style.positioning != LayoutPositioning.Absolute && childBox.line == each) {
 					used += (members > 0 ? mainGap : 0.0) + (horizontal ? childBox.width : childBox.height);
-					if (horizontal) baseline = Math.max(baseline,
-						childBox.hasBaseline ? childBox.baseline : childBox.height);
+					if (horizontal) baseline = baseline.max(childBox.hasBaseline ? childBox.baseline : childBox.height);
 					members++;
 				}
 			}
 			var spread = distribute(style.childDistribution, members,
-				Math.max(0.0, (horizontal ? innerWidth : innerHeight) - used));
+				((horizontal ? innerWidth : innerHeight) - used).max(0.0));
 			var cursor = spread.leading, gap = mainGap + spread.gap;
 			for (childBox in box.children) {
 				var childStyle = childBox.node.style;
@@ -1860,7 +1861,7 @@ class LayoutSolver {
 			placer.place(parent.outWidth, parent.outHeight, placement);
 			if (!placement.shown) box.hidden = true;
 			if (placement.width != box.width || placement.height != box.height)
-				layOut(box, Math.max(0.0, placement.width), Math.max(0.0, placement.height), false);
+				layOut(box, placement.width.max(0.0), placement.height.max(0.0), false);
 			box.x = placement.x;
 			box.y = placement.y;
 		}
@@ -1876,8 +1877,8 @@ class LayoutSolver {
 			var style = box.node.style;
 			var right = box.outWidth, bottom = box.outHeight;
 			for (childBox in box.children) {
-				right = Math.max(right, childBox.relX - style.padding.left + childBox.outWidth);
-				bottom = Math.max(bottom, childBox.relY - style.padding.top + childBox.outHeight);
+				right = right.max(childBox.relX - style.padding.left + childBox.outWidth);
+				bottom = bottom.max(childBox.relY - style.padding.top + childBox.outHeight);
 			}
 			locatingIn = box;
 			scroll.settle(parent.outWidth, parent.outHeight, right, bottom, locator);
@@ -1950,16 +1951,16 @@ class LayoutSolver {
 		// Sized from the anchor: at least as wide across its side as the anchor, at most as long as the room along it.
 		var sizedWidth = w, sizedHeight = h;
 		if (anchor.matchAnchor) {
-			if (vertical || side == AnchorSide.Overlap) sizedWidth = Math.min(Math.max(w, target.width), right - left);
-			else sizedHeight = Math.min(Math.max(h, target.height), bottom - top);
+			if (vertical || side == AnchorSide.Overlap) sizedWidth = w.max(target.width).min(right - left);
+			else sizedHeight = h.max(target.height).min(bottom - top);
 		}
 		if (anchor.limitToRoom && side != AnchorSide.Overlap) {
-			var space = Math.max(0.0, room(side, anchor.gap, left, top, right, bottom));
-			if (vertical) sizedHeight = Math.min(sizedHeight, space);
-			else sizedWidth = Math.min(sizedWidth, space);
+			var space = room(side, anchor.gap, left, top, right, bottom).max(0.0);
+			if (vertical) sizedHeight = sizedHeight.min(space);
+			else sizedWidth = sizedWidth.min(space);
 		}
 		if (sizedWidth != w || sizedHeight != h) {
-			layOut(box, Math.max(0.0, box.width + sizedWidth - w), Math.max(0.0, box.height + sizedHeight - h),
+			layOut(box, (box.width + sizedWidth - w).max(0.0), (box.height + sizedHeight - h).max(0.0),
 				false);
 			settleOutputs(box);
 			box.composeLocal();
@@ -1992,14 +1993,14 @@ class LayoutSolver {
 		y += box.node.style.positionY;
 		// Kept inside the region; one larger than it keeps its start edge inside. A node that does not flip stays on its
 		// side, so the region holds it on the cross axis only.
-		if (anchor.side == AnchorSide.Overlap || vertical || anchor.flip) x = Math.max(left, Math.min(x, right - w));
-		if (anchor.side == AnchorSide.Overlap || !vertical || anchor.flip) y = Math.max(top, Math.min(y, bottom - h));
+		if (anchor.side == AnchorSide.Overlap || vertical || anchor.flip) x = left.max(x.min(right - w));
+		if (anchor.side == AnchorSide.Overlap || !vertical || anchor.flip) y = top.max(y.min(bottom - h));
 		var dx = x - current.x, dy = y - current.y;
 		var parent = box.parentBox;
 		if (parent != null) {
 			// The shift is in viewport space; the node moves in its parent's layout space.
 			var determinant = parent.wa * parent.wd - parent.wb * parent.wc;
-			if (Math.abs(determinant) < 0.000001) throw "An anchored node's parent transform is not invertible";
+			if (determinant.abs() < 0.000001) throw "An anchored node's parent transform is not invertible";
 			var layoutX = (parent.wd * dx - parent.wc * dy) / determinant;
 			var layoutY = (parent.wa * dy - parent.wb * dx) / determinant;
 			dx = layoutX;
@@ -2102,8 +2103,8 @@ class LayoutSolver {
 		var bx = box.wa * x1 + box.wc * y0 + box.wtx, by = box.wb * x1 + box.wd * y0 + box.wty;
 		var cx = box.wa * x0 + box.wc * y1 + box.wtx, cy = box.wb * x0 + box.wd * y1 + box.wty;
 		var ex = box.wa * x1 + box.wc * y1 + box.wtx, ey = box.wb * x1 + box.wd * y1 + box.wty;
-		var minX = Math.min(Math.min(ax, bx), Math.min(cx, ex)), maxX = Math.max(Math.max(ax, bx), Math.max(cx, ex));
-		var minY = Math.min(Math.min(ay, by), Math.min(cy, ey)), maxY = Math.max(Math.max(ay, by), Math.max(cy, ey));
+		var minX = ax.min(bx).min(cx.min(ex)), maxX = ax.max(bx).max(cx.max(ex));
+		var minY = ay.min(by).min(cy.min(ey)), maxY = ay.max(by).max(cy.max(ey));
 		out.set(minX, minY, maxX - minX, maxY - minY);
 	}
 
@@ -2341,28 +2342,28 @@ internal class LayoutBox {
 	/** Narrows its own clip to `bounds` on both axes. */
 	public function intersectClip(bounds:AnchorRect, horizontal:Bool, vertical:Bool):Void {
 		if (horizontal) {
-			var right = Math.min(clipX + clipWidth, bounds.x + bounds.width);
-			clipX = Math.max(clipX, bounds.x);
-			clipWidth = Math.max(0.0, right - clipX);
+			var right = (clipX + clipWidth).min(bounds.x + bounds.width);
+			clipX = clipX.max(bounds.x);
+			clipWidth = (right - clipX).max(0.0);
 		}
 		if (vertical) {
-			var bottom = Math.min(clipY + clipHeight, bounds.y + bounds.height);
-			clipY = Math.max(clipY, bounds.y);
-			clipHeight = Math.max(0.0, bottom - clipY);
+			var bottom = (clipY + clipHeight).min(bounds.y + bounds.height);
+			clipY = clipY.max(bounds.y);
+			clipHeight = (bottom - clipY).max(0.0);
 		}
 	}
 
 	/** Narrows the clip its children inherit to `bounds` on the axes it clips. */
 	public function intersectChildClip(bounds:AnchorRect, horizontal:Bool, vertical:Bool):Void {
 		if (horizontal) {
-			var right = Math.min(childClipX + childClipWidth, bounds.x + bounds.width);
-			childClipX = Math.max(childClipX, bounds.x);
-			childClipWidth = Math.max(0.0, right - childClipX);
+			var right = (childClipX + childClipWidth).min(bounds.x + bounds.width);
+			childClipX = childClipX.max(bounds.x);
+			childClipWidth = (right - childClipX).max(0.0);
 		}
 		if (vertical) {
-			var bottom = Math.min(childClipY + childClipHeight, bounds.y + bounds.height);
-			childClipY = Math.max(childClipY, bounds.y);
-			childClipHeight = Math.max(0.0, bottom - childClipY);
+			var bottom = (childClipY + childClipHeight).min(bounds.y + bounds.height);
+			childClipY = childClipY.max(bounds.y);
+			childClipHeight = (bottom - childClipY).max(0.0);
 		}
 	}
 

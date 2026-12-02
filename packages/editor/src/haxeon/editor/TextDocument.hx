@@ -244,7 +244,7 @@ class TextDocumentBuffer {
 		var start = 0;
 		while (bytes.length - start > targetBytes) {
 			var boundary = start + targetBytes;
-			var searchEnd = Std.int(Math.min(bytes.length, boundary + targetBytes));
+			var searchEnd = bytes.length.min(boundary + targetBytes);
 			var end = -1;
 			for (index in boundary...searchEnd)
 				if (bytes.get(index) == 10) {

@@ -85,7 +85,7 @@ internal class Mat4 {
 		return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 
 	public static function normalize(v:Array<Float>):Array<Float> {
-		var length = Math.sqrt(dot(v, v));
+		var length = dot(v, v).sqrt();
 		return length > 1e-12 ? [v[0] / length, v[1] / length, v[2] / length] : [1.0, 0.0, 0.0];
 	}
 }

@@ -350,7 +350,7 @@ internal class AccessibilitySnapshotNode {
 	}
 
 	/** NaN, which unset numeric values hold, equals itself here. */
-	static inline function sameFloat(a:Float, b:Float):Bool return a == b || Math.isNaN(a) && Math.isNaN(b);
+	static inline function sameFloat(a:Float, b:Float):Bool return a == b || a.isNaN() && b.isNaN();
 }
 
 /** Complete Haxe-owned input for one native accessibility update call. */

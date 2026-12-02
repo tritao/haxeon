@@ -224,7 +224,7 @@ class Popup implements View {
 			if (anchor != null) panel.layout.anchor = new LayoutAnchor(AnchorTarget.Area(anchor),
 				side: AnchorSide.Below,
 				flip: true, flipCross: flipHorizontally, within: AnchorBounds.Node(root.id.value),
-				margin: Math.max(0.0, viewportMargin));
+				margin: viewportMargin.max(0.0));
 			panel.add(content);
 			root.add(panel);
 			root.on(UiEventKind.KeyDown, event -> {

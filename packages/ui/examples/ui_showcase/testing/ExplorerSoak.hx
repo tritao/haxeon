@@ -4,6 +4,8 @@ import ExplorerCatalog;
 import NativeKitUI;
 import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.UiKey;
+import std.io.Stdio;
+import std.process.Environment;
 
 /**
  * A seeded random walk of real input over the explorer (`--ui-soak`), after a tour of every page in both themes:
@@ -44,7 +46,7 @@ class ExplorerSoak {
 	public function step(explorer:UiExplorer, frame:Int, width:Float, height:Float):Void {
 		if (frame < tourFrames()) {
 			var pages = tourPages();
-			var visit = Std.int(frame / TOUR_FRAMES_PER_PAGE);
+			var visit = (frame / TOUR_FRAMES_PER_PAGE).toInt();
 			explorer.setLightTheme(visit < pages.length);
 			explorer.openPage(pages[visit % pages.length]);
 			return;
@@ -127,9 +129,9 @@ class ExplorerSoak {
 		var gc = hl.Gc.stats();
 		var reading = new SoakMemory(n(stats.get_surface_targets_live()), resources - cached, cached, gc.totalAllocated,
 			gc.allocationCount, n(stats.get_image_bytes()), n(stats.get_render_target_bytes()));
-		if (Sys.getEnv("HAXEON_UI_SOAK_CENSUS") != null) {
+		if (Environment.variable("HAXEON_UI_SOAK_CENSUS") != null) {
 			census(label);
-			Sys.stderr().writeString('census $label renderer $reading\n');
+			_ = Stdio.stderr().writeText('census $label renderer $reading\n');
 		}
 		return reading;
 	}
@@ -154,7 +156,7 @@ class ExplorerSoak {
 	public static function allocation(before:SoakMemory, after:SoakMemory, frames:Int):String {
 		var bytes = (after.allocatedBytes - before.allocatedBytes) / frames;
 		var count = (after.allocations - before.allocations) / frames;
-		return 'allocated_per_frame=${Math.round(bytes / 1024)}KB allocations_per_frame=${Math.round(count)}';
+		return 'allocated_per_frame=${(bytes / 1024).round().toInt()}KB allocations_per_frame=${count.round().toInt()}';
 	}
 
 	static function census(label:String):Void {
@@ -224,5 +226,5 @@ class SoakMemory {
 
 	public function toString():String
 		return 'surface_targets=$surfaceTargets uncached_resources=$uncachedResources cached_resources=$cachedResources '
-			+ 'image_mb=${Math.round(imageBytes / 1048576)} render_target_mb=${Math.round(renderTargetBytes / 1048576)}';
+			+ 'image_mb=${(imageBytes / 1048576).round().toInt()} render_target_mb=${(renderTargetBytes / 1048576).round().toInt()}';
 }

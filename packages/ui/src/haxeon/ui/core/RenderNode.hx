@@ -24,6 +24,7 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.TreeDiff;
 import haxeon.ui.core.UiEvent;
+import std.time.Clock;
 /** One Haxe-owned node joins visual layout, interaction, focus, and state identity. */
 class RenderNode {
 	/** Ordinary nodes carry no scope field; only component body roots override this method. */
@@ -709,7 +710,7 @@ class RenderNode {
 		var mask = style.getMaskReadOnly();
 		var maskKey = mask == null ? "" : mask.describe();
 		if (mask != null && mask.image != null) maskKey += ":image=" + mask.image.identity;
-		return "opacity:" + Std.string(style.getNumber(StyleProperty.Opacity)) + "|effects:" + (effects == null ? ""
+		return "opacity:" + style.getNumber(StyleProperty.Opacity) + "|effects:" + (effects == null ? ""
 			: effects.key()) + "|backdrop:" + (backdropEffects == null ? "" : backdropEffects.key()) + "|mask:"
 			+ maskKey;
 	}
@@ -740,7 +741,8 @@ class RenderNode {
 			for (decoration in decorations) decoration.paint(canvas, resolved, decorationStyle);
 		}
 		if (paintHandlers != null) for (handler in paintHandlers) handler(canvas, resolved);
-		if (RenderCost.enabled) RenderCost.callbacks += Sys.time() - started - (RenderCost.encode - encodedBefore);
+		if (RenderCost.enabled) RenderCost.callbacks += Clock.unixTime() - started
+			- (RenderCost.encode - encodedBefore);
 		return true;
 	}
 

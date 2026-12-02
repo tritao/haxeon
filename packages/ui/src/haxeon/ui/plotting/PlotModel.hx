@@ -110,13 +110,13 @@ class PlotModel implements Observable {
 				for (index in 0...series.pointCount) {
 					var point = series.pointAt(index);
 					if (deriveLowX)
-						lowX = lowX == null ? point.x : Math.min(lowX, point.x);
+						lowX = lowX == null ? point.x : lowX.min(point.x);
 					if (deriveHighX)
-						highX = highX == null ? point.x : Math.max(highX, point.x);
+						highX = highX == null ? point.x : highX.max(point.x);
 					if (deriveLowY)
-						lowY = lowY == null ? point.y : Math.min(lowY, point.y);
+						lowY = lowY == null ? point.y : lowY.min(point.y);
 					if (deriveHighY)
-						highY = highY == null ? point.y : Math.max(highY, point.y);
+						highY = highY == null ? point.y : highY.max(point.y);
 				}
 		if (lowX == null || highX == null || lowY == null || highY == null)
 			return null;

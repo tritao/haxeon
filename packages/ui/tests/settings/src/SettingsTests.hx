@@ -16,6 +16,7 @@ import haxeon.ui.settings.ShortcutBindings;
 import haxeon.ui.settings.ShortcutsPanel;
 import sys.FileSystem;
 import sys.io.File;
+import std.math.Constants;
 
 /** Settings core: definitions, defaults, validation, change events and saving. */
 class SettingsTests {
@@ -38,10 +39,10 @@ class SettingsTests {
 			customShortcuts();
 			shortcutPersistence();
 			shortcutsPanel();
-			Sys.println("PASS: settings tests");
+			println("PASS: settings tests");
 			return 0;
 		} catch (error:Dynamic) {
-			Sys.println('Settings tests failed: $error');
+			println('Settings tests failed: $error');
 			return 1;
 		}
 	}
@@ -213,7 +214,7 @@ class SettingsTests {
 		var scale = new SettingDefinition("a/scale", PropertyType.Float, PropertyValue.Int(1));
 		check(PropertyValue.same(scale.defaultValue, PropertyValue.Float(1.0)),
 			"an Int default of a Float setting becomes a Float");
-		check(scale.validate(PropertyValue.Float(Math.NaN)) != null, "NaN is refused");
+		check(scale.validate(PropertyValue.Float(Constants.NaN)) != null, "NaN is refused");
 	}
 
 	static function registry():Void {

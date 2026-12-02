@@ -29,7 +29,7 @@ import std.reactive.Signal;
 			var value = primary.value ? first.value : second.value;
 			runs++;
 			var result = build.createNode(build.rootId("body"));
-			result.layout.text = Std.string(value + 10);
+			result.layout.text = '${value + 10}';
 			return result;
 		});
 		var modifier = new RootModifier();
@@ -73,7 +73,7 @@ import std.reactive.Signal;
 				throw "Expected scope failure";
 			}
 			var result = build.createNode(build.rootId("body"));
-			result.layout.text = Std.string(41 + value);
+			result.layout.text = '${41 + value}';
 			return result;
 		});
 		recoveryRoot = recoveryComponent.build(context).node();
@@ -142,7 +142,7 @@ import std.reactive.Signal;
 		var installedRoot = duplicate.build(context).node(), installedOwner = context.renderScopeAt(installedRoot);
 		var rejected = false;
 		try duplicate.build(context).node() catch (error:Dynamic) rejected =
-			Std.string(error).indexOf("Duplicate widget ID")
+			'$error'.indexOf("Duplicate widget ID")
 			>= 0;
 		if (!rejected || installedOwner == null || installedOwner.disposed
 			|| context.renderScopeAt(installedRoot) != installedOwner || !first.hasFieldReaders(0)) return 18;

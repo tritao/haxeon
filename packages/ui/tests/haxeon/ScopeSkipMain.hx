@@ -27,7 +27,7 @@ private class Counted implements View {
 	public function scopeKey():Null<String> return "counted";
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, Counted)) return false;
+		if (!(previous is Counted)) return false;
 		var other:Counted = cast previous;
 		return label == other.label && own == other.own;
 	}

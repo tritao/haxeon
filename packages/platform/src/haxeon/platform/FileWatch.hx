@@ -4,6 +4,8 @@ import haxeon.platform.event.EventPump;
 import std.fs.FileError;
 import std.fs.WatchEvent;
 import std.fs.Watcher;
+import std.process.Environment;
+import std.process.OperatingSystem;
 import std.thread.Mutex;
 import std.thread.Semaphore;
 import std.thread.Thread;
@@ -111,10 +113,10 @@ class FileWatch implements Disposable {
 	/** A path in the form events and registrations are compared in: forward slashes, no trailing one, and folded case
 		where the filesystem ignores it. */
 	public static function pathKey(path:String):String {
-		var normalized = StringTools.replace(path, "\\", "/");
-		while (normalized.length > 1 && StringTools.endsWith(normalized, "/"))
+		var normalized = path.replace("\\", "/");
+		while (normalized.length > 1 && normalized.endsWith("/"))
 			normalized = normalized.substring(0, normalized.length - 1);
-		return Sys.systemName() == "Windows" ? normalized.toLowerCase() : normalized;
+		return Environment.operatingSystem() == OperatingSystem.Windows ? normalized.toLowerCase() : normalized;
 	}
 
 	/** Whether `child` is `parent` or below it, for paths in any spelling. */
@@ -123,7 +125,7 @@ class FileWatch implements Disposable {
 
 	static function contains(parentKey:String, childKey:String):Bool
 		return parentKey == childKey
-			|| StringTools.startsWith(childKey, StringTools.endsWith(parentKey, "/") ? parentKey : parentKey + "/");
+			|| childKey.startsWith(parentKey.endsWith("/") ? parentKey : parentKey + "/");
 
 	/** Has the watching thread carry out `command`, and answers what it did. */
 	function ask(command:FileWatchCommand):Result<Void, FileError> {

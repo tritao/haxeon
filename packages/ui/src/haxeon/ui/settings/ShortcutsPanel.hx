@@ -136,7 +136,7 @@ class ShortcutsPanel implements View implements Observable {
 	/** Visible command IDs by group, groups in order of their first command. */
 	public function groups():Array<ShortcutGroup> {
 		var result:Array<ShortcutGroup> = [];
-		var text = StringTools.trim(filter).toLowerCase();
+		var text = filter.trim().toLowerCase();
 		for (id in bindings.commands.ids()) {
 			if (!text.isEmpty() && !labelOf(id).toLowerCase().contains(text) && !id.contains(text)
 				&& !shortcutText(id).toLowerCase().contains(text))

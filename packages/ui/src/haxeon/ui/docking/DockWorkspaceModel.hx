@@ -3,8 +3,8 @@ package haxeon.ui.docking;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.CommandRegistry;
 import haxeon.ui.docking.DockNode;
-
 import haxeon.ui.docking.DockWorkspaceSnapshot;
+
 /**
  * Mutable dock layout and panel metadata. Observable fields invalidate views;
  * listeners remain for persistence and other non-view side effects.
@@ -237,10 +237,9 @@ class DockWorkspaceModel implements Observable {
 				else {
 					var branch = inFirst ? 0 : 1;
 					path.push(branch);
-					var firstExtent = Math.max(minimum,
-						Math.min(ratio * extent, Math.max(minimum, extent - minimum - divider)));
+					var firstExtent = minimum.max((ratio * extent).min(minimum.max(extent - minimum - divider)));
 					var childExtent = axis == DockSplitAxis.Horizontal
-						? (inFirst ? firstExtent : Math.max(0.0, extent - firstExtent - divider)) : extent;
+						? (inFirst ? firstExtent : (extent - firstExtent - divider).max(0.0)) : extent;
 					var found = resizePanelWidth(inFirst ? first : second, id, width, childExtent, divider, minimum,
 						path);
 					path.pop();

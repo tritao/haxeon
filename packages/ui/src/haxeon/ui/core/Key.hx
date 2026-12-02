@@ -186,8 +186,8 @@ internal class KeyHash {
 			return addInt(2147483647).addInt(1);
 		if (value <= -2147483647.0)
 			return addInt(-2147483647).addInt(-1);
-		var whole = Std.int(value);
-		return addInt(whole).addInt(Std.int((value - whole) * 16777216.0));
+		var whole = value.toInt();
+		return addInt(whole).addInt(((value - whole) * 16777216.0).toInt());
 	}
 
 	/** The code points, then an end no code point is, so ("ab", "c") and ("a", "bc") differ. */

@@ -26,8 +26,8 @@ class WindowFrame implements View {
 	/** Logical coordinates: resize targets remain usable without scaling with editor zoom. */
 	static function resizeRegions(w:Float, h:Float):Array<WindowResizeRegion> {
 		if (w <= 0 || h <= 0) return [];
-		var edgeX = Math.min(6.0, w / 2), edgeY = Math.min(6.0, h / 2);
-		var cornerX = Math.min(20.0, w / 2), cornerY = Math.min(20.0, h / 2);
+		var edgeX = (w / 2).min(6.0), edgeY = (h / 2).min(6.0);
+		var cornerX = (w / 2).min(20.0), cornerY = (h / 2).min(20.0);
 		var result:Array<WindowResizeRegion> = [];
 		function add(id:String, x:Float, y:Float, width:Float, height:Float, kind:WindowDecorationRegionKind):Void {
 			if (width > 0 && height > 0) result.push({id: id, x: x, y: y, width: width, height: height, kind: kind});

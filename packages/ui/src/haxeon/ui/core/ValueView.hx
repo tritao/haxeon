@@ -9,5 +9,5 @@ package haxeon.ui.core;
  */
 interface ValueView extends View, Equatable {
 	function inputsEqual(previous:View):Bool
-		return Std.isOfType(previous, ValueView) && (cast previous:ValueView) == this;
+		return (previous is ValueView) && (cast previous:ValueView) == this;
 }

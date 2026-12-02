@@ -100,7 +100,7 @@ import nativekit.ffi.NativeKitTypes.WindowStateFlags;
 		check(context.focus.focusedId != null && context.focus.focusedId.equals(second),
 			"modal focus stays in its trap");
 		context.dispose();
-		Sys.println("PASS: window focus restoration, duplicate events, rebuilds, explicit changes and eligibility");
+		println("PASS: window focus restoration, duplicate events, rebuilds, explicit changes and eligibility");
 		return 0;
 	}
 }

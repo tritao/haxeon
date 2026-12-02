@@ -21,6 +21,7 @@ import haxe.io.Bytes;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
+import std.process.Environment;
 
 class Transaction {
 	static function main():Int {
@@ -67,7 +68,7 @@ class Transaction {
 		pixels.set(3, 255);
 		var image = Image.create(1, 1, ImageFormat.Rgba8, pixels);
 		var fonts = FontCollection.create();
-		var fontPath = Sys.getEnv("NKUI_TEST_FONT_PATH");
+		var fontPath = Environment.variable("NKUI_TEST_FONT_PATH");
 		if (fontPath == null)
 			return 9;
 		fonts.add(fontPath);

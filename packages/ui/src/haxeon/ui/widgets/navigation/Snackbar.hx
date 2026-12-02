@@ -41,7 +41,7 @@ class Snackbar implements View {
 	public function scopeKey():Null<String> return key;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, Snackbar)) return false;
+		if (!(previous is Snackbar)) return false;
 		var other:Snackbar = cast previous;
 		return key == other.key && text == other.text && actionLabel == other.actionLabel
 			&& (onAction == null) == (other.onAction == null)

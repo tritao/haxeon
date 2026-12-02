@@ -35,6 +35,8 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
+import std.math.Constants;
+import std.process.Environment;
 import std.reactive.Signal;
 
 /** A control the way a container uses one: built, then given a listener, a style change and an overlay child by its caller. */
@@ -49,7 +51,7 @@ private class LabelProbe implements View {
 	}
 	public function scopeKey():Null<String> return "labelled";
 	public function inputsEqual(previous:View):Bool {
-		return Std.isOfType(previous, LabelProbe) && (!honest || (cast previous:LabelProbe).label == label);
+		return (previous is LabelProbe) && (!honest || (cast previous:LabelProbe).label == label);
 	}
 	public function body(context:BuildContext):ViewRoot return new haxeon.ui.widgets.text.Text(label)
 		.build(context);
@@ -668,9 +670,9 @@ private class PopupHost implements View {
 		signs.resolve(new haxeon.ui.style.StyleTarget("sign", "positive"), null, null, null, positive);
 		var signed = signs.resolve(new haxeon.ui.style.StyleTarget("sign",
 			"negative"), null, null, null, negative).toNodeStyle();
-		check(1.0 / signed.padding.left == Math.NEGATIVE_INFINITY
-			&& 1.0 / signed.background.red == Math.NEGATIVE_INFINITY
-			&& 1.0 / signed.transform.tx == Math.NEGATIVE_INFINITY,
+		check(1.0 / signed.padding.left == Constants.NEGATIVE_INFINITY
+			&& 1.0 / signed.background.red == Constants.NEGATIVE_INFINITY
+			&& 1.0 / signed.transform.tx == Constants.NEGATIVE_INFINITY,
 			"A cached local snapshot changed a signed zero");
 	}
 	static function check(value:Bool, message:String):Void if (!value) throw message;
@@ -758,9 +760,9 @@ private class PopupHost implements View {
 				changed++;
 				if (step.action == "wait") waitsChanged++;
 			}
-			if (Sys.args().indexOf("--trace")
+			if (Environment.arguments().indexOf("--trace")
 				>= 0)
-				Sys.println(step.action + " " + step.key + ": panel builds +" + (patched.panelBuilds - buildsBefore));
+				println(step.action + " " + step.key + ": panel builds +" + (patched.panelBuilds - buildsBefore));
 		}
 		check(changed >= 6, name + ": pointer changes did not restyle anything (" + changed + ")");
 		if (scrolling) check(waitsChanged >= 3, "The scrollbar did not fade frame by frame (" + waitsChanged + ")");
@@ -796,7 +798,7 @@ private class PopupHost implements View {
 		check(patched.panelBuilds == rebuilds,
 			name + ": the retained panel built " + patched.panelBuilds + " times, expected " + rebuilds);
 		check(reference.panelBuilds > patched.panelBuilds, name + ": the reference did not rebuild the panel");
-		Sys.println("PASS " + name + ": " + script.length + " steps match a full rebuild (" + changed
+		println("PASS " + name + ": " + script.length + " steps match a full rebuild (" + changed
 			+ " changed the tree); panel builds patched=" + patched.panelBuilds + " reference="
 			+ reference.panelBuilds);
 		patched.ui.dispose();
@@ -886,7 +888,7 @@ private class PopupHost implements View {
 				else rig.ui.pointerMove(x, y);
 			}
 			compare();
-			check(Math.abs(cast(patched.submit().children[0].semantics, Semantics).numericValue - fraction) < 0.000001,
+			check((cast(patched.submit().children[0].semantics, Semantics).numericValue - fraction).abs() < 0.000001,
 				"The drag stopped using live geometry");
 		}
 		for (rig in [patched, reference]) rig.ui.pointerUp(-10.0, -10.0, 0);
@@ -916,7 +918,7 @@ private class PopupHost implements View {
 			'Motion did not keep the patched panel stable: patched=${patched.panelBuilds} reference=${reference.panelBuilds}');
 		patched.ui.dispose();
 		reference.ui.dispose();
-		Sys.println("PASS motion: " + steps
+		println("PASS motion: " + steps
 			+ " decorated slider/progress steps keep caller additions and match rebuilt geometry, semantics and paint");
 	}
 
@@ -954,7 +956,7 @@ private class PopupHost implements View {
 		ui.pointerUp(bounds.x + 2, bounds.y + 2, 0);
 		check(presses == 1, "The caller's listener ran " + presses + " times, expected 1");
 		ui.dispose();
-		Sys.println("PASS field: typing reruns only the field, keeping what its caller attached");
+		println("PASS field: typing reruns only the field, keeping what its caller attached");
 	}
 
 	static function buildFeedbackFocus(fonts:FontCollection):Void {
@@ -989,7 +991,7 @@ private class PopupHost implements View {
 			"Build feedback consumed deferred focus before its target was built");
 		check(ui.verifyRetention(frame) == null, "Focus after build feedback differs from a fresh build");
 		ui.dispose();
-		Sys.println("PASS feedback: deferred focus waits until resolved build feedback has materialized its target");
+		println("PASS feedback: deferred focus waits until resolved build feedback has materialized its target");
 	}
 
 	static function resolvedList(fonts:FontCollection):Void {
@@ -1062,7 +1064,7 @@ private class PopupHost implements View {
 		check(selected.value == 0 && notifications == 1, "Controlled list input did not notify its owner exactly once");
 		check(ui.verifyRetention(frame) == null, "Controlled list input differs from a fresh build");
 		ui.dispose();
-		Sys.println("PASS list: resolved windows settle before publication through grow, shrink and a one-pixel viewport; controlled selection matches fresh builds");
+		println("PASS list: resolved windows settle before publication through grow, shrink and a one-pixel viewport; controlled selection matches fresh builds");
 	}
 
 	static function verifyDisabledFocus(fonts:FontCollection):Void {
@@ -1085,7 +1087,7 @@ private class PopupHost implements View {
 		check(!root.enabled && ui.focus.focusedId == null, "Disabling a retained focus target did not clear focus");
 		check(ui.verifyRetention(frame) == null, "A committed focus pass differs from a full rebuild");
 		ui.dispose();
-		Sys.println("PASS verification: a focus pass compares against its committed nodes, including fresh disabled controls");
+		println("PASS verification: a focus pass compares against its committed nodes, including fresh disabled controls");
 	}
 
 	static function verifyPointerFlags(fonts:FontCollection):Void {
@@ -1110,7 +1112,7 @@ private class PopupHost implements View {
 		label = "pressed hovered";
 		check(ui.verifyRetention(frame) != null, "Pointer normalization hid hovered/pressed words in a label");
 		ui.dispose();
-		Sys.println("PASS verification: only pointer flag bits are ignored; checked flags and label text still compare");
+		println("PASS verification: only pointer flag bits are ignored; checked flags and label text still compare");
 	}
 
 	/** Verify mode must pass with honest input equality and catch one that misses an input. */
@@ -1141,7 +1143,7 @@ private class PopupHost implements View {
 		ui.submit(new KeyedRoot("verify-5", build), frame);
 		check(reported != null, "The automatic check did not report a stale cache");
 		ui.dispose();
-		Sys.println("PASS verify: an honest cache passes; a key missing an input is reported, also by the automatic check");
+		println("PASS verify: an honest cache passes; a key missing an input is reported, also by the automatic check");
 		geometryCallbackEdits(fonts);
 		retainedLayout(fonts);
 		observedReads(fonts);
@@ -1184,7 +1186,7 @@ private class PopupHost implements View {
 		check(reported != null && reported.indexOf("Geometry callbacks edited") >= 0,
 			"Verification missed a geometry callback that edited its node: " + reported);
 		ui.dispose();
-		Sys.println("PASS geometry callbacks: verify mode reports edits; afterBuild may write state");
+		println("PASS geometry callbacks: verify mode reports edits; afterBuild may write state");
 	}
 
 	/**
@@ -1229,7 +1231,7 @@ private class PopupHost implements View {
 		ui.submit(build(), new LayoutFrame(300.0, 2000.0));
 		check(laidOut() >= 81, "A new viewport did not lay everything out");
 		ui.dispose();
-		Sys.println("PASS retained layout: a change lays out its path only, matching a full solve");
+		println("PASS retained layout: a change lays out its path only, matching a full solve");
 	}
 
 	/** A tracked scope follows observable fields, including reads nested under another scope. */
@@ -1280,7 +1282,7 @@ private class PopupHost implements View {
 		check(leftBuilds == 2 && rightBuilds == 2 && changedLabels == 2,
 			"Sibling scopes did not independently subscribe to the same Observable field");
 		siblings.dispose();
-		Sys.println("PASS observable: a tracked scope rebuilds exactly when a tracked field changes, through an outer scope");
+		println("PASS observable: a tracked scope rebuilds exactly when a tracked field changes, through an outer scope");
 		unannouncedEdits(fonts);
 	}
 
@@ -1311,7 +1313,7 @@ private class PopupHost implements View {
 		check(reported != null && reported.indexOf("changed outside a build") >= 0,
 			"A change outside a build was not reported: " + reported);
 		ui.dispose();
-		Sys.println("PASS edits: a change to the submitted tree outside a build is reported");
+		println("PASS edits: a change to the submitted tree outside a build is reported");
 	}
 
 	/**
@@ -1395,7 +1397,7 @@ private class PopupHost implements View {
 		check(haxeon.ui.style.StyleResolver.valueKeysComplete(),
 			"A Color, LayoutAxis, Insets or Transform2D field is missing from the style cache's value keys");
 		semanticsFields();
-		Sys.println("PASS values: text, paragraph, rectangle, shortcut and effect parameter equality is generated; hand-written keys and Semantics.same name every field");
+		println("PASS values: text, paragraph, rectangle, shortcut and effect parameter equality is generated; hand-written keys and Semantics.same name every field");
 	}
 
 	/** Semantics.same is written by hand (its value compares through sameValue); changing any other field in turn must show. */
@@ -1413,10 +1415,10 @@ private class PopupHost implements View {
 			// The role and orientation are enum abstracts, which have no runtime type to test: they are chosen by name.
 			if (name == "role") next = AccessibilityRole.Text;
 			else if (name == "orientation") next = haxeon.ui.semantics.Semantics.AccessibilityOrientation.Horizontal;
-			else if (Std.isOfType(current, String)) next = current + "!";
-			else if (Std.isOfType(current, Bool)) next = !current;
-			else if (Std.isOfType(current, Int)) next = current + 1;
-			else if (Std.isOfType(current, Float)) next = current + 1.0;
+			else if (current is String) next = current + "!";
+			else if (current is Bool) next = !current;
+			else if (current is Int) next = current + 1;
+			else if (current is Float) next = current + 1.0;
 			else throw "Semantics gained the field "
 				+ name + " of a type this test cannot change; extend it, and Semantics.same";
 			Reflect.setField(changed, name, next);
@@ -1470,7 +1472,7 @@ private class PopupHost implements View {
 			"An actual child reordering was lost or invalidated unchanged styles");
 		check(ui.verifyRetention(frame) == null, "Reordered retained children differ from a full build");
 		ui.dispose();
-		Sys.println("PASS membership: rebuilding reparents retained nodes without false input changes; a real reordering still submits and verifies");
+		println("PASS membership: rebuilding reparents retained nodes without false input changes; a real reordering still submits and verifies");
 	}
 
 	static function tabsAndPopup(fonts:FontCollection):Void {
@@ -1569,7 +1571,7 @@ private class PopupHost implements View {
 		check(popup.hostBuilds > 1, "Popup navigation did not reach the state's owner");
 		popup.ui.dispose();
 		rebuilt.ui.dispose();
-		Sys.println("PASS tabs/popup: switching retained tabs and navigating, selecting and scrolling a popup keep roots and caller additions and match fresh builds");
+		println("PASS tabs/popup: switching retained tabs and navigating, selecting and scrolling a popup keep roots and caller additions and match fresh builds");
 	}
 
 	static function buttonIdentityOwnership(fonts:FontCollection):Void {
@@ -1653,7 +1655,7 @@ private class PopupHost implements View {
 		ui.submit(new KeyedRoot("edited-composite", build), frame);
 		check(ui.verifyRetention(frame) == null, "A recorded child edit was lost when its component ran again");
 		ui.dispose();
-		Sys.println("PASS editing: a recorded child prior survives its component running again");
+		println("PASS editing: a recorded child prior survives its component running again");
 	}
 
 	public static function main():Int {
@@ -1802,7 +1804,7 @@ private class PopupHost implements View {
 		check(style.childGap == 0.0, "A copied LayoutStyle shares fields with its source");
 		check(styleFingerprint != haxeon.Diff.fingerprint(copied),
 			"LayoutStyle cache fingerprint ignored a changed field");
-		Sys.println("PASS structural: every LayoutStyle field is copied, compared, fingerprinted, classified and resolved");
+		println("PASS structural: every LayoutStyle field is copied, compared, fingerprinted, classified and resolved");
 		structuralValues();
 		fonts.dispose();
 		runtime.dispose();

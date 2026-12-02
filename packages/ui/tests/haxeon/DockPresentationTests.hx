@@ -60,6 +60,6 @@ class DockPresentationTests {
 		model.setRoot(Panel("right"));
 		root = context.submit(view(["right"]), new LayoutFrame(1000, 400));
 		require(!has(root, "RIGHT CONTENT"), "Fully suppressed dock root was still visible");
-		Sys.println("PASS: presentation-only dock suppression, tab fallback, original divider paths and restoration");
+		println("PASS: presentation-only dock suppression, tab fallback, original divider paths and restoration");
 	}
 }

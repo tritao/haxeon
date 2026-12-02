@@ -15,6 +15,6 @@ class LayoutDefaultsTests {
 		var custom = LayoutAxis.grow(4, 100, 2);
 		check(custom != earlyGrow && custom.min == 4 && custom.max == 100 && custom.growWeight == 2,
 			"Custom axis lost its bounds/weight");
-		Sys.println("Layout defaults passed: initialization, equal defaults and explicit bounds");
+		println("Layout defaults passed: initialization, equal defaults and explicit bounds");
 	}
 }

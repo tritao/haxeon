@@ -50,7 +50,7 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 		if (!dragging || owner == null || viewport == null || from == null) return false;
 		var bounds = viewport.globalBounds();
 		if (x >= bounds.x && x <= bounds.x + bounds.width && y >= bounds.y && y <= bounds.y + bounds.height) {
-			var edge = Math.min(24.0, bounds.height / 4);
+			var edge = (bounds.height / 4).min(24.0);
 			var speed = y < bounds.y + edge ? -240.0 : y > bounds.y + bounds.height - edge ? 240.0 : 0.0;
 			if (speed != 0 && owner.controller.scrollBy(0, speed * deltaSeconds)) repaint();
 		}

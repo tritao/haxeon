@@ -11,6 +11,7 @@ import haxeon.ui.host.UiApplication;
 import haxeon.ui.host.UiHost;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostOptions;
+import haxeon.wasm.HaxeonHost;
 import nativekit.ffi.NativeKitTypes;
 
 private enum ShowcaseBenchmark:Int {
@@ -88,10 +89,13 @@ class ShowcaseWeb implements UiFrameApplication {
 		explorer = new UiExplorer(host.fonts, "WEBGL2 · WASM", null, null, null, false);
 		var opened = false;
 		defer if (!opened) dispose();
-		// The start options web_shell.html takes from its URL and the browser; a visual case then sets its own state.
-		for (argument in Sys.args())
+		// The start options web_shell.html takes from its URL and the browser, passed as the module's arguments; a visual case
+		// then sets its own state.
+		for (index in 0...HaxeonHost.argument_count()) {
+			var argument = HaxeonHost.argument(index);
 			if (!explorer.applyStartOption(argument))
 				throw BindingError.invalidArgument("ShowcaseWeb", 'Unknown or invalid argument $argument');
+		}
 		if (config.visualCase >= 0 && !explorer.setVisualCase(config.visualCase))
 			throw BindingError.invalidArgument("ShowcaseWeb", "UI Explorer rejected the visual case");
 		// The page shows the lab or the explorer, chosen by its URL; it never switches between them.
@@ -142,7 +146,7 @@ class ShowcaseWeb implements UiFrameApplication {
 		if (lab == null) return false;
 		if (config.benchmark == Editing) lab.benchmarkTextEdit(renderCount);
 		if (startedAt == null) startedAt = timeSeconds;
-		var elapsed = Math.max(0.0, timeSeconds - startedAt);
+		var elapsed = (timeSeconds - startedAt).max(0.0);
 		lab.encodeFrame(elapsed, info.logicalWidth, info.logicalHeight, info.framebufferWidth,
 			info.framebufferHeight, info.pixelScale, false);
 		lab.submitFrame(frame, info);

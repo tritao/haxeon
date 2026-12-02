@@ -3,6 +3,7 @@ import haxeon.platform.FileWatchEvent;
 import haxeon.platform.event.EventPump;
 import std.fs.Files;
 import std.process.Environment;
+import std.random.Random;
 import std.time.Clock;
 import std.time.Instant;
 
@@ -90,7 +91,7 @@ class NativeKitFileWatchTests {
 
 	static function temporaryRoot():String {
 		var root = Environment.temporaryDirectory()
-			.join("haxeon-file-watch-" + Std.int(Clock.unixTime() * 1000) + "-" + Std.random(100000));
+			.join("haxeon-file-watch-" + (Clock.unixTime() * 1000).toInt() + "-" + Random.fromEntropy().int(100000));
 		Files.createDirectory(root).unwrap();
 		return Files.canonical(root).unwrap().toString();
 	}

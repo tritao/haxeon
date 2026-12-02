@@ -3,11 +3,11 @@ package haxeon.ui;
 import haxeon.ui.Paint.SolidPaint;
 
 import NativeKitUI;
+import haxeon.ui.Paint;
+import haxeon.ui.Path;
 import haxeon.ui.style.EffectChain;
 import haxeon.ui.style.Mask;
 
-import haxeon.ui.Paint;
-import haxeon.ui.Path;
 /** Stateful, typed immediate-mode graphics encoder. */
 class Canvas {
 	final commands:CanvasCommandBuffer;
@@ -94,8 +94,8 @@ class Canvas {
 
 	/** Rotates later drawing by `radians`, clockwise. */
 	public function rotate(radians:Float):Void {
-		var cosine = Math.cos(radians);
-		var sine = Math.sin(radians);
+		var cosine = radians.cos();
+		var sine = radians.sin();
 		setTransformValues(state.a * cosine + state.c * sine,
 			state.b * cosine + state.d * sine,
 			-state.a * sine + state.c * cosine,
@@ -105,8 +105,8 @@ class Canvas {
 
 	/** Skews later drawing by `xRadians` and `yRadians`. */
 	public function skew(xRadians:Float, yRadians:Float):Void {
-		var x = Math.tan(xRadians);
-		var y = Math.tan(yRadians);
+		var x = xRadians.tan();
+		var y = yRadians.tan();
 		setTransformValues(state.a + state.c * y, state.b + state.d * y,
 			state.a * x + state.c, state.b * x + state.d,
 			state.tx, state.ty);
@@ -303,8 +303,8 @@ class Canvas {
 	 * Rotated/skewed borders retain vector antialiasing.
 	 */
 	public function drawRectBorder(rect:Rect, width:Float, color:Color):Void {
-		if (!Math.isFinite(rect.x) || !Math.isFinite(rect.y) || !Math.isFinite(rect.width)
-			|| !Math.isFinite(rect.height) || rect.width <= 0.0 || rect.height <= 0.0 || !Math.isFinite(width)
+		if (!rect.x.isFinite() || !rect.y.isFinite() || !rect.width.isFinite()
+			|| !rect.height.isFinite() || rect.width <= 0.0 || rect.height <= 0.0 || !width.isFinite()
 			|| width < 0.0)
 			throw "Rectangular border requires finite positive bounds, nonnegative width, and a color";
 		commands.drawRectBorder(rect, width, color);
@@ -312,7 +312,7 @@ class Canvas {
 
 	/** Adds a rounded solid rectangle and retains its temporary path and paint. */
 	public function fillRoundedRect(rect:Rect, radius:Float, color:Color):Void {
-		if (rect.width <= 0.0 || rect.height <= 0.0 || !Math.isFinite(radius) || radius < 0.0)
+		if (rect.width <= 0.0 || rect.height <= 0.0 || !radius.isFinite() || radius < 0.0)
 			throw "Rounded rectangle requires positive bounds, a finite radius, and a color";
 		var path = new PathBuilder().roundRect(rect.x, rect.y, rect.width, rect.height, radius).build();
 		try {
@@ -373,12 +373,12 @@ class Canvas {
 	 */
 	public function drawBoxShadow(rect:Rect, offsetX:Float, offsetY:Float, blurRadius:Float,
 			spread:Float, radii:Array<Float>, color:Color):Void {
-		if (rect.width <= 0.0 || rect.height <= 0.0 || !Math.isFinite(offsetX) || !Math.isFinite(offsetY)
-			|| !Math.isFinite(blurRadius) || blurRadius < 0.0 || !Math.isFinite(spread) || radii == null
+		if (rect.width <= 0.0 || rect.height <= 0.0 || !offsetX.isFinite() || !offsetY.isFinite()
+			|| !blurRadius.isFinite() || blurRadius < 0.0 || !spread.isFinite() || radii == null
 			|| radii.length != 4)
 			throw "Box shadow requires positive bounds, finite parameters, four radii, and a color";
 		for (radius in radii)
-			if (!Math.isFinite(radius) || radius < 0.0)
+			if (!radius.isFinite() || radius < 0.0)
 				throw "Box shadow radii must be finite and non-negative";
 		commands.drawBoxShadow(rect.x, rect.y, rect.width, rect.height, offsetX, offsetY,
 			blurRadius / 2.0, spread, radii, color);
@@ -407,8 +407,8 @@ class Canvas {
 			?bounds:Rect, ?effects:EffectChain, ?mask:Mask, ?backdropEffects:EffectChain):Void {
 		if (opacity < 0.0 || opacity > 1.0)
 			throw "Canvas layer opacity must be in the range 0..1";
-		if (bounds != null && (!Math.isFinite(bounds.x) || !Math.isFinite(bounds.y) || !Math.isFinite(bounds.width)
-			|| !Math.isFinite(bounds.height) || bounds.width <= 0.0 || bounds.height <= 0.0))
+		if (bounds != null && (!bounds.x.isFinite() || !bounds.y.isFinite() || !bounds.width.isFinite()
+			|| !bounds.height.isFinite() || bounds.width <= 0.0 || bounds.height <= 0.0))
 			throw "Canvas layer bounds must be finite and positive";
 		commands.beginLayer(opacity, mode, bounds, effects, mask, backdropEffects);
 		openLayers++;

@@ -3,9 +3,10 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextStyle;
 import haxeon.ui.widgets.text.TextEditorLayout;
+import std.process.Environment;
 
 class EditorResizeTests {
-	static function near(a:Float, b:Float):Bool return Math.abs(a - b) < 0.01;
+	static function near(a:Float, b:Float):Bool return (a - b).abs() < 0.01;
 
 	static function verify(fonts:FontCollection, document:TextDocumentBuffer, layout:TextEditorLayout):Void {
 		var fresh = new TextEditorLayout(fonts, document.text, layout.width,
@@ -18,7 +19,7 @@ class EditorResizeTests {
 		var a = layout.measure(), b = fresh.measure();
 		if (!near(a.width, b.width) || !near(a.height, b.height))
 			throw 'Resize metrics differ from fresh layout at width ${layout.width}: ${a.width} x ${a.height}, fresh ${b.width} x ${b.height}';
-		for (offset in [0, 5, Std.int(document.codepointCount / 2), document.codepointCount]) {
+		for (offset in [0, 5, (document.codepointCount / 2).toInt(), document.codepointCount]) {
 			var actual = layout.caret(new TextPosition(offset, 0));
 			var expected = fresh.caret(new TextPosition(offset, 0));
 			if (!near(actual.x, expected.x)
@@ -37,7 +38,7 @@ class EditorResizeTests {
 
 	static function main():Int {
 		var fonts = FontCollection.create();
-		fonts.add(Sys.getEnv("NKUI_TEST_FONT_PATH"));
+		fonts.add(Environment.variable("NKUI_TEST_FONT_PATH"));
 		for (wrap in [TextWrap.None, TextWrap.WordCharacter]) for (alignment in [
 			TextAlignment.Start,
 			TextAlignment.Center
@@ -71,7 +72,7 @@ class EditorResizeTests {
 			layout.dispose();
 		}
 		fonts.dispose();
-		Sys.println("PASS: resize geometry, wrapped/bidi text and edits match fresh layouts");
+		println("PASS: resize geometry, wrapped/bidi text and edits match fresh layouts");
 		return 0;
 	}
 }

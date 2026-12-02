@@ -18,8 +18,8 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.State;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
-
 import haxeon.ui.widgets.commands.SearchPicker;
+
 /** Searchable, virtualized command launcher suitable for editor key palettes. */
 class CommandPalette implements View {
 	/** Identifies the palette among its siblings, so its state survives rebuilds. Required, and never empty. */
@@ -78,13 +78,12 @@ class CommandPalette implements View {
 					selection.update(-1);
 				},
 					next -> selection.update(next), onResult, onDismiss);
-			var listHeight = Math.min(Math.max(36, model.count() * 36),
-				Math.max(36, Math.min(320, context.viewportHeight - 80)));
+			var listHeight = (context.viewportHeight - 80).clamp(36, 320).min((model.count() * 36).max(36));
 			return new SearchPicker(key, model,
 				(_, index, selected, hovered, _) -> model.buildItem(index, selected, hovered), () -> {
 					if (onDismiss != null) onDismiss();
 				}, () -> {}, width: 504, rowHeight: 36, maxListHeight: 320, x:,
-					y: centered ? Math.max(8, (context.viewportHeight - listHeight - 58) / 2) : y, centered:,
+					y: centered ? ((context.viewportHeight - listHeight - 58) / 2).max(8) : y, centered:,
 					label: "Command palette", placeholder: "Search commands", dimBackdrop: true, menuSurface: false,
 					layerZIndex: centered ? 1000 : 0).build(context);
 		});

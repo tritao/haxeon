@@ -14,8 +14,8 @@ import haxeon.ui.LayoutContent;
 import haxeon.ui.Rect;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle;
-
 import haxeon.ui.widgets.text.TextEditorState;
+
 /**
 	Retained layouts for bounded groups of paragraphs in one editor document.
 
@@ -114,16 +114,15 @@ class TextEditorLayout implements Disposable {
 		return offsets == null ? "" : offsets.text;
 
 	static function chunkCount(offsetMap:TextDocumentBuffer):Int
-		return Std.int((offsetMap.paragraphCount() + paragraphsPerLayout - 1) / paragraphsPerLayout);
+		return ((offsetMap.paragraphCount() + paragraphsPerLayout - 1) / paragraphsPerLayout).toInt();
 
 	static function chunkParagraphCount(offsetMap:TextDocumentBuffer, index:Int):Int
-		return Std.int(Math.min(offsetMap.paragraphCount(), (index + 1) * paragraphsPerLayout)) - index
+		return offsetMap.paragraphCount().min((index + 1) * paragraphsPerLayout) - index
 			* paragraphsPerLayout;
 
 	static function chunkRangeAt(offsetMap:TextDocumentBuffer, index:Int):TextRange {
 		var firstParagraph = index * paragraphsPerLayout;
-		var lastParagraph = Std.int(Math.min(offsetMap.paragraphCount() - 1,
-			firstParagraph + paragraphsPerLayout - 1));
+		var lastParagraph = (offsetMap.paragraphCount() - 1).min(firstParagraph + paragraphsPerLayout - 1);
 		return new TextRange(offsetMap.paragraphRangeAtIndex(firstParagraph).start,
 			offsetMap.paragraphRangeAtIndex(lastParagraph).end);
 	}
@@ -267,8 +266,8 @@ class TextEditorLayout implements Disposable {
 		while (paragraph <= lastParagraph) {
 			var remaining = lastParagraph - paragraph + 1;
 			var chunksRemaining = remaining <= maximumParagraphsPerLayout
-				? 1 : Std.int((remaining + paragraphsPerLayout - 1) / paragraphsPerLayout);
-			var chunkSize = Std.int((remaining + chunksRemaining - 1) / chunksRemaining);
+				? 1 : ((remaining + paragraphsPerLayout - 1) / paragraphsPerLayout).toInt();
+			var chunkSize = ((remaining + chunksRemaining - 1) / chunksRemaining).toInt();
 			var paragraphEnd = paragraph + chunkSize - 1;
 			var chunkStart:Int = paragraph == firstParagraph
 				? firstOffset : nextOffsets.paragraphRangeAtIndex(paragraph).start;
@@ -297,13 +296,11 @@ class TextEditorLayout implements Disposable {
 				// Keep only source-mapped prefix/suffix portions. Repartitioned
 				// boundaries may change both ends of a chunk, so the middle
 				// replacement includes any newly assigned neighboring text.
-				var prefix = record.start == chunkStart ? clamp(Std.int(Math.min(oldStart, newStart)) - chunkStart, 0,
-					Std.int(Math.min(record.end - record.start, chunkEnd - chunkStart))) : 0;
+				var prefix = record.start == chunkStart ? clamp(oldStart.min(newStart) - chunkStart, 0,
+					(record.end - record.start).min(chunkEnd - chunkStart)) : 0;
 				var suffix = record.end + delta == chunkEnd
-					? Std.int(Math.min(record.end - Math.max(oldEnd, record.start),
-					chunkEnd - Math.max(newEnd, chunkStart))) : 0;
-				suffix = clamp(suffix, 0, Std.int(Math.min(record.end - record.start - prefix,
-					chunkEnd - chunkStart - prefix)));
+					? (record.end - oldEnd.max(record.start)).min(chunkEnd - newEnd.max(chunkStart)) : 0;
+				suffix = clamp(suffix, 0, (record.end - record.start - prefix).min(chunkEnd - chunkStart - prefix));
 				record.editText(prefix, record.end - record.start - suffix,
 					nextOffsets.sliceCodepoints(chunkStart + prefix, chunkEnd - suffix), chunkText);
 				record.renderRanges = null;
@@ -411,7 +408,7 @@ class TextEditorLayout implements Disposable {
 	static function measureRows(record:TextEditorParagraphRecord):Array<TextEditorParagraphRow> {
 		var rows:Array<TextEditorParagraphRow> = [];
 		var records = record.layout.lineRectBuffer(0, record.end - record.start, -1.0e30, 1.0e30);
-		for (index in 0...Std.int(records.length / TextLayout.lineRectRecordBytes)) {
+		for (index in 0...(records.length / TextLayout.lineRectRecordBytes).toInt()) {
 			var rect = TextLayout.lineRectAt(records, index * TextLayout.lineRectRecordBytes);
 			var hit = record.layout.hitTest(rect.x + rect.width / 2, rect.y + rect.height / 2);
 			var range = record.layout.lineRangeAt(hit.offset);
@@ -419,8 +416,8 @@ class TextEditorLayout implements Disposable {
 		}
 		var last = record.layout.caretAt(record.end - record.start, 0);
 		var length = record.end - record.start;
-		rows.push(new TextEditorParagraphRow(length, length, last.y + Math.min(last.ascender, last.descender),
-			last.y + Math.max(last.ascender, last.descender)));
+		rows.push(new TextEditorParagraphRow(length, length, last.y + last.ascender.min(last.descender),
+			last.y + last.ascender.max(last.descender)));
 		return rows;
 	}
 
@@ -453,19 +450,19 @@ class TextEditorLayout implements Disposable {
 			|| constraints.maxHeight < constraints.minHeight)
 			throw "Editor layout constraints are invalid";
 		var measured = measure();
-		var measuredWidth = Math.max(measured.width, constraints.minWidth);
-		if (Math.isFinite(constraints.maxWidth))
-			measuredWidth = Math.min(measuredWidth, constraints.maxWidth);
-		var measuredHeight = Math.max(measured.height, constraints.minHeight);
-		if (Math.isFinite(constraints.maxHeight))
-			measuredHeight = Math.min(measuredHeight, constraints.maxHeight);
+		var measuredWidth = measured.width.max(constraints.minWidth);
+		if (constraints.maxWidth.isFinite())
+			measuredWidth = measuredWidth.min(constraints.maxWidth);
+		var measuredHeight = measured.height.max(constraints.minHeight);
+		if (constraints.maxHeight.isFinite())
+			measuredHeight = measuredHeight.min(constraints.maxHeight);
 		var baseline = firstBaseline;
-		var measuredHasBaseline = hasBaseline && Math.isFinite(baseline) && baseline >= 0.0
+		var measuredHasBaseline = hasBaseline && baseline.isFinite() && baseline >= 0.0
 			&& baseline <= measuredHeight;
 		if (!measuredHasBaseline && paragraphs.length > 0 && paragraphs[0].height > 0.0) {
 			var firstCaret = paragraphs[0].layout.caretAt(0, 0);
 			baseline = firstCaret.y;
-			measuredHasBaseline = Math.isFinite(baseline) && baseline >= 0.0 && baseline <= measuredHeight;
+			measuredHasBaseline = baseline.isFinite() && baseline >= 0.0 && baseline <= measuredHeight;
 		}
 		return new LayoutMeasureResult(measuredWidth, measuredHeight, baseline, measuredHasBaseline);
 	}
@@ -476,14 +473,14 @@ class TextEditorLayout implements Disposable {
 		if (mode == "off") return;
 		var ranges = [for (selection in selections) if (selection.anchor != selection.focus)
 			{
-				start: Std.int(Math.min(selection.anchor, selection.focus)),
-				end: Std.int(Math.max(selection.anchor, selection.focus))
+				start: selection.anchor.min(selection.focus),
+				end: selection.anchor.max(selection.focus)
 			}];
 		ranges.sort((a, b) -> a.start - b.start);
 		var merged:Array<{start:Int, end:Int}> = [];
 		for (range in ranges) {
 			if (merged.length > 0 && merged[merged.length - 1].end >= range.start)
-				merged[merged.length - 1].end = Std.int(Math.max(merged[merged.length - 1].end, range.end));
+				merged[merged.length - 1].end = merged[merged.length - 1].end.max(range.end);
 			else merged.push(range);
 		}
 		if (mode != "all" && merged.length == 0) return;
@@ -500,14 +497,14 @@ class TextEditorLayout implements Disposable {
 		for (index in low...paragraphs.length) {
 			var record = paragraphs[index];
 			if (record.y >= maxY) break;
-			var visibleTop = Math.max(0, minY - record.y);
-			var visibleBottom = Math.min(record.height, maxY - record.y);
+			var visibleTop = (minY - record.y).max(0);
+			var visibleBottom = record.height.min(maxY - record.y);
 			var a = record.layout.hitTest(0, visibleTop).offset;
 			var b = record.layout.hitTest(width, visibleTop).offset;
-			var c = record.layout.hitTest(0, Math.max(visibleTop, visibleBottom - 0.01)).offset;
-			var d = record.layout.hitTest(width, Math.max(visibleTop, visibleBottom - 0.01)).offset;
-			var first = Math.max(0, Math.min(Math.min(a, b), Math.min(c, d)) - 2);
-			var last = Math.min(record.end - record.start, Math.max(Math.max(a, b), Math.max(c, d)) + 2);
+			var c = record.layout.hitTest(0, visibleTop.max(visibleBottom - 0.01)).offset;
+			var d = record.layout.hitTest(width, visibleTop.max(visibleBottom - 0.01)).offset;
+			var first = (a.min(b).min(c.min(d)) - 2).max(0);
+			var last = (record.end - record.start).min(a.max(b).max(c.max(d)) + 2);
 			for (token in record.whitespaceTokens()) {
 				if (token.end <= first) continue;
 				if (token.start >= last) break;
@@ -518,39 +515,39 @@ class TextEditorLayout implements Disposable {
 				var selected = rangeIndex < merged.length && merged[rangeIndex].start < record.start + token.end;
 				if (mode != "all" && !selected) continue;
 				var caret = record.layout.caretAt(token.start, 0);
-				var top = record.y + caret.y + Math.min(caret.ascender, caret.descender);
-				var height = Math.abs(caret.descender - caret.ascender);
+				var top = record.y + caret.y + caret.ascender.min(caret.descender);
+				var height = (caret.descender - caret.ascender).abs();
 				var left = caret.x, right = caret.x;
 				if (token.kind == 2) {
 					var rects = record.layout.selectionRects(new TextPosition(token.start, 0),
 						new TextPosition(token.end, 0));
 					if (rects.length == 0) continue;
 					left = rects[0].x;
-					right = left + Math.max(7, textStyle.fontSize * 0.6);
+					right = left + (textStyle.fontSize * 0.6).max(7);
 				} else {
 					var endCaret = record.layout.caretAt(token.end, 0);
-					left = Math.min(caret.x, endCaret.x);
-					right = Math.max(caret.x, endCaret.x);
+					left = caret.x.min(endCaret.x);
+					right = caret.x.max(endCaret.x);
 				}
 				if (top + height <= minY || top >= maxY || right < minX || left > maxX) continue;
 				var target = selected ? 1 : 0;
 				var y = top + height * 0.55;
 				if (token.kind == 0) {
-					var diameter = Math.max(1.2, textStyle.fontSize * 0.1);
+					var diameter = (textStyle.fontSize * 0.1).max(1.2);
 					dots[target].roundRect((left + right - diameter) / 2, y - diameter / 2, diameter, diameter,
 						diameter / 2);
 					dotCounts[target]++;
 				} else {
-					var padding = token.kind == 2 ? 0.0 : Math.min(2, (right - left) * 0.15);
+					var padding = token.kind == 2 ? 0.0 : ((right - left) * 0.15).min(2);
 					var from = left + padding, to = right - padding;
 					if (token.kind == 1) {
 						// A tab's geometry owns its full advance; the symbol remains compact.
-						var markerWidth = Math.min(to - from, textStyle.fontSize * 0.5);
+						var markerWidth = (to - from).min(textStyle.fontSize * 0.5);
 						var center = (left + right) / 2;
 						from = center - markerWidth / 2;
 						to = center + markerWidth / 2;
 					}
-					var size = Math.min(textStyle.fontSize * (token.kind == 2 ? 0.2 : 0.14), (to - from) * 0.3);
+					var size = (textStyle.fontSize * (token.kind == 2 ? 0.2 : 0.14)).min((to - from) * 0.3);
 					if (size <= 0) continue;
 					var path = arrows[target];
 					if (token.kind == 2) {
@@ -568,7 +565,7 @@ class TextEditorLayout implements Disposable {
 			var ink = index == 1 ? selectedColor : color;
 			if (dotCounts[index] > 0) canvas.fillTransient(dots[index].build(), ink);
 			if (arrowCounts[index] > 0) canvas.strokeTransient(arrows[index].build(), ink,
-				Math.max(0.7, textStyle.fontSize / 18));
+				(textStyle.fontSize / 18).max(0.7));
 		}
 	}
 
@@ -647,8 +644,8 @@ class TextEditorLayout implements Disposable {
 						continue;
 				} else if (value.end <= record.start || value.start >= record.end)
 					continue;
-				var rects = value.rectangles(this, Math.max(minY, record.y),
-					Math.min(maxY, record.y + record.height));
+				var rects = value.rectangles(this, minY.max(record.y),
+					maxY.min(record.y + record.height));
 				value.paint(canvas, rects, minX, maxX);
 			}
 		}
@@ -675,8 +672,8 @@ class TextEditorLayout implements Disposable {
 				break;
 			if (record.y + record.height <= minY || record.end <= start || record.start >= end)
 				continue;
-			var localStart = Std.int(Math.max(start, record.start)) - record.start;
-			var localEnd = Std.int(Math.min(end, record.end)) - record.start;
+			var localStart = start.max(record.start) - record.start;
+			var localEnd = end.min(record.end) - record.start;
 			for (rect in record.layout.lineRects(localStart, localEnd,
 				minY - record.y, maxY - record.y))
 				result.push(new Rect(0.0, record.y + rect.y, width, rect.height));
@@ -695,8 +692,8 @@ class TextEditorLayout implements Disposable {
 				if (range == null || range.start < previousEnd)
 					throw "Text foreground ranges must be sorted and disjoint";
 				previousEnd = range.end;
-				var start = Std.int(Math.max(range.start, record.start));
-				var end = Std.int(Math.min(range.end, record.end));
+				var start = range.start.max(record.start);
+				var end = range.end.min(record.end);
 				if (start < end)
 					ranges.push(new TextColorRange(start - record.start, end - record.start, range.color));
 			}
@@ -768,7 +765,7 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		if (start == null || end == null)
 			throw "Text selection endpoints cannot be null";
-		if (!Math.isFinite(minY) || !Math.isFinite(maxY) || maxY < minY)
+		if (!minY.isFinite() || !maxY.isFinite() || maxY < minY)
 			throw "Text selection geometry bounds are invalid";
 		// Hits identify glyph edges, not necessarily logical insertion offsets.
 		// Order the resolved offsets while keeping each affinity with its glyph.
@@ -820,7 +817,7 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		if (start == null || end == null)
 			throw "Text selection endpoints cannot be null";
-		if (!Math.isFinite(minY) || !Math.isFinite(maxY) || maxY < minY)
+		if (!minY.isFinite() || !maxY.isFinite() || maxY < minY)
 			throw "Text selection geometry bounds are invalid";
 		var startOffset = offsetFromPosition(start), endOffset = offsetFromPosition(end);
 		var forward = startOffset <= endOffset;
@@ -855,20 +852,20 @@ class TextEditorLayout implements Disposable {
 			if (localEnd <= localStart)
 				continue;
 			if (minY > record.y || maxY < record.y + record.height) {
-				var visibleTop = Math.max(0.0, minY - record.y);
-				var visibleBottom = Math.min(record.height, maxY - record.y);
+				var visibleTop = (minY - record.y).max(0.0);
+				var visibleBottom = record.height.min(maxY - record.y);
 				if (visibleBottom <= visibleTop)
 					continue;
-				var sampleTop = Math.min(visibleBottom, visibleTop + 1.0);
-				var sampleBottom = Math.max(visibleTop, visibleBottom - 1.0);
+				var sampleTop = visibleBottom.min(visibleTop + 1.0);
+				var sampleBottom = visibleTop.max(visibleBottom - 1.0);
 				var topLeft = record.layout.hitTest(0.0, sampleTop).offset;
 				var topRight = record.layout.hitTest(width, sampleTop).offset;
 				var bottomLeft = record.layout.hitTest(0.0, sampleBottom).offset;
 				var bottomRight = record.layout.hitTest(width, sampleBottom).offset;
-				var visibleStart = clamp(Std.int(Math.min(Math.min(topLeft, topRight),
-					Math.min(bottomLeft, bottomRight))), 0, record.end - record.start);
-				var visibleEnd = clamp(Std.int(Math.max(Math.max(topLeft, topRight),
-					Math.max(bottomLeft, bottomRight))), 0, record.end - record.start);
+				var visibleStart = clamp(topLeft.min(topRight).min(bottomLeft.min(bottomRight)), 0,
+					record.end - record.start);
+				var visibleEnd = clamp(topLeft.max(topRight).max(bottomLeft.max(bottomRight)), 0,
+					record.end - record.start);
 				for (_ in 0...2) {
 					if (visibleStart > 0)
 						visibleStart = record.layout.previousGrapheme(visibleStart);
@@ -1041,7 +1038,7 @@ class TextEditorLayout implements Disposable {
 			var first = paragraphs[0];
 			measureRecord(first);
 			var rows = first.rows == null ? (first.rows = measureRows(first)) : first.rows;
-			estimatedRowHeight = Math.max(1.0, first.height / Math.max(1, rows.length - 1));
+			estimatedRowHeight = (first.height / (rows.length - 1).max(1)).max(1.0);
 		}
 		var estimate = paragraphStyle.wrap == haxeon.ui.TextStyle.TextWrap.None;
 		for (record in paragraphs) {
@@ -1050,7 +1047,7 @@ class TextEditorLayout implements Disposable {
 			else record.height = estimatedHeight(record);
 			if (!hasBaseline && record.laidOut) {
 				firstBaseline = record.y + record.layout.caretAt(0, 0).y;
-				hasBaseline = Math.isFinite(firstBaseline) && firstBaseline >= 0.0;
+				hasBaseline = firstBaseline.isFinite() && firstBaseline >= 0.0;
 			}
 			contentHeight += record.height;
 		}
@@ -1058,7 +1055,7 @@ class TextEditorLayout implements Disposable {
 	}
 
 	function estimatedHeight(record:TextEditorParagraphRecord):Float
-		return Math.max(1.0, record.paragraphCount * estimatedRowHeight);
+		return (record.paragraphCount * estimatedRowHeight).max(1.0);
 
 	/** Sets a shaped group's height from its layout, and widens the content to it. */
 	function measureRecord(record:TextEditorParagraphRecord):Void {
@@ -1066,10 +1063,10 @@ class TextEditorLayout implements Disposable {
 		var lineHeight = paragraphStyle.lineHeight == null ? 0.0 : paragraphStyle.lineHeight;
 		if (lineHeight <= 0.0) {
 			var caret = record.layout.caretAt(0, 0);
-			lineHeight = Math.abs(caret.descender - caret.ascender);
+			lineHeight = (caret.descender - caret.ascender).abs();
 		}
-		record.height = Math.max(metrics.height, Math.max(1.0, lineHeight));
-		contentWidth = Math.max(contentWidth, metrics.width);
+		record.height = metrics.height.max(lineHeight.max(1.0));
+		contentWidth = contentWidth.max(metrics.width);
 	}
 
 	/** Shapes a group when its geometry is first needed. */

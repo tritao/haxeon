@@ -1,6 +1,7 @@
 package haxeon.ui.style;
 
 import haxeon.ui.style.VisualEffect;
+import std.math.Constants;
 
 /** Ordered, value-semantic collection of post-layout visual effects. */
 class EffectChain {
@@ -246,9 +247,9 @@ class EffectChain {
 	}
 
 	static function hueRotateMatrix(degrees:Float):Array<Float> {
-		var radians = degrees * Math.PI / 180.0;
-		var cosine = Math.cos(radians);
-		var sine = Math.sin(radians);
+		var radians = degrees * Constants.PI / 180.0;
+		var cosine = radians.cos();
+		var sine = radians.sin();
 		return [
 			0.213 + cosine * 0.787 - sine * 0.213,
 			0.715 - cosine * 0.715 - sine * 0.715,

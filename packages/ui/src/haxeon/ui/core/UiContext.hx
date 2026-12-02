@@ -35,6 +35,7 @@ import haxeon.ui.core.TreeDiff.TreeDiffFrame;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
+import std.time.Clock;
 /** Owns the frame-local render tree and the Haxe-side UI subsystems. */
 class UiContext implements Disposable {
 	final session:LayoutSession;
@@ -215,9 +216,6 @@ class UiContext implements Disposable {
 		root = null;
 		onAnimationFrameRequested = null;
 		submittedInteractionRevision = -1;
-		var verifyEvery = Sys.getEnv("HAXEON_UI_VERIFY_RETENTION");
-		var parsedEvery:Null<Int> = verifyEvery == null ? null : Std.parseInt(verifyEvery);
-		if (parsedEvery != null && parsedEvery > 0) verifyRetentionEvery = parsedEvery;
 		submittedStyleRevision = -1;
 		submittedGestureRevision = -1;
 		submittedNodeCount = 0;
@@ -344,15 +342,25 @@ class UiContext implements Disposable {
 	/**
 	 * Debug check that retention is invisible. Every `verifyRetentionEvery` frames that did work, the view is built again from
 	 * scratch, bypassing every retained cache, patch and in-place edit, and must give the same tree; see verifyRetention. 0 turns
-	 * it off. The environment variable HAXEON_UI_VERIFY_RETENTION sets it when the context is created.
+	 * it off (`UiDiagnostics.verifyRetentionEvery`).
 	 */
 	public var verifyRetentionEvery:Int = 0;
 
-	/**
-	 * Whether each retained layout solve is compared with a full one, also outside retention verification; the
-	 * `HAXEON_UI_VERIFY_LAYOUT` environment variable turns it on.
-	 */
-	public var verifyLayout:Bool = Sys.getEnv("HAXEON_UI_VERIFY_LAYOUT") == "1";
+	/** Whether each retained layout solve is compared with a full one, also outside retention verification. */
+	public var verifyLayout:Bool = false;
+
+	/** Whether each layout submission prints a cost line (`UiDiagnostics.layoutCost`). */
+	public var layoutCost:Bool = false;
+
+	/** Turns on the checks and cost reports `diagnostics` asks for; it turns none off. */
+	public function diagnose(diagnostics:UiDiagnostics):Void {
+		verifyLayout = verifyLayout || diagnostics.verifyLayout;
+		if (diagnostics.verifyRetentionEvery > 0)
+			verifyRetentionEvery = diagnostics.verifyRetentionEvery;
+		buildContext.checkComponentRoots = buildContext.checkComponentRoots || diagnostics.checkComponentRoots;
+		layoutCost = layoutCost || diagnostics.layoutCost;
+		RenderCost.enabled = RenderCost.enabled || diagnostics.renderCost;
+	}
 
 	/** Called with the difference when a check fails; by default the check throws it. */
 	public var onRetentionMismatch:Null<String->Void> = null;
@@ -484,8 +492,8 @@ class UiContext implements Disposable {
 		var out = new StringBuf();
 		out.add("Retained UI differs from a fresh build at line " + (line + 1) + ":\n");
 		for (index in from...line) out.add("    " + left[index] + "\n");
-		for (index in line...Std.int(Math.min(left.length, line + 4))) out.add("  - " + left[index] + "\n");
-		for (index in line...Std.int(Math.min(right.length, line + 4))) out.add("  + " + right[index] + "\n");
+		for (index in line...left.length.min(line + 4)) out.add("  - " + left[index] + "\n");
+		for (index in line...right.length.min(line + 4)) out.add("  + " + right[index] + "\n");
 		return out.toString();
 	}
 
@@ -541,9 +549,9 @@ class UiContext implements Disposable {
 		var frames:Array<String> = [];
 		for (item in haxe.CallStack.callStack()) {
 			var text = describeStackItem(item);
-			if (text == null || StringTools.startsWith(text, "std.reactive.") || StringTools.startsWith(text, "haxe."))
+			if (text == null || text.startsWith("std.reactive.") || text.startsWith("haxe."))
 				continue;
-			if (StringTools.startsWith(text, "haxeon.ui.core.UiContext.recordFeedbackWrite"))
+			if (text.startsWith("haxeon.ui.core.UiContext.recordFeedbackWrite"))
 				continue;
 			frames.push(text);
 			if (frames.length == 3)
@@ -576,7 +584,7 @@ class UiContext implements Disposable {
 			build:Void->View,
 			reconcileNewFocus:Bool,
 			buildFeedbackPass:Int):RenderNode {
-		var submitStartedAt = Sys.time();
+		var submitStartedAt = Clock.unixTime();
 		diagnosticStage = 1;
 		ensureLive();
 		if (frame == null || build == null) throw "A UI frame requires a view and layout frame";
@@ -617,7 +625,7 @@ class UiContext implements Disposable {
 			frameNumber++;
 			lastFrameMetrics = null;
 			pendingReusedMetrics = true;
-			reusedMetricsSeconds = Sys.time() - submitStartedAt;
+			reusedMetricsSeconds = Clock.unixTime() - submitStartedAt;
 			reusedMetricsCachedStyles = buildContext.styleResolver.cachedStyleCount;
 			reusedMetricsHoverNodes = hoverPaintNodes;
 			diagnosticStage = 0;
@@ -635,10 +643,10 @@ class UiContext implements Disposable {
 		// Announced edits precede component runs: a rerun must not replace their original priors with edited children.
 		buildContext.takeRetainedEdits(currentNodesById);
 		diagnosticStage = 4;
-		var viewStartedAt = Sys.time();
+		var viewStartedAt = Clock.unixTime();
 		var viewAllocatedAt = AllocationProbe.now();
 		var view = patchOnly ? null : buildContext.trackReads(build);
-		var viewBuiltAt = Sys.time();
+		var viewBuiltAt = Clock.unixTime();
 		var viewBuiltAllocatedAt = AllocationProbe.now();
 		var next = patchOnly ? (root == null
 			? null : buildContext.currentRoot(root))
@@ -690,11 +698,12 @@ class UiContext implements Disposable {
 			&& buildContext.layoutRequestRevision == submittedLayoutRequestRevision
 			&& submittedFrameWidth == frame.width && submittedFrameHeight == frame.height
 			&& next.layout.isLaidOut();
-		var nativeLayoutStartedAt = Sys.time();
+		var nativeLayoutStartedAt = Clock.unixTime();
 		var nativeLayoutStartAllocatedAt = AllocationProbe.now();
 		var resolvedGeometryChangedNodes = 0;
 		if (!nativeLayoutReused) {
 			session.verifyLayout = verifyLayout || verifyRetentionEvery > 0;
+			session.measureCost = layoutCost;
 			// A fresh build for verification lays everything out, as a reference must.
 			session.solve(next.layout, frame, !verifying);
 			unpublished = true;
@@ -726,7 +735,7 @@ class UiContext implements Disposable {
 		// Signal writes and explicit callback requests rebuild before another layout pass consumes stale view geometry.
 		var resolvedBuildFeedback = buildContext.rootDependenciesDirty() || buildContext.hasPendingRenderScopes()
 			|| buildContext.consumeBuildFeedbackBeforeLayout();
-		var nativeLayoutEndedAt = Sys.time();
+		var nativeLayoutEndedAt = Clock.unixTime();
 		var nativeLayoutEndAllocatedAt = AllocationProbe.now();
 		// Geometry callbacks run after the tracked build. If one updates a signal read by that tree, rebuild before
 		// returning so the first submitted frame reflects the synchronized value.
@@ -742,7 +751,7 @@ class UiContext implements Disposable {
 				buildCostStartedAt,
 				nativeLayoutStartedAt,
 				nativeLayoutEndedAt,
-				Sys.time(),
+				Clock.unixTime(),
 				nodeCount, frameLayoutSolves, buildFeedbackPass);
 			return submitInternal(frame, rootUnchanged, build, reconcileNewFocus, buildFeedbackPass + 1);
 		}
@@ -872,7 +881,7 @@ class UiContext implements Disposable {
 				buildCostStartedAt,
 				nativeLayoutStartedAt,
 				nativeLayoutEndedAt,
-				Sys.time(),
+				Clock.unixTime(),
 				nodeCount, frameLayoutSolves, buildFeedbackPass);
 			// Re-run the original factory: its conditional reads decide which views exist.
 			// A constant view here would replace root subscriptions with only View.build's
@@ -882,7 +891,7 @@ class UiContext implements Disposable {
 		// Routing can add changes after the build. Keep them until the feedback pass has patched their owners.
 		interactionStates.acknowledge();
 		frameNumber++;
-		var submitEndedAt = Sys.time();
+		var submitEndedAt = Clock.unixTime();
 		var submitEndAllocatedAt = AllocationProbe.now();
 		pendingReusedMetrics = false;
 		lastFrameMetrics = new UiFrameMetrics(frameNumber,
@@ -1001,7 +1010,7 @@ class UiContext implements Disposable {
 	function prepareRender(renderer:Renderer, surface:Null<Surface>, acquired:Null<haxeon.platform.SurfaceFrame>,
 			frame:FrameInfo):Null<haxeon.platform.SurfaceFrameStep> {
 		RenderCost.begin();
-		var renderStartedAt = Sys.time();
+		var renderStartedAt = Clock.unixTime();
 		var renderStartAllocatedAt = AllocationProbe.now();
 		diagnosticStage = 20;
 		ensureLive();
@@ -1013,7 +1022,7 @@ class UiContext implements Disposable {
 		var paintSkippedNodes = customPaint.skipped;
 		var emptyPaintNodes = customPaint.empty;
 		diagnosticStage = 24;
-		var nativeRenderStartedAt = Sys.time();
+		var nativeRenderStartedAt = Clock.unixTime();
 		var nativeRenderStartAllocatedAt = AllocationProbe.now();
 		var step = null;
 		if (acquired == null)
@@ -1022,7 +1031,7 @@ class UiContext implements Disposable {
 			step = session.frameStep(renderer, acquired, frame);
 		var renderMetrics = frameMetrics;
 		if (renderMetrics != null) {
-			var renderEndedAt = Sys.time();
+			var renderEndedAt = Clock.unixTime();
 			renderMetrics.completeRender(renderEndedAt - renderStartedAt, paintedNodes, paintSkippedNodes,
 				emptyPaintNodes);
 			renderMetrics.setRenderPhases(nativeRenderStartedAt - renderStartedAt,
@@ -1031,7 +1040,7 @@ class UiContext implements Disposable {
 			renderMetrics.setRenderAllocations(nativeRenderStartAllocatedAt - renderStartAllocatedAt,
 				renderEndAllocatedAt - nativeRenderStartAllocatedAt);
 		}
-		if (RenderCost.enabled) RenderCost.render(renderStartedAt, nativeRenderStartedAt, Sys.time(),
+		if (RenderCost.enabled) RenderCost.render(renderStartedAt, nativeRenderStartedAt, Clock.unixTime(),
 			submittedNodeCount);
 		diagnosticStage = 0;
 		return step;
@@ -1562,10 +1571,10 @@ class UiContext implements Disposable {
 		for (node in decorated) {
 			if (!node.isDrawn()) continue;
 			var bounds = (cast node.resolved:ResolvedLayoutItem).clippedViewportBounds();
-			var left = Math.max(0.0, bounds.x);
-			var top = Math.max(0.0, bounds.y);
-			var right = Math.min(buildContext.viewportWidth, bounds.x + bounds.width);
-			var bottom = Math.min(buildContext.viewportHeight, bounds.y + bounds.height);
+			var left = bounds.x.max(0.0);
+			var top = bounds.y.max(0.0);
+			var right = buildContext.viewportWidth.min(bounds.x + bounds.width);
+			var bottom = buildContext.viewportHeight.min(bounds.y + bounds.height);
 			if (right <= left || bottom <= top) continue;
 			var region = new NativeWindowDecorationRegion();
 			region.set_x(left * platformCoordinateScale);

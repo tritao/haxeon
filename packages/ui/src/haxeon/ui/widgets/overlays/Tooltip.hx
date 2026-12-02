@@ -186,7 +186,7 @@ class Tooltip implements View {
 			tooltipNode.layout.style = tooltipNodeStyle;
 			// At its offset from the anchor, kept inside the viewport and no wider than it allows.
 			var tooltipNodeStyle = tooltipNode.layout.style;
-			tooltipNodeStyle.width = LayoutAxis.fit(0, Math.max(1, context.viewportWidth - 2 * EDGE));
+			tooltipNodeStyle.width = LayoutAxis.fit(0, (context.viewportWidth - 2 * EDGE).max(1));
 			tooltipNode.layout.style = tooltipNodeStyle;
 			tooltipNode.layout.anchor = new LayoutAnchor(AnchorTarget.Node(root.id.value), margin: EDGE);
 			tooltipNode.hitTestBehavior = HitTestBehavior.None;
@@ -257,7 +257,7 @@ class Tooltip implements View {
 			var railWidth = rail == null ? context.viewportWidth : rail.width;
 			if (tipStyle.visible) {
 				var boxStyle = new LayoutStyle();
-				boxStyle.width = LayoutAxis.fit(0, Math.max(1, Math.min(300, railWidth - 2 * (EDGE + PADDING))));
+				boxStyle.width = LayoutAxis.fit(0, (railWidth - 2 * (EDGE + PADDING)).clamp(1, 300));
 				var box = context.createNode(context.rootId("tooltip-content"), LayoutVisualKind.Box, boxStyle);
 				box.hitTestSelf = false;
 				box.add(context.withStyleParent(computed,
@@ -372,7 +372,7 @@ class TooltipHoverDelay implements DelayedAnimation implements Disposable {
 	}
 
 	public function delaySeconds():Float
-		return pending ? Math.max(0, remaining) : 0;
+		return pending ? remaining.max(0) : 0;
 
 	public function dispose():Void {
 		scheduler.remove(this);

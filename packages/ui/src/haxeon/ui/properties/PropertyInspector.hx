@@ -18,6 +18,7 @@ import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.properties.PropertyValue;
 import haxeon.ui.semantics.Semantics;
 
+import std.time.Clock;
 /**
  * Shared scrollable inspector composition.
  *
@@ -181,7 +182,7 @@ class PropertyInspector implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		var observed = context.buildProbe != null;
-		var started = observed ? Sys.time() : 0.0;
+		var started = observed ? Clock.unixTime() : 0.0;
 		var result = context.withScope(new Key(key), () -> {
 			var children:Array<KeyedView> = [];
 			for (section in sections) {
@@ -208,7 +209,7 @@ class PropertyInspector implements View {
 			return new ScrollView("viewport", content, style, ScrollAxis.Vertical, controller,
 				showScrollbar:, label:).build(context);
 		});
-		if (observed) context.reportBuild("inspector:" + key, 0.0, Sys.time() - started, result);
+		if (observed) context.reportBuild("inspector:" + key, 0.0, Clock.unixTime() - started, result);
 		return result;
 	}
 

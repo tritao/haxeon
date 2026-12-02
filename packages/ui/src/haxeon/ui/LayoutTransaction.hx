@@ -2,9 +2,9 @@ package haxeon.ui;
 
 import NativeKitUI.NkuiLayoutClipFlags;
 import haxe.io.Bytes;
-
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+
 /**
  * Encodes a retained Haxe node tree into the native layout payload: the whole tree, or a patch of what changed since
  * the last commit. A patch costs what changed (ADR 0011, section 6): it descends the nodes' marks, writing the records
@@ -486,7 +486,7 @@ internal class LayoutTransaction {
 		return finite(value) && value > 0.0;
 
 	static function axisDescription(axis:LayoutAxis):String {
-		return "[" + Std.string(axis.sizing) + "," + axis.value + "," + axis.min + "," + axis.max + ","
+		return "[" + axis.sizing + "," + axis.value + "," + axis.min + "," + axis.max + ","
 			+ axis.growWeight
 			+ "]";
 	}

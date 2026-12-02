@@ -31,7 +31,7 @@ class CountBadge implements View {
 		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 9;
 		var node = context.createNode(context.rootId("count-badge"), LayoutVisualKind.Box, style);
 		node.setStyleIdentity(new StyleIdentity("count-badge", "count-badge"));
-		node.add(new Text(Std.string(count),
+		node.add(new Text('$count',
 			null,
 			context.theme.tokens.textPrimary,
 			new TextStyleOverride(null, 11, null, haxeon.ui.TextStyle.TextWrap.None)).build(context));

@@ -31,12 +31,12 @@ class ShortcutKeycaps implements View {
 		for (alternative in shortcut.split(",")) {
 			if (children.length > 0) children.push(new KeyedView("or-" + children.length,
 				new Text("or", null, color, TextStyleOverride.text(11.0))));
-			var chords = ~/\s+/g.split(StringTools.trim(alternative));
+			var chords = ~/\s+/g.split(alternative.trim());
 			for (chord in chords) {
 				if (chord.isEmpty()) continue;
 				var keys = chord.split("+");
 				// A literal '+' key is represented by the final empty pair in Ctrl++.
-				if (StringTools.endsWith(chord, "++")) {
+				if (chord.endsWith("++")) {
 					keys.pop();
 					keys[keys.length - 1] = "+";
 				}

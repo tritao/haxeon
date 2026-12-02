@@ -74,7 +74,7 @@ class AudioSmoke {
 		clip.dispose();
 		var duration = voice.lengthSeconds();
 		voice.dispose();
-		if (Math.abs(duration - frames / 48000.0) > 0.000001)
+		if ((duration - frames / 48000.0).abs() > 0.000001)
 			throw "PCM clip duration did not match its frame count";
 	}
 
@@ -323,7 +323,7 @@ class AudioSmoke {
 			duckSnapshot = MixSnapshot.create();
 			duckSnapshot.setBus(bus, 0.1, true);
 			duckSnapshot.apply(haxe.Int64.ofInt(0));
-			if (Math.abs(bus.volume() - 0.1) > 0.0001 || !bus.isMuted())
+			if ((bus.volume() - 0.1).abs() > 0.0001 || !bus.isMuted())
 				throw "Haxe audio mix snapshot did not apply its duck target";
 			baseSnapshot.apply(haxe.Int64.ofInt(0));
 			if (bus.volume() != 0.5 || bus.isMuted())
@@ -396,7 +396,7 @@ class AudioSmoke {
 				reverb.setParameter(EffectParameter.Wet, 0.25);
 				reverb.setParameter(EffectParameter.DecaySeconds, 0.6);
 				if (reverb.type() != EffectType.Reverb || reverb.parameter(EffectParameter.Wet) != 0.25
-					|| reverb.latencyFrames() != 0 || Math.abs(reverb.tailFrames() - sampleRate * 0.6) > 1)
+					|| reverb.latencyFrames() != 0 || (reverb.tailFrames() - sampleRate * 0.6).abs() > 1)
 					throw "Haxe reverb controls did not round-trip";
 				reverb.reset();
 				reverb.setEnabled(false);
@@ -718,7 +718,7 @@ class AudioSmoke {
 			first.setDirectionalAttenuationFactor(0.25);
 			if (first.directionalAttenuationFactor() != 0.25)
 				throw "Haxe audio directional attenuation did not round-trip";
-			var fadeFrames = Std.int(sampleRate / 100);
+			var fadeFrames = (sampleRate / 100).toInt();
 			first.fade(Voice.CURRENT_VOLUME, 0.25, haxe.Int64.ofInt(fadeFrames));
 			first.fadeAt(0.25, 0.5, haxe.Int64.ofInt(fadeFrames),
 				haxe.Int64.add(nowFrames, haxe.Int64.ofInt(sampleRate)));

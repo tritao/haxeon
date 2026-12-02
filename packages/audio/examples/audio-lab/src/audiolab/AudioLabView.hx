@@ -143,7 +143,7 @@ class AudioLabView implements View {
 				new KeyedView("section", title("SYNTH PLAYGROUND")),
 				new KeyedView("description", caption("Every control reaches the NativeKit DSP event path.")),
 				new KeyedView("presets", presetPanel),
-				new KeyedView("cutoff", labeledControl("Filter cutoff", Std.int(lab.filterCutoff) + " Hz", cutoff)),
+				new KeyedView("cutoff", labeledControl("Filter cutoff", lab.filterCutoff.toInt() + " Hz", cutoff)),
 				new KeyedView("playback-status", caption(lab.playbackStatus)),
 				new KeyedView("reverb-wet",
 					labeledControl("Room send",
@@ -307,8 +307,8 @@ class AudioLabView implements View {
 			canvas.fillRoundedRect(new Rect(0.0, 0.0, geometry.width, geometry.height),
 				5.0,
 				Color.rgba(0.025, 0.035, 0.055, 1.0));
-			var fill = Math.min(1.0, lab.peak);
-			canvas.fillRoundedRect(new Rect(4.0, 7.0, Math.max(2.0, (geometry.width - 8.0) * fill), 16.0),
+			var fill = lab.peak.min(1.0);
+			canvas.fillRoundedRect(new Rect(4.0, 7.0, ((geometry.width - 8.0) * fill).max(2.0), 16.0),
 				3.0,
 				fill > 0.85 ? Color.rgba(0.95, 0.34, 0.28, 1.0) : green);
 		}, style, "Output level");
@@ -329,7 +329,7 @@ class AudioLabView implements View {
 			var rowStyle = rowStyle(28.0);
 			rowStyle.childGap = 4.0;
 			cells.push(new KeyedView("row-number",
-				new Text(StringTools.lpad(Std.string(row), "0", 2),
+				new Text(('$row').padStart(2, "0"),
 				fixedStyle(34.0, 28.0),
 				row == lab.trackerStep && lab.trackerPlaying ? accent : muted)));
 			for (channel in 0...4) {
@@ -412,9 +412,9 @@ class AudioLabView implements View {
 				new KeyedView("card",
 					new Column("diagnostics-card",
 					[
-						new KeyedView("voices", diagnostic("ACTIVE VOICES", Std.string(lab.activeVoices))),
-						new KeyedView("events", diagnostic("EVENTS TOTAL", Std.string(lab.eventCount))),
-						new KeyedView("frame", diagnostic("CURRENT FRAME", Std.string(lab.frame))),
+						new KeyedView("voices", diagnostic("ACTIVE VOICES", '${lab.activeVoices}')),
+						new KeyedView("events", diagnostic("EVENTS TOTAL", '${lab.eventCount}')),
+						new KeyedView("frame", diagnostic("CURRENT FRAME", '${lab.frame}')),
 						new KeyedView("timing", diagnostic("CPU RENDER TIME", format(lab.renderMilliseconds) + " ms")),
 						new KeyedView("peak", diagnostic("OUTPUT PEAK", format(lab.peak))),
 						new KeyedView("rms", diagnostic("OUTPUT RMS", format(lab.rms))),
@@ -500,11 +500,11 @@ class AudioLabView implements View {
 		return new Text("", style);
 	}
 
-	function format(value:Float):String return Std.string(Math.round(value * 100.0) / 100.0);
+	function format(value:Float):String return '${(value * 100.0).round().toInt() / 100.0}';
 
 	static function noteName(note:Int):String {
 		var names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-		var octave = Std.int(note / 12) - 1;
+		var octave = (note / 12).toInt() - 1;
 		return names[note % 12] + octave;
 	}
 

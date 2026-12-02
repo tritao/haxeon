@@ -31,11 +31,11 @@ import std.reactive.Signal;
 		var store = new RejectingScopeStore();
 		var context = new BuildContext(store, null, null, null, Theme.light());
 		var source = new Signal<Int>(0);
-		var view = new TrackedScope("rejected", () -> new Checkbox("check", Std.string(source.value)));
+		var view = new TrackedScope("rejected", () -> new Checkbox("check", '${source.value}'));
 		context.beginFrame();
 		var failed = false;
 		try view.build(context).node() catch (error:Dynamic) {
-			if (Std.string(error) != "Expected installation failure") throw error;
+			if ('$error' != "Expected installation failure") throw error;
 			failed = true;
 		}
 		if (!failed || source.hasFieldReaders(0)

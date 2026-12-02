@@ -2,6 +2,7 @@ package haxeon.ui.host;
 
 import haxe.io.Bytes;
 import haxeon.ui.FontCollection;
+import std.text.Numbers;
 
 /** Settings shared by desktop and browser UI hosts. */
 class UiHostOptions {
@@ -90,10 +91,10 @@ class DesktopUiHostOptions extends UiHostOptions {
 				case "--capture":
 					captureDirectory = value;
 				case "--capture-seconds":
-					var seconds = Std.parseFloat(value);
-					if (!Math.isFinite(seconds) || seconds < 0)
-						throw 'Invalid --capture-seconds value "$value"';
-					captureSeconds = seconds;
+					captureSeconds = switch Numbers.parseFloat(value) {
+						case Ok(seconds) if (seconds.isFinite() && seconds >= 0): seconds;
+						case _: throw 'Invalid --capture-seconds value "$value"';
+					}
 				case "--input-script":
 					inputScriptPath = value;
 				case _:
@@ -105,7 +106,7 @@ class DesktopUiHostOptions extends UiHostOptions {
 	override public function validate():Void {
 		super.validate();
 		if (minimumWidth < 0 || minimumHeight < 0 || targetFps <= 0.0 || captureSeconds < 0.0
-			|| !Math.isFinite(captureSeconds) || eventHistoryLimit < 0)
+			|| !captureSeconds.isFinite() || eventHistoryLimit < 0)
 			throw "Desktop UI host options are invalid";
 		if (captureDirectory != null && captureDirectory.isEmpty())
 			throw "Desktop UI capture directory cannot be empty";
@@ -146,7 +147,7 @@ class WindowIcon {
 
 	public function new(width:Int, height:Int, stride:Int, pixels:Bytes) {
 		if (width <= 0 || height <= 0 || pixels == null || width > 0x1fffffff || stride < width * 4
-			|| height > Std.int(0x7fffffff / stride) || pixels.length != stride * height)
+			|| height > (0x7fffffff / stride).toInt() || pixels.length != stride * height)
 			throw "Window icon dimensions, stride, and byte count must agree";
 		this.width = width;
 		this.height = height;

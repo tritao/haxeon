@@ -112,8 +112,8 @@ struct CustomEffectDefinition implements Equatable {
 		this.name = name;
 		this.parameterTypes = parameterTypes.copy();
 		this.overflow = overflow == null ? InkOverflow.zero() : overflow;
-		if (!Math.isFinite(this.overflow.left) || !Math.isFinite(this.overflow.top)
-			|| !Math.isFinite(this.overflow.right) || !Math.isFinite(this.overflow.bottom))
+		if (!this.overflow.left.isFinite() || !this.overflow.top.isFinite()
+			|| !this.overflow.right.isFinite() || !this.overflow.bottom.isFinite())
 			throw "Custom effect ink overflow must be finite and non-negative";
 		this.componentCount = components;
 	}
@@ -224,7 +224,7 @@ struct EffectParameter implements Equatable {
 	public function describe():String {
 		var text:Array<String> = [];
 		for (index in 0...componentCount)
-			text.push(Std.string(valueAt(index)));
+			text.push('${valueAt(index)}');
 		return type.label + "(" + text.join(",") + ")";
 	}
 }

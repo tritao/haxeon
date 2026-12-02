@@ -1,8 +1,8 @@
 package haxeon.ui.settings;
 
 import haxeon.ui.properties.PropertyValue;
-
 import haxeon.ui.settings.SettingDefinition;
+
 /**
  * Every setting the application knows about, in definition order.
  *
@@ -40,8 +40,8 @@ class SettingsRegistry {
 			return existing;
 		}
 		for (other in ordered)
-			if (StringTools.startsWith(other.path, definition.path + "/")
-				|| StringTools.startsWith(definition.path, other.path + "/"))
+			if (other.path.startsWith(definition.path + "/")
+				|| definition.path.startsWith(other.path + "/"))
 				throw 'Setting "${definition.path}" cannot share a path prefix with "${other.path}"';
 		byPath.set(definition.path, definition);
 		ordered.push(definition);
@@ -71,7 +71,7 @@ class SettingsRegistry {
 
 	/** Whether a path is the prefix itself or lies below it, segment-wise. */
 	public static function covers(prefix:String, path:String):Bool
-		return prefix == null || prefix.isEmpty() || path == prefix || StringTools.startsWith(path, prefix + "/");
+		return prefix == null || prefix.isEmpty() || path == prefix || path.startsWith(prefix + "/");
 
 	static function sameType(first:PropertyType, second:PropertyType):Bool
 		return switch ([first, second]) {

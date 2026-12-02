@@ -337,7 +337,7 @@ class SoundFontLease implements Disposable {
 	/** Preset `index`, played at `gain`, valid while the lease is. */
 	public function preset(index:Int, gain:Float = 1):InstrumentDefinition {
 		ensureLive();
-		if (index < 0 || index >= entry.inventory.length || !Math.isFinite(gain) || gain < 0 || gain > 4)
+		if (index < 0 || index >= entry.inventory.length || !gain.isFinite() || gain < 0 || gain > 4)
 			throw BindingError.invalidArgument("SoundFontLease.preset", "Invalid cached SoundFont preset");
 		return new LeasedPreset(this, index, gain);
 	}

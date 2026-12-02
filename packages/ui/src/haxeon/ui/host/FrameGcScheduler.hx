@@ -53,15 +53,16 @@ class FrameGcScheduler {
 	}
 
 	/**
+	 * The scheduler the host's settings ask for, read through `variable` (the process environment on the desktop).
 	 * `MATERIA_FRAME_GC=0` turns frame-boundary collection off so it can be compared against the default. When on, the
 	 * collector's least trigger becomes `MinTriggerBytes`, unless `HL_GC_MIN_TRIGGER` set one.
 	 */
-	public static function fromEnvironment():FrameGcScheduler {
-		var setting = Sys.getEnv("MATERIA_FRAME_GC");
+	public static function fromSettings(variable:String->Null<String>):FrameGcScheduler {
+		var setting = variable("MATERIA_FRAME_GC");
 		var enabled = setting == null || setting != "0";
-		if (enabled && Sys.getEnv("HL_GC_MIN_TRIGGER") == null)
+		if (enabled && variable("HL_GC_MIN_TRIGGER") == null)
 			Gc.setMinTrigger(MinTriggerBytes);
-		return new FrameGcScheduler(enabled, Sys.getEnv("HL_GC_INCREMENTAL") == "1");
+		return new FrameGcScheduler(enabled, variable("HL_GC_INCREMENTAL") == "1");
 	}
 
 	/** Turns automatic collection off while a frame renders; a second call before `endFrame` does nothing. */

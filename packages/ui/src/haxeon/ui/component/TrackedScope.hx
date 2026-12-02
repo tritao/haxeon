@@ -21,7 +21,7 @@ class TrackedScope implements View {
 	}
 	public function scopeKey():Null<String> return key;
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, TrackedScope)) return false;
+		if (!(previous is TrackedScope)) return false;
 		var other:TrackedScope = cast previous;
 		return describeView == other.describeView && style == other.style;
 	}

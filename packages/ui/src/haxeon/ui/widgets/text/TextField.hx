@@ -41,6 +41,11 @@ import haxeon.ui.theme.TextRole;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
 
 import haxeon.ui.widgets.text.TextEditorState;
+import std.time.Clock;
+#if !wasm
+import std.process.Environment;
+import std.process.OperatingSystem;
+#end
 /** Text editor composed from a Haxe box and NativeUI text primitive. */
 /**
  * A component: its inputs are its configuration, compared as `inputsEqual` says, and its body also depends on its
@@ -283,7 +288,7 @@ class TextField implements View {
 	public function scopeKey():Null<String> return key;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, TextField)) return false;
+		if (!(previous is TextField)) return false;
 		var other:TextField = cast previous;
 		if (key != other.key || value != other.value || renderWhitespace != other.renderWhitespace
 			|| !haxeon.Equality.equals(whitespaceColor, other.whitespaceColor) || label != other.label
@@ -344,7 +349,7 @@ class TextField implements View {
 		var documentChanged = document != null ? editor.syncDocument(document,
 			true) : editor.adoptExternal(value, true);
 		if (documentChanged) {
-			editor.resetCaretBlink(Sys.time());
+			editor.resetCaretBlink(Clock.unixTime());
 			if (editor.tailFollowing) editor.scrollToEnd();
 		}
 		var imposed = selectionProvider == null ? null : selectionProvider();
@@ -555,7 +560,7 @@ class TextField implements View {
 			paintNode.hitTestSelf = false;
 			paintNode.onPaint((canvas, _) -> {
 				if (!editor.isDisposed()) {
-					var now = Sys.time();
+					var now = Clock.unixTime();
 					var active = context.textInput.isOwner(id);
 					if (active && (editor.selectionStart == editor.selectionEnd
 						|| hasAdditionalCaret)) context.textInput.requestCaretFrameAt(editor.nextCaretBlinkTime(now));
@@ -595,7 +600,7 @@ class TextField implements View {
 			var provider = latest().selectionProvider;
 			var imposed = provider == null ? null : provider();
 			if (imposed != null) editor.setAnchoredSelection(imposed);
-			editor.resetCaretBlink(Sys.time());
+			editor.resetCaretBlink(Clock.unixTime());
 			updateState();
 			return true;
 		};
@@ -636,7 +641,7 @@ class TextField implements View {
 		node.on(UiEventKind.Focus, _ -> {
 			if (!enabled) return;
 			editor.focused = true;
-			editor.resetCaretBlink(Sys.time());
+			editor.resetCaretBlink(Clock.unixTime());
 			semantics.states |= AccessibilityState.Focused;
 			refresh();
 			context.textInput.activate(id);
@@ -661,14 +666,14 @@ class TextField implements View {
 			var geometry = textNode.resolved;
 			if (geometry == null) return;
 			var clip = geometry.clipBounds;
-			var clampedY = Math.max(clip.y, Math.min(clip.y + clip.height, y));
+			var clampedY = clip.y.max((clip.y + clip.height).min(y));
 			var point = geometry.viewportToLayout(x, clampedY);
 			var pointer = geometry.viewportToLayout(x, y);
 			var position = editor.hitTestSelectionDrag(point.x - geometry.x,
 				pointer.y - geometry.y + editor.scrollOffsetY,
 				point.y - geometry.y + editor.scrollOffsetY);
 			if (editor.extendPointerSelection(position)) {
-				editor.resetCaretBlink(Sys.time());
+				editor.resetCaretBlink(Clock.unixTime());
 				updateState(false);
 			}
 		};
@@ -695,7 +700,7 @@ class TextField implements View {
 			var geometry:ResolvedLayoutItem = cast textNode.resolved;
 			var point = geometry.viewportToLayout(event.x, event.y);
 			var position = editor.hitTest(point.x - geometry.x, point.y - geometry.y + editor.scrollOffsetY);
-			editor.resetCaretBlink(Sys.time());
+			editor.resetCaretBlink(Clock.unixTime());
 			var extend = event.modifiers.contains(UiModifier.Shift);
 			if (extend) editor.cancelPointerClick();
 			var clickCount = extend ? 1 : editor.registerPointerClick(position,
@@ -745,7 +750,7 @@ class TextField implements View {
 				var previousRevision = editor.documentRevision();
 				var changed = !readOnly && (event.key == UiKey.Y || extend ? editor.redo() : editor.undo());
 				if (changed) publishTextChange(previousRevision);
-				editor.resetCaretBlink(Sys.time());
+				editor.resetCaretBlink(Clock.unixTime());
 				event.preventDefault();
 				return;
 			}
@@ -802,7 +807,7 @@ class TextField implements View {
 					if (delegateEdit(Paste(pasted))) return;
 					var beforePaste = editor.documentRevision();
 					if (editor.insert(pasted, TextEditorHistoryKind.Paste)) {
-						editor.resetCaretBlink(Sys.time());
+						editor.resetCaretBlink(Clock.unixTime());
 						publishTextChange(beforePaste);
 					}
 				});
@@ -883,7 +888,7 @@ class TextField implements View {
 				else updateState(!(command && event.key == UiKey.A));
 			}
 			if (handled) {
-				editor.resetCaretBlink(Sys.time());
+				editor.resetCaretBlink(Clock.unixTime());
 				event.preventDefault();
 			} else if (!readOnly && !command && event.key.rawValue >= 32 && event.key.rawValue <= 96) {
 				// The character itself arrives through the separate text-input event.
@@ -904,7 +909,7 @@ class TextField implements View {
 			if (enabled && !readOnly && delegateEdit(Insert(event.text))) return;
 			var previousRevision = editor.documentRevision();
 			if (enabled && !readOnly && editor.insert(event.text)) {
-				editor.resetCaretBlink(Sys.time());
+				editor.resetCaretBlink(Clock.unixTime());
 				publishTextChange(previousRevision);
 			}
 		});
@@ -914,17 +919,20 @@ class TextField implements View {
 			// Windows sends Backspace/Delete as both a key event and a text-edit
 			// transaction. handleKey owns deletion; applying this transaction too
 			// would delete a second character, potentially at a stale native caret.
-			if (Sys.systemName() == "Windows" && edit.action == TextEditAction.Delete) return;
+			#if !wasm
+			if (Environment.operatingSystem() == OperatingSystem.Windows
+				&& edit.action == TextEditAction.Delete) return;
+			#end
 			var previousRevision = editor.documentRevision();
 			if (editor.applyTextEdit(edit)) {
-				editor.resetCaretBlink(Sys.time());
+				editor.resetCaretBlink(Clock.unixTime());
 				publishTextChange(previousRevision);
 			}
 		});
 		node.on(UiEventKind.AccessibilitySetValue, event -> {
 			var previousRevision = editor.documentRevision();
 			if (enabled && !readOnly && editor.replace(0, editor.documentLength(), event.text)) {
-				editor.resetCaretBlink(Sys.time());
+				editor.resetCaretBlink(Clock.unixTime());
 				publishTextChange(previousRevision);
 			}
 		});
@@ -932,7 +940,7 @@ class TextField implements View {
 			if (!enabled || event.data == null) return;
 			var request:AccessibilityActionData = cast event.data;
 			if (editor.setSelection(request.selectionStart, request.selectionEnd)) {
-				editor.resetCaretBlink(Sys.time());
+				editor.resetCaretBlink(Clock.unixTime());
 				updateState();
 			}
 		});
@@ -956,10 +964,10 @@ class TextField implements View {
 		var screenTopY = transform.b * topX + transform.d * topY + transform.ty;
 		var screenBottomX = transform.a * bottomX + transform.c * bottomY + transform.tx;
 		var screenBottomY = transform.b * bottomX + transform.d * bottomY + transform.ty;
-		var caretRect = new Rect(Math.min(screenTopX, screenBottomX),
-			Math.min(screenTopY, screenBottomY),
-			Math.max(1.0, absolute(screenBottomX - screenTopX)),
-			Math.max(1.0, absolute(screenBottomY - screenTopY)));
+		var caretRect = new Rect(screenTopX.min(screenBottomX),
+			screenTopY.min(screenBottomY),
+			absolute(screenBottomX - screenTopX).max(1.0),
+			absolute(screenBottomY - screenTopY).max(1.0));
 		var caretHandler = onCaretRect;
 		if (caretHandler != null) {
 			var clip = geometry.clipBounds;
@@ -1063,10 +1071,10 @@ class TextField implements View {
 			.height;
 		var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
 		var lineHeight = editor.layout.paragraphStyle.lineHeight;
-		var step = lineHeight == null ? Math.abs(caret.descender - caret.ascender) : lineHeight;
+		var step = lineHeight == null ? (caret.descender - caret.ascender).abs() : lineHeight;
 		// Keep one line of overlap between consecutive pages.
-		return direction * (Math.isFinite(height) && height > 0 ? Std.int(Math.max(1,
-			Math.floor(height / Math.max(1.0, step)) - 1)) : 1);
+		return direction
+			* (height.isFinite() && height > 0 ? ((height / step.max(1.0)).floor() - 1).max(1).toInt() : 1);
 	}
 
 	/** Applies a wheel delta and re-pins to the tail when the view reaches the end again. */
@@ -1139,10 +1147,10 @@ class TextField implements View {
 			var caret = editor.layout.caretAt(selection.focus, selection.focusAffinity);
 			var topX = caret.x + caret.ascender * caret.slope;
 			var bottomX = caret.x + caret.descender * caret.slope;
-			canvas.fillRectIfPositive(new Rect(Math.min(topX, bottomX),
-				caret.y + Math.min(caret.ascender, caret.descender),
-				Math.max(1.0, absolute(bottomX - topX)),
-				Math.max(1.0, absolute(caret.descender - caret.ascender))),
+			canvas.fillRectIfPositive(new Rect(topX.min(bottomX),
+				caret.y + caret.ascender.min(caret.descender),
+				absolute(bottomX - topX).max(1.0),
+				absolute(caret.descender - caret.ascender).max(1.0)),
 				theme.textCaret);
 		}
 		if (showCaret && active && editor.selectionStart == editor.selectionEnd && editor.isCaretVisible(timeSeconds)) {
@@ -1151,10 +1159,10 @@ class TextField implements View {
 			var topY = caret.y + caret.ascender;
 			var bottomX = caret.x + caret.descender * caret.slope;
 			var bottomY = caret.y + caret.descender;
-			var x = Math.min(topX, bottomX);
-			var y = Math.min(topY, bottomY);
-			var height = Math.max(1.0, absolute(bottomY - topY));
-			canvas.fillRectIfPositive(new Rect(x, y, Math.max(1.0, absolute(bottomX - topX)), height), theme.textCaret);
+			var x = topX.min(bottomX);
+			var y = topY.min(bottomY);
+			var height = absolute(bottomY - topY).max(1.0);
+			canvas.fillRectIfPositive(new Rect(x, y, absolute(bottomX - topX).max(1.0), height), theme.textCaret);
 		}
 	}
 
@@ -1176,10 +1184,10 @@ class TextField implements View {
 		var y2 = transform.b * left + transform.d * bottom + transform.ty;
 		var x3 = transform.a * right + transform.c * bottom + transform.tx;
 		var y3 = transform.b * right + transform.d * bottom + transform.ty;
-		var minX = Math.min(Math.min(x0, x1), Math.min(x2, x3));
-		var minY = Math.min(Math.min(y0, y1), Math.min(y2, y3));
-		var maxX = Math.max(Math.max(x0, x1), Math.max(x2, x3));
-		var maxY = Math.max(Math.max(y0, y1), Math.max(y2, y3));
+		var minX = x0.min(x1).min(x2.min(x3));
+		var minY = y0.min(y1).min(y2.min(y3));
+		var maxX = x0.max(x1).max(x2.max(x3));
+		var maxY = y0.max(y1).max(y2.max(y3));
 		return new TextRangeRect(rect.start, rect.end, minX, minY, maxX - minX, maxY - minY, rect.visualLeftIsStart);
 	}
 

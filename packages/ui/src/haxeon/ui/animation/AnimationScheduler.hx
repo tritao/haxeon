@@ -139,7 +139,7 @@ class AnimationHandle {
 	/** Time before this animation next changes anything visible; 0 when it changes every frame. */
 	@:allow(haxeon.ui.animation.AnimationScheduler)
 	function delaySeconds():Float {
-		if (!Std.isOfType(animation, DelayedAnimation))
+		if (!(animation is DelayedAnimation))
 			return 0.0;
 		var delayed:DelayedAnimation = cast animation;
 		return delayed.delaySeconds();

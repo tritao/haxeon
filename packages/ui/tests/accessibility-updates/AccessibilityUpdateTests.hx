@@ -164,7 +164,7 @@ class AccessibilityUpdateTests {
 			try {
 				ui.submit(scene, frame);
 			} catch (error:Dynamic) {
-				throw name + ": " + Std.string(error);
+				throw name + ": " + error;
 			}
 		}
 		step("first frame", () -> {});

@@ -133,8 +133,8 @@ class Menu implements View {
 					shortcutWidth = shortcutLayout.measure().width + 32;
 					shortcutLayout.dispose();
 				}
-				widestItem = Math.max(widestItem,
-					Math.ceil(measurement.measure().width + shortcutWidth) + itemStyle.padding.left
+				widestItem =
+					widestItem.max((measurement.measure().width + shortcutWidth).ceil().toInt() + itemStyle.padding.left
 					+ itemStyle.padding.right);
 				measurement.dispose();
 			}
@@ -174,8 +174,8 @@ class Menu implements View {
 		}
 		var menuStyle = new LayoutStyle();
 		// Include popup padding in the 360px cap and leave 8px at each window edge.
-		var availableWidth = Math.max(1.0, Math.min(360.0, context.viewportWidth - 16.0) - 8.0);
-		menuStyle.width = LayoutAxis.fixed(Math.min(widestItem, availableWidth));
+		var availableWidth = ((context.viewportWidth - 16.0).min(360.0) - 8.0).max(1.0);
+		menuStyle.width = LayoutAxis.fixed(widestItem.min(availableWidth));
 		menuStyle.childGap = 0.0;
 		var content = new Column("menu-items", children, menuStyle);
 		var popupStyle = new LayoutStyle();
@@ -184,7 +184,7 @@ class Menu implements View {
 		popupStyle.clipToParent = false;
 		var scrollStyle = new LayoutStyle();
 		scrollStyle.width = menuStyle.width;
-		scrollStyle.height = LayoutAxis.fit(0.0, Math.max(1.0, context.viewportHeight - 24.0));
+		scrollStyle.height = LayoutAxis.fit(0.0, (context.viewportHeight - 24.0).max(1.0));
 		var scroll = new ScrollView("menu-scroll", content, scrollStyle);
 		// The menu is the keyboard owner, not its scroll area.
 		var viewportGeometry:Null<ResolvedLayoutItem> = null;
@@ -243,7 +243,7 @@ class Menu implements View {
 					if (top < 0.0) offset += top;
 					else if (bottom > scroll.controller.viewportHeight) offset += bottom
 						- scroll.controller.viewportHeight;
-					scroll.controller.jumpTo(scroll.controller.offsetX, Math.max(0.0, offset));
+					scroll.controller.jumpTo(scroll.controller.offsetX, offset.max(0.0));
 				}
 				if (target != null && !context.requestFocus(target)) context.requestFocusAfterLayout(target);
 			}

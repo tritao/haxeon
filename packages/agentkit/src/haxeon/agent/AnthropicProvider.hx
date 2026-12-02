@@ -38,7 +38,7 @@ class AnthropicProvider implements ModelProvider {
 	public static function body(request:ModelRequest):String {
 		var fields = [
 			JsonWriter.stringField("model", request.model),
-			JsonWriter.field("max_tokens", Std.string(request.maxTokens)),
+			JsonWriter.field("max_tokens", '${request.maxTokens}'),
 			JsonWriter.field("stream", "true"),
 			JsonWriter.field("messages", JsonWriter.array([for (message in request.messages) message.toJson()]))
 		];

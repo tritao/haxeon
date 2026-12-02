@@ -58,14 +58,14 @@ class VisualEffect {
 
 	/** `value` when it is finite; otherwise throws `message`. Concrete effects check their parameters with it. */
 	public static function requireFinite(value:Float, message:String):Float {
-		if (!Math.isFinite(value))
+		if (!value.isFinite())
 			throw message;
 		return value;
 	}
 
 	/** `value` when it is finite and not negative; otherwise throws `message`. */
 	public static function requireNonNegative(value:Float, message:String):Float {
-		if (!Math.isFinite(value) || value < 0.0)
+		if (!value.isFinite() || value < 0.0)
 			throw message;
 		return value;
 	}
@@ -286,7 +286,7 @@ class ColorMatrixEffect extends VisualEffect {
 	override public function describe():String {
 		var values:Array<String> = [];
 		for (value in matrix)
-			values.push(Std.string(value));
+			values.push('$value');
 		return 'color-matrix(' + values.join(",") + ')';
 	}
 }
@@ -335,9 +335,9 @@ class DropShadowEffect extends VisualEffect {
 
 	override public function inkOverflow():InkOverflow {
 		var spread = sigma * 3.0;
-		return new InkOverflow(Math.max(0.0, spread - offsetX),
-			Math.max(0.0, spread - offsetY), Math.max(0.0, spread + offsetX),
-			Math.max(0.0, spread + offsetY));
+		return new InkOverflow((spread - offsetX).max(0.0),
+			(spread - offsetY).max(0.0), (spread + offsetX).max(0.0),
+			(spread + offsetY).max(0.0));
 	}
 
 	override public function describe():String

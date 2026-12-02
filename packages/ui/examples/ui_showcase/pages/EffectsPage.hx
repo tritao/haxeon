@@ -120,8 +120,8 @@ class EffectsPage {
 				? UiExplorer.color(0.91, 0.94, 0.99) : UiExplorer.color(0.07, 0.10, 0.16);
 			canvas.fillRoundedRect(new Rect(0.0, 0.0, geometry.width, geometry.height), 10.0, background);
 			var inset = 18.0;
-			var width = Math.max(32.0, geometry.width - inset * 2.0);
-			var height = Math.max(28.0, geometry.height - inset * 2.0);
+			var width = (geometry.width - inset * 2.0).max(32.0);
+			var height = (geometry.height - inset * 2.0).max(28.0);
 			var base = new Rect(inset, inset, width, height);
 			canvas.fillLinearGradientRect(base, base.x, base.y, base.x + base.width, base.y + base.height, [
 				new GradientStop(0.0, Color.rgba(0.12, 0.42, 0.84, 1.0)),

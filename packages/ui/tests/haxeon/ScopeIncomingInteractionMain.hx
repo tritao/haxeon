@@ -107,7 +107,7 @@ import std.reactive.Signal;
 		var before = InteractionLeaf.builds;
 		var reached = false;
 		try ui.submit(top, frame) catch (error:Dynamic) {
-			if (Std.string(error) != "incoming layout boundary") throw error;
+			if ('$error' != "incoming layout boundary") throw error;
 			reached = true;
 		}
 		ui.stateStore.dispose();

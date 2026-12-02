@@ -289,17 +289,17 @@ class SettingOptions {
  */
 internal class SettingsJsonValue {
 	public static function isBool(value:Dynamic):Bool
-		return value != null && Std.isOfType(value, Bool);
+		return value != null && (value is Bool);
 
 	public static function isInt(value:Dynamic):Bool
-		return value != null && Std.isOfType(value, Int);
+		return value != null && (value is Int);
 
 	public static function isFloat(value:Dynamic):Bool
-		return value != null && Std.isOfType(value, Float);
+		return value != null && (value is Float);
 
 	public static function isString(value:Dynamic):Bool
-		return value != null && Std.isOfType(value, String);
+		return value != null && (value is String);
 
 	public static function isArray(value:Dynamic):Bool
-		return value != null && Std.isOfType(value, Array);
+		return value != null && (value is Array);
 }

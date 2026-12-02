@@ -185,7 +185,7 @@ class BottomSheet implements View {
 		});
 		header.on(UiEventKind.PointerMove, (event:UiEvent) -> {
 			if (!motion.dragging) return;
-			motion.dragY.value = Math.max(0.0, event.y - motion.dragStartY);
+			motion.dragY.value = (event.y - motion.dragStartY).max(0.0);
 		});
 		var finish = (event:UiEvent) -> {
 			if (!motion.dragging) return;

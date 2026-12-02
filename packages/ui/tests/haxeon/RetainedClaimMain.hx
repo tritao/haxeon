@@ -28,7 +28,7 @@ import haxeon.ui.core.WidgetId;
 		if (perform(8) != 8) return 1;
 		var rejected = false;
 		try context.claimRetainedTree(root) catch (error:Dynamic) {
-			if (Std.string(error) != "Duplicate retained widget ID 1") throw error;
+			if ('$error' != "Duplicate retained widget ID 1") throw error;
 			rejected = true;
 		}
 		if (!rejected) throw "Duplicate retained IDs were accepted";

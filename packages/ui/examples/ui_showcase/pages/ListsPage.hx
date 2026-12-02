@@ -107,13 +107,13 @@ private class ListRangeStatus implements View {
 		return "list-range-status";
 
 	public function inputsEqual(previous:View):Bool
-		return Std.isOfType(previous, ListRangeStatus) && (cast previous:ListRangeStatus).explorer == explorer;
+		return (previous is ListRangeStatus) && (cast previous:ListRangeStatus).explorer == explorer;
 
 	public function body(context:BuildContext):ViewRoot {
 		var controller = explorer.state.listController;
 		controller.revision;
-		var first = Std.int(controller.offsetY / UiExplorer.LIST_ROW_HEIGHT) + 1;
-		var last = Std.int((controller.offsetY + Math.max(0.0, controller.viewportHeight)) / UiExplorer.LIST_ROW_HEIGHT)
+		var first = (controller.offsetY / UiExplorer.LIST_ROW_HEIGHT).toInt() + 1;
+		var last = ((controller.offsetY + controller.viewportHeight.max(0.0)) / UiExplorer.LIST_ROW_HEIGHT).toInt()
 			+ 1;
 		if (last > UiExplorer.LIST_COUNT)
 			last = UiExplorer.LIST_COUNT;

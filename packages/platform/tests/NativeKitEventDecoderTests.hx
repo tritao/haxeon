@@ -99,8 +99,8 @@ class NativeKitEventDecoderTests {
 				handle(25), haxe.Int64.ofInt(26), Result.ErrorUnknown, 0, 0, empty))
 		] {
 			case [ResourceAssetReady(source, request), ResourceAssetLoadFailed(failedSource, failedRequest, error)]:
-				source.rawValue == 24 && Std.string(request) == "25" && failedSource.rawValue == 25
-					&& Std.string(failedRequest) == "26" && isUnknown(error);
+				source.rawValue == 24 && '$request' == "25" && failedSource.rawValue == 25
+					&& '$failedRequest' == "26" && isUnknown(error);
 			case _: false;
 		};
 		var editPayload = std.bytes.Bytes.alloc(50);
@@ -278,14 +278,14 @@ class NativeKitEventDecoderTests {
 			handle(19), haxe.Int64.ofInt(19), Result.Ok, 0, 0, empty);
 		var audioClipReadyOk = switch happened(audioClipReadyContext) {
 			case AudioClipReady(source, request):
-				source.rawValue == 19 && Std.string(request) == "19";
+				source.rawValue == 19 && '$request' == "19";
 			case _: false;
 		};
 		var audioClipFailedContext = new EventSnapshot(EventKind.AudioClipLoadFailed,
 			handle(20), haxe.Int64.ofInt(20), Result.ErrorUnknown, 0, 0, empty);
 		var audioClipFailedOk = switch happened(audioClipFailedContext) {
 			case AudioClipLoadFailed(source, request, error):
-				source.rawValue == 20 && Std.string(request) == "20" && isUnknown(error);
+				source.rawValue == 20 && '$request' == "20" && isUnknown(error);
 			case _: false;
 		};
 		var audioStreamFailedContext = new EventSnapshot(EventKind.AudioVoiceStreamFailed,

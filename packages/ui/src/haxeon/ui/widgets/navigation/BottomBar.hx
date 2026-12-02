@@ -55,7 +55,7 @@ class BottomBar implements View {
 	public function scopeKey():Null<String> return key;
 
 	public function inputsEqual(previous:View):Bool {
-		if (!Std.isOfType(previous, BottomBar)) return false;
+		if (!(previous is BottomBar)) return false;
 		var other:BottomBar = cast previous;
 		if (key != other.key || selected != other.selected || onSelect != other.onSelect
 			|| bottomInset != other.bottomInset || items.length != other.items.length
@@ -149,7 +149,7 @@ class BottomBar implements View {
 			badgeStyle.radiusBottomLeft = 8.0;
 			badgeStyle.radiusBottomRight = 8.0;
 			var badge = NavUi.child(context, "badge", "bottom-bar-badge", badgeStyle);
-			badge.add(NavUi.label(context, "count", Std.string(item.badge), 11.0, context.theme.tokens.textOnAccent));
+			badge.add(NavUi.label(context, "count", '${item.badge}', 11.0, context.theme.tokens.textOnAccent));
 			labelRow.add(badge);
 		}
 		node.add(labelRow);

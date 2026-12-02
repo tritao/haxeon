@@ -29,7 +29,7 @@ class NotificationOptions {
 		options.set_title(title);
 		options.set_body(body);
 		options.set_icon(icon);
-		options.set_timeout_ms(Std.int(timeoutSeconds * 1000));
+		options.set_timeout_ms((timeoutSeconds * 1000).toInt());
 		options.set_flags(silent ? NotificationFlags.Silent : NotificationFlags.empty());
 		return options;
 	}

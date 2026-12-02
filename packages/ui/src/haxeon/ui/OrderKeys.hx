@@ -88,7 +88,7 @@ internal class OrderKeys {
 					var above = to >= count ? high : keys[to];
 					var members = to - from - 1;
 					if (above - below - 1 >= members * MinimumStep) {
-						var step = Std.int((above - below) / (members + 1));
+						var step = ((above - below) / (members + 1)).toInt();
 						if (below == Unordered && above == Limit) {
 							var first = Center - Spacing * (members >> 1);
 							for (offset in 0...members) keys[from + 1 + offset] = first + Spacing * offset;
@@ -106,8 +106,8 @@ internal class OrderKeys {
 						return true;
 					}
 					var width = to - from;
-					from = Std.int(Math.max(-1, from - width));
-					to = Std.int(Math.min(count, to + width));
+					from = (from - width).max(-1);
+					to = count.min(to + width);
 				}
 				end = to;
 			}
@@ -131,13 +131,13 @@ internal class OrderKeys {
 			var first = Center - Spacing * (missing >> 1);
 			for (offset in 0...missing) keys[index + offset] = first + Spacing * offset;
 		} else if (openBelow) {
-			var step = Std.int(Math.min(Spacing, (above - below - 1) / missing));
+			var step = ((above - below - 1) / missing).min(Spacing).toInt();
 			for (offset in 0...missing) keys[index + offset] = above - step * (missing - offset);
 		} else if (openAbove) {
-			var step = Std.int(Math.min(Spacing, (above - below - 1) / missing));
+			var step = ((above - below - 1) / missing).min(Spacing).toInt();
 			for (offset in 0...missing) keys[index + offset] = below + step * (offset + 1);
 		} else {
-			var step = Std.int((above - below) / (missing + 1));
+			var step = ((above - below) / (missing + 1)).toInt();
 			if (step < 1) return false;
 			for (offset in 0...missing) keys[index + offset] = below + step * (offset + 1);
 		}

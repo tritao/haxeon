@@ -168,7 +168,7 @@ class ComponentLab implements Observable {
 		return new Column("lab-inspector", lines, style);
 	}
 
-	static function round(value:Float):Float return Math.round(value * 100.0) / 100.0;
+	static function round(value:Float):Float return (value * 100.0).round().toInt() / 100.0;
 
 	function makeStories():Array<ComponentStory> return [
 		new ComponentStory("button/states",

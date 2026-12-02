@@ -46,8 +46,8 @@ struct Transform2D implements Hashable implements Diffable {
 
 	/** A rotation by `radians`. */
 	public static function rotation(radians:Float):Transform2D {
-		var cosine = Math.cos(radians);
-		var sine = Math.sin(radians);
+		var cosine = radians.cos();
+		var sine = radians.sin();
 		return new Transform2D(cosine, sine, -sine, cosine, 0.0, 0.0);
 	}
 
@@ -72,8 +72,8 @@ struct Transform2D implements Hashable implements Diffable {
 	/** Whether the transform can be undone. */
 	public function isInvertible():Bool {
 		var value = determinant();
-		return Math.isFinite(value) && Math.abs(value) >= InvertibilityEpsilon && Math.isFinite(a) && Math.isFinite(b)
-			&& Math.isFinite(c) && Math.isFinite(d) && Math.isFinite(tx) && Math.isFinite(ty);
+		return value.isFinite() && value.abs() >= InvertibilityEpsilon && a.isFinite() && b.isFinite()
+			&& c.isFinite() && d.isFinite() && tx.isFinite() && ty.isFinite();
 	}
 
 	/** The inverse transform, or null when there is none. */
@@ -142,7 +142,7 @@ struct Transform2D implements Hashable implements Diffable {
 
 	/** This transform followed by a skew. */
 	public function skewed(xRadians:Float, yRadians:Float):Transform2D {
-		var x = Math.tan(xRadians), y = Math.tan(yRadians);
+		var x = xRadians.tan(), y = yRadians.tan();
 		return new Transform2D(a + c * y, b + d * y, a * x + c, b * x + d, tx, ty);
 	}
 }

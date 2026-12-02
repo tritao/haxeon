@@ -36,7 +36,7 @@ class LoopAnimation implements Animation {
 		if (!finite(deltaSeconds) || deltaSeconds < 0.0)
 			throw "Loop animation time must be finite and non-negative";
 		phase += deltaSeconds * speed;
-		phase -= Std.int(phase);
+		phase -= phase.toInt();
 		return true;
 	}
 

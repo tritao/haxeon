@@ -10,9 +10,10 @@ import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
-
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.properties.PropertyValue;
+import std.text.Numbers;
+
 /** JSON-compatible structured editor. Nested lists expose individual items; each action
  * stages a detached value. Apply submits the entire value as one transaction.
  * Domain validation, model mutation and undo history remain application-owned.
@@ -62,19 +63,16 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		if (!validRoot(value)) return record ? "A record is required" : "A list is required";
 		var items:Array<Dynamic> = vector ? cast value : [];
 		if (vector) for (item in items) {
-			if (!Std.isOfType(item, Int) && !Std.isOfType(item, Float)) return "Vector components must be numbers";
+			if (!(item is Int) && !(item is Float)) return "Vector components must be numbers";
 			var number:Float = cast item;
-			if (!Math.isFinite(number)) return "Vector components must be finite";
+			if (!number.isFinite()) return "Vector components must be finite";
 			if (descriptor.minimum != null && number < descriptor.minimum) return "Component is below the minimum";
 			if (descriptor.maximum != null && number > descriptor.maximum) return "Component is above the maximum";
 		}
 		return null;
 	}
 	function validRoot(value:Dynamic):Bool return record ? value != null && Reflect.isObject(value)
-		&& !Std.isOfType(value,
-		Array) && !Std.isOfType(value,
-		String) : Std.isOfType(value,
-		Array);
+		&& !(value is Array) && !(value is String) : (value is Array);
 	static function style():LayoutStyle {
 		var result = new LayoutStyle();
 		result.width = LayoutAxis.grow();
@@ -114,7 +112,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				var path:Array<String> = cast haxe.Json.parse(address);
 				var previous:Dynamic = at(copy, path);
 				var text = drafts.get(address);
-				put(copy, path, Std.isOfType(previous, String) ? text : haxe.Json.parse(text));
+				put(copy, path, (previous is String) ? text : haxe.Json.parse(text));
 			}
 			return copy;
 		}
@@ -182,19 +180,19 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				inlineField:Bool = false):View {
 			var address = haxe.Json.stringify(path), draftKey = address;
 			var label = component == null ? descriptor.label + " " + (vector
-				&& path.length == 1 ? (Std.parseInt(path[0]) < 4 ? [
+				&& path.length == 1 ? (Numbers.parseInt(path[0]).unwrapOr(4) < 4 ? [
 					"X",
 					"Y",
 					"Z",
 					"W"
-				][Std.parseInt(path[0])] : Std.string(path[0]))
+				][Numbers.parseInt(path[0]).unwrap()] : '${path[0]}')
 				: "item " + path.join(".")) : descriptor.label + (path.length == 1 ? "" : " item " + path.slice(0,
 				path.length - 1).join(".")) + " " + component;
-			if (Std.isOfType(item, Bool)) {
+			if (item is Bool) {
 				var box = new Checkbox("item:" + address, label, cast item, next -> send(path, next), enabled:);
 				return box;
 			}
-			var initial = Std.isOfType(item, String) ? (cast item:String) : haxe.Json.stringify(item);
+			var initial = (item is String) ? (cast item:String) : haxe.Json.stringify(item);
 			var field = new TextField("item:" + address,
 				drafts.exists(draftKey) ? drafts.get(draftKey) : initial, text -> {
 					drafts.set(draftKey,
@@ -220,8 +218,8 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			if (path.length >= 8) return leaf(path, item);
 			if (structure != null) switch structure {
 				case Record(fields):
-					if (item == null || !Reflect.isObject(item) || Std.isOfType(item,
-						Array) || Std.isOfType(item, String)) return leaf(path,
+					if (item == null || !Reflect.isObject(item) || (item is Array)
+						|| (item is String)) return leaf(path,
 						item);
 					var children:Array<KeyedView> = [];
 					for (field in fields) {
@@ -274,7 +272,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					return new Column("record:" + haxe.Json.stringify(path), children, style());
 				default:
 			}
-			if (!Std.isOfType(item, Array)) return leaf(path, item);
+			if (!(item is Array)) return leaf(path, item);
 			var items:Array<Dynamic> = cast item;
 			var itemStructure:Null<PropertyStructure> = null;
 			var minimumLength:Null<Int> = null, maximumLength:Null<Int> = null;
@@ -284,9 +282,9 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					if (components <= 0 || items.length != components) return new Text("Invalid vector dimensions");
 					var columns:Array<KeyedView> = [];
 					for (index in 0...components) {
-						var label = index < 4 ? ["X", "Y", "Z", "W"][index] : Std.string(index);
+						var label = index < 4 ? ["X", "Y", "Z", "W"][index] : '$index';
 						columns.push(new KeyedView("component:" + index,
-							leaf(path.concat([Std.string(index)]), items[index], true, label)));
+							leaf(path.concat(['$index']), items[index], true, label)));
 					}
 					return new Row("vector:" + path.join(":"), columns, style());
 				case List(child, minimum, maximum, label):
@@ -298,15 +296,14 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			}
 			var children:Array<KeyedView> = [];
 			for (index in 0...items.length) {
-				var childPath = path.concat([Std.string(index)]);
-				var simple = !vector && (Std.isOfType(items[index], String) || Std.isOfType(items[index], Int)
-					|| Std.isOfType(items[index],
-					Float));
+				var childPath = path.concat(['$index']);
+				var simple = !vector && ((items[index] is String) || (items[index] is Int)
+					|| (items[index] is Float));
 				var row:Array<KeyedView> = [];
 				if (simple) {
 					var numberStyle = new LayoutStyle();
 					numberStyle.width = LayoutAxis.fixed(24);
-					row.push(new KeyedView("number", new Text(Std.string(index + 1) + ".", numberStyle)));
+					row.push(new KeyedView("number", new Text((index + 1) + ".", numberStyle)));
 					row.push(new KeyedView("value",
 						leaf(childPath, items[index], false, itemLabel + " " + (index + 1), true)));
 				} else {
@@ -455,8 +452,8 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 	}
 
 	static function at(value:Dynamic, path:Array<String>):Dynamic {
-		for (part in path) value = Std.isOfType(value,
-			Array) ? (cast value:Array<Dynamic>)[Std.parseInt(part)] : Reflect.field(value,
+		for (part in path) value = (value is Array)
+			? (cast value:Array<Dynamic>)[Numbers.parseInt(part).unwrap()] : Reflect.field(value,
 			part);
 		return value;
 	}
@@ -464,7 +461,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		if (path.length == 0) throw "A list item path is required";
 		var parent = at(value, path.slice(0, path.length - 1));
 		var part = path[path.length - 1];
-		if (Std.isOfType(parent, Array))(cast parent:Array<Dynamic>)[Std.parseInt(part)] = next;
+		if (parent is Array)(cast parent:Array<Dynamic>)[Numbers.parseInt(part).unwrap()] = next;
 		else Reflect.setField(parent, part, next);
 	}
 

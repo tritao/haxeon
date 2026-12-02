@@ -44,10 +44,10 @@ internal class SelectionDragController implements Animation implements Disposabl
 		var bounds = geometry();
 		if (bounds == null || bounds.clipBounds.height <= 0.0) return 0.0;
 		var clip = bounds.clipBounds;
-		var margin = Math.min(16.0, clip.height / 4.0);
+		var margin = (clip.height / 4.0).min(16.0);
 		var distance = y < clip.y + margin ? y - clip.y - margin : y > clip.y + clip.height - margin
 			? y - clip.y - clip.height + margin : 0.0;
-		return Math.max(-600.0, Math.min(600.0, distance * 12.0));
+		return (distance * 12.0).clamp(-600.0, 600.0);
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
@@ -55,7 +55,7 @@ internal class SelectionDragController implements Animation implements Disposabl
 		var speed = velocity();
 		if (speed == 0.0) return false;
 		if (deltaSeconds <= 0.0) return true;
-		if (!scroll(speed * Math.min(deltaSeconds, 0.1))) {
+		if (!scroll(speed * deltaSeconds.min(0.1))) {
 			// Re-hit-test even at the scroll limit: the previous frame may have
 			// moved the document underneath a stationary pointer.
 			selectAt(x, y);

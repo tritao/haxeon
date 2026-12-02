@@ -193,7 +193,7 @@ class SelectionDragTests {
 			throw "drag reaching its scroll limit skipped final selection or kept animating";
 		delayedDrag.dispose();
 		edgeEditor.draggingSelection = false;
-		Sys.println("PASS: drag selection boundaries, stationary edge scrolling and resolved scroll transforms");
+		println("PASS: drag selection boundaries, stationary edge scrolling and resolved scroll transforms");
 		#if (mac || ios)
 		edgeEditor.placeCaret(2, false);
 		context.key(UiEventKind.KeyDown, UiKey.Right, UiModifier.Super | UiModifier.Shift);

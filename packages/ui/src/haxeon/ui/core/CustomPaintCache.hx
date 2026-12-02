@@ -7,6 +7,7 @@ import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.RenderNode;
 
+import std.time.Clock;
 /** The retained display lists of custom painters, by node id, and their bindings in the layout session. */
 internal class CustomPaintCache {
 	final entries:Map<Int, PaintEntry> = new Map();
@@ -72,7 +73,7 @@ internal class CustomPaintCache {
 				var canvas = entry.canvas;
 				canvas.reset();
 				var geometry:ResolvedLayoutItem = cast resolved;
-				var inspectionStarted = onPaint == null || node == uninspected ? 0.0 : Sys.time();
+				var inspectionStarted = onPaint == null || node == uninspected ? 0.0 : Clock.unixTime();
 				canvas.withState(target -> {
 					target.resetTransform();
 					// Custom painters own only node-local pixels. Native layout and
@@ -83,7 +84,7 @@ internal class CustomPaintCache {
 				});
 				if (entry.list == null) entry.list = DisplayList.create();
 				canvas.update(entry.list);
-				if (onPaint != null && node != uninspected) onPaint(nodeId, Sys.time() - inspectionStarted);
+				if (onPaint != null && node != uninspected) onPaint(nodeId, Clock.unixTime() - inspectionStarted);
 				entry.hasCommands = entry.list.info().commandCount > 0;
 				if (entry.hasCommands) {
 					session.setCustomPaint(nodeId, entry.list);

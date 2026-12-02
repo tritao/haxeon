@@ -37,7 +37,7 @@ class OverviewPage {
 				explorer.platformLabel, "NativeKit supplies the window, platform input and graphics surface.",
 				explorer.panelStyle(), explorer.context.buildContext.theme.tokens.accent)),
 			explorer.keyed("viewport-card", DemoCard.withDescription("viewport-card", "LIVE VIEWPORT",
-				'${Std.int(explorer.width)} × ${Std.int(explorer.height)}',
+				'${explorer.width.toInt()} × ${explorer.height.toInt()}',
 				new LiveCaption(explorer, LiveReading.FrameNodes),
 				explorer.panelStyle(), explorer.context.buildContext.theme.tokens.accent))
 		], explorer.rowStyle(10.0))));

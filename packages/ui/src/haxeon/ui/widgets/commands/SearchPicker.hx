@@ -136,9 +136,9 @@ class SearchPicker implements View {
 		var state = context.lazyState(context.id("search-picker:" + key),
 			() -> new SearchPickerState(selectQuery)).value;
 		var tokens = context.theme.tokens;
-		var actualWidth = Math.max(1, Math.min(width, context.viewportWidth - 24));
-		var listHeight = Math.min(Math.max(rowHeight, model.count() * rowHeight),
-			Math.max(rowHeight, Math.min(maxListHeight, context.viewportHeight - 80)));
+		var actualWidth = width.min(context.viewportWidth - 24).max(1);
+		var listHeight =
+			rowHeight.max(model.count() * rowHeight).min(rowHeight.max(maxListHeight.min(context.viewportHeight - 80)));
 		var query = model.query(), selected = model.selectedIndex();
 		if (state.previousSelection != selected || state.previousQuery != query) state.tooltipDismissRevision++;
 		var geometryChanged = state.previousRowHeight != rowHeight || state.previousListHeight != listHeight;
@@ -211,14 +211,14 @@ class SearchPicker implements View {
 				}, listStyle, null, state.scroll, listHeight, null, model)));
 		}
 		var contentStyle = new LayoutStyle();
-		contentStyle.width = LayoutAxis.fixed(Math.max(1, actualWidth - 12));
+		contentStyle.width = LayoutAxis.fixed((actualWidth - 12).max(1));
 		contentStyle.childGap = 6;
 		var panelStyle = new LayoutStyle();
 		panelStyle.width = LayoutAxis.fixed(actualWidth);
 		panelStyle.padding = new Insets(6, 6, 6, 6);
 		var popup = new Popup(key,
 			new Column("cv-content", rows, contentStyle),
-			centered ? Math.max(0, (context.viewportWidth - actualWidth) / 2) : x,
+			centered ? ((context.viewportWidth - actualWidth) / 2).max(0) : x,
 			y,
 			panelStyle,
 			onDismiss, label:, modal:, dimBackdrop:, layerZIndex:,
@@ -232,7 +232,7 @@ class SearchPicker implements View {
 			if (event.defaultPrevented) return;
 			switch event.key {
 				case UiKey.Up, UiKey.Down, UiKey.Enter, UiKey.Tab, UiKey.PageUp, UiKey.PageDown:
-					model.navigate(event.key, event.modifiers, Std.int(Math.max(1, listHeight / rowHeight)));
+					model.navigate(event.key, event.modifiers, (listHeight / rowHeight).max(1).toInt());
 					onChanged();
 					event.preventDefault();
 					event.stopPropagation();

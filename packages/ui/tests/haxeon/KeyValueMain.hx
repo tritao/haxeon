@@ -28,7 +28,7 @@ class KeyValueMain {
 		for (invalid in [null, ""]) {
 			var rejected = false;
 			try new Key(invalid) catch (error:Dynamic) {
-				if (Std.string(error) != "Widget keys must not be empty") throw error;
+				if ('$error' != "Widget keys must not be empty") throw error;
 				rejected = true;
 			}
 			if (!rejected) throw "Invalid key accepted";

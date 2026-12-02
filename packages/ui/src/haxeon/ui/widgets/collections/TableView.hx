@@ -16,12 +16,12 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.collections.VirtualViewport;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.Text;
 
-import haxeon.ui.widgets.collections.VirtualViewport;
 /** Virtualized variable-width table with sticky headers, selection, and sorting. */
 class TableView implements View {
 	static inline var minimumColumnWidth:Float = 24.0;
@@ -188,8 +188,8 @@ class TableView implements View {
 					default:
 						return;
 				}
-				nextRow = Std.int(Math.max(0, Math.min(rowCount - 1, nextRow)));
-				nextColumn = Std.int(Math.max(0, Math.min(columns.length - 1, nextColumn)));
+				nextRow = (rowCount - 1).min(nextRow).max(0);
+				nextColumn = (columns.length - 1).min(nextColumn).max(0);
 				if (nextRow == row && nextColumn == column) return;
 				event.preventDefault();
 				selectCell(nextRow, nextColumn);
@@ -200,7 +200,7 @@ class TableView implements View {
 			var totalWidth = columnWidthTotal();
 			var tableHeight = viewportStyle.height.sizing
 				== LayoutSizing.Fixed ? viewportStyle.height.value : fallbackViewportHeight;
-			var bodyFallbackHeight = Math.max(1.0, tableHeight - headerHeight);
+			var bodyFallbackHeight = (tableHeight - headerHeight).max(1.0);
 			var bodyStyle = viewportStyle;
 			if (viewportStyle.height.sizing == LayoutSizing.Fixed) bodyStyle.height =
 				LayoutAxis.fixed(bodyFallbackHeight);
@@ -214,7 +214,7 @@ class TableView implements View {
 					return new TableSelectionCell("selection", child,
 						selectionRow.value == row && selectionColumn.value == column);
 				}, bodyStyle, (row:Int, column:Int) -> {
-				var rowKey = rowKeyForIndex == null ? Std.string(row) : rowKeyForIndex(row);
+				var rowKey = rowKeyForIndex == null ? '$row' : rowKeyForIndex(row);
 				if (rowKey == null || rowKey.isEmpty()) throw 'TableView row $row has an empty key';
 				return '$rowKey:${columns[column].key}';
 			}, controller, fallbackViewportWidth, bodyFallbackHeight, selectCell, (row:Int, column:Int) -> {
@@ -244,7 +244,7 @@ class TableView implements View {
 	public function resizeColumn(index:Int, width:Float):Bool {
 		if (index < 0 || index >= columns.length) throw "Table column index is out of range";
 		if (!finite(width)) throw "Table column width must be finite";
-		var next = Math.max(minimumColumnWidth, width);
+		var next = minimumColumnWidth.max(width);
 		if (!columns[index].resize(next)) return false;
 		columnRevision++;
 		if (columnRevisionState != null) columnRevisionState.update(columnRevision);
@@ -261,8 +261,7 @@ class TableView implements View {
 		if (onSort != null) onSort(sortColumn, sortAscending);
 	}
 
-	function visibleRowCount():Int return Std.int(Math.max(1.0,
-		Math.ceil((fallbackViewportHeight - headerHeight) / rowHeight)));
+	function visibleRowCount():Int return ((fallbackViewportHeight - headerHeight) / rowHeight).ceil().toInt().max(1);
 
 	function cellKey(row:Int, column:Int):String return '$row:$column';
 

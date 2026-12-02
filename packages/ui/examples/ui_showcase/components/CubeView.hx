@@ -31,8 +31,8 @@ class CubeView implements View {
 
 	public function new(key:String, rotation:Float, label:String, ?style:LayoutStyle,
 			animated:Bool = false, speed:Float = 0.12) {
-		if (key == null || key.length == 0 || label == null || label.length == 0 || !Math.isFinite(rotation)
-			|| !Math.isFinite(speed) || speed <= 0.0)
+		if (key == null || key.length == 0 || label == null || label.length == 0 || !rotation.isFinite()
+			|| !speed.isFinite() || speed <= 0.0)
 			throw "Cube views require a stable key, finite rotation, and accessible label";
 		this.key = key;
 		this.rotation = rotation;

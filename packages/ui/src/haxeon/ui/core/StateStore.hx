@@ -1,9 +1,9 @@
 package haxeon.ui.core;
 
-
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderScope;
 import haxeon.ui.core.WidgetId;
+
 /** Haxe-owned per-widget state retained while views are rebuilt. */
 class StateStore implements Disposable {
 	final handles:Map<Int, State<Dynamic>> = new Map();
@@ -357,7 +357,7 @@ class StateStore implements Disposable {
 	public function describe(id:WidgetId):String {
 		if (id == null) return "null";
 		var path = paths.get(id.value);
-		return path == null ? Std.string(id.value) : Std.string(id.value) + " (" + path + ")";
+		return path == null ? '${id.value}' : id.value + " (" + path + ")";
 	}
 
 	/** Registers one native-resource cleanup callback for persistent widget state. */

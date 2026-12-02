@@ -1,5 +1,7 @@
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.WidgetId;
+import std.process.Environment;
+
 class StateStoreIdleCensus {
 	static function main():Int {
 		var store = new StateStore(), id = new WidgetId(1);
@@ -17,7 +19,7 @@ class StateStoreIdleCensus {
 			store.endFrame();
 		}
 		hl.Gc.censusStop();
-		hl.Gc.censusDump(Sys.args()[0]);
+		hl.Gc.censusDump(Environment.arguments()[0]);
 		store.dispose();
 		return 42;
 	}

@@ -13,6 +13,10 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.Text;
 import std.reactive.Signal;
 
+import std.process.Environment;
+import std.time.Clock;
+import std.time.Instant;
+import std.text.Numbers;
 /** Measures the Haxe virtual-list boundary without materializing the dataset. */
 class VirtualListBenchmark {
 	static inline var viewportWidth:Float = 256.0;
@@ -21,9 +25,9 @@ class VirtualListBenchmark {
 	static inline var samples:Int = 32;
 
 	static function main():Int {
-		var fontPath = Sys.getEnv("NKUI_TEST_FONT_PATH");
+		var fontPath = Environment.variable("NKUI_TEST_FONT_PATH");
 		if (fontPath == null) {
-			Sys.println("virtual-list: NKUI_TEST_FONT_PATH is required");
+			println("virtual-list: NKUI_TEST_FONT_PATH is required");
 			return 2;
 		}
 
@@ -60,9 +64,9 @@ class VirtualListBenchmark {
 		for (_ in 0...samples) {
 			fullRows.resize(0);
 			var root = fullRoot();
-			var started = Sys.time();
+			var started = Clock.unixTime();
 			fullContext.submit(root, frame);
-			fullSeconds += Sys.time() - started;
+			fullSeconds += Clock.unixTime() - started;
 			var metrics:Null<UiFrameMetrics> = fullContext.frameMetrics;
 			if (metrics == null || metrics.reusedSubmission || metrics.nodeCount <= 0 || fullRows.length == 0)
 				return false;
@@ -87,9 +91,9 @@ class VirtualListBenchmark {
 		var retainedFrames = 0;
 		for (_ in 0...samples) {
 			retainedRows.resize(0);
-			var started = Sys.time();
+			var started = Instant.now();
 			retainedContext.submit(new KeyedRoot('submit-retained-$itemCount', () -> retainedList), frame);
-			retainedSeconds += Sys.time() - started;
+			retainedSeconds += started.elapsed();
 			var metrics:Null<UiFrameMetrics> = retainedContext.frameMetrics;
 			if (metrics == null || !metrics.reusedSubmission || !metrics.nativeLayoutReused || metrics.nodeCount <= 0
 				|| retainedRows.length != 0)
@@ -102,7 +106,7 @@ class VirtualListBenchmark {
 		var fullMicros = fullSeconds * 1000000.0 / samples;
 		var retainedMicros = retainedSeconds * 1000000.0 / samples;
 		var speedup = retainedMicros <= 0.0 ? 0.0 : fullMicros / retainedMicros;
-		Sys.println('submit_compare items=$itemCount full_us=$fullMicros retained_us=$retainedMicros '
+		println('submit_compare items=$itemCount full_us=$fullMicros retained_us=$retainedMicros '
 			+ 'speedup=$speedup full_nodes=${fullNodes / samples} retained_nodes=${retainedNodes / samples} '
 			+ 'retained_frames=$retainedFrames');
 		return retainedFrames == samples;
@@ -121,10 +125,10 @@ class VirtualListBenchmark {
 				return new Text('Row $index');
 			}, style, null, controller, viewportHeight);
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
-		var maxExpectedRows = Std.int(Math.ceil(viewportHeight / itemHeight)) + 4;
-		var firstStart = Sys.time();
+		var maxExpectedRows = (viewportHeight / itemHeight).ceil().toInt() + 4;
+		var firstStart = Clock.unixTime();
 		context.submit(list, frame);
-		var firstSeconds = Sys.time() - firstStart;
+		var firstSeconds = Clock.unixTime() - firstStart;
 		var firstRows = builtRows.length;
 		var valid = firstRows > 0 && firstRows <= maxExpectedRows;
 		// Settled at the far end, the first sample scrolls like the rest instead of reusing the frame.
@@ -141,9 +145,9 @@ class VirtualListBenchmark {
 			var fraction = samples <= 1 ? 0.0 : sample / (samples - 1);
 			controller.jumpTo(0.0, maxScroll * fraction);
 			builtRows.resize(0);
-			var start = Sys.time();
+			var start = Clock.unixTime();
 			context.submit(list, frame);
-			var elapsed = Sys.time() - start;
+			var elapsed = Clock.unixTime() - start;
 			var rowCount = builtRows.length;
 			var frameMetrics = context.frameMetrics;
 			var nodeCount = frameMetrics == null ? 0 : frameMetrics.nodeCount;
@@ -165,7 +169,7 @@ class VirtualListBenchmark {
 		var averageRows = totalRows / samples;
 		var averageNodes = totalNodes / samples;
 		var averageMicros = totalSeconds * 1000000.0 / samples;
-		Sys.println('items=$itemCount first_rows=$firstRows ' + 'avg_rows=$averageRows max_rows=$maxRows '
+		println('items=$itemCount first_rows=$firstRows ' + 'avg_rows=$averageRows max_rows=$maxRows '
 			+ 'avg_nodes=$averageNodes max_nodes=$maxNodes '
 			+ 'first_us=${firstSeconds * 1000000.0} avg_us=$averageMicros');
 
@@ -184,15 +188,15 @@ class VirtualListBenchmark {
 		var list = new ListView('model-list-$itemCount', model, style, controller,
 			viewportHeight);
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
-		var firstStart = Sys.time();
+		var firstStart = Clock.unixTime();
 		context.submit(list, frame);
-		var firstSeconds = Sys.time() - firstStart;
+		var firstSeconds = Clock.unixTime() - firstStart;
 		var firstRows = builtRows.length;
-		var maxExpectedRows = Std.int(Math.ceil(viewportHeight / 20.0)) + 4;
+		var maxExpectedRows = (viewportHeight / 20.0).ceil().toInt() + 4;
 		var valid = firstRows > 0 && firstRows <= maxExpectedRows && model.extentCalls > 0
 			&& model.extentCalls < itemCount;
 		var extentCallsBeforeUpdate = model.extentCalls;
-		model.bumpExtent(Std.int(itemCount / 2));
+		model.bumpExtent((itemCount / 2).toInt());
 		builtRows.resize(0);
 		context.submit(list, frame);
 		if (model.extentCalls != extentCallsBeforeUpdate)
@@ -210,9 +214,9 @@ class VirtualListBenchmark {
 			var fraction = samples <= 1 ? 0.0 : sample / (samples - 1);
 			controller.jumpTo(0.0, maxScroll * fraction);
 			builtRows.resize(0);
-			var start = Sys.time();
+			var start = Clock.unixTime();
 			context.submit(list, frame);
-			var elapsed = Sys.time() - start;
+			var elapsed = Clock.unixTime() - start;
 			var rowCount = builtRows.length;
 			var frameMetrics = context.frameMetrics;
 			var nodeCount = frameMetrics == null ? 0 : frameMetrics.nodeCount;
@@ -234,7 +238,7 @@ class VirtualListBenchmark {
 		var averageRows = totalRows / samples;
 		var averageNodes = totalNodes / samples;
 		var averageMicros = totalSeconds * 1000000.0 / samples;
-		Sys.println('model_items=$itemCount first_rows=$firstRows ' + 'avg_rows=$averageRows max_rows=$maxRows '
+		println('model_items=$itemCount first_rows=$firstRows ' + 'avg_rows=$averageRows max_rows=$maxRows '
 			+ 'avg_nodes=$averageNodes max_nodes=$maxNodes '
 			+ 'extent_calls=${model.extentCalls} extent_reuses=${list.extentReuses} '
 			+ 'first_us=${firstSeconds * 1000000.0} ' + 'avg_us=$averageMicros');
@@ -253,11 +257,11 @@ class VirtualListBenchmark {
 		var context = new UiContext(LayoutSession.create(), fonts);
 		var tree = new TreeView('tree-$itemCount', model, style, controller, viewportHeight);
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
-		var firstStart = Sys.time();
+		var firstStart = Instant.now();
 		context.submit(tree, frame);
-		var firstSeconds = Sys.time() - firstStart;
+		var firstSeconds = firstStart.elapsed();
 		var firstRows = builtKeys.length;
-		var maxExpectedRows = Std.int(Math.ceil(viewportHeight / 24.0)) + 4;
+		var maxExpectedRows = (viewportHeight / 24.0).ceil().toInt() + 4;
 		var valid = firstRows > 0 && firstRows <= maxExpectedRows && model.extentCalls > 0
 			&& model.extentCalls < itemCount && model.childCalls > 0 && model.childCalls < itemCount;
 		controller.jumpTo(0.0, controller.maxScrollY);
@@ -273,9 +277,9 @@ class VirtualListBenchmark {
 			var fraction = samples <= 1 ? 0.0 : sample / (samples - 1);
 			controller.jumpTo(0.0, maxScroll * fraction);
 			builtKeys.resize(0);
-			var start = Sys.time();
+			var start = Clock.unixTime();
 			context.submit(tree, frame);
-			var elapsed = Sys.time() - start;
+			var elapsed = Clock.unixTime() - start;
 			var rowCount = builtKeys.length;
 			var frameMetrics = context.frameMetrics;
 			var nodeCount = frameMetrics == null ? 0 : frameMetrics.nodeCount;
@@ -298,7 +302,7 @@ class VirtualListBenchmark {
 		var averageRows = totalRows / samples;
 		var averageNodes = totalNodes / samples;
 		var averageMicros = totalSeconds * 1000000.0 / samples;
-		Sys.println('tree_items=$itemCount first_rows=$firstRows ' + 'avg_rows=$averageRows max_rows=$maxRows '
+		println('tree_items=$itemCount first_rows=$firstRows ' + 'avg_rows=$averageRows max_rows=$maxRows '
 			+ 'avg_nodes=$averageNodes max_nodes=$maxNodes '
 			+ 'extent_calls=${model.extentCalls} child_calls=${model.childCalls} '
 			+ 'first_us=${firstSeconds * 1000000.0} avg_us=$averageMicros');
@@ -406,8 +410,7 @@ private class BenchmarkTreeModel implements TreeViewModel {
 
 	public function extentAt(key:String):Float {
 		extentCalls++;
-		var separator = key.indexOf(":");
-		var index:Int = cast Std.parseInt(key.substr(separator + 1));
+		var index = Numbers.parseInt(key.removePrefix("root:")).unwrap();
 		return 24.0 + (index % 2) * 8.0;
 	}
 

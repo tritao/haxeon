@@ -35,15 +35,15 @@ class OverlayHost {
 			var anchorTop = explorer.state.overlays.popupAnchorTop;
 			var anchorBottom = explorer.state.overlays.popupAnchorBottom;
 			if (anchorX < 0.0 || anchorTop < 0.0 || anchorBottom < anchorTop) {
-				anchorX = Math.max(270.0, explorer.width * 0.42);
+				anchorX = (explorer.width * 0.42).max(270.0);
 				anchorTop = 142.0;
 				anchorBottom = 142.0;
 			}
 			var popupX = clamp(anchorX, edge,
-				Math.max(edge, explorer.width - edge - popupWidth));
+				edge.max(explorer.width - edge - popupWidth));
 			var belowY = anchorBottom + 6.0;
 			var popupY = belowY + popupHeight <= explorer.height - edge
-				? belowY : Math.max(edge, anchorTop - 6.0 - popupHeight);
+				? belowY : edge.max(anchorTop - 6.0 - popupHeight);
 			var popupContent = new Column("popup-content", [explorer.keyed("title", explorer.heading("Quick actions")),
 				explorer.keyed("copy", explorer.caption("This popup escapes the page clip.")),
 				explorer.keyed("dismiss", explorer.button("Close popup", "popup-close", () -> {
@@ -68,10 +68,10 @@ class OverlayHost {
 			}
 			var openedWithoutPointer = explorer.state.overlays.menuAnchorX < 0.0;
 			var menuX = clamp(anchorX, edge,
-				Math.max(edge, explorer.width - edge - menuWidth));
+				edge.max(explorer.width - edge - menuWidth));
 			var belowY = anchorBottom + 6.0;
 			var menuY = belowY + menuHeight <= explorer.height - edge
-				? belowY : Math.max(edge, anchorTop - 6.0 - menuHeight);
+				? belowY : edge.max(anchorTop - 6.0 - menuHeight);
 			var menu = new Menu("showcase-menu", [new MenuItem("menu-new", "New document", () -> {
 				explorer.state.controls.menuSelection = "New document";
 			}),
@@ -86,5 +86,5 @@ class OverlayHost {
 	}
 
 	static inline function clamp(value:Float, minimum:Float, maximum:Float):Float
-		return Math.max(minimum, Math.min(maximum, value));
+		return minimum.max(maximum.min(value));
 }

@@ -77,7 +77,7 @@ class AnimationSmoke {
 		var posed = new AnimationInstance(human);
 		var pose = new HumanPose(rig, posed.readJointMatrices());
 		var head = pose.bonePosition(HumanBone.Head);
-		check(Math.abs(head[2] - 0.3) < 0.001, "humanoid landmark axis conversion");
+		check((head[2] - 0.3).abs() < 0.001, "humanoid landmark axis conversion");
 		var hand = pose.boneFrame(HumanBone.HandR);
 		if (hand == null) throw "missing hand frame";
 		check(hand.length == 16, "hand frame");

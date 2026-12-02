@@ -166,19 +166,19 @@ class CommandParameters {
 	/** The text named `name`, or null when it is missing or not text. */
 	public function getString(name:String):Null<String> {
 		var value = values.get(name);
-		return value == null || !Std.isOfType(value, String) ? null : cast value;
+		return value == null || !(value is String) ? null : cast value;
 	}
 
 	/** The flag named `name`, or null when it is missing or not a flag. */
 	public function getBool(name:String):Null<Bool> {
 		var value = values.get(name);
-		return value == null || !Std.isOfType(value, Bool) ? null : cast value;
+		return value == null || !(value is Bool) ? null : cast value;
 	}
 
 	/** The number named `name`, an integer included, or null when it is missing or not a number. */
 	public function getFloat(name:String):Null<Float> {
 		var value = values.get(name);
-		if (value == null || (!Std.isOfType(value, Float) && !Std.isOfType(value, Int)))
+		if (value == null || (!(value is Float) && !(value is Int)))
 			return null;
 		return cast value;
 	}
@@ -186,9 +186,9 @@ class CommandParameters {
 	/** The number named `name`, truncated to an integer, or null when it is missing or not a number. */
 	public function getInt(name:String):Null<Int> {
 		var value = values.get(name);
-		if (value == null || (!Std.isOfType(value, Int) && !Std.isOfType(value, Float)))
+		if (value == null || (!(value is Int) && !(value is Float)))
 			return null;
-		return Std.int(value);
+		return (value:Float).toInt();
 	}
 
 	/** The value named `name`, whatever its type, or null. */
@@ -277,7 +277,7 @@ class CommandResult {
 
 	/** The command failed with `error`, described as text. */
 	public static function failed(error:Dynamic):CommandResult
-		return new CommandResult(Failed(error == null ? "Command failed" : Std.string(error)));
+		return new CommandResult(Failed(error == null ? "Command failed" : '$error'));
 }
 
 /** Stable invocation data shared by menus, shortcuts, palettes, and scripts. */

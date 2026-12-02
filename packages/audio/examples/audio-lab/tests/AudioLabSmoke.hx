@@ -51,7 +51,7 @@ class AudioLabSmoke {
 		// remains mandatory on headless hosts.
 		if (haxeon.audio.Mixer.deviceCount() > 0) {
 			var live = new AudioLabEngine(true);
-			if (StringTools.startsWith(live.playbackStatus, "Live playback")) {
+			if (live.playbackStatus.startsWith("Live playback")) {
 				live.setReverbWet(0.3);
 				live.setReverbDecay(1.2);
 				live.setCompressionRatio(4.0);

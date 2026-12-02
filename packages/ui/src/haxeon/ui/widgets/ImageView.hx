@@ -59,9 +59,9 @@ class ImageView implements View {
 				if (image.isDisposed() || geometry.width <= 0.0 || geometry.height <= 0.0) return;
 				var scale = switch fit {
 					case ImageFit.Contain:
-						Math.min(geometry.width / image.width, geometry.height / image.height);
+						(geometry.width / image.width).min(geometry.height / image.height);
 					case ImageFit.Cover:
-						Math.max(geometry.width / image.width, geometry.height / image.height);
+						(geometry.width / image.width).max(geometry.height / image.height);
 					case ImageFit.None:
 						1.0;
 					case ImageFit.Stretch:

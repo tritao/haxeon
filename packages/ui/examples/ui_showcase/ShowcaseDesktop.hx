@@ -9,10 +9,13 @@ import haxeon.ui.FontCollection;
 
 import WindowChromeDemo;
 import haxeon.platform.PlatformError;
+import haxeon.ui.core.UiDiagnostics;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitGpu;
 import nativekit.ffi.NativeKitTypes;
+import std.process.Environment;
+import std.text.Numbers;
 import testing.ExplorerSoak;
 
 private class ShowcaseFrameState {
@@ -36,12 +39,11 @@ class ShowcaseDesktop {
 	static inline final SOAK_SETTLE_FRAMES = 30;
 
 	static function platformName():String {
-		var name = Sys.systemName();
-		return switch (name) {
-			case "Windows": "WINDOWS";
-			case "Mac": "MACOS";
-			case "Linux": "LINUX";
-			default: name.toUpperCase();
+		return switch Environment.operatingSystem() {
+			case Windows: "WINDOWS";
+			case MacOs: "MACOS";
+			case Linux: "LINUX";
+			case other: '$other'.toUpperCase();
 		};
 	}
 
@@ -59,7 +61,7 @@ class ShowcaseDesktop {
 		return args.indexOf(name) >= 0;
 
 	static function main():Int {
-		var args = Sys.args();
+		var args = Environment.arguments();
 		var smoke = has(args, "--smoke-test");
 		var uiSmoke = has(args, "--ui-smoke-test");
 		// Scrolls the lists page a little every frame, to measure what a scroll frame costs. It submits through the
@@ -77,28 +79,28 @@ class ShowcaseDesktop {
 		var uiSoakFrames = 0;
 		var uiSoakSeed = 1;
 		for (arg in args)
-			if (arg.indexOf("--ui-visual-case=") == 0) {
-				var parsed = Std.parseInt(arg.substr(17));
-				if (parsed == null)
-					return 2;
-				uiVisualCase = parsed;
-			} else if (arg.indexOf("--page=") == 0 || arg.indexOf("--theme=") == 0) {
+			if (arg.startsWith("--ui-visual-case=")) {
+				switch Numbers.parseInt(arg.removePrefix("--ui-visual-case=")) {
+					case Ok(parsed): uiVisualCase = parsed;
+					case Err(_): return 2;
+				}
+			} else if (arg.startsWith("--page=") || arg.startsWith("--theme=")) {
 				startOptions.push(arg);
-			} else if (arg.indexOf("--ui-visual-frames=") == 0) {
-				var parsed = Std.parseInt(arg.substr(19));
-				if (parsed == null || parsed <= 0)
-					return 2;
-				uiVisualFrameLimit = parsed;
-			} else if (arg.indexOf("--ui-soak=") == 0) {
-				var parsed = Std.parseInt(arg.substr(10));
-				if (parsed == null || parsed < ExplorerSoak.tourFrames() + 10)
-					return 2;
-				uiSoakFrames = parsed;
-			} else if (arg.indexOf("--ui-soak-seed=") == 0) {
-				var parsed = Std.parseInt(arg.substr(15));
-				if (parsed == null)
-					return 2;
-				uiSoakSeed = parsed;
+			} else if (arg.startsWith("--ui-visual-frames=")) {
+				switch Numbers.parseInt(arg.removePrefix("--ui-visual-frames=")) {
+					case Ok(parsed) if (parsed > 0): uiVisualFrameLimit = parsed;
+					case _: return 2;
+				}
+			} else if (arg.startsWith("--ui-soak=")) {
+				switch Numbers.parseInt(arg.removePrefix("--ui-soak=")) {
+					case Ok(parsed) if (parsed >= ExplorerSoak.tourFrames() + 10): uiSoakFrames = parsed;
+					case _: return 2;
+				}
+			} else if (arg.startsWith("--ui-soak-seed=")) {
+				switch Numbers.parseInt(arg.removePrefix("--ui-soak-seed=")) {
+					case Ok(parsed): uiSoakSeed = parsed;
+					case Err(_): return 2;
+				}
 			}
 		// The process shows the Graphics Lab (a fixed rendering workload) or the explorer, chosen here; it never switches.
 		var graphicsMode = smoke || staticFrame;
@@ -192,7 +194,7 @@ class ShowcaseDesktop {
 					fonts.addDefaultFonts();
 					explorer = new UiExplorer(fonts,
 						'${platformName()} · ${graphicsApiName(graphicsApi)}',
-						Sys.getEnv("NKUI_SHOWCASE_IMAGE_PATH"), () -> {
+						Environment.variable("NKUI_SHOWCASE_IMAGE_PATH"), () -> {
 							if (chromeDemo != null && !chromeDemo.isCloseRequested())
 								return false;
 							if (chromeDemo != null) {
@@ -204,7 +206,7 @@ class ShowcaseDesktop {
 								chromeDemo = WindowChromeDemo.open(activeRuntime, graphicsApi, window, theme);
 								return true;
 							} catch (error:Dynamic) {
-								Sys.println("nativekit_ui_showcase window_chrome: " + Std.string(error));
+								println("nativekit_ui_showcase window_chrome: " + error);
 								chromeDemo = null;
 								return false;
 							}
@@ -216,6 +218,7 @@ class ShowcaseDesktop {
 					fonts.dispose();
 					throw error;
 				}
+				explorer.diagnose(UiDiagnostics.parse(Environment.variable));
 				explorer.connect(window, frameSurface, activePump);
 				for (option in startOptions)
 					if (!explorer.applyStartOption(option))
@@ -229,7 +232,7 @@ class ShowcaseDesktop {
 			frameState.explorer = explorer;
 			var soak = uiSoakFrames > 0 && explorer != null ? new ExplorerSoak(uiSoakSeed) : null;
 			// The first checkpoint follows the tour of every page and some of the walk, at two fifths of the run.
-			var soakWarmUp = Std.int(Math.max(uiSoakFrames * 2 / 5, ExplorerSoak.tourFrames() + 3));
+			var soakWarmUp = (uiSoakFrames * 2 / 5).max(ExplorerSoak.tourFrames() + 3).toInt();
 			var soakBefore:Null<testing.ExplorerSoak.SoakMemory> = null;
 			var soakFailure:Null<String> = null;
 			var renderFrame = (framebufferWidth:Int, framebufferHeight:Int) -> {
@@ -272,12 +275,12 @@ class ShowcaseDesktop {
 					frameState.explorer.render(elapsed);
 					if (soakCheckpoint) {
 						var reading = ExplorerSoak.measure(frameState.explorer, 'soak-${frameState.rendered}');
-						Sys.println('nativekit_ui_showcase soak frame=${frameState.rendered} $reading');
+						println('nativekit_ui_showcase soak frame=${frameState.rendered} $reading');
 						if (soakBefore == null)
 							soakBefore = reading;
 						else {
 							soakFailure = ExplorerSoak.growth(soakBefore, reading);
-							Sys.println('nativekit_ui_showcase soak '
+							println('nativekit_ui_showcase soak '
 								+ ExplorerSoak.allocation(soakBefore, reading, frameState.rendered - soakWarmUp));
 						}
 					}
@@ -343,14 +346,14 @@ class ShowcaseDesktop {
 										return;
 									var failureMessage = chromeDemo.failureMessage();
 									if (failureMessage != null) {
-										Sys.println("nativekit_ui_showcase window_chrome_test: " + failureMessage);
+										println("nativekit_ui_showcase window_chrome_test: " + failureMessage);
 										chromeTestResult = 22;
 									} else if (chromeDemo.renderedFrameCount() <= 0) {
-										Sys.println("nativekit_ui_showcase window_chrome_test: "
+										println("nativekit_ui_showcase window_chrome_test: "
 											+ "no demo frame rendered");
 										chromeTestResult = 23;
 									} else {
-										Sys.println('nativekit_ui_showcase window_chrome_test: '
+										println('nativekit_ui_showcase window_chrome_test: '
 											+ 'PASS frames=${chromeDemo.renderedFrameCount()}');
 										chromeTestResult = 0;
 									}
@@ -358,8 +361,8 @@ class ShowcaseDesktop {
 									running = false;
 								});
 							} catch (error:Dynamic) {
-								Sys.println("nativekit_ui_showcase window_chrome_test: open failed: "
-									+ Std.string(error));
+								println("nativekit_ui_showcase window_chrome_test: open failed: "
+									+ error);
 								chromeTestResult = 21;
 								running = false;
 								frameState.running = false;
@@ -401,19 +404,19 @@ class ShowcaseDesktop {
 					var failureMessage = closingDemo.failureMessage();
 					if (uiWindowChromeTest) {
 						if (failureMessage != null) {
-							Sys.println("nativekit_ui_showcase window_chrome_test: " + failureMessage);
+							println("nativekit_ui_showcase window_chrome_test: " + failureMessage);
 							chromeTestResult = 22;
 						} else if (closingDemo.renderedFrameCount() <= 0) {
-							Sys.println("nativekit_ui_showcase window_chrome_test: no demo frame rendered");
+							println("nativekit_ui_showcase window_chrome_test: no demo frame rendered");
 							chromeTestResult = 23;
 						} else {
-							Sys.println('nativekit_ui_showcase window_chrome_test: PASS frames=${closingDemo.renderedFrameCount()}');
+							println('nativekit_ui_showcase window_chrome_test: PASS frames=${closingDemo.renderedFrameCount()}');
 							chromeTestResult = 0;
 						}
 						running = false;
 						frameState.running = false;
 					} else if (failureMessage != null)
-						Sys.println("nativekit_ui_showcase window_chrome: " + failureMessage);
+						println("nativekit_ui_showcase window_chrome: " + failureMessage);
 					closingDemo.dispose();
 				}
 				if (frameState.callbackFailed) {
@@ -430,24 +433,24 @@ class ShowcaseDesktop {
 			if ((printStats || uiSmoke || uiStaticFrame) && explorer != null)
 				explorer.printStats();
 			if (uiSmoke || uiStaticFrame)
-				Sys.println('nativekit_ui_showcase explorer_frames=${frameState.rendered}');
+				println('nativekit_ui_showcase explorer_frames=${frameState.rendered}');
 			result = chromeTestResult < 0 ? (frameState.rendered > 0 ? 0 : 17) : chromeTestResult;
 			if (uiSoakFrames > 0) {
 				if (frameState.rendered < uiSoakFrames) {
-					Sys.println('nativekit_ui_showcase soak: stopped after ${frameState.rendered} of $uiSoakFrames frames');
+					println('nativekit_ui_showcase soak: stopped after ${frameState.rendered} of $uiSoakFrames frames');
 					result = 24;
 				} else if (soakFailure != null) {
-					Sys.println('nativekit_ui_showcase soak: $soakFailure (seed $uiSoakSeed)');
+					println('nativekit_ui_showcase soak: $soakFailure (seed $uiSoakSeed)');
 					result = 24;
 				} else
-					Sys.println('nativekit_ui_showcase soak: PASS frames=$uiSoakFrames seed=$uiSoakSeed');
+					println('nativekit_ui_showcase soak: PASS frames=$uiSoakFrames seed=$uiSoakSeed');
 			}
 		} catch (error:Dynamic) {
-			if (Std.isOfType(error, PlatformError)) {
+			if (error is PlatformError) {
 				var platformError:PlatformError = cast error;
-				Sys.println('nativekit_ui_showcase: ${platformError.message}');
+				println('nativekit_ui_showcase: ${platformError.message}');
 			} else
-				Sys.println("nativekit_ui_showcase: " + Std.string(error));
+				println("nativekit_ui_showcase: " + error);
 			result = 20;
 		}
 		return result;
