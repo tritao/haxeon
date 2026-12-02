@@ -94,6 +94,8 @@ PaintNode *PaintScene::acquire(uint32_t id) {
 
 void PaintScene::release(PaintNode *node) {
     if (node->text) text_.release_layout(node->text->id);
+    unretained_ -= node->unretained;
+    node->unretained = false;
     unlink(*node);
     // What still names it is removed with it or set again in the same submit, as references point up the tree.
     for (auto *dependent : node->anchored) dependent->anchor = nullptr;
@@ -332,6 +334,10 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
         else node = found->second;
         node->record = record;
         node->revision = ++revision_;
+        const bool unretained = !record->content_revision || !record->geometry_revision || !record->composite_revision;
+        unretained_ += unretained;
+        unretained_ -= node->unretained;
+        node->unretained = unretained;
         touched_.push_back(node);
         if (!node->pending) {
             node->pending = true;
@@ -529,7 +535,7 @@ const char *PaintScene::difference(const LayoutNodeView &nodes) const {
         return "the scene and the records hold different nodes";
     std::vector<PaintEntry> expected;
     expected.reserve(nodes.size());
-    std::size_t naming_anchor = 0, naming_source = 0, listed_anchored = 0, listed_clipped = 0;
+    std::size_t naming_anchor = 0, naming_source = 0, listed_anchored = 0, listed_clipped = 0, unretained = 0;
     for (std::size_t index = 0; index < nodes.size(); ++index) {
         const LayoutNode &record = nodes[index];
         const PaintNode *node = find(record.id);
@@ -546,6 +552,7 @@ const char *PaintScene::difference(const LayoutNodeView &nodes) const {
             (node->anchors_at >= 0 && (static_cast<std::size_t>(node->anchors_at) >= anchors_.size() ||
                                        anchors_[node->anchors_at] != node)))
             return describe("references kept back", record.id);
+        unretained += !record.content_revision || !record.geometry_revision || !record.composite_revision;
         naming_anchor += node->anchor != nullptr;
         naming_source += node->clip_source != nullptr;
         listed_anchored += node->anchored.size();
@@ -563,6 +570,7 @@ const char *PaintScene::difference(const LayoutNodeView &nodes) const {
     }
     if (naming_anchor != listed_anchored || naming_source != listed_clipped)
         return "the lists of who names a node hold others";
+    if (unretained != unretained_) return "the count of records without revisions is off";
     std::sort(expected.begin(), expected.end(), before);
     for (std::size_t index = 0; index < expected.size(); ++index)
         if (expected[index].node != order_[index].node) return describe("paint order", expected[index].node->record->id);

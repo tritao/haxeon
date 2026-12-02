@@ -204,23 +204,24 @@ struct UiRendererImpl::State {
         int32_t generic = -1;
     };
     /*
-     * What a run draws, kept by the run (ADR 0010, section 7): a run's commands never change, so what it draws holds
-     * while the pass's size, the part of its anchor's offset within a pixel, the atlas images and the kept meshes do.
+     * What a run draws, kept with the run's item (ADR 0010, section 7): a run's commands never change, so what it
+     * draws holds while the pass's size, the part of its anchor's offset within a pixel and the atlas images do. Its
+     * meshes are held, so none is evicted under it.
      */
     struct KeptRun {
-        std::shared_ptr<const RenderRun> run;
-        int width = 0, height = 0;
+        bool valid = false;
         std::array<float, 2> within{};
-        uint64_t atlas_epoch = 0;
-        uint64_t used = 0;
         /* Per command, its kept mesh entry (null for one drawn directly) and the entry's version. */
         std::vector<RetainedGeometry::Entry *> entries;
         std::vector<uint64_t> serials;
         /* What it draws in order, shifted beyond its anchor's whole pixels. */
         std::vector<DrawMesh> meshes;
     };
-    std::unordered_map<const RenderRun *, KeptRun> kept_runs;
-    std::size_t kept_runs_used = 0;
+    /* An item of a prepared pass: its run, or none for the pass's own commands, and what the run draws. */
+    struct ItemRecord {
+        std::shared_ptr<const RenderRun> run;
+        KeptRun kept;
+    };
     /* Meshes drawn as one: from the one mesh's own indices, from indices kept in a page, or from indices streamed. */
     struct Batch {
         DrawMesh head;
@@ -238,6 +239,11 @@ struct UiRendererImpl::State {
         bool prepared = false;
         std::vector<Step> steps;
         std::vector<Batch> batches;
+        /* Its items as last prepared: the revision the plan gave them, with what they were made for. */
+        uint64_t revision = 0;
+        int width = 0, height = 0;
+        uint64_t atlas_epoch = 0;
+        std::vector<ItemRecord> records;
     };
     std::vector<PreparedPass> prepared_passes;
     /*
@@ -261,6 +267,7 @@ struct UiRendererImpl::State {
     std::vector<uint64_t> batch_identities;
     std::vector<uint32_t> batch_indices;
     std::vector<DrawMesh> draw_scratch;
+    std::vector<ItemRecord> next_records;
     std::vector<DrawMesh> batch_members;
     std::vector<uint8_t> placed_uniforms;
     std::vector<GeometryMesh> *preparing = nullptr;
@@ -876,7 +883,7 @@ bool same_draw_mesh(const UiRendererImpl::State::DrawMesh &a, const UiRendererIm
 }
 
 bool same_kept(const UiRendererImpl::State::KeptRun &a, const UiRendererImpl::State::KeptRun &b) {
-    if (a.entries != b.entries || a.serials != b.serials || a.meshes.size() != b.meshes.size()) return false;
+    if (a.within != b.within || a.entries != b.entries || a.serials != b.serials || a.meshes.size() != b.meshes.size()) return false;
     for (std::size_t index = 0; index < a.meshes.size(); ++index)
         if (!same_draw_mesh(a.meshes[index], b.meshes[index])) return false;
     return true;
@@ -1945,6 +1952,7 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
     using KeptRun = State::KeptRun;
     using Batch = State::Batch;
     using KeptBatch = State::KeptBatch;
+    using ItemRecord = State::ItemRecord;
     if (!state_->in_frame || state_->in_pass) return fail(*state_, "geometry preparation requires a frame between passes");
     state_->prepared_passes.resize(plan.passes.size());
     for (auto &pass : state_->prepared_passes) pass.prepared = false;
@@ -1959,10 +1967,13 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
     const uint64_t frame = state_->frame_serial;
     const bool verify = render_verification_enabled();
     const bool batching = render_batching_enabled();
-    // Runs no plan holds any more go once they outnumber the ones drawn: what is kept follows what is drawn.
-    if (state_->kept_runs.size() > 2 * state_->kept_runs_used + 64)
-        std::erase_if(state_->kept_runs, [&](const auto &kept) { return kept.second.used + 1 < frame; });
-    state_->kept_runs_used = 0;
+    // A kept run gives back its holds when it is made again or goes.
+    const auto release = [&](KeptRun &kept) {
+        if (kept.valid)
+            for (std::size_t index = 0; index < kept.entries.size(); ++index)
+                if (kept.entries[index]) geometry.release_hold(kept.entries[index], kept.serials[index]);
+        kept = {};
+    };
 
     // Its kept mesh: made now unless one was kept for its placement, or null for a command drawn directly.
     bool ready = true;
@@ -2066,6 +2077,68 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
         const int pass_height = pass.target_descriptor.height > 0 ? pass.target_descriptor.height :
             pass.target_descriptor.logical_height > 0 ? static_cast<int>(std::ceil(pass.target_descriptor.logical_height)) : height;
         uint32_t command_index = 0;
+
+        // Its item records: the last ones with the plan's edits applied when its items continue them, else made
+        // afresh, keeping what was made for each run still in it. An inserted record is made below.
+        {
+            auto &records = out.records;
+            const bool continues = pass.continues && pass.continues == out.revision && out.width == pass_width &&
+                out.height == pass_height && out.atlas_epoch == state_->atlas_epoch;
+            bool applied = continues;
+            if (continues && !pass.edits.empty()) {
+                // The edits in one pass, in increasing position: each record kept is moved once.
+                auto &next = state_->next_records;
+                next.clear();
+                next.reserve(pass.items.size());
+                std::size_t from = 0;
+                for (const auto &edit : pass.edits) {
+                    if (edit.position < next.size() || edit.position - next.size() > records.size() - from ||
+                        edit.erased > records.size() - from - (edit.position - next.size())) {
+                        applied = false;
+                        break;
+                    }
+                    while (next.size() < edit.position) next.push_back(std::move(records[from++]));
+                    for (uint32_t erased = 0; erased < edit.erased; ++erased) release(records[from++].kept);
+                    next.resize(next.size() + edit.inserted);
+                }
+                if (applied) {
+                    while (from < records.size()) next.push_back(std::move(records[from++]));
+                    records.swap(next);
+                } else
+                    // What was not reached keeps its holds until the records are made afresh below.
+                    for (auto &record : next) {
+                        if (record.run) records.push_back(std::move(record));
+                    }
+                next.clear();
+            }
+            if (!applied || records.size() != pass.items.size()) {
+                // Made afresh, what was made for a run still drawn is taken over by its new record.
+                std::unordered_map<const RenderRun *, KeptRun> before;
+                if (out.width == pass_width && out.height == pass_height && out.atlas_epoch == state_->atlas_epoch)
+                    for (auto &record : records)
+                        if (record.run && record.kept.valid) before.emplace(record.run.get(), std::move(record.kept));
+                for (auto &record : records) release(record.kept);
+                records.assign(pass.items.size(), ItemRecord{});
+                for (std::size_t index = 0; index < records.size(); ++index) {
+                    records[index].run = pass.items[index].run;
+                    if (!records[index].run) continue;
+                    const auto found = before.find(records[index].run.get());
+                    if (found == before.end()) continue;
+                    records[index].kept = std::move(found->second);
+                    before.erase(found);
+                }
+                for (auto &[run, kept] : before) {
+                    (void)run;
+                    release(kept);
+                }
+            } else
+                for (std::size_t index = 0; index < records.size(); ++index)
+                    if (!records[index].run) records[index].run = pass.items[index].run;
+            out.revision = pass.revision;
+            out.width = pass_width;
+            out.height = pass_height;
+            out.atlas_epoch = state_->atlas_epoch;
+        }
 
         // The batch being gathered: the meshes joining it, with their vertices' place after its first's.
         bool gathering = false;
@@ -2197,7 +2270,9 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                 if (!add_command(command, none)) return false;
             return true;
         };
-        const auto add_run = [&](const std::shared_ptr<const RenderRun> &run) {
+        // A run's item, drawn from what its record keeps for it; made afresh when it holds nothing, or was made for
+        // another part of a pixel. Under verification it is made afresh always and compared with what was kept.
+        const auto add_run = [&](const std::shared_ptr<const RenderRun> &run, KeptRun &record) {
             const auto offset = run_offset(pass, *run);
             const std::array<float, 2> whole{std::floor(offset[0]), std::floor(offset[1])};
             const std::array<float, 2> within{offset[0] - whole[0], offset[1] - whole[1]};
@@ -2215,29 +2290,14 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                 command_index = first + static_cast<uint32_t>(run->commands.size());
                 return true;
             };
-            auto found = state_->kept_runs.find(run.get());
-            bool current = found != state_->kept_runs.end() && found->second.run == run &&
-                found->second.width == pass_width && found->second.height == pass_height &&
-                found->second.atlas_epoch == state_->atlas_epoch &&
-                std::bit_cast<uint64_t>(found->second.within) == std::bit_cast<uint64_t>(within);
-            // Its meshes, while each is still the version it kept: one dropped since makes the run again.
-            for (std::size_t index = 0; current && index < found->second.entries.size(); ++index)
-                if (auto *entry = found->second.entries[index]; entry && !geometry.keep(entry, found->second.serials[index]))
-                    current = false;
+            const bool current =
+                record.valid && std::bit_cast<uint64_t>(record.within) == std::bit_cast<uint64_t>(within);
             if (current && !verify) {
-                auto &kept = found->second;
-                kept.used = frame;
-                ++state_->kept_runs_used;
-                for (const auto &mesh : kept.meshes) geometry.hits += mesh.generic < 0;
-                return draw_kept(kept);
+                for (const auto &mesh : record.meshes) geometry.hits += mesh.generic < 0;
+                return draw_kept(record);
             }
             KeptRun kept;
-            kept.run = run;
-            kept.width = pass_width;
-            kept.height = pass_height;
             kept.within = within;
-            kept.atlas_epoch = state_->atlas_epoch;
-            kept.used = frame;
             kept.entries.reserve(run->commands.size());
             kept.serials.reserve(run->commands.size());
             bool keepable = true;
@@ -2266,22 +2326,25 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
                 kept.serials.push_back(entry ? entry->serial : 0);
             }
             // Under verification the kept run, still current, must be what making it afresh made.
-            if (current && verify && !same_kept(kept, found->second)) {
+            if (current && verify && !same_kept(kept, record)) {
                 std::fprintf(stderr, "UI kept run differs from its full preparation: pass=%zu command=%u\n", pass_index, first);
                 return fail(*state_, "kept run differs from its full preparation");
             }
             if (!draw_kept(kept)) return false;
-            if (!keepable) {
-                if (found != state_->kept_runs.end()) state_->kept_runs.erase(found);
-                return true;
+            release(record);
+            if (keepable) {
+                kept.valid = true;
+                for (auto *entry : kept.entries)
+                    if (entry) geometry.hold(entry);
+                record = std::move(kept);
             }
-            ++state_->kept_runs_used;
-            state_->kept_runs.insert_or_assign(run.get(), std::move(kept));
             return true;
         };
         if (!add_commands(pass.commands)) return false;
-        for (const auto &item : pass.items)
-            if (!(item.run ? add_run(item.run) : add_commands(item.commands))) return false;
+        for (std::size_t index = 0; index < pass.items.size(); ++index) {
+            const auto &item = pass.items[index];
+            if (!(item.run ? add_run(item.run, out.records[index].kept) : add_commands(item.commands))) return false;
+        }
         if (!close()) return false;
         out.prepared = true;
     }

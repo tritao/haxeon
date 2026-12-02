@@ -54,6 +54,8 @@ struct PaintNode {
     int32_t anchors_at = -1;
     /* Whether it is among the nodes set since the last `take_set`. */
     bool pending = false;
+    /* Whether its record carries no revisions, so nothing made from it is kept. */
+    bool unretained = false;
     /* Resolved values, valid for the scene's epoch they were made in. */
     mutable uint64_t world_epoch = 0;
     mutable LayoutTransform world{};
@@ -109,6 +111,8 @@ class PaintScene {
     std::vector<PaintNode *> take_set();
     /** The nodes some node is anchored to. */
     const std::vector<PaintNode *> &anchors() const { return anchors_; }
+    /** How many nodes have records without revisions: made afresh every frame, as nothing made of them is kept. */
+    std::size_t unretained() const { return unretained_; }
     float width() const { return width_; }
     float height() const { return height_; }
 
@@ -152,6 +156,7 @@ class PaintScene {
     std::vector<uint32_t> released_slots_;
     std::vector<PaintNode *> set_since_;
     std::vector<PaintNode *> anchors_;
+    std::size_t unretained_ = 0;
     uint32_t next_slot_ = 0;
     std::unordered_map<uint32_t, PaintNode *> nodes_;
     std::vector<PaintEntry> order_;

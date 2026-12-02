@@ -37,7 +37,11 @@ class LayoutRenderFrame {
     LayoutRenderFrame(const LayoutRenderFrame &) = delete;
     LayoutRenderFrame &operator=(const LayoutRenderFrame &) = delete;
 
-    void clear_runs() { runs_.clear(); }
+    /** Forgets every node's run, and with them the kept pass: the next compile makes everything afresh. */
+    void clear_runs() {
+        runs_.clear();
+        keepable_ = false;
+    }
     /** Commands drawn from a kept run, and commands compiled, by the last compile. */
     std::size_t reused_segments() const { return reused_segments_; }
     std::size_t compiled_segments() const { return compiled_segments_; }
@@ -62,7 +66,8 @@ class LayoutRenderFrame {
   private:
     friend class LayoutRenderCompiler;
 
-    void reset();
+    /* Starts a frame: what the last plan used goes, and with `keep_passes` false its passes do too. */
+    void reset(bool keep_passes = false);
     void append_pass(RenderPass pass);
     /* Moves the commands a pass holds of its own into an item after its runs so far. */
     void own_commands_to_item(RenderPass &pass);
@@ -96,8 +101,37 @@ class LayoutRenderFrame {
         bool has_clip = false;
         LayoutRect clip{};
         std::array<float, 2> window_base{};
+        /* Whether `published` is an item of the kept pass, at the paint position it was given; and whether its custom
+           paint is, at the position given to that. */
+        bool listed = false;
+        int32_t listed_rank = 0;
+        uint32_t listed_key = 0;
+        bool custom_listed = false;
+        int32_t custom_rank = 0;
+        uint32_t custom_key = 0;
+    };
+    /* Where an item of the kept pass is: its node's paint position, then its run before its custom paint. */
+    struct ListedKey {
+        int32_t rank = 0;
+        uint32_t key = 0;
+        uint8_t part = 0;
+        auto operator<=>(const ListedKey &) const = default;
     };
     std::vector<Run> runs_;
+    /*
+     * The main pass kept from the last compile when it was one pass of runs only (ADR 0010, section 7): the next
+     * compile edits its items for the nodes it looks at instead of making them again. Each item's paint position, in
+     * the items' order.
+     */
+    bool keepable_ = false;
+    std::vector<ListedKey> listed_keys_;
+    /* The slots whose custom paint is an item of the kept pass. */
+    std::vector<uint32_t> custom_slots_;
+    /* The commands of the main pass's runs, kept with its items. */
+    std::size_t listed_commands_ = 0;
+    uint64_t revisions_ = 0;
+    /* The nodes the compile looks at, in the order it reached them. */
+    std::vector<const PaintNode *> looked_;
     std::size_t reused_segments_ = 0;
     std::size_t compiled_segments_ = 0;
 
@@ -107,7 +141,7 @@ class LayoutRenderFrame {
     OwnedFrameResources owned_resources_;
     bool sealable_ = true;
     TextEngine *text_engine_ = nullptr;
-    /* Per paint-order position, kept for its capacity. */
+    /* Per node slot, kept for its capacity. */
     struct Placement {
         LayoutTransform draw{};
         std::size_t raster_root = 0;

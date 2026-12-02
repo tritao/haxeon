@@ -430,9 +430,27 @@ Then, each landing alone, measured interleaved on the real GPU, with its verific
      in the frame before it is reached; each check fails its case when disabled.
    - Large scroll scene, real GPU: execution 2.3 -> 1.5 ms, of which 0.45 ms is the driver replaying about 100 draws.
 
-   Left: preparation (about 0.65 ms) still visits every run each frame to find its kept draw records. The compiler
-   knows which runs changed; keeping a pass's items and steps between frames and patching the steps around the items
-   that changed would make it cost what changed. The same holds for the compiler's own three passes over the nodes.
+   - The compiler keeps the main pass between frames when it is the only pass: no raster-cached subtree, custom paint
+     of one pass without a composite or a cache of its own, and every record with revisions (the scene counts those
+     without). It then visits only the nodes it looks at: their placement, their text's atlas preparation and their
+     runs. Their items leave and arrive by paint position (rank, key, and run before custom paint), and the items
+     change in one merge. Custom paint is made again every frame, its resources being bound per frame. The pass
+     carries a revision, the revision it continues, and the merge's edits in increasing position. A repacked atlas, a
+     sealed-away plan or a failed compile makes the pass afresh. Verification compares every kept compile with a full
+     one byte for byte.
+   - The renderer keeps an item record per item of a prepared pass: the run and what it draws, with the run's meshes
+     held so none is evicted under it. A pass that continues the record's revision has the edits applied in one merge;
+     otherwise the records are made afresh, taking over what was made for runs still drawn. Only records inserted, or
+     made for another part of a pixel, are prepared again.
+   - Large scroll scene, real GPU, interleaved with the previous library: plan compilation 0.62-0.72 -> 0.26-0.29 ms,
+     preparation 0.57-0.67 -> 0.39-0.46 ms, native frame 2.1-2.4 -> 1.75-1.95 ms.
+
+   Left: clips are in window coordinates, so a scroll re-makes the run of every node clipped by something inside the
+   scrolled content (36 nodes a frame on the large scene, re-prepared in the renderer too). Clips relative to their
+   anchor, as transforms are, would leave those runs as they are; then the renderer can keep its batches between
+   frames as it keeps its records. A plan sealed for a render thread is moved out of the frame, so threaded rendering
+   makes the pass afresh every frame until sealing copies it. Kept geometry pages are uploaded whole when dirty
+   (about 0.14 ms a frame).
 
 #### Open questions for review
 

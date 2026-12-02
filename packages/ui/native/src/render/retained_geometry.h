@@ -68,6 +68,8 @@ class RetainedGeometry {
         bool prepared = false;
         /* Which version this is: entries are pooled, so one dropped is not freed, and what still names it can tell. */
         uint64_t serial = 0;
+        /* How many kept runs draw it: one held is not evicted. */
+        uint32_t holders = 0;
     };
     struct Page {
         nkgpu_buffer buffer{};
@@ -97,11 +99,11 @@ class RetainedGeometry {
         ++hits;
         return found->second;
     }
-    /** Marks a kept entry drawn this frame, if it is still the version `serial` names. */
-    bool keep(Entry *entry, uint64_t serial) {
-        if (entry->serial != serial) return false;
-        entry->used = frame_;
-        return true;
+    /** Keeps `entry` from eviction while something draws it; a hold is given back with `release_hold`. */
+    void hold(Entry *entry) { ++entry->holders; }
+    /** Gives back a hold on the version `serial` names, unless that version was dropped since. */
+    void release_hold(Entry *entry, uint64_t serial) {
+        if (entry->serial == serial && entry->holders) --entry->holders;
     }
     /** Drops every version whose meshes sample a glyph atlas the renderer no longer holds: its UVs belong to the old page. */
     template <class Alive>
@@ -287,7 +289,8 @@ class RetainedGeometry {
     bool evict() {
         auto oldest = entries_.end();
         for (auto entry = entries_.begin(); entry != entries_.end(); ++entry)
-            if (entry->second->used != frame_ && (oldest == entries_.end() || entry->second->used < oldest->second->used))
+            if (entry->second->used != frame_ && !entry->second->holders &&
+                (oldest == entries_.end() || entry->second->used < oldest->second->used))
                 oldest = entry;
         if (oldest == entries_.end()) return false;
         drop(oldest->second); entries_.erase(oldest); return true;

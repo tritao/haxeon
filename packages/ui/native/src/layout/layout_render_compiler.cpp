@@ -336,11 +336,14 @@ std::optional<bool> glyphs_current(const TextEngine &text, const PreparedGlyphs 
 
 } // namespace
 
-void LayoutRenderFrame::reset() {
+void LayoutRenderFrame::reset(bool keep_passes) {
     resources_.reset();
     owned_resources_.reset();
     sealable_ = true;
     reused_segments_ = compiled_segments_ = 0;
+    text_engine_ = nullptr;
+    if (keep_passes) return;
+    keepable_ = false;
     command_buffers_.clear();
     for (auto pass = plan_.passes.rbegin(); pass != plan_.passes.rend(); ++pass) {
         pass->commands.clear();
@@ -350,7 +353,6 @@ void LayoutRenderFrame::reset() {
     plan_.passes.clear();
     plan_.dependencies.clear();
     plan_.isolated_layers = plan_.bounded_layers = 0;
-    text_engine_ = nullptr;
 }
 
 void LayoutRenderFrame::own_commands_to_item(RenderPass &pass) {
@@ -415,19 +417,21 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
     if (!text || !text->valid())
         return fail(error, 0, "text renderer is unavailable");
 
-    out.reset();
-    out.text_engine_ = text;
     if (!incremental)
         out.clear_runs();
-    // What was kept for nodes that left goes with them; a slot a new node took is compiled for it anyway.
-    for (const uint32_t slot : scene.take_released_slots())
-        if (slot < out.runs_.size())
-            out.runs_[slot] = {};
+    const auto released = scene.take_released_slots();
     if (out.runs_.size() < scene.slot_limit())
         out.runs_.resize(scene.slot_limit());
     const auto &order = scene.order();
     const uint64_t fonts = text->font_collection_generation();
-    {
+    // Starts the plan afresh: one main pass, the runs made into items in paint order.
+    const auto start_full = [&] {
+        out.reset();
+        out.text_engine_ = text;
+        for (auto &run : out.runs_) run.listed = run.custom_listed = false;
+        out.listed_keys_.clear();
+        out.custom_slots_.clear();
+        out.listed_commands_ = 0;
         std::size_t pass_capacity = 1;
         if (custom_paints)
             for (const auto &[node_id, custom_plan] : *custom_paints) {
@@ -436,8 +440,8 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                     pass_capacity += custom_plan->passes.size();
             }
         out.plan_.passes.reserve(pass_capacity);
-    }
-    out.append_pass({main_target, {}, load_existing, {}});
+        out.append_pass({main_target, {}, load_existing, {}});
+    };
     uint32_t transient_target_slot = (static_cast<uint16_t>(main_target.value) == kFirstCompositorRenderTargetSlot)
                                          ? kFirstCompositorRenderTargetSlot + 1
                                          : kFirstCompositorRenderTargetSlot;
@@ -527,12 +531,17 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
     const auto set = scene.take_set();
     const uint64_t round = ++out.compile_round_;
     if (out.look_round_.size() < scene.slot_limit()) out.look_round_.resize(scene.slot_limit(), 0);
-    const bool every = !incremental || !raster_roots.empty() || pixel_scale != out.compiled_scale_ ||
+    bool every = !incremental || !raster_roots.empty() || pixel_scale != out.compiled_scale_ ||
         fonts != out.compiled_fonts_ || text->atlas_generation_key() != out.compiled_atlas_ ||
         scene.width() != out.compiled_width_ || scene.height() != out.compiled_height_;
     // Recorded again only when this compile succeeds: one that fails leaves the next to look at every node.
     out.compiled_scale_ = 0.0f;
-    const auto look_at = [&](const PaintNode &node) { out.look_round_[node.slot] = round; };
+    out.looked_.clear();
+    const auto look_at = [&](const PaintNode &node) {
+        if (out.look_round_[node.slot] == round) return;
+        out.look_round_[node.slot] = round;
+        out.looked_.push_back(&node);
+    };
     std::vector<const PaintNode *> sources;
     const auto look_through = [&](const PaintNode &source) {
         sources.push_back(&source);
@@ -575,14 +584,148 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         if (pass.anchors.empty() && !anchor_table.empty()) pass.anchors = anchor_table;
     };
 
+    // The pass kept from the last compile, its items edited for the nodes this compile looks at, when nothing asks
+    // for more than the one pass (no raster-cached subtree; custom paint of one pass, without a composite or a cache
+    // of its own) and every record carries revisions (ADR 0010, section 7). A plan sealed away, or one a compile
+    // failed in, is made afresh.
+    const auto customs_fit = [&] {
+        if (!custom_paints) return true;
+        for (const auto &[node_id, custom_plan] : *custom_paints)
+            if (custom_plan && (custom_plan->passes.size() != 1 ||
+                                custom_plan->passes[0].target.value != main_target.value ||
+                                (custom_composites && custom_composites->contains(node_id)) ||
+                                (raster_paint_nodes && raster_paint_nodes->contains(node_id))))
+                return false;
+        return true;
+    };
+    bool keep = !every && out.keepable_ && !scene.unretained() && customs_fit() &&
+        out.plan_.passes.size() == 1 && out.plan_.passes[0].revision &&
+        out.plan_.passes[0].target.value == main_target.value && out.plan_.passes[0].load_existing == load_existing;
+    out.keepable_ = false;
+    uint64_t continued = 0;
+    std::vector<RenderItemEdit> edits;
+    // The item of a node's run in the kept pass: found by its paint position, removed, and put at its new one.
+    const auto item_at = [&](int32_t rank, uint32_t key, uint8_t part = 0) {
+        return static_cast<std::size_t>(
+            std::lower_bound(out.listed_keys_.begin(), out.listed_keys_.end(),
+                             LayoutRenderFrame::ListedKey{rank, key, part}) -
+            out.listed_keys_.begin());
+    };
+    // Items leave and arrive by paint position; the pass's items change in one merge once all are known, so each item
+    // kept is moved once, and the merge's edits come in increasing position.
+    std::vector<std::size_t> leaving;
+    std::vector<std::pair<LayoutRenderFrame::ListedKey, RenderPassItem>> arriving;
+    const auto unlist = [&](LayoutRenderFrame::Run &run) {
+        if (!run.listed) return;
+        const std::size_t at = item_at(run.listed_rank, run.listed_key);
+        out.listed_commands_ -= out.plan_.passes[0].items[at].run->commands.size();
+        leaving.push_back(at);
+        run.listed = false;
+    };
+    const auto relist = [&](LayoutRenderFrame::Run &run, const PaintNode &node) {
+        const bool listed = node.record->paint.drawn && run.published && !run.published->commands.empty();
+        if (run.listed && listed && run.listed_rank == node.rank && run.listed_key == node.key &&
+            out.plan_.passes[0].items[item_at(node.rank, node.key)].run == run.published)
+            return;
+        unlist(run);
+        if (!listed) return;
+        arriving.push_back({{node.rank, node.key, 0}, {run.published, {}}});
+        out.listed_commands_ += run.published->commands.size();
+        run.listed = true;
+        run.listed_rank = node.rank;
+        run.listed_key = node.key;
+    };
+    // A node's custom paint, made every frame: the item after its run's.
+    const auto unlist_custom = [&](LayoutRenderFrame::Run &run) {
+        if (!run.custom_listed) return;
+        const std::size_t at = item_at(run.custom_rank, run.custom_key, 1);
+        out.listed_commands_ -= out.plan_.passes[0].items[at].commands.size();
+        leaving.push_back(at);
+        run.custom_listed = false;
+    };
+    const auto list_custom = [&](LayoutRenderFrame::Run &run, const PaintNode &node) {
+        auto &pass = out.plan_.passes[0];
+        if (pass.commands.empty()) return;
+        out.listed_commands_ += pass.commands.size();
+        arriving.push_back({{node.rank, node.key, 1}, {nullptr, std::move(pass.commands)}});
+        pass.commands = {};
+        run.custom_listed = true;
+        run.custom_rank = node.rank;
+        run.custom_key = node.key;
+        out.custom_slots_.push_back(node.slot);
+    };
+    const auto merge = [&] {
+        auto &items = out.plan_.passes[0].items;
+        auto &keys = out.listed_keys_;
+        std::sort(leaving.begin(), leaving.end());
+        std::sort(arriving.begin(), arriving.end(),
+                  [](const auto &left, const auto &right) { return left.first < right.first; });
+        std::vector<RenderPassItem> next_items;
+        std::vector<LayoutRenderFrame::ListedKey> next_keys;
+        next_items.reserve(items.size() + arriving.size());
+        next_keys.reserve(items.size() + arriving.size());
+        std::size_t from = 0, left = 0, come = 0;
+        bool open = false;
+        while (from < items.size() || come < arriving.size()) {
+            const bool arrives = come < arriving.size() && (from == items.size() || arriving[come].first < keys[from]);
+            const bool leaves = !arrives && left < leaving.size() && leaving[left] == from;
+            if (!arrives && !leaves) {
+                next_items.push_back(std::move(items[from]));
+                next_keys.push_back(keys[from]);
+                ++from;
+                open = false;
+                continue;
+            }
+            if (!open) {
+                edits.push_back({static_cast<uint32_t>(next_items.size()), 0, 0});
+                open = true;
+            }
+            if (arrives) {
+                next_keys.push_back(arriving[come].first);
+                next_items.push_back(std::move(arriving[come].second));
+                ++come;
+                ++edits.back().inserted;
+            } else {
+                ++from;
+                ++left;
+                ++edits.back().erased;
+            }
+        }
+        items.swap(next_items);
+        keys.swap(next_keys);
+        leaving.clear();
+        arriving.clear();
+    };
+    if (keep) {
+        out.reset(true);
+        out.text_engine_ = text;
+        // Only its items are kept: what was done to the pass or the plan after the last compile is not.
+        out.plan_.dependencies.clear();
+        out.plan_.isolated_layers = out.plan_.bounded_layers = 0;
+        auto &kept = out.plan_.passes[0];
+        continued = kept.revision;
+        RenderPass fresh{main_target, {}, load_existing, {}};
+        fresh.items = std::move(kept.items);
+        kept = std::move(fresh);
+    }
+    // What was kept for nodes that left goes with them; a slot a new node took is compiled for it anyway.
+    for (const uint32_t slot : released)
+        if (slot < out.runs_.size()) {
+            if (keep) {
+                unlist_custom(out.runs_[slot]);
+                unlist(out.runs_[slot]);
+            }
+            out.runs_[slot] = {};
+        }
+    if (!keep) start_full();
+
     // Where each node is drawn this frame: in the window, or in its raster root's target.
     auto &placements = out.placements_;
-    placements.resize(order.size());
-    const auto place = [&](std::size_t position, std::size_t raster_root) {
-            auto &placement = placements[position];
+    placements.resize(scene.slot_limit());
+    const auto place = [&](const PaintNode &node, std::size_t raster_root) {
+            auto &placement = placements[node.slot];
             placement.look = true;
             placement.raster_root = raster_root;
-            const PaintNode &node = *order[position].node;
             const LayoutNode &record = *node.record;
             const LayoutTransform world = scene.world(node);
             placement.draw = placement.raster_root == no_raster_root
@@ -596,25 +739,29 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                                 same_linear(run.linear, placement.draw);
             placement.raster_scale = placement.current ? run.raster_scale : 0.0f;
     };
-    {
+    // Whether the node is drawn from its run as it is, with nothing it draws from moved.
+    const auto unreached = [&](const PaintNode &node) {
+        const auto &run = out.runs_[node.slot];
+        const auto &record = *node.record;
+        return !every && out.look_round_[node.slot] != round && run.published && run.node_id == record.id &&
+            run.revision == node.revision && record.content_revision && record.geometry_revision &&
+            record.composite_revision;
+    };
+    const auto place_all = [&] {
         std::size_t root_cursor = 0;
         for (std::size_t position = 0; position < order.size(); ++position) {
             while (root_cursor < raster_roots.size() && raster_roots[root_cursor].last < position)
                 ++root_cursor;
             const PaintNode &node = *order[position].node;
-            const auto &run = out.runs_[node.slot];
-            const auto &record = *node.record;
-            if (!every && out.look_round_[node.slot] != round && run.published && run.node_id == record.id &&
-                run.revision == node.revision && record.content_revision && record.geometry_revision &&
-                record.composite_revision) {
-                placements[position].look = false;
+            if (unreached(node)) {
+                placements[node.slot].look = false;
                 continue;
             }
-            place(position, root_cursor < raster_roots.size() && raster_roots[root_cursor].first <= position
-                                ? root_cursor
-                                : no_raster_root);
+            place(node, root_cursor < raster_roots.size() && raster_roots[root_cursor].first <= position
+                            ? root_cursor
+                            : no_raster_root);
         }
-    }
+    };
 
     std::size_t active_raster_root = no_raster_root;
     ResourceId active_raster_target{};
@@ -873,16 +1020,13 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
     };
 
     // Phase 1: every line drawn this frame has its glyphs in the atlas before any are published. A line its node's run
-    // published against the atlas as it is keeps them.
-    // A node this compile does not look at was prepared against the atlas as it is.
-    const uint64_t preparation_atlas = text->atlas_generation_key();
+    // published against the atlas as it is keeps them. A node this compile does not look at was prepared against the
+    // atlas as it is.
+    uint64_t preparation_atlas = text->atlas_generation_key();
     bool reused_atlas = !every;
-    for (std::size_t position = 0; position < order.size(); ++position) {
-        const PaintNode &node = *order[position].node;
+    const auto prepare_text = [&](const PaintNode &node) -> bool {
         const LayoutNode &record = *node.record;
-        if (!placements[position].look || !record.paint.drawn || !node.text)
-            continue;
-        auto &placement = placements[position];
+        auto &placement = placements[node.slot];
         const auto &run = out.runs_[node.slot];
         // A current run whose glyphs were published against the atlas as it is has nothing to prepare.
         if (placement.current && !verify &&
@@ -890,7 +1034,7 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                 return part.kind != kTextPart || part.atlas_generation == preparation_atlas;
             })) {
             reused_atlas = reused_atlas || !run.parts.empty();
-            continue;
+            return true;
         }
         if (record.text_style.font_size <= 0.0f)
             return fail(error, record.id, "layout text preparation input is invalid");
@@ -926,31 +1070,305 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                                                         GlyphMode::Alpha))
                 return fail(error, record.id, "layout glyph atlas preparation failed");
         }
+        return true;
+    };
+    if (keep) {
+        for (const PaintNode *node : out.looked_)
+            if (node->record->paint.drawn) place(*node, no_raster_root);
+        for (const PaintNode *node : out.looked_)
+            if (node->record->paint.drawn && node->text && !prepare_text(*node)) return false;
+        // A new line repacked the atlas: every run's glyph coordinates are stale, so every node is looked at in a plan
+        // made afresh.
+        if (reused_atlas && text->atlas_generation_key() != preparation_atlas) {
+            keep = false;
+            every = true;
+            start_full();
+            preparation_atlas = text->atlas_generation_key();
+            reused_atlas = false;
+            edits.clear();
+        }
     }
-    if (reused_atlas && text->atlas_generation_key() != preparation_atlas) {
-        // A new line can repack or evict atlas entries after a kept line was visited. Settle every line drawn before any
-        // cached or fresh coordinates are published, and look at every node: their runs' coordinates are stale.
-        for (std::size_t position = 0; position < order.size(); ++position)
-            if (!placements[position].look) place(position, no_raster_root);
+    if (!keep) {
+        place_all();
         for (std::size_t position = 0; position < order.size(); ++position) {
             const PaintNode &node = *order[position].node;
-            if (!node.record->paint.drawn || !node.text)
+            if (!placements[node.slot].look || !node.record->paint.drawn || !node.text)
                 continue;
-            for (uint32_t line = 0; line < node.text->lines.size(); ++line)
-                if (node.text->lines[line].text_length &&
-                    !text->prepare_glyph_atlas(node.text->id, static_cast<int32_t>(line),
-                                               placements[position].raster_scale, GlyphMode::Alpha))
-                    return fail(error, node.record->id, "layout glyph atlas settlement failed");
+            if (!prepare_text(node)) return false;
+        }
+        if (reused_atlas && text->atlas_generation_key() != preparation_atlas) {
+            // A new line can repack or evict atlas entries after a kept line was visited. Settle every line drawn
+            // before any cached or fresh coordinates are published, and look at every node: their runs' coordinates
+            // are stale.
+            for (std::size_t position = 0; position < order.size(); ++position)
+                if (!placements[order[position].node->slot].look) place(*order[position].node, no_raster_root);
+            for (std::size_t position = 0; position < order.size(); ++position) {
+                const PaintNode &node = *order[position].node;
+                if (!node.record->paint.drawn || !node.text)
+                    continue;
+                for (uint32_t line = 0; line < node.text->lines.size(); ++line)
+                    if (node.text->lines[line].text_length &&
+                        !text->prepare_glyph_atlas(node.text->id, static_cast<int32_t>(line),
+                                                   placements[node.slot].raster_scale, GlyphMode::Alpha))
+                        return fail(error, node.record->id, "layout glyph atlas settlement failed");
+            }
         }
     }
 
     // Phase 2: each node in paint order, drawn from its run where the run is current, compiled where it is not, and
     // placed and clipped for this frame.
     const uint64_t atlas_generation = text->atlas_generation_key();
-    for (std::size_t position = 0; position < order.size(); ++position) {
+    // Makes the node's run for this frame, or keeps it when it is drawn as it was; its clip in the window, and inside a
+    // raster-cached subtree what clips it there, come back for its custom paint.
+    const auto compile_node = [&](const PaintNode &node, LayoutRect &window_clip,
+                                  std::optional<LayoutRect> &inner_clip) -> bool {
+        const LayoutNode &record = *node.record;
+        const auto &placement = placements[node.slot];
+            const LayoutTransform draw = placement.draw;
+            // Its clip, in the window; inside a raster-cached subtree only what clips it there, in the cache, so moving
+            // the subtree leaves its cached commands as they were.
+            window_clip = scene.clip(node);
+            inner_clip.reset();
+            std::optional<LayoutRect> clip;
+            if (placement.raster_root == no_raster_root)
+                clip = window_clip;
+            else {
+                const auto &root = raster_roots[placement.raster_root];
+                inner_clip = scene.clip_within(node, *root.node, root.extent);
+                if (inner_clip)
+                    clip = transform_bounds(*inner_clip, transform_layout(root.world_to_cache));
+            }
+            const bool retained = record.content_revision && record.geometry_revision && record.composite_revision;
+            auto &run = out.runs_[node.slot];
+            const bool current = placement.current;
+            if (!current) {
+                run.node_id = record.id;
+                run.revision = node.revision;
+                run.pixel_scale = pixel_scale;
+                run.linear = draw;
+                run.font_generation = fonts;
+                run.raster_scale = placement.raster_scale;
+                run.parts.clear();
+            }
+            const auto part_for = [&](uint8_t kind, uint32_t line) -> LayoutRenderFrame::Part & {
+                for (auto &part : run.parts)
+                    if (part.kind == kind && part.line == line)
+                        return part;
+                run.parts.emplace_back();
+                run.parts.back().kind = kind;
+                run.parts.back().line = line;
+                return run.parts.back();
+            };
+            // Its commands are placed relative to its anchor (ADR 0010, section 7): the anchor's translation this frame is
+            // in the pass's table, so a scroll leaves the run as it is.
+            const bool anchored = placement.raster_root == no_raster_root && node.anchor;
+            std::array<float, 2> anchor_at{};
+            if (anchored) {
+                const auto anchor = device_transform(scene.world(*node.anchor), pixel_scale);
+                anchor_at = {anchor[4], anchor[5]};
+            }
+            const auto device = device_transform(draw, pixel_scale);
+            const std::array<float, 2> relative{device[4] - anchor_at[0], device[5] - anchor_at[1]};
+            const uint32_t anchor_id = anchored ? node.anchor->record->id : 0;
+            // The part of a long line inside the clip is what its text publishes; it moves when the clip moves across it.
+            std::array<float, 2> window_base{-std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity()};
+            if (clip && draw.b == 0.0f && draw.c == 0.0f && draw.a != 0.0f)
+                window_base = {(clip->x - draw.tx) / draw.a, (clip->x + clip->width - draw.tx) / draw.a};
+            const bool published = current && run.published && run.anchor == anchor_id && run.relative == relative &&
+                run.has_clip == clip.has_value() && (!clip || run.clip == *clip) && run.window_base == window_base &&
+                std::all_of(run.parts.begin(), run.parts.end(), [&](const LayoutRenderFrame::Part &part) {
+                    return part.kind != kTextPart || part.atlas_generation == atlas_generation;
+                });
+            if (published) {
+                // Drawn as it was: its run, by reference.
+                out.reused_segments_ += run.published->commands.size();
+                return true;
+            }
+            auto compiled = std::make_shared<RenderRun>();
+            compiled->anchor = anchor_id;
+            const auto place = [&](RenderCommand &command) {
+                command.has_scissor = false;
+                command.scissor_x = command.scissor_y = command.scissor_width = command.scissor_height = 0.0f;
+                if (clip)
+                    set_scissor(command, *clip, pixel_scale);
+                command.anchored = anchored;
+                command.transform[4] -= anchor_at[0];
+                command.transform[5] -= anchor_at[1];
+            };
+
+            if (record.style.background.alpha > 0.0f) {
+                Primitive primitive = node_primitive(PrimitiveKind::Rectangle, record, draw);
+                primitive.color = record.style.background;
+                primitive.radius_top_left = record.style.radius_top_left;
+                primitive.radius_top_right = record.style.radius_top_right;
+                primitive.radius_bottom_left = record.style.radius_bottom_left;
+                primitive.radius_bottom_right = record.style.radius_bottom_right;
+                if (!finite_rect(primitive.bounds) || !valid_color(primitive.color) || !valid_radii(primitive))
+                    return fail(error, record.id, "layout primitive is invalid");
+                if (primitive.bounds.width > 0.0f && primitive.bounds.height > 0.0f) {
+                    auto &part = part_for(kRectanglePart, 0);
+                    RenderCommand command;
+                    std::shared_ptr<const PreparedPath> prepared;
+                    const bool reusable = current && part.path;
+                    uint64_t generation = reusable ? part.command.content_generation : 0;
+                    if (!reusable || verify) {
+                        generation = primitive_content_generation(primitive, nullptr, 0, pixel_scale);
+                        if (reusable && generation != part.command.content_generation)
+                            return fail(error, record.id, "an unchanged node's rectangle content changed");
+                    }
+                    if (reusable) {
+                        prepared = part.path;
+                        command = part.command;
+                        ++out.reused_segments_;
+                    } else {
+                        // Tessellated with the transform's linear part; the command's transform carries the translation.
+                        auto path_resource = std::make_shared<PreparedPath>();
+                        NanoVGPath path;
+                        append_rounded_rect(path, primitive.bounds, primitive);
+                        PathPreparationParams params;
+                        params.device_pixel_ratio = pixel_scale;
+                        params.transform = {device[0], device[1], device[2], device[3], 0.0f, 0.0f};
+                        PreparedGeometry geometry;
+                        if (!path.valid() || !prepare_fill(path, params, geometry) ||
+                            !path_resource->set(PreparedPathKind::Fill, geometry, solid_paint(primitive.color)))
+                            return fail(error, record.id, "layout rectangle preparation failed");
+                        prepared = std::move(path_resource);
+                        command.kind = RenderCommandKind::Path;
+                        command.content_generation = generation;
+                        if (retained)
+                            command.retained_node_id = record.id;
+                        ++out.compiled_segments_;
+                        part.command = command;
+                        part.path = prepared;
+                    }
+                    command.transform = {1.0f, 0.0f, 0.0f, 1.0f, device[4], device[5]};
+                    place(command);
+                    command.resource = {};
+                    command.prepared = prepared.get();
+                    compiled->owners.push_back(std::move(prepared));
+                    compiled->commands.push_back(std::move(command));
+                }
+            }
+
+            if (record.visual_kind == LayoutVisualKind::Custom && !finite_rect(record.placement.bounds))
+                return fail(error, record.id, "layout primitive is invalid");
+
+            if (node.text) {
+                const LayoutTextLayout &layout = *node.text;
+                if (!valid_color(record.text_color))
+                    return fail(error, record.id, "layout primitive is invalid");
+                const GlyphTint tint{color_byte(record.text_color.red), color_byte(record.text_color.green),
+                                     color_byte(record.text_color.blue), color_byte(record.text_color.alpha)};
+                const float raster_scale = placement.raster_scale;
+                for (uint32_t line = 0; line < layout.lines.size(); ++line) {
+                    const LayoutTextLine &shaped = layout.lines[line];
+                    if (!shaped.text_length)
+                        continue;
+                    Primitive primitive = node_primitive(PrimitiveKind::Text, record, draw);
+                    primitive.bounds = line_bounds(record, shaped);
+                    if (!finite_rect(primitive.bounds))
+                        return fail(error, record.id, "layout primitive is invalid");
+                    // Only the part of a very long line inside the clip is published.
+                    GlyphWindow window;
+                    if (clip && draw.b == 0.0f && draw.c == 0.0f && draw.a != 0.0f) {
+                        const float left = (clip->x - draw.tx) / draw.a - primitive.bounds.x;
+                        const float right = (clip->x + clip->width - draw.tx) / draw.a - primitive.bounds.x;
+                        window = {std::min(left, right), std::max(left, right)};
+                    }
+                    auto &part = part_for(kTextPart, line);
+                    std::shared_ptr<const PreparedGlyphs> glyphs;
+                    if (current && part.glyphs && part.glyphs->layout_id == layout.id &&
+                        part.glyphs->pixel_scale == raster_scale && part.atlas_generation == atlas_generation &&
+                        part.window.min_x == window.min_x && part.window.max_x == window.max_x) {
+                        const auto kept = glyphs_current(*text, *part.glyphs, true, verify);
+                        if (!kept)
+                            return fail(error, record.id, "an unchanged node's glyphs are no longer current");
+                        if (*kept)
+                            glyphs = part.glyphs;
+                    }
+                    const bool reusable = glyphs != nullptr;
+                    if (!glyphs)
+                        glyphs = text->published_glyphs_for_line(layout.id, line, 0.0f, 0.0f, raster_scale,
+                                                                 GlyphMode::Alpha, tint, {},
+                                                                 GlyphPreparation::PreparedAtlas, window);
+                    if (!glyphs)
+                        return fail(error, record.id, "layout glyph preparation failed");
+                    uint64_t generation = reusable ? part.command.content_generation : 0;
+                    if (!reusable || verify) {
+                        primitive.color = record.text_color;
+                        primitive.text.assign(record.text, shaped.text_offset, shaped.text_length);
+                        primitive.text_style = record.text_style;
+                        primitive.paragraph_style = record.paragraph_style;
+                        primitive.text_layout_id = layout.id;
+                        primitive.text_line_index = line;
+                        generation = primitive_content_generation(primitive, text, glyphs->publication_key, pixel_scale);
+                        if (reusable && generation != part.command.content_generation)
+                            return fail(error, record.id, "an unchanged node's text content changed");
+                    }
+                    RenderCommand command;
+                    if (reusable) {
+                        command = part.command;
+                        ++out.reused_segments_;
+                    } else {
+                        command = {RenderCommandKind::GlyphBatch, {}, primitive.bounds.x, primitive.bounds.y,
+                                   primitive.bounds.width, primitive.bounds.height};
+                        command.content_generation = generation;
+                        if (retained)
+                            command.retained_node_id = record.id;
+                        ++out.compiled_segments_;
+                        part.command = command;
+                        part.glyphs = glyphs;
+                        part.window = window;
+                    }
+                    part.atlas_generation = atlas_generation;
+                    command.transform = device;
+                    place(command);
+                    command.resource = {};
+                    command.prepared = glyphs.get();
+                    compiled->owners.push_back(std::move(glyphs));
+                    compiled->commands.push_back(std::move(command));
+                }
+            }
+            run.anchor = anchor_id;
+            run.relative = relative;
+            run.has_clip = clip.has_value();
+            run.clip = clip.value_or(LayoutRect{});
+            run.window_base = window_base;
+            run.published = std::move(compiled);
+        return true;
+    };
+    if (keep) {
+        // Custom paint, made every frame, leaves and comes back; the runs of the nodes looked at come at their
+        // positions now. The items change once all are known.
+        for (const uint32_t slot : std::exchange(out.custom_slots_, {}))
+            unlist_custom(out.runs_[slot]);
+        for (const PaintNode *node : out.looked_) {
+            auto &run = out.runs_[node->slot];
+            if (node->record->paint.drawn) {
+                LayoutRect window_clip{};
+                std::optional<LayoutRect> inner_clip;
+                if (!compile_node(*node, window_clip, inner_clip)) return false;
+            }
+            relist(run, *node);
+        }
+        if (custom_paints)
+            for (const auto &[node_id, custom_plan] : *custom_paints) {
+                const PaintNode *node = custom_plan ? scene.find(node_id) : nullptr;
+                if (!node || !node->record->paint.drawn) continue;
+                if (!append_custom(node_primitive(PrimitiveKind::Custom, *node->record, scene.world(*node)),
+                                   scene.clip(*node), std::nullopt))
+                    return false;
+                list_custom(out.runs_[node->slot], *node);
+            }
+        merge();
+        auto &main = out.plan_.passes[0];
+        if (!main.items.empty()) main.anchors = anchor_table;
+        // The kept items' commands not compiled now were drawn from kept runs.
+        out.reused_segments_ = out.listed_commands_ - std::min(out.listed_commands_, out.compiled_segments_);
+    } else for (std::size_t position = 0; position < order.size(); ++position) {
         const PaintNode &node = *order[position].node;
         const LayoutNode &record = *node.record;
-        const auto &placement = placements[position];
+        const auto &placement = placements[node.slot];
         if (active_raster_root == no_raster_root)
             for (std::size_t root_index = 0; root_index < raster_roots.size(); ++root_index)
                 if (raster_roots[root_index].first == position &&
@@ -960,255 +1378,45 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
             close_raster_if_last(position);
             continue;
         }
-        if (!placement.look) {
-            // Nothing it draws from moved: its run, by reference.
-            const auto &kept = out.runs_[node.slot].published;
-            auto &target = out.plan_.passes[current_main_pass];
-            out.own_commands_to_item(target);
-            if (!kept->commands.empty()) {
-                with_anchors(target);
-                target.items.push_back({kept, {}});
-                out.reused_segments_ += kept->commands.size();
-            }
-            if (custom_paints && custom_paints->contains(record.id) &&
-                !append_custom(node_primitive(PrimitiveKind::Custom, record, scene.world(node)), scene.clip(node),
-                               std::nullopt))
-                return false;
-            close_raster_if_last(position);
-            continue;
-        }
-        const LayoutTransform draw = placement.draw;
-        // Its clip, in the window; inside a raster-cached subtree only what clips it there, in the cache, so moving
-        // the subtree leaves its cached commands as they were.
-        const LayoutRect window_clip = scene.clip(node);
+        LayoutRect window_clip{};
         std::optional<LayoutRect> inner_clip;
-        std::optional<LayoutRect> clip;
-        if (placement.raster_root == no_raster_root)
-            clip = window_clip;
-        else {
-            const auto &root = raster_roots[placement.raster_root];
-            inner_clip = scene.clip_within(node, *root.node, root.extent);
-            if (inner_clip)
-                clip = transform_bounds(*inner_clip, transform_layout(root.world_to_cache));
+        if (placement.look) {
+            if (!compile_node(node, window_clip, inner_clip)) return false;
+        } else {
+            // Nothing it draws from moved: its run, by reference.
+            window_clip = scene.clip(node);
+            out.reused_segments_ += out.runs_[node.slot].published->commands.size();
         }
-        const bool retained = record.content_revision && record.geometry_revision && record.composite_revision;
         auto &run = out.runs_[node.slot];
-        const bool current = placement.current;
-        if (!current) {
-            run.node_id = record.id;
-            run.revision = node.revision;
-            run.pixel_scale = pixel_scale;
-            run.linear = draw;
-            run.font_generation = fonts;
-            run.raster_scale = placement.raster_scale;
-            run.parts.clear();
-        }
-        const auto part_for = [&](uint8_t kind, uint32_t line) -> LayoutRenderFrame::Part & {
-            for (auto &part : run.parts)
-                if (part.kind == kind && part.line == line)
-                    return part;
-            run.parts.emplace_back();
-            run.parts.back().kind = kind;
-            run.parts.back().line = line;
-            return run.parts.back();
-        };
-        // Its commands are placed relative to its anchor (ADR 0010, section 7): the anchor's translation this frame is
-        // in the pass's table, so a scroll leaves the run as it is.
-        const bool anchored = placement.raster_root == no_raster_root && node.anchor;
-        std::array<float, 2> anchor_at{};
-        if (anchored) {
-            const auto anchor = device_transform(scene.world(*node.anchor), pixel_scale);
-            anchor_at = {anchor[4], anchor[5]};
-        }
-        const auto device = device_transform(draw, pixel_scale);
-        const std::array<float, 2> relative{device[4] - anchor_at[0], device[5] - anchor_at[1]};
-        const uint32_t anchor_id = anchored ? node.anchor->record->id : 0;
-        // The part of a long line inside the clip is what its text publishes; it moves when the clip moves across it.
-        std::array<float, 2> window_base{-std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity()};
-        if (clip && draw.b == 0.0f && draw.c == 0.0f && draw.a != 0.0f)
-            window_base = {(clip->x - draw.tx) / draw.a, (clip->x + clip->width - draw.tx) / draw.a};
-        auto &pass = out.plan_.passes[current_main_pass];
-        const bool published = current && run.published && run.anchor == anchor_id && run.relative == relative &&
-            run.has_clip == clip.has_value() && (!clip || run.clip == *clip) && run.window_base == window_base &&
-            std::all_of(run.parts.begin(), run.parts.end(), [&](const LayoutRenderFrame::Part &part) {
-                return part.kind != kTextPart || part.atlas_generation == atlas_generation;
-            });
-        if (published) {
-            // Drawn as it was: its run is the pass's, by reference.
-            out.reused_segments_ += run.published->commands.size();
-            out.own_commands_to_item(pass);
-            if (!run.published->commands.empty()) {
-                with_anchors(pass);
-                pass.items.push_back({run.published, {}});
+        auto &target = out.plan_.passes[current_main_pass];
+        out.own_commands_to_item(target);
+        if (!run.published->commands.empty()) {
+            with_anchors(target);
+            // The main pass's items, while it is the first pass, are in paint order and can be kept.
+            if (current_main_pass == 0) {
+                run.listed = true;
+                run.listed_rank = node.rank;
+                run.listed_key = node.key;
+                out.listed_keys_.push_back({node.rank, node.key, 0});
+                out.listed_commands_ += run.published->commands.size();
             }
-            if (custom_paints && custom_paints->contains(record.id) &&
-                !append_custom(node_primitive(PrimitiveKind::Custom, record, scene.world(node)), window_clip, inner_clip))
+            target.items.push_back({run.published, {}});
+        }
+        if (custom_paints && custom_paints->contains(record.id)) {
+            if (!append_custom(node_primitive(PrimitiveKind::Custom, record, scene.world(node)), window_clip, inner_clip))
                 return false;
-            close_raster_if_last(position);
-            continue;
-        }
-        auto compiled = std::make_shared<RenderRun>();
-        compiled->anchor = anchor_id;
-        const auto place = [&](RenderCommand &command) {
-            command.has_scissor = false;
-            command.scissor_x = command.scissor_y = command.scissor_width = command.scissor_height = 0.0f;
-            if (clip)
-                set_scissor(command, *clip, pixel_scale);
-            command.anchored = anchored;
-            command.transform[4] -= anchor_at[0];
-            command.transform[5] -= anchor_at[1];
-        };
-
-        if (record.style.background.alpha > 0.0f) {
-            Primitive primitive = node_primitive(PrimitiveKind::Rectangle, record, draw);
-            primitive.color = record.style.background;
-            primitive.radius_top_left = record.style.radius_top_left;
-            primitive.radius_top_right = record.style.radius_top_right;
-            primitive.radius_bottom_left = record.style.radius_bottom_left;
-            primitive.radius_bottom_right = record.style.radius_bottom_right;
-            if (!finite_rect(primitive.bounds) || !valid_color(primitive.color) || !valid_radii(primitive))
-                return fail(error, record.id, "layout primitive is invalid");
-            if (primitive.bounds.width > 0.0f && primitive.bounds.height > 0.0f) {
-                auto &part = part_for(kRectanglePart, 0);
-                RenderCommand command;
-                std::shared_ptr<const PreparedPath> prepared;
-                const bool reusable = current && part.path;
-                uint64_t generation = reusable ? part.command.content_generation : 0;
-                if (!reusable || verify) {
-                    generation = primitive_content_generation(primitive, nullptr, 0, pixel_scale);
-                    if (reusable && generation != part.command.content_generation)
-                        return fail(error, record.id, "an unchanged node's rectangle content changed");
-                }
-                if (reusable) {
-                    prepared = part.path;
-                    command = part.command;
-                    ++out.reused_segments_;
-                } else {
-                    // Tessellated with the transform's linear part; the command's transform carries the translation.
-                    auto path_resource = std::make_shared<PreparedPath>();
-                    NanoVGPath path;
-                    append_rounded_rect(path, primitive.bounds, primitive);
-                    PathPreparationParams params;
-                    params.device_pixel_ratio = pixel_scale;
-                    params.transform = {device[0], device[1], device[2], device[3], 0.0f, 0.0f};
-                    PreparedGeometry geometry;
-                    if (!path.valid() || !prepare_fill(path, params, geometry) ||
-                        !path_resource->set(PreparedPathKind::Fill, geometry, solid_paint(primitive.color)))
-                        return fail(error, record.id, "layout rectangle preparation failed");
-                    prepared = std::move(path_resource);
-                    command.kind = RenderCommandKind::Path;
-                    command.content_generation = generation;
-                    if (retained)
-                        command.retained_node_id = record.id;
-                    ++out.compiled_segments_;
-                    part.command = command;
-                    part.path = prepared;
-                }
-                command.transform = {1.0f, 0.0f, 0.0f, 1.0f, device[4], device[5]};
-                place(command);
-                command.resource = {};
-                command.prepared = prepared.get();
-                compiled->owners.push_back(std::move(prepared));
-                compiled->commands.push_back(std::move(command));
+            // Its custom paint is an item of its own after its run's, kept by the node while the main pass is first.
+            auto &custom_target = out.plan_.passes[current_main_pass];
+            if (current_main_pass == 0 && !custom_target.commands.empty()) {
+                run.custom_listed = true;
+                run.custom_rank = node.rank;
+                run.custom_key = node.key;
+                out.listed_keys_.push_back({node.rank, node.key, 1});
+                out.listed_commands_ += custom_target.commands.size();
+                out.custom_slots_.push_back(node.slot);
             }
+            out.own_commands_to_item(custom_target);
         }
-
-        if (record.visual_kind == LayoutVisualKind::Custom && !finite_rect(record.placement.bounds))
-            return fail(error, record.id, "layout primitive is invalid");
-
-        if (node.text) {
-            const LayoutTextLayout &layout = *node.text;
-            if (!valid_color(record.text_color))
-                return fail(error, record.id, "layout primitive is invalid");
-            const GlyphTint tint{color_byte(record.text_color.red), color_byte(record.text_color.green),
-                                 color_byte(record.text_color.blue), color_byte(record.text_color.alpha)};
-            const float raster_scale = placement.raster_scale;
-            for (uint32_t line = 0; line < layout.lines.size(); ++line) {
-                const LayoutTextLine &shaped = layout.lines[line];
-                if (!shaped.text_length)
-                    continue;
-                Primitive primitive = node_primitive(PrimitiveKind::Text, record, draw);
-                primitive.bounds = line_bounds(record, shaped);
-                if (!finite_rect(primitive.bounds))
-                    return fail(error, record.id, "layout primitive is invalid");
-                // Only the part of a very long line inside the clip is published.
-                GlyphWindow window;
-                if (clip && draw.b == 0.0f && draw.c == 0.0f && draw.a != 0.0f) {
-                    const float left = (clip->x - draw.tx) / draw.a - primitive.bounds.x;
-                    const float right = (clip->x + clip->width - draw.tx) / draw.a - primitive.bounds.x;
-                    window = {std::min(left, right), std::max(left, right)};
-                }
-                auto &part = part_for(kTextPart, line);
-                std::shared_ptr<const PreparedGlyphs> glyphs;
-                if (current && part.glyphs && part.glyphs->layout_id == layout.id &&
-                    part.glyphs->pixel_scale == raster_scale && part.atlas_generation == atlas_generation &&
-                    part.window.min_x == window.min_x && part.window.max_x == window.max_x) {
-                    const auto kept = glyphs_current(*text, *part.glyphs, true, verify);
-                    if (!kept)
-                        return fail(error, record.id, "an unchanged node's glyphs are no longer current");
-                    if (*kept)
-                        glyphs = part.glyphs;
-                }
-                const bool reusable = glyphs != nullptr;
-                if (!glyphs)
-                    glyphs = text->published_glyphs_for_line(layout.id, line, 0.0f, 0.0f, raster_scale,
-                                                             GlyphMode::Alpha, tint, {},
-                                                             GlyphPreparation::PreparedAtlas, window);
-                if (!glyphs)
-                    return fail(error, record.id, "layout glyph preparation failed");
-                uint64_t generation = reusable ? part.command.content_generation : 0;
-                if (!reusable || verify) {
-                    primitive.color = record.text_color;
-                    primitive.text.assign(record.text, shaped.text_offset, shaped.text_length);
-                    primitive.text_style = record.text_style;
-                    primitive.paragraph_style = record.paragraph_style;
-                    primitive.text_layout_id = layout.id;
-                    primitive.text_line_index = line;
-                    generation = primitive_content_generation(primitive, text, glyphs->publication_key, pixel_scale);
-                    if (reusable && generation != part.command.content_generation)
-                        return fail(error, record.id, "an unchanged node's text content changed");
-                }
-                RenderCommand command;
-                if (reusable) {
-                    command = part.command;
-                    ++out.reused_segments_;
-                } else {
-                    command = {RenderCommandKind::GlyphBatch, {}, primitive.bounds.x, primitive.bounds.y,
-                               primitive.bounds.width, primitive.bounds.height};
-                    command.content_generation = generation;
-                    if (retained)
-                        command.retained_node_id = record.id;
-                    ++out.compiled_segments_;
-                    part.command = command;
-                    part.glyphs = glyphs;
-                    part.window = window;
-                }
-                part.atlas_generation = atlas_generation;
-                command.transform = device;
-                place(command);
-                command.resource = {};
-                command.prepared = glyphs.get();
-                compiled->owners.push_back(std::move(glyphs));
-                compiled->commands.push_back(std::move(command));
-            }
-        }
-        run.anchor = anchor_id;
-        run.relative = relative;
-        run.has_clip = clip.has_value();
-        run.clip = clip.value_or(LayoutRect{});
-        run.window_base = window_base;
-        run.published = std::move(compiled);
-        {
-            auto &target = out.plan_.passes[current_main_pass];
-            out.own_commands_to_item(target);
-            if (!run.published->commands.empty()) {
-                with_anchors(target);
-                target.items.push_back({run.published, {}});
-            }
-        }
-        if (custom_paints && custom_paints->contains(record.id) &&
-            !append_custom(node_primitive(PrimitiveKind::Custom, record, scene.world(node)), window_clip, inner_clip))
-            return false;
         close_raster_if_last(position);
     }
     if (active_raster_root != no_raster_root)
@@ -1218,6 +1426,15 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         if (!pass.items.empty()) out.own_commands_to_item(pass);
     if (text->atlas_generation_key() != atlas_generation)
         return fail(error, 0, "glyph publication changed the prepared atlas");
+    {
+        auto &main = out.plan_.passes[0];
+        main.revision = ++out.revisions_;
+        main.continues = keep ? continued : 0;
+        main.edits = std::move(edits);
+        // Kept while it is the one pass and each of its items is a node's run or custom paint.
+        out.keepable_ = raster_roots.empty() && out.plan_.passes.size() == 1 &&
+            out.listed_keys_.size() == main.items.size();
+    }
     out.compiled_scale_ = pixel_scale;
     out.compiled_fonts_ = fonts;
     out.compiled_atlas_ = atlas_generation;

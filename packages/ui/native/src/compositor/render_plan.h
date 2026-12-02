@@ -112,6 +112,13 @@ struct RenderPassItem {
     std::vector<RenderCommand> commands;
 };
 
+/** One change to a pass's items: at `position`, `erased` items removed, then `inserted` items of the new pass put. */
+struct RenderItemEdit {
+    uint32_t position = 0;
+    uint32_t erased = 0;
+    uint32_t inserted = 0;
+};
+
 /** Where an anchor is this frame: its translation, in device pixels, which its runs' commands are placed at. */
 struct RenderAnchor {
     uint32_t id = 0;
@@ -127,6 +134,14 @@ struct RenderPass {
     std::vector<RenderCommand> commands;
     std::vector<RenderPassItem> items;
     std::vector<RenderAnchor> anchors;
+    /**
+     * Which items these are (ADR 0010, section 7): `revision` names them, and when `continues` names the items of a
+     * pass before, they are those with `edits` applied in order, so a consumer that kept what it made of those changes
+     * only what the edits reach. A pass that continues none stands alone.
+     */
+    uint64_t revision = 0;
+    uint64_t continues = 0;
+    std::vector<RenderItemEdit> edits;
     RenderPassKind kind = RenderPassKind::Draw;
     ResourceId input_target{};
     EffectDescriptor effect{};
