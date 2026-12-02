@@ -2,6 +2,8 @@ package pages;
 
 
 
+import components.LiveCaption;
+import components.LiveCaption.LiveReading;
 import UiExplorer;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -89,8 +91,8 @@ class TextPage {
 
 		items.push(explorer.keyed("text-diagnostics", explorer.panel("text-diagnostics-card", [
 			explorer.keyed("heading", explorer.heading("Live Text / IME diagnostics")),
-			explorer.keyed("copy", explorer.caption(diagnosticsText(explorer))),
-			explorer.keyed("status", explorer.caption(textInputStatus(explorer)))
+			explorer.keyed("copy", new LiveCaption(explorer, LiveReading.TextDiagnostics)),
+			explorer.keyed("status", new LiveCaption(explorer, LiveReading.TextInputStatus))
 		])));
 	}
 
@@ -113,7 +115,8 @@ class TextPage {
 		return style;
 	}
 
-	static function diagnosticsText(explorer:UiExplorer):String {
+	/** The focused editor's diagnostics, as last sampled (LiveCaption). */
+	public static function diagnosticsText(explorer:UiExplorer):String {
 		var diagnostics:Null<TextEditorDiagnostics> = explorer.state.live.textDiagnostics;
 		if (diagnostics == null)
 			return "Focused editor: none\nSelection: —\nCaret offset: —\nComposition: —\nPreedit text: —\nCaret screen rect: —";
@@ -131,7 +134,8 @@ class TextPage {
 			+ 'Caret screen rect: $caretRect';
 	}
 
-	static function textInputStatus(explorer:UiExplorer):String {
+	/** The platform's text input, as last sampled (LiveCaption). */
+	public static function textInputStatus(explorer:UiExplorer):String {
 		var diagnostics:Null<TextEditorDiagnostics> = explorer.state.live.textDiagnostics;
 		if (diagnostics != null)
 			return 'Platform IME: ${diagnostics.platformSupported ? "supported" : "unsupported"} / '

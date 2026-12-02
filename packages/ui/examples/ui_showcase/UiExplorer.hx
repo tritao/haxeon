@@ -74,6 +74,7 @@ import testing.ExplorerVisualCases;
 @:allow(testing.ExplorerFocusSequence)
 @:allow(testing.ExplorerSoak)
 @:allow(components.ShowcaseKit)
+@:allow(components.LiveCaption)
 @:allow(shell.OverlayHost)
 class UiExplorer implements Disposable {
 	public static inline var TARGET_FPS:Float = 60.0;
@@ -746,9 +747,8 @@ class UiExplorer implements Disposable {
 		PageHeader.append(items, title, description);
 	}
 
-	function buildInspector():Column {
-		return InspectorPanel.build(this);
-	}
+	function buildInspector():View
+		return new inspector.InspectorView(this);
 
 	function attachInspectorEvents():Void {
 		InspectionOverlay.attachEvents(this);

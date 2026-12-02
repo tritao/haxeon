@@ -3,6 +3,8 @@ package pages;
 
 
 
+import components.LiveCaption;
+import components.LiveCaption.LiveReading;
 import UiExplorer;
 import components.CubeView;
 import haxeon.ui.Color;
@@ -214,18 +216,26 @@ class GraphicsPage {
 		items.push(explorer.keyed("retained-revisions", retainedRevisionDemo(explorer)));
 	}
 
-	static function retainedRevisionDemo(explorer:UiExplorer):View {
+	/** The last sampled frame's submit work (LiveCaption). */
+	public static function submitWorkText(explorer:UiExplorer):String {
 		var metrics = explorer.state.live.metrics;
-		var rendererStats:Null<RendererStats> = explorer.state.live.rendererStats;
-		var submitSummary = metrics == null
+		return metrics == null
 			? "Submit metrics become available after the first presented frame."
 			: 'submit=${metrics.nativeLayoutSubmitted ? "native layout" : "reused geometry"}'
 			+ ' · geometry changed=${metrics.resolvedGeometryChangedNodes}'
 			+ ' · geometry reused=${metrics.resolvedGeometryReusedNodes}'
 			+ ' · paint=${metrics.paintedNodes} rebuilt / ${metrics.paintSkippedNodes} skipped';
-		var cacheSummary = rendererStats == null ? "Renderer counters become available after the first presented frame."
+	}
+
+	/** The renderer's raster cache counters, as last sampled (LiveCaption). */
+	public static function rasterCacheText(explorer:UiExplorer):String {
+		var rendererStats:Null<RendererStats> = explorer.state.live.rendererStats;
+		return rendererStats == null ? "Renderer counters become available after the first presented frame."
 			: 'raster cache hits=${rendererStats.rasterCacheHits}' + ' · misses=${rendererStats.rasterCacheMisses}'
 			+ ' · entries=${rendererStats.rasterCacheEntries}';
+	}
+
+	static function retainedRevisionDemo(explorer:UiExplorer):View {
 		var offset = explorer.state.retainedLayerOffset;
 		var metricsStyle = new LayoutStyle();
 		metricsStyle.width = LayoutAxis.stretch();
@@ -235,8 +245,8 @@ class GraphicsPage {
 			explorer.keyed("copy",
 			explorer.caption("This custom layer is raster-cached and has a stylesheet opacity. Move it to exercise composite and hit-geometry invalidation while the subtree pixels remain reusable.")),
 			explorer.keyed("metrics", new Column("retained-revisions-metrics", [
-				explorer.keyed("submit", explorer.caption(submitSummary)),
-				explorer.keyed("cache", explorer.caption(cacheSummary))
+				explorer.keyed("submit", new LiveCaption(explorer, LiveReading.SubmitWork)),
+				explorer.keyed("cache", new LiveCaption(explorer, LiveReading.RasterCache))
 			], metricsStyle)),
 			explorer.keyed("preview", retainedRevisionPreview(explorer, offset)),
 			explorer.keyed("controls", new Row("retained-revisions-controls",

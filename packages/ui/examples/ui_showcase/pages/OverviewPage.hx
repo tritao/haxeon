@@ -1,5 +1,7 @@
 package pages;
 
+import components.LiveCaption;
+import components.LiveCaption.LiveReading;
 import haxeon.ui.Insets;
 
 
@@ -15,14 +17,18 @@ import haxeon.ui.widgets.layout.Row;
 
 /** Landing page for the Haxeon UI framework and its live catalog. */
 class OverviewPage {
+	/** The live viewport card's description: the nodes of the last sampled frame (LiveCaption). */
+	public static function frameNodesText(explorer:UiExplorer):String {
+		var metrics = explorer.state.live.metrics;
+		return metrics == null
+			? "Frame metrics become available after the first presentation."
+			: '${metrics.nodeCount} retained nodes in the most recently completed frame.';
+	}
+
 	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
 		explorer.pageHeading(items, "Haxeon UI",
 			"A Haxe-native UI framework for stateful applications, accessible controls and rich graphics.");
 
-		var metrics = explorer.state.live.metrics;
-		var nodeSummary = metrics == null
-			? "Frame metrics become available after the first presentation."
-			: '${metrics.nodeCount} retained nodes in the most recently completed frame.';
 		items.push(explorer.keyed("overview-runtime", DemoGrid.build("overview-runtime-grid", [
 			explorer.keyed("framework-card", DemoCard.build("framework-card", "FRAMEWORK",
 				"Haxeon UI", "Widgets, state, styling, layout and semantics are owned in Haxe.",
@@ -30,9 +36,9 @@ class OverviewPage {
 			explorer.keyed("host-card", DemoCard.build("host-card", "NATIVE DEPENDENCY",
 				explorer.platformLabel, "NativeKit supplies the window, platform input and graphics surface.",
 				explorer.panelStyle(), explorer.context.buildContext.theme.tokens.accent)),
-			explorer.keyed("viewport-card", DemoCard.build("viewport-card", "LIVE VIEWPORT",
+			explorer.keyed("viewport-card", DemoCard.withDescription("viewport-card", "LIVE VIEWPORT",
 				'${Std.int(explorer.width)} × ${Std.int(explorer.height)}',
-				nodeSummary,
+				new LiveCaption(explorer, LiveReading.FrameNodes),
 				explorer.panelStyle(), explorer.context.buildContext.theme.tokens.accent))
 		], explorer.rowStyle(10.0))));
 
