@@ -9,7 +9,9 @@ work=$(mktemp -d "${TMPDIR:-$root/out}/haxeon-idle-parity.XXXXXXXX")
 capture=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-idle-parity.XXXXXXXX")
 trap 'rm -rf -- "$work" "$capture"' EXIT
 compiler=${HAXEON_COMPILER_HL:-$("$root/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)}
-export LD_LIBRARY_PATH="$root/out:$("$root/scripts/hashlink-path.sh")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# The UI reads time on the platform's clock, which NativeKit provides.
+native=${NATIVEKIT_BUILD_DIR:-"$root/out/packages/ui/native"}
+export LD_LIBRARY_PATH="$native/nativekit:$root/out:$("$root/scripts/hashlink-path.sh")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 for inline in 0 1; do
   for target in hl wasm32 wasm-gc; do
     flags=()
@@ -49,7 +51,8 @@ for (const entry of WebAssembly.Module.imports(module)) {
   if (entry.kind !== 'function') continue;
   const group = imports[entry.module] ??= {};
   const mathName = entry.name.replace(/^__math_/, '');
-  if (entry.module === 'std' && entry.name === 'sys_time') group[entry.name] = () => 0;
+  if ((entry.module === 'std' && entry.name === 'sys_time') ||
+      (entry.module === 'nativekit' && entry.name === 'nk_time_seconds')) group[entry.name] = () => 0;
   else if (entry.module === 'haxeon_runtime' && entry.name.startsWith('__math_') &&
       (mathName === 'is_finite' || typeof Math[mathName] === 'function'))
     group[entry.name] = mathName === 'is_finite' ? Number.isFinite : Math[mathName];
