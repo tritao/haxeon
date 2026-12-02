@@ -219,7 +219,8 @@ class DockWorkspace implements View {
 		for (descriptor in visiblePanels) {
 			var iconWidth = 20.0 + (descriptor.icon == null ? 0.0 : 14.0);
 			var labelWidth = tabLabelWidth(descriptor.title, context, labelWidths);
-			var badgeWidth = descriptor.badgeCount > 0 ? 28.0 + Std.string(descriptor.badgeCount).length * 6 : 0.0;
+			var badgeWidth = descriptor.badgeCount > 0
+				? 28.0 + Std.string(descriptor.badgeCount).codePointCount() * 6 : 0.0;
 			var labelledWidth = badgeWidth + iconWidth + (descriptor.icon == null ? 0.0 : 8.0) + labelWidth;
 			allWidth += labelledWidth;
 			selectedWidth += descriptor.id == selectedId
@@ -291,7 +292,7 @@ class DockWorkspace implements View {
 	}
 
 	function tabLabelWidth(label:String, context:BuildContext, labelWidths:DockTextWidthCache):Float {
-		if (context.fonts == null) return label.length * 8.0;
+		if (context.fonts == null) return label.codePointCount() * 8.0;
 		var style = context.resolveTextRole(TextRole.Button,
 			new TextStyleOverride(null, context.theme.tokens.tabHeaderFontSize, null, TextWrap.None));
 		return labelWidths.measure(context.fonts, label, style.textStyle, style.paragraphStyle);
@@ -410,8 +411,8 @@ class DockWorkspace implements View {
 		var retainable = fillPaneCacheKey(panelIds, activePanelId, context, nodeKey, availableWidth);
 		var selected = activePanelId == null && panelIds != null && panelIds.length > 0 ? panelIds[0] : activePanelId;
 		// Length prefixes keep arbitrary panel IDs distinct from split-path components.
-		var cacheKey = nodeKey.length + ":" + nodeKey + ":"
-			+ (selected == null ? "-1:" : selected.length + ":" + selected);
+		var cacheKey = nodeKey.byteLength() + ":" + nodeKey + ":"
+			+ (selected == null ? "-1:" : selected.byteLength() + ":" + selected);
 		return new DockPaneView(cacheKey, retainable, paneKeyHash.a, paneKeyHash.b, create, paneCache, interaction);
 	}
 

@@ -37,6 +37,7 @@ between two code points, its number is not offered, and it means something only 
 | `text.codePointAt(index)` | the code point that starts at `index`; at the end it throws |
 | `text.find(needle, from)` | where the first `needle` at `from` (the start by default) or after it starts, or null |
 | `text.findLast(needle, before)` | where the last `needle` that ends at `before` (the end by default) or earlier starts, or null |
+| `text.contains(needle)` | whether `needle` occurs in `text`; every text contains the empty one |
 | `text.slice(from, to)` | the text between two indices, `to` the end by default; `to` before `from` throws |
 | `text.byteLength()`, `text.codePointCount()` | the size as UTF-8 bytes, and in code points |
 | `text.codePoints()`, `text.indices()` | an iterator of the code points, and of the index where each starts |

@@ -7,8 +7,6 @@ class DocCheck {
 		var map = new TextOffsetMap(expected);
 		check(doc.text == expected, "text at " + step);
 		check(doc.codepointCount == map.codepointCount, "code points at " + step);
-		check(doc.utf8ByteLength == map.utf8ByteLength, "UTF-8 length at " + step);
-		check(doc.utf16Length == map.utf16Length, "UTF-16 length at " + step);
 		check(doc.paragraphCount() == map.paragraphCount(), "paragraph count at " + step);
 		for (i in 0...doc.paragraphCount()) {
 			var a = doc.paragraphRangeAtIndex(i);
@@ -17,12 +15,8 @@ class DocCheck {
 		}
 		var position = 0;
 		while (position <= doc.codepointCount) {
-			var u8 = doc.utf8OffsetForCodepoint(position);
-			var u16 = doc.utf16OffsetForCodepoint(position);
-			check(u8 == map.utf8OffsetForCodepoint(position) && u16 == map.utf16OffsetForCodepoint(position),
-				"forward coordinate at " + step + ":" + position);
-			check(doc.codepointOffsetForUtf8(u8) == position && doc.codepointOffsetForUtf16(u16) == position,
-				"inverse coordinate at " + step + ":" + position);
+			check(doc.sliceCodepoints(0, position) == map.sliceCodepoints(0, position),
+				"prefix at " + step + ":" + position);
 			check(doc.paragraphIndexAtOffset(position) == map.paragraphIndexAtOffset(position),
 				"paragraph lookup at " + step + ":" + position);
 			position += 137;

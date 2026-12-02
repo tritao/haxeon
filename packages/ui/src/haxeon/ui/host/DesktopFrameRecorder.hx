@@ -13,7 +13,7 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.NativeWindowKind;
 import nativekit.ffi.NativeKitTypes.Result;
 import nativekit.ffi.NativeKitTypes.WindowHandle;
-import sys.FileSystem;
+import std.fs.Files;
 import sys.io.File;
 
 import haxeon.ui.host.UiApplication;
@@ -320,7 +320,7 @@ class DesktopFrameRecorder {
 		var application = state.app();
 		var renderer:Renderer = cast state.frameRenderer();
 		var directory:String = cast options.captureDirectory;
-		createDirectories(directory);
+		Files.createDirectory(directory).unwrap();
 		if (Sys.getEnv("MATERIA_CAPTURE_ALLOCATIONS") == "1") {
 			stopCensus();
 			Gc.censusDump(directory + "/allocations.json");
@@ -388,12 +388,5 @@ class DesktopFrameRecorder {
 			Reflect.setField(result, key, value == null ? 0 : value);
 		}
 		return result;
-	}
-
-	public static function createDirectories(path:String):Void {
-		if (path == null || path.isEmpty() || FileSystem.exists(path)) return;
-		var slash = path.lastIndexOf("/");
-		if (slash > 0) createDirectories(path.substr(0, slash));
-		if (!FileSystem.exists(path)) FileSystem.createDirectory(path);
 	}
 }

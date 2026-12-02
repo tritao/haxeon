@@ -249,8 +249,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		var inspectorView:View = null;
 		var current = currentInspector();
 		if (current == null) {
-			inspectorView = new Text(filter.length
-				== 0
+			inspectorView = new Text(filter.isEmpty()
 				? (modifiedOnly ? "No modified settings." : "No settings.") : "No settings match \"" + filter + "\".");
 		} else {
 			current.setLabelLayout(compact ? 100 : labelWidth, compact);

@@ -171,7 +171,7 @@ class SidebarModel {
 	public function encodeDestinations():String return "1|" + encodeShown() + "|" + savedOrder.join(",");
 	/** Apply choices from encodeDestinations, keeping the selection where it is still shown. Parses atomically. */
 	public function restoreDestinations(value:String):Bool {
-		if (value.length > 65536) return false;
+		if (value.byteLength() > 65536) return false;
 		var parts = value.split("|");
 		if (parts.length != 3 || parts[0] != "1") return false;
 		var shown = parseShown(parts[1], false), order = parseOrder(parts[2]);
@@ -218,7 +218,7 @@ class SidebarModel {
 	/** Parse atomically. Legacy layouts migrate using the saved active destination's width; layouts before
 		version 3 carry no order and restore the default one. */
 	public function restore(value:String):Bool {
-		if (value.length > 65536) return false;
+		if (value.byteLength() > 65536) return false;
 		var parts = value.split("|");
 		var legacy = parts[0] == "1";
 		var expected = legacy ? 4 : parts[0] == "2" ? 5 : parts[0] == "3" ? 6 : -1;
@@ -258,9 +258,8 @@ class SidebarModel {
 	static function validWidth(width:Float):Bool return (width == width && width - width == 0.0) && width >= 80.0
 		&& width <= 4096.0;
 	static function validId(id:String):Bool {
-		if (id.length == 0 || id.length > 128) return false;
-		for (i in 0...id.length) {
-			var c = id.charCodeAt(i);
+		if (id.isEmpty() || id.byteLength() > 128) return false;
+		for (c in id.codePoints()) {
 			if (!(c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95)) return false;
 		}
 		return true;

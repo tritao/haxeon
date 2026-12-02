@@ -127,8 +127,8 @@ class ChoiceList implements View {
 		list.semantics = new Semantics(AccessibilityRole.List, "Choices");
 		var shown = 0;
 		for (item in items) {
-			var matches = needle.isEmpty() || item.label.toLowerCase().indexOf(needle) >= 0
-				|| (item.detail != null && item.detail.toLowerCase().indexOf(needle) >= 0);
+			var matches = needle.isEmpty() || item.label.toLowerCase().contains(needle)
+				|| (item.detail != null && item.detail.toLowerCase().contains(needle));
 			if (!matches) continue;
 			shown++;
 			list.add(context.withScope(new Key("item:" + item.id), () -> buildRow(context, item, shown)));

@@ -170,6 +170,10 @@ class StringMethods {
 		return found < 0 ? null : new TextIndex(found);
 	}
 
+	/** `text.contains(needle)`: whether `needle` occurs in `text`; every text contains the empty one. */
+	public static inline function contains(text:String, needle:String):Bool
+		return Storage.find(text, needle, 0) >= 0;
+
 	/**
 		`text.findLast(needle, before)`: the index where the last occurrence of `needle` that ends at `before` (the end by
 		default) or before it starts; null when there is none.

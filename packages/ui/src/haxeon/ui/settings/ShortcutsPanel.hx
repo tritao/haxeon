@@ -138,8 +138,8 @@ class ShortcutsPanel implements View implements Observable {
 		var result:Array<ShortcutGroup> = [];
 		var text = StringTools.trim(filter).toLowerCase();
 		for (id in bindings.commands.ids()) {
-			if (!text.isEmpty() && labelOf(id).toLowerCase().indexOf(text) < 0 && id.indexOf(text) < 0
-				&& shortcutText(id).toLowerCase().indexOf(text) < 0)
+			if (!text.isEmpty() && !labelOf(id).toLowerCase().contains(text) && !id.contains(text)
+				&& !shortcutText(id).toLowerCase().contains(text))
 				continue;
 			var name = groupOf(id);
 			var group:Null<ShortcutGroup> = null;
@@ -222,8 +222,8 @@ class ShortcutsPanel implements View implements Observable {
 	}
 
 	static function groupOf(id:String):String {
-		var dot = id.indexOf(".");
-		return dot <= 0 ? id : id.substr(0, dot);
+		var dot = id.find(".");
+		return dot == null || dot.equals(id.startIndex()) ? id : id.slice(id.startIndex(), dot);
 	}
 
 	function changed():Void

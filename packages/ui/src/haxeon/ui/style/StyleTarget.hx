@@ -1,5 +1,7 @@
 package haxeon.ui.style;
 
+import haxeon.Hashing;
+
 /** Style-facing identity and interaction data for one render node. */
 class StyleTarget {
 	/** The widget type, such as "button". */
@@ -84,10 +86,7 @@ class StyleTarget {
 	static function hashString(value:Null<String>, seed:Int):Int {
 		if (value == null)
 			return seed * 16777619 + 0x9e3779b;
-		var hash = seed;
-		for (index in 0...value.length)
-			hash = (hash ^ StringTools.fastCodeAt(value, index)) * 16777619;
-		return hash ^ value.length;
+		return Hashing.mix(seed, Hashing.hash(value));
 	}
 
 	static function hashValues(values:Array<String>, seed:Int):Int {
@@ -116,7 +115,7 @@ class StyleTarget {
 	}
 
 	static function stringKey(value:Null<String>):String
-		return value == null ? "-1:" : value.length + ":" + value;
+		return value == null ? "-1:" : value.byteLength() + ":" + value;
 
 	/** Whether it is in `state`. */
 	public function hasState(state:StyleState):Bool

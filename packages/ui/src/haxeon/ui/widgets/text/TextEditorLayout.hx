@@ -1194,13 +1194,12 @@ internal class TextEditorParagraphRecord implements Disposable {
 		if (directionText == text) return rightToLeft;
 		directionText = text;
 		rightToLeft = false;
-		for (unit in 0...text.length) {
-			var code = text.charCodeAt(unit);
-			// Hebrew to NKo and Arabic extensions, presentation forms, the RLM/RLE/RLO/RLI marks, and the high
-			// surrogates of the supplementary right-to-left blocks (U+10800-U+10FFF, U+1E800-U+1EFFF).
+		for (code in text.codePoints()) {
+			// Hebrew to NKo and Arabic extensions, presentation forms, the RLM/RLE/RLO/RLI marks, and the supplementary
+			// right-to-left blocks.
 			if ((code >= 0x0590 && code <= 0x08ff) || (code >= 0xfb1d && code <= 0xfdff)
 				|| (code >= 0xfe70 && code <= 0xfeff) || code == 0x200f || code == 0x202b || code == 0x202e
-				|| code == 0x2067 || (code >= 0xd802 && code <= 0xd803) || (code >= 0xd83a && code <= 0xd83b)) {
+				|| code == 0x2067 || (code >= 0x10800 && code <= 0x10fff) || (code >= 0x1e800 && code <= 0x1efff)) {
 				rightToLeft = true;
 				break;
 			}
@@ -1212,21 +1211,20 @@ internal class TextEditorParagraphRecord implements Disposable {
 		if (whitespaceText == text) return whitespace;
 		whitespaceText = text;
 		whitespace = [];
-		var unit = 0, point = 0;
-		while (unit < text.length) {
-			var code = text.charCodeAt(unit);
-			var units = code >= 0xd800 && code <= 0xdbff && unit + 1 < text.length
-				&& text.charCodeAt(unit + 1) >= 0xdc00 && text.charCodeAt(unit + 1) <= 0xdfff ? 2 : 1;
-			var count = 1;
+		// A carriage return and the line feed after it are one line break.
+		var point = 0, afterReturn = false;
+		for (code in text.codePoints()) {
+			if (code == 10 && afterReturn) {
+				whitespace[whitespace.length - 1].end = point + 1;
+				afterReturn = false;
+				point++;
+				continue;
+			}
 			var kind = code == 32 ? 0 : code == 9
 				? 1 : (code == 10 || code == 13 || code == 0x85 || code == 0x2028 || code == 0x2029) ? 2 : -1;
-			if (code == 13 && unit + 1 < text.length && text.charCodeAt(unit + 1) == 10) {
-				units = 2;
-				count = 2;
-			}
-			if (kind >= 0) whitespace.push({start: point, end: point + count, kind: kind});
-			unit += units;
-			point += count;
+			if (kind >= 0) whitespace.push({start: point, end: point + 1, kind: kind});
+			afterReturn = code == 13;
+			point++;
 		}
 		return whitespace;
 	}

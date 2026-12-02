@@ -310,8 +310,12 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					row.push(new KeyedView("value",
 						leaf(childPath, items[index], false, itemLabel + " " + (index + 1), true)));
 				} else {
-					if (structure != null && !vector) children.push(new KeyedView("heading:" + index,
-						new Text(itemLabel.charAt(0).toUpperCase() + itemLabel.substr(1) + " " + (index + 1))));
+					if (structure != null && !vector) {
+						var start = itemLabel.startIndex();
+						var rest = itemLabel.isEmpty() ? start : itemLabel.indexAfter(start);
+						var heading = itemLabel.slice(start, rest).toUpperCase() + itemLabel.slice(rest);
+						children.push(new KeyedView("heading:" + index, new Text(heading + " " + (index + 1))));
+					}
 					children.push(new KeyedView("item:" + index, tree(childPath, items[index], itemStructure)));
 				}
 				if (!vector) {

@@ -4,7 +4,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.*;
 import haxeon.ui.core.*;
 import haxeon.ui.theme.TextRole;
-import haxeon.editor.TextDocument;
+import std.text.TextCursor;
 
 /** Search marking without splitting text runs or changing their wrapping. */
 class HighlightedText implements View {
@@ -26,21 +26,22 @@ class HighlightedText implements View {
 		this.role = role;
 	}
 
-	/** Native text ranges use codepoints; String searches use target-specific offsets. */
+	/** The ranges, in code points as native text ranges are, where a word of `query` occurs in `value`, ignoring case. */
 	public static function matches(value:String, query:String):Array<{start:Int, end:Int}> {
 		var result:Array<{start:Int, end:Int}> = [];
 		var lower = value.toLowerCase();
-		for (term in ~/\s+/g.split(StringTools.trim(query).toLowerCase())) {
+		for (term in ~/\s+/g.split(query.trim().toLowerCase())) {
 			if (term.isEmpty()) continue;
-			var offset = 0;
-			while (offset < lower.length) {
-				var found = lower.indexOf(term, offset);
-				if (found < 0) break;
-				result.push({
-					start: new TextDocument(value.substr(0, found)).codepointCount,
-					end: new TextDocument(value.substr(0, found + term.length)).codepointCount
-				});
-				offset = found + term.length;
+			var length = term.codePointCount();
+			var cursor = new TextCursor(lower), point = 0;
+			while (true) {
+				var found = lower.find(term, cursor.index());
+				if (found == null) break;
+				point += lower.slice(cursor.index(), found).codePointCount();
+				result.push({start: point, end: point + length});
+				cursor = new TextCursor(lower, found);
+				cursor.skipText(term);
+				point += length;
 			}
 		}
 		result.sort((a, b) -> a.start - b.start);

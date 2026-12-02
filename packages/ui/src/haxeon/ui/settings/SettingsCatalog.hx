@@ -69,7 +69,7 @@ class SettingsCatalog {
 			(definition.label + " " + definition.path + " " + definition.path.split("/").join(" ").split("_").join(" ")
 			+ " " + (definition.tooltip == null ? "" : definition.tooltip)).toLowerCase();
 		for (word in text.split(" "))
-			if (haystack.indexOf(word) < 0) return false;
+			if (!haystack.contains(word)) return false;
 		return true;
 	}
 

@@ -82,11 +82,11 @@ class DesktopUiHostOptions extends UiHostOptions {
 	 */
 	public function withArguments(arguments:Array<String>):DesktopUiHostOptions {
 		for (argument in arguments) {
-			var separator = argument.indexOf("=");
-			if (!StringTools.startsWith(argument, "--") || separator < 0)
+			var separator = argument.find("=");
+			if (!argument.startsWith("--") || separator == null)
 				continue;
-			var value = argument.substr(separator + 1);
-			switch argument.substr(0, separator) {
+			var value = argument.slice(argument.indexAfter(separator));
+			switch argument.slice(argument.startIndex(), separator) {
 				case "--capture":
 					captureDirectory = value;
 				case "--capture-seconds":

@@ -17,6 +17,7 @@ class BuiltinMethods {
 				"startsWith", "endsWith", "removePrefix", "isEmpty", "trim", "trimStart", "trimEnd", "replace",
 				"padStart", "padEnd",
 				"repeat", "lines", "startIndex", "endIndex", "indexAfter", "indexBefore", "codePointAt", "find",
+				"contains",
 				"findLast",
 				"slice", "byteLength", "codePointCount", "codePoints", "utf8Bytes", "utf16Units", "indices",
 				"graphemes",

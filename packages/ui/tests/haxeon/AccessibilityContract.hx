@@ -33,7 +33,6 @@ import haxeon.ui.widgets.layout.Stack;
 import haxeon.ui.widgets.overlays.Dialog;
 import haxeon.ui.widgets.overlays.Menu;
 import haxeon.ui.widgets.text.Text;
-import haxeon.ui.widgets.text.Utf8Text;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
 
@@ -170,7 +169,7 @@ class AccessibilityContract {
 		var selectTrigger = selectRoot.children[0];
 		var selectSemantics:Semantics = cast selectTrigger.semantics;
 		if (selectRoot.children.length != 1 || selectSemantics.role != AccessibilityRole.ComboBox
-			|| selectSemantics.value != "Öne" || selectSemantics.documentLength != Utf8Text.length("Öne")
+			|| selectSemantics.value != "Öne" || selectSemantics.documentLength != "Öne".codePointCount()
 			|| !selectSemantics.states.contains(AccessibilityState.HasPopup)
 			|| !selectSemantics.actions.contains(AccessibilityAction.SetValue)
 			|| !selectSemantics.actions.contains(AccessibilityAction.Expand)

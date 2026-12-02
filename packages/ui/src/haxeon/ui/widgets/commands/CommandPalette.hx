@@ -158,7 +158,7 @@ private class CommandPaletteModel implements SearchPickerModel {
 		return new CommandPaletteItem(commands[index].label, enabledAt(index), commands[index].isChecked(context),
 			selected, hovered);
 	static function matches(command:Command, needle:String):Bool
-		return command.id.toLowerCase().indexOf(needle) >= 0 || command.label.toLowerCase().indexOf(needle) >= 0;
+		return command.id.toLowerCase().contains(needle) || command.label.toLowerCase().contains(needle);
 }
 
 private class CommandPaletteItem implements View {

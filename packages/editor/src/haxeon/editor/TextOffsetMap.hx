@@ -3,9 +3,8 @@ package haxeon.editor;
 import std.bytes.Bytes;
 
 /**
- * Cached coordinate conversions for one bounded UTF-8 segment. All conversion
- * methods use the coordinate name in their API so a
- * byte offset cannot be accidentally passed as a UTF-16 or code-point offset.
+ * The code points of one bounded segment of a document, with its paragraphs and grapheme boundaries: an editor
+ * addresses text by code point.
  *
  * The generated grapheme boundaries cover the common Unicode rules needed by
  * editor movement (combining marks, emoji modifiers, ZWJ sequences, regional
@@ -19,13 +18,9 @@ class TextOffsetMap {
 	/** Its length, in code points. */
 	public var codepointCount(default, null):Int;
 
-	/** Its length, in UTF-8 bytes. */
-	public var utf8ByteLength(default, null):Int;
-
-	/** Its length, in UTF-16 code units. */
-	public var utf16Length(default, null):Int;
+	var utf8ByteLength:Int;
+	/** Where each code point starts in `utf8Bytes`, and the end: what slicing reads the bytes by. */
 	var codepointToUtf8:Array<Int>;
-	var codepointToUtf16:Array<Int>;
 	var codepoints:Array<Int>;
 	/** Encoded document bytes reused by paragraph slicing and replacement queries. */
 	var utf8Bytes:Bytes;
@@ -45,28 +40,20 @@ class TextOffsetMap {
 		codepoints.resize(capacity);
 		codepointToUtf8 = [];
 		codepointToUtf8.resize(capacity + 1);
-		codepointToUtf16 = [];
-		codepointToUtf16.resize(capacity + 1);
 		codepointToUtf8[0] = 0;
-		codepointToUtf16[0] = 0;
 		var byteOffset = 0;
-		var utf16Offset = 0;
 		var count = 0;
 		while (byteOffset < utf8Bytes.length) {
 			var codepoint = decodeCodepoint(utf8Bytes, byteOffset);
 			codepoints[count] = codepoint;
 			byteOffset = nextOffset(utf8Bytes, byteOffset);
-			utf16Offset += codepoint > 0xffff ? 2 : 1;
 			count++;
 			codepointToUtf8[count] = byteOffset;
-			codepointToUtf16[count] = utf16Offset;
 		}
 		codepoints.resize(count);
 		codepointToUtf8.resize(count + 1);
-		codepointToUtf16.resize(count + 1);
 		codepointCount = count;
 		utf8ByteLength = utf8Bytes.length;
-		utf16Length = utf16Offset;
 		paragraphStarts = [0];
 		paragraphEnds = [];
 		for (codepointOffset in 0...codepoints.length)
@@ -84,70 +71,6 @@ class TextOffsetMap {
 		if (graphemeBoundaries == null)
 			graphemeBoundaries = buildGraphemeBoundaries();
 		return graphemeBoundaries;
-	}
-
-	/** Counts Unicode scalar values without retaining a second mapping cache. */
-	public static function countCodepoints(value:String):Int {
-		if (value == null || value.length == 0)
-			return 0;
-		var bytes = Bytes.ofString(value);
-		var count = 0;
-		var byteOffset = 0;
-		while (byteOffset < bytes.length) {
-			byteOffset = nextOffset(bytes, byteOffset);
-			count++;
-		}
-		return count;
-	}
-
-	/** The UTF-8 byte offset of `position`. */
-	public function utf8OffsetForCodepoint(position:CodepointOffset):Utf8Offset {
-		var value:Int = position;
-		checkCodepointOffset(value);
-		return codepointToUtf8[value];
-	}
-
-	/** The code point at UTF-8 byte `offset`. */
-	public function codepointOffsetForUtf8(offset:Utf8Offset):CodepointOffset {
-		var value:Int = offset;
-		var low = 0;
-		var high = codepointToUtf8.length - 1;
-		while (low <= high) {
-			var middle = (low + high) >> 1;
-			var candidate = codepointToUtf8[middle];
-			if (candidate == value)
-				return middle;
-			if (candidate < value)
-				low = middle + 1;
-			else
-				high = middle - 1;
-		}
-		throw "UTF-8 offset is not on a code-point boundary";
-	}
-
-	/** The UTF-16 offset of `position`. */
-	public function utf16OffsetForCodepoint(position:CodepointOffset):Utf16Offset {
-		var value:Int = position;
-		checkCodepointOffset(value);
-		return codepointToUtf16[value];
-	}
-
-	/** The code point at UTF-16 `offset`. */
-	public function codepointOffsetForUtf16(offset:Utf16Offset):CodepointOffset {
-		var value:Int = offset;
-		var low = 0;
-		var high = codepointToUtf16.length - 1;
-		while (low <= high) {
-			var middle = (low + high) >> 1;
-			var candidate = codepointToUtf16[middle];
-			if (candidate == value)
-				return middle;
-			if (candidate < value)
-				low = middle + 1;
-			else
-				high = middle - 1;
-		}
-		throw "UTF-16 offset is not on a code-point boundary";
 	}
 
 	/** Returns the nearest boundary, preferring the preceding one on a tie. */
@@ -258,7 +181,6 @@ class TextOffsetMap {
 		var removedCount = last - first;
 		var codepointDelta = inserted.codepointCount - removedCount;
 		var byteDelta = inserted.utf8ByteLength - (codepointToUtf8[last] - codepointToUtf8[first]);
-		var utf16Delta = inserted.utf16Length - (codepointToUtf16[last] - codepointToUtf16[first]);
 
 		// Boundaries not computed yet stay that way, computed later from the edited text, so the edit needs no window.
 		var trackGraphemes = graphemeBoundaries != null;
@@ -299,25 +221,17 @@ class TextOffsetMap {
 			nextCodepoints.push(codepoints[offset]);
 
 		var baseUtf8 = codepointToUtf8[mutationStart];
-		var baseUtf16 = codepointToUtf16[mutationStart];
 		var nextUtf8:Array<Int> = [baseUtf8];
-		var nextUtf16:Array<Int> = [baseUtf16];
 		var utf8Offset = baseUtf8;
-		var utf16Offset = baseUtf16;
 		for (codepoint in nextCodepoints) {
 			utf8Offset += codepointByteLength(codepoint);
-			utf16Offset += codepoint > 0xffff ? 2 : 1;
 			nextUtf8.push(utf8Offset);
-			nextUtf16.push(utf16Offset);
 		}
 
 		replaceArrayRange(codepoints, mutationStart, mutationEnd - mutationStart, nextCodepoints);
 		replaceArrayRange(codepointToUtf8, mutationStart, mutationEnd - mutationStart + 1, nextUtf8);
-		replaceArrayRange(codepointToUtf16, mutationStart, mutationEnd - mutationStart + 1, nextUtf16);
 		for (offset in mutationStart + nextCodepoints.length + 1...codepointToUtf8.length)
 			codepointToUtf8[offset] += byteDelta;
-		for (offset in mutationStart + nextCodepoints.length + 1...codepointToUtf16.length)
-			codepointToUtf16[offset] += utf16Delta;
 
 		var newParagraphEnd = oldParagraphEnd + codepointDelta;
 		var paragraphStartsReplacement:Array<Int> = [];
@@ -352,7 +266,6 @@ class TextOffsetMap {
 		utf8Bytes = Bytes.ofString(next);
 		codepointCount = oldCount + codepointDelta;
 		utf8ByteLength += byteDelta;
-		utf16Length += utf16Delta;
 		return next;
 	}
 

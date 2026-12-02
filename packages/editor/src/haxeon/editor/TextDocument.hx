@@ -11,11 +11,6 @@ class TextDocument implements Observable {
 	/** Its length, in code points. */
 	public var codepointCount(get, never):Int;
 
-	/** Its length, in UTF-8 bytes. */
-	public var utf8ByteLength(get, never):Int;
-
-	/** Its length, in UTF-16 code units. */
-	public var utf16Length(get, never):Int;
 
 	/** The whole text. */
 	public var text(get, never):String;
@@ -32,14 +27,6 @@ class TextDocument implements Observable {
 	function get_codepointCount():Int {
 		var _ = revision;
 		return buffer.codepointCount;
-	}
-	function get_utf8ByteLength():Int {
-		var _ = revision;
-		return buffer.utf8ByteLength;
-	}
-	function get_utf16Length():Int {
-		var _ = revision;
-		return buffer.utf16Length;
 	}
 	function get_text():String {
 		var _ = revision;
@@ -66,30 +53,6 @@ class TextDocument implements Observable {
 	public function sliceCodepoints(start:Int, end:Int):String {
 		var _ = revision;
 		return buffer.sliceCodepoints(start, end);
-	}
-
-	/** The UTF-8 byte offset of code point `position`. */
-	public function utf8OffsetForCodepoint(position:Int):Int {
-		var _ = revision;
-		return buffer.utf8OffsetForCodepoint(position);
-	}
-
-	/** The UTF-16 offset of code point `position`. */
-	public function utf16OffsetForCodepoint(position:Int):Int {
-		var _ = revision;
-		return buffer.utf16OffsetForCodepoint(position);
-	}
-
-	/** The code point at UTF-8 byte offset `position`. */
-	public function codepointOffsetForUtf8(position:Int):Int {
-		var _ = revision;
-		return buffer.codepointOffsetForUtf8(position);
-	}
-
-	/** The code point at UTF-16 offset `position`. */
-	public function codepointOffsetForUtf16(position:Int):Int {
-		var _ = revision;
-		return buffer.codepointOffsetForUtf16(position);
 	}
 
 	/** How many paragraphs it has: one more than its line breaks. */
@@ -120,19 +83,12 @@ class TextDocumentBuffer {
 	/** Its length, in code points. */
 	public var codepointCount(default, null):Int;
 
-	/** Its length, in UTF-8 bytes. */
-	public var utf8ByteLength(default, null):Int;
-
-	/** Its length, in UTF-16 code units. */
-	public var utf16Length(default, null):Int;
 
 	/** The whole text. */
 	public var text(get, never):String;
 
 	var segments:Array<TextOffsetMap>;
 	var codepointStarts:Array<Int>;
-	var byteStarts:Array<Int>;
-	var utf16Starts:Array<Int>;
 	var paragraphStarts:Array<Int>;
 	var cachedText:Null<String>;
 	var lastEdit:Null<TextDocumentEdit>;
@@ -142,8 +98,6 @@ class TextDocumentBuffer {
 		revision = 0;
 		segments = split(value == null ? "" : value);
 		codepointStarts = [];
-		byteStarts = [];
-		utf16Starts = [];
 		paragraphStarts = [];
 		cachedText = value == null ? "" : value;
 		reindex();
@@ -164,7 +118,7 @@ class TextDocumentBuffer {
 	public function replace(start:Int, end:Int, replacement:String):Bool {
 		checkRange(start, end);
 		var inserted = replacement == null ? "" : replacement;
-		if (start == end && inserted.length == 0)
+		if (start == end && inserted.isEmpty())
 			return false;
 		if (inserted == sliceCodepoints(start, end))
 			return false;
@@ -192,7 +146,7 @@ class TextDocumentBuffer {
 		cachedText = null;
 		revision++;
 		reindex();
-		lastEdit = new TextDocumentEdit(revision, start, end, start + TextOffsetMap.countCodepoints(inserted),
+		lastEdit = new TextDocumentEdit(revision, start, end, start + inserted.codePointCount(),
 			previousCount);
 		return true;
 	}
@@ -219,36 +173,6 @@ class TextDocumentBuffer {
 				buffer.add(segments[index].sliceCodepoints(localStart, localEnd));
 		}
 		return buffer.toString();
-	}
-
-	/** The UTF-8 byte offset of code point `position`. */
-	public function utf8OffsetForCodepoint(position:Int):Int {
-		checkPosition(position);
-		var index = segmentAt(position);
-		return byteStarts[index] + segments[index].utf8OffsetForCodepoint(position - codepointStarts[index]);
-	}
-
-	/** The UTF-16 offset of code point `position`. */
-	public function utf16OffsetForCodepoint(position:Int):Int {
-		checkPosition(position);
-		var index = segmentAt(position);
-		return utf16Starts[index] + segments[index].utf16OffsetForCodepoint(position - codepointStarts[index]);
-	}
-
-	/** The code point at UTF-8 byte offset `position`. */
-	public function codepointOffsetForUtf8(position:Int):Int {
-		if (position < 0 || position > utf8ByteLength)
-			throw "UTF-8 offset is outside the document";
-		var index = segmentAtPrefix(byteStarts, position);
-		return codepointStarts[index] + segments[index].codepointOffsetForUtf8(position - byteStarts[index]);
-	}
-
-	/** The code point at UTF-16 offset `position`. */
-	public function codepointOffsetForUtf16(position:Int):Int {
-		if (position < 0 || position > utf16Length)
-			throw "UTF-16 offset is outside the document";
-		var index = segmentAtPrefix(utf16Starts, position);
-		return codepointStarts[index] + segments[index].codepointOffsetForUtf16(position - utf16Starts[index]);
 	}
 
 	/** How many paragraphs it has: one more than its line breaks. */
@@ -302,26 +226,16 @@ class TextDocumentBuffer {
 
 	function reindex():Void {
 		var codepoints = 0;
-		var bytes = 0;
-		var utf16 = 0;
 		var paragraphs = 0;
 		codepointStarts = [];
-		byteStarts = [];
-		utf16Starts = [];
 		paragraphStarts = [];
 		for (segment in segments) {
 			codepointStarts.push(codepoints);
-			byteStarts.push(bytes);
-			utf16Starts.push(utf16);
 			paragraphStarts.push(paragraphs);
 			codepoints += segment.codepointCount;
-			bytes += segment.utf8ByteLength;
-			utf16 += segment.utf16Length;
 			paragraphs += segment.paragraphCount() - 1;
 		}
 		codepointCount = codepoints;
-		utf8ByteLength = bytes;
-		utf16Length = utf16;
 	}
 
 	static function split(value:String):Array<TextOffsetMap> {

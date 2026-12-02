@@ -176,8 +176,10 @@ class SettingDefinition {
 				words.push(word.toUpperCase());
 			else if (words.length > 0 && SMALL_WORDS.indexOf(word) >= 0)
 				words.push(word);
-			else
-				words.push(word.charAt(0).toUpperCase() + word.substr(1));
+			else {
+				var rest = word.isEmpty() ? word.startIndex() : word.indexAfter(word.startIndex());
+				words.push(word.slice(word.startIndex(), rest).toUpperCase() + word.slice(rest));
+			}
 		}
 		return words.join(" ");
 	}
@@ -223,8 +225,7 @@ class SettingDefinition {
 		for (segment in path.split("/")) {
 			if (segment.isEmpty())
 				return false;
-			for (index in 0...segment.length) {
-				var code = segment.charCodeAt(index);
+			for (code in segment.codePoints()) {
 				var lower = code >= "a".code && code <= "z".code;
 				var digit = code >= "0".code && code <= "9".code;
 				if (!lower && !digit && code != "_".code)

@@ -5,7 +5,6 @@ import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextLayout.TextRangeRect;
 import haxeon.editor.TextDocument;
 import haxeon.editor.TextDocument.TextDocumentBuffer;
-import haxeon.editor.TextOffsetMap;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutContent;
@@ -160,7 +159,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		var selection = backwards ? edit.before : edit.after;
 		replayingHistory = true;
 		defer replayingHistory = false;
-		applyTransaction(new TextEditTransaction(edit.start, edit.start + TextOffsetMap.countCodepoints(removed),
+		applyTransaction(new TextEditTransaction(edit.start, edit.start + removed.codePointCount(),
 			inserted,
 			Std.int(Math.min(selection.anchor, selection.focus)), Std.int(Math.max(selection.anchor, selection.focus)),
 			false, -1, -1, selection.focusAffinity));
@@ -176,13 +175,16 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			&& edit.removed == previous.inserted;
 		var join = transaction.historyKind == TextEditorHistoryKind.Typing && previous != null && previous.typing
 			&& edit.removed == "" && previous.removed == "" && edit.start
-			== previous.start + TextOffsetMap.countCodepoints(previous.inserted) && edit.time - previous.time < 1.0
-			&& previous.inserted.length + edit.inserted.length < 4096 && previous.inserted.indexOf(" ") < 0
-			&& edit.inserted.indexOf(" ") < 0 && previous.inserted.indexOf("\n") < 0 && edit.inserted.indexOf("\n") < 0;
+			== previous.start + previous.inserted.codePointCount() && edit.time - previous.time < 1.0
+			&& previous.inserted.codePointCount() + edit.inserted.codePointCount() < 4096
+			&& !previous.inserted.contains(" ") && !edit.inserted.contains(" ") && !previous.inserted.contains("\n")
+			&& !edit.inserted.contains("\n");
 		join = join || compositionJoin;
 		if (!join) history.breakCoalescing();
-		var bytes = 256 + (edit.removed.length + edit.inserted.length) * 4;
-		if (join && previous != null) bytes += 256 + (previous.removed.length + previous.inserted.length) * 4;
+		// At most four bytes a code point.
+		var bytes = 256 + (edit.removed.codePointCount() + edit.inserted.codePointCount()) * 4;
+		if (join && previous != null)
+			bytes += 256 + (previous.removed.codePointCount() + previous.inserted.codePointCount()) * 4;
 		if (bytes > history.maxEstimatedBytes) {
 			history.clear();
 			lastHistoryEdit = null;
@@ -422,7 +424,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			first = last;
 			last = swap;
 		}
-		var caret = first + TextOffsetMap.countCodepoints(value == null ? "" : value);
+		var caret = first + (value == null ? 0 : value.codePointCount());
 		return applyTransaction(new TextEditTransaction(first, last, value, caret, caret, false, -1, -1, 0, null,
 			kind));
 	}
@@ -455,7 +457,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			var oldDocumentLength = offsets.codepointCount;
 			cancelPointerClick();
 			replaceOffsets(first, last, replacement);
-			var newEnd = first + TextOffsetMap.countCodepoints(replacement);
+			var newEnd = first + replacement.codePointCount();
 			layout.setTextAfterEdit(offsets, first, last, first, newEnd,
 				oldDocumentLength);
 			renderMeasurement.invalidate();

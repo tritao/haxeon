@@ -101,10 +101,13 @@ enum PropertyValue {
 		var result = (value < 0.0 ? "-" : "") + Std.string(whole);
 		if (fraction == 0)
 			return result;
-		var digits = StringTools.lpad(Std.string(fraction), "0", 6);
-		while (StringTools.endsWith(digits, "0"))
-			digits = digits.substr(0, digits.length - 1);
-		return result + "." + digits;
+		// Trailing zeros dropped: the fraction's digits, read as six places.
+		var places = 6;
+		while (fraction % 10 == 0) {
+			fraction = Std.int(fraction / 10);
+			places--;
+		}
+		return result + "." + Std.string(fraction).padStart(places, "0");
 	}
 }
 

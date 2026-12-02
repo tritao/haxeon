@@ -1,6 +1,5 @@
 package haxeon.ui.semantics;
 
-import haxeon.ui.widgets.text.Utf8Text;
 
 /** Haxe-owned accessible name, value, role, state, and supported actions. */
 class Semantics {
@@ -91,7 +90,8 @@ class Semantics {
 		storedNumericMaximum = 0.0;
 		rangeSource = null;
 		textStart = 0;
-		documentLength = knownDocumentLength == null ? Utf8Text.length(value) : knownDocumentLength;
+		documentLength = knownDocumentLength == null
+			? (value == null ? 0 : value.codePointCount()) : knownDocumentLength;
 		selectionStart = -1;
 		selectionEnd = -1;
 		setSize = 0;
@@ -109,7 +109,7 @@ class Semantics {
 	function set_value(next:Null<String>):Null<String> {
 		storedValue = next;
 		valueSource = null;
-		documentLength = Utf8Text.length(next);
+		documentLength = next == null ? 0 : next.codePointCount();
 		return next;
 	}
 

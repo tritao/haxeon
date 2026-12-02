@@ -124,7 +124,7 @@ class ComboBox<T> implements View {
 			var loweredQuery = query == selectedLabel ? "" : query.toLowerCase();
 			for (index in 0...options.length) {
 				var label = options[index].label.toLowerCase();
-				if (loweredQuery.isEmpty() || label.indexOf(loweredQuery) >= 0) filteredIndices.push(index);
+				if (loweredQuery.isEmpty() || label.contains(loweredQuery)) filteredIndices.push(index);
 			}
 
 			var openState:State<Bool> = context.state(context.id("open"), false);

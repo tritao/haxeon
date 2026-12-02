@@ -47,7 +47,7 @@ class KeyScope {
 		}
 		var cached = children.get(key.rawValue);
 		if (cached != null) return cached;
-		var result = new KeyScope(path + key.rawValue.length + ":" + key.rawValue + "|", root);
+		var result = new KeyScope(path + key.rawValue.byteLength() + ":" + key.rawValue + "|", root);
 		result.childKey = key.rawValue;
 		result.parentScope = this;
 		children.set(key.rawValue, result);
@@ -70,7 +70,7 @@ class KeyScope {
 		}
 		var cached = widgetPaths.get(localKey);
 		if (cached != null) return cached;
-		var result = path + localKey.length + ":" + localKey;
+		var result = path + localKey.byteLength() + ":" + localKey;
 		widgetPaths.set(localKey, result);
 		widgetKeys.push(localKey);
 		root.entries++;
@@ -190,14 +190,12 @@ internal class KeyHash {
 		return addInt(whole).addInt(Std.int((value - whole) * 16777216.0));
 	}
 
-	/** The length goes in first, so ("ab", "c") and ("a", "bc") differ. */
+	/** The code points, then an end no code point is, so ("ab", "c") and ("a", "bc") differ. */
 	public function addString(value:Null<String>):KeyHash {
 		if (value == null)
 			return addInt(-1);
-		var length = value.length;
-		addInt(length);
-		for (index in 0...length)
-			addInt(StringTools.fastCodeAt(value, index));
-		return this;
+		for (code in value.codePoints())
+			addInt(code);
+		return addInt(-2);
 	}
 }

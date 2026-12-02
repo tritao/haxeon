@@ -109,14 +109,16 @@ struct Shortcut implements Hashable {
 	}
 
 	static function keyFor(name:String):Int {
-		if (name.length == 1) {
-			var code = name.toUpperCase().charCodeAt(0);
+		if (name.codePointCount() == 1) {
+			var upper = name.toUpperCase();
+			var code = upper.codePointAt(upper.startIndex());
 			if ((code >= "A".code && code <= "Z".code) || (code >= "0".code && code <= "9".code))
 				return code;
 		}
-		if (name.length >= 2 && name.charAt(0) == "f") {
-			var number = Std.parseInt(name.substr(1));
-			if (number != null && number >= 1 && number <= 25 && Std.string(number) == name.substr(1))
+		if (name.startsWith("f")) {
+			var digits = name.removePrefix("f");
+			var number = Std.parseInt(digits);
+			if (number != null && number >= 1 && number <= 25 && Std.string(number) == digits)
 				return 289 + number;
 		}
 		var index = 0;
@@ -125,9 +127,10 @@ struct Shortcut implements Hashable {
 				return Std.parseInt(NAMED_KEYS[index]);
 			index += 3;
 		}
-		if (StringTools.startsWith(name, "key")) {
-			var code = Std.parseInt(name.substr(3));
-			if (code != null && code > 0 && Std.string(code) == name.substr(3))
+		if (name.startsWith("key")) {
+			var digits = name.removePrefix("key");
+			var code = Std.parseInt(digits);
+			if (code != null && code > 0 && Std.string(code) == digits)
 				return code;
 		}
 		return 0;

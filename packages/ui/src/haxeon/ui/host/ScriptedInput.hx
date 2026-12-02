@@ -191,7 +191,7 @@ internal class ScriptedInput {
 					Key(source, nativeKey, 0, InputAction.Press, NativeKitTypes.Modifiers.fromRaw(modifiers)),
 					Key(source, nativeKey, 0, InputAction.Release, NativeKitTypes.Modifiers.fromRaw(modifiers))
 				];
-			case "text": [for (codepoint in codepoints(event.text)) TextInput(source, codepoint)];
+			case "text": [for (codepoint in (event.text:String).codePoints()) TextInput(source, codepoint)];
 			case _: throw "Invalid scripted event";
 		};
 		before(scheduledAt);
@@ -210,22 +210,5 @@ internal class ScriptedInput {
 		if (NativeKit.nk_window_set_bounds(window, position.out_x, position.out_y, width, height)
 			!= NativeKitTypes.Result.Ok)
 			throw "Scripted resize failed: " + NativeKit.nk_last_error();
-	}
-
-	static function codepoints(text:String):Array<Int> {
-		var result = [];
-		var i = 0;
-		while (i < text.length) {
-			var unit = StringTools.fastCodeAt(text, i++);
-			if (unit >= 0xD800 && unit < 0xDC00 && i < text.length) {
-				var low = StringTools.fastCodeAt(text, i);
-				if (low >= 0xDC00 && low < 0xE000) {
-					unit = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
-					i++;
-				}
-			}
-			result.push(unit);
-		}
-		return result;
 	}
 }

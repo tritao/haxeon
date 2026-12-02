@@ -14,7 +14,6 @@ import haxeon.ui.widgets.overlays.Dialog;
 import haxeon.ui.widgets.overlays.Menu;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
-import haxeon.ui.widgets.text.Utf8Text;
 
 /** Small deterministic audit for common accessibility mistakes in resolved trees. */
 class AccessibilityAudit {
@@ -45,7 +44,7 @@ class AccessibilityAudit {
 			issues.push(new AccessibilityIssue(node.id.value, "missing-semantics",
 				"Interactive nodes need an accessibility role and state"));
 		if (semantics != null) {
-			var valueEnd = semantics.textStart + Utf8Text.length(semantics.value);
+			var valueEnd = semantics.textStart + (semantics.value == null ? 0 : semantics.value.codePointCount());
 			if (semantics.textStart < 0 || semantics.documentLength < 0 || valueEnd > semantics.documentLength)
 				issues.push(new AccessibilityIssue(node.id.value, "text-range-out-of-bounds",
 					'Text range ${semantics.textStart}...${valueEnd} must fit within document length ${semantics.documentLength}'));
@@ -159,8 +158,7 @@ class AccessibilityAudit {
 	}
 
 	static function isBlank(value:String):Bool {
-		for (index in 0...value.length) {
-			var code = value.charCodeAt(index);
+		for (code in value.codePoints()) {
 			if (code != 9 && code != 10 && code != 11 && code != 12 && code != 13 && code != 32 && code != 160
 				&& code != 0x3000)
 				return false;

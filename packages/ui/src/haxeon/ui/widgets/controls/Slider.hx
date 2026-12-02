@@ -2,6 +2,7 @@ package haxeon.ui.widgets.controls;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import std.text.Numbers;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -207,71 +208,11 @@ class Slider implements View implements Observable {
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 
-	static function parseNumericValue(value:String):Null<Float> {
-		var text = value;
-		var start = 0;
-		var end = text.length;
-		while (start < end && whitespace(text.charCodeAt(start))) start++;
-		while (end > start && whitespace(text.charCodeAt(end - 1))) end--;
-		if (start == end) return null;
-		var index = start;
-		var sign = 1.0;
-		var first = text.charCodeAt(index);
-		if (first == 45 || first == 43) {
-			if (first == 45) sign = -1.0;
-			index++;
+	static function parseNumericValue(value:String):Null<Float>
+		return switch Numbers.parseFloat(value.trim()) {
+			case Ok(number) if (finite(number)): number;
+			case _: null;
 		}
-		var whole = 0.0;
-		var digits = 0;
-		while (index < end) {
-			var code = text.charCodeAt(index);
-			if (code < 48 || code > 57) break;
-			whole = whole * 10.0 + code - 48;
-			digits++;
-			index++;
-		}
-		var fraction = 0.0;
-		var fractionScale = 0.1;
-		if (index < end && text.charCodeAt(index) == 46) {
-			index++;
-			while (index < end) {
-				var code = text.charCodeAt(index);
-				if (code < 48 || code > 57) break;
-				fraction += (code - 48) * fractionScale;
-				fractionScale *= 0.1;
-				digits++;
-				index++;
-			}
-		}
-		if (digits == 0) return null;
-		var exponentSign = 1;
-		var exponent = 0;
-		if (index < end && (text.charCodeAt(index) == 101 || text.charCodeAt(index) == 69)) {
-			index++;
-			if (index < end && (text.charCodeAt(index) == 45 || text.charCodeAt(index) == 43)) {
-				if (text.charCodeAt(index) == 45) exponentSign = -1;
-				index++;
-			}
-			var exponentDigits = 0;
-			while (index < end) {
-				var code = text.charCodeAt(index);
-				if (code < 48 || code > 57) break;
-				exponent = exponent * 10 + code - 48;
-				if (exponent > 308) return null;
-				exponentDigits++;
-				index++;
-			}
-			if (exponentDigits == 0) return null;
-		}
-		if (index != end) return null;
-		var result = sign * (whole + fraction);
-		var scale = 1.0;
-		for (_ in 0...exponent) scale = exponentSign > 0 ? scale * 10.0 : scale / 10.0;
-		result *= scale;
-		return finite(result) ? result : null;
-	}
-
-	static inline function whitespace(code:Int):Bool return code == 9 || code == 10 || code == 13 || code == 32;
 }
 
 /** Whether a pointer is dragging the thumb; scope state, so it survives the reruns the drag causes. */

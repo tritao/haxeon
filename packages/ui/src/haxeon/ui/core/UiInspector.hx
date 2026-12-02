@@ -1,6 +1,7 @@
 package haxeon.ui.core;
 
 import haxeon.ui.LayoutNode;
+import std.text.StringBuilder;
 import haxeon.ui.Rect;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.core.RenderNode;
@@ -260,24 +261,17 @@ class UiInspector {
 		return names.join(",");
 	}
 
-	/** Escapes backslashes, quotes and line breaks; the rest is copied in runs, so a surrogate pair stays whole. */
+	/** Escapes backslashes, quotes and line breaks. */
 	static function escape(value:String):String {
-		var result = new StringBuf();
-		var start = 0;
-		for (index in 0...value.length) {
-			var replacement = switch value.charCodeAt(index) {
-				case 92: "\\\\";
-				case 34: "\\\"";
-				case 10: "\\n";
-				case 13: "\\r";
-				case _: null;
+		var result = new StringBuilder();
+		for (code in value.codePoints())
+			switch code {
+				case "\\".code: result.append("\\\\");
+				case "\"".code: result.append("\\\"");
+				case "\n".code: result.append("\\n");
+				case "\r".code: result.append("\\r");
+				case _: result.appendChar(code);
 			}
-			if (replacement == null) continue;
-			result.addSub(value, start, index - start);
-			result.add(replacement);
-			start = index + 1;
-		}
-		result.addSub(value, start, value.length - start);
 		return result.toString();
 	}
 }

@@ -1,5 +1,6 @@
 package haxeon.ui.style;
 
+import haxeon.Hashing;
 import std.reactive.Signal;
 
 import haxeon.ui.Color;
@@ -31,14 +32,12 @@ internal class StyleResolver {
 	final activeAnimations:Map<String, StyleTransitionAnimation>;
 	final cache:Map<Int, Array<StyleResolverCacheEntry>>;
 	final localFingerprints:Map<Int, StyleResolverLocalFingerprint>;
-	final stringHashes:Map<String, Int>;
 	var cacheEntryCount:Int;
 	var cacheHitCount:Int;
 	var cacheMissCount:Int;
 	var resolutionCount:Int;
 	var localFingerprintCount:Int;
 	var nextLocalFingerprint:Int;
-	var stringHashCount:Int;
 
 	/** Number of cacheable resolutions served from the computed-style cache. */
 	public var cacheHits(get, never):Int;
@@ -57,14 +56,12 @@ internal class StyleResolver {
 		activeAnimations = new Map();
 		cache = new Map();
 		localFingerprints = new Map();
-		stringHashes = new Map();
 		cacheEntryCount = 0;
 		cacheHitCount = 0;
 		cacheMissCount = 0;
 		resolutionCount = 0;
 		localFingerprintCount = 0;
 		nextLocalFingerprint = 0;
-		stringHashCount = 0;
 	}
 
 	function get_cacheHits():Int
@@ -97,10 +94,8 @@ internal class StyleResolver {
 	public function clearCache():Void {
 		cache.clear();
 		localFingerprints.clear();
-		stringHashes.clear();
 		cacheEntryCount = 0;
 		localFingerprintCount = 0;
-		stringHashCount = 0;
 	}
 
 	public function resolve(target:StyleTarget, ?parent:ComputedStyle,
@@ -190,39 +185,18 @@ internal class StyleResolver {
 			environmentRevision:Int):Int {
 		var result = targetHash;
 		result = mix(result, states.rawValue);
-		result = mix(result, keyHash(parentKey));
+		result = mix(result, Hashing.hash(parentKey));
 		result = mix(result, themeIdentity);
 		result = mix(result, themeRevision);
 		result = mix(result, applicationIdentity);
 		result = mix(result, applicationRevision);
-		result = mix(result, keyHash(localKey));
+		result = mix(result, Hashing.hash(localKey));
 		result = mix(result, environmentIdentity);
 		return mix(result, environmentRevision);
 	}
 
-	function keyHash(value:String):Int {
-		var cached = stringHashes.get(value);
-		if (cached != null)
-			return cached;
-		if (stringHashCount >= MaxCacheEntries) {
-			stringHashes.clear();
-			stringHashCount = 0;
-		}
-		var result = stringHash(value);
-		stringHashes.set(value, result);
-		stringHashCount++;
-		return result;
-	}
-
-	static function stringHash(value:String):Int {
-		var result = 17;
-		for (index in 0...value.length)
-			result = mix(result, value.charCodeAt(index));
-		return result;
-	}
-
 	static function stringKey(value:Null<String>):String
-		return value == null ? "-1:" : value.length + ":" + value;
+		return value == null ? "-1:" : value.byteLength() + ":" + value;
 
 	function parentKey(parent:Null<ComputedStyle>):String {
 		if (parent == null)
@@ -263,7 +237,7 @@ internal class StyleResolver {
 		return haxeon.Diff.fingerprint(local);
 
 	static function colorFingerprint(seed:Int, value:Null<Color>):Int
-		return mix(seed, value == null ? 0 : haxeon.Hashing.hash(value));
+		return mix(seed, value == null ? 0 : Hashing.hash(value));
 
 	static inline function mix(seed:Int, value:Int):Int
 		return seed * 31 + value;

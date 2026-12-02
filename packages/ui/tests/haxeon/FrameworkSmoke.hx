@@ -136,7 +136,6 @@ import haxeon.ui.widgets.controls.Toggle;
 import haxeon.ui.widgets.overlays.Tooltip;
 import haxeon.ui.widgets.controls.Toolbar;
 import haxeon.ui.widgets.collections.TreeView;
-import haxeon.ui.widgets.text.Utf8Text;
 import haxeon.ui.widgets.collections.VirtualGrid;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.collections.VirtualViewport;
@@ -239,7 +238,7 @@ class FrameworkSmoke {
 		if (counts.total < 100 || counts.shaped
 			> 2) throw "opening an unwrapped document shaped " + counts.shaped + " of " + counts.total + " groups";
 		var full = new haxeon.ui.widgets.text.TextEditorLayout(fonts, editor.text, 600.0, editor.textStyle, style);
-		full.selectionRects(new TextPosition(0, 0), new TextPosition(Utf8Text.length(editor.text), 0));
+		full.selectionRects(new TextPosition(0, 0), new TextPosition(editor.text.codePointCount(), 0));
 		if (full.shapedGroups().shaped != full.shapedGroups().total)
 			throw "the reference layout did not shape every group";
 		function sameAsFull(label:String):Void {
@@ -259,7 +258,7 @@ class FrameworkSmoke {
 		}
 		sameAsFull("as opened");
 		// The end of the document: its caret is where the fully shaped layout has it, and only its group was shaped.
-		var end = Utf8Text.length(editor.text);
+		var end = editor.text.codePointCount();
 		var a = editor.layout.caret(new TextPosition(end, 0)), b = full.caret(new TextPosition(end, 0));
 		if (Math.abs(a.y - b.y) > 0.001) throw "the caret at the end is at " + a.y + ", fully shaped at " + b.y;
 		if (editor.layout.shapedGroups().shaped
@@ -363,7 +362,7 @@ class FrameworkSmoke {
 		var native = TextLayout.create(fonts, value, 80.0, style, paragraph);
 		var editor = new haxeon.ui.widgets.text.TextEditorLayout(fonts, value, 80.0, style, paragraph);
 		editor.caret(new TextPosition(0, 0));
-		var rectangles = native.lineRects(0, Utf8Text.length(value), -1.0e30, 1.0e30), rows = editor.visualRows();
+		var rectangles = native.lineRects(0, value.codePointCount(), -1.0e30, 1.0e30), rows = editor.visualRows();
 		if (rectangles.length < 2 || rows.length < rectangles.length) throw "wrapped native lines are missing";
 		for (index in 0...rectangles.length) {
 			var rect = rectangles[index];
@@ -938,7 +937,7 @@ class FrameworkSmoke {
 		if (!dockPanelStateFollowsPanel(context))
 			throw "a dock panel's state was rebuilt when the layout around it changed, or kept after it closed";
 		var emptyEditor = new TextEditorState(fonts, "");
-		if (Utf8Text.length(emptyEditor.text) != 0) return 38;
+		if (emptyEditor.text.codePointCount() != 0) return 38;
 		emptyEditor.dispose();
 		var editor = new TextEditorState(fonts, "á🙂");
 		var surrounding = editor.surroundingText(2048, 2048);
@@ -949,7 +948,7 @@ class FrameworkSmoke {
 		long.setSelection(0, 10000);
 		var bounded = long.surroundingText(2048, 2048);
 		if (bounded.start != 10000 - 2048
-			|| bounded.end != 10000 || Utf8Text.length(bounded.text) != 2048 || bounded.selectionStart != bounded.start
+			|| bounded.end != 10000 || bounded.text.codePointCount() != 2048 || bounded.selectionStart != bounded.start
 			|| bounded.selectionEnd != 10000)
 			throw "a large selection's text-input window was not bounded around the caret";
 		long.setSelection(4000, 4100);
@@ -957,8 +956,8 @@ class FrameworkSmoke {
 		if (whole.start != 4100 - 2048 || whole.end != 4100 + 2048 || whole.selectionStart != 4000
 			|| whole.selectionEnd != 4100) throw "a selection within the text-input bounds was not reported whole";
 		long.dispose();
-		if (Utf8Text.length(editor.text) != 3) return 32;
-		if (Utf8Text.slice(editor.text, 0, 2) != "á") return 34;
+		if (editor.text.codePointCount() != 3) return 32;
+		if (!editor.text.startsWith("á")) return 34;
 		if (!editor.moveCaret(-1, false) || editor.selectionFocus != 2) return 35;
 		if (!editor.deleteForward() || editor.text != "á") return 36;
 		if (editor.surroundingText(2048, 2048).text != "á")
@@ -1407,8 +1406,8 @@ class FrameworkSmoke {
 		var hebrewState:State<TextEditorState> = context.buildContext.existingState(hebrewRoot.id);
 		var arabicEditor:TextEditorState = cast arabicState.value;
 		var hebrewEditor:TextEditorState = cast hebrewState.value;
-		var arabicLength = Utf8Text.length(arabicEditor.text);
-		var hebrewLength = Utf8Text.length(hebrewEditor.text);
+		var arabicLength = arabicEditor.text.codePointCount();
+		var hebrewLength = hebrewEditor.text.codePointCount();
 		arabicEditor.setSelection(0, arabicLength);
 		hebrewEditor.setSelection(0, hebrewLength);
 		if (arabicEditor.layout.selectionRects(new TextPosition(0,
@@ -1526,13 +1525,13 @@ class FrameworkSmoke {
 			false) || lineEditor.layout.lineRangeAt(lineEditor.selectionFocus).start != 0) return 205;
 		if (!lineEditor.moveCaretVertically(1,
 			false) || lineEditor.layout.lineRangeAt(lineEditor.selectionFocus).start != 11) return 206;
-		lineEditor.replace(0, Utf8Text.length(lineEditor.text), "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+		lineEditor.replace(0, lineEditor.text.codePointCount(), "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
 		lineEditor.updateLayout(lineTextGeometry.width);
-		lineEditor.placeCaret(Utf8Text.length(lineEditor.text), false);
+		lineEditor.placeCaret(lineEditor.text.codePointCount(), false);
 		if (!lineEditor.ensureCaretVisible(30.0) || lineEditor.scrollOffsetY <= 0.0) return 207;
 		lineEditor.placeCaret(0, false);
 		if (!lineEditor.ensureCaretVisible(30.0) || lineEditor.scrollOffsetY != 0.0) return 208;
-		lineEditor.setSelection(0, Utf8Text.length(lineEditor.text));
+		lineEditor.setSelection(0, lineEditor.text.codePointCount());
 		if (!lineEditor.ensureCaretVisible(30.0) || lineEditor.scrollOffsetY <= 0.0) return 211;
 		lineEditor.placeCaret(0, false);
 		if (!lineEditor.ensureCaretVisible(30.0) || lineEditor.scrollOffsetY != 0.0) return 212;

@@ -550,7 +550,7 @@ class UiContext implements Disposable {
 				break;
 		}
 		var writer = frames.join(" < ");
-		if (writer.length > 0 && feedbackWriters.indexOf(writer) < 0)
+		if (!writer.isEmpty() && feedbackWriters.indexOf(writer) < 0)
 			feedbackWriters.push(writer);
 	}
 

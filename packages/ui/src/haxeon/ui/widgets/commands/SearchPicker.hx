@@ -162,7 +162,7 @@ class SearchPicker implements View {
 		// imposing the selection at once, or the first typed character is selected and replaced by the second ("builds"
 		// became "uilds").
 		var release = () -> state.selectQuery = false;
-		var end = query.length;
+		var end = query.codePointCount();
 		var input = new TextField("cv-input", query, value -> {
 			release();
 			model.setQuery(value);

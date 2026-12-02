@@ -9,7 +9,6 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.widgets.text.TextEditorState;
 import haxeon.ui.widgets.text.TextField;
-import haxeon.ui.widgets.text.Utf8Text;
 
 /** Drag boundaries and selection synchronization after scroll layout. */
 class SelectionDragTests {
@@ -118,7 +117,7 @@ class SelectionDragTests {
 				throw "drag at document top depended on horizontal position";
 			semanticDrag.extendPointerSelection(semanticDrag.hitTestSelectionDrag(x,
 				semanticDrag.layout.measure().height + 1.0, 0.0));
-			if (semanticDrag.selectionAnchor != 15 || semanticDrag.selectionFocus != Utf8Text.length(semanticDrag.text))
+			if (semanticDrag.selectionAnchor != 15 || semanticDrag.selectionFocus != semanticDrag.text.codePointCount())
 				throw "drag below document depended on horizontal position";
 			var insideY = semanticDrag.layout.measure().height * 0.5;
 			if (semanticDrag.hitTestSelectionDrag(x, insideY, 0.0).offset != semanticDrag.hitTest(x, 0.0).offset)
