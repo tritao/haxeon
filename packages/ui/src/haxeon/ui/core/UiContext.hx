@@ -908,6 +908,7 @@ class UiContext implements Disposable {
 		ensureLive();
 		submitted = new SubmittedTree();
 		submittingView = null;
+		stateStore.releaseBuildCallbacks();
 		comparisonFrame.release();
 		session.forgetTree();
 		events.releaseTree();

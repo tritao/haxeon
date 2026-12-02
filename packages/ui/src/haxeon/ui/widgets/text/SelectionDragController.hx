@@ -3,9 +3,10 @@ package haxeon.ui.widgets.text;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationScheduler;
+import haxeon.ui.core.BuildCallbacks;
 
 /** Keeps selection scrolling while a captured pointer remains near a viewport edge. */
-internal class SelectionDragController implements Animation implements Disposable {
+internal class SelectionDragController implements Animation implements Disposable implements BuildCallbacks {
 	var scheduler:AnimationScheduler;
 	var active:Void->Bool;
 	var geometry:Void->Null<ResolvedLayoutItem>;
@@ -71,6 +72,26 @@ internal class SelectionDragController implements Animation implements Disposabl
 		selectionPending = false;
 		if (active()) selectAt(x, y);
 	}
+
+	/** Stops and lets go of the text field's callbacks; the next build configures them again. */
+	public function releaseBuild():Void {
+		stop();
+		active = inactive;
+		geometry = noGeometry;
+		selectAt = noSelection;
+		scroll = noScroll;
+	}
+
+	static function inactive():Bool
+		return false;
+
+	static function noGeometry():Null<ResolvedLayoutItem>
+		return null;
+
+	static function noSelection(_:Float, _:Float):Void {}
+
+	static function noScroll(_:Float):Bool
+		return false;
 
 	public function stop():Void {
 		selectionPending = false;

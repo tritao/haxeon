@@ -75,25 +75,6 @@ internal class LayoutTransaction {
 		submittedCount = treeCount;
 	}
 
-	/**
-	 * Forgets the submitted tree and the nodes the last encode held, so the next encode is a full one: for a tree built
-	 * again from nothing, whose nodes replace none of the submitted ones.
-	 */
-	public function forget():Void {
-		submittedById.clear();
-		replacements.resize(0);
-		submittedRoot = 0;
-		submittedRootNode = null;
-		encodedRoot = null;
-		submittedCount = 0;
-		nodes.resize(0);
-		parents.resize(0);
-		removedNodes.resize(0);
-		changedParents.resize(0);
-		keptParents.resize(0);
-		intrinsicNodes.resize(0);
-	}
-
 	/** Whether NativeKit has a node of `node`'s ID, as sent by this transaction's commits. */
 	inline function known(node:LayoutNode):Bool
 		return submittedById.exists(node.id);

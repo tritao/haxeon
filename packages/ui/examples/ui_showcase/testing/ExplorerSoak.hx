@@ -159,6 +159,17 @@ class ExplorerSoak {
 		return 'allocated_per_frame=${(bytes / 1024).round().toInt()}KB allocations_per_frame=${count.round().toInt()}';
 	}
 
+	/**
+	 * Releases the explorer's UI as a live host does before a patch that removes code, then prints the runtime's census
+	 * of what is still alive under the label `released`. Nothing kept for the released tree may be in it: a stored
+	 * closure it reaches makes such a patch fail, and the census's owner and path lines name what holds it. The soak's
+	 * ctest fails when a render or layout node is listed.
+	 */
+	public static function releaseCheck(explorer:UiExplorer):Void {
+		explorer.context.releaseRetained();
+		census("released");
+	}
+
 	static function census(label:String):Void {
 		var text = haxe.io.Bytes.ofString(label);
 		var bytes = haxe.io.Bytes.alloc(text.length + 1);

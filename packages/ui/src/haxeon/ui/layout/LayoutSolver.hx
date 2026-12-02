@@ -55,7 +55,7 @@ class LayoutSolver {
 	public var nodes(default, null):Int = 0;
 	public var nodesLaidOut(default, null):Int = 0;
 
-	/** Content measurements asked for, answered from earlier ones, and made, since the solver was made. */
+	/** Content measurements the last solve asked for, answered from earlier ones, and made. */
 	public var measureRequests(default, null):Int = 0;
 	public var measureHits(default, null):Int = 0;
 	public var measureCalls(default, null):Int = 0;
@@ -93,6 +93,9 @@ class LayoutSolver {
 	 */
 	internal function solve(root:LayoutNode, width:Float, height:Float, retain:Bool = false):Void {
 		textSeconds = 0.0;
+		measureRequests = 0;
+		measureHits = 0;
+		measureCalls = 0;
 		var started = PlatformClock.now();
 		everything = !retain || everythingNext || width != viewportWidth || height != viewportHeight;
 		everythingNext = false;
@@ -983,8 +986,9 @@ class LayoutSolver {
 	/** `node`'s box: on the node when this solver owns its nodes, else by ID; a new one for a node seen first. */
 	function boxOf(node:LayoutNode):LayoutBox {
 		if (ownsNodes) {
+			// A node kept across a release still has the box an earlier solver made; this solver makes its own.
 			var box = node.layoutBox;
-			if (box == null) {
+			if (box == null || box.solver != this) {
 				box = new LayoutBox();
 				box.solver = this;
 				node.layoutBox = box;

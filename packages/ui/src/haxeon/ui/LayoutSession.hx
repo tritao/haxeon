@@ -16,12 +16,15 @@ import std.io.Stdio;
 /** Batched bridge from a Haxe-owned render tree to NativeKit layout/rendering. */
 class LayoutSession implements Disposable {
 	static final EmptyBytes:Bytes = Bytes.alloc(0);
-	/** Lays each submitted tree out; native builds the scene from its geometry (ADR 0009). */
-	final solver:haxeon.ui.layout.LayoutSolver = new haxeon.ui.layout.LayoutSolver();
+	/**
+	 * Lays each submitted tree out and keeps its boxes; native builds the scene from its geometry (ADR 0009). It, the
+	 * transactions and the reference solver keep what they kept for the submitted tree, so `forgetTree` replaces all four.
+	 */
+	var solver:haxeon.ui.layout.LayoutSolver = new haxeon.ui.layout.LayoutSolver();
 	var value:nkui_layout_session;
 	var disposed:Bool;
-	final transaction:LayoutTransaction;
-	final referenceTransaction:LayoutTransaction = new LayoutTransaction();
+	var transaction:LayoutTransaction = new LayoutTransaction();
+	var referenceTransaction:LayoutTransaction = new LayoutTransaction();
 	/** Compare the retained native tree with a full encode after every submit while retention verification is enabled. */
 	public var verifyTransactions:Bool = false;
 
@@ -32,6 +35,11 @@ class LayoutSession implements Disposable {
 	public var measureCost:Bool = false;
 
 	var referenceSolver:Null<haxeon.ui.layout.LayoutSolver> = null;
+
+	/** Content measurements this session's solves asked for, answered from earlier ones, and made. */
+	var measureRequests:Int = 0;
+	var measureHits:Int = 0;
+	var measureCalls:Int = 0;
 
 	/** Nodes the last solve laid out again; the others kept their layout from the solve before. */
 	public var lastNodesLaidOut(default, null):Int = 0;
@@ -46,7 +54,6 @@ class LayoutSession implements Disposable {
 	private function new(value:nkui_layout_session) {
 		this.value = value;
 		disposed = false;
-		transaction = new LayoutTransaction();
 		measureFunction = null;
 		renderableContents = new Map();
 	}
@@ -97,6 +104,9 @@ class LayoutSession implements Disposable {
 		var started = measureCost ? PlatformClock.now() : 0.0;
 		solver.attach(this, measureFunction);
 		solver.solve(root, frame.width, frame.height, retain);
+		measureRequests += solver.measureRequests;
+		measureHits += solver.measureHits;
+		measureCalls += solver.measureCalls;
 		if (verifyLayout && retain) {
 			var reference = referenceSolver;
 			if (reference == null) referenceSolver = reference = new haxeon.ui.layout.LayoutSolver(false);
@@ -156,12 +166,14 @@ class LayoutSession implements Disposable {
 
 	/**
 	 * Lets go of the submitted tree: the next publish sends the whole tree, as one built again from nothing replaces
-	 * none of the submitted nodes, and the solver lays it all out.
+	 * none of the submitted nodes, and new solvers lay it all out: nothing kept for the old tree reaches its nodes after.
 	 */
 	internal function forgetTree():Void {
 		ensureLive();
-		transaction.forget();
-		solver.invalidate();
+		solver = new haxeon.ui.layout.LayoutSolver();
+		referenceSolver = null;
+		transaction = new LayoutTransaction();
+		referenceTransaction = new LayoutTransaction();
 	}
 
 	/** Compare a retained native tree against its complete Haxe input, without replacing the native tree. */
@@ -199,7 +211,7 @@ class LayoutSession implements Disposable {
 	/** Content measurements this session's layout asked for, answered from earlier ones, and made. */
 	public function measureStats():LayoutMeasureStats {
 		ensureLive();
-		return new LayoutMeasureStats(solver.measureRequests, solver.measureHits, solver.measureCalls);
+		return new LayoutMeasureStats(measureRequests, measureHits, measureCalls);
 	}
 
 	/** Removes all Haxe custom-paint display lists from this session. */

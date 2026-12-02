@@ -10,6 +10,7 @@ import haxeon.ui.LayoutPlacer;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.animation.AnimationScheduler;
+import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
@@ -572,8 +573,11 @@ enum ScrollbarVisibility {
 	Hidden;
 }
 
-/** Mount-owned binding; replacing or unmounting a viewport retires its animation. */
-internal class ScrollBinding implements Disposable {
+/**
+ * Mount-owned binding; replacing or unmounting a viewport retires its animation, and so does a release: the controller's
+ * callback is the scroll view's, and the next build binds it again.
+ */
+internal class ScrollBinding implements Disposable implements BuildCallbacks {
 	var controller:Null<ScrollController>;
 	public function new() {}
 	public function attach(value:ScrollController, scheduler:AnimationScheduler, changed:ScrollController->Void):Void {
@@ -587,6 +591,9 @@ internal class ScrollBinding implements Disposable {
 		if (controller != null) controller.unbind(this);
 		controller = null;
 	}
+
+	public function releaseBuild():Void
+		dispose();
 }
 
 /**

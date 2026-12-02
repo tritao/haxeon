@@ -442,8 +442,11 @@ class ShowcaseDesktop {
 				} else if (soakFailure != null) {
 					println('nativekit_ui_showcase soak: $soakFailure (seed $uiSoakSeed)');
 					result = 24;
-				} else
+				} else {
 					println('nativekit_ui_showcase soak: PASS frames=$uiSoakFrames seed=$uiSoakSeed');
+					if (explorer != null)
+						ExplorerSoak.releaseCheck(explorer);
+				}
 			}
 		} catch (error:Dynamic) {
 			if (error is PlatformError) {

@@ -610,7 +610,12 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
             nkui_haxeon_test(nativekit_ui_explorer_soak nativekit_ui_showcase "graphics;ui;showcase;soak" 300
                 --ui-soak=1000)
             set_property(TEST nativekit_ui_explorer_soak APPEND PROPERTY ENVIRONMENT
-                "HAXEON_UI_VERIFY_LAYOUT=1" "HAXEON_UI_VERIFY_RENDER=1" "HAXEON_UI_VERIFY_RETENTION=1")
+                "HAXEON_UI_VERIFY_LAYOUT=1" "HAXEON_UI_VERIFY_RENDER=1" "HAXEON_UI_VERIFY_RETENTION=1"
+                "HL_GC_CENSUS_TOP=100000")
+            # After the walk the soak releases the UI and prints a census of what is alive (ExplorerSoak.releaseCheck); a
+            # render or layout node in it is something kept for the released tree, which a live patch would trip on.
+            set_property(TEST nativekit_ui_explorer_soak PROPERTY FAIL_REGULAR_EXPRESSION
+                "census released type [^\n]*  haxeon\\.ui\\.(core\\.RenderNode|LayoutNode)[\n]")
         endif()
         # A test project with no program and test here is never built or run, and nothing notices: nine went stale that
         # way, and the bench too. Every project under tests/ and bench/ must run.

@@ -341,6 +341,14 @@ class StateStore implements Disposable {
 	/** Whether the widget `id` has state. */
 	public function contains(id:WidgetId):Bool return id != null && handles.exists(id.value);
 
+	/** Lets each state value that keeps a build's callbacks go of them (`BuildCallbacks`), for a release. */
+	internal function releaseBuildCallbacks():Void {
+		for (state in handles) {
+			var value:Dynamic = state.value;
+			if (value is BuildCallbacks)(cast value:BuildCallbacks).releaseBuild();
+		}
+	}
+
 	/** Bounded-run diagnostics for detecting retained widget state growth. */
 	public function diagnosticCounts():{values:Int, paths:Int, resources:Int} {
 		var valueCount = 0;
