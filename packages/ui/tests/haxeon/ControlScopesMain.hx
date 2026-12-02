@@ -63,7 +63,7 @@ class ControlScopesMain {
 		var frame = new LayoutFrame(300, 200);
 		var panel = new PlainPanel();
 		function build():View return panel;
-		ui.submitCached(build, frame, "panel");
+		ui.submit(new KeyedRoot("panel", build), frame);
 		if (sliderValue(ui) != 0.5) return 1;
 		var slider = find(ui.root, "slider");
 		if (slider == null
@@ -71,7 +71,7 @@ class ControlScopesMain {
 			return 2;
 		if (Math.abs(panel.level - 0.6) > 1e-9) return 3;
 		var before = panel.builds;
-		ui.submitCached(build, frame, "panel");
+		ui.submit(new KeyedRoot("panel", build), frame);
 		// The edit reruns only the slider; the caller's plain field is not read again.
 		if (Math.abs(sliderValue(ui) - 0.6) > 1e-9) return 4;
 		if (panel.builds - before > 1) return 5;
@@ -81,12 +81,12 @@ class ControlScopesMain {
 			|| !ui.accessibilityAction(checkbox.id.value, AccessibilityRequestAction.Activate, null, -1, -1, 1))
 			return 6;
 		if (!panel.advanced) return 7;
-		ui.submitCached(build, frame, "panel");
+		ui.submit(new KeyedRoot("panel", build), frame);
 		// Activation reruns the enclosing build too, which branches on the caller's plain field.
 		if (find(ui.root, "advanced-section") == null) return 8;
 
 		panel.level = 0.2;
-		ui.submitCached(build, frame, "panel-reset");
+		ui.submit(new KeyedRoot("panel-reset", build), frame);
 		if (Math.abs(sliderValue(ui) - 0.2) > 1e-9) return 9;
 		ui.dispose();
 		return 42;

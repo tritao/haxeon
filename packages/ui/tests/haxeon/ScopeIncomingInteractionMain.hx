@@ -86,7 +86,8 @@ import std.reactive.Signal;
 			ui.comparisonFrame.topology.set(node);
 			ui.currentNodesById.set(node.id.value, node);
 		});
-		ui.submittedBuildKey = "incoming";
+		ui.submittedRootView = top;
+		ui.submittedForRoot = true;
 		ui.submittedFrameWidth = 300;
 		ui.submittedFrameHeight = 80;
 		ui.submittedInteractionRevision = ui.interactionStates.revision;
@@ -105,7 +106,7 @@ import std.reactive.Signal;
 			== nested) throw "Fixture did not select its intended root/ancestor update path";
 		var before = InteractionLeaf.builds;
 		var reached = false;
-		try ui.submitCached(() -> top, frame, "incoming") catch (error:Dynamic) {
+		try ui.submit(top, frame) catch (error:Dynamic) {
 			if (Std.string(error) != "incoming layout boundary") throw error;
 			reached = true;
 		}

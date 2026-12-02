@@ -23,7 +23,7 @@ fi
 (cd "$haxeon_dir" && .tools/haxe/haxe common.hxml --run compiler.tools.HaxeonCompiler \
 	--output="$build_dir/haxeon-ui-layout-session.hl" \
 	--entry=LayoutSessionSmoke \
-	--root="$module_dir/tests/haxeon" \
+	--root="$module_dir/tests/haxeon" --root="$module_dir/tests/support" \
 	"${ui_root_flags[@]}" \
 	--root="$editor_dir/src" \
 	--root="$haxeon_dir/packages/platform/src" \

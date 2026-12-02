@@ -107,11 +107,11 @@ class TooltipContentTests {
 		};
 		var key = "scoped-tooltip-" + mode;
 		// The box's first width is written once the first frame resolves, which runs the scope again alone.
-		var root = ui.submitCached(view, frame, key);
-		if (mode != "feedback") for (_ in 0...2) root = ui.submitCached(view, frame, key);
+		var root = ui.submit(new KeyedRoot(key, view), frame);
+		if (mode != "feedback") for (_ in 0...2) root = ui.submit(new KeyedRoot(key, view), frame);
 		var builds = viewBuilds, runs = mode == "feedback" ? 1 : bodyRuns;
 		if (mode != "feedback") bump.value = 1;
-		for (_ in 0...3) root = ui.submitCached(view, frame, key);
+		for (_ in 0...3) root = ui.submit(new KeyedRoot(key, view), frame);
 		check(bodyRuns > runs, mode + ": the scope did not run again");
 		check(viewBuilds == builds, mode + ": the scope did not run alone (the root view was built again)");
 		var found = tooltips(root);

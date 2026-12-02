@@ -203,6 +203,9 @@ private class PaintTrace extends Canvas {
 }
 
 private class MotionRig {
+	/** Counts submissions, so the reference's root key changes and its body runs again every frame. */
+	var submissions = 0;
+
 	public final ui:UiContext;
 	/** The progress this rig shows, in a signal so the bar reading it runs again; the slider keeps its own value. */
 	public final progressValue = new std.reactive.Signal(0.0);
@@ -211,7 +214,6 @@ private class MotionRig {
 	final frame = new LayoutFrame(240.0, 140.0);
 	final view:View;
 	final patched:Bool;
-	var submissions = 0;
 
 	public function new(fonts:FontCollection, patched:Bool) {
 		this.patched = patched;
@@ -246,13 +248,16 @@ private class MotionRig {
 
 	public function submit():RenderNode {
 		frame.deltaSeconds = 0.1;
-		return ui.submitCached(() -> patched ? view : panel(), frame,
-			patched ? "motion" : "motion:" + submissions++);
+		return ui.submit(new KeyedRoot(patched ? "motion" : "motion:" + submissions++, () -> patched ? view : panel()),
+			frame);
 	}
 }
 
 /** One UI with a retained panel of controls: buttons, or the other controls that restyle themselves. */
 private class Rig {
+	/** Counts submissions, so the reference's root key changes and its body runs again every frame. */
+	var submissions = 0;
+
 	public final ui:UiContext;
 	public final frame:LayoutFrame;
 	public final decorated:Array<DecoratedControl>;
@@ -326,7 +331,8 @@ private class Rig {
 	public function submit():RenderNode {
 		frame.deltaSeconds = 0.1;
 		// The reference never reuses its panel, so everything in it, the scrollbar too, is built from scratch on every frame.
-		return ui.submitCached(() -> restyleInPlace ? view : panel(), frame, "panel");
+		return ui.submit(new KeyedRoot(restyleInPlace ? "panel" : "panel:" + submissions++,
+			() -> restyleInPlace ? view : panel()), frame);
 	}
 }
 
@@ -381,6 +387,9 @@ private class FieldDecoration implements View {
 }
 
 private class TabsRig {
+	/** Counts submissions, so the reference's root key changes and its body runs again every frame. */
+	var submissions = 0;
+
 	public final ui:UiContext;
 	public final tabs:haxeon.ui.widgets.controls.Tabs;
 	public final decorated:DecoratedControl;
@@ -390,7 +399,6 @@ private class TabsRig {
 	final view:View;
 	final patched:Bool;
 	final frame = new LayoutFrame(320, 240);
-	var submissions = 0;
 	public function new(fonts:FontCollection, patched:Bool) {
 		this.patched = patched;
 		ui = new UiContext(null, fonts);
@@ -419,13 +427,15 @@ private class TabsRig {
 			return decorated;
 		});
 	}
-	public function submit():RenderNode return ui.submitCached(() -> patched ? view : panel(),
-		frame,
-		patched ? "tabs" : "tabs:" + submissions++);
+	public function submit():RenderNode return ui.submit(new KeyedRoot(patched ? "tabs" : "tabs:" + submissions++,
+		() -> patched ? view : panel()), frame);
 }
 
 /** The popup's caller: it owns the chosen and active option, which a host inside its panel reads. */
 private class PopupRig implements View {
+	/** Counts submissions, so the reference's root key changes and its body runs again every frame. */
+	var submissions = 0;
+
 	public final ui:UiContext;
 	public final link = new haxeon.ui.widgets.controls.SelectionPopup.SelectionPopupLink();
 	public var caller:Null<RenderNode>;
@@ -444,7 +454,6 @@ private class PopupRig implements View {
 	final hostBody:Void->View;
 	final patched:Bool;
 	final frame = new LayoutFrame(240, 240);
-	var submissions = 0;
 	var submitted:Null<RenderNode>;
 	public function new(fonts:FontCollection, patched:Bool) {
 		this.patched = patched;
@@ -528,7 +537,8 @@ private class PopupRig implements View {
 		return node;
 	}
 	public function submit():RenderNode {
-		var root = ui.submitCached(() -> patched ? view : panel(), frame, patched ? "popup" : "popup:" + submissions++);
+		var root = ui.submit(new KeyedRoot(patched ? "popup" : "popup:" + submissions++,
+			() -> patched ? view : panel()), frame);
 		submitted = root;
 		return root;
 	}
@@ -922,7 +932,7 @@ private class PopupHost implements View {
 		});
 		var frame = new LayoutFrame(240.0, 60.0);
 		var build = () -> view;
-		var submit = () -> ui.submitCached(build, frame, "field");
+		var submit = () -> ui.submit(new KeyedRoot("field", build), frame);
 		var root = submit();
 		check(ui.focusWidget(root.id), "The field did not take focus");
 		root = submit();
@@ -931,7 +941,7 @@ private class PopupHost implements View {
 			ui.text(UiEventKind.TextInput, letter);
 			root = submit();
 			check(panelBuilds == builds, "Typing rebuilt the panel around the field");
-			check(ui.verifyRetention(build, frame) == null, "The updated field differs from a fresh build");
+			check(ui.verifyRetention(frame) == null, "The updated field differs from a fresh build");
 			root = submit();
 		}
 		var typed:Null<RenderNode> = null;
@@ -973,11 +983,11 @@ private class PopupHost implements View {
 			}
 			return root;
 		});
-		ui.submitCached(() -> view, frame, "feedback-focus");
+		ui.submit(view, frame);
 		var focused = ui.focus.focusedId;
 		check(focused != null && focused.value == target,
 			"Build feedback consumed deferred focus before its target was built");
-		check(ui.verifyRetention(() -> view, frame) == null, "Focus after build feedback differs from a fresh build");
+		check(ui.verifyRetention(frame) == null, "Focus after build feedback differs from a fresh build");
 		ui.dispose();
 		Sys.println("PASS feedback: deferred focus waits until resolved build feedback has materialized its target");
 	}
@@ -1004,29 +1014,29 @@ private class PopupHost implements View {
 		var build = () -> view;
 		for (nextHeight in [480, 137, 341, 1, 480]) {
 			inputs.height = nextHeight;
-			ui.submitCached(build, frame, "list-height-" + inputs.height);
+			ui.submit(new KeyedRoot("list-height-" + inputs.height, build), frame);
 			check(controller.viewportHeight == inputs.height,
 				"List did not settle its resolved height: actual=" + controller.viewportHeight + " requested="
 				+ inputs.height);
-			check(ui.verifyRetention(build, frame) == null, "Resolved list window differs from a fresh build");
+			check(ui.verifyRetention(frame) == null, "Resolved list window differs from a fresh build");
 		}
 		inputs.fractional = true;
-		ui.submitCached(build, frame, "fractional-list");
-		check(controller.viewportHeight > 0 && ui.verifyRetention(build, frame) == null,
+		ui.submit(new KeyedRoot("fractional-list", build), frame);
+		check(controller.viewportHeight > 0 && ui.verifyRetention(frame) == null,
 			"Fractional list viewport did not settle");
 		inputs.fractional = false;
-		ui.submitCached(build, frame, "list-height-480");
+		ui.submit(new KeyedRoot("list-height-480", build), frame);
 		controller.jumpTo(0, 240);
-		var scrolled = ui.submitCached(build, frame, "list-height-480"), found = false;
+		var scrolled = ui.submit(new KeyedRoot("list-height-480", build), frame), found = false;
 		scrolled.walk(node -> {
 			if (node.layout.text == "row-30") found = true;
 		});
 		check(found, "A retained list did not materialize the newly scrolled window");
 		controller.jumpTo(0, 0);
-		ui.submitCached(build, frame, "list-height-480");
+		ui.submit(new KeyedRoot("list-height-480", build), frame);
 		for (next in [8, -1, 1000, 3]) {
 			selected.value = next;
-			var root = ui.submitCached(build, frame, "list-selection-" + selected.value), count = 0;
+			var root = ui.submit(new KeyedRoot("list-selection-" + selected.value, build), frame), count = 0;
 			root.walk(node -> {
 				if (node.semantics != null && node.semantics.role == AccessibilityRole.CollectionItem
 					&& node.semantics.states.contains(haxeon.ui.semantics.Semantics.AccessibilityState.Selected))
@@ -1048,9 +1058,9 @@ private class PopupHost implements View {
 		var bounds = target.globalBounds();
 		ui.pointerDown(bounds.x + 10, bounds.y + 10, 0);
 		ui.pointerUp(bounds.x + 10, bounds.y + 10, 0);
-		ui.submitCached(build, frame, "list-input");
+		ui.submit(new KeyedRoot("list-input", build), frame);
 		check(selected.value == 0 && notifications == 1, "Controlled list input did not notify its owner exactly once");
-		check(ui.verifyRetention(build, frame) == null, "Controlled list input differs from a fresh build");
+		check(ui.verifyRetention(frame) == null, "Controlled list input differs from a fresh build");
 		ui.dispose();
 		Sys.println("PASS list: resolved windows settle before publication through grow, shrink and a one-pixel viewport; controlled selection matches fresh builds");
 	}
@@ -1067,13 +1077,13 @@ private class PopupHost implements View {
 			return button;
 		});
 		var build = () -> view;
-		var root = ui.submitCached(build, frame, "focus-initial");
+		var root = ui.submit(new KeyedRoot("focus-initial", build), frame);
 		check(ui.focusWidget(root.id), "Enabled Button did not accept focus");
-		ui.submitCached(build, frame, "focus-settled");
+		ui.submit(new KeyedRoot("focus-settled", build), frame);
 		input.enabled = false;
-		root = ui.submitCached(build, frame, "focus-disabled");
+		root = ui.submit(new KeyedRoot("focus-disabled", build), frame);
 		check(!root.enabled && ui.focus.focusedId == null, "Disabling a retained focus target did not clear focus");
-		check(ui.verifyRetention(build, frame) == null, "A committed focus pass differs from a full rebuild");
+		check(ui.verifyRetention(frame) == null, "A committed focus pass differs from a full rebuild");
 		ui.dispose();
 		Sys.println("PASS verification: a focus pass compares against its committed nodes, including fresh disabled controls");
 	}
@@ -1091,14 +1101,14 @@ private class PopupHost implements View {
 				return node;
 			}));
 		var build = () -> view;
-		var root = ui.submitCached(build, frame, "flags");
+		var root = ui.submit(new KeyedRoot("flags", build), frame);
 		// Routing may add pointer flags to a node that did not build from them. Checked still has to compare.
 		root.states |= haxeon.ui.style.StyleState.Hovered | haxeon.ui.style.StyleState.Pressed;
-		check(ui.verifyRetention(build, frame) == null, "Pointer normalization corrupted combined checked flags");
+		check(ui.verifyRetention(frame) == null, "Pointer normalization corrupted combined checked flags");
 		flags = haxeon.ui.style.StyleState.empty();
-		check(ui.verifyRetention(build, frame) != null, "Pointer normalization hid a checked-state mismatch");
+		check(ui.verifyRetention(frame) != null, "Pointer normalization hid a checked-state mismatch");
 		label = "pressed hovered";
-		check(ui.verifyRetention(build, frame) != null, "Pointer normalization hid hovered/pressed words in a label");
+		check(ui.verifyRetention(frame) != null, "Pointer normalization hid hovered/pressed words in a label");
 		ui.dispose();
 		Sys.println("PASS verification: only pointer flag bits are ignored; checked flags and label text still compare");
 	}
@@ -1111,16 +1121,16 @@ private class PopupHost implements View {
 		var label = "first";
 		var honest = true;
 		var build = function():View return new LabelProbe(label, honest);
-		ui.submitCached(build, frame, "verify");
-		check(ui.verifyRetention(build, frame) == null, "An honest cache failed verification");
+		ui.submit(new KeyedRoot("verify", build), frame);
+		check(ui.verifyRetention(frame) == null, "An honest cache failed verification");
 		label = "second";
-		ui.submitCached(build, frame, "verify-2");
-		check(ui.verifyRetention(build, frame) == null, "An honest cache failed verification after a change");
+		ui.submit(new KeyedRoot("verify-2", build), frame);
+		check(ui.verifyRetention(frame) == null, "An honest cache failed verification after a change");
 		honest = false;
-		ui.submitCached(build, frame, "verify-3");
+		ui.submit(new KeyedRoot("verify-3", build), frame);
 		label = "third";
-		ui.submitCached(build, frame, "verify-4");
-		var difference = ui.verifyRetention(build, frame);
+		ui.submit(new KeyedRoot("verify-4", build), frame);
+		var difference = ui.verifyRetention(frame);
 		check(difference != null && difference.indexOf("third") >= 0,
 			"Verification missed a cache whose key leaves out what it shows: " + difference);
 		// The automatic mode reports through the callback.
@@ -1128,7 +1138,7 @@ private class PopupHost implements View {
 		ui.onRetentionMismatch = text -> reported = text;
 		ui.verifyRetentionEvery = 1;
 		label = "fourth";
-		ui.submitCached(build, frame, "verify-5");
+		ui.submit(new KeyedRoot("verify-5", build), frame);
 		check(reported != null, "The automatic check did not report a stale cache");
 		ui.dispose();
 		Sys.println("PASS verify: an honest cache passes; a key missing an input is reported, also by the automatic check");
@@ -1236,7 +1246,7 @@ private class PopupHost implements View {
 		var build = () -> view;
 		var shown = function():String {
 			var found = "";
-			ui.submitCached(build, frame, "observed-" + (frameNumber++)).walk(node -> {
+			ui.submit(new KeyedRoot("observed-" + (frameNumber++), build), frame).walk(node -> {
 				if (node.layout.text != null) found = node.layout.text;
 			});
 			return found;
@@ -1245,7 +1255,7 @@ private class PopupHost implements View {
 		check(shown() == "first" && builds == 1, "An unchanged observed read rebuilt the view");
 		input.title = "second";
 		check(shown() == "second" && builds == 2, "A changed observed read was not picked up through the outer cache");
-		check(ui.verifyRetention(build, frame) == null, "Observed reads left the retained tree stale");
+		check(ui.verifyRetention(frame) == null, "Observed reads left the retained tree stale");
 		ui.dispose();
 		var siblings = new UiContext(null, fonts), shared = new TextInput("a"), leftBuilds = 0, rightBuilds = 0;
 		var left:View = new TrackedScope("left", () -> {
@@ -1287,7 +1297,7 @@ private class PopupHost implements View {
 		ui.onRetentionMismatch = text -> reported = text;
 		ui.verifyRetentionEvery = 1000;
 		var frameNumber = 0;
-		var submit = () -> ui.submitCached(build, frame, "edits-" + (frameNumber++));
+		var submit = () -> ui.submit(new KeyedRoot("edits-" + (frameNumber++), build), frame);
 		var text:Null<RenderNode> = null;
 		submit().walk(node -> {
 			if (node.layout.text == "label") text = node;
@@ -1458,7 +1468,7 @@ private class PopupHost implements View {
 		check(moved.children[1] == child && metrics != null && metrics.nativeLayoutSubmitted
 			&& metrics.styleChangedNodes == 0,
 			"An actual child reordering was lost or invalidated unchanged styles");
-		check(ui.verifyRetention(reordered, frame) == null, "Reordered retained children differ from a full build");
+		check(ui.verifyRetention(frame) == null, "Reordered retained children differ from a full build");
 		ui.dispose();
 		Sys.println("PASS membership: rebuilding reparents retained nodes without false input changes; a real reordering still submits and verifies");
 	}
@@ -1631,7 +1641,7 @@ private class PopupHost implements View {
 			() -> new Column("edited-column", [new KeyedView("gauge", gauge)])),
 			frame = new LayoutFrame(200, 100);
 		var build = () -> view;
-		var root = ui.submitCached(build, frame, "edited-composite");
+		var root = ui.submit(new KeyedRoot("edited-composite", build), frame);
 		var label = gauge.label(root);
 		gauge.offset = 20;
 		@:privateAccess ui.buildContext.recordPrior(label);
@@ -1640,8 +1650,8 @@ private class PopupHost implements View {
 		label.layout.style = labelStyle;
 		// The component runs again in the same frame as the announced edit to its child.
 		gauge.level.value = 2;
-		ui.submitCached(build, frame, "edited-composite");
-		check(ui.verifyRetention(build, frame) == null, "A recorded child edit was lost when its component ran again");
+		ui.submit(new KeyedRoot("edited-composite", build), frame);
+		check(ui.verifyRetention(frame) == null, "A recorded child edit was lost when its component ran again");
 		ui.dispose();
 		Sys.println("PASS editing: a recorded child prior survives its component running again");
 	}

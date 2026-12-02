@@ -21,7 +21,7 @@ for inline in 0 1; do
         fi
         artifact="$tmp/$inline-$target"
         if ! "$hl" "$compiler" $( ((inline)) || echo --no-inline ) "${options[@]}" --output="$artifact" \
-                --entry=StateStoreLifecycleMain --root="$ui/tests/haxeon" --root="$ui/src" \
+                --entry=StateStoreLifecycleMain --root="$ui/tests/haxeon" --root="$ui/tests/support" --root="$ui/src" \
                 --root="$root/packages/editor/src" --root="$root/packages/platform/src" \
                 --ffi-interface="$root/packages/platform/bindings/nativekit.hxi" --ffi-projection="$root/packages/platform/bindings/nativekit.hxmap" \
                 --ffi-interface="$root/packages/platform/bindings/nativekit-net.hxi" --ffi-projection="$root/packages/platform/bindings/nativekit-net.hxmap" \

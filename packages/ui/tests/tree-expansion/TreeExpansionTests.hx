@@ -63,7 +63,7 @@ class TreeExpansionTests {
 		var tree = new TreeView("tree", model, style);
 		var pane = new TrackedScope("pane", () -> tree);
 		var frame = new LayoutFrame(320, 240);
-		var submit = () -> ui.submitCached(() -> pane, frame, "tree");
+		var submit = () -> ui.submit(new KeyedRoot("tree", () -> pane), frame);
 		var root = submit();
 		check(hasText(root, "group") && !hasText(root, "a"), "initial tree fixture is incorrect");
 		var started = Sys.time();
@@ -106,7 +106,7 @@ class TreeExpansionTests {
 		ui.clearFocus();
 		model.defaultOpen = false;
 		tree = new TreeView("tree", model, style);
-		root = ui.submit(pane, frame);
+		root = ui.submit(new KeyedRoot("fresh-tree", () -> pane), frame);
 		check(hasText(root, "a"), "fresh tree view lost its saved expansion state");
 		ui.dispose();
 		fonts.dispose();

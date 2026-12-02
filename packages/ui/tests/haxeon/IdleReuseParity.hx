@@ -13,6 +13,7 @@ class IdleReuseParity {
 	static var ui:UiContext;
 	static var frame:LayoutFrame;
 	static var body:Void->View;
+	static var root:View;
 	public static function prepare():Void {
 		var session = new LayoutSession(cast 0);
 		ui = new UiContext(session);
@@ -21,7 +22,9 @@ class IdleReuseParity {
 		ui.buildContext.setEnvironmentViewport(frame.width, frame.height);
 		body = () -> null;
 		ui.root = new RenderNode(new WidgetId(1), LayoutVisualKind.Box);
-		ui.submittedBuildKey = "idle";
+		root = new KeyedRoot("idle", body);
+		ui.submittedRootView = root;
+		ui.submittedForRoot = true;
 		ui.submittedNodeCount = 1;
 		ui.submittedFrameWidth = frame.width;
 		ui.submittedFrameHeight = frame.height;
@@ -32,10 +35,10 @@ class IdleReuseParity {
 		ui.submittedStyleSheet = ui.buildContext.styleSheet;
 		ui.buildContext.captureRootDependencies();
 		ui.verifyRetentionEvery = 1;
-		ui.submitCached(body, frame, "idle");
+		ui.submit(root, frame);
 	}
 	public static function perform(count:Int):Int {
-		for (_ in 0...count) if (ui.submitCached(body, frame, "idle") != ui.root) return -1;
+		for (_ in 0...count) if (ui.submit(root, frame) != ui.root) return -1;
 		return count;
 	}
 	static function main():Int {

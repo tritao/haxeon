@@ -136,7 +136,7 @@ class TreeSelectionTests {
 			check(selectedRows(mounted) == expected, "Controlled selection did not follow its owner: expected "
 				+ expected + " actual " + selectedRows(mounted));
 			check(notifications == 0, "Synchronizing a controlled selection notified its owner");
-			check(controlled.verifyRetention(controlledBuild, frame) == null,
+			check(controlled.verifyRetention(frame) == null,
 				"Controlled selection differs from a fresh tree");
 		}
 		var mounted = controlled.root;
@@ -147,7 +147,7 @@ class TreeSelectionTests {
 		mounted = controlled.submit(controlledBuild(), frame);
 		check(choice.value == "item-4" && notifications == 1 && selectedRows(mounted) == "item-4",
 			"Controlled input did not update its owner");
-		check(controlled.verifyRetention(controlledBuild, frame) == null, "Controlled input differs from a fresh tree");
+		check(controlled.verifyRetention(frame) == null, "Controlled input differs from a fresh tree");
 		controlled.dispose();
 		Sys.println("PASS: tracked controlled selection, clearing, absent keys and input match fresh builds");
 		Sys.println("PASS: range, toggle, anchor, menu and single-select clicks");

@@ -31,11 +31,14 @@ fi
 	--output="$artifact" \
 	--entry=VirtualListBenchmark \
 	--root="$module_dir/bench" \
+	--root="$module_dir/tests/support" \
 	"${ui_root_flags[@]}" \
 	--root="$editor_dir/src" \
 	--root="$haxeon_dir/packages/platform/src" \
 	--ffi-interface="$haxeon_dir/packages/platform/bindings/nativekit.hxi" \
 	--ffi-projection="$haxeon_dir/packages/platform/bindings/nativekit.hxmap" \
+	--ffi-interface="$haxeon_dir/packages/platform/bindings/nativekit-net.hxi" \
+	--ffi-projection="$haxeon_dir/packages/platform/bindings/nativekit-net.hxmap" \
 	--ffi-interface="$module_dir/bindings/nativekit-ui.hxi" \
 	--ffi-projection="$module_dir/bindings/nativekit-ui.hxmap" \
 	"$module_dir/bench/VirtualListBenchmark.hx" \

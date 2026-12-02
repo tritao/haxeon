@@ -16,13 +16,15 @@ class IdleMetricsMain {
 		ui.verifyRetentionEvery = 1;
 		var source = new Signal<String>("one");
 		function build():View return new Text(source.value);
-		ui.submitCached(build, frame, "test");
+		// Built once, as an application keeps its root: an idle submit allocates nothing.
+		var root:View = new KeyedRoot("test", build);
+		ui.submit(root, frame);
 		var first = ui.frameMetrics;
 		if (first == null) return 2;
 		var firstNumber = first.frameNumber;
-		ui.submitCached(build, frame, "test");
+		ui.submit(root, frame);
 		hl.Gc.censusStart(0);
-		var result = ui.submitCached(build, frame, "test");
+		var result = ui.submit(root, frame);
 		hl.Gc.censusStop();
 		hl.Gc.censusDump(Sys.args()[0]);
 		if (result.layout.text != "one") return 3;
@@ -31,7 +33,7 @@ class IdleMetricsMain {
 			|| idle.frameNumber != firstNumber + 2 || idle.nodeCount != first.nodeCount
 			|| first.frameNumber != firstNumber) return 4;
 		source.value = "two";
-		var changed = ui.submitCached(build, frame, "test");
+		var changed = ui.submit(root, frame);
 		var current = ui.frameMetrics;
 		if (changed.layout.text != "two" || current == null || current.reusedSubmission
 			|| first.frameNumber != firstNumber) return 5;

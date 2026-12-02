@@ -71,22 +71,22 @@ class NativeScopeFeedbackMain {
 			builds++;
 			return view;
 		}
-		ui.submitCached(build, frame, "feedback");
+		ui.submit(new KeyedRoot("feedback", build), frame);
 		var before = builds;
 		var mounted = ui.root;
 		if (mounted == null) return 3;
 		ui.interactionStates.set(mounted.id, StyleState.Pressed);
 		revision.value = 2;
-		ui.submitCached(build, frame, "feedback");
+		ui.submit(new KeyedRoot("feedback", build), frame);
 		// The local update needs no outer build; every-frame verification still performs its fresh build.
 		if (builds != before + 1) return 2;
 		mounted = ui.root;
 		if (mounted == null) return 4;
 		ui.interactionStates.set(mounted.id, StyleState.empty());
 		before = builds;
-		ui.submitCached(build, frame, "feedback");
+		ui.submit(new KeyedRoot("feedback", build), frame);
 		if (builds != before + 1) return 5;
-		var valid = ui.verifyRetention(() -> view, frame) == null;
+		var valid = ui.verifyRetention(frame) == null;
 		ui.dispose();
 		session.dispose();
 		return valid && liveText() ? 42 : 1;
@@ -101,12 +101,14 @@ class NativeScopeFeedbackMain {
 		ui.verifyRetentionEvery = 1;
 		var source = new Signal<String>("one"), frame = new LayoutFrame(200, 100);
 		var view:View = new BoundText("live", () -> source.value);
-		ui.submitCached(() -> view, frame, "live");
+		// A component root, so frames that only update the binding keep the mounted node.
+		var root:View = new KeyedRoot("live", () -> view);
+		ui.submit(root, frame);
 		var mounted = ui.root;
 		if (mounted == null) return false;
 		var revision = mounted.contentRevision;
 		source.value = "a much longer value";
-		ui.submitCached(() -> view, frame, "live");
+		ui.submit(root, frame);
 		mounted = ui.root;
 		if (mounted == null) {
 			Sys.println("LIVE TEXT missing changed root");
@@ -120,29 +122,35 @@ class NativeScopeFeedbackMain {
 		revision = mounted.contentRevision;
 		source.value = "temporary";
 		source.value = "a much longer value";
-		ui.submitCached(() -> view, frame, "live");
+		ui.submit(root, frame);
 		mounted = ui.root;
 		if (mounted == null || mounted.contentRevision != revision) {
 			Sys.println("LIVE TEXT unchanged revision");
 			return false;
 		}
-		// A binding's announced text must never hide an unrelated style mutation.
+		// A binding's announced text must never hide an unrelated style mutation. On the root of a component it is caught as a
+		// caller's change to that root.
 		var width = mounted.layout.style.width;
 		var mountedStyle = mounted.layout.style;
 		mountedStyle.width = LayoutAxis.fixed(111);
 		mounted.layout.style = mountedStyle;
 		source.value = "another value";
 		var rejected = false;
-		try ui.submitCached(() -> view, frame, "live") catch (error:Dynamic) {
-			rejected = Std.string(error).indexOf("changed outside a build") >= 0;
+		try ui.submit(root, frame) catch (error:Dynamic) {
+			var message = Std.string(error);
+			rejected = message.indexOf("changed outside a build") >= 0 || message.indexOf("A caller changed") >= 0;
 		}
 		var mountedStyle = mounted.layout.style;
 		mountedStyle.width = width;
 		mounted.layout.style = mountedStyle;
+		// The rejected frame is built again before the next case.
+		ui.submit(root, frame);
+		mounted = ui.root;
+		if (mounted == null) return false;
 		mounted.layout.text = "unannounced text";
 		ui.buildContext.requestBindingFrame();
 		var textRejected = false;
-		try ui.submitCached(() -> view, frame, "live") catch (error:Dynamic) {
+		try ui.submit(root, frame) catch (error:Dynamic) {
 			textRejected = Std.string(error).indexOf("changed outside a build") >= 0;
 		}
 		ui.dispose();

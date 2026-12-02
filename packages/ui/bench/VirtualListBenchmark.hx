@@ -44,21 +44,27 @@ class VirtualListBenchmark {
 		fullStyle.height = LayoutAxis.fixed(viewportHeight);
 		var fullRows:Array<Int> = [];
 		var fullContext = new UiContext(LayoutSession.create(), fonts);
-		var fullList = new VirtualList('submit-full-$itemCount', itemCount, itemHeight,
-			index -> {
-				fullRows.push(index);
-				return new Text('Row $index');
-			}, fullStyle, null, fullController, viewportHeight);
-		fullContext.submit(fullList, frame);
+		// A new key and a new list with a new item builder each submit, so the whole list is built again where an
+		// equal root or list would be kept.
+		var fullSubmissions = 0;
+		function fullRoot():View
+			return new KeyedRoot('submit-full:${fullSubmissions++}',
+				() -> new VirtualList('submit-full-$itemCount', itemCount, itemHeight,
+				index -> {
+					fullRows.push(index);
+					return new Text('Row $index');
+				}, fullStyle, null, fullController, viewportHeight));
+		fullContext.submit(fullRoot(), frame);
 		var fullSeconds = 0.0;
 		var fullNodes = 0;
 		for (_ in 0...samples) {
 			fullRows.resize(0);
+			var root = fullRoot();
 			var started = Sys.time();
-			fullContext.submit(fullList, frame);
+			fullContext.submit(root, frame);
 			fullSeconds += Sys.time() - started;
 			var metrics:Null<UiFrameMetrics> = fullContext.frameMetrics;
-			if (metrics == null || metrics.reusedSubmission || metrics.nodeCount <= 0)
+			if (metrics == null || metrics.reusedSubmission || metrics.nodeCount <= 0 || fullRows.length == 0)
 				return false;
 			fullNodes += metrics.nodeCount;
 		}
@@ -75,16 +81,14 @@ class VirtualListBenchmark {
 				retainedRows.push(index);
 				return new Text('Row $index');
 			}, retainedStyle, null, retainedController, viewportHeight);
-		retainedContext.submitCached(() -> retainedList, frame,
-			'submit-retained-$itemCount');
+		retainedContext.submit(new KeyedRoot('submit-retained-$itemCount', () -> retainedList), frame);
 		var retainedSeconds = 0.0;
 		var retainedNodes = 0;
 		var retainedFrames = 0;
 		for (_ in 0...samples) {
 			retainedRows.resize(0);
 			var started = Sys.time();
-			retainedContext.submitCached(() -> retainedList, frame,
-				'submit-retained-$itemCount');
+			retainedContext.submit(new KeyedRoot('submit-retained-$itemCount', () -> retainedList), frame);
 			retainedSeconds += Sys.time() - started;
 			var metrics:Null<UiFrameMetrics> = retainedContext.frameMetrics;
 			if (metrics == null || !metrics.reusedSubmission || !metrics.nativeLayoutReused || metrics.nodeCount <= 0
@@ -123,6 +127,9 @@ class VirtualListBenchmark {
 		var firstSeconds = Sys.time() - firstStart;
 		var firstRows = builtRows.length;
 		var valid = firstRows > 0 && firstRows <= maxExpectedRows;
+		// Settled at the far end, the first sample scrolls like the rest instead of reusing the frame.
+		controller.jumpTo(0.0, controller.maxScrollY);
+		context.submit(list, frame);
 
 		var totalSeconds = 0.0;
 		var totalRows = 0;
@@ -190,6 +197,8 @@ class VirtualListBenchmark {
 		context.submit(list, frame);
 		if (model.extentCalls != extentCallsBeforeUpdate)
 			valid = false;
+		controller.jumpTo(0.0, controller.maxScrollY);
+		context.submit(list, frame);
 
 		var totalSeconds = 0.0;
 		var totalRows = 0;
@@ -251,6 +260,8 @@ class VirtualListBenchmark {
 		var maxExpectedRows = Std.int(Math.ceil(viewportHeight / 24.0)) + 4;
 		var valid = firstRows > 0 && firstRows <= maxExpectedRows && model.extentCalls > 0
 			&& model.extentCalls < itemCount && model.childCalls > 0 && model.childCalls < itemCount;
+		controller.jumpTo(0.0, controller.maxScrollY);
+		context.submit(tree, frame);
 
 		var totalSeconds = 0.0;
 		var totalRows = 0;
@@ -301,8 +312,8 @@ private class BenchmarkListModel implements ListViewModel {
 	final itemCount:Int;
 	final builtRows:Array<Int>;
 	public var extentCalls:Int;
-	/** The item whose extent changed; tracked, so the list measures it again. */
-	final changedExtentIndex = new Signal(-1);
+	/** Extra extent per item, tracked per item, so a change measures only that item again. */
+	final extraExtents:Map<Int, Signal<Float>> = [];
 
 	public function new(itemCount:Int, builtRows:Array<Int>) {
 		this.itemCount = itemCount;
@@ -324,15 +335,23 @@ private class BenchmarkListModel implements ListViewModel {
 
 	public function extentAt(index:Int):Float {
 		extentCalls++;
-		return 20.0 + (index % 3) * 4.0 + (index == changedExtentIndex.value ? 4.0 : 0.0);
+		return 20.0 + (index % 3) * 4.0 + extraExtent(index).value;
 	}
-
 
 	public function totalExtent():Null<Float>
 		return null;
 
 	public function bumpExtent(index:Int):Void {
-		changedExtentIndex.value = index;
+		extraExtent(index).value = 4.0;
+	}
+
+	function extraExtent(index:Int):Signal<Float> {
+		var extra = extraExtents.get(index);
+		if (extra == null) {
+			extra = new Signal(0.0);
+			extraExtents.set(index, extra);
+		}
+		return extra;
 	}
 
 	public function buildItem(index:Int):View {

@@ -15,6 +15,7 @@ class ComponentIdleParity {
 	static var ui:UiContext;
 	static var frame:LayoutFrame;
 	static var body:Void->View;
+	static var root:View;
 	static var source:Signal<String>;
 	public static function prepare(mode:Int):Void {
 		ui = new UiContext(new LayoutSession(cast 0));
@@ -32,7 +33,9 @@ class ComponentIdleParity {
 		ui.stateStore.endFrame();
 		var nodes = 0;
 		ui.root.walk(_ -> nodes++);
-		ui.submittedBuildKey = "idle";
+		root = new KeyedRoot("idle", body);
+		ui.submittedRootView = root;
+		ui.submittedForRoot = true;
 		ui.submittedNodeCount = nodes;
 		ui.submittedFrameWidth = frame.width;
 		ui.submittedFrameHeight = frame.height;
@@ -42,10 +45,10 @@ class ComponentIdleParity {
 		ui.submittedTheme = ui.buildContext.theme;
 		ui.submittedStyleSheet = ui.buildContext.styleSheet;
 		ui.verifyRetentionEvery = 1;
-		ui.submitCached(body, frame, "idle");
+		ui.submit(root, frame);
 	}
 	public static function perform(count:Int):Int {
-		for (_ in 0...count) if (ui.submitCached(body, frame, "idle") != ui.root) return -1;
+		for (_ in 0...count) if (ui.submit(root, frame) != ui.root) return -1;
 		return count;
 	}
 	static function main():Int {

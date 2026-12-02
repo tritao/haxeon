@@ -50,7 +50,7 @@ class VirtualScrollTests {
 			});
 		var retained = pane();
 		var frame = new LayoutFrame(240, 240);
-		var submit = () -> ui.submitCached(() -> retained, frame, name);
+		var submit = () -> ui.submit(new KeyedRoot(name, () -> retained), frame);
 		var root = submit();
 		function covered():Void {
 			var top = Std.int(Math.floor(controller.offsetY / 24));
@@ -148,9 +148,9 @@ class VirtualScrollTests {
 			return plain;
 		});
 		var frame = new LayoutFrame(240, 240);
-		ui.submitCached(() -> retained, frame, "plain");
+		ui.submit(new KeyedRoot("plain", () -> retained), frame);
 		plain.controller.jumpTo(0, 2400);
-		ui.submitCached(() -> retained, frame, "plain");
+		ui.submit(new KeyedRoot("plain", () -> retained), frame);
 		check(builds == 1, "ordinary scrolling rebuilt fully materialized content");
 		check(plain.controller.offsetY == 2400, "ordinary scroll fixture did not actually move");
 		ui.dispose();
@@ -166,11 +166,11 @@ class VirtualScrollTests {
 			current = list;
 			return list;
 		});
-		shrinkingUi.submitCached(() -> shrinking, frame, "shrinking");
+		shrinkingUi.submit(new KeyedRoot("shrinking", () -> shrinking), frame);
 		controller.jumpTo(0, 2400);
-		shrinkingUi.submitCached(() -> shrinking, frame, "shrinking");
+		shrinkingUi.submit(new KeyedRoot("shrinking", () -> shrinking), frame);
 		count.value = 5;
-		shrinkingUi.submitCached(() -> shrinking, frame, "shrinking");
+		shrinkingUi.submit(new KeyedRoot("shrinking", () -> shrinking), frame);
 		var clamped = current;
 		if (clamped == null) throw "missing clamped collection";
 		check(controller.offsetY == 0 && clamped.materializedFirst == 0 && clamped.materializedLast == 5,

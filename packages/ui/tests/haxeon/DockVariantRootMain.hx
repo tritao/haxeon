@@ -84,7 +84,7 @@ class DockVariantRootMain {
 		if (tabs(returned) != firstTabs || !hasText(returned, "A content")) throw "Dock variant stage 4";
 		if (firstTabs.scopeOwner() == null) throw "Dock variant stage 5";
 		uiContext.submit(workspace, frame);
-		if (uiContext.verifyRetention(() -> workspace, frame) != null) throw "Dock variant stage 6";
+		if (uiContext.verifyRetention(frame) != null) throw "Dock variant stage 6";
 		// Moving retained panel content away invalidates any hidden pane that used its former parent.
 		model.setRoot(DockNode.Split(DockSplitAxis.Horizontal, 0.5, DockNode.Panel("pane-a"),
 			DockNode.Panel("pane-b")));
@@ -92,7 +92,7 @@ class DockVariantRootMain {
 		model.setRoot(DockNode.Tabs(["pane-a", "pane-b"], "pane-a"));
 		var moved = uiContext.submit(workspace, frame);
 		var movedText = hasText(moved, "A content");
-		var movedDiff = uiContext.verifyRetention(() -> workspace, frame);
+		var movedDiff = uiContext.verifyRetention(frame);
 		if (!movedText || movedDiff != null) throw "Dock variant stage 7: "
 			+ (movedText ? movedDiff : "the panel content is missing");
 		// Matching panel names and revisions do not make callbacks from another model interchangeable.

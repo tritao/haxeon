@@ -56,12 +56,12 @@ class NavigationScopesMain {
 			builds++;
 			return sheet;
 		}
-		ui.submitCached(buildSheet, frame, "sheet");
+		ui.submit(new KeyedRoot("sheet", buildSheet), frame);
 		var start = panelY(ui);
 		if (start <= 0.0) return 1;
 		var outer = builds;
 		frame.deltaSeconds = 0.05;
-		for (_ in 0...20) ui.submitCached(buildSheet, frame, "sheet");
+		for (_ in 0...20) ui.submit(new KeyedRoot("sheet", buildSheet), frame);
 		if (panelY(ui) != 0.0) return 2;
 		// Verification builds again every frame; the animation itself needs no outer build.
 		if (builds - outer > 20) return 3;
@@ -71,16 +71,16 @@ class NavigationScopesMain {
 		var stack:View = new NavigationStack("screens", controller);
 		function buildStack():View return stack;
 		frame.deltaSeconds = 0.0;
-		ui.submitCached(buildStack, frame, "stack");
+		ui.submit(new KeyedRoot("stack", buildStack), frame);
 		var root = ui.root;
 		if (root == null || find(root, "screen-home") == null) return 5;
 		// The controller is observable: the push reruns the stack without a new outer build.
 		controller.push({id: "detail", build: () -> new Screen("detail")});
-		ui.submitCached(buildStack, frame, "stack");
+		ui.submit(new KeyedRoot("stack", buildStack), frame);
 		root = ui.root;
 		if (root == null || find(root, "screen-detail") == null || find(root, "screen-home") == null) return 6;
 		frame.deltaSeconds = 0.05;
-		for (_ in 0...20) ui.submitCached(buildStack, frame, "stack");
+		for (_ in 0...20) ui.submit(new KeyedRoot("stack", buildStack), frame);
 		root = ui.root;
 		if (controller.transitionKind != 0) return 7;
 		if (root == null || find(root, "screen-detail") == null || find(root, "screen-home") != null) return 8;

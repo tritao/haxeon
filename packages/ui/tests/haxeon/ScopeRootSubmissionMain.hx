@@ -23,11 +23,11 @@ class ScopeRootSubmissionMain {
 		var width = new Signal<Int>(80), view = new ScopeSubmissionView(width);
 		var frame = new LayoutFrame(200, 80);
 		var build = () -> view;
-		var first = ui.submitCached(build, frame, "scope-root");
+		var first = ui.submit(new KeyedRoot("scope-root", build), frame);
 		if (!ui.focusWidget(first.id) || view.focuses != 1) return 1;
 		var builds = view.builds;
 		width.value = 120;
-		var next = ui.submitCached(build, frame, "scope-root");
+		var next = ui.submit(new KeyedRoot("scope-root", build), frame);
 		if (next == first || !next.id.equals(first.id) || next.layout.style.width.value != 120
 			|| next.layout.style.zIndex != 7 || next.children.length != 1 || view.builds != builds + 1
 			|| view.focuses != 1 || ui.focus.focusedId == null || !ui.focus.focusedId.equals(next.id)) return 2;

@@ -38,7 +38,7 @@ class FocusFeedbackTests {
 			return new Menu("menu", [new MenuItem("item", "Item", () -> {})], 30, 40, () -> open.value = false);
 		};
 		function submit():RenderNode
-			return ui.submitCached(build, frame, "stable");
+			return ui.submit(new KeyedRoot("stable", build), frame);
 		check(menuCount(submit()) == 0, "menu starts closed");
 		for (cycle in 0...12) {
 			open.value = true;

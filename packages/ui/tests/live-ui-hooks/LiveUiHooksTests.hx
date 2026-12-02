@@ -53,12 +53,12 @@ import haxeon.ui.widgets.layout.Column;
 			return view;
 		};
 		var frame = new LayoutFrame(240, 160);
-		var root = context.submitCached(build, frame, "buttons");
+		var root = context.submit(new KeyedRoot("buttons", build), frame);
 		var second = root.children[1].id;
 		click(context);
 		check(oldClicks == 1, "the first build's handler must run");
 		check(context.focusWidget(second), "focus the second box");
-		context.submitCached(build, frame, "buttons");
+		context.submit(new KeyedRoot("buttons", build), frame);
 		check(builds == 1 || builds == 2, "a cached submit may reuse the tree");
 		var buildsBeforeRelease = builds;
 
@@ -84,12 +84,12 @@ import haxeon.ui.widgets.layout.Column;
 		context.windowFocusLost();
 		context.windowFocusGained();
 
-		// The patched code installs a new handler; the same cache key must still build afresh.
+		// The patched code installs a new handler; the same root must still build afresh.
 		view.handler = _ -> newClicks++;
-		root = context.submitCached(build, frame, "buttons");
-		// It builds afresh, and the focus it takes back by ID then reruns the factory once, as any newly focused node does.
-		check(builds == buildsBeforeRelease + 2,
-			'the submit after release must build afresh and once more for the focus it restores, not reuse the released tree: built ${builds - buildsBeforeRelease} times');
+		root = context.submit(new KeyedRoot("buttons", build), frame);
+		// It builds afresh, once: the focus it takes back by ID updates the focused node without running the root again.
+		check(builds == buildsBeforeRelease + 1,
+			'the submit after release must build afresh, once, not reuse the released tree: built ${builds - buildsBeforeRelease} times');
 		check(context.root == root && root.children.length == 2, "the rebuilt tree must be the context's root");
 		check(context.focus.focusedId != null && context.focus.focusedId.equals(second), "focus must come back by ID");
 		click(context);

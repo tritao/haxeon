@@ -283,8 +283,8 @@ ordinary frame-time jitter does not invalidate an otherwise unchanged frame.
 What a root shows of its own frames (metrics, a snapshot of the tree) is
 sampled into observed state after a frame, never read while building: a build
 that reads anything else keeps showing what it read when it last ran.
-`UiContext.submitCached(build, frame, cacheKey)` reuses a plain tree under a key
-the caller chooses.
+A plain root (not a component) is built whole on every submit: reuse needs a
+component's tracked reads and inputs to tell that nothing changed.
 
 ## Commands, shortcuts, and edit history
 

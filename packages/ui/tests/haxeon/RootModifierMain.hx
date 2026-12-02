@@ -78,12 +78,12 @@ class RootModifierMain {
 		var frame = new LayoutFrame(300, 200);
 		var caller = new Caller();
 		function build():View return caller;
-		ui.submitCached(build, frame, "modifier");
+		ui.submit(new KeyedRoot("modifier", build), frame);
 		var first = body(ui);
 		if (first == null || first.layout.style.width.sizing != LayoutSizing.Grow || badges(first) != 1) return 1;
 		// The body reruns alone: the modifier moves to its new root once, with its listener and child.
 		caller.size.value = 40;
-		ui.submitCached(build, frame, "modifier");
+		ui.submit(new KeyedRoot("modifier", build), frame);
 		var rerun = body(ui);
 		if (rerun == null || rerun.layout.style.width.sizing != LayoutSizing.Grow || badges(rerun) != 1) return 2;
 		var bounds = rerun.globalBounds();
@@ -93,7 +93,7 @@ class RootModifierMain {
 		// The caller drops the width: the body's own fixed width shows again.
 		caller.stretch = false;
 		caller.outer.value = 1;
-		ui.submitCached(build, frame, "modifier");
+		ui.submit(new KeyedRoot("modifier", build), frame);
 		var plain = body(ui);
 		if (plain == null || plain.layout.style.width.sizing != LayoutSizing.Fixed
 			|| plain.layout.style.width.value != 40

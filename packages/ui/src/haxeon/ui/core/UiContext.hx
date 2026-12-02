@@ -118,13 +118,19 @@ class UiContext implements Disposable {
 	var submittedNodeCount:Int;
 	var submittedFrameWidth:Float;
 	var submittedFrameHeight:Float;
-	var submittedBuildKey:Null<String>;
+	/**
+	 * Whether the submitted frame is what `submit` built for `submittedRootView`, so a component root equal to it may reuse
+	 * or patch that frame. Anything else that replaces or forgets the tree clears it.
+	 */
+	var submittedForRoot:Bool = false;
 
 	/** The root `submit` was last given, which the next one is compared with when it is a component. */
 	var submittedRootView:Null<View>;
 
-	/** The build key of a component root equal to the last one (`submit`). */
-	static inline final EQUAL_COMPONENT_ROOT = "$equal-component-root";
+	/** The root `submit` is building, and the factory that gives it, made once so an idle frame allocates nothing. */
+	var submittingView:Null<View>;
+
+	final submittingRoot:Void->View;
 	var submittedTheme:Null<Theme>;
 	var submittedStyleSheet:Null<StyleSheet>;
 	final hitTestIds:Array<Int>;
@@ -179,6 +185,7 @@ class UiContext implements Disposable {
 	 */
 	public function new(?session:LayoutSession, ?fonts:FontCollection, ?theme:Theme) {
 		this.session = session == null ? LayoutSession.create() : session;
+		submittingRoot = () -> submittingView;
 		stateStore = new StateStore();
 		clipboard = new ClipboardService();
 		textInput = new TextInputBridge();
@@ -213,8 +220,9 @@ class UiContext implements Disposable {
 		submittedNodeCount = 0;
 		submittedFrameWidth = -1.0;
 		submittedFrameHeight = -1.0;
-		submittedBuildKey = null;
+		submittedForRoot = false;
 		submittedRootView = null;
+		submittingView = null;
 		submittedTheme = null;
 		submittedStyleSheet = null;
 		hitTestIds = [];
@@ -315,29 +323,19 @@ class UiContext implements Disposable {
 	 * is such a component over observed state (`UiApplication`); a plain view is built whole every time.
 	 */
 	public function submit(view:View, frame:LayoutFrame):RenderNode {
-		var build = () -> view;
+		submittingView = view;
 		var focusBefore = focus.focusedId;
 		var previous = submittedRootView;
 		var unchanged = view != null && view.scopeKey() != null && previous != null && view.inputsEqual(previous);
-		var result = submitInternal(frame, unchanged ? EQUAL_COMPONENT_ROOT : null, build, true, 0);
+		var result = submitInternal(frame, unchanged, submittingRoot, true, 0);
 		submittedRootView = view;
 		// Focus moved during this frame: the nodes take on their focused state in the next one, so this frame's tree is
 		// not yet what a rebuild would give. The check waits for the following frame.
 		if (focus.focusedId != focusBefore)
 			return result;
-		return maybeVerifyRetention(build, frame, result);
+		return maybeVerifyRetention(frame, result);
 	}
 
-	/**
-	 * Submits a lazily built view and reuses the prior tree when the complete
-	 * caller-provided build key and all framework revisions are unchanged.
-	 */
-	public function submitCached(build:Void->View, frame:LayoutFrame, cacheKey:String):RenderNode {
-		if (build == null) throw "Cached UI submissions require a build callback";
-		if (cacheKey == null || cacheKey.isEmpty()) throw "Cached UI submissions require a non-empty cache key";
-		var result = submitInternal(frame, cacheKey, build, true, 0);
-		return maybeVerifyRetention(build, frame, result);
-	}
 
 	/**
 	 * Debug check that retention is invisible. Every `verifyRetentionEvery` frames that did work, the view is built again from
@@ -358,7 +356,7 @@ class UiContext implements Disposable {
 	var framesSinceVerify:Int = 0;
 	var verifying:Bool = false;
 
-	function maybeVerifyRetention(build:Void->View, frame:LayoutFrame, result:RenderNode):RenderNode {
+	function maybeVerifyRetention(frame:LayoutFrame, result:RenderNode):RenderNode {
 		if (verifyRetentionEvery <= 0 || verifying) return result;
 		if (pendingReusedMetrics) return result;
 		var metrics = lastFrameMetrics;
@@ -366,7 +364,7 @@ class UiContext implements Disposable {
 		framesSinceVerify++;
 		if (framesSinceVerify < verifyRetentionEvery) return result;
 		framesSinceVerify = 0;
-		var difference = verifyRetention(build, frame);
+		var difference = verifyRetention(frame);
 		if (difference != null) {
 			var report = onRetentionMismatch;
 			if (report == null) throw difference;
@@ -376,23 +374,24 @@ class UiContext implements Disposable {
 	}
 
 	/**
-	 * Builds the view again from scratch, with every retained cache, patch and in-place edit bypassed and no time passing, and
-	 * compares the result with the tree that was live. Returns null when they match, or the first lines that differ. Hover and
+	 * Builds the root last submitted again from scratch, with every retained cache, patch and in-place edit bypassed and no
+	 * time passing, and compares the result with the tree that was live. Returns null when they match, or the first lines that differ. Hover and
 	 * press flags are not compared: routing writes them onto live nodes that no widget built from them. The rebuilt tree stays
 	 * live, which is harmless when they match.
 	 */
-	public function verifyRetention(build:Void->View, frame:LayoutFrame):Null<String> {
+	public function verifyRetention(frame:LayoutFrame):Null<String> {
 		ensureLive();
-		if (root == null || build == null || frame == null) return null;
+		if (root == null || submittedRootView == null || frame == null) return null;
+		submittingView = submittedRootView;
 		session.verifyTree(root.layout);
 		var live = comparableDump();
-		var savedKey = submittedBuildKey;
+		var savedForRoot = submittedForRoot;
 		var delta = frame.deltaSeconds;
 		frame.deltaSeconds = 0.0;
 		verifying = true;
 		buildContext.bypassRetention = true;
 		try {
-			submitInternal(frame, null, build, false, 0);
+			submitInternal(frame, false, submittingRoot, false, 0);
 		} catch (error:Dynamic) {
 			buildContext.bypassRetention = false;
 			verifying = false;
@@ -403,7 +402,7 @@ class UiContext implements Disposable {
 		verifying = false;
 		frame.deltaSeconds = delta;
 		// The tree is equivalent when the check passes, so the next frame may reuse it as before.
-		submittedBuildKey = savedKey;
+		submittedForRoot = savedForRoot;
 		var rebuilt = comparableDump();
 		return live == rebuilt ? null : describeDifference(live, rebuilt);
 	}
@@ -487,12 +486,12 @@ class UiContext implements Disposable {
 
 	// Every caller states whether it reconciles focus and which pass of the frame this is.
 	function submitInternal(frame:LayoutFrame,
-			cacheKey:Null<String>,
+			rootUnchanged:Bool,
 			build:Void->View,
 			reconcileNewFocus:Bool,
 			buildFeedbackPass:Int):RenderNode {
 		try {
-			var result = submitFrame(frame, cacheKey, build, reconcileNewFocus, buildFeedbackPass);
+			var result = submitFrame(frame, rootUnchanged, build, reconcileNewFocus, buildFeedbackPass);
 			if (buildFeedbackPass == 0)
 				stopRecordingFeedbackWrites();
 			return result;
@@ -568,7 +567,7 @@ class UiContext implements Disposable {
 	}
 
 	function submitFrame(frame:LayoutFrame,
-			cacheKey:Null<String>,
+			rootUnchanged:Bool,
 			build:Void->View,
 			reconcileNewFocus:Bool,
 			buildFeedbackPass:Int):RenderNode {
@@ -596,20 +595,19 @@ class UiContext implements Disposable {
 		var hoverPaintNodes = -1;
 		var rootReactiveDirty = buildContext.rootDependenciesDirty();
 		var reuse = buildFeedbackPass == 0
-			&& reconcileNewFocus && cacheKey != null && !rootReactiveDirty && canReuseSubmittedFrame(cacheKey,
-			frame);
-		if (!reuse && buildFeedbackPass == 0 && reconcileNewFocus && cacheKey != null) {
-			hoverPaintNodes = reuseHoverPaint(cacheKey, frame);
+			&& reconcileNewFocus && rootUnchanged && !rootReactiveDirty && canReuseSubmittedFrame(frame);
+		if (!reuse && buildFeedbackPass == 0 && reconcileNewFocus && rootUnchanged) {
+			hoverPaintNodes = reuseHoverPaint(frame);
 			reuse = hoverPaintNodes >= 0;
 		}
 		var localPatchPending = buildContext.hasPendingRenderScopes() && !rootReactiveDirty;
-		var bindingOnly = cacheKey != null && sameSubmittedInputs(cacheKey, frame) && !rootReactiveDirty
+		var bindingOnly = rootUnchanged && sameSubmittedInputs(frame) && !rootReactiveDirty
 			&& buildContext.bindingRequestRevision != submittedBindingRequestRevision
 			&& interactionStates.revision == submittedInteractionRevision
 			&& buildContext.styleRevision == submittedStyleRevision;
 		// A reference build (updateInPlace off) rebuilds the whole view on every submit, so it never runs only components.
 		var patchOnly = buildContext.updateInPlace && !reuse && (localPatchPending || bindingOnly)
-			&& (!reconcileNewFocus || cacheKey != null);
+			&& (!reconcileNewFocus || rootUnchanged);
 		if (reuse) {
 			frameNumber++;
 			lastFrameMetrics = null;
@@ -741,7 +739,7 @@ class UiContext implements Disposable {
 				nativeLayoutEndedAt,
 				Sys.time(),
 				nodeCount, frameLayoutSolves, buildFeedbackPass);
-			return submitInternal(frame, cacheKey, build, reconcileNewFocus, buildFeedbackPass + 1);
+			return submitInternal(frame, rootUnchanged, build, reconcileNewFocus, buildFeedbackPass + 1);
 		}
 		if (unpublished) {
 			session.verifyTransactions = verifyRetentionEvery > 0;
@@ -834,7 +832,7 @@ class UiContext implements Disposable {
 		submittedNodeCount = nodeCount;
 		submittedFrameWidth = frame.width;
 		submittedFrameHeight = frame.height;
-		submittedBuildKey = cacheKey;
+		submittedForRoot = true;
 		submittedTheme = buildContext.theme;
 		submittedStyleSheet = buildContext.styleSheet;
 		if (projection != null) {
@@ -874,7 +872,7 @@ class UiContext implements Disposable {
 			// Re-run the original factory: its conditional reads decide which views exist.
 			// A constant view here would replace root subscriptions with only View.build's
 			// reads, leaving later model changes unable to invalidate the cached tree.
-			return submitInternal(frame, cacheKey, build, false, buildFeedbackPass + 1);
+			return submitInternal(frame, rootUnchanged, build, false, buildFeedbackPass + 1);
 		}
 		// Routing can add changes after the build. Keep them until the feedback pass has patched their owners.
 		interactionStates.acknowledge();
@@ -945,7 +943,7 @@ class UiContext implements Disposable {
 		comparisonFrame.release();
 		session.forgetTree();
 		inspectionNode = null;
-		submittedBuildKey = null;
+		submittedForRoot = false;
 		currentNodesById.clear();
 		events.releaseTree();
 		retainedHitTestProvider = null;
@@ -1267,24 +1265,26 @@ class UiContext implements Disposable {
 	}
 
 	/** True when nothing but pointer state moved since the submitted frame, so retained output may be updated instead of rebuilt. */
-	function steadyForInteractionReuse(cacheKey:String, frame:LayoutFrame):Bool {
-		return sameSubmittedInputs(cacheKey, frame) && !buildContext.rootDependenciesDirty()
+	function steadyForInteractionReuse(frame:LayoutFrame):Bool {
+		return sameSubmittedInputs(frame) && !buildContext.rootDependenciesDirty()
 			&& submittedStyleRevision == buildContext.styleRevision;
 	}
 
-	/** Whether the submitted frame was built for `cacheKey` at this size, with the same animations, gestures and styles. */
-	function sameSubmittedInputs(cacheKey:String, frame:LayoutFrame):Bool {
-		return root != null && submittedBuildKey == cacheKey && submittedFrameWidth == frame.width
+	/**
+	 * Whether the submitted frame was built for the root being submitted again (the caller checked it is equal), at this
+	 * size, with the same animations, gestures and styles.
+	 */
+	function sameSubmittedInputs(frame:LayoutFrame):Bool {
+		return root != null && submittedForRoot && submittedFrameWidth == frame.width
 			&& submittedFrameHeight == frame.height
 			&& gestures.revision == submittedGestureRevision && buildContext.theme == submittedTheme
 			&& buildContext.styleSheet == submittedStyleSheet;
 	}
 
 	/** Validate every changed widget before mutating retained paint; unknown behavior rebuilds. */
-	function reuseHoverPaint(cacheKey:String, frame:LayoutFrame):Int {
+	function reuseHoverPaint(frame:LayoutFrame):Int {
 		// A build that read a changed state depends on it, so it is dirty; what is left is custom paint reading hover.
-		if (!steadyForInteractionReuse(cacheKey,
-			frame) || buildContext.hasRetainedEdits || buildContext.hasPendingRenderScopes()
+		if (!steadyForInteractionReuse(frame) || buildContext.hasRetainedEdits || buildContext.hasPendingRenderScopes()
 			|| buildContext.layoutRequestRevision != submittedLayoutRequestRevision
 			|| buildContext.bindingRequestRevision != submittedBindingRequestRevision) return -1;
 		var changes = interactionStates.changes();
@@ -1335,8 +1335,8 @@ class UiContext implements Disposable {
 		}
 	}
 
-	function canReuseSubmittedFrame(cacheKey:String, frame:LayoutFrame):Bool {
-		return sameSubmittedInputs(cacheKey, frame) && dirtyFlagsWithoutRootReads() == UiDirtyFlag.None
+	function canReuseSubmittedFrame(frame:LayoutFrame):Bool {
+		return sameSubmittedInputs(frame) && dirtyFlagsWithoutRootReads() == UiDirtyFlag.None
 			&& !buildContext.rootDependenciesDirty();
 	}
 
@@ -1410,7 +1410,7 @@ class UiContext implements Disposable {
 	}
 
 	function set_inspectionHighlight(value:Int):Int {
-		if (value != inspectionHighlight) submittedBuildKey = null;
+		if (value != inspectionHighlight) submittedForRoot = false;
 		if (value > 0) inspectionEnabled = true;
 		return inspectionHighlight = value;
 	}

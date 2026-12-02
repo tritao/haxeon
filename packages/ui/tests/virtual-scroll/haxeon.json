@@ -1,1 +1,1 @@
-{"version":1,"package":{"name":"ui-virtual-scroll-tests"},"entry":"VirtualScrollTests","sourceRoots":["."],"dependencies":{"haxeon-ui":{"path":"../.."}},"target":"host","outputDir":"build"}
+{"version":1,"package":{"name":"ui-virtual-scroll-tests"},"entry":"VirtualScrollTests","sourceRoots":[".","../support"],"dependencies":{"haxeon-ui":{"path":"../.."}},"target":"host","outputDir":"build"}

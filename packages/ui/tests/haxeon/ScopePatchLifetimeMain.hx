@@ -17,11 +17,11 @@ class ScopePatchLifetimeMain {
 		var view = new TrackedScope("outer", () -> new Button(Std.string(value.value), null, null, "button"));
 		var build = () -> view;
 		var frame = new LayoutFrame(200, 80);
-		ui.submitCached(build, frame, "stable");
+		ui.submit(new KeyedRoot("stable", build), frame);
 		var baseline = ui.buildContext.stateStore.diagnosticCounts().resources;
 		for (i in 1...540) {
 			value.value = i;
-			ui.submitCached(build, frame, "stable");
+			ui.submit(new KeyedRoot("stable", build), frame);
 			if (ui.buildContext.stateStore.diagnosticCounts().resources
 				!= baseline) throw "Native patch updates retained obsolete component owners";
 		}

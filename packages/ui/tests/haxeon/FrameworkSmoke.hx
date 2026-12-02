@@ -4221,9 +4221,9 @@ class FrameworkSmoke {
 		if (context.animations.activeCount != 1
 			|| context.needsAnimationFrame || context.isDirty() || context.animationWaitSeconds() <= 0.0) return 110;
 		var cachedSpinner = () -> spinner;
-		context.submitCached(cachedSpinner, spinnerFrame, "spinner-smoke");
+		context.submit(new KeyedRoot("spinner-smoke", cachedSpinner), spinnerFrame);
 		spinnerFrame.deltaSeconds = 1.0 / SpinnerClock.StepsPerSecond;
-		context.submitCached(cachedSpinner, spinnerFrame, "spinner-smoke");
+		context.submit(new KeyedRoot("spinner-smoke", cachedSpinner), spinnerFrame);
 		var spinnerMetrics:Null<UiFrameMetrics> = context.frameMetrics;
 		if (spinnerMetrics == null || !spinnerMetrics.reusedSubmission) return 110;
 		var clock = new SpinnerClock(1.0);
@@ -4343,32 +4343,31 @@ class FrameworkSmoke {
 
 		var cachedBuilds = 0;
 		var cachedFrame = new LayoutFrame(256.0, 192.0);
-		var cachedRoot = context.submitCached(() -> {
+		var cachedRoot = context.submit(new KeyedRoot("framework-cache", () -> {
 			cachedBuilds++;
 			return new Text("Cached");
-		}, cachedFrame, "framework-cache");
-		var reusedRoot = context.submitCached(() -> {
+		}), cachedFrame);
+		var reusedRoot = context.submit(new KeyedRoot("framework-cache", () -> {
 			cachedBuilds++;
 			return new Text("Should not build");
-		}, cachedFrame, "framework-cache");
+		}), cachedFrame);
 		var cachedMetrics:Null<UiFrameMetrics> = context.frameMetrics;
 		if (cachedBuilds != 1 || reusedRoot != cachedRoot
 			|| cachedMetrics == null || !cachedMetrics.reusedSubmission
 			|| cachedMetrics.styleResolutions != 0) return 109;
 		cachedFrame.deltaSeconds = 0.1;
-		var jitteredRoot = context.submitCached(() -> {
+		var jitteredRoot = context.submit(new KeyedRoot("framework-cache", () -> {
 			cachedBuilds++;
 			return new Text("Should still reuse on timing jitter");
-		}, cachedFrame, "framework-cache");
+		}), cachedFrame);
 		cachedMetrics = context.frameMetrics;
 		if (cachedBuilds != 1
 			|| jitteredRoot != cachedRoot || cachedMetrics == null || !cachedMetrics.reusedSubmission) return 110;
 
-		// A component root over observed state, submitted with `submit` every frame as an application does: equal and with
-		// nothing it read changed, nothing builds, and from the frame after the first equal one the whole frame is reused; a
-		// change to what it read builds it again.
+		// A component root over observed state, submitted with `submit` every frame as an application does: equal to the last
+		// one and with nothing it read changed, nothing builds and the whole frame is reused; a change to what it read builds
+		// it again.
 		var rootState = new SmokeRootState(), rootBuilds = new SmokeBuildCount();
-		context.submit(new SmokeComponentRoot(rootState, rootBuilds), cachedFrame);
 		context.submit(new SmokeComponentRoot(rootState, rootBuilds), cachedFrame);
 		context.submit(new SmokeComponentRoot(rootState, rootBuilds), cachedFrame);
 		var rootMetrics:Null<UiFrameMetrics> = context.frameMetrics;
@@ -4628,7 +4627,7 @@ class FrameworkSmoke {
 		var stack = new NavigationStack("screens", new NavigationController({id: "home", build: () -> bar}));
 		for (theme in [light, dark, light]) {
 			context.setTheme(theme);
-			var root = context.submitCached(() -> stack, new LayoutFrame(256, 192), "navigation");
+			var root = context.submit(new KeyedRoot("navigation", () -> stack), new LayoutFrame(256, 192));
 			var entry = root.children[0], barNode = entry.children[0];
 			if (root.layout.style.background != theme.tokens.surface
 				|| entry.layout.style.background != theme.tokens.surface
@@ -6895,7 +6894,7 @@ class FrameworkSmoke {
 			return new Button("Hover me", null, () -> {}, "transition-button");
 		});
 		var frame = new LayoutFrame(200.0, 80.0);
-		var root = ui.submitCached(() -> view, frame, "transition-frames");
+		var root = ui.submit(new KeyedRoot("transition-frames", () -> view), frame);
 		function background():Float {
 			var red = -1.0;
 			ui.root.walk(node -> if (node.styleType == "button") red = node.layout.style.background.red);
@@ -6905,11 +6904,11 @@ class FrameworkSmoke {
 		ui.pointerMove(bounds.x + 4.0, bounds.y + 4.0);
 		var builds = outerBuilds;
 		frame.deltaSeconds = 0.0;
-		ui.submitCached(() -> view, frame, "transition-frames");
+		ui.submit(new KeyedRoot("transition-frames", () -> view), frame);
 		var reds:Array<Float> = [background()];
 		frame.deltaSeconds = 0.04;
 		for (_ in 0...4) {
-			ui.submitCached(() -> view, frame, "transition-frames");
+			ui.submit(new KeyedRoot("transition-frames", () -> view), frame);
 			reds.push(background());
 		}
 		var steps = reds[1] > reds[0] && reds[2] > reds[1] && reds[1] > 0.0 && reds[1] < 1.0;
