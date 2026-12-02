@@ -194,13 +194,16 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
                         const std::unordered_map<uint32_t, std::vector<uint32_t>> &children, bool full, float width,
                         float height, LayoutError *error) {
     if (error) *error = {};
-    if (!valid() || nodes.empty() || !std::isfinite(width) || !std::isfinite(height) || width <= 0.0f ||
+    if (!valid() || (full && nodes.empty()) || !std::isfinite(width) || !std::isfinite(height) || width <= 0.0f ||
         height <= 0.0f)
         return fail(error, 0, "invalid layout input");
     width_ = width;
     height_ = height;
     ++epoch_;
-    if (broken_) return rebuild(nodes, error);
+    if (broken_) {
+        if (!full) return fail(error, 0, "the paint scene must be rebuilt from every record first");
+        return rebuild(nodes, error);
+    }
     broken_ = true;
 
     // A full submit carries every node: those it does not carry are gone.
@@ -271,6 +274,8 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
     for (std::size_t index = 0; index < touched_.size(); ++index) {
         PaintNode &node = *touched_[index];
         if (!resolve_references(node, error, index)) return false;
+        // A full submit's parents are positions in it; a patch places its nodes by the child lists it carries.
+        if (!full) continue;
         const auto parent = node.record->parent;
         node.parent = nullptr;
         if (parent >= 0) {

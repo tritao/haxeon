@@ -268,7 +268,7 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
     nkui::LayoutRenderFrame frame;
     struct RetainedNode {
         nkui::LayoutNode *value = nullptr;
-        std::size_t index = 0;
+        RetainedNode *parent = nullptr;
         uint64_t visit = 0;
         uint64_t removed = 0;
         uint64_t updated = 0;
@@ -290,7 +290,7 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
             node_chunks.push_back(std::move(chunk));
         }
         auto *node = free_nodes.back(); free_nodes.pop_back();
-        *node->value = std::move(value); node->index = 0; node->visit = 0; node->removed = 0; node->updated = 0; node->children.clear();
+        *node->value = std::move(value); node->parent = nullptr; node->visit = 0; node->removed = 0; node->updated = 0; node->children.clear();
         return node;
     }
     void release_node(RetainedNode *node) {
@@ -299,12 +299,37 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
     }
     std::unordered_map<uint32_t, RetainedNode *> node_storage;
     RetainedNode *root = nullptr;
+    /* The nodes in tree order with their parents' positions, made when something reads them (a full submit, a rebuild
+       of the paint scene, verification): a patch changes only the child lists it carries. */
     std::vector<const nkui::LayoutNode *> ordered_nodes;
     std::vector<RetainedNode *> ordered_slots;
     std::vector<int32_t> ordered_parents;
+    bool ordered_current = true;
+    void ensure_order() {
+        if (ordered_current) return;
+        ordered_nodes.clear();
+        ordered_slots.clear();
+        ordered_parents.clear();
+        std::vector<std::pair<RetainedNode *, int32_t>> stack;
+        if (root) stack.push_back({root, -1});
+        while (!stack.empty()) {
+            const auto [slot, parent] = stack.back();
+            stack.pop_back();
+            const auto index = static_cast<int32_t>(ordered_nodes.size());
+            slot->value->parent = parent;
+            ordered_nodes.push_back(slot->value);
+            ordered_slots.push_back(slot);
+            ordered_parents.push_back(parent);
+            for (auto child = slot->children.rbegin(); child != slot->children.rend(); ++child)
+                stack.push_back({*child, index});
+        }
+        ordered_current = true;
+    }
     std::vector<const nkui::LayoutNode *> pending_nodes;
     std::vector<RetainedNode *> pending_slots;
     std::vector<int32_t> pending_parents;
+    /* A patch's listed children and the parents it places them under (0 for the root), kept for its capacity. */
+    std::unordered_map<uint32_t, uint32_t> placed_parents;
     uint64_t visit_epoch = 0;
     std::vector<nkui::LayoutNode> parsed_updates;
     nkui::LayoutInputChanges input_changes;
@@ -2186,8 +2211,6 @@ struct LayoutMutation {
                 state.release_node(state.node_storage.at(node.id)); state.node_storage.erase(node.id);
             } else std::swap(*state.node_storage.at(node.id)->value, node);
         }
-        for (std::size_t index = 0; index < state.ordered_slots.size(); ++index)
-            state.ordered_slots[index]->value->parent = state.ordered_parents[index];
     }
 
     bool apply(const uint8_t *bytes, uint32_t size) {
@@ -2196,6 +2219,7 @@ struct LayoutMutation {
         auto &order = state.pending_nodes;
         auto &parents = state.pending_parents;
         if (full) {
+            state.ensure_order();
             active = true;
             old_storage.swap(storage);
             order.clear(); parents.clear(); state.pending_slots.clear();
@@ -2268,55 +2292,92 @@ struct LayoutMutation {
             else std::swap(*storage.at(node.id)->value, node);
         }
         if (!changes.topology) return true;
-        order.clear(); parents.clear(); state.pending_slots.clear();
-        auto *root = state.root;
-        const auto roots = changes.children.find(0);
-        if (roots != changes.children.end()) {
-            if (roots->second.size() != 1) return false;
-            const auto found = storage.find(roots->second[0]);
-            if (found == storage.end()) return false;
-            root = found->second;
-        }
-        const auto append = [&](auto &&self, LayoutSessionState::RetainedNode *slot, int32_t parent) -> bool {
-            if (!slot || slot->removed == epoch || slot->visit == epoch) return false;
-            slot->visit = epoch;
-            const auto index = static_cast<int32_t>(order.size());
-            order.push_back(slot->value); state.pending_slots.push_back(slot); parents.push_back(parent);
-            const auto changed = changes.children.find(slot->value->id);
-            if (changed != changes.children.end()) {
-                for (const auto next : changed->second) {
-                    const auto found = storage.find(next);
-                    if (found == storage.end() || !self(self, found->second, index)) return false;
-                }
-            } else for (auto *next : slot->children) if (!self(self, next, index)) return false;
-            return true;
+        // The tree the patch leaves, checked from what it lists: each listed child placed once, every new node placed,
+        // what leaves a list removed or placed elsewhere, a moved node's old list sent too, and no node placed below
+        // itself. The rest of the tree is as it was, and was whole.
+        auto &placed = state.placed_parents;
+        placed.clear();
+        const auto live = [&](uint32_t id) {
+            const auto found = storage.find(id);
+            return found != storage.end() && found->second->removed != epoch;
         };
-        const bool valid = append(append, root, -1) && order.size() == final_count;
-        if (valid)
-            for (std::size_t index = 0; index < order.size(); ++index)
-                state.pending_slots[index]->value->parent = parents[index];
-        return valid;
+        for (const auto &[parent, list] : changes.children)
+            for (const uint32_t id : list) {
+                if (!placed.emplace(id, parent).second || (!live(id) && !added.contains(id))) return false;
+            }
+        for (const uint32_t id : added)
+            if (!placed.contains(id)) return false;
+        const auto accounted = [&](const LayoutSessionState::RetainedNode *node) {
+            return node->removed == epoch || placed.contains(node->value->id);
+        };
+        for (const auto &[parent, list] : changes.children) {
+            (void)list;
+            if (!parent) {
+                if (list.size() != 1) return false;
+                if (state.root && !accounted(state.root)) return false;
+                continue;
+            }
+            const auto found = storage.find(parent);
+            if (found != storage.end())
+                for (const auto *child : found->second->children)
+                    if (!accounted(child)) return false;
+        }
+        for (const auto *node : removed) {
+            if (placed.contains(node->value->id)) return false;
+            for (const auto *child : node->children)
+                if (!accounted(child)) return false;
+        }
+        if (state.root && state.root->removed == epoch && !changes.children.contains(0)) return false;
+        const auto parent_of = [&](uint32_t id) -> uint32_t {
+            const auto found = placed.find(id);
+            if (found != placed.end()) return found->second;
+            const auto *node = storage.at(id);
+            return node->parent ? node->parent->value->id : 0;
+        };
+        for (const auto &[id, parent] : placed) {
+            const auto existing = storage.find(id);
+            const bool fresh = added.contains(id);
+            const uint32_t before = fresh ? 0 : existing->second->parent ? existing->second->parent->value->id : 0;
+            if (!fresh && before == parent && (parent || existing->second == state.root)) continue;
+            // It moved, or is new: its old list must be in the patch, and it must not end up below itself.
+            if (!fresh && !changes.children.contains(before) && !(existing->second->parent &&
+                existing->second->parent->removed == epoch))
+                return false;
+            std::size_t steps = 0;
+            for (uint32_t at = parent; at; at = parent_of(at)) {
+                if (at == id || !(live(at) || added.contains(at)) || ++steps > final_count) return false;
+            }
+        }
+        return true;
     }
 
-    nkui::LayoutNodeView view() const {
-        return full || changes.topology ? nkui::LayoutNodeView(state.pending_nodes)
-                                       : nkui::LayoutNodeView(state.ordered_nodes);
-    }
+    /* Every record in tree order, which only a full submit has. */
+    nkui::LayoutNodeView view() const { return nkui::LayoutNodeView(full ? state.pending_nodes : no_nodes); }
+    static inline const std::vector<const nkui::LayoutNode *> no_nodes{};
 
     void publish() {
         if (full) {
             for (std::size_t index = 0; index < state.pending_slots.size(); ++index) {
                 auto *slot = state.pending_slots[index];
                 const auto parent = state.pending_parents[index];
+                slot->parent = parent < 0 ? nullptr : state.pending_slots[parent];
                 if (parent < 0) state.root = slot;
                 else state.pending_slots[parent]->children.push_back(slot);
             }
         } else if (changes.topology) {
             for (const auto &[parent, list] : changes.children) {
-                if (!parent) { state.root = state.node_storage.at(list[0]); continue; }
-                auto &children = state.node_storage.at(parent)->children;
-                children.clear();
-                for (const auto id : list) children.push_back(state.node_storage.at(id));
+                if (!parent) {
+                    state.root = state.node_storage.at(list[0]);
+                    state.root->parent = nullptr;
+                    continue;
+                }
+                auto *owner = state.node_storage.at(parent);
+                owner->children.clear();
+                for (const auto id : list) {
+                    auto *child = state.node_storage.at(id);
+                    child->parent = owner;
+                    owner->children.push_back(child);
+                }
             }
             // The wire retains prior tree order. Release in reverse so the next subtree reuses dense input slots in order.
             for (auto it = removed.rbegin(); it != removed.rend(); ++it) {
@@ -2325,13 +2386,13 @@ struct LayoutMutation {
                 state.node_storage.erase(id);
             }
         }
-        if (full || changes.topology) {
+        if (full) {
             state.ordered_nodes.swap(state.pending_nodes);
             state.ordered_slots.swap(state.pending_slots);
             state.ordered_parents.swap(state.pending_parents);
-            for (std::size_t index = 0; index < state.ordered_nodes.size(); ++index)
-                state.ordered_slots[index]->index = index;
-        }
+            state.ordered_current = true;
+        } else if (changes.topology)
+            state.ordered_current = false;
         committed = true;
     }
 };
@@ -2368,12 +2429,6 @@ extern "C" nkui_result nkui_layout_session_submit(nkui_layout_session session,
     if (!mutation.apply(transaction, transaction_bytes)) return NKUI_ERROR_INVALID_TRANSACTION;
     const auto nodes = mutation.view();
     const double parse_finished = nkui::layout_cost_time();
-    bool has_text = false;
-    for (const auto &node : nodes)
-        has_text |= node.visual_kind == nkui::LayoutVisualKind::Text && !node.text.empty();
-    if (has_text && !state->fonts_configured) {
-        return NKUI_ERROR_INVALID_ARGUMENT;
-    }
     // The records this submit set: every one for a full submit, a patch's by ID.
     const auto &changed = state->input_changes;
     std::vector<const nkui::LayoutNode *> set;
@@ -2384,7 +2439,16 @@ extern "C" nkui_result nkui_layout_session_submit(nkui_layout_session session,
         set.reserve(nodes.size());
         for (const auto &node : nodes) set.push_back(&node);
     }
+    for (const auto *node : set)
+        if (node->visual_kind == nkui::LayoutVisualKind::Text && !node->text.empty() && !state->fonts_configured)
+            return NKUI_ERROR_INVALID_ARGUMENT;
     nkui::LayoutError error{};
+    // A failed update left the scene to be made again from every record, as the tree is before this patch.
+    if (patch && state->scene->needs_rebuild()) {
+        state->ensure_order();
+        if (!state->scene->ensure(nkui::LayoutNodeView(state->ordered_nodes), frame->width, frame->height))
+            return NKUI_ERROR_INVALID_TRANSACTION;
+    }
     if (!state->scene->update(nodes, set, changed.removed, changed.children, !patch, frame->width, frame->height,
                               &error)) {
         std::fprintf(stderr, "UIKit layout rejected node %zu: %s\n", error.node_index,
@@ -2405,7 +2469,7 @@ extern "C" nkui_result nkui_layout_session_submit(nkui_layout_session session,
     state->snapshot_width = frame->width;
     state->snapshot_height = frame->height;
     if (nkui::layout_cost_enabled())
-        std::fprintf(stderr, "layout-cost native nodes=%zu parse=%.9f scene=%.9f\n", state->ordered_nodes.size(),
+        std::fprintf(stderr, "layout-cost native nodes=%zu parse=%.9f scene=%.9f\n", state->node_storage.size(),
                      parse_finished - parse_started + index_seconds, index_started - parse_finished);
     std::lock_guard<std::mutex> lists_lock(lists_mutex);
     for (auto it = state->custom_paints.begin(); it != state->custom_paints.end();) {
@@ -2449,6 +2513,7 @@ extern "C" nkui_result nkui_layout_session_verify_tree(nkui_layout_session sessi
     std::vector<nkui::LayoutNode> reference;
     if (!state->submitted || !read_layout_transaction(transaction, bytes, reference))
         return NKUI_ERROR_INVALID_TRANSACTION;
+    state->ensure_order();
     if (reference.size() != state->ordered_nodes.size()) return NKUI_ERROR_INVALID_TRANSACTION;
     for (std::size_t index = 0; index < reference.size(); ++index) {
         const auto parent = reference[index].parent;
@@ -2469,7 +2534,14 @@ extern "C" nkui_result nkui_layout_session_verify_tree(nkui_layout_session sessi
                 b.clipped_to_source ? " (bounds)" : "");
         return NKUI_ERROR_INVALID_TRANSACTION;
     }
-    // What native keeps for painting (ADR 0010, section 7) against the records it was made from.
+    // What native keeps for painting (ADR 0010, section 7) against the records it was made from; a scene a refused
+    // submit left to be rebuilt is rebuilt first, as the next submit or frame would.
+    if (state->scene->needs_rebuild() &&
+        !state->scene->ensure(nkui::LayoutNodeView(state->ordered_nodes), state->snapshot_width,
+                              state->snapshot_height)) {
+        std::fprintf(stderr, "UIKit paint scene could not be rebuilt from the records\n");
+        return NKUI_ERROR_INVALID_TRANSACTION;
+    }
     if (const char *difference = state->scene->difference(nkui::LayoutNodeView(state->ordered_nodes))) {
         std::fprintf(stderr, "UIKit paint scene differs from the records: %s\n", difference);
         return NKUI_ERROR_INVALID_TRANSACTION;
@@ -4349,6 +4421,7 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
     const uint64_t custom_bytes_before = renderer_slot->stats.custom_paint_bytes;
     std::vector<LayoutSessionState::PlanDependency> plan_dependencies;
     nkui::LayoutRenderCompileError compile_error{};
+    if (session_state->scene->needs_rebuild()) session_state->ensure_order();
     if (!session_state->scene->ensure(nkui::LayoutNodeView(session_state->ordered_nodes),
                                       session_state->snapshot_width, session_state->snapshot_height))
         return NKUI_ERROR_INVALID_TRANSACTION;

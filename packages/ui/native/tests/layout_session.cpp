@@ -1,6 +1,7 @@
 #include "nativekit_ui_layout.h"
 #include "scene_record.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -238,6 +239,58 @@ bool incremental(nkui_resource fonts) {
     write_float(invalid, root_record + NKUI_LAYOUT_NODE_PLACED_C_OFFSET, -.6f);
     write_float(invalid, root_record + NKUI_LAYOUT_NODE_PLACED_D_OFFSET, .8f);
     if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
+    // A patch is checked by what it lists. Each of these leaves a tree that is not one, and is refused whole.
+    {
+        uint32_t ids[3]{};
+        for (uint32_t index = 0; index < 3; ++index)
+            std::memcpy(&ids[index], full.data() + record(index + 1), 4);
+        std::vector<uint32_t> root_list{1, 1200};
+        for (uint32_t index = 1; index <= 1200; ++index) {
+            uint32_t id = 0;
+            std::memcpy(&id, full.data() + record(index), 4);
+            root_list.push_back(id);
+        }
+        auto dropped = root_list;
+        dropped.pop_back();
+        dropped[1] = 1199;
+        const std::vector<std::vector<uint32_t>> lists{
+            dropped,                                      // a child left out of its list, neither removed nor moved
+            {ids[0], 1, ids[1]},                          // moved, its old parent's list not sent
+        };
+        for (const auto &list : lists)
+            if (submit(session, patch_from(full, {}, {}, list)) != NKUI_ERROR_INVALID_TRANSACTION || !matches())
+                return false;
+        auto twice = root_list;                           // a child placed in two lists
+        twice.insert(twice.end(), {ids[0], 1, ids[1]});
+        if (submit(session, patch_from(full, {}, {}, twice)) != NKUI_ERROR_INVALID_TRANSACTION || !matches())
+            return false;
+        // A new node in no list, as one leaves: the count of nodes adds up, the tree does not.
+        auto fresh = full;
+        write_u32(fresh, record(1) + NKUI_LAYOUT_NODE_ID_OFFSET, 9000);
+        write_u32(fresh, record(1) + NKUI_LAYOUT_NODE_PAINT_KEY_OFFSET, 0x7ffffff0u);
+        auto without = root_list;
+        without.erase(std::find(without.begin() + 2, without.end(), ids[2]));
+        without[1] = 1199;
+        if (submit(session, patch_from(fresh, {1}, {ids[2]}, without)) != NKUI_ERROR_INVALID_TRANSACTION || !matches())
+            return false;
+    }
+    {
+        // On a chain 1 > 2 > 3: 2 placed below 3, its own child, and 2 removed while 3 is left in no list.
+        nkui_layout_session chain{};
+        auto tree = transaction();
+        if (nkui_layout_session_create(&chain) != NKUI_OK || nkui_layout_session_set_font_collection(chain, fonts) != NKUI_OK ||
+            submit(chain, tree) != NKUI_OK)
+            return false;
+        // The count of nodes a patch states is the one its removals leave, so only the tree's shape is wrong.
+        const auto refused = [&](const std::vector<uint32_t> &removed, const std::vector<uint32_t> &children) {
+            auto bytes = patch_from(tree, {}, removed, children);
+            write_u32(bytes, 24, static_cast<uint32_t>(3 - removed.size()));
+            return submit(chain, bytes) == NKUI_ERROR_INVALID_TRANSACTION &&
+                nkui_layout_session_verify_tree(chain, tree.data(), static_cast<uint32_t>(tree.size())) == NKUI_OK;
+        };
+        if (!refused({}, {3, 1, 2, 1, 0}) || !refused({2}, {1, 0}) || nkui_layout_session_destroy(chain) != NKUI_OK)
+            return false;
+    }
     patch = patch_from(full, {});
     if (submit(session, patch) != NKUI_OK || !matches()) return false;
     auto wrong_reference = full;

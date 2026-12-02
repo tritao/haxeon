@@ -75,15 +75,17 @@ class PaintScene {
     const TextEngine *text_engine() const { return &text_; }
 
     /**
-     * Applies a submit. `nodes` are every record in tree order, `set` the records it set (added ones included; every
-     * record for a full submit), `removed` the IDs it removed and `children` the child lists it set, by parent ID (0
-     * for the root's): a node moved under another parent need not be set. On failure the scene is rebuilt from `nodes`
-     * by the next update or `ensure`.
+     * Applies a submit. For a full submit, `nodes` are every record in tree order and `set` the same records; for a
+     * patch, `nodes` is empty, `set` the records it set (added ones included), `removed` the IDs it removed and
+     * `children` the child lists it set, by parent ID (0 for the root's), which place every new or moved node. On
+     * failure the scene is rebuilt by `ensure`, from every record.
      */
     bool update(const LayoutNodeView &nodes, const std::vector<const LayoutNode *> &set,
                 const std::vector<uint32_t> &removed,
                 const std::unordered_map<uint32_t, std::vector<uint32_t>> &children, bool full, float width,
                 float height, LayoutError *error = nullptr);
+    /** Whether a failed update left the scene to be rebuilt from every record. */
+    bool needs_rebuild() const { return broken_; }
     /** Rebuilds from `nodes` when a failed update left the scene unusable; false if that fails too. */
     bool ensure(const LayoutNodeView &nodes, float width, float height);
 
