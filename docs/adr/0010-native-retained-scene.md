@@ -445,12 +445,14 @@ Then, each landing alone, measured interleaved on the real GPU, with its verific
    - Large scroll scene, real GPU, interleaved with the previous library: plan compilation 0.62-0.72 -> 0.26-0.29 ms,
      preparation 0.57-0.67 -> 0.39-0.46 ms, native frame 2.1-2.4 -> 1.75-1.95 ms.
 
-   Left: clips are in window coordinates, so a scroll re-makes the run of every node clipped by something inside the
-   scrolled content (36 nodes a frame on the large scene, re-prepared in the renderer too). Clips relative to their
-   anchor, as transforms are, would leave those runs as they are; then the renderer can keep its batches between
-   frames as it keeps its records. A plan sealed for a render thread is moved out of the frame, so threaded rendering
-   makes the pass afresh every frame until sealing copies it. Kept geometry pages are uploaded whole when dirty
-   (about 0.14 ms a frame).
+   On the large scroll scene a steady frame now looks at the 5 to 8 nodes whose records Haxe set; no clip dependents
+   are reached, as nothing clipped moves with the scrolled content's anchor. Clips are in window coordinates, so a
+   scene whose rows clip their own content would re-make those rows' runs each scroll frame; clips relative to their
+   anchor would leave them, and are worth doing when a scene shows that cost.
+
+   Left: a plan sealed for a render thread is moved out of the frame, so threaded rendering makes the pass afresh every
+   frame until sealing copies it. Kept geometry pages are uploaded whole when dirty (about 0.14 ms a frame). The
+   renderer still rebuilds its batches from the kept records each frame.
 
 #### Open questions for review
 
