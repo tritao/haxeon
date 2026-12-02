@@ -281,6 +281,11 @@ typedef struct nkui_renderer_stats {
      * these are what a leak would grow.
      */
     uint64_t cache_resources;
+    /**
+     * Layout-session compiles that kept the main pass of the previous plan and changed only the items of the nodes
+     * that changed, rather than making every pass afresh.
+     */
+    uint64_t layout_passes_kept;
 } nkui_renderer_stats;
 
 /** 16-bit opcode identifying one display-list command record. */

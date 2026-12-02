@@ -244,6 +244,7 @@ int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuff
     const auto width = static_cast<float>(framebuffer_width), height = static_cast<float>(framebuffer_height);
     const nkui_frame_info frame_info{sizeof(frame_info), width, height, framebuffer_width, framebuffer_height, 1.0f};
     nkui_layout_frame_input frame{sizeof(frame), width, height, 1.0f / 60.0f};
+    const nkui_layout_frame_input &frame_input = frame;
     nkui_resource fonts{};
     if (nkui_font_collection_create(&fonts) != NKUI_OK ||
         nkui_font_collection_add(fonts, NKUI_TEST_FONT_PATH, NKUI_FONT_FAMILY_DEFAULT) != NKUI_OK)
@@ -304,6 +305,52 @@ int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuff
     }
     steps.push_back(patch(evicting, added, {1}));
     if (const int result = run(steps)) return result + 10;
+
+    // Frames sealed as steps, as a host with a render thread draws them: the plan is sealed as a copy, so a patch
+    // keeps the main pass as an inline frame does.
+    {
+        nkui_renderer renderer{};
+        nkui_layout_session session{};
+        if (nkui_renderer_create(&renderer) != NKUI_OK || nkui_layout_session_create(&session) != NKUI_OK ||
+            nkui_layout_session_set_font_collection(session, fonts) != NKUI_OK)
+            return 90;
+        std::vector<TestNode> stepped{
+            {1, -1, 0, 0, width, height, 0, 0, 0, "", true},
+            {2, 0, 0, 0, 120, 40, 10.0f, 20.0f},
+            {3, 1, 0, 0, 54, 23, 0, 0, 0, "Kept"},
+        };
+        std::vector<std::vector<uint8_t>> frames{full_transaction(stepped), patch(stepped, {})};
+        for (const float ty : {21.0f, 22.0f}) {
+            stepped[1].ty = ty;
+            frames.push_back(patch(stepped, {1}));
+        }
+        int result = 0;
+        for (const auto &bytes : frames) {
+            nk_surface_frame frame = NK_INVALID_HANDLE;
+            nk_surface_frame_target target{};
+            target.struct_size = sizeof(target);
+            nk_surface_frame_step step{};
+            if (nkui_layout_session_submit(session, bytes.data(), static_cast<uint32_t>(bytes.size()), &frame_input) !=
+                    NKUI_OK ||
+                nk_surface_acquire_frame(surface, &frame, &target) != NK_OK ||
+                nkui_frame_step_layout(renderer, session, frame, &frame_info, 0, &step) != NKUI_OK ||
+                nk_surface_frame_submit(frame, &step, 1) != NK_OK) {
+                std::fprintf(stderr, "stepped kept frame failed: %s\n", nk_last_error());
+                result = 91;
+                break;
+            }
+        }
+        nkui_renderer_stats stats{};
+        stats.struct_size = sizeof(stats);
+        if (!result && (nkui_renderer_get_stats(renderer, &stats) != NKUI_OK || stats.layout_passes_kept < 2)) {
+            std::fprintf(stderr, "stepped frames kept %llu passes\n",
+                         static_cast<unsigned long long>(stats.layout_passes_kept));
+            result = 92;
+        }
+        nkui_layout_session_destroy(session);
+        nkui_renderer_destroy(renderer);
+        if (result) return result;
+    }
     nkui_resource_destroy(fonts);
     std::printf("PASS: kept runs and batches match those made afresh\n");
     return 0;

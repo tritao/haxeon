@@ -1879,6 +1879,11 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		 * these are what a leak would grow.
 		 */
 		cache_resources: u64;
+		/**
+		 * Layout-session compiles that kept the main pass of the previous plan and changed only the items of the nodes
+		 * that changed, rather than making every pass afresh.
+		 */
+		layout_passes_kept: u64;
 	}
 	/**
 	 * Payload for NKUI_COMMAND_SET_PAINT and resource-only draw commands.

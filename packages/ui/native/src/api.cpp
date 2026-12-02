@@ -4434,6 +4434,8 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
         return NKUI_ERROR_INVALID_TRANSACTION;
     }
 
+    if (!session_state->frame.plan().passes.empty() && session_state->frame.plan().passes.front().continues)
+        ++renderer_slot->stats.layout_passes_kept;
     if (render_cost.enabled()) {
         render_cost.segments_compiled = session_state->frame.compiled_segments();
         render_cost.segments_reused = session_state->frame.reused_segments();
@@ -5004,8 +5006,9 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
     if (threaded) {
         render_cost.mark(5);
         nkui::RenderPlanSealError seal_error;
-        auto sealed = nkui::SealedRenderPlan::seal(std::move(session_state->frame.plan()),
-                                                  std::move(owned_resources), &seal_error);
+        // A copy is sealed: the frame keeps its plan, whose main pass the next compile edits rather than makes again.
+        auto sealed = nkui::SealedRenderPlan::seal(session_state->frame.plan(), std::move(owned_resources),
+                                                  &seal_error);
         if (!sealed) return NKUI_ERROR_OUT_OF_MEMORY;
         render_cost.mark(6);
         if (session_text_engine) text_engines.push_back(session_text_engine);
