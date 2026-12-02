@@ -370,7 +370,8 @@ internal class LayoutTransaction {
 			replacements.push(node);
 		}
 		var marks = node.marks;
-		if (marks & (LayoutNode.InputsChanged | LayoutNode.PlacementChanged) != 0) appendChanged(node);
+		if (marks & (LayoutNode.InputsChanged | LayoutNode.PlacementChanged | LayoutNode.OrderChanged) != 0)
+			appendChanged(node);
 		if (marks & LayoutNode.ChildrenChanged != 0 && parentIds.get(node.id) < 0) {
 			parentIds.set(node.id, 0);
 			changedParents.push(node);

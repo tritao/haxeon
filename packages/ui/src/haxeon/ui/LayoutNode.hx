@@ -67,9 +67,11 @@ class LayoutNode {
 	 * What changed since the marks were last cleared, which the publish does (ADR 0011, section 6): `InputsChanged` when
 	 * one of this node's own inputs was set to another value, `ChildrenChanged` when its children were added, removed or
 	 * replaced, and `ChangedBelow` on each ancestor of such a node, so a pass finds every change by descending the
-	 * marked subtrees. The solver adds `PlacementChanged` where a solve moved a node or changed its shown text, with
-	 * `PlacedBelow` on the ancestors; it keeps the two apart so its own descent ignores what it placed. `removedChildren`
-	 * holds the children taken out meanwhile, which may have moved.
+	 * marked subtrees. The solver adds `PlacementChanged` where a solve moved a node or changed its shown text, and
+	 * `OrderChanged` where it gave a node another place in paint order without moving it, with `PlacedBelow` on the
+	 * ancestors of either; it keeps them apart from the others so its own descent ignores what it placed. Readers of where
+	 * nodes are, such as accessibility, take only `PlacementChanged`. `removedChildren` holds the children taken out
+	 * meanwhile, which may have moved.
 	 */
 	public var marks(default, null):Int = 0;
 	public var removedChildren(default, null):Null<Array<LayoutNode>> = null;
@@ -79,6 +81,7 @@ class LayoutNode {
 	public static inline final InputsChanged:Int = 4;
 	public static inline final PlacementChanged:Int = 8;
 	public static inline final PlacedBelow:Int = 16;
+	public static inline final OrderChanged:Int = 32;
 	/**
 	 * The node of this ID that this one was built to replace, until the publish: a rebuilt subtree's nodes are new
 	 * objects, and what changed is found by comparing each with the one it replaces (`settleReplacement`). The encoder
@@ -167,7 +170,7 @@ class LayoutNode {
 		if (previous == this || replaced != null || previous.id != id) return;
 		var original = previous.replaced;
 		if (original != null) {
-			marks |= previous.marks & PlacementChanged;
+			marks |= previous.marks & (PlacementChanged | OrderChanged);
 			replaced = original;
 		} else replaced = previous;
 		if (layoutBox == null) {
@@ -200,8 +203,8 @@ class LayoutNode {
 	function settleReplacement():Void {
 		var previous = replaced;
 		if (previous == null) return;
-		var settled = (marks & (ChangedBelow | PlacementChanged | PlacedBelow))
-			| (previous.marks & (InputsChanged | ChildrenChanged | PlacementChanged));
+		var settled = (marks & (ChangedBelow | PlacementChanged | OrderChanged | PlacedBelow))
+			| (previous.marks & (InputsChanged | ChildrenChanged | PlacementChanged | OrderChanged));
 		if (!sameInputs(previous)) settled |= InputsChanged;
 		if (!sameChildIds(previous)) settled |= ChildrenChanged;
 		marks = settled;
@@ -227,8 +230,14 @@ class LayoutNode {
 
 	/** Marks a node a solve moved or whose shown text it changed, and its ancestors as holding one. */
 	@:allow(haxeon.ui.layout.LayoutSolver)
-	function markPlacement():Void {
-		marks |= PlacementChanged;
+	function markPlacement():Void markPlaced(PlacementChanged);
+
+	/** Marks a node a solve gave another place in paint order, and its ancestors as holding one. */
+	@:allow(haxeon.ui.layout.LayoutSolver)
+	function markOrder():Void markPlaced(OrderChanged);
+
+	function markPlaced(mark:Int):Void {
+		marks |= mark;
 		var at = parent;
 		while (at != null && at.marks & PlacedBelow == 0) {
 			at.marks |= PlacedBelow;

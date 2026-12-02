@@ -494,7 +494,7 @@ class LayoutSolver {
 		eachInTreeOrder(root, box -> {
 			var owner = box.owner;
 			var rank = owner == null ? 0 : owner.ownRank;
-			if (rank != box.layerRank && ownsNodes) box.node.markPlacement();
+			if (rank != box.layerRank && ownsNodes) box.node.markOrder();
 			box.layerRank = rank;
 			box.stacked = owner != null;
 			if (owner != null) owner.members.push(box);
@@ -512,7 +512,7 @@ class LayoutSolver {
 				var member = members[index];
 				if (member.paintKey == paintKeys[index]) continue;
 				member.paintKey = paintKeys[index];
-				if (ownsNodes) member.node.markPlacement();
+				if (ownsNodes) member.node.markOrder();
 			}
 		});
 	}
@@ -658,7 +658,7 @@ class LayoutSolver {
 		box.owner = context;
 		box.overlayOwner = parent.overlayOwner;
 		box.floating = parent.floating;
-		if (box.layerRank != context.ownRank && ownsNodes) box.node.markPlacement();
+		if (box.layerRank != context.ownRank && ownsNodes) box.node.markOrder();
 		box.layerRank = context.ownRank;
 		box.paintKey = OrderKeys.Unordered;
 		box.stacked = true;
@@ -712,7 +712,7 @@ class LayoutSolver {
 					var member = members[index], key = paintKeys[index - from];
 					if (member.paintKey == key) continue;
 					member.paintKey = key;
-					if (ownsNodes) member.node.markPlacement();
+					if (ownsNodes) member.node.markOrder();
 				}
 				return;
 			}
