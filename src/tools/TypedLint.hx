@@ -47,8 +47,9 @@ typedef TypedFinding = {
  * - `integer-text`: each use of String's integer positions and sizes (`length`, `charCodeAt`, `charAt`, `substr`,
  *   `substring`, integer `indexOf` and `lastIndexOf`, `StringBuf.addSub`), which ADR 0012 moves to the compatibility package
  *   in its step 5. Code that should not depend on them (`std`, `packages/ui`) is held to `TextIndex` and the views by this rule.
- *   It reads the typed bodies of each file's own module, typed as a root: every function and method of the file, and the
- *   members of its abstracts that something calls (an instance member nobody calls is checked, and its typed body not kept).
+ *   The files of one project are typed in one analysis with every file's module a root, and its typed bodies read once: every
+ *   function and method of the files, and the members of their abstracts that something calls (an instance member nobody calls
+ *   is checked, and its typed body not kept).
  * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
  *   the program, so it needs the project's entry; it reports in the files named.
  *
@@ -129,6 +130,8 @@ class TypedLint {
 			lint.linted.set(file.absolute, true);
 		if (rule == "unreachable")
 			failed = !lint.findUnreachable([for (file in files) file.absolute]);
+		else if (rule == "integer-text")
+			failed = !lint.analyzeTogether([for (file in files) file.absolute]);
 		else
 			for (file in files)
 				if (!lint.analyze(file.absolute))
@@ -196,6 +199,51 @@ class TypedLint {
 		}
 	}
 
+	/**
+		For `integer-text`: types the files of each configuration in one analysis, every file's module a root, so each body is
+		typed and scanned once. False when a configuration's program does not type.
+	**/
+	function analyzeTogether(paths:Array<String>):Bool {
+		var groups:Map<String, Array<String>> = [], order:Array<String> = [], first:Map<String, String> = [];
+		for (path in paths) {
+			workspace.includeDocument(path, File.getContent(path), service, _ -> false);
+			var module = ModulePath.fromFile(workspace.refresh(path, service, false)),
+				configuration = workspace.configurationFor(path),
+				scope = configuration == null ? "default" : configuration.id;
+			if (!groups.exists(scope)) {
+				groups.set(scope, []);
+				order.push(scope);
+				first.set(scope, path);
+			}
+			groups.get(scope).push(module);
+		}
+		var typedAll = true;
+		for (scope in order) {
+			var modules = groups.get(scope);
+			configureFor(first.get(scope));
+			try {
+				service.analyze(modules[0], null, modules);
+				collect(integerText());
+			} catch (failure:TypingFailure) {
+				reportErrors(failure);
+				typedAll = false;
+			} catch (error:CompileError) {
+				reportErrors(error);
+				typedAll = false;
+			}
+		}
+		return typedAll;
+	}
+
+	function configureFor(path:String):Void {
+		var configuration = workspace.configurationFor(path);
+		if (configuration == null)
+			service.configure("default", "default", []);
+		else
+			service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(), configuration.ffi,
+				configuration.ffiIdentity, configuration.nullSafety.copy());
+	}
+
 	/** Types the program of the file at `path` unless an earlier analysis did; false when it does not type. */
 	function analyze(path:String):Bool {
 		workspace.includeDocument(path, File.getContent(path), service, _ -> false);
@@ -203,24 +251,16 @@ class TypedLint {
 			configuration = workspace.configurationFor(path),
 			scope = configuration == null ? "default" : configuration.id,
 			module = ModulePath.fromFile(compilerPath);
-		if (configuration == null)
-			service.configure("default", "default", []);
-		else
-			service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(), configuration.ffi,
-				configuration.ffiIdentity, configuration.nullSafety.copy());
+		configureFor(path);
 		if (typed.exists(scope + ":" + module))
 			return true;
 		try {
-			// The file's own module is a root for integer-text, so its bodies are typed whether or not anything reaches them.
-			var result = service.analyze(module, null, rule == "integer-text" ? [module] : null);
+			var result = service.analyze(module);
 			// An analysis types the bodies its entry reaches, so a fix that needs every lambda of a file analyzes that file's own
 			// module, whatever an earlier one reached.
 			if (rule == "function-lambda") {
 				typed.set(scope + ":" + module, true);
 				recordLambdas(result.lambdaTrailingValues);
-			} else if (rule == "integer-text") {
-				typed.set(scope + ":" + module, true);
-				collect(integerText());
 			} else {
 				for (name in result.moduleNames)
 					typed.set(scope + ":" + name, true);

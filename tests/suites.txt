@@ -66,6 +66,9 @@ console-release                  ci          -- bash tests/integration/test-cons
 haxeon-doc                       ci          -- bash tests/integration/test-haxeon-doc.sh
 # internal: a package's internal declarations serve its own modules; another package's use of one is E1031.
 internal-visibility              ci          -- bash tests/integration/test-internal-visibility.sh
+# ADR 0012: std, the UI and the editor read text through TextIndex, views and searches, not integer positions. Storage reads
+# offsets by design, and StringMethods keeps the Haxe integer methods until step 5.
+integer-text                     ci          -- scripts/haxeon lint --only integer-text $(find stdlib/std packages/ui/src packages/editor/src -name '*.hx' | grep -v 'std/text/Storage.hx\|std/builtin/StringMethods.hx' | sort)
 project-templates                ci          -- scripts/haxeon tests/integration/test-project-templates.hx
 vscode-debug                     ci          -- bash tests/integration/test-vscode-debug.sh
 # The guides (docs/guides/README.md): each code block is in the guide's example project, no guide or reference page links
