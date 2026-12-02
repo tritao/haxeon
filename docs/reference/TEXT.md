@@ -114,9 +114,10 @@ function main():Int {
 | `Numbers.parseInt(text, radix = 10)` | the `Int` the whole text is: an optional sign, then digits of the radix (2 to 36, letters of either case past 9) |
 | `Numbers.parseFloat(text)` | the `Float` the whole text is: digits with an optional `.` and fraction, an optional exponent, or `inf`, `infinity` or `nan` |
 
-Each answers a `Result`. Its `ParseError` says why the text is not a number: `Empty`, `Invalid(position)` for the first
+Each answers a `Result`. Its `ParseError` says why the text is not a number: `Empty`, `Invalid(at)` for the first
 character that cannot be where it is (a space, a trailing unit as in `"2.5px"`), or `OutOfRange` for a value beyond the
-32-bit range or too large to be finite. Haxe's `Std.parseInt` and `Std.parseFloat` stay lenient: they read the number a
+32-bit range or too large to be finite. `at` is a `TextIndex` into the text read, as every position is (ADR 0012):
+`text.slice(text.startIndex(), at).codePointCount()` is its column. Haxe's `Std.parseInt` and `Std.parseFloat` stay lenient: they read the number a
 text starts with, after spaces, and answer null or NaN when there is none.
 
 ## Numbers as text

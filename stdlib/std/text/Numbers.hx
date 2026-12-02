@@ -16,24 +16,20 @@ function parseInt(text:String, radix:Int = 10):Result<Int, ParseError> {
 		throw new Exception('std.text.Numbers.parseInt: radix $radix is not from 2 to 36');
 	if (text.isEmpty())
 		return Err(Empty);
-	var position = 0, negative = false;
-	var first = text.charCodeAt(0);
-	if (first == "+".code || first == "-".code) {
-		negative = first == "-".code;
-		position = 1;
-	}
-	if (position == text.length)
-		return Err(Invalid(position));
+	var cursor = new TextCursor(text), negative = cursor.skip("-".code);
+	if (!negative)
+		cursor.skip("+".code);
+	if (cursor.atEnd())
+		return Err(Invalid(cursor.index()));
 	// Accumulated as a Float, which holds every value up to 2^53 exactly, so the range is checked after each digit.
 	var value = 0.0, limit = negative ? 2147483648.0 : 2147483647.0;
-	while (position < text.length) {
-		var digit = digitValue(text.charCodeAt(position));
+	while (!cursor.atEnd()) {
+		var at = cursor.index(), digit = digitValue(cursor.advance());
 		if (digit >= radix)
-			return Err(Invalid(position));
+			return Err(Invalid(at));
 		value = value * radix + digit;
 		if (value > limit)
 			return Err(OutOfRange);
-		position++;
 	}
 	return Ok((negative ? -value : value).toInt());
 }
@@ -46,42 +42,27 @@ function parseInt(text:String, radix:Int = 10):Result<Int, ParseError> {
 function parseFloat(text:String):Result<Float, ParseError> {
 	if (text.isEmpty())
 		return Err(Empty);
-	var position = 0;
-	if (text.charCodeAt(0) == "+".code || text.charCodeAt(0) == "-".code)
-		position = 1;
-	var word = text.substr(position).toLowerCase();
+	var cursor = new TextCursor(text);
+	if (!cursor.skip("+".code))
+		cursor.skip("-".code);
+	var word = text.slice(cursor.index()).toLowerCase();
 	if (word == "inf" || word == "infinity")
-		return Ok(text.charCodeAt(0) == "-".code ? Constants.NEGATIVE_INFINITY : Constants.POSITIVE_INFINITY);
+		return Ok(text.startsWith("-") ? Constants.NEGATIVE_INFINITY : Constants.POSITIVE_INFINITY);
 	if (word == "nan")
 		return Ok(Constants.NaN);
-	var digits = 0;
-	while (position < text.length && isDigit(text.charCodeAt(position))) {
-		position++;
-		digits++;
-	}
-	if (position < text.length && text.charCodeAt(position) == ".".code) {
-		position++;
-		while (position < text.length && isDigit(text.charCodeAt(position))) {
-			position++;
-			digits++;
-		}
-	}
+	var digits = countDigits(cursor);
+	if (cursor.skip(".".code))
+		digits += countDigits(cursor);
 	if (digits == 0)
-		return Err(Invalid(position < text.length ? position : text.length - 1));
-	if (position < text.length && (text.charCodeAt(position) == "e".code || text.charCodeAt(position) == "E".code)) {
-		position++;
-		if (position < text.length && (text.charCodeAt(position) == "+".code || text.charCodeAt(position) == "-".code))
-			position++;
-		var exponentDigits = 0;
-		while (position < text.length && isDigit(text.charCodeAt(position))) {
-			position++;
-			exponentDigits++;
-		}
-		if (exponentDigits == 0)
-			return Err(Invalid(position < text.length ? position : text.length - 1));
+		return Err(Invalid(failure(text, cursor)));
+	if (cursor.skip("e".code) || cursor.skip("E".code)) {
+		if (!cursor.skip("+".code))
+			cursor.skip("-".code);
+		if (countDigits(cursor) == 0)
+			return Err(Invalid(failure(text, cursor)));
 	}
-	if (position < text.length)
-		return Err(Invalid(position));
+	if (!cursor.atEnd())
+		return Err(Invalid(cursor.index()));
 	var value = Std.parseFloat(text);
 	return value.isFinite() ? Ok(value) : Err(OutOfRange);
 }
@@ -121,6 +102,20 @@ internal function wholeDigits(value:Float):String {
 		digits.appendChar("0".code + reversed[index]);
 	return digits.toString();
 }
+
+/** How many decimal digits the cursor moves past. */
+internal function countDigits(cursor:TextCursor):Int {
+	var count = 0;
+	while (isDigit(cursor.peek())) {
+		cursor.advance();
+		count++;
+	}
+	return count;
+}
+
+/** Where a number that stopped at the cursor failed: there, or its last character when the text ran out. */
+internal function failure(text:String, cursor:TextCursor):TextIndex
+	return cursor.atEnd() ? text.indexBefore(text.endIndex()) : cursor.index();
 
 internal function isDigit(code:Int):Bool
 	return code >= "0".code && code <= "9".code;

@@ -16,7 +16,7 @@ class Base64 {
 
 	/** The bytes the Base64 text `str` stands for; throws when it is not Base64. */
 	public static function decode(str:String, complement:Bool = true):Bytes
-		return decoded(std.encoding.Base64.decode(str, Standard));
+		return decoded(str, std.encoding.Base64.decode(str, Standard));
 
 	/** `bytes` in URL-safe Base64, padded with `=` unless `complement` is false. */
 	public static function urlEncode(bytes:Bytes, complement:Bool = false):String
@@ -24,12 +24,13 @@ class Base64 {
 
 	/** The bytes the URL-safe Base64 text `str` stands for; throws when it is not Base64. */
 	public static function urlDecode(str:String, complement:Bool = false):Bytes
-		return decoded(std.encoding.Base64.decode(str, UrlSafe));
+		return decoded(str, std.encoding.Base64.decode(str, UrlSafe));
 
-	static function decoded(result:Result<Bytes, std.encoding.DecodeError>):Bytes
+	/** `result`'s bytes; a failure throws, its position counted in code points of `text`, as Haxe's error gives it. */
+	static function decoded(text:String, result:Result<Bytes, std.encoding.DecodeError>):Bytes
 		return switch result {
 			case Ok(bytes): bytes;
-			case Err(Invalid(position)): throw 'Invalid Base64 character at $position';
+			case Err(Invalid(at)): throw 'Invalid Base64 character at ${text.slice(text.startIndex(), at).codePointCount()}';
 			case Err(_): throw "Truncated Base64 text";
 		};
 }

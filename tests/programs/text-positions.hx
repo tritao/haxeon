@@ -52,6 +52,14 @@ function main():Int {
 		return 13;
 	if (Url.encodeComponent("a é/😀") != "a%20%C3%A9%2F%F0%9F%98%80")
 		return 14;
+	// The UTF-8 view, and a byte offset back to the index of its code point.
+	var bytes = "é😀a".utf8Bytes(), word = "é😀a";
+	if (bytes.length != 7 || bytes.get(0) != 0xC3 || bytes.get(6) != "a".code
+		|| !bytes.textIndex(2).equals(word.indexAfter(word.startIndex()))
+		|| !bytes.textIndex(7).equals(word.endIndex()))
+		return 15;
+	if (!throws(() -> bytes.textIndex(1)) || !throws(() -> bytes.get(7)) || !throws(() -> bytes.textIndex(8)))
+		return 16;
 	return 42;
 }
 

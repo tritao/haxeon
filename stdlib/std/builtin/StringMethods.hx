@@ -217,6 +217,13 @@ class StringMethods {
 	}
 
 	/**
+		`text.utf8Bytes()`: the UTF-8 bytes of `text`, read in place, for the formats that are bytes (hexadecimal, Base64,
+		percent-encoding). It copies nothing where text is stored as UTF-8.
+	**/
+	public static inline function utf8Bytes(text:String):std.text.Utf8Bytes
+		return new std.text.Utf8Bytes(text);
+
+	/**
 		`text.utf16Units()`: an iterator of the UTF-16 code units of `text`, in order, a code point above 0xFFFF as its two
 		surrogates. For the edges that speak UTF-16 (a platform's text APIs, LSP positions), not for reading text.
 	**/

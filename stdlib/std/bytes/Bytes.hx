@@ -20,7 +20,7 @@ function ofString(text:String, encoding:Encoding = Utf8):Bytes {
 /** The bytes a string of hexadecimal digits spells, two digits a byte, in either case; throws for any other text. */
 function ofHex(text:String):Bytes {
 	// Hexadecimal is ASCII, so a byte of any other character is no digit.
-	var source = utf8Bytes(text);
+	var source = text.utf8Bytes();
 	if ((source.length & 1) != 0)
 		throw new Exception('std.bytes.Bytes.ofHex: "$text" has an odd number of digits');
 	var bytes = Bytes.alloc(source.length >> 1);

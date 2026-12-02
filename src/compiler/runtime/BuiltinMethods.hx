@@ -18,7 +18,8 @@ class BuiltinMethods {
 				"padStart", "padEnd",
 				"repeat", "lines", "startIndex", "endIndex", "indexAfter", "indexBefore", "codePointAt", "find",
 				"findLast",
-				"slice", "byteLength", "codePointCount", "codePoints", "utf16Units", "indices", "graphemes",
+				"slice", "byteLength", "codePointCount", "codePoints", "utf8Bytes", "utf16Units", "indices",
+				"graphemes",
 				"toLowerCase", "toUpperCase"
 			]
 		},

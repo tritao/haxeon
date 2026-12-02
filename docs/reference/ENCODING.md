@@ -22,14 +22,14 @@ function main():Int {
 `Base64.encode(bytes, alphabet = Standard, padding = true)` writes each three bytes as four characters (RFC 4648), padding
 the last group with `=` unless `padding` is false. `Standard` uses `+` and `/`; `UrlSafe` uses `-` and `_`, safe in URLs
 and file names. `Base64.decode(text, alphabet = Standard)` reads padded and unpadded text alike and answers
-`Result<Bytes, DecodeError>`: `Invalid(position)` for a character not of the alphabet or a `=` before the end, and
+`Result<Bytes, DecodeError>`: `Invalid(at)` for a character not of the alphabet or a `=` before the end, and
 `Truncated` for a length no bytes give. Haxe's `haxe.crypto.Base64` is the same codec, throwing where it fails.
 
 ## URL components
 
 `Url.encodeComponent(text)` writes text as one component of a URL (a path segment, a query's name or value): its UTF-8
 bytes, each but `A`-`Z`, `a`-`z`, `0`-`9`, `-`, `.`, `_` and `~` written as `%` and two hexadecimal digits (RFC 3986).
-`Url.decodeComponent(text)` reads it back: `Invalid(position)` for a `%` without two hexadecimal digits, `NotUtf8` when
+`Url.decodeComponent(text)` reads it back: `Invalid(at)` for a `%` without two hexadecimal digits, `NotUtf8` when
 the bytes are not UTF-8. A `+` stays a `+`; a form that writes spaces as `+` replaces them first.
 
 ## Hexadecimal

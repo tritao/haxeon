@@ -1,5 +1,7 @@
 package std.time;
 
+import std.text.TextCursor;
+import std.text.TextIndex;
 import std.time.Clock;
 
 /**
@@ -50,41 +52,44 @@ abstract DateTime(Float) {
 	public static function parseIso(text:String):Result<DateTime, DateError> {
 		var reader = new IsoReader(text);
 		var year = reader.digits(4), month = reader.after("-".code, 2), day = reader.after("-".code, 2);
-		if (reader.failed >= 0)
-			return Err(Invalid(reader.failed));
+		var dateFailed = reader.failed;
+		if (dateFailed != null)
+			return Err(Invalid(dateFailed));
 		var hour = 0, minute = 0, second = 0, millisecond = 0, offset = 0;
 		if (!reader.atEnd()) {
 			var separator = reader.peek();
 			if (separator != "T".code && separator != "t".code && separator != " ".code)
-				return Err(Invalid(reader.position));
-			reader.position++;
+				return Err(Invalid(reader.index()));
+			reader.advance();
 			hour = reader.digits(2);
 			minute = reader.after(":".code, 2);
-			if (reader.failed < 0 && reader.peek() == ":".code) {
+			if (reader.failed == null && reader.peek() == ":".code) {
 				second = reader.after(":".code, 2);
-				if (reader.failed < 0 && reader.peek() == ".".code) {
-					reader.position++;
+				if (reader.failed == null && reader.peek() == ".".code) {
+					reader.advance();
 					millisecond = reader.fraction();
 				}
 			}
-			if (reader.failed >= 0)
-				return Err(Invalid(reader.failed));
+			var timeFailed = reader.failed;
+			if (timeFailed != null)
+				return Err(Invalid(timeFailed));
 			var zone = reader.peek();
 			if (zone == "Z".code || zone == "z".code)
-				reader.position++;
+				reader.advance();
 			else if (zone == "+".code || zone == "-".code) {
-				reader.position++;
+				reader.advance();
 				var offsetHours = reader.digits(2), offsetMinutes = reader.after(":".code, 2);
-				if (reader.failed >= 0)
-					return Err(Invalid(reader.failed));
+				var offsetFailed = reader.failed;
+				if (offsetFailed != null)
+					return Err(Invalid(offsetFailed));
 				if (offsetHours > 23 || offsetMinutes > 59)
 					return Err(OutOfRange("offset"));
 				offset = (zone == "+".code ? 1 : -1) * (offsetHours * 3600 + offsetMinutes * 60);
 			} else
-				return Err(Invalid(reader.position));
+				return Err(Invalid(reader.index()));
 		}
 		if (!reader.atEnd())
-			return Err(Invalid(reader.position));
+			return Err(Invalid(reader.index()));
 		return switch of(year, month, day, hour, minute, second, millisecond) {
 			case Ok(local): Ok(new DateTime(local.unixSeconds() - offset));
 			case Err(error): Err(error);
@@ -207,67 +212,72 @@ abstract DateTime(Float) {
 
 /** Reads ISO 8601 text a part at a time, noting where it first fails. */
 private class IsoReader {
-	final text:String;
+	final cursor:TextCursor;
 
-	public var position = 0;
-
-	/** Where the text first failed to be what was read, or -1. */
-	public var failed = -1;
+	/** Where the text first failed to be what was read, or null. */
+	public var failed:Null<TextIndex> = null;
 
 	public function new(text:String)
-		this.text = text;
+		cursor = new TextCursor(text);
 
 	public inline function atEnd():Bool
-		return position >= text.length;
+		return cursor.atEnd();
 
-	public function peek():Int
-		return position < text.length ? text.charCodeAt(position) : -1;
+	public inline function peek():Int
+		return cursor.peek();
+
+	public inline function advance():Void
+		cursor.advance();
+
+	public inline function index():TextIndex
+		return cursor.index();
 
 	/** `count` decimal digits as a number. */
 	public function digits(count:Int):Int {
 		var value = 0;
 		for (_ in 0...count) {
-			var code = peek();
+			var code = cursor.peek();
 			if (code < "0".code || code > "9".code) {
 				fail();
 				return 0;
 			}
 			value = value * 10 + code - "0".code;
-			position++;
+			cursor.advance();
 		}
 		return value;
 	}
 
 	/** `separator`, then `count` decimal digits as a number. */
 	public function after(separator:Int, count:Int):Int {
-		if (failed >= 0)
+		if (failed != null)
 			return 0;
-		if (peek() != separator) {
+		if (!cursor.skip(separator)) {
 			fail();
 			return 0;
 		}
-		position++;
 		return digits(count);
 	}
 
 	/** A fraction of a second's digits, one or more, as milliseconds (the digits past three dropped). */
 	public function fraction():Int {
-		var start = position, value = 0;
-		while (peek() >= "0".code && peek() <= "9".code) {
-			if (position - start < 3)
-				value = value * 10 + peek() - "0".code;
-			position++;
+		var read = 0, value = 0;
+		while (cursor.peek() >= "0".code && cursor.peek() <= "9".code) {
+			if (read < 3)
+				value = value * 10 + cursor.advance() - "0".code;
+			else
+				cursor.advance();
+			read++;
 		}
-		if (position == start) {
+		if (read == 0) {
 			fail();
 			return 0;
 		}
-		for (_ in position - start...3)
+		for (_ in read...3)
 			value *= 10;
 		return value;
 	}
 
 	inline function fail():Void
-		if (failed < 0)
-			failed = position;
+		if (failed == null)
+			failed = cursor.index();
 }

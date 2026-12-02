@@ -40,17 +40,17 @@ function encode(bytes:Bytes, alphabet:Base64Alphabet = Standard, padding:Bool = 
  * no bytes give is `Truncated`.
  */
 function decode(text:String, alphabet:Base64Alphabet = Standard):Result<Bytes, DecodeError> {
-	// Read from the text's UTF-8 bytes: indexing a String by character is linear where strings are UTF-8 (wasm32).
-	var source = Bytes.ofString(text), length = source.length, end = length;
+	// Read from the text's UTF-8 bytes. Every byte before one that fails is an ASCII digit, so where it fails is a code point.
+	var source = text.utf8Bytes(), length = source.length, end = length;
 	while (end > 0 && length - end < 2 && source.get(end - 1) == "=".code)
 		end--;
 	if (end < length && length % 4 != 0)
-		return Err(Invalid(end));
+		return Err(Invalid(source.textIndex(end)));
 	var output = Bytes.alloc((end * 6 / 8).toInt()), accumulator = 0, bits = 0, position = 0;
 	for (index in 0...end) {
 		var digit = digitOf(source.get(index), alphabet);
 		if (digit < 0)
-			return Err(Invalid(index));
+			return Err(Invalid(source.textIndex(index)));
 		accumulator = (accumulator << 6) | digit;
 		bits += 6;
 		if (bits >= 8) {

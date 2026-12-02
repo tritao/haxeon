@@ -1,4 +1,5 @@
 import std.text.Numbers;
+import std.text.ParseError;
 import std.text.StringBuilder;
 
 // std.text: text built a part at a time, numbers parsed strictly with the reason they are not, and fixed decimals.
@@ -32,23 +33,27 @@ function main():Int {
 	if (!parsesInt("42", 42) || !parsesInt("-17", -17) || !parsesInt("+8", 8) || !parsesInt("ff", 255, 16)
 		|| !parsesInt("-2147483648", -2147483648) || !parsesInt("2147483647", 2147483647) || !parsesInt("Z", 35, 36))
 		return 4;
-	if (!Numbers.parseInt("").match(Err(Empty)) || !Numbers.parseInt("-").match(Err(Invalid(1)))
-		|| !Numbers.parseInt(" 1").match(Err(Invalid(0)))
-		|| !Numbers.parseInt("12a").match(Err(Invalid(2)))
+	if (!Numbers.parseInt("").match(Err(Empty)) || !invalidAt("-", Numbers.parseInt("-"), 1)
+		|| !invalidAt(" 1", Numbers.parseInt(" 1"), 0)
+		|| !invalidAt("12a", Numbers.parseInt("12a"), 2)
 		|| !Numbers.parseInt("2147483648").match(Err(OutOfRange))
 		|| !Numbers.parseInt("-2147483649").match(Err(OutOfRange))
-		|| !Numbers.parseInt("1.5").match(Err(Invalid(1))))
+		|| !invalidAt("1.5", Numbers.parseInt("1.5"), 1))
 		return 5;
 	if (Numbers.parseFloat("1.5").unwrap() != 1.5 || Numbers.parseFloat("-.25").unwrap() != -0.25
 		|| Numbers.parseFloat("2.").unwrap() != 2 || Numbers.parseFloat("1e-3").unwrap() != 0.001
 		|| Numbers.parseFloat("Infinity").unwrap() != Math.POSITIVE_INFINITY
 		|| !Math.isNaN(Numbers.parseFloat("nan").unwrap()))
 		return 6;
-	if (!Numbers.parseFloat("").match(Err(Empty)) || !Numbers.parseFloat(".").match(Err(Invalid(0)))
-		|| !Numbers.parseFloat("1e").match(Err(Invalid(1)))
-		|| !Numbers.parseFloat("2.5px").match(Err(Invalid(3)))
-		|| !Numbers.parseFloat(" 1").match(Err(Invalid(0))) || !Numbers.parseFloat("1e400").match(Err(OutOfRange)))
+	if (!Numbers.parseFloat("").match(Err(Empty)) || !invalidAt(".", Numbers.parseFloat("."), 0)
+		|| !invalidAt("1e", Numbers.parseFloat("1e"), 1)
+		|| !invalidAt("2.5px", Numbers.parseFloat("2.5px"), 3)
+		|| !invalidAt(" 1", Numbers.parseFloat(" 1"), 0) || !Numbers.parseFloat("1e400").match(Err(OutOfRange)))
 		return 7;
+	// A position is an index into the text read: its column counts code points.
+	if (!invalidAt("é1", Numbers.parseInt("é1"), 0) || !invalidAt("1😀", Numbers.parseInt("1😀"), 1)
+		|| !invalidAt("😀.5é", Numbers.parseFloat("😀.5é"), 0) || !invalidAt("1.5é", Numbers.parseFloat("1.5é"), 3))
+		return 107;
 
 	if (Numbers.fixed(2.5, 0) != "3" || Numbers.fixed(3.14159, 2) != "3.14" || Numbers.fixed(-1.5, 1) != "-1.5"
 		|| Numbers.fixed(0.5, 3) != "0.500" || Numbers.fixed(-0.001, 2) != "0.00"
@@ -57,3 +62,10 @@ function main():Int {
 		return 8;
 	return 42;
 }
+
+/** Whether `result` failed as `Invalid` at the code point `column` of `text`. */
+function invalidAt<T>(text:String, result:Result<T, ParseError>, column:Int):Bool
+	return switch result {
+		case Err(Invalid(at)): text.slice(text.startIndex(), at).codePointCount() == column;
+		default: false;
+	};

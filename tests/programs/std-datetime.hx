@@ -1,3 +1,4 @@
+import std.time.DateError;
 import std.time.DateTime;
 
 // std.time.DateTime: UTC dates and times, ISO 8601 read and written, checked against Python's datetime.
@@ -32,15 +33,25 @@ function main():Int {
 		|| DateTime.parseIso("2026-06-01 10:20:30z").unwrap().toIso() != "2026-06-01T10:20:30Z"
 		|| DateTime.parseIso("2026-06-01T10:20:30.5Z").unwrap().millisecond() != 500)
 		return 9;
-	if (!DateTime.parseIso("2026-6-01").match(Err(Invalid(6)))
-		|| !DateTime.parseIso("2026-06-01T10:20").match(Err(Invalid(16)))
-		|| !DateTime.parseIso("2026-06-01X").match(Err(Invalid(10)))
+	if (!invalidAt("2026-6-01", DateTime.parseIso("2026-6-01"), 6)
+		|| !invalidAt("2026-06-01T10:20", DateTime.parseIso("2026-06-01T10:20"), 16)
+		|| !invalidAt("2026-06-01X", DateTime.parseIso("2026-06-01X"), 10)
 		|| !DateTime.parseIso("2026-02-30").match(Err(OutOfRange("day")))
-		|| !DateTime.parseIso("").match(Err(Invalid(0)))
-		|| !DateTime.parseIso("2026-06-01T10:20Z junk").match(Err(Invalid(17))))
+		|| !invalidAt("", DateTime.parseIso(""), 0)
+		|| !invalidAt("2026-06-01T10:20Z junk", DateTime.parseIso("2026-06-01T10:20Z junk"), 17))
 		return 10;
+	if (!invalidAt("2026-06-é1", DateTime.parseIso("2026-06-é1"), 8)
+		|| !invalidAt("2026-06-01T10:20Z😀", DateTime.parseIso("2026-06-01T10:20Z😀"), 17))
+		return 110;
 	// A DateTime orders as its seconds do.
 	if (std.Comparison.compare(leap, moment) >= 0 || moment.secondsSince(leap) <= 0)
 		return 11;
 	return 42;
 }
+
+/** Whether `result` failed as `Invalid` at the code point `column` of `text`. */
+function invalidAt<T>(text:String, result:Result<T, DateError>, column:Int):Bool
+	return switch result {
+		case Err(Invalid(at)): text.slice(text.startIndex(), at).codePointCount() == column;
+		default: false;
+	};

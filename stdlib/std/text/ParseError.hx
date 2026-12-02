@@ -5,8 +5,8 @@ enum ParseError {
 	/** The text is empty. */
 	Empty;
 
-	/** The character at `position` cannot be where it is in a number. */
-	Invalid(position:Int);
+	/** The character at `at`, an index into the text read, cannot be where it is in a number. */
+	Invalid(at:TextIndex);
 
 	/** The number is too large or too small for the type. */
 	OutOfRange;

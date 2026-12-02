@@ -26,7 +26,7 @@ function main():Int {
 
 `parseIso` reads a date (`2026-11-30`, midnight UTC) or a date and a time (`T` or a space, then `HH:MM`, `HH:MM:SS` or
 `HH:MM:SS.fff`) followed by `Z` or an offset (`+01:00`, `-05:00`), which it takes out to give UTC. A `DateError` says why
-text is not one: `Invalid(position)` for the first character that cannot be where it is, `OutOfRange(field)` for a value
+text is not one: `Invalid(at)` for the first character that cannot be where it is, `OutOfRange(field)` for a value
 outside its range, as a 30th of February.
 
 A `DateTime` is held as seconds since the Unix epoch, so it orders as they do (`std.Comparison.compare`) and is exact to

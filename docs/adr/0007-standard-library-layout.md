@@ -266,7 +266,7 @@ Decided 2026-11-30, for what programs did with `StringBuf` and `Std.parseInt`.
   moved; `StringBuf` is an abstract over it with Haxe's names, each call inlined, so the compiler's own use of it costs
   nothing more.
 - **Parsing is strict and says why.** `Numbers.parseInt(text, radix)` and `Numbers.parseFloat(text)` take the whole text
-  as the number, with no space around it, and answer `Result<_, ParseError>`: `Empty`, `Invalid(position)`, `OutOfRange`.
+  as the number, with no space around it, and answer `Result<_, ParseError>`: `Empty`, `Invalid(at)`, `OutOfRange`.
   Haxe's `Std.parseInt` and `Std.parseFloat`, which read a number's prefix and answer null or NaN, stay as Haxe has them.
 - **`Numbers.fixed(value, digits)`** writes a fixed count of decimals, which Haxe has no call for; interpolation keeps the
   shortest exact form for the rest.
@@ -308,7 +308,7 @@ Decided 2026-11-30, for the codecs spread over `haxe.crypto` and hand-written es
   `Base64.decode`, the latter answering `Result<Bytes, DecodeError>`. It is `haxe.crypto.Base64`'s implementation, moved;
   Haxe's class is the adapter that throws.
 - **URL components** (RFC 3986): `Url.encodeComponent` and `Url.decodeComponent`, which checks the escapes and the UTF-8.
-- **One error for decoders:** `DecodeError` (`Invalid(position)`, `Truncated`, `NotUtf8`).
+- **One error for decoders:** `DecodeError` (`Invalid(at)`, `Truncated`, `NotUtf8`).
 - **Hexadecimal stays with bytes** (`toHex`, `ofHex`), and typed JSON and MessagePack are `std.wire`'s; hashing and
   ciphers are cryptography, a package of its own.
 
@@ -317,7 +317,7 @@ Decided 2026-11-30, for the codecs spread over `haxe.crypto` and hand-written es
 Decided 2026-11-30, beside section 12's clocks.
 
 - **A point in time in UTC with its calendar fields,** on the proleptic Gregorian calendar for every year: `of(year,
-  month, day, ...)` and `parseIso(text)` answer `Result<DateTime, DateError>` (`Invalid(position)`, `OutOfRange(field)`);
+  month, day, ...)` and `parseIso(text)` answer `Result<DateTime, DateError>` (`Invalid(at)`, `OutOfRange(field)`);
   `toIso()` writes ISO 8601. It is an abstract over Unix seconds, so it costs nothing to pass, orders as the seconds do,
   and is exact to the millisecond.
 - **Offsets are read, not kept:** text with `+01:00` is converted to UTC. Time zones and local time are a package of their
