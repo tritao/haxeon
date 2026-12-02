@@ -6,7 +6,7 @@ Usage: HAXEON_UI_LAYOUT_COST=1 HAXEON_UI_RENDER_COST=1 tools/showcase.sh --ui-sc
 
 Prints, per cost line and field, the median over the frames after the first N (default 5), in milliseconds for
 times and as counts for counts. The lines that decide what native work to do next are `render-cost executor`
-(execution), `render-cost frontend layout_plan` (plan compilation) and `layout-cost backend snapshot`.
+(execution), `render-cost frontend layout_plan` (plan compilation) and `layout-cost native scene` (the paint scene).
 """
 import re
 import statistics

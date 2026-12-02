@@ -344,14 +344,42 @@ Then, each landing alone, measured interleaved on the real GPU, with its verific
    0.07 ms (0.05 before). `OrderKeys`, which the accessibility projection shares, has a property test that fails with
    whole-list renumbering.)
 4. Native draws from kept runs ordered by the published positions (7b, 7c, 7d); the scene builder's geometry,
-   stacking and snapshot are deleted.
+   stacking and snapshot are deleted. In two landings:
+
+   4a (landed). A `PaintScene` replaces the scene builder and the snapshot. It keeps each node by ID with its record,
+   the nodes its record names (anchor, clip source, parent), its shaped text and its entry in a paint order sorted by
+   rank and key; a submit touches only the records it carries, moving their order entries one by one (a large change
+   sorts again). World transforms and clips are resolved from the references when asked, memoised per submit. The
+   compiler keeps each node's run in a slot the scene gives the node, valid while the node's record (a revision the
+   scene moves on each set), the pixel scale, the linear part of where it is drawn and the fonts are as they were; it
+   decides that once per node per frame, and a current run's text asks nothing of the atlas. Clip begin and end are
+   gone: each run carries its clip, resolved through its source; inside a raster-cached subtree only the clips within
+   it, so moving the subtree keeps its cached commands, its outer clip applied where the cache is drawn. Text layouts
+   are held by the scene's nodes: the text engine counts holds and keeps unheld layouts, most recently used last, up
+   to a limit, so its trim costs what it drops (the earlier prune walked every layout on each submit that shaped,
+   0.4 to 0.9 ms a scroll frame). The resolved-geometry C API, which only native tests read, is removed.
+
+   Verification: `verify_tree` compares the kept scene with the records (references, order, shaped text) after
+   every verified publish, and the compiler's verify mode compares the kept runs with a full compile byte for byte.
+   The explorer soak catches a stale run and stale text, the marks fuzz a stale order entry and a stale reference,
+   each disabled in turn. Native tests now publish paint fields by the framework's rules (a test fixture), as Haxe
+   does.
+
+   Large scroll scene, real GPU, optimised build, interleaved with the previous library: the native publish from
+   about 2.0 ms (parse 0.2, snapshot 1.3 to 1.5, text pass 0.5) to 0.26 (parse 0.2, scene 0.06); plan compilation
+   from about 2.25 ms to 1.2 to 1.3. What is left of compilation is per command: copying each kept command into the
+   frame's pass and binding its resources to a new transient slot, twice (borrowed and owned), every frame.
+
+   4b. Passes refer to runs instead of holding copies of their commands (7d): runs are immutable once published and
+   shared with frames in flight, their resources bound once with the run, their commands placed relative to their
+   anchor with a per-pass anchor table (7c). That removes the per-command work from compilation and is what lets
+   execution, about 2 ms a frame and also a walk of every command, follow.
 
 #### Open questions for review
 
-- Whether a frame copies its passes' run references (proposed, a pointer per node) or shares them persistently.
-- Clip begin and end as runs of their own, or as a clip carried by each run (simpler for batching and for kept
-  runs; proposed if the census of clip nesting on the showcase pages agrees).
-- Where the text engine's shaped layouts are owned: by the node's run (proposed, one owner) or a cache keyed by node.
+Answered by 4a: each run carries its clip (no clip runs), and text layouts are owned by the node, in the scene. Still
+open for 4b: whether a frame copies its passes' run references (proposed, a pointer per node) or shares them
+persistently.
 
 ### Order and gates
 

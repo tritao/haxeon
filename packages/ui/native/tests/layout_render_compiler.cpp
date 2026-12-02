@@ -1,4 +1,5 @@
-#include "layout/scene_builder.h"
+#include "layout/paint_scene.h"
+#include "scene_record.h"
 #include "layout/layout_render_compiler.h"
 #include "render/render_plan_executor.h"
 #include "render/sealed_render_plan.h"
@@ -199,6 +200,98 @@ class MutableSurfaceProducer final : public SurfaceProducer {
     uint32_t generation_value = 1;
 };
 
+/*
+ * A tree as the framework publishes it: each node's paint fields by the fixture's rules (ADR 0010, section 7), submitted
+ * to a paint scene whole or as a patch of the records that changed since the last submit.
+ */
+class Tree {
+  public:
+    explicit Tree(std::shared_ptr<FontCollection> fonts, std::vector<LayoutNode> values = {}, float width = 320.0f,
+                  float height = 200.0f)
+        : scene(std::move(fonts)), nodes(std::move(values)), width(width), height(height) {}
+    Tree(const Tree &) = delete;
+    Tree &operator=(const Tree &) = delete;
+
+    PaintScene scene;
+    std::vector<LayoutNode> nodes;
+    float width;
+    float height;
+
+    LayoutNode &node(uint32_t id) {
+        for (auto &value : nodes)
+            if (value.id == id) return value;
+        std::abort();
+    }
+    const PaintNode &painted(uint32_t id) const { return *scene.find(id); }
+
+    /** Publishes every node and submits them all, or with `patch` only the records that changed since the last submit. */
+    bool submit(bool patch = false) {
+        publish();
+        records_.clear();
+        for (const auto &value : nodes) records_.push_back(&value);
+        std::vector<const LayoutNode *> set;
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+            if (!patch || index >= last_.size() || !(nodes[index] == last_[index])) set.push_back(&nodes[index]);
+        LayoutError error;
+        const bool done = scene.update(LayoutNodeView(records_), set, {}, {}, !patch, width, height, &error);
+        if (!done) std::cerr << "submit failed: " << (error.message ? error.message : "unknown") << "\n";
+        last_ = nodes;
+        return done;
+    }
+
+  private:
+    void publish() {
+        std::vector<fixture::PaintSource> sources(nodes.size());
+        for (std::size_t index = 0; index < nodes.size(); ++index) {
+            const auto &value = nodes[index];
+            auto &source = sources[index];
+            source.id = value.id;
+            source.parent = value.parent;
+            source.x = value.placement.bounds.x;
+            source.y = value.placement.bounds.y;
+            source.width = value.placement.bounds.width;
+            source.height = value.placement.bounds.height;
+            const auto &t = value.style.transform;
+            source.transform = {t.a, t.b, t.c, t.d, t.tx, t.ty};
+            source.origin_x = value.style.transform_origin_x;
+            source.origin_y = value.style.transform_origin_y;
+            source.scroll_x = value.placement.scroll_x;
+            source.scroll_y = value.placement.scroll_y;
+            source.visible = value.style.visible;
+            source.hidden = value.placement.hidden;
+            source.floating = value.style.positioning == LayoutPositioning::Absolute;
+            source.overlay = value.style.overlay;
+            source.clip_to_parent = value.style.clip_to_parent;
+            source.scrolls = value.placement.scrolls;
+            source.clips = value.style.clip_horizontal || value.style.clip_vertical;
+            source.z_index = value.style.z_index;
+        }
+        const auto results = fixture::paint(sources);
+        for (std::size_t index = 0; index < nodes.size(); ++index) {
+            auto &paint = nodes[index].paint;
+            const auto &result = results[index];
+            paint.rank = result.rank;
+            paint.key = result.key;
+            paint.anchor = result.anchor;
+            paint.placed = {result.placed[0], result.placed[1], result.placed[2],
+                            result.placed[3], result.placed[4], result.placed[5]};
+            paint.clip_source = result.clip_source;
+            paint.clipped_to_source = result.clipped_to_source;
+            paint.drawn = result.drawn;
+        }
+    }
+
+    std::vector<const LayoutNode *> records_;
+    std::vector<LayoutNode> last_;
+};
+
+const RenderCommand *find_command(const RenderPlan &plan, RenderCommandKind kind) {
+    for (const auto &pass : plan.passes)
+        for (const auto &command : pass.commands)
+            if (command.kind == kind) return &command;
+    return nullptr;
+}
+
 } // namespace
 
 int main() {
@@ -213,9 +306,6 @@ int main() {
     TextEngine direct_layout(shared_fonts);
     if (!direct_layout.layout_utf8("shared direct layout", 240.0f, 16.0f) ||
         shared_fonts->font_load_count() != 1)
-        return 3;
-    SceneBuilder engine(shared_fonts);
-    if (!engine.valid())
         return 3;
 
     std::vector<LayoutNode> nodes;
@@ -246,69 +336,74 @@ int main() {
     label.placement.text_width = 136.0f;
     nodes.push_back(label);
 
-    LayoutSnapshot snapshot;
-    LayoutError layout_error;
-    if (!engine.build(nodes, 320.0f, 200.0f, snapshot, &layout_error))
+    Tree base(shared_fonts, nodes);
+    if (!base.scene.valid() || !base.submit())
         return 4;
+    const LayoutRect button_bounds = base.node(2).placement.bounds;
+    const LayoutTransform button_world = base.scene.world(base.painted(2));
 
     LayoutRenderCompiler compiler;
-    compiler.set_font_collection(shared_fonts);
     const ResourceId main_target = make_resource_id(ResourceKind::RenderTarget, 1, 1);
     LayoutRenderFrame frame;
     LayoutRenderCompileError compile_error;
-    const uint32_t layout_builds = engine.text_engine()->layout_build_count();
-    if (!compiler.compile(snapshot, main_target, 1.5f, frame, &compile_error, false,
-                          engine.text_engine())) {
+    const uint32_t layout_builds = base.scene.text_engine()->layout_build_count();
+    if (!compiler.compile(base.scene, main_target, 1.5f, frame, &compile_error, false)) {
         std::cerr << (compile_error.message ? compile_error.message : "compile failed") << "\n";
         return 6;
     }
-    if (engine.text_engine()->layout_build_count() != layout_builds ||
-        frame.text_engine() != engine.text_engine() || shared_fonts->font_load_count() != 1)
+    if (base.scene.text_engine()->layout_build_count() != layout_builds ||
+        frame.text_engine() != base.scene.text_engine() || shared_fonts->font_load_count() != 1)
         return 6;
     if (frame.plan().passes.size() != 1 || frame.plan().passes.front().commands.size() < 3 ||
         !frame.text_engine())
         return 7;
 
     {
-        auto retained = snapshot;
-        for (auto &item : retained.items)
-            item.content_revision = item.geometry_revision = item.composite_revision = 1;
-        for (auto &primitive : retained.primitives)
-            primitive.content_revision = primitive.geometry_revision = primitive.composite_revision = 1;
+        // A node's run is drawn again while its record, and the linear part of where it is drawn, are as they were.
+        auto retained_nodes = nodes;
+        for (auto &node : retained_nodes)
+            node.content_revision = node.geometry_revision = node.composite_revision = 1;
+        Tree retained(shared_fonts, retained_nodes);
+        if (!retained.submit()) return 100;
         LayoutRenderFrame incremental;
         const auto compile_retained = [&] {
-            return compiler.compile(retained, main_target, 1.5f, incremental, &compile_error, false,
-                                    engine.text_engine(), nullptr, nullptr, nullptr, true, true);
+            return compiler.compile(retained.scene, main_target, 1.5f, incremental, &compile_error, false, nullptr,
+                                    nullptr, nullptr, true, true);
         };
         if (!compile_retained() || !incremental.compiled_segments() || incremental.reused_segments())
             return 101;
         if (!compile_retained() || incremental.compiled_segments() || !incremental.reused_segments())
             return 102;
-        auto rectangle = std::find_if(retained.primitives.begin(), retained.primitives.end(),
-            [](const auto &primitive) { return primitive.kind == LayoutPrimitiveKind::Rectangle; });
-        if (rectangle == retained.primitives.end()) return 103;
-        rectangle->color.red *= 0.5f;
-        ++rectangle->content_revision;
+        // A record the submit carried is compiled again; the others are drawn from their runs.
+        retained.node(2).style.background.red *= 0.5f;
+        ++retained.node(2).content_revision;
+        if (!retained.submit(true)) return 103;
         if (!compile_retained() || incremental.compiled_segments() != 1 || !incremental.reused_segments())
             return 104;
-        // An ancestor can change resolved geometry without a local scene revision.
-        rectangle->bounds.width += 5;
-        incremental.invalidate_node(rectangle->node_id);
-        if (!compile_retained() || incremental.compiled_segments() != 1 || !incremental.reused_segments())
+        // A clip box resized: its rectangle again, and its text where the clip moved the published glyph window.
+        retained.node(2).placement.bounds.width += 5;
+        ++retained.node(2).geometry_revision;
+        if (!retained.submit(true)) return 105;
+        if (!compile_retained() || !incremental.compiled_segments() || !incremental.reused_segments())
             return 105;
-        // A change nothing announced is still seen: a segment is reused only while what it was prepared from holds.
-        rectangle->bounds.width += 5;
-        if (!compile_retained() || incremental.compiled_segments() != 1 || !incremental.reused_segments())
-            return 106;
-        // Moving a primitive reuses its segment; only its placement is new.
-        for (auto &primitive : retained.primitives)
-            if (primitive.node_id == rectangle->node_id)
-                primitive.transform.ty += 7.0f;
-        if (!compile_retained() || incremental.compiled_segments() != 0 || !incremental.reused_segments())
+        // A record changed without a submit is caught: the kept runs differ from a full compile.
+        retained.node(2).style.background.green *= 0.5f;
+        if (compile_retained()) return 106;
+        retained.node(2).style.background.green *= 2.0f;
+        if (!retained.submit(true) || !compile_retained()) return 106;
+        // Moving an anchor sends its record alone: its own rectangle is compiled, its text is drawn from its run and
+        // placed where the anchor now is.
+        const auto *before = find_command(incremental.plan(), RenderCommandKind::GlyphBatch);
+        const float label_x = before ? before->transform[4] : 0.0f;
+        retained.node(2).style.transform.tx += 7.0f;
+        ++retained.node(2).geometry_revision;
+        if (!retained.submit(true) || !compile_retained() || incremental.compiled_segments() != 1 ||
+            !incremental.reused_segments())
             return 112;
-        incremental.invalidate_node(rectangle->node_id);
-        if (!compile_retained()) return 107;
-        incremental.clear_segments();
+        const auto *after = find_command(incremental.plan(), RenderCommandKind::GlyphBatch);
+        if (!before || !after || std::abs(after->transform[4] - label_x - 7.0f * 1.5f) > 0.001f)
+            return 112;
+        incremental.clear_runs();
         if (!compile_retained() || incremental.reused_segments()) return 108;
         RenderPlan positive, negative;
         positive.passes.push_back({main_target, {}, false, {RenderCommand{RenderCommandKind::Path}}});
@@ -322,9 +417,6 @@ int main() {
 
     uint32_t path_commands = 0;
     uint32_t text_commands = 0;
-    const LayoutItem *button_item = snapshot.find(2);
-    if (!button_item)
-        return 8;
     for (const auto &command : frame.plan().passes.front().commands) {
         if (command.kind == RenderCommandKind::Path) {
             const auto *path = frame.resources().path(command.resource);
@@ -335,12 +427,12 @@ int main() {
             const auto *text = frame.resources().text(command.resource);
             if (!text || text->vertices.empty() || command.transform[0] != 1.5f)
                 return 9;
-            const float clip_x = (button_item->bounds.x + 10.0f) * 1.5f;
-            const float clip_y = (button_item->bounds.y + 6.0f) * 1.5f;
+            const float clip_x = (button_bounds.x + 10.0f) * 1.5f;
+            const float clip_y = (button_bounds.y + 6.0f) * 1.5f;
             if (!command.has_scissor || command.scissor_x != clip_x ||
                 command.scissor_y != clip_y ||
-                command.scissor_width != button_item->bounds.width * 1.5f ||
-                command.scissor_height != button_item->bounds.height * 1.5f)
+                command.scissor_width != button_bounds.width * 1.5f ||
+                command.scissor_height != button_bounds.height * 1.5f)
                 return 9;
             if (text->vertices.front().red != 26 || text->vertices.front().green != 38 ||
                 text->vertices.front().blue != 64)
@@ -348,11 +440,9 @@ int main() {
             ++text_commands;
         }
     }
-    const uint32_t expected_text_commands = static_cast<uint32_t>(std::count_if(
-        snapshot.primitives.begin(), snapshot.primitives.end(),
-        [](const LayoutPrimitive &primitive) {
-            return primitive.kind == LayoutPrimitiveKind::Text && !primitive.text.empty();
-        }));
+    uint32_t expected_text_commands = 0;
+    for (const auto &line : base.painted(3).text->lines)
+        expected_text_commands += line.text_length ? 1 : 0;
     if (path_commands < 2 || text_commands != expected_text_commands)
         return 11;
 
@@ -362,13 +452,13 @@ int main() {
     for (const LayoutTransform transform : {LayoutTransform{2, 0, 0, 2, 0, 0},
                                             LayoutTransform{0, 2, -2, 0, 0, 0},
                                             LayoutTransform{2, 0, 0, 1, 0, 0}}) {
-        auto transformed_snapshot = snapshot;
-        for (auto &primitive : transformed_snapshot.primitives)
-            if (primitive.kind == LayoutPrimitiveKind::Text)
-                primitive.transform = transform;
+        auto transformed_nodes = nodes;
+        transformed_nodes[2].style.transform = transform;
+        Tree transformed(shared_fonts, transformed_nodes);
+        if (!transformed.submit()) return 310;
         LayoutRenderFrame transformed_frame;
-        if (!compiler.compile(transformed_snapshot, main_target, 1.25f, transformed_frame,
-                              &compile_error, false, engine.text_engine())) return 310;
+        if (!compiler.compile(transformed.scene, main_target, 1.25f, transformed_frame, &compile_error, false))
+            return 310;
         uint32_t labels = 0;
         for (const auto &pass : transformed_frame.plan().passes)
             for (const auto &command : pass.commands)
@@ -388,11 +478,8 @@ int main() {
     const int32_t rtl_lengths[] = {13, 9};
     for (std::size_t rtl_index = 0; rtl_index < std::size(rtl_values); ++rtl_index) {
         const char *value = rtl_values[rtl_index];
-        std::vector<LayoutNode> rtl_nodes;
         LayoutNode rtl_root = box(10, -1);
         rtl_root.placement.bounds = {0.0f, 0.0f, 320.0f, 80.0f};
-        rtl_nodes.push_back(rtl_root);
-
         LayoutNode rtl_text = box(11, 0);
         rtl_text.visual_kind = LayoutVisualKind::Text;
         rtl_text.text = value;
@@ -400,41 +487,25 @@ int main() {
         rtl_text.paragraph_style.wrap = TextWrapMode::None;
         rtl_text.placement.bounds = {12.0f, 10.0f, 296.0f, 23.0f};
         rtl_text.placement.text_width = 296.0f;
-        rtl_nodes.push_back(rtl_text);
-
-        LayoutSnapshot rtl_snapshot;
-        if (!engine.build(rtl_nodes, 320.0f, 80.0f, rtl_snapshot, &layout_error))
+        Tree rtl(shared_fonts, {rtl_root, rtl_text}, 320.0f, 80.0f);
+        if (!rtl.submit())
             return 14;
-        const auto rtl_primitive = std::find_if(
-            rtl_snapshot.primitives.begin(), rtl_snapshot.primitives.end(),
-            [](const LayoutPrimitive &primitive) {
-                return primitive.kind == LayoutPrimitiveKind::Text && primitive.node_id == 11;
-            });
-        const auto rtl_layout =
-            std::find_if(rtl_snapshot.text_layouts.begin(), rtl_snapshot.text_layouts.end(),
-                         [](const LayoutTextLayout &layout) { return layout.node_id == 11; });
-        const LayoutItem *rtl_item = rtl_snapshot.find(11);
-        if (rtl_primitive == rtl_snapshot.primitives.end() ||
-            rtl_layout == rtl_snapshot.text_layouts.end() || rtl_layout->lines.size() != 1 ||
-            !rtl_item || std::abs(rtl_layout->width - rtl_item->bounds.width) > 0.01f ||
+        const auto &rtl_layout = rtl.painted(11).text;
+        if (!rtl_layout || rtl_layout->lines.size() != 1 ||
+            std::abs(rtl_layout->width - rtl_text.placement.bounds.width) > 0.01f ||
             rtl_layout->lines.front().bounds.x <= 1.0f)
             return 14;
         const auto selection =
-            engine.text_engine()->selection_rects({0, 0}, {rtl_lengths[rtl_index], 0});
+            rtl.scene.text_engine()->selection_rects({0, 0}, {rtl_lengths[rtl_index], 0});
         if (selection.empty() ||
             std::abs(selection.front().x - rtl_layout->lines.front().bounds.x) > 0.01f)
             return 14;
 
         LayoutRenderFrame rtl_frame;
-        if (!compiler.compile(rtl_snapshot, main_target, 1.0f, rtl_frame, &compile_error, false,
-                              engine.text_engine()))
+        if (!compiler.compile(rtl.scene, main_target, 1.0f, rtl_frame, &compile_error, false))
             return 14;
-        const auto rtl_command = std::find_if(
-            rtl_frame.plan().passes.front().commands.begin(),
-            rtl_frame.plan().passes.front().commands.end(), [](const RenderCommand &command) {
-                return command.kind == RenderCommandKind::GlyphBatch;
-            });
-        if (rtl_command == rtl_frame.plan().passes.front().commands.end())
+        const auto *rtl_command = find_command(rtl_frame.plan(), RenderCommandKind::GlyphBatch);
+        if (!rtl_command)
             return 14;
         const PreparedGlyphs *rtl_glyphs = rtl_frame.resources().text(rtl_command->resource);
         if (!rtl_glyphs || rtl_glyphs->vertices.empty())
@@ -449,30 +520,14 @@ int main() {
         const LayoutRect &line_bounds = rtl_layout->lines.front().bounds;
         const float world_min_x = min_x + rtl_command->x;
         const float world_max_x = max_x + rtl_command->x;
-        const float expected_min_x = rtl_item->bounds.x + line_bounds.x;
+        const float expected_min_x = rtl_text.placement.bounds.x + line_bounds.x;
         const float expected_max_x = expected_min_x + line_bounds.width;
         if (world_min_x < expected_min_x - 2.0f || world_max_x > expected_max_x + 2.0f)
             return 14;
     }
-    const uint32_t layout_builds_after_rtl = engine.text_engine()->layout_build_count();
+    const uint32_t layout_builds_after_rtl = base.scene.text_engine()->layout_build_count();
 
-    // Custom display-list commands join the ordered layout stream at the
-    // node marker, before that node's descendants.
-    LayoutSnapshot ordered_snapshot = snapshot;
-    const auto label_primitive =
-        std::find_if(ordered_snapshot.primitives.begin(), ordered_snapshot.primitives.end(),
-                     [](const LayoutPrimitive &primitive) {
-                         return primitive.kind == LayoutPrimitiveKind::Text;
-                     });
-    if (label_primitive == ordered_snapshot.primitives.end())
-        return 20;
-    LayoutPrimitive custom_marker;
-    custom_marker.kind = LayoutPrimitiveKind::Custom;
-    custom_marker.node_id = 2;
-    custom_marker.content_revision = 1;
-    custom_marker.bounds = button_item->bounds;
-    custom_marker.transform = button_item->transform;
-    ordered_snapshot.primitives.insert(label_primitive, custom_marker);
+    // A node's custom display-list commands join the paint order after its own background, before its descendants.
     RenderPlan custom_plan;
     custom_plan.passes.push_back({main_target, {}, false, {}});
     const ResourceId custom_path = make_resource_id(ResourceKind::Path, 1, 444);
@@ -488,8 +543,7 @@ int main() {
     custom_plan.passes.front().commands.push_back(custom_command);
     LayoutRenderCompiler::CustomPaintPlans custom_paints{{2, &custom_plan}};
     LayoutRenderFrame ordered_frame;
-    if (!compiler.compile(ordered_snapshot, main_target, 1.5f, ordered_frame, &compile_error, false,
-                          engine.text_engine(), &custom_paints))
+    if (!compiler.compile(base.scene, main_target, 1.5f, ordered_frame, &compile_error, false, &custom_paints))
         return 21;
     const auto &ordered_commands = ordered_frame.plan().passes.front().commands;
     const auto custom_position =
@@ -505,48 +559,42 @@ int main() {
         custom_position->scissor_width != 4.5f || custom_position->scissor_height != 6.0f)
         return 22;
 
-    // Floating painters can appear outside the ancestor's scissor commands,
-    // but must retain the resolved inherited clip (selection overlays do this).
-    LayoutSnapshot floating_snapshot = ordered_snapshot;
-    floating_snapshot.primitives.erase(
-        std::remove_if(floating_snapshot.primitives.begin(), floating_snapshot.primitives.end(),
-                       [](const LayoutPrimitive &primitive) {
-                           return primitive.kind == LayoutPrimitiveKind::ClipBegin ||
-                                  primitive.kind == LayoutPrimitiveKind::ClipEnd;
-                       }),
-        floating_snapshot.primitives.end());
-    for (auto &item : floating_snapshot.items)
-        if (item.id == 2)
-            item.clip_bounds = {52.0f, 36.0f, 1.0f, 2.0f};
+    // Every command carries its node's clip, resolved through its clip source: here the button floats in a
+    // one-by-two clip box it is clipped to, and its text inherits that clip.
+    const auto clipped_tree = [&](float clip_width, float clip_height, bool custom) {
+        auto values = nodes;
+        values[0].style.background.alpha = 0.0f;
+        LayoutNode clipper = box(4, 0);
+        clipper.placement.bounds = {52.0f, 36.0f, clip_width, clip_height};
+        clipper.style.clip_horizontal = clipper.style.clip_vertical = true;
+        values.insert(values.begin() + 1, clipper);
+        values[2].parent = 1;
+        values[2].style.positioning = LayoutPositioning::Absolute;
+        values[2].style.clip_to_parent = true;
+        if (custom) values[2].visual_kind = LayoutVisualKind::Custom;
+        values[3].parent = 2;
+        auto tree = std::make_unique<Tree>(shared_fonts, values);
+        return tree->submit() ? std::move(tree) : nullptr;
+    };
+    const auto floating = clipped_tree(1.0f, 2.0f, false);
+    if (!floating) return 290;
     LayoutRenderFrame floating_frame;
-    if (!compiler.compile(floating_snapshot, main_target, 1.5f, floating_frame, &compile_error,
-                          false, engine.text_engine(), &custom_paints))
+    if (!compiler.compile(floating->scene, main_target, 1.5f, floating_frame, &compile_error, false, &custom_paints))
         return 290;
-    const auto &floating_commands = floating_frame.plan().passes.front().commands;
-    const auto floating_paint = std::find_if(
-        floating_commands.begin(), floating_commands.end(),
-        [](const RenderCommand &command) { return command.custom_payload; });
-    if (floating_paint == floating_commands.end() || !floating_paint->has_scissor ||
+    const auto *floating_paint = [&]() -> const RenderCommand * {
+        for (const auto &command : floating_frame.plan().passes.front().commands)
+            if (command.custom_payload) return &command;
+        return nullptr;
+    }();
+    if (!floating_paint || !floating_paint->has_scissor ||
         floating_paint->scissor_x != 78.0f || floating_paint->scissor_y != 54.0f ||
         floating_paint->scissor_width != 1.5f || floating_paint->scissor_height != 3.0f)
         return 291;
-    // A horizontal scrollbar in a vertically scrolled code block is a normal
-    // shape, not a custom painter. Its inherited clip must survive even when
-    // it is emitted after the ancestor scissor ended. Text shares this rule.
     for (float clip_width : {1.0f, 0.0f}) {
-        auto floating_shapes = floating_snapshot;
-        floating_shapes.primitives.erase(
-            std::remove_if(floating_shapes.primitives.begin(), floating_shapes.primitives.end(),
-                [](const LayoutPrimitive &primitive) {
-                    return !((primitive.node_id == 2 && primitive.kind == LayoutPrimitiveKind::Rectangle) ||
-                             (primitive.node_id == 3 && primitive.kind == LayoutPrimitiveKind::Text));
-                }), floating_shapes.primitives.end());
-        for (auto &item : floating_shapes.items)
-            if (item.id == 2 || item.id == 3)
-                item.clip_bounds = {52.0f, 36.0f, clip_width, 2.0f};
+        const auto shapes = clipped_tree(clip_width, 2.0f, false);
+        if (!shapes) return 350;
         LayoutRenderFrame shapes_frame;
-        if (!compiler.compile(floating_shapes, main_target, 1.5f, shapes_frame, &compile_error,
-                              false, engine.text_engine())) return 350;
+        if (!compiler.compile(shapes->scene, main_target, 1.5f, shapes_frame, &compile_error, false)) return 350;
         int clipped_commands = 0;
         for (const auto &pass : shapes_frame.plan().passes)
             for (const auto &command : pass.commands) {
@@ -557,57 +605,36 @@ int main() {
             }
         if (clipped_commands < 2) return 352;
     }
-    // A floating scissor may carry pre-scroll coordinates. The resolved
-    // scene clip already includes every ancestor in viewport space.
-    auto stale_clip_snapshot = floating_snapshot;
-    LayoutPrimitive stale_clip;
-    stale_clip.kind = LayoutPrimitiveKind::ClipBegin;
-    stale_clip.bounds = {52.0f, 336.0f, 100.0f, 80.0f};
-    LayoutPrimitive stale_clip_end;
-    stale_clip_end.kind = LayoutPrimitiveKind::ClipEnd;
-    stale_clip_snapshot.primitives.insert(stale_clip_snapshot.primitives.begin(), stale_clip);
-    stale_clip_snapshot.primitives.push_back(stale_clip_end);
-    LayoutRenderFrame stale_clip_frame;
-    if (!compiler.compile(stale_clip_snapshot, main_target, 1.5f, stale_clip_frame,
-                          &compile_error, false, engine.text_engine(), &custom_paints))
-        return 304;
-    const auto &stale_commands = stale_clip_frame.plan().passes.front().commands;
-    const auto stale_paint = std::find_if(stale_commands.begin(), stale_commands.end(),
-        [](const RenderCommand &command) { return command.custom_payload; });
-    if (stale_paint == stale_commands.end() || !stale_paint->has_scissor ||
-        stale_paint->scissor_x != 78.0f || stale_paint->scissor_y != 54.0f ||
-        stale_paint->scissor_width != 1.5f || stale_paint->scissor_height != 3.0f)
-        return 305;
     LayoutRenderCompiler::RasterPaintNodes floating_raster_nodes{2};
     LayoutRenderFrame floating_raster_frame;
-    if (!compiler.compile(floating_snapshot, main_target, 1.5f, floating_raster_frame,
-                          &compile_error, false, engine.text_engine(), &custom_paints,
-                          &floating_raster_nodes))
+    if (!compiler.compile(floating->scene, main_target, 1.5f, floating_raster_frame, &compile_error, false,
+                          &custom_paints, &floating_raster_nodes))
         return 292;
-    bool clipped_raster_paint = false;
+    // The cached subtree keeps only what clips it inside, in cache-local coordinates: here the painter's own scissor.
+    // The clip box it floats in clips where the cache is drawn, so moving the subtree keeps its cached commands.
+    bool local_raster_paint = false, clipped_raster_composite = false;
     for (const auto &pass : floating_raster_frame.plan().passes)
         for (const auto &command : pass.commands) {
-            // The raster subtree uses cache-local coordinates.
-            if (command.custom_payload && command.has_scissor &&
+            if (pass.kind == RenderPassKind::Raster && command.custom_payload && command.has_scissor &&
                 command.scissor_x == 39.0f && command.scissor_y == 27.0f &&
+                command.scissor_width == 4.5f && command.scissor_height == 6.0f)
+                local_raster_paint = true;
+            if (pass.kind != RenderPassKind::Raster && command.kind == RenderCommandKind::CompositeTarget &&
+                command.has_scissor && command.scissor_x == 78.0f && command.scissor_y == 54.0f &&
                 command.scissor_width == 1.5f && command.scissor_height == 3.0f)
-                clipped_raster_paint = true;
+                clipped_raster_composite = true;
         }
-    if (!clipped_raster_paint)
+    if (!local_raster_paint || !clipped_raster_composite)
         return 293;
 
     // Cached terminal rows are floating custom painters. Their final
     // composite retains the viewport clip; empty clips allocate no cache target.
     for (const bool empty_clip : {false, true}) {
-        auto cached_custom_snapshot = floating_snapshot;
-        for (auto &item : cached_custom_snapshot.items) if (item.id == 2) {
-            item.visual_kind = LayoutVisualKind::Custom;
-            item.clip_bounds = {52.0f, 36.0f, 1.0f, empty_clip ? 0.0f : 2.0f};
-        }
+        const auto cached_custom = clipped_tree(1.0f, empty_clip ? 0.0f : 2.0f, true);
+        if (!cached_custom) return 294;
         LayoutRenderFrame cached_custom_frame;
-        if (!compiler.compile(cached_custom_snapshot, main_target, 1.5f,
-                              cached_custom_frame, &compile_error, false,
-                              engine.text_engine(), &custom_paints, &floating_raster_nodes))
+        if (!compiler.compile(cached_custom->scene, main_target, 1.5f, cached_custom_frame, &compile_error, false,
+                              &custom_paints, &floating_raster_nodes))
             return 294;
         bool clipped_composite = false;
         for (const auto &pass : cached_custom_frame.plan().passes)
@@ -622,9 +649,8 @@ int main() {
         for (const auto &pass : cached_custom_frame.plan().passes) {
             if (pass.kind != RenderPassKind::Raster) continue;
             ++raster_passes;
-            const auto &bounds = cached_custom_snapshot.find(2)->bounds;
-            if (pass.target_descriptor.width != std::ceil(bounds.width * 1.5f) ||
-                pass.target_descriptor.height != std::ceil(bounds.height * 1.5f)) return 296;
+            if (pass.target_descriptor.width != std::ceil(button_bounds.width * 1.5f) ||
+                pass.target_descriptor.height != std::ceil(button_bounds.height * 1.5f)) return 296;
         }
         if (raster_passes != (empty_clip ? 0 : 1)) return 297;
     }
@@ -632,21 +658,19 @@ int main() {
     // Local row pixels and their scissor do not depend on screen placement.
     // Fractional DPI allocates enough physical pixels without stretching the row.
     for (const float scale : {1.0f, 1.1f, 1.5f, 2.0f}) {
-        auto row_snapshot = floating_snapshot;
-        for (auto &item : row_snapshot.items) if (item.id == 2) {
-            item.visual_kind = LayoutVisualKind::Custom;
-            item.clip_bounds = {0, 0, 320, 200};
-        }
+        auto row_nodes = nodes;
+        row_nodes[1].visual_kind = LayoutVisualKind::Custom;
+        Tree row(shared_fonts, row_nodes);
         LayoutRenderFrame row_frame, moved_row_frame;
-        if (!compiler.compile(row_snapshot, main_target, scale, row_frame, &compile_error,
-                              false, engine.text_engine(), &custom_paints, &floating_raster_nodes))
+        if (!row.submit() ||
+            !compiler.compile(row.scene, main_target, scale, row_frame, &compile_error, false, &custom_paints,
+                              &floating_raster_nodes))
             return 298;
-        for (auto &primitive : row_snapshot.primitives) if (primitive.node_id == 2) {
-            primitive.transform.tx += 17;
-            primitive.transform.ty += 9;
-        }
-        if (!compiler.compile(row_snapshot, main_target, scale, moved_row_frame, &compile_error,
-                              false, engine.text_engine(), &custom_paints, &floating_raster_nodes))
+        row.node(2).style.transform.tx += 17;
+        row.node(2).style.transform.ty += 9;
+        if (!row.submit(true) ||
+            !compiler.compile(row.scene, main_target, scale, moved_row_frame, &compile_error, false, &custom_paints,
+                              &floating_raster_nodes))
             return 299;
         const RenderPass *cached = nullptr, *moved_cached = nullptr;
         for (const auto &pass : row_frame.plan().passes)
@@ -655,7 +679,7 @@ int main() {
             if (pass.kind == RenderPassKind::Raster) moved_cached = &pass;
         if (!cached || !moved_cached || cached->commands.empty() ||
             cached->commands.size() != moved_cached->commands.size()) return 300;
-        const auto bounds = row_snapshot.find(2)->bounds;
+        const auto bounds = row.node(2).placement.bounds;
         if (cached->target_descriptor.width != std::ceil(static_cast<double>(bounds.width) * scale) ||
             cached->target_descriptor.height != std::ceil(static_cast<double>(bounds.height) * scale))
             return 301;
@@ -666,11 +690,14 @@ int main() {
                 a.scissor_height != b.scissor_height ||
                 a.content_generation != b.content_generation) return 302;
         }
-        const auto &a = row_frame.plan().passes.back().commands.front();
-        const auto &b = moved_row_frame.plan().passes.back().commands.front();
-        if (a.width != bounds.width || a.height != bounds.height ||
-            std::abs(b.transform[4] - a.transform[4] - 17 * scale) > 0.001f ||
-            std::abs(b.transform[5] - a.transform[5] - 9 * scale) > 0.001f) return 303;
+        const RenderCommand *a = nullptr, *b = nullptr;
+        for (const auto &command : row_frame.plan().passes.back().commands)
+            if (command.kind == RenderCommandKind::CompositeTarget) a = &command;
+        for (const auto &command : moved_row_frame.plan().passes.back().commands)
+            if (command.kind == RenderCommandKind::CompositeTarget) b = &command;
+        if (!a || !b || a->width != bounds.width || a->height != bounds.height ||
+            std::abs(b->transform[4] - a->transform[4] - 17 * scale) > 0.001f ||
+            std::abs(b->transform[5] - a->transform[5] - 9 * scale) > 0.001f) return 303;
     }
 
     // Framework-owned layer metadata wraps retained custom pixels in a
@@ -683,8 +710,8 @@ int main() {
     MaskDescriptor composite_mask;
     composite_mask.kind = MaskKind::RoundedRect;
     composite_mask.values[0] = 3.0f;
-    const LayerBounds composite_bounds{0.0f, 0.0f, button_item->bounds.width,
-                                      button_item->bounds.height};
+    const LayerBounds composite_bounds{0.0f, 0.0f, button_bounds.width,
+                                      button_bounds.height};
     if (!composite_metadata.begin_layer(0.5f, composite_bounds, composite_blur, composite_mask) ||
         !composite_metadata.end_layer())
         return 220;
@@ -695,8 +722,7 @@ int main() {
                                                                       &local_clip_custom_plan}};
     LayoutRenderCompiler::CustomPaintComposites composite_paints{{2, &composite_metadata}};
     LayoutRenderFrame split_frame;
-    if (!compiler.compile(ordered_snapshot, main_target, 1.5f, split_frame, &compile_error, false,
-                          engine.text_engine(), &local_clip_custom_paints, nullptr,
+    if (!compiler.compile(base.scene, main_target, 1.5f, split_frame, &compile_error, false, &local_clip_custom_paints, nullptr,
                           &composite_paints)) {
         std::cerr << "split compile failed: "
                   << (compile_error.message ? compile_error.message : "unknown") << "\n";
@@ -714,8 +740,8 @@ int main() {
                                });
         });
     if (content_pass == split_frame.plan().passes.end() ||
-        content_pass->target_descriptor.width != std::ceil(button_item->bounds.width * 1.5f) ||
-        content_pass->target_descriptor.height != std::ceil(button_item->bounds.height * 1.5f) ||
+        content_pass->target_descriptor.width != std::ceil(button_bounds.width * 1.5f) ||
+        content_pass->target_descriptor.height != std::ceil(button_bounds.height * 1.5f) ||
         content_pass->commands.front().scissor_x != 1.5f ||
         content_pass->commands.front().scissor_y != 3.0f ||
         content_pass->commands.front().scissor_width != 4.5f ||
@@ -752,8 +778,8 @@ int main() {
         return 223;
     LayoutRenderCompiler::RasterPaintNodes split_raster_paints{2};
     LayoutRenderFrame split_raster_frame;
-    if (!compiler.compile(ordered_snapshot, main_target, 1.5f, split_raster_frame, &compile_error,
-                          false, engine.text_engine(), &local_clip_custom_paints,
+    if (!compiler.compile(base.scene, main_target, 1.5f, split_raster_frame, &compile_error,
+                          false, &local_clip_custom_paints,
                           &split_raster_paints,
                           &composite_paints))
         return 224;
@@ -806,8 +832,7 @@ int main() {
     // that box's own primitive instead of being silently dropped.
     LayoutRenderCompiler::CustomPaintPlans decorated_paints{{2, &custom_plan}};
     LayoutRenderFrame decorated_frame;
-    if (!compiler.compile(snapshot, main_target, 1.5f, decorated_frame, &compile_error, false,
-                          engine.text_engine(), &decorated_paints))
+    if (!compiler.compile(base.scene, main_target, 1.5f, decorated_frame, &compile_error, false, &decorated_paints))
         return 23;
     const auto &decorated_commands = decorated_frame.plan().passes.front().commands;
     const auto decorated_position =
@@ -821,8 +846,7 @@ int main() {
 
     LayoutRenderCompiler::RasterPaintNodes raster_paints{2};
     LayoutRenderFrame raster_frame;
-    if (!compiler.compile(ordered_snapshot, main_target, 1.5f, raster_frame, &compile_error, false,
-                          engine.text_engine(), &custom_paints, &raster_paints) ||
+    if (!compiler.compile(base.scene, main_target, 1.5f, raster_frame, &compile_error, false, &custom_paints, &raster_paints) ||
         raster_frame.plan().passes.size() != 3 ||
         raster_frame.plan().passes[1].kind != RenderPassKind::Raster ||
         raster_frame.plan().passes[1].commands.size() < 2 ||
@@ -839,8 +863,7 @@ int main() {
     // changes only the main-pass composite transform.
     LayoutRenderCompiler::RasterPaintNodes subtree_paints{1};
     LayoutRenderFrame subtree_frame;
-    if (!compiler.compile(snapshot, main_target, 1.5f, subtree_frame, &compile_error, false,
-                          engine.text_engine(), nullptr, &subtree_paints) ||
+    if (!compiler.compile(base.scene, main_target, 1.5f, subtree_frame, &compile_error, false, nullptr, &subtree_paints) ||
         subtree_frame.plan().passes.size() != 3 ||
         subtree_frame.plan().passes[1].kind != RenderPassKind::Raster ||
         subtree_frame.plan().passes[1].commands.size() < 2 ||
@@ -853,8 +876,7 @@ int main() {
     // child must not create a second cache target or invalidate independently.
     LayoutRenderCompiler::RasterPaintNodes nested_raster_paints{1, 2};
     LayoutRenderFrame nested_policy_frame;
-    if (!compiler.compile(snapshot, main_target, 1.5f, nested_policy_frame, &compile_error, false,
-                          engine.text_engine(), nullptr, &nested_raster_paints) ||
+    if (!compiler.compile(base.scene, main_target, 1.5f, nested_policy_frame, &compile_error, false, nullptr, &nested_raster_paints) ||
         std::count_if(nested_policy_frame.plan().passes.begin(),
                       nested_policy_frame.plan().passes.end(), [](const RenderPass &pass) {
                           return pass.kind == RenderPassKind::Raster;
@@ -864,37 +886,24 @@ int main() {
     std::vector<LayoutNode> moved_nodes = nodes;
     moved_nodes[0].style.transform.tx = 48.0f;
     moved_nodes[0].style.transform.ty = 24.0f;
-    LayoutSnapshot moved_snapshot;
-    if (!engine.build(moved_nodes, 320.0f, 200.0f, moved_snapshot,
-                       &layout_error))
+    Tree moved(shared_fonts, moved_nodes);
+    if (!moved.submit())
         return 27;
     LayoutRenderFrame moved_subtree_frame;
-    if (!compiler.compile(moved_snapshot, main_target, 1.5f, moved_subtree_frame, &compile_error,
-                          false, engine.text_engine(), nullptr, &subtree_paints))
+    if (!compiler.compile(moved.scene, main_target, 1.5f, moved_subtree_frame, &compile_error,
+                          false, nullptr, &subtree_paints))
         return 27;
 
     // Custom paint descendants are embedded into the parent's raster target.
     // Their local display list remains unchanged while native placement moves
-    // it with the layout snapshot.
-    LayoutSnapshot moved_ordered_snapshot = moved_snapshot;
-    const auto moved_label_primitive = std::find_if(
-        moved_ordered_snapshot.primitives.begin(), moved_ordered_snapshot.primitives.end(),
-        [](const LayoutPrimitive &primitive) { return primitive.kind == LayoutPrimitiveKind::Text; });
-    const LayoutItem *moved_button_item = moved_ordered_snapshot.find(2);
-    if (moved_label_primitive == moved_ordered_snapshot.primitives.end() || !moved_button_item)
-        return 28;
-    LayoutPrimitive moved_custom_marker = custom_marker;
-    moved_custom_marker.bounds = moved_button_item->bounds;
-    moved_custom_marker.transform = moved_button_item->transform;
-    moved_ordered_snapshot.primitives.insert(moved_label_primitive, moved_custom_marker);
+    // it with the node.
     RenderPlan moved_custom_plan = custom_plan;
     LayoutRenderCompiler::CustomPaintPlans moved_custom_paints{{2, &moved_custom_plan}};
     LayoutRenderFrame mixed_frame;
     LayoutRenderFrame moved_mixed_frame;
-    if (!compiler.compile(ordered_snapshot, main_target, 1.5f, mixed_frame, &compile_error, false,
-                          engine.text_engine(), &custom_paints, &raster_paints) ||
-        !compiler.compile(moved_ordered_snapshot, main_target, 1.5f, moved_mixed_frame,
-                          &compile_error, false, engine.text_engine(), &moved_custom_paints,
+    if (!compiler.compile(base.scene, main_target, 1.5f, mixed_frame, &compile_error, false, &custom_paints, &raster_paints) ||
+        !compiler.compile(moved.scene, main_target, 1.5f, moved_mixed_frame,
+                          &compile_error, false, &moved_custom_paints,
                           &raster_paints) ||
         mixed_frame.plan().passes.size() != 3 || moved_mixed_frame.plan().passes.size() != 3)
         return 28;
@@ -957,14 +966,12 @@ int main() {
     // composite-only revision leaves the cached subtree pixels reusable.
     std::vector<LayoutNode> content_changed_nodes = nodes;
     content_changed_nodes[0].content_revision = 7;
-    LayoutSnapshot content_changed_snapshot;
-    if (!engine.build(content_changed_nodes, 320.0f, 200.0f,
-                       content_changed_snapshot, &layout_error))
+    Tree content_changed(shared_fonts, content_changed_nodes);
+    if (!content_changed.submit())
         return 128;
     LayoutRenderFrame content_changed_subtree_frame;
-    if (!compiler.compile(content_changed_snapshot, main_target, 1.5f,
-                          content_changed_subtree_frame, &compile_error, false,
-                          engine.text_engine(), nullptr, &subtree_paints))
+    if (!compiler.compile(content_changed.scene, main_target, 1.5f,
+                          content_changed_subtree_frame, &compile_error, false, nullptr, &subtree_paints))
         return 128;
     RecordingRenderer revision_backend;
     if (!execute_render_plan(revision_backend, subtree_frame.plan(), subtree_frame.resources(),
@@ -980,16 +987,14 @@ int main() {
 
     // Custom display-list plans use the owning layout item's retained content
     // revision even when the display-list command stream itself is unchanged.
-    LayoutSnapshot custom_content_snapshot = ordered_snapshot;
-    const auto custom_content_item = std::find_if(
-        custom_content_snapshot.items.begin(), custom_content_snapshot.items.end(),
-        [](const LayoutItem &item) { return item.id == 2; });
-    if (custom_content_item == custom_content_snapshot.items.end())
+    auto custom_content_nodes = nodes;
+    custom_content_nodes[1].content_revision = 2;
+    Tree custom_content(shared_fonts, custom_content_nodes);
+    if (!custom_content.submit())
         return 130;
-    custom_content_item->content_revision = 2;
     LayoutRenderFrame custom_content_frame;
-    if (!compiler.compile(custom_content_snapshot, main_target, 1.5f, custom_content_frame,
-                          &compile_error, false, engine.text_engine(), &custom_paints,
+    if (!compiler.compile(custom_content.scene, main_target, 1.5f, custom_content_frame,
+                          &compile_error, false, &custom_paints,
                           &raster_paints) ||
         !custom_content_frame.resources().bind_path(custom_path, mixed_prepared, 0, 1))
         return 130;
@@ -1005,14 +1010,12 @@ int main() {
 
     std::vector<LayoutNode> composite_changed_nodes = nodes;
     composite_changed_nodes[0].composite_revision = 9;
-    LayoutSnapshot composite_changed_snapshot;
-    if (!engine.build(composite_changed_nodes, 320.0f, 200.0f,
-                       composite_changed_snapshot, &layout_error))
+    Tree composite_changed(shared_fonts, composite_changed_nodes);
+    if (!composite_changed.submit())
         return 129;
     LayoutRenderFrame composite_changed_subtree_frame;
-    if (!compiler.compile(composite_changed_snapshot, main_target, 1.5f,
-                          composite_changed_subtree_frame, &compile_error, false,
-                          engine.text_engine(), nullptr, &subtree_paints) ||
+    if (!compiler.compile(composite_changed.scene, main_target, 1.5f,
+                          composite_changed_subtree_frame, &compile_error, false, nullptr, &subtree_paints) ||
         !execute_render_plan(revision_backend, composite_changed_subtree_frame.plan(),
                              composite_changed_subtree_frame.resources(),
                              {main_target, subtree_frame_target}, &subtree_execution_error) ||
@@ -1046,8 +1049,8 @@ int main() {
     changed_custom_plan.passes.front().commands.front().content_generation = 2;
     LayoutRenderCompiler::CustomPaintPlans changed_custom_paints{{2, &changed_custom_plan}};
     LayoutRenderFrame changed_mixed_frame;
-    if (!compiler.compile(moved_ordered_snapshot, main_target, 1.5f, changed_mixed_frame,
-                          &compile_error, false, engine.text_engine(), &changed_custom_paints,
+    if (!compiler.compile(moved.scene, main_target, 1.5f, changed_mixed_frame,
+                          &compile_error, false, &changed_custom_paints,
                           &raster_paints) ||
         !changed_mixed_frame.resources().bind_path(custom_path, mixed_prepared, 0, 1) ||
         !execute_render_plan(mixed_backend, changed_mixed_frame.plan(),
@@ -1083,8 +1086,8 @@ int main() {
     nested_frame_target.height = 300;
     RenderExecutionError nested_execution_error;
     LayoutRenderFrame nested_mixed_frame;
-    if (!compiler.compile(ordered_snapshot, main_target, 1.5f, nested_mixed_frame, &compile_error,
-                          false, engine.text_engine(), &bounded_paints, &raster_paints) ||
+    if (!compiler.compile(base.scene, main_target, 1.5f, nested_mixed_frame, &compile_error,
+                          false, &bounded_paints, &raster_paints) ||
         nested_mixed_frame.plan().passes.size() != 4 ||
         nested_mixed_frame.plan().passes[1].kind != RenderPassKind::Raster ||
         nested_mixed_frame.plan().passes[2].kind != RenderPassKind::Draw ||
@@ -1094,8 +1097,8 @@ int main() {
     LayoutRenderCompiler::CustomPaintPlans moved_bounded_paints{{2,
                                                                  &moved_bounded_custom_plan}};
     LayoutRenderFrame moved_nested_mixed_frame;
-    if (!compiler.compile(moved_ordered_snapshot, main_target, 1.5f, moved_nested_mixed_frame,
-                          &compile_error, false, engine.text_engine(), &moved_bounded_paints,
+    if (!compiler.compile(moved.scene, main_target, 1.5f, moved_nested_mixed_frame,
+                          &compile_error, false, &moved_bounded_paints,
                           &raster_paints) ||
         moved_nested_mixed_frame.plan().passes.size() != 4)
         return 32;
@@ -1153,8 +1156,8 @@ int main() {
     effect_mask_plan.dependencies.push_back({embedded_mask_output, main_target});
     LayoutRenderCompiler::CustomPaintPlans effect_mask_paints{{2, &effect_mask_plan}};
     LayoutRenderFrame effect_mask_frame;
-    if (!compiler.compile(ordered_snapshot, main_target, 1.5f, effect_mask_frame, &compile_error,
-                          false, engine.text_engine(), &effect_mask_paints, &raster_paints) ||
+    if (!compiler.compile(base.scene, main_target, 1.5f, effect_mask_frame, &compile_error,
+                          false, &effect_mask_paints, &raster_paints) ||
         effect_mask_frame.plan().passes.size() != 6 ||
         effect_mask_frame.plan().passes[2].kind != RenderPassKind::Draw ||
         effect_mask_frame.plan().passes[3].kind != RenderPassKind::Effect ||
@@ -1180,8 +1183,8 @@ int main() {
     LayoutRenderCompiler::CustomPaintPlans changed_effect_mask_paints{{2,
                                                                          &changed_effect_mask_plan}};
     LayoutRenderFrame changed_effect_mask_frame;
-    if (!compiler.compile(ordered_snapshot, main_target, 1.5f, changed_effect_mask_frame,
-                          &compile_error, false, engine.text_engine(),
+    if (!compiler.compile(base.scene, main_target, 1.5f, changed_effect_mask_frame,
+                          &compile_error, false,
                           &changed_effect_mask_paints, &raster_paints) ||
         !changed_effect_mask_frame.resources().bind_path(custom_path, mixed_prepared, 0, 1) ||
         !execute_render_plan(effect_mask_backend, changed_effect_mask_frame.plan(),
@@ -1192,8 +1195,7 @@ int main() {
         return 135;
 
     LayoutRenderFrame bounded_frame;
-    if (!compiler.compile(ordered_snapshot, main_target, 1.5f, bounded_frame, &compile_error, false,
-                          engine.text_engine(), &bounded_paints) ||
+    if (!compiler.compile(base.scene, main_target, 1.5f, bounded_frame, &compile_error, false, &bounded_paints) ||
         bounded_frame.plan().passes.size() != 2)
         return 23;
     const auto &bounded_pass = bounded_frame.plan().passes[1];
@@ -1241,8 +1243,8 @@ int main() {
     scaled_effect_plan.dependencies.push_back({scaled_effect_output, main_target});
     LayoutRenderCompiler::CustomPaintPlans scaled_effect_paints{{2, &scaled_effect_plan}};
     LayoutRenderFrame scaled_effect_frame;
-    if (!compiler.compile(ordered_snapshot, main_target, 1.5f, scaled_effect_frame, &compile_error,
-                          false, engine.text_engine(), &scaled_effect_paints) ||
+    if (!compiler.compile(base.scene, main_target, 1.5f, scaled_effect_frame, &compile_error,
+                          false, &scaled_effect_paints) ||
         scaled_effect_frame.plan().passes.size() != 3)
         return 26;
     const auto &scaled_effect = scaled_effect_frame.plan().passes[2];
@@ -1511,44 +1513,37 @@ int main() {
     if (!execute_raster_cache_plan() || raster_cache_backend.raster_cache_hits != 3 ||
         raster_cache_backend.image_count != 4) return 385;
 
-    LayoutSnapshot recolored = snapshot;
-    for (auto &primitive : recolored.primitives) {
-        if (primitive.kind == LayoutPrimitiveKind::Text)
-            primitive.color = {0.9f, 0.2f, 0.1f, 1.0f};
-    }
-    if (!compiler.compile(recolored, main_target, 2.0f, frame, &compile_error, false,
-                          engine.text_engine()) ||
-        engine.text_engine()->layout_build_count() != layout_builds_after_rtl)
+    // A text colour changed keeps the node's shaped layout.
+    base.node(3).text_color = {0.9f, 0.2f, 0.1f, 1.0f};
+    if (!base.submit(true) || !compiler.compile(base.scene, main_target, 2.0f, frame, &compile_error, false) ||
+        base.scene.text_engine()->layout_build_count() != layout_builds_after_rtl)
         return 13;
 
     const auto *text_engine = frame.text_engine();
-    if (button_item->transform.tx != 10.0f || button_item->transform.ty != 6.0f)
+    if (button_world.tx != 10.0f || button_world.ty != 6.0f)
         return 13;
-    if (!compiler.compile(snapshot, main_target, 1.5f, frame, &compile_error, false,
-                          engine.text_engine()) ||
+    if (!compiler.compile(base.scene, main_target, 1.5f, frame, &compile_error, false) ||
         frame.text_engine() != text_engine)
         return 15;
-    if (!compiler.compile(snapshot, main_target, 1.5f, frame, &compile_error, true,
-                          engine.text_engine()) ||
+    if (!compiler.compile(base.scene, main_target, 1.5f, frame, &compile_error, true) ||
         frame.plan().passes.size() != 1 || !frame.plan().passes.front().load_existing)
         return 16;
 
-    LayoutSnapshot clipped;
-    LayoutPrimitive clip_begin;
-    clip_begin.kind = LayoutPrimitiveKind::ClipBegin;
-    clip_begin.bounds = {10.0f, 20.0f, 100.0f, 80.0f};
-    clip_begin.transform.tx = 5.0f;
-    clip_begin.transform.ty = 6.0f;
-    LayoutPrimitive rectangle;
-    rectangle.kind = LayoutPrimitiveKind::Rectangle;
-    rectangle.bounds = {0.0f, 0.0f, 200.0f, 200.0f};
-    rectangle.transform.tx = 20.0f;
-    rectangle.transform.ty = 30.0f;
-    rectangle.color = {1.0f, 0.0f, 0.0f, 1.0f};
-    LayoutPrimitive clip_end;
-    clip_end.kind = LayoutPrimitiveKind::ClipEnd;
-    clipped.primitives = {clip_begin, rectangle, clip_end};
-    if (!compiler.compile(clipped, main_target, 1.5f, frame, &compile_error) ||
+    // A rectangle inside a translated clip box: its scissor is the box's bounds where the box is.
+    LayoutNode clip_root = box(1, -1);
+    clip_root.placement.bounds = {0.0f, 0.0f, 320.0f, 200.0f};
+    LayoutNode clip_box = box(2, 0);
+    clip_box.placement.bounds = {10.0f, 20.0f, 100.0f, 80.0f};
+    clip_box.style.transform.tx = 5.0f;
+    clip_box.style.transform.ty = 6.0f;
+    clip_box.style.clip_horizontal = clip_box.style.clip_vertical = true;
+    LayoutNode clipped_rectangle = box(3, 1);
+    clipped_rectangle.placement.bounds = {0.0f, 0.0f, 200.0f, 200.0f};
+    clipped_rectangle.style.transform.tx = 15.0f;
+    clipped_rectangle.style.transform.ty = 24.0f;
+    clipped_rectangle.style.background = {1.0f, 0.0f, 0.0f, 1.0f};
+    Tree clipped(shared_fonts, {clip_root, clip_box, clipped_rectangle});
+    if (!clipped.submit() || !compiler.compile(clipped.scene, main_target, 1.5f, frame, &compile_error) ||
         frame.plan().passes.front().commands.size() != 1)
         return 16;
     const auto &clipped_command = frame.plan().passes.front().commands.front();
@@ -1564,11 +1559,13 @@ int main() {
         clipped_command.transform[4] != 30.0f || clipped_command.transform[5] != 45.0f)
         return 18;
 
-    LayoutSnapshot hidden_snapshot;
-    rectangle.visible = false;
-    hidden_snapshot.primitives.push_back(rectangle);
-    if (!compiler.compile(hidden_snapshot, main_target, 1.5f, frame, &compile_error) ||
+    // A node that is not drawn compiles to nothing.
+    clipped.node(3).style.visible = false;
+    if (!clipped.submit(true) || !compiler.compile(clipped.scene, main_target, 1.5f, frame, &compile_error) ||
         !frame.plan().passes.front().commands.empty())
+        return 19;
+    clipped.node(3).style.visible = true;
+    if (!clipped.submit(true))
         return 19;
 
     /*
@@ -1675,10 +1672,7 @@ int main() {
     std::shared_ptr<const SealedRenderPlan> session_sealed;
     {
         LayoutRenderFrame builder_frame;
-        LayoutSnapshot seal_snapshot;
-        rectangle.visible = true;
-        seal_snapshot.primitives.push_back(rectangle);
-        if (!compiler.compile(seal_snapshot, main_target, 1.5f, builder_frame, &compile_error))
+        if (!compiler.compile(clipped.scene, main_target, 1.5f, builder_frame, &compile_error))
             return 61;
         if (!builder_frame.sealable())
             return 64;
@@ -1700,45 +1694,30 @@ int main() {
     // including the immutable set used by threaded rendering, must refer to
     // the final atlas dimensions and generation rather than its initial UVs.
     for (bool retained : {false, true}) {
-        LayoutSnapshot growing_snapshot = snapshot;
-        growing_snapshot.primitives.clear();
-        growing_snapshot.text_layouts.clear();
-        TextEngine retained_engine(shared_fonts);
+        LayoutNode growing_root = box(1, -1);
+        growing_root.placement.bounds = {0.0f, 0.0f, 2000.0f, 720.0f};
+        std::vector<LayoutNode> labels{growing_root};
         for (unsigned index = 0; index < 16; ++index) {
-            LayoutPrimitive text;
-            text.kind = LayoutPrimitiveKind::Text;
-            text.content_revision = text.geometry_revision = text.composite_revision = 1;
-            text.node_id = 200 + index;
-            text.visible = true;
-            text.bounds = {0, static_cast<float>(index * 40), 2000, 80};
+            LayoutNode text = box(200 + index, 0);
+            text.visual_kind = LayoutVisualKind::Text;
+            if (retained) text.content_revision = text.geometry_revision = text.composite_revision = 1;
+            text.placement.bounds = {0, static_cast<float>(index * 40), 2000, 80};
+            text.placement.text_width = 2000.0f;
             text.text = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
             text.text_style.font_size = 16.0f + index * 2;
-            text.color = {0, 0, 0, 1};
-            if (retained) {
-                TextLayoutOptions options;
-                options.font_size = text.text_style.font_size;
-                options.wrap = TextWrapMode::None;
-                TextLayoutResult result;
-                if (!retained_engine.layout_utf8(text.text.c_str(), text.bounds.width, options, &result))
-                    return 69;
-                text.text_layout_id = result.id;
-                LayoutTextLayout descriptor;
-                descriptor.id = result.id;
-                for (const auto &line : result.lines)
-                    descriptor.lines.push_back({line.text_offset, line.text_length,
-                                                {line.bounds.x, line.bounds.y, line.bounds.width, line.bounds.height}});
-                growing_snapshot.text_layouts.push_back(std::move(descriptor));
-            }
-            growing_snapshot.primitives.push_back(std::move(text));
+            text.paragraph_style.wrap = TextWrapMode::None;
+            text.text_color = {0, 0, 0, 1};
+            labels.push_back(text);
         }
+        Tree growing(shared_fonts, {labels[0], labels[1]}, 2000.0f, 720.0f);
         LayoutRenderFrame growing_frame;
-        auto warm_snapshot = growing_snapshot;
-        warm_snapshot.primitives.resize(1);
-        if (!compiler.compile(warm_snapshot, main_target, 1.0f, growing_frame, &compile_error, false,
-                              retained ? &retained_engine : nullptr, nullptr, nullptr, nullptr, true)) return 110;
+        if (!growing.submit() || !compiler.compile(growing.scene, main_target, 1.0f, growing_frame, &compile_error,
+                                                   false, nullptr, nullptr, nullptr, true))
+            return 110;
         const auto batches_before_growth = growing_frame.text_engine()->stats().prepared_batch_count;
-        if (!compiler.compile(growing_snapshot, main_target, 1.0f, growing_frame, &compile_error, false,
-                              retained ? &retained_engine : nullptr, nullptr, nullptr, nullptr, true))
+        growing.nodes = labels;
+        if (!growing.submit() || !compiler.compile(growing.scene, main_target, 1.0f, growing_frame, &compile_error,
+                                                   false, nullptr, nullptr, nullptr, true))
             return 65;
         const auto uploads = growing_frame.text_engine()->atlas_uploads(true);
         bool grew = false;
@@ -1764,19 +1743,20 @@ int main() {
                 }
             }
         }
-        if (!grew || bindings != growing_snapshot.primitives.size())
+        if (!grew || bindings != labels.size() - 1)
             return 68;
         // Atlas preparation must not allocate geometry for discarded early drafts.
         // Each label's batches are generated exactly once, after all atlas growth.
         if (growing_frame.text_engine()->stats().prepared_batch_count - batches_before_growth != emitted_batches)
             return 70;
-        if (!compiler.compile(growing_snapshot, main_target, 1.0f, growing_frame, &compile_error, false,
-                              retained ? &retained_engine : nullptr, nullptr, nullptr, nullptr, true, true) ||
-            !growing_frame.reused_segments()) return 111;
+        // Kept runs are drawn again only for retained nodes, whose records carry revisions.
+        if (!compiler.compile(growing.scene, main_target, 1.0f, growing_frame, &compile_error, false, nullptr,
+                              nullptr, nullptr, true, true) ||
+            (growing_frame.reused_segments() != 0) != retained) return 111;
 
     }
 
-    std::cout << "PASS: layout snapshot compiles through NativeKit render plan\n";
+    std::cout << "PASS: painted nodes compile through NativeKit render plan\n";
     return 0;
 #endif
 }

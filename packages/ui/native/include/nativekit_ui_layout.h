@@ -17,14 +17,13 @@ extern "C" {
 
 /** Layout bridge and wire-format versions and fixed sizes. */
 enum {
-    NKUI_LAYOUT_API_VERSION = 29,
+    NKUI_LAYOUT_API_VERSION = 30,
     NKUI_LAYOUT_TRANSACTION_VERSION = 24,
     NKUI_LAYOUT_PATCH_VERSION = 25,
     NKUI_LAYOUT_PATCH_HEADER_BYTES = 32,
     NKUI_LAYOUT_TRANSACTION_HEADER_BYTES = 16,
     NKUI_LAYOUT_NODE_RECORD_BYTES = 236,
-    NKUI_LAYOUT_MAX_TRANSACTION_BYTES = 16 * 1024 * 1024,
-    NKUI_LAYOUT_RESOLVED_ITEM_BYTES = 96
+    NKUI_LAYOUT_MAX_TRANSACTION_BYTES = 16 * 1024 * 1024
 };
 
 /** Bit flags stored in each node's clip-flags field. */
@@ -61,13 +60,6 @@ enum NK_ENUM(nkui_layout_cache_policy) {
     NKUI_LAYOUT_CACHE_NONE = 0,
     NKUI_LAYOUT_CACHE_AUTO = 1,
     NKUI_LAYOUT_CACHE_RASTER = 2
-};
-
-/** Flags returned with each resolved item. */
-typedef uint32_t nkui_layout_resolved_flags;
-enum NK_FLAGS(nkui_layout_resolved_flags) {
-    NKUI_LAYOUT_RESOLVED_VISIBLE = 1u << 0,
-    NKUI_LAYOUT_RESOLVED_HAS_BASELINE = 1u << 1
 };
 
 /** Visual content kinds encoded in the transaction. */
@@ -163,34 +155,6 @@ enum {
 
 /** Opaque retained layout session used by a Haxe-owned component tree. */
 NK_DECLARE_HANDLE(nkui_layout_session);
-
-/** Resolved geometry for one node in the most recently submitted layout. */
-typedef struct nkui_layout_item {
-    /** Set to sizeof(nkui_layout_item) or a larger compatible size. */
-    uint32_t struct_size NK_STRUCT_SIZE;
-    uint32_t node_id;
-    nkui_layout_resolved_flags flags;
-    /** Layout bounds before the returned world transform is applied. */
-    float x;
-    float y;
-    float width;
-    float height;
-    /** Effective ancestor clip in viewport coordinates, after transforms. */
-    float clip_x;
-    float clip_y;
-    float clip_width;
-    float clip_height;
-    /** Union of direct child bounds, relative to this node's origin. */
-    float content_x;
-    float content_y;
-    float content_width;
-    float content_height;
-    /** World affine transform using x'=a*x+c*y+tx, y'=b*x+d*y+ty. */
-    float transform[6];
-    /** First text-line baseline in layout coordinates when HAS_BASELINE is set. */
-    float baseline;
-    uint32_t reserved[2];
-} nkui_layout_item;
 
 /** The size text takes, measured with a layout session's fonts. */
 typedef struct nkui_layout_text_measure {
@@ -298,34 +262,6 @@ NKUI_API nkui_result NK_CALL nkui_layout_session_set_cache_policy(nkui_layout_se
 NKUI_API nkui_result NK_CALL nkui_layout_session_submit(
     nkui_layout_session session, const uint8_t *transaction NKUI_IN_ARRAY(transaction_bytes),
     uint32_t transaction_bytes, const nkui_layout_frame_input *frame);
-
-/** Copies resolved geometry in retained tree order. Full submits preserve submission order; patches use child-list preorder.
- *
- * The buffer contains `nkui_layout_item` records with `struct_size` set.
- * Bounds remain in pre-transform layout coordinates; `transform` maps them to
- * viewport coordinates. `clip_*` is the effective inherited clip, and
- * `content_*` describes the union of direct children relative to the node's
- * origin. Pass NULL to query the required byte count, then
- * pass a buffer of that size.
- */
-NKUI_API nkui_result NK_CALL nkui_layout_session_get_resolved_items(
-    nkui_layout_session session, uint8_t *out_buffer NK_OUT_BUFFER(inout_bytes),
-    uint32_t *inout_bytes NK_INOUT);
-
-/** Copies only geometry records changed by the last successful submit. Repeated reads return the same records.
- * The first submit exports every record; removals and item order follow the submitted tree, not this update buffer.
- */
-NKUI_API nkui_result NK_CALL nkui_layout_session_get_resolved_updates(
-    nkui_layout_session session, uint8_t *out_buffer NK_OUT_BUFFER(inout_bytes),
-    uint32_t *inout_bytes NK_INOUT);
-
-/** Copies changed geometry into caller-owned storage. If capacity is insufficient, no records are written,
- * `out_bytes` receives the required size, and NKUI_ERROR_BUFFER_TOO_SMALL is returned. A zero-capacity
- * buffer may be null. Repeated reads of the same submit return the same records.
- */
-NKUI_API nkui_result NK_CALL nkui_layout_session_get_resolved_updates_into(
-    nkui_layout_session session, uint8_t *buffer NKUI_IN_ARRAY(capacity_bytes), uint32_t capacity_bytes,
-    uint32_t *out_bytes NKUI_OUT);
 
 /** Checks every retained native node and its order against a full transaction without changing the session. */
 NKUI_API nkui_result NK_CALL nkui_layout_session_verify_tree(

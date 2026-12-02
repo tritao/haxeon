@@ -1,0 +1,471 @@
+#include "layout/paint_scene.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <unordered_set>
+
+namespace nkui {
+namespace {
+
+// Layouts kept besides the painted ones: room for the texts of the pages a user moves between, so coming back to one
+// shapes nothing again.
+constexpr std::size_t kKeptTextLayouts = 512;
+// A submit that moves more nodes than this in paint order sorts the order again instead of moving entries one by one.
+constexpr std::size_t kSortedReorder = 32;
+
+TextLayoutOptions text_options(const LayoutNode &node) {
+    TextLayoutOptions options;
+    options.font_size = node.text_style.font_size;
+    options.letter_spacing = node.text_style.letter_spacing;
+    options.line_height = node.paragraph_style.line_height;
+    options.tab_width = node.paragraph_style.tab_width;
+    options.family = node.text_style.family;
+    options.wrap = node.paragraph_style.wrap;
+    options.alignment = node.paragraph_style.alignment;
+    options.direction = node.paragraph_style.direction;
+    return options;
+}
+
+LayoutTransform compose(const LayoutTransform &outer, const LayoutTransform &inner) {
+    return {outer.a * inner.a + outer.c * inner.b,
+            outer.b * inner.a + outer.d * inner.b,
+            outer.a * inner.c + outer.c * inner.d,
+            outer.b * inner.c + outer.d * inner.d,
+            outer.a * inner.tx + outer.c * inner.ty + outer.tx,
+            outer.b * inner.tx + outer.d * inner.ty + outer.ty};
+}
+
+LayoutRect transform_bounds(LayoutRect rect, const LayoutTransform &transform) {
+    const auto x = [&](float px, float py) { return transform.a * px + transform.c * py + transform.tx; };
+    const auto y = [&](float px, float py) { return transform.b * px + transform.d * py + transform.ty; };
+    const float x0 = x(rect.x, rect.y), x1 = x(rect.x + rect.width, rect.y);
+    const float x2 = x(rect.x, rect.y + rect.height), x3 = x(rect.x + rect.width, rect.y + rect.height);
+    const float y0 = y(rect.x, rect.y), y1 = y(rect.x + rect.width, rect.y);
+    const float y2 = y(rect.x, rect.y + rect.height), y3 = y(rect.x + rect.width, rect.y + rect.height);
+    const float left = std::min({x0, x1, x2, x3});
+    const float top = std::min({y0, y1, y2, y3});
+    return {left, top, std::max({x0, x1, x2, x3}) - left, std::max({y0, y1, y2, y3}) - top};
+}
+
+bool finite_transform(const LayoutTransform &transform) {
+    return std::isfinite(transform.a) && std::isfinite(transform.b) && std::isfinite(transform.c) &&
+           std::isfinite(transform.d) && std::isfinite(transform.tx) && std::isfinite(transform.ty);
+}
+
+bool before(const PaintEntry &left, const PaintEntry &right) {
+    return left.rank < right.rank || (left.rank == right.rank && left.key < right.key);
+}
+
+bool fail(LayoutError *error, std::size_t index, const char *message) {
+    if (error) *error = {index, message};
+    return false;
+}
+
+} // namespace
+
+PaintScene::PaintScene(std::shared_ptr<FontCollection> fonts)
+    : text_(fonts ? std::move(fonts) : std::make_shared<FontCollection>(), TextLayoutMutability::Immutable) {}
+
+const PaintNode *PaintScene::find(uint32_t id) const {
+    const auto found = nodes_.find(id);
+    return found == nodes_.end() ? nullptr : found->second;
+}
+
+PaintNode *PaintScene::acquire(uint32_t id) {
+    PaintNode *node;
+    if (free_.empty()) {
+        pool_.push_back(std::make_unique<PaintNode>());
+        node = pool_.back().get();
+    } else {
+        node = free_.back();
+        free_.pop_back();
+    }
+    *node = {};
+    if (free_slots_.empty()) node->slot = next_slot_++;
+    else {
+        node->slot = free_slots_.back();
+        free_slots_.pop_back();
+    }
+    nodes_.emplace(id, node);
+    return node;
+}
+
+void PaintScene::release(PaintNode *node) {
+    if (node->text) text_.release_layout(node->text->id);
+    free_slots_.push_back(node->slot);
+    released_slots_.push_back(node->slot);
+    *node = {};
+    free_.push_back(node);
+}
+
+bool PaintScene::resolve_references(PaintNode &node, LayoutError *error, std::size_t index) {
+    const auto &paint = node.record->paint;
+    const auto reference = [&](uint32_t id, const PaintNode *&out) {
+        out = nullptr;
+        if (!id) return true;
+        const auto found = nodes_.find(id);
+        if (found == nodes_.end() || found->second == &node) return false;
+        out = found->second;
+        return true;
+    };
+    if (!reference(paint.anchor, node.anchor) || !reference(paint.clip_source, node.clip_source))
+        return fail(error, index, "a layout node names an anchor or clip source that is not in the tree");
+    return true;
+}
+
+bool PaintScene::shape(PaintNode &node) {
+    const LayoutNode &record = *node.record;
+    const float width = record.placement.text_width;
+    if (record.visual_kind != LayoutVisualKind::Text || record.text.empty() || !(width > 0.0f)) {
+        if (node.text) text_.release_layout(node.text->id);
+        node.text.reset();
+        return true;
+    }
+    const TextLayoutOptions options = text_options(record);
+    if (node.text && node.shaped_fonts == fonts_ && node.shaped_width == width && node.shaped_options == options &&
+        node.text->text == record.text) {
+        // Colour and decoration are not shaped; they come from the record as it is now.
+        node.text->text_style = record.text_style;
+        node.text->paragraph_style = record.paragraph_style;
+        return true;
+    }
+    TextLayoutResult shaped;
+    if (!text_.layout_utf8(record.text.c_str(), width, options, &shaped) || shaped.id == 0) return false;
+    LayoutTextLayout layout;
+    layout.id = shaped.id;
+    layout.node_id = record.id;
+    layout.text = record.text;
+    layout.width = width;
+    layout.height = shaped.bounds.height;
+    const TextCaret first_caret = text_.caret({0, 0});
+    layout.first_line_baseline = first_caret.y;
+    layout.has_baseline = std::isfinite(first_caret.y);
+    layout.text_style = record.text_style;
+    layout.paragraph_style = record.paragraph_style;
+    layout.lines.reserve(shaped.lines.size());
+    for (const TextLayoutLine &line : shaped.lines) {
+        if (line.text_offset > record.text.size() || line.text_length > record.text.size() - line.text_offset)
+            return false;
+        layout.lines.push_back(
+            {line.text_offset, line.text_length, {line.bounds.x, line.bounds.y, line.bounds.width, line.bounds.height}});
+    }
+    // The node holds its layout, so the text engine keeps it while the node shows it.
+    text_.retain_layout(layout.id);
+    if (node.text) text_.release_layout(node.text->id);
+    node.text = std::move(layout);
+    node.shaped_width = width;
+    node.shaped_options = options;
+    node.shaped_fonts = fonts_;
+    return true;
+}
+
+bool PaintScene::reorder(const std::vector<PaintNode *> &moved, bool all) {
+    if (all) {
+        order_.clear();
+        order_.reserve(nodes_.size());
+        for (const auto &[id, node] : nodes_) {
+            (void)id;
+            node->rank = node->record->paint.rank;
+            node->key = node->record->paint.key;
+            node->ordered = true;
+            order_.push_back({node->rank, node->key, node});
+        }
+        std::sort(order_.begin(), order_.end(), before);
+        for (std::size_t index = 1; index < order_.size(); ++index)
+            if (!before(order_[index - 1], order_[index])) return false;
+        return true;
+    }
+    for (PaintNode *node : moved) {
+        const PaintEntry entry{node->record->paint.rank, node->record->paint.key, node};
+        const auto at = order_.insert(std::lower_bound(order_.begin(), order_.end(), entry, before), entry);
+        if ((at + 1 != order_.end() && !before(entry, *(at + 1))) || (at != order_.begin() && !before(*(at - 1), entry)))
+            return false;
+        node->rank = entry.rank;
+        node->key = entry.key;
+        node->ordered = true;
+    }
+    return true;
+}
+
+bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const LayoutNode *> &set,
+                        const std::vector<uint32_t> &removed,
+                        const std::unordered_map<uint32_t, std::vector<uint32_t>> &children, bool full, float width,
+                        float height, LayoutError *error) {
+    if (error) *error = {};
+    if (!valid() || nodes.empty() || !std::isfinite(width) || !std::isfinite(height) || width <= 0.0f ||
+        height <= 0.0f)
+        return fail(error, 0, "invalid layout input");
+    width_ = width;
+    height_ = height;
+    ++epoch_;
+    if (broken_) return rebuild(nodes, error);
+    broken_ = true;
+
+    // A full submit carries every node: those it does not carry are gone.
+    std::vector<uint32_t> gone;
+    const std::vector<uint32_t> *removals = &removed;
+    if (full) {
+        if (nodes.size() != set.size()) return fail(error, 0, "a full submit sets every node");
+        std::unordered_set<uint32_t> kept;
+        kept.reserve(set.size());
+        for (const LayoutNode *record : set) kept.insert(record->id);
+        for (const auto &[id, node] : nodes_) {
+            (void)node;
+            if (!kept.contains(id)) gone.push_back(id);
+        }
+        removals = &gone;
+        // Every parent index is new: the tree is checked whole, as the patch path checks the nodes it reaches.
+        std::size_t roots = 0;
+        for (std::size_t index = 0; index < nodes.size(); ++index) {
+            const auto parent = nodes[index].parent;
+            if (parent < 0) ++roots;
+            else if (static_cast<std::size_t>(parent) >= nodes.size())
+                return fail(error, index, "layout node parent is out of range");
+        }
+        if (roots != 1) return fail(error, 0, "layout tree must have exactly one root");
+        std::vector<uint8_t> state(nodes.size(), 0);
+        for (std::size_t start = 0; start < nodes.size(); ++start) {
+            std::size_t index = start;
+            std::vector<std::size_t> path;
+            while (state[index] == 0) {
+                state[index] = 1;
+                path.push_back(index);
+                const auto parent = nodes[index].parent;
+                if (parent < 0) break;
+                index = static_cast<std::size_t>(parent);
+            }
+            if (state[index] == 1 && nodes[index].parent >= 0)
+                return fail(error, index, "layout tree contains a cycle or disconnected node");
+            for (const auto visited : path) state[visited] = 2;
+        }
+    }
+
+    std::vector<PaintNode *> released;
+    for (const uint32_t id : *removals) {
+        const auto found = nodes_.find(id);
+        if (found == nodes_.end()) return fail(error, 0, "a removed layout node is not in the tree");
+        released.push_back(found->second);
+        nodes_.erase(found);
+    }
+
+    touched_.clear();
+    for (std::size_t index = 0; index < set.size(); ++index) {
+        const LayoutNode *record = set[index];
+        if (!record->id) return fail(error, index, "layout node IDs must be unique and non-zero");
+        auto found = nodes_.find(record->id);
+        PaintNode *node;
+        if (found == nodes_.end()) node = acquire(record->id);
+        else node = found->second;
+        node->record = record;
+        node->revision = ++revision_;
+        touched_.push_back(node);
+        if (record->style.overlay && record->style.positioning != LayoutPositioning::Absolute)
+            return fail(error, index, "layout overlays require absolute positioning");
+        const auto &placed = record->paint.placed;
+        const float determinant = placed.a * placed.d - placed.b * placed.c;
+        if (!finite_transform(placed) || !std::isfinite(determinant) || std::abs(determinant) < 0.000001f)
+            return fail(error, index, "layout transform is not finite and invertible");
+    }
+    for (std::size_t index = 0; index < touched_.size(); ++index) {
+        PaintNode &node = *touched_[index];
+        if (!resolve_references(node, error, index)) return false;
+        const auto parent = node.record->parent;
+        node.parent = nullptr;
+        if (parent >= 0) {
+            if (static_cast<std::size_t>(parent) >= nodes.size())
+                return fail(error, index, "layout node parent is out of range");
+            node.parent = find(nodes[static_cast<std::size_t>(parent)].id);
+            if (!node.parent) return fail(error, index, "layout node parent is not in the tree");
+        }
+    }
+    // A node moved under another parent is in that parent's new child list, whether or not its record was set.
+    if (!full)
+        for (const auto &[parent_id, list] : children) {
+            const PaintNode *parent = parent_id ? find(parent_id) : nullptr;
+            if (parent_id && !parent) return fail(error, 0, "a child list names a parent that is not in the tree");
+            for (const uint32_t id : list) {
+                const auto found = nodes_.find(id);
+                if (found == nodes_.end()) return fail(error, 0, "a child list names a node that is not in the tree");
+                found->second->parent = parent;
+            }
+        }
+    for (std::size_t index = 0; index < touched_.size(); ++index) {
+        const PaintNode &node = *touched_[index];
+        const auto &style = node.record->style;
+        if (!(style.clip_horizontal || style.clip_vertical)) continue;
+        const LayoutTransform transform = world(node);
+        if (std::abs(transform.b) > 0.00001f || std::abs(transform.c) > 0.00001f)
+            return fail(error, index, "rotated or skewed clipping is not supported");
+    }
+
+    // Paint order: the entries of the nodes that left or moved come out, theirs go back in where they now stand.
+    std::vector<PaintNode *> moved, leaving;
+    for (PaintNode *node : released)
+        if (node->ordered) leaving.push_back(node);
+    for (PaintNode *node : touched_) {
+        if (!node->ordered) moved.push_back(node);
+        else if (node->rank != node->record->paint.rank || node->key != node->record->paint.key) {
+            leaving.push_back(node);
+            moved.push_back(node);
+        }
+    }
+    const bool all = moved.size() + leaving.size() > kSortedReorder;
+    if (!all)
+        for (const PaintNode *node : leaving) {
+            const PaintEntry entry{node->rank, node->key, nullptr};
+            auto at = std::lower_bound(order_.begin(), order_.end(), entry, before);
+            while (at != order_.end() && at->node != node && !before(entry, *at)) ++at;
+            if (at == order_.end() || at->node != node) return fail(error, 0, "the paint order lost a node");
+            order_.erase(at);
+        }
+    for (PaintNode *node : released) release(node);
+    if (!reorder(moved, all)) return fail(error, 0, "two layout nodes share a paint position");
+
+    // Text, shaped for the records set; every text again when the fonts changed.
+    const uint64_t fonts = text_.font_collection_generation();
+    if (fonts != fonts_) {
+        fonts_ = fonts;
+        for (const auto &[id, node] : nodes_) {
+            (void)id;
+            if (!shape(*node)) return fail(error, 0, "text could not be shaped at its width");
+        }
+    } else
+        for (std::size_t index = 0; index < touched_.size(); ++index)
+            if (!shape(*touched_[index])) return fail(error, index, "text could not be shaped at its width");
+    // Layouts no node holds any more wait, most recently used last, for a page coming back.
+    text_.trim_layout_cache(kKeptTextLayouts);
+    broken_ = false;
+    return true;
+}
+
+bool PaintScene::rebuild(const LayoutNodeView &nodes, LayoutError *error) {
+    for (const auto &[id, node] : nodes_) {
+        (void)id;
+        release(node);
+    }
+    nodes_.clear();
+    order_.clear();
+    broken_ = false;
+    std::vector<const LayoutNode *> all;
+    all.reserve(nodes.size());
+    for (const LayoutNode &node : nodes) all.push_back(&node);
+    return update(nodes, all, {}, {}, true, width_, height_, error);
+}
+
+bool PaintScene::ensure(const LayoutNodeView &nodes, float width, float height) {
+    if (!broken_) return true;
+    width_ = width;
+    height_ = height;
+    ++epoch_;
+    return rebuild(nodes, nullptr);
+}
+
+LayoutTransform PaintScene::world(const PaintNode &node) const {
+    if (node.world_epoch == epoch_) return node.world;
+    const auto &placed = node.record->paint.placed;
+    node.world = node.anchor ? compose(world(*node.anchor), placed) : placed;
+    node.world_epoch = epoch_;
+    return node.world;
+}
+
+LayoutRect PaintScene::world_bounds(const PaintNode &node) const {
+    return transform_bounds(node.record->placement.bounds, world(node));
+}
+
+LayoutRect PaintScene::clip(const PaintNode &node) const {
+    if (node.clip_epoch == epoch_) return node.clip;
+    node.clip = clip_of_source(node);
+    node.clip_epoch = epoch_;
+    return node.clip;
+}
+
+LayoutRect PaintScene::clip_of_source(const PaintNode &node) const {
+    LayoutRect clip{0.0f, 0.0f, width_, height_};
+    const PaintNode *source = node.clip_source;
+    if (!source) return clip;
+    clip = this->clip(*source);
+    const auto &style = source->record->style;
+    const bool both = node.record->paint.clipped_to_source;
+    const LayoutRect bounds = world_bounds(*source);
+    if (both || style.clip_horizontal) {
+        const float left = std::max(clip.x, bounds.x);
+        const float right = std::min(clip.x + clip.width, bounds.x + bounds.width);
+        clip.x = left;
+        clip.width = std::max(0.0f, right - left);
+    }
+    if (both || style.clip_vertical) {
+        const float top = std::max(clip.y, bounds.y);
+        const float bottom = std::min(clip.y + clip.height, bounds.y + bounds.height);
+        clip.y = top;
+        clip.height = std::max(0.0f, bottom - top);
+    }
+    return clip;
+}
+
+std::optional<LayoutRect> PaintScene::clip_within(const PaintNode &node, const PaintNode &root,
+                                                  const LayoutRect &extent) const {
+    const PaintNode *source = node.clip_source;
+    if (!source || !within(*source, root)) return std::nullopt;
+    LayoutRect clip = clip_within(*source, root, extent).value_or(extent);
+    const auto &style = source->record->style;
+    const bool both = node.record->paint.clipped_to_source;
+    const LayoutRect bounds = world_bounds(*source);
+    if (both || style.clip_horizontal) {
+        const float left = std::max(clip.x, bounds.x);
+        const float right = std::min(clip.x + clip.width, bounds.x + bounds.width);
+        clip.x = left;
+        clip.width = std::max(0.0f, right - left);
+    }
+    if (both || style.clip_vertical) {
+        const float top = std::max(clip.y, bounds.y);
+        const float bottom = std::min(clip.y + clip.height, bounds.y + bounds.height);
+        clip.y = top;
+        clip.height = std::max(0.0f, bottom - top);
+    }
+    return clip;
+}
+
+bool PaintScene::within(const PaintNode &node, const PaintNode &root) const {
+    for (const PaintNode *at = &node; at; at = at->parent)
+        if (at == &root) return true;
+    return false;
+}
+
+const char *PaintScene::difference(const LayoutNodeView &nodes) const {
+    static thread_local std::string message;
+    const auto describe = [&](const char *what, uint32_t id) {
+        message = std::string(what) + " of node " + std::to_string(id);
+        return message.c_str();
+    };
+    if (broken_) return "the scene was left by a failed update";
+    if (nodes.size() != nodes_.size() || order_.size() != nodes_.size())
+        return "the scene and the records hold different nodes";
+    std::vector<PaintEntry> expected;
+    expected.reserve(nodes.size());
+    for (std::size_t index = 0; index < nodes.size(); ++index) {
+        const LayoutNode &record = nodes[index];
+        const PaintNode *node = find(record.id);
+        if (!node || node->record != &record) return describe("record", record.id);
+        const auto named = [&](uint32_t id) { return id ? find(id) : nullptr; };
+        if (node->anchor != named(record.paint.anchor)) return describe("anchor", record.id);
+        if (node->clip_source != named(record.paint.clip_source)) return describe("clip source", record.id);
+        const PaintNode *parent = record.parent >= 0 ? find(nodes[static_cast<std::size_t>(record.parent)].id) : nullptr;
+        if (node->parent != parent) return describe("parent", record.id);
+        if (node->rank != record.paint.rank || node->key != record.paint.key) return describe("paint position", record.id);
+        const bool shaped = record.visual_kind == LayoutVisualKind::Text && !record.text.empty() &&
+                            record.placement.text_width > 0.0f;
+        if (shaped != node->text.has_value() ||
+            (shaped && (node->text->text != record.text || node->shaped_width != record.placement.text_width ||
+                        node->shaped_options != text_options(record) || node->shaped_fonts != fonts_)))
+            return describe("shaped text", record.id);
+        expected.push_back({record.paint.rank, record.paint.key, const_cast<PaintNode *>(node)});
+    }
+    std::sort(expected.begin(), expected.end(), before);
+    for (std::size_t index = 0; index < expected.size(); ++index)
+        if (expected[index].node != order_[index].node) return describe("paint order", expected[index].node->record->id);
+    return nullptr;
+}
+
+} // namespace nkui

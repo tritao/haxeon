@@ -452,11 +452,13 @@ int main() {
         TextLayoutResult previous;
         if (!scratch.layout_utf8("retained before scratch reuse", 200.0f,
                                  TextLayoutOptions{}, &previous)) return 182;
+        scratch.retain_layout(previous.id);
         for (int i = 0; i < 200; ++i) {
             TextLayoutResult current;
             const std::string text = "changed scratch " + std::to_string(i);
             if (!scratch.layout_utf8(text.c_str(), 200.0f, TextLayoutOptions{}, &current)) return 183;
-            scratch.prune_layout_cache({previous.id, current.id}, 2);
+            // The held layout and the newest one stay; the earlier ones go.
+            scratch.trim_layout_cache(1);
             PreparedGlyphs glyphs;
             if (!scratch.prepare_glyphs_for_line(previous.id, 0, 0.0f, 0.0f,
                                                 1.0f, GlyphMode::Alpha, glyphs) ||
@@ -1038,10 +1040,23 @@ int main() {
         retained_second_glyphs.layout_id != retained_second.id ||
         engine.layout_build_count() != retained_builds)
         return 43;
-    const std::vector<TextLayoutId> kept_layouts{retained_second.id};
-    engine.prune_layout_cache(kept_layouts, 1);
+    engine.retain_layout(retained_second.id);
+    engine.trim_layout_cache(0);
     if (engine.has_layout(retained_first.id) || !engine.has_layout(retained_second.id))
         return 47;
+    // Holds are counted: a layout stays while anyone holds it, then waits among the unheld until a trim drops it.
+    engine.retain_layout(retained_second.id);
+    engine.release_layout(retained_second.id);
+    engine.trim_layout_cache(0);
+    if (!engine.has_layout(retained_second.id))
+        return 251;
+    engine.release_layout(retained_second.id);
+    engine.trim_layout_cache(1);
+    if (!engine.has_layout(retained_second.id))
+        return 252;
+    engine.trim_layout_cache(0);
+    if (engine.has_layout(retained_second.id))
+        return 253;
 
     /*
      * Published snapshots are shared, immutable, and usable after later

@@ -2,18 +2,14 @@
 
 `HAXEON_UI_LAYOUT_COST=1` enables per-submission timing records in the process output. It is off by default: the
 setting is read once and disabled probes neither read a clock nor format output. Times are seconds, measured with
-`Sys.time()` in Haxe and `steady_clock` in native code. Each successful submit emits backend, native and Haxe records,
+`Sys.time()` in Haxe and `steady_clock` in native code. Each successful submit emits solve, native and Haxe records,
 with a node count in each and the encode start timestamp in the Haxe record. Clean frames that reuse the submitted layout emit no records.
 
 The measured boundaries are:
 
 - `encode`: `LayoutTransaction.encodeInto`: a whole tree's walk, or a patch's records, child lists and removals, with validation, string table and record writes.
 - `parse`: native transaction decoding into `LayoutNode`s, applying the retained mutation and publishing its identity/topology index.
-- `prepare`: native backend validation, adjacency/ID tables, floating layers and Clay capacity setup.
-- `solve`: Clay BeginLayout, tree declaration and EndLayout, including intrinsic measurement and text shaping callbacks.
-- `snapshot`: reading Clay geometry, text layouts, transforms/clips, primitives and paint order into `LayoutSnapshot`.
-- `hash`: hashing the completed snapshot for render-epoch invalidation.
-- `decode`: exporting the resolved-item buffer across FFI and decoding/reusing Haxe resolved items.
+- `scene`: updating the native paint scene (ADR 0010, section 7) from the records the submit carried: references, paint order and the text shaped for them.
 
 These are disjoint phases, not an exact accounting of `UiFrameMetrics.nativeLayoutSeconds`: session locks, measure-content
 registration, FFI submission setup, custom-paint pruning and probe output are outside them. Output formatting occurs after

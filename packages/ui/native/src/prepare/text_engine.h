@@ -268,9 +268,18 @@ class TextEngine {
     /** Replaces a codepoint range in the active layout, retaining its style and width. */
     bool edit_utf8(int32_t start, int32_t end, const char *replacement,
                    TextLayoutResult *result);
-    /** Drops layouts of fonts no longer current, then the least recently used beyond `max_entries`, keeping
-        `retained_ids`. Does nothing when no layout was added and the fonts are as at the last prune. */
-    void prune_layout_cache(const std::vector<TextLayoutId> &retained_ids, std::size_t max_entries);
+    /**
+     * Keeps the layout `id` while it is held. Holds are counted, so a layout two holders share stays until both
+     * release it. A layout no one holds is kept, most recently used last, until `trim_layout_cache` drops it.
+     */
+    void retain_layout(TextLayoutId id);
+    void release_layout(TextLayoutId id);
+    /**
+     * Drops the layouts no one holds that were made with fonts no longer current, then the least recently used of the
+     * rest beyond `max_unheld`; the active layout, which queries read, stays. Costs what it drops, and a pass over the
+     * unheld layouts when the fonts changed.
+     */
+    void trim_layout_cache(std::size_t max_unheld);
     bool has_layout(TextLayoutId id) const;
     bool prepare_glyphs(float origin_x, float origin_y, float pixel_scale, GlyphMode mode,
                         PreparedGlyphs &output);

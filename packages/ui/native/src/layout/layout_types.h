@@ -7,16 +7,21 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace nkui {
 
+/**
+ * What a submit changed: whether the tree's shape did, the IDs of the records it set and of the nodes it removed, and
+ * the child lists it set, by parent ID (0 for the root's).
+ */
 struct LayoutInputChanges {
     bool topology = true;
-    bool layers = true;
-    bool topology_validated = false;
     /* A patch's records, by node ID, added ones included; empty for a full submit. */
     std::vector<uint32_t> ids;
+    std::vector<uint32_t> removed;
+    std::unordered_map<uint32_t, std::vector<uint32_t>> children;
 };
 
 enum class LayoutVisualKind : uint8_t {
@@ -142,7 +147,6 @@ struct LayoutPlacement {
     bool scrolls = false;
 };
 
-/** A flat, frame-scoped render/layout tree. Parent indices refer to this array. */
 /**
  * Where a node paints, as Haxe resolved it (ADR 0010, section 7): its place in paint order, its transform relative to
  * its anchor, where its clip comes from and whether it is drawn.
@@ -209,72 +213,6 @@ struct LayoutError {
     const char *message = nullptr;
 };
 
-constexpr uint32_t kInvalidLayoutIndex = UINT32_MAX;
-
-struct LayoutItem {
-    bool operator==(const LayoutItem &) const = default;
-    uint32_t id = 0;
-    LayoutVisualKind visual_kind = LayoutVisualKind::Box;
-    LayoutRect bounds{};
-    LayoutRect clip_bounds{};
-    LayoutRect content_bounds{};
-    LayoutTransform transform{};
-    float baseline = 0.0f;
-    bool visible = true;
-    bool has_baseline = false;
-    uint32_t parent_id = 0;
-    /** Submission-order index of this item. */
-    uint32_t index = kInvalidLayoutIndex;
-    /** Parent index in LayoutSnapshot::items, or kInvalidLayoutIndex for the root. */
-    uint32_t parent_index = kInvalidLayoutIndex;
-    /**
-     * The nearest scroll container's content above it (ADR 0010, section 6), whose whole-pixel translation its kept
-     * meshes are drawn with, or kInvalidLayoutIndex.
-     */
-    uint32_t anchor_index = kInvalidLayoutIndex;
-    /** Range into LayoutSnapshot::child_indices for direct children. */
-    uint32_t child_offset = 0;
-    uint32_t child_count = 0;
-    /** Axis-aligned viewport bounds after the cumulative transform. */
-    LayoutRect world_bounds{};
-    int32_t z_index = 0;
-    bool positioned_absolute = false;
-    uint32_t content_revision = 0;
-    uint32_t geometry_revision = 0;
-    uint32_t composite_revision = 0;
-};
-
-enum class LayoutPrimitiveKind : uint8_t {
-    Rectangle = 1,
-    Border,
-    Text,
-    ClipBegin,
-    ClipEnd,
-    Custom,
-};
-
-struct LayoutPrimitive {
-    bool operator==(const LayoutPrimitive &) const = default;
-    LayoutPrimitiveKind kind = LayoutPrimitiveKind::Rectangle;
-    uint32_t node_id = 0;
-    LayoutRect bounds{};
-    LayoutTransform transform{};
-    bool visible = true;
-    LayoutColor color{};
-    float radius_top_left = 0.0f;
-    float radius_top_right = 0.0f;
-    float radius_bottom_left = 0.0f;
-    float radius_bottom_right = 0.0f;
-    std::string text;
-    TextStyle text_style{};
-    ParagraphStyle paragraph_style{};
-    TextLayoutId text_layout_id = 0;
-    uint32_t text_line_index = 0;
-    uint32_t content_revision = 0;
-    uint32_t geometry_revision = 0;
-    uint32_t composite_revision = 0;
-};
-
 struct LayoutTextLine {
     bool operator==(const LayoutTextLine &) const = default;
     std::size_t text_offset = 0;
@@ -294,20 +232,6 @@ struct LayoutTextLayout {
     TextStyle text_style{};
     ParagraphStyle paragraph_style{};
     std::vector<LayoutTextLine> lines;
-};
-
-struct LayoutSnapshot {
-    bool operator==(const LayoutSnapshot &) const = default;
-    std::vector<LayoutItem> items;
-    std::vector<uint32_t> child_indices;
-    std::vector<LayoutPrimitive> primitives;
-    std::vector<LayoutTextLayout> text_layouts;
-
-    const LayoutItem *find(uint32_t id) const {
-        const auto found = std::find_if(items.begin(), items.end(),
-                                        [id](const LayoutItem &item) { return item.id == id; });
-        return found == items.end() ? nullptr : &*found;
-    }
 };
 
 } // namespace nkui

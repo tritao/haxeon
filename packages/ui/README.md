@@ -260,7 +260,7 @@ now covered:
    bulk operation.
 4. Accessibility projection and window-decoration regions now share the
    `ResolvedLayoutItem.clippedViewportBounds()` geometry helper. Native
-   rendering and raster caching consume the same native `LayoutSnapshot` facts.
+   rendering and raster caching read the paint fields Haxe publishes in each record.
 
 The branch has been replayed on current `main`; rerun the native UI suite,
 Haxe framework smoke, virtualization/hit-test benchmarks, and visual

@@ -82,6 +82,9 @@ struct TextEngine::State {
         TextLayoutOptions options{};
         uint64_t font_generation = 0;
         uint64_t last_used = 0;
+        /* How many hold it; while none does, where it stands among the unheld layouts. */
+        uint32_t holds = 0;
+        std::list<TextLayoutId>::iterator unheld_at{};
         TextLayoutResult result{};
         // Start-aligned LTR text with no soft breaks and no tab stops has the same glyph positions at every width its
         // lines fit, in every wrap mode: line breaking ignores trailing whitespace, so no line can break there.
@@ -120,11 +123,23 @@ struct TextEngine::State {
     uint64_t layout_use_sequence = 0;
     uint64_t line_revision_sequence = 0;
     std::unordered_map<TextLayoutId, std::unique_ptr<RetainedLayout>> layouts;
+    /* The layouts no one holds, least recently used first: what a trim drops from. */
+    std::list<TextLayoutId> unheld;
+    /* The fonts the last trim dropped older layouts for. */
+    uint64_t trimmed_font_generation = 0;
     TextLayoutMutability mutability = TextLayoutMutability::Editable;
-    /* Whether a layout was added since the last prune, and the fonts it pruned for: until one of them changes, a
-       prune finds nothing more to drop than the last one left. */
-    bool layouts_added_since_prune = true;
-    uint64_t pruned_font_generation = 0;
+
+    /* Marks `layout` used now: an unheld one moves to the end of the unheld layouts. */
+    void touch(RetainedLayout &layout) {
+        layout.last_used = ++layout_use_sequence;
+        if (!layout.holds) unheld.splice(unheld.end(), unheld, layout.unheld_at);
+    }
+    void drop(TextLayoutId id) {
+        const auto found = layouts.find(id);
+        if (found == layouts.end()) return;
+        unindex_layout(id, *found->second);
+        layouts.erase(found);
+    }
     // The cached layouts by their text, styles and fonts, so a lookup compares a few candidates instead of every layout.
     std::unordered_multimap<uint64_t, TextLayoutId> layout_index;
 
@@ -721,6 +736,7 @@ TextEngine::TextEngine(std::shared_ptr<FontCollection> fonts, TextLayoutMutabili
 
 TextEngine::~TextEngine() {
     state_->layouts.clear();
+    state_->unheld.clear();
     state_->layout_index.clear();
     if (state_->atlas)
         skb_image_atlas_destroy(state_->atlas);
@@ -883,7 +899,7 @@ bool TextEngine::layout_utf8(const char *text, float width, const TextLayoutOpti
             (options.wrap == TextWrapMode::None || cached.widest_line <= width);
         if (same_shaping && (same_placement || fits)) {
             if (cached.fits_any_width) cached.place(width, options.wrap);
-            cached.last_used = ++state_->layout_use_sequence;
+            state_->touch(cached);
             state_->active_layout_id = entry.first;
             if (result)
                 *result = cached.result;
@@ -992,8 +1008,8 @@ bool TextEngine::layout_utf8(const char *text, float width, const TextLayoutOpti
     if (result)
         *result = retained->result;
     state_->index_layout(layout_id, *retained);
+    retained->unheld_at = state_->unheld.insert(state_->unheld.end(), layout_id);
     state_->layouts.emplace(layout_id, std::move(retained));
-    state_->layouts_added_since_prune = true;
     ++state_->layout_builds;
     return true;
 }
@@ -1088,7 +1104,7 @@ bool TextEngine::edit_utf8(int32_t start, int32_t end, const char *replacement,
         std::string previous_text = std::move(current->text);
         current->text = std::move(edited);
         state_->index_layout(state_->active_layout_id, *current);
-        current->last_used = ++state_->layout_use_sequence;
+        state_->touch(*current);
         auto &layout_result = current->result;
         const skb_rect2_t bounds = skb_layout_get_bounds(current->layout.get());
         layout_result.bounds = {bounds.x, bounds.y, bounds.width, bounds.height};
@@ -1184,40 +1200,45 @@ bool TextEngine::edit_utf8(int32_t start, int32_t end, const char *replacement,
     return true;
 }
 
-void TextEngine::prune_layout_cache(const std::vector<TextLayoutId> &retained_ids,
-                                    std::size_t max_entries) {
+void TextEngine::retain_layout(TextLayoutId id) {
+    const auto found = state_->layouts.find(id);
+    if (found == state_->layouts.end()) return;
+    auto &layout = *found->second;
+    if (!layout.holds++) state_->unheld.erase(layout.unheld_at);
+}
+
+void TextEngine::release_layout(TextLayoutId id) {
+    const auto found = state_->layouts.find(id);
+    if (found == state_->layouts.end() || !found->second->holds) return;
+    auto &layout = *found->second;
+    if (!--layout.holds) layout.unheld_at = state_->unheld.insert(state_->unheld.end(), id);
+}
+
+void TextEngine::trim_layout_cache(std::size_t max_unheld) {
     const uint64_t font_generation = state_->font_collection->generation();
-    // The cache only grows by additions, so with none and the same fonts there is nothing over the limit to drop;
-    // layouts no longer retained wait for the next prune that has work.
-    if (!state_->layouts_added_since_prune && state_->pruned_font_generation == font_generation)
-        return;
-    state_->layouts_added_since_prune = false;
-    state_->pruned_font_generation = font_generation;
-    const std::unordered_set<TextLayoutId> retained(retained_ids.begin(), retained_ids.end());
-
-    for (auto entry = state_->layouts.begin(); entry != state_->layouts.end();) {
-        if (entry->second->font_generation != font_generation &&
-            retained.find(entry->first) == retained.end()) {
-            state_->unindex_layout(entry->first, *entry->second);
-            entry = state_->layouts.erase(entry);
-        }
-        else
-            ++entry;
-    }
-
-    while (state_->layouts.size() > max_entries) {
-        auto oldest = state_->layouts.end();
-        for (auto entry = state_->layouts.begin(); entry != state_->layouts.end(); ++entry) {
-            if (retained.find(entry->first) != retained.end())
+    if (state_->trimmed_font_generation != font_generation) {
+        state_->trimmed_font_generation = font_generation;
+        for (auto at = state_->unheld.begin(); at != state_->unheld.end();) {
+            const auto found = state_->layouts.find(*at);
+            if (found != state_->layouts.end() &&
+                (found->second->font_generation == font_generation || *at == state_->active_layout_id)) {
+                ++at;
                 continue;
-            if (oldest == state_->layouts.end() ||
-                entry->second->last_used < oldest->second->last_used)
-                oldest = entry;
+            }
+            const TextLayoutId id = *at;
+            at = state_->unheld.erase(at);
+            state_->drop(id);
         }
-        if (oldest == state_->layouts.end())
-            break;
-        state_->unindex_layout(oldest->first, *oldest->second);
-        state_->layouts.erase(oldest);
+    }
+    // The active layout, which queries read, is kept as if held.
+    auto at = state_->unheld.begin();
+    for (std::size_t over = state_->unheld.size() > max_unheld ? state_->unheld.size() - max_unheld : 0;
+         over && at != state_->unheld.end(); --over) {
+        if (*at == state_->active_layout_id) ++at;
+        if (at == state_->unheld.end()) break;
+        const TextLayoutId id = *at;
+        at = state_->unheld.erase(at);
+        state_->drop(id);
     }
 }
 

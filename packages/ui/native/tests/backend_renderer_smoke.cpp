@@ -329,7 +329,7 @@ bool check_cached_text_rows(nk_window window, nk_surface surface) {
         write(node + NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET, static_cast<uint32_t>(transaction.size()));
         fixture::place(transaction.data() + node, 0.0f, 0.0f, 240.0f, 160.0f);
         const nkui_layout_frame_input layout_frame{sizeof(layout_frame), 256.0f, 192.0f, 0.0f};
-        if (!check(nkui_layout_session_submit(session, transaction.data(),
+        if (!check(fixture::submit_published(session, transaction.data(),
                                               static_cast<uint32_t>(transaction.size()),
                                               &layout_frame) == NKUI_OK &&
                        nkui_layout_session_set_custom_paint(session, 1, list) == NKUI_OK,
@@ -524,7 +524,7 @@ bool check_plan_reuse(nk_window window, nk_surface surface) {
         fixture::place(transaction.data() + node, 0.0f, 0.0f, 240.0f, 160.0f);
         const nkui_layout_frame_input layout_frame{sizeof(layout_frame), 256.0f, 192.0f, 0.0f};
         const auto submit_layout = [&]() {
-            return nkui_layout_session_submit(session, transaction.data(),
+            return fixture::submit_published(session, transaction.data(),
                                               static_cast<uint32_t>(transaction.size()),
                                               &layout_frame) == NKUI_OK;
         };

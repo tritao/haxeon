@@ -13,8 +13,7 @@
 #include "display_list/display_list.h"
 #include "compositor/compositor.h"
 #include "prepare/image_pixels.h"
-#include "layout/scene_builder.h"
-#include "layout/layout_resolved_item.h"
+#include "layout/paint_scene.h"
 #include "layout/layout_cost.h"
 #include "layout/layout_render_compiler.h"
 #include "prepare/nanovg_path.h"
@@ -81,7 +80,6 @@ static_assert(sizeof(nkui_layer_v1_custom_effect_command) ==
 static_assert(sizeof(nkui_custom_effect_descriptor) == sizeof(nkui::CustomEffectDescriptor));
 static_assert(sizeof(nkui_effect_op_command) == sizeof(nkui::EffectOpCommand));
 static_assert(sizeof(nkui_stroke_path_command) == sizeof(nkui::StrokePathCommand));
-static_assert(sizeof(nkui_layout_item) == NKUI_LAYOUT_RESOLVED_ITEM_BYTES);
 
 namespace {
 
@@ -129,6 +127,8 @@ struct ResourceSlot {
     std::unordered_map<uint64_t, bool> row_raster_candidates;
     uint64_t text_content_revision = 1;
     float text_width = 0.0f;
+    /* The layout this text-layout resource shows, which its engine holds. */
+    nkui::TextLayoutId text_layout_held = 0;
     nkui::TextLayoutOptions text_options{};
     std::unique_ptr<nkui::NanoVGPath> path;
     nkui_color color{};
@@ -263,14 +263,9 @@ struct RendererSlot {
 
 struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
     std::mutex mutex;
-    std::unique_ptr<nkui::SceneBuilder> engine;
+    std::unique_ptr<nkui::PaintScene> scene;
     nkui::LayoutRenderCompiler compiler;
     nkui::LayoutRenderFrame frame;
-    nkui::LayoutSnapshot snapshot;
-    struct ResolvedRecord {
-        nkui_layout_item value{};
-        bool valid = false;
-    };
     struct RetainedNode {
         nkui::LayoutNode *value = nullptr;
         std::size_t index = 0;
@@ -278,12 +273,10 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
         uint64_t removed = 0;
         uint64_t updated = 0;
         std::vector<RetainedNode *> children;
-        ResolvedRecord *resolved = nullptr;
     };
     struct NodeChunk {
         std::array<nkui::LayoutNode, 128> values;
         std::array<RetainedNode, 128> nodes;
-        std::array<ResolvedRecord, 128> geometry;
     };
     std::vector<std::unique_ptr<NodeChunk>> node_chunks;
     std::vector<RetainedNode *> free_nodes;
@@ -292,18 +285,16 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
             auto chunk = std::make_unique<NodeChunk>();
             for (std::size_t index = chunk->nodes.size(); index > 0; --index) {
                 chunk->nodes[index - 1].value = &chunk->values[index - 1];
-                chunk->nodes[index - 1].resolved = &chunk->geometry[index - 1];
                 free_nodes.push_back(&chunk->nodes[index - 1]);
             }
             node_chunks.push_back(std::move(chunk));
         }
         auto *node = free_nodes.back(); free_nodes.pop_back();
-        *node->value = std::move(value); node->index = 0; node->visit = 0; node->removed = 0; node->updated = 0; node->children.clear(); node->resolved->valid = false;
+        *node->value = std::move(value); node->index = 0; node->visit = 0; node->removed = 0; node->updated = 0; node->children.clear();
         return node;
     }
     void release_node(RetainedNode *node) {
-        frame.invalidate_node(node->value->id);
-        *node->value = {}; node->children.clear(); node->resolved->valid = false;
+        *node->value = {}; node->children.clear();
         free_nodes.push_back(node);
     }
     std::unordered_map<uint32_t, RetainedNode *> node_storage;
@@ -317,8 +308,6 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
     uint64_t visit_epoch = 0;
     std::vector<nkui::LayoutNode> parsed_updates;
     nkui::LayoutInputChanges input_changes;
-    std::vector<nkui_layout_item> resolved_updates;
-    bool resolved_updates_ready = false;
     std::unordered_map<uint32_t, nkui_display_list> custom_paints;
     std::unordered_map<uint32_t, nkui_display_list> custom_paint_composites;
     std::unordered_map<uint32_t, nkui_layout_cache_policy> cache_policies;
@@ -331,13 +320,8 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
     std::unordered_map<uint32_t, CustomPlanCacheEntry> custom_plan_cache;
     bool fonts_configured = false;
     bool submitted = false;
-    /* Counts the layout results this session has published; a render plan built from one snapshot stays valid until it
-       changes. */
+    /* Counts the layout results this session has published; a render plan made from one stays valid until it changes. */
     uint64_t render_epoch = 1;
-    /* The nodes whose records the submits since the last compile carried, or everything: what the render compiler can
-       find changed. A node outside it keeps what its segments were prepared from. */
-    std::unordered_set<uint32_t> compile_changed;
-    bool compile_changed_all = true;
 
     /* What a sealed frame read from a mutable resource when it was built: the resource and its state then. */
     struct PlanDependency {
@@ -345,7 +329,7 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
         std::array<uint64_t, 6> state{};
     };
     /* The last sealed frame, kept so a frame whose inputs did not change submits it again instead of compiling the
-       snapshot and publishing its glyphs a second time. */
+       plan and publishing its glyphs a second time. */
     struct ReusablePlan {
         bool valid = false;
         /* Set once two builds in a row saw the same inputs, so one-frame promotions such as row textures have settled. */
@@ -364,8 +348,7 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
         uint64_t session_layout_generation = 0;
         uint64_t session_font_generation = 0;
     } reusable_plan;
-    /* Hash of the snapshot the last submit produced; the epoch moves only when a submit changes it. */
-    /* The frame the snapshot was built for: floating nodes clip to it, so it is an input beside the records. */
+    /* The frame the last submit was made for: the window clips to it, so it is an input beside the records. */
     float snapshot_width = -1.0f;
     float snapshot_height = -1.0f;
 };
@@ -1933,8 +1916,8 @@ extern "C" nkui_result nkui_layout_session_create(nkui_layout_session *out_sessi
             if (slot.session)
                 continue;
             slot.session = std::make_shared<LayoutSessionState>();
-            slot.session->engine = std::make_unique<nkui::SceneBuilder>();
-            if (!slot.session->engine->valid()) {
+            slot.session->scene = std::make_unique<nkui::PaintScene>();
+            if (!slot.session->scene->valid()) {
                 slot.session.reset();
                 return NKUI_ERROR_RENDERING;
             }
@@ -1945,8 +1928,8 @@ extern "C" nkui_result nkui_layout_session_create(nkui_layout_session *out_sessi
             return NKUI_ERROR_OUT_OF_MEMORY;
         LayoutSessionSlot slot;
         slot.session = std::make_shared<LayoutSessionState>();
-        slot.session->engine = std::make_unique<nkui::SceneBuilder>();
-        if (!slot.session->engine->valid())
+        slot.session->scene = std::make_unique<nkui::PaintScene>();
+        if (!slot.session->scene->valid())
             return NKUI_ERROR_RENDERING;
         layout_sessions.push_back(std::move(slot));
         out_session->id = make_handle(1, static_cast<uint16_t>(layout_sessions.size()));
@@ -1980,12 +1963,11 @@ extern "C" nkui_result nkui_layout_session_set_font_collection(nkui_layout_sessi
         if (!font_slot->font_collection || !font_slot->font_collection->valid())
             return NKUI_ERROR_INVALID_HANDLE;
         const auto shared_fonts = font_slot->font_collection;
-        state->engine = std::make_unique<nkui::SceneBuilder>(shared_fonts);
-        if (!state->engine->valid())
+        state->scene = std::make_unique<nkui::PaintScene>(shared_fonts);
+        if (!state->scene->valid())
             return NKUI_ERROR_OUT_OF_MEMORY;
-        state->compiler.set_font_collection(shared_fonts);
+        state->frame.clear_runs();
         ++state->render_epoch;
-        state->compile_changed_all = true;
         state->reusable_plan = {};
         state->fonts_configured = true;
     }
@@ -2005,7 +1987,7 @@ extern "C" nkui_result nkui_layout_session_measure_text(nkui_layout_session sess
     if (!state)
         return NKUI_ERROR_INVALID_HANDLE;
     std::lock_guard<std::mutex> session_lock(state->mutex);
-    auto *engine = state->engine->text_engine();
+    auto *engine = state->scene->text_engine();
     if (!engine)
         return NKUI_ERROR_INVALID_HANDLE;
     const char *value = text ? text : "";
@@ -2083,8 +2065,8 @@ extern "C" nkui_result nkui_layout_session_set_custom_paint(nkui_layout_session 
     auto *list = resolve(display_list);
     if (!state || !list)
         return NKUI_ERROR_INVALID_HANDLE;
-    const auto *item = state->submitted ? state->snapshot.find(node_id) : nullptr;
-    if (!item || item->visual_kind != nkui::LayoutVisualKind::Custom)
+    const auto *node = state->submitted ? state->scene->find(node_id) : nullptr;
+    if (!node || node->record->visual_kind != nkui::LayoutVisualKind::Custom)
         return NKUI_ERROR_INVALID_ARGUMENT;
     const auto existing = state->custom_paints.find(node_id);
     if (existing != state->custom_paints.end() && existing->second.id == display_list.id)
@@ -2115,8 +2097,8 @@ extern "C" nkui_result nkui_layout_session_set_custom_paint_composite(
     auto *list = resolve(display_list);
     if (!state || !list)
         return NKUI_ERROR_INVALID_HANDLE;
-    const auto *item = state->submitted ? state->snapshot.find(node_id) : nullptr;
-    if (!item || item->visual_kind != nkui::LayoutVisualKind::Custom)
+    const auto *node = state->submitted ? state->scene->find(node_id) : nullptr;
+    if (!node || node->record->visual_kind != nkui::LayoutVisualKind::Custom)
         return NKUI_ERROR_INVALID_ARGUMENT;
     const auto existing = state->custom_paint_composites.find(node_id);
     if (existing != state->custom_paint_composites.end() && existing->second.id == display_list.id)
@@ -2143,8 +2125,8 @@ nkui_result set_cache_policy(LayoutSessionState *state, uint32_t node_id,
                              nkui_layout_cache_policy policy, bool custom_only) {
     if (!state || !state->submitted)
         return NKUI_ERROR_INVALID_HANDLE;
-    const auto *item = state->snapshot.find(node_id);
-    if (!item || (custom_only && item->visual_kind != nkui::LayoutVisualKind::Custom))
+    const auto *node = state->scene->find(node_id);
+    if (!node || (custom_only && node->record->visual_kind != nkui::LayoutVisualKind::Custom))
         return NKUI_ERROR_INVALID_ARGUMENT;
     if (policy == NKUI_LAYOUT_CACHE_NONE)
         state->cache_policies.erase(node_id);
@@ -2183,13 +2165,12 @@ struct LayoutMutation {
     std::unordered_set<uint32_t> added;
     std::vector<LayoutSessionState::RetainedNode *> removed;
     uint64_t epoch = 0;
-    std::unordered_map<uint32_t, std::vector<uint32_t>> child_lists;
     nkui::LayoutInputChanges &changes;
     /* A full submit lists no changes: it changed nothing when every record is the one in its place before. */
     bool unchanged = false;
 
     LayoutMutation(LayoutSessionState &state, bool full) : state(state), full(full), changes(state.input_changes) {
-        changes.topology = true; changes.layers = true; changes.topology_validated = false; changes.ids.clear();
+        changes.topology = true; changes.ids.clear(); changes.removed.clear(); changes.children.clear();
     }
     ~LayoutMutation() {
         if (!active) return;
@@ -2225,10 +2206,6 @@ struct LayoutMutation {
                     unchanged = *state.ordered_nodes[order.size()] == node;
                 if (storage.contains(node.id)) return false;
                 auto *slot = state.acquire_node(std::move(node));
-                const auto old = old_storage.find(slot->value->id);
-                if (old != old_storage.end()) {
-                    *slot->resolved = *old->second->resolved;
-                }
                 storage.emplace(slot->value->id, slot);
                 order.push_back(slot->value); state.pending_slots.push_back(slot);
                 parents.push_back(parent);
@@ -2245,7 +2222,6 @@ struct LayoutMutation {
         epoch = ++state.visit_epoch;
         removed.reserve(removed_count);
         changes.topology = removed_count || child_words;
-        changes.layers = changes.topology;
         for (const auto &node : updates) {
             if (!node.id) return false;
             changes.ids.push_back(node.id);
@@ -2256,10 +2232,6 @@ struct LayoutMutation {
             } else {
                 if (found->second->updated == epoch) return false;
                 found->second->updated = epoch;
-                const auto &before = *found->second->value;
-                changes.layers |= before.style.positioning != node.style.positioning ||
-                    before.style.overlay != node.style.overlay || before.style.z_index != node.style.z_index;
-                changes.topology |= before.visual_kind != node.visual_kind;
             }
         }
         size_t cursor = static_cast<size_t>(metadata);
@@ -2270,16 +2242,17 @@ struct LayoutMutation {
             if (found == storage.end() || found->second->updated == epoch || found->second->removed == epoch) return false;
             found->second->removed = epoch;
             removed.push_back(found->second);
+            changes.removed.push_back(id);
         }
         const auto child_end = cursor + size_t(child_words) * 4;
         while (cursor < child_end) {
             uint32_t parent = 0, count = 0;
             if (!read_u32(bytes, size, cursor, parent) || !read_u32(bytes, size, cursor + 4, count) ||
-                child_lists.contains(parent) || (parent && ((!storage.contains(parent) && !added.contains(parent)) || (storage.contains(parent) && storage.at(parent)->removed == epoch))))
+                changes.children.contains(parent) || (parent && ((!storage.contains(parent) && !added.contains(parent)) || (storage.contains(parent) && storage.at(parent)->removed == epoch))))
                 return false;
             cursor += 8;
             if (cursor > child_end || count > (child_end - cursor) / 4) return false;
-            auto &list = child_lists[parent];
+            auto &list = changes.children[parent];
             list.reserve(count);
             for (uint32_t index = 0; index < count; ++index, cursor += 4) {
                 uint32_t id = 0;
@@ -2295,11 +2268,10 @@ struct LayoutMutation {
             else std::swap(*storage.at(node.id)->value, node);
         }
         if (!changes.topology) return true;
-        changes.layers = true;
         order.clear(); parents.clear(); state.pending_slots.clear();
         auto *root = state.root;
-        const auto roots = child_lists.find(0);
-        if (roots != child_lists.end()) {
+        const auto roots = changes.children.find(0);
+        if (roots != changes.children.end()) {
             if (roots->second.size() != 1) return false;
             const auto found = storage.find(roots->second[0]);
             if (found == storage.end()) return false;
@@ -2310,8 +2282,8 @@ struct LayoutMutation {
             slot->visit = epoch;
             const auto index = static_cast<int32_t>(order.size());
             order.push_back(slot->value); state.pending_slots.push_back(slot); parents.push_back(parent);
-            const auto changed = child_lists.find(slot->value->id);
-            if (changed != child_lists.end()) {
+            const auto changed = changes.children.find(slot->value->id);
+            if (changed != changes.children.end()) {
                 for (const auto next : changed->second) {
                     const auto found = storage.find(next);
                     if (found == storage.end() || !self(self, found->second, index)) return false;
@@ -2320,7 +2292,6 @@ struct LayoutMutation {
             return true;
         };
         const bool valid = append(append, root, -1) && order.size() == final_count;
-        changes.topology_validated = valid;
         if (valid)
             for (std::size_t index = 0; index < order.size(); ++index)
                 state.pending_slots[index]->value->parent = parents[index];
@@ -2341,7 +2312,7 @@ struct LayoutMutation {
                 else state.pending_slots[parent]->children.push_back(slot);
             }
         } else if (changes.topology) {
-            for (const auto &[parent, list] : child_lists) {
+            for (const auto &[parent, list] : changes.children) {
                 if (!parent) { state.root = state.node_storage.at(list[0]); continue; }
                 auto &children = state.node_storage.at(parent)->children;
                 children.clear();
@@ -2403,42 +2374,43 @@ extern "C" nkui_result nkui_layout_session_submit(nkui_layout_session session,
     if (has_text && !state->fonts_configured) {
         return NKUI_ERROR_INVALID_ARGUMENT;
     }
-    nkui::LayoutSnapshot snapshot;
+    // The records this submit set: every one for a full submit, a patch's by ID.
+    const auto &changed = state->input_changes;
+    std::vector<const nkui::LayoutNode *> set;
+    if (patch) {
+        set.reserve(changed.ids.size());
+        for (const auto id : changed.ids) set.push_back(state->node_storage.at(id)->value);
+    } else {
+        set.reserve(nodes.size());
+        for (const auto &node : nodes) set.push_back(&node);
+    }
     nkui::LayoutError error{};
-    if (!state->engine->build(nodes, frame->width, frame->height, snapshot,
-                               &error, &mutation.changes)) {
+    if (!state->scene->update(nodes, set, changed.removed, changed.children, !patch, frame->width, frame->height,
+                              &error)) {
         std::fprintf(stderr, "UIKit layout rejected node %zu: %s\n", error.node_index,
                      error.message ? error.message : "unknown layout error");
         return NKUI_ERROR_INVALID_TRANSACTION;
     }
     const double index_started = nkui::layout_cost_time();
     mutation.publish();
-    if (!patch) state->frame.clear_segments();
     const double index_seconds = nkui::layout_cost_time() - index_started;
-    state->snapshot = std::move(snapshot);
-    state->resolved_updates_ready = false;
     state->submitted = true;
-    // The plan made for the last snapshot is reused until what it was made from changes: a patch lists every record it
+    // The plan made for the last submit is reused until what it was made from changes: a patch lists every record it
     // set, added or removed, a full submit is compared with the records it replaces, and the frame is the one other
     // input.
-    const auto &changed = state->input_changes;
     const bool records_changed =
-        patch ? changed.topology || changed.layers || !changed.ids.empty() : !mutation.unchanged;
+        patch ? changed.topology || !changed.ids.empty() || !changed.removed.empty() : !mutation.unchanged;
     if (records_changed || state->snapshot_width != frame->width || state->snapshot_height != frame->height)
         ++state->render_epoch;
-    if (patch)
-        state->compile_changed.insert(changed.ids.begin(), changed.ids.end());
-    else if (!mutation.unchanged)
-        state->compile_changed_all = true;
     state->snapshot_width = frame->width;
     state->snapshot_height = frame->height;
     if (nkui::layout_cost_enabled())
-        std::fprintf(stderr, "layout-cost native nodes=%zu parse=%.9f\n", state->ordered_nodes.size(),
-                     parse_finished - parse_started + index_seconds);
+        std::fprintf(stderr, "layout-cost native nodes=%zu parse=%.9f scene=%.9f\n", state->ordered_nodes.size(),
+                     parse_finished - parse_started + index_seconds, index_started - parse_finished);
     std::lock_guard<std::mutex> lists_lock(lists_mutex);
     for (auto it = state->custom_paints.begin(); it != state->custom_paints.end();) {
-        const auto *item = state->snapshot.find(it->first);
-        if (item && item->visual_kind == nkui::LayoutVisualKind::Custom) {
+        const auto *node = state->scene->find(it->first);
+        if (node && node->record->visual_kind == nkui::LayoutVisualKind::Custom) {
             ++it;
             continue;
         }
@@ -2449,8 +2421,8 @@ extern "C" nkui_result nkui_layout_session_submit(nkui_layout_session session,
     }
     for (auto it = state->custom_paint_composites.begin();
          it != state->custom_paint_composites.end();) {
-        const auto *item = state->snapshot.find(it->first);
-        if (item && item->visual_kind == nkui::LayoutVisualKind::Custom) {
+        const auto *node = state->scene->find(it->first);
+        if (node && node->record->visual_kind == nkui::LayoutVisualKind::Custom) {
             ++it;
             continue;
         }
@@ -2460,155 +2432,13 @@ extern "C" nkui_result nkui_layout_session_submit(nkui_layout_session session,
         it = state->custom_paint_composites.erase(it);
     }
     for (auto it = state->cache_policies.begin(); it != state->cache_policies.end();) {
-        const auto *item = state->snapshot.find(it->first);
-        if (item)
+        if (state->scene->find(it->first))
             ++it;
         else
             it = state->cache_policies.erase(it);
     }
     return NKUI_OK;
 }
-
-extern "C" nkui_result nkui_layout_session_get_resolved_items(nkui_layout_session session,
-                                                              uint8_t *out_buffer,
-                                                              uint32_t *inout_bytes) {
-    if (!inout_bytes)
-        return NKUI_ERROR_INVALID_ARGUMENT;
-    std::lock_guard<std::mutex> lock(layout_sessions_mutex);
-    auto *state = resolve(session);
-    if (!state)
-        return NKUI_ERROR_INVALID_HANDLE;
-    std::lock_guard<std::mutex> session_lock(state->mutex);
-    if (!state->submitted)
-        return NKUI_ERROR_INVALID_ARGUMENT;
-
-    const size_t required_bytes = state->snapshot.items.size() * sizeof(nkui_layout_item);
-    if (required_bytes > UINT32_MAX)
-        return NKUI_ERROR_OUT_OF_MEMORY;
-    const uint32_t required = static_cast<uint32_t>(required_bytes);
-    if (!out_buffer) {
-        *inout_bytes = required;
-        return NKUI_OK;
-    }
-    if (*inout_bytes < required) {
-        *inout_bytes = required;
-        return NKUI_ERROR_BUFFER_TOO_SMALL;
-    }
-    for (size_t index = 0; index < state->snapshot.items.size(); ++index) {
-        const auto &resolved = state->snapshot.items[index];
-        const auto item = encode_layout_item(resolved);
-        std::memcpy(out_buffer + index * sizeof(item), &item, sizeof(item));
-    }
-    *inout_bytes = required;
-    return NKUI_OK;
-}
-
-
-namespace {
-/*
- * How what Haxe published of where each node paints (ADR 0010, section 7) differs from the scene native built from
- * the same records, or null when they agree: each node's world transform against its anchor's after its placed one,
- * its inherited clip, whether it is drawn, and the scene's paint order against the published ranks and keys. Checked
- * under verification while native still builds its scene, before Haxe's paint records replace it.
- */
-const char *paint_difference(const LayoutSessionState &state) {
-    static thread_local std::string message;
-    const auto &items = state.snapshot.items;
-    if (items.size() != state.ordered_nodes.size()) return "the scene and the records hold different nodes";
-    std::unordered_map<uint32_t, std::size_t> index_of;
-    index_of.reserve(items.size());
-    for (std::size_t index = 0; index < items.size(); ++index) index_of.emplace(items[index].id, index);
-    const auto near = [](float a, float b) { return std::abs(a - b) <= 0.01f + 0.0001f * std::abs(b); };
-    const auto compose = [](const nkui::LayoutTransform &outer, const nkui::LayoutTransform &inner) {
-        return nkui::LayoutTransform{outer.a * inner.a + outer.c * inner.b, outer.b * inner.a + outer.d * inner.b,
-                                     outer.a * inner.c + outer.c * inner.d, outer.b * inner.c + outer.d * inner.d,
-                                     outer.a * inner.tx + outer.c * inner.ty + outer.tx,
-                                     outer.b * inner.tx + outer.d * inner.ty + outer.ty};
-    };
-    // A node's clip through its clip source: the source's own, narrowed by the source's bounds on the axes it clips.
-    const nkui::LayoutRect viewport{0.0f, 0.0f, state.snapshot_width, state.snapshot_height};
-    std::unordered_map<std::size_t, nkui::LayoutRect> resolved;
-    const auto resolve_clip = [&](auto &&self, std::size_t index, bool &referenced) -> nkui::LayoutRect {
-        if (const auto found = resolved.find(index); found != resolved.end()) return found->second;
-        const auto &paint = state.ordered_nodes[index]->paint;
-        nkui::LayoutRect clip = viewport;
-        if (paint.clip_source) {
-            const auto source = index_of.find(paint.clip_source);
-            if (source == index_of.end()) {
-                referenced = false;
-                return clip;
-            }
-            const auto &style = state.ordered_nodes[source->second]->style;
-            const bool horizontal = paint.clipped_to_source || style.clip_horizontal;
-            const bool vertical = paint.clipped_to_source || style.clip_vertical;
-            clip = self(self, source->second, referenced);
-            const auto &bounds = items[source->second].world_bounds;
-            if (horizontal) {
-                const float left = std::max(clip.x, bounds.x);
-                const float right = std::min(clip.x + clip.width, bounds.x + bounds.width);
-                clip.x = left;
-                clip.width = std::max(0.0f, right - left);
-            }
-            if (vertical) {
-                const float top = std::max(clip.y, bounds.y);
-                const float bottom = std::min(clip.y + clip.height, bounds.y + bounds.height);
-                clip.y = top;
-                clip.height = std::max(0.0f, bottom - top);
-            }
-        }
-        resolved.emplace(index, clip);
-        return clip;
-    };
-    for (std::size_t index = 0; index < items.size(); ++index) {
-        const auto &item = items[index];
-        const auto &paint = state.ordered_nodes[index]->paint;
-        const auto describe = [&](const char *what) {
-            message = std::string(what) + " of node " + std::to_string(item.id);
-            return message.c_str();
-        };
-        if (paint.drawn != item.visible) return describe("drawn");
-        bool referenced = true;
-        const nkui::LayoutRect clip = resolve_clip(resolve_clip, index, referenced);
-        if (!referenced) return describe("clip source");
-        const bool resolved_empty = clip.width <= 0.0f || clip.height <= 0.0f;
-        const bool built_empty = item.clip_bounds.width <= 0.0f || item.clip_bounds.height <= 0.0f;
-        if (resolved_empty != built_empty ||
-            (!built_empty && (!near(clip.x, item.clip_bounds.x) || !near(clip.y, item.clip_bounds.y) ||
-                              !near(clip.width, item.clip_bounds.width) ||
-                              !near(clip.height, item.clip_bounds.height))))
-            return describe("clip");
-        nkui::LayoutTransform anchor{};
-        if (paint.anchor) {
-            const auto found = index_of.find(paint.anchor);
-            if (found == index_of.end()) return describe("anchor");
-            anchor = items[found->second].transform;
-        }
-        const auto world = compose(anchor, paint.placed);
-        if (!near(world.a, item.transform.a) || !near(world.b, item.transform.b) || !near(world.c, item.transform.c) ||
-            !near(world.d, item.transform.d) || !near(world.tx, item.transform.tx) ||
-            !near(world.ty, item.transform.ty))
-            return describe("world transform");
-    }
-    bool first = true;
-    int32_t rank = 0;
-    uint32_t key = 0;
-    std::unordered_set<uint32_t> seen;
-    for (const auto &primitive : state.snapshot.primitives) {
-        if (primitive.kind == nkui::LayoutPrimitiveKind::ClipEnd || !seen.insert(primitive.node_id).second) continue;
-        const auto found = index_of.find(primitive.node_id);
-        if (found == index_of.end()) continue;
-        const auto &paint = state.ordered_nodes[found->second]->paint;
-        if (!first && (paint.rank < rank || (paint.rank == rank && paint.key <= key))) {
-            message = "paint order at node " + std::to_string(primitive.node_id);
-            return message.c_str();
-        }
-        first = false;
-        rank = paint.rank;
-        key = paint.key;
-    }
-    return nullptr;
-}
-} // namespace
 
 extern "C" nkui_result nkui_layout_session_verify_tree(nkui_layout_session session,
                                                        const uint8_t *transaction, uint32_t bytes) {
@@ -2639,59 +2469,23 @@ extern "C" nkui_result nkui_layout_session_verify_tree(nkui_layout_session sessi
                 b.clipped_to_source ? " (bounds)" : "");
         return NKUI_ERROR_INVALID_TRANSACTION;
     }
-    if (const char *difference = paint_difference(*state)) {
-        std::fprintf(stderr, "UIKit published paint differs from the scene: %s\n", difference);
+    // What native keeps for painting (ADR 0010, section 7) against the records it was made from.
+    if (const char *difference = state->scene->difference(nkui::LayoutNodeView(state->ordered_nodes))) {
+        std::fprintf(stderr, "UIKit paint scene differs from the records: %s\n", difference);
         return NKUI_ERROR_INVALID_TRANSACTION;
     }
     return NKUI_OK;
 }
 
 namespace {
-void update_resolved_records(LayoutSessionState &state) {
-    if (state.resolved_updates_ready) return;
-    auto &updates = state.resolved_updates;
-    updates.clear();
-    for (std::size_t index = 0; index < state.snapshot.items.size(); ++index) {
-        const auto record = encode_layout_item(state.snapshot.items[index]);
-        auto &slot = *state.ordered_slots[index];
-        if (!slot.resolved->valid || std::memcmp(&slot.resolved->value, &record, sizeof(record))) {
-            updates.push_back(record);
-            slot.resolved->value = record;
-            slot.resolved->valid = true;
-        }
-    }
-    state.resolved_updates_ready = true;
+/* Shows layout `id` in a text-layout resource: its engine holds it and drops every other. */
+void show_text_layout(ResourceSlot &slot, nkui::TextLayoutId id) {
+    slot.text->retain_layout(id);
+    if (slot.text_layout_held) slot.text->release_layout(slot.text_layout_held);
+    slot.text_layout_held = id;
+    slot.text->trim_layout_cache(0);
 }
 } // namespace
-
-extern "C" nkui_result nkui_layout_session_get_resolved_updates(nkui_layout_session session,
-                                                               uint8_t *out_buffer, uint32_t *inout_bytes) {
-    if (!inout_bytes) return NKUI_ERROR_INVALID_ARGUMENT;
-    std::lock_guard<std::mutex> lock(layout_sessions_mutex);
-    auto *state = resolve(session);
-    if (!state) return NKUI_ERROR_INVALID_HANDLE;
-    std::lock_guard<std::mutex> session_lock(state->mutex);
-    if (!state->submitted) return NKUI_ERROR_INVALID_ARGUMENT;
-    update_resolved_records(*state);
-    const auto required = state->resolved_updates.size() * sizeof(nkui_layout_item);
-    if (required > UINT32_MAX) return NKUI_ERROR_OUT_OF_MEMORY;
-    if (!out_buffer) { *inout_bytes = static_cast<uint32_t>(required); return NKUI_OK; }
-    if (*inout_bytes < required) { *inout_bytes = static_cast<uint32_t>(required); return NKUI_ERROR_BUFFER_TOO_SMALL; }
-    if (required) std::memcpy(out_buffer, state->resolved_updates.data(), required);
-    *inout_bytes = static_cast<uint32_t>(required);
-    return NKUI_OK;
-}
-
-extern "C" nkui_result nkui_layout_session_get_resolved_updates_into(
-    nkui_layout_session session, uint8_t *buffer, uint32_t capacity_bytes, uint32_t *out_bytes) {
-    if (!out_bytes || (!buffer && capacity_bytes != 0)) return NKUI_ERROR_INVALID_ARGUMENT;
-    uint32_t size = capacity_bytes;
-    const auto result = nkui_layout_session_get_resolved_updates(session, buffer, &size);
-    *out_bytes = size;
-    // The existing null-buffer form is a successful size query; this form reports insufficient capacity.
-    if (result == NKUI_OK && size > capacity_bytes) return NKUI_ERROR_BUFFER_TOO_SMALL;
-    return result;
-}
 
 extern "C" nkui_result nkui_text_layout_create(nkui_resource fonts, const char *text, float width,
                                                float font_size, nkui_resource *out_layout) {
@@ -2745,7 +2539,7 @@ extern "C" nkui_result nkui_text_layout_update(nkui_resource layout, const char 
     slot->scaled_text_glyphs.clear();
     slot->visible_text_glyphs.clear();
     slot->visible_line_glyphs.clear();
-    slot->text->prune_layout_cache({shaped.id}, 1);
+    show_text_layout(*slot, shaped.id);
     return NKUI_OK;
 }
 
@@ -2764,7 +2558,7 @@ extern "C" nkui_result nkui_text_layout_set_text(nkui_resource layout, const cha
     slot->scaled_text_glyphs.clear();
     slot->visible_text_glyphs.clear();
     slot->visible_line_glyphs.clear();
-    slot->text->prune_layout_cache({shaped.id}, 1);
+    show_text_layout(*slot, shaped.id);
     return NKUI_OK;
 }
 
@@ -2783,7 +2577,7 @@ extern "C" nkui_result nkui_text_layout_edit(nkui_resource layout, int32_t start
     slot->text_glyphs = {};
     slot->scaled_text_glyphs.clear();
     slot->visible_text_glyphs.clear();
-    slot->text->prune_layout_cache({shaped.id}, 1);
+    show_text_layout(*slot, shaped.id);
     return NKUI_OK;
 }
 
@@ -4324,8 +4118,7 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
         renderer_slot->backend_native_device = frame_target.native_device;
     }
     if (render_cost.enabled()) {
-        render_cost.nodes = session_state->snapshot.items.size();
-        render_cost.primitives = session_state->snapshot.primitives.size();
+        render_cost.nodes = session_state->scene->size();
     }
     render_cost.mark(0);
     const nkui::ResourceId main_target =
@@ -4356,7 +4149,7 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
         session_state->custom_plan_cache.reserve(session_state->custom_paints.size() * 2 + 1);
         custom_composites.reserve(session_state->custom_paint_composites.size());
         for (const auto &[node_id, list_handle] : session_state->custom_paints) {
-            const auto *item = session_state->snapshot.find(node_id);
+            const auto *item = session_state->scene->find(node_id);
             auto *list_slot = resolve(list_handle);
             if (!item || !list_slot) {
                 std::fprintf(stderr,
@@ -4524,7 +4317,7 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                     break;
                 }
             }
-            const auto *layout_text_engine = session_state->engine->text_engine();
+            const auto *layout_text_engine = session_state->scene->text_engine();
             if (!dependencies_current)
                 miss = &nkui_renderer_stats::render_plan_miss_dependencies;
             else if (layout_text_engine &&
@@ -4556,14 +4349,16 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
     const uint64_t custom_bytes_before = renderer_slot->stats.custom_paint_bytes;
     std::vector<LayoutSessionState::PlanDependency> plan_dependencies;
     nkui::LayoutRenderCompileError compile_error{};
-    if (!session_state->compiler.compile(
-            session_state->snapshot, compile_target, frame_info->pixel_scale, session_state->frame,
-            &compile_error, load_existing != 0, session_state->engine->text_engine(), &custom_plans,
-            &raster_paint_nodes, &custom_composites, true, verify_render,
-            session_state->compile_changed_all ? nullptr : &session_state->compile_changed))
+    if (!session_state->scene->ensure(nkui::LayoutNodeView(session_state->ordered_nodes),
+                                      session_state->snapshot_width, session_state->snapshot_height))
         return NKUI_ERROR_INVALID_TRANSACTION;
-    session_state->compile_changed.clear();
-    session_state->compile_changed_all = false;
+    if (!session_state->compiler.compile(*session_state->scene, compile_target, frame_info->pixel_scale,
+                                         session_state->frame, &compile_error, load_existing != 0, &custom_plans,
+                                         &raster_paint_nodes, &custom_composites, true, verify_render)) {
+        std::fprintf(stderr, "UIKit render compile failed at node %u: %s\n", compile_error.node_id,
+                     compile_error.message ? compile_error.message : "unknown");
+        return NKUI_ERROR_INVALID_TRANSACTION;
+    }
 
     if (render_cost.enabled()) {
         render_cost.segments_compiled = session_state->frame.compiled_segments();

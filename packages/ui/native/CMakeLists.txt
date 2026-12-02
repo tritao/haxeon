@@ -68,7 +68,7 @@ add_library(nativekit_ui ${NK_LIBRARY_TYPE}
     src/compositor/compositor.cpp
     src/compositor/render_plan.cpp
     src/display_list/display_list.cpp
-    src/layout/scene_builder.cpp
+    src/layout/paint_scene.cpp
     src/layout/layout_render_compiler.cpp
     src/prepare/nanovg_path.cpp
     src/prepare/text_engine.cpp
@@ -281,7 +281,7 @@ if(NK_BUILD_TESTS)
     add_test(NAME nativekit_ui_frame_resources COMMAND nativekit_ui_frame_resources_test)
     add_executable(nativekit_ui_layout_render_compiler_test
         tests/layout_render_compiler.cpp
-        src/layout/scene_builder.cpp
+        src/layout/paint_scene.cpp
         src/layout/layout_render_compiler.cpp
         src/display_list/display_list.cpp
         src/prepare/nanovg_path.cpp

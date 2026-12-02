@@ -82,6 +82,7 @@ std::vector<uint8_t> transaction() {
     write_color(bytes, record(2) + NKUI_LAYOUT_NODE_TEXT_COLOR_OFFSET, 1.0f, 1.0f, 1.0f, 1.0f);
     write_float(bytes, record(2) + NKUI_LAYOUT_NODE_FONT_SIZE_OFFSET, 18.0f);
     std::memcpy(bytes.data() + string_offset, text, sizeof(text) - 1);
+    fixture::publish_paint(bytes.data());
     return bytes;
 }
 
@@ -110,6 +111,7 @@ std::vector<uint8_t> transaction_with_nodes(uint32_t node_count) {
         write_u32(bytes, offset + NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET,
                   static_cast<uint32_t>(string_offset));
     }
+    fixture::publish_paint(bytes.data());
     return bytes;
 }
 
@@ -146,13 +148,23 @@ std::vector<uint8_t> patch_from(const std::vector<uint8_t> &full, const std::vec
     return result;
 }
 
-std::vector<uint8_t> geometry(nkui_layout_session session, bool updates = false) {
-    uint32_t size = 0;
-    const auto get = updates ? nkui_layout_session_get_resolved_updates : nkui_layout_session_get_resolved_items;
-    if (get(session, nullptr, &size) != NKUI_OK) return {};
-    std::vector<uint8_t> result(size);
-    if (get(session, result.data(), &size) != NKUI_OK) return {};
-    return result;
+/* The records of `after` that differ from the record with the same ID in `before`, or are new: what a patch sends. */
+std::vector<uint32_t> changed_records(const std::vector<uint8_t> &before, const std::vector<uint8_t> &after) {
+    uint32_t before_count = 0, after_count = 0;
+    std::memcpy(&before_count, before.data() + 4, 4);
+    std::memcpy(&after_count, after.data() + 4, 4);
+    const auto record = [](const std::vector<uint8_t> &bytes, uint32_t index) {
+        return bytes.data() + NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + index * NKUI_LAYOUT_NODE_RECORD_BYTES;
+    };
+    std::vector<uint32_t> changed;
+    for (uint32_t index = 0; index < after_count; ++index) {
+        bool same = false;
+        for (uint32_t other = 0; other < before_count && !same; ++other)
+            same = std::memcmp(record(after, index), record(before, other), 4) == 0 &&
+                   std::memcmp(record(after, index), record(before, other), NKUI_LAYOUT_NODE_RECORD_BYTES) == 0;
+        if (!same) changed.push_back(index);
+    }
+    return changed;
 }
 
 bool incremental(nkui_resource fonts) {
@@ -165,33 +177,18 @@ bool incremental(nkui_resource fonts) {
     const auto submit = [&](nkui_layout_session target, const std::vector<uint8_t> &bytes) {
         return nkui_layout_session_submit(target, bytes.data(), static_cast<uint32_t>(bytes.size()), &frame);
     };
+    // The session's retained records match the full transaction, which a fresh session accepts.
     const auto matches = [&] {
         return nkui_layout_session_verify_tree(session, full.data(), static_cast<uint32_t>(full.size())) == NKUI_OK &&
-            submit(reference, full) == NKUI_OK && geometry(session) == geometry(reference);
+            submit(reference, full) == NKUI_OK;
     };
-    if (submit(session, full) != NKUI_OK || !matches() ||
-        geometry(session, true).size() != 1201 * NKUI_LAYOUT_RESOLVED_ITEM_BYTES) return false;
-    const auto expected_updates = geometry(session, true);
-    uint32_t required = 0;
-    if (nkui_layout_session_get_resolved_updates_into(session, nullptr, 0, &required) != NKUI_ERROR_BUFFER_TOO_SMALL ||
-        required != expected_updates.size()) return false;
-    std::vector<uint8_t> update_storage(required, 0xa5);
-    uint32_t written = 0;
-    if (nkui_layout_session_get_resolved_updates_into(session, nullptr, 1, &written) != NKUI_ERROR_INVALID_ARGUMENT ||
-        nkui_layout_session_get_resolved_updates_into(session, update_storage.data(), required, nullptr) !=
-            NKUI_ERROR_INVALID_ARGUMENT) return false;
-    if (nkui_layout_session_get_resolved_updates_into(session, update_storage.data(), required - 1, &written) !=
-            NKUI_ERROR_BUFFER_TOO_SMALL || written != required || update_storage.front() != 0xa5 ||
-        update_storage.back() != 0xa5) return false;
-    if (nkui_layout_session_get_resolved_updates_into(session, update_storage.data(), required, &written) != NKUI_OK ||
-        written != required || update_storage != expected_updates) return false;
+    if (submit(session, full) != NKUI_OK || !matches()) return false;
     auto patch = patch_from(full, {});
-    if (submit(session, patch) != NKUI_OK || !matches() || !geometry(session, true).empty()) return false;
-    if (nkui_layout_session_get_resolved_updates_into(session, update_storage.data(), required, &written) != NKUI_OK ||
-        written != 0) return false;
+    if (submit(session, patch) != NKUI_OK || !matches()) return false;
     const auto record = [](uint32_t index) { return NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + index * NKUI_LAYOUT_NODE_RECORD_BYTES; };
-    // Paint-only, geometry, text/visual-kind and floating layer changes must all match a full solve.
+    // Paint-only, geometry, text/visual-kind and floating layer changes must all match a full submit.
     for (int action = 0; action < 4; ++action) {
+        const auto before = full;
         if (action == 0) write_color(full, record(400) + NKUI_LAYOUT_NODE_BACKGROUND_OFFSET, .3f, .2f, .1f, 1);
         if (action == 1) write_float(full, record(400) + NKUI_LAYOUT_NODE_HEIGHT_OFFSET, 2);
         if (action == 2) {
@@ -203,43 +200,44 @@ bool incremental(nkui_resource fonts) {
             write_u32(full, record(400) + NKUI_LAYOUT_NODE_FLAGS_OFFSET, NKUI_LAYOUT_NODE_VISIBLE | NKUI_LAYOUT_NODE_FLOATING);
             write_i32(full, record(400) + NKUI_LAYOUT_NODE_Z_INDEX_OFFSET, 12);
         }
-        patch = patch_from(full, {400});
+        fixture::publish_paint(full.data());
+        patch = patch_from(full, changed_records(before, full));
         if (submit(session, patch) != NKUI_OK || !matches()) return false;
-        const auto changed = geometry(session, true);
-        if (changed.size() > geometry(session).size()) return false;
     }
-    // Replace an identity and reverse sibling order. Only the new node and the changed parent's list are sent.
+    // Replace an identity and reverse sibling order: the new node, the changed parent's list and the records whose paint
+    // order moved are sent.
+    const auto before_reversal = full;
     write_u32(full, record(1000) + NKUI_LAYOUT_NODE_ID_OFFSET, 1600);
     std::vector<uint32_t> order{1, 1200};
     for (uint32_t index = 1200; index > 0; --index) {
         uint32_t id = 0; std::memcpy(&id, full.data() + record(index), 4); order.push_back(id);
     }
-    patch = patch_from(full, {1000}, {1001}, order);
     // Match the reference's submission order to the declared child order.
     auto reversed = full;
     for (uint32_t index = 1; index <= 1200; ++index)
         std::memcpy(reversed.data() + record(index), full.data() + record(1201 - index), NKUI_LAYOUT_NODE_RECORD_BYTES);
     full.swap(reversed);
+    fixture::publish_paint(full.data());
+    patch = patch_from(full, changed_records(before_reversal, full), {1001}, order);
     if (submit(session, patch) != NKUI_OK || !matches()) return false;
-    // Failed patches leave both the retained input tree and the published snapshot intact.
-    const auto before = geometry(session);
+    // Failed patches leave the retained input tree intact.
     auto invalid = patch_from(full, {1, 1});
-    if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches() || geometry(session) != before) return false;
+    if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
     invalid = patch_from(full, {1}, {}, {1, 1, 1}); // changed input plus a cycle/disconnected tree
     write_float(invalid, NKUI_LAYOUT_PATCH_HEADER_BYTES + NKUI_LAYOUT_NODE_WIDTH_OFFSET, 19);
     if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
     invalid = patch_from(full, {1});
     write_float(invalid, NKUI_LAYOUT_PATCH_HEADER_BYTES + NKUI_LAYOUT_NODE_WIDTH_OFFSET, -1);
     if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
-    // This parses successfully, then fails during transformed-clip snapshot construction. Roll back actual changed inputs.
+    // This parses successfully, then the paint scene rejects a rotated clip. Roll back actual changed inputs.
     invalid = patch_from(full, {0});
     const auto root_record = NKUI_LAYOUT_PATCH_HEADER_BYTES;
     write_u32(invalid, root_record + NKUI_LAYOUT_NODE_CLIP_FLAGS_OFFSET, NKUI_LAYOUT_CLIP_HORIZONTAL);
-    write_float(invalid, root_record + NKUI_LAYOUT_NODE_TRANSFORM_A_OFFSET, .8f);
-    write_float(invalid, root_record + NKUI_LAYOUT_NODE_TRANSFORM_B_OFFSET, .6f);
-    write_float(invalid, root_record + NKUI_LAYOUT_NODE_TRANSFORM_C_OFFSET, -.6f);
-    write_float(invalid, root_record + NKUI_LAYOUT_NODE_TRANSFORM_D_OFFSET, .8f);
-    if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches() || geometry(session) != before) return false;
+    write_float(invalid, root_record + NKUI_LAYOUT_NODE_PLACED_A_OFFSET, .8f);
+    write_float(invalid, root_record + NKUI_LAYOUT_NODE_PLACED_B_OFFSET, .6f);
+    write_float(invalid, root_record + NKUI_LAYOUT_NODE_PLACED_C_OFFSET, -.6f);
+    write_float(invalid, root_record + NKUI_LAYOUT_NODE_PLACED_D_OFFSET, .8f);
+    if (submit(session, invalid) != NKUI_ERROR_INVALID_TRANSACTION || !matches()) return false;
     patch = patch_from(full, {});
     if (submit(session, patch) != NKUI_OK || !matches()) return false;
     auto wrong_reference = full;
@@ -268,9 +266,10 @@ int main() {
 
     const auto bytes = transaction();
     nkui_layout_frame_input frame{sizeof(frame), 256.0f, 192.0f, 1.0f / 60.0f};
-    uint32_t resolved_bytes = 0;
-    if (nkui_layout_session_get_resolved_items(session, nullptr, &resolved_bytes) !=
-        NKUI_ERROR_INVALID_ARGUMENT)
+    const auto verify = [&](const std::vector<uint8_t> &full) {
+        return nkui_layout_session_verify_tree(session, full.data(), static_cast<uint32_t>(full.size()));
+    };
+    if (verify(bytes) != NKUI_ERROR_INVALID_TRANSACTION)
         return 12;
     const nkui_result initial_status =
         nkui_layout_session_submit(session, bytes.data(), bytes.size(), &frame);
@@ -324,36 +323,8 @@ int main() {
         nkui_layout_session_submit(session, bytes.data(), bytes.size(), &frame) != NKUI_OK ||
         nkui_display_list_destroy(custom_list) != NKUI_OK)
         return 26;
-    if (nkui_layout_session_get_resolved_items(session, nullptr, &resolved_bytes) != NKUI_OK ||
-        resolved_bytes != 3 * NKUI_LAYOUT_RESOLVED_ITEM_BYTES)
+    if (verify(bytes) != NKUI_OK)
         return 5;
-    std::vector<uint8_t> resolved(resolved_bytes);
-    if (nkui_layout_session_get_resolved_items(session, resolved.data(), &resolved_bytes) !=
-            NKUI_OK ||
-        resolved_bytes != resolved.size())
-        return 6;
-    nkui_layout_item root_item{};
-    nkui_layout_item button_item{};
-    nkui_layout_item text_item{};
-    std::memcpy(&root_item, resolved.data(), sizeof(root_item));
-    std::memcpy(&button_item, resolved.data() + sizeof(root_item), sizeof(button_item));
-    std::memcpy(&text_item, resolved.data() + 2 * sizeof(root_item), sizeof(text_item));
-    if (root_item.struct_size != sizeof(root_item) || root_item.node_id != 1 ||
-        root_item.width != 256.0f || root_item.height != 192.0f ||
-        root_item.content_width != 160.0f || root_item.content_height != 64.0f ||
-        button_item.node_id != 2 || button_item.width != 160.0f || button_item.height != 64.0f ||
-        button_item.transform[4] != 12.0f || button_item.transform[5] != 20.0f ||
-        button_item.clip_x != 0.0f || button_item.clip_y != 0.0f ||
-        button_item.clip_width != 256.0f || button_item.clip_height != 192.0f ||
-        !(button_item.flags & NKUI_LAYOUT_RESOLVED_VISIBLE) || text_item.node_id != 3 ||
-        text_item.width <= 0.0f || text_item.height <= 0.0f ||
-        !(text_item.flags & NKUI_LAYOUT_RESOLVED_HAS_BASELINE))
-        return 10;
-    uint32_t undersized_bytes = 1;
-    if (nkui_layout_session_get_resolved_items(session, resolved.data(), &undersized_bytes) !=
-            NKUI_ERROR_BUFFER_TOO_SMALL ||
-        undersized_bytes != resolved.size())
-        return 11;
 
     constexpr uint32_t large_node_count = 2000;
     const auto large = transaction_with_nodes(large_node_count);
@@ -361,20 +332,11 @@ int main() {
         nkui_layout_session_submit(session, large.data(), static_cast<uint32_t>(large.size()),
                                    &frame) != NKUI_OK)
         return 20;
-    uint32_t large_resolved_bytes = 0;
-    if (nkui_layout_session_get_resolved_items(session, nullptr, &large_resolved_bytes) !=
-            NKUI_OK ||
-        large_resolved_bytes != large_node_count * NKUI_LAYOUT_RESOLVED_ITEM_BYTES)
+    if (verify(large) != NKUI_OK)
         return 21;
-    std::vector<uint8_t> large_resolved(large_resolved_bytes);
-    if (nkui_layout_session_get_resolved_items(session, large_resolved.data(),
-                                               &large_resolved_bytes) != NKUI_OK)
-        return 22;
     if (nkui_layout_session_submit(session, large.data(), NKUI_LAYOUT_MAX_TRANSACTION_BYTES + 1u,
                                    &frame) != NKUI_ERROR_INVALID_TRANSACTION)
         return 23;
-
-    resolved_bytes = static_cast<uint32_t>(resolved.size());
 
     const std::size_t panel_record =
         NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES;
@@ -386,37 +348,34 @@ int main() {
                   NKUI_LAYOUT_NODE_CLIP_TO_PARENT);
     fixture::place(floating.data() + text_record, 20.0f, 10.0f, 54.0f, 22.0f, 54.0f, 27.0f);
     write_i32(floating, text_record + NKUI_LAYOUT_NODE_Z_INDEX_OFFSET, 9);
+    fixture::publish_paint(floating.data());
     if (nkui_layout_session_submit(session, floating.data(), floating.size(), &frame) != NKUI_OK ||
-        nkui_layout_session_get_resolved_items(session, resolved.data(), &resolved_bytes) !=
-            NKUI_OK)
+        verify(floating) != NKUI_OK)
         return 18;
-    std::memcpy(&button_item, resolved.data() + sizeof(root_item), sizeof(button_item));
-    std::memcpy(&text_item, resolved.data() + 2 * sizeof(root_item), sizeof(text_item));
-    if (std::abs(text_item.x - button_item.x - 20.0f) > 0.01f ||
-        std::abs(text_item.y - button_item.y - 10.0f) > 0.01f ||
-        !(text_item.flags & NKUI_LAYOUT_RESOLVED_VISIBLE))
-        return 19;
 
     auto overlay_transaction = floating;
     write_u32(overlay_transaction, text_record + NKUI_LAYOUT_NODE_FLAGS_OFFSET,
               NKUI_LAYOUT_NODE_VISIBLE | NKUI_LAYOUT_NODE_FLOATING | NKUI_LAYOUT_NODE_OVERLAY);
+    fixture::publish_paint(overlay_transaction.data());
     if (nkui_layout_session_submit(session, overlay_transaction.data(), overlay_transaction.size(), &frame) != NKUI_OK)
         return 90;
     write_u32(overlay_transaction, text_record + NKUI_LAYOUT_NODE_FLAGS_OFFSET,
               NKUI_LAYOUT_NODE_VISIBLE | NKUI_LAYOUT_NODE_OVERLAY);
+    fixture::publish_paint(overlay_transaction.data());
     if (nkui_layout_session_submit(session, overlay_transaction.data(), overlay_transaction.size(), &frame) != NKUI_ERROR_INVALID_TRANSACTION)
         return 91;
 
     auto hidden = bytes;
     write_u32(hidden, panel_record + NKUI_LAYOUT_NODE_FLAGS_OFFSET, 0);
+    fixture::publish_paint(hidden.data());
     if (nkui_layout_session_submit(session, hidden.data(), hidden.size(), &frame) != NKUI_OK ||
-        nkui_layout_session_get_resolved_items(session, resolved.data(), &resolved_bytes) !=
-            NKUI_OK)
+        verify(hidden) != NKUI_OK)
         return 14;
-    std::memcpy(&button_item, resolved.data() + sizeof(root_item), sizeof(button_item));
-    std::memcpy(&text_item, resolved.data() + 2 * sizeof(root_item), sizeof(text_item));
-    if ((button_item.flags & NKUI_LAYOUT_RESOLVED_VISIBLE) ||
-        (text_item.flags & NKUI_LAYOUT_RESOLVED_VISIBLE))
+    // A hidden panel is published undrawn, its text with it.
+    uint32_t panel_flags = 0, text_flags = 0;
+    std::memcpy(&panel_flags, hidden.data() + panel_record + NKUI_LAYOUT_NODE_FLAGS_OFFSET, 4);
+    std::memcpy(&text_flags, hidden.data() + text_record + NKUI_LAYOUT_NODE_FLAGS_OFFSET, 4);
+    if ((panel_flags | text_flags) & NKUI_LAYOUT_NODE_DRAWN)
         return 15;
 
     auto invalid = bytes;
@@ -425,13 +384,11 @@ int main() {
         NKUI_ERROR_INVALID_TRANSACTION)
         return 8;
     invalid = bytes;
-    write_u32(invalid, panel_record + NKUI_LAYOUT_NODE_FLAGS_OFFSET, NKUI_LAYOUT_NODE_VISIBLE | (1u << 5));
+    write_u32(invalid, panel_record + NKUI_LAYOUT_NODE_FLAGS_OFFSET, NKUI_LAYOUT_NODE_VISIBLE | (1u << 8));
     if (nkui_layout_session_submit(session, invalid.data(), invalid.size(), &frame) !=
         NKUI_ERROR_INVALID_TRANSACTION)
         return 13;
-    if (nkui_layout_session_destroy(session) != NKUI_OK ||
-        nkui_layout_session_get_resolved_items(session, nullptr, &resolved_bytes) !=
-            NKUI_ERROR_INVALID_HANDLE ||
+    if (nkui_layout_session_destroy(session) != NKUI_OK || verify(bytes) != NKUI_ERROR_INVALID_HANDLE ||
         nkui_resource_destroy(fonts) != NKUI_OK)
         return 9;
 

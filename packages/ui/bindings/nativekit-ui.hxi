@@ -9,7 +9,7 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 	const NKUI_EFFECT_PROGRAM_MAX_OPS = 8;
 	const NKUI_GRADIENT_MAX_STOPS = 8;
 	const NKUI_LAYER_COMMAND_VERSION = 2;
-	const NKUI_LAYOUT_API_VERSION = 29;
+	const NKUI_LAYOUT_API_VERSION = 30;
 	const NKUI_LAYOUT_MAX_TRANSACTION_BYTES = 16777216;
 	/**
 	 * Its anchor: the nearest ancestor whose own transform moves its subtree as a whole (a scroll container's
@@ -121,7 +121,6 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 	const NKUI_LAYOUT_NODE_Z_INDEX_OFFSET = 180;
 	const NKUI_LAYOUT_PATCH_HEADER_BYTES = 32;
 	const NKUI_LAYOUT_PATCH_VERSION = 25;
-	const NKUI_LAYOUT_RESOLVED_ITEM_BYTES = 96;
 	const NKUI_LAYOUT_TRANSACTION_HEADER_BYTES = 16;
 	const NKUI_LAYOUT_TRANSACTION_VERSION = 24;
 	/**
@@ -324,13 +323,6 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		 * the axes the source clips its children on.
 		 */
 		NKUI_LAYOUT_NODE_CLIPPED_TO_SOURCE = 128;
-	}
-	/**
-	 * Flags returned with each resolved item.
-	 */
-	flags nkui_layout_resolved_flags : u32 {
-		NKUI_LAYOUT_RESOLVED_VISIBLE = 1;
-		NKUI_LAYOUT_RESOLVED_HAS_BASELINE = 2;
 	}
 	/**
 	 * Visual content kinds encoded in the transaction.
@@ -665,41 +657,6 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 	 * Destroys a layout session and releases its retained native frame state.
 	 */
 	extern fn nkui_layout_session_destroy(session: nkui_layout_session) -> nkui_result;
-	/**
-	 * Copies resolved geometry in retained tree order. Full submits preserve submission order; patches use child-list preorder.
-	 *
-	 * The buffer contains `nkui_layout_item` records with `struct_size` set.
-	 * Bounds remain in pre-transform layout coordinates; `transform` maps them to
-	 * viewport coordinates. `clip_*` is the effective inherited clip, and
-	 * `content_*` describes the union of direct children relative to the node's
-	 * origin. Pass NULL to query the required byte count, then
-	 * pass a buffer of that size.
-	 */
-	extern fn nkui_layout_session_get_resolved_items(
-		session: nkui_layout_session,
-		out_buffer: nullable<ptr<u8>> @out_buffer("inout_bytes"),
-		inout_bytes: ptr<u32> @inout
-	) -> nkui_result;
-	/**
-	 * Copies only geometry records changed by the last successful submit. Repeated reads return the same records.
-	 * The first submit exports every record; removals and item order follow the submitted tree, not this update buffer.
-	 */
-	extern fn nkui_layout_session_get_resolved_updates(
-		session: nkui_layout_session,
-		out_buffer: nullable<ptr<u8>> @out_buffer("inout_bytes"),
-		inout_bytes: ptr<u32> @inout
-	) -> nkui_result;
-	/**
-	 * Copies changed geometry into caller-owned storage. If capacity is insufficient, no records are written,
-	 * `out_bytes` receives the required size, and NKUI_ERROR_BUFFER_TOO_SMALL is returned. A zero-capacity
-	 * buffer may be null. Repeated reads of the same submit return the same records.
-	 */
-	extern fn nkui_layout_session_get_resolved_updates_into(
-		session: nkui_layout_session,
-		buffer: ptr<u8> @in_array("capacity_bytes"),
-		capacity_bytes: u32,
-		out_bytes: ptr<u32> @out
-	) -> nkui_result;
 	/**
 	 * Measures `text` with the session's fonts: unwrapped when `width` is zero, else laid out at `width`. Laying it out at
 	 * the width its node is given also shapes it for that node's next submit.
@@ -1510,47 +1467,6 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		width: f32;
 		height: f32;
 		delta_seconds: f32;
-	}
-	/**
-	 * Resolved geometry for one node in the most recently submitted layout.
-	 */
-	struct nkui_layout_item {
-		/**
-		 * Set to sizeof(nkui_layout_item) or a larger compatible size.
-		 */
-		struct_size: u32 @struct_size;
-		node_id: u32;
-		flags: nkui_layout_resolved_flags;
-		/**
-		 * Layout bounds before the returned world transform is applied.
-		 */
-		x: f32;
-		y: f32;
-		width: f32;
-		height: f32;
-		/**
-		 * Effective ancestor clip in viewport coordinates, after transforms.
-		 */
-		clip_x: f32;
-		clip_y: f32;
-		clip_width: f32;
-		clip_height: f32;
-		/**
-		 * Union of direct child bounds, relative to this node's origin.
-		 */
-		content_x: f32;
-		content_y: f32;
-		content_width: f32;
-		content_height: f32;
-		/**
-		 * World affine transform using x'=a*x+c*y+tx, y'=b*x+d*y+ty.
-		 */
-		transform: array<f32, 6>;
-		/**
-		 * First text-line baseline in layout coordinates when HAS_BASELINE is set.
-		 */
-		baseline: f32;
-		reserved: array<u32, 2>;
 	}
 	/**
 	 * The size text takes, measured with a layout session's fonts.
