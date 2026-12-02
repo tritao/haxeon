@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -131,6 +132,182 @@ std::vector<uint8_t> transaction(float width, float height) {
     return bytes;
 }
 
+
+/* A node of a test tree: a box, or a text node when `text` is not empty. */
+struct TestNode {
+    uint32_t id = 0;
+    int32_t parent = -1;
+    float x = 0.0f, y = 0.0f, width = 0.0f, height = 0.0f;
+    float tx = 0.0f, ty = 0.0f;
+    int32_t z_index = 0;
+    std::string text;
+    bool background = false;
+    bool floating = false;
+};
+
+/* Writes `node` as a record at `record`, its text at `text_offset` of the packet. */
+void write_node(uint8_t *record, const TestNode &node, uint32_t text_offset) {
+    std::vector<uint8_t> bytes(NKUI_LAYOUT_NODE_RECORD_BYTES);
+    write_u32(bytes, NKUI_LAYOUT_NODE_CONTENT_REVISION_OFFSET, 1);
+    write_u32(bytes, NKUI_LAYOUT_NODE_GEOMETRY_REVISION_OFFSET, 1);
+    write_u32(bytes, NKUI_LAYOUT_NODE_COMPOSITE_REVISION_OFFSET, 1);
+    write_float(bytes, NKUI_LAYOUT_NODE_TRANSFORM_A_OFFSET, 1.0f);
+    write_float(bytes, NKUI_LAYOUT_NODE_TRANSFORM_D_OFFSET, 1.0f);
+    write_float(bytes, NKUI_LAYOUT_NODE_TRANSFORM_TX_OFFSET, node.tx);
+    write_float(bytes, NKUI_LAYOUT_NODE_TRANSFORM_TY_OFFSET, node.ty);
+    write_u32(bytes, NKUI_LAYOUT_NODE_FLAGS_OFFSET,
+              NKUI_LAYOUT_NODE_VISIBLE | (node.floating ? NKUI_LAYOUT_NODE_FLOATING : 0u));
+    write_u32(bytes, NKUI_LAYOUT_NODE_ID_OFFSET, node.id);
+    write_i32(bytes, NKUI_LAYOUT_NODE_PARENT_OFFSET, node.parent);
+    write_i32(bytes, NKUI_LAYOUT_NODE_Z_INDEX_OFFSET, node.z_index);
+    write_float(bytes, NKUI_LAYOUT_NODE_FONT_SIZE_OFFSET, 18.0f);
+    write_u32(bytes, NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET, text_offset);
+    if (node.text.empty()) {
+        write_u32(bytes, NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET, NKUI_LAYOUT_VISUAL_BOX);
+        fixture::place(bytes.data(), node.x, node.y, node.width, node.height);
+        if (node.background)
+            write_color(bytes, NKUI_LAYOUT_NODE_BACKGROUND_OFFSET, 0.1f, 0.1f, 0.1f, 1.0f);
+    } else {
+        write_u32(bytes, NKUI_LAYOUT_NODE_VISUAL_KIND_OFFSET, NKUI_LAYOUT_VISUAL_TEXT);
+        fixture::place(bytes.data(), node.x, node.y, node.width, node.height, node.width, 18.0f);
+        write_u32(bytes, NKUI_LAYOUT_NODE_TEXT_LENGTH_OFFSET, static_cast<uint32_t>(node.text.size()));
+        write_color(bytes, NKUI_LAYOUT_NODE_TEXT_COLOR_OFFSET, 1.0f, 1.0f, 1.0f, 1.0f);
+    }
+    std::memcpy(record, bytes.data(), bytes.size());
+}
+
+/* A full transaction of `nodes`, in tree order, with where each paints published. */
+std::vector<uint8_t> full_transaction(const std::vector<TestNode> &nodes) {
+    const std::size_t strings = NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES * nodes.size();
+    std::vector<uint8_t> bytes(strings);
+    write_u32(bytes, 0, NKUI_LAYOUT_TRANSACTION_VERSION);
+    write_u32(bytes, 4, static_cast<uint32_t>(nodes.size()));
+    write_u32(bytes, 8, NKUI_LAYOUT_NODE_RECORD_BYTES);
+    write_u32(bytes, 12, static_cast<uint32_t>(strings));
+    for (std::size_t index = 0; index < nodes.size(); ++index) {
+        const auto at = static_cast<uint32_t>(bytes.size());
+        bytes.insert(bytes.end(), nodes[index].text.begin(), nodes[index].text.end());
+        write_node(bytes.data() + NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES * index,
+                   nodes[index], at);
+    }
+    fixture::publish_paint(bytes.data());
+    return bytes;
+}
+
+/*
+ * A patch setting the records of `nodes` at `changed`, as published in the full transaction of `nodes`, and the child
+ * lists of the parents in `lists`.
+ */
+std::vector<uint8_t> patch(const std::vector<TestNode> &nodes, const std::vector<std::size_t> &changed,
+                           const std::vector<uint32_t> &lists = {}) {
+    const auto full = full_transaction(nodes);
+    std::vector<uint32_t> words;
+    for (const uint32_t parent : lists) {
+        std::vector<uint32_t> children;
+        int32_t parent_index = -1;
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+            if (nodes[index].id == parent) parent_index = static_cast<int32_t>(index);
+        for (const auto &node : nodes)
+            if (node.parent == parent_index) children.push_back(node.id);
+        words.push_back(parent);
+        words.push_back(static_cast<uint32_t>(children.size()));
+        words.insert(words.end(), children.begin(), children.end());
+    }
+    const std::size_t records = NKUI_LAYOUT_PATCH_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES * changed.size();
+    const std::size_t strings = records + words.size() * sizeof(uint32_t);
+    std::vector<uint8_t> bytes(strings);
+    write_u32(bytes, 0, NKUI_LAYOUT_PATCH_VERSION);
+    write_u32(bytes, 4, static_cast<uint32_t>(changed.size()));
+    write_u32(bytes, 8, NKUI_LAYOUT_NODE_RECORD_BYTES);
+    write_u32(bytes, 12, static_cast<uint32_t>(strings));
+    write_u32(bytes, 16, 0);
+    write_u32(bytes, 20, static_cast<uint32_t>(words.size()));
+    write_u32(bytes, 24, static_cast<uint32_t>(nodes.size()));
+    for (std::size_t slot = 0; slot < changed.size(); ++slot) {
+        const std::size_t index = changed[slot];
+        uint8_t *record = bytes.data() + NKUI_LAYOUT_PATCH_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES * slot;
+        std::memcpy(record, full.data() + NKUI_LAYOUT_TRANSACTION_HEADER_BYTES + NKUI_LAYOUT_NODE_RECORD_BYTES * index,
+                    NKUI_LAYOUT_NODE_RECORD_BYTES);
+        uint32_t text_offset = static_cast<uint32_t>(bytes.size());
+        std::memcpy(record + NKUI_LAYOUT_NODE_TEXT_OFFSET_OFFSET, &text_offset, sizeof(text_offset));
+        bytes.insert(bytes.end(), nodes[index].text.begin(), nodes[index].text.end());
+    }
+    std::memcpy(bytes.data() + records, words.data(), words.size() * sizeof(uint32_t));
+    return bytes;
+}
+
+/*
+ * What the renderer keeps of runs and batches between frames (ADR 0010, section 7), rendered under verification, which
+ * checks each kept run and kept batch against one made afresh and each batch's meshes against their own draws.
+ */
+int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuffer_height) {
+    const auto width = static_cast<float>(framebuffer_width), height = static_cast<float>(framebuffer_height);
+    const nkui_frame_info frame_info{sizeof(frame_info), width, height, framebuffer_width, framebuffer_height, 1.0f};
+    nkui_layout_frame_input frame{sizeof(frame), width, height, 1.0f / 60.0f};
+    nkui_resource fonts{};
+    if (nkui_font_collection_create(&fonts) != NKUI_OK ||
+        nkui_font_collection_add(fonts, NKUI_TEST_FONT_PATH, NKUI_FONT_FAMILY_DEFAULT) != NKUI_OK)
+        return 80;
+    const auto run = [&](const auto &steps) {
+        nkui_renderer renderer{};
+        nkui_layout_session session{};
+        if (nkui_renderer_create(&renderer) != NKUI_OK || nkui_layout_session_create(&session) != NKUI_OK ||
+            nkui_layout_session_set_font_collection(session, fonts) != NKUI_OK)
+            return 81;
+        int result = 0;
+        for (const auto &bytes : steps) {
+            if (nkui_layout_session_submit(session, bytes.data(), static_cast<uint32_t>(bytes.size()), &frame) !=
+                NKUI_OK) {
+                result = 82;
+                break;
+            }
+            if (nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKUI_OK) {
+                std::fprintf(stderr, "kept draw frame failed: %s\n", nk_last_error());
+                result = 83;
+                break;
+            }
+        }
+        nkui_layout_session_destroy(session);
+        nkui_renderer_destroy(renderer);
+        return result;
+    };
+
+    // Two anchors with the same text side by side in paint order, at different whole pixels: their texts draw apart.
+    // The first moves down within a pixel, then by a whole pixel: its text's run, the same throughout, keeps what it
+    // draws for the second move and not the first.
+    std::vector<TestNode> anchors{
+        {1, -1, 0, 0, width, height, 0, 0, 0, "", true},
+        {2, 0, 0, 0, 120, 40, 10.0f, 20.0f},
+        {3, 1, 0, 0, 54, 23, 0, 0, 0, "Kept"},
+        {4, 0, 0, 0, 120, 40, 10.0f, 80.0f},
+        {5, 3, 0, 0, 54, 23, 0, 0, 0, "Kept"},
+    };
+    std::vector<std::vector<uint8_t>> steps{full_transaction(anchors), patch(anchors, {})};
+    for (const float ty : {20.25f, 21.25f, 21.25f}) {
+        anchors[1].ty = ty;
+        steps.push_back(patch(anchors, {1}));
+    }
+    if (const int result = run(steps)) return result;
+
+    // A kept run whose mesh was evicted while others were made: many new lines painted below it in the frame fill the
+    // mesh cache before it is reached. It floats above them, so they come after it in tree order and leave it as it is.
+    std::vector<TestNode> evicting{
+        {1, -1, 0, 0, width, height, 0, 0, 0, "", true},
+        {2, 0, 10, 10, 54, 23, 0, 0, 1, "Kept", false, true},
+    };
+    steps = {full_transaction(evicting), patch(evicting, {})};
+    std::vector<std::size_t> added;
+    for (uint32_t line = 0; line < 4100; ++line) {
+        added.push_back(evicting.size());
+        evicting.push_back({1000 + line, 0, static_cast<float>(line % 200), static_cast<float>(line / 200), 12, 23,
+                            0, 0, 0, "a"});
+    }
+    steps.push_back(patch(evicting, added, {1}));
+    if (const int result = run(steps)) return result + 10;
+    nkui_resource_destroy(fonts);
+    std::printf("PASS: kept runs and batches match those made afresh\n");
+    return 0;
+}
 } // namespace
 
 static int run_session_tests(nk_surface surface, int framebuffer_width, int framebuffer_height) {
@@ -1153,7 +1330,11 @@ int main(int argc, char **argv) {
     }
 
     const bool composite = argc == 2 && std::strcmp(argv[1], "--composite-only") == 0;
-    int result = composite ? run_composite_test(window, surface, width, height, false) :
+    const bool kept = std::getenv("NKUI_KEPT_DRAW_TEST_ONLY") != nullptr;
+    int result = kept ? with_surface_frame(window, surface, width, height,
+        [&](int framebuffer_width, int framebuffer_height) {
+            return run_kept_draw_tests(surface, framebuffer_width, framebuffer_height);
+        }) : composite ? run_composite_test(window, surface, width, height, false) :
         with_surface_frame(window, surface, width, height,
         [&](int framebuffer_width, int framebuffer_height) {
             return run_session_tests(surface, framebuffer_width, framebuffer_height);

@@ -9,12 +9,14 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 
 namespace nkui {
 
 struct RenderPlan;
+struct RenderCommand;
 class FrameResources;
 
 
@@ -136,7 +138,12 @@ class UiRenderer {
     /** Encode backend commands per pass while the executor exclusively owns the frame. */
     virtual bool encodePassCommands() { return true; }
     virtual bool prepareCommands(const RenderPlan &, const FrameResources &, int, int) { return true; }
-    virtual void selectPreparedCommand(std::size_t, std::size_t) {}
+    /** Draws a command of a prepared pass that is drawn directly: the command, its offset and its index in the pass. */
+    using PreparedCommandDraw = std::function<bool(const RenderCommand &, const std::array<float, 2> &, uint32_t)>;
+    /** Whether `prepareCommands` prepared pass `pass` of the plan, to be drawn by `drawPreparedPass`. */
+    virtual bool preparedPass(std::size_t) const { return false; }
+    /** Draws a prepared pass: its kept meshes in batches, and each command drawn directly through `draw`. */
+    virtual bool drawPreparedPass(std::size_t, const PreparedCommandDraw &) { return false; }
     virtual std::array<uint64_t, 3> geometryCacheStats() const { return {}; }
 
     virtual bool initialize() = 0;

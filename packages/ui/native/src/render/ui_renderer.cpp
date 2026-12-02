@@ -37,7 +37,8 @@ class UiRendererImpl final : public UiRenderer {
     bool beginFrame(bool record, const nk_surface_frame_target *frame_target) override;
     bool encodePassCommands() override;
     bool prepareCommands(const RenderPlan &, const FrameResources &, int, int) override;
-    void selectPreparedCommand(std::size_t, std::size_t) override;
+    bool preparedPass(std::size_t) const override;
+    bool drawPreparedPass(std::size_t, const PreparedCommandDraw &) override;
     std::array<uint64_t, 3> geometryCacheStats() const override;
     bool beginWindowPass(int width, int height, bool clear) override;
     bool beginTargetPass(ResourceId target, int width, int height, bool load_existing) override;
@@ -182,11 +183,86 @@ struct UiRendererImpl::State {
     };
 
     std::unique_ptr<RetainedGeometry> geometry;
-    std::vector<std::vector<RetainedGeometry::Entry *>> prepared_commands;
-    /* The whole-pixel translation each prepared command's mesh is drawn with, and the selected command's. */
-    std::vector<std::vector<std::array<float, 2>>> prepared_shifts;
-    std::array<float, 2> prepared_shift{};
-    RetainedGeometry::Entry *prepared_command = nullptr;
+    /*
+     * A kept mesh as a batch draws it (ADR 0010, sections 6 and 7): its bindings, its interned uniforms, where its
+     * vertices and indices are, its scissor and the shift it is drawn with. `generic`, when not negative, names instead
+     * a command of its run that is drawn directly.
+     */
+    struct DrawMesh {
+        nkgpu_pipeline pipeline{};
+        nkgpu_sampler sampler{};
+        nkgpu_image image{};
+        std::size_t vertex_page = 0, index_page = 0;
+        uint32_t vertex_offset = 0, index_offset = 0, stride = 0, count = 0;
+        const uint32_t *indices = nullptr;
+        uint32_t vertex_block = 0, fragment_block = 0;
+        bool placed = false;
+        std::array<int32_t, 5> scissor{};
+        std::array<float, 2> shift{};
+        /* Which version of which kept mesh it is: the entry's serial and the mesh's place in it. */
+        uint64_t identity = 0;
+        int32_t generic = -1;
+    };
+    /*
+     * What a run draws, kept by the run (ADR 0010, section 7): a run's commands never change, so what it draws holds
+     * while the pass's size, the part of its anchor's offset within a pixel, the atlas images and the kept meshes do.
+     */
+    struct KeptRun {
+        std::shared_ptr<const RenderRun> run;
+        int width = 0, height = 0;
+        std::array<float, 2> within{};
+        uint64_t atlas_epoch = 0;
+        uint64_t used = 0;
+        /* Per command, its kept mesh entry (null for one drawn directly) and the entry's version. */
+        std::vector<RetainedGeometry::Entry *> entries;
+        std::vector<uint64_t> serials;
+        /* What it draws in order, shifted beyond its anchor's whole pixels. */
+        std::vector<DrawMesh> meshes;
+    };
+    std::unordered_map<const RenderRun *, KeptRun> kept_runs;
+    std::size_t kept_runs_used = 0;
+    /* Meshes drawn as one: from the one mesh's own indices, from indices kept in a page, or from indices streamed. */
+    struct Batch {
+        DrawMesh head;
+        uint32_t count = 0;
+        std::vector<uint32_t> streamed;
+    };
+    /* A step of a prepared pass: a batch, or a command drawn directly. */
+    struct Step {
+        uint32_t batch = UINT32_MAX;
+        const RenderCommand *command = nullptr;
+        std::array<float, 2> offset{};
+        uint32_t command_index = 0;
+    };
+    struct PreparedPass {
+        bool prepared = false;
+        std::vector<Step> steps;
+        std::vector<Batch> batches;
+    };
+    std::vector<PreparedPass> prepared_passes;
+    /*
+     * The batches of more than one mesh drawn in recent frames, by a hash of the meshes they join: one drawn the frame
+     * before is given indices kept in a page, so drawing it again uploads nothing.
+     */
+    struct KeptBatch {
+        std::vector<uint64_t> meshes;
+        RetainedGeometry::Range range{};
+        bool stored = false;
+        uint64_t used = 0;
+    };
+    std::unordered_map<uint64_t, KeptBatch> kept_batches;
+    /* Scratch kept across frames for gathering batches. */
+    struct BatchLink {
+        uint64_t identity;
+        uint32_t base, count;
+        const uint32_t *indices;
+    };
+    std::vector<BatchLink> batch_links;
+    std::vector<uint64_t> batch_identities;
+    std::vector<uint32_t> batch_indices;
+    std::vector<DrawMesh> draw_scratch;
+    std::vector<DrawMesh> batch_members;
+    std::vector<uint8_t> placed_uniforms;
     std::vector<GeometryMesh> *preparing = nullptr;
     int prepare_width = 0, prepare_height = 0;
     AtlasTextureKey prepare_atlas{};
@@ -242,6 +318,8 @@ struct UiRendererImpl::State {
     uint64_t stream_bytes = 0;
     bool resource_limited = false;
     std::unordered_map<AtlasTextureKey, AtlasImage, AtlasTextureKeyHash> atlases;
+    /* Moves whenever an atlas image comes or goes, so what was looked up in `atlases` before is known to be stale. */
+    uint64_t atlas_epoch = 1;
     std::unordered_map<uint32_t, Target> targets;
     /*
      * Depth and stencil contents never outlive a pass (begin_target_pass clears and discards them), so targets keep only
@@ -275,23 +353,7 @@ struct UiRendererImpl::State {
     bool initialized = false;
     bool in_frame = false;
     bool in_pass = false;
-    /*
-     * Kept meshes adjacent in paint order that share every binding and uniform, waiting to be drawn as one (ADR 0010,
-     * section 6): the bindings, the vertex page offset their indices are rebased onto, and the rebased indices.
-     */
-    struct PendingRun {
-        bool active = false;
-        nkgpu_pipeline pipeline{};
-        nkgpu_buffer vertices{};
-        uint32_t vertex_offset = 0, stride = 0;
-        nkgpu_image image{};
-        nkgpu_sampler sampler{};
-        std::vector<uint8_t> vertex_uniforms, fragment_uniforms;
-        std::vector<uint32_t> indices;
-        uint32_t meshes = 0;
-    } pending_run;
-    bool flushing_run = false;
-    /* The scissor last emitted in this pass, so an equal one is not emitted again between a run's meshes. */
+    /* The scissor last emitted in this pass, so an equal one is not emitted again between batches. */
     bool scissor_known = false;
     std::array<int32_t, 5> scissor{};
     /* Sealed-submission recording for the frame in progress. */
@@ -300,9 +362,6 @@ struct UiRendererImpl::State {
     bool encoding_pass = false;
     std::vector<uint8_t> record_commands;
     std::vector<uint8_t> compact_commands;
-    std::vector<uint8_t> packet_scratch;
-    std::vector<uint32_t> packet_images;
-    std::vector<uint8_t> *packet_output = nullptr;
     nk_surface_frame_target frame_target{};
     bool has_frame_target = false;
 };
@@ -490,6 +549,7 @@ void trim_atlas_cache(UiRendererImpl::State &state) {
         if (!it->second.owner.expired()) { ++it; continue; }
         nkgpu_image_destroy(state.renderer, it->second.image);
         it = state.atlases.erase(it);
+        ++state.atlas_epoch;
     }
     drop_geometry_for_missing_atlases(state);
 }
@@ -531,6 +591,7 @@ void retire_atlas_generations(UiRendererImpl::State &state, AtlasTextureId textu
         }
         nkgpu_image_destroy(state.renderer, iterator->second.image);
         iterator = state.atlases.erase(iterator);
+        ++state.atlas_epoch;
     }
     drop_geometry_for_missing_atlases(state);
 }
@@ -554,19 +615,9 @@ void append_record(std::vector<uint8_t> &bytes, uint32_t opcode,
         append_u32(bytes, word);
 }
 
-std::vector<uint8_t> &command_bytes(UiRendererImpl::State &state) {
-    return state.packet_output ? *state.packet_output : state.record_commands;
-}
-
-bool flush_pending_run(UiRendererImpl::State &state);
-
-/* Anything else emitted draws after the run waiting, so the run is drawn first. */
-inline bool settle_run(UiRendererImpl::State &state) {
-    return !state.pending_run.active || state.flushing_run || flush_pending_run(state);
-}
+std::vector<uint8_t> &command_bytes(UiRendererImpl::State &state) { return state.record_commands; }
 
 bool emit_pipeline(UiRendererImpl::State &state, nkgpu_pipeline pipeline) {
-    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_PIPELINE, {pipeline.id});
         return true;
@@ -576,7 +627,6 @@ bool emit_pipeline(UiRendererImpl::State &state, nkgpu_pipeline pipeline) {
 
 bool emit_vertex_buffer(UiRendererImpl::State &state, uint32_t slot, nkgpu_buffer buffer,
                         uint32_t offset) {
-    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_VERTEX_BUFFER,
                       {slot, buffer.id, offset});
@@ -586,7 +636,6 @@ bool emit_vertex_buffer(UiRendererImpl::State &state, uint32_t slot, nkgpu_buffe
 }
 
 bool emit_index_buffer(UiRendererImpl::State &state, nkgpu_buffer buffer, uint32_t offset) {
-    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_INDEX_BUFFER, {buffer.id, offset});
         return true;
@@ -595,7 +644,6 @@ bool emit_index_buffer(UiRendererImpl::State &state, nkgpu_buffer buffer, uint32
 }
 
 bool emit_image(UiRendererImpl::State &state, uint32_t slot, nkgpu_image image) {
-    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_IMAGE, {slot, image.id});
         return true;
@@ -604,7 +652,6 @@ bool emit_image(UiRendererImpl::State &state, uint32_t slot, nkgpu_image image) 
 }
 
 bool emit_graphics_image(UiRendererImpl::State &state, uint32_t slot, nk_graphics_image image) {
-    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_GRAPHICS_IMAGE, {slot, image.id});
         return true;
@@ -613,7 +660,6 @@ bool emit_graphics_image(UiRendererImpl::State &state, uint32_t slot, nk_graphic
 }
 
 bool emit_sampler(UiRendererImpl::State &state, uint32_t slot, nkgpu_sampler sampler) {
-    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_APPLY_SAMPLER, {slot, sampler.id});
         return true;
@@ -623,7 +669,6 @@ bool emit_sampler(UiRendererImpl::State &state, uint32_t slot, nkgpu_sampler sam
 
 bool emit_uniforms(UiRendererImpl::State &state, uint32_t slot, const uint8_t *data,
                    uint32_t size) {
-    if (!settle_run(state)) return false;
     if (state.recording || state.encoding_pass) {
         append_u32(command_bytes(state), NKGPU_COMMAND_APPLY_UNIFORMS);
         append_u32(command_bytes(state), 8 + 8 + size);
@@ -639,7 +684,6 @@ bool emit_scissor(UiRendererImpl::State &state, uint32_t enabled, int32_t x, int
                   int32_t width, int32_t height) {
     const std::array<int32_t, 5> scissor{static_cast<int32_t>(enabled), x, y, width, height};
     if (state.scissor_known && state.scissor == scissor) return true;
-    if (!settle_run(state)) return false;
     state.scissor_known = true;
     state.scissor = scissor;
     if (state.recording || state.encoding_pass) {
@@ -652,8 +696,7 @@ bool emit_scissor(UiRendererImpl::State &state, uint32_t enabled, int32_t x, int
 }
 
 bool emit_draw(UiRendererImpl::State &state, uint32_t base, uint32_t count, uint32_t instances) {
-    if (!settle_run(state)) return false;
-    if (render_cost_enabled() && !state.packet_output) ++render_cost_draw_count();
+    if (render_cost_enabled()) ++render_cost_draw_count();
     if (state.recording || state.encoding_pass) {
         append_record(command_bytes(state), NKGPU_COMMAND_DRAW, {base, count, instances});
         return true;
@@ -663,37 +706,6 @@ bool emit_draw(UiRendererImpl::State &state, uint32_t base, uint32_t count, uint
 
 bool reserve_stream(UiRendererImpl::State &state, nkgpu_buffer base, uint32_t bytes,
                     nkgpu_buffer &selected);
-
-/* Draws the run waiting as one draw: its bindings and uniforms once, its rebased indices from a stream page. */
-bool flush_pending_run(UiRendererImpl::State &state) {
-    auto &run = state.pending_run;
-    if (!run.active) return true;
-    run.active = false;
-    state.flushing_run = true;
-    const auto done = [&](bool result) {
-        state.flushing_run = false;
-        return result;
-    };
-    if (run.indices.empty()) return done(true);
-    const uint64_t index_bytes = uint64_t{run.indices.size()} * sizeof(uint32_t);
-    if (index_bytes > UINT32_MAX) return done(fail(state, "UI mesh run exceeds the GPU address range"));
-    nkgpu_buffer page{};
-    uint32_t index_offset = 0;
-    if (!reserve_stream(state, state.indices, static_cast<uint32_t>(index_bytes), page) ||
-        !gpu_result(state, nkgpu_buffer_append(state.renderer, page,
-                                               reinterpret_cast<const uint8_t *>(run.indices.data()),
-                                               static_cast<uint32_t>(index_bytes), &index_offset)))
-        return done(false);
-    if (!emit_pipeline(state, run.pipeline) || !emit_vertex_buffer(state, 0, run.vertices, run.vertex_offset) ||
-        !emit_index_buffer(state, page, index_offset) || (run.image.id && !emit_image(state, 0, run.image)) ||
-        (run.sampler.id && !emit_sampler(state, 0, run.sampler)) ||
-        !emit_uniforms(state, 0, run.vertex_uniforms.data(), static_cast<uint32_t>(run.vertex_uniforms.size())) ||
-        (!run.fragment_uniforms.empty() &&
-         !emit_uniforms(state, 1, run.fragment_uniforms.data(), static_cast<uint32_t>(run.fragment_uniforms.size()))) ||
-        !emit_draw(state, 0, static_cast<uint32_t>(run.indices.size()), 1))
-        return done(false);
-    return done(true);
-}
 
 bool reserve_stream(UiRendererImpl::State &state, nkgpu_buffer base, uint32_t bytes,
                     nkgpu_buffer &selected) {
@@ -832,115 +844,83 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
     return true;
 }
 
-bool encode_retained_geometry(UiRendererImpl::State &state, const RetainedGeometry::Entry &entry,
-                              const std::vector<uint32_t> &images, const std::array<float, 2> &offset) {
-    std::size_t mesh_index = 0;
-    std::vector<uint8_t> placed_uniforms;
-    for (const auto &mesh : entry.meshes) {
-        const nkgpu_image image{images[mesh_index++]};
-        const auto *vertex_uniforms = &mesh.vertex_uniforms;
-        if (mesh.placed && mesh.vertex_uniforms.size() >= 4 * sizeof(float)) {
-            placed_uniforms = mesh.vertex_uniforms;
-            std::memcpy(placed_uniforms.data() + 2 * sizeof(float), offset.data(), 2 * sizeof(float));
-            vertex_uniforms = &placed_uniforms;
-        }
-        if (!emit_pipeline(state, mesh.pipeline) ||
-            !emit_vertex_buffer(state, 0, state.geometry->buffer(mesh.vertices), mesh.vertices.offset) ||
-            !emit_index_buffer(state, state.geometry->buffer(mesh.indices), mesh.indices.offset) ||
-            (image.id && !emit_image(state, 0, image)) ||
-            (mesh.sampler.id && !emit_sampler(state, 0, mesh.sampler)) ||
-            !emit_uniforms(state, 0, vertex_uniforms->data(), vertex_uniforms->size()) ||
-            (!mesh.fragment_uniforms.empty() && !emit_uniforms(state, 1, mesh.fragment_uniforms.data(), mesh.fragment_uniforms.size())) ||
-            !emit_draw(state, 0, mesh.count, 1)) return false;
-    }
+/* A scissor rectangle in whole pixels: enabled, left, top, width, height; false when it is not a usable one. */
+bool scissor_rect(bool enabled, float x, float y, float width, float height, std::array<int32_t, 5> &out) {
+    out = {};
+    if (!enabled) return true;
+    const double x_coordinate = static_cast<double>(x);
+    const double y_coordinate = static_cast<double>(y);
+    const double right_coordinate = x_coordinate + static_cast<double>(width);
+    const double bottom_coordinate = y_coordinate + static_cast<double>(height);
+    const double min_coordinate = static_cast<double>(std::numeric_limits<int32_t>::min());
+    const double max_coordinate = static_cast<double>(std::numeric_limits<int32_t>::max());
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) || !std::isfinite(height) || width < 0.0f ||
+        height < 0.0f || x_coordinate < min_coordinate || x_coordinate > max_coordinate ||
+        y_coordinate < min_coordinate || y_coordinate > max_coordinate || right_coordinate < min_coordinate ||
+        right_coordinate > max_coordinate || bottom_coordinate < min_coordinate || bottom_coordinate > max_coordinate)
+        return false;
+    const auto left = static_cast<int32_t>(std::floor(x));
+    const auto top = static_cast<int32_t>(std::floor(y));
+    const auto right = static_cast<int32_t>(std::ceil(right_coordinate));
+    const auto bottom = static_cast<int32_t>(std::ceil(bottom_coordinate));
+    out = {1, left, top, std::max(0, right - left), std::max(0, bottom - top)};
     return true;
 }
 
-/* A kept mesh is prepared without the whole-pixel part of its command's translation; `offset` is that part now. */
-bool draw_retained_geometry(UiRendererImpl::State &state, RetainedGeometry::Entry &entry,
-                            const std::array<float, 2> &offset) {
-    auto &images = state.packet_images;
-    images.clear();
-    for (const auto &mesh : entry.meshes) {
-        nkgpu_image image = mesh.image;
-        if (mesh.atlas.texture.value) {
-            const auto atlas = state.atlases.find(mesh.atlas);
-            if (atlas == state.atlases.end()) return fail(state, "retained glyph atlas is unavailable");
-            image = atlas->second.image;
-        }
-        images.push_back(image.id);
+bool same_draw_mesh(const UiRendererImpl::State::DrawMesh &a, const UiRendererImpl::State::DrawMesh &b) {
+    return a.pipeline.id == b.pipeline.id && a.sampler.id == b.sampler.id && a.image.id == b.image.id &&
+        a.vertex_page == b.vertex_page && a.index_page == b.index_page && a.vertex_offset == b.vertex_offset &&
+        a.index_offset == b.index_offset && a.stride == b.stride && a.count == b.count && a.indices == b.indices &&
+        a.vertex_block == b.vertex_block && a.fragment_block == b.fragment_block && a.placed == b.placed &&
+        a.scissor == b.scissor && a.shift == b.shift && a.identity == b.identity && a.generic == b.generic;
+}
+
+bool same_kept(const UiRendererImpl::State::KeptRun &a, const UiRendererImpl::State::KeptRun &b) {
+    if (a.entries != b.entries || a.serials != b.serials || a.meshes.size() != b.meshes.size()) return false;
+    for (std::size_t index = 0; index < a.meshes.size(); ++index)
+        if (!same_draw_mesh(a.meshes[index], b.meshes[index])) return false;
+    return true;
+}
+
+/* Draws a batch: its bindings and uniforms once, a placed one's moved by its shift, and its indices in one draw. */
+bool draw_batch(UiRendererImpl::State &state, const UiRendererImpl::State::Batch &batch) {
+    const auto &head = batch.head;
+    auto &geometry = *state.geometry;
+    if (!emit_scissor(state, static_cast<uint32_t>(head.scissor[0]), head.scissor[1], head.scissor[2], head.scissor[3],
+                      head.scissor[4]))
+        return false;
+    nkgpu_buffer index_buffer = geometry.page_buffer(head.index_page);
+    uint32_t index_offset = head.index_offset;
+    if (!batch.streamed.empty()) {
+        const uint64_t index_bytes = uint64_t{batch.streamed.size()} * sizeof(uint32_t);
+        if (index_bytes > UINT32_MAX) return fail(state, "UI mesh batch exceeds the GPU address range");
+        if (!reserve_stream(state, state.indices, static_cast<uint32_t>(index_bytes), index_buffer) ||
+            !gpu_result(state, nkgpu_buffer_append(state.renderer, index_buffer,
+                                                   reinterpret_cast<const uint8_t *>(batch.streamed.data()),
+                                                   static_cast<uint32_t>(index_bytes), &index_offset)))
+            return false;
     }
-    if (!state.encoding_pass && !state.recording) {
-        if (!encode_retained_geometry(state, entry, images, offset)) return false;
-    } else if (render_batching_enabled()) {
-        // Joined to the run waiting when it shares every binding and uniform and its vertices sit a whole number of
-        // vertices after the run's in the same page; its indices are rebased onto the run's (ADR 0010, section 6).
-        std::size_t mesh_index = 0;
-        for (const auto &mesh : entry.meshes) {
-            const nkgpu_image image{images[mesh_index++]};
-            const nkgpu_buffer vertices = state.geometry->buffer(mesh.vertices);
-            auto &run = state.pending_run;
-            // Its vertex uniforms as drawn: a placed mesh's carry this draw's shift in their third and fourth floats.
-            const auto &uniforms = mesh.vertex_uniforms;
-            const bool shifted = mesh.placed && uniforms.size() >= 4 * sizeof(float);
-            const auto same_uniforms = [&] {
-                if (run.vertex_uniforms.size() != uniforms.size()) return false;
-                if (!shifted) return std::memcmp(run.vertex_uniforms.data(), uniforms.data(), uniforms.size()) == 0;
-                return std::memcmp(run.vertex_uniforms.data(), uniforms.data(), 2 * sizeof(float)) == 0 &&
-                    std::memcmp(run.vertex_uniforms.data() + 2 * sizeof(float), offset.data(), 2 * sizeof(float)) == 0 &&
-                    std::memcmp(run.vertex_uniforms.data() + 4 * sizeof(float), uniforms.data() + 4 * sizeof(float),
-                                uniforms.size() - 4 * sizeof(float)) == 0;
-            };
-            const bool joins = run.active && run.pipeline.id == mesh.pipeline.id && run.vertices.id == vertices.id &&
-                run.stride == mesh.stride && run.image.id == image.id && run.sampler.id == mesh.sampler.id &&
-                mesh.vertices.offset >= run.vertex_offset && mesh.stride &&
-                (mesh.vertices.offset - run.vertex_offset) % mesh.stride == 0 && same_uniforms() &&
-                run.fragment_uniforms == mesh.fragment_uniforms;
-            if (!joins) {
-                if (!settle_run(state)) return false;
-                run.active = true;
-                run.pipeline = mesh.pipeline;
-                run.vertices = vertices;
-                run.vertex_offset = mesh.vertices.offset;
-                run.stride = mesh.stride;
-                run.image = image;
-                run.sampler = mesh.sampler;
-                run.vertex_uniforms.assign(uniforms.begin(), uniforms.end());
-                if (shifted) std::memcpy(run.vertex_uniforms.data() + 2 * sizeof(float), offset.data(), 2 * sizeof(float));
-                run.fragment_uniforms.assign(mesh.fragment_uniforms.begin(), mesh.fragment_uniforms.end());
-                run.indices.clear();
-                run.meshes = 0;
-            }
-            const uint32_t base = mesh.stride ? (mesh.vertices.offset - run.vertex_offset) / mesh.stride : 0;
-            const auto *indices = reinterpret_cast<const uint32_t *>(state.geometry->data(mesh.indices));
-            const std::size_t start = run.indices.size();
-            run.indices.resize(start + mesh.count);
-            uint32_t *rebased = run.indices.data() + start;
-            for (uint32_t index = 0; index < mesh.count; ++index) rebased[index] = indices[index] + base;
-            ++run.meshes;
-        }
-    } else {
-        const bool rebuild = entry.commands.empty() || entry.images != images || entry.offset != offset;
-        if (rebuild || render_verification_enabled()) {
-            auto &commands = rebuild ? entry.commands : state.packet_scratch;
-            commands.clear();
-            state.packet_output = &commands;
-            const bool encoded = encode_retained_geometry(state, entry, images, offset);
-            state.packet_output = nullptr;
-            if (!encoded) return false;
-            if (!rebuild && commands != entry.commands)
-                return fail(state, "retained GPU commands differ from full encoding");
-            if (rebuild) {
-                entry.images = images;
-                entry.offset = offset;
-            }
-        }
-        state.record_commands.insert(state.record_commands.end(), entry.commands.begin(), entry.commands.end());
-        if (render_cost_enabled()) render_cost_draw_count() += entry.meshes.size();
+    const auto &vertex_uniforms = geometry.block(head.vertex_block);
+    const uint8_t *vertex_data = vertex_uniforms.data();
+    if (head.placed && vertex_uniforms.size() >= 4 * sizeof(float)) {
+        auto &placed = state.placed_uniforms;
+        placed.assign(vertex_uniforms.begin(), vertex_uniforms.end());
+        std::memcpy(placed.data() + 2 * sizeof(float), head.shift.data(), 2 * sizeof(float));
+        vertex_data = placed.data();
     }
-    state.stats.pipeline_changes += entry.meshes.size();
-    state.stats.binding_changes += entry.meshes.size();
-    state.stats.draws += entry.meshes.size();
+    const auto &fragment_uniforms = geometry.block(head.fragment_block);
+    if (!emit_pipeline(state, head.pipeline) ||
+        !emit_vertex_buffer(state, 0, geometry.page_buffer(head.vertex_page), head.vertex_offset) ||
+        !emit_index_buffer(state, index_buffer, index_offset) || (head.image.id && !emit_image(state, 0, head.image)) ||
+        (head.sampler.id && !emit_sampler(state, 0, head.sampler)) ||
+        !emit_uniforms(state, 0, vertex_data, static_cast<uint32_t>(vertex_uniforms.size())) ||
+        (!fragment_uniforms.empty() &&
+         !emit_uniforms(state, 1, fragment_uniforms.data(), static_cast<uint32_t>(fragment_uniforms.size()))) ||
+        !emit_draw(state, 0, batch.count, 1))
+        return false;
+    ++state.stats.pipeline_changes;
+    ++state.stats.binding_changes;
+    ++state.stats.draws;
     return true;
 }
 
@@ -1961,87 +1941,377 @@ bool UiRendererImpl::lost() const {
 
 bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResources &resources,
                                       int width, int height) {
+    using DrawMesh = State::DrawMesh;
+    using KeptRun = State::KeptRun;
+    using Batch = State::Batch;
+    using KeptBatch = State::KeptBatch;
     if (!state_->in_frame || state_->in_pass) return fail(*state_, "geometry preparation requires a frame between passes");
-    for (auto &pass : state_->prepared_commands) pass.clear();
-    state_->prepared_commands.resize(plan.passes.size());
-    for (auto &pass : state_->prepared_shifts) pass.clear();
-    state_->prepared_shifts.resize(plan.passes.size());
+    state_->prepared_passes.resize(plan.passes.size());
+    for (auto &pass : state_->prepared_passes) pass.prepared = false;
     const auto available = state_->stream_config.memory_budget_bytes - state_->stream_bytes;
     const auto budget = std::min<uint64_t>(4 * 1024 * 1024, std::min<uint64_t>(available,
                                                       state_->stream_config.memory_budget_bytes / 4));
     if (!state_->geometry && budget >= 128 * 1024) state_->geometry = std::make_unique<RetainedGeometry>(budget);
     if (!state_->geometry) return true;
-    state_->geometry->limit(budget);
-    state_->geometry->begin(state_->frame_serial);
+    auto &geometry = *state_->geometry;
+    geometry.limit(budget);
+    geometry.begin(state_->frame_serial);
+    const uint64_t frame = state_->frame_serial;
     const bool verify = render_verification_enabled();
+    const bool batching = render_batching_enabled();
+    // Runs no plan holds any more go once they outnumber the ones drawn: what is kept follows what is drawn.
+    if (state_->kept_runs.size() > 2 * state_->kept_runs_used + 64)
+        std::erase_if(state_->kept_runs, [&](const auto &kept) { return kept.second.used + 1 < frame; });
+    state_->kept_runs_used = 0;
+
+    // Its kept mesh: made now unless one was kept for its placement, or null for a command drawn directly.
+    bool ready = true;
+    const auto prepare = [&](const RenderCommand &command, const std::array<float, 2> &offset, int pass_width,
+                             int pass_height, std::array<float, 2> &shift) -> RetainedGeometry::Entry * {
+        if (!command.retained_node_id || !command.content_generation ||
+            (command.kind != RenderCommandKind::Path && command.kind != RenderCommandKind::StrokePath &&
+             command.kind != RenderCommandKind::GlyphBatch)) return nullptr;
+        // A run's command points at what it draws; another's is bound by resource.
+        PreparedPathRef run_path{};
+        const PreparedPathRef *path = nullptr;
+        if (command.kind != RenderCommandKind::GlyphBatch) {
+            if (command.prepared) {
+                run_path = {&static_cast<const PreparedPath *>(command.prepared)->data(), 0};
+                path = &run_path;
+            } else path = resources.path(command.resource);
+        }
+        const auto *glyphs = command.kind == RenderCommandKind::GlyphBatch
+            ? (command.prepared ? static_cast<const PreparedGlyphs *>(command.prepared) : resources.text(command.resource))
+            : nullptr;
+        if ((path && !path->path->textures().empty()) || (!path && !glyphs)) return nullptr;
+        GeometryKey key;
+        key.generation = command.content_generation; key.kind = static_cast<uint32_t>(command.kind);
+        key.width = pass_width; key.height = pass_height;
+        const auto placement = kept_placement(command, offset);
+        shift = placement.shift;
+        const auto &local = placement.local;
+        const std::array<float, 11> values{command.x, command.y, command.width, command.height, command.opacity,
+            local[0], local[1], local[2], local[3], local[4], local[5]};
+        for (std::size_t index = 0; index < values.size(); ++index) key.placement[index] = std::bit_cast<uint32_t>(values[index]);
+        auto *entry = geometry.find(key);
+        if (entry && !verify) return entry;
+        if (!entry && !geometry.admit(key)) return nullptr;
+        std::vector<GeometryMesh> meshes;
+        state_->preparing = &meshes; state_->prepare_width = pass_width; state_->prepare_height = pass_height;
+        state_->prepare_atlas = {};
+        const bool made = path ? drawPath(*path->path, path->operation_index, local.data(), command.opacity) :
+            drawGlyphs(*glyphs, local.data(), command.x, command.y, command.opacity);
+        state_->preparing = nullptr; state_->prepare_atlas = {};
+        if (!made) { ready = false; return nullptr; }
+        if (entry) {
+            if (!geometry.matches(*entry, meshes)) {
+                std::fprintf(stderr, "UI retained GPU geometry differs from full preparation: node=%u\n",
+                             command.retained_node_id);
+                ready = fail(*state_, "retained GPU geometry differs from full preparation");
+                return nullptr;
+            }
+            return entry;
+        }
+        return geometry.insert(key, meshes);
+    };
+    // What a command with a kept entry draws, shifted by `shift`; false with nothing added when it is drawn directly.
+    const auto draw_meshes = [&](const RenderCommand &command, RetainedGeometry::Entry &entry,
+                                 const std::array<float, 2> &shift, std::vector<DrawMesh> &out) {
+        std::array<int32_t, 5> scissor{};
+        if (entry.meshes.size() > 255 ||
+            !scissor_rect(command.has_scissor, command.scissor_x, command.scissor_y, command.scissor_width,
+                          command.scissor_height, scissor))
+            return false;
+        for (std::size_t index = 0; index < entry.meshes.size(); ++index) {
+            auto &mesh = entry.meshes[index];
+            if (!mesh.count) continue;
+            DrawMesh draw;
+            draw.pipeline = mesh.pipeline;
+            draw.sampler = mesh.sampler;
+            draw.image = mesh.image;
+            if (mesh.atlas.texture.value) {
+                if (mesh.atlas_epoch != state_->atlas_epoch) {
+                    const auto atlas = state_->atlases.find(mesh.atlas);
+                    if (atlas == state_->atlases.end()) return false;
+                    mesh.atlas_image = atlas->second.image;
+                    mesh.atlas_epoch = state_->atlas_epoch;
+                }
+                draw.image = mesh.atlas_image;
+            }
+            draw.vertex_page = mesh.vertices.page;
+            draw.vertex_offset = mesh.vertices.offset;
+            draw.index_page = mesh.indices.page;
+            draw.index_offset = mesh.indices.offset;
+            draw.stride = mesh.stride;
+            draw.count = mesh.count;
+            draw.indices = reinterpret_cast<const uint32_t *>(geometry.data(mesh.indices));
+            draw.vertex_block = mesh.vertex_block;
+            draw.fragment_block = mesh.fragment_block;
+            draw.placed = mesh.placed;
+            draw.scissor = scissor;
+            draw.shift = shift;
+            draw.identity = (entry.serial << 8) | index;
+            out.push_back(draw);
+        }
+        return true;
+    };
+
     for (std::size_t pass_index = 0; pass_index < plan.passes.size(); ++pass_index) {
         const auto &pass = plan.passes[pass_index];
-        auto &prepared = state_->prepared_commands[pass_index];
-        prepared.resize(command_count(pass), nullptr);
-        auto &shifts = state_->prepared_shifts[pass_index];
-        shifts.resize(command_count(pass), std::array<float, 2>{});
+        auto &out = state_->prepared_passes[pass_index];
+        out.steps.clear();
+        out.batches.clear();
         const int pass_width = pass.target_descriptor.width > 0 ? pass.target_descriptor.width :
             pass.target_descriptor.logical_width > 0 ? static_cast<int>(std::ceil(pass.target_descriptor.logical_width)) : width;
         const int pass_height = pass.target_descriptor.height > 0 ? pass.target_descriptor.height :
             pass.target_descriptor.logical_height > 0 ? static_cast<int>(std::ceil(pass.target_descriptor.logical_height)) : height;
-        std::size_t command_index = 0;
-        bool ready_all = true;
-        visit_commands(pass, [&](const RenderCommand &command, const std::array<float, 2> &offset) {
-            const std::size_t at = command_index++;
-            if (!command.retained_node_id || !command.content_generation ||
-                (command.kind != RenderCommandKind::Path && command.kind != RenderCommandKind::StrokePath &&
-                 command.kind != RenderCommandKind::GlyphBatch)) return true;
-            // A run's command points at what it draws; another's is bound by resource.
-            PreparedPathRef run_path{};
-            const PreparedPathRef *path = nullptr;
-            if (command.kind != RenderCommandKind::GlyphBatch) {
-                if (command.prepared) {
-                    run_path = {&static_cast<const PreparedPath *>(command.prepared)->data(), 0};
-                    path = &run_path;
-                } else path = resources.path(command.resource);
-            }
-            const auto *glyphs = command.kind == RenderCommandKind::GlyphBatch
-                ? (command.prepared ? static_cast<const PreparedGlyphs *>(command.prepared) : resources.text(command.resource))
-                : nullptr;
-            if ((path && !path->path->textures().empty()) || (!path && !glyphs)) return true;
-            GeometryKey key;
-            key.generation = command.content_generation; key.kind = static_cast<uint32_t>(command.kind);
-            key.width = pass_width; key.height = pass_height;
-            // Kept without a whole-pixel translation the draw applies, its scroll container's or its own: a command a
-            // scroll moves by whole pixels keeps its mesh, and glyphs snap as they would drawn directly.
-            const auto shift = placement_shift(command, offset);
-            shifts[at] = shift;
-            auto local = placed_transform(command, offset);
-            local[4] -= shift[0];
-            local[5] -= shift[1];
-            const std::array<float, 11> placement{command.x, command.y, command.width, command.height, command.opacity,
-                local[0], local[1], local[2], local[3], local[4], local[5]};
-            for (std::size_t index = 0; index < placement.size(); ++index) key.placement[index] = std::bit_cast<uint32_t>(placement[index]);
-            auto *entry = state_->geometry->find(key);
-            if (entry && !verify) { prepared[at] = entry; return true; }
-            if (!entry && !state_->geometry->admit(key)) return true;
-            std::vector<GeometryMesh> meshes;
-            state_->preparing = &meshes; state_->prepare_width = pass_width; state_->prepare_height = pass_height;
-            state_->prepare_atlas = {};
-            const bool ready = path ? drawPath(*path->path, path->operation_index, local.data(), command.opacity) :
-                drawGlyphs(*glyphs, local.data(), command.x, command.y, command.opacity);
-            state_->preparing = nullptr; state_->prepare_atlas = {};
-            if (!ready) return ready_all = false;
-            if (entry) {
-                if (!state_->geometry->matches(*entry, meshes)) {
-                    std::fprintf(stderr, "UI retained GPU geometry differs from full preparation: node=%u pass=%zu command=%zu\n",
-                                 command.retained_node_id, pass_index, at);
-                    return ready_all = fail(*state_, "retained GPU geometry differs from full preparation");
+        uint32_t command_index = 0;
+
+        // The batch being gathered: the meshes joining it, with their vertices' place after its first's.
+        bool gathering = false;
+        DrawMesh head;
+        auto &links = state_->batch_links;
+        std::vector<uint64_t> &identities = state_->batch_identities;
+        links.clear();
+        auto &members = state_->batch_members;
+        members.clear();
+        // What a mesh's own draw would emit: its scissor, bindings, and uniforms with its shift written in.
+        const auto emitted = [&](const DrawMesh &mesh, std::vector<uint8_t> &uniforms) {
+            uniforms = geometry.block(mesh.vertex_block);
+            if (mesh.placed && uniforms.size() >= 4 * sizeof(float))
+                std::memcpy(uniforms.data() + 2 * sizeof(float), mesh.shift.data(), 2 * sizeof(float));
+            const auto &fragment = geometry.block(mesh.fragment_block);
+            uniforms.insert(uniforms.end(), fragment.begin(), fragment.end());
+        };
+        const auto close = [&]() {
+            if (!gathering) return true;
+            gathering = false;
+            // Under verification each mesh of a batch must draw as its own draw would.
+            if (verify && members.size() > 1) {
+                std::vector<uint8_t> first, other;
+                emitted(members.front(), first);
+                for (const auto &member : members) {
+                    emitted(member, other);
+                    if (member.pipeline.id != head.pipeline.id || member.sampler.id != head.sampler.id ||
+                        member.image.id != head.image.id || member.vertex_page != head.vertex_page ||
+                        member.stride != head.stride || member.scissor != head.scissor || other != first)
+                        return fail(*state_, "a batch joins meshes that draw differently");
                 }
-            } else entry = state_->geometry->insert(key, meshes);
-            prepared[at] = entry;
+            }
+            members.clear();
+            Batch batch;
+            batch.head = head;
+            if (links.size() == 1) {
+                batch.count = links.front().count;
+            } else {
+                identities.clear();
+                uint64_t hash = UINT64_C(1469598103934665603);
+                uint64_t total = 0;
+                for (const auto &link : links) {
+                    identities.push_back(link.identity);
+                    hash = (hash ^ link.identity) * UINT64_C(1099511628211);
+                    total += link.count;
+                }
+                if (total > UINT32_MAX / sizeof(uint32_t)) return fail(*state_, "UI mesh batch exceeds the GPU address range");
+                batch.count = static_cast<uint32_t>(total);
+                auto &built = state_->batch_indices;
+                const auto build = [&] {
+                    built.resize(total);
+                    uint32_t *at = built.data();
+                    for (const auto &link : links)
+                        for (uint32_t index = 0; index < link.count; ++index) *at++ = link.indices[index] + link.base;
+                };
+                auto found = state_->kept_batches.find(hash);
+                const bool seen = found != state_->kept_batches.end() && found->second.meshes == identities;
+                if (seen && found->second.stored) {
+                    if (verify) {
+                        build();
+                        if (std::memcmp(geometry.data(found->second.range), built.data(), total * sizeof(uint32_t)))
+                            return fail(*state_, "kept batch indices differ from the batch built afresh");
+                    }
+                } else {
+                    build();
+                    RetainedGeometry::Range range{};
+                    if (seen && geometry.keep_indices(built.data(), batch.count, range)) {
+                        found->second.range = range;
+                        found->second.stored = true;
+                    } else {
+                        // Seen first now, or no room: streamed this frame, kept if drawn again the next.
+                        if (found != state_->kept_batches.end() && !seen) {
+                            if (found->second.stored) geometry.release(found->second.range);
+                            found->second = {identities, {}, false, 0};
+                        } else if (found == state_->kept_batches.end())
+                            found = state_->kept_batches.emplace(hash, KeptBatch{identities, {}, false, 0}).first;
+                        batch.streamed = built;
+                    }
+                }
+                found->second.used = frame;
+                if (found->second.stored) {
+                    batch.head.index_page = found->second.range.page;
+                    batch.head.index_offset = found->second.range.offset;
+                }
+            }
+            links.clear();
+            out.steps.push_back({static_cast<uint32_t>(out.batches.size())});
+            out.batches.push_back(std::move(batch));
             return true;
-        });
-        if (!ready_all) return false;
+        };
+        const auto add = [&](const DrawMesh &mesh) {
+            const bool joins = gathering && batching && mesh.pipeline.id == head.pipeline.id &&
+                mesh.sampler.id == head.sampler.id && mesh.image.id == head.image.id &&
+                mesh.vertex_page == head.vertex_page && mesh.stride == head.stride && mesh.stride &&
+                mesh.vertex_offset >= head.vertex_offset && (mesh.vertex_offset - head.vertex_offset) % mesh.stride == 0 &&
+                mesh.vertex_block == head.vertex_block && mesh.fragment_block == head.fragment_block &&
+                mesh.placed == head.placed && (!mesh.placed || mesh.shift == head.shift) && mesh.scissor == head.scissor;
+            if (!joins) {
+                if (!close()) return false;
+                gathering = true;
+                head = mesh;
+            }
+            links.push_back({mesh.identity, mesh.stride ? (mesh.vertex_offset - head.vertex_offset) / mesh.stride : 0,
+                             mesh.count, mesh.indices});
+            if (verify) members.push_back(mesh);
+            return true;
+        };
+        const auto direct = [&](const RenderCommand &command, const std::array<float, 2> &offset, uint32_t at) {
+            if (!close()) return false;
+            out.steps.push_back({UINT32_MAX, &command, offset, at});
+            return true;
+        };
+        std::vector<DrawMesh> &scratch = state_->draw_scratch;
+        // A command not in a kept run: its kept meshes, or itself drawn directly.
+        const auto add_command = [&](const RenderCommand &command, const std::array<float, 2> &offset) {
+            const uint32_t at = command_index++;
+            std::array<float, 2> shift{};
+            auto *entry = prepare(command, offset, pass_width, pass_height, shift);
+            if (!ready) return false;
+            scratch.clear();
+            if (!entry || !draw_meshes(command, *entry, shift, scratch)) return direct(command, offset, at);
+            for (const auto &mesh : scratch)
+                if (!add(mesh)) return false;
+            return true;
+        };
+        static constexpr std::array<float, 2> none{0.0f, 0.0f};
+        const auto add_commands = [&](const std::vector<RenderCommand> &commands) {
+            for (const auto &command : commands)
+                if (!add_command(command, none)) return false;
+            return true;
+        };
+        const auto add_run = [&](const std::shared_ptr<const RenderRun> &run) {
+            const auto offset = run_offset(pass, *run);
+            const std::array<float, 2> whole{std::floor(offset[0]), std::floor(offset[1])};
+            const std::array<float, 2> within{offset[0] - whole[0], offset[1] - whole[1]};
+            const uint32_t first = command_index;
+            const auto draw_kept = [&](const KeptRun &kept) {
+                for (const auto &mesh : kept.meshes) {
+                    if (mesh.generic >= 0) {
+                        if (!direct(run->commands[mesh.generic], offset, first + mesh.generic)) return false;
+                        continue;
+                    }
+                    DrawMesh placed = mesh;
+                    placed.shift = {whole[0] + mesh.shift[0], whole[1] + mesh.shift[1]};
+                    if (!add(placed)) return false;
+                }
+                command_index = first + static_cast<uint32_t>(run->commands.size());
+                return true;
+            };
+            auto found = state_->kept_runs.find(run.get());
+            bool current = found != state_->kept_runs.end() && found->second.run == run &&
+                found->second.width == pass_width && found->second.height == pass_height &&
+                found->second.atlas_epoch == state_->atlas_epoch &&
+                std::bit_cast<uint64_t>(found->second.within) == std::bit_cast<uint64_t>(within);
+            // Its meshes, while each is still the version it kept: one dropped since makes the run again.
+            for (std::size_t index = 0; current && index < found->second.entries.size(); ++index)
+                if (auto *entry = found->second.entries[index]; entry && !geometry.keep(entry, found->second.serials[index]))
+                    current = false;
+            if (current && !verify) {
+                auto &kept = found->second;
+                kept.used = frame;
+                ++state_->kept_runs_used;
+                for (const auto &mesh : kept.meshes) geometry.hits += mesh.generic < 0;
+                return draw_kept(kept);
+            }
+            KeptRun kept;
+            kept.run = run;
+            kept.width = pass_width;
+            kept.height = pass_height;
+            kept.within = within;
+            kept.atlas_epoch = state_->atlas_epoch;
+            kept.used = frame;
+            kept.entries.reserve(run->commands.size());
+            kept.serials.reserve(run->commands.size());
+            bool keepable = true;
+            for (std::size_t index = 0; index < run->commands.size(); ++index) {
+                const auto &command = run->commands[index];
+                std::array<float, 2> shift{};
+                auto *entry = prepare(command, offset, pass_width, pass_height, shift);
+                if (!ready) return false;
+                const std::size_t before = kept.meshes.size();
+                if (entry && draw_meshes(command, *entry, shift, kept.meshes)) {
+                    for (std::size_t mesh = before; mesh < kept.meshes.size(); ++mesh)
+                        kept.meshes[mesh].shift = {kept.meshes[mesh].shift[0] - whole[0],
+                                                   kept.meshes[mesh].shift[1] - whole[1]};
+                } else {
+                    kept.meshes.resize(before);
+                    DrawMesh generic;
+                    generic.generic = static_cast<int32_t>(index);
+                    kept.meshes.push_back(generic);
+                    // One that could have a kept mesh but has none yet, first seen this frame, makes the run again.
+                    if (command.retained_node_id && command.content_generation &&
+                        (command.kind == RenderCommandKind::Path || command.kind == RenderCommandKind::StrokePath ||
+                         command.kind == RenderCommandKind::GlyphBatch))
+                        keepable = false;
+                }
+                kept.entries.push_back(entry);
+                kept.serials.push_back(entry ? entry->serial : 0);
+            }
+            // Under verification the kept run, still current, must be what making it afresh made.
+            if (current && verify && !same_kept(kept, found->second)) {
+                std::fprintf(stderr, "UI kept run differs from its full preparation: pass=%zu command=%u\n", pass_index, first);
+                return fail(*state_, "kept run differs from its full preparation");
+            }
+            if (!draw_kept(kept)) return false;
+            if (!keepable) {
+                if (found != state_->kept_runs.end()) state_->kept_runs.erase(found);
+                return true;
+            }
+            ++state_->kept_runs_used;
+            state_->kept_runs.insert_or_assign(run.get(), std::move(kept));
+            return true;
+        };
+        if (!add_commands(pass.commands)) return false;
+        for (const auto &item : pass.items)
+            if (!(item.run ? add_run(item.run) : add_commands(item.commands))) return false;
+        if (!close()) return false;
+        out.prepared = true;
     }
-    if (!state_->geometry->upload(state_->renderer)) {
-        state_->resource_limited = state_->geometry->last_result == NKGPU_ERROR_OUT_OF_MEMORY;
-        return gpu_result(*state_, state_->geometry->last_result);
+    // A batch not drawn this frame gives back its kept indices.
+    std::erase_if(state_->kept_batches, [&](auto &kept) {
+        if (kept.second.used == frame) return false;
+        if (kept.second.stored) geometry.release(kept.second.range);
+        return true;
+    });
+    if (!geometry.upload(state_->renderer)) {
+        state_->resource_limited = geometry.last_result == NKGPU_ERROR_OUT_OF_MEMORY;
+        for (auto &pass : state_->prepared_passes) pass.prepared = false;
+        return gpu_result(*state_, geometry.last_result);
+    }
+    return true;
+}
+
+bool UiRendererImpl::preparedPass(std::size_t pass) const {
+    return pass < state_->prepared_passes.size() && state_->prepared_passes[pass].prepared;
+}
+
+bool UiRendererImpl::drawPreparedPass(std::size_t pass, const PreparedCommandDraw &draw) {
+    if (!preparedPass(pass)) return fail(*state_, "pass was not prepared");
+    const auto &prepared = state_->prepared_passes[pass];
+    for (const auto &step : prepared.steps) {
+        if (step.batch == UINT32_MAX) {
+            if (!draw(*step.command, step.offset, step.command_index)) return false;
+            continue;
+        }
+        if (!draw_batch(*state_, prepared.batches[step.batch])) return false;
     }
     return true;
 }
@@ -2049,12 +2319,6 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
 std::array<uint64_t, 3> UiRendererImpl::geometryCacheStats() const {
     return state_->geometry ? std::array<uint64_t, 3>{state_->geometry->hits, state_->geometry->misses,
                                                      state_->geometry->size_bytes()} : std::array<uint64_t, 3>{};
-}
-
-void UiRendererImpl::selectPreparedCommand(std::size_t pass, std::size_t command) {
-    state_->prepared_command = pass < state_->prepared_commands.size() && command < state_->prepared_commands[pass].size()
-        ? state_->prepared_commands[pass][command] : nullptr;
-    state_->prepared_shift = state_->prepared_command ? state_->prepared_shifts[pass][command] : std::array<float, 2>{};
 }
 
 bool UiRendererImpl::encodePassCommands() {
@@ -2075,8 +2339,7 @@ bool UiRendererImpl::beginFrame(bool record, const nk_surface_frame_target *fram
     ++state_->frame_serial;
     if (!state_->frame_serial)
         ++state_->frame_serial;
-    state_->prepared_command = nullptr;
-    state_->pending_run.active = false;
+    for (auto &pass : state_->prepared_passes) pass.prepared = false;
     state_->recording = record;
     state_->encoding_pass = false;
     state_->has_frame_target = frame_target != nullptr;
@@ -2321,32 +2584,9 @@ void UiRendererImpl::markSurfaceCurrent(ResourceId target, uint32_t generation,
 bool UiRendererImpl::setScissor(bool enabled, float x, float y, float width, float height) {
     if (!state_->in_pass)
         return fail(*state_, "scissor outside UI pass");
-    int32_t left = 0;
-    int32_t top = 0;
-    int32_t right = 0;
-    int32_t bottom = 0;
-    if (enabled) {
-        const double x_coordinate = static_cast<double>(x);
-        const double y_coordinate = static_cast<double>(y);
-        const double right_coordinate = x_coordinate + static_cast<double>(width);
-        const double bottom_coordinate = y_coordinate + static_cast<double>(height);
-        const double min_coordinate = static_cast<double>(std::numeric_limits<int32_t>::min());
-        const double max_coordinate = static_cast<double>(std::numeric_limits<int32_t>::max());
-        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) ||
-            !std::isfinite(height) || width < 0.0f || height < 0.0f ||
-            x_coordinate < min_coordinate || x_coordinate > max_coordinate ||
-            y_coordinate < min_coordinate || y_coordinate > max_coordinate ||
-            right_coordinate < min_coordinate || right_coordinate > max_coordinate ||
-            bottom_coordinate < min_coordinate || bottom_coordinate > max_coordinate)
-            return fail(*state_, "invalid UI scissor rectangle");
-        left = static_cast<int32_t>(std::floor(x));
-        top = static_cast<int32_t>(std::floor(y));
-        right = static_cast<int32_t>(std::ceil(right_coordinate));
-        bottom = static_cast<int32_t>(std::ceil(bottom_coordinate));
-    }
-    return emit_scissor(*state_, enabled ? 1 : 0, left, top,
-                        enabled ? std::max(0, right - left) : 0,
-                        enabled ? std::max(0, bottom - top) : 0);
+    std::array<int32_t, 5> rect{};
+    if (!scissor_rect(enabled, x, y, width, height, rect)) return fail(*state_, "invalid UI scissor rectangle");
+    return emit_scissor(*state_, static_cast<uint32_t>(rect[0]), rect[1], rect[2], rect[3], rect[4]);
 }
 
 bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_index,
@@ -2364,8 +2604,6 @@ bool UiRendererImpl::drawPath(const PreparedPathData &path, uint32_t operation_i
         if (!std::isfinite(transform[index]))
             return fail(*state_, "path transform is not finite");
 
-    if (state_->prepared_command && !state_->preparing)
-        return draw_retained_geometry(*state_, *state_->prepared_command, state_->prepared_shift);
 
     const auto &operation = path.operations()[operation_index];
     nkgpu_image paint_image{};
@@ -2613,6 +2851,7 @@ bool UiRendererImpl::uploadAtlases(TextEngine &engine, bool include_clean) {
             if (!create_atlas_image(*state_, atlas, upload))
                 return false;
             found = state_->atlases.emplace(key, std::move(atlas)).first;
+            ++state_->atlas_epoch;
             ++state_->stats.gpu_resources;
             ++state_->stats.atlas_rebuilds;
             if (replacing_generation)
@@ -2715,8 +2954,6 @@ bool UiRendererImpl::drawGlyphs(const PreparedGlyphs &glyphs, const float transf
     if (!std::isfinite(origin_x) || !std::isfinite(origin_y) ||
         !std::all_of(transform, transform + 6, [](float value) { return std::isfinite(value); }))
         return fail(*state_, "invalid glyph transform");
-    if (state_->prepared_command && !state_->preparing)
-        return draw_retained_geometry(*state_, *state_->prepared_command, state_->prepared_shift);
     const bool axis_aligned = transform[1] == 0.0f && transform[2] == 0.0f &&
                               transform[0] > 0.0f && transform[3] > 0.0f;
     for (const auto &batch : glyphs.batches) {
@@ -3087,7 +3324,6 @@ bool UiRendererImpl::compositeImage(nk_graphics_image image, float x, float y, f
 bool UiRendererImpl::endPass() {
     if (!state_->in_pass)
         return fail(*state_, "no UI pass to end");
-    if (!settle_run(*state_)) return false;
     if (state_->recording) {
         /* The recorded pass is validated and retained when it is closed. */
         if (!state_->record_commands.empty()) {

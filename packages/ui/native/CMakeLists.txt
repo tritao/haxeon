@@ -373,6 +373,12 @@ if(NK_BUILD_TESTS)
         set_tests_properties(nativekit_ui_moving_rows PROPERTIES
             LABELS "graphics;ui" TIMEOUT 45
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;NKUI_MOVING_ROWS_TEST_ONLY=1")
+        # What the renderer keeps between frames, checked under render verification against what it makes afresh.
+        add_test(NAME nativekit_ui_kept_draws
+            COMMAND ${NKUI_BACKEND_XVFB_RUN} -a $<TARGET_FILE:nativekit_ui_session_render_smoke_test>)
+        set_tests_properties(nativekit_ui_kept_draws PROPERTIES
+            LABELS "graphics;ui" TIMEOUT 60
+            ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;NKUI_KEPT_DRAW_TEST_ONLY=1;HAXEON_UI_VERIFY_RENDER=1")
         set_tests_properties(nativekit_ui_session_render_smoke PROPERTIES
             LABELS "graphics;ui"
             TIMEOUT 45

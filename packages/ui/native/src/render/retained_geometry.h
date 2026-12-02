@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -51,19 +53,21 @@ class RetainedGeometry {
         AtlasTextureKey atlas{};
         uint32_t stride = 0, count = 0;
         Range vertices, indices;
-        std::vector<uint8_t> vertex_uniforms, fragment_uniforms;
+        /* Its uniforms, interned: equal blocks have equal IDs, and 0 is none. */
+        uint32_t vertex_block = 0, fragment_block = 0;
         bool placed = false;
+        /* Its atlas page's image, as looked up in the renderer's atlases when they were at `atlas_epoch`. */
+        nkgpu_image atlas_image{};
+        uint64_t atlas_epoch = 0;
     };
     struct Entry {
         std::vector<Mesh> meshes;
-        std::vector<uint8_t> commands;
-        std::vector<uint32_t> images;
-        /* The offset `commands` were encoded with. */
-        std::array<float, 2> offset{};
         uint64_t used = 0, first_frame = 0;
         /* Prepared, even when it drew nothing: a command wholly outside its pass keeps that answer instead of being
            prepared again every frame. Until then the entry only marks that its key was seen. */
         bool prepared = false;
+        /* Which version this is: entries are pooled, so one dropped is not freed, and what still names it can tell. */
+        uint64_t serial = 0;
     };
     struct Page {
         nkgpu_buffer buffer{};
@@ -83,30 +87,37 @@ class RetainedGeometry {
         const auto found = entries_.find(key);
         if (found == entries_.end()) {
             while (entries_.size() >= 4096) if (!evict()) return nullptr;
-            auto &candidate = entries_[key];
-            candidate.used = candidate.first_frame = frame_;
+            auto *candidate = make();
+            candidate->used = candidate->first_frame = frame_;
+            entries_.emplace(key, candidate);
             return nullptr;
         }
-        found->second.used = frame_;
-        if (!found->second.prepared) return nullptr;
+        found->second->used = frame_;
+        if (!found->second->prepared) return nullptr;
         ++hits;
-        return &found->second;
+        return found->second;
+    }
+    /** Marks a kept entry drawn this frame, if it is still the version `serial` names. */
+    bool keep(Entry *entry, uint64_t serial) {
+        if (entry->serial != serial) return false;
+        entry->used = frame_;
+        return true;
     }
     /** Drops every version whose meshes sample a glyph atlas the renderer no longer holds: its UVs belong to the old page. */
     template <class Alive>
     void drop_stale_atlases(const Alive &alive) {
         for (auto entry = entries_.begin(); entry != entries_.end();) {
             bool stale = false;
-            for (const auto &mesh : entry->second.meshes)
+            for (const auto &mesh : entry->second->meshes)
                 if (mesh.atlas.texture.value && !alive(mesh.atlas)) { stale = true; break; }
             if (!stale) { ++entry; continue; }
-            release(entry->second);
+            drop(entry->second);
             entry = entries_.erase(entry);
         }
     }
     bool admit(const GeometryKey &key) {
         const auto found = entries_.find(key);
-        const bool repeated = found != entries_.end() && found->second.first_frame != frame_;
+        const bool repeated = found != entries_.end() && found->second->first_frame != frame_;
         if (!repeated) ++misses;
         return repeated;
     }
@@ -121,6 +132,7 @@ class RetainedGeometry {
         Entry entry;
         entry.used = frame_;
         entry.prepared = true;
+        entry.serial = next_serial_++;
         for (const auto &source_mesh : source) {
             Mesh mesh;
             mesh.pipeline = source_mesh.pipeline; mesh.sampler = source_mesh.sampler; mesh.image = source_mesh.image;
@@ -133,11 +145,19 @@ class RetainedGeometry {
                           source_mesh.indices.size() * sizeof(uint32_t), mesh.indices)) {
                 release(mesh.vertices); release(entry); return nullptr;
             }
-            mesh.vertex_uniforms = source_mesh.vertex_uniforms;
-            mesh.fragment_uniforms = source_mesh.fragment_uniforms;
+            mesh.vertex_block = intern(source_mesh.vertex_uniforms);
+            mesh.fragment_block = intern(source_mesh.fragment_uniforms);
             entry.meshes.push_back(std::move(mesh));
         }
-        return &entries_.insert_or_assign(key, std::move(entry)).first->second;
+        const auto found = entries_.find(key);
+        if (found != entries_.end()) {
+            drop(found->second);
+            entries_.erase(found);
+        }
+        auto *kept = make();
+        *kept = std::move(entry);
+        entries_.emplace(key, kept);
+        return kept;
     }
     bool upload(nkgpu_renderer renderer) {
         owner_ = renderer;
@@ -159,6 +179,7 @@ class RetainedGeometry {
         return true;
     }
     nkgpu_buffer buffer(const Range &range) const { return pages_[range.page].buffer; }
+    nkgpu_buffer page_buffer(std::size_t page) const { return pages_[page].buffer; }
     /** The CPU copy of a range's bytes, as uploaded. */
     const uint8_t *data(const Range &range) const { return pages_[range.page].bytes.data() + range.offset; }
     const uint8_t *bytes(const Range &range) const { return pages_[range.page].bytes.data() + range.offset; }
@@ -172,11 +193,36 @@ class RetainedGeometry {
                 a.atlas.texture.value != b.atlas.texture.value || a.atlas.generation != b.atlas.generation ||
                 a.stride != b.stride || a.count != b.indices.size() || a.vertices.size != b.vertices.size() ||
                 a.indices.size != b.indices.size() * sizeof(uint32_t) ||
-                a.vertex_uniforms != b.vertex_uniforms || a.fragment_uniforms != b.fragment_uniforms ||
+                block(a.vertex_block) != b.vertex_uniforms || block(a.fragment_block) != b.fragment_uniforms ||
                 std::memcmp(bytes(a.vertices), b.vertices.data(), a.vertices.size) ||
                 std::memcmp(bytes(a.indices), b.indices.data(), a.indices.size)) return false;
         }
         return true;
+    }
+    /** The bytes of an interned uniform block; none is empty. */
+    const std::vector<uint8_t> &block(uint32_t id) const { return blocks_[id].bytes; }
+    /**
+     * Keeps `count` indices in a page, for a batch drawn the same way frame after frame; false when there is no room
+     * left. Freed with `release`.
+     */
+    bool keep_indices(const uint32_t *indices, uint32_t count, Range &range) {
+        return allocate(NKGPU_BUFFER_INDEX, reinterpret_cast<const uint8_t *>(indices), count * sizeof(uint32_t), range);
+    }
+    void release(Range range) {
+        auto &free = pages_[range.page].free;
+        range.size = (range.size + 3) & ~uint32_t{3};
+        const auto position = std::lower_bound(free.begin(), free.end(), range.offset,
+            [](const auto &range, uint32_t offset) { return range.offset < offset; });
+        auto inserted = free.insert(position, range);
+        if (inserted != free.begin()) {
+            auto previous = inserted - 1;
+            if (previous->offset + previous->size == inserted->offset) {
+                previous->size += inserted->size; inserted = free.erase(inserted) - 1;
+            }
+        }
+        if (inserted + 1 != free.end() && inserted->offset + inserted->size == (inserted + 1)->offset) {
+            inserted->size += (inserted + 1)->size; free.erase(inserted + 1);
+        }
     }
     uint64_t hits = 0, misses = 0;
     nkgpu_result last_result = NKGPU_OK;
@@ -187,7 +233,30 @@ class RetainedGeometry {
     nkgpu_renderer owner_{};
     bool full_ = false;
     std::vector<Page> pages_;
-    std::unordered_map<GeometryKey, Entry, GeometryKeyHash> entries_;
+    std::unordered_map<GeometryKey, Entry *, GeometryKeyHash> entries_;
+    std::vector<std::unique_ptr<Entry>> pool_;
+    std::vector<Entry *> free_entries_;
+    uint64_t next_serial_ = 1;
+
+    Entry *make() {
+        Entry *entry;
+        if (free_entries_.empty()) {
+            pool_.push_back(std::make_unique<Entry>());
+            entry = pool_.back().get();
+        } else {
+            entry = free_entries_.back();
+            free_entries_.pop_back();
+        }
+        *entry = Entry{};
+        entry->serial = next_serial_++;
+        return entry;
+    }
+    /* Releases its ranges and returns it to the pool as no version at all. */
+    void drop(Entry *entry) {
+        release(*entry);
+        *entry = Entry{};
+        free_entries_.push_back(entry);
+    }
 
     bool allocate(nkgpu_buffer_usage usage, const uint8_t *data, std::size_t size, Range &range) {
         if (!size) return false;
@@ -218,28 +287,54 @@ class RetainedGeometry {
     bool evict() {
         auto oldest = entries_.end();
         for (auto entry = entries_.begin(); entry != entries_.end(); ++entry)
-            if (entry->second.used != frame_ && (oldest == entries_.end() || entry->second.used < oldest->second.used))
+            if (entry->second->used != frame_ && (oldest == entries_.end() || entry->second->used < oldest->second->used))
                 oldest = entry;
         if (oldest == entries_.end()) return false;
-        release(oldest->second); entries_.erase(oldest); return true;
+        drop(oldest->second); entries_.erase(oldest); return true;
     }
-    void release(Range range) {
-        auto &free = pages_[range.page].free;
-        range.size = (range.size + 3) & ~uint32_t{3};
-        const auto position = std::lower_bound(free.begin(), free.end(), range.offset,
-            [](const auto &range, uint32_t offset) { return range.offset < offset; });
-        auto inserted = free.insert(position, range);
-        if (inserted != free.begin()) {
-            auto previous = inserted - 1;
-            if (previous->offset + previous->size == inserted->offset) {
-                previous->size += inserted->size; inserted = free.erase(inserted) - 1;
-            }
-        }
-        if (inserted + 1 != free.end() && inserted->offset + inserted->size == (inserted + 1)->offset) {
-            inserted->size += (inserted + 1)->size; free.erase(inserted + 1);
+    void release(const Entry &entry) {
+        for (const auto &mesh : entry.meshes) {
+            release(mesh.vertices);
+            release(mesh.indices);
+            unintern(mesh.vertex_block);
+            unintern(mesh.fragment_block);
         }
     }
-    void release(const Entry &entry) { for (const auto &mesh : entry.meshes) { release(mesh.vertices); release(mesh.indices); } }
+
+    /* Uniform blocks by content, counted by the meshes holding them; block 0 is none. */
+    struct Block {
+        std::vector<uint8_t> bytes;
+        uint32_t holders = 0;
+    };
+    std::vector<Block> blocks_{Block{}};
+    std::vector<uint32_t> free_blocks_;
+    std::unordered_map<std::string, uint32_t> block_ids_;
+    uint32_t intern(const std::vector<uint8_t> &bytes) {
+        if (bytes.empty()) return 0;
+        std::string key(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+        const auto found = block_ids_.find(key);
+        if (found != block_ids_.end()) {
+            ++blocks_[found->second].holders;
+            return found->second;
+        }
+        uint32_t id;
+        if (free_blocks_.empty()) {
+            id = static_cast<uint32_t>(blocks_.size());
+            blocks_.emplace_back();
+        } else {
+            id = free_blocks_.back();
+            free_blocks_.pop_back();
+        }
+        blocks_[id] = {bytes, 1};
+        block_ids_.emplace(std::move(key), id);
+        return id;
+    }
+    void unintern(uint32_t id) {
+        if (!id || --blocks_[id].holders) return;
+        block_ids_.erase(std::string(reinterpret_cast<const char *>(blocks_[id].bytes.data()), blocks_[id].bytes.size()));
+        blocks_[id] = {};
+        free_blocks_.push_back(id);
+    }
 };
 
 } // namespace nkui

@@ -428,19 +428,19 @@ bool execute_render_plan(UiRenderer &renderer, const RenderPlan &plan,
                 return fail(error, pass_index, 0, renderer.lastError());
             continue;
         }
-        const auto fail_command = [&](uint32_t command, const char *message) {
-            renderer.endPass();
-            return fail(error, pass_index, command, message);
-        };
-        uint32_t command_index = 0;
-        bool drawn = true;
-        visit_commands(pass, [&](const RenderCommand &command, const std::array<float, 2> &offset) {
+        // A command drawn directly; one with a kept mesh is drawn by the renderer's prepared pass.
+        bool command_failed = false;
+        uint32_t last_command = 0;
+        const auto draw_command = [&](const RenderCommand &command, const std::array<float, 2> &offset,
+                                      uint32_t command_index) {
+            last_command = command_index;
             const auto transform = placed_transform(command, offset);
-            renderer.selectPreparedCommand(pass_index, command_index);
             const auto scissor_started = render_cost_time();
             if (!renderer.setScissor(command.has_scissor, command.scissor_x, command.scissor_y,
-                                     command.scissor_width, command.scissor_height))
-                return drawn = fail(error, pass_index, command_index, renderer.lastError());
+                                     command.scissor_width, command.scissor_height)) {
+                command_failed = true;
+                return fail(error, pass_index, command_index, renderer.lastError());
+            }
             draw_cost.add(0, render_cost_time() - scissor_started);
             const auto command_started = render_cost_time();
             bool rendered = false;
@@ -499,15 +499,28 @@ bool execute_render_plan(UiRenderer &renderer, const RenderPlan &plan,
                     (command.kind == RenderCommandKind::Path || command.kind == RenderCommandKind::StrokePath) ? 1 : 5;
                 draw_cost.add(phase, render_cost_time() - command_started);
             }
-            if (!rendered)
-                return drawn = fail_command(command_index, renderer.lastError());
-            ++command_index;
+            if (!rendered) {
+                command_failed = true;
+                return fail(error, pass_index, command_index, renderer.lastError());
+            }
             return true;
-        });
-        if (!drawn)
+        };
+        bool drawn;
+        if (renderer.preparedPass(pass_index)) {
+            drawn = renderer.drawPreparedPass(pass_index, draw_command);
+        } else {
+            uint32_t command_index = 0;
+            drawn = visit_commands(pass, [&](const RenderCommand &command, const std::array<float, 2> &offset) {
+                return draw_command(command, offset, command_index++);
+            });
+        }
+        if (!drawn) {
+            if (!command_failed) fail(error, pass_index, last_command, renderer.lastError());
+            renderer.endPass();
             return false;
+        }
         if (!renderer.endPass())
-            return fail(error, pass_index, command_index, renderer.lastError());
+            return fail(error, pass_index, last_command, renderer.lastError());
     }
     render_cost.mark(4);
     if (!renderer.endFrame())

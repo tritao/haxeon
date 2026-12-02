@@ -193,10 +193,28 @@ inline std::array<float, 6> placed_transform(const RenderCommand &command, const
     return transform;
 }
 
-/** The whole-pixel translation a kept mesh of `command`, placed at `offset`, is drawn with. */
-inline std::array<float, 2> placement_shift(const RenderCommand &command, const std::array<float, 2> &offset) {
-    if (command.anchored) return {std::floor(offset[0]), std::floor(offset[1])};
-    return {std::floor(command.transform[4] + offset[0]), std::floor(command.transform[5] + offset[1])};
+/**
+ * How a kept mesh of `command`, placed at `offset`, is made and drawn: made at `local`, which depends on the offset's
+ * part within a pixel only, and drawn moved by the whole pixels `shift`. A command a scroll moves by whole pixels keeps
+ * its mesh, and so does the run it is in.
+ */
+struct KeptPlacement {
+    std::array<float, 2> shift{};
+    std::array<float, 6> local{};
+};
+inline KeptPlacement kept_placement(const RenderCommand &command, const std::array<float, 2> &offset) {
+    KeptPlacement placement{{std::floor(offset[0]), std::floor(offset[1])}, command.transform};
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        float local = command.transform[4 + axis] + (offset[axis] - placement.shift[axis]);
+        // Its own whole pixels move it too, unless the anchor alone moves it.
+        if (!command.anchored) {
+            const float whole = std::floor(local);
+            placement.shift[axis] += whole;
+            local -= whole;
+        }
+        placement.local[4 + axis] = local;
+    }
+    return placement;
 }
 
 struct RenderDependency {

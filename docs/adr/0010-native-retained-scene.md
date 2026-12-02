@@ -414,7 +414,25 @@ Then, each landing alone, measured interleaved on the real GPU, with its verific
      disabled. Plan compilation 1.05 -> 0.68 ms; what is left is three cheap passes over the nodes (choosing, the
      atlas phase's skip, the references), which a pass's items kept between frames would remove.
 
-   Left: execution (about 2.3 ms) walks every command: preparation and batching per run, kept between frames.
+   - The renderer keeps what a run draws, by the run: its kept meshes as compact draw records (bindings, interned
+     uniform blocks, vertex and index places, scissor, and shift beyond its anchor's whole pixels), valid while the
+     pass size, the part of the anchor's offset within a pixel, the atlas images and each mesh's version hold. Mesh
+     entries are pooled with a version serial, so a kept run notices one evicted under it. A kept mesh is made at a
+     placement that depends on the anchor's offset within a pixel only, so a whole-pixel scroll keeps every mesh and
+     every run.
+   - Preparation turns each pass into steps: batches of kept meshes, and the commands drawn directly. A batch joining
+     the same meshes as one drawn the frame before is given indices kept in a geometry page and uploads nothing; one
+     seen first is streamed. Drawing is the steps; the per-mesh joining at draw time, the per-entry packet cache and
+     its byte check are gone. Batching is no longer switched off under verification: verification checks the path
+     that ships, comparing kept runs and kept batch indices with ones made afresh, and each batch's meshes with what
+     their own draws would emit. `nativekit_ui_kept_draws` covers a run kept across a whole-pixel move and not across
+     a move within a pixel, two anchors' texts at different shifts side by side, and a kept run whose mesh is evicted
+     in the frame before it is reached; each check fails its case when disabled.
+   - Large scroll scene, real GPU: execution 2.3 -> 1.5 ms, of which 0.45 ms is the driver replaying about 100 draws.
+
+   Left: preparation (about 0.65 ms) still visits every run each frame to find its kept draw records. The compiler
+   knows which runs changed; keeping a pass's items and steps between frames and patching the steps around the items
+   that changed would make it cost what changed. The same holds for the compiler's own three passes over the nodes.
 
 #### Open questions for review
 
