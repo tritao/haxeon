@@ -186,6 +186,53 @@ near or above 1 on the UI and the server, the plan starts with phase 3.
 
 Estimate: 3–5 days.
 
+#### Results (2026-12-02)
+
+Measured with the fork's `HL_GC_MEASURE` (`src/gc_measure.c`, one line per major collection; level 2 also counts
+stores) and summarised by `scripts/gc-measure-report.py`. The machine carried other work during the runs, so the
+times are indicative and the ratios are the result. Store counting slows the program; the times of the UI's first
+row are from a run without it.
+
+| | UI soak (4,000 frames) | Compile server (two processes) | One-shot self-compile |
+|---|---:|---:|---:|
+| Collections | 32 | 41, 27 | 4 |
+| Live bytes, median | 10 MB | 0.95 GB, 0.60 GB | 0.30 GB |
+| Pause, median / max | 29 / 54 ms | 474 / 871 ms, 381 / 846 ms | 187 / 215 ms |
+| Pause share: mark | 82% | 96–98% | 82% |
+| Pause share: finalizers | 10% | under 1% | under 1% |
+| Pause share: empty pages (nearly all memory release) | 6% | 2–3% | 16% |
+| Stopping threads | under 0.1% | under 0.1% | under 0.1% |
+| Allocated bytes surviving their first collection | 4% | 30% | 23% |
+| Young-collection work / live bytes, 512-byte cards | 0.29 | 0.05, 0.10 | 0.41 |
+| Same, pages with a store into an old block | 0.47 | 0.07, 0.11 | 0.42 |
+| Same, pages with any store (the barrier as it is) | 1.05 | 0.17, 0.29 | 0.74 |
+| Stores into an old block | 17% | 5% | not read |
+| Live blocks reached from a word without a layout | 60% | 47–49% | 43% |
+| Of those, from pointer-array storage | 52% | 44–46% | 40% |
+| From raw blocks / closures / roots / stacks | 6% / 1% / 1.5% / 0.2% | 5.5% / 0 / 0 / 0 | 4.7% / 0 / 0 / 0 |
+| Page space in pages at most 30% live | 80% | 15–19% | not read |
+
+What follows from them:
+
+- **The pause is the mark** on every workload, as assumed. The exceptions worth work are the UI's finalizer walk (a
+  tenth of its pause, for a walk over every finalizer block) and memory release on the one-shot compile.
+- **Young collections pay, so phase 2 stays before phase 3.** The ratio that decides it is 0.05–0.10 on the server,
+  0.29 on the UI and 0.41 on the one-shot compile, which has only four collections and is not the target.
+- **The barrier must record only stores into old blocks.** Recording every store, as the page barrier does today,
+  gives the UI no gain at all (1.05). With that filter, whole pages are nearly as good as cards on the server (0.07
+  against 0.05); the UI still wants cards (0.47 against 0.29). Phase 2 keeps 512-byte cards.
+- **Pointer-array storage is the first layout of phase 4.** It alone accounts for nearly every block a moving
+  collector would have to pin, and every word of it is a pointer. Raw blocks (map storage) are second. Stacks pin
+  almost nothing, so conservative stacks cost a moving collector little here.
+- **The UI's memory is fragmentation:** about 106 MB of pages for 10 MB live, four fifths of it in pages at most
+  30% live. That is phase 3's case; the server's pages are far fuller.
+- After the pause, the server pays about 60 ms per collection for the full sweep its live-ratio trigger asks for
+  (`hl_gc_set_live_ratio`), outside the world stop but under the collector's lock. A count of live bytes kept by the
+  mark would remove it.
+
+Not measured: the allocation benchmarks (their instruction counts matter from phase 2 on, as a before and after),
+and collector pages resident against RSS on the UI.
+
 ### Phase 1: certified barrier coverage
 
 Every later phase is unsound if one heap pointer store bypasses the barrier, so this is first and has no shortcut.
