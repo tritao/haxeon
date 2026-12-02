@@ -520,18 +520,68 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
     }
     constexpr std::size_t no_raster_root = std::numeric_limits<std::size_t>::max();
 
+    // The nodes this compile looks at (ADR 0010, section 7): those whose records were set, and those whose run reads
+    // something that moved without their record changing: a clip through a source that changed or moved with its
+    // anchor, a linear transform through an anchor that changed it, and a glyph window when an anchor moved across.
+    // Every node when what all runs were made with changed, or a raster-cached subtree is drawn.
+    const auto set = scene.take_set();
+    const uint64_t round = ++out.compile_round_;
+    if (out.look_round_.size() < scene.slot_limit()) out.look_round_.resize(scene.slot_limit(), 0);
+    const bool every = !incremental || !raster_roots.empty() || pixel_scale != out.compiled_scale_ ||
+        fonts != out.compiled_fonts_ || text->atlas_generation_key() != out.compiled_atlas_ ||
+        scene.width() != out.compiled_width_ || scene.height() != out.compiled_height_;
+    // Recorded again only when this compile succeeds: one that fails leaves the next to look at every node.
+    out.compiled_scale_ = 0.0f;
+    const auto look_at = [&](const PaintNode &node) { out.look_round_[node.slot] = round; };
+    std::vector<const PaintNode *> sources;
+    const auto look_through = [&](const PaintNode &source) {
+        sources.push_back(&source);
+        while (!sources.empty()) {
+            const PaintNode *at = sources.back();
+            sources.pop_back();
+            for (const PaintNode *clipped : at->clipped) {
+                look_at(*clipped);
+                sources.push_back(clipped);
+            }
+        }
+    };
+    for (const PaintNode *node : set) {
+        look_at(*node);
+        look_through(*node);
+    }
+    std::vector<RenderAnchor> anchor_table;
+    {
+        std::unordered_map<uint32_t, std::array<float, 6>> devices;
+        devices.reserve(scene.anchors().size());
+        for (const PaintNode *anchor : scene.anchors()) {
+            const auto device = device_transform(scene.world(*anchor), pixel_scale);
+            const auto id = anchor->record->id;
+            anchor_table.push_back({id, device[4], device[5]});
+            devices.emplace(id, device);
+            const auto before = out.anchor_devices_.find(id);
+            const bool linear = before == out.anchor_devices_.end() || before->second[0] != device[0] ||
+                before->second[1] != device[1] || before->second[2] != device[2] || before->second[3] != device[3];
+            const bool across = linear || before->second[4] != device[4];
+            const bool moved = across || before->second[5] != device[5];
+            if (!moved) continue;
+            for (const PaintNode *anchored : anchor->anchored) {
+                if (linear || (across && anchored->text)) look_at(*anchored);
+                if (!anchored->clipped.empty()) look_through(*anchored);
+            }
+        }
+        out.anchor_devices_.swap(devices);
+    }
+    const auto with_anchors = [&](RenderPass &pass) {
+        if (pass.anchors.empty() && !anchor_table.empty()) pass.anchors = anchor_table;
+    };
+
     // Where each node is drawn this frame: in the window, or in its raster root's target.
     auto &placements = out.placements_;
     placements.resize(order.size());
-    {
-        std::size_t root_cursor = 0;
-        for (std::size_t position = 0; position < order.size(); ++position) {
-            while (root_cursor < raster_roots.size() && raster_roots[root_cursor].last < position)
-                ++root_cursor;
+    const auto place = [&](std::size_t position, std::size_t raster_root) {
             auto &placement = placements[position];
-            placement.raster_root = root_cursor < raster_roots.size() && raster_roots[root_cursor].first <= position
-                                        ? root_cursor
-                                        : no_raster_root;
+            placement.look = true;
+            placement.raster_root = raster_root;
             const PaintNode &node = *order[position].node;
             const LayoutNode &record = *node.record;
             const LayoutTransform world = scene.world(node);
@@ -545,6 +595,24 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                                 run.pixel_scale == pixel_scale && run.font_generation == fonts &&
                                 same_linear(run.linear, placement.draw);
             placement.raster_scale = placement.current ? run.raster_scale : 0.0f;
+    };
+    {
+        std::size_t root_cursor = 0;
+        for (std::size_t position = 0; position < order.size(); ++position) {
+            while (root_cursor < raster_roots.size() && raster_roots[root_cursor].last < position)
+                ++root_cursor;
+            const PaintNode &node = *order[position].node;
+            const auto &run = out.runs_[node.slot];
+            const auto &record = *node.record;
+            if (!every && out.look_round_[node.slot] != round && run.published && run.node_id == record.id &&
+                run.revision == node.revision && record.content_revision && record.geometry_revision &&
+                record.composite_revision) {
+                placements[position].look = false;
+                continue;
+            }
+            place(position, root_cursor < raster_roots.size() && raster_roots[root_cursor].first <= position
+                                ? root_cursor
+                                : no_raster_root);
         }
     }
 
@@ -806,12 +874,13 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
 
     // Phase 1: every line drawn this frame has its glyphs in the atlas before any are published. A line its node's run
     // published against the atlas as it is keeps them.
+    // A node this compile does not look at was prepared against the atlas as it is.
     const uint64_t preparation_atlas = text->atlas_generation_key();
-    bool reused_atlas = false;
+    bool reused_atlas = !every;
     for (std::size_t position = 0; position < order.size(); ++position) {
         const PaintNode &node = *order[position].node;
         const LayoutNode &record = *node.record;
-        if (!record.paint.drawn || !node.text)
+        if (!placements[position].look || !record.paint.drawn || !node.text)
             continue;
         auto &placement = placements[position];
         const auto &run = out.runs_[node.slot];
@@ -860,7 +929,9 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
     }
     if (reused_atlas && text->atlas_generation_key() != preparation_atlas) {
         // A new line can repack or evict atlas entries after a kept line was visited. Settle every line drawn before any
-        // cached or fresh coordinates are published.
+        // cached or fresh coordinates are published, and look at every node: their runs' coordinates are stale.
+        for (std::size_t position = 0; position < order.size(); ++position)
+            if (!placements[position].look) place(position, no_raster_root);
         for (std::size_t position = 0; position < order.size(); ++position) {
             const PaintNode &node = *order[position].node;
             if (!node.record->paint.drawn || !node.text)
@@ -886,6 +957,23 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                     !begin_raster_root(root_index, scene.clip(*scene.find(raster_roots[root_index].node_id))))
                     return false;
         if (!record.paint.drawn) {
+            close_raster_if_last(position);
+            continue;
+        }
+        if (!placement.look) {
+            // Nothing it draws from moved: its run, by reference.
+            const auto &kept = out.runs_[node.slot].published;
+            auto &target = out.plan_.passes[current_main_pass];
+            out.own_commands_to_item(target);
+            if (!kept->commands.empty()) {
+                with_anchors(target);
+                target.items.push_back({kept, {}});
+                out.reused_segments_ += kept->commands.size();
+            }
+            if (custom_paints && custom_paints->contains(record.id) &&
+                !append_custom(node_primitive(PrimitiveKind::Custom, record, scene.world(node)), scene.clip(node),
+                               std::nullopt))
+                return false;
             close_raster_if_last(position);
             continue;
         }
@@ -940,9 +1028,6 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         if (clip && draw.b == 0.0f && draw.c == 0.0f && draw.a != 0.0f)
             window_base = {(clip->x - draw.tx) / draw.a, (clip->x + clip->width - draw.tx) / draw.a};
         auto &pass = out.plan_.passes[current_main_pass];
-        if (anchored && std::none_of(pass.anchors.begin(), pass.anchors.end(),
-                                     [&](const RenderAnchor &entry) { return entry.id == anchor_id; }))
-            pass.anchors.push_back({anchor_id, anchor_at[0], anchor_at[1]});
         const bool published = current && run.published && run.anchor == anchor_id && run.relative == relative &&
             run.has_clip == clip.has_value() && (!clip || run.clip == *clip) && run.window_base == window_base &&
             std::all_of(run.parts.begin(), run.parts.end(), [&](const LayoutRenderFrame::Part &part) {
@@ -952,7 +1037,10 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
             // Drawn as it was: its run is the pass's, by reference.
             out.reused_segments_ += run.published->commands.size();
             out.own_commands_to_item(pass);
-            if (!run.published->commands.empty()) pass.items.push_back({run.published, {}});
+            if (!run.published->commands.empty()) {
+                with_anchors(pass);
+                pass.items.push_back({run.published, {}});
+            }
             if (custom_paints && custom_paints->contains(record.id) &&
                 !append_custom(node_primitive(PrimitiveKind::Custom, record, scene.world(node)), window_clip, inner_clip))
                 return false;
@@ -1113,7 +1201,10 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         {
             auto &target = out.plan_.passes[current_main_pass];
             out.own_commands_to_item(target);
-            if (!run.published->commands.empty()) target.items.push_back({run.published, {}});
+            if (!run.published->commands.empty()) {
+                with_anchors(target);
+                target.items.push_back({run.published, {}});
+            }
         }
         if (custom_paints && custom_paints->contains(record.id) &&
             !append_custom(node_primitive(PrimitiveKind::Custom, record, scene.world(node)), window_clip, inner_clip))
@@ -1127,6 +1218,11 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         if (!pass.items.empty()) out.own_commands_to_item(pass);
     if (text->atlas_generation_key() != atlas_generation)
         return fail(error, 0, "glyph publication changed the prepared atlas");
+    out.compiled_scale_ = pixel_scale;
+    out.compiled_fonts_ = fonts;
+    out.compiled_atlas_ = atlas_generation;
+    out.compiled_width_ = scene.width();
+    out.compiled_height_ = scene.height();
 
     if (incremental && verify) {
         LayoutRenderFrame reference;

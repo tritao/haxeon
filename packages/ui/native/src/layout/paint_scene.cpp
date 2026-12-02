@@ -94,6 +94,18 @@ PaintNode *PaintScene::acquire(uint32_t id) {
 
 void PaintScene::release(PaintNode *node) {
     if (node->text) text_.release_layout(node->text->id);
+    unlink(*node);
+    // What still names it is removed with it or set again in the same submit, as references point up the tree.
+    for (auto *dependent : node->anchored) dependent->anchor = nullptr;
+    for (auto *dependent : node->clipped) dependent->clip_source = nullptr;
+    node->anchored.clear();
+    node->clipped.clear();
+    if (node->anchors_at >= 0) {
+        anchors_[node->anchors_at] = anchors_.back();
+        anchors_[node->anchors_at]->anchors_at = node->anchors_at;
+        anchors_.pop_back();
+    }
+
     free_slots_.push_back(node->slot);
     released_slots_.push_back(node->slot);
     *node = {};
@@ -102,6 +114,7 @@ void PaintScene::release(PaintNode *node) {
 
 bool PaintScene::resolve_references(PaintNode &node, LayoutError *error, std::size_t index) {
     const auto &paint = node.record->paint;
+    const PaintNode *anchor = nullptr, *clip_source = nullptr;
     const auto reference = [&](uint32_t id, const PaintNode *&out) {
         out = nullptr;
         if (!id) return true;
@@ -110,9 +123,65 @@ bool PaintScene::resolve_references(PaintNode &node, LayoutError *error, std::si
         out = found->second;
         return true;
     };
-    if (!reference(paint.anchor, node.anchor) || !reference(paint.clip_source, node.clip_source))
+    if (!reference(paint.anchor, anchor) || !reference(paint.clip_source, clip_source))
         return fail(error, index, "a layout node names an anchor or clip source that is not in the tree");
+    if (anchor != node.anchor || clip_source != node.clip_source) {
+        unlink(node);
+        link(node, anchor, clip_source);
+    }
     return true;
+}
+
+/* Takes `node` out of its anchor's and its clip source's lists of the nodes that name them. */
+void PaintScene::unlink(PaintNode &node) {
+    const auto drop = [](std::vector<PaintNode *> &list, uint32_t at, uint32_t PaintNode::*where) {
+        list[at] = list.back();
+        list[at]->*where = at;
+        list.pop_back();
+    };
+    if (auto *anchor = const_cast<PaintNode *>(node.anchor)) {
+        drop(anchor->anchored, node.anchored_at, &PaintNode::anchored_at);
+        if (anchor->anchored.empty() && anchor->anchors_at >= 0) {
+            anchors_[anchor->anchors_at] = anchors_.back();
+            anchors_[anchor->anchors_at]->anchors_at = anchor->anchors_at;
+            anchors_.pop_back();
+            anchor->anchors_at = -1;
+        }
+    }
+    if (auto *source = const_cast<PaintNode *>(node.clip_source))
+        drop(source->clipped, node.clipped_at, &PaintNode::clipped_at);
+    node.anchor = nullptr;
+    node.clip_source = nullptr;
+}
+
+void PaintScene::link(PaintNode &node, const PaintNode *anchor, const PaintNode *clip_source) {
+    node.anchor = anchor;
+    node.clip_source = clip_source;
+    if (auto *mutable_anchor = const_cast<PaintNode *>(anchor)) {
+        node.anchored_at = static_cast<uint32_t>(mutable_anchor->anchored.size());
+        mutable_anchor->anchored.push_back(&node);
+        if (mutable_anchor->anchors_at < 0) {
+            mutable_anchor->anchors_at = static_cast<int32_t>(anchors_.size());
+            anchors_.push_back(mutable_anchor);
+        }
+    }
+    if (auto *mutable_source = const_cast<PaintNode *>(clip_source)) {
+        node.clipped_at = static_cast<uint32_t>(mutable_source->clipped.size());
+        mutable_source->clipped.push_back(&node);
+    }
+}
+
+std::vector<PaintNode *> PaintScene::take_set() {
+    // A node released since is no longer pending, and a node taken twice is taken once.
+    std::vector<PaintNode *> set;
+    set.reserve(set_since_.size());
+    for (auto *node : set_since_)
+        if (node->pending) {
+            node->pending = false;
+            set.push_back(node);
+        }
+    set_since_.clear();
+    return set;
 }
 
 bool PaintScene::shape(PaintNode &node) {
@@ -264,6 +333,10 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
         node->record = record;
         node->revision = ++revision_;
         touched_.push_back(node);
+        if (!node->pending) {
+            node->pending = true;
+            set_since_.push_back(node);
+        }
         if (record->style.overlay && record->style.positioning != LayoutPositioning::Absolute)
             return fail(error, index, "layout overlays require absolute positioning");
         const auto &placed = record->paint.placed;
@@ -346,10 +419,17 @@ bool PaintScene::update(const LayoutNodeView &nodes, const std::vector<const Lay
 }
 
 bool PaintScene::rebuild(const LayoutNodeView &nodes, LayoutError *error) {
+    set_since_.clear();
     for (const auto &[id, node] : nodes_) {
         (void)id;
+        node->anchored.clear();
+        node->clipped.clear();
+        node->anchor = nullptr;
+        node->clip_source = nullptr;
+        node->anchors_at = -1;
         release(node);
     }
+    anchors_.clear();
     nodes_.clear();
     order_.clear();
     broken_ = false;
@@ -449,6 +529,7 @@ const char *PaintScene::difference(const LayoutNodeView &nodes) const {
         return "the scene and the records hold different nodes";
     std::vector<PaintEntry> expected;
     expected.reserve(nodes.size());
+    std::size_t naming_anchor = 0, naming_source = 0, listed_anchored = 0, listed_clipped = 0;
     for (std::size_t index = 0; index < nodes.size(); ++index) {
         const LayoutNode &record = nodes[index];
         const PaintNode *node = find(record.id);
@@ -456,6 +537,19 @@ const char *PaintScene::difference(const LayoutNodeView &nodes) const {
         const auto named = [&](uint32_t id) { return id ? find(id) : nullptr; };
         if (node->anchor != named(record.paint.anchor)) return describe("anchor", record.id);
         if (node->clip_source != named(record.paint.clip_source)) return describe("clip source", record.id);
+        // The lists of who names a node hold exactly the nodes naming it.
+        if ((node->anchor && (node->anchored_at >= node->anchor->anchored.size() ||
+                              node->anchor->anchored[node->anchored_at] != node)) ||
+            (node->clip_source && (node->clipped_at >= node->clip_source->clipped.size() ||
+                                   node->clip_source->clipped[node->clipped_at] != node)) ||
+            node->anchored.empty() != (node->anchors_at < 0) ||
+            (node->anchors_at >= 0 && (static_cast<std::size_t>(node->anchors_at) >= anchors_.size() ||
+                                       anchors_[node->anchors_at] != node)))
+            return describe("references kept back", record.id);
+        naming_anchor += node->anchor != nullptr;
+        naming_source += node->clip_source != nullptr;
+        listed_anchored += node->anchored.size();
+        listed_clipped += node->clipped.size();
         const PaintNode *parent = record.parent >= 0 ? find(nodes[static_cast<std::size_t>(record.parent)].id) : nullptr;
         if (node->parent != parent) return describe("parent", record.id);
         if (node->rank != record.paint.rank || node->key != record.paint.key) return describe("paint position", record.id);
@@ -467,6 +561,8 @@ const char *PaintScene::difference(const LayoutNodeView &nodes) const {
             return describe("shaped text", record.id);
         expected.push_back({record.paint.rank, record.paint.key, const_cast<PaintNode *>(node)});
     }
+    if (naming_anchor != listed_anchored || naming_source != listed_clipped)
+        return "the lists of who names a node hold others";
     std::sort(expected.begin(), expected.end(), before);
     for (std::size_t index = 0; index < expected.size(); ++index)
         if (expected[index].node != order_[index].node) return describe("paint order", expected[index].node->record->id);

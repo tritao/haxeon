@@ -114,8 +114,21 @@ class LayoutRenderFrame {
         float raster_scale = 0.0f;
         /* Whether the node's run is current: drawn from as it is, its text needing nothing from the atlas. */
         bool current = false;
+        /* Whether this compile looks at the node; one it does not is drawn from its run as it is. */
+        bool look = false;
     };
     std::vector<Placement> placements_;
+    /* What the last incremental compile was made with: a change to any of it looks at every node again. */
+    float compiled_scale_ = 0.0f;
+    uint64_t compiled_fonts_ = 0;
+    uint64_t compiled_atlas_ = 0;
+    float compiled_width_ = -1.0f;
+    float compiled_height_ = -1.0f;
+    /* Each anchor's device transform at the last compile, by node ID. */
+    std::unordered_map<uint32_t, std::array<float, 6>> anchor_devices_;
+    /* Per slot, the compile that looks at the node: the ones something it draws from reached. */
+    std::vector<uint64_t> look_round_;
+    uint64_t compile_round_ = 0;
 };
 
 /** Compiles a session's painted nodes into the backend-neutral render plan. */

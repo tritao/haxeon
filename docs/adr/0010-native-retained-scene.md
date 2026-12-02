@@ -404,10 +404,17 @@ Then, each landing alone, measured interleaved on the real GPU, with its verific
      disabling the clip or the placement in a run's reuse fails the compiler test (the placement only matters inside
      a raster-cached subtree, whose cache origin follows the subtree's extent). Plan compilation 1.2 -> 1.0 ms.
 
-   Left: the compiler still visits every node each frame to see whether its run is current (its clip, its placement
-   and its glyph window can change without its record changing, through a clip source or an anchor that moved), about
-   1 ms on the large scene; it should visit the nodes a changed record or a moved anchor or clip source reaches. And
-   execution (about 2.3 ms) still walks every command: preparation and batching per run, kept between frames.
+   - The compiler looks only at the nodes something they draw from reached: those whose records were set since the
+     last compile, the clip dependents (through clip sources, transitively) of a node set or of a clip source inside
+     an anchor that moved, the nodes of an anchor whose linear part changed, and the text of an anchor that moved
+     across (its glyph window). The scene keeps, per node, the nodes naming it as anchor or clip source, which its
+     verification checks against the references. Every node is looked at when what all runs were made with changed
+     (scale, fonts, atlas, viewport), a raster-cached subtree is drawn, or the atlas repacks during the compile. The
+     others are drawn from their runs by reference. Each dependency has a compiler test case that fails with it
+     disabled. Plan compilation 1.05 -> 0.68 ms; what is left is three cheap passes over the nodes (choosing, the
+     atlas phase's skip, the references), which a pass's items kept between frames would remove.
+
+   Left: execution (about 2.3 ms) walks every command: preparation and batching per run, kept between frames.
 
 #### Open questions for review
 

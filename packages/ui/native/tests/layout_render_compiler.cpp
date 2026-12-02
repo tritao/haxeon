@@ -444,6 +444,59 @@ int main() {
         if (positive_bytes.bytes == negative_bytes.bytes) return 109;
     }
 
+    {
+        // What a run reads can move without its record changing: through an anchor or a clip source. Each case is
+        // compiled incrementally and compared with a full compile.
+        const auto chain = [&](float text_width) {
+            LayoutNode chain_root = box(1, -1);
+            chain_root.placement.bounds = {0.0f, 0.0f, 320.0f, 200.0f};
+            LayoutNode content = box(2, 0);
+            content.placement.bounds = {0.0f, 0.0f, 320.0f, 200.0f};
+            content.style.transform.ty = -4.0f;
+            LayoutNode clip_box = box(3, 1);
+            clip_box.placement.bounds = {10.0f, 10.0f, 200.0f, 40.0f};
+            clip_box.style.clip_horizontal = clip_box.style.clip_vertical = true;
+            clip_box.style.background = {0.3f, 0.3f, 0.3f, 1.0f};
+            LayoutNode line = box(4, 2);
+            line.visual_kind = LayoutVisualKind::Text;
+            line.text = "A line long enough to run past the window on the right, and further still beyond it, "
+                        "on and on across several windows of the frame, so that the part of it inside one is a part";
+            line.text_style.font_size = 18.0f;
+            line.paragraph_style.wrap = TextWrapMode::None;
+            line.text_color = {0.1f, 0.1f, 0.1f, 1.0f};
+            line.placement.bounds = {12.0f, 12.0f, text_width, 23.0f};
+            line.placement.text_width = text_width;
+            // A line outside the clip box, long enough to publish only the part inside the window: only the window
+            // clips it, which stays where it is as the line moves.
+            LayoutNode open_line = line;
+            open_line.id = 5;
+            open_line.parent = 1;
+            open_line.text.clear();
+            while (open_line.text.size() < 1600) open_line.text += "part of a very long line, ";
+            open_line.placement.bounds = {12.0f, 80.0f, 40000.0f, 23.0f};
+            open_line.placement.text_width = 40000.0f;
+            std::vector<LayoutNode> values{chain_root, content, clip_box, line, open_line};
+            for (auto &value : values) value.content_revision = value.geometry_revision = value.composite_revision = 1;
+            return values;
+        };
+        Tree moving(shared_fonts, chain(2400.0f));
+        LayoutRenderFrame moving_frame;
+        const auto compile_moving = [&] {
+            return compiler.compile(moving.scene, main_target, 1.0f, moving_frame, &compile_error, false, nullptr,
+                                    nullptr, nullptr, true, true);
+        };
+        if (!moving.submit() || !compile_moving()) return 170;
+        // The anchor moves: the clip box inside it moves, and with it the clip of the line it clips.
+        moving.node(2).style.transform.ty -= 9.0f;
+        if (!moving.submit(true) || !compile_moving()) return 171;
+        // The anchor moves across: the part of the long line inside the window moves.
+        moving.node(2).style.transform.tx -= 6000.0f;
+        if (!moving.submit(true) || !compile_moving()) return 172;
+        // The anchor scales: everything below it is drawn at another scale.
+        moving.node(2).style.transform.a = 1.5f;
+        if (!moving.submit(true) || !compile_moving()) return 173;
+    }
+
     uint32_t path_commands = 0;
     uint32_t text_commands = 0;
     for (const auto &command : drawn(frame.plan().passes.front())) {
@@ -1753,6 +1806,20 @@ int main() {
             text.paragraph_style.wrap = TextWrapMode::None;
             text.text_color = {0, 0, 0, 1};
             labels.push_back(text);
+        }
+        if (retained) {
+            // A label that grows the atlas while the others are drawn from their runs: their coordinates are stale.
+            Tree repacked(shared_fonts, {labels[0], labels[1]}, 2000.0f, 720.0f);
+            LayoutRenderFrame repacked_frame;
+            const auto compile_repacked = [&] {
+                return compiler.compile(repacked.scene, main_target, 1.0f, repacked_frame, &compile_error, false,
+                                        nullptr, nullptr, nullptr, true, true);
+            };
+            if (!repacked.submit() || !compile_repacked()) return 174;
+            const auto atlas_before = repacked.scene.text_engine()->atlas_generation_key();
+            repacked.nodes = labels;
+            if (!repacked.submit(true) || !compile_repacked()) return 175;
+            if (repacked.scene.text_engine()->atlas_generation_key() == atlas_before) return 176;
         }
         Tree growing(shared_fonts, {labels[0], labels[1]}, 2000.0f, 720.0f);
         LayoutRenderFrame growing_frame;

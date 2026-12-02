@@ -36,6 +36,9 @@ struct PaintNode {
     const PaintNode *clip_source = nullptr;
     /** Its text shaped at the width Haxe gave it, when it has text and room for it. */
     std::optional<LayoutTextLayout> text;
+    /** The nodes whose anchor is this one, and those whose clip source is this one. */
+    std::vector<PaintNode *> anchored;
+    std::vector<PaintNode *> clipped;
 
   private:
     friend class PaintScene;
@@ -45,6 +48,12 @@ struct PaintNode {
     uint64_t shaped_fonts = 0;
     /** Whether it has an entry in the paint order, at `rank` and `key`. */
     bool ordered = false;
+    /* Where it is in its anchor's and its clip source's lists, and in the scene's anchors. */
+    uint32_t anchored_at = 0;
+    uint32_t clipped_at = 0;
+    int32_t anchors_at = -1;
+    /* Whether it is among the nodes set since the last `take_set`. */
+    bool pending = false;
     /* Resolved values, valid for the scene's epoch they were made in. */
     mutable uint64_t world_epoch = 0;
     mutable LayoutTransform world{};
@@ -96,6 +105,10 @@ class PaintScene {
     uint32_t slot_limit() const { return next_slot_; }
     /** The slots of the nodes that left since the last call, so what was kept for them can go. */
     std::vector<uint32_t> take_released_slots() { return std::exchange(released_slots_, {}); }
+    /** The nodes whose records were set since the last call, still in the scene. */
+    std::vector<PaintNode *> take_set();
+    /** The nodes some node is anchored to. */
+    const std::vector<PaintNode *> &anchors() const { return anchors_; }
     float width() const { return width_; }
     float height() const { return height_; }
 
@@ -125,6 +138,8 @@ class PaintScene {
     PaintNode *acquire(uint32_t id);
     void release(PaintNode *node);
     bool resolve_references(PaintNode &node, LayoutError *error, std::size_t index);
+    void link(PaintNode &node, const PaintNode *anchor, const PaintNode *clip_source);
+    void unlink(PaintNode &node);
     bool shape(PaintNode &node);
     bool reorder(const std::vector<PaintNode *> &moved, bool all);
     bool rebuild(const LayoutNodeView &nodes, LayoutError *error);
@@ -135,6 +150,8 @@ class PaintScene {
     std::vector<PaintNode *> free_;
     std::vector<uint32_t> free_slots_;
     std::vector<uint32_t> released_slots_;
+    std::vector<PaintNode *> set_since_;
+    std::vector<PaintNode *> anchors_;
     uint32_t next_slot_ = 0;
     std::unordered_map<uint32_t, PaintNode *> nodes_;
     std::vector<PaintEntry> order_;
