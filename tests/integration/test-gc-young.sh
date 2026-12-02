@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Young collections (HL_GC_YOUNG, vendor/hashlink/src/gc_young.c) free no live block: every young collection is checked
+# against a full mark from scratch (HL_GC_YOUNG_VERIFY=2 stops at the first block the full mark reaches and the young
+# one did not), with small triggers so most collections are young, with a collection every few hundred allocations,
+# and with one and four mark threads. The program stores new values into old blocks every way the language can.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-gc-young.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+"$root/scripts/haxeon" -cp "$root/tests/fixtures/gc-card-stores" -main Main -hl "$work/main.hl" >"$work/compile.log" 2>&1 || { cat "$work/compile.log" >&2; exit 1; }
+for stress in 0 997 89; do
+	for threads in 1 4; do
+		status=0
+		HL_GC_YOUNG=1 HL_GC_YOUNG_VERIFY=2 HL_GC_YOUNG_TRIGGER=262144 HL_GC_MIN_TRIGGER=4194304 HL_GC_STRESS=$stress \
+			HL_GC_THREADS=$threads HL_GC_YOUNG_LOG="$work/log" "$root/scripts/hl" "$work/main.hl" >"$work/out" 2>"$work/err" || status=$?
+		if [ "$status" != 0 ] || ! grep -q '^stores checked ' "$work/out"; then
+			echo "FAIL: young collections (stress $stress, $threads mark threads) exit $status" >&2
+			grep '^GC-YOUNG-MISS' "$work/log" >&2 || true
+			cat "$work/out" "$work/err" >&2
+			exit 1
+		fi
+		young=$(grep -c '^GC-YOUNG,.*full=0' "$work/log" || true)
+		full=$(grep -c '^GC-YOUNG,.*full=1' "$work/log" || true)
+		if [ "$young" -lt 3 ] || [ "$full" -lt 1 ]; then
+			echo "FAIL: expected young and full collections (stress $stress), saw $young young and $full full" >&2
+			exit 1
+		fi
+	done
+done
+printf '%s\n' 'PASS: young collections kept every block a full mark reaches, with and without stress collections, on one and four mark threads'

@@ -31,6 +31,12 @@ static gc_pheader **level1 = page_map;
 #define gc_hash(ptr) ((uintptr_t)(ptr))
 #define INPAGE(ptr,p) ((uintptr_t)(ptr) >= (p)->base && (uintptr_t)(ptr) - (p)->base < (p)->page_size)
 #define hl_fatal(message) do { fprintf(stderr,"%s\n",message); exit(1); } while(0)
+/* The barrier's other users (young collections, the card checker, HL_GC_MEASURE=2) are off here. */
+static bool gc_young_enabled, gc_cards_enabled;
+static int gc_measure_level;
+static void gc_young_record(void *address, size_t bytes) { (void)address; (void)bytes; }
+static void gc_cards_record(void *address, size_t bytes) { (void)address; (void)bytes; }
+static void gc_measure_store(void *address, size_t bytes) { (void)address; (void)bytes; }
 #include "../../vendor/hashlink/src/gc_write_tracking.c"
 static int visits;
 static void visit(gc_pheader *p) { assert(p->page_kind); visits++; }

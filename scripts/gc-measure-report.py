@@ -60,9 +60,12 @@ def summarise(rows):
     out["stage_share"] = {stage: ratio(sum(row[stage] for row in rows), total) for stage in stages}
     out["stage_share"]["release_ms (inside empty_ms)"] = ratio(sum(row["release_ms"] for row in rows), total)
     out["after_pause_ms_total"] = {
-        "live_sweep_ms": sum(row["live_sweep_ms"] for row in rows),
+        "live_sweep_ms": sum(row.get("live_sweep_ms", 0) for row in rows),
         "lazy_flush_ms": sum(row["lazy_flush_ms"] for row in rows),
     }
+    checked = [row for row in rows if "marked_bytes" in row]
+    if checked:
+        out["marked_bytes_differs_from_walk"] = sum(1 for row in checked if row["marked_bytes"] != row["live_bytes"])
     out["threads_max"] = max(row["threads"] for row in rows)
     out["stack_bytes_median"] = statistics.median(row["stack_bytes"] for row in rows)
 
