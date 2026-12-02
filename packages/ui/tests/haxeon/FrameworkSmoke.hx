@@ -203,8 +203,11 @@ class FrameworkSmoke {
 		if (plainAgain.layout.visualKind != LayoutVisualKind.Box) throw "Removed decoration must restore Box";
 		if (context.submittedPaintNodes.indexOf(plainAgain) >= 0)
 			throw "Removed decoration stayed in the painter index";
+		if (context.submittingView != null) throw "A finished submit kept the root it built";
 		context.releaseRetained();
 		if (context.submittedPaintNodes.length != 0) throw "Released tree retained its painter index";
+		// The root view holds its widgets' handlers; a live patch that removes their code is refused while one is reachable.
+		if (context.submittedRootView != null) throw "Released tree kept its root view";
 		context.dispose();
 		return true;
 	}

@@ -127,7 +127,10 @@ class UiContext implements Disposable {
 	/** The root `submit` was last given, which the next one is compared with when it is a component. */
 	var submittedRootView:Null<View>;
 
-	/** The root `submit` is building, and the factory that gives it, made once so an idle frame allocates nothing. */
+	/**
+	 * The root `submit` is building, set only while it builds, and the factory that gives it, made once so an idle frame
+	 * allocates nothing.
+	 */
 	var submittingView:Null<View>;
 
 	final submittingRoot:Void->View;
@@ -328,6 +331,7 @@ class UiContext implements Disposable {
 		var previous = submittedRootView;
 		var unchanged = view != null && view.scopeKey() != null && previous != null && view.inputsEqual(previous);
 		var result = submitInternal(frame, unchanged, submittingRoot, true, 0);
+		submittingView = null;
 		submittedRootView = view;
 		// Focus moved during this frame: the nodes take on their focused state in the next one, so this frame's tree is
 		// not yet what a rebuild would give. The check waits for the following frame.
@@ -398,6 +402,7 @@ class UiContext implements Disposable {
 			frame.deltaSeconds = delta;
 			throw error;
 		}
+		submittingView = null;
 		buildContext.bypassRetention = false;
 		verifying = false;
 		frame.deltaSeconds = delta;
@@ -944,6 +949,9 @@ class UiContext implements Disposable {
 		session.forgetTree();
 		inspectionNode = null;
 		submittedForRoot = false;
+		// The root view holds the handlers its widgets were given, which may be the code a patch removes.
+		submittedRootView = null;
+		submittingView = null;
 		currentNodesById.clear();
 		events.releaseTree();
 		retainedHitTestProvider = null;
