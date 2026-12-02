@@ -34,9 +34,21 @@ class Box {
 	}
 }
 
+// A structure value held inline in an array: its fields are stored by address.
+struct Slot {
+	public var box:Box;
+	public var number:Int;
+
+	public function new(box:Box, number:Int) {
+		this.box = box;
+		this.number = number;
+	}
+}
+
 class Main {
 	static var kept:Array<Box> = [];
 	static var keys:Array<Box> = [];
+	static var slots:Array<Slot> = [];
 
 	static function fresh(i:Int):Box {
 		var box = new Box();
@@ -69,6 +81,8 @@ class Main {
 			var anon = {inner: fresh(n + 12), count: n};
 			old.value = anon;
 			anon.inner = fresh(n + 13);
+			slots[i].box = fresh(n + 14);
+			slots[(i + 1) % slots.length] = new Slot(fresh(n + 15), n);
 		}
 	}
 
@@ -90,6 +104,9 @@ class Main {
 			}
 			if (old.callback() != ("fresh " + (n + 8)).length) throw "callback " + i;
 			if (old.value.inner.label != "fresh " + (n + 13)) throw "anon " + i;
+			// slot i took a box at step i, then slot 0 a whole value at the last step
+			var expected = i == 0 ? round * 1000 + slots.length - 1 + 15 : n + 14;
+			if (slots[i].box.label != "fresh " + expected) throw "slot " + i;
 			total += old.count();
 		}
 		return total;
@@ -101,6 +118,7 @@ class Main {
 			box.items = [for (j in 0...4) fresh(j)];
 			kept.push(box);
 			keys.push(fresh(-i));
+			slots.push(new Slot(fresh(i), i));
 		}
 		var total = 0;
 		for (round in 0...6) {

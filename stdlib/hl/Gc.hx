@@ -66,6 +66,13 @@ extern class Gc {
 	/** Collects now, fully. */
 	@:hlNative("std", "gc_major") public static function major():Void;
 
+	/**
+		Collects now, as the collector would next: only what was allocated since the last collection when young
+		collections are on (HL_GC_YOUNG=1) and no full one is due, else fully. The call for a host that picks its own
+		times, such as between frames.
+	**/
+	@:hlNative("std", "gc_collect") public static function collect():Void;
+
 	/** Enables or disables automatic collections. Disabled heaps grow until re-enabled, so pair with `major()` at idle points. */
 	@:hlNative("std", "gc_enable") public static function enable(enabled:Bool):Void;
 

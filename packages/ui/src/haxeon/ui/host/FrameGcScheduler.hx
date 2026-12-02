@@ -83,7 +83,7 @@ class FrameGcScheduler {
 		try {
 			if (pressure() >= ForcePressure) {
 				forcedCollections++;
-				Gc.major();
+				Gc.collect();
 			} else if (incremental && Gc.frameRemaining() > 0.0
 				&& (Gc.incrementalPending() || pressure() >= IdlePressure)) {
 				incrementalSlices++;
@@ -101,7 +101,7 @@ class FrameGcScheduler {
 		if (!enabled || inFrame || (!Gc.incrementalPending() && pressure() < IdlePressure))
 			return;
 		idleCollections++;
-		Gc.major();
+		Gc.collect();
 	}
 
 	function pressure():Float {

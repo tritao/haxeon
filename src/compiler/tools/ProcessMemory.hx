@@ -35,5 +35,6 @@ class ProcessMemory {
 
 	@:hlNative("std", "gc_set_live_ratio") static function setLiveRatio(ratio:Float):Void {}
 
-	@:hlNative("std", "gc_major") static function collect():Void {}
+	/** Fully, or only what the request allocated when young collections are on and no full collection is due. */
+	@:hlNative("std", "gc_collect") static function collect():Void {}
 }
