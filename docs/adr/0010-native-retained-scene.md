@@ -370,16 +370,33 @@ Then, each landing alone, measured interleaved on the real GPU, with its verific
    from about 2.25 ms to 1.2 to 1.3. What is left of compilation is per command: copying each kept command into the
    frame's pass and binding its resources to a new transient slot, twice (borrowed and owned), every frame.
 
-   4b. Passes refer to runs instead of holding copies of their commands (7d): runs are immutable once published and
-   shared with frames in flight, their resources bound once with the run, their commands placed relative to their
-   anchor with a per-pass anchor table (7c). That removes the per-command work from compilation and is what lets
-   execution, about 2 ms a frame and also a walk of every command, follow.
+   4b. Passes refer to runs instead of holding copies of their commands (7d), and execution follows them. Measured
+   after 4a and Haxe's incremental stacking (large scroll scene, real GPU, optimised): plan compilation 1.38 ms;
+   execution 2.55 ms, of which preparing kept meshes 0.56 (a geometry key hashed and looked up per command), drawing
+   1.71 (100 draws for 1,393 commands, almost all of it per-command work outside the draws themselves) and submission
+   0.14; the render thread's replay 0.45. Every part walks every command although a scroll changes a few runs.
+
+   - Runs are immutable once compiled and shared (a run changed is a new run), each with its resources bound once,
+     at slots it owns for its life, in a binding table the session keeps; a frame does not bind anything a current
+     run holds.
+   - A pass is its runs in paint order, a reference per node, kept like the paint scene's order (entries moved, not
+     rebuilt); a frame takes a copy of the references, which keeps the runs it draws alive while it is in flight
+     (proposed for the open question: a pointer per node is about 14 KB for the large scene).
+   - Commands are placed relative to their anchor; each pass carries a table of its anchors' whole-pixel shifts, so
+     a scroll changes one table entry, not the commands under it (7c).
+   - The renderer keeps per run what it prepared (meshes, and the run's contribution to section 6's batches) keyed by
+     the run and its anchor's shift, so preparing and batching visit the runs that changed and the batches they join;
+     drawing issues the kept batches.
+   - Verification as now: kept runs flattened against a full compile byte for byte, the renderer's retained
+     preparation against a full one, batched against unbatched pixels, and the web visual suite.
+
+   Target: compilation and execution proportional to the runs a frame changed, under 0.3 ms each on a scroll frame,
+   with the GPU replay of the kept batches what remains.
 
 #### Open questions for review
 
-Answered by 4a: each run carries its clip (no clip runs), and text layouts are owned by the node, in the scene. Still
-open for 4b: whether a frame copies its passes' run references (proposed, a pointer per node) or shares them
-persistently.
+Answered by 4a: each run carries its clip (no clip runs), and text layouts are owned by the node, in the scene. For
+4b, proposed: the session keeps the passes' run references, and a frame copies them (a pointer per node).
 
 ### Order and gates
 
