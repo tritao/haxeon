@@ -1,6 +1,7 @@
 package haxeon.ui.layout;
 
 import haxe.io.Bytes;
+import haxeon.platform.PlatformClock;
 import haxeon.ui.IntIndex;
 import haxeon.ui.LayoutAnchor;
 import haxeon.ui.LayoutAxis;
@@ -15,10 +16,9 @@ import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.TextStyle;
 import haxeon.ui.Transform2D;
-
 import std.math.Constants;
-import std.time.Clock;
 import std.time.Instant;
+
 /**
  * Lays a `LayoutNode` tree out (ADR 0009). Each axis is solved in two passes: fit sizes go up, a box fitting its flow
  * children with padding and gaps, and sizes come down, percent children taking their share of the parent's inner size,
@@ -93,7 +93,7 @@ class LayoutSolver {
 	 */
 	internal function solve(root:LayoutNode, width:Float, height:Float, retain:Bool = false):Void {
 		textSeconds = 0.0;
-		var started = Clock.unixTime();
+		var started = PlatformClock.now();
 		everything = !retain || everythingNext || width != viewportWidth || height != viewportHeight;
 		everythingNext = false;
 		viewportWidth = width;
@@ -137,7 +137,7 @@ class LayoutSolver {
 		placeTree(top, all);
 		for (first in placedLater) placeSubtree(first);
 		worldEpoch++;
-		solveSeconds = Clock.unixTime() - started - textSeconds;
+		solveSeconds = PlatformClock.now() - started - textSeconds;
 	}
 
 	/** Lays everything out on the next solve: what measures text changed, as fonts do. */
@@ -1243,7 +1243,7 @@ class LayoutSolver {
 		var size = textSize(box);
 		box.text = size;
 		if (size.measured) return false;
-		var started = Clock.unixTime();
+		var started = PlatformClock.now();
 		var session = this.session;
 		if (session == null) {
 			size.unwrappedWidth = 0.0;
@@ -1254,7 +1254,7 @@ class LayoutSolver {
 			size.unwrappedHeight = measure.height;
 		}
 		size.measured = true;
-		textSeconds += Clock.unixTime() - started;
+		textSeconds += PlatformClock.now() - started;
 		return true;
 	}
 

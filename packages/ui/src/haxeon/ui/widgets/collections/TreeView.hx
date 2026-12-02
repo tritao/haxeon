@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.collections;
 import haxeon.ui.core.ViewRoot;
 
+import haxeon.platform.PlatformClock;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
@@ -29,7 +30,6 @@ import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 
-import std.time.Clock;
 /** Model-backed virtual tree with lazy visible-branch indexing and stable selection state. */
 class TreeView implements View {
 	/**
@@ -271,7 +271,7 @@ class TreeView implements View {
 	**/
 	public function focusItem(nodeKey:String):Void {
 		pendingFocusKey = nodeKey;
-		pendingFocusUntil = Clock.unixTime() + 2.0;
+		pendingFocusUntil = PlatformClock.now() + 2.0;
 		bumpSelectionRevision();
 	}
 
@@ -571,7 +571,7 @@ class TreeView implements View {
 					drag.rows.set(nodeKey, node);
 					// Asked again on every build for a moment: the tree can be rebuilt more than once before it settles.
 					if (pendingFocusKey == nodeKey) {
-						if (Clock.unixTime() > pendingFocusUntil
+						if (PlatformClock.now() > pendingFocusUntil
 							|| context.interactionStates.get(node.id).contains(StyleState.Focused))
 							pendingFocusKey = null;
 						else context.requestFocusAfterLayout(node.id, nodeKey);
@@ -1385,7 +1385,7 @@ internal class PointerClickSequence {
 	public function new() {}
 
 	public function register(key:String, event:UiEvent):Int {
-		var now = event.timestamp >= 0 ? event.timestamp : Clock.unixTime();
+		var now = event.timestamp >= 0 ? event.timestamp : PlatformClock.now();
 		var dx = event.x - previousX, dy = event.y - previousY;
 		var doubleClick = event.button == 0 && key == previousKey && previousTime >= 0
 			&& now >= previousTime && now - previousTime <= 0.5 && dx * dx + dy * dy <= 25;

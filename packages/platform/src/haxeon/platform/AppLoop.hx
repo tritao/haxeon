@@ -1,6 +1,7 @@
 package haxeon.platform;
 
 import haxe.Int64;
+import haxeon.platform.PlatformClock;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
@@ -167,7 +168,7 @@ class AppLoop implements Disposable {
 		try {
 			if (app.shouldQuit())
 				return;
-			var now = timeSeconds ?? Sys.monotonicTime();
+			var now = timeSeconds ?? PlatformClock.now();
 			var previous = lastFrameAt;
 			var delta = previous == null ? 0.0 : (now - previous).min(maxFrameDeltaSeconds).max(0.0);
 			var tick = new FrameTick(now, width, height, delta);

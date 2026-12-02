@@ -4,10 +4,10 @@ import haxeon.ui.core.RenderNode.CursorShape as UiCursorShape;
 import haxeon.ui.style.StyleState;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
-
+import haxeon.platform.PlatformClock;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.UiEvent;
-import std.time.Clock;
+
 /** Capture/target/bubble dispatch with per-pointer hover and pointer capture.
  * Focus, blur and focus-lost capture root to target, then dispatch once at the target without bubbling. */
 class EventDispatcher {
@@ -203,7 +203,7 @@ class EventDispatcher {
 			data,
 			0,
 			pointerId,
-			timestamp < 0.0 ? NativeKit.nk_time_seconds() : timestamp);
+			timestamp < 0.0 ? PlatformClock.now() : timestamp);
 		updatePathState(path, StyleState.Pressed, button == 0);
 		dispatchPath(path, event);
 		if (event.defaultPrevented) suppressedClicks.set(pointerId, true);
@@ -233,7 +233,7 @@ class EventDispatcher {
 			data,
 			0,
 			pointerId,
-			timestamp < 0.0 ? NativeKit.nk_time_seconds() : timestamp);
+			timestamp < 0.0 ? PlatformClock.now() : timestamp);
 		root.walk(node -> {
 			if (event.propagationStopped || contains(path, node)) return;
 			event.setCurrentTarget(node);
@@ -253,11 +253,11 @@ class EventDispatcher {
 			pointerId:Int = 0,
 			data:Dynamic = null):Void {
 		var probe = pointerUpProbe;
-		var stageStarted = probe == null ? 0.0 : Clock.unixTime();
+		var stageStarted = probe == null ? 0.0 : PlatformClock.now();
 		rememberPointer(pointerId, x, y);
 		var releasePath = hitPath(x, y);
 		if (probe != null) {
-			var now = Clock.unixTime();
+			var now = PlatformClock.now();
 			probe("hitTestSeconds", now - stageStarted);
 			stageStarted = now;
 		}
@@ -279,7 +279,7 @@ class EventDispatcher {
 				pointerId));
 		}
 		if (probe != null) {
-			var now = Clock.unixTime();
+			var now = PlatformClock.now();
 			probe("pointerDispatchSeconds", now - stageStarted);
 			stageStarted = now;
 		}
@@ -291,12 +291,12 @@ class EventDispatcher {
 				pointerId));
 		}
 		if (probe != null) {
-			var now = Clock.unixTime();
+			var now = PlatformClock.now();
 			probe("clickDispatchSeconds", now - stageStarted);
 			stageStarted = now;
 		}
 		updateHover(pointerId, releasePath, x, y);
-		if (probe != null) probe("hoverSeconds", Clock.unixTime() - stageStarted);
+		if (probe != null) probe("hoverSeconds", PlatformClock.now() - stageStarted);
 	}
 
 	internal function pointerCancel(pointerId:Int,
@@ -767,7 +767,7 @@ class EventDispatcher {
 		var length = lastInclusive < 0 ? path.length : lastInclusive + 1;
 		if (length == 0) return;
 		var clickProbe = event.kind == UiEventKind.Click ? pointerUpProbe : null;
-		var clickStarted = clickProbe == null ? 0.0 : Clock.unixTime();
+		var clickStarted = clickProbe == null ? 0.0 : PlatformClock.now();
 		event.phase = UiEventPhase.Capture;
 		for (index in 0...(length - 1)) {
 			event.setCurrentTarget(path[index]);
@@ -775,7 +775,7 @@ class EventDispatcher {
 			if (event.propagationStopped) return;
 		}
 		if (clickProbe != null) {
-			var now = Clock.unixTime();
+			var now = PlatformClock.now();
 			clickProbe("clickCaptureSeconds", now - clickStarted);
 			clickStarted = now;
 		}
@@ -784,7 +784,7 @@ class EventDispatcher {
 		event.setCurrentTarget(path[targetIndex]);
 		path[targetIndex].invoke(event);
 		if (clickProbe != null) {
-			var now = Clock.unixTime();
+			var now = PlatformClock.now();
 			clickProbe("clickTargetSeconds", now - clickStarted);
 			clickStarted = now;
 		}
@@ -797,7 +797,7 @@ class EventDispatcher {
 			if (event.propagationStopped) return;
 			index--;
 		}
-		if (clickProbe != null) clickProbe("clickBubbleSeconds", Clock.unixTime() - clickStarted);
+		if (clickProbe != null) clickProbe("clickBubbleSeconds", PlatformClock.now() - clickStarted);
 	}
 }
 

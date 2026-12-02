@@ -26,8 +26,8 @@ import haxeon.ui.properties.PropertyBinding;
 import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.properties.PropertyValue;
+import haxeon.platform.PlatformClock;
 
-import std.time.Clock;
 /** Descriptor-driven inspector that routes edits through the active document. */
 class PropertyEditor implements View implements Observable {
 	/** Private input templates: their consumers copy the style before exposing it. */
@@ -482,7 +482,7 @@ private class PropertyEditorRowContent implements View {
 
 	public function buildWithId(context:BuildContext, id:Null<WidgetId>):RenderNode {
 		var observed = context.buildProbe != null;
-		var started = observed ? Clock.unixTime() : 0.0;
+		var started = observed ? PlatformClock.now() : 0.0;
 		var labelStyle = owner.labelStyle();
 		var custom = switch descriptor.type {
 			case Custom(_):
@@ -517,7 +517,7 @@ private class PropertyEditorRowContent implements View {
 		if (error == null && descriptor.description == null
 			&& !descriptor.restartRequired && owner.options.searchQuery.trim().isEmpty()) {
 			var result = buildRoot(context, id, children, rowStyle);
-			if (observed) context.reportBuild("property:" + descriptor.id, 0.0, Clock.unixTime() - started, result);
+			if (observed) context.reportBuild("property:" + descriptor.id, 0.0, PlatformClock.now() - started, result);
 			return result;
 		}
 		var row:View = owner.options.stackedRows ? new Column("row", children, rowStyle) : new Row("row",
@@ -544,7 +544,7 @@ private class PropertyEditorRowContent implements View {
 			new Text("Requires restart", errorStyle)));
 		if (error != null) details.push(new KeyedView("message", new Text(error, errorStyle)));
 		var result = buildRoot(context, id, details, DetailColumnStyle);
-		if (observed) context.reportBuild("property:" + descriptor.id, 0.0, Clock.unixTime() - started, result);
+		if (observed) context.reportBuild("property:" + descriptor.id, 0.0, PlatformClock.now() - started, result);
 		return result;
 	}
 }

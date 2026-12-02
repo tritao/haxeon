@@ -4,17 +4,17 @@ import NativeKitUI.UiStatus;
 import haxeon.ProfileCounter;
 import haxeon.ProfileRecording;
 import haxeon.ProfileSpan;
+import haxeon.platform.PlatformClock;
 import haxeon.platform.Surface;
 import haxeon.platform.SurfaceFrame;
 import haxeon.ui.Renderer;
 import haxeon.ui.UiResult.UiException;
 import haxeon.ui.core.UiFrameMetrics;
 import haxeon.ui.host.UiApplication;
+import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.style.Density;
 import nativekit.ffi.NativeKitTypes;
 
-import haxeon.ui.host.UiSurfaceBinding;
-import std.time.Clock;
 /** Shared application, input, frame, and disposal ownership used by host adapters. */
 class UiHostRuntime implements Disposable {
 	public final session:UiHostSession;
@@ -134,7 +134,7 @@ class UiHostRuntime implements Disposable {
 				frameState.renderScale, delta);
 			var custom:Null<UiFrameApplication> = acquired != null && (application is UiFrameApplication)
 				? cast application : null;
-			var phaseStarted = Clock.unixTime();
+			var phaseStarted = PlatformClock.now();
 			var phaseAllocated = AllocationProbe.now();
 			var submitted = custom != null && custom.submitFrame(acquired, frame.dimensions, timeSeconds);
 			if (submitted) {
@@ -148,9 +148,9 @@ class UiHostRuntime implements Disposable {
 					defer ProfileSpan.end("ui.prepare");
 					context.setGpuRenderer(frame.prepare(renderer));
 				}
-				lastPrepareSeconds = Clock.unixTime() - phaseStarted;
+				lastPrepareSeconds = PlatformClock.now() - phaseStarted;
 				lastPrepareAllocatedBytes = AllocationProbe.now() - phaseAllocated;
-				phaseStarted = Clock.unixTime();
+				phaseStarted = PlatformClock.now();
 				phaseAllocated = AllocationProbe.now();
 				context.repaintOnly = repaintOnly;
 				application.context().buildContext.environment.pixelDensity = frameState.renderScale;
@@ -159,7 +159,7 @@ class UiHostRuntime implements Disposable {
 					defer ProfileSpan.end("ui.submit");
 					application.submit(frame.layout);
 				}
-				lastApplicationSubmitSeconds = Clock.unixTime() - phaseStarted;
+				lastApplicationSubmitSeconds = PlatformClock.now() - phaseStarted;
 				lastSubmitAllocatedBytes = AllocationProbe.now() - phaseAllocated;
 				context.repaintOnly = false;
 				if (session.state != UiHostLifecycle.Running || disposeRequested) {
@@ -167,14 +167,14 @@ class UiHostRuntime implements Disposable {
 					if (callbackDepth == 0 && disposeRequested) disposeNow();
 					return false;
 				}
-				phaseStarted = Clock.unixTime();
+				phaseStarted = PlatformClock.now();
 				{
 					ProfileSpan.begin("ui.render");
 					defer ProfileSpan.end("ui.render");
 					frame.render(application.context(), renderer, acquired);
 				}
 			}
-			lastContextRenderSeconds = Clock.unixTime() - phaseStarted;
+			lastContextRenderSeconds = PlatformClock.now() - phaseStarted;
 			lastPaintSeconds = lastContextRenderSeconds;
 			lastFrameAllocatedBytes = AllocationProbe.now() - allocatedAt;
 			ProfileCounter.set("ui.frame.allocated_bytes", lastFrameAllocatedBytes);

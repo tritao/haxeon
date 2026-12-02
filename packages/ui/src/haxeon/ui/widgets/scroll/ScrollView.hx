@@ -2,6 +2,7 @@ package haxeon.ui.widgets.scroll;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 
+import haxeon.platform.PlatformClock;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
@@ -23,7 +24,6 @@ import haxeon.ui.gestures.GestureRecognizer;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleState;
 
-import std.time.Clock;
 /** Clipped Haxe scroll container translated from its persistent controller offset. */
 class ScrollView implements View {
 	static inline var ScrollbarHitWidth:Float = 12.0;
@@ -256,7 +256,7 @@ class ScrollView implements View {
 					touch.lastX = event.x;
 					touch.lastY = event.y;
 					touch.velocity.reset();
-					touch.velocity.add(Clock.unixTime(), event.x, event.y);
+					touch.velocity.add(PlatformClock.now(), event.x, event.y);
 					event.capturePointer();
 					event.preventDefault();
 					return;
@@ -265,7 +265,7 @@ class ScrollView implements View {
 				var deltaY = axis != ScrollAxis.Horizontal ? touch.lastY - event.y : 0.0;
 				touch.lastX = event.x;
 				touch.lastY = event.y;
-				touch.velocity.add(Clock.unixTime(), event.x, event.y);
+				touch.velocity.add(PlatformClock.now(), event.x, event.y);
 				controller.jumpTo(controller.offsetX + deltaX, controller.offsetY + deltaY);
 				event.preventDefault();
 			});
@@ -275,8 +275,8 @@ class ScrollView implements View {
 				touch.tracking = false;
 				touch.scrolling = false;
 				if (!wasScrolling) return;
-				touch.velocity.add(Clock.unixTime(), event.x, event.y);
-				touch.velocity.compute(Clock.unixTime());
+				touch.velocity.add(PlatformClock.now(), event.x, event.y);
+				touch.velocity.compute(PlatformClock.now());
 				controller.fling(axis != ScrollAxis.Vertical ? -touch.velocity.velocityX : 0.0,
 					axis != ScrollAxis.Horizontal ? -touch.velocity.velocityY : 0.0);
 				event.preventDefault();

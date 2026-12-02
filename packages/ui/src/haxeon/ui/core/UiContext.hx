@@ -31,11 +31,11 @@ import haxeon.ui.core.UiFrameMetrics;
 import haxeon.ui.core.UiInspector;
 import haxeon.ui.core.TreeDiff;
 import haxeon.ui.core.TreeDiff.TreeDiffFrame;
-
+import haxeon.platform.PlatformClock;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import std.time.Clock;
+
 /** Owns the frame-local render tree and the Haxe-side UI subsystems. */
 class UiContext implements Disposable {
 	final session:LayoutSession;
@@ -584,7 +584,7 @@ class UiContext implements Disposable {
 			build:Void->View,
 			reconcileNewFocus:Bool,
 			buildFeedbackPass:Int):RenderNode {
-		var submitStartedAt = Clock.unixTime();
+		var submitStartedAt = PlatformClock.now();
 		diagnosticStage = 1;
 		ensureLive();
 		if (frame == null || build == null) throw "A UI frame requires a view and layout frame";
@@ -625,7 +625,7 @@ class UiContext implements Disposable {
 			frameNumber++;
 			lastFrameMetrics = null;
 			pendingReusedMetrics = true;
-			reusedMetricsSeconds = Clock.unixTime() - submitStartedAt;
+			reusedMetricsSeconds = PlatformClock.now() - submitStartedAt;
 			reusedMetricsCachedStyles = buildContext.styleResolver.cachedStyleCount;
 			reusedMetricsHoverNodes = hoverPaintNodes;
 			diagnosticStage = 0;
@@ -643,10 +643,10 @@ class UiContext implements Disposable {
 		// Announced edits precede component runs: a rerun must not replace their original priors with edited children.
 		buildContext.takeRetainedEdits(currentNodesById);
 		diagnosticStage = 4;
-		var viewStartedAt = Clock.unixTime();
+		var viewStartedAt = PlatformClock.now();
 		var viewAllocatedAt = AllocationProbe.now();
 		var view = patchOnly ? null : buildContext.trackReads(build);
-		var viewBuiltAt = Clock.unixTime();
+		var viewBuiltAt = PlatformClock.now();
 		var viewBuiltAllocatedAt = AllocationProbe.now();
 		var next = patchOnly ? (root == null
 			? null : buildContext.currentRoot(root))
@@ -698,7 +698,7 @@ class UiContext implements Disposable {
 			&& buildContext.layoutRequestRevision == submittedLayoutRequestRevision
 			&& submittedFrameWidth == frame.width && submittedFrameHeight == frame.height
 			&& next.layout.isLaidOut();
-		var nativeLayoutStartedAt = Clock.unixTime();
+		var nativeLayoutStartedAt = PlatformClock.now();
 		var nativeLayoutStartAllocatedAt = AllocationProbe.now();
 		var resolvedGeometryChangedNodes = 0;
 		if (!nativeLayoutReused) {
@@ -735,7 +735,7 @@ class UiContext implements Disposable {
 		// Signal writes and explicit callback requests rebuild before another layout pass consumes stale view geometry.
 		var resolvedBuildFeedback = buildContext.rootDependenciesDirty() || buildContext.hasPendingRenderScopes()
 			|| buildContext.consumeBuildFeedbackBeforeLayout();
-		var nativeLayoutEndedAt = Clock.unixTime();
+		var nativeLayoutEndedAt = PlatformClock.now();
 		var nativeLayoutEndAllocatedAt = AllocationProbe.now();
 		// Geometry callbacks run after the tracked build. If one updates a signal read by that tree, rebuild before
 		// returning so the first submitted frame reflects the synchronized value.
@@ -751,7 +751,7 @@ class UiContext implements Disposable {
 				buildCostStartedAt,
 				nativeLayoutStartedAt,
 				nativeLayoutEndedAt,
-				Clock.unixTime(),
+				PlatformClock.now(),
 				nodeCount, frameLayoutSolves, buildFeedbackPass);
 			return submitInternal(frame, rootUnchanged, build, reconcileNewFocus, buildFeedbackPass + 1);
 		}
@@ -881,7 +881,7 @@ class UiContext implements Disposable {
 				buildCostStartedAt,
 				nativeLayoutStartedAt,
 				nativeLayoutEndedAt,
-				Clock.unixTime(),
+				PlatformClock.now(),
 				nodeCount, frameLayoutSolves, buildFeedbackPass);
 			// Re-run the original factory: its conditional reads decide which views exist.
 			// A constant view here would replace root subscriptions with only View.build's
@@ -891,7 +891,7 @@ class UiContext implements Disposable {
 		// Routing can add changes after the build. Keep them until the feedback pass has patched their owners.
 		interactionStates.acknowledge();
 		frameNumber++;
-		var submitEndedAt = Clock.unixTime();
+		var submitEndedAt = PlatformClock.now();
 		var submitEndAllocatedAt = AllocationProbe.now();
 		pendingReusedMetrics = false;
 		lastFrameMetrics = new UiFrameMetrics(frameNumber,
@@ -1010,7 +1010,7 @@ class UiContext implements Disposable {
 	function prepareRender(renderer:Renderer, surface:Null<Surface>, acquired:Null<haxeon.platform.SurfaceFrame>,
 			frame:FrameInfo):Null<haxeon.platform.SurfaceFrameStep> {
 		RenderCost.begin();
-		var renderStartedAt = Clock.unixTime();
+		var renderStartedAt = PlatformClock.now();
 		var renderStartAllocatedAt = AllocationProbe.now();
 		diagnosticStage = 20;
 		ensureLive();
@@ -1022,7 +1022,7 @@ class UiContext implements Disposable {
 		var paintSkippedNodes = customPaint.skipped;
 		var emptyPaintNodes = customPaint.empty;
 		diagnosticStage = 24;
-		var nativeRenderStartedAt = Clock.unixTime();
+		var nativeRenderStartedAt = PlatformClock.now();
 		var nativeRenderStartAllocatedAt = AllocationProbe.now();
 		var step = null;
 		if (acquired == null)
@@ -1031,7 +1031,7 @@ class UiContext implements Disposable {
 			step = session.frameStep(renderer, acquired, frame);
 		var renderMetrics = frameMetrics;
 		if (renderMetrics != null) {
-			var renderEndedAt = Clock.unixTime();
+			var renderEndedAt = PlatformClock.now();
 			renderMetrics.completeRender(renderEndedAt - renderStartedAt, paintedNodes, paintSkippedNodes,
 				emptyPaintNodes);
 			renderMetrics.setRenderPhases(nativeRenderStartedAt - renderStartedAt,
@@ -1040,7 +1040,7 @@ class UiContext implements Disposable {
 			renderMetrics.setRenderAllocations(nativeRenderStartAllocatedAt - renderStartAllocatedAt,
 				renderEndAllocatedAt - nativeRenderStartAllocatedAt);
 		}
-		if (RenderCost.enabled) RenderCost.render(renderStartedAt, nativeRenderStartedAt, Clock.unixTime(),
+		if (RenderCost.enabled) RenderCost.render(renderStartedAt, nativeRenderStartedAt, PlatformClock.now(),
 			submittedNodeCount);
 		diagnosticStage = 0;
 		return step;

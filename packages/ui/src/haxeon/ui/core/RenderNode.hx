@@ -19,12 +19,12 @@ import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.Decoration;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.semantics.Semantics;
-
+import haxeon.platform.PlatformClock;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.TreeDiff;
 import haxeon.ui.core.UiEvent;
-import std.time.Clock;
+
 /** One Haxe-owned node joins visual layout, interaction, focus, and state identity. */
 class RenderNode {
 	/** Ordinary nodes carry no scope field; only component body roots override this method. */
@@ -741,7 +741,7 @@ class RenderNode {
 			for (decoration in decorations) decoration.paint(canvas, resolved, decorationStyle);
 		}
 		if (paintHandlers != null) for (handler in paintHandlers) handler(canvas, resolved);
-		if (RenderCost.enabled) RenderCost.callbacks += Clock.unixTime() - started
+		if (RenderCost.enabled) RenderCost.callbacks += PlatformClock.now() - started
 			- (RenderCost.encode - encodedBefore);
 		return true;
 	}

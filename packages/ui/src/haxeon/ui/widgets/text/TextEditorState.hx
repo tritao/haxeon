@@ -14,9 +14,9 @@ import haxeon.ui.editing.EditHistory;
 import haxeon.ui.semantics.Semantics;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
 import haxeon.editor.CodepointOffset;
-
+import haxeon.platform.PlatformClock;
 import haxeon.ui.core.TextInputBridge;
-import std.time.Clock;
+
 /** Persistent editable text, selection and IME composition state for one widget ID. */
 class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Bumped by `changed` whenever the editor's state changes, so the field showing it builds again. */
@@ -591,7 +591,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			return false;
 		placeCaret(value.anchor, false, value.anchorAffinity, deferHistoryBreak);
 		placeCaret(value.focus, true, value.focusAffinity, deferHistoryBreak);
-		resetCaretBlink(Clock.unixTime());
+		resetCaretBlink(PlatformClock.now());
 		return true;
 	}
 
@@ -1202,7 +1202,7 @@ private class FieldHistoryEdit {
 		inserted = edit.replacementText == null ? "" : edit.replacementText;
 		this.before = before;
 		this.after = after;
-		time = Clock.unixTime();
+		time = PlatformClock.now();
 		typing = edit.historyKind == TextEditorHistoryKind.Typing;
 		composition = edit.historyKind == TextEditorHistoryKind.Composition;
 		composing = edit.hasComposition;

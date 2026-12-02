@@ -86,8 +86,6 @@ class RenderCostProbe {
             return;
         for (const auto phase : phases)
             if (count_ < names_.size()) names_[count_++] = phase;
-        wall_started_ = std::chrono::duration<double>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
         started_ = last_ = render_cost_time();
     }
 
@@ -112,7 +110,7 @@ class RenderCostProbe {
         char line[2048];
         auto used = std::snprintf(line, sizeof(line),
             "render-cost %s id=%llu started=%.9f nodes=%zu primitives=%zu passes=%zu commands=%zu reused=%d success=%d segments_compiled=%zu segments_reused=%zu meshes_compiled=%zu meshes_reused=%zu mesh_cache_bytes=%zu total=%.9f other=%.9f",
-            stage_, static_cast<unsigned long long>(render_cost_frame()), wall_started_,
+            stage_, static_cast<unsigned long long>(render_cost_frame()), started_,
             nodes, primitives, passes, commands, reused, success, segments_compiled, segments_reused, meshes_compiled, meshes_reused, mesh_cache_bytes, total, total - measured);
         for (std::size_t index = 0; index < count_ && used >= 0 &&
                 static_cast<std::size_t>(used) < sizeof(line); ++index) {
@@ -137,7 +135,7 @@ class RenderCostProbe {
     std::array<const char *, 10> names_{};
     std::array<double, 10> values_{};
     std::size_t count_ = 0;
-    double wall_started_ = 0.0, started_ = 0.0, last_ = 0.0;
+    double started_ = 0.0, last_ = 0.0;
 };
 
 inline uint64_t &render_cost_draw_count() {

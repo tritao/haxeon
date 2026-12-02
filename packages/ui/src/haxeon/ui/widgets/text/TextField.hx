@@ -40,8 +40,8 @@ import haxeon.ui.style.StyleTarget;
 import haxeon.ui.theme.TextRole;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
 
+import haxeon.platform.PlatformClock;
 import haxeon.ui.widgets.text.TextEditorState;
-import std.time.Clock;
 #if !wasm
 import std.process.Environment;
 import std.process.OperatingSystem;
@@ -349,7 +349,7 @@ class TextField implements View {
 		var documentChanged = document != null ? editor.syncDocument(document,
 			true) : editor.adoptExternal(value, true);
 		if (documentChanged) {
-			editor.resetCaretBlink(Clock.unixTime());
+			editor.resetCaretBlink(PlatformClock.now());
 			if (editor.tailFollowing) editor.scrollToEnd();
 		}
 		var imposed = selectionProvider == null ? null : selectionProvider();
@@ -560,7 +560,7 @@ class TextField implements View {
 			paintNode.hitTestSelf = false;
 			paintNode.onPaint((canvas, _) -> {
 				if (!editor.isDisposed()) {
-					var now = Clock.unixTime();
+					var now = PlatformClock.now();
 					var active = context.textInput.isOwner(id);
 					if (active && (editor.selectionStart == editor.selectionEnd
 						|| hasAdditionalCaret)) context.textInput.requestCaretFrameAt(editor.nextCaretBlinkTime(now));
@@ -600,7 +600,7 @@ class TextField implements View {
 			var provider = latest().selectionProvider;
 			var imposed = provider == null ? null : provider();
 			if (imposed != null) editor.setAnchoredSelection(imposed);
-			editor.resetCaretBlink(Clock.unixTime());
+			editor.resetCaretBlink(PlatformClock.now());
 			updateState();
 			return true;
 		};
@@ -641,7 +641,7 @@ class TextField implements View {
 		node.on(UiEventKind.Focus, _ -> {
 			if (!enabled) return;
 			editor.focused = true;
-			editor.resetCaretBlink(Clock.unixTime());
+			editor.resetCaretBlink(PlatformClock.now());
 			semantics.states |= AccessibilityState.Focused;
 			refresh();
 			context.textInput.activate(id);
@@ -673,7 +673,7 @@ class TextField implements View {
 				pointer.y - geometry.y + editor.scrollOffsetY,
 				point.y - geometry.y + editor.scrollOffsetY);
 			if (editor.extendPointerSelection(position)) {
-				editor.resetCaretBlink(Clock.unixTime());
+				editor.resetCaretBlink(PlatformClock.now());
 				updateState(false);
 			}
 		};
@@ -700,7 +700,7 @@ class TextField implements View {
 			var geometry:ResolvedLayoutItem = cast textNode.resolved;
 			var point = geometry.viewportToLayout(event.x, event.y);
 			var position = editor.hitTest(point.x - geometry.x, point.y - geometry.y + editor.scrollOffsetY);
-			editor.resetCaretBlink(Clock.unixTime());
+			editor.resetCaretBlink(PlatformClock.now());
 			var extend = event.modifiers.contains(UiModifier.Shift);
 			if (extend) editor.cancelPointerClick();
 			var clickCount = extend ? 1 : editor.registerPointerClick(position,
@@ -750,7 +750,7 @@ class TextField implements View {
 				var previousRevision = editor.documentRevision();
 				var changed = !readOnly && (event.key == UiKey.Y || extend ? editor.redo() : editor.undo());
 				if (changed) publishTextChange(previousRevision);
-				editor.resetCaretBlink(Clock.unixTime());
+				editor.resetCaretBlink(PlatformClock.now());
 				event.preventDefault();
 				return;
 			}
@@ -807,7 +807,7 @@ class TextField implements View {
 					if (delegateEdit(Paste(pasted))) return;
 					var beforePaste = editor.documentRevision();
 					if (editor.insert(pasted, TextEditorHistoryKind.Paste)) {
-						editor.resetCaretBlink(Clock.unixTime());
+						editor.resetCaretBlink(PlatformClock.now());
 						publishTextChange(beforePaste);
 					}
 				});
@@ -888,7 +888,7 @@ class TextField implements View {
 				else updateState(!(command && event.key == UiKey.A));
 			}
 			if (handled) {
-				editor.resetCaretBlink(Clock.unixTime());
+				editor.resetCaretBlink(PlatformClock.now());
 				event.preventDefault();
 			} else if (!readOnly && !command && event.key.rawValue >= 32 && event.key.rawValue <= 96) {
 				// The character itself arrives through the separate text-input event.
@@ -909,7 +909,7 @@ class TextField implements View {
 			if (enabled && !readOnly && delegateEdit(Insert(event.text))) return;
 			var previousRevision = editor.documentRevision();
 			if (enabled && !readOnly && editor.insert(event.text)) {
-				editor.resetCaretBlink(Clock.unixTime());
+				editor.resetCaretBlink(PlatformClock.now());
 				publishTextChange(previousRevision);
 			}
 		});
@@ -925,14 +925,14 @@ class TextField implements View {
 			#end
 			var previousRevision = editor.documentRevision();
 			if (editor.applyTextEdit(edit)) {
-				editor.resetCaretBlink(Clock.unixTime());
+				editor.resetCaretBlink(PlatformClock.now());
 				publishTextChange(previousRevision);
 			}
 		});
 		node.on(UiEventKind.AccessibilitySetValue, event -> {
 			var previousRevision = editor.documentRevision();
 			if (enabled && !readOnly && editor.replace(0, editor.documentLength(), event.text)) {
-				editor.resetCaretBlink(Clock.unixTime());
+				editor.resetCaretBlink(PlatformClock.now());
 				publishTextChange(previousRevision);
 			}
 		});
@@ -940,7 +940,7 @@ class TextField implements View {
 			if (!enabled || event.data == null) return;
 			var request:AccessibilityActionData = cast event.data;
 			if (editor.setSelection(request.selectionStart, request.selectionEnd)) {
-				editor.resetCaretBlink(Clock.unixTime());
+				editor.resetCaretBlink(PlatformClock.now());
 				updateState();
 			}
 		});

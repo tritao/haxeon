@@ -30,12 +30,13 @@ import nativekit.ffi.NativeKitTypes.ResourceValue;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
 import nativekit.ffi.NativeKitTypes.SurfaceFrameMode;
 import nativekit.ffi.NativeKitTypes.WindowFlags;
+import haxeon.platform.PlatformClock;
+import haxeon.ui.core.UiDiagnostics;
 
 #if !wasm
 import std.process.Environment;
 #end
-import std.time.Clock;
-import haxeon.ui.core.UiDiagnostics;
+
 /** Runs a UI application on the current platform. */
 class UiHost {
 	public static function run(create:UiHostContext->UiApplication, options:UiHostOptions):Void {
@@ -184,7 +185,7 @@ class HostedUiApp implements App {
 		ui.setScale(tick.width / logicalWidth);
 		ui.resize(logicalWidth, logicalHeight, tick.width, tick.height);
 		ui.setSurfaceReady(true);
-		var now = Clock.unixTime();
+		var now = PlatformClock.now();
 		#if !wasm
 		recorder.begin(surface, tick.timeSeconds, 0, -1, -1, 0);
 		ui.measureFrameTimings = recorder.enabled;
@@ -221,7 +222,7 @@ class HostedUiApp implements App {
 	function poll():Null<Float> {
 		var onPoll = context.onPoll;
 		if (onPoll != null) onPoll();
-		var now = Clock.unixTime();
+		var now = PlatformClock.now();
 		#if !wasm
 		if (capturePending) {
 			capturePending = false;

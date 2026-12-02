@@ -1,3 +1,4 @@
+import haxeon.platform.PlatformClock;
 import haxeon.platform.Runtime;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
@@ -12,7 +13,6 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.text.Text;
 
-import std.time.Clock;
 private class Items implements TreeViewModel {
 	public var defaultOpen:Bool = true;
 	public function new() {}
@@ -67,10 +67,10 @@ class TreeExpansionTests {
 		var submit = () -> ui.submit(new KeyedRoot("tree", () -> pane), frame);
 		var root = submit();
 		check(hasText(root, "group") && !hasText(root, "a"), "initial tree fixture is incorrect");
-		var started = Clock.unixTime();
+		var started = PlatformClock.now();
 		check(tree.setExpanded("group", true), "group did not expand logically");
 		root = submit();
-		println('EXPAND: milliseconds=${(Clock.unixTime()-started)*1000} childrenPainted=${hasText(root,"a")}');
+		println('EXPAND: milliseconds=${(PlatformClock.now()-started)*1000} childrenPainted=${hasText(root,"a")}');
 		check(hasText(root, "a"), "expansion reused stale rows until an unrelated input");
 		// Keep focus on the same arrow so focus changes cannot hide missing state invalidation.
 		for (_ in 0...4) {

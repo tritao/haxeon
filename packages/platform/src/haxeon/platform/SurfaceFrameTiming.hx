@@ -1,6 +1,7 @@
 package haxeon.platform;
 
 import haxe.Int64;
+import haxeon.platform.PlatformClock;
 
 /** Timing for one surface callback. All timestamps use monotonic seconds. */
 class SurfaceFrameTiming {
@@ -24,7 +25,7 @@ class SurfaceFrameTiming {
 
 	/** Records when the caller finished submitting drawing commands. */
 	public function markSubmitted():Void {
-		submittedSeconds = Sys.monotonicTime();
+		submittedSeconds = PlatformClock.now();
 	}
 
 	/** Returns the display timestamp when the backend has feedback for this frame. */

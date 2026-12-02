@@ -1,9 +1,9 @@
 package haxeon.ui.core;
 
+import haxeon.platform.PlatformClock;
 import haxeon.ui.core.RenderNode;
-
-import std.time.Clock;
 import std.io.Stdio;
+
 /** Timing, style-cache, and style-invalidation counters for the most recent UI frame. */
 class UiFrameMetrics {
 	/** Which frame this is, counting from one. */
@@ -270,7 +270,7 @@ internal class RenderCost {
 	/** The node types edited in place since the last submit line. */
 	public static final edits:Array<String> = [];
 
-	public static inline function time():Float return enabled ? Clock.unixTime() : 0.0;
+	public static inline function time():Float return enabled ? PlatformClock.now() : 0.0;
 
 	public static function begin():Void {
 		if (!enabled) return;

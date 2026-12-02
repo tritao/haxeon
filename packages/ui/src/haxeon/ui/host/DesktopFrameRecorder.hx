@@ -2,26 +2,26 @@ package haxeon.ui.host;
 
 import haxe.Json;
 import haxeon.platform.FrameRecorder;
+import haxeon.platform.PlatformClock;
 import haxeon.platform.Surface;
 import haxeon.platform.SurfaceFrameTiming;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.ui.Renderer;
+import haxeon.ui.host.UiApplication;
+import haxeon.ui.host.UiHostOptions;
 import hl.Gc;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.NativeWindowKind;
 import nativekit.ffi.NativeKitTypes.Result;
 import nativekit.ffi.NativeKitTypes.WindowHandle;
 import std.fs.Files;
+import std.process.Command;
+import std.process.Environment;
+import std.process.OperatingSystem;
 import sys.io.File;
 
-import haxeon.ui.host.UiApplication;
-import haxeon.ui.host.UiHostOptions;
-import std.process.Environment;
-import std.time.Clock;
-import std.process.OperatingSystem;
-import std.process.Command;
 /** Records desktop UI frame timing and writes capture artifacts. */
 class DesktopFrameRecorder {
 
@@ -94,11 +94,11 @@ class DesktopFrameRecorder {
 		return pump.listen(value -> {
 			switch value {
 				case PointerMove(source, _, _) if (source.rawValue == window.rawValue):
-					latestPointerAt = Clock.unixTime();
+					latestPointerAt = PlatformClock.now();
 					if (pointerRequestedAt < 0) pointerRequestedAt = latestPointerAt;
 					pointerMoveCount++;
 				case TextInput(source, _) if (source.rawValue == window.rawValue):
-					lastInputDeliveredAt = Clock.unixTime();
+					lastInputDeliveredAt = PlatformClock.now();
 					if (inputRequestedAt < 0.0) inputRequestedAt = lastInputDeliveredAt;
 					inputRequestCount++;
 				case _:
@@ -109,7 +109,7 @@ class DesktopFrameRecorder {
 	public function event(value:PlatformEvent, name:String):Void {
 		if (!enabled) return;
 		if (name == "TextInput" && lastInputDeliveredAt >= 0.0)
-			inputDispatchSeconds += Clock.unixTime() - lastInputDeliveredAt;
+			inputDispatchSeconds += PlatformClock.now() - lastInputDeliveredAt;
 		increment(eventCounts, name);
 		if (options.eventHistoryLimit > 0) {
 			eventHistory.push('$value');
@@ -119,19 +119,19 @@ class DesktopFrameRecorder {
 
 	public function request(reason:String):Void {
 		if (!enabled) return;
-		requestedAt = Clock.unixTime();
+		requestedAt = PlatformClock.now();
 		requestReason = reason;
 		requestSerial++;
 		increment(frameRequestCounts, reason);
 	}
 
-	public function callbackTime():Float return enabled ? Sys.monotonicTime() : 0.0;
+	public function callbackTime():Float return enabled ? PlatformClock.now() : 0.0;
 
 	public function begin(surface:Surface, callbackAt:Float, scriptedFrameCount:Int, scriptedFrameAt:Float,
 			scriptedFrameDeliveredAt:Float, scriptedFrameDispatch:Float):Void {
 		if (!enabled) return;
 		presentation = timingRecorder.begin(surface, callbackAt);
-		frameStartedAt = Clock.unixTime();
+		frameStartedAt = PlatformClock.now();
 		gcCountBefore = Gc.collections();
 		gcMicrosBefore = Gc.markMicros();
 		frame = {
@@ -160,16 +160,16 @@ class DesktopFrameRecorder {
 	public function submitted(rendered:Bool):Void {
 		if (!enabled) return;
 		if (rendered && presentation != null) presentation.markSubmitted();
-		collectionStartedAt = Clock.unixTime();
+		collectionStartedAt = PlatformClock.now();
 	}
 
 	public function endRender():Void {
 		if (!enabled) return;
-		collectionSeconds = Clock.unixTime() - collectionStartedAt;
-		callbackSeconds += Clock.unixTime() - frameStartedAt;
+		collectionSeconds = PlatformClock.now() - collectionStartedAt;
+		callbackSeconds += PlatformClock.now() - frameStartedAt;
 	}
 
-	public function finishedAt():Float return enabled ? Clock.unixTime() : 0.0;
+	public function finishedAt():Float return enabled ? PlatformClock.now() : 0.0;
 
 	public function ready():Bool {
 		var check = options.captureReady;
@@ -254,7 +254,7 @@ class DesktopFrameRecorder {
 		if (presentation != null && presentation.frameId != null)
 			timingRecorder.track(presentation, seconds -> record.presentedMonotonicSeconds = seconds);
 		frameHistory.push(record);
-		record.bookkeepingSeconds = Clock.unixTime() - frameFinishedAt;
+		record.bookkeepingSeconds = PlatformClock.now() - frameFinishedAt;
 		record.gcCollectionsTotal = Gc.collections();
 		record.gcSecondsTotal = Gc.markMicros() / 1000000.0;
 		record.gcCollections = record.gcCollectionsTotal - gcCountBefore;
@@ -263,7 +263,7 @@ class DesktopFrameRecorder {
 
 	public function elapsed():Bool
 		return startedAt >= 0.0 && options.captureSeconds > 0.0
-			&& Clock.unixTime() - startedAt >= options.captureSeconds;
+			&& PlatformClock.now() - startedAt >= options.captureSeconds;
 
 	public function beginPoll(frames:Int):Void {
 		measuring = startedAt >= 0.0;
@@ -272,7 +272,7 @@ class DesktopFrameRecorder {
 
 	public function endPoll(frames:Int):Void {
 		if (!measuring) return;
-		backgroundStarted = Clock.unixTime();
+		backgroundStarted = PlatformClock.now();
 		loopTiming.loops++;
 		loopTiming.pollSeconds += backgroundStarted - phaseStarted;
 		loopTiming.pollFrameSeconds += callbackSeconds - callbackBeforePhase;
@@ -280,7 +280,7 @@ class DesktopFrameRecorder {
 	}
 
 	public function endBackground():Void {
-		if (measuring) loopTiming.backgroundSeconds += Clock.unixTime() - backgroundStarted;
+		if (measuring) loopTiming.backgroundSeconds += PlatformClock.now() - backgroundStarted;
 	}
 
 	public function beginWait(frames:Int):Void beginPhase(frames);
@@ -288,14 +288,14 @@ class DesktopFrameRecorder {
 	public function endWait(frames:Int):Void {
 		if (!measuring) return;
 		loopTiming.waits++;
-		loopTiming.waitSeconds += Clock.unixTime() - phaseStarted;
+		loopTiming.waitSeconds += PlatformClock.now() - phaseStarted;
 		loopTiming.waitFrameSeconds += callbackSeconds - callbackBeforePhase;
 		loopTiming.waitFrames += frames - framesBeforePhase;
 	}
 
 	function beginPhase(frames:Int):Void {
 		if (!measuring) return;
-		phaseStarted = Clock.unixTime();
+		phaseStarted = PlatformClock.now();
 		callbackBeforePhase = callbackSeconds;
 		framesBeforePhase = frames;
 	}

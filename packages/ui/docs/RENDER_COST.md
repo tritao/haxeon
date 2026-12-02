@@ -16,7 +16,8 @@ GTK framebuffer and produces misleading driver cost. The harness rejects the for
 buffer pixel test now runs inside that callback too; its pixel, memory-budget and recovery assertions are unchanged.
 
 `HAXEON_UI_RENDER_COST=1` enables probes, off by default. Disabled probes do not allocate, read clocks or format records.
-Haxe uses `Sys.time`; native durations use `steady_clock`, with a wall timestamp for frame association. Native frontend,
+Every probe reads the platform's monotonic clock: `PlatformClock.now()` in Haxe, `steady_clock` in native code, so their
+`started` times place each record in its frame. Native frontend,
 executor and worker records share a diagnostic frame ID; the worker uses the existing submission ticket. This is diagnostic
 correlation only, not scene change tracking. One record is written after each measured scope. Probe output itself costs
 CPU time, so use probe-off captures for final speed comparisons and allocation gates. Verification performs extra work

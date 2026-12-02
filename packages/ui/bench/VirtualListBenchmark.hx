@@ -1,3 +1,4 @@
+import haxeon.platform.PlatformClock;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
@@ -11,12 +12,11 @@ import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.Text;
-import std.reactive.Signal;
-
 import std.process.Environment;
-import std.time.Clock;
-import std.time.Instant;
+import std.reactive.Signal;
 import std.text.Numbers;
+import std.time.Instant;
+
 /** Measures the Haxe virtual-list boundary without materializing the dataset. */
 class VirtualListBenchmark {
 	static inline var viewportWidth:Float = 256.0;
@@ -64,9 +64,9 @@ class VirtualListBenchmark {
 		for (_ in 0...samples) {
 			fullRows.resize(0);
 			var root = fullRoot();
-			var started = Clock.unixTime();
+			var started = PlatformClock.now();
 			fullContext.submit(root, frame);
-			fullSeconds += Clock.unixTime() - started;
+			fullSeconds += PlatformClock.now() - started;
 			var metrics:Null<UiFrameMetrics> = fullContext.frameMetrics;
 			if (metrics == null || metrics.reusedSubmission || metrics.nodeCount <= 0 || fullRows.length == 0)
 				return false;
@@ -126,9 +126,9 @@ class VirtualListBenchmark {
 			}, style, null, controller, viewportHeight);
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
 		var maxExpectedRows = (viewportHeight / itemHeight).ceil().toInt() + 4;
-		var firstStart = Clock.unixTime();
+		var firstStart = PlatformClock.now();
 		context.submit(list, frame);
-		var firstSeconds = Clock.unixTime() - firstStart;
+		var firstSeconds = PlatformClock.now() - firstStart;
 		var firstRows = builtRows.length;
 		var valid = firstRows > 0 && firstRows <= maxExpectedRows;
 		// Settled at the far end, the first sample scrolls like the rest instead of reusing the frame.
@@ -145,9 +145,9 @@ class VirtualListBenchmark {
 			var fraction = samples <= 1 ? 0.0 : sample / (samples - 1);
 			controller.jumpTo(0.0, maxScroll * fraction);
 			builtRows.resize(0);
-			var start = Clock.unixTime();
+			var start = PlatformClock.now();
 			context.submit(list, frame);
-			var elapsed = Clock.unixTime() - start;
+			var elapsed = PlatformClock.now() - start;
 			var rowCount = builtRows.length;
 			var frameMetrics = context.frameMetrics;
 			var nodeCount = frameMetrics == null ? 0 : frameMetrics.nodeCount;
@@ -188,9 +188,9 @@ class VirtualListBenchmark {
 		var list = new ListView('model-list-$itemCount', model, style, controller,
 			viewportHeight);
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
-		var firstStart = Clock.unixTime();
+		var firstStart = PlatformClock.now();
 		context.submit(list, frame);
-		var firstSeconds = Clock.unixTime() - firstStart;
+		var firstSeconds = PlatformClock.now() - firstStart;
 		var firstRows = builtRows.length;
 		var maxExpectedRows = (viewportHeight / 20.0).ceil().toInt() + 4;
 		var valid = firstRows > 0 && firstRows <= maxExpectedRows && model.extentCalls > 0
@@ -214,9 +214,9 @@ class VirtualListBenchmark {
 			var fraction = samples <= 1 ? 0.0 : sample / (samples - 1);
 			controller.jumpTo(0.0, maxScroll * fraction);
 			builtRows.resize(0);
-			var start = Clock.unixTime();
+			var start = PlatformClock.now();
 			context.submit(list, frame);
-			var elapsed = Clock.unixTime() - start;
+			var elapsed = PlatformClock.now() - start;
 			var rowCount = builtRows.length;
 			var frameMetrics = context.frameMetrics;
 			var nodeCount = frameMetrics == null ? 0 : frameMetrics.nodeCount;
@@ -277,9 +277,9 @@ class VirtualListBenchmark {
 			var fraction = samples <= 1 ? 0.0 : sample / (samples - 1);
 			controller.jumpTo(0.0, maxScroll * fraction);
 			builtKeys.resize(0);
-			var start = Clock.unixTime();
+			var start = PlatformClock.now();
 			context.submit(tree, frame);
-			var elapsed = Clock.unixTime() - start;
+			var elapsed = PlatformClock.now() - start;
 			var rowCount = builtKeys.length;
 			var frameMetrics = context.frameMetrics;
 			var nodeCount = frameMetrics == null ? 0 : frameMetrics.nodeCount;

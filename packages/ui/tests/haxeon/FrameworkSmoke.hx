@@ -173,12 +173,13 @@ import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostRuntime;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.host.UiApplication;
-
+import haxeon.platform.PlatformClock;
+import haxeon.ui.core.UiDiagnostics;
 import std.math.Constants;
 import std.process.Environment as Process;
 import std.text.Numbers;
 import std.time.Instant;
-import haxeon.ui.core.UiDiagnostics;
+
 @:access(haxeon.ui.core.TextInputBridge)
 @:access(haxeon.platform.event.EventPump)
 class FrameworkSmoke {
@@ -5073,7 +5074,7 @@ class FrameworkSmoke {
 				var frame = surface.acquireFrame();
 				defer frame.cancel();
 				scoped var step = overlay.frameStep(view, frame,
-					new FrameTick(Sys.monotonicTime(), width, height, 0.016));
+					new FrameTick(PlatformClock.now(), width, height, 0.016));
 			} catch (error:Dynamic) {
 				frames.error = error;
 			}

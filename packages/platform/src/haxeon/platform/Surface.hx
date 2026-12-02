@@ -17,6 +17,7 @@ import nativekit.ffi.NativeKitTypes.SurfaceFrameCallbackCallback;
 import nativekit.ffi.NativeKitTypes.SurfaceFrameMode;
 import nativekit.ffi.NativeKitTypes.SurfaceFrameTarget;
 import nativekit.ffi.NativeKitTypes.SurfaceHandle;
+import haxeon.platform.PlatformClock;
 
 /** Owns one graphics surface attached to a NativeKit window. */
 class Surface implements Disposable {
@@ -133,7 +134,7 @@ class Surface implements Disposable {
 	public function onFrameTick(handler:FrameTick->Void):SurfaceFrameSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onFrameTick", "Frame handler must not be null");
-		return onFrame((width, height) -> handler(new FrameTick(Sys.monotonicTime(), width, height)));
+		return onFrame((width, height) -> handler(new FrameTick(PlatformClock.now(), width, height)));
 	}
 
 	/** Sets the surface's bounds in logical window pixels. */
@@ -156,7 +157,7 @@ class Surface implements Disposable {
 	/** Captures timing for the current frame callback. Backends may omit a presentation ID. */
 	public function captureFrameTiming(?callbackSeconds:Float):SurfaceFrameTiming {
 		ensureLive();
-		var started = callbackSeconds == null ? Sys.monotonicTime() : callbackSeconds;
+		var started = callbackSeconds == null ? PlatformClock.now() : callbackSeconds;
 		var feedback = NativeKit.nk_surface_get_presentation_feedback(value, Int64.ofInt(-1));
 		if (feedback.status == NativeResult.ErrorUnsupported)
 			return new SurfaceFrameTiming(this, null, started);

@@ -1,11 +1,11 @@
 package haxeon.ui.gestures;
 
+import haxeon.platform.PlatformClock;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.gestures.GestureRecognizer;
 
-import std.time.Clock;
 private class GestureSequence {
 	public final target:WidgetId;
 	public final pointerId:Int;
@@ -36,7 +36,7 @@ private class GestureSequence {
 		suppressed = false;
 		pinch = null;
 		tracker = new VelocityTracker();
-		tracker.add(Clock.unixTime(), event.x, event.y);
+		tracker.add(PlatformClock.now(), event.x, event.y);
 	}
 }
 
@@ -131,7 +131,7 @@ class GestureArena {
 		revision++;
 		sequence.x = event.x;
 		sequence.y = event.y;
-		sequence.tracker.add(Clock.unixTime(), event.x, event.y);
+		sequence.tracker.add(PlatformClock.now(), event.x, event.y);
 		if (sequence.pinch != null) {
 			updatePinch(sequence.pinch);
 			return;
@@ -177,8 +177,8 @@ class GestureArena {
 			return;
 		var dx = event.x - sequence.startX;
 		var dy = event.y - sequence.startY;
-		sequence.tracker.add(Clock.unixTime(), event.x, event.y);
-		sequence.tracker.compute(Clock.unixTime());
+		sequence.tracker.add(PlatformClock.now(), event.x, event.y);
+		sequence.tracker.compute(PlatformClock.now());
 		var velocityX = sequence.tracker.velocityX;
 		var velocityY = sequence.tracker.velocityY;
 		for (recognizer in sequence.recognizers)

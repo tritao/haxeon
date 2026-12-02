@@ -2,6 +2,7 @@ package haxeon.ui;
 
 import NativeKitUI;
 import haxe.io.Bytes;
+import haxeon.platform.PlatformClock;
 import haxeon.platform.Surface;
 import haxeon.platform.SurfaceFrame;
 import haxeon.platform.SurfaceFrameStep;
@@ -10,9 +11,8 @@ import haxeon.ui.LayoutNode;
 import haxeon.ui.core.UiFrameMetrics;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
-
-import std.time.Clock;
 import std.io.Stdio;
+
 /** Batched bridge from a Haxe-owned render tree to NativeKit layout/rendering. */
 class LayoutSession implements Disposable {
 	static final EmptyBytes:Bytes = Bytes.alloc(0);
@@ -94,7 +94,7 @@ class LayoutSession implements Disposable {
 	internal function solve(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();
 		if (frame == null) throw "Layout session frame cannot be null";
-		var started = measureCost ? Clock.unixTime() : 0.0;
+		var started = measureCost ? PlatformClock.now() : 0.0;
 		solver.attach(this, measureFunction);
 		solver.solve(root, frame.width, frame.height, retain);
 		if (verifyLayout && retain) {
@@ -116,7 +116,7 @@ class LayoutSession implements Disposable {
 			_ = Stdio.stderr().writeText("layout-cost solve nodes=" + solver.nodes + " laidOut=" + solver.nodesLaidOut
 				+ " solve=" + solver.solveSeconds
 				+ " text="
-				+ solver.textSeconds + " total=" + (Clock.unixTime() - started) + "\n");
+				+ solver.textSeconds + " total=" + (PlatformClock.now() - started) + "\n");
 	}
 
 	/** Every node's resolved geometry from the last solve, in tree order: for tests and tools. */
@@ -128,10 +128,10 @@ class LayoutSession implements Disposable {
 	 */
 	internal function publish(root:LayoutNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();
-		var encodeStarted = measureCost ? Clock.unixTime() : 0.0;
+		var encodeStarted = measureCost ? PlatformClock.now() : 0.0;
 		var transactionBytes:Bytes = transaction.encodeInto(root, retain, true, solver);
 		collectRenderableContents();
-		var encodeFinished = measureCost ? Clock.unixTime() : 0.0;
+		var encodeFinished = measureCost ? PlatformClock.now() : 0.0;
 		UiResult.check(NativeKitUI.nkui_layout_session_submit_slice(value, transactionBytes, 0,
 			transaction.byteLength(),
 			frame.nativeValue()), "layoutSession.submit");
@@ -268,11 +268,11 @@ class LayoutSession implements Disposable {
 		ensureLive();
 		var started = RenderCost.time();
 		updateRenderablePaints();
-		if (RenderCost.enabled) RenderCost.renderable += Clock.unixTime() - started;
+		if (RenderCost.enabled) RenderCost.renderable += PlatformClock.now() - started;
 		var nativeStarted = RenderCost.time();
 		UiResult.check(NativeKitUI.nkui_layout_session_render_frame(renderer.nativeHandle(), value,
 			surface.nativeHandle(), frame.nativeValue(), false), "layoutSession.render");
-		if (RenderCost.enabled) RenderCost.nativeCall += Clock.unixTime() - nativeStarted;
+		if (RenderCost.enabled) RenderCost.nativeCall += PlatformClock.now() - nativeStarted;
 	}
 
 	/** Composites the last submitted tree over the current surface contents. */
@@ -280,11 +280,11 @@ class LayoutSession implements Disposable {
 		ensureLive();
 		var started = RenderCost.time();
 		updateRenderablePaints();
-		if (RenderCost.enabled) RenderCost.renderable += Clock.unixTime() - started;
+		if (RenderCost.enabled) RenderCost.renderable += PlatformClock.now() - started;
 		var nativeStarted = RenderCost.time();
 		UiResult.check(NativeKitUI.nkui_layout_session_render_frame(renderer.nativeHandle(), value,
 			surface.nativeHandle(), frame.nativeValue(), true), "layoutSession.renderOverlay");
-		if (RenderCost.enabled) RenderCost.nativeCall += Clock.unixTime() - nativeStarted;
+		if (RenderCost.enabled) RenderCost.nativeCall += PlatformClock.now() - nativeStarted;
 	}
 
 	/** Seals the submitted layout for ordered rendering into the acquired frame. */
@@ -341,7 +341,7 @@ class LayoutSession implements Disposable {
 				continue;
 			var started = RenderCost.time(), encodedBefore = RenderCost.encode;
 			var displayList = content.paint(geometry);
-			if (RenderCost.enabled) RenderCost.callbacks += Clock.unixTime() - started
+			if (RenderCost.enabled) RenderCost.callbacks += PlatformClock.now() - started
 				- (RenderCost.encode - encodedBefore);
 			setCustomPaint(nodeId, displayList);
 		}

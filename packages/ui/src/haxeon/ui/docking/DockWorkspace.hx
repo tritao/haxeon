@@ -28,8 +28,8 @@ import haxeon.ui.docking.DockNode;
 import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.docking.DockWorkspaceInteraction;
+import haxeon.platform.PlatformClock;
 
-import std.time.Clock;
 /** Renders a DockWorkspaceModel using split panes, tab groups, and lazy panels. */
 class DockWorkspace implements View {
 	/** The draggable thickness of the dividers between panes, in logical pixels. */
@@ -100,7 +100,7 @@ class DockWorkspace implements View {
 
 	public function body(context:BuildContext):ViewRoot {
 		var observed = context.buildProbe != null;
-		var started = observed ? Clock.unixTime() : 0.0;
+		var started = observed ? PlatformClock.now() : 0.0;
 		var mounted:State<DockWorkspaceMount> = context.resourceState(context.id("workspace-mount:" + key), () -> {
 			return new DockWorkspaceMount(model, interaction);
 		}, value -> {
@@ -135,7 +135,7 @@ class DockWorkspace implements View {
 		var layout = new SizedBox("layout", content, LayoutAxis.grow(), LayoutAxis.grow());
 		var root = new Column(key, [new KeyedView("content", layout)], style).build(context);
 		// Includes the panels built inside it; subtract their own probes to get the chrome.
-		if (observed) context.reportBuild("dock-workspace", 0.0, Clock.unixTime() - started, root);
+		if (observed) context.reportBuild("dock-workspace", 0.0, PlatformClock.now() - started, root);
 		return root;
 	}
 
@@ -521,7 +521,7 @@ private class DockPanelView implements View {
 			keyB = hash.b;
 		}
 		var cached = keyed ? panelCache.entry(descriptor.id) : null;
-		var hitStarted = context.buildProbe != null ? Clock.unixTime() : 0.0;
+		var hitStarted = context.buildProbe != null ? PlatformClock.now() : 0.0;
 		if (cached != null && !context.bypassRetention && cached.matches(keyA,
 			keyB) && cached.topologyMatches() && cached.statesMatch(context)) {
 			context.retainStateIds(cached.stateIds);
@@ -532,13 +532,13 @@ private class DockPanelView implements View {
 			retained.detach();
 			if (context.buildProbe != null) context.reportBuild("panel-hit:" + descriptor.id,
 				0.0,
-				Clock.unixTime() - hitStarted,
+				PlatformClock.now() - hitStarted,
 				retained);
 			return retained;
 		}
 		if (cached != null) cached.root.detach();
 		var observed = context.buildProbe != null;
-		var preparationStarted = observed ? Clock.unixTime() : 0.0;
+		var preparationStarted = observed ? PlatformClock.now() : 0.0;
 		var stateMarker = context.stateUsageMarker();
 		var dependencyMark = context.dependencyMarker();
 		var buildStarted = 0.0;
@@ -549,12 +549,12 @@ private class DockPanelView implements View {
 			var view = widthBuilder != null ? widthBuilder(context,
 				availableWidth) : builder != null ? builder(context) : null;
 			if (view == null) view = new Text("Panel returned no content: " + descriptor.id);
-			buildStarted = observed ? Clock.unixTime() : 0.0;
+			buildStarted = observed ? PlatformClock.now() : 0.0;
 			return view.build(context);
 		});
 		if (observed) context.reportBuild("panel:" + descriptor.id,
 			buildStarted - preparationStarted,
-			Clock.unixTime() - buildStarted,
+			PlatformClock.now() - buildStarted,
 			root);
 		if (keyed) {
 			var usedStates = context.stateIdsUsedSince(stateMarker);
