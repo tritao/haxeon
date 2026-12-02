@@ -101,12 +101,9 @@ struct Shortcut implements Hashable {
 		}
 		if (key >= 290 && key <= 314)
 			return (stable ? "f" : "F") + '${key - 289}';
-		var index = 0;
-		while (index < NAMED_KEYS.length) {
-			if (NAMED_KEYS[index] == '$key')
-				return NAMED_KEYS[index + (stable ? 1 : 2)];
-			index += 3;
-		}
+		for (named in NAMED_KEYS)
+			if (named.key.rawValue == key)
+				return stable ? named.name : named.label;
 		return "key" + key;
 	}
 
@@ -124,12 +121,9 @@ struct Shortcut implements Hashable {
 				case _:
 			}
 		}
-		var index = 0;
-		while (index < NAMED_KEYS.length) {
-			if (NAMED_KEYS[index + 1] == name)
-				return Numbers.parseInt(NAMED_KEYS[index]).unwrap();
-			index += 3;
-		}
+		for (named in NAMED_KEYS)
+			if (named.name == name)
+				return named.key.rawValue;
 		if (name.startsWith("key")) {
 			var digits = name.removePrefix("key");
 			switch Numbers.parseInt(digits) {
@@ -140,33 +134,46 @@ struct Shortcut implements Hashable {
 		return 0;
 	}
 
-	/** Key code, stable name and label for keys other than letters, digits and F-keys (GLFW codes). */
-	static final NAMED_KEYS:Array<String> = [
-		"32", "space", "Space",
-		"39", "apostrophe", "'",
-		"44", "comma", ",",
-		"45", "minus", "-",
-		"46", "period", ".",
-		"47", "slash", "/",
-		"59", "semicolon", ";",
-		"61", "equal", "=",
-		"91", "bracketleft", "[",
-		"92", "backslash", "\\",
-		"93", "bracketright", "]",
-		"96", "grave", "`",
-		"256", "escape", "Esc",
-		"257", "enter", "Enter",
-		"258", "tab", "Tab",
-		"259", "backspace", "Backspace",
-		"260", "insert", "Insert",
-		"261", "delete", "Delete",
-		"262", "right", "Right",
-		"263", "left", "Left",
-		"264", "down", "Down",
-		"265", "up", "Up",
-		"266", "pageup", "Page Up",
-		"267", "pagedown", "Page Down",
-		"268", "home", "Home",
-		"269", "end", "End"
+	/** The stable name and the label of each key other than letters, digits and F-keys. */
+	static final NAMED_KEYS:Array<NamedKey> = [
+		new NamedKey(UiKey.Space, "space", "Space"),
+		new NamedKey(UiKey.Apostrophe, "apostrophe", "'"),
+		new NamedKey(UiKey.Comma, "comma", ","),
+		new NamedKey(UiKey.Minus, "minus", "-"),
+		new NamedKey(UiKey.Period, "period", "."),
+		new NamedKey(UiKey.Slash, "slash", "/"),
+		new NamedKey(UiKey.Semicolon, "semicolon", ";"),
+		new NamedKey(UiKey.Equal, "equal", "="),
+		new NamedKey(UiKey.LeftBracket, "bracketleft", "["),
+		new NamedKey(UiKey.Backslash, "backslash", "\\"),
+		new NamedKey(UiKey.RightBracket, "bracketright", "]"),
+		new NamedKey(UiKey.GraveAccent, "grave", "`"),
+		new NamedKey(UiKey.Escape, "escape", "Esc"),
+		new NamedKey(UiKey.Enter, "enter", "Enter"),
+		new NamedKey(UiKey.Tab, "tab", "Tab"),
+		new NamedKey(UiKey.Backspace, "backspace", "Backspace"),
+		new NamedKey(UiKey.Insert, "insert", "Insert"),
+		new NamedKey(UiKey.Delete, "delete", "Delete"),
+		new NamedKey(UiKey.Right, "right", "Right"),
+		new NamedKey(UiKey.Left, "left", "Left"),
+		new NamedKey(UiKey.Down, "down", "Down"),
+		new NamedKey(UiKey.Up, "up", "Up"),
+		new NamedKey(UiKey.PageUp, "pageup", "Page Up"),
+		new NamedKey(UiKey.PageDown, "pagedown", "Page Down"),
+		new NamedKey(UiKey.Home, "home", "Home"),
+		new NamedKey(UiKey.End, "end", "End")
 	];
+}
+
+/** A key's stable name, as settings store shortcuts, and its label, as menus and tooltips show them. */
+private class NamedKey {
+	public final key:UiKey;
+	public final name:String;
+	public final label:String;
+
+	public function new(key:UiKey, name:String, label:String) {
+		this.key = key;
+		this.name = name;
+		this.label = label;
+	}
 }
