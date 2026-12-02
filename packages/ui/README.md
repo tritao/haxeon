@@ -214,15 +214,15 @@ text updates clear the grid. Ordinary text layouts keep their natural spacing.
 The virtualization paths can be measured independently with:
 
 ```sh
-HAXEON_DIR=/path/to/haxeon \
 NATIVEKIT_BUILD_DIR=/path/to/build-ui \
-tools/benchmark-haxeon-virtual-list.sh
+tools/run-ui-program.sh nativekit_ui_virtual_list_bench
 ```
 
 This runs 10,000- and 100,000-item fixed, model-backed, and tree collections,
 reports the built row/node window, model extent/child calls, and submit time,
 and fails if the logical item count increases the materialized viewport beyond
-its overscan bound.
+its overscan bound or a kept frame is not reused. Its ctest,
+`nativekit_ui_virtual_list_bench`, runs with the other UI programs.
 
 `VirtualViewport` contains the fixed-extent range math used by `VirtualList`;
 `VirtualGrid` composes it on both axes, so table and grid widgets can reuse the

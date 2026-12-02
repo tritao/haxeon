@@ -550,6 +550,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
     nkui_haxeon_program(nativekit_ui_tree_expansion_tests "${NKUI_PACKAGE_DIR}/tests/tree-expansion")
     nkui_haxeon_program(nativekit_ui_virtual_scroll_tests "${NKUI_PACKAGE_DIR}/tests/virtual-scroll")
     nkui_haxeon_program(nativekit_ui_window_focus_tests "${NKUI_PACKAGE_DIR}/tests/window-focus")
+    nkui_haxeon_program(nativekit_ui_virtual_list_bench "${NKUI_PACKAGE_DIR}/bench")
     # The cube producer the showcase's Graphics Lab draws is an example source of nativekit_ui.
     if(NK_BUILD_EXAMPLES)
         nkui_haxeon_program(nativekit_ui_showcase "${NKUI_PACKAGE_DIR}/examples/ui_showcase")
@@ -582,6 +583,9 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         nkui_haxeon_test(nativekit_ui_tree_expansion nativekit_ui_tree_expansion_tests "ui;haxe;framework" 120)
         nkui_haxeon_test(nativekit_ui_virtual_scroll nativekit_ui_virtual_scroll_tests "ui;haxe;framework" 120)
         nkui_haxeon_test(nativekit_ui_window_focus nativekit_ui_window_focus_tests "ui;haxe;framework" 120)
+        # Prints the virtual collections' timings, and fails when a window builds more than its overscan bound or a kept
+        # frame is not reused.
+        nkui_haxeon_test(nativekit_ui_virtual_list_bench nativekit_ui_virtual_list_bench "ui;haxe;performance" 300)
         if(NK_BUILD_EXAMPLES)
             nkui_haxeon_test(nativekit_ui_explorer_smoke nativekit_ui_showcase "ui;haxe;showcase;smoke" 60
                 --ui-smoke-test)
@@ -603,8 +607,8 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
                 "HAXEON_UI_VERIFY_LAYOUT=1" "HAXEON_UI_VERIFY_RENDER=1" "HAXEON_UI_VERIFY_RETENTION=1")
         endif()
         # A test project with no program and test here is never built or run, and nothing notices: nine went stale that
-        # way. Every project under tests/ must run.
-        file(GLOB NKUI_TEST_MANIFESTS "${NKUI_PACKAGE_DIR}/tests/*/haxeon.json")
+        # way, and the bench too. Every project under tests/ and bench/ must run.
+        file(GLOB NKUI_TEST_MANIFESTS "${NKUI_PACKAGE_DIR}/tests/*/haxeon.json" "${NKUI_PACKAGE_DIR}/bench/haxeon.json")
         get_property(NKUI_PROGRAM_PROJECTS GLOBAL PROPERTY NKUI_HAXEON_PROGRAM_PROJECTS)
         get_property(NKUI_PROGRAM_TARGETS GLOBAL PROPERTY NKUI_HAXEON_PROGRAM_TARGETS)
         get_property(NKUI_TESTED_PROGRAMS GLOBAL PROPERTY NKUI_HAXEON_TESTED_PROGRAMS)
