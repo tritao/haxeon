@@ -1309,7 +1309,7 @@ private class RetainedEditCache {
 			return node.snapshotForCompare();
 		}
 		owner = node;
-		var result = node.snapshotForCompare(false, prior);
+		var result = node.snapshotForCompare(prior);
 		prior = result;
 		return result;
 	}

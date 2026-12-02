@@ -668,7 +668,6 @@ class UiContext implements Disposable {
 		for (node in patchFramePaintNodes) node.invalidatePaint();
 		patchFramePaintNodes.resize(0);
 		var compareAllocatedAt = AllocationProbe.now();
-		for (node in comparisonFrame.visited) node.syncLayoutInputs();
 		if (accessibility == null && verifyRetentionEvery > 0) accessibility = new AccessibilityProjection();
 		var projection = accessibility;
 		if (projection != null) {

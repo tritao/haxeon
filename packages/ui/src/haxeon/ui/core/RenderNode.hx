@@ -88,10 +88,10 @@ class RenderNode {
 	public var focusTrap:Bool;
 
 	/** Whether the node's own bounds take pointer input, when `hitTestBehavior` is `Auto`; true by default. */
-	public var hitTestSelf:Bool;
+	public var hitTestSelf(default, set):Bool;
 
 	/** Whether the node, its children, both or neither take pointer input. */
-	public var hitTestBehavior:HitTestBehavior;
+	public var hitTestBehavior(default, set):HitTestBehavior;
 	/** Controls GPU raster reuse for this node's custom paint. */
 	public var cachePolicy:CachePolicy;
 
@@ -165,14 +165,14 @@ class RenderNode {
 
 	/** What assistive technology is told about the node; null for a node with nothing to say. */
 	public var semantics:Null<Semantics>;
-	/** Revision of paint/text content consumed by retained scene caches. */
-	public var contentRevision(default, null):Int;
+	/** Revision of paint/text content consumed by retained scene caches; kept on the layout node, which publishes it. */
+	public var contentRevision(get, set):Int;
 	/** Display-list invalidation independent of native layout content. */
 	public var paintRevision(default, null):Int;
-	/** Revision of resolved bounds, transforms, clips, and paint order. */
-	public var geometryRevision(default, null):Int;
-	/** Revision of opacity/effects and other compositing inputs. */
-	public var compositeRevision(default, null):Int;
+	/** Revision of resolved bounds, transforms, clips, and paint order; kept on the layout node. */
+	public var geometryRevision(get, set):Int;
+	/** Revision of opacity/effects and other compositing inputs; kept on the layout node. */
+	public var compositeRevision(get, set):Int;
 	/** Categories raised while this node was compared with its prior frame. */
 	public var invalidationFlags(default, null):UiDirtyFlag;
 	/** Most nodes never take handlers, custom paint or decorations, so these are allocated on first use. */
@@ -188,20 +188,18 @@ class RenderNode {
 	/** Shared by every node without classes or tags; never mutated. */
 	static final NoStrings:Array<String> = [];
 
-	/** `sharedLayout` is for stand-ins that compare as the node they stand for (snapshotForCompare); it is never submitted. */
 	public function new(id:WidgetId,
 			kind:LayoutVisualKind = LayoutVisualKind.Box,
-			?style:LayoutStyle,
-			?sharedLayout:LayoutNode) {
+			?style:LayoutStyle) {
 		if (id == null) throw "Render nodes require a stable widget ID";
 		this.id = id;
-		layout = sharedLayout != null ? sharedLayout : new LayoutNode(id.value, kind, style);
+		layout = new LayoutNode(id.value, kind, style);
 		children = NoChildren;
 		parent = null;
 		focusable = false;
 		focusTrap = false;
-		hitTestSelf = true;
 		hitTestBehavior = HitTestBehavior.Auto;
+		hitTestSelf = true;
 		cachePolicy = CachePolicy.None;
 		enabled = true;
 		states = StyleState.empty();
@@ -379,27 +377,21 @@ class RenderNode {
 	 * A detached copy of what the frame comparison reads from this node (style, layout inputs, hit testing, semantics, revisions,
 	 * parent and child order), taken before the node is changed in place so the change is still seen as one.
 	 */
-	public function snapshotForCompare(shareLayout:Bool = false, ?reuse:RenderNode):RenderNode {
-		var reusable = reuse != null && (reuse.layout == layout) == shareLayout;
-		var prior:RenderNode = reusable ? cast reuse : shareLayout ? new RenderNode(id,
-			layout.visualKind, null, layout) : new RenderNode(id, layout.visualKind);
-		if (!shareLayout) {
-			prior.layout.style = layout.style;
-			prior.layout.visualKind = layout.visualKind;
-		}
+	public function snapshotForCompare(?reuse:RenderNode):RenderNode {
+		var prior:RenderNode = reuse != null && reuse.layout != layout ? reuse : new RenderNode(id, layout.visualKind);
+		prior.layout.style = layout.style;
+		prior.layout.visualKind = layout.visualKind;
 		prior.computedStyle = computedStyle;
 		prior.states = states;
-		if (!shareLayout) {
-			prior.layout.text = layout.text;
-			prior.layout.truncation = layout.truncation;
-			prior.layout.textColor = layout.textColor;
-			prior.layout.measureVersion = layout.measureVersion;
-			prior.layout.intrinsicContent = layout.intrinsicContent;
-			prior.layout.anchor = layout.anchor;
-			prior.layout.scroll = layout.scroll;
-			prior.layout.placer = layout.placer;
-			layout.copyTextStylesTo(prior.layout);
-		}
+		prior.layout.text = layout.text;
+		prior.layout.truncation = layout.truncation;
+		prior.layout.textColor = layout.textColor;
+		prior.layout.measureVersion = layout.measureVersion;
+		prior.layout.intrinsicContent = layout.intrinsicContent;
+		prior.layout.anchor = layout.anchor;
+		prior.layout.scroll = layout.scroll;
+		prior.layout.placer = layout.placer;
+		layout.copyTextStylesTo(prior.layout);
 		prior.parent = parent;
 		if (prior.children == NoChildren) prior.children = [];
 		prior.children.resize(children.length);
@@ -618,8 +610,41 @@ class RenderNode {
 		layout.visualKind = LayoutVisualKind.Custom;
 	}
 
-	/** Copies the framework hit policy into the native transaction payload. */
-	@:allow(haxeon.ui.core.UiContext) function syncHitTestPolicy():Void {
+	function set_hitTestSelf(value:Bool):Bool {
+		hitTestSelf = value;
+		applyHitTestPolicy();
+		return value;
+	}
+
+	function set_hitTestBehavior(value:HitTestBehavior):HitTestBehavior {
+		hitTestBehavior = value;
+		applyHitTestPolicy();
+		return value;
+	}
+
+	inline function get_contentRevision():Int return layout.contentRevision;
+
+	function set_contentRevision(value:Int):Int {
+		layout.contentRevision = value;
+		return value;
+	}
+
+	inline function get_geometryRevision():Int return layout.geometryRevision;
+
+	function set_geometryRevision(value:Int):Int {
+		layout.geometryRevision = value;
+		return value;
+	}
+
+	inline function get_compositeRevision():Int return layout.compositeRevision;
+
+	function set_compositeRevision(value:Int):Int {
+		layout.compositeRevision = value;
+		return value;
+	}
+
+	/** The hit policy as the layout node publishes it: whether the node's bounds, and its children, take pointers. */
+	function applyHitTestPolicy():Void {
 		switch hitTestBehavior {
 			case HitTestBehavior.None:
 				layout.hitSelf = false;
@@ -634,19 +659,6 @@ class RenderNode {
 				layout.hitSelf = hitTestSelf;
 				layout.hitChildren = true;
 		}
-	}
-
-	/** Copies this node's native inputs into its layout node, whose setters mark what changed. */
-	@:allow(haxeon.ui.core.UiContext) function syncLayoutInputs():Void {
-		syncHitTestPolicy();
-		syncSceneRevisions();
-	}
-
-	/** Copies retained scene revisions into the native layout transaction payload. */
-	@:allow(haxeon.ui.core.UiContext) @:allow(haxeon.ui.core.TreeDiff) function syncSceneRevisions():Void {
-		layout.contentRevision = contentRevision;
-		layout.geometryRevision = geometryRevision;
-		layout.compositeRevision = compositeRevision;
 	}
 
 	/** Returns the complete opt-in fingerprint for safe retained paint reuse. */
