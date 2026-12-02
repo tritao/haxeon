@@ -694,6 +694,10 @@ class ModuleAnalyzer {
 				: ownerParameters.concat(fn.typeParameters ?? []);
 			for (statement in fn.statements)
 				DependencyScanner.scanStatement(statement, dependencies, parameters);
+			// A default value is read where the function is called, but it names what the module needs as a body does.
+			for (argument in fn.arguments)
+				if (argument.defaultValue != null)
+					DependencyScanner.scanExpression(argument.defaultValue, dependencies, parameters);
 		}
 	}
 

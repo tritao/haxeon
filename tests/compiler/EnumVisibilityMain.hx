@@ -16,6 +16,12 @@ class EnumVisibilityMain {
 			sys.io.File.getContent("tests/compiler/samepackage/SamePackageLookupMain.hx"));
 		samePackage.analyze("samepackage.SamePackageLookupMain");
 		Sys.println("PASS: same-package constructor loads without an import");
+		var defaultArgument = new Compiler();
+		defaultArgument.addSourceRoot("tests/compiler");
+		defaultArgument.update("samepackage/DefaultArgumentFrame.hx",
+			sys.io.File.getContent("tests/compiler/samepackage/DefaultArgumentFrame.hx"));
+		defaultArgument.analyze("samepackage.DefaultArgumentFrame");
+		Sys.println("PASS: a same-package type named only in a default argument loads without an import");
 		var compiler = new Compiler();
 		compiler.update("foreign/E.hx", "package foreign; enum E { Length; }");
 		compiler.update("Main.hx",
