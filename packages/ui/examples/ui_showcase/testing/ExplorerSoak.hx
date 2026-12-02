@@ -113,21 +113,20 @@ class ExplorerSoak {
 
 	/**
 	 * What the renderer holds, by its own counts: the targets it keeps for surface producers, and its live GPU
-	 * resources (created and not destroyed) beside those its bounded caches hold. Each target in the raster cache, the
-	 * effect cache or the transient pool holds a color and a depth image; those caches fill up to their limits on
-	 * their own, so they are counted apart. With HAXEON_UI_SOAK_CENSUS set, the runtime's census also prints the live
-	 * Haxe bytes by type, owner and root path to stderr, with these counts.
+	 * resources (created and not destroyed) beside those its bounded caches hold. The caches (targets, depth images,
+	 * glyph atlas pages, uploaded images) fill up to their limits on their own, so the renderer reports what they hold
+	 * and it is counted apart. With HAXEON_UI_SOAK_CENSUS set, the runtime's census also prints the live Haxe bytes by
+	 * type, owner and root path to stderr, with these counts.
 	 */
 	public static function measure(explorer:UiExplorer, label:String):SoakMemory {
 		var result = NativeKitUI.nkui_renderer_get_stats(@:privateAccess explorer.renderer.value);
 		var stats = result.out_stats;
 		inline function n(value:haxe.Int64):Float return haxe.Int64.toFloat(value);
-		var cachedTargets = n(stats.get_raster_cache_entries()) + n(stats.get_effect_cache_entries())
-			+ n(stats.get_transient_target_pool_count());
+		var cached = n(stats.get_cache_resources());
 		var resources = n(stats.get_resource_creations()) - n(stats.get_resource_destructions());
 		var gc = hl.Gc.stats();
-		var reading = new SoakMemory(n(stats.get_surface_targets_live()), resources - 2 * cachedTargets, cachedTargets,
-			gc.totalAllocated, gc.allocationCount);
+		var reading = new SoakMemory(n(stats.get_surface_targets_live()), resources - cached, cached, gc.totalAllocated,
+			gc.allocationCount, n(stats.get_image_bytes()), n(stats.get_render_target_bytes()));
 		if (Sys.getEnv("HAXEON_UI_SOAK_CENSUS") != null) {
 			census(label);
 			Sys.stderr().writeString('census $label renderer $reading\n');
@@ -200,22 +199,30 @@ class ExplorerSoak {
 class SoakMemory {
 	public final surfaceTargets:Float;
 	public final uncachedResources:Float;
-	public final cachedTargets:Float;
+	public final cachedResources:Float;
 
 	/** What the process had allocated in all, in bytes and in allocations. */
 	public final allocatedBytes:Float;
 
 	public final allocations:Float;
 
-	public function new(surfaceTargets:Float, uncachedResources:Float, cachedTargets:Float, allocatedBytes:Float,
-			allocations:Float) {
+	/** The bytes of the GPU images the renderer holds, and of those that are render targets (color and depth). */
+	public final imageBytes:Float;
+
+	public final renderTargetBytes:Float;
+
+	public function new(surfaceTargets:Float, uncachedResources:Float, cachedResources:Float, allocatedBytes:Float,
+			allocations:Float, imageBytes:Float, renderTargetBytes:Float) {
+		this.imageBytes = imageBytes;
+		this.renderTargetBytes = renderTargetBytes;
 		this.surfaceTargets = surfaceTargets;
 		this.uncachedResources = uncachedResources;
-		this.cachedTargets = cachedTargets;
+		this.cachedResources = cachedResources;
 		this.allocatedBytes = allocatedBytes;
 		this.allocations = allocations;
 	}
 
 	public function toString():String
-		return 'surface_targets=$surfaceTargets uncached_resources=$uncachedResources cached_targets=$cachedTargets';
+		return 'surface_targets=$surfaceTargets uncached_resources=$uncachedResources cached_resources=$cachedResources '
+			+ 'image_mb=${Math.round(imageBytes / 1048576)} render_target_mb=${Math.round(renderTargetBytes / 1048576)}';
 }

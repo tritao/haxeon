@@ -3440,6 +3440,7 @@ extern "C" nkui_result nkui_renderer_get_stats(nkui_renderer renderer,
         out_stats->raster_cache_entries = ui_stats.raster_cache_entries;
         out_stats->surface_targets_live = ui_stats.surface_targets_live;
         out_stats->raster_cache_bytes = ui_stats.raster_cache_bytes;
+        out_stats->cache_resources = ui_stats.cache_resources;
         out_stats->text_layout_cache_hits = ui_stats.text_layout_cache_hits;
         out_stats->text_layout_cache_misses = ui_stats.text_layout_cache_misses;
     }

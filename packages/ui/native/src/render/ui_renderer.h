@@ -102,6 +102,7 @@ struct UiRendererStats {
     uint64_t raster_cache_entries = 0;
     uint64_t surface_targets_live = 0;
     uint64_t raster_cache_bytes = 0;
+    uint64_t cache_resources = 0;
     UiGpuStats gpu{};
 };
 

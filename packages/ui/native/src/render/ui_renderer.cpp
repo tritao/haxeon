@@ -110,7 +110,6 @@ struct UiRendererImpl::State {
 
     struct Target {
         nkgpu_image color{};
-        nkgpu_image depth{};
         nk_graphics_image image{};
         int width = 0;
         int height = 0;
@@ -131,6 +130,12 @@ struct UiRendererImpl::State {
             const auto height = static_cast<size_t>(static_cast<uint32_t>(key.height));
             return (width * size_t{0x9E3779B1u}) ^ (height + (width << 6) + (width >> 2));
         }
+    };
+
+    /* A depth-stencil image of one extent, shared by every target of that extent. */
+    struct DepthScratch {
+        nkgpu_image image{};
+        uint64_t last_used_frame = 0;
     };
 
     struct EffectCacheEntry {
@@ -238,6 +243,11 @@ struct UiRendererImpl::State {
     bool resource_limited = false;
     std::unordered_map<AtlasTextureKey, AtlasImage, AtlasTextureKeyHash> atlases;
     std::unordered_map<uint32_t, Target> targets;
+    /*
+     * Depth and stencil contents never outlive a pass (begin_target_pass clears and discards them), so targets keep only
+     * their color image and borrow depth by extent.
+     */
+    std::unordered_map<TargetPoolKey, DepthScratch, TargetPoolKeyHash> depth_scratch;
     std::unordered_map<TargetPoolKey, std::vector<Target>, TargetPoolKeyHash> transient_target_pool;
     uint64_t transient_target_pool_hits = 0;
     uint64_t transient_target_pool_misses = 0;
@@ -946,8 +956,6 @@ bool draw_retained_geometry(UiRendererImpl::State &state, RetainedGeometry::Entr
 }
 
 void destroy_target(UiRendererImpl::State &state, UiRendererImpl::State::Target &target) {
-    if (target.depth.id)
-        nkgpu_image_destroy(state.renderer, target.depth);
     if (target.color.id)
         nkgpu_image_destroy(state.renderer, target.color);
     target = {};
@@ -1059,17 +1067,6 @@ bool create_target(UiRendererImpl::State &state, UiRendererImpl::State::Target &
     const nkgpu_result image_result =
         nkgpu_image_get_graphics_image(state.renderer, target.color, &target.image);
     if (!gpu_result(state, image_result)) {
-        nkgpu_image_destroy(state.renderer, target.color);
-        target = {};
-        return false;
-    }
-    nkgpu_image_desc depth_desc{};
-    depth_desc.struct_size = sizeof(depth_desc);
-    depth_desc.width = static_cast<uint32_t>(width);
-    depth_desc.height = static_cast<uint32_t>(height);
-    depth_desc.format = NKGPU_IMAGEFORMAT_DEPTH24_STENCIL8;
-    depth_desc.usage = NKGPU_IMAGE_DEPTH_STENCIL;
-    if (!gpu_result(state, nkgpu_image_create_desc(state.renderer, &depth_desc, &target.depth))) {
         nkgpu_image_destroy(state.renderer, target.color);
         target = {};
         return false;
@@ -1196,7 +1193,7 @@ bool make_raster_cache_room(UiRendererImpl::State &state, int width, int height,
         // attachments and allocating identical ones for the next cache key.
         // Current-frame entries remain protected by the selection below.
         if (!replacement.target.color.id && target.width == width && target.height == height &&
-            target.color.id && target.depth.id && target.image.id)
+            target.color.id && target.image.id)
             std::swap(replacement.target, target);
         destroy_cached_raster(state, victim->second);
         state.raster_cache.erase(victim);
@@ -1250,9 +1247,69 @@ UiRendererImpl::State::Target *resolve_target(UiRendererImpl::State &state, Reso
     return found == state.targets.end() ? nullptr : &found->second;
 }
 
+bool acquire_depth_scratch(UiRendererImpl::State &state, int width, int height, nkgpu_image &image) {
+    auto &scratch = state.depth_scratch[{width, height}];
+    if (!scratch.image.id) {
+        nkgpu_image_desc desc{};
+        desc.struct_size = sizeof(desc);
+        desc.width = static_cast<uint32_t>(width);
+        desc.height = static_cast<uint32_t>(height);
+        desc.format = NKGPU_IMAGEFORMAT_DEPTH24_STENCIL8;
+        desc.usage = NKGPU_IMAGE_DEPTH_STENCIL;
+        if (!gpu_result(state, nkgpu_image_create_desc(state.renderer, &desc, &scratch.image))) {
+            state.depth_scratch.erase({width, height});
+            return false;
+        }
+    }
+    scratch.last_used_frame = state.frame_serial;
+    image = scratch.image;
+    return true;
+}
+
+/* An extent that stopped being drawn releases its depth image; one drawn now and then keeps it for a while. */
+void trim_depth_scratch(UiRendererImpl::State &state) {
+    constexpr uint64_t idle_frames = 120;
+    for (auto it = state.depth_scratch.begin(); it != state.depth_scratch.end();) {
+        if (state.frame_serial - it->second.last_used_frame > idle_frames) {
+            nkgpu_image_destroy(state.renderer, it->second.image);
+            it = state.depth_scratch.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+uint64_t cache_resources(const UiRendererImpl::State &state) {
+    uint64_t result = state.depth_scratch.size() + pooled_transient_target_count(state);
+    for (const auto *cache : {&state.effect_cache, &state.raster_cache})
+        for (const auto &[key, entry] : *cache) {
+            (void)key;
+            result += entry.target.color.id ? 1 : 0;
+        }
+    for (const auto &[key, atlas] : state.atlases) {
+        (void)key;
+        result += atlas.image.id ? 1 : 0;
+    }
+    const auto images = [&](const auto &map) {
+        for (const auto &[key, image] : map) {
+            (void)key;
+            result += (image.image.id ? 1 : 0) + (image.sampler.id ? 1 : 0);
+        }
+    };
+    images(state.images);
+    for (const auto &[path, map] : state.paint_images) {
+        (void)path;
+        images(map);
+    }
+    return result;
+}
+
 bool begin_target_pass(UiRendererImpl::State &state, UiRendererImpl::State::Target &target,
                        bool load_existing) {
     if (!target.color.id)
+        return false;
+    nkgpu_image depth{};
+    if (!acquire_depth_scratch(state, target.width, target.height, depth))
         return false;
     nkgpu_render_pass_desc render_pass{};
     render_pass.struct_size = sizeof(render_pass);
@@ -1262,13 +1319,14 @@ bool begin_target_pass(UiRendererImpl::State &state, UiRendererImpl::State::Targ
         load_existing ? NKGPU_LOADACTION_LOAD : NKGPU_LOADACTION_CLEAR;
     render_pass.colors[0].action.store_action = NKGPU_STOREACTION_STORE;
     render_pass.colors[0].action.clear_color = {0.0f, 0.0f, 0.0f, 0.0f};
-    if (target.depth.id) {
-        render_pass.depth_stencil = target.depth;
-        render_pass.depth_stencil_action.load_action =
-            load_existing ? NKGPU_LOADACTION_LOAD : NKGPU_LOADACTION_CLEAR;
-        render_pass.depth_stencil_action.store_action = NKGPU_STOREACTION_STORE;
-        render_pass.depth_stencil_action.clear_depth = 1.0f;
-    }
+    /*
+     * Even a resumed pass starts from cleared depth and stencil: path fills return the stencil to zero as they cover, and
+     * surface meshes are depth-tested only within their producer's own pass.
+     */
+    render_pass.depth_stencil = depth;
+    render_pass.depth_stencil_action.load_action = NKGPU_LOADACTION_CLEAR;
+    render_pass.depth_stencil_action.store_action = NKGPU_STOREACTION_DISCARD;
+    render_pass.depth_stencil_action.clear_depth = 1.0f;
     if (state.recording) {
         nkgpu_batch_pass pass{};
         pass.struct_size = sizeof(pass);
@@ -3081,6 +3139,7 @@ bool UiRendererImpl::endFrame() {
         trim_image_cache(*state_);
         trim_atlas_cache(*state_);
         trim_surfaces(*state_);
+        trim_depth_scratch(*state_);
         return sealed && submitted;
     }
     if (!gpu_result(*state_, nkgpu_end_frame_deferred_present(state_->renderer)))
@@ -3090,6 +3149,7 @@ bool UiRendererImpl::endFrame() {
     trim_image_cache(*state_);
     trim_atlas_cache(*state_);
     trim_surfaces(*state_);
+    trim_depth_scratch(*state_);
     return true;
 }
 
@@ -3143,6 +3203,7 @@ UiRendererStats UiRendererImpl::stats() const {
     stats.raster_cache_entries = state_->raster_cache.size();
     stats.surface_targets_live = state_->surfaces.size();
     stats.raster_cache_bytes = cached_raster_bytes(*state_);
+    stats.cache_resources = cache_resources(*state_);
     if (state_->renderer.id) {
         nkgpu_renderer_stats gpu{};
         if (nkgpu_renderer_get_stats(state_->renderer, &gpu) == NKGPU_OK) {

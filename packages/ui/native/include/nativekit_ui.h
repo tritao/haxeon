@@ -275,6 +275,12 @@ typedef struct nkui_renderer_stats {
     uint64_t render_plan_miss_unsettled;
     /** Targets kept for surface producers. Each is released once its surface resource is destroyed. */
     uint64_t surface_targets_live;
+    /**
+     * GPU resources the renderer's bounded caches hold: cached and pooled targets, shared depth images, glyph atlas pages
+     * and uploaded images with their samplers. Each cache keeps itself within its own limits, so live resources beyond
+     * these are what a leak would grow.
+     */
+    uint64_t cache_resources;
 } nkui_renderer_stats;
 
 /** 16-bit opcode identifying one display-list command record. */

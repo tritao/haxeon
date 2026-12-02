@@ -1873,6 +1873,12 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		 * Targets kept for surface producers. Each is released once its surface resource is destroyed.
 		 */
 		surface_targets_live: u64;
+		/**
+		 * GPU resources the renderer's bounded caches hold: cached and pooled targets, shared depth images, glyph atlas pages
+		 * and uploaded images with their samplers. Each cache keeps itself within its own limits, so live resources beyond
+		 * these are what a leak would grow.
+		 */
+		cache_resources: u64;
 	}
 	/**
 	 * Payload for NKUI_COMMAND_SET_PAINT and resource-only draw commands.
