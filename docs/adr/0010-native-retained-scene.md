@@ -393,6 +393,22 @@ Then, each landing alone, measured interleaved on the real GPU, with its verific
    Target: compilation and execution proportional to the runs a frame changed, under 0.3 ms each on a scroll frame,
    with the GPU replay of the kept batches what remains.
 
+   Landed so far:
+   - The paint scene checks and applies a patch by what it lists, with no walk of the tree, and makes the tree-order
+     view only when read (a full submit, a rebuild, verification): native parse 0.16 -> 0.06 ms a scroll frame.
+   - Passes refer to runs. A run is immutable and shared, owns the prepared paths and glyphs its commands point at,
+     and holds its commands placed relative to its anchor, whose translation is in the pass's table. A pass is its
+     runs and, between them, items of its own commands (custom paint), which the frame path still edits. Nothing is
+     bound per frame for a run, and a sealed frame copies references to runs instead of every command. Verification
+     writes a run by its placed commands and what they draw, so kept runs are still compared with a full compile;
+     disabling the clip or the placement in a run's reuse fails the compiler test (the placement only matters inside
+     a raster-cached subtree, whose cache origin follows the subtree's extent). Plan compilation 1.2 -> 1.0 ms.
+
+   Left: the compiler still visits every node each frame to see whether its run is current (its clip, its placement
+   and its glyph window can change without its record changing, through a clip source or an anchor that moved), about
+   1 ms on the large scene; it should visit the nodes a changed record or a moved anchor or clip source reaches. And
+   execution (about 2.3 ms) still walks every command: preparation and batching per run, kept between frames.
+
 #### Open questions for review
 
 Answered by 4a: each run carries its clip (no clip runs), and text layouts are owned by the node, in the scene. For

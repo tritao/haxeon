@@ -1,5 +1,6 @@
 #include "render_plan_executor.h"
 #include "render/render_cost.h"
+#include "prepare/nanovg_path.h"
 
 #include <algorithm>
 #include <atomic>
@@ -136,11 +137,15 @@ uint64_t runtime_pass_hash(const RenderPass &pass, const FrameResources &resourc
             hash_runtime_u64(hash, previous->second);
         if (pass.load_existing)
             hash_runtime_u64(hash, execution_serial);
-        for (const auto &command : pass.commands) {
+        visit_commands(pass, [&](const RenderCommand &command, const std::array<float, 2> &offset) {
             hash_runtime_u64(hash, command.content_generation);
             hash_runtime_command_geometry(hash, command);
-            hash_runtime_command_source(hash, resources, target_hashes, command);
-        }
+            hash_runtime_float(hash, offset[0]);
+            hash_runtime_float(hash, offset[1]);
+            // A run's command draws what its content generation names.
+            if (!command.prepared) hash_runtime_command_source(hash, resources, target_hashes, command);
+            return true;
+        });
     } else if (pass.kind == RenderPassKind::Effect || pass.kind == RenderPassKind::Mask) {
         hash_runtime_target(hash, resources, target_hashes, pass.input_target);
         if (pass.kind == RenderPassKind::Effect)
@@ -156,11 +161,15 @@ uint64_t runtime_pass_hash(const RenderPass &pass, const FrameResources &resourc
             hash_runtime_u64(hash, previous->second);
         if (pass.load_existing)
             hash_runtime_u64(hash, execution_serial);
-        for (const auto &command : pass.commands) {
+        visit_commands(pass, [&](const RenderCommand &command, const std::array<float, 2> &offset) {
             hash_runtime_u64(hash, command.content_generation);
             hash_runtime_command_geometry(hash, command);
-            hash_runtime_command_source(hash, resources, target_hashes, command);
-        }
+            hash_runtime_float(hash, offset[0]);
+            hash_runtime_float(hash, offset[1]);
+            // A run's command draws what its content generation names.
+            if (!command.prepared) hash_runtime_command_source(hash, resources, target_hashes, command);
+            return true;
+        });
     }
     return hash ? hash : 1;
 }
@@ -187,9 +196,10 @@ std::vector<bool> runtime_hashes_read(const RenderPlan &plan, const std::vector<
             continue;
         }
         targets.insert(pass.target.value);
-        for (const auto &command : pass.commands)
-            if (command.kind == RenderCommandKind::CompositeTarget)
-                targets.insert(command.resource.value);
+        visit_commands(pass, [&](const RenderCommand &command, const std::array<float, 2> &) {
+            if (command.kind == RenderCommandKind::CompositeTarget) targets.insert(command.resource.value);
+            return true;
+        });
     }
     return read;
 }
@@ -214,6 +224,7 @@ std::pair<int, int> surface_request_size(const RenderPlan &plan, ResourceId surf
     float requested_height = 0.0f;
     for (const auto &pass : plan.passes) {
         for (const auto &command : pass.commands) {
+            // A surface is composited by a pass's own command, never by a run's.
             if (command.kind != RenderCommandKind::CompositeTarget ||
                 command.resource.value != surface.value || command.width <= 0.0f ||
                 command.height <= 0.0f)
@@ -249,7 +260,7 @@ bool execute_render_plan(UiRenderer &renderer, const RenderPlan &plan,
     const auto draws_before = render_cost_draw_count();
     if (render_cost.enabled()) {
         render_cost.passes = plan.passes.size();
-        for (const auto &pass : plan.passes) render_cost.commands += pass.commands.size();
+        for (const auto &pass : plan.passes) render_cost.commands += command_count(pass);
     }
     if (!renderer.valid() || !is_resource_id(window.id, ResourceKind::RenderTarget) ||
         window.frame_target.struct_size < sizeof(window.frame_target) ||
@@ -421,55 +432,63 @@ bool execute_render_plan(UiRenderer &renderer, const RenderPlan &plan,
             renderer.endPass();
             return fail(error, pass_index, command, message);
         };
-        for (uint32_t command_index = 0; command_index < pass.commands.size(); ++command_index) {
-            const auto &command = pass.commands[command_index];
+        uint32_t command_index = 0;
+        bool drawn = true;
+        visit_commands(pass, [&](const RenderCommand &command, const std::array<float, 2> &offset) {
+            const auto transform = placed_transform(command, offset);
             renderer.selectPreparedCommand(pass_index, command_index);
             const auto scissor_started = render_cost_time();
             if (!renderer.setScissor(command.has_scissor, command.scissor_x, command.scissor_y,
                                      command.scissor_width, command.scissor_height))
-                return fail(error, pass_index, command_index, renderer.lastError());
+                return drawn = fail(error, pass_index, command_index, renderer.lastError());
             draw_cost.add(0, render_cost_time() - scissor_started);
             const auto command_started = render_cost_time();
             bool rendered = false;
             switch (command.kind) {
             case RenderCommandKind::Path:
             case RenderCommandKind::StrokePath: {
+                if (command.prepared) {
+                    rendered = renderer.drawPath(static_cast<const PreparedPath *>(command.prepared)->data(), 0,
+                                                 transform.data(), command.opacity);
+                    break;
+                }
                 const auto *path = resources.path(command.resource);
                 rendered = path && renderer.drawPath(*path->path, path->operation_index,
-                                                     command.transform.data(), command.opacity);
+                                                     transform.data(), command.opacity);
                 break;
             }
             case RenderCommandKind::GlyphBatch: {
-                const auto *text = resources.text(command.resource);
-                rendered = text && renderer.drawGlyphs(*text, command.transform.data(), command.x,
+                const auto *text = command.prepared ? static_cast<const PreparedGlyphs *>(command.prepared)
+                                                    : resources.text(command.resource);
+                rendered = text && renderer.drawGlyphs(*text, transform.data(), command.x,
                                                        command.y, command.opacity);
                 break;
             }
             case RenderCommandKind::CompositeTarget:
                 if (const auto *image = resources.graphics_image(command.resource))
                     rendered = renderer.compositeImage(*image, command.x, command.y, command.width,
-                                                       command.height, command.transform.data(),
+                                                       command.height, transform.data(),
                                                        command.opacity, command.source_uv_extent);
                 else
                     rendered = renderer.compositeImage(command.resource, command.x, command.y,
                                                        command.width, command.height,
-                                                       command.transform.data(), command.opacity,
+                                                       transform.data(), command.opacity,
                                                        command.source_uv_extent);
                 break;
             case RenderCommandKind::Image: {
                 const auto *image = resources.image(command.resource);
                 rendered = image && renderer.drawImage(*image->image, command.x, command.y,
                                                        command.width, command.height,
-                                                       command.transform.data(), command.opacity);
+                                                       transform.data(), command.opacity);
             } break;
             case RenderCommandKind::BoxShadow:
                 rendered = renderer.drawBoxShadow(command.x, command.y, command.width,
-                                                  command.height, command.transform.data(),
+                                                  command.height, transform.data(),
                                                   command.opacity, command.box_shadow);
                 break;
             case RenderCommandKind::RectBorder:
                 rendered = renderer.drawRectBorder(command.x, command.y, command.width,
-                                                   command.height, command.transform.data(),
+                                                   command.height, transform.data(),
                                                    command.opacity, command.rect_border);
                 break;
             }
@@ -481,11 +500,14 @@ bool execute_render_plan(UiRenderer &renderer, const RenderPlan &plan,
                 draw_cost.add(phase, render_cost_time() - command_started);
             }
             if (!rendered)
-                return fail_command(command_index, renderer.lastError());
-        }
+                return drawn = fail_command(command_index, renderer.lastError());
+            ++command_index;
+            return true;
+        });
+        if (!drawn)
+            return false;
         if (!renderer.endPass())
-            return fail(error, pass_index, static_cast<uint32_t>(pass.commands.size()),
-                        renderer.lastError());
+            return fail(error, pass_index, command_index, renderer.lastError());
     }
     render_cost.mark(4);
     if (!renderer.endFrame())

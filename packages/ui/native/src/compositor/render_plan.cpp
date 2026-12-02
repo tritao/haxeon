@@ -318,7 +318,9 @@ bool resolve_render_target_sampling(RenderPlan &plan, float pixel_scale) {
         if (pass.target_descriptor.logical_width > 0 && pass.target_descriptor.logical_height > 0)
             targets[pass.target.value] = &pass.target_descriptor;
     for (auto &pass : plan.passes) {
-        for (auto &command : pass.commands) {
+        // Only a pass's own commands composite targets; a run draws paths and glyphs.
+        visit_own_commands(pass, [&](std::vector<RenderCommand> &commands) {
+        for (auto &command : commands) {
             command.source_uv_extent = {1, 1};
             if (command.kind != RenderCommandKind::CompositeTarget ||
                 command.width <= 0 || command.height <= 0)
@@ -334,6 +336,7 @@ bool resolve_render_target_sampling(RenderPlan &plan, float pixel_scale) {
                 std::min(1.0f, target.logical_width * pixel_scale / target.width),
                 std::min(1.0f, target.logical_height * pixel_scale / target.height)};
         }
+        });
     }
     return true;
 }
@@ -491,7 +494,7 @@ bool schedule_render_plan(const RenderPlan &plan, std::vector<uint32_t> &order,
              pass.kind != RenderPassKind::Mask && pass.kind != RenderPassKind::Raster) ||
             ((pass.kind == RenderPassKind::Effect || pass.kind == RenderPassKind::Mask) &&
              (!is_resource_id(pass.input_target, ResourceKind::RenderTarget) ||
-              pass.input_target.value == pass.target.value || !pass.commands.empty() ||
+              pass.input_target.value == pass.target.value || !pass.commands.empty() || !pass.items.empty() ||
               !valid_input_rect(pass) ||
               (pass.kind == RenderPassKind::Effect
                    ? (pass.effect.kind == EffectKind::Custom
@@ -502,28 +505,30 @@ bool schedule_render_plan(const RenderPlan &plan, std::vector<uint32_t> &order,
                 *error = {index, "invalid render-target descriptor"};
             return false;
         }
-        for (const auto &command : pass.commands) {
-            if (command.kind == RenderCommandKind::CompositeTarget &&
-                !std::all_of(command.source_uv_extent.begin(), command.source_uv_extent.end(),
-                             [](float extent) { return std::isfinite(extent) && extent > 0 && extent <= 1; })) {
-                if (error)
-                    *error = {index, "invalid target sampling extent"};
-                return false;
+        // Composites, borders and shadows are a pass's own commands; a run draws paths and glyphs.
+        const char *invalid = nullptr;
+        const auto check = [&](const std::vector<RenderCommand> &commands) {
+            for (const auto &command : commands) {
+                if (invalid) return;
+                if (command.kind == RenderCommandKind::CompositeTarget &&
+                    !std::all_of(command.source_uv_extent.begin(), command.source_uv_extent.end(),
+                                 [](float extent) { return std::isfinite(extent) && extent > 0 && extent <= 1; }))
+                    invalid = "invalid target sampling extent";
+                else if (command.kind == RenderCommandKind::RectBorder &&
+                         !valid_rect_border(command.x, command.y, command.width, command.height,
+                                            command.rect_border.width, command.rect_border.color.data()))
+                    invalid = "invalid rectangular border command";
+                else if (command.kind == RenderCommandKind::BoxShadow && !valid_box_shadow_descriptor(command))
+                    invalid = "invalid box-shadow command";
             }
-
-            if (command.kind == RenderCommandKind::RectBorder &&
-                !valid_rect_border(command.x, command.y, command.width, command.height,
-                                   command.rect_border.width, command.rect_border.color.data())) {
-                if (error)
-                    *error = {index, "invalid rectangular border command"};
-                return false;
-            }
-            if (command.kind == RenderCommandKind::BoxShadow &&
-                !valid_box_shadow_descriptor(command)) {
-                if (error)
-                    *error = {index, "invalid box-shadow command"};
-                return false;
-            }
+        };
+        check(pass.commands);
+        for (const auto &item : pass.items)
+            if (!item.run) check(item.commands);
+        if (invalid) {
+            if (error)
+                *error = {index, invalid};
+            return false;
         }
         // Passes writing the same target are semantic continuations. Preserve
         // their order even when an unrelated dependency temporarily blocks a
@@ -560,14 +565,15 @@ bool schedule_render_plan(const RenderPlan &plan, std::vector<uint32_t> &order,
             continue; // The executor resolves an external SurfaceProducer.
         bool has_consumer_command = false;
         for (const uint32_t consumer : consumers) {
-            for (const auto &command : plan.passes[consumer].commands) {
+            visit_commands(plan.passes[consumer], [&](const RenderCommand &command, const std::array<float, 2> &) {
                 if (command.kind == RenderCommandKind::CompositeTarget &&
                     same_resource(command.resource, dependency.producer)) {
                     has_consumer_command = true;
                     for (const uint32_t producer : producers)
                         add_edge(edges, indegree, producer, consumer);
                 }
-            }
+                return true;
+            });
         }
         if (!has_consumer_command) {
             if (error)

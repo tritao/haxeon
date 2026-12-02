@@ -832,17 +832,6 @@ bool draw_mesh(UiRendererImpl::State &state, nkgpu_pipeline pipeline,
     return true;
 }
 
-/* The whole-pixel part of a command transform's translation, which moves a kept mesh in the vertex stage. */
-std::array<float, 2> placement_shift(const float transform[6]) {
-    return {std::floor(transform[4]), std::floor(transform[5])};
-}
-
-/* What moves a command's kept mesh: its scroll container's whole-pixel translation when it has one (ADR 0010,
-   section 6), else the whole-pixel part of its own. */
-std::array<float, 2> command_placement_shift(const RenderCommand &command) {
-    return command.anchored ? command.placement_shift : placement_shift(command.transform.data());
-}
-
 bool encode_retained_geometry(UiRendererImpl::State &state, const RetainedGeometry::Entry &entry,
                               const std::vector<uint32_t> &images, const std::array<float, 2> &offset) {
     std::size_t mesh_index = 0;
@@ -1988,53 +1977,67 @@ bool UiRendererImpl::prepareCommands(const RenderPlan &plan, const FrameResource
     for (std::size_t pass_index = 0; pass_index < plan.passes.size(); ++pass_index) {
         const auto &pass = plan.passes[pass_index];
         auto &prepared = state_->prepared_commands[pass_index];
-        prepared.resize(pass.commands.size(), nullptr);
+        prepared.resize(command_count(pass), nullptr);
         auto &shifts = state_->prepared_shifts[pass_index];
-        shifts.resize(pass.commands.size(), std::array<float, 2>{});
+        shifts.resize(command_count(pass), std::array<float, 2>{});
         const int pass_width = pass.target_descriptor.width > 0 ? pass.target_descriptor.width :
             pass.target_descriptor.logical_width > 0 ? static_cast<int>(std::ceil(pass.target_descriptor.logical_width)) : width;
         const int pass_height = pass.target_descriptor.height > 0 ? pass.target_descriptor.height :
             pass.target_descriptor.logical_height > 0 ? static_cast<int>(std::ceil(pass.target_descriptor.logical_height)) : height;
-        for (std::size_t command_index = 0; command_index < pass.commands.size(); ++command_index) {
-            const auto &command = pass.commands[command_index];
+        std::size_t command_index = 0;
+        bool ready_all = true;
+        visit_commands(pass, [&](const RenderCommand &command, const std::array<float, 2> &offset) {
+            const std::size_t at = command_index++;
             if (!command.retained_node_id || !command.content_generation ||
                 (command.kind != RenderCommandKind::Path && command.kind != RenderCommandKind::StrokePath &&
-                 command.kind != RenderCommandKind::GlyphBatch)) continue;
-            const auto *path = command.kind != RenderCommandKind::GlyphBatch ? resources.path(command.resource) : nullptr;
-            const auto *glyphs = command.kind == RenderCommandKind::GlyphBatch ? resources.text(command.resource) : nullptr;
-            if ((path && !path->path->textures().empty()) || (!path && !glyphs)) continue;
+                 command.kind != RenderCommandKind::GlyphBatch)) return true;
+            // A run's command points at what it draws; another's is bound by resource.
+            PreparedPathRef run_path{};
+            const PreparedPathRef *path = nullptr;
+            if (command.kind != RenderCommandKind::GlyphBatch) {
+                if (command.prepared) {
+                    run_path = {&static_cast<const PreparedPath *>(command.prepared)->data(), 0};
+                    path = &run_path;
+                } else path = resources.path(command.resource);
+            }
+            const auto *glyphs = command.kind == RenderCommandKind::GlyphBatch
+                ? (command.prepared ? static_cast<const PreparedGlyphs *>(command.prepared) : resources.text(command.resource))
+                : nullptr;
+            if ((path && !path->path->textures().empty()) || (!path && !glyphs)) return true;
             GeometryKey key;
             key.generation = command.content_generation; key.kind = static_cast<uint32_t>(command.kind);
             key.width = pass_width; key.height = pass_height;
             // Kept without a whole-pixel translation the draw applies, its scroll container's or its own: a command a
             // scroll moves by whole pixels keeps its mesh, and glyphs snap as they would drawn directly.
-            const auto shift = command_placement_shift(command);
-            shifts[command_index] = shift;
-            auto local = command.transform;
+            const auto shift = placement_shift(command, offset);
+            shifts[at] = shift;
+            auto local = placed_transform(command, offset);
             local[4] -= shift[0];
             local[5] -= shift[1];
             const std::array<float, 11> placement{command.x, command.y, command.width, command.height, command.opacity,
                 local[0], local[1], local[2], local[3], local[4], local[5]};
             for (std::size_t index = 0; index < placement.size(); ++index) key.placement[index] = std::bit_cast<uint32_t>(placement[index]);
             auto *entry = state_->geometry->find(key);
-            if (entry && !verify) { prepared[command_index] = entry; continue; }
-            if (!entry && !state_->geometry->admit(key)) continue;
+            if (entry && !verify) { prepared[at] = entry; return true; }
+            if (!entry && !state_->geometry->admit(key)) return true;
             std::vector<GeometryMesh> meshes;
             state_->preparing = &meshes; state_->prepare_width = pass_width; state_->prepare_height = pass_height;
             state_->prepare_atlas = {};
             const bool ready = path ? drawPath(*path->path, path->operation_index, local.data(), command.opacity) :
                 drawGlyphs(*glyphs, local.data(), command.x, command.y, command.opacity);
             state_->preparing = nullptr; state_->prepare_atlas = {};
-            if (!ready) return false;
+            if (!ready) return ready_all = false;
             if (entry) {
                 if (!state_->geometry->matches(*entry, meshes)) {
                     std::fprintf(stderr, "UI retained GPU geometry differs from full preparation: node=%u pass=%zu command=%zu\n",
-                                 command.retained_node_id, pass_index, command_index);
-                    return fail(*state_, "retained GPU geometry differs from full preparation");
+                                 command.retained_node_id, pass_index, at);
+                    return ready_all = fail(*state_, "retained GPU geometry differs from full preparation");
                 }
             } else entry = state_->geometry->insert(key, meshes);
-            prepared[command_index] = entry;
-        }
+            prepared[at] = entry;
+            return true;
+        });
+        if (!ready_all) return false;
     }
     if (!state_->geometry->upload(state_->renderer)) {
         state_->resource_limited = state_->geometry->last_result == NKGPU_ERROR_OUT_OF_MEMORY;

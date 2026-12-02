@@ -2,6 +2,7 @@
 
 #include "compositor/render_plan.h"
 #include "render/frame_resources.h"
+#include "prepare/nanovg_path.h"
 
 #include <bit>
 #include <type_traits>
@@ -58,11 +59,29 @@ class RenderPlanBytes {
         fields(v.kind, v.resource, v.x, v.y, v.width, v.height, v.opacity, v.transform, v.paint,
                v.composite, v.has_scissor, v.scissor_x, v.scissor_y, v.scissor_width, v.scissor_height,
                v.stroke_width, v.line_cap, v.line_join, v.miter_limit, v.custom_payload,
-               v.content_generation, v.retained_node_id, v.anchored, v.placement_shift, v.box_shadow, v.rect_border,
+               v.content_generation, v.retained_node_id, v.anchored, v.box_shadow, v.rect_border,
                v.source_uv_extent);
     }
+    void write(const RenderAnchor &v) { fields(v.id, v.x, v.y); }
+    /* A run by what it draws: its commands and the prepared data they point at, as a full compile makes them anew. */
+    void write(const RenderRun &v) {
+        write(v.anchor);
+        write(uint64_t{v.commands.size()});
+        for (const auto &command : v.commands) {
+            write(command);
+            if (command.kind == RenderCommandKind::GlyphBatch)
+                write(*static_cast<const PreparedGlyphs *>(command.prepared));
+            else
+                write(static_cast<const PreparedPath *>(command.prepared)->data());
+        }
+    }
+    void write(const RenderPassItem &v) {
+        write(v.run != nullptr);
+        if (v.run) write(*v.run);
+        else write(v.commands);
+    }
     void write(const RenderPass &v) {
-        fields(v.target, v.target_descriptor, v.load_existing, v.commands, v.kind, v.input_target,
+        fields(v.target, v.target_descriptor, v.load_existing, v.commands, v.items, v.anchors, v.kind, v.input_target,
                v.effect, v.custom_effect, v.has_input_rect, v.input_rect, v.backdrop, v.mask, v.cache_key);
     }
     void write(const RenderDependency &v) { fields(v.producer, v.consumer); }
@@ -114,10 +133,12 @@ class RenderPlanBytes {
         write(plan);
         for (const auto &pass : plan.passes) {
             resource(pass.mask.image, resources);
-            for (const auto &command : pass.commands) {
+            visit_commands(pass, [&](const RenderCommand &command, const std::array<float, 2> &) {
+                if (command.prepared) return true;
                 resource(command.resource, resources);
                 resource(command.paint, resources);
-            }
+                return true;
+            });
         }
     }
 };

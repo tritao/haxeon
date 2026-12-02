@@ -4460,7 +4460,7 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                 renderer_slot->stats.custom_paint_bytes += list_slot->list->size();
     }
     for (const auto &pass : plan.passes)
-        renderer_slot->stats.render_plan_commands += pass.commands.size();
+        renderer_slot->stats.render_plan_commands += nkui::command_count(pass);
     auto &frame_resources = session_state->frame.resources();
     auto &owned_resources = session_state->frame.owned_resources();
     bool sealable = session_state->frame.sealable();
@@ -4485,9 +4485,11 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
     std::unordered_set<uint32_t> occupied_row_targets;
     for (const auto &existing_pass : plan.passes) {
         occupied_row_targets.insert(existing_pass.target.value);
-        for (const auto &existing_command : existing_pass.commands)
+        nkui::visit_commands(existing_pass, [&](const nkui::RenderCommand &existing_command, const std::array<float, 2> &) {
             if (existing_command.kind == nkui::RenderCommandKind::CompositeTarget)
                 occupied_row_targets.insert(existing_command.resource.value);
+            return true;
+        });
     }
     uint32_t next_row_target_slot = UINT16_MAX;
     const auto allocate_row_target = [&]() -> nkui::ResourceId {
@@ -4548,10 +4550,13 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                                             static_cast<uint64_t>(pass.mask.image.value)))
                 sealable = false;
         }
-        // Commands whose path has nothing to draw are removed from the pass once it has been walked.
+        // Custom paint is a pass's own commands; a run's are ready. Commands whose path has nothing to draw are removed
+        // from their list once it has been walked.
+        nkui::visit_own_commands(pass, [&](std::vector<nkui::RenderCommand> &commands) {
+        if (!valid) return;
         std::vector<size_t> dropped_commands;
-        for (size_t command_index = 0; command_index < pass.commands.size(); ++command_index) {
-            auto &command = pass.commands[command_index];
+        for (size_t command_index = 0; command_index < commands.size(); ++command_index) {
+            auto &command = commands[command_index];
             if (!command.custom_payload)
                 continue;
             if (command.kind == nkui::RenderCommandKind::Path ||
@@ -4815,7 +4820,7 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                         break;
                     retain_text_engine(layout->text, text_engines, text_engine_owners);
                     command = std::move(row_commands.front());
-                    pass.commands.insert(pass.commands.begin() + command_index + 1,
+                    commands.insert(commands.begin() + command_index + 1,
                                          std::make_move_iterator(row_commands.begin() + 1),
                                          std::make_move_iterator(row_commands.end()));
                     renderer_slot->stats.render_plan_commands += row_count - 1;
@@ -4908,7 +4913,8 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
                 break;
         }
         for (auto dropped = dropped_commands.rbegin(); dropped != dropped_commands.rend(); ++dropped)
-            pass.commands.erase(pass.commands.begin() + static_cast<std::ptrdiff_t>(*dropped));
+            commands.erase(commands.begin() + static_cast<std::ptrdiff_t>(*dropped));
+        });
         if (!valid)
             break;
     }
@@ -4950,7 +4956,7 @@ static nkui_result layout_session_render_frame(nkui_renderer renderer,
     }
     if (render_cost.enabled()) {
         render_cost.passes = plan.passes.size();
-        for (const auto &pass : plan.passes) render_cost.commands += pass.commands.size();
+        for (const auto &pass : plan.passes) render_cost.commands += nkui::command_count(pass);
     }
     render_cost.mark(4);
     auto *session_text_engine = session_state->frame.text_engine();

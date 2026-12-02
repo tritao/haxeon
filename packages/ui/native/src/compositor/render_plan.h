@@ -4,8 +4,10 @@
 #include "display_list/display_list.h"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -80,22 +82,51 @@ struct RenderCommand {
     /** Versioned retained-scene owner; zero keeps the immediate geometry path. */
     uint32_t retained_node_id = 0;
     /**
-     * With `anchored`, the whole-pixel translation a kept mesh of this command is drawn with, in device pixels: its
-     * scroll container's (ADR 0010, section 6). Without, the whole-pixel part of its own translation.
+     * A run's command placed relative to the run's anchor (ADR 0010, section 7): its transform's translation is the
+     * anchor's added to its own, and a kept mesh of it is drawn with the whole-pixel part of the anchor's, so the meshes
+     * a scroll moves together share a draw (section 6). Otherwise its own translation's whole-pixel part.
      */
     bool anchored = false;
-    std::array<float, 2> placement_shift{0.0f, 0.0f};
+    /** A run's command: what it draws, a PreparedPath or PreparedGlyphs by `kind`, kept alive by the run. */
+    const void *prepared = nullptr;
     BoxShadowDescriptor box_shadow{};
     RectBorderDescriptor rect_border{};
     /** Logical content excludes the padding from whole-pixel target allocation. */
     std::array<float, 2> source_uv_extent{1.0f, 1.0f};
 };
 
+/**
+ * One node's commands as compiled (ADR 0010, section 7): immutable once made, so a frame in flight shares it, and owning
+ * the prepared data its commands point at. A node changed gets a new run.
+ */
+struct RenderRun {
+    /** The node ID whose placement its commands are relative to, or 0. */
+    uint32_t anchor = 0;
+    std::vector<RenderCommand> commands;
+    std::vector<std::shared_ptr<const void>> owners;
+};
+
+/** A part of a pass: a run, or commands of the pass's own. */
+struct RenderPassItem {
+    std::shared_ptr<const RenderRun> run;
+    std::vector<RenderCommand> commands;
+};
+
+/** Where an anchor is this frame: its translation, in device pixels, which its runs' commands are placed at. */
+struct RenderAnchor {
+    uint32_t id = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
 struct RenderPass {
     ResourceId target{};
     RenderTargetDescriptor target_descriptor{};
     bool load_existing = false;
+    /** Its commands, or, for a pass of runs, empty with `items` in their place. */
     std::vector<RenderCommand> commands;
+    std::vector<RenderPassItem> items;
+    std::vector<RenderAnchor> anchors;
     RenderPassKind kind = RenderPassKind::Draw;
     ResourceId input_target{};
     EffectDescriptor effect{};
@@ -109,6 +140,64 @@ struct RenderPass {
     /** Structural content/effect key; execution adds only reachable resource generations. */
     uint64_t cache_key = 0;
 };
+
+/** The translation `run`'s commands are placed at in `pass`: its anchor's, or none. */
+inline std::array<float, 2> run_offset(const RenderPass &pass, const RenderRun &run) {
+    if (run.anchor)
+        for (const auto &anchor : pass.anchors)
+            if (anchor.id == run.anchor) return {anchor.x, anchor.y};
+    return {0.0f, 0.0f};
+}
+
+/**
+ * Calls `visit(command, offset)` for each command of `pass` in order, where `offset` is the translation it is placed at
+ * beyond its own transform's (its run's anchor's); stops at the first false.
+ */
+template <class Visit> bool visit_commands(const RenderPass &pass, Visit &&visit) {
+    static constexpr std::array<float, 2> none{0.0f, 0.0f};
+    if (pass.items.empty()) {
+        for (const auto &command : pass.commands)
+            if (!visit(command, none)) return false;
+        return true;
+    }
+    for (const auto &item : pass.items) {
+        if (item.run) {
+            const auto offset = run_offset(pass, *item.run);
+            for (const auto &command : item.run->commands)
+                if (!visit(command, offset)) return false;
+        } else
+            for (const auto &command : item.commands)
+                if (!visit(command, none)) return false;
+    }
+    return true;
+}
+
+/** Calls `visit(commands)` for each list of a pass's own commands, which can be changed; runs are not. */
+template <class Visit> void visit_own_commands(RenderPass &pass, Visit &&visit) {
+    visit(pass.commands);
+    for (auto &item : pass.items)
+        if (!item.run) visit(item.commands);
+}
+
+inline std::size_t command_count(const RenderPass &pass) {
+    std::size_t count = pass.commands.size();
+    for (const auto &item : pass.items) count += item.run ? item.run->commands.size() : item.commands.size();
+    return count;
+}
+
+/** `command`'s transform placed at `offset`. */
+inline std::array<float, 6> placed_transform(const RenderCommand &command, const std::array<float, 2> &offset) {
+    auto transform = command.transform;
+    transform[4] += offset[0];
+    transform[5] += offset[1];
+    return transform;
+}
+
+/** The whole-pixel translation a kept mesh of `command`, placed at `offset`, is drawn with. */
+inline std::array<float, 2> placement_shift(const RenderCommand &command, const std::array<float, 2> &offset) {
+    if (command.anchored) return {std::floor(offset[0]), std::floor(offset[1])};
+    return {std::floor(command.transform[4] + offset[0]), std::floor(command.transform[5] + offset[1])};
+}
 
 struct RenderDependency {
     ResourceId producer{};

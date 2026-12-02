@@ -21,8 +21,6 @@
 namespace nkui {
 namespace {
 
-constexpr uint16_t kTransientGeneration = 0x0FFE;
-constexpr uint32_t kMaxTransientSlot = std::numeric_limits<uint16_t>::max();
 
 bool fail(LayoutRenderCompileError *error, uint32_t node_id, const char *message) {
     if (error)
@@ -348,11 +346,17 @@ void LayoutRenderFrame::reset() {
         pass->commands.clear();
         command_buffers_.push_back(std::move(pass->commands));
     }
+    // Runs stay with the nodes they were compiled for; the passes only referred to them.
     plan_.passes.clear();
     plan_.dependencies.clear();
     plan_.isolated_layers = plan_.bounded_layers = 0;
-    paths_.clear();
     text_engine_ = nullptr;
+}
+
+void LayoutRenderFrame::own_commands_to_item(RenderPass &pass) {
+    if (pass.commands.empty()) return;
+    pass.items.push_back({nullptr, std::move(pass.commands)});
+    pass.commands = {};
 }
 
 void LayoutRenderFrame::append_pass(RenderPass pass) {
@@ -434,7 +438,6 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         out.plan_.passes.reserve(pass_capacity);
     }
     out.append_pass({main_target, {}, load_existing, {}});
-    uint32_t transient_slot = 1;
     uint32_t transient_target_slot = (static_cast<uint16_t>(main_target.value) == kFirstCompositorRenderTargetSlot)
                                          ? kFirstCompositorRenderTargetSlot + 1
                                          : kFirstCompositorRenderTargetSlot;
@@ -673,11 +676,12 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
         if (raster) {
             bool found_consumer = false;
             for (const auto &pass : out.plan_.passes) {
-                const bool consumes_content =
-                    std::any_of(pass.commands.begin(), pass.commands.end(), [&](const RenderCommand &command) {
-                        return command.kind == RenderCommandKind::CompositeTarget &&
-                               command.resource.value == content_target.value;
-                    });
+                bool consumes_content = false;
+                visit_commands(pass, [&](const RenderCommand &command, const std::array<float, 2> &) {
+                    consumes_content = consumes_content || (command.kind == RenderCommandKind::CompositeTarget &&
+                                                            command.resource.value == content_target.value);
+                    return true;
+                });
                 if (!consumes_content)
                     continue;
                 out.plan_.dependencies.push_back({content_target, pass.target});
@@ -920,21 +924,51 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
             run.parts.back().line = line;
             return run.parts.back();
         };
-        // The whole-pixel translation of its anchor, which its kept meshes are drawn with so that the meshes a scroll
-        // moves together share a draw (ADR 0010, section 6).
-        std::array<float, 2> anchor_shift{};
+        // Its commands are placed relative to its anchor (ADR 0010, section 7): the anchor's translation this frame is
+        // in the pass's table, so a scroll leaves the run as it is.
         const bool anchored = placement.raster_root == no_raster_root && node.anchor;
+        std::array<float, 2> anchor_at{};
         if (anchored) {
             const auto anchor = device_transform(scene.world(*node.anchor), pixel_scale);
-            anchor_shift = {std::floor(anchor[4]), std::floor(anchor[5])};
+            anchor_at = {anchor[4], anchor[5]};
         }
+        const auto device = device_transform(draw, pixel_scale);
+        const std::array<float, 2> relative{device[4] - anchor_at[0], device[5] - anchor_at[1]};
+        const uint32_t anchor_id = anchored ? node.anchor->record->id : 0;
+        // The part of a long line inside the clip is what its text publishes; it moves when the clip moves across it.
+        std::array<float, 2> window_base{-std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity()};
+        if (clip && draw.b == 0.0f && draw.c == 0.0f && draw.a != 0.0f)
+            window_base = {(clip->x - draw.tx) / draw.a, (clip->x + clip->width - draw.tx) / draw.a};
+        auto &pass = out.plan_.passes[current_main_pass];
+        if (anchored && std::none_of(pass.anchors.begin(), pass.anchors.end(),
+                                     [&](const RenderAnchor &entry) { return entry.id == anchor_id; }))
+            pass.anchors.push_back({anchor_id, anchor_at[0], anchor_at[1]});
+        const bool published = current && run.published && run.anchor == anchor_id && run.relative == relative &&
+            run.has_clip == clip.has_value() && (!clip || run.clip == *clip) && run.window_base == window_base &&
+            std::all_of(run.parts.begin(), run.parts.end(), [&](const LayoutRenderFrame::Part &part) {
+                return part.kind != kTextPart || part.atlas_generation == atlas_generation;
+            });
+        if (published) {
+            // Drawn as it was: its run is the pass's, by reference.
+            out.reused_segments_ += run.published->commands.size();
+            out.own_commands_to_item(pass);
+            if (!run.published->commands.empty()) pass.items.push_back({run.published, {}});
+            if (custom_paints && custom_paints->contains(record.id) &&
+                !append_custom(node_primitive(PrimitiveKind::Custom, record, scene.world(node)), window_clip, inner_clip))
+                return false;
+            close_raster_if_last(position);
+            continue;
+        }
+        auto compiled = std::make_shared<RenderRun>();
+        compiled->anchor = anchor_id;
         const auto place = [&](RenderCommand &command) {
             command.has_scissor = false;
             command.scissor_x = command.scissor_y = command.scissor_width = command.scissor_height = 0.0f;
             if (clip)
                 set_scissor(command, *clip, pixel_scale);
             command.anchored = anchored;
-            command.placement_shift = anchored ? anchor_shift : std::array<float, 2>{0.0f, 0.0f};
+            command.transform[4] -= anchor_at[0];
+            command.transform[5] -= anchor_at[1];
         };
 
         if (record.style.background.alpha > 0.0f) {
@@ -947,12 +981,7 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
             if (!finite_rect(primitive.bounds) || !valid_color(primitive.color) || !valid_radii(primitive))
                 return fail(error, record.id, "layout primitive is invalid");
             if (primitive.bounds.width > 0.0f && primitive.bounds.height > 0.0f) {
-                if (transient_slot > kMaxTransientSlot)
-                    return fail(error, record.id, "layout render resource limit exceeded");
-                const ResourceId id = make_resource_id(ResourceKind::Path, kTransientGeneration,
-                                                       static_cast<uint16_t>(transient_slot++));
                 auto &part = part_for(kRectanglePart, 0);
-                const auto device = device_transform(draw, pixel_scale);
                 RenderCommand command;
                 std::shared_ptr<const PreparedPath> prepared;
                 const bool reusable = current && part.path;
@@ -989,22 +1018,15 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                 }
                 command.transform = {1.0f, 0.0f, 0.0f, 1.0f, device[4], device[5]};
                 place(command);
-                command.resource = id;
-                if (!out.resources_.bind_path(id, *prepared, 0, command.content_generation))
-                    return fail(error, record.id, "layout path resource binding failed");
-                if (!out.owned_resources_.bind_path(id, prepared, 0, command.content_generation))
-                    out.sealable_ = false;
-                out.paths_.push_back(std::move(prepared));
-                out.plan_.passes[current_main_pass].commands.push_back(std::move(command));
+                command.resource = {};
+                command.prepared = prepared.get();
+                compiled->owners.push_back(std::move(prepared));
+                compiled->commands.push_back(std::move(command));
             }
         }
 
-        // Its custom plan, a custom node's content or a decoration of an ordinary box, joins after its background.
         if (record.visual_kind == LayoutVisualKind::Custom && !finite_rect(record.placement.bounds))
             return fail(error, record.id, "layout primitive is invalid");
-        if (custom_paints && custom_paints->contains(record.id) &&
-            !append_custom(node_primitive(PrimitiveKind::Custom, record, scene.world(node)), window_clip, inner_clip))
-            return false;
 
         if (node.text) {
             const LayoutTextLayout &layout = *node.text;
@@ -1021,8 +1043,6 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                 primitive.bounds = line_bounds(record, shaped);
                 if (!finite_rect(primitive.bounds))
                     return fail(error, record.id, "layout primitive is invalid");
-                if (transient_slot > kMaxTransientSlot)
-                    return fail(error, record.id, "layout render resource limit exceeded");
                 // Only the part of a very long line inside the clip is published.
                 GlyphWindow window;
                 if (clip && draw.b == 0.0f && draw.c == 0.0f && draw.a != 0.0f) {
@@ -1048,8 +1068,6 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                                                              GlyphPreparation::PreparedAtlas, window);
                 if (!glyphs)
                     return fail(error, record.id, "layout glyph preparation failed");
-                const ResourceId id = make_resource_id(ResourceKind::TextLayout, kTransientGeneration,
-                                                       static_cast<uint16_t>(transient_slot++));
                 uint64_t generation = reusable ? part.command.content_generation : 0;
                 if (!reusable || verify) {
                     primitive.color = record.text_color;
@@ -1078,20 +1096,35 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                     part.window = window;
                 }
                 part.atlas_generation = atlas_generation;
-                command.transform = device_transform(draw, pixel_scale);
+                command.transform = device;
                 place(command);
-                command.resource = id;
-                if (!out.resources_.bind_text(id, *glyphs, command.content_generation))
-                    return fail(error, record.id, "layout text resource binding failed");
-                if (!out.owned_resources_.bind_text(id, std::move(glyphs), command.content_generation))
-                    out.sealable_ = false;
-                out.plan_.passes[current_main_pass].commands.push_back(std::move(command));
+                command.resource = {};
+                command.prepared = glyphs.get();
+                compiled->owners.push_back(std::move(glyphs));
+                compiled->commands.push_back(std::move(command));
             }
         }
+        run.anchor = anchor_id;
+        run.relative = relative;
+        run.has_clip = clip.has_value();
+        run.clip = clip.value_or(LayoutRect{});
+        run.window_base = window_base;
+        run.published = std::move(compiled);
+        {
+            auto &target = out.plan_.passes[current_main_pass];
+            out.own_commands_to_item(target);
+            if (!run.published->commands.empty()) target.items.push_back({run.published, {}});
+        }
+        if (custom_paints && custom_paints->contains(record.id) &&
+            !append_custom(node_primitive(PrimitiveKind::Custom, record, scene.world(node)), window_clip, inner_clip))
+            return false;
         close_raster_if_last(position);
     }
     if (active_raster_root != no_raster_root)
         end_raster_root();
+    // A pass of runs holds its own commands as items, in their place among the runs.
+    for (auto &pass : out.plan_.passes)
+        if (!pass.items.empty()) out.own_commands_to_item(pass);
     if (text->atlas_generation_key() != atlas_generation)
         return fail(error, 0, "glyph publication changed the prepared atlas");
 

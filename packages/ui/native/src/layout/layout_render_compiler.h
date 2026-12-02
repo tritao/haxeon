@@ -64,6 +64,8 @@ class LayoutRenderFrame {
 
     void reset();
     void append_pass(RenderPass pass);
+    /* Moves the commands a pass holds of its own into an item after its runs so far. */
+    void own_commands_to_item(RenderPass &pass);
 
     /* One command of a run, with what it was prepared from. */
     struct Part {
@@ -86,6 +88,14 @@ class LayoutRenderFrame {
         /* The scale its text was rasterized at, which its linear part and the pixel scale decide. */
         float raster_scale = 0.0f;
         std::vector<Part> parts;
+        /* What the pass refers to, and where it was placed and clipped when compiled: drawn again as it is while
+           those hold. */
+        std::shared_ptr<const RenderRun> published;
+        uint32_t anchor = 0;
+        std::array<float, 2> relative{};
+        bool has_clip = false;
+        LayoutRect clip{};
+        std::array<float, 2> window_base{};
     };
     std::vector<Run> runs_;
     std::size_t reused_segments_ = 0;
@@ -97,7 +107,6 @@ class LayoutRenderFrame {
     OwnedFrameResources owned_resources_;
     bool sealable_ = true;
     TextEngine *text_engine_ = nullptr;
-    std::vector<std::shared_ptr<const PreparedPath>> paths_;
     /* Per paint-order position, kept for its capacity. */
     struct Placement {
         LayoutTransform draw{};

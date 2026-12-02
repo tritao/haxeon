@@ -11,6 +11,7 @@
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -285,11 +286,39 @@ class Tree {
     std::vector<LayoutNode> last_;
 };
 
-const RenderCommand *find_command(const RenderPlan &plan, RenderCommandKind kind) {
+/* A pass's commands as drawn: a run's placed where its anchor is this frame. */
+std::vector<RenderCommand> drawn(const RenderPass &pass) {
+    std::vector<RenderCommand> commands;
+    visit_commands(pass, [&](const RenderCommand &command, const std::array<float, 2> &offset) {
+        auto placed = command;
+        placed.transform = placed_transform(command, offset);
+        commands.push_back(placed);
+        return true;
+    });
+    return commands;
+}
+
+template <class Predicate> bool any_drawn(const RenderPass &pass, Predicate &&predicate) {
+    const auto commands = drawn(pass);
+    return std::any_of(commands.begin(), commands.end(), predicate);
+}
+
+/* What a command draws: a run's points at it, another's is bound to the frame. */
+const PreparedPathData *path_of(const LayoutRenderFrame &frame, const RenderCommand &command) {
+    if (command.prepared) return &static_cast<const PreparedPath *>(command.prepared)->data();
+    const auto *bound = frame.resources().path(command.resource);
+    return bound ? bound->path : nullptr;
+}
+
+const PreparedGlyphs *glyphs_of(const LayoutRenderFrame &frame, const RenderCommand &command) {
+    return command.prepared ? static_cast<const PreparedGlyphs *>(command.prepared) : frame.resources().text(command.resource);
+}
+
+std::optional<RenderCommand> find_command(const RenderPlan &plan, RenderCommandKind kind) {
     for (const auto &pass : plan.passes)
-        for (const auto &command : pass.commands)
-            if (command.kind == kind) return &command;
-    return nullptr;
+        for (const auto &command : drawn(pass))
+            if (command.kind == kind) return command;
+    return std::nullopt;
 }
 
 } // namespace
@@ -354,7 +383,7 @@ int main() {
     if (base.scene.text_engine()->layout_build_count() != layout_builds ||
         frame.text_engine() != base.scene.text_engine() || shared_fonts->font_load_count() != 1)
         return 6;
-    if (frame.plan().passes.size() != 1 || frame.plan().passes.front().commands.size() < 3 ||
+    if (frame.plan().passes.size() != 1 || drawn(frame.plan().passes.front()).size() < 3 ||
         !frame.text_engine())
         return 7;
 
@@ -393,14 +422,14 @@ int main() {
         if (!retained.submit(true) || !compile_retained()) return 106;
         // Moving an anchor sends its record alone: its own rectangle is compiled, its text is drawn from its run and
         // placed where the anchor now is.
-        const auto *before = find_command(incremental.plan(), RenderCommandKind::GlyphBatch);
+        const auto before = find_command(incremental.plan(), RenderCommandKind::GlyphBatch);
         const float label_x = before ? before->transform[4] : 0.0f;
         retained.node(2).style.transform.tx += 7.0f;
         ++retained.node(2).geometry_revision;
         if (!retained.submit(true) || !compile_retained() || incremental.compiled_segments() != 1 ||
             !incremental.reused_segments())
             return 112;
-        const auto *after = find_command(incremental.plan(), RenderCommandKind::GlyphBatch);
+        const auto after = find_command(incremental.plan(), RenderCommandKind::GlyphBatch);
         if (!before || !after || std::abs(after->transform[4] - label_x - 7.0f * 1.5f) > 0.001f)
             return 112;
         incremental.clear_runs();
@@ -417,14 +446,14 @@ int main() {
 
     uint32_t path_commands = 0;
     uint32_t text_commands = 0;
-    for (const auto &command : frame.plan().passes.front().commands) {
+    for (const auto &command : drawn(frame.plan().passes.front())) {
         if (command.kind == RenderCommandKind::Path) {
-            const auto *path = frame.resources().path(command.resource);
-            if (!path || path->operation_index >= path->path->operations().size())
+            const auto *path = path_of(frame, command);
+            if (!path || path->operations().empty())
                 return 8;
             ++path_commands;
         } else if (command.kind == RenderCommandKind::GlyphBatch) {
-            const auto *text = frame.resources().text(command.resource);
+            const auto *text = glyphs_of(frame, command);
             if (!text || text->vertices.empty() || command.transform[0] != 1.5f)
                 return 9;
             const float clip_x = (button_bounds.x + 10.0f) * 1.5f;
@@ -461,9 +490,9 @@ int main() {
             return 310;
         uint32_t labels = 0;
         for (const auto &pass : transformed_frame.plan().passes)
-            for (const auto &command : pass.commands)
+            for (const auto &command : drawn(pass))
                 if (command.kind == RenderCommandKind::GlyphBatch) {
-                    const auto *glyphs = transformed_frame.resources().text(command.resource);
+                    const auto *glyphs = glyphs_of(transformed_frame, command);
                     if (!glyphs || glyphs->vertices.empty() || glyphs->pixel_scale != 2.5f)
                         return 311;
                     ++labels;
@@ -504,10 +533,10 @@ int main() {
         LayoutRenderFrame rtl_frame;
         if (!compiler.compile(rtl.scene, main_target, 1.0f, rtl_frame, &compile_error, false))
             return 14;
-        const auto *rtl_command = find_command(rtl_frame.plan(), RenderCommandKind::GlyphBatch);
+        const auto rtl_command = find_command(rtl_frame.plan(), RenderCommandKind::GlyphBatch);
         if (!rtl_command)
             return 14;
-        const PreparedGlyphs *rtl_glyphs = rtl_frame.resources().text(rtl_command->resource);
+        const PreparedGlyphs *rtl_glyphs = glyphs_of(rtl_frame, *rtl_command);
         if (!rtl_glyphs || rtl_glyphs->vertices.empty())
             return 14;
 
@@ -545,7 +574,7 @@ int main() {
     LayoutRenderFrame ordered_frame;
     if (!compiler.compile(base.scene, main_target, 1.5f, ordered_frame, &compile_error, false, &custom_paints))
         return 21;
-    const auto &ordered_commands = ordered_frame.plan().passes.front().commands;
+    const auto ordered_commands = drawn(ordered_frame.plan().passes.front());
     const auto custom_position =
         std::find_if(ordered_commands.begin(), ordered_commands.end(),
                      [](const RenderCommand &command) { return command.custom_payload; });
@@ -582,7 +611,7 @@ int main() {
     if (!compiler.compile(floating->scene, main_target, 1.5f, floating_frame, &compile_error, false, &custom_paints))
         return 290;
     const auto *floating_paint = [&]() -> const RenderCommand * {
-        for (const auto &command : floating_frame.plan().passes.front().commands)
+        for (const auto &command : drawn(floating_frame.plan().passes.front()))
             if (command.custom_payload) return &command;
         return nullptr;
     }();
@@ -597,7 +626,7 @@ int main() {
         if (!compiler.compile(shapes->scene, main_target, 1.5f, shapes_frame, &compile_error, false)) return 350;
         int clipped_commands = 0;
         for (const auto &pass : shapes_frame.plan().passes)
-            for (const auto &command : pass.commands) {
+            for (const auto &command : drawn(pass)) {
                 if (command.kind != RenderCommandKind::Path && command.kind != RenderCommandKind::GlyphBatch) continue;
                 if (!command.has_scissor || command.scissor_x != 78.0f || command.scissor_y != 54.0f ||
                     command.scissor_width != clip_width * 1.5f || command.scissor_height != 3.0f) return 351;
@@ -614,7 +643,7 @@ int main() {
     // The clip box it floats in clips where the cache is drawn, so moving the subtree keeps its cached commands.
     bool local_raster_paint = false, clipped_raster_composite = false;
     for (const auto &pass : floating_raster_frame.plan().passes)
-        for (const auto &command : pass.commands) {
+        for (const auto &command : drawn(pass)) {
             if (pass.kind == RenderPassKind::Raster && command.custom_payload && command.has_scissor &&
                 command.scissor_x == 39.0f && command.scissor_y == 27.0f &&
                 command.scissor_width == 4.5f && command.scissor_height == 6.0f)
@@ -638,7 +667,7 @@ int main() {
             return 294;
         bool clipped_composite = false;
         for (const auto &pass : cached_custom_frame.plan().passes)
-            for (const auto &command : pass.commands)
+            for (const auto &command : drawn(pass))
                 if (command.kind == RenderCommandKind::CompositeTarget && command.has_scissor &&
                     command.scissor_x == 78.0f && command.scissor_y == 54.0f &&
                     command.scissor_width == 1.5f &&
@@ -690,11 +719,11 @@ int main() {
                 a.scissor_height != b.scissor_height ||
                 a.content_generation != b.content_generation) return 302;
         }
-        const RenderCommand *a = nullptr, *b = nullptr;
-        for (const auto &command : row_frame.plan().passes.back().commands)
-            if (command.kind == RenderCommandKind::CompositeTarget) a = &command;
-        for (const auto &command : moved_row_frame.plan().passes.back().commands)
-            if (command.kind == RenderCommandKind::CompositeTarget) b = &command;
+        std::optional<RenderCommand> a, b;
+        for (const auto &command : drawn(row_frame.plan().passes.back()))
+            if (command.kind == RenderCommandKind::CompositeTarget) a = command;
+        for (const auto &command : drawn(moved_row_frame.plan().passes.back()))
+            if (command.kind == RenderCommandKind::CompositeTarget) b = command;
         if (!a || !b || a->width != bounds.width || a->height != bounds.height ||
             std::abs(b->transform[4] - a->transform[4] - 17 * scale) > 0.001f ||
             std::abs(b->transform[5] - a->transform[5] - 9 * scale) > 0.001f) return 303;
@@ -732,7 +761,7 @@ int main() {
         split_frame.plan().passes.begin(), split_frame.plan().passes.end(),
         [custom_path, main_target](const RenderPass &pass) {
             return pass.target.value != main_target.value &&
-                   std::any_of(pass.commands.begin(), pass.commands.end(),
+                   any_drawn(pass,
                                [custom_path](const RenderCommand &command) {
                                    return command.kind == RenderCommandKind::Path &&
                                           command.resource.value == custom_path.value &&
@@ -753,7 +782,7 @@ int main() {
                      [](const RenderPass &pass) { return pass.kind == RenderPassKind::Mask; }))
         return 222;
     for (const auto &pass : split_frame.plan().passes)
-        for (const auto &command : pass.commands)
+        for (const auto &command : drawn(pass))
             if (command.kind == RenderCommandKind::CompositeTarget &&
                 command.resource.value == content_pass->target.value && command.width == 0 && command.height == 0 &&
                 (command.transform[0] != 1 || command.transform[3] != 1))
@@ -761,20 +790,21 @@ int main() {
     const auto wrapped_content = std::find_if(
         split_frame.plan().passes.begin(), split_frame.plan().passes.end(),
         [content_target = content_pass->target](const RenderPass &pass) {
-            return std::any_of(pass.commands.begin(), pass.commands.end(),
+            return any_drawn(pass,
                                [content_target](const RenderCommand &command) {
                                    return command.kind == RenderCommandKind::CompositeTarget &&
                                           command.resource.value == content_target.value &&
                                           command.custom_payload;
                                });
         });
+    const auto split_main = drawn(split_frame.plan().passes.front());
     const auto final_composite = std::find_if(
-        split_frame.plan().passes.front().commands.begin(),
-        split_frame.plan().passes.front().commands.end(), [](const RenderCommand &command) {
+        split_main.begin(),
+        split_main.end(), [](const RenderCommand &command) {
             return command.kind == RenderCommandKind::CompositeTarget && command.custom_payload;
         });
     if (wrapped_content == split_frame.plan().passes.end() ||
-        final_composite == split_frame.plan().passes.front().commands.end())
+        final_composite == split_main.end())
         return 223;
     LayoutRenderCompiler::RasterPaintNodes split_raster_paints{2};
     LayoutRenderFrame split_raster_frame;
@@ -786,7 +816,7 @@ int main() {
     if (std::none_of(split_raster_frame.plan().passes.begin(),
                      split_raster_frame.plan().passes.end(), [](const RenderPass &pass) {
                          return pass.kind == RenderPassKind::Raster &&
-                                std::any_of(pass.commands.begin(), pass.commands.end(),
+                                any_drawn(pass,
                                             [](const RenderCommand &command) {
                                                 return command.custom_payload;
                                             });
@@ -796,7 +826,7 @@ int main() {
         split_raster_frame.plan().passes.begin(), split_raster_frame.plan().passes.end(),
         [](const RenderPass &pass) {
             return pass.kind == RenderPassKind::Raster &&
-                   std::any_of(pass.commands.begin(), pass.commands.end(),
+                   any_drawn(pass,
                                [](const RenderCommand &command) {
                                    return command.custom_payload;
                                });
@@ -806,7 +836,7 @@ int main() {
     const auto raster_content_consumer = std::find_if(
         split_raster_frame.plan().passes.begin(), split_raster_frame.plan().passes.end(),
         [target = split_raster_content->target](const RenderPass &pass) {
-            return std::any_of(pass.commands.begin(), pass.commands.end(),
+            return any_drawn(pass,
                                [target](const RenderCommand &command) {
                                    return command.kind == RenderCommandKind::CompositeTarget &&
                                           command.resource.value == target.value;
@@ -834,7 +864,7 @@ int main() {
     LayoutRenderFrame decorated_frame;
     if (!compiler.compile(base.scene, main_target, 1.5f, decorated_frame, &compile_error, false, &decorated_paints))
         return 23;
-    const auto &decorated_commands = decorated_frame.plan().passes.front().commands;
+    const auto decorated_commands = drawn(decorated_frame.plan().passes.front());
     const auto decorated_position =
         std::find_if(decorated_commands.begin(), decorated_commands.end(),
                      [](const RenderCommand &command) { return command.custom_payload; });
@@ -849,12 +879,11 @@ int main() {
     if (!compiler.compile(base.scene, main_target, 1.5f, raster_frame, &compile_error, false, &custom_paints, &raster_paints) ||
         raster_frame.plan().passes.size() != 3 ||
         raster_frame.plan().passes[1].kind != RenderPassKind::Raster ||
-        raster_frame.plan().passes[1].commands.size() < 2 ||
-        std::none_of(raster_frame.plan().passes[1].commands.begin(),
-                     raster_frame.plan().passes[1].commands.end(),
+        drawn(raster_frame.plan().passes[1]).size() < 2 ||
+        !any_drawn(raster_frame.plan().passes[1],
                      [](const RenderCommand &command) { return command.custom_payload; }) ||
-        raster_frame.plan().passes[2].commands.empty() ||
-        raster_frame.plan().passes[2].commands.front().kind != RenderCommandKind::CompositeTarget ||
+        drawn(raster_frame.plan().passes[2]).empty() ||
+        drawn(raster_frame.plan().passes[2]).front().kind != RenderCommandKind::CompositeTarget ||
         raster_frame.plan().dependencies.size() != 1)
         return 25;
 
@@ -866,11 +895,28 @@ int main() {
     if (!compiler.compile(base.scene, main_target, 1.5f, subtree_frame, &compile_error, false, nullptr, &subtree_paints) ||
         subtree_frame.plan().passes.size() != 3 ||
         subtree_frame.plan().passes[1].kind != RenderPassKind::Raster ||
-        subtree_frame.plan().passes[1].commands.size() < 2 ||
+        drawn(subtree_frame.plan().passes[1]).size() < 2 ||
         subtree_frame.plan().passes[1].target_descriptor.logical_width <= 0.0f ||
-        subtree_frame.plan().passes[2].commands.size() != 1 ||
-        subtree_frame.plan().passes[2].commands.front().kind != RenderCommandKind::CompositeTarget)
+        drawn(subtree_frame.plan().passes[2]).size() != 1 ||
+        drawn(subtree_frame.plan().passes[2]).front().kind != RenderCommandKind::CompositeTarget)
         return 26;
+
+    {
+        // In a raster-cached subtree a node draws in the cache's space, whose origin follows the subtree's extent: a node
+        // whose own record is unchanged is placed again when a sibling grows the subtree past it.
+        auto values = nodes;
+        for (auto &value : values) value.content_revision = value.geometry_revision = value.composite_revision = 1;
+        Tree cached(shared_fonts, values);
+        LayoutRenderFrame cached_frame;
+        const auto compile_cached = [&] {
+            return compiler.compile(cached.scene, main_target, 1.5f, cached_frame, &compile_error, false, nullptr,
+                                    &subtree_paints, nullptr, true, true);
+        };
+        if (!cached.submit() || !compile_cached()) return 160;
+        cached.node(3).placement.bounds.x = -40.0f;
+        ++cached.node(3).geometry_revision;
+        if (!cached.submit(true) || !compile_cached()) return 161;
+    }
 
     // Nested raster policies collapse to the outermost cache boundary. The
     // child must not create a second cache target or invalidate independently.
@@ -907,15 +953,13 @@ int main() {
                           &raster_paints) ||
         mixed_frame.plan().passes.size() != 3 || moved_mixed_frame.plan().passes.size() != 3)
         return 28;
-    const auto mixed_custom = std::find_if(
-        mixed_frame.plan().passes[1].commands.begin(), mixed_frame.plan().passes[1].commands.end(),
+    const auto mixed_raster = drawn(mixed_frame.plan().passes[1]);
+    const auto moved_mixed_raster = drawn(moved_mixed_frame.plan().passes[1]);
+    const auto mixed_custom = std::find_if(mixed_raster.begin(), mixed_raster.end(),
         [](const RenderCommand &command) { return command.custom_payload; });
-    const auto moved_mixed_custom = std::find_if(
-        moved_mixed_frame.plan().passes[1].commands.begin(),
-        moved_mixed_frame.plan().passes[1].commands.end(),
+    const auto moved_mixed_custom = std::find_if(moved_mixed_raster.begin(), moved_mixed_raster.end(),
         [](const RenderCommand &command) { return command.custom_payload; });
-    if (mixed_custom == mixed_frame.plan().passes[1].commands.end() ||
-        moved_mixed_custom == moved_mixed_frame.plan().passes[1].commands.end())
+    if (mixed_custom == mixed_raster.end() || moved_mixed_custom == moved_mixed_raster.end())
         return 28;
     for (std::size_t component = 0; component < mixed_custom->transform.size(); ++component)
         if (std::abs(mixed_custom->transform[component] -
@@ -1199,9 +1243,10 @@ int main() {
         bounded_frame.plan().passes.size() != 2)
         return 23;
     const auto &bounded_pass = bounded_frame.plan().passes[1];
+    const auto bounded_main = drawn(bounded_frame.plan().passes.front());
     const auto bounded_composite = std::find_if(
-        bounded_frame.plan().passes.front().commands.begin(),
-        bounded_frame.plan().passes.front().commands.end(), [](const RenderCommand &command) {
+        bounded_main.begin(),
+        bounded_main.end(), [](const RenderCommand &command) {
             return command.kind == RenderCommandKind::CompositeTarget && command.custom_payload;
         });
     if (bounded_pass.target_descriptor.logical_width != 20.0f ||
@@ -1215,7 +1260,7 @@ int main() {
         bounded_pass.commands.front().scissor_y != -19.5f ||
         bounded_pass.commands.front().scissor_width != 9.0f ||
         bounded_pass.commands.front().scissor_height != 10.5f ||
-        bounded_composite == bounded_frame.plan().passes.front().commands.end() ||
+        bounded_composite == bounded_main.end() ||
         bounded_composite->transform != std::array<float, 6>{1.5f, 0.0f, 0.0f, 1.5f, 39.0f, 27.0f})
         return 24;
 
@@ -1544,25 +1589,25 @@ int main() {
     clipped_rectangle.style.background = {1.0f, 0.0f, 0.0f, 1.0f};
     Tree clipped(shared_fonts, {clip_root, clip_box, clipped_rectangle});
     if (!clipped.submit() || !compiler.compile(clipped.scene, main_target, 1.5f, frame, &compile_error) ||
-        frame.plan().passes.front().commands.size() != 1)
+        drawn(frame.plan().passes.front()).size() != 1)
         return 16;
-    const auto &clipped_command = frame.plan().passes.front().commands.front();
+    const auto clipped_command = drawn(frame.plan().passes.front()).front();
     if (!clipped_command.has_scissor || clipped_command.scissor_x != 22.5f ||
         clipped_command.scissor_y != 39.0f || clipped_command.scissor_width != 150.0f ||
         clipped_command.scissor_height != 120.0f)
         return 17;
     // The path is tessellated without its translation, which the command's transform carries.
-    const auto *transformed_path = frame.resources().path(clipped_command.resource);
+    const auto *transformed_path = path_of(frame, clipped_command);
     if (!transformed_path ||
-        transformed_path->path->operations()[transformed_path->operation_index].bounds[0] != 0.0f ||
-        transformed_path->path->operations()[transformed_path->operation_index].bounds[1] != 0.0f ||
+        transformed_path->operations()[0].bounds[0] != 0.0f ||
+        transformed_path->operations()[0].bounds[1] != 0.0f ||
         clipped_command.transform[4] != 30.0f || clipped_command.transform[5] != 45.0f)
         return 18;
 
     // A node that is not drawn compiles to nothing.
     clipped.node(3).style.visible = false;
     if (!clipped.submit(true) || !compiler.compile(clipped.scene, main_target, 1.5f, frame, &compile_error) ||
-        !frame.plan().passes.front().commands.empty())
+        !drawn(frame.plan().passes.front()).empty())
         return 19;
     clipped.node(3).style.visible = true;
     if (!clipped.submit(true))
@@ -1726,12 +1771,13 @@ int main() {
         for (const auto &upload : uploads)
             grew = grew || upload.generation > 1;
         for (const auto &pass : growing_frame.plan().passes) {
-            for (const auto &command : pass.commands) {
+            for (const auto &command : drawn(pass)) {
                 if (command.kind != RenderCommandKind::GlyphBatch)
                     continue;
                 ++bindings;
-                const auto *glyphs = growing_frame.resources().text(command.resource);
-                if (!glyphs || growing_frame.owned_resources().text(command.resource) != glyphs)
+                // A run owns what its commands draw, so a sealed plan holding the run keeps it.
+                const auto *glyphs = glyphs_of(growing_frame, command);
+                if (!glyphs || !command.prepared)
                     return 66;
                 emitted_batches += glyphs->batches.size();
                 for (const auto &batch : glyphs->batches) {
