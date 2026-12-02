@@ -100,6 +100,8 @@ class LayoutSolver {
 		if (!everything && ownsNodes) markChanges();
 		leaving.resize(0);
 		remeasured.resize(0);
+		addedBoxes.resize(0);
+		addedIndices.resize(0);
 		var previousRoot = rootBox;
 		var top = visit(root, null);
 		top.attachStamp = solveStamp;
@@ -391,12 +393,10 @@ class LayoutSolver {
 		if (box.hitSelf && hitsSelf(box, x, y) && (best == null || paintsAbove(box, best))) hitBest = box;
 	}
 
-	/** Whether box `a` paints above box `b`. */
-	function paintsAbove(first:LayoutBox, second:LayoutBox):Bool {
-		if (first.layerRank != second.layerRank) return first.layerRank > second.layerRank;
-		if (first.floating != second.floating) return first.floating;
-		if (first.ownerOrder != second.ownerOrder) return first.ownerOrder > second.ownerOrder;
-		return first.order > second.order;
+	/** Whether box `a` paints above box `b`: by its stacking context's rank, then its key within the context. */
+	static inline function paintsAbove(first:LayoutBox, second:LayoutBox):Bool {
+		return first.layerRank != second.layerRank ? first.layerRank > second.layerRank : first.paintKey
+			> second.paintKey;
 	}
 
 	function hitsSelf(box:LayoutBox, x:Float, y:Float):Bool {
@@ -423,8 +423,11 @@ class LayoutSolver {
 		var root = rootBox;
 		if (root == null) return;
 		var all = everything || !ownsNodes;
+		if (!all && !stackingChanged && !stackAdded()) stackingChanged = true;
 		if (all || stackingChanged) rebuildStacking();
 		stackingChanged = false;
+		addedBoxes.resize(0);
+		addedIndices.resize(0);
 		refreshHitBounds(root, all);
 	}
 
@@ -437,6 +440,8 @@ class LayoutSolver {
 		if (root == null) return null;
 		var kept:Array<Float> = [];
 		var order:Array<LayoutBox> = [];
+		var owners:Array<LayoutBox> = [];
+		var members:Array<Array<LayoutBox>> = [];
 		eachInTreeOrder(root, box -> {
 			order.push(box);
 			kept.push(box.hitX);
@@ -444,17 +449,31 @@ class LayoutSolver {
 			kept.push(box.hitWidth);
 			kept.push(box.hitHeight);
 			kept.push(box.layerRank);
-			kept.push(box.ownerOrder);
+			kept.push(box.paintKey);
+			owners.push(box.owner);
+			if (box.owner == box) members.push(box.members.copy());
 		});
 		rebuildStacking();
 		refreshHitBounds(root, true);
+		var context = 0;
 		for (index in 0...order.length) {
 			var box = order[index], at = index * 6;
+			// A rebuild keeps every key whose order is right, so a kept key it changes was out of order.
 			if (kept[at] != box.hitX || kept[at + 1] != box.hitY || kept[at + 2] != box.hitWidth
-				|| kept[at + 3] != box.hitHeight || kept[at + 4] != box.layerRank || kept[at + 5] != box.ownerOrder)
+				|| kept[at + 3] != box.hitHeight || kept[at + 4] != box.layerRank || kept[at + 5] != box.paintKey
+				|| owners[index] != box.owner)
 				return "node " + box.node.id + " (" + index + ") kept hit bounds " + kept[at] + "," + kept[at + 1] + " "
-					+ kept[at + 2] + "x" + kept[at + 3] + " rank " + kept[at + 4] + ", rebuilt " + box.hitX + ","
-					+ box.hitY + " " + box.hitWidth + "x" + box.hitHeight + " rank " + box.layerRank;
+					+ kept[at + 2] + "x" + kept[at + 3] + " rank " + kept[at + 4] + " key " + kept[at + 5]
+					+ ", rebuilt "
+					+ box.hitX + "," + box.hitY + " " + box.hitWidth + "x" + box.hitHeight + " rank " + box.layerRank
+					+ " key " + box.paintKey + (owners[index] != box.owner ? " (another context)" : "");
+			if (box.owner != box) continue;
+			var before = members[context++], after = box.members;
+			for (member in 0...Std.int(Math.min(before.length, after.length))) if (before[member] != after[member])
+				return "context " + box.node.id + " member " + member + " kept node " + before[member].node.id
+				+ ", rebuilt " + after[member].node.id;
+			if (before.length != after.length) return "context " + box.node.id + " kept " + before.length
+				+ " members, rebuilt " + after.length;
 		}
 		return null;
 	}
@@ -466,7 +485,6 @@ class LayoutSolver {
 	function rebuildStacking():Void {
 		var root = rootBox;
 		if (root == null) return;
-		nextOrder = 0;
 		stackBox(root, null);
 		nextRank = 0;
 		rankContext(root);
@@ -475,7 +493,7 @@ class LayoutSolver {
 			var rank = owner == null ? 0 : owner.ownRank;
 			if (rank != box.layerRank && ownsNodes) box.node.markPlacement();
 			box.layerRank = rank;
-			box.ownerOrder = owner == null || owner == root ? 0 : owner.order;
+			box.stacked = owner != null;
 			if (owner != null) owner.members.push(box);
 		});
 		// Paint order within each context (ADR 0010, section 7): its members keep the keys they had where the order allows,
@@ -498,10 +516,7 @@ class LayoutSolver {
 
 	final paintKeys:Array<Int> = [];
 
-	var nextOrder:Int = 0;
-
 	function stackBox(box:LayoutBox, parent:Null<LayoutBox>):Void {
-		box.order = nextOrder++;
 		box.floatingChildren.resize(0);
 		box.members.resize(0);
 		box.overlayChildren.resize(0);
@@ -590,6 +605,145 @@ class LayoutSolver {
 		box.hitY = any ? y0 : 0.0;
 		box.hitWidth = any ? x1 - x0 : 0.0;
 		box.hitHeight = any ? y1 - y0 : 0.0;
+	}
+
+	/** Boxes a solve found in a child list unstacked, with their index there, in the order the solve met them. */
+	final addedBoxes:Array<LayoutBox> = [];
+	final addedIndices:Array<Int> = [];
+	final gathered:Array<LayoutBox> = [];
+
+	/**
+	 * Stacks the boxes the solve's child lists brought (ADR 0010, section 7): each subtree, in tree order, right after
+	 * the member of its stacking context that comes before it in tree order, with keys between its neighbours'. A child
+	 * met before its parent was stacked is stacked with its parent's subtree. False when the order cannot be kept so,
+	 * for a rebuild: a new stacking context, or a member not where its key says.
+	 */
+	function stackAdded():Bool {
+		var root = rootBox;
+		if (root == null || !root.stacked) return addedBoxes.length == 0 && root == null;
+		for (index in 0...addedBoxes.length) {
+			var box = addedBoxes[index], parent = box.parentBox;
+			if (box.stacked || !box.attached || parent == null || !parent.stacked) continue;
+			// What comes before it in its context: the last stacked member below the nearest earlier sibling in the
+			// context, or its parent.
+			var before = parent, siblings = parent.children, at = addedIndices[index] - 1;
+			while (at >= 0) {
+				var sibling = siblings[at--];
+				if (sibling.absolute || !sibling.stacked) continue;
+				before = lastStacked(sibling);
+				break;
+			}
+			var context = parent.owner;
+			if (context == null) return false;
+			gathered.resize(0);
+			if (!gather(box, parent, context)) return false;
+			var members = context.members;
+			var position = memberIndex(members, before);
+			if (position < 0) return false;
+			for (offset in 0...gathered.length) members.insert(position + 1 + offset, gathered[offset]);
+			orderInserted(members, position + 1, gathered.length);
+		}
+		return true;
+	}
+
+	/** Collects `box` and its subtree in tree order into `gathered` as members of `context`; false at a new context. */
+	function gather(box:LayoutBox, parent:LayoutBox, context:LayoutBox):Bool {
+		if (box.absolute || box.stacked) return false;
+		box.floatingChildren.resize(0);
+		box.members.resize(0);
+		box.overlayChildren.resize(0);
+		box.owner = context;
+		box.overlayOwner = parent.overlayOwner;
+		box.floating = parent.floating;
+		if (box.layerRank != context.ownRank && ownsNodes) box.node.markPlacement();
+		box.layerRank = context.ownRank;
+		box.paintKey = OrderKeys.Unordered;
+		box.stacked = true;
+		gathered.push(box);
+		for (child in box.children) if (child.parentBox == box && !gather(child, box, context)) return false;
+		return true;
+	}
+
+	/** The last stacked member of its context at or below `box`, in tree order. */
+	static function lastStacked(box:LayoutBox):LayoutBox {
+		var at = box;
+		while (true) {
+			var children = at.children, index = children.length - 1, next:Null<LayoutBox> = null;
+			while (index >= 0) {
+				var child = children[index--];
+				if (child.parentBox == at && !child.absolute && child.stacked) {
+					next = child;
+					break;
+				}
+			}
+			if (next == null) return at;
+			at = next;
+		}
+	}
+
+	/** Where `box` is in `members`, found by its key; -1 when it is not there. */
+	static function memberIndex(members:Array<LayoutBox>, box:LayoutBox):Int {
+		var key = box.paintKey, bottom = 0, top = members.length;
+		while (bottom < top) {
+			var middle = (bottom + top) >> 1;
+			if (members[middle].paintKey < key) bottom = middle + 1;
+			else top = middle;
+		}
+		return bottom < members.length && members[bottom] == box ? bottom : -1;
+	}
+
+	/**
+	 * Gives the `count` members from `at` keys between their neighbours': within a window around them, doubled until
+	 * it has room, so only the members that came and a few neighbours change keys, each marked to be published again.
+	 */
+	function orderInserted(members:Array<LayoutBox>, at:Int, count:Int):Void {
+		var radius = 4;
+		while (true) {
+			var from = Std.int(Math.max(0, at - radius)), to = Std.int(Math.min(members.length, at + count + radius));
+			var low = from == 0 ? OrderKeys.Unordered : members[from - 1].paintKey;
+			var high = to == members.length ? OrderKeys.Limit : members[to].paintKey;
+			paintKeys.resize(0);
+			for (index in from...to) paintKeys.push(members[index].paintKey);
+			if (OrderKeys.order(paintKeys, low, high)) {
+				for (index in from...to) {
+					var member = members[index], key = paintKeys[index - from];
+					if (member.paintKey == key) continue;
+					member.paintKey = key;
+					if (ownsNodes) member.node.markPlacement();
+				}
+				return;
+			}
+			radius *= 2;
+		}
+	}
+
+	/** Takes `box` out of its context's members; a box that owns a context changes the contexts, for a rebuild. */
+	function unstack(box:LayoutBox):Void {
+		if (!box.stacked) return;
+		// Unstacked even when the order is to be rebuilt: a rebuild reaches only the boxes in the tree, and this one may
+		// come back.
+		box.stacked = false;
+		if (stackingChanged) return;
+		var context = box.owner;
+		if (context == null || context == box) {
+			stackingChanged = true;
+			return;
+		}
+		var index = memberIndex(context.members, box);
+		if (index < 0) {
+			stackingChanged = true;
+			return;
+		}
+		context.members.splice(index, 1);
+	}
+
+	/**
+	 * Unstacks `box` and its subtree. A box's child list is rebuilt only when it is visited, so a child that moved under
+	 * another parent since may still be listed: it is the other parent's, as its parent says.
+	 */
+	function unstackSubtree(box:LayoutBox):Void {
+		unstack(box);
+		for (child in box.children) if (child.parentBox == box) unstackSubtree(child);
 	}
 
 	var nextRank:Int = 0;
@@ -908,6 +1062,8 @@ class LayoutSolver {
 		if (ownsNodes && box.laidOut && box.parentBox != parent && parent != null) {
 			node.markPlacement();
 			markSubtree(box);
+			// It leaves its place in paint order, and is stacked again where its new parent's child list puts it.
+			unstackSubtree(box);
 		}
 		box.parentBox = parent;
 		if (!everything && ownsNodes && box.attached && box.laidOut && box.node == node && box.changeStamp != solveStamp
@@ -941,11 +1097,25 @@ class LayoutSolver {
 		var previous = box.children, children = box.spareChildren;
 		children.resize(0);
 		var signature = node.children.length, below = false, size = 1;
+		// The kept children in its stacking context keep their keys, which must still follow the child order (kept
+		// siblings swapped have their keys out of order); the others are stacked after the solve, where the list puts them.
+		var keptKey = box.paintKey, floats = 0, lastFlow = 0;
 		for (child in node.children) {
 			if (child.style.positioning != LayoutPositioning.Absolute) box.flowChildren++;
 			signature = signature * 31 + child.id;
 			var childBox = visit(child, box);
 			childBox.attachStamp = solveStamp;
+			if (childBox.absolute) floats = (floats * 31 + child.id) * 31 + lastFlow;
+			else lastFlow = child.id;
+			if (!stackingChanged) {
+				if (!childBox.stacked) {
+					addedBoxes.push(childBox);
+					addedIndices.push(children.length);
+				} else if (!childBox.absolute) {
+					if (childBox.paintKey <= keptKey) stackingChanged = true;
+					keptKey = childBox.paintKey;
+				}
+			}
 			children.push(childBox);
 			size += childBox.size;
 			if (isDirty(childBox)) below = true;
@@ -956,6 +1126,11 @@ class LayoutSolver {
 		if (signature != box.childSignature) {
 			box.childSignature = signature;
 			dirty = true;
+		}
+		// Floating children rank among equal z-indexes by tree order, with each other and with the floating boxes below
+		// the flow children before them: a floating child moved among its siblings ranks the contexts again.
+		if (floats != box.floatSignature) {
+			box.floatSignature = floats;
 			stackingChanged = true;
 		}
 		// What the node passes on to what it paints below it (ADR 0010, section 7): whether it clips, which makes it the
@@ -970,13 +1145,18 @@ class LayoutSolver {
 			if (box.laidOut && passed != box.passedOn) markSubtree(box);
 			box.passedOn = passed;
 		}
-		// What hit testing copied of the node, which a rebuilt stacking order reads again.
-		if (!stackingChanged) {
-			var style = node.style;
-			if (!box.laidOut || box.hitSelf != node.hitSelf || box.hitChildren != node.hitChildren
-				|| box.zIndex != style.zIndex || box.absolute != (style.positioning == LayoutPositioning.Absolute)
-				|| box.overlay != style.overlay) stackingChanged = true;
-		}
+		// What hit testing reads of the node, copied as it is laid out. What makes or orders a stacking context changing,
+		// or a new one, rebuilds the stacking order; a new box in no new context is stacked where its parent puts it.
+		var style = node.style, absolute = style.positioning == LayoutPositioning.Absolute;
+		if (box.stacked ? box.zIndex != style.zIndex || box.absolute != absolute
+			|| box.overlay != style.overlay : absolute
+			|| parent == null) stackingChanged = true;
+		box.id = node.id;
+		box.hitSelf = node.hitSelf;
+		box.hitChildren = node.hitChildren;
+		box.zIndex = style.zIndex;
+		box.absolute = absolute;
+		box.overlay = style.overlay;
 		if (dirty || below) {
 			box.dirtyStamp = solveStamp;
 			remeasured.push(box);
@@ -1010,6 +1190,7 @@ class LayoutSolver {
 		box.attached = false;
 		box.parentBox = null;
 		if (ownsNodes && byId.get(box.node.id) == box) byId.remove(box.node.id);
+		unstack(box);
 		for (child in box.children) detach(child);
 	}
 
@@ -2002,8 +2183,6 @@ internal class LayoutBox {
 	public var dirtyStamp:Int = 0;
 	/** Whether it is on the list of boxes checked every solve. */
 	public var rechecked:Bool = false;
-	/** Its place in tree order, numbered when the stacking order is rebuilt. */
-	public var order:Int = 0;
 	public var flowChildren:Int = 0;
 	public var fitWidth:Float = 0.0;
 	public var minWidth:Float = 0.0;
@@ -2133,7 +2312,10 @@ internal class LayoutBox {
 	 * is clipped to its parent, and is an anchor.
 	 */
 	public var passedOn:Int = 0;
-	public var ownerOrder:Int = 0;
+	/** Whether it is in its stacking context's members, at its key. */
+	public var stacked:Bool = false;
+	/** Its floating children's IDs in order, each with the flow sibling before it, hashed, when last visited. */
+	public var floatSignature:Int = 0;
 	/**
 	 * What hit testing reads of the node, as it was when laid out: a reused frame keeps answering queries while the next
 	 * build already edits the nodes.

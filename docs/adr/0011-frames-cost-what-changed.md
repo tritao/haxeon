@@ -180,6 +180,18 @@ and a box whose node the tree still holds is never detached, as an old list can 
 randomized test of the marks found that case. On the large scroll scene, interleaved over 336 frames a side: solve
 0.88 -> 0.30 ms, layout 2.00 -> 1.64 ms; the small scene is flat.
 
+Stacking followed (with ADR 0010 section 7's paint keys). A child list changing used to rebuild every stacking
+context, its members and their keys, two walks of the tree: 0.8 ms of a large scroll frame. Now a box that leaves
+(detached, or moved under another parent) leaves its context's members, found by its key; a box a visited parent's
+list brings is stacked after the solve, with its subtree, right after the member of its context before it in tree
+order, its keys ordered within a window of neighbours that widens until it has room. What changes the contexts
+themselves rebuilds as before: a floating box coming, going or changing its z-index or overlay, or a floating child
+moved among its siblings (a signature of the floating children, each with the flow sibling before it), as is a kept
+child out of key order. Hit testing orders boxes by rank and key, so the tree-order numbers it read are gone. Layout
+verification compares the kept members, ranks and keys with a rebuild, which keeps every key whose order is right;
+the randomized test of the marks fails with any of the five incremental paths disabled (one of them only at 64 seeds
+of 300 rounds). The scroll frame's stacking: 0.8 -> 0.012 ms, two boxes stacked a frame and no rebuild.
+
 ### 5. Verification covers every kept structure
 
 Under `HAXEON_UI_VERIFY_RETENTION=1` and `HAXEON_UI_VERIFY_LAYOUT=1`, each kept index and structure is compared, each
