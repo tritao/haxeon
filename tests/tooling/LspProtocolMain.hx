@@ -33,12 +33,13 @@ class BlockingDiagnosticLanguageService extends LanguageService {
 	public final resume = new sys.thread.Lock();
 	public var block = false;
 
-	public override function analyze(entryModule:String, ?token:CancellationToken):compiler.Compiler.AnalysisResult {
+	public override function analyze(entryModule:String, ?token:CancellationToken,
+			?roots:Array<String>):compiler.Compiler.AnalysisResult {
 		if (block) {
 			entered.release();
 			resume.wait();
 		}
-		return super.analyze(entryModule, token);
+		return super.analyze(entryModule, token, roots);
 	}
 }
 
@@ -47,7 +48,8 @@ class CancellableBlockingDiagnosticLanguageService extends LanguageService {
 	public final cancellationObserved = new sys.thread.Lock();
 	public var block = false;
 
-	public override function analyze(entryModule:String, ?token:CancellationToken):compiler.Compiler.AnalysisResult {
+	public override function analyze(entryModule:String, ?token:CancellationToken,
+			?roots:Array<String>):compiler.Compiler.AnalysisResult {
 		if (block) {
 			entered.release();
 			while (token != null && !token.cancelled)
@@ -57,16 +59,17 @@ class CancellableBlockingDiagnosticLanguageService extends LanguageService {
 			if (token != null)
 				token.check();
 		}
-		return super.analyze(entryModule, token);
+		return super.analyze(entryModule, token, roots);
 	}
 }
 
 class CountingDiagnosticLanguageService extends LanguageService {
 	public var analyzeCalls = 0;
 
-	public override function analyze(entryModule:String, ?token:CancellationToken):compiler.Compiler.AnalysisResult {
+	public override function analyze(entryModule:String, ?token:CancellationToken,
+			?roots:Array<String>):compiler.Compiler.AnalysisResult {
 		analyzeCalls++;
-		return super.analyze(entryModule, token);
+		return super.analyze(entryModule, token, roots);
 	}
 }
 

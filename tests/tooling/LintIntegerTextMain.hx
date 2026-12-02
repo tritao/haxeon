@@ -56,8 +56,9 @@ class LintIntegerTextMain {
 		if (report.failed)
 			throw "Main.hx types, but the rule says it failed";
 
-		// A standard-library source, package code that nothing here reaches, is typed as a root and read whole.
-		var std = TypedLint.find("integer-text", ["stdlib/std/process/Environment.hx"], Sys.getCwd());
+		// A standard-library source, package code that nothing here reaches, is typed as a root and read whole. Storage is
+		// the module that reads text at storage offsets, so it always has some.
+		var std = TypedLint.find("integer-text", ["stdlib/std/text/Storage.hx"], Sys.getCwd());
 		if (std.lines.length == 0 || std.failed)
 			throw 'A standard-library file was not read (failed ${std.failed}): ${std.lines.join("\n")}';
 
