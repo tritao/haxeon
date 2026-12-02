@@ -80,15 +80,18 @@ REALTIME_INTERNAL varray *realtime_string_array( varray *buffers );
 /* A String of UTF-8 text (bytes.c). */
 REALTIME_INTERNAL vstring *realtime_string_from_utf8( const char *utf8 );
 
-/* Bytes: a Haxe Bytes object, which owns its data or views another's (`owner`), and the UTF-8 copies of its text it hands to
-   C (`owned_utf8`), freed with it. */
+/* Bytes: a Haxe Bytes object. Its data is a block of the collector's without pointers, or views another Bytes' (`owner`),
+   or is memory it does not own (an FFI callback's argument). The UTF-8 copies that HXI structure fields point to are blocks
+   of the collector's too, listed in `owned_utf8`, as the data they are written into is not scanned. The object itself is a
+   raw block, scanned conservatively, so its fields keep all of these alive: a Bytes needs no finalizer. */
 typedef struct {
 	int offset;
 	char *value;
 } realtime_bytes_owned_utf8;
 
 typedef struct realtime_bytes {
-	void (*finalize)( void * );
+	// unused: keeps `data` and `length` at the words compiled code reads them from, as in a String (HlSymbolRequest)
+	void *header;
 	vbyte *data;
 	int length;
 	realtime_bytes_owned_utf8 *owned_utf8;
@@ -100,6 +103,12 @@ typedef struct realtime_bytes {
 
 /* A new Bytes of `length` zero bytes (bytes.c). */
 REALTIME_INTERNAL realtime_bytes *realtime_bytes_make( int length );
+
+/* A Bytes over `length` bytes at `data`, which it does not own: nothing frees them (bytes.c). */
+REALTIME_INTERNAL realtime_bytes *realtime_bytes_wrap( vbyte *data, int length );
+
+/* Points the HXI structure field at `offset` of `bytes` at a copy of `value` (NULL: at NULL), which `bytes` keeps (bytes.c). */
+REALTIME_INTERNAL void realtime_bytes_owned_utf8_set( realtime_bytes *bytes, int offset, const char *value, int length );
 
 /* Throws unless `length` bytes from `position` are inside `bytes` (bytes.c). */
 REALTIME_INTERNAL void realtime_bytes_bounds( realtime_bytes *bytes, int position, int length );

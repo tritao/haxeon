@@ -243,30 +243,14 @@ DEFINE_PRIM(_STRING,structGetUtf8,_ABSTRACT(realtime_bytes) _I32 _BOOL);
 HL_PRIM void HL_NAME(structSetUtf8)( realtime_bytes *bytes, int offset, vstring *input, bool nullable ) {
 	realtime_bytes_bounds(bytes,offset,sizeof(void *));
 	if( input == NULL && !nullable ) hl_error("Cannot assign NULL to a non-null HXI UTF-8 structure field");
-	char *copy = NULL;
+	const char *value = NULL;
+	int length = 0;
 	if( input != NULL ) {
-		const char *value = realtime_string_utf8(input);
-		int length = haxeon_native_utf8_size(value);
-		if( length < 0 ) hl_error("HXI UTF-8 structure field is invalid");
-		copy = haxeon_native_string((const vbyte *)value,length);
-		if( copy == NULL ) hl_error("Could not retain HXI UTF-8 structure field");
+		value = realtime_string_utf8(input);
+		length = haxeon_native_utf8_size(value);
+		if( length < 0 || memchr(value,0,(size_t)length) != NULL ) hl_error("HXI UTF-8 structure field is invalid");
 	}
-	for( int index = 0; index < bytes->owned_utf8_count; index++ ) {
-		if( bytes->owned_utf8[index].offset != offset ) continue;
-		free(bytes->owned_utf8[index].value);
-		bytes->owned_utf8[index].value = copy;
-		memcpy(bytes->data + offset,&copy,sizeof(copy));
-		return;
-	}
-	if( bytes->owned_utf8_count == bytes->owned_utf8_capacity ) {
-		int capacity = bytes->owned_utf8_capacity == 0 ? 2 : bytes->owned_utf8_capacity * 2;
-		realtime_bytes_owned_utf8 *grown = (realtime_bytes_owned_utf8 *)realloc(bytes->owned_utf8,(size_t)capacity * sizeof(*grown));
-		if( grown == NULL ) { free(copy); hl_error("Could not retain HXI UTF-8 structure field"); }
-		bytes->owned_utf8 = grown;
-		bytes->owned_utf8_capacity = capacity;
-	}
-	bytes->owned_utf8[bytes->owned_utf8_count++] = (realtime_bytes_owned_utf8){offset,copy};
-	memcpy(bytes->data + offset,&copy,sizeof(copy));
+	realtime_bytes_owned_utf8_set(bytes,offset,value,length);
 }
 DEFINE_PRIM(_VOID,structSetUtf8,_ABSTRACT(realtime_bytes) _I32 _STRING _BOOL);
 
@@ -359,12 +343,6 @@ static void haxeon_native_callback_set_error( haxeon_native_callback *callback, 
 	atomic_flag_clear_explicit(&callback->error_lock,memory_order_release);
 }
 
-static void haxeon_native_scoped_bytes_finalize( void *value ) {
-	realtime_bytes *bytes = (realtime_bytes *)value;
-	bytes->data = NULL;
-	bytes->length = 0;
-}
-
 static int haxeon_native_utf8_size( const char *value ) {
 	if( value == NULL ) return -1;
 	const unsigned char *cursor = (const unsigned char *)value;
@@ -422,11 +400,7 @@ static vdynamic *haxeon_native_callback_argument( haxeon_native_callback *callba
 			return result;
 		}
 		if( strcmp(name,"realtime_bytes") == 0 && callback->pointer_sizes[index] > 0 ) {
-			realtime_bytes *wrapped = (realtime_bytes *)hl_gc_alloc_finalizer(sizeof(realtime_bytes));
-			memset(wrapped,0,sizeof(*wrapped));
-			wrapped->finalize = haxeon_native_scoped_bytes_finalize;
-			wrapped->data = (vbyte *)pointer;
-			wrapped->length = callback->pointer_sizes[index];
+			realtime_bytes *wrapped = realtime_bytes_wrap((vbyte *)pointer,callback->pointer_sizes[index]);
 			hl_gc_store_ref(&result->v.ptr,wrapped,result->t);
 			return result;
 		}
@@ -439,11 +413,7 @@ static vdynamic *haxeon_native_callback_argument( haxeon_native_callback *callba
 			*valid = false;
 			return NULL;
 		}
-		realtime_bytes *wrapped = (realtime_bytes *)hl_gc_alloc_finalizer(sizeof(realtime_bytes));
-		memset(wrapped,0,sizeof(*wrapped));
-		wrapped->finalize = haxeon_native_scoped_bytes_finalize;
-		wrapped->data = (vbyte *)value;
-		wrapped->length = callback->argument_sizes[index];
+		realtime_bytes *wrapped = realtime_bytes_wrap((vbyte *)value,callback->argument_sizes[index]);
 		result = hl_alloc_dynamic(expected);
 		hl_gc_store_ref(&result->v.ptr,wrapped,result->t);
 		return result;

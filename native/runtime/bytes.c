@@ -1,34 +1,24 @@
 #include "runtime.h"
 
-static void realtime_bytes_finalize( void *value ) {
-	realtime_bytes *bytes = (realtime_bytes *)value;
-	for( int index = 0; index < bytes->owned_utf8_count; index++ ) free(bytes->owned_utf8[index].value);
-	free(bytes->owned_utf8);
-	if( bytes->owner != NULL ) {
-		hl_remove_root(&bytes->owner);
-		bytes->owner = NULL;
-	} else {
-		free(bytes->data);
-	}
-	if( bytes->roots != NULL ) {
-		hl_remove_root(&bytes->roots);
-		bytes->roots = NULL;
-	}
-	bytes->data = NULL;
+// The object, zeroed: no data, no owner, no UTF-8 copies.
+static realtime_bytes *realtime_bytes_alloc( void ) {
+	return (realtime_bytes *)hl_gc_alloc_gen(&hlt_abstract,sizeof(realtime_bytes),MEM_KIND_RAW | MEM_ZERO);
 }
 
 realtime_bytes *realtime_bytes_make( int length ) {
 	if( length < 0 ) hl_error("Negative byte length");
-	realtime_bytes *bytes = (realtime_bytes *)hl_gc_alloc_finalizer(sizeof(realtime_bytes));
-	bytes->finalize = realtime_bytes_finalize;
+	// the data first: the object is then the last allocation, and its stores need no barrier
+	vbyte *data = length == 0 ? NULL : (vbyte *)hl_gc_alloc_gen(&hlt_bytes,length,MEM_KIND_NOPTR | MEM_ZERO);
+	realtime_bytes *bytes = realtime_bytes_alloc();
+	bytes->data = data;
 	bytes->length = length;
-	bytes->owned_utf8 = NULL;
-	bytes->owned_utf8_count = 0;
-	bytes->owned_utf8_capacity = 0;
-	bytes->owner = NULL;
-	bytes->roots = NULL;
-	bytes->data = length == 0 ? NULL : (vbyte *)calloc((size_t)length, 1);
-	if( length > 0 && bytes->data == NULL ) hl_error("Could not allocate bytes");
+	return bytes;
+}
+
+realtime_bytes *realtime_bytes_wrap( vbyte *data, int length ) {
+	realtime_bytes *bytes = realtime_bytes_alloc();
+	bytes->data = data;
+	bytes->length = length;
 	return bytes;
 }
 
@@ -39,16 +29,10 @@ void realtime_bytes_bounds( realtime_bytes *bytes, int position, int length ) {
 
 HL_PRIM realtime_bytes *HL_NAME(__bytes_view)( realtime_bytes *bytes, int offset, int length ) {
 	realtime_bytes_bounds(bytes,offset,length);
-	realtime_bytes *result = (realtime_bytes *)hl_gc_alloc_finalizer(sizeof(realtime_bytes));
-	result->finalize = realtime_bytes_finalize;
+	realtime_bytes *result = realtime_bytes_alloc();
 	result->data = length == 0 ? NULL : bytes->data + offset;
 	result->length = length;
-	result->owned_utf8 = NULL;
-	result->owned_utf8_count = 0;
-	result->owned_utf8_capacity = 0;
-	hl_gc_store_ref(&result->owner,bytes,&hlt_bytes);
-	result->roots = NULL;
-	hl_add_root(&result->owner);
+	result->owner = bytes;
 	return result;
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),__bytes_view,_ABSTRACT(realtime_bytes) _I32 _I32);
@@ -58,7 +42,6 @@ HL_PRIM realtime_bytes *HL_NAME(structWithRoots)( realtime_bytes *bytes, varray 
 		hl_error("HXI structure root storage is invalid");
 	realtime_bytes *result = HL_NAME(__bytes_view)(bytes,0,bytes->length);
 	hl_gc_store_ref(&result->roots,roots,&hlt_array);
-	hl_add_root(&result->roots);
 	return result;
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),structWithRoots,_ABSTRACT(realtime_bytes) _ARR);
@@ -326,20 +309,23 @@ static void realtime_bytes_owned_utf8_check_range( realtime_bytes *bytes, int of
 	}
 }
 
+// The list of UTF-8 copies, grown to hold `capacity`: a raw block, so the copies it points to stay alive.
 static void realtime_bytes_owned_utf8_reserve( realtime_bytes *bytes, int capacity ) {
 	if( capacity <= bytes->owned_utf8_capacity ) return;
-	realtime_bytes_owned_utf8 *grown = (realtime_bytes_owned_utf8 *)realloc(bytes->owned_utf8,(size_t)capacity * sizeof(*grown));
-	if( grown == NULL ) hl_error("Could not retain HXI UTF-8 structure field");
-	bytes->owned_utf8 = grown;
+	if( capacity < bytes->owned_utf8_capacity * 2 ) capacity = bytes->owned_utf8_capacity * 2;
+	realtime_bytes_owned_utf8 *grown = (realtime_bytes_owned_utf8 *)hl_gc_alloc_gen(&hlt_abstract,
+		(int)((size_t)capacity * sizeof(*grown)),MEM_KIND_RAW | MEM_ZERO);
+	if( bytes->owned_utf8_count > 0 ) memcpy(grown,bytes->owned_utf8,(size_t)bytes->owned_utf8_count * sizeof(*grown));
+	hl_gc_store_ref(&bytes->owned_utf8,grown,&hlt_abstract);
 	bytes->owned_utf8_capacity = capacity;
 }
 
-static char *realtime_bytes_owned_utf8_clone( const char *value ) {
+// A copy of the `length` bytes at `value` and a NUL, in a block of the collector's without pointers (NULL for NULL).
+static char *realtime_bytes_owned_utf8_clone( const char *value, int length ) {
 	if( value == NULL ) return NULL;
-	size_t length = strlen(value);
-	char *copy = (char *)malloc(length + 1);
-	if( copy == NULL ) hl_error("Could not retain HXI UTF-8 structure field");
-	memcpy(copy,value,length + 1);
+	char *copy = (char *)hl_gc_alloc_gen(&hlt_bytes,length + 1,MEM_KIND_NOPTR);
+	memcpy(copy,value,(size_t)length);
+	copy[length] = 0;
 	return copy;
 }
 
@@ -347,13 +333,29 @@ static void realtime_bytes_owned_utf8_remove_range( realtime_bytes *bytes, int o
 	int write = 0;
 	for( int index = 0; index < bytes->owned_utf8_count; index++ ) {
 		realtime_bytes_owned_utf8 entry = bytes->owned_utf8[index];
-		if( realtime_bytes_owned_utf8_overlaps(entry.offset,offset,length) ) {
-			free(entry.value);
-			continue;
-		}
+		if( realtime_bytes_owned_utf8_overlaps(entry.offset,offset,length) ) continue;
 		bytes->owned_utf8[write++] = entry;
 	}
 	bytes->owned_utf8_count = write;
+}
+
+// Points the field at `offset` at `copy`, a copy of the collector's, and keeps it, in place of the one there was.
+static void realtime_bytes_owned_utf8_keep( realtime_bytes *bytes, int offset, char *copy ) {
+	for( int index = 0; index < bytes->owned_utf8_count; index++ ) {
+		if( bytes->owned_utf8[index].offset != offset ) continue;
+		hl_gc_store_ref(&bytes->owned_utf8[index].value,copy,&hlt_bytes);
+		memcpy(bytes->data + offset,&copy,sizeof(copy));
+		return;
+	}
+	realtime_bytes_owned_utf8_reserve(bytes,bytes->owned_utf8_count + 1);
+	bytes->owned_utf8[bytes->owned_utf8_count].offset = offset;
+	hl_gc_store_ref(&bytes->owned_utf8[bytes->owned_utf8_count].value,copy,&hlt_bytes);
+	bytes->owned_utf8_count++;
+	memcpy(bytes->data + offset,&copy,sizeof(copy));
+}
+
+void realtime_bytes_owned_utf8_set( realtime_bytes *bytes, int offset, const char *value, int length ) {
+	realtime_bytes_owned_utf8_keep(bytes,offset,realtime_bytes_owned_utf8_clone(value,length));
 }
 
 HL_PRIM realtime_bytes *HL_NAME(__bytes_sub)( realtime_bytes *bytes, int position, int length ) {
@@ -372,11 +374,8 @@ HL_PRIM realtime_bytes *HL_NAME(structSlice)( realtime_bytes *bytes, int offset,
 	for( int index = 0; index < bytes->owned_utf8_count; index++ ) {
 		realtime_bytes_owned_utf8 entry = bytes->owned_utf8[index];
 		if( entry.offset < offset || entry.offset + (int)sizeof(void *) > offset + length ) continue;
-		realtime_bytes_owned_utf8_reserve(result,result->owned_utf8_count + 1);
-		char *copy = realtime_bytes_owned_utf8_clone(entry.value);
-		int target_offset = entry.offset - offset;
-		result->owned_utf8[result->owned_utf8_count++] = (realtime_bytes_owned_utf8){target_offset,copy};
-		memcpy(result->data + target_offset,&copy,sizeof(copy));
+		// the copies are the collector's and never written: the slice shares them
+		realtime_bytes_owned_utf8_keep(result,entry.offset - offset,entry.value);
 	}
 	return result;
 }
@@ -398,9 +397,7 @@ HL_PRIM void HL_NAME(structCopy)( realtime_bytes *bytes, int offset, realtime_by
 	for( int index = 0; index < snapshot->owned_utf8_count; index++ ) {
 		realtime_bytes_owned_utf8 *entry = &snapshot->owned_utf8[index];
 		int target_offset = offset + entry->offset;
-		bytes->owned_utf8[bytes->owned_utf8_count++] = (realtime_bytes_owned_utf8){target_offset,entry->value};
-		memcpy(bytes->data + target_offset,&entry->value,sizeof(entry->value));
-		entry->value = NULL;
+		realtime_bytes_owned_utf8_keep(bytes,target_offset,entry->value);
 	}
 }
 DEFINE_PRIM(_VOID,structCopy,_ABSTRACT(realtime_bytes) _I32 _ABSTRACT(realtime_bytes) _I32);

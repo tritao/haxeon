@@ -92,13 +92,10 @@ HL_PRIM realtime_bytes *HL_NAME(__fs_read)( realtime_fs_root *root, vstring *pat
 	bool read = realtime_fs_read(realtime_fs_resolver(root),native,&data,&length);
 	REALTIME_FS_PATH_END(native);
 	if( !read ) return NULL;
-	/* The bytes adopt the buffer, which they free with free() as they do their own. */
-	realtime_bytes *result = realtime_bytes_make(0);
-	if( length == 0 ) free(data);
-	else {
-		result->data = data;
-		result->length = length;
-	}
+	/* Bytes keep their data in the collector's memory, freed with them: a copy. */
+	realtime_bytes *result = realtime_bytes_make(length);
+	if( length > 0 ) memcpy(result->data,data,(size_t)length);
+	free(data);
 	return result;
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),__fs_read,_ABSTRACT(realtime_fs_root) _STRING);
