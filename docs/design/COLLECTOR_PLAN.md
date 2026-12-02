@@ -413,6 +413,65 @@ Results so far:
   main-thread instructions. A fixed young trigger is far too small for a heap near 1 GB; the trigger has to follow
   the heap, or the server collects only at request boundaries.
 
+#### Progress (2026-12-02, later)
+
+The remaining misses are explained, and two real bugs and four missing native barriers are fixed:
+
+- **The remaining UI and compiler misses were the verifier's.** A stale stack word can mark a free or unswept block;
+  the mark then follows its stale words, and the free blocks it reaches are unmarked again at the next flush and
+  reused as young blocks. The revived block is garbage that stays marked until a full collection, and a later check
+  reached young blocks through it, by the same stale word. With the check's full mark leaving thread stacks out, the UI
+  soak showed no miss. The verifier now keeps a bit per revived block and leaves those out as it does free blocks.
+- **Large blocks.** A large allocation left its block on its page's free list. Counting free memory (the live-ratio
+  trigger after each full collection) flushed that list, which in young mode cleared the block's mark, and the next
+  young collection released its page while live: the compile server crashed in its first build. With the default
+  collector the same bug counted every large live block as free memory. Fixed in the allocator, with a case in the
+  stores program.
+- **Native stores** a review found by reading the natives with two allocations or more: `hl_deque_add` (thread
+  messages), `sys_env`, `sys_read_dir`, and `hl_bytes_blit`. An explicit collection could also run during an arena
+  copy, whose copies no root reaches yet; copies in progress are now counted, and no collection runs during one.
+
+The barrier and the young collection were redesigned after measuring them:
+
+- **Barrier.** The filtered barrier was a native call that found the block a store landed in: in young mode it cost
+  the compile server +48% main-thread instructions on a no-op build, with no young collection in it. One card table
+  (a byte per 512 bytes of address, at `(address >> 9) & mask`) now replaces each page's cards. The mark sets the cards
+  of each block it scans to old; compiled code makes a card dirty inline only when it holds an old block, so stores
+  into new objects, stacks and globals write nothing, and the filter of phase 0 holds at card granularity. This is the
+  card table the barrier section above anticipated, without a reserved heap range: addresses that share an entry only
+  make a young collection look at more blocks.
+- **Pages.** A young collection now counts, flushes and sweeps only the pages allocated from since the last one; the
+  allocator clears the marks of each run it hands out, which replaces the born-marked check.
+
+Results, compile server with young collections at the 32 MB trigger, against the perf-guard baselines:
+
+| Build | Filtered native barrier | Inline card table | And page-scoped collections |
+|---|---:|---:|---:|
+| no-op | +48% | +7% | +11% |
+| body edit | +83% | +42% | +20% |
+| signature edit | +50% | +38% | +24% |
+
+A young collection on the server (about 340 MB live) pauses 18–20 ms (was 48–72): preparation 3–4 ms, card scan
+about 3 ms, and a drain that marks about 5 MB of new data and rescans about 6 MB of old blocks on dirty cards. The UI
+soak under the verifier reports no miss. The default collector is unchanged within the perf-guard tolerances, and the
+test driver passes.
+
+Where this leaves the phase, and the order from here:
+
+1. **Trigger.** Young collections should come at the default collector's points (live x ratio on the server, the
+   minimum trigger elsewhere), each one cheaper, instead of every 32 MB. A body edit then runs with no collection, as
+   with the default collector, and the server's collection between requests becomes a young one.
+2. **Native barrier coverage** is the standing risk: in young mode a native store missing its barrier frees a live
+   block. Audit every native with two allocations or more (the vendored libraries and Haxeon's own included), and add a
+   program that drives the natives on several threads under `HL_GC_STRESS` with the young verifier.
+3. **Mark speed.** The drain marks about 1 MB per millisecond, and the UI's full mark takes 20–29 ms for about 12 MB
+   live: profile before more structural work.
+4. **Targets not yet run:** ARM64 (qemu), Windows (the card table commits 16 MB), and the C targets, which take the
+   native barrier.
+5. Young collections stay opt-in until 1 and 2 are done and the gate above is met. Neither the full collection's pause
+   (400–800 ms on the server) nor fragmentation changes in this phase: those are phase 3 and an incremental or
+   concurrent old-generation mark, which the card table would serve.
+
 ### Phase 3: line heap for small blocks
 
 Replace the fixed and small variable partitions with Immix-style blocks.
