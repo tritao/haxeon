@@ -99,16 +99,19 @@ function main():Int {
 
 	// Buffering: lines and delimiters from a file read ahead in small steps.
 	Files.writeText(dir + "/lines.txt", "alpha\r\nbeta\n\ngamma;delta").unwrap();
-	scoped var lines = FileHandle.open(dir + "/lines.txt", Read).unwrap();
-	var buffered = new BufferedReader(lines, 3);
-	if (buffered.readLine().unwrap() != "alpha" || buffered.readLine().unwrap() != "beta"
-		|| buffered.readLine().unwrap() != "")
-		return 10;
-	var part = buffered.readUntil(";".code).unwrap();
-	if (part == null || part.toString() != "gamma")
-		return 11;
-	if (buffered.readLine().unwrap() != "delta" || buffered.readLine().unwrap() != null)
-		return 12;
+	// In a block so the file is closed before the directory is removed: Windows cannot remove an open file.
+	{
+		scoped var lines = FileHandle.open(dir + "/lines.txt", Read).unwrap();
+		var buffered = new BufferedReader(lines, 3);
+		if (buffered.readLine().unwrap() != "alpha" || buffered.readLine().unwrap() != "beta"
+			|| buffered.readLine().unwrap() != "")
+			return 10;
+		var part = buffered.readUntil(";".code).unwrap();
+		if (part == null || part.toString() != "gamma")
+			return 11;
+		if (buffered.readLine().unwrap() != "delta" || buffered.readLine().unwrap() != null)
+			return 12;
+	}
 
 	var counting = new Counting();
 	var holding = new BufferedWriter(counting, 8);
