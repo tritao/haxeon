@@ -58,6 +58,12 @@ class KeyScopeTests {
 		context.pruneKeyCaches(mounted, 8);
 		check(context.keyCachePrunes == 4 && context.diagnosticKeyCounts().paths == 0,
 			"empty scopes are pruned once enough have collected");
+		// An id dropped from nested scopes takes the scopes it leaves empty with it: no prune of the whole tree is needed.
+		context.withScope(new Key("outer"), () -> context.withScope(new Key("inner"), () -> context.id("nested")));
+		check(context.diagnosticKeyCounts().paths == 3, "a nested id caches its path and both scopes");
+		context.pruneKeyCaches(mounted, 9);
+		check(context.diagnosticKeyCounts().ids == 0 && context.diagnosticKeyCounts().paths == 0,
+			"a dropped id takes the scopes it left empty with it");
 		Sys.println("Key scope tests passed");
 		return 0;
 	}

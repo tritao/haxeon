@@ -27,6 +27,8 @@ class KeyScope {
 	var childScopes:Null<Array<KeyScope>>;
 	var widgetKeys:Null<Array<String>>;
 	var childKey:String = "";
+	/** The scope this one is a child of; null for the root. */
+	var parentScope:Null<KeyScope> = null;
 	var entries:Int;
 
 	/** The scope at `path`; a build starts from the root scope, and `child` makes the deeper ones. */
@@ -47,6 +49,7 @@ class KeyScope {
 		if (cached != null) return cached;
 		var result = new KeyScope(path + key.rawValue.length + ":" + key.rawValue + "|", root);
 		result.childKey = key.rawValue;
+		result.parentScope = this;
 		children.set(key.rawValue, result);
 		childScopes.push(result);
 		root.entries++;
@@ -74,12 +77,27 @@ class KeyScope {
 		return result;
 	}
 
-	/** Drops the path made for `localKey`, as the widget ID cache does when it drops its entry. */
+	/**
+	 * Drops the path made for `localKey`, as the widget ID cache does when it drops its entry. A scope that holds nothing
+	 * then leaves its parent, and so on up, as `prune` would drop it: the cost is the depth, not the tree.
+	 */
 	internal function forget(localKey:String):Void {
 		if (widgetPaths == null || !widgetPaths.remove(localKey)) return;
 		widgetKeys.remove(localKey);
 		root.entries--;
+		var scope = this;
+		while (scope != root && scope.empty()) {
+			var parent = scope.parentScope;
+			if (parent == null || parent.children == null || !parent.children.remove(scope.childKey)) break;
+			parent.childScopes.remove(scope);
+			root.entries--;
+			scope = parent;
+		}
 	}
+
+	/** Whether it holds no widget path and no child scope. */
+	function empty():Bool
+		return (widgetKeys == null || widgetKeys.length == 0) && (childScopes == null || childScopes.length == 0);
 
 	/** Number of retained child scopes and widget paths in this scope tree. */
 	public inline function cachedEntries():Int return root.entries;

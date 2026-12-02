@@ -744,16 +744,18 @@ class BuildContext implements Disposable {
 	 * the next change.
 	 */
 	public function pruneKeyCaches(mounted:Map<Int, RenderNode>, mountedHash:Int):Void {
+		// Scopes counted since the last prune of the tree: dropping paths lowers what that is measured from.
 		var scopeEntries = rootScope.cachedEntries();
+		if (scopeEntries < prunedScopeEntries) prunedScopeEntries = scopeEntries;
 		if (mountedHash == prunedMountedHash && idsByPath.count == prunedIdCount
-			&& scopeEntries >= prunedScopeEntries && scopeEntries - prunedScopeEntries < SCOPE_GROWTH_PRUNE) return;
+			&& scopeEntries - prunedScopeEntries < SCOPE_GROWTH_PRUNE) return;
 		keyCachePrunes++;
-		var idsBefore = idsByPath.count;
 		idsByPath.prune(mounted, stateStore);
-		// Dropping a cached ID took its path out of its scope, so the scopes hold just the cached paths; what is left to
-		// drop is the scopes holding none. Only a dropped ID can empty a scope, besides the widgetless scopes builds make.
-		if (idsByPath.count < idsBefore || idsByPath.count < prunedIdCount || scopeEntries < prunedScopeEntries
-			|| scopeEntries - prunedScopeEntries >= SCOPE_GROWTH_PRUNE) {
+		// Dropping a cached ID took its path out of its scope, and a scope it left empty out of its parent. What is left is
+		// the widgetless scopes builds make, which hold nothing from the start: those are dropped once enough collect.
+		scopeEntries = rootScope.cachedEntries();
+		if (scopeEntries < prunedScopeEntries) prunedScopeEntries = scopeEntries;
+		if (scopeEntries - prunedScopeEntries >= SCOPE_GROWTH_PRUNE) {
 			rootScope.prune(keepPath);
 			prunedScopeEntries = rootScope.cachedEntries();
 		}
