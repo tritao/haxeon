@@ -818,6 +818,7 @@ class UiContext implements Disposable {
 		// Reconcile focus before releasing resources owned by unmounted widgets.
 		// Blur is the old tree's final lifecycle event, so its handlers must still
 		// be able to access widget state while that event is being dispatched.
+		stateStore.beginDroppedSweep();
 		buildContext.retainRenderScopeState(nodesById);
 		stateStore.endFrame();
 		buildContext.pruneRetainedEdits(nodesById);

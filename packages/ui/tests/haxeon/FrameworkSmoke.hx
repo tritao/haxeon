@@ -4378,6 +4378,14 @@ class FrameworkSmoke {
 		var shown = false;
 		changedRoot.walk(node -> if (node.semantics != null && node.semantics.label == "Changed") shown = true);
 		if (rootBuilds.count != 2 || !shown) return 266;
+		// A frame that only runs the root's body again releases the resource state the body stopped using, in that frame.
+		var holderState = new SmokeRootState(), holderCounts = new SmokeBuildCount();
+		context.submit(new SmokeResourceRoot(holderState, holderCounts), cachedFrame);
+		context.submit(new SmokeResourceRoot(holderState, holderCounts), cachedFrame);
+		if (holderCounts.held != 1) return 267;
+		holderState.label = "Released";
+		context.submit(new SmokeResourceRoot(holderState, holderCounts), cachedFrame);
+		if (holderCounts.count != 2 || holderCounts.held != 0) return 268;
 		if (!checkWindowChrome(context)) return 231;
 		checkUiOverlay();
 
@@ -7252,9 +7260,10 @@ private class SmokeRootState implements Observable {
 	public function new() {}
 }
 
-/** How many times the component root's body ran. */
+/** How many times the component root's body ran, and how many resources it holds. */
 private class SmokeBuildCount {
 	public var count = 0;
+	public var held = 0;
 
 	public function new() {}
 }
@@ -7275,6 +7284,28 @@ private struct SmokeComponentRoot implements haxeon.ui.core.ValueView {
 	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
 		builds.value.count++;
 		return new Text(state.value.label).build(context);
+	}
+}
+
+/** A component root holding a resource until its state's label reads "Released". */
+private struct SmokeResourceRoot implements haxeon.ui.core.ValueView {
+	final state:haxeon.ui.core.Shared<SmokeRootState>;
+	final counts:haxeon.ui.core.Shared<SmokeBuildCount>;
+
+	public function new(state:SmokeRootState, counts:SmokeBuildCount) {
+		this.state = new haxeon.ui.core.Shared(state);
+		this.counts = new haxeon.ui.core.Shared(counts);
+	}
+
+	public function scopeKey():Null<String>
+		return "resource-root";
+
+	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
+		var counts = this.counts.value;
+		counts.count++;
+		if (state.value.label == "Released")
+			return new Text("Released").build(context);
+		return new DockPanelSmoke(() -> counts.held++, () -> counts.held--).build(context);
 	}
 }
 

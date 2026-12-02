@@ -17,8 +17,35 @@ class StateStore implements Disposable {
 	final ownedStates:Map<ResourceId, Array<ResourceId>> = new Map();
 
 	internal function setOwnedStates(owner:ResourceId, ids:Null<Array<ResourceId>>):Void {
+		if (!frameActive) {
+			var previous = ownedStates.get(owner);
+			if (previous != null && previous != ids) for (id in previous) if (!includes(ids, id)) dropped.push(id);
+		}
 		if (ids == null) ownedStates.remove(owner);
 		else ownedStates.set(owner, ids);
+	}
+
+	/**
+	 * States a component let go of outside a full frame: its rerun body no longer used them, or the component itself was
+	 * released. A full frame's sweep finds every state no body used; a frame that only reran components sweeps these.
+	 */
+	final dropped:Array<ResourceId> = [];
+
+	var sweepingDropped:Bool = false;
+
+	static function includes(ids:Null<Array<ResourceId>>, id:ResourceId):Bool {
+		if (ids != null) for (index in 0...ids.length) if (ids[index] == id) return true;
+		return false;
+	}
+
+	/**
+	 * Starts the liveness marks of a frame that only reran components, when one of them let go of a state: the mounted
+	 * scopes then mark what they still hold, and `endFrame` releases the dropped states none of them did.
+	 */
+	internal function beginDroppedSweep():Void {
+		if (frameActive || dropped.length == 0) return;
+		beginFrame();
+		sweepingDropped = true;
 	}
 	internal function ownedStateIds(owner:ResourceId):Null<Array<ResourceId>> return ownedStates.get(owner);
 	internal function ownsResource(owner:ResourceId, child:ResourceId):Bool {
@@ -156,6 +183,8 @@ class StateStore implements Disposable {
 		if (current != null && current != owner) return;
 		scopes.remove(id);
 		var resource = ResourceId.scope(id);
+		var owned = ownedStates.get(resource);
+		if (owned != null && (!frameActive || sweepingDropped)) for (child in owned) dropped.push(child);
 		ownedStates.remove(resource);
 		managed.remove(resource.rawValue);
 		if (!sweeping && managedCount > 256 && managedCount > managed.count() * 2) compactManaged();
@@ -253,10 +282,38 @@ class StateStore implements Disposable {
 		var stale:Array<ResourceId> = nested ? [] : staleScratch;
 		stale.resize(0);
 		sweeping = true;
-		for (index in 0...managedCount) {
-			var id = managedIds[index];
-			if (!frameUsed.has(id.rawValue)) stale.push(id);
+		var failure:Dynamic = null;
+		if (sweepingDropped) {
+			// Releasing a dropped scope drops what it owned in turn.
+			while (dropped.length > 0) {
+				stale.resize(0);
+				for (id in dropped) if (managed.has(id.rawValue) && !frameUsed.has(id.rawValue) && !includes(stale, id))
+					stale.push(id);
+				dropped.resize(0);
+				var error = release(stale);
+				if (failure == null) failure = error;
+				if (stale.length > 0) compactManaged();
+			}
+			sweepingDropped = false;
+		} else {
+			for (index in 0...managedCount) {
+				var id = managedIds[index];
+				if (!frameUsed.has(id.rawValue)) stale.push(id);
+			}
+			failure = release(stale);
+			dropped.resize(0);
 		}
+		if (stale.length > 0) compactManaged();
+		stale.resize(0);
+		sweeping = nested;
+		frameUsed.clear();
+		frameUseCount = 0;
+		frameActive = false;
+		if (failure != null) throw failure;
+	}
+
+	/** Disposes the states and scopes `stale` names, and forgets them; the first failure, after releasing them all. */
+	function release(stale:Array<ResourceId>):Dynamic {
 		var failure:Dynamic = null;
 		for (id in stale) {
 			try {
@@ -278,13 +335,7 @@ class StateStore implements Disposable {
 			}
 			ownedStates.remove(id);
 		}
-		if (stale.length > 0) compactManaged();
-		stale.resize(0);
-		sweeping = nested;
-		frameUsed.clear();
-		frameUseCount = 0;
-		frameActive = false;
-		if (failure != null) throw failure;
+		return failure;
 	}
 
 	/** Whether the widget `id` has state. */
