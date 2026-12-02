@@ -1,6 +1,6 @@
 # Collector plan: young collections, a line heap, evacuation, and counts last
 
-Status: proposal (2026-12-01). Nothing here is implemented. Reviewed once against the source by an independent
+Status: proposal (2026-12-01). Phase 0 done (2026-12-02); phase 1 in progress. Reviewed once against the source by an independent
 reader the same day; its corrections are folded in and marked "(review)" where they changed the plan. The section
 [Claims to check](#claims-to-check) lists what was verified and what was not.
 
@@ -224,17 +224,23 @@ What follows from them:
   (0.61 against 0.29): on this allocator young blocks fill the holes between old ones, so a card with a store into a
   young block usually holds old blocks too. With the filter, whole pages are nearly as good as cards on the server
   (0.07 against 0.05); the UI still wants cards (0.47 against 0.29). So phase 2's barrier tests the destination
-  block's mark and records only old destinations, by card or by block. The unconditional card barrier of
-  `HL_GC_CARDS` is for checking coverage in phase 1, not the one phase 2 ships. A heap that keeps young and old
-  blocks apart (phase 3) would make the unconditional form good enough.
+  block's mark and records only old destinations, by card. The barrier already finds the page; the block id is a
+  shift on fixed-class pages and a division on the others, and the test is one bit. The unconditional card barrier
+  of `HL_GC_CARDS` is for checking coverage in phase 1, not the one phase 2 ships. A line heap (phase 3) would let
+  the unconditional form do as well, and LXR's barrier (phase 5b) is filtered the same way, so the filter is not
+  work thrown away.
 - **Pointer-array storage is the first layout of phase 4.** It alone accounts for nearly every block a moving
   collector would have to pin, and every word of it is a pointer. Raw blocks (map storage) are second. Stacks pin
   almost nothing, so conservative stacks cost a moving collector little here.
-- **The UI's memory is fragmentation:** about 106 MB of pages for 10 MB live, four fifths of it in pages at most
-  30% live. That is phase 3's case; the server's pages are far fuller.
-- After the pause, the server pays about 60 ms per collection for the full sweep its live-ratio trigger asks for
-  (`hl_gc_set_live_ratio`), outside the world stop but under the collector's lock. A count of live bytes kept by the
-  mark would remove it.
+- **The UI's page space at a collection is mostly the trigger's garbage, not fragmentation:** about 106 MB of
+  pages for 10 MB live and 64 MB allocated since the last collection, so the pages are mostly dead blocks waiting
+  for this mark. The page histogram is read at mark time and cannot tell the two apart. The UI's memory lever stays
+  the trigger, as `docs/reports/2026-10-gc-profile.md` found, and young collections are what make a low trigger
+  cheap. Fragmentation after a collection (the server's 43–48%) needs evacuation, which needs the line heap.
+- After the pause, the server pays about 60 ms per collection for the sweep its live-ratio trigger asks for
+  (`hl_gc_set_live_ratio`), outside the world stop but under the collector's lock. Most of it is free-list rebuilds
+  that allocation would have done lazily anyway; what it adds is rebuilding pages nothing allocates from before the
+  next collection. The mark now counts live bytes instead (fork `GC: count live bytes in the mark`).
 
 Not measured: the allocation benchmarks (their instruction counts matter from phase 2 on, as a before and after),
 and collector pages resident against RSS on the UI.
@@ -306,9 +312,9 @@ Then:
   `gc_call_finalizers`, and, when a live ratio is set as the compile server does (`ProcessMemory.hx:20–28`),
   rebuilds every page's free list to count free memory (gc.c:1872). Each needs a form that visits only pages
   allocated into or dirtied since the last collection, and the live figure must not count dead old blocks.
-- **Cards of 512 bytes from the start**, as a byte array per page (review). The barrier's slow path already has the
-  page, so the finer unit costs one store, and it avoids re-scanning a whole large array or a 512 KB page for one
-  write.
+- **Cards of 512 bytes from the start**, as a byte array per page (review), set only for a store into a block that
+  is marked, hence old (phase 0: recording every store re-scans as much as a full mark on the UI). The barrier's
+  slow path already has the page; the block id and the bit test add a few instructions.
 - The barrier flag is on whenever young collections are enabled. Allocation buffers and inline allocation stay
   enabled: unlike the incremental collector, a new block needs no special treatment (it is unmarked, hence young).
 - Finalizers, owner classes, the census and the lazy free-list rebuild read the bitmap as they do now.
@@ -321,10 +327,9 @@ Known cost to measure, not assume:
 - **Barrier.** Today an always-on barrier is a load, a branch and a call that does a page-map lookup. If phase 0
   shows this above ~1% of main-thread instructions, replace the page-dirty list with a card table reached without a
   lookup. That needs the heap in one reserved address range (decision for review, see open questions).
-- **Constructor stores.** Old and young blocks share size-class pages, and a constructor dirties the card it
-  allocates into, so old neighbours on that card get re-scanned. If re-scanned bytes approach marked bytes, skip the
-  barrier for stores the compiler can prove fall under the no-safepoint rule of phase 1 (the IR already has
-  fresh-constructor markers).
+- **Constructor stores.** With the filtered barrier a store into a young block records nothing, so constructors
+  dirty no card. They still pay the barrier's test; if that shows in instruction counts, skip the barrier for stores
+  the compiler can prove fall under the no-safepoint rule of phase 1 (the IR already has fresh-constructor markers).
 
 Gate:
 
