@@ -1,31 +1,36 @@
 package state;
 
-import haxeon.ui.Renderer.RendererStats;
-import haxeon.ui.core.UiFrameMetrics;
 import haxeon.ui.core.UiInspector.UiNodeSnapshot;
 import haxeon.ui.semantics.AccessibilityAudit.AccessibilityIssue;
-import haxeon.ui.widgets.text.TextEditorState.TextEditorDiagnostics;
 
 /**
- * What the explorer shows of its own frames: their metrics, the renderer's counters and, while the inspector is open, a
- * snapshot of the tree and its accessibility audit. A build reads these, never the frames themselves: the explorer samples
- * them after a frame (UiExplorer.sampleLiveReadings), so a kept build and a fresh one show the same, and showing a reading
- * does not make the next one. That includes the focused text editor's diagnostics, which it publishes as it is laid out.
+ * What the explorer shows of its own frames, as it shows it: captions' text and, while the inspector is open, the node it
+ * shows with its ancestors and first children (`records`, with style details) and the tree's accessibility audit. A build reads these, never the frames themselves: the explorer samples them after
+ * every frame (UiExplorer.sampleLiveReadings), writing a reading only when it changed, so a kept build and a fresh one show
+ * the same and the readings settle once the frames do.
  */
 class LiveReadings implements Observable {
-	public var metrics:Null<UiFrameMetrics> = null;
-	public var rendererStats:Null<RendererStats> = null;
+	/** The live viewport card's description: the last frame's nodes. */
+	public var frameNodes:String = "";
+
+	/** A frame's submit work and the raster cache counters: what showing them changes, so refreshed every few frames. */
+	public var submitWork:String = "";
+
+	public var rasterCache:String = "";
+
+	/** The inspector's frame metrics, refreshed with the two above. */
+	public var frameMetrics:String = "";
+
+	/** The focused text editor's diagnostics, and the platform's text input. */
+	public var textDiagnostics:String = "";
+
+	public var textInputStatus:String = "";
+
 	public var records:Array<UiNodeSnapshot> = [];
 	public var issues:Array<AccessibilityIssue> = [];
 
-	/** The node the inspector shows, with its style details, while its style tab is open. */
-	public var inspectedNode:Null<UiNodeSnapshot> = null;
-	public var textDiagnostics:Null<TextEditorDiagnostics> = null;
-
-	/** Whether the platform's text input was asked about, and whether it composes text (an IME). */
-	public var textInputChecked:Bool = false;
-
-	public var textInputSupported:Bool = false;
+	/** The node the inspector shows, of `records`; 0 for none. */
+	public var inspectedId:Int = 0;
 
 	public function new() {}
 }

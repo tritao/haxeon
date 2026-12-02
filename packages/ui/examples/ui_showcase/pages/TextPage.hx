@@ -115,9 +115,8 @@ class TextPage {
 		return style;
 	}
 
-	/** The focused editor's diagnostics, as last sampled (LiveCaption). */
-	public static function diagnosticsText(explorer:UiExplorer):String {
-		var diagnostics:Null<TextEditorDiagnostics> = explorer.state.live.textDiagnostics;
+	/** The focused editor's diagnostics, as the live readings show them (UiExplorer.sampleLiveReadings). */
+	public static function diagnosticsText(diagnostics:Null<TextEditorDiagnostics>):String {
 		if (diagnostics == null)
 			return "Focused editor: none\nSelection: —\nCaret offset: —\nComposition: —\nPreedit text: —\nCaret screen rect: —";
 		var composition = diagnostics.compositionStart < 0
@@ -134,16 +133,15 @@ class TextPage {
 			+ 'Caret screen rect: $caretRect';
 	}
 
-	/** The platform's text input, as last sampled (LiveCaption). */
-	public static function textInputStatus(explorer:UiExplorer):String {
-		var diagnostics:Null<TextEditorDiagnostics> = explorer.state.live.textDiagnostics;
+	/** The platform's text input, as the live readings show it (UiExplorer.sampleLiveReadings). */
+	public static function textInputStatus(diagnostics:Null<TextEditorDiagnostics>, checked:Bool,
+			supported:Bool):String {
 		if (diagnostics != null)
 			return 'Platform IME: ${diagnostics.platformSupported ? "supported" : "unsupported"} / '
 				+ '${diagnostics.platformActive ? "active" : "inactive"}';
-		var live = explorer.state.live;
-		if (live.textInputChecked && !live.textInputSupported)
+		if (checked && !supported)
 			return "Platform IME: unsupported / inactive. Unicode TextInput still edits the focused field.";
-		if (live.textInputSupported)
+		if (supported)
 			return "Platform IME: supported; focus an editor to activate composition updates.";
 		return "Platform IME: not checked. Focus an editor, then try a native composition keyboard.";
 	}

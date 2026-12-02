@@ -4,9 +4,6 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.ValueView;
 import haxeon.ui.core.ViewRoot;
-import pages.GraphicsPage;
-import pages.OverviewPage;
-import pages.TextPage;
 
 /** The explorer's live readings a caption can show (ExplorerState.live). */
 enum LiveReading {
@@ -34,13 +31,13 @@ struct LiveCaption implements ValueView {
 		return "live-caption";
 
 	public function body(context:BuildContext):ViewRoot {
-		var explorer = this.explorer.value;
+		var live = explorer.value.state.live;
 		var text = switch reading {
-			case FrameNodes: OverviewPage.frameNodesText(explorer);
-			case SubmitWork: GraphicsPage.submitWorkText(explorer);
-			case RasterCache: GraphicsPage.rasterCacheText(explorer);
-			case TextDiagnostics: TextPage.diagnosticsText(explorer);
-			case TextInputStatus: TextPage.textInputStatus(explorer);
+			case FrameNodes: live.frameNodes;
+			case SubmitWork: live.submitWork;
+			case RasterCache: live.rasterCache;
+			case TextDiagnostics: live.textDiagnostics;
+			case TextInputStatus: live.textInputStatus;
 		};
 		return @:privateAccess ShowcaseKit.caption(text).build(context);
 	}

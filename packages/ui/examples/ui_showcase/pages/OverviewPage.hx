@@ -1,5 +1,6 @@
 package pages;
 
+import haxeon.ui.core.UiFrameMetrics;
 import components.LiveCaption;
 import components.LiveCaption.LiveReading;
 import haxeon.ui.Insets;
@@ -17,9 +18,8 @@ import haxeon.ui.widgets.layout.Row;
 
 /** Landing page for the Haxeon UI framework and its live catalog. */
 class OverviewPage {
-	/** The live viewport card's description: the nodes of the last sampled frame (LiveCaption). */
-	public static function frameNodesText(explorer:UiExplorer):String {
-		var metrics = explorer.state.live.metrics;
+	/** The live viewport card's description: the nodes of the last frame (UiExplorer.sampleLiveReadings). */
+	public static function frameNodesText(metrics:Null<UiFrameMetrics>):String {
 		return metrics == null
 			? "Frame metrics become available after the first presentation."
 			: '${metrics.nodeCount} retained nodes in the most recently completed frame.';

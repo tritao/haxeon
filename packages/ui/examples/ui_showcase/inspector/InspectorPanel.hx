@@ -29,7 +29,7 @@ class InspectorPanel {
 		style.background = explorer.paletteSidebar();
 		var records:Array<UiNodeSnapshot> = explorer.state.live.records;
 		var issues:Array<AccessibilityIssue> = explorer.state.live.issues;
-		var selected = chooseInspectionRecord(explorer, records);
+		var selected = InspectionOverlay.findSnapshot(records, explorer.state.live.inspectedId);
 		var children:Array<KeyedView> = [
 			explorer.keyed("title", explorer.heading("INSPECT")),
 			explorer.keyed("subtitle", explorer.caption("Hover to preview · click to pin")),
@@ -154,31 +154,14 @@ class InspectorPanel {
 					explorer.paletteMuted()));
 			case "style":
 				// The tree's records leave style details out; only this node's are needed.
-				var inspected = explorer.state.live.inspectedNode;
-				var styled = inspected != null && inspected.id == record.id ? inspected : record;
+				var styled = record;
 				children.push(explorer.keyed("style-heading", explorer.text("COMPUTED STYLE", explorer.paletteText())));
 				children.push(PropertyRow.build("style-summary",
 					'${styled.styleEntries.length} properties · ${styled.matchingStyleRules.length} matching rules',
 					explorer.paletteMuted()));
-				var metrics = explorer.state.live.metrics;
 				children.push(explorer.keyed("style-metrics-heading",
 					explorer.text("FRAME METRICS", explorer.paletteText())));
-				children.push(PropertyRow.build("style-metrics",
-					metrics
-					== null
-					? "No completed frame metrics." : 'frame ${metrics.frameNumber} · ${metrics.nodeCount} nodes\n'
-					+ 'style resolutions: ${metrics.styleResolutions}\n'
-					+ 'style changed: ${metrics.styleChangedNodes} · unchanged: ${metrics.styleUnchangedNodes}\n'
-					+ 'invalidation: layout ${metrics.layoutInvalidatedNodes} · text ${metrics.textLayoutInvalidatedNodes} · '
-					+ 'paint ${metrics.paintInvalidatedNodes} · composite ${metrics.compositeInvalidatedNodes} · '
-					+ 'semantics ${metrics.semanticsInvalidatedNodes}\n'
-					+ 'paint work: ${metrics.paintedNodes} rebuilt · ${metrics.paintSkippedNodes} skipped · ${metrics.emptyPaintNodes} empty\n'
-					+ 'cache: ${metrics.styleCacheHits} hits · ${metrics.styleCacheMisses} misses · '
-					+ '${percent(metrics.cacheHitRate())} hit rate\n' + 'entries: ${metrics.cachedStyleCount}\n'
-					+ 'submit mode: ${metrics.reusedSubmission ? "reused tree/layout" : "full tree/layout"}\n'
-					+ 'submit: ${milliseconds(metrics.submitSeconds)} ms · '
-					+ 'render: ${milliseconds(metrics.renderSeconds)} ms · '
-					+ 'total: ${milliseconds(metrics.totalSeconds)} ms',
+				children.push(PropertyRow.build("style-metrics", explorer.state.live.frameMetrics,
 					explorer.paletteMuted()));
 				var shownProperties = 0;
 				for (entry in styled.styleEntries) {
@@ -216,24 +199,23 @@ class InspectorPanel {
 		return new Column("inspector-content-" + explorer.state.inspector.tab, children, explorer.panelStyle());
 	}
 
-	/** The record the panel shows: the hovered node, else the selected one, else the focused one, else the first in the preview. */
-	public static function chooseInspectionRecord(explorer:UiExplorer,
-			records:Array<UiNodeSnapshot>):Null<UiNodeSnapshot> {
-		if (explorer.state.inspector.hoveredNodeId != 0) {
-			var hovered = InspectionOverlay.findSnapshot(records, explorer.state.inspector.hoveredNodeId);
-			if (hovered != null) return hovered;
-		}
-		if (explorer.state.inspector.selectedNodeId != 0) {
-			var selected = InspectionOverlay.findSnapshot(records, explorer.state.inspector.selectedNodeId);
-			if (selected != null) return selected;
-		}
-		// The focus the snapshot recorded, not the context's: the panel shows what was sampled (ExplorerState.live).
-		for (record in records) if (record.focused
-			&& InspectionOverlay.isRecordInPreview(explorer, record)) return record;
-		for (record in records) if (record.visible
-			&& record.focusable && record.role != null && InspectionOverlay.isRecordInPreview(explorer,
-			record)) return record;
-		return null;
+	/** A frame's metrics as the style tab shows them (UiExplorer.sampleLiveReadings). */
+	public static function frameMetricsText(metrics:Null<haxeon.ui.core.UiFrameMetrics>):String {
+		return metrics
+			== null
+			? "No completed frame metrics." : 'frame ${metrics.frameNumber} · ${metrics.nodeCount} nodes\n'
+			+ 'style resolutions: ${metrics.styleResolutions}\n'
+			+ 'style changed: ${metrics.styleChangedNodes} · unchanged: ${metrics.styleUnchangedNodes}\n'
+			+ 'invalidation: layout ${metrics.layoutInvalidatedNodes} · text ${metrics.textLayoutInvalidatedNodes} · '
+			+ 'paint ${metrics.paintInvalidatedNodes} · composite ${metrics.compositeInvalidatedNodes} · '
+			+ 'semantics ${metrics.semanticsInvalidatedNodes}\n'
+			+ 'paint work: ${metrics.paintedNodes} rebuilt · ${metrics.paintSkippedNodes} skipped · ${metrics.emptyPaintNodes} empty\n'
+			+ 'cache: ${metrics.styleCacheHits} hits · ${metrics.styleCacheMisses} misses · '
+			+ '${percent(metrics.cacheHitRate())} hit rate\n' + 'entries: ${metrics.cachedStyleCount}\n'
+			+ 'submit mode: ${metrics.reusedSubmission ? "reused tree/layout" : "full tree/layout"}\n'
+			+ 'submit: ${milliseconds(metrics.submitSeconds)} ms · '
+			+ 'render: ${milliseconds(metrics.renderSeconds)} ms · '
+			+ 'total: ${milliseconds(metrics.totalSeconds)} ms';
 	}
 
 	static function treeAncestry(record:UiNodeSnapshot, records:Array<UiNodeSnapshot>):Array<String> {

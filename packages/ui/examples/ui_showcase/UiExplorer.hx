@@ -298,10 +298,6 @@ class UiExplorer implements Disposable {
 		diagnosticStage = 3;
 		try {
 			submitRoot(frame);
-			sampleLiveReadings(timeSeconds);
-			var metrics = context.frameMetrics;
-			if (metrics == null || !metrics.reusedSubmission)
-				attachInspectorEvents();
 		} catch (error:Dynamic) {
 			diagnosticStage = 10 + context.getDiagnosticStage();
 			throw error;
@@ -309,6 +305,8 @@ class UiExplorer implements Disposable {
 		ExplorerFocusSequence.applyAfterSubmit(this);
 		applySmokeSelectState();
 		syncWebView();
+		// Last, once what follows a submission (focus, the smoke test's select) has moved what the readings show.
+		sampleLiveReadings();
 		diagnosticStage = 5;
 		try {
 			context.render(renderer, surface, frameInfo);
@@ -328,11 +326,11 @@ class UiExplorer implements Disposable {
 		height = hostFrame.height;
 		diagnosticStage = 3;
 		var submitted = submitRoot(hostFrame);
-		var metrics = context.frameMetrics;
-		if (metrics == null || !metrics.reusedSubmission) attachInspectorEvents();
 		ExplorerFocusSequence.applyAfterSubmit(this);
 		applySmokeSelectState();
 		syncWebView();
+		// Last, once what follows a submission (focus, the smoke test's select) has moved what the readings show.
+		sampleLiveReadings();
 		frames++;
 		diagnosticStage = 0;
 		return submitted;
@@ -544,14 +542,12 @@ class UiExplorer implements Disposable {
 					throw "UI smoke test could not focus the Select control";
 				context.key(UiEventKind.KeyDown, UiKey.Enter);
 				submitRoot(frame);
-				attachInspectorEvents();
 			}
 			if (findExpandedCombo() == null)
 				throw "UI smoke test could not open the Select control";
 		} else if (findExpandedCombo() != null) {
 			context.key(UiEventKind.KeyDown, UiKey.Escape);
 			submitRoot(frame);
-			attachInspectorEvents();
 		}
 		state.smokeSelectManaged = false;
 	}
@@ -582,35 +578,132 @@ class UiExplorer implements Disposable {
 		return result;
 	}
 
-	/** How often the live readings follow the frames, in seconds: a reading changes on almost every frame. */
-	static inline final LIVE_READING_SECONDS = 0.25;
+	/**
+	 * Frames between refreshes of the readings showing them changes (a frame's work, cache counters): the frame after a
+	 * refresh does not refresh, so they settle, and counting frames keeps a capture the same from run to run.
+	 */
+	static inline final RESHOWN_READING_FRAMES = 15;
 
-	var liveReadAt = Math.NEGATIVE_INFINITY;
+	var framesSinceReshownReadings = RESHOWN_READING_FRAMES;
+
+	/** What the inspector's snapshot was taken of (inspectedTreeSignature), and the inspector's own state with it. */
+	var inspectedTree = 0;
+
+	/**
+	 * A signature of what the inspector's snapshot shows: each node's own inputs (RenderNode.fingerprint), its interaction
+	 * states and where it was placed. Taken after every frame while the inspector is open, so it builds no text.
+	 */
+	function inspectedTreeSignature():Int {
+		var root = context.root;
+		if (root == null)
+			return 0;
+		var hash = 17;
+		root.walk(node -> {
+			hash = hash * 31 + node.fingerprint();
+			hash = hash * 31 + (cast node.states:Int);
+			var placed = node.resolved;
+			if (placed != null)
+				hash = ((hash * 31 + Std.int(placed.x * 4)) * 31 + Std.int(placed.y * 4)) * 31
+					+ Std.int(placed.width * 4) * 7 + Std.int(placed.height * 4);
+		});
+		return hash;
+	}
 
 	/** The focused text editor's latest diagnostics, as it published them (recordTextDiagnostics). */
 	var textDiagnostics:Null<TextEditorDiagnostics> = null;
 
 	/**
-	 * Copies what the explorer shows of its frames into its state (ExplorerState.live), at most every LIVE_READING_SECONDS:
-	 * what reads them builds again then, and a frame that changed nothing else needs none after it.
+	 * Copies what the explorer shows of its frames into its state (ExplorerState.live) after every frame, each reading only
+	 * when it changed: what reads it builds again then, and once the frames settle the readings do.
 	 */
-	function sampleLiveReadings(timeSeconds:Float):Void {
-		if (timeSeconds - liveReadAt < LIVE_READING_SECONDS)
-			return;
-		liveReadAt = timeSeconds;
-		var live = state.live;
-		live.metrics = context.frameMetrics;
-		live.rendererStats = renderer.stats();
-		live.textDiagnostics = textDiagnostics;
-		live.textInputChecked = context.textInput.platformChecked;
-		live.textInputSupported = context.textInput.platformSupported;
-		if (state.inspector.open) {
-			live.records = context.inspect();
-			live.issues = context.auditAccessibility();
-			var chosen = state.inspector.tab == "style"
-				? inspector.InspectorPanel.chooseInspectionRecord(this, live.records) : null;
-			live.inspectedNode = chosen == null ? null : context.inspectNode(new WidgetId(chosen.id));
+	function sampleLiveReadings():Void {
+		var live = state.live, metrics = context.frameMetrics;
+		var nodes = pages.OverviewPage.frameNodesText(metrics);
+		if (live.frameNodes != nodes)
+			live.frameNodes = nodes;
+		var diagnostics = pages.TextPage.diagnosticsText(textDiagnostics);
+		if (live.textDiagnostics != diagnostics)
+			live.textDiagnostics = diagnostics;
+		var input = pages.TextPage.textInputStatus(textDiagnostics, context.textInput.platformChecked,
+			context.textInput.platformSupported);
+		if (live.textInputStatus != input)
+			live.textInputStatus = input;
+		if (++framesSinceReshownReadings >= RESHOWN_READING_FRAMES) {
+			framesSinceReshownReadings = 0;
+			var work = pages.GraphicsPage.submitWorkText(metrics),
+				cache = pages.GraphicsPage.rasterCacheText(renderer.stats()),
+				frame = inspector.InspectorPanel.frameMetricsText(metrics);
+			if (live.submitWork != work)
+				live.submitWork = work;
+			if (live.rasterCache != cache)
+				live.rasterCache = cache;
+			if (live.frameMetrics != frame)
+				live.frameMetrics = frame;
 		}
+		if (!state.inspector.open)
+			return;
+		var inspection = state.inspector, target = context.keyboardFocusTarget();
+		var focusTarget = target == null ? 0 : target.value;
+		var tabHash = 0;
+		for (index in 0...inspection.tab.length)
+			tabHash = tabHash * 31 + inspection.tab.charCodeAt(index);
+		var tree = ((inspectedTreeSignature() * 31 + tabHash) * 31 + inspection.hoveredNodeId) * 31
+			+ inspection.selectedNodeId * 7 + focusTarget;
+		if (tree == inspectedTree)
+			return;
+		inspectedTree = tree;
+		var root = context.root, chosen = root == null ? null : chooseInspectedNode(root, focusTarget);
+		var records:Array<haxeon.ui.core.UiInspector.UiNodeSnapshot> = [];
+		if (chosen != null) {
+			// What the panel shows of the tree: the node, its ancestry and its first children.
+			function add(node:haxeon.ui.core.RenderNode):Void {
+				var record = context.inspectNode(node.id);
+				if (record != null)
+					records.push(record);
+			}
+			add(chosen);
+			var parent = chosen.parent;
+			while (parent != null && records.length <= MAX_INSPECTED_ANCESTORS) {
+				add(parent);
+				parent = parent.parent;
+			}
+			for (index in 0...Std.int(Math.min(chosen.children.length, MAX_INSPECTED_CHILDREN)))
+				add(chosen.children[index]);
+		}
+		live.inspectedId = chosen == null ? 0 : chosen.id.value;
+		live.records = records;
+		live.issues = context.auditAccessibility();
+	}
+
+	static inline final MAX_INSPECTED_ANCESTORS = 32;
+	static inline final MAX_INSPECTED_CHILDREN = 8;
+
+	/**
+	 * The node the inspector shows: the hovered one, else the selected one, else the keyboard target when it is in the
+	 * preview, else the preview's first visible focusable node with a role.
+	 */
+	function chooseInspectedNode(root:haxeon.ui.core.RenderNode, focusTarget:Int):Null<haxeon.ui.core.RenderNode> {
+		var inspection = state.inspector;
+		for (id in [inspection.hoveredNodeId, inspection.selectedNodeId])
+			if (id != 0) {
+				var node = root.find(new WidgetId(id));
+				if (node != null)
+					return node;
+			}
+		if (focusTarget != 0) {
+			var node = root.find(new WidgetId(focusTarget));
+			if (node != null && inspector.InspectionOverlay.isNodeInPreview(this, node))
+				return node;
+		}
+		var found:Null<haxeon.ui.core.RenderNode> = null;
+		root.walk(node -> {
+			var placed = node.resolved;
+			if (found == null && node.focusable && node.semantics != null && node.semantics.role != null
+				&& placed != null
+				&& placed.visible && inspector.InspectionOverlay.isNodeInPreview(this, node))
+				found = node;
+		});
+		return found;
 	}
 
 	/** Returns the most recent submit/render metrics for the inspector and smoke runs. */
@@ -749,10 +842,6 @@ class UiExplorer implements Disposable {
 
 	function buildInspector():View
 		return new inspector.InspectorView(this);
-
-	function attachInspectorEvents():Void {
-		InspectionOverlay.attachEvents(this);
-	}
 
 	function textField():TextField {
 		return ShowcaseKit.textField(this);

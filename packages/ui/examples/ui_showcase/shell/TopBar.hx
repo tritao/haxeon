@@ -57,6 +57,7 @@ class TopBar {
 			} else {
 				explorer.state.inspector.open = true;
 				explorer.state.inspector.picking = true;
+				explorer.state.inspector.hoveredNodeId = inspector.InspectionOverlay.pointerTarget(explorer);
 			}
 		}, explorer.state.inspector.open || explorer.state.inspector.picking, true, IconName.Inspect);
 

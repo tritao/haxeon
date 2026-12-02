@@ -3,6 +3,7 @@ package pages;
 
 
 
+import haxeon.ui.core.UiFrameMetrics;
 import components.LiveCaption;
 import components.LiveCaption.LiveReading;
 import UiExplorer;
@@ -216,9 +217,8 @@ class GraphicsPage {
 		items.push(explorer.keyed("retained-revisions", retainedRevisionDemo(explorer)));
 	}
 
-	/** The last sampled frame's submit work (LiveCaption). */
-	public static function submitWorkText(explorer:UiExplorer):String {
-		var metrics = explorer.state.live.metrics;
+	/** A frame's submit work (UiExplorer.sampleLiveReadings). */
+	public static function submitWorkText(metrics:Null<UiFrameMetrics>):String {
 		return metrics == null
 			? "Submit metrics become available after the first presented frame."
 			: 'submit=${metrics.nativeLayoutSubmitted ? "native layout" : "reused geometry"}'
@@ -227,9 +227,8 @@ class GraphicsPage {
 			+ ' · paint=${metrics.paintedNodes} rebuilt / ${metrics.paintSkippedNodes} skipped';
 	}
 
-	/** The renderer's raster cache counters, as last sampled (LiveCaption). */
-	public static function rasterCacheText(explorer:UiExplorer):String {
-		var rendererStats:Null<RendererStats> = explorer.state.live.rendererStats;
+	/** The renderer's raster cache counters (UiExplorer.sampleLiveReadings). */
+	public static function rasterCacheText(rendererStats:Null<RendererStats>):String {
 		return rendererStats == null ? "Renderer counters become available after the first presented frame."
 			: 'raster cache hits=${rendererStats.rasterCacheHits}' + ' · misses=${rendererStats.rasterCacheMisses}'
 			+ ' · entries=${rendererStats.rasterCacheEntries}';

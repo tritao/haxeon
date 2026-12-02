@@ -18,6 +18,9 @@ struct ExplorerRoot implements ValueView {
 	public function scopeKey():Null<String>
 		return "explorer";
 
-	public function body(context:BuildContext):ViewRoot
-		return @:privateAccess explorer.value.buildRoot().build(context);
+	public function body(context:BuildContext):ViewRoot {
+		var explorer = this.explorer.value;
+		return context.build(@:privateAccess explorer.buildRoot(),
+			inspector.InspectionOverlay.pickingModifier(explorer));
+	}
 }

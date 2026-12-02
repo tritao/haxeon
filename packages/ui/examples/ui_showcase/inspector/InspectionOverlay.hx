@@ -9,6 +9,7 @@ import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.HitTest;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiInspector;
 import haxeon.ui.core.WidgetId;
@@ -32,36 +33,34 @@ class InspectionOverlay {
 		layers.push(new StackChild("inspector-highlight-layer", highlight, 0.0, 0.0, 32767));
 	}
 
-	public static function attachEvents(explorer:UiExplorer):Void {
-		if (explorer.context.root == null) return;
-		var root = explorer.context.root;
-		if (!explorer.state.inspector.picking) {
-			explorer.state.inspector.hoveredNodeId = 0;
-			return;
-		}
-		var hovered = explorer.context.events.hoveredId();
-		explorer.state.inspector.hoveredNodeId = hovered == null ? 0 : inspectionTargetId(explorer, hovered);
-		root.on(UiEventKind.PointerMove, event -> {
-			updateHoveredAt(explorer, event.x, event.y);
-		});
-		root.on(UiEventKind.HoverEnter, event -> {
-			updateHoveredAt(explorer, event.x, event.y);
-		});
-		root.on(UiEventKind.HoverLeave, event -> {
-			updateHoveredAt(explorer, event.x, event.y);
-		});
-		root.on(UiEventKind.PointerDown, event -> {
-			if (isPreviewPoint(explorer, event.x, event.y)) {
-				var selected = inspectionTargetId(explorer, event.target);
-				if (selected != 0) {
-					explorer.state.inspector.selectedNodeId = selected;
-					explorer.state.inspector.hoveredNodeId = 0;
-					explorer.state.inspector.picking = false;
-					event.preventDefault();
-					event.stopPropagation();
+	/**
+	 * The handlers the explorer's root takes while the inspector picks: the node under the pointer is previewed, a click
+	 * selects it. Built with the root (ExplorerRoot), so they live as long as it does; null when not picking.
+	 */
+	public static function pickingModifier(explorer:UiExplorer):Null<RootModifier> {
+		if (!explorer.state.inspector.picking)
+			return null;
+		return new RootModifier().on(UiEventKind.PointerMove, event -> updateHoveredAt(explorer, event.x, event.y))
+			.on(UiEventKind.HoverEnter, event -> updateHoveredAt(explorer, event.x, event.y))
+			.on(UiEventKind.HoverLeave, event -> updateHoveredAt(explorer, event.x, event.y))
+			.on(UiEventKind.PointerDown, event -> {
+				if (isPreviewPoint(explorer, event.x, event.y)) {
+					var selected = inspectionTargetId(explorer, event.target);
+					if (selected != 0) {
+						explorer.state.inspector.selectedNodeId = selected;
+						explorer.state.inspector.hoveredNodeId = 0;
+						explorer.state.inspector.picking = false;
+						event.preventDefault();
+						event.stopPropagation();
+					}
 				}
-			}
-		}, UiEventPhase.Capture);
+			}, UiEventPhase.Capture);
+	}
+
+	/** The node the pointer is over now, as picking previews it: where picking starts. */
+	public static function pointerTarget(explorer:UiExplorer):Int {
+		var hovered = explorer.context.events.hoveredId();
+		return hovered == null ? 0 : inspectionTargetId(explorer, hovered);
 	}
 
 	static function updateHoveredAt(explorer:UiExplorer, x:Float, y:Float):Void {
@@ -96,6 +95,15 @@ class InspectionOverlay {
 		var sidebar = explorer.width < 760.0 ? 176.0 : 212.0;
 		var inspectorWidth = explorer.state.inspector.open && explorer.width >= 880.0 ? 270.0 : 0.0;
 		return y >= 66.0 && x >= sidebar && x < explorer.width - inspectorWidth;
+	}
+
+	/** Whether the center of where `node` was placed is in the preview, as `isRecordInPreview` asks of a snapshot. */
+	public static function isNodeInPreview(explorer:UiExplorer, node:RenderNode):Bool {
+		var placed = node.resolved;
+		if (placed == null)
+			return false;
+		var bounds = placed.bounds();
+		return isPreviewPoint(explorer, bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5);
 	}
 
 	public static function isRecordInPreview(explorer:UiExplorer, record:UiNodeSnapshot):Bool {
