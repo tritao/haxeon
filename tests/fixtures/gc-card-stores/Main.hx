@@ -49,6 +49,11 @@ class Main {
 	static var kept:Array<Box> = [];
 	static var keys:Array<Box> = [];
 	static var slots:Array<Slot> = [];
+	// Grown past a megabyte, so its storage is a large block, alone on its page.
+	static var large:Array<Box> = [];
+
+	// Sizing collections by the live data makes a full collection count the free memory of every page, large ones too.
+	@:hlNative("std", "gc_set_live_ratio") static function setLiveRatio(ratio:Float):Void {}
 
 	static function fresh(i:Int):Box {
 		var box = new Box();
@@ -84,6 +89,8 @@ class Main {
 			slots[i].box = fresh(n + 14);
 			slots[(i + 1) % slots.length] = new Slot(fresh(n + 15), n);
 		}
+		for (i in 0...64)
+			large[i * 2000] = fresh(round * 1000 + i);
 	}
 
 	static function check(round:Int):Int {
@@ -109,10 +116,16 @@ class Main {
 			if (slots[i].box.label != "fresh " + expected) throw "slot " + i;
 			total += old.count();
 		}
+		for (i in 0...64)
+			if (large[i * 2000].label != "fresh " + (round * 1000 + i)) throw "large " + i;
 		return total;
 	}
 
 	static function main():Void {
+		setLiveRatio(2.0);
+		var shared = fresh(-1);
+		for (i in 0...140000)
+			large.push(shared);
 		for (i in 0...64) {
 			var box = new Box();
 			box.items = [for (j in 0...4) fresh(j)];
