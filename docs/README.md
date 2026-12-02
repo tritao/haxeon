@@ -127,6 +127,7 @@ Runtime and tools:
 - [0013](adr/0013-reference-bound.md): `T:Reference` bounds a type parameter to objects with identity, every class conforming and an interface opting in by extending it (accepted).
 - [0014](adr/0014-read-only-values.md): read-only values in the language: what read-only means, and whether views, checked casts or a type modifier carry it (proposed).
 - [0015](adr/0015-non-escaping-closures-and-owned-storage.md): function-typed parameters do not escape unless marked `@:escaping`, owned storage inside the standard library, and pointer-free layouts, to cut collector work with no run-time cost (proposed).
+- [0018](adr/0018-small-arrays.md): small arrays: fixed arrays of any element type, integer type parameters, a bounded value type; a class that keeps its first elements inline waits for an allocation census (accepted, staged).
 
 ## Reports
 
