@@ -5851,10 +5851,9 @@ class FrameworkSmoke {
 		scrollbarCheck(visibility.opacity == fading && fading > 0 && fading < 1,
 			"re-entry reverses without an opacity jump");
 		clock.advance(0.3);
-		// Losing overflow changes the state at once and shows it at the next tick.
+		// Losing overflow changes the state, and what it shows, at once: the scrollbar is built again in the same frame.
 		visibility.setAvailable(false);
-		scrollbarCheck(visibility.opacity == 0 && clock.activeCount == 1,
-			"a lost overflow waits for the next tick to show");
+		scrollbarCheck(visibility.opacity == 0 && clock.activeCount == 0, "a lost overflow shows at once");
 		clock.advance(0);
 		scrollbarCheck(visibility.opacity == 0 && visibility.viewportHovered && clock.activeCount == 0,
 			"overflow loss preserves pane hover");
@@ -5878,10 +5877,12 @@ class FrameworkSmoke {
 		styled.dispose();
 
 		// The thumb losing focus while another scope builds (a rebuild moving focus away): writing the signal there would
-		// invalidate that build, so the change shows at the next tick, and is not lost.
-		var inBuildClock = new AnimationScheduler();
+		// invalidate that build, so it is written once that build is laid out (BuildContext.afterBuild), and is not lost.
+		var inBuildClock = new AnimationScheduler(), afterBuild:Array<Void->Void> = [];
 		var inBuild = new haxeon.ui.widgets.scroll.ScrollbarVisibilityController();
-		inBuild.attach(inBuildClock);
+		inBuild.syncWithBuild(inBuildClock, new haxeon.ui.widgets.scroll.ScrollController(),
+			haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Auto, false, false,
+			callback -> afterBuild.push(callback));
 		inBuild.setAvailable(true);
 		inBuild.setFocused(true);
 		inBuildClock.advance(1.0);
@@ -5890,10 +5891,11 @@ class FrameworkSmoke {
 			inBuild.setFocused(false);
 			return true;
 		});
-		scrollbarCheck(inBuild.changes.value == inBuildChanges,
-			"a change inside a build does not write the signal there");
-		inBuildClock.advance(0);
-		scrollbarCheck(inBuild.changes.value > inBuildChanges, "a change inside a build shows at the next tick");
+		scrollbarCheck(inBuild.changes.value == inBuildChanges && afterBuild.length == 1,
+			"a change inside a build waits for the build to be laid out");
+		for (callback in afterBuild)
+			callback();
+		scrollbarCheck(inBuild.changes.value > inBuildChanges, "a change inside a build shows once it is laid out");
 		inBuild.dispose();
 
 		visibility.configure(haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Auto, true);

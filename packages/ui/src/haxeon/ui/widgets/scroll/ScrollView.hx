@@ -132,7 +132,8 @@ class ScrollView implements View {
 			var policy:ScrollbarVisibility = scrollbarVisibility == null
 				? context.environment.scrollbarVisibility : scrollbarVisibility;
 			visibility.value.syncWithBuild(context.animations, controller,
-				showScrollbar ? policy : ScrollbarVisibility.Hidden, context.environment.reducedMotion, hovered);
+				showScrollbar ? policy : ScrollbarVisibility.Hidden, context.environment.reducedMotion, hovered,
+				context.afterBuild);
 			viewport.onTargetBubble(UiEventKind.HoverEnter, event -> {
 				if (event.target.equals(viewport.id)) visibility.value.setViewportHovered(true);
 			});
@@ -157,7 +158,8 @@ class ScrollView implements View {
 				() -> new ScrollbarVisibilityController(),
 				value -> value.dispose());
 			horizontalVisibility.value.syncWithBuild(context.animations, controller,
-				showScrollbar ? policy : ScrollbarVisibility.Hidden, context.environment.reducedMotion, hovered);
+				showScrollbar ? policy : ScrollbarVisibility.Hidden, context.environment.reducedMotion, hovered,
+				context.afterBuild);
 			viewport.onTargetBubble(UiEventKind.HoverEnter, event -> {
 				if (event.target.equals(viewport.id)) horizontalVisibility.value.setViewportHovered(true);
 			});

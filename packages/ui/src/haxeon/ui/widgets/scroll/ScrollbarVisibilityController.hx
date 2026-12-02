@@ -28,8 +28,8 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	var idleRemaining:Float = 0.0;
 	var scheduler:Null<AnimationScheduler>;
 	/**
-	 * Bumped when its opacity or the scrollbar's styling changes; a change made during a build is bumped at the next tick,
-	 * since bumping it there would invalidate that build.
+	 * Bumped when its opacity or the scrollbar's styling changes; a change made during another scope's build is bumped once
+	 * that build is laid out, since bumping it there would invalidate that build.
 	 */
 	public final changes:Signal<Int> = new Signal(0);
 	var source:Null<ScrollController>;
@@ -37,11 +37,13 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	public function new() {}
 
 	/**
-	 * What the scroll view's build gives its scrollbar: the clock, the scroll source, the policy and whether the pane is
-	 * hovered. A change this makes needs no signal: the same build goes on to build the scrollbar from it.
+	 * What the scroll view's build gives its scrollbar: the clock, the scroll source, the policy, whether the pane is
+	 * hovered, and its context's `BuildContext.afterBuild`. A change this makes needs no signal: the same build goes on to
+	 * build the scrollbar from it.
 	 */
 	public function syncWithBuild(clock:AnimationScheduler, source:ScrollController, policy:ScrollbarVisibility,
-			reduceMotion:Bool, viewportHovered:Bool):Void {
+			reduceMotion:Bool, viewportHovered:Bool, afterBuild:(Void -> Void) -> Void):Void {
+		this.afterBuild = afterBuild;
 		ownerBuilding = true;
 		attach(clock);
 		bindSource(source);
@@ -52,6 +54,11 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 
 	var ownerBuilding = false;
 
+	/** Where a change made inside another scope's build is signalled from: once that build is laid out. */
+	var afterBuild:Null<(Void -> Void) -> Void> = null;
+
+	var notifyQueued = false;
+
 	public function attach(clock:AnimationScheduler):Void {
 		if (scheduler != null && scheduler != clock) scheduler.remove(this);
 		scheduler = clock;
@@ -59,23 +66,21 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	}
 
 	function notifyChanged():Void {
-		if (deferring) {
-			changedWhileDeferring = true;
-			return;
-		}
 		if (!ReactiveRuntime.isTracking()) {
 			changes.value = changes.value + 1;
 			return;
 		}
 		// Inside the scroll view's own build the scrollbar is built next, from this state. Inside any other scope's build,
-		// such as one that moves focus off the thumb, writing the signal would invalidate that build, and the scrollbar
-		// would keep what it was built from: show it at the next tick, as a lost overflow is.
-		if (ownerBuilding)
+		// such as one that moves focus off the thumb, writing the signal would invalidate that build: it is written once the
+		// build is laid out, before the frame is published, and the scrollbar is built again in the same frame.
+		var queue = afterBuild;
+		if (ownerBuilding || notifyQueued || queue == null)
 			return;
-		repaintPending = true;
-		var clock = scheduler;
-		if (clock != null)
-			clock.track(this);
+		notifyQueued = true;
+		queue(() -> {
+			notifyQueued = false;
+			changes.value = changes.value + 1;
+		});
 	}
 
 	public function bindSource(value:ScrollController):Void {
@@ -105,27 +110,13 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	}
 
 	/**
-	 * Whether there is anything to scroll, which layout finds as it settles the scroll metrics. The state changes at once;
-	 * what it changes on screen is shown at the next animation tick, as a fade's steps are, not in the frame being laid
-	 * out, where showing it would build the frame again.
+	 * Whether there is anything to scroll, which layout finds as it settles the scroll metrics. What it changes on screen
+	 * shows in the frame being laid out: the scrollbar is built again before the frame is published.
 	 */
 	public function setAvailable(value:Bool):Void {
 		if (available == value) return;
-		deferring = true;
 		applyAvailable(value);
-		deferring = false;
-		if (changedWhileDeferring) {
-			changedWhileDeferring = false;
-			repaintPending = true;
-			var clock = scheduler;
-			if (clock != null) clock.track(this);
-			else notifyChanged();
-		}
 	}
-
-	var deferring = false;
-	var changedWhileDeferring = false;
-	var repaintPending = false;
 
 	function applyAvailable(value:Bool):Void {
 		available = value;
@@ -196,14 +187,13 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	function held():Bool return viewportHovered || hovered || dragging || focused;
 
 	function animating():Bool {
-		if (repaintPending) return true;
 		return available && policy == ScrollbarVisibility.Auto
 			&& (opacity != targetOpacity || (!held() && targetOpacity > 0));
 	}
 
 	/** The idle grace after a fade-in changes nothing on screen, so it needs a wake, not frames. */
 	public function delaySeconds():Float {
-		if (repaintPending || !animating() || held() || targetOpacity <= 0.0 || opacity != 1.0) return 0.0;
+		if (!animating() || held() || targetOpacity <= 0.0 || opacity != 1.0) return 0.0;
 		return idleRemaining;
 	}
 
@@ -227,10 +217,6 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
-		if (repaintPending) {
-			repaintPending = false;
-			notifyChanged();
-		}
 		if (!available || policy != ScrollbarVisibility.Auto) return false;
 		// Consume each phase in order so a long frame produces the same result
 		// as several short frames. The idle delay starts after the fade-in ends.
