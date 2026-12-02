@@ -1,7 +1,7 @@
 package state;
 
 /** Visibility state for the showcase's modal and transient overlays. */
-class OverlayState {
+class OverlayState implements Observable {
 	public var dialogOpen:Bool = false;
 	public var popupOpen:Bool = false;
 	public var popupAnchorX:Float = -1.0;

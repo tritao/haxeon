@@ -1,16 +1,20 @@
 import haxeon.ui.widgets.scroll.ScrollController;
-import haxeon.ui.widgets.text.TextEditorState;
 import state.ControlsDemoState;
 import state.GestureDemoState;
 import state.InspectorState;
+import state.LiveReadings;
 import state.OverlayState;
 
-/** Typed, persistent showcase state, separate from runtime/render ownership. */
-class ExplorerState {
+/**
+ * Typed, persistent showcase state, separate from runtime/render ownership. Observed, as its parts are: the explorer's root
+ * is a component (ExplorerRoot) whose body runs again only when state it read changes.
+ */
+class ExplorerState implements Observable {
 	public final inspector:InspectorState;
 	public final controls:ControlsDemoState;
 	public final gestures:GestureDemoState;
 	public final overlays:OverlayState;
+	public final live:LiveReadings;
 	public final listController:ScrollController;
 	public var lightTheme:Bool = true;
 	public var selectedPage:String = "overview";
@@ -26,7 +30,6 @@ class ExplorerState {
 	public var visualTextAreaSelection:Bool = false;
 	public var visualTextComposition:Bool = false;
 	public var visualPropertyInputs:Bool = false;
-	public var textDiagnostics:Null<TextEditorDiagnostics> = null;
 	public var textLastClipboardAction:String = "No clipboard command requested";
 	public var textLastSubmit:String = "No editor submitted yet";
 	/** Translation applied to the retained rendering stress preview. */
@@ -35,12 +38,14 @@ class ExplorerState {
 	public var textHebrewValue:String = "שלום עולם";
 	public var textJapaneseValue:String = "こんにちは世界";
 	public var textEmojiValue:String = "Haxeon 👋 🌍 ✨";
+	public var windowChromeStatus:String = "Open a second window to interact with custom chrome.";
 
 	public function new() {
 		inspector = new InspectorState();
 		controls = new ControlsDemoState();
 		gestures = new GestureDemoState();
 		overlays = new OverlayState();
+		live = new LiveReadings();
 		listController = new ScrollController();
 	}
 }

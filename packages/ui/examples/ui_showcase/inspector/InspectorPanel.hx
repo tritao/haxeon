@@ -9,7 +9,6 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.UiInspector;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.AccessibilityAudit;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
@@ -28,8 +27,8 @@ class InspectorPanel {
 		style.padding = new Insets(12.0, 12.0, 12.0, 12.0);
 		style.childGap = 8.0;
 		style.background = explorer.paletteSidebar();
-		var records:Array<UiNodeSnapshot> = explorer.context.inspect();
-		var issues:Array<AccessibilityIssue> = explorer.context.auditAccessibility();
+		var records:Array<UiNodeSnapshot> = explorer.state.live.records;
+		var issues:Array<AccessibilityIssue> = explorer.state.live.issues;
 		var selected = chooseInspectionRecord(explorer, records);
 		var children:Array<KeyedView> = [
 			explorer.keyed("title", explorer.heading("INSPECT")),
@@ -155,12 +154,13 @@ class InspectorPanel {
 					explorer.paletteMuted()));
 			case "style":
 				// The tree's records leave style details out; only this node's are needed.
-				var styled = explorer.context.inspectNode(new WidgetId(record.id)) ?? record;
+				var inspected = explorer.state.live.inspectedNode;
+				var styled = inspected != null && inspected.id == record.id ? inspected : record;
 				children.push(explorer.keyed("style-heading", explorer.text("COMPUTED STYLE", explorer.paletteText())));
 				children.push(PropertyRow.build("style-summary",
 					'${styled.styleEntries.length} properties · ${styled.matchingStyleRules.length} matching rules',
 					explorer.paletteMuted()));
-				var metrics = explorer.latestFrameMetrics();
+				var metrics = explorer.state.live.metrics;
 				children.push(explorer.keyed("style-metrics-heading",
 					explorer.text("FRAME METRICS", explorer.paletteText())));
 				children.push(PropertyRow.build("style-metrics",
@@ -216,7 +216,9 @@ class InspectorPanel {
 		return new Column("inspector-content-" + explorer.state.inspector.tab, children, explorer.panelStyle());
 	}
 
-	static function chooseInspectionRecord(explorer:UiExplorer, records:Array<UiNodeSnapshot>):Null<UiNodeSnapshot> {
+	/** The record the panel shows: the hovered node, else the selected one, else the focused one, else the first in the preview. */
+	public static function chooseInspectionRecord(explorer:UiExplorer,
+			records:Array<UiNodeSnapshot>):Null<UiNodeSnapshot> {
 		if (explorer.state.inspector.hoveredNodeId != 0) {
 			var hovered = InspectionOverlay.findSnapshot(records, explorer.state.inspector.hoveredNodeId);
 			if (hovered != null) return hovered;
@@ -225,11 +227,9 @@ class InspectorPanel {
 			var selected = InspectionOverlay.findSnapshot(records, explorer.state.inspector.selectedNodeId);
 			if (selected != null) return selected;
 		}
-		var focus = explorer.context.keyboardFocusTarget();
-		if (focus != null) {
-			var focused = InspectionOverlay.findSnapshot(records, focus.value);
-			if (focused != null && InspectionOverlay.isRecordInPreview(explorer, focused)) return focused;
-		}
+		// The focus the snapshot recorded, not the context's: the panel shows what was sampled (ExplorerState.live).
+		for (record in records) if (record.focused
+			&& InspectionOverlay.isRecordInPreview(explorer, record)) return record;
 		for (record in records) if (record.visible
 			&& record.focusable && record.role != null && InspectionOverlay.isRecordInPreview(explorer,
 			record)) return record;

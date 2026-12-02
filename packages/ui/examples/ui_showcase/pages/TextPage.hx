@@ -114,7 +114,7 @@ class TextPage {
 	}
 
 	static function diagnosticsText(explorer:UiExplorer):String {
-		var diagnostics:Null<TextEditorDiagnostics> = explorer.state.textDiagnostics;
+		var diagnostics:Null<TextEditorDiagnostics> = explorer.state.live.textDiagnostics;
 		if (diagnostics == null)
 			return "Focused editor: none\nSelection: —\nCaret offset: —\nComposition: —\nPreedit text: —\nCaret screen rect: —";
 		var composition = diagnostics.compositionStart < 0
@@ -132,13 +132,14 @@ class TextPage {
 	}
 
 	static function textInputStatus(explorer:UiExplorer):String {
-		var diagnostics:Null<TextEditorDiagnostics> = explorer.state.textDiagnostics;
+		var diagnostics:Null<TextEditorDiagnostics> = explorer.state.live.textDiagnostics;
 		if (diagnostics != null)
 			return 'Platform IME: ${diagnostics.platformSupported ? "supported" : "unsupported"} / '
 				+ '${diagnostics.platformActive ? "active" : "inactive"}';
-		if (explorer.context.textInput.platformChecked && !explorer.context.textInput.platformSupported)
+		var live = explorer.state.live;
+		if (live.textInputChecked && !live.textInputSupported)
 			return "Platform IME: unsupported / inactive. Unicode TextInput still edits the focused field.";
-		if (explorer.context.textInput.platformSupported)
+		if (live.textInputSupported)
 			return "Platform IME: supported; focus an editor to activate composition updates.";
 		return "Platform IME: not checked. Focus an editor, then try a native composition keyboard.";
 	}

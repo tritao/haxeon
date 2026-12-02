@@ -19,7 +19,7 @@ class OverviewPage {
 		explorer.pageHeading(items, "Haxeon UI",
 			"A Haxe-native UI framework for stateful applications, accessible controls and rich graphics.");
 
-		var metrics = explorer.context.frameMetrics;
+		var metrics = explorer.state.live.metrics;
 		var nodeSummary = metrics == null
 			? "Frame metrics become available after the first presentation."
 			: '${metrics.nodeCount} retained nodes in the most recently completed frame.';

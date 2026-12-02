@@ -88,7 +88,7 @@ class ExplorerSoak {
 		if (avoided.contains(explorer.state.selectedPage)) openRandomPage(explorer);
 	}
 
-	/** Brings the explorer to the same state at every checkpoint: the overview, light theme, nothing open or held. */
+	/** Brings the explorer to the same state at every checkpoint: the overview, light theme, nothing open or held, no inspector. */
 	public function settle(explorer:UiExplorer):Void {
 		var context = explorer.context;
 		if (pressed) {
@@ -104,6 +104,9 @@ class ExplorerSoak {
 		overlays.dialogOpen = false;
 		overlays.popupOpen = false;
 		overlays.menuOpen = false;
+		// The inspector draws its own highlight and panel, so it is closed too.
+		explorer.state.inspector.open = false;
+		explorer.state.inspector.picking = false;
 		explorer.setLightTheme(true);
 		explorer.openPage("overview");
 	}

@@ -1,7 +1,7 @@
 package state;
 
 /** Persistent values controlled by the Explorer's controls and text demos. */
-class ControlsDemoState {
+class ControlsDemoState implements Observable {
 	public var nameValue:String = "Haxeon UI";
 	public var notesValue:String = "مرحبا Haxeon — שלום — こんにちは 👋";
 	public var checked:Bool = true;

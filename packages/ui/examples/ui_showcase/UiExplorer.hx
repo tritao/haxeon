@@ -122,7 +122,6 @@ class UiExplorer implements Disposable {
 	var previousTime:Float = -1.0;
 	var frames:Int = 0;
 	var diagnosticStage:Int = 0;
-	var windowChromeStatusMessage:String = "Open a second window to interact with custom chrome.";
 
 	public function new(fonts:FontCollection, platformLabel:String,
 			?staticSubmitReuse:Bool, ?demoImagePath:String,
@@ -184,20 +183,20 @@ class UiExplorer implements Disposable {
 	/** Opens the separate desktop window used by the custom-chrome showcase page. */
 	public function openWindowChromeDemo():Void {
 		if (onOpenWindowDemo == null) {
-			windowChromeStatusMessage = "The second-window demo is available on desktop only.";
+			state.windowChromeStatus = "The second-window demo is available on desktop only.";
 			return;
 		}
 		try {
-			windowChromeStatusMessage = onOpenWindowDemo()
+			state.windowChromeStatus = onOpenWindowDemo()
 				? "Demo window opened — drag the header and resize its edges."
 				: "The demo window is already open.";
 		} catch (error:Dynamic) {
-			windowChromeStatusMessage = "Could not open the demo window: " + Std.string(error);
+			state.windowChromeStatus = "Could not open the demo window: " + Std.string(error);
 		}
 	}
 
 	public function windowChromeStatus():String
-		return windowChromeStatusMessage;
+		return state.windowChromeStatus;
 
 	/** Changes the explorer palette and keeps any secondary showcase windows in sync. */
 	public function setLightTheme(light:Bool):Void {
@@ -299,10 +298,8 @@ class UiExplorer implements Disposable {
 		diagnosticStage = 2;
 		diagnosticStage = 3;
 		try {
-			if (staticSubmitReuse)
-				context.submitCached(() -> buildRoot(), frame, "showcase-static-controls");
-			else
-				context.submit(buildRoot(), frame);
+			submitRoot(frame);
+			sampleLiveReadings(timeSeconds);
 			var metrics = context.frameMetrics;
 			if (metrics == null || !metrics.reusedSubmission)
 				attachInspectorEvents();
@@ -331,10 +328,7 @@ class UiExplorer implements Disposable {
 		width = hostFrame.width;
 		height = hostFrame.height;
 		diagnosticStage = 3;
-		var root = buildRoot();
-		var submitted = staticSubmitReuse
-			? context.submitCached(() -> root, hostFrame, "showcase-static-controls")
-			: context.submit(root, hostFrame);
+		var submitted = submitRoot(hostFrame);
 		var metrics = context.frameMetrics;
 		if (metrics == null || !metrics.reusedSubmission) attachInspectorEvents();
 		ExplorerFocusSequence.applyAfterSubmit(this);
@@ -550,16 +544,14 @@ class UiExplorer implements Disposable {
 				if (combo == null || !context.focusWidget(combo))
 					throw "UI smoke test could not focus the Select control";
 				context.key(UiEventKind.KeyDown, UiKey.Enter);
-				var opened = buildRoot();
-				context.submit(opened, frame);
+				submitRoot(frame);
 				attachInspectorEvents();
 			}
 			if (findExpandedCombo() == null)
 				throw "UI smoke test could not open the Select control";
 		} else if (findExpandedCombo() != null) {
 			context.key(UiEventKind.KeyDown, UiKey.Escape);
-			var closed = buildRoot();
-			context.submit(closed, frame);
+			submitRoot(frame);
 			attachInspectorEvents();
 		}
 		state.smokeSelectManaged = false;
@@ -589,6 +581,37 @@ class UiExplorer implements Disposable {
 					result = node.id;
 			});
 		return result;
+	}
+
+	/** How often the live readings follow the frames, in seconds: a reading changes on almost every frame. */
+	static inline final LIVE_READING_SECONDS = 0.25;
+
+	var liveReadAt = Math.NEGATIVE_INFINITY;
+
+	/** The focused text editor's latest diagnostics, as it published them (recordTextDiagnostics). */
+	var textDiagnostics:Null<TextEditorDiagnostics> = null;
+
+	/**
+	 * Copies what the explorer shows of its frames into its state (ExplorerState.live), at most every LIVE_READING_SECONDS:
+	 * what reads them builds again then, and a frame that changed nothing else needs none after it.
+	 */
+	function sampleLiveReadings(timeSeconds:Float):Void {
+		if (timeSeconds - liveReadAt < LIVE_READING_SECONDS)
+			return;
+		liveReadAt = timeSeconds;
+		var live = state.live;
+		live.metrics = context.frameMetrics;
+		live.rendererStats = renderer.stats();
+		live.textDiagnostics = textDiagnostics;
+		live.textInputChecked = context.textInput.platformChecked;
+		live.textInputSupported = context.textInput.platformSupported;
+		if (state.inspector.open) {
+			live.records = context.inspect();
+			live.issues = context.auditAccessibility();
+			var chosen = state.inspector.tab == "style"
+				? inspector.InspectorPanel.chooseInspectionRecord(this, live.records) : null;
+			live.inspectedNode = chosen == null ? null : context.inspectNode(new WidgetId(chosen.id));
+		}
 	}
 
 	/** Returns the most recent submit/render metrics for the inspector and smoke runs. */
@@ -629,6 +652,12 @@ class UiExplorer implements Disposable {
 
 	static function milliseconds(seconds:Float):String
 		return Std.string(Std.int(seconds * 1000.0 * 100.0) / 100.0);
+
+	/** Submits the explorer's root, a component (ExplorerRoot): every submission of this context goes through here. */
+	function submitRoot(layout:LayoutFrame):haxeon.ui.core.RenderNode
+		return staticSubmitReuse ? context.submitCached(() -> new ExplorerRoot(this), layout,
+			"showcase-static-controls")
+			: context.submit(new ExplorerRoot(this), layout);
 
 	function buildRoot():Stack {
 		var rootStyle = new LayoutStyle();
@@ -756,10 +785,11 @@ class UiExplorer implements Disposable {
 	function recordTextDiagnostics(value:TextEditorDiagnostics):Void {
 		if (value == null)
 			return;
+		// Published as the editor is laid out: kept here, and shown once sampled (sampleLiveReadings).
 		if (value.focused)
-			state.textDiagnostics = value;
-		else if (state.textDiagnostics != null && state.textDiagnostics.key == value.key)
-			state.textDiagnostics = null;
+			textDiagnostics = value;
+		else if (textDiagnostics != null && textDiagnostics.key == value.key)
+			textDiagnostics = null;
 	}
 
 	function recordTextClipboardAction(action:String):Void

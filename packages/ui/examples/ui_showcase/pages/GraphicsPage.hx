@@ -215,16 +215,17 @@ class GraphicsPage {
 	}
 
 	static function retainedRevisionDemo(explorer:UiExplorer):View {
-		var metrics = explorer.latestFrameMetrics();
-		var rendererStats:RendererStats = explorer.latestRendererStats();
+		var metrics = explorer.state.live.metrics;
+		var rendererStats:Null<RendererStats> = explorer.state.live.rendererStats;
 		var submitSummary = metrics == null
 			? "Submit metrics become available after the first presented frame."
 			: 'submit=${metrics.nativeLayoutSubmitted ? "native layout" : "reused geometry"}'
 			+ ' · geometry changed=${metrics.resolvedGeometryChangedNodes}'
 			+ ' · geometry reused=${metrics.resolvedGeometryReusedNodes}'
 			+ ' · paint=${metrics.paintedNodes} rebuilt / ${metrics.paintSkippedNodes} skipped';
-		var cacheSummary = 'raster cache hits=${rendererStats.rasterCacheHits}'
-			+ ' · misses=${rendererStats.rasterCacheMisses}' + ' · entries=${rendererStats.rasterCacheEntries}';
+		var cacheSummary = rendererStats == null ? "Renderer counters become available after the first presented frame."
+			: 'raster cache hits=${rendererStats.rasterCacheHits}' + ' · misses=${rendererStats.rasterCacheMisses}'
+			+ ' · entries=${rendererStats.rasterCacheEntries}';
 		var offset = explorer.state.retainedLayerOffset;
 		var metricsStyle = new LayoutStyle();
 		metricsStyle.width = LayoutAxis.stretch();

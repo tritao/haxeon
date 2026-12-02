@@ -1,0 +1,23 @@
+import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Shared;
+import haxeon.ui.core.ValueView;
+import haxeon.ui.core.ViewRoot;
+
+/**
+ * The explorer's whole UI as one component: a frame submits it, and its body (UiExplorer.buildRoot) runs again only when
+ * state it read changed, so a frame whose input changed nothing builds nothing. Everything the body shows must therefore
+ * come from observed state (ExplorerState) or from the build context; the explorer soak's retention check finds what does
+ * not.
+ */
+struct ExplorerRoot implements ValueView {
+	final explorer:Shared<UiExplorer>;
+
+	public function new(explorer:UiExplorer)
+		this.explorer = new Shared(explorer);
+
+	public function scopeKey():Null<String>
+		return "explorer";
+
+	public function body(context:BuildContext):ViewRoot
+		return @:privateAccess explorer.value.buildRoot().build(context);
+}

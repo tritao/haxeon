@@ -32,6 +32,9 @@ private class ShowcaseFrameState {
 
 /** Desktop frame-loop host for the NativeKit UI Explorer. */
 class ShowcaseDesktop {
+	/** Frames a soak checkpoint renders of the settled state before it reads memory: about half a second. */
+	static inline final SOAK_SETTLE_FRAMES = 30;
+
 	static function platformName():String {
 		var name = Sys.systemName();
 		return switch (name) {
@@ -250,11 +253,13 @@ class ShowcaseDesktop {
 						frameState.explorer.setScrollMeasureFrame(frameState.rendered, uiScrollMeasureLarge ? 260 : 0);
 					else if (uiStaticFrame)
 						frameState.explorer.setSmokeFrame(1);
-					// The two checkpoints each render three frames of the settled state, then read memory.
+					// The two checkpoints each render SOAK_SETTLE_FRAMES frames of the settled state, then read memory: enough for
+					// the live readings it shows to be sampled again (UiExplorer.sampleLiveReadings).
 					var soakCheckpoint = uiSoakFrames > 0 && (frameState.rendered == soakWarmUp
 						|| frameState.rendered == uiSoakFrames - 1);
-					var soakSettling = uiSoakFrames > 0 && ((frameState.rendered >= soakWarmUp - 2
-						&& frameState.rendered <= soakWarmUp) || frameState.rendered >= uiSoakFrames - 3);
+					var soakSettling = uiSoakFrames > 0 && ((frameState.rendered >= soakWarmUp - SOAK_SETTLE_FRAMES + 1
+						&& frameState.rendered <= soakWarmUp)
+						|| frameState.rendered >= uiSoakFrames - SOAK_SETTLE_FRAMES);
 					if (soak != null) {
 						if (soakSettling)
 							soak.settle(frameState.explorer);

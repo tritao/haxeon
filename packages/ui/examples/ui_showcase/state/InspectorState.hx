@@ -1,7 +1,7 @@
 package state;
 
 /** Persistent selection and presentation state for the inspector drawer. */
-class InspectorState {
+class InspectorState implements Observable {
 	public var open:Bool = false;
 	public var picking:Bool = false;
 	public var width:Float = 270.0;
