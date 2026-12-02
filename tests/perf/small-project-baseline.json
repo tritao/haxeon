@@ -20,10 +20,10 @@
 			"raise_reason": "the small project uses EReg: std.regex now searches with a lazy DFA and reaches the Unicode tables for \\p and (?i); and toLowerCase/toUpperCase/graphemes reach Unicode case mapping and grapheme breaks, which every build types as builtin methods by name (measured: case mapping ~6%, regex Unicode ~4%, DFA and other std ~6.6% of aot build instructions)"
 		},
 		"vm_check_allocated_bytes": {
-			"value": 70454392,
+			"value": 71937544,
 			"tolerance": 0.02,
 			"why": "What the compile server on the VM allocated for the check: deterministic for a given compiler and project.",
-			"raise_reason": "the small project uses EReg: std.regex now searches with a lazy DFA and reaches the Unicode tables for \\p and (?i); and toLowerCase/toUpperCase/graphemes reach Unicode case mapping and grapheme breaks, which every build types as builtin methods by name (measured: case mapping ~6%, regex Unicode ~4%, DFA and other std ~6.6% of aot build instructions)"
+			"raise_reason": "ADR 0012 step 3: Numbers parses through TextCursor and reports TextIndex positions, and the utf8Bytes builtin names std.text.Utf8Bytes, parsed for every program"
 		},
 		"vm_build_empty_store_instructions": {
 			"value": 16130130065,
@@ -50,10 +50,10 @@
 			"raise_reason": "the small project uses EReg: std.regex now searches with a lazy DFA and reaches the Unicode tables for \\p and (?i); and toLowerCase/toUpperCase/graphemes reach Unicode case mapping and grapheme breaks, which every build types as builtin methods by name (measured: case mapping ~6%, regex Unicode ~4%, DFA and other std ~6.6% of aot build instructions)"
 		},
 		"aot_check_allocated_bytes": {
-			"value": 40256344,
+			"value": 41087104,
 			"tolerance": 0.02,
 			"why": "What the compile server with haxeon-aot allocated for the check: deterministic for a given compiler and project.",
-			"raise_reason": "the small project uses EReg: std.regex now searches with a lazy DFA and reaches the Unicode tables for \\p and (?i); and toLowerCase/toUpperCase/graphemes reach Unicode case mapping and grapheme breaks, which every build types as builtin methods by name (measured: case mapping ~6%, regex Unicode ~4%, DFA and other std ~6.6% of aot build instructions)"
+			"raise_reason": "ADR 0012 step 3: Numbers parses through TextCursor and reports TextIndex positions, and the utf8Bytes builtin names std.text.Utf8Bytes, parsed for every program"
 		},
 		"aot_build_empty_store_instructions": {
 			"value": 7535877657,
