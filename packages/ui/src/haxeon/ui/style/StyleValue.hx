@@ -15,6 +15,7 @@ import haxeon.ui.style.StyleProperty.StyleInsetsProperty;
 import haxeon.ui.style.StyleProperty.StyleInterpolatedProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
+import haxeon.ui.style.StyleProperty.StyleTypedProperty;
 
 /** One typed declaration passed to a StyleRule. */
 class StyleValue {
@@ -115,7 +116,7 @@ class StyleValue {
 	public static function defaults():Array<StyleValue> {
 		if (defaultValues != null) return defaultValues;
 		var result:Array<StyleValue> = [];
-		result.resize(StyleProperty.slotCount());
+		result.resize(StylePropertyBase.slotCount());
 		result[StyleProperty.Width.slot] = axis(StyleProperty.Width, StyleProperty.Width.defaultValue);
 		result[StyleProperty.Height.slot] = axis(StyleProperty.Height, StyleProperty.Height.defaultValue);
 		result[StyleProperty.Direction.slot] = new StyleDirectionValue(StyleProperty.Direction,
@@ -203,7 +204,7 @@ class StyleValue {
 	}
 
 	/** Creates a typed declaration for an arbitrary property of the corresponding kind. */
-	public static function number(property:StyleProperty<Float>, value:Float):StyleValue
+	public static function number(property:StyleTypedProperty<Float>, value:Float):StyleValue
 		return new StyleFloatValue(property, value);
 
 	/** Sets the color property `property`. */
@@ -211,11 +212,11 @@ class StyleValue {
 		return new StyleColorValue(property, value);
 
 	/** Sets the true-or-false property `property`. */
-	public static function boolean(property:StyleProperty<Bool>, value:Bool):StyleValue
+	public static function boolean(property:StyleTypedProperty<Bool>, value:Bool):StyleValue
 		return new StyleBoolValue(property, value);
 
 	/** Sets the integer property `property`. */
-	public static function integer(property:StyleProperty<Int>, value:Int):StyleValue
+	public static function integer(property:StyleTypedProperty<Int>, value:Int):StyleValue
 		return new StyleIntegerValue(property, value);
 
 	/** Sets the sizing property `property`. */
@@ -295,7 +296,7 @@ class StyleValue {
 		return padding(new Insets(horizontal, vertical, horizontal, vertical));
 
 	/** Sets one corner's radius, `property` being one of the `Radius` properties. */
-	public static function radius(property:StyleProperty<Float>, value:Float):StyleValue
+	public static function radius(property:StyleTypedProperty<Float>, value:Float):StyleValue
 		return new StyleFloatValue(property, value);
 
 	/** Sets all four corner radii to `value`. */
@@ -359,7 +360,7 @@ class StyleValue {
 		return new StyleReferenceValue(StyleProperty.Effects, value);
 
 	/** Sets the effect chain property `property`. */
-	public static function effectProperty(property:StyleProperty<EffectChain>, value:EffectChain):StyleValue
+	public static function effectProperty(property:StyleTypedProperty<EffectChain>, value:EffectChain):StyleValue
 		return new StyleReferenceValue(property, value);
 
 	/** Sets `StyleProperty.BackdropEffects`. */
@@ -454,7 +455,7 @@ private class StyleTransformValue extends StyleValue {
 
 private class StyleFloatValue extends StyleValue {
 	public final value:Float;
-	public function new(property:StyleProperty<Float>, value:Float) {
+	public function new(property:StyleTypedProperty<Float>, value:Float) {
 		super(property);
 		this.value = value;
 	}
@@ -473,7 +474,7 @@ private class StyleFloatValue extends StyleValue {
 
 private class StyleDirectionValue extends StyleValue {
 	public final value:LayoutDirection;
-	public function new(property:StyleProperty<LayoutDirection>, value:LayoutDirection) {
+	public function new(property:StyleTypedProperty<LayoutDirection>, value:LayoutDirection) {
 		super(property);
 		this.value = value;
 	}
@@ -486,7 +487,7 @@ private class StyleDirectionValue extends StyleValue {
 
 private class StyleChildAlignXValue extends StyleValue {
 	public final value:LayoutAlignmentX;
-	public function new(property:StyleProperty<LayoutAlignmentX>, value:LayoutAlignmentX) {
+	public function new(property:StyleTypedProperty<LayoutAlignmentX>, value:LayoutAlignmentX) {
 		super(property);
 		this.value = value;
 	}
@@ -499,7 +500,7 @@ private class StyleChildAlignXValue extends StyleValue {
 
 private class StyleChildAlignYValue extends StyleValue {
 	public final value:LayoutAlignmentY;
-	public function new(property:StyleProperty<LayoutAlignmentY>, value:LayoutAlignmentY) {
+	public function new(property:StyleTypedProperty<LayoutAlignmentY>, value:LayoutAlignmentY) {
 		super(property);
 		this.value = value;
 	}
@@ -512,7 +513,7 @@ private class StyleChildAlignYValue extends StyleValue {
 
 private class StyleChildDistributionValue extends StyleValue {
 	public final value:LayoutDistribution;
-	public function new(property:StyleProperty<LayoutDistribution>, value:LayoutDistribution) {
+	public function new(property:StyleTypedProperty<LayoutDistribution>, value:LayoutDistribution) {
 		super(property);
 		this.value = value;
 	}
@@ -525,7 +526,7 @@ private class StyleChildDistributionValue extends StyleValue {
 
 private class StylePositioningValue extends StyleValue {
 	public final value:LayoutPositioning;
-	public function new(property:StyleProperty<LayoutPositioning>, value:LayoutPositioning) {
+	public function new(property:StyleTypedProperty<LayoutPositioning>, value:LayoutPositioning) {
 		super(property);
 		this.value = value;
 	}
@@ -538,7 +539,7 @@ private class StylePositioningValue extends StyleValue {
 
 private class StyleWrapModeValue extends StyleValue {
 	public final value:LayoutWrapMode;
-	public function new(property:StyleProperty<LayoutWrapMode>, value:LayoutWrapMode) {
+	public function new(property:StyleTypedProperty<LayoutWrapMode>, value:LayoutWrapMode) {
 		super(property);
 		this.value = value;
 	}
@@ -551,7 +552,7 @@ private class StyleWrapModeValue extends StyleValue {
 
 private class StyleAlignSelfValue extends StyleValue {
 	public final value:LayoutSelfAlignment;
-	public function new(property:StyleProperty<LayoutSelfAlignment>, value:LayoutSelfAlignment) {
+	public function new(property:StyleTypedProperty<LayoutSelfAlignment>, value:LayoutSelfAlignment) {
 		super(property);
 		this.value = value;
 	}
@@ -577,7 +578,7 @@ private class StyleIntegerValue extends StyleValue {
 
 private class StyleBoolValue extends StyleValue {
 	public final value:Bool;
-	public function new(property:StyleProperty<Bool>, value:Bool) {
+	public function new(property:StyleTypedProperty<Bool>, value:Bool) {
 		super(property);
 		this.value = value;
 	}
@@ -590,7 +591,7 @@ private class StyleBoolValue extends StyleValue {
 
 private class StyleReferenceValue<T> extends StyleValue {
 	public final value:T;
-	public function new(property:StyleProperty<T>, value:T) {
+	public function new(property:StyleTypedProperty<T>, value:T) {
 		super(property);
 		this.value = value;
 	}

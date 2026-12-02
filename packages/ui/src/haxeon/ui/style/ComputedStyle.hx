@@ -10,6 +10,7 @@ import haxeon.ui.style.StyleProperty.StyleColorProperty;
 import haxeon.ui.style.StyleProperty.StyleInsetsProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
+import haxeon.ui.style.StyleProperty.StyleTypedProperty;
 
 private class InheritedKeyCache {
 	public var key:Null<String> = null;
@@ -66,15 +67,16 @@ class ComputedStyle {
 		setDeclaration(StyleValue.axis(property, value), source);
 	internal function setMatrix(property:StyleTransformProperty, value:Transform2D, source:Null<StyleSource>):Void
 		setDeclaration(StyleValue.matrix(property, value), source);
-	internal function setNumber(property:StyleProperty<Float>, value:Float, source:Null<StyleSource>):Void
+	internal function setNumber(property:StyleTypedProperty<Float>, value:Float, source:Null<StyleSource>):Void
 		setDeclaration(StyleValue.number(property, value), source);
-	internal function setInteger(property:StyleProperty<Int>, value:Int, source:Null<StyleSource>):Void
+	internal function setInteger(property:StyleTypedProperty<Int>, value:Int, source:Null<StyleSource>):Void
 		setDeclaration(StyleValue.integer(property, value), source);
-	internal function setBoolean(property:StyleProperty<Bool>, value:Bool, source:Null<StyleSource>):Void
+	internal function setBoolean(property:StyleTypedProperty<Bool>, value:Bool, source:Null<StyleSource>):Void
 		setDeclaration(StyleValue.boolean(property, value), source);
 	internal function setDecorations(value:DecorationChain, source:Null<StyleSource>):Void
 		setDeclaration(StyleValue.decorations(value), source);
-	internal function setEffects(property:StyleProperty<EffectChain>, value:EffectChain, source:Null<StyleSource>):Void
+	internal function setEffects(property:StyleTypedProperty<EffectChain>, value:EffectChain,
+			source:Null<StyleSource>):Void
 		setDeclaration(StyleValue.effectProperty(property, value), source);
 	internal function setMask(value:Mask, source:Null<StyleSource>):Void
 		setDeclaration(StyleValue.mask(value), source);
@@ -117,19 +119,19 @@ class ComputedStyle {
 	}
 
 	/** The value of `property`. */
-	public function getNumber(property:StyleProperty<Float>):Float {
+	public function getNumber(property:StyleTypedProperty<Float>):Float {
 		var value = valueAt(property.slot);
 		return value == null ? property.defaultValue : StyleValue.numberOf(value);
 	}
 
 	/** The value of `property`. */
-	public function getInteger(property:StyleProperty<Int>):Int {
+	public function getInteger(property:StyleTypedProperty<Int>):Int {
 		var value = valueAt(property.slot);
 		return value == null ? property.defaultValue : StyleValue.integerOf(value);
 	}
 
 	/** The value of `property`. */
-	public function getBoolean(property:StyleProperty<Bool>):Bool {
+	public function getBoolean(property:StyleTypedProperty<Bool>):Bool {
 		var value = valueAt(property.slot);
 		return value == null ? property.defaultValue : StyleValue.booleanOf(value);
 	}
@@ -149,7 +151,7 @@ class ComputedStyle {
 	}
 
 	/** The effects of `property`. A copy, which the caller may change. */
-	public function getEffects(property:StyleProperty<EffectChain>):EffectChain {
+	public function getEffects(property:StyleTypedProperty<EffectChain>):EffectChain {
 		var value = valueAt(property.slot);
 		if (value == null) return property.defaultValue;
 		var result = StyleValue.effectsOf(value);
@@ -157,7 +159,7 @@ class ComputedStyle {
 	}
 
 	/** The effects of `property`. The stored value itself, without a copy: do not change it. */
-	public function getEffectsReadOnly(property:StyleProperty<EffectChain>):EffectChain {
+	public function getEffectsReadOnly(property:StyleTypedProperty<EffectChain>):EffectChain {
 		var value = valueAt(property.slot);
 		return value == null ? property.defaultValue : StyleValue.effectsOf(value);
 	}

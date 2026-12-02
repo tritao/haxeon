@@ -40,10 +40,11 @@ until one is modified, and typed equality and interpolation keep structs out of 
 reflection make dynamic values only when asked. A struct is still boxed where it really crosses a dynamic or reflective
 boundary, such as inspecting a dynamic style value; a type census shows those boxes as `@haxeon.ui.*`.
 
-Style properties come in two kinds: `StyleProperty<T>` is discrete and has no interpolation function, and
+Style properties come in two kinds: `StyleTypedProperty<T>` is discrete and has no interpolation function, and
 `StyleInterpolatedProperty<T>` owns a non-null typed one. `hasInterpolation` is a field set by the constructors. Giving
 every property an optional interpolation function made each enum-typed property generate closure adapters and cast
-dispatchers on Wasm.
+dispatchers on Wasm. The properties themselves are constants of `StyleProperty` (`StyleProperty.Width`), a class no
+property extends: a superclass whose statics construct its own subclasses initializes in a loop.
 
 ## Enums
 
