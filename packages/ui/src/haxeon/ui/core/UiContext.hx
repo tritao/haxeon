@@ -491,10 +491,80 @@ class UiContext implements Disposable {
 			build:Void->View,
 			reconcileNewFocus:Bool,
 			buildFeedbackPass:Int):RenderNode {
-		try return submitFrame(frame, cacheKey, build, reconcileNewFocus, buildFeedbackPass) catch (error:Dynamic) {
+		try {
+			var result = submitFrame(frame, cacheKey, build, reconcileNewFocus, buildFeedbackPass);
+			if (buildFeedbackPass == 0)
+				stopRecordingFeedbackWrites();
+			return result;
+		} catch (error:Dynamic) {
+			if (buildFeedbackPass == 0)
+				stopRecordingFeedbackWrites();
 			buildContext.retryTextBindings();
 			throw error;
 		}
+	}
+
+	/** The feedback pass from which writes are recorded, to name them if the frame does not settle (`unsettled`). */
+	static inline final RECORD_WRITES_FROM_PASS = 4;
+
+	/** The most distinct writers an unsettled frame's error names. */
+	static inline final MAX_FEEDBACK_WRITERS = 6;
+
+	/** What wrote to observed state during this frame's later feedback passes: a call chain each, without repeats. */
+	final feedbackWriters:Array<String> = [];
+
+	var recordingFeedbackWrites = false;
+
+	function recordFeedbackWrites():Void {
+		if (recordingFeedbackWrites)
+			return;
+		recordingFeedbackWrites = true;
+		ReactiveRuntime.writeObserver = recordFeedbackWrite;
+	}
+
+	function stopRecordingFeedbackWrites():Void {
+		if (!recordingFeedbackWrites)
+			return;
+		recordingFeedbackWrites = false;
+		ReactiveRuntime.writeObserver = null;
+		feedbackWriters.resize(0);
+	}
+
+	/** Notes the code that made a write, by the first frames of its stack outside the reactive runtime and this context. */
+	function recordFeedbackWrite(_:std.reactive.ReactiveSource):Void {
+		if (feedbackWriters.length >= MAX_FEEDBACK_WRITERS)
+			return;
+		var frames:Array<String> = [];
+		for (item in haxe.CallStack.callStack()) {
+			var text = describeStackItem(item);
+			if (text == null || StringTools.startsWith(text, "std.reactive.") || StringTools.startsWith(text, "haxe."))
+				continue;
+			if (StringTools.startsWith(text, "haxeon.ui.core.UiContext.recordFeedbackWrite"))
+				continue;
+			frames.push(text);
+			if (frames.length == 3)
+				break;
+		}
+		var writer = frames.join(" < ");
+		if (writer.length > 0 && feedbackWriters.indexOf(writer) < 0)
+			feedbackWriters.push(writer);
+	}
+
+	static function describeStackItem(item:haxe.CallStack.StackItem):Null<String> {
+		return switch item {
+			case FilePos(Method(owner, method), file, line, _): '${owner ?? ""}.$method ($file:$line)';
+			case FilePos(_, file, line, _): '$file:$line';
+			case Method(owner, method): '${owner ?? ""}.$method';
+			default: null;
+		};
+	}
+
+	/** The error of a frame whose `kind` feedback did not settle: what wrote to observed state in its last passes. */
+	function unsettled(kind:String):String {
+		var message = 'UI $kind feedback did not converge after 8 passes';
+		if (feedbackWriters.length == 0)
+			return message;
+		return message + "; written between passes by:\n  " + feedbackWriters.join("\n  ");
 	}
 
 	function submitFrame(frame:LayoutFrame,
@@ -661,7 +731,8 @@ class UiContext implements Disposable {
 		var callbackBuildFeedback = buildContext.consumeBuildFeedback();
 		var requestedBuildFeedback = resolvedBuildFeedback || callbackBuildFeedback;
 		if (requestedBuildFeedback || buildContext.rootDependenciesDirty() || buildContext.hasPendingRenderScopes()) {
-			if (buildFeedbackPass >= 7) throw "UI build feedback did not converge after 8 passes";
+			if (buildFeedbackPass >= 7) throw unsettled("build");
+			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
 			// Commit layout for the next comparison, but keep focus requests and widget resources until children settle.
 			root = next;
 			if (verifyRetentionEvery > 0) recordFingerprints(next);
@@ -792,7 +863,8 @@ class UiContext implements Disposable {
 			|| (reconcileNewFocus
 			&& focusChanged && (nextFocus != null || (previousFocus != null && nodesById.exists(previousFocus.value)))))
 			{
-			if (buildFeedbackPass >= 7) throw "UI interaction feedback did not converge after 8 passes";
+			if (buildFeedbackPass >= 7) throw unsettled("interaction");
+			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
 			if (RenderCost.enabled) RenderCost.submit(submitStartedAt,
 				buildCostStartedAt,
 				nativeLayoutStartedAt,

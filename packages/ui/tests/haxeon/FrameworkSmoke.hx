@@ -212,6 +212,19 @@ class FrameworkSmoke {
 	/** Unwrapped, a large document shapes only the groups something needs, and the rest are placed exactly where shaping
 		them puts them: the layout matches one with every group shaped, wherever its shaped groups are. A group shaped
 		above the scroll anchor reports how far it moved the content there. */
+	/** A frame whose feedback passes never settle fails naming the code that kept writing what it read. */
+	static function unsettledFeedbackNamesItsWriter(fonts:FontCollection):Bool {
+		var context = new UiContext(null, fonts);
+		var message = "";
+		try {
+			context.submit(new UnsettledRoot(new std.reactive.Signal(0)), new LayoutFrame(200, 100));
+		} catch (error:Dynamic) {
+			message = Std.string(error);
+		}
+		context.dispose();
+		return message.indexOf("did not converge") >= 0 && message.indexOf("UnsettledRoot") >= 0;
+	}
+
 	static function unwrappedLayoutShapesOnlyWhatIsNeeded(fonts:FontCollection):Bool {
 		var value = new StringBuf();
 		for (line in 0...20000) value.add(line % 500
@@ -836,6 +849,8 @@ class FrameworkSmoke {
 		if (!newlineChunksValid(fonts)) return 310;
 		if (!unwrappedLayoutShapesOnlyWhatIsNeeded(fonts))
 			throw "unwrapped layout shaped more than it needed or placed unshaped groups wrongly";
+		if (!unsettledFeedbackNamesItsWriter(fonts))
+			throw "A frame whose feedback did not settle did not name what kept writing";
 		if (!externalEditsRelayoutCorrectly(fonts)) return 311;
 		if (!unwrappedWidthChangesMatchFreshLayout(fonts)) return 312;
 		if (!nativeLineRowsMatch(fonts)) return 313;
@@ -7260,5 +7275,22 @@ private struct SmokeComponentRoot implements haxeon.ui.core.ValueView {
 	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
 		builds.value.count++;
 		return new Text(state.value.label).build(context);
+	}
+}
+
+/** A component root that writes, once it is laid out, the signal it read: it never settles. */
+private struct UnsettledRoot implements haxeon.ui.core.ValueView {
+	final count:haxeon.ui.core.Shared<std.reactive.Signal<Int>>;
+
+	public function new(count:std.reactive.Signal<Int>)
+		this.count = new haxeon.ui.core.Shared(count);
+
+	public function scopeKey():Null<String>
+		return "unsettled-root";
+
+	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
+		var signal = count.value, seen = signal.value;
+		context.afterBuild(() -> signal.value = seen + 1);
+		return new Text('$seen').build(context);
 	}
 }

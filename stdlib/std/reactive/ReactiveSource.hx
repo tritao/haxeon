@@ -58,6 +58,9 @@ class ReactiveSource {
 	/** Pushes a maybe-stale mark; readers pull versions before doing their work. */
 	public function invalidateReaders():Void {
 		var edge = observerHead;
+		var observer = ReactiveRuntime.writeObserver;
+		if (observer != null && edge != null)
+			observer(this);
 		while (edge != null) {
 			var next = edge.sourceNext;
 			edge.reader.markMaybeStale();
@@ -68,6 +71,9 @@ class ReactiveSource {
 	/** Pushes invalidation only to readers of one field on a multi-field source. */
 	public function invalidateFieldReaders(fieldBit:Int):Void {
 		var edge = observerHead;
+		var observer = ReactiveRuntime.writeObserver;
+		if (observer != null && edge != null)
+			observer(this);
 		while (edge != null) {
 			var next = edge.sourceNext;
 			if (edge.fieldBit == fieldBit) {

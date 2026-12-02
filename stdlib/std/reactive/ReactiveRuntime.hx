@@ -20,6 +20,13 @@ class ReactiveRuntime {
 	public static var lastFlushSuppressedErrors(default, null):Int = 0;
 
 	/**
+	 * While set, told of every write that invalidates a reader, with the source written: for a caller that must say why a
+	 * computation keeps being invalidated, such as a UI whose feedback passes do not settle, which reads the call stack
+	 * there. Null, as it is but while such a caller looks, costs a write one check.
+	 */
+	public static var writeObserver:Null<ReactiveSource->Void> = null;
+
+	/**
 	 * A counter `changed` advances, for retained computations outside the dependency graph to tell that something
 	 * changed.
 	 */
