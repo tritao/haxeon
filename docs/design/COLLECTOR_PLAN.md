@@ -283,6 +283,28 @@ mutation is caught; macOS and Windows CI pass with soft-dirty absent.
 
 Estimate: 1–2 weeks. Risk: medium; the work is an audit, and the oracle decides when it is done.
 
+#### Progress (2026-12-02)
+
+- **The barrier exists everywhere.** `HL_GC_CARDS=1` (fork `src/gc_cards.c`) turns it on as a card barrier on every
+  platform and in debug builds: a byte per 512-byte card, set by a plain store.
+- **The oracle** is `HL_GC_CARDS_VERIFY`: at each major collection, every pointer from a block that was live at the
+  last collection to a block allocated since must lie in a dirty card. It reports misses by type, word and block
+  size, and each process's command line. Dropping the barrier (`HL_GC_CARDS_TEST_DROP=1`) is caught.
+- **Stress mode** is `HL_GC_STRESS=N`: a collection every N allocations, with allocation buffers off.
+- `tests/integration/test-gc-cards.sh` runs a program that stores young values into old blocks every way the
+  language can (fields, arrays, maps of three key kinds, enums, closures, dynamic and anonymous objects), at natural
+  collections and under stress 997 and 89, on one and four mark threads, plus the negative control.
+- **Results.** No miss in the compile-server session (181 collections, 2.05 billion pointers checked) or in a
+  4,000-frame UI soak (376 collections). The full test driver under the checker reported 31 misses: array storage,
+  raw blocks, enum payloads of the compiler's AST, strings and one `DiagnosticPrinter` field. Fixed since: `hl_buffer`'s
+  item list, the five known array-fill loops, `hl_alloc_obj`'s bindings, box-then-allocate natives (errors, regexp,
+  `alloc_strbytes`), the arena's evacuation, and pointer stores by `OSetMem` (flat values), which took no barrier in
+  the JIT. The young-collection verifier found the AST enum payloads to be blocks born marked (phase 2), not stores.
+  Rerun since: 37 misses, still in raw blocks, array storage and AST enum payloads. Outside young mode a variable
+  block is born marked, which the checker may read as old; not yet separated from real misses.
+- Not done: mutation tests per barrier family (the stores program does not reach `OSetMem`), the audit of natives
+  outside the fork, the unknown-native rule, and macOS/Windows runs.
+
 ### Phase 2: young collections with sticky mark bits
 
 On the current allocator. The review found that "unmarked means young" is false there today in three ways, so this
@@ -343,6 +365,53 @@ Gate:
 
 Estimate: 1–2 weeks after phase 1. Risk: low to medium; the mechanism is small and the fallback is the current
 collector.
+
+#### Progress (2026-12-02)
+
+Implemented in the fork behind `HL_GC_YOUNG=1` (`src/gc_young.c`), ahead of phase 1's end so that its verifier could
+be built and used on real workloads:
+
+- Persistent mark bits per page replace the one buffer cleared at each mark, for every collection. The mark counts
+  the bytes it marks, which replaces the live-ratio sweep.
+- Variable and finalizer blocks are born unmarked in young mode. The barrier sets a 512-byte card only for a store
+  into a marked block, and a per-page flag says whether any card is set.
+- A young collection pushes the marked blocks on dirty cards, marks from the roots and stacks, and finalizes only
+  the finalizer blocks allocated since the last collection. A full collection runs when the bytes young collections
+  kept pass max(`HL_GC_MIN_TRIGGER`, live x ratio).
+- `HL_GC_YOUNG_VERIFY` checks each young collection against a full mark from scratch, and for a missed block names
+  the live blocks pointing at it and whether their card was dirty. `tests/integration/test-gc-young.sh` runs it
+  under stress on one and four mark threads.
+- Still walking the whole heap per young collection: setting `need_flush` on every page and the empty-page sweep.
+
+Found by the verifier on the test driver, the compiler's test mains and the UI soak, and fixed (fork `Fix the stores
+young collections missed`):
+
+- **Blocks born marked.** A flush keeps the old free runs free whatever their marks say, and a conservative word can
+  mark a free block. With marks that outlive the collection, the next block allocated there was old at birth, and
+  the stores that fill a new block take no barrier: enum construction (`OMakeEnum`), C boxing. A flush now unmarks the
+  old free runs. On `CompilerGapsMain`, 4,677 blocks were handed out marked in 2.5 minutes; now none, and the verifier
+  checks every hand-out.
+- **The verifier's own false misses.** After a miss it restored the young marks, so the sweep freed the missed blocks
+  and their reuse looked like new misses; it now keeps the young marks plus what the full mark adds. A conservative
+  word can also lead the full mark through a free block's stale words; free blocks are now left out of the check.
+- Finalizer blocks: a young collection finalizes only those allocated since the last one.
+
+Results so far:
+
+- `CompilerGapsMain` (one mark thread, 4 MB young trigger): misses from 7,626 to 299. The remaining ones are old
+  `ArrayBytes`, `String` and dynamic objects pointing at a new bytes block with a clean card, all stores the JIT emits
+  with the barrier; not yet traced.
+- UI, 4,000-frame soak on the real display: median pause 3.9 ms at a 4 MB young trigger against 28.2 ms with the
+  default collector, but more total pause and as many pauses over 8 ms; that run still forced full collections at
+  frame ends, which `Gc.collect()` now replaces. Young pauses are above the 3 ms target.
+- Test driver under young collections (4 MB trigger, verifier on): 1218 of 1220 pass, against 56 failures and
+  crashes before these fixes; the two failures fail with the default collector too. The verifier still counts misses
+  there (46,381 across the run, mostly compile-server processes), of the same kind as above.
+- Default collector cost of all this, on the compile server's incremental perf guard against the old pin: within
+  0.4% after the mark stopped counting bytes per block (that count alone cost 7% of a full collection).
+- Compile server (`perf-guard --only=incremental`) with young collections at the 32 MB default: +27% to +86%
+  main-thread instructions. A fixed young trigger is far too small for a heap near 1 GB; the trigger has to follow
+  the heap, or the server collects only at request boundaries.
 
 ### Phase 3: line heap for small blocks
 
