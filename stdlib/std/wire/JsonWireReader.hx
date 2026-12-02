@@ -44,7 +44,7 @@ class JsonWireReader {
 			?maxBytes:Int = 16 * 1024 * 1024) {
 		if (source == null || maxContainer < 0 || maxDepth < 0 || maxBytes < 0)
 			throw new Exception("Invalid JSON wire input or limits");
-		if (Bytes.ofString(source).length > maxBytes)
+		if (source.byteLength() > maxBytes)
 			throw new WireFailure(LimitExceeded("JSON input exceeds configured limit"));
 		var envelope:Dynamic;
 		try
@@ -165,9 +165,9 @@ class JsonWireReader {
 		var value = take();
 		if (value is String) {
 			var key:String = cast value;
-			var colon = key.indexOf(":");
-			if (colon >= 0)
-				key = key.substr(0, colon);
+			var colon = key.find(":");
+			if (colon != null)
+				key = key.slice(key.startIndex(), colon);
 			var parsed = Std.parseInt(key);
 			if (parsed == null)
 				throw new WireFailure(Malformed("Expected JSON wire integer key"));
@@ -191,7 +191,7 @@ class JsonWireReader {
 		var encoded:String = cast value;
 		if (!encoded.startsWith("i64:"))
 			throw new WireFailure(Malformed("Expected JSON Int64"));
-		return haxe.Int64.parseString(encoded.substr(4));
+		return haxe.Int64.parseString(encoded.removePrefix("i64:"));
 	}
 
 	/**
@@ -229,7 +229,7 @@ class JsonWireReader {
 		var encoded = readString();
 		if (!encoded.startsWith("base64:"))
 			throw new WireFailure(Malformed("Expected JSON binary"));
-		return Base64.decode(encoded.substr(7));
+		return Base64.decode(encoded.removePrefix("base64:"));
 	}
 
 	/**

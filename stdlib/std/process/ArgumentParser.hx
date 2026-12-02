@@ -66,10 +66,10 @@ class ArgumentParser {
 			if (argument == "--help" || argument == "-h")
 				return Err(HelpRequested);
 			var long = argument.startsWith("--"),
-				body = argument.substr(long ? 2 : 1),
-				equals = body.indexOf("="),
-				key = equals < 0 ? body : body.substr(0, equals),
-				attached = equals < 0 ? null : body.substr(equals + 1),
+				body = argument.removePrefix(long ? "--" : "-"),
+				equals = body.find("="),
+				key = equals == null ? body : body.slice(body.startIndex(), equals),
+				attached = equals == null ? null : body.slice(body.indexAfter(equals)),
 				declared = find(key, long);
 			if (declared == null)
 				return Err(Unknown(argument));
@@ -127,9 +127,10 @@ class ArgumentParser {
 		}
 		rows.push({label: "-h, --help", description: "Print this help"});
 		var width = 0;
+		// padEnd counts code points, so the column does too.
 		for (row in rows)
-			if (row.label.length > width)
-				width = row.label.length;
+			if (row.label.codePointCount() > width)
+				width = row.label.codePointCount();
 		text.append("\n");
 		for (row in rows)
 			text.append('  ${row.label.padEnd(width)}  ${row.description}\n');

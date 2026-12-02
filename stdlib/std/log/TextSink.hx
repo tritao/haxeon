@@ -58,17 +58,14 @@ class TextSink implements Sink {
 
 	static function quoted(value:String):String {
 		var plain = !value.isEmpty();
-		for (index in 0...value.length) {
-			var code = value.charCodeAt(index);
+		for (code in value.codePoints())
 			if (code <= " ".code || code == "\"".code || code == "=".code || code == "\\".code || code == 127)
 				plain = false;
-		}
 		if (plain)
 			return value;
 		var text = new StringBuilder();
 		text.append("\"");
-		for (index in 0...value.length) {
-			var code:Int = value.charCodeAt(index);
+		for (code in value.codePoints()) {
 			switch code {
 				case "\"".code: text.append("\\\"");
 				case "\\".code: text.append("\\\\");

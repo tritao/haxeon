@@ -1,0 +1,65 @@
+import std.bytes.Bytes;
+import std.encoding.Base64;
+import std.encoding.Url;
+import std.fs.Path;
+import std.text.Format;
+import std.text.TextCursor;
+
+// What ADR 0012 step 3 moved off integer positions answers the same on every target, with non-ASCII and astral text:
+// prefixes, UTF-16 units, widths in code points, the cursor, paths, and the codecs' alphabets.
+function main():Int {
+	if ("--name=é".removePrefix("--") != "name=é" || "é-x".removePrefix("--") != "é-x" || "".removePrefix("") != "")
+		return 1;
+	var units = [for (unit in "a😀é".utf16Units()) unit];
+	if (units.join(",") != '97,${0xD83D},${0xDE00},233')
+		return 2;
+	if (Bytes.ofString("😀", Utf16).toHex() != "3dd800de")
+		return 3;
+	// Widths count code points: "é" and "😀" are one each.
+	if ("é".padStart(3, "0") != "00é" || "😀".padEnd(3, "é-") != "😀é-" || Format.center("😀", 3, "·") != "·😀·")
+		return 4;
+	if (Format.grouped(-1234567) != "-1,234,567" || Format.grouped(12) != "12" || Format.hex(-1) != "ffffffff"
+		|| Format.hex(255, 4) != "00ff" || Format.hex(0) != "0")
+		return 5;
+
+	var cursor = new TextCursor("é😀=x");
+	var start = cursor.index();
+	cursor.skipWhile(code -> code != "=".code);
+	if (cursor.sliceFrom(start) != "é😀" || cursor.peek() != "=".code || !cursor.skip("=".code)
+		|| cursor.skip("=".code))
+		return 6;
+	if (!cursor.skipText("x") || !cursor.atEnd() || cursor.advance() != -1 || cursor.peek() != -1)
+		return 7;
+	var text = "a😀b", afterA = text.indexAfter(text.startIndex());
+	if (new TextCursor(text, afterA).advance() != 0x1F600 || !throws(() -> new TextCursor(text).sliceFrom(afterA)))
+		return 8;
+
+	var path:Path = "/données/rapport.été.txt";
+	if (path.name() != "rapport.été.txt" || path.extension() != "txt" || path.parent().toString() != "/données")
+		return 9;
+	var bare:Path = "é";
+	if (bare.parent().toString() != "." || bare.extension() != "" || !(("/":Path).parent() == null))
+		return 10;
+	var hidden:Path = "/a/.é";
+	if (hidden.extension() != "" || !path.isAbsolute() || bare.isAbsolute())
+		return 11;
+
+	if (Base64.encode(Bytes.ofString("é😀")) != "w6nwn5iA"
+		|| Base64.encode(Bytes.ofString("\xFF\xFE"), UrlSafe) != "w7_Dvg==")
+		return 12;
+	if (Bytes.ofHex("C3A9").toString() != "é" || Bytes.ofString("é").toHex() != "c3a9"
+		|| !throws(() -> Bytes.ofHex("é")))
+		return 13;
+	if (Url.encodeComponent("a é/😀") != "a%20%C3%A9%2F%F0%9F%98%80")
+		return 14;
+	return 42;
+}
+
+function throws(action:() -> Void):Bool {
+	try {
+		action();
+	} catch (_:Exception) {
+		return true;
+	}
+	return false;
+}

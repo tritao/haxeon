@@ -4,6 +4,7 @@ import haxe.crypto.Base64;
 import haxe.io.Bytes;
 import std.math.Constants;
 import std.text.Format;
+import std.text.TextCursor;
 
 private enum abstract JsonWireContainer(Int) {
 	var ArrayValues;
@@ -122,9 +123,11 @@ class JsonWireWriter {
 			throw new Exception("JSON wire string cannot be null; writeNil instead");
 		beginValue(true);
 		output.add('"');
-		var start = 0;
-		for (index in 0...value.length) {
-			var code = value.charCodeAt(index),
+		// Every escaped character is ASCII: the runs between them are appended whole.
+		var cursor = new TextCursor(value), start = cursor.index();
+		while (!cursor.atEnd()) {
+			var at = cursor.index(),
+				code = cursor.advance(),
 				escaped:Null<String> = switch code {
 					case 34: '\\"';
 					case 92: '\\\\';
@@ -137,11 +140,11 @@ class JsonWireWriter {
 				};
 			if (escaped == null)
 				continue;
-			output.addSub(value, start, index - start);
+			output.add(value.slice(start, at));
 			output.add(escaped);
-			start = index + 1;
+			start = cursor.index();
 		}
-		output.addSub(value, start, value.length - start);
+		output.add(value.slice(start));
 		output.add('"');
 		endValue();
 	}
@@ -186,7 +189,7 @@ class JsonWireWriter {
 		if (!hasRoot || frames.length != 0)
 			throw new Exception("JSON value is incomplete");
 		var result = output.toString() + "}";
-		if (Bytes.ofString(result).length > maxBytes)
+		if (result.byteLength() > maxBytes)
 			throw new Exception("JSON output exceeds configured limit");
 		return result;
 	}

@@ -1,5 +1,8 @@
 package std.fs;
 
+import std.text.TextCursor;
+import std.text.TextIndex;
+
 /**
  * A path to a file or directory, kept normalized: separators are `/` (a Windows `\` becomes one), repeated ones and `.`
  * parts are dropped, and only the root keeps a trailing `/`. `..` stays as written, because what it reaches depends on
@@ -16,7 +19,7 @@ abstract Path(String) {
 
 	/** Whether the path starts at a root: `/`, a Windows drive (`C:/`) or a network share (`//server/share`). */
 	public function isAbsolute():Bool
-		return rootLength(this) > 0;
+		return !rootEnd(this).equals(this.startIndex());
 
 	/** `other` beneath this path, or `other` itself when it is absolute. */
 	public function join(other:Path):Path {
@@ -30,26 +33,27 @@ abstract Path(String) {
 
 	/** The directory that holds this path: `a/b` for `a/b/c`, `.` for `c`, null for a root and for `.`. */
 	public function parent():Null<Path> {
-		var root = rootLength(this);
-		if (this == "." || root == this.length)
+		var root = rootEnd(this);
+		if (this == "." || root.equals(this.endIndex()))
 			return null;
-		var slash = this.lastIndexOf("/");
-		if (slash < root)
-			return root > 0 ? new Path(this.substr(0, root)) : new Path(".");
-		return new Path(this.substr(0, slash));
+		var slash = this.findLast("/");
+		if (slash == null || slash.isBefore(root))
+			return root.equals(this.startIndex()) ? new Path(".") : new Path(this.slice(this.startIndex(), root));
+		return new Path(this.slice(this.startIndex(), slash));
 	}
 
 	/** The last part of the path: `c` for `a/b/c`, `""` for a root. */
 	public function name():String {
-		if (rootLength(this) == this.length)
+		if (rootEnd(this).equals(this.endIndex()))
 			return "";
-		return this.substr(this.lastIndexOf("/") + 1);
+		var slash = this.findLast("/");
+		return slash == null ? this : this.slice(this.indexAfter(slash));
 	}
 
 	/** The name's extension without its dot: `json` for `a/config.json`, `""` when there is none or the name starts with it. */
 	public function extension():String {
-		var name = name(), dot = name.lastIndexOf(".");
-		return dot <= 0 ? "" : name.substr(dot + 1);
+		var name = name(), dot = name.findLast(".");
+		return dot == null || dot.equals(name.startIndex()) ? "" : name.slice(name.indexAfter(dot));
 	}
 
 	/** The path as text, with `/` separators. */
@@ -64,23 +68,28 @@ abstract Path(String) {
 		return windows;
 	}
 
-	/** How many characters of the normalized `path` are its root: `/`, `C:/`, `//server/share/`, or none. */
-	static function rootLength(path:String):Int {
+	/** Where the root of the normalized `path` ends: after `/`, `C:/` or `//server/share/`; its start when it has none. */
+	static function rootEnd(path:String):TextIndex {
 		if (path.startsWith("//")) {
-			var share = path.indexOf("/", 2);
-			share = share < 0 ? -1 : path.indexOf("/", share + 1);
-			return share < 0 ? path.length : share + 1;
+			var share = path.find("/", path.indexAfter(path.indexAfter(path.startIndex())));
+			share = share == null ? null : path.find("/", path.indexAfter(share));
+			return share == null ? path.endIndex() : path.indexAfter(share);
 		}
 		if (path.startsWith("/"))
-			return 1;
-		if (onWindows() && path.length >= 3 && path.charAt(1) == ":" && path.charAt(2) == "/"
-			&& isLetter(path.charCodeAt(0)))
-			return 3;
-		return 0;
+			return path.indexAfter(path.startIndex());
+		return driveRootEnd(path) ?? path.startIndex();
 	}
 
-	static inline function isLetter(code:Null<Int>):Bool
-		return code != null && (code >= "A".code && code <= "Z".code || code >= "a".code && code <= "z".code);
+	/** Where a Windows drive's root (`C:/`) that `path` starts with ends; null on other systems or without one. */
+	static function driveRootEnd(path:String):Null<TextIndex> {
+		if (!onWindows())
+			return null;
+		var cursor = new TextCursor(path);
+		return isLetter(cursor.advance()) && cursor.skip(":".code) && cursor.skip("/".code) ? cursor.index() : null;
+	}
+
+	static inline function isLetter(code:Int):Bool
+		return code >= "A".code && code <= "Z".code || code >= "a".code && code <= "z".code;
 
 	static function normalize(text:String):String {
 		var source = onWindows() ? text.replace("\\", "/") : text;
@@ -99,7 +108,7 @@ abstract Path(String) {
 		if (joined == "")
 			return ".";
 		// A drive alone (`C:`) is relative to that drive's working directory; `C:/` is its root.
-		if (rootLength(source.substr(0, 3)) == 3 && parts.length > 0 && parts[0].length == 2)
+		if (driveRootEnd(source) != null && parts.length > 0 && parts[0].codePointCount() == 2)
 			return parts.length == 1 ? parts[0] + "/" : parts[0] + "/" + parts.slice(1).join("/");
 		return joined;
 	}

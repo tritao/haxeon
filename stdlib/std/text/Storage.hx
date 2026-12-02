@@ -174,6 +174,14 @@ internal function slice(text:String, start:Int, end:Int):String
 internal function find(text:String, needle:String, from:Int):Int
 	return text.indexOf(needle, from);
 
+/** Whether `needle`, `length` units long, is in `text` at `at`. */
+internal function matchesAt(text:String, needle:String, at:Int, length:Int):Bool {
+	for (index in 0...length)
+		if (text.charCodeAt(at + index) != needle.charCodeAt(index))
+			return false;
+	return true;
+}
+
 /** Where the last `needle` that ends at `before` or earlier starts; -1 when there is none. */
 internal function findLast(text:String, needle:String, before:Int):Int {
 	var limit = before - needle.length;

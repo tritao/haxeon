@@ -245,7 +245,7 @@ internal class PatternParser {
 		`(?ims-ims:`, which opens a group with them; -1 when it is neither.
 	**/
 	function flagGroupEnd(at:Int):Int {
-		if (pattern.substr(at, 2) != "(?")
+		if (at + 2 > Storage.end(pattern) || !Storage.matchesAt(pattern, "(?", at, 2))
 			return -1;
 		var position = at + 2;
 		while (position < Storage.end(pattern)) {

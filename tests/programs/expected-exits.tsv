@@ -752,6 +752,7 @@ std-test	42
 float-negation-sign	42
 number-methods	42
 text-index	42
+text-positions	42
 type-tests	42
 std-regex	42
 std-regex-re2	42

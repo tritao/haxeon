@@ -9,36 +9,34 @@ internal extern function utf8Bytes(value:String):Bytes;
 function ofString(text:String, encoding:Encoding = Utf8):Bytes {
 	if (encoding == Utf8)
 		return utf8Bytes(text);
-	var bytes = Bytes.alloc(text.length << 1);
-	for (index in 0...text.length) {
-		var unit = (text.charCodeAt(index):Int);
-		bytes.set(index << 1, unit);
-		bytes.set((index << 1) + 1, unit >> 8);
+	var units = [for (unit in text.utf16Units()) unit], bytes = Bytes.alloc(units.length << 1);
+	for (index in 0...units.length) {
+		bytes.set(index << 1, units[index]);
+		bytes.set((index << 1) + 1, units[index] >> 8);
 	}
 	return bytes;
 }
 
 /** The bytes a string of hexadecimal digits spells, two digits a byte, in either case; throws for any other text. */
 function ofHex(text:String):Bytes {
-	if ((text.length & 1) != 0)
+	// Hexadecimal is ASCII, so a byte of any other character is no digit.
+	var source = utf8Bytes(text);
+	if ((source.length & 1) != 0)
 		throw new Exception('std.bytes.Bytes.ofHex: "$text" has an odd number of digits');
-	var bytes = Bytes.alloc(text.length >> 1);
-	for (index in 0...bytes.length) {
-		var high = digit(text, index * 2), low = digit(text, index * 2 + 1);
-		bytes.set(index, (high << 4) | low);
-	}
+	var bytes = Bytes.alloc(source.length >> 1);
+	for (index in 0...bytes.length)
+		bytes.set(index, (digit(source.get(index * 2), text) << 4) | digit(source.get(index * 2 + 1), text));
 	return bytes;
 }
 
-internal function digit(text:String, at:Int):Int {
-	var code = (text.charCodeAt(at):Int);
+internal function digit(code:Int, text:String):Int {
 	if (code >= "0".code && code <= "9".code)
 		return code - "0".code;
 	if (code >= "a".code && code <= "f".code)
 		return code - "a".code + 10;
 	if (code >= "A".code && code <= "F".code)
 		return code - "A".code + 10;
-	throw new Exception('std.bytes.Bytes.ofHex: "$text" is not hexadecimal at $at');
+	throw new Exception('std.bytes.Bytes.ofHex: "$text" is not hexadecimal');
 }
 
 /**

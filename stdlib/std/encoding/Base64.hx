@@ -10,13 +10,13 @@ import std.text.StringBuilder;
 
 /** `bytes` in Base64 of `alphabet`, padded with `=` to a multiple of four characters unless `padding` is false. */
 function encode(bytes:Bytes, alphabet:Base64Alphabet = Standard, padding:Bool = true):String {
-	var characters = charactersOf(alphabet), output = new StringBuilder(), length = bytes.length, index = 0;
+	var output = new StringBuilder(), length = bytes.length, index = 0;
 	while (index + 2 < length) {
 		var value = (bytes.get(index) << 16) | (bytes.get(index + 1) << 8) | bytes.get(index + 2);
-		output.appendChar(characters.charCodeAt((value >> 18) & 63));
-		output.appendChar(characters.charCodeAt((value >> 12) & 63));
-		output.appendChar(characters.charCodeAt((value >> 6) & 63));
-		output.appendChar(characters.charCodeAt(value & 63));
+		output.appendChar(characterOf((value >> 18) & 63, alphabet));
+		output.appendChar(characterOf((value >> 12) & 63, alphabet));
+		output.appendChar(characterOf((value >> 6) & 63, alphabet));
+		output.appendChar(characterOf(value & 63, alphabet));
 		index += 3;
 	}
 	var remaining = length - index;
@@ -24,10 +24,10 @@ function encode(bytes:Bytes, alphabet:Base64Alphabet = Standard, padding:Bool = 
 		var value = bytes.get(index) << 16;
 		if (remaining == 2)
 			value |= bytes.get(index + 1) << 8;
-		output.appendChar(characters.charCodeAt((value >> 18) & 63));
-		output.appendChar(characters.charCodeAt((value >> 12) & 63));
+		output.appendChar(characterOf((value >> 18) & 63, alphabet));
+		output.appendChar(characterOf((value >> 12) & 63, alphabet));
 		if (remaining == 2)
-			output.appendChar(characters.charCodeAt((value >> 6) & 63));
+			output.appendChar(characterOf((value >> 6) & 63, alphabet));
 		if (padding)
 			output.append(remaining == 1 ? "==" : "=");
 	}
@@ -62,11 +62,13 @@ function decode(text:String, alphabet:Base64Alphabet = Standard):Result<Bytes, D
 	return end % 4 == 1 ? Err(Truncated) : Ok(output);
 }
 
-internal function charactersOf(alphabet:Base64Alphabet):String
-	return switch alphabet {
-		case Standard: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-		case UrlSafe: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-	};
+/** The character of the six-bit `value` in `alphabet`: `digitOf` the other way. */
+internal function characterOf(value:Int, alphabet:Base64Alphabet):Int
+	return if (value < 26) "A".code + value else if (value < 52) "a".code + value - 26 else if (value < 62)
+		"0".code + value - 52 else switch alphabet {
+			case Standard: value == 62 ? "+".code : "/".code;
+			case UrlSafe: value == 62 ? "-".code : "_".code;
+		};
 
 /** The value of the byte `code` in `alphabet`, or -1 for any other byte (every byte of a non-ASCII character). */
 internal function digitOf(code:Int, alphabet:Base64Alphabet):Int {

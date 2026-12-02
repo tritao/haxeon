@@ -14,10 +14,11 @@ class BuiltinMethods {
 		{
 			module: StdlibNames.STRING_METHODS,
 			methods: [
-				"startsWith", "endsWith", "isEmpty", "trim", "trimStart", "trimEnd", "replace", "padStart", "padEnd",
+				"startsWith", "endsWith", "removePrefix", "isEmpty", "trim", "trimStart", "trimEnd", "replace",
+				"padStart", "padEnd",
 				"repeat", "lines", "startIndex", "endIndex", "indexAfter", "indexBefore", "codePointAt", "find",
 				"findLast",
-				"slice", "byteLength", "codePointCount", "codePoints", "indices", "graphemes",
+				"slice", "byteLength", "codePointCount", "codePoints", "utf16Units", "indices", "graphemes",
 				"toLowerCase", "toUpperCase"
 			]
 		},

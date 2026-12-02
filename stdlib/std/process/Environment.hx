@@ -52,9 +52,9 @@ class Environment {
 		var result:Map<String, String> = [];
 		for (entry in nativeVariables()) {
 			// A Windows entry such as "=C:" (a drive's directory) starts with its separator; it is not a variable.
-			var separator = entry.indexOf("=", 1);
-			if (separator > 0)
-				result.set(entry.substr(0, separator), entry.substr(separator + 1));
+			var separator = entry.isEmpty() ? null : entry.find("=", entry.indexAfter(entry.startIndex()));
+			if (separator != null)
+				result.set(entry.slice(entry.startIndex(), separator), entry.slice(entry.indexAfter(separator)));
 		}
 		return result;
 	}
@@ -126,7 +126,9 @@ class Environment {
 	 * (the system's own `=C:`, a drive's working directory).
 	 */
 	internal static function isName(name:Null<String>):Bool
-		return name != null && !name.isEmpty() && name.indexOf("=", nativeSystemName() == "Windows" ? 1 : 0) < 0;
+		return name != null && !name.isEmpty()
+			&& name.find("=", nativeSystemName() == "Windows" ? name.indexAfter(name.startIndex()) : name.startIndex())
+			== null;
 
 	static function checkedName(name:String):String {
 		if (!isName(name))

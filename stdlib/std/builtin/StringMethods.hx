@@ -30,6 +30,10 @@ class StringMethods {
 	public static function endsWith(text:String, suffix:String):Bool
 		return text.length >= suffix.length && matchesAt(text, suffix, text.length - suffix.length);
 
+	/** `text.removePrefix(prefix)`: `text` without `prefix` when it begins with it, else `text` as it is. */
+	public static function removePrefix(text:String, prefix:String):String
+		return startsWith(text, prefix) ? Storage.slice(text, Storage.end(prefix), Storage.end(text)) : text;
+
 	/** `text.isEmpty()`: whether `text` has no code units. */
 	public static inline function isEmpty(text:String):Bool
 		return text.length == 0;
@@ -82,16 +86,20 @@ class StringMethods {
 	}
 
 	/**
-		`text.padStart(width, fill)`: `text` with copies of `fill` (a space by default) before it to `width` code units, the last
+		`text.padStart(width, fill)`: `text` with copies of `fill` (a space by default) before it to `width` code points, the last
 		copy cut where it would pass `width`: `"7".padStart(3, "0")` is `"007"`. A text already as wide is returned as it is,
 		never cut. An empty `fill` is a misuse: it throws.
 	**/
-	public static function padStart(text:String, width:Int, fill:String = " "):String
-		return text.length >= width ? text : padding(width - text.length, fill) + text;
+	public static function padStart(text:String, width:Int, fill:String = " "):String {
+		var size = codePointCount(text);
+		return size >= width ? text : padding(width - size, fill) + text;
+	}
 
 	/** `text.padEnd(width, fill)`: as `padStart`, with the copies of `fill` after `text`: `"ab".padEnd(5, "-=")` is `"ab-=-"`. */
-	public static function padEnd(text:String, width:Int, fill:String = " "):String
-		return text.length >= width ? text : text + padding(width - text.length, fill);
+	public static function padEnd(text:String, width:Int, fill:String = " "):String {
+		var size = codePointCount(text);
+		return size >= width ? text : text + padding(width - size, fill);
+	}
 
 	/** `text.repeat(count)`: `count` copies of `text`, joined; a negative count is a misuse: it throws. */
 	public static function repeat(text:String, count:Int):String {
@@ -208,6 +216,32 @@ class StringMethods {
 		};
 	}
 
+	/**
+		`text.utf16Units()`: an iterator of the UTF-16 code units of `text`, in order, a code point above 0xFFFF as its two
+		surrogates. For the edges that speak UTF-16 (a platform's text APIs, LSP positions), not for reading text.
+	**/
+	public static function utf16Units(text:String):Iterator<Int> {
+		var offset = 0, end = Storage.end(text), low = -1;
+		return {hasNext: () -> low >= 0 || offset < end,
+			next: () -> {
+				var unit = low;
+				if (unit >= 0)
+					low = -1;
+				else {
+					var code = Storage.codePointAt(text, offset);
+					offset = Storage.next(text, offset);
+					if (code < 0x10000)
+						unit = code;
+					else {
+						low = 0xDC00 | ((code - 0x10000) & 0x3FF);
+						unit = 0xD800 | ((code - 0x10000) >> 10);
+					}
+				}
+				unit;
+			}
+		};
+	}
+
 	/** `text.indices()`: an iterator of the index where each code point of `text` starts, in order. */
 	public static function indices(text:String):Iterator<TextIndex> {
 		var offset = 0, end = Storage.end(text);
@@ -266,14 +300,18 @@ class StringMethods {
 	static function isSpace(code:Null<Int>):Bool
 		return code == " ".code || code != null && code >= 9 && code <= 13;
 
-	/** `fill` repeated to exactly `count` code units, the last copy cut. */
+	/** `count` code points of `fill` repeated, the last copy cut short. */
 	static function padding(count:Int, fill:String):String {
 		if (fill.length == 0)
 			throw new Exception("String padding: the fill is empty");
-		var result = new std.text.StringBuilder();
-		while (result.length < count)
-			result.append(fill);
-		var text = result.toString();
-		return text.length > count ? text.substr(0, count) : text;
+		var result = new std.text.StringBuilder(), remaining = count;
+		while (remaining > 0)
+			for (code in codePoints(fill)) {
+				if (remaining == 0)
+					break;
+				result.appendChar(code);
+				remaining--;
+			}
+		return result.toString();
 	}
 }

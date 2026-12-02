@@ -6,11 +6,15 @@ package std.bytes;
  * Bytes module every program loads stays free of what this one uses.
  */
 function toHex(bytes:Bytes):String {
-	var digits = "0123456789abcdef", text = new StringBuf();
+	var text = new StringBuf();
 	for (index in 0...bytes.length) {
 		var value = bytes.get(index);
-		text.addChar(digits.charCodeAt(value >> 4));
-		text.addChar(digits.charCodeAt(value & 15));
+		text.addChar(hexDigit(value >> 4));
+		text.addChar(hexDigit(value & 15));
 	}
 	return text.toString();
 }
+
+/** The lowercase hexadecimal digit of the four-bit `value`. */
+internal inline function hexDigit(value:Int):Int
+	return value < 10 ? "0".code + value : "a".code + value - 10;

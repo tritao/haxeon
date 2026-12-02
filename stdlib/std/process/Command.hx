@@ -210,10 +210,13 @@ class Command {
 	}
 
 	static function quoted(part:String):String {
-		for (index in 0...part.length) {
-			var code = part.charCodeAt(index);
-			var plain = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
-				|| (code >= "0".code && code <= "9".code) || "-_./=:,+@%".indexOf(part.charAt(index)) >= 0;
+		for (code in part.codePoints()) {
+			var plain = switch code {
+				case "-".code, "_".code, ".".code, "/".code, "=".code, ":".code, ",".code, "+".code, "@".code,
+					"%".code: true;
+				default: (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
+					|| (code >= "0".code && code <= "9".code);
+			};
 			if (!plain)
 				return "'" + part.split("'").join("'\\''") + "'";
 		}

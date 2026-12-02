@@ -20,8 +20,8 @@ function encodeComponent(text:String):String {
 			output.appendChar(byte);
 		else {
 			output.appendChar("%".code);
-			output.appendChar(HEX.charCodeAt(byte >> 4));
-			output.appendChar(HEX.charCodeAt(byte & 15));
+			output.appendChar(hexDigit(byte >> 4));
+			output.appendChar(hexDigit(byte & 15));
 		}
 	}
 	return output.toString();
@@ -52,7 +52,9 @@ function decodeComponent(text:String):Result<String, DecodeError> {
 	return isUtf8(bytes) ? Ok(bytes.toString()) : Err(NotUtf8);
 }
 
-internal final HEX = "0123456789ABCDEF";
+/** The uppercase hexadecimal digit of the four-bit `value`, as RFC 3986 recommends for percent-encoding. */
+internal inline function hexDigit(value:Int):Int
+	return value < 10 ? "0".code + value : "A".code + value - 10;
 
 internal function isUnreserved(byte:Int):Bool
 	return byte >= "A".code && byte <= "Z".code || byte >= "a".code && byte <= "z".code || byte >= "0".code

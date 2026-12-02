@@ -15,7 +15,7 @@ class TestRun {
 	public static function run(tests:Array<TestCase>, filter:String = ""):Int {
 		var passed = 0, failed = 0;
 		for (test in tests) {
-			if (!filter.isEmpty() && test.name.indexOf(filter) < 0)
+			if (!filter.isEmpty() && test.name.find(filter) == null)
 				continue;
 			var recorded:Array<Failure> = [];
 			failures = recorded;

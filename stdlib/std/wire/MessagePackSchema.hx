@@ -2,6 +2,7 @@ package std.wire;
 
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
+import std.text.TextCursor;
 
 /** A source-declared scalar default exposed by a validated descriptor. */
 typedef MessagePackSchemaDefaultValue = {
@@ -53,7 +54,7 @@ class MessagePackSchema {
 	public static function fromJson(json:String):Result<MessagePackSchema, WireError> {
 		if (json == null)
 			throw new Exception("Writer descriptor artifact cannot be null");
-		if (Bytes.ofString(json).length > MAX_BYTES)
+		if (json.byteLength() > MAX_BYTES)
 			return Err(LimitExceeded("Writer descriptor artifact exceeds configured limit"));
 		return WireFailure.settle(parse, json);
 	}
@@ -74,7 +75,7 @@ class MessagePackSchema {
 			for (descriptor in descriptors) {
 				validateDescriptor(descriptor, formatVersion);
 				var name = fieldString(descriptor, "name"),
-					identity = name.length + ":" + name + fieldString(descriptor, "type");
+					identity = name.byteLength() + ":" + name + fieldString(descriptor, "type");
 				if (identities.exists(identity))
 					throw new WireFailure(IncompatibleSchema("Writer descriptor artifact contains a duplicate descriptor identity"));
 				identities.set(identity, true);
@@ -154,7 +155,7 @@ class MessagePackSchema {
 	}
 
 	static function descriptorKey(hash:String, type:String):String
-		return hash.length + ":" + hash + type;
+		return hash.byteLength() + ":" + hash + type;
 
 	static function validateDescriptor(value:Dynamic, formatVersion:Int):Void {
 		requireObject(value, "descriptor");
@@ -211,28 +212,26 @@ class MessagePackSchema {
 	}
 
 	static function validInterfaceIdentity(value:String):Bool {
-		if (!value.startsWith("interface:"))
+		if (!value.startsWith("interface:") || !value.endsWith(">"))
 			return false;
-		var open = value.indexOf("<"),
-			length = value.length,
-			prefixLength = "interface:".length;
-		if (open <= prefixLength || length <= open + 1 || !value.endsWith(">"))
+		var body = value.removePrefix("interface:"), open = body.find("<");
+		if (open == null || open.equals(body.startIndex()) || body.indexAfter(open).equals(body.endIndex()))
 			return false;
-		var name = value.substring(prefixLength, open);
-		if (name.isEmpty() || name.startsWith(".") || name.endsWith(".")
-			|| name.indexOf("..") >= 0)
+		var name = body.slice(body.startIndex(), open);
+		if (name.startsWith(".") || name.endsWith(".") || name.find("..") != null)
 			return false;
-		var depth = 0;
-		for (index in open...length) {
-			var code = value.charCodeAt(index);
+		// The type arguments, from `<` to the final `>`, nest and close only at the end.
+		var cursor = new TextCursor(body, open), depth = 0;
+		while (!cursor.atEnd()) {
+			var code = cursor.advance();
 			if (code <= 32 || code == 127)
 				return false;
 			switch code {
-				case 60:
+				case "<".code:
 					depth++;
-				case 62:
+				case ">".code:
 					depth--;
-					if (depth < 0 || (depth == 0 && index != length - 1))
+					if (depth < 0 || (depth == 0 && !cursor.atEnd()))
 						return false;
 				case _:
 			}
@@ -582,7 +581,8 @@ class MessagePackSchema {
 		append(buffer, value == null ? "-" : '$value');
 
 	static function append(buffer:StringBuf, value:String):Void {
-		buffer.add(value.length);
+		// Each part is prefixed with its size in UTF-8 bytes, as a wire format counts.
+		buffer.add(value.byteLength());
 		buffer.add(":");
 		buffer.add(value);
 	}
