@@ -1054,9 +1054,16 @@ int main() {
     engine.trim_layout_cache(1);
     if (!engine.has_layout(retained_second.id))
         return 252;
+    // The active layout, which queries read, stays through a trim; once another is active it goes.
     engine.trim_layout_cache(0);
-    if (engine.has_layout(retained_second.id))
+    if (!engine.has_layout(retained_second.id))
         return 253;
+    TextLayoutResult other;
+    if (!engine.layout_utf8("another paragraph", 120.0f, retained_options, &other) || other.id == retained_second.id)
+        return 254;
+    engine.trim_layout_cache(0);
+    if (engine.has_layout(retained_second.id) || !engine.has_layout(other.id))
+        return 255;
 
     /*
      * Published snapshots are shared, immutable, and usable after later
