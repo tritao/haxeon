@@ -91,12 +91,14 @@ def summarise(rows):
             }
             out["rescan_over_live"] = {
                 "cards_512": ratio(sum(row["rescan_card_bytes"] for row in steady), live),
+                "cards_512_with_any_store": ratio(sum(row.get("rescan_card_any_bytes", 0) for row in steady), live),
                 "pages_with_an_old_store": ratio(sum(row["rescan_old_bytes"] for row in steady), live),
                 "pages_with_any_store": ratio(sum(row["rescan_any_bytes"] for row in steady), live),
             }
             # What a collection of the young blocks alone would look at, against what a full mark looks at.
             out["young_collection_work_over_live"] = {
                 "cards_512": ratio(young + sum(row["rescan_card_bytes"] for row in steady), live),
+                "cards_512_with_any_store": ratio(young + sum(row.get("rescan_card_any_bytes", 0) for row in steady), live),
                 "pages_with_an_old_store": ratio(young + sum(row["rescan_old_bytes"] for row in steady), live),
                 "pages_with_any_store": ratio(young + sum(row["rescan_any_bytes"] for row in steady), live),
             }

@@ -204,6 +204,7 @@ row are from a run without it.
 | Stopping threads | under 0.1% | under 0.1% | under 0.1% |
 | Allocated bytes surviving their first collection | 4% | 30% | 23% |
 | Young-collection work / live bytes, 512-byte cards | 0.29 | 0.05, 0.10 | 0.41 |
+| Same, 512-byte cards dirtied by any store | 0.61 | 0.09, 0.17 | not read |
 | Same, pages with a store into an old block | 0.47 | 0.07, 0.11 | 0.42 |
 | Same, pages with any store (the barrier as it is) | 1.05 | 0.17, 0.29 | 0.74 |
 | Stores into an old block | 17% | 5% | not read |
@@ -218,9 +219,14 @@ What follows from them:
   tenth of its pause, for a walk over every finalizer block) and memory release on the one-shot compile.
 - **Young collections pay, so phase 2 stays before phase 3.** The ratio that decides it is 0.05–0.10 on the server,
   0.29 on the UI and 0.41 on the one-shot compile, which has only four collections and is not the target.
-- **The barrier must record only stores into old blocks.** Recording every store, as the page barrier does today,
-  gives the UI no gain at all (1.05). With that filter, whole pages are nearly as good as cards on the server (0.07
-  against 0.05); the UI still wants cards (0.47 against 0.29). Phase 2 keeps 512-byte cards.
+- **The barrier must record only stores into old blocks.** Recording every store by page, as the barrier does
+  today, gives the UI no gain at all (1.05), and recording every store by 512-byte card still doubles the UI's work
+  (0.61 against 0.29): on this allocator young blocks fill the holes between old ones, so a card with a store into a
+  young block usually holds old blocks too. With the filter, whole pages are nearly as good as cards on the server
+  (0.07 against 0.05); the UI still wants cards (0.47 against 0.29). So phase 2's barrier tests the destination
+  block's mark and records only old destinations, by card or by block. The unconditional card barrier of
+  `HL_GC_CARDS` is for checking coverage in phase 1, not the one phase 2 ships. A heap that keeps young and old
+  blocks apart (phase 3) would make the unconditional form good enough.
 - **Pointer-array storage is the first layout of phase 4.** It alone accounts for nearly every block a moving
   collector would have to pin, and every word of it is a pointer. Raw blocks (map storage) are second. Stacks pin
   almost nothing, so conservative stacks cost a moving collector little here.
