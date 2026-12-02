@@ -19,6 +19,13 @@ class FrameGcScheduler {
 	/** The pressure past which the collection runs right after a frame instead of waiting for the host to go idle. */
 	public static inline final ForcePressure = 3.0;
 
+	/**
+	 * The least allocation between two collections in a UI host, below the collector's default. Idle collections are not
+	 * seen, and each collection's pause is set by the live data it marks rather than by the trigger, so a lower floor
+	 * mostly lowers how far the heap grows, most of all under continuous animation (`ForcePressure` times this).
+	 */
+	public static inline final MinTriggerBytes = 32.0 * 1024 * 1024;
+
 	/** Whether frames hold collection off at all; when false every method does nothing. */
 	public final enabled:Bool;
 
@@ -45,10 +52,16 @@ class FrameGcScheduler {
 		this.sliceMicros = sliceMicros > 0.0 && sliceMicros <= 100000.0 ? sliceMicros : 1000.0;
 	}
 
-	/** `MATERIA_FRAME_GC=0` turns frame-boundary collection off so it can be compared against the default. */
+	/**
+	 * `MATERIA_FRAME_GC=0` turns frame-boundary collection off so it can be compared against the default. When on, the
+	 * collector's least trigger becomes `MinTriggerBytes`, unless `HL_GC_MIN_TRIGGER` set one.
+	 */
 	public static function fromEnvironment():FrameGcScheduler {
 		var setting = Sys.getEnv("MATERIA_FRAME_GC");
-		return new FrameGcScheduler(setting == null || setting != "0", Sys.getEnv("HL_GC_INCREMENTAL") == "1");
+		var enabled = setting == null || setting != "0";
+		if (enabled && Sys.getEnv("HL_GC_MIN_TRIGGER") == null)
+			Gc.setMinTrigger(MinTriggerBytes);
+		return new FrameGcScheduler(enabled, Sys.getEnv("HL_GC_INCREMENTAL") == "1");
 	}
 
 	/** Turns automatic collection off while a frame renders; a second call before `endFrame` does nothing. */
