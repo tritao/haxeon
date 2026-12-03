@@ -70,11 +70,11 @@ function main():Int {
 	if (ValueArgumentCensus.perform(8) != 336) return 6;
 	#if !wasm
 	for (count in [8, 1024]) {
-		hl.Gc.censusStart(0);
-		var before = hl.Gc.totalAllocated(),
+		std.memory.Collector.startCensus(0);
+		var before = std.memory.Collector.allocatedBytes(),
 			result = ValueArgumentCensus.perform(count),
-			bytes = hl.Gc.totalAllocated() - before;
-		hl.Gc.censusStop();
+			bytes = std.memory.Collector.allocatedBytes() - before;
+		std.memory.Collector.stopCensus();
 		if (result != 42 * count || bytes != 0) return 7;
 	}
 	#end

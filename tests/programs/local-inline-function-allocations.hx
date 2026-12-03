@@ -36,12 +36,12 @@ function main():Int {
 	var values = [1, 2, 3], result = 0;
 	result += LocalInlineWork.sum(values) + LocalInlineWork.perIteration(4) + LocalInlineWork.earlyReturn(1);
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	for (round in 0...1000)
 		result += LocalInlineWork.sum(values) + LocalInlineWork.perIteration(4) + LocalInlineWork.earlyReturn(1);
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before)
+	if (std.memory.Collector.allocatedBytes() != before)
 		return 2;
 	#end
 	// Each round adds 18 + 20 + 100 = 138.

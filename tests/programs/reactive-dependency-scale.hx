@@ -123,12 +123,12 @@ function main():Int {
 	changing.dispose();
 	ReactiveScaleCensus.prepare();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	if (ReactiveScaleCensus.perform(4) != 8192) return 14;
 	if (ReactiveScaleCensus.performEffect(4) != 4) return 20;
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 15;
+	if (std.memory.Collector.allocatedBytes() != before) return 15;
 	#end
 	return 42;
 }

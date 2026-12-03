@@ -72,9 +72,9 @@ function ordered():Void->Int {
 	return () -> 0;
 }
 function main():Int {
-	var holder = new Holder(), before = hl.Gc.totalAllocated(), total = 0;
+	var holder = new Holder(), before = hostAllocatedBytes(), total = 0;
 	for (i in 0...10000) total += save(holder, (i & 1) == 0, 1);
-	if (total != 80000 || hl.Gc.totalAllocated() - before > 4096) return 1;
+	if (total != 80000 || hostAllocatedBytes() - before > 4096) return 1;
 	if (holder.first.number != 1 || holder.second.child.text != "managed") return 2;
 	var saved = holder.first;
 	holder.second = saved;
@@ -85,13 +85,13 @@ function main():Int {
 		throw "expected";
 	} catch (error:Dynamic) if (error != "expected") return 4;
 	if (holder.first.number != 4 || holder.first.child.text != "managed") return 8;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) total += capture((i & 1) == 0)();
-	var capturedBytes = hl.Gc.totalAllocated() - before;
-	before = hl.Gc.totalAllocated();
+	var capturedBytes = hostAllocatedBytes() - before;
+	before = hostAllocatedBytes();
 	for (i in 0...10000) total += captureControl((i & 1) == 0)();
-	var controlBytes = hl.Gc.totalAllocated() - before;
+	var controlBytes = hostAllocatedBytes() - before;
 	// The inline nested value needs one extra alignment word in this closure environment.
 	if (total != 180000 || capturedBytes > controlBytes + 10000 * 8 + 4096) return 5;
 	if (reentrant(2)() != 27) return 6;
@@ -107,4 +107,13 @@ function main():Int {
 	} catch (_:Dynamic) {}
 	#end
 	return 42;
+}
+
+/** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
+function hostAllocatedBytes():Float {
+	#if wasm
+	return 0.0;
+	#else
+	return std.memory.Collector.allocatedBytes();
+	#end
 }

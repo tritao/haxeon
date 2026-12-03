@@ -134,18 +134,18 @@ class Worker {
 }
 function main():Int {
 	var worker = new Worker(), callback:Void->Void = Events.noop;
-	var before = hl.Gc.totalAllocated(), total = 0.0;
+	var before = hostAllocatedBytes(), total = 0.0;
 	for (i in 0...10000) total += worker.run(new Color(1, 2, 3, 4), callback, false);
-	if (total != 100000 || hl.Gc.totalAllocated() - before > 4096) return 1;
-	before = hl.Gc.totalAllocated();
+	if (total != 100000 || hostAllocatedBytes() - before > 4096) return 1;
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) total += worker.managed(new Managed("managed", 1), callback);
-	if (total != 80000 || hl.Gc.totalAllocated() - before > 4096) return 2;
+	if (total != 80000 || hostAllocatedBytes() - before > 4096) return 2;
 	var f:Float32 = cast 1.0000001;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) total += worker.fraction(new Fraction(cast f), callback);
-	if (total != (cast f:Float) * 10000 || hl.Gc.totalAllocated() - before > 4096) return 3;
+	if (total != (cast f:Float) * 10000 || hostAllocatedBytes() - before > 4096) return 3;
 	if (worker.fractionStore(new Fraction(0), callback) != 16777216.0) return 9;
 	if (worker.fractionStore(new Fraction(0), Events.fail) != 16777216.0) return 10;
 	var negativeZero = 1.0 / Math.NEGATIVE_INFINITY;
@@ -153,10 +153,10 @@ function main():Int {
 	var nan = worker.first(new Color(Math.NaN, 0, 0, 0), callback);
 	if (nan == nan) return 12;
 	var wide = new Wide(7, Int64.make(1, 5), true);
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) total += worker.wide(wide, callback);
-	if (total != 70000 || hl.Gc.totalAllocated() - before > 4096) return 13;
+	if (total != 70000 || hostAllocatedBytes() - before > 4096) return 13;
 	if (worker.wide(wide, Events.fail) != 7) return 14;
 	if (worker.narrow(new Narrow()) != -9) return 4;
 	Events.worker = worker;
@@ -169,4 +169,13 @@ function main():Int {
 	if (worker.managed(new Managed("managed" + Std.string(7), 4), Events.collect) != 12 || Events.calls != 1) return 15;
 	if (worker.run(new Color(3, 2, 1, 0), callback, true) != 3) return 8;
 	return 42;
+}
+
+/** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
+function hostAllocatedBytes():Float {
+	#if wasm
+	return 0.0;
+	#else
+	return std.memory.Collector.allocatedBytes();
+	#end
 }

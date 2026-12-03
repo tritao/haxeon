@@ -98,9 +98,9 @@ function main():Int {
 	#if !wasm
 	var action = function():String return "tracked";
 	ReactiveRuntime.withTracking(mainCollector, action);
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	for (_ in 0...10000) ReactiveRuntime.withTracking(mainCollector, action);
-	if (hl.Gc.totalAllocated() != before) return 6;
+	if (std.memory.Collector.allocatedBytes() != before) return 6;
 	#end
 	#if wasm
 	var local = new sys.thread.Tls<ObservableSource>();

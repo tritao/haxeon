@@ -116,11 +116,11 @@ function main():Int {
   if (av == bv || av != alias) return 12;
   IdentityClassCensus.prepare();
   #if !wasm
-  var before = hl.Gc.totalAllocated();
+  var before = std.memory.Collector.allocatedBytes();
   #end
   if (IdentityClassCensus.perform(1024) != 1024) return 2;
   #if !wasm
-  if (hl.Gc.totalAllocated() != before) return 3;
+  if (std.memory.Collector.allocatedBytes() != before) return 3;
   #end
   return 42;
 }

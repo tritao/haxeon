@@ -203,10 +203,10 @@ function allocationChecks():Bool {
 	var dump = Sys.getCwd() + "/out/key-paths-census.json";
 	var index = 0;
 	for (operation in operations) {
-		hl.Gc.censusStart(0);
+		std.memory.Collector.startCensus(0);
 		var result = operation(1024);
-		hl.Gc.censusStop();
-		hl.Gc.censusDump(dump);
+		std.memory.Collector.stopCensus();
+		std.memory.Collector.writeCensus(dump);
 		var census = haxe.Json.parse(sys.io.File.getContent(dump));
 		sys.FileSystem.deleteFile(dump);
 		if (census.allocations != 0 || result != (index == 0 ? 1047552 : 523776)) {

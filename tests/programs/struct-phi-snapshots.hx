@@ -29,12 +29,12 @@ function mutate(h:Holder):Int {
 }
 function compare(value:Rect, ignored:Int):Int return value.x;
 function main():Int {
-	var before = hl.Gc.totalAllocated(), total = 0;
+	var before = hostAllocatedBytes(), total = 0;
 	for (i in 0...10000) {
 		var r = i % 2 == 0 ? new Rect(3, 2) : build(4);
 		total += r.x + r.y;
 	}
-	var allocated = hl.Gc.totalAllocated() - before;
+	var allocated = hostAllocatedBytes() - before;
 	if (total != 55000 || allocated > 4096) return 1;
 	var h = new Holder(new Rect(7, 8)), other = new Holder(new Rect(9, 10));
 	if (compare(true ? h.value : other.value, mutate(h)) != 7 || h.value.x != 99) return 2;
@@ -63,4 +63,13 @@ function main():Int {
 	}
 	if (value.child == null || value.child.text != label) return 8;
 	return 42;
+}
+
+/** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
+function hostAllocatedBytes():Float {
+	#if wasm
+	return 0.0;
+	#else
+	return std.memory.Collector.allocatedBytes();
+	#end
 }

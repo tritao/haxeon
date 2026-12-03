@@ -140,9 +140,9 @@ function around(value:Value, callback:Void->Void):Value {
 }
 
 function main():Int {
-	var label = "managed", beforeChecked = hl.Gc.totalAllocated(), checkedTotal = 0;
+	var label = "managed", beforeChecked = hostAllocatedBytes(), checkedTotal = 0;
 	for (i in 0...10000) checkedTotal += checkedValue(42, label).n;
-	if (checkedTotal != 420000 || hl.Gc.totalAllocated() - beforeChecked > 4096) return 40;
+	if (checkedTotal != 420000 || hostAllocatedBytes() - beforeChecked > 4096) return 40;
 	try {
 		checkedValue(-1, label);
 		return 41;
@@ -153,23 +153,23 @@ function main():Int {
 
 	var pair = new Pair(2, 3);
 	if (consume(pair) != 6 || pair.x != 2) return 6;
-	var allocatedBefore = hl.Gc.totalAllocated();
+	var allocatedBefore = hostAllocatedBytes();
 	var sum = 0;
 	for (i in 0...10000) sum += consume(pair);
-	var allocated = hl.Gc.totalAllocated() - allocatedBefore;
+	var allocated = hostAllocatedBytes() - allocatedBefore;
 	if (sum != 60000 || pair.x != 2 || allocated > 4096) return 8;
-	allocatedBefore = hl.Gc.totalAllocated();
+	allocatedBefore = hostAllocatedBytes();
 	sum = 0;
 	for (i in 0...10000) sum += pair.total();
-	allocated = hl.Gc.totalAllocated() - allocatedBefore;
+	allocated = hostAllocatedBytes() - allocatedBefore;
 	if (sum != 50000 || allocated > 4096) return 17;
-	allocatedBefore = hl.Gc.totalAllocated();
+	allocatedBefore = hostAllocatedBytes();
 	sum = 0;
 	for (i in 0...10000) {
 		var returned = bump(pair);
 		sum += returned.x;
 	}
-	allocated = hl.Gc.totalAllocated() - allocatedBefore;
+	allocated = hostAllocatedBytes() - allocatedBefore;
 	if (sum != 30000 || pair.x != 2 || allocated > 4096) return 9;
 	var staticCall:Pair->Pair = bump;
 	var step = 2;
@@ -177,35 +177,35 @@ function main():Int {
 		value.x += step;
 		return value;
 	};
-	allocatedBefore = hl.Gc.totalAllocated();
+	allocatedBefore = hostAllocatedBytes();
 	sum = 0;
 	for (i in 0...10000) sum += staticCall(pair).x + capturedCall(pair).x;
-	allocated = hl.Gc.totalAllocated() - allocatedBefore;
+	allocated = hostAllocatedBytes() - allocatedBefore;
 	if (sum != 70000 || pair.x != 2 || allocated > 4096) return 11;
-	allocatedBefore = hl.Gc.totalAllocated();
+	allocatedBefore = hostAllocatedBytes();
 	sum = 0;
 	for (i in 0...1000) sum += recurse(pair, 8);
-	allocated = hl.Gc.totalAllocated() - allocatedBefore;
+	allocated = hostAllocatedBytes() - allocatedBefore;
 	if (sum != 10000 || pair.x != 2 || allocated > 4096) return 12;
 	var pairHolder = new PairHolder(pair);
-	allocatedBefore = hl.Gc.totalAllocated();
+	allocatedBefore = hostAllocatedBytes();
 	for (i in 0...10000) pairHolder.value = bump(pairHolder.value);
-	allocated = hl.Gc.totalAllocated() - allocatedBefore;
+	allocated = hostAllocatedBytes() - allocatedBefore;
 	if (pairHolder.value.x != 10002 || allocated > 4096) return 13;
-	allocatedBefore = hl.Gc.totalAllocated();
+	allocatedBefore = hostAllocatedBytes();
 	sum = 0;
 	for (i in 0...10000) sum += wide(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, pair).x;
-	allocated = hl.Gc.totalAllocated() - allocatedBefore;
+	allocated = hostAllocatedBytes() - allocatedBefore;
 	if (sum != 160000 || allocated > 4096) return 14;
-	allocatedBefore = hl.Gc.totalAllocated();
+	allocatedBefore = hostAllocatedBytes();
 	sum = 0;
 	for (i in 0...10000)
 		sum += veryWide(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
 			1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, pair).x;
-	allocated = hl.Gc.totalAllocated() - allocatedBefore;
+	allocated = hostAllocatedBytes() - allocatedBefore;
 	if (sum != 320000 || allocated > 4096) return 18;
 	var wideFloat = new WideFloat(2.5, 3.5, "managed");
-	allocatedBefore = hl.Gc.totalAllocated();
+	allocatedBefore = hostAllocatedBytes();
 	var total = 0.0, secondTotal = 0.0;
 	for (i in 0...10000) {
 		var result = veryWideMixed(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -214,16 +214,16 @@ function main():Int {
 		total += result.x;
 		secondTotal += result.y;
 	}
-	allocated = hl.Gc.totalAllocated() - allocatedBefore;
+	allocated = hostAllocatedBytes() - allocatedBefore;
 	if (total != 325000.0 || secondTotal != 35000.0 || allocated > 4096) return 20;
 	var checkedWide = veryWideMixed(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
 		1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, wideFloat);
 	if (checkedWide.label != "managed" || checkedWide.y != 3.5) return 19;
 	var processor = new Processor();
-	allocatedBefore = hl.Gc.totalAllocated();
+	allocatedBefore = hostAllocatedBytes();
 	sum = 0;
 	for (i in 0...10000) sum += processor.process(pair).y;
-	allocated = hl.Gc.totalAllocated() - allocatedBefore;
+	allocated = hostAllocatedBytes() - allocatedBefore;
 	if (sum != 40000 || allocated > 4096) return 15;
 	#if !wasm
 	// The HashLink-only method specialization must retain its receiver null check.
@@ -265,4 +265,13 @@ function main():Int {
 		if (error != "expected" || holder.value.inner.count != 20) return 5;
 	}
 	return 42;
+}
+
+/** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
+function hostAllocatedBytes():Float {
+	#if wasm
+	return 0.0;
+	#else
+	return std.memory.Collector.allocatedBytes();
+	#end
 }

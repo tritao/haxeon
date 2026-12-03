@@ -24,11 +24,11 @@ function main():Int {
 	EnumEscapeCensus.prepare();
 	if (EnumEscapeCensus.perform(1) != 1) return 1;
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	var result = EnumEscapeCensus.perform(1024);
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 2;
+	if (std.memory.Collector.allocatedBytes() != before) return 2;
 	#end
 	return result == 1024 ? 42 : 3;
 }

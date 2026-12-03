@@ -16,11 +16,11 @@ function main():Int {
 	if (HostEnumExports.perform(8) != 336) return 1;
 	#if !wasm
 	for (count in [8, 1024]) {
-		hl.Gc.censusStart(0);
-		var before = hl.Gc.totalAllocated();
+		std.memory.Collector.startCensus(0);
+		var before = std.memory.Collector.allocatedBytes();
 		var result = HostEnumExports.perform(count);
-		var allocated = hl.Gc.totalAllocated() - before;
-		hl.Gc.censusStop();
+		var allocated = std.memory.Collector.allocatedBytes() - before;
+		std.memory.Collector.stopCensus();
 		if (result != 42 * count || allocated != 0) return 2;
 	}
 	#end

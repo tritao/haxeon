@@ -108,15 +108,15 @@ class ValueConstructorDestination {
 		prepare(1024);
 		#if !wasm
 		var census = Sys.getEnv("VALUE_CONSTRUCTOR_CENSUS");
-		hl.Gc.censusReset();
-		hl.Gc.censusStart(0);
-		var before = hl.Gc.totalAllocated();
+		std.memory.Collector.resetCensus();
+		std.memory.Collector.startCensus(0);
+		var before = std.memory.Collector.allocatedBytes();
 		#end
 		var result = perform(1024);
 		#if !wasm
-		var bytes = hl.Gc.totalAllocated() - before;
-		hl.Gc.censusStop();
-		if (census != null) hl.Gc.censusDump(census);
+		var bytes = std.memory.Collector.allocatedBytes() - before;
+		std.memory.Collector.stopCensus();
+		if (census != null) std.memory.Collector.writeCensus(census);
 		if (bytes != 0) return 5;
 		#end
 		return result == 6144 ? 42 : 6;

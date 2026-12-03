@@ -74,12 +74,12 @@ function main():Int {
 	if (observedModel != 2 || observedSignal != 2 || effect.dirty) return 6;
 	if (earlyRuns[0] != 1 || workerRuns[0] != 1) return 11;
 	#if !wasm
-	var start = hl.Gc.totalAllocated();
+	var start = std.memory.Collector.allocatedBytes();
 	for (i in 0...10000) {
 		model.unread = i;
 		unobserved.value = i % 2 == 0 ? "even" : "odd";
 	}
-	if (hl.Gc.totalAllocated() != start) return 7;
+	if (std.memory.Collector.allocatedBytes() != start) return 7;
 	#end
 	return 42;
 }

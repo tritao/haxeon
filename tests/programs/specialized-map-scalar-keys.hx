@@ -103,11 +103,11 @@ function main():Int {
 	if (!Hashing.keyEquals(ScalarMapEffects.next(), ScalarMapEffects.next()) || ScalarMapEffects.calls != 2) return 13;
 	ScalarMapCensus.prepare();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	if (ScalarMapCensus.perform(8) != 8 || ScalarMapCensus.perform(1024) != 1024) return 11;
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 12;
+	if (std.memory.Collector.allocatedBytes() != before) return 12;
 	#end
 	return 42;
 }

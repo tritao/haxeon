@@ -51,11 +51,11 @@ function main():Int {
 	ManagedClosureCensus.prepare();
 	#if !wasm
 	hl.Gc.major();
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	if (ManagedClosureCensus.perform(8) != 8 || ManagedClosureCensus.perform(1024) != 1024) return 1;
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 2;
+	if (std.memory.Collector.allocatedBytes() != before) return 2;
 	#end
 	return 42;
 }

@@ -188,13 +188,13 @@ function snapshotBeforeLaterArgument(v:Null<Value>):Int {
 function main():Int {
 	var chooser = new Chooser(),
 		choice = new Choice(42, "managed"),
-		choiceBefore = hl.Gc.totalAllocated(),
+		choiceBefore = hostAllocatedBytes(),
 		choiceTotal = 0;
 	for (i in 0...10000) choiceTotal += applyChoice(chooser, choice);
-	if (choiceTotal != 420000 || hl.Gc.totalAllocated() - choiceBefore > 4096) return 37;
-	var mergedBefore = hl.Gc.totalAllocated(), mergedTotal = 0;
+	if (choiceTotal != 420000 || hostAllocatedBytes() - choiceBefore > 4096) return 37;
+	var mergedBefore = hostAllocatedBytes(), mergedTotal = 0;
 	for (i in 0...10000) mergedTotal += mergedChoice(choice, chooser.fallback).n;
-	if (mergedTotal != 420000 || hl.Gc.totalAllocated() - mergedBefore > 4096) return 45;
+	if (mergedTotal != 420000 || hostAllocatedBytes() - mergedBefore > 4096) return 45;
 	if (mergedChoice(null, chooser.fallback).n != 1) return 46;
 	var choiceBox = new ChoiceBox(choice);
 	var mergedSnapshot = mergedChoiceAround(choiceBox.value, chooser.fallback, () -> {
@@ -221,20 +221,20 @@ function main():Int {
 	if (ChoiceEffects.count != 1) return 41;
 
 	var pointHolder = new PointHolder(new FlatPoint(1, 2));
-	var expectedHash = haxeon.Hashing.hash(pointHolder), hashBefore = hl.Gc.totalAllocated(), hashTotal = 0;
+	var expectedHash = haxeon.Hashing.hash(pointHolder), hashBefore = hostAllocatedBytes(), hashTotal = 0;
 	var pointHash = haxeon.Hashing.mix(haxeon.Hashing.mix(17, haxeon.Hashing.hash(1.0)), haxeon.Hashing.hash(2.0));
 	if (expectedHash != haxeon.Hashing.mix(17, pointHash)) return 32;
 	for (i in 0...10000) if (haxeon.Hashing.hash(pointHolder) == expectedHash) hashTotal++;
-	if (hashTotal != 10000 || hl.Gc.totalAllocated() - hashBefore > 4096) return 31;
+	if (hashTotal != 10000 || hostAllocatedBytes() - hashBefore > 4096) return 31;
 	var nativeHolder = new NativeHolder();
 	nativeHolder.value = new NativeShape(1, 0);
-	var nativeBefore = hl.Gc.totalAllocated(), nativeTotal = 0;
+	var nativeBefore = hostAllocatedBytes(), nativeTotal = 0;
 	for (i in 0...10000) {
 		var updated = changeNative(nativeHolder.value, 65535, 1.00000003);
 		if (updated != null && (cast updated.narrow:Int) == -1 && (cast updated.unsigned:Int) == 255
 			&& updated.fraction == 1.0) nativeTotal++;
 	}
-	if (nativeTotal != 10000 || hl.Gc.totalAllocated() - nativeBefore > 4096) return 27;
+	if (nativeTotal != 10000 || hostAllocatedBytes() - nativeBefore > 4096) return 27;
 	if (nativeHolder.value == null || (cast nativeHolder.value.narrow:Int) != 1) return 28;
 	var nativeSnapshot = changeNativeAround(nativeHolder.value, () -> {
 		nativeHolder.value = null;
@@ -250,12 +250,12 @@ function main():Int {
 	var firstValue:Value = cast a.value, secondValue:Value = cast equal;
 	if (haxeon.Hashing.hash(firstValue) != haxeon.Hashing.hash(secondValue)) return 25;
 	var expectedValue:Value = cast a.value;
-	var equalityBefore = hl.Gc.totalAllocated(), equalityTotal = 0;
+	var equalityBefore = hostAllocatedBytes(), equalityTotal = 0;
 	for (i in 0...10000) {
 		if (sameValue(a.value, expectedValue)) equalityTotal++;
 		equalityTotal += relayValue(a.value) + relayTypedValue(a.value);
 	}
-	if (equalityTotal != 850000 || hl.Gc.totalAllocated() - equalityBefore > 4096) return 33;
+	if (equalityTotal != 850000 || hostAllocatedBytes() - equalityBefore > 4096) return 33;
 	if (sameValue(null, expectedValue) || relayValue(null) != 0 || relayTypedValue(null) != 0) return 34;
 	var valueSnapshot = relaySnapshot(a.value, () -> {
 		a.value = null;
@@ -264,81 +264,81 @@ function main():Int {
 	if (valueSnapshot != 4342 || a.value != null) return 35;
 	if (snapshotBeforeLaterArgument(new Value(42, "managed")) != 42) return 36;
 	a.value = new Value(42, "managed");
-	var before = hl.Gc.totalAllocated(), total = 0;
+	var before = hostAllocatedBytes(), total = 0;
 	for (i in 0...10000) {
 		var local = a.value;
 		b.value = identity(local);
 		total += number(local);
 	}
-	var allocated = hl.Gc.totalAllocated() - before;
+	var allocated = hostAllocatedBytes() - before;
 	if (total != 420000 || allocated > 4096) return 1;
 	var call:Null<Value>->Null<Value> = identity;
 	var offset = 2;
 	var captured:Null<Value>->Int = function(v:Null<Value>):Int return v == null ? offset : v.n + offset;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) total += number(call(a.value)) + captured(a.value);
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (total != 860000 || allocated > 4096) return 3;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) {
 		var chosen = choose(a.value, i % 2 == 0);
 		b.value = chosen;
 		total += number(chosen);
 	}
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (total != 210000 || allocated > 4096) return 7;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) total += number(bump(a.value));
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (total != 430000 || number(a.value) != 42 || allocated > 4096) return 8;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...1000) total += number(advance(a.value, 5));
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (total != 47000 || number(a.value) != 42 || allocated > 4096) return 9;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...1000) total += recurse(a.value, 5);
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (total != 42000 || allocated > 4096) return 20;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) total += number(chooseChanged(a.value, i % 2 == 0));
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (total != 215000 || allocated > 4096) return 16;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) total += copyThenMutate(a.value);
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (total != 42070000 || allocated > 4096) return 17;
 	var changedLabel = "changed";
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	for (i in 0...10000) b.value = changeChild(a.value, changedLabel);
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (allocated > 4096 || text(b.value) != "changed" || text(a.value) != "managed") return 18;
 	var noop:Void->Void = () -> {};
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) total += number(catchAfterWrite(a.value, noop));
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (total != 430000 || allocated > 4096) return 11;
 	var thrownError = "expected";
 	var raiser:Void->Void = () -> {
 		throw thrownError;
 	};
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...1000) total += number(catchAfterWrite(a.value, raiser));
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (total != 43000 || allocated > 4096) return 12;
 	var direct = new Processor();
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) total += direct.apply(a.value);
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (total != 420000 || allocated > 4096) return 21;
 	if (processor(true).apply(a.value) != 43 || processor(false).apply(a.value) != 42) return 22;
 	#if !wasm
@@ -351,10 +351,10 @@ function main():Int {
 	var dynamicValue:Dynamic = a.value;
 	var recovered:Null<Value> = cast dynamicValue;
 	if (number(recovered) != 42 || text(recovered) != "managed") return 13;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	total = 0;
 	for (i in 0...10000) total += number(recovered);
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (total != 420000 || allocated > 4096) return 14;
 	var changed:Null<Value> = a.value;
 	if (changed != null) changed.n = 45;
@@ -395,13 +395,22 @@ function main():Int {
 		if (error != "expected" || a.value != null) return 6;
 	}
 	a.value = null;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	for (i in 0...10000) {
 		var local = a.value;
 		b.value = identity(local);
 		total += number(local);
 	}
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (b.value != null || allocated > 4096) return 2;
 	return 42;
+}
+
+/** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
+function hostAllocatedBytes():Float {
+	#if wasm
+	return 0.0;
+	#else
+	return std.memory.Collector.allocatedBytes();
+	#end
 }

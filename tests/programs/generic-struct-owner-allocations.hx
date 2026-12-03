@@ -85,7 +85,7 @@ function main():Int {
 	if (restoredAbsent != null) return 10;
 	read();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	var total = 0;
 	for (index in 0...1024) {
@@ -96,8 +96,8 @@ function main():Int {
 	}
 	if (total != 523776) return 3;
 	#if !wasm
-	var fieldAllocated = hl.Gc.totalAllocated() - before;
-	before = hl.Gc.totalAllocated();
+	var fieldAllocated = std.memory.Collector.allocatedBytes() - before;
+	before = std.memory.Collector.allocatedBytes();
 	#end
 	total = 0;
 	for (index in 0...1024) {
@@ -108,8 +108,8 @@ function main():Int {
 	}
 	if (total != 523776) return 3;
 	#if !wasm
-	var directAllocated = hl.Gc.totalAllocated() - before;
-	before = hl.Gc.totalAllocated();
+	var directAllocated = std.memory.Collector.allocatedBytes() - before;
+	before = std.memory.Collector.allocatedBytes();
 	#end
 	total = 0;
 	for (index in 0...1024) {
@@ -119,8 +119,8 @@ function main():Int {
 		total += value.number;
 	}
 	#if !wasm
-	var closureAllocated = hl.Gc.totalAllocated() - before;
-	before = hl.Gc.totalAllocated();
+	var closureAllocated = std.memory.Collector.allocatedBytes() - before;
+	before = std.memory.Collector.allocatedBytes();
 	#end
 	var measuredTotal = 0;
 	for (index in 0...1024) {
@@ -128,7 +128,7 @@ function main():Int {
 		measuredTotal += meter.measure();
 	}
 	#if !wasm
-	var measuredAllocated = hl.Gc.totalAllocated() - before;
+	var measuredAllocated = std.memory.Collector.allocatedBytes() - before;
 	if (fieldAllocated != 0 || directAllocated != 0 || closureAllocated != 0 || measuredAllocated != 0) {
 		Sys.println('generic owner allocations: field=$fieldAllocated direct=$directAllocated closure=$closureAllocated constrained=$measuredAllocated bytes');
 		return 2;

@@ -100,14 +100,23 @@ function main():Int {
 	#end
 	hl.Gc.major();
 	if (b.first == null || b.first.child == null || b.first.child.text != "live") return 13;
-	var before = hl.Gc.totalAllocated();
+	var before = hostAllocatedBytes();
 	for (i in 0...10000) copy(b, a);
-	var allocated = hl.Gc.totalAllocated() - before;
+	var allocated = hostAllocatedBytes() - before;
 	if (allocated > 4096 || b.first == null || b.first.child == null || b.first.child.number != 11) return 14;
 	a.first = null;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	for (i in 0...10000) copy(b, a);
-	allocated = hl.Gc.totalAllocated() - before;
+	allocated = hostAllocatedBytes() - before;
 	if (allocated > 4096 || b.first != null) return 16;
 	return 42;
+}
+
+/** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
+function hostAllocatedBytes():Float {
+	#if wasm
+	return 0.0;
+	#else
+	return std.memory.Collector.allocatedBytes();
+	#end
 }

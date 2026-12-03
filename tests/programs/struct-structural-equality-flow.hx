@@ -41,9 +41,9 @@ class Holder {
 function same(a:Holder, b:Holder):Bool return haxeon.Equality.equals(a.value, b.value);
 function main():Int {
 	var a = new Holder(null), b = new Holder(null);
-	var before = hl.Gc.totalAllocated(), total = 0;
+	var before = hostAllocatedBytes(), total = 0;
 	for (i in 0...10000) if (same(a, b)) total++;
-	if (total != 10000 || hl.Gc.totalAllocated() - before > 4096) return 1;
+	if (total != 10000 || hostAllocatedBytes() - before > 4096) return 1;
 	b.exact = new Exact(new Value(4, "managed"));
 	if (!same(a, b)) return 2;
 	b.exact = new Exact(new Value(5, "managed"));
@@ -64,4 +64,13 @@ function main():Int {
 	if (haxeon.Equality.equals(new Value(Math.NaN, "x"), new Value(Math.NaN, "x"))) return 10;
 	if (!haxeon.Equality.equals(new Value(0.0, "x"), new Value(-0.0, "x"))) return 11;
 	return 42;
+}
+
+/** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
+function hostAllocatedBytes():Float {
+	#if wasm
+	return 0.0;
+	#else
+	return std.memory.Collector.allocatedBytes();
+	#end
 }

@@ -96,12 +96,12 @@ function main():Int {
 		return 1;
 	#if !wasm
 	for (count in [8, 1024]) {
-		hl.Gc.censusStart(0);
-		var before = hl.Gc.totalAllocated();
+		std.memory.Collector.startCensus(0);
+		var before = std.memory.Collector.allocatedBytes();
 		var total = CallbackMethodCensus.enums(count) + CallbackMethodCensus.records(count)
 			+ CallbackMethodCensus.concrete(count);
-		var allocated = hl.Gc.totalAllocated() - before;
-		hl.Gc.censusStop();
+		var allocated = std.memory.Collector.allocatedBytes() - before;
+		std.memory.Collector.stopCensus();
 		if (total != 252 * count || allocated != 0)
 			return 2;
 	}

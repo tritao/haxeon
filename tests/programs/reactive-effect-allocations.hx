@@ -42,11 +42,11 @@ class EffectAllocationCensus {
 function main():Int {
 	EffectAllocationCensus.prepare();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	var result = EffectAllocationCensus.perform(1024);
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 2;
+	if (std.memory.Collector.allocatedBytes() != before) return 2;
 	#end
 	return result == 525824 ? 42 : 1;
 }

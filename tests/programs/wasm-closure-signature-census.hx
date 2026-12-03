@@ -30,11 +30,11 @@ class ClosureSignatureCensus {
 function main():Int {
 	ClosureSignatureCensus.prepare();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	if (ClosureSignatureCensus.perform(8) != 8 || ClosureSignatureCensus.perform(1024) != 1024) return 1;
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 2;
+	if (std.memory.Collector.allocatedBytes() != before) return 2;
 	#end
 	return 42;
 }

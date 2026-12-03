@@ -130,11 +130,11 @@ function main():Int {
 	if (valueCallbacks.value(new BoundaryElement(42, "ok")).number != 42) return 14;
 	BoundaryClosureCensus.prepare();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	if (BoundaryClosureCensus.perform(8) != 8 || BoundaryClosureCensus.perform(1024) != 1024) return 22;
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 23;
+	if (std.memory.Collector.allocatedBytes() != before) return 23;
 	#end
 	return 42;
 }

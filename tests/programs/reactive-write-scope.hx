@@ -141,12 +141,12 @@ function main():Int {
 	#if !wasm
 	ScopeCreationCensus.prepare();
 	ScopeCreationCensus.baseline(1);
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	ScopeCreationCensus.baseline(1024);
-	var baselineBytes = hl.Gc.totalAllocated() - before;
-	before = hl.Gc.totalAllocated();
+	var baselineBytes = std.memory.Collector.allocatedBytes() - before;
+	before = std.memory.Collector.allocatedBytes();
 	ScopeCreationCensus.perform(1024);
-	if (hl.Gc.totalAllocated() - before != baselineBytes) return 15;
+	if (std.memory.Collector.allocatedBytes() - before != baselineBytes) return 15;
 	#end
 	return 42;
 }

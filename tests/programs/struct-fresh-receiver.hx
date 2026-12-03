@@ -48,18 +48,18 @@ function absentBox():SnapshotBox return null;
 function makeReader(box:SnapshotBox):Void->SnapshotValue return () -> box.value;
 function main():Int {
 	var callback:Void->Void = noEffect, total = 0;
-	var before = hl.Gc.totalAllocated();
+	var before = hostAllocatedBytes();
 	for (i in 0...10000) total += makeScalar(21).inspect(callback);
-	if (total != 420000 || hl.Gc.totalAllocated() - before > 4096) return 7;
+	if (total != 420000 || hostAllocatedBytes() - before > 4096) return 7;
 	var managed = makeValue(5);
 	total = 0;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	for (i in 0...10000) total += copyValue(managed).inspect(callback);
-	if (total != 130000 || hl.Gc.totalAllocated() - before > 4096) return 8;
+	if (total != 130000 || hostAllocatedBytes() - before > 4096) return 8;
 	total = 0;
-	before = hl.Gc.totalAllocated();
+	before = hostAllocatedBytes();
 	for (i in 0...10000) total += makeValue(5).inspect(callback);
-	if (total != 130000 || hl.Gc.totalAllocated() - before > 4096) return 10;
+	if (total != 130000 || hostAllocatedBytes() - before > 4096) return 10;
 	var box = new SnapshotBox(makeValue(4));
 	var temporary = makeValue(5).inspect(() -> {
 		box.value = makeValue(9);
@@ -89,4 +89,13 @@ function main():Int {
 	if (!caught || SnapshotEvents.calls != 1) return 9;
 	#end
 	return 42;
+}
+
+/** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
+function hostAllocatedBytes():Float {
+	#if wasm
+	return 0.0;
+	#else
+	return std.memory.Collector.allocatedBytes();
+	#end
 }

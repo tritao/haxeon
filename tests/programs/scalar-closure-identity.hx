@@ -61,11 +61,11 @@ function main():Int {
 	if (missingRestored != null || missingDynamic != null) return 7;
 	ScalarClosureIdentityCensus.prepare();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	if (ScalarClosureIdentityCensus.perform(8) != 8 || ScalarClosureIdentityCensus.perform(1024) != 1024) return 8;
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 9;
+	if (std.memory.Collector.allocatedBytes() != before) return 9;
 	#end
 	return 42;
 }

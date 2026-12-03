@@ -63,12 +63,12 @@ function make(number:Int):Outer return new Outer(number, "managed");
 function read(value:Outer):Int return value.middle.inner.number + value.middle.inner.label.length + value.middle.second
 	+ value.third;
 function main():Int {
-	var before = hl.Gc.totalAllocated(), total = 0;
+	var before = hostAllocatedBytes(), total = 0;
 	for (i in 0...10000) {
 		Events.sequence = 0;
 		total += read(make(1));
 	}
-	if (total != 130000 || Events.sequence != 123 || hl.Gc.totalAllocated() - before > 4096) return 1;
+	if (total != 130000 || Events.sequence != 123 || hostAllocatedBytes() - before > 4096) return 1;
 	var saved = make(4);
 	if (saved.middle.inner.number != 4 || saved.middle.inner.label != "managed") return 2;
 	Events.sequence = 0;
@@ -85,4 +85,13 @@ function main():Int {
 	} catch (error:Dynamic) if (error != "stop") return 8;
 	if (LoopEvents.calls != 4) return 9;
 	return 42;
+}
+
+/** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
+function hostAllocatedBytes():Float {
+	#if wasm
+	return 0.0;
+	#else
+	return std.memory.Collector.allocatedBytes();
+	#end
 }

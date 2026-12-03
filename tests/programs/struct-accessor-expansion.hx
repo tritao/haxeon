@@ -92,14 +92,14 @@ function main():Int {
 	rebuild(1.0);
 	layOver();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	for (index in 0...64) {
 		rebuild(index);
 		layOver();
 	}
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before)
+	if (std.memory.Collector.allocatedBytes() != before)
 		return 10;
 	#end
 	var style = holder.style;

@@ -224,11 +224,11 @@ function main():Int {
 	DynamicArrayEqualityCensus.perform(1);
 	for (n in [8, 1024]) {
 		#if !wasm
-		var before = hl.Gc.totalAllocated();
+		var before = std.memory.Collector.allocatedBytes();
 		#end
 		if (DynamicArrayEqualityCensus.perform(n) != 5 * n) return 20;
 		#if !wasm
-		if (hl.Gc.totalAllocated() != before) return 21;
+		if (std.memory.Collector.allocatedBytes() != before) return 21;
 		#end
 	}
 	return 42;

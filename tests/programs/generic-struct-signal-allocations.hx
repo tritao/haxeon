@@ -37,11 +37,11 @@ class SignalCensus {
 function main():Int {
 	SignalCensus.prepare();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	var result = SignalCensus.perform(1024);
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 2;
+	if (std.memory.Collector.allocatedBytes() != before) return 2;
 	#end
 	return result == 523776 ? 42 : 1;
 }

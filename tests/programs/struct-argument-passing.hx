@@ -81,13 +81,13 @@ function main():Int {
 	if (area1(local) != 42)
 		return 1;
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	for (_ in 0...64)
 		if (area1(local) != 42)
 			return 1;
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before)
+	if (std.memory.Collector.allocatedBytes() != before)
 		return 10;
 	#end
 	if (widen(local) != 99 || local.width != 2)

@@ -77,11 +77,11 @@ function main():Int {
 	effect.dispose();
 	ObservablePlaceCensus.prepare();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	var total = ObservablePlaceCensus.perform(1024);
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 4;
+	if (std.memory.Collector.allocatedBytes() != before) return 4;
 	#end
 	return total == 523776 ? 42 : 5;
 }

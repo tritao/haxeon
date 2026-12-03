@@ -96,10 +96,10 @@ function main():Int {
 	if (CompareCensus.perform(8) != 336) return 21;
 	#if !wasm
 	for (count in [8, 1024]) {
-		hl.Gc.censusStart(0);
-		var before = hl.Gc.totalAllocated(), result = CompareCensus.perform(count);
-		var bytes = hl.Gc.totalAllocated() - before;
-		hl.Gc.censusStop();
+		std.memory.Collector.startCensus(0);
+		var before = std.memory.Collector.allocatedBytes(), result = CompareCensus.perform(count);
+		var bytes = std.memory.Collector.allocatedBytes() - before;
+		std.memory.Collector.stopCensus();
 		if (result != count * 42 || bytes != 0) return 22;
 	}
 	#end

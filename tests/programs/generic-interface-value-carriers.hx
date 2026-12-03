@@ -186,7 +186,7 @@ function main():Int {
 	if (!CarrierCensus.checkMutation()) return 10;
 	if (!CarrierCensus.checkNullable()) return 14;
 	if (!CarrierCensus.checkInvalid()) return 16;
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	if (CarrierCensus.pointers(8) != 8 || CarrierCensus.pointers(1024) != 1024) return 1;
 	if (CarrierCensus.pointerGetter(8) != 8 || CarrierCensus.pointerGetter(1024) != 1024) return 13;
 	if (CarrierCensus.ints(8) != 8 || CarrierCensus.ints(1024) != 1024) return 2;
@@ -199,7 +199,7 @@ function main():Int {
 	if (CarrierCensus.boundInts(8) != 8 || CarrierCensus.boundInts(1024) != 1024) return 11;
 	if (CarrierCensus.boundValues(8) != 8 || CarrierCensus.boundValues(1024) != 1024) return 12;
 	if (CarrierCensus.derivedInts(8) != 8 || CarrierCensus.derivedInts(1024) != 1024) return 15;
-	if (hl.Gc.totalAllocated() != before) return 5;
+	if (std.memory.Collector.allocatedBytes() != before) return 5;
 	#end
 	return 42;
 }

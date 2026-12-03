@@ -26,11 +26,11 @@ class ReactiveCaptureCensus {
 function main():Int {
 	ReactiveCaptureCensus.prepare();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	var total = ReactiveCaptureCensus.perform(1024);
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 1;
+	if (std.memory.Collector.allocatedBytes() != before) return 1;
 	#end
 	return total == 2048 ? 42 : 2;
 }

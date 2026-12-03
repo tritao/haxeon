@@ -52,12 +52,12 @@ var holder = new Holder();
 function main():Int {
 	construct(1);
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	for (kind in 0...64)
 		construct(kind);
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before)
+	if (std.memory.Collector.allocatedBytes() != before)
 		return 10;
 	#end
 	var style = holder.style;

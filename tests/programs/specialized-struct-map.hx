@@ -146,7 +146,9 @@ function main():Int {
 	MapCensus.prepare();
 	if (MapCensus.perform(1) != 28) return 9;
 	#if !wasm
-	var before = hl.Gc.totalAllocated(), result = MapCensus.perform(1024), allocated = hl.Gc.totalAllocated() - before;
+	var before = std.memory.Collector.allocatedBytes(),
+		result = MapCensus.perform(1024),
+		allocated = std.memory.Collector.allocatedBytes() - before;
 	if (result != 28672 || allocated != 0) {
 		Sys.println('specialized map: result=$result allocated=$allocated bytes');
 		return 10;

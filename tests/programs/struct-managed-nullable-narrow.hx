@@ -71,9 +71,9 @@ function main():Int {
 	#if !wasm
 	var canonical:Null<UInt8> = cast 1;
 	holder.value.u8 = canonical;
-	var allocated = hl.Gc.totalAllocated();
+	var allocated = std.memory.Collector.allocatedBytes();
 	for (_ in 0...10000) holder.value.u8 = canonical;
-	if (hl.Gc.totalAllocated() != allocated) return 8;
+	if (std.memory.Collector.allocatedBytes() != allocated) return 8;
 	#end
 	return 42;
 }

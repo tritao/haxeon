@@ -68,9 +68,9 @@ function main():Int {
 	var callback = createCallback(haxe.io.Bytes.ofString(">0"), null, null, () -> {});
 	if (checkCallback(callback) != 42) return 10;
 	CallbackCensus.prepare(callback);
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	if (CallbackCensus.perform(8) != 8 || CallbackCensus.perform(1024) != 1024
-		|| hl.Gc.totalAllocated() != before) return 11;
+		|| std.memory.Collector.allocatedBytes() != before) return 11;
 	if (!closeCallback(callback)) return 12;
 	#end
 	return 42;

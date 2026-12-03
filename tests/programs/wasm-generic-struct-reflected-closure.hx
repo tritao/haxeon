@@ -51,9 +51,9 @@ class Main {
 		var result = prepare();
 		if (result != 42) return result;
 		#if !wasm
-		var before = hl.Gc.totalAllocated();
+		var before = std.memory.Collector.allocatedBytes();
 		var sum = perform(1024);
-		var allocated = hl.Gc.totalAllocated() - before;
+		var allocated = std.memory.Collector.allocatedBytes() - before;
 		if (sum != 17408 || allocated != 0) {
 			Sys.println('reflected closure: sum=$sum allocated=$allocated bytes');
 			return 3;

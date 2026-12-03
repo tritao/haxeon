@@ -38,13 +38,13 @@ function main():Int {
 	FunctionGlobals.read = saved;
 	for (count in [8, 1024]) {
 		#if !wasm
-		hl.Gc.censusStart(0);
-		var before = hl.Gc.totalAllocated();
+		std.memory.Collector.startCensus(0);
+		var before = std.memory.Collector.allocatedBytes();
 		#end
 		var sum = FunctionGlobals.perform(count);
 		#if !wasm
-		var allocated = hl.Gc.totalAllocated() - before;
-		hl.Gc.censusStop();
+		var allocated = std.memory.Collector.allocatedBytes() - before;
+		std.memory.Collector.stopCensus();
 		if (allocated != 0) return 4;
 		#end
 		if (sum != 42 * count) return 5;

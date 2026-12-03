@@ -39,11 +39,11 @@ function main():Int {
 	InterfaceUnboxCensus.perform(1);
 	for (count in [8, 1024]) {
 		#if !wasm
-		var before = hl.Gc.totalAllocated();
+		var before = std.memory.Collector.allocatedBytes();
 		#end
 		if (InterfaceUnboxCensus.perform(count) != 42 * count) return 1;
 		#if !wasm
-		if (hl.Gc.totalAllocated() != before) return 2;
+		if (std.memory.Collector.allocatedBytes() != before) return 2;
 		#end
 	}
 	return 42;

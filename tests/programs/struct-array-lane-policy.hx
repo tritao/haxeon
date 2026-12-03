@@ -161,11 +161,11 @@ function main():Int {
 	for (n in [8, 1024]) {
 		LanePolicyCensus.prepare(n);
 		#if !wasm
-		var before = hl.Gc.totalAllocated();
+		var before = std.memory.Collector.allocatedBytes();
 		#end
 		if (LanePolicyCensus.perform() != n) return 8;
 		#if !wasm
-		if (hl.Gc.totalAllocated() != before) return 9;
+		if (std.memory.Collector.allocatedBytes() != before) return 9;
 		#end
 	}
 	return 42;

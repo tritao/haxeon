@@ -42,11 +42,11 @@ function main():Int {
 		|| nan != Hashing.hash(new FloatKey(Math.NaN))) return 3;
 	FloatHashCensus.prepare();
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	if (FloatHashCensus.perform(8) != 8 || FloatHashCensus.perform(1024) != 1024) return 6;
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 7;
+	if (std.memory.Collector.allocatedBytes() != before) return 7;
 	#end
 	return 42;
 }

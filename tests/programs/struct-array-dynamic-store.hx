@@ -56,11 +56,11 @@ function main():Int {
 	if (DynamicStoreCensus.perform() != 42) return 1;
 	#if !wasm
 	for (count in [8, 1024]) {
-		hl.Gc.censusStart(0);
-		var before = hl.Gc.totalAllocated(), result = 0;
+		std.memory.Collector.startCensus(0);
+		var before = std.memory.Collector.allocatedBytes(), result = 0;
 		for (_ in 0...count) result = DynamicStoreCensus.perform();
-		var bytes = hl.Gc.totalAllocated() - before;
-		hl.Gc.censusStop();
+		var bytes = std.memory.Collector.allocatedBytes() - before;
+		std.memory.Collector.stopCensus();
 		if (result != 42 || bytes != 0) return 7;
 	}
 	#end

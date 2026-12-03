@@ -93,9 +93,9 @@ function main():Int {
 	var owner = haxe.io.Bytes.alloc(4);
 	var value = pointerData(owner);
 	if (PointerBoundaryCensus.prepare(value) != 42) return 5;
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	if (PointerBoundaryCensus.perform(8) != 8 || PointerBoundaryCensus.perform(1024) != 1024) return 6;
-	if (hl.Gc.totalAllocated() != before) return 7;
+	if (std.memory.Collector.allocatedBytes() != before) return 7;
 	if (PointerBoundaryCensus.clear() != 42) return 8;
 	#end
 	return 42;

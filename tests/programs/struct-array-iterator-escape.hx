@@ -45,16 +45,16 @@ function main():Int {
 	if (IteratorCensus.perform() != 0) return 6;
 	#if !wasm
 	IteratorCensus.prepare(8);
-	var smallBefore = hl.Gc.totalAllocated();
-	if (IteratorCensus.perform() != 28 || hl.Gc.totalAllocated() != smallBefore) return 9;
+	var smallBefore = std.memory.Collector.allocatedBytes();
+	if (IteratorCensus.perform() != 28 || std.memory.Collector.allocatedBytes() != smallBefore) return 9;
 	#end
 	IteratorCensus.prepare(1024);
 	#if !wasm
-	var before = hl.Gc.totalAllocated();
+	var before = std.memory.Collector.allocatedBytes();
 	#end
 	var sum = IteratorCensus.perform();
 	#if !wasm
-	if (hl.Gc.totalAllocated() != before) return 7;
+	if (std.memory.Collector.allocatedBytes() != before) return 7;
 	#end
 	if (sum != 1024 * 1023 / 2) return 8;
 	var optional:Array<Null<IteratorPoint>> = [null, new IteratorPoint(42, "optional")];

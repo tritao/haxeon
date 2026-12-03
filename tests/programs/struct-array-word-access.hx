@@ -93,11 +93,11 @@ function main():Int {
 	for (n in [1, 2, 3, 4, 5, 7, 8, 9, 31, 32, 33, 63, 64, 65, 1024]) {
 		ArrayWordBench.prepare(n);
 		#if !wasm
-		var before = hl.Gc.totalAllocated();
+		var before = std.memory.Collector.allocatedBytes();
 		#end
 		if (ArrayWordBench.perform() != 42) return 1;
 		#if !wasm
-		if (hl.Gc.totalAllocated() != before) return 2;
+		if (std.memory.Collector.allocatedBytes() != before) return 2;
 		#end
 	}
 	return 42;
