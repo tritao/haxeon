@@ -229,8 +229,8 @@ The checked helper throws what the policy's `failure` function returns for the
 failed result, called as `failure(result, operation, diagnostic)`, so the
 function decides what a code means: NativeKit's throws a `BindingError` for the
 program's mistakes and a `NativeKitException` for the rest. For functions with
-annotated output values, the checked helper returns those values after success;
-the raw status remains available through the original projected function.
+annotated output values, the checked helper returns the one value after success,
+or the result value of the unchecked call when there are several; the raw status remains available through the original projected function.
 `resultPolicies` belongs to `.hxmap` because success conventions, diagnostics,
 and what a failure throws are language-facing policy, not ABI facts.
 
@@ -502,7 +502,8 @@ typed wrapper. Scalar pointees use correctly sized temporary native storage;
 fixed-layout structure pointees use their generated structure abstract. An
 `@out` parameter is omitted from the Haxe arguments, while `@inout` accepts the
 initial pointee value. A non-void C result is returned as the `status` field of
-a generated `<Function>OutResult` class alongside fields named after each
+a generated `<Function>OutResult` struct (a value, so returning it allocates
+nothing) alongside fields named after each
 directed parameter. A void function with one directed parameter returns that
 value directly. Structure `@inout` values are updated in place and also appear
 in the result. The outer pointer that represents an output slot cannot be

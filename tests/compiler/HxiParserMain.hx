@@ -470,7 +470,7 @@ class HxiParserMain {
 		var outputSource = HxiProjection.source(outputs),
 			outputNatives = HxiProjection.cNatives(outputs);
 		expect(outputSource.indexOf("extern function __hxi_raw_read") >= 0
-			&& outputSource.indexOf("class ReadOutResult") >= 0
+			&& outputSource.indexOf("struct ReadOutResult") >= 0
 			&& outputSource.indexOf("function read(seed:Int):ReadOutResult") >= 0
 			&& outputSource.indexOf("function double(value:Int):Int") >= 0
 			&& outputNatives[0].name == "outputs.__hxi_raw_read",
@@ -497,7 +497,7 @@ class HxiParserMain {
 			&& pointerOutputSource.indexOf("function create_owned():Null<OwnedContext>") >= 0
 			&& pointerOutputSource.indexOf("function create_borrowed():Null<Context>") >= 0
 			&& pointerOutputSource.indexOf("function create_required():Context") >= 0
-			&& pointerOutputSource.indexOf("class Create_owned_statusOutResult") >= 0
+			&& pointerOutputSource.indexOf("struct Create_owned_statusOutResult") >= 0
 			&& pointerOutputSource.indexOf("public var result:Null<OwnedContext>") >= 0
 			&& pointerOutputSource.indexOf("native_pointer_owned_from_slot") >= 0
 			&& pointerOutputNative.signature == "11>0"

@@ -205,7 +205,7 @@ class HxiProjectionPlanner {
 		if (policy != null)
 			checked = {
 				name: publicName + policy.checkedSuffix,
-				returnType: checkedReturnType(outputs),
+				returnType: checkedReturnType(publicName, outputs),
 				outputs: outputs,
 				policy: policy
 			};
@@ -257,12 +257,12 @@ class HxiProjectionPlanner {
 		return projected == null ? "Void" : projected.haxeType;
 	}
 
-	static function checkedReturnType(outputs:Array<ProjectedOutputResult>):String
+	/** What the checked variant returns: nothing, the one output, or the unchecked call's result value, whose status is then the success. */
+	static function checkedReturnType(publicName:String, outputs:Array<ProjectedOutputResult>):String
 		return switch outputs.length {
 			case 0: "Void";
 			case 1: outputs[0].type;
-			case _:
-				"{" + [for (output in outputs) output.parameter + ":" + output.type].join(", ") + "}";
+			case _: HxiHaxeEmitter.upperFirst(publicName) + "OutResult";
 		};
 
 	static function ownedHandle(nativeName:String, destroy:String, profile:HxiProjectionProfile):ProjectedOwnedHandle

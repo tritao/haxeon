@@ -161,9 +161,10 @@ bytes, more than 16 bytes, nested, with arrays), each as an argument, a result a
 x64, Windows x64, macOS arm64, Linux arm64 under qemu, and Wasm. Beside it: every scalar call shape allocates zero
 bytes per call, and the frame-allocations idle check is exactly zero.
 
-### 9. Outputs go into storage the caller keeps
+### 9. Outputs come back as values
 
-A function with out or in-out parameters makes no managed object per call.
+A function with out or in-out parameters makes no managed object per call, and keeps the shape of a function returning
+its outputs.
 
 Today the projection allocates for a call with outputs:
 - a 4- or 8-byte scratch buffer per scalar output (two objects each);
@@ -174,20 +175,19 @@ The event pump polls about four times a frame, so this alone is most of what an 
 direct.
 
 Instead:
-- **One output class per function.** For each function with outputs, the projection generates a class named after it
-  with an `Out` suffix (`Nk_surface_get_framebuffer_sizeOut`). It has one field per output, and the native scratch the
-  call writes into, made once with the object.
-- **The caller passes it in.** The function takes this class as its last parameter and returns the status alone. The
-  call writes into the scratch and decodes into the fields, which are scalars, handles or the caller's own structures,
-  so nothing is allocated. The `_checked` variant takes the same parameter and returns nothing.
-- **Structures are not wrapped again.** A structure passed as an out or in-out parameter is already the caller's
-  storage, so it is written in place and gets no field in the output class. A function whose only outputs are such
-  structures takes no output class at all.
-- **Allocation shows at the call site.** Code that calls rarely writes `new ...Out()` at the call. Code on a hot path
-  keeps one in a field, as `EventPump` keeps its `Event`. There is no second, allocating form of the function.
+- **The result is a value.** `<Function>OutResult` is a `struct`. A struct returned from a function comes back in the
+  caller's slots (the scalar-result convention of value types: references to caller registers on HashLink, multiple
+  results on Wasm), so returning it allocates nothing. The `_checked` variant with several outputs returns the same
+  value instead of copying it into an anonymous object.
+- **Scalar outputs are written into the caller's frame.** The wrapper passes C a pointer to its own local for each
+  scalar output: a reference to a register on HashLink, a slot on the shadow stack on wasm32. Wasm GC is
+  single-threaded and has no linear memory for the program's values; there the outputs go through one scratch area the
+  module keeps.
+- **Call sites do not change.** `var size = nk_surface_get_framebuffer_size(surface)` reads its fields as before.
 
-The one-output shorthand, which returns the value itself, goes too: it hides the scratch buffer it needs. A function with
-no outputs is unchanged.
+Not chosen: outputs into an object the caller keeps and passes in (`f(args, out)`). It makes every caller write by hand
+what the compiler does for value returns, changes every call site, and would be undone once values come back without
+allocating.
 
 ### 10. A structure pays for managed roots only when it holds a managed pointer
 
@@ -239,10 +239,11 @@ Each step stands alone and leaves every suite passing.
    no libffi on every CI platform and the full FFI and package suites.
 8. **By-value records on structure values.** Decisions 7 and 8, when structure values can hold a C layout. Validated by
    the conformance matrix on all five targets.
-9. **Outputs into caller storage.** Decision 9 in `HxiHaxeEmitter`, with every caller in the packages moved in the same
-   change: hot paths keep their output objects, the rest construct them at the call. It does not depend on steps 3 to 8
-   and comes next. Validated by a zero-allocation test per output shape (scalar, handle, structure, mixed), the
-   package suites with Wasm parity, and a lower budget in `nativekit_ui_host_idle`.
+9. **Outputs come back as values.** Decision 9 in `HxiHaxeEmitter`, in two parts that do not depend on steps 3 to 8
+   and come next. 9a: the result is a `struct`, and the checked variant returns it. 9b: scalar outputs written into the
+   caller's frame, which needs a way for the generated wrapper to take a local's address and its lowering on each
+   target. Validated by a zero-allocation test per output shape (scalar, handle, structure, mixed), the FFI and package
+   suites with Wasm parity, and a lower budget in `nativekit_ui_host_idle`.
 10. **Roots on demand.** Decision 10 in `HxiHaxeEmitter` and `native/runtime/bytes.c`, after step 9. Validated by the
     FFI structure tests (pointer fields set from Haxe and from C, nested and array fields, copies), the GC stress
     run of the package suites, and a zero-allocation test for constructing a pointer-bearing structure that native
@@ -266,7 +267,7 @@ Each step stands alone and leaves every suite passing.
   zero-allocation tests cover each scalar shape's value as well as its cost.
 - **Structure values.** Step 8 depends on that track and gives it a second user: a layout that must equal C's, checked
   against clang.
-- **Callers change.** The bindings declare about 300 out and in-out parameters, and every caller of their functions moves to the output class in step 9.
-  A call with outputs now takes one more argument, and the allocation it used to hide is written where it happens.
+- **Output results are values.** They are copied, not shared, like any struct; nothing in the packages kept one to
+  share it.
 - **The AOT backend.** A native call in generated C is a C call, so the C compiler can inline a shim or a static
   library's function, and an AOT program links no dispatcher at all.

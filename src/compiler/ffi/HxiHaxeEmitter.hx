@@ -1445,8 +1445,7 @@ class HxiHaxeEmitter {
 			hasOutputs = outputFields.length > 0,
 			returnType = planned.returnType,
 			returnExpression = if (outputFields.length == 1) '__result.${outputFields[0].name}'
-				else if (outputFields.length > 1) "{"
-				+ [for (field in outputFields) field.name + ": __result." + field.name].join(", ") + "}" else "",
+				else if (outputFields.length > 1) "__result" else "",
 			resultName = switch nativeFunctionResult(model.declarations, nativeName) {
 				case Named(name): name;
 				case _: throw new InternalError('Result policy applied to non-enum result for "$nativeName"');
@@ -2096,7 +2095,8 @@ class HxiHaxeEmitter {
 		var wrapperResult = direct ? values[0].type : resultOnly
 			? managedResultType : upperFirst(publicName) + "OutResult";
 		if (!direct && !resultOnly) {
-			output.add('class $wrapperResult {\n');
+			// A value: it comes back in the caller's slots, so a call with outputs allocates no result object (ADR 0017).
+			output.add('struct $wrapperResult {\n');
 			var fields:Array<{name:String, type:String}> = [];
 			if (resultType != "Void")
 				fields.push({name: ownedHandleResult == null ? "status" : "result", type: managedResultType});
