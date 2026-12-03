@@ -34,6 +34,7 @@ typedef LoweringOptions = {
 	final ?checkOnly:Bool;
 	final ?scriptModule:String;
 	final ?webHost:String;
+	final ?nativesFromHost:Bool;
 	final ?api:ApiDescription;
 }
 
@@ -86,6 +87,9 @@ class LoweringContext {
 
 	public final webHost:Null<String>;
 
+	/** The host the module runs in gives the native libraries, so no package's are built (`HaxeonProjectBuild`). */
+	public final nativesFromHost:Bool;
+
 	/** What a check also describes, and where it writes that (`haxeon doc`); null for none. */
 	public final api:Null<ApiDescription>;
 
@@ -111,6 +115,7 @@ class LoweringContext {
 		this.checkOnly = given.checkOnly == true;
 		this.scriptModule = given.scriptModule;
 		this.webHost = given.webHost;
+		this.nativesFromHost = given.webHost != null || given.nativesFromHost == true;
 		this.api = given.api;
 	}
 }

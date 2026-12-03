@@ -29,6 +29,7 @@ class CliHelp {
 		"  --color WHEN                 Colour diagnostics: auto (default; honours NO_COLOR), always or never",
 		"  --diagnostic-format FORMAT   full (default) or short, one line per diagnostic",
 		"  --jobs COUNT                 Run up to COUNT independent actions at once (default 4)",
+		"  --no-inline                  Compile without inlining, whatever the project says",
 		"  --self-hosted                Compile with bootstrap/compiler.hl",
 	];
 
@@ -223,9 +224,10 @@ class CliHelp {
 						"Usage: haxeon test [options] [-- TEST ARGUMENTS]",
 						"",
 						"Builds and runs the project in tests/ beside the project (or the project itself in a directory named tests),",
-						"and exits with 0 when the tests pass and 1 when they fail.",
+						"and exits with 0 when the tests pass and 1 when they fail. With --target wasm32 or wasm-gc, Node runs",
+						"the tests as a Wasm module, without native libraries.",
 						""
-					].concat(BUILD_OPTIONS.filter(line -> line.indexOf("--target") < 0)).concat([
+					].concat(BUILD_OPTIONS).concat([
 						"  --quiet                      Print the build only if it fails",
 						"  --watch                      Build and run the tests again on source edits"
 					])

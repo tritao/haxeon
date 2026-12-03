@@ -1,5 +1,6 @@
 package tools;
 
+import build.Target;
 import compiler.backend.BackendTargets;
 import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
@@ -23,20 +24,29 @@ class TestEntry {
 
 	/**
 	 * Writes the entry of `project`'s tests into `directory`, which it then holds alone, and answers it as a source root.
-	 * `defines` are those the command line adds to the build's. A test that takes an argument or answers a value, or a
-	 * project with no test, is a usage error.
+	 * `defines` are those the command line adds to the build's for `target`. A Wasm module reads no command line, so its
+	 * entry runs the tests whose names hold `wasmFilter`. A test that takes an argument or answers a value, or a project with
+	 * no test, is a usage error.
 	 */
-	public static function write(project:ResolvedProject, directory:String, defines:Array<String>):String {
+	public static function write(project:ResolvedProject, directory:String, defines:Array<String>, target:Target,
+			wasmFilter:String):String {
 		var tests = discover(project.rootPackage.sources,
-			BackendTargets.defines("hl").concat(project.manifest.defines).concat(defines));
+			BackendTargets.defines(target.isWasm() ? target.toString() : "hl").concat(project.manifest.defines)
+			.concat(defines));
 		if (tests.length == 0)
 			throw new UsageError('${project.manifestPath} names no entry and its sources mark no function @:test: add tests, or an entry that runs them');
+		// A source root holding the build directory would claim the entry as one of its own modules, under another name.
+		var built = Path.addTrailingSlash(Path.normalize(FileSystem.absolutePath(project.buildDirectory)));
+		for (root in project.rootPackage.sourceRoots)
+			if (StringTools.startsWith(built, Path.addTrailingSlash(Path.normalize(FileSystem.absolutePath(root)))))
+				throw new UsageError('${project.manifestPath}: source root $root holds the build directory; keep the tests\' sources in a directory of their own, such as src');
 		if (FileSystem.exists(directory))
 			for (entry in FileSystem.readDirectory(directory))
 				if (!FileSystem.isDirectory(Path.join([directory, entry])))
 					FileSystem.deleteFile(Path.join([directory, entry]));
 		FileSystem.createDirectory(directory);
-		File.saveContent(Path.join([directory, MODULE + ".hx"]), source(tests));
+		File.saveContent(Path.join([directory, MODULE + ".hx"]), target.isWasm() ? wasmSource(tests,
+			wasmFilter) : source(tests));
 		return directory;
 	}
 
@@ -71,11 +81,20 @@ class TestEntry {
 		return tests;
 	}
 
-	/** The entry module running `tests`. */
-	public static function source(tests:Array<String>):String {
-		var cases = [for (test in tests) '\t\tnew TestCase("$test", $test)'].join(",\n");
+	/** The entry module running `tests`, as the command line asks. */
+	public static function source(tests:Array<String>):String
 		return '// Written by `haxeon test`: the entry of a tests project that names none, running its @:test functions.\n'
 			+ 'import std.test.TestCase;\nimport std.test.TestCommand;\n\n'
-			+ 'function main():Int\n\treturn TestCommand.main([\n$cases\n\t]);\n';
+			+ 'function main():Int\n\treturn TestCommand.main([\n${cases(tests)}\n\t]);\n';
+
+	/** The entry module running those of `tests` whose names hold `filter`, for a Wasm module. */
+	public static function wasmSource(tests:Array<String>, filter:String):String {
+		var literal = filter.split("\\").join("\\\\").split("\"").join("\\\"");
+		return '// Written by `haxeon test`: the entry of a tests project that names none, running its @:test functions.\n'
+			+ 'import std.test.TestCase;\nimport std.test.TestRun;\n\n'
+			+ 'function main():Int\n\treturn TestRun.run([\n${cases(tests)}\n\t], "$literal");\n';
 	}
+
+	static function cases(tests:Array<String>):String
+		return [for (test in tests) '\t\tnew TestCase("$test", $test)'].join(",\n");
 }

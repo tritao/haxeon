@@ -51,6 +51,8 @@ application's `outputDir`; unchanged native source actions are skipped on later 
 PATH instead, so a build of a project writes nothing beside its sources: a CI job
 or another build system (CMake building an example, say) gives each build a
 directory of its own.
+`--no-inline` compiles without inlining, whatever the project's `inline` says: a check that code does not depend on
+it, which `haxeon test --no-inline` runs on a package's tests.
 CMake package builds are delegated on every invocation, allowing CMake to check
 its own source, header, generated-file, and library dependencies. Configure
 fingerprints cover `CMakeLists.txt` and explicit `native.cmake.inputs`; use those

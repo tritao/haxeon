@@ -57,6 +57,13 @@ typedef ProjectBuildOptions = {
 	final ?aheadOfTime:Bool;
 	final ?scriptModule:String;
 	final ?webHost:String;
+
+	/**
+	 * The host the module runs in gives the native libraries, as a web host does, so they are not built: a Wasm test run's
+	 * host gives none, and a test that needs one is left out of the build. A web host implies it.
+	 */
+	final ?nativesFromHost:Bool;
+
 	final ?consoleProgram:Bool;
 	final ?api:build.lowering.LoweringContext.ApiDescription;
 }
@@ -99,7 +106,8 @@ class HaxeonProjectBuild {
 			scope = options.scope == null ? BuildScope.Full : options.scope,
 			instrument = options.instrument == true,
 			session = options.session,
-			webHost = options.webHost;
+			webHost = options.webHost,
+			nativesFromHost = webHost != null || options.nativesFromHost == true;
 		var shown = options.style == null ? ReportStyle.DEFAULT : options.style;
 		var buildTarget = options.target == null ? Target.detectHost() : options.target;
 		if (!buildTarget.isWasm() && !buildTarget.isAndroid() && !buildTarget.equals(Target.detectHost()))
@@ -112,8 +120,8 @@ class HaxeonProjectBuild {
 			buildTarget, null,
 			instrument ? project.manifest.instrument : null),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
-				webHost != null ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
-				options.aheadOfTime == true, webHost != null, options.consoleProgram == true),
+				nativesFromHost ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
+				options.aheadOfTime == true, nativesFromHost, options.consoleProgram == true),
 			lowerStarted = Sys.time() * 1000.0,
 			execution = PlanLowerer.lower(plan,
 				new LoweringContext(environment, {
@@ -134,6 +142,7 @@ class HaxeonProjectBuild {
 					checkOnly: scope == Check,
 					scriptModule: options.scriptModule,
 					webHost: webHost,
+					nativesFromHost: nativesFromHost,
 					api: options.api
 				}));
 		switch scope {

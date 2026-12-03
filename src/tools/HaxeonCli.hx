@@ -20,6 +20,7 @@ import build.execution.OutputCapture;
 import build.execution.ProcessRunner;
 import build.native.ConsoleProgram;
 import build.native.NativeCMakeProvider;
+import build.native.HostCommand;
 import build.native.ToolchainCheck;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
@@ -88,6 +89,9 @@ private typedef BuildOptions = {
 	final quiet:Bool;
 
 	final compilerOnly:Bool;
+
+	/** `--no-inline`: compile without inlining, whatever the project's `inline` says, as a check that code does not rely on it. */
+	final noInline:Bool;
 
 	final gradleInputs:Null<String>;
 
@@ -901,12 +905,16 @@ class HaxeonCli {
 		function resolveProject():ResolvedProject {
 			var resolved = program != null ? ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
 				program.manifest) : discoverProject(projectConfigPath, requestedTarget);
+			if (options.noInline)
+				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
+					resolved.manifest.withInlining(false));
 			if (options.buildDirectory != null)
 				resolved = resolved.withBuildDirectory(options.buildDirectory);
 			// A tests project that names no entry runs the functions its sources mark @:test, from an entry written for them.
 			if (command == Test && resolved.manifest.entry == null) {
+				var testTarget = requestedTarget ?? Target.parse(resolved.manifest.target);
 				var root = TestEntry.write(resolved, Path.join([resolved.buildDirectory, "test-entry"]),
-					options.defines);
+					options.defines, testTarget, testTarget.isWasm() ? wasmTestFilter(options.runtimeArguments) : "");
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
 					resolved.manifest.withGeneratedEntry(TestEntry.MODULE, root));
 				if (options.buildDirectory != null)
@@ -924,7 +932,7 @@ class HaxeonCli {
 				throw new UsageError('"--debug-port" and "--launch-plan" require "haxeon run"');
 			return check(options, project, targetInfo, resolutionMs, command == Doc);
 		}
-		if (launch && targetInfo.isWasm())
+		if (command == Run && targetInfo.isWasm())
 			throw new InternalError('Use "haxeon build --target $target" to build for WebAssembly.');
 		if (launch && targetInfo.equals(Target.detectHost()))
 			RuntimeLibrary.requireCurrent(haxeonHome());
@@ -953,8 +961,10 @@ class HaxeonCli {
 		if ((options.debugPort != null || options.launchPlan != null)
 			&& (command != Run || !hostBuild || options.watch || options.profile || options.buildMode != "development"))
 			throw new UsageError('"--debug-port" and "--launch-plan" require a host development "haxeon run" without watching or profiling');
-		if (command == Test && !hostBuild)
-			throw new UsageError('"haxeon test" runs a host project\'s tests; "$target" is not the host');
+		if (command == Test && !hostBuild && !targetInfo.isWasm())
+			throw new UsageError('"haxeon test" runs a project\'s tests on the host, wasm32 or wasm-gc; "$target" is none');
+		if (command == Test && targetInfo.isWasm() && (options.watch || options.profile || options.debugPort != null))
+			throw new UsageError('"haxeon test --target $target" takes no --watch, --profile or --debug-port');
 		if (!launch && options.device != null)
 			throw new UsageError('Option "--device" is only valid with "haxeon run --target android"');
 		if (!targetInfo.isAndroid() && options.device != null)
@@ -981,7 +991,7 @@ class HaxeonCli {
 		var home = haxeonHome(),
 			app = program == null ? project.manifest.app : null,
 			webHost = app != null && targetInfo.isWasm() ? AppRunner.webHost(project, home) : null;
-		NativeTargetSupport.validate(project, targetInfo, webHost != null);
+		NativeTargetSupport.validate(project, targetInfo, webHost != null || (command == Test && targetInfo.isWasm()));
 		if (hostBuild) {
 			// An app builds through its runner project (docs/design/PROJECT_BUILDS.md); a script or another program as before.
 			if (app != null && options.profile)
@@ -1223,7 +1233,8 @@ class HaxeonCli {
 				developmentMetadata: options.buildMode == "development",
 				target: targetInfo,
 				style: options.style,
-				webHost: webHost
+				webHost: webHost,
+				nativesFromHost: command == Test
 			}) catch (error:haxe.Exception) {
 				releaseQuietOutput(options, true);
 				throw error;
@@ -1232,7 +1243,14 @@ class HaxeonCli {
 			if (buildStatus == 0 && app != null && !options.plan && !options.compilerOnly)
 				output = AppRunner.bundleWeb(project, app, home, targetInfo, output, webHost);
 			reportBuilt(options, output, buildStatus, started);
-			return buildStatus;
+			if (buildStatus != 0 || command != Test)
+				return buildStatus;
+			// The module runs under Node with the shipped host, which gives no native library: a test that needs one is
+			// left out of Wasm builds by conditional compilation.
+			if (HostCommand.text("node", ["--version"]) == null)
+				throw new UsageError('"haxeon test --target $target" runs the module under Node, which is not on PATH');
+			var runner = Path.join([HaxeonSdk.stdlib(home), "haxeon", "wasm", "test-runner.cjs"]);
+			return testStatus(options, ProcessRunner.run("node", [runner, output], project.root, launchEnvironment()));
 		}
 		if (!targetInfo.isAndroid())
 			throw new UsageError('Target "$target" cannot be built yet; build for the host, wasm32 or android');
@@ -1386,6 +1404,24 @@ class HaxeonCli {
 	}
 
 	/** A test run's status: 0 when the tests passed, else 1, with a line that says which. */
+	/**
+	 * The filter of a Wasm test run's arguments (`--filter TEXT`, `-f TEXT` or `--filter=TEXT`): a Wasm module reads no
+	 * command line, so its entry is written with the filter, and it takes no time limit.
+	 */
+	static function wasmTestFilter(arguments:Array<String>):String {
+		var filter = "", index = 0;
+		while (index < arguments.length) {
+			var argument = arguments[index++];
+			if ((argument == "--filter" || argument == "-f") && index < arguments.length)
+				filter = arguments[index++];
+			else if (StringTools.startsWith(argument, "--filter="))
+				filter = argument.substr("--filter=".length);
+			else
+				throw new UsageError('A Wasm test run takes only --filter TEXT after --, not "$argument": a Wasm module has no time limit or other options');
+		}
+		return filter;
+	}
+
 	static function testStatus(options:BuildOptions, status:Int):Int {
 		if (!options.quiet && options.verbosity.atLeast(Verbosity.Minimal)) {
 			if (status == 0)
@@ -1760,6 +1796,7 @@ class HaxeonCli {
 			color = "auto",
 			quiet = false,
 			compilerOnly = false,
+			noInline = false,
 			gradleInputs:Null<String> = null,
 			standardLibrary = false,
 			projectGiven = false,
@@ -1794,6 +1831,8 @@ class HaxeonCli {
 				quiet = true;
 			else if (argument == "--compiler-only")
 				compilerOnly = true;
+			else if (argument == "--no-inline")
+				noInline = true;
 			else if (argument == "--standard-library")
 				standardLibrary = true;
 			else if (argument == "--watch")
@@ -1957,6 +1996,7 @@ class HaxeonCli {
 			style: new ReportStyle(verbosity, diagnosticFormat, colorDiagnostics(color), invokedFrom),
 			quiet: quiet,
 			compilerOnly: compilerOnly,
+			noInline: noInline,
 			gradleInputs: gradleInputs,
 			standardLibrary: standardLibrary,
 			watch: watch,
@@ -2004,6 +2044,7 @@ class HaxeonCli {
 			style: new ReportStyle(verbosity, DiagnosticFormat.Full, colorDiagnostics("auto"), invokedFrom),
 			quiet: quiet,
 			compilerOnly: false,
+			noInline: false,
 			gradleInputs: null,
 			standardLibrary: false,
 			watch: false,

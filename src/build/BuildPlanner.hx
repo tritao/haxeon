@@ -34,9 +34,9 @@ class BuildPlanner {
 	 * with `consoleProgram` too that C becomes an executable that ships with the shared libraries the module loads.
 	 */
 	public static function project(project:ResolvedProject, intent:BuildIntent, target:Target,
-			nativeDemand:NativeArtifactDemand, aheadOfTime:Bool = false, providedByWebHost:Bool = false,
+			nativeDemand:NativeArtifactDemand, aheadOfTime:Bool = false, nativesFromHost:Bool = false,
 			consoleProgram:Bool = false):BuildPlan {
-		NativeTargetSupport.validate(project, target, providedByWebHost);
+		NativeTargetSupport.validate(project, target, nativesFromHost);
 		var artifacts:Array<Artifact> = [],
 			nativeShared = new Map<String, ArtifactId>(),
 			nativeStatic = new Map<String, ArtifactId>(),

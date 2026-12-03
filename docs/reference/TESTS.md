@@ -35,6 +35,8 @@ import std.test.Expect;
 haxeon test                          # every test
 haxeon test -- --filter readsANumber # the tests whose module.function holds the text
 haxeon test -- --timeout 600         # let each test run up to ten minutes (0: without limit)
+haxeon test --target wasm32          # build the tests for wasm32 (or wasm-gc) and run them under Node
+haxeon test --no-inline              # compile without inlining, to check the tests do not rely on it
 ```
 
 ## What a test expects
@@ -63,6 +65,20 @@ depends on, as `haxeon run` does for a program.
 
 A test still running after `--timeout` seconds (120 unless given) ends the run: nothing can stop a test that hangs, so the
 report names it and the process exits with 1.
+
+With `--target wasm32` or `--target wasm-gc` the tests are a Wasm module that Node runs with the shipped host
+(`node` must be on PATH). It has no file system, processes or native libraries: the packages' native code is not built,
+and calling a native function fails the test that called it. A test that needs any of them is left out of a Wasm build by
+conditional compilation:
+
+```haxe
+// Opens a window; a Wasm test run has no native libraries.
+#if !wasm
+@:test function opensAWindow():Void { ... }
+#end
+```
+
+A Wasm module reads no command line, so `--filter TEXT` is written into it when it is built, and it takes no time limit.
 
 A test that opens a window needs a display. On a Linux machine without one, run the tests under a virtual X server
 (`xvfb-run -a haxeon test`); a test that does not open a window needs none.

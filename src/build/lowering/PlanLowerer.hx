@@ -51,7 +51,7 @@ class PlanLowerer {
 					artifactActions.set(artifact.id.key(), [actionId]);
 				}
 			for (resolvedPackage in project.packages.packages)
-				if (context.webHost == null && (resolvedPackage.nativeSources.length > 0
+				if (!context.nativesFromHost && (resolvedPackage.nativeSources.length > 0
 					|| (resolvedPackage.manifest.native != null && resolvedPackage.manifest.native.cmake != null))) {
 					var packageArtifacts = [
 						for (artifact in plan.artifacts)

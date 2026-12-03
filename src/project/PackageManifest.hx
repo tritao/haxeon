@@ -300,6 +300,13 @@ class PackageManifest {
 			patches,
 			shaderVariants, friends, documentationRequired, warnings);
 
+	/** This manifest with inlining on or off, as `inline` sets it. */
+	public function withInlining(enabled:Bool):PackageManifest
+		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
+			scopeSourceRoots, workspace, target, defines, outputDir, dependencies, native, ffi, compatibility, enabled,
+			nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches, shaderVariants, friends,
+			documentationRequired, warnings);
+
 	/** The manifest `haxeon create` writes and every lookup prefers. */
 	public static inline final TOML_NAME = "haxeon.toml";
 

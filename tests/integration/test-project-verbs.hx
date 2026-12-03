@@ -108,6 +108,15 @@ function verifyDiscoveredTests(work:String):Void {
 	if (File.getContent(log).indexOf('test "takesOne" takes arguments') < 0)
 		Script.fail('FAIL: a test taking an argument was not reported; its log:\n${File.getContent(log)}');
 	FileSystem.deleteFile(Path.join([work, "tests/src/checks/Arguments.hx"]));
+	// A source root holding the build directory would claim the written entry under another name.
+	write(work, "tests/haxeon.toml",
+		'version = 1\nsourceRoots = ["."]\ntarget = "host"\n\n[package]\nname = "verbs-tests"\n');
+	log = Path.join([work, "discovered-root.log"]);
+	expectStatus(haxeon(["test"], work, log), 2, log, "a source root holding the build directory");
+	if (File.getContent(log).indexOf("holds the build directory") < 0)
+		Script.fail('FAIL: a source root holding the build directory was not reported; its log:\n${File.getContent(log)}');
+	write(work, "tests/haxeon.toml",
+		'version = 1\nsourceRoots = ["src"]\ntarget = "host"\n\n[package]\nname = "verbs-tests"\n');
 	// A test in a branch the build leaves out is not one: the entry would call a function that is not compiled.
 	write(work, "tests/src/checks/Conditional.hx", "package checks;\n\nimport std.test.Expect;\n\n#if wasm\n"
 		+ "@:test function onWasm():Void\n\tExpect.fail(\"compiled for Wasm\");\n#else\n"
@@ -116,6 +125,17 @@ function verifyDiscoveredTests(work:String):Void {
 	expectStatus(haxeon(["test", "--", "--filter", "Conditional"], work, log), 0, log, "a test under #if");
 	if (File.getContent(log).indexOf("1 passed, 0 failed") < 0)
 		Script.fail('FAIL: a test in an inactive branch was discovered; its log:\n${File.getContent(log)}');
+	// On Wasm the other branch is the test, Node runs the module, and the filter is written into it.
+	write(work, "tests/src/checks/Conditional.hx", "package checks;\n\nimport std.test.Expect;\n\n#if wasm\n"
+		+ "@:test function onWasm():Void\n\tExpect.that(true);\n#else\n"
+		+ "@:test function onHost():Void\n\tExpect.fail(\"compiled for the host\");\n#end\n");
+	for (target in ["wasm32", "wasm-gc"]) {
+		log = Path.join([work, 'discovered-$target.log']);
+		expectStatus(haxeon(["test", "--target", target, "--no-inline", "--", "--filter", "Conditional"], work, log), 0,
+			log, 'the tests on $target');
+		if (File.getContent(log).indexOf("1 passed, 0 failed") < 0)
+			Script.fail('FAIL: the Wasm branch\'s test did not run alone on $target; its log:\n${File.getContent(log)}');
+	}
 	FileSystem.deleteFile(Path.join([work, "tests/src/checks/Conditional.hx"]));
 	// A test that outlives --timeout ends the run, named; it would end on its own, so a missed timeout cannot hang this.
 	write(work, "tests/src/checks/Slow.hx", "package checks;\n\nimport std.time.Instant;\n\n"
