@@ -107,8 +107,8 @@ class ExpressionTyper {
 				}
 				session.currentContext.scopeMetadata(metadata, -1);
 				value;
-			case IntegerLiteral(_, _), FloatLiteral(_, _), StringLiteral(_, _), BoolLiteral(_, _), NullLiteral(_),
-				Unreachable(_), EmptyExpression(_),
+			case IntegerLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _), StringLiteral(_, _), BoolLiteral(_, _),
+				NullLiteral(_), Unreachable(_), EmptyExpression(_),
 				ErrorExpression(_):
 				typeLiteral(expression, expectedType);
 			case Variable(name, span): bodyTyper.typeVariableExpression(name, span, scope, expectedType);
@@ -2676,6 +2676,7 @@ class ExpressionTyper {
 					case _: TInt;
 				};
 				new TypedExpression(TIntLiteral(value), type, span);
+			case Int64Literal(value, span): typeInt64Literal(value, expectedType, span);
 			case FloatLiteral(value, span):
 				var type = switch expectedType {
 					case TNativeScalar("f32") | TNativeScalar("f64"): expectedType;
@@ -2690,6 +2691,35 @@ class ExpressionTyper {
 			case ErrorExpression(span): new TypedExpression(TNullLiteral, TDynamic, span);
 			default: throw new InternalError("ExpressionTyper.typeLiteral requires a literal expression");
 		};
+
+	/**
+	 * A literal beyond the 32-bit range (ADR 0019): a `Float` where one is expected, an error where an `Int` or a narrower
+	 * integer is, and an `Int64` otherwise, made from its halves as the IR has no 64-bit constant.
+	 */
+	/** `value` as the nearest Float, from its halves: both compilers' Int64 have `high` and `low`. */
+	static function int64ToFloat(value:haxe.Int64):Float {
+		var low = value.low;
+		return value.high * 4294967296.0 + (low < 0 ? low + 4294967296.0 : low);
+	}
+
+	function typeInt64Literal(value:haxe.Int64, expectedType:Null<CompilerType>, span:SourceSpan):TypedExpression {
+		var expected = expectedType == null ? null : compiler.types.Monomorphs.follow(expectedType);
+		switch expected {
+			case TFloat:
+				return new TypedExpression(TFloatLiteral(int64ToFloat(value)), TFloat, span);
+			case TNativeScalar(name) if (name == "f32" || name == "f64"):
+				return new TypedExpression(TFloatLiteral(int64ToFloat(value)), expected, span);
+			case TInt | TNativeScalar(_):
+				throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+					'Integer literal ${haxe.Int64.toStr(value)} is outside the 32-bit range of Int: it is an Int64',
+					span));
+			case _:
+		}
+		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.INT64);
+		var high = new TypedExpression(TIntLiteral(value.high), TInt, span),
+			low = new TypedExpression(TIntLiteral(value.low), TInt, span);
+		return new TypedExpression(TCall(StdlibNames.INT64_MAKE, [high, low]), TInt64, span);
+	}
 
 	/**
 	 * Fills an operand's empty type variable from the other operand, as Haxe does for an operator over a monomorph (`unify_int`):

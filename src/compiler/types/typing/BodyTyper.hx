@@ -1121,6 +1121,7 @@ class BodyTyper implements BodyTyping {
 			case Call(name, _, _): knownCallType(name);
 			case StringLiteral(_, _): TString;
 			case IntegerLiteral(_, _): TInt;
+			case Int64Literal(_, _): TInt64;
 			case FloatLiteral(_, _): TFloat;
 			case BoolLiteral(_, _): TBool;
 			case ArrayLiteral(values, _) if (values.length > 0): var element = knownExpressionType(values[0], bindings),

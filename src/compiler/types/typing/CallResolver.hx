@@ -676,6 +676,7 @@ class CallResolver {
 		var numberMethods = switch compiler.types.Monomorphs.follow(receiver.type) {
 			case TInt: {module: StdlibNames.INT_METHODS, kind: "Int"};
 			case TFloat: {module: StdlibNames.FLOAT_METHODS, kind: "Float"};
+			case TInt64: {module: StdlibNames.INT64_METHODS, kind: "Int64"};
 			default: null;
 		};
 		if (numberMethods != null) {

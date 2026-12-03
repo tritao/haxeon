@@ -194,6 +194,7 @@ class StdlibNames {
 	public static inline final ITERATOR_METHODS = "std.builtin.IteratorMethods";
 	public static inline final INT_METHODS = "std.builtin.IntMethods";
 	public static inline final FLOAT_METHODS = "std.builtin.FloatMethods";
+	public static inline final INT64_METHODS = "std.builtin.Int64Methods";
 	public static inline final HASH_MAP = "std.collections.HashMap";
 	public static inline final OBSERVABLE_SOURCE = "std.reactive.ObservableSource";
 	public static inline final REACTIVE_RUNTIME = "std.reactive.ReactiveRuntime";
@@ -409,6 +410,7 @@ class StdlibNames {
 		ITERATOR_METHODS,
 		INT_METHODS,
 		FLOAT_METHODS,
+		INT64_METHODS,
 		MAP_METHODS,
 		HASH_MAP,
 		OBSERVABLE_SOURCE,

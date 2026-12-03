@@ -18,7 +18,8 @@ function main():Int {
 | On | Methods |
 | --- | --- |
 | `Int` | `abs()`, `min(other)`, `max(other)`, `clamp(low, high)`, `sign()` |
-| `Float` | `abs()`, `min(other)`, `max(other)`, `clamp(low, high)`, `floor()`, `ceil()`, `round()`, `truncate()`, `toInt()`, `sqrt()`, `pow(exponent)`, `exp()`, `log()`, `sin()`, `cos()`, `tan()`, `atan2(x)`, `isNaN()`, `isFinite()` |
+| `Int64` | `abs()`, `min(other)`, `max(other)`, `clamp(low, high)`, `sign()`, `toInt()`, `toFloat()`, and the fields `high` and `low` |
+| `Float` | `abs()`, `min(other)`, `max(other)`, `clamp(low, high)`, `floor()`, `ceil()`, `round()`, `truncate()`, `toInt()`, `toInt64()`, `sqrt()`, `pow(exponent)`, `exp()`, `log()`, `sin()`, `cos()`, `tan()`, `atan2(x)`, `isNaN()`, `isFinite()` |
 
 `clamp` with its low bound above its high bound throws. A `Float`'s `min` and `max` answer NaN when either value is NaN,
 and put `-0.0` below `0.0`.
@@ -28,7 +29,14 @@ and put `-0.0` below `0.0`.
 `floor`, `ceil`, `round` and `truncate` answer a whole `Float`, so they are exact however large the value is: `round` takes
 a half up (`2.5` is 3, `-2.5` is -2), `truncate` goes toward zero. `toInt()` is the one conversion to an `Int`: toward
 zero, a value beyond the `Int` range giving the nearest bound and NaN giving 0. Say both steps where both are meant:
-`value.floor().toInt()`.
+`value.floor().toInt()`. `toInt64()` does the same for an `Int64`.
+
+## Int64
+
+`Int64` is a 64-bit integer with the same operators as `Int` (`/` divides whole numbers), wrapping on overflow. An `Int`
+becomes one where an `Int64` is expected, and a literal beyond the 32-bit range is one ([ADR 0019](../adr/0019-int64-primitive.md)):
+`var big = 5000000000;`. The other way is said: `value.toInt()` keeps the low 32 bits, `value.toFloat()` is exact below
+2^53. `std.text.Numbers.parseInt64` reads one from text, as `parseInt` does an `Int`.
 
 | Constant | Value |
 | --- | --- |

@@ -128,6 +128,7 @@ Runtime and tools:
 - [0014](adr/0014-read-only-values.md): read-only values in the language: what read-only means, and whether views, checked casts or a type modifier carry it (proposed).
 - [0015](adr/0015-non-escaping-closures-and-owned-storage.md): function-typed parameters do not escape unless marked `@:escaping`, owned storage inside the standard library, and pointer-free layouts, to cut collector work with no run-time cost (proposed).
 - [0018](adr/0018-small-arrays.md): small arrays: fixed arrays of any element type, integer type parameters, a bounded value type; a class that keeps its first elements inline waits for an allocation census (accepted, staged).
+- [0019](adr/0019-int64-primitive.md): `Int64` is a primitive: literals beyond 32 bits, methods by name and `Numbers.parseInt64` (accepted, staged).
 
 ## Reports
 

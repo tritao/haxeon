@@ -38,10 +38,12 @@ class BuiltinMethods {
 		},
 		{module: StdlibNames.MAP_METHODS, methods: ["keyValueIterator"]},
 		{module: StdlibNames.INT_METHODS, methods: ["abs", "min", "max", "clamp", "sign"]},
+		{module: StdlibNames.INT64_METHODS, methods: ["abs", "min", "max", "clamp", "sign", "toInt", "toFloat"]},
 		{
 			module: StdlibNames.FLOAT_METHODS,
 			methods: [
-				"abs", "min", "max", "clamp", "floor", "ceil", "round", "truncate", "toInt", "sqrt", "pow", "exp",
+				"abs", "min", "max", "clamp", "floor", "ceil", "round", "truncate", "toInt", "toInt64", "sqrt", "pow",
+				"exp",
 				"log", "sin",
 				"cos",
 				"tan", "atan2", "isNaN", "isFinite"

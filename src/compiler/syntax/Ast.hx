@@ -360,6 +360,9 @@ enum AstExpression {
 	AnnotatedExpression(metadata:ScopeMetadata, expression:AstExpression, span:SourceSpan);
 
 	IntegerLiteral(value:Int, span:SourceSpan);
+
+	/** An integer literal beyond the 32-bit range: an `Int64` (ADR 0019). */
+	Int64Literal(value:haxe.Int64, span:SourceSpan);
 	FloatLiteral(value:Float, span:SourceSpan);
 	StringLiteral(value:String, span:SourceSpan);
 	BoolLiteral(value:Bool, span:SourceSpan);

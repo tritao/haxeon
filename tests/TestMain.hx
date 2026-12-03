@@ -183,9 +183,10 @@ class TestMain {
 		try {
 			Frontend.compile('function main():Int return 2147483648;');
 		} catch (error:CompileError)
-			outOfRangeInteger = error.diagnostic.message.indexOf("outside the signed 32-bit range") >= 0;
+			outOfRangeInteger = error.diagnostic.message.indexOf("outside the 32-bit range of Int: it is an Int64")
+				>= 0;
 		if (!outOfRangeInteger)
-			throw "Out-of-range decimal integer literals did not produce a parser diagnostic";
+			throw "A literal beyond 32 bits where an Int is expected did not say it is an Int64";
 		var oversizedInteger = false;
 		try {
 			Frontend.compile('function main():Int return 999999999999999999999999999999999999999999;');

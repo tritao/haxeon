@@ -36,9 +36,9 @@ internal extern function logNative(value:Float):Float;
 
 /**
 	Float methods written in Haxe. A call `value.name(arguments)` on a `Float` is typed as `FloatMethods.name(value, arguments)`
-	(ADR 0007, section 24). They answer a `Float`, NaN in and NaN out, except `toInt`, the one conversion to `Int`, and the
-	tests `isNaN` and `isFinite`: rounding is exact for every value however large, and an `Int` is asked for where it is meant,
-	as `value.floor().toInt()`.
+	(ADR 0007, section 24). They answer a `Float`, NaN in and NaN out, except `toInt` and `toInt64`, the conversions to the
+	integers, and the tests `isNaN` and `isFinite`: rounding is exact for every value however large, and an integer is asked
+	for where it is meant, as `value.floor().toInt()`.
 **/
 class FloatMethods {
 	/** `value.abs()`: `value` without its sign. */
@@ -91,6 +91,15 @@ class FloatMethods {
 	@:pure public static function toInt(value:Float):Int
 		return value != value ? 0 : value >= 2147483647.0 ? 2147483647 : value <= -2147483648.0
 			? -2147483648 : value < 0 ? -__math_floor(-value) : __math_floor(value);
+
+	/**
+		`value.toInt64()`: `value` toward zero, as an `Int64`. A value beyond the `Int64` range gives the nearest bound, and
+		NaN gives 0, as `toInt` does.
+	**/
+	@:pure public static function toInt64(value:Float):Int64
+		return value != value ? 0 : value >= 9223372036854775807.0 ? haxe.Int64.make(0x7FFFFFFF, -1)
+			: value <= -9223372036854775808.0 ? haxe.Int64.make(0x80000000, 0)
+			: haxe.Int64.fromFloat(value);
 
 	/** `value.sqrt()`: the square root; NaN below zero. */
 	@:pure public static inline function sqrt(value:Float):Float

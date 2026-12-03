@@ -35,6 +35,37 @@ function parseInt(text:String, radix:Int = 10):Result<Int, ParseError> {
 }
 
 /**
+ * The `Int64` that `text` is, in base `radix` (2 to 36), read as `parseInt` reads an `Int`. `OutOfRange` beyond the 64-bit
+ * range.
+ */
+function parseInt64(text:String, radix:Int = 10):Result<Int64, ParseError> {
+	if (radix < 2 || radix > 36)
+		throw new Exception('std.text.Numbers.parseInt64: radix $radix is not from 2 to 36');
+	if (text.isEmpty())
+		return Err(Empty);
+	var cursor = new TextCursor(text), negative = cursor.skip("-".code);
+	if (!negative)
+		cursor.skip("+".code);
+	if (cursor.atEnd())
+		return Err(Invalid(cursor.index()));
+	// Accumulated below zero, where the range reaches one further, so the minimum parses; checked before each step.
+	var limit:Int64 = negative ? haxe.Int64.make(0x80000000, 0) : -haxe.Int64.make(0x7FFFFFFF, -1);
+	var before = haxe.Int64.div(limit, radix), value:Int64 = 0;
+	while (!cursor.atEnd()) {
+		var at = cursor.index(), digit = digitValue(cursor.advance());
+		if (digit >= radix)
+			return Err(Invalid(at));
+		if (value < before)
+			return Err(OutOfRange);
+		value = value * radix;
+		if (value < limit + digit)
+			return Err(OutOfRange);
+		value = value - digit;
+	}
+	return Ok(negative ? value : -value);
+}
+
+/**
  * The `Float` that `text` is: an optional sign, then digits with an optional `.` and fraction (`1.5`, `.5`, `2.`) and an
  * optional exponent (`1e-3`), or `inf`, `infinity` or `nan` in any case. `OutOfRange` when the value is too large to be
  * finite.
