@@ -127,29 +127,85 @@ class ModuleCanonicalizer {
 	public static function qualifiedTypeName(packageName:Null<String>, name:String):String
 		return packageName == null || packageName.length == 0 ? name : packageName + "." + name;
 
+	/**
+	 * The path of a type the module `moduleName` declares: its package and name, or for a private type the module's own path
+	 * `pack._Mod.Name`, as Haxe names it. A private type belongs to its module, so each module of a package may declare one of
+	 * a name, and no other module reaches it through the package.
+	 */
+	public static function typePath(moduleName:String, packageName:Null<String>, name:String,
+			visibility:compiler.syntax.Ast.AstVisibility):String
+		return visibility == compiler.syntax.Ast.AstVisibility.Private
+			? qualifiedTypeName(packageName, "_" + compiler.core.QualifiedName.last(moduleName) + "." + name)
+			: qualifiedTypeName(packageName, name);
+
+	/**
+	 * `path`, a type path or a path through one, as source spells it: a private type's `pack._Mod.Name` is `pack.Name` there, since
+	 * no source names the module part. Access metadata (`@:allow`, `@:access`) names types so, as in Haxe.
+	 */
+	public static function sourceSpelling(path:String):String {
+		var parts = path.split(".");
+		for (index in 0...parts.length - 1) {
+			var part = parts[index];
+			if (part.length > 1 && part.charCodeAt(0) == "_".code && isUpperCase(part.charCodeAt(1))) {
+				parts.splice(index, 1);
+				return parts.join(".");
+			}
+			if (part.length == 0 || isUpperCase(part.charCodeAt(0)))
+				return path;
+		}
+		return path;
+	}
+
+	static inline function isUpperCase(code:Int):Bool
+		return code >= "A".code && code <= "Z".code;
+
+	/** `typePath` of the type named `name` that `program`, the module `moduleName`, declares; its package path if none. */
+	public static function declaredTypePath(moduleName:String, program:compiler.syntax.Ast.AstProgram,
+			name:String):String {
+		for (decl in program.classes)
+			if (decl.name == name)
+				return typePath(moduleName, program.packageName, name, decl.visibility);
+		for (decl in program.interfaces)
+			if (decl.name == name)
+				return typePath(moduleName, program.packageName, name, decl.visibility);
+		for (decl in program.enums)
+			if (decl.name == name)
+				return typePath(moduleName, program.packageName, name, decl.visibility);
+		for (decl in program.abstracts)
+			if (decl.name == name)
+				return typePath(moduleName, program.packageName, name, decl.visibility);
+		for (decl in program.aliases)
+			if (decl.name == name)
+				return typePath(moduleName, program.packageName, name, decl.visibility);
+		return qualifiedTypeName(program.packageName, name);
+	}
+
 	public static function sourceDeclarationPath(moduleName:String, declarationName:String):String {
 		var primaryName = compiler.core.QualifiedName.last(moduleName);
 		return primaryName == declarationName ? moduleName : moduleName + "." + declarationName;
 	}
 
 	public static function addDeclaredTypeAliases(aliases:AliasTable, program:compiler.syntax.Ast.AstProgram,
-			packageName:Null<String>):Void {
+			moduleName:String):Void {
+		var packageName = program.packageName;
 		for (alias in program.aliases)
-			aliases.set(alias.name, qualifiedTypeName(packageName, alias.name));
+			aliases.set(alias.name, typePath(moduleName, packageName, alias.name, alias.visibility));
 		for (enumDecl in program.enums)
-			aliases.set(enumDecl.name, qualifiedTypeName(packageName, enumDecl.name));
+			aliases.set(enumDecl.name, typePath(moduleName, packageName, enumDecl.name, enumDecl.visibility));
 		for (abstractDecl in program.abstracts)
-			aliases.set(abstractDecl.name, qualifiedTypeName(packageName, abstractDecl.name));
+			aliases.set(abstractDecl.name,
+				typePath(moduleName, packageName, abstractDecl.name, abstractDecl.visibility));
 		for (interfaceDecl in program.interfaces)
-			aliases.set(interfaceDecl.name, qualifiedTypeName(packageName, interfaceDecl.name));
+			aliases.set(interfaceDecl.name,
+				typePath(moduleName, packageName, interfaceDecl.name, interfaceDecl.visibility));
 		for (classDecl in program.classes)
-			aliases.set(classDecl.name, qualifiedTypeName(packageName, classDecl.name));
+			aliases.set(classDecl.name, typePath(moduleName, packageName, classDecl.name, classDecl.visibility));
 	}
 
 	public static function canonicalAlias(alias:compiler.syntax.Ast.AstTypeAlias, aliases:AliasTable,
-			packageName:Null<String>):compiler.syntax.Ast.AstTypeAlias
+			packageName:Null<String>, module:String):compiler.syntax.Ast.AstTypeAlias
 		return {
-			name: qualifiedTypeName(packageName, alias.name),
+			name: typePath(module, packageName, alias.name, alias.visibility),
 			nameSpan: alias.nameSpan,
 			metadata: alias.metadata,
 			typeParameters: alias.typeParameters,
@@ -165,7 +221,7 @@ class ModuleCanonicalizer {
 		var enumAliases = aliases.child();
 		for (parameter in enumDecl.typeParameters) enumAliases.set(parameter, parameter);
 		return {
-			name: qualifiedTypeName(packageName, enumDecl.name),
+			name: typePath(module, packageName, enumDecl.name, enumDecl.visibility),
 			nameSpan: enumDecl.nameSpan,
 			typeParameters: enumDecl.typeParameters,
 			typeConstraints: canonicalConstraints(enumDecl.typeConstraints, aliases, enumDecl.typeParameters),
@@ -228,7 +284,7 @@ class ModuleCanonicalizer {
 			packageName:Null<String>, module:String, entry:String,
 			locals:LocalScope):compiler.syntax.Ast.AstAbstract
 		return {
-			name: qualifiedTypeName(packageName, decl.name),
+			name: typePath(module, packageName, decl.name, decl.visibility),
 			nameSpan: decl.nameSpan,
 			isExtern: decl.isExtern,
 			visibility: decl.visibility,
@@ -319,7 +375,7 @@ class ModuleCanonicalizer {
 			packageName:Null<String>, module:String, entry:String,
 			locals:LocalScope):compiler.syntax.Ast.AstInterface {
 		var canonical:compiler.syntax.Ast.AstInterface = {
-			name: qualifiedTypeName(packageName, interfaceDecl.name),
+			name: typePath(module, packageName, interfaceDecl.name, interfaceDecl.visibility),
 			nameSpan: interfaceDecl.nameSpan,
 			typeParameters: interfaceDecl.typeParameters,
 			typeConstraints: canonicalConstraints(interfaceDecl.typeConstraints, aliases, interfaceDecl.typeParameters),

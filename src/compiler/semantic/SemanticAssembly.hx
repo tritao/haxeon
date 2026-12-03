@@ -260,7 +260,7 @@ class SemanticAssembly {
 			}
 			aliases.attach(index().plainSourceAliases);
 			aliases.attach(index().preludeAliases);
-			ModuleCanonicalizer.addDeclaredTypeAliases(aliases, ast, ast.packageName);
+			ModuleCanonicalizer.addDeclaredTypeAliases(aliases, ast, name);
 			// Enum constructors imported through their enum type are expression aliases, so a type of the same name keeps it in
 			// type positions such as `new Tabs()`. In an expression an imported constructor comes before a type of the package or
 			// the program, as in Haxe (`Lambda(3)` with `import pack.Shape` is Shape's constructor, not the class `Lambda`); a
@@ -291,7 +291,7 @@ class SemanticAssembly {
 				interfaceModules.set(canonical.name, name);
 			}
 			for (alias in ast.aliases)
-				typeAliases.push(ModuleCanonicalizer.canonicalAlias(alias, aliases, ast.packageName));
+				typeAliases.push(ModuleCanonicalizer.canonicalAlias(alias, aliases, ast.packageName, name));
 			for (enumDecl in ast.enums)
 				enums.push(ModuleCanonicalizer.canonicalEnum(enumDecl, aliases, ast.packageName, name, entryModule,
 					locals));
@@ -336,7 +336,8 @@ class SemanticAssembly {
 				LambdaCollector.collect(canonical.statements, canonical.name, name, generatedByModule);
 			}
 			for (classDecl in ast.classes) {
-				var className = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, classDecl.name),
+				var className = ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name,
+					classDecl.visibility),
 					classAliases = aliases.child();
 				for (field in classDecl.fields)
 					if (constructorTargets.exists(field.name)

@@ -3,8 +3,8 @@ import compiler.Compiler;
 /** Class members take precedence over same-named module functions in cold and incremental builds. */
 class MemberModuleShadowMain {
 	static function main():Void {
-		var base = 'function value():Int return 100; '
-			+ 'class Base { public var value:Int; public var callback:Int->Int; '
+		// A module function named like a field of its own module's class is an error (E1020), so Base declares none.
+		var base = 'class Base { public var value:Int; public var callback:Int->Int; '
 			+ 'public function new() { value=20; callback=function(x:Int):Int return x; } '
 			+ 'public function get():Int return value+1; }';
 		var consumer =

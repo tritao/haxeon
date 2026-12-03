@@ -349,7 +349,21 @@ class MemberAccess {
 		return caller != null
 			&& (grants(ownerMetadata, "allow", caller, functionName)
 			|| memberMetadata != null && grants(memberMetadata, "allow", caller, functionName)
-			|| hasAccess(session, caller, owner, member));
+			|| hasAccess(session, caller, owner, member))
+			|| moduleFunctionHasAccess(session, functionName, owner, member);
+	}
+
+	/**
+	 * A module-level function is granted access by its own `@:access`, as a method is by its. It belongs to no class, so the
+	 * caller's class (the module's, when the module declares one) says nothing about it.
+	 */
+	static function moduleFunctionHasAccess(session:TypingSession, functionName:String, owner:String,
+			member:String):Bool {
+		if (!session.signatures.has(functionName))
+			return false;
+		session.readSignature(functionName);
+		var declaration = session.signatures.entry(functionName);
+		return declaration.metadata != null && grants(declaration.metadata, "access", owner, owner + "." + member);
 	}
 
 	static function hasAccess(session:TypingSession, caller:String, owner:String, member:String):Bool {
@@ -370,6 +384,8 @@ class MemberAccess {
 	}
 
 	static function grants(metadata:Array<AstMetadata>, kind:String, caller:String, functionName:String):Bool {
+		caller = compiler.semantic.ModuleCanonicalizer.sourceSpelling(caller);
+		functionName = compiler.semantic.ModuleCanonicalizer.sourceSpelling(functionName);
 		for (entry in metadata)
 			if (entry.name == kind)
 				for (argument in entry.arguments) {

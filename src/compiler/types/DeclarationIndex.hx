@@ -318,8 +318,14 @@ class DeclarationIndex {
 			for (method in decl.methods)
 				declare(DeclarationKind.Member, decl.name + "." + method.name, method.span);
 		}
-		for (fn in program.functions)
+		for (fn in program.functions) {
+			// A module-level function and a field of the module's class of the same name have one path, `Mod.f`: Haxe resolves
+			// it to the function, silently. Here the two declarations are an error, so `Mod.f` always means one of them.
+			if (symbols.exists('${DeclarationKind.Member}:${fn.name}'))
+				fail('Module-level function "${compiler.core.QualifiedName.last(fn.name)}" has the name of a field of its module\'s class ${fn.name.substr(0, fn.name.lastIndexOf("."))}; rename one of them',
+					fn.span);
 			declare(DeclarationKind.Function, fn.name, fn.span);
+		}
 		indexProgramTypeConstraints(program);
 		recursiveAliases = findRecursiveAliases();
 		inheritance = new NominalInheritance(this);

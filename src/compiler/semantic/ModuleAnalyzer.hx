@@ -173,7 +173,7 @@ class ModuleAnalyzer {
 		}
 		resolveSourceDependencies(state);
 		var ast = state.parsedAst(), typeAliases = AliasTable.of(importAliases(ast.imports));
-		ModuleCanonicalizer.addDeclaredTypeAliases(typeAliases, ast, ast.packageName);
+		ModuleCanonicalizer.addDeclaredTypeAliases(typeAliases, ast, state.name);
 		var changes = ModuleChangeAnalyzer.analyze(state, entry, typeAliases, types, compiledOnce);
 		mergeChanges(bodyChanged, changes.bodyChanged);
 		mergeChanges(signatureChanged, changes.signatureChanged);
@@ -804,17 +804,27 @@ class ModuleAnalyzer {
 	}
 
 	function indexDeclarations(moduleName:String, ast:compiler.syntax.Ast.AstProgram):Void {
-		var prefix = ast.packageName == null ? "" : Std.string(ast.packageName) + ".";
+		var packageName = ast.packageName;
 		for (declaration in ast.aliases)
-			indexDeclaration(prefix + declaration.name, moduleName);
+			indexDeclaration(ModuleCanonicalizer.typePath(moduleName, packageName, declaration.name,
+				declaration.visibility),
+				moduleName);
 		for (declaration in ast.enums)
-			indexDeclaration(prefix + declaration.name, moduleName);
+			indexDeclaration(ModuleCanonicalizer.typePath(moduleName, packageName, declaration.name,
+				declaration.visibility),
+				moduleName);
 		for (declaration in ast.abstracts)
-			indexDeclaration(prefix + declaration.name, moduleName);
+			indexDeclaration(ModuleCanonicalizer.typePath(moduleName, packageName, declaration.name,
+				declaration.visibility),
+				moduleName);
 		for (declaration in ast.interfaces)
-			indexDeclaration(prefix + declaration.name, moduleName);
+			indexDeclaration(ModuleCanonicalizer.typePath(moduleName, packageName, declaration.name,
+				declaration.visibility),
+				moduleName);
 		for (declaration in ast.classes)
-			indexDeclaration(prefix + declaration.name, moduleName);
+			indexDeclaration(ModuleCanonicalizer.typePath(moduleName, packageName, declaration.name,
+				declaration.visibility),
+				moduleName);
 	}
 
 	inline function indexDeclaration(name:String, moduleName:String):Void {

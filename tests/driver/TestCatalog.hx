@@ -270,6 +270,7 @@ class TestCatalog {
 		"WarningRulesMain",
 		"StaticInitLoopWarningMain",
 		"EnumVisibilityMain",
+		"ModuleScopeMain",
 		"EnumImportOrderMain",
 		"ExpectedEnumContextMain",
 		"ArrayLookupContextMain",

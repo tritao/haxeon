@@ -145,7 +145,8 @@ class StaticExtensionTable {
 							owners = resolve(states, path, ast.packageName, entry.span, resolved).concat(owners);
 						}
 				if (owners.length > 0) {
-					var typeName = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, declaration.name);
+					var typeName = ModuleCanonicalizer.typePath(name, ast.packageName, declaration.name,
+						declaration.isPrivate ? AstVisibility.Private : AstVisibility.Public);
 					types.set(typeName, [for (owner in owners) owner.owner]);
 					if (declaration.isAlias)
 						aliases.push(typeName);
@@ -185,7 +186,8 @@ class StaticExtensionTable {
 			if (subType == null ? !declaration.isPrivate : declaration.name == subType) {
 				var kind = declaration.kind;
 				if (kind != null) {
-					var name = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, declaration.name);
+					var name = ModuleCanonicalizer.typePath(module.name, ast.packageName, declaration.name,
+						declaration.isPrivate ? AstVisibility.Private : AstVisibility.Public);
 					owners.unshift({owner: {name: name, kind: kind}, key: ownerKey(name, declaration.statics, ast)});
 				}
 			}

@@ -1036,7 +1036,8 @@ class LanguageService {
 					if (declarations != null)
 						for (classDecl in declarations.classes)
 							if ((candidate == state && classDecl.name == owner)
-								|| ModuleCanonicalizer.qualifiedTypeName(declarations.packageName, classDecl.name)
+								|| ModuleCanonicalizer.typePath(candidate.name, declarations.packageName,
+								classDecl.name, classDecl.visibility)
 								== owner)
 								addClassMembers(candidate, declarations, classDecl, true, prefix, result);
 				}
@@ -1368,9 +1369,11 @@ class LanguageService {
 		var module = resolved.state.name,
 			separator = module.lastIndexOf("."),
 			packageName = separator < 0 ? null : module.substr(0, separator),
+			moduleAst = effectiveAst(resolved.state),
 			symbol = resolved.symbol;
-		inline function typePath(local:String):String
-			return ModuleCanonicalizer.qualifiedTypeName(packageName, local);
+		function typePath(local:String):String
+			return moduleAst == null ? ModuleCanonicalizer.qualifiedTypeName(packageName, local)
+				: ModuleCanonicalizer.declaredTypePath(module, moduleAst, local);
 		return switch symbol.kind {
 			case DeclarationKind.Class | DeclarationKind.Interface | DeclarationKind.Enum | DeclarationKind.Abstract
 				| DeclarationKind.Alias:
@@ -1719,7 +1722,8 @@ class LanguageService {
 					if (ast != null)
 						for (classDecl in ast.classes)
 							if (classDecl.name == name
-								|| ModuleCanonicalizer.qualifiedTypeName(ast.packageName, classDecl.name) == name) {
+								|| ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name,
+								classDecl.visibility) == name) {
 								addClassMembers(state, ast, classDecl, false, prefix, result);
 								if (classDecl.base != null)
 									addInstanceMembers(TInstance(Class, ModuleCanonicalizer.astTypeName(classDecl.base),
@@ -1744,7 +1748,9 @@ class LanguageService {
 					if (ast != null)
 						for (enumDecl in ast.enums)
 							if (enumDecl.name == name
-								|| ModuleCanonicalizer.qualifiedTypeName(ast.packageName, enumDecl.name) == name)
+								|| ModuleCanonicalizer.typePath(state.name, ast.packageName, enumDecl.name,
+								enumDecl.visibility)
+								== name)
 								addEnumMembers(state, ast, enumDecl, false, prefix, result);
 				}
 			case TArray(_):
@@ -2433,8 +2439,9 @@ class LanguageService {
 			return typeName(type);
 		var model = effectiveSemanticModel(state),
 			inferred = model == null
-				? null : model.index.inferredFieldTypes.get(ModuleCanonicalizer.qualifiedTypeName(ast.packageName,
-				owner) + "." + field.name);
+				? null
+				: model.index.inferredFieldTypes.get(ModuleCanonicalizer.declaredTypePath(state.name, ast, owner) + "."
+				+ field.name);
 		return inferred == null ? "_" : compilerTypeName(inferred);
 	}
 
@@ -2451,7 +2458,7 @@ class LanguageService {
 			return null;
 		var signatures = model.index.inferredSignatures;
 		if (owner != null)
-			return signatures.get(ModuleCanonicalizer.qualifiedTypeName(ast.packageName, owner) + "." + fn.name);
+			return signatures.get(ModuleCanonicalizer.declaredTypePath(state.name, ast, owner) + "." + fn.name);
 		var qualified = signatures.get(state.name + "." + fn.name);
 		return qualified != null ? qualified : signatures.get(fn.name);
 	}

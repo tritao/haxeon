@@ -598,7 +598,8 @@ class FrontendCompilation {
 			for (name in initializationNames) {
 				var state = modules.get(name), ast = state.parsedAst();
 				for (classDecl in ast.classes)
-					initializationClasses.push(ModuleCanonicalizer.qualifiedTypeName(ast.packageName, classDecl.name));
+					initializationClasses.push(ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name,
+						classDecl.visibility));
 			}
 			context.state.cacheReachability(reachabilityKey, names, initializationClasses);
 			build.graphInitializationMs = now() - initializationStartedAt;
@@ -860,7 +861,8 @@ class FrontendCompilation {
 				var state = context.state.modules.get(name), ast = state == null ? null : state.ast;
 				if (ast != null)
 					for (classDecl in ast.classes)
-						classModules.set(ModuleCanonicalizer.qualifiedTypeName(ast.packageName, classDecl.name), name);
+						classModules.set(ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name,
+							classDecl.visibility), name);
 			}
 			for (key => type in fieldTypes) {
 				var module = classModules.get(compiler.core.QualifiedName.parentOrEmpty(key));
@@ -2069,7 +2071,7 @@ class FrontendCompilation {
 			for (pending in state.pendingIrFunctions.keys())
 				valid.set(pending, true);
 		for (classDecl in ast.classes) {
-			var className = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, classDecl.name),
+			var className = ModuleCanonicalizer.typePath(name, ast.packageName, classDecl.name, classDecl.visibility),
 				hasInstanceInitializer = false,
 				hasConstructor = false;
 			for (field in classDecl.fields)
@@ -3366,7 +3368,8 @@ class FrontendCompilation {
 			if (model == null)
 				continue;
 			for (classDecl in model.program.classes) {
-				var name = ModuleCanonicalizer.qualifiedTypeName(model.program.packageName, classDecl.name),
+				var name = ModuleCanonicalizer.typePath(module, model.program.packageName, classDecl.name,
+					classDecl.visibility),
 					owning = result.get(name);
 				if (owning == null)
 					result.set(name, [model]);

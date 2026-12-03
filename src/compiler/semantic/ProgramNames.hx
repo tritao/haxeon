@@ -55,6 +55,9 @@ class ModuleNameParts {
 	/** The module's functions and variables by their paths as module members. */
 	public final members:Array<String> = [];
 
+	/** The canonical names of the module's private types, which no other module names (`ModuleCanonicalizer.typePath`). */
+	public final privateTypes:Array<String> = [];
+
 	final fields:Array<ModuleField> = [];
 
 	/** The module's `using`s and its types' `@:using` paths (`StaticExtensionTable.usingsKey`). */
@@ -64,7 +67,7 @@ class ModuleNameParts {
 		var packageName = ast.packageName;
 		for (declaration in ast.aliases) {
 			var first = aliases.length;
-			addAlias(moduleName, declaration.name, packageName);
+			addAlias(moduleName, declaration.name, packageName, declaration.visibility);
 			if (declaration.typeParameters.length == 0 && declaresOnlyTypes(ast))
 				switch declaration.type {
 					case NamedType(target):
@@ -76,29 +79,30 @@ class ModuleNameParts {
 				}
 		}
 		for (declaration in ast.enums) {
-			addAlias(moduleName, declaration.name, packageName);
+			addAlias(moduleName, declaration.name, packageName, declaration.visibility);
 			enumCases.push({
-				type: ModuleCanonicalizer.qualifiedTypeName(packageName, declaration.name),
+				type: ModuleCanonicalizer.typePath(moduleName, packageName, declaration.name, declaration.visibility),
 				cases: [for (enumCase in declaration.cases) enumCase.name]
 			});
 		}
 		for (declaration in ast.abstracts) {
-			addAlias(moduleName, declaration.name, packageName);
+			addAlias(moduleName, declaration.name, packageName, declaration.visibility);
 			if (declaration.values != null)
 				enumCases.push({
-					type: ModuleCanonicalizer.qualifiedTypeName(packageName, declaration.name),
+					type: ModuleCanonicalizer.typePath(moduleName, packageName, declaration.name,
+						declaration.visibility),
 					cases: [for (value in declaration.values) value.name]
 				});
 		}
 		for (declaration in ast.interfaces)
-			addAlias(moduleName, declaration.name, packageName);
+			addAlias(moduleName, declaration.name, packageName, declaration.visibility);
 		for (declaration in ast.classes)
-			addAlias(moduleName, declaration.name, packageName);
+			addAlias(moduleName, declaration.name, packageName, declaration.visibility);
 		for (fn in ast.functions)
 			if (AstFunctions.leavesSignatureToInference(fn))
 				inferred.push(moduleName == entryModule && fn.name == "main" ? "main" : moduleName + "." + fn.name);
 		for (classDecl in ast.classes) {
-			var className = ModuleCanonicalizer.qualifiedTypeName(packageName, classDecl.name);
+			var className = ModuleCanonicalizer.typePath(moduleName, packageName, classDecl.name, classDecl.visibility);
 			for (field in classDecl.fields) {
 				if (field.type == null)
 					inferred.push(className + "." + field.name);
@@ -110,7 +114,8 @@ class ModuleNameParts {
 					inferred.push(className + "." + method.name);
 		}
 		for (abstractDecl in ast.abstracts) {
-			var abstractName = ModuleCanonicalizer.qualifiedTypeName(packageName, abstractDecl.name);
+			var abstractName = ModuleCanonicalizer.typePath(moduleName, packageName, abstractDecl.name,
+				abstractDecl.visibility);
 			for (method in abstractDecl.methods)
 				if (AstFunctions.leavesSignatureToInference(method))
 					inferred.push(abstractName + "." + method.name);
@@ -120,7 +125,7 @@ class ModuleNameParts {
 		if (ast.fields != null) {
 			var ownClass = null;
 			for (decl in ast.classes)
-				if (ModuleCanonicalizer.qualifiedTypeName(packageName, decl.name) == moduleName)
+				if (ModuleCanonicalizer.typePath(moduleName, packageName, decl.name, decl.visibility) == moduleName)
 					ownClass = decl;
 			for (field in ast.fields) {
 				var path = moduleName + "." + field.name;
@@ -139,7 +144,7 @@ class ModuleNameParts {
 	/** Feeds these names to `digest`, in order. */
 	public function feed(digest:compiler.query.Digest):Void {
 		digest.string(usings);
-		for (list in [inferred, inlineStatics, members]) {
+		for (list in [inferred, inlineStatics, members, privateTypes]) {
 			digest.int(list.length);
 			for (name in list)
 				digest.string(name);
@@ -193,7 +198,13 @@ class ModuleNameParts {
 		return spellings;
 	}
 
-	function addAlias(moduleName:String, declarationName:String, packageName:Null<String>):Void {
+	function addAlias(moduleName:String, declarationName:String, packageName:Null<String>,
+			visibility:compiler.syntax.Ast.AstVisibility):Void {
+		// A private type is its module's alone: the module names it (ModuleCanonicalizer.addDeclaredTypeAliases), no path does.
+		if (visibility == compiler.syntax.Ast.AstVisibility.Private) {
+			privateTypes.push(ModuleCanonicalizer.typePath(moduleName, packageName, declarationName, visibility));
+			return;
+		}
 		var canonicalName = ModuleCanonicalizer.qualifiedTypeName(packageName, declarationName);
 		aliases.push({
 			sourceName: ModuleCanonicalizer.sourceDeclarationPath(moduleName, declarationName),
@@ -221,6 +232,8 @@ class ModuleNameParts {
 			names.patternConstants.set(path, true);
 		for (path in members)
 			names.moduleMembers.set(path, true);
+		for (name in privateTypes)
+			names.privateTypeModules.set(name, moduleName);
 		for (field in fields) {
 			names.moduleFieldStorage.set(field.path, field.storage);
 			if (field.isInline)
@@ -336,6 +349,9 @@ class ProgramNames {
 
 	public final moduleMembers:Map<String, Bool>;
 
+	/** The module declaring each private type, by its canonical name: no source alias names one. */
+	public final privateTypeModules:Map<String, String>;
+
 	/** Where each module's `using` and each type's `@:using` find static extensions. */
 	public final staticExtensions:StaticExtensionTable;
 
@@ -378,6 +394,7 @@ class ProgramNames {
 			moduleFieldStorage = same.moduleFieldStorage;
 			moduleTypeStatics = same.moduleTypeStatics;
 			moduleMembers = same.moduleMembers;
+			privateTypeModules = same.privateTypeModules;
 			universe = same.universe;
 			otherNameDeclarations = same.otherNameDeclarations;
 			otherNameTargets = same.otherNameTargets;
@@ -392,6 +409,7 @@ class ProgramNames {
 		moduleFieldStorage = [];
 		moduleTypeStatics = [];
 		moduleMembers = [];
+		privateTypeModules = [];
 		otherNameDeclarations = [];
 		otherNameTargets = [];
 		var parts = [for (contribution in contributions) contribution.parts()];
@@ -424,6 +442,8 @@ class ProgramNames {
 				for (alias in aliases)
 					if (!otherNameDeclarations.exists(alias.sourceName) && !made.exists(alias.declarationName))
 						made.set(alias.declarationName, module);
+			for (name => module in privateTypeModules)
+				made.set(name, module);
 			declarationModules = made;
 		}
 		return made.get(name);
@@ -516,7 +536,8 @@ class ProgramNames {
 			return "the alias universe";
 		for (pair in [
 			{name: "source type aliases", left: sourceTypeAliases, right: fresh.sourceTypeAliases},
-			{name: "module field storage", left: moduleFieldStorage, right: fresh.moduleFieldStorage}
+			{name: "module field storage", left: moduleFieldStorage, right: fresh.moduleFieldStorage},
+			{name: "private types", left: privateTypeModules, right: fresh.privateTypeModules}
 		])
 			if (!sameMaps(pair.left, pair.right, (a, b) -> a == b))
 				return "the " + pair.name;

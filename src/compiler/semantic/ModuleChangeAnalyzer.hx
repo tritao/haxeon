@@ -60,7 +60,7 @@ class ModuleChangeAnalyzer {
 				structuralChanged.set('interface:$old', true);
 		var aliases:Map<String, String> = [];
 		for (alias in ast.aliases) {
-			var aliasName = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, alias.name),
+			var aliasName = ModuleCanonicalizer.typePath(state.name, ast.packageName, alias.name, alias.visibility),
 				signature = alias.visibility.modifier() + ":" + aliasName
 					+ (alias.typeParameters.length == 0 ? ""
 					: '<${SemanticSignature.parsedParameters(alias.typeParameters, alias.typeConstraints, ast.aliases)}>')
@@ -75,7 +75,8 @@ class ModuleChangeAnalyzer {
 				structuralChanged.set('alias:$old', true);
 		var enums:Map<String, String> = [];
 		for (enumDecl in ast.enums) {
-			var enumName = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, enumDecl.name),
+			var enumName = ModuleCanonicalizer.typePath(state.name, ast.packageName, enumDecl.name,
+				enumDecl.visibility),
 				signature = enumDecl.visibility.modifier() + ":" + enumName + "[" + fieldMetadataFingerprint(state,
 					enumDecl.metadata) + "]:" + (enumDecl.conformances == null
 					? "" : [for (type in enumDecl.conformances) SemanticSignature.parsed(type, ast.aliases)].join(","))
@@ -109,7 +110,8 @@ class ModuleChangeAnalyzer {
 				structuralChanged.set('enum:$old', true);
 		var abstracts:Map<String, String> = [];
 		for (abstractDecl in ast.abstracts) {
-			var abstractName = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, abstractDecl.name),
+			var abstractName = ModuleCanonicalizer.typePath(state.name, ast.packageName, abstractDecl.name,
+				abstractDecl.visibility),
 				signature = abstractDecl.visibility.modifier() + ":" + abstractName
 					+ (abstractDecl.typeParameters.length == 0 ? ""
 					: '<${SemanticSignature.parsedParameters(abstractDecl.typeParameters, abstractDecl.typeConstraints, ast.aliases)}>')
@@ -157,7 +159,7 @@ class ModuleChangeAnalyzer {
 				structuralChanged.set('abstract:$old', true);
 		var ownerConstraints:Map<String, String> = [];
 		for (classDecl in ast.classes) {
-			var name = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, classDecl.name),
+			var name = ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name, classDecl.visibility),
 				signature = SemanticSignature.parsedParameters(classDecl.typeParameters, classDecl.typeConstraints,
 					ast.aliases),
 				isValue = classDecl.isStruct == true,
@@ -181,7 +183,8 @@ class ModuleChangeAnalyzer {
 				structuralChanged.set('constraint:$name', true);
 		}
 		for (interfaceDecl in ast.interfaces) {
-			var name = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, interfaceDecl.name),
+			var name = ModuleCanonicalizer.typePath(state.name, ast.packageName, interfaceDecl.name,
+				interfaceDecl.visibility),
 				signature = SemanticSignature.parsedParameters(interfaceDecl.typeParameters,
 					interfaceDecl.typeConstraints, ast.aliases);
 			ownerConstraints.set(name, signature);
@@ -194,7 +197,8 @@ class ModuleChangeAnalyzer {
 		var staticFields:Map<String, String> = [],
 			instanceInitializers:Map<String, String> = [];
 		for (classDecl in ast.classes) {
-			var className = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, classDecl.name);
+			var className = ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name,
+				classDecl.visibility);
 			// A static field's declaration is its readers' only source for its type, with or without an initializer: an edit to it is
 			// structural for the field. An instance field's type is part of its class's layout (`declareClass` below).
 			for (field in classDecl.fields) {
@@ -245,7 +249,8 @@ class ModuleChangeAnalyzer {
 					className = compiler.core.QualifiedName.parentOrEmpty(fieldName),
 					hasConstructor = false;
 				for (classDecl in ast.classes)
-					if (ModuleCanonicalizer.qualifiedTypeName(ast.packageName, classDecl.name) == className)
+					if (ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name, classDecl.visibility)
+						== className)
 						for (method in classDecl.methods)
 							if (method.name == "new")
 								hasConstructor = true;
@@ -268,7 +273,8 @@ class ModuleChangeAnalyzer {
 				bodyChanged.set(canonical, true);
 		}
 		for (classDecl in ast.classes) {
-			var className = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, classDecl.name),
+			var className = ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name,
+				classDecl.visibility),
 				base = classDecl.base,
 				baseName:Null<String> = null;
 			if (base != null)
@@ -337,7 +343,8 @@ class ModuleChangeAnalyzer {
 			}
 		}
 		for (abstractDecl in ast.abstracts) {
-			var abstractName = ModuleCanonicalizer.qualifiedTypeName(ast.packageName, abstractDecl.name);
+			var abstractName = ModuleCanonicalizer.typePath(state.name, ast.packageName, abstractDecl.name,
+				abstractDecl.visibility);
 			for (method in abstractDecl.methods) {
 				var localName = abstractName + "." + method.name,
 					signature = SemanticSignature.parsedFunction(method, ast.aliases)

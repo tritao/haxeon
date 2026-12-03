@@ -322,22 +322,22 @@ class SemanticWorkspace {
 				continue;
 			for (decl in model.program.classes)
 				if (sameSpan(decl.span, resolved.symbol.declaration)) {
-					owner = qualifiedType(model, decl.name);
+					owner = qualifiedType(state, model, decl.name, decl.visibility);
 					targetIsType = true;
 				} else
 					for (method in decl.methods)
 						if (sameSpan(method.span, resolved.symbol.declaration)) {
-							owner = qualifiedType(model, decl.name);
+							owner = qualifiedType(state, model, decl.name, decl.visibility);
 							member = method.name;
 						}
 			for (decl in model.program.interfaces)
 				if (sameSpan(decl.span, resolved.symbol.declaration)) {
-					owner = qualifiedType(model, decl.name);
+					owner = qualifiedType(state, model, decl.name, decl.visibility);
 					targetIsType = true;
 				} else
 					for (method in decl.methods)
 						if (sameSpan(method.span, resolved.symbol.declaration)) {
-							owner = qualifiedType(model, decl.name);
+							owner = qualifiedType(state, model, decl.name, decl.visibility);
 							member = method.name;
 						}
 		}
@@ -352,7 +352,7 @@ class SemanticWorkspace {
 			if (model == null)
 				continue;
 			for (decl in model.program.classes) {
-				var identity = qualifiedType(model, decl.name);
+				var identity = qualifiedType(state, model, decl.name, decl.visibility);
 				if (identity == owner || !inheritsFrom(identity, owner, []))
 					continue;
 				if (targetIsType)
@@ -381,7 +381,7 @@ class SemanticWorkspace {
 			if (model == null)
 				continue;
 			for (decl in model.program.classes)
-				if (qualifiedType(model, decl.name) == candidate) {
+				if (qualifiedType(state, model, decl.name, decl.visibility) == candidate) {
 					var parents = decl.interfaces.copy();
 					if (decl.base != null)
 						parents.push(decl.base);
@@ -393,7 +393,7 @@ class SemanticWorkspace {
 					}
 				}
 			for (decl in model.program.interfaces)
-				if (qualifiedType(model, decl.name) == candidate)
+				if (qualifiedType(state, model, decl.name, decl.visibility) == candidate)
 					for (base in decl.bases) {
 						var name = ModuleCanonicalizer.astTypeName(base);
 						if (typeNameMatches(name, target)
@@ -413,15 +413,16 @@ class SemanticWorkspace {
 			return name;
 		for (decl in model.program.classes)
 			if (decl.span.start == declaration.span.start && decl.span.end == declaration.span.end)
-				return qualifiedType(model, decl.name);
+				return qualifiedType(declaration.state, model, decl.name, decl.visibility);
 		for (decl in model.program.interfaces)
 			if (decl.span.start == declaration.span.start && decl.span.end == declaration.span.end)
-				return qualifiedType(model, decl.name);
+				return qualifiedType(declaration.state, model, decl.name, decl.visibility);
 		return name;
 	}
 
-	static function qualifiedType(model:SemanticModel, name:String):String
-		return ModuleCanonicalizer.qualifiedTypeName(model.program.packageName, name);
+	static function qualifiedType(state:ModuleState, model:SemanticModel, name:String,
+			visibility:compiler.syntax.Ast.AstVisibility):String
+		return ModuleCanonicalizer.typePath(state.name, model.program.packageName, name, visibility);
 
 	static function typeNameMatches(name:String, target:String):Bool
 		return name == target || name == target.substring(target.lastIndexOf(".") + 1);

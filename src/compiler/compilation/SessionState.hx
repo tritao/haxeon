@@ -454,7 +454,8 @@ class SessionState {
 		for (classDecl in ast.classes)
 			for (method in classDecl.methods)
 				if (method.name == "main" && method.isStatic)
-					return ModuleCanonicalizer.qualifiedTypeName(ast.packageName, classDecl.name) + ".main";
+					return ModuleCanonicalizer.typePath(entryModule, ast.packageName, classDecl.name,
+						classDecl.visibility) + ".main";
 		return "main";
 	}
 
