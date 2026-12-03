@@ -239,7 +239,6 @@ C++ equality compares every snapshot payload field (including text bytes, lines,
 primitives and paint order). Every exported 96-byte resolved record is also compared with `memcmp` through the same encoder
 used by the C API. The test covers 1,201 nodes / 600 labels over 104 frames, including text/transform changes, floating
 layers and clipping. Index regressions cover growth, collisions, first-match duplicates, missing IDs, reset and 64-bit IDs.
-The regression runs in `test-haxeon-layout.sh` and is registered with CTest, including sanitizer builds.
 
 Paired native measurements on this machine, probes enabled, 4 warmup frames then 100 samples per engine: median snapshot
 **0.425 ms linear → 0.178 ms indexed (−58%)** at 1,201 nodes. This compares the former searches with the indexed path in

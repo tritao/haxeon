@@ -38,7 +38,7 @@ What that costs:
   about 41 bytes: three byte blocks and the boxed result. `PlatformClock.now()`
   (`packages/platform/src/haxeon/platform/PlatformClock.hx`) is read in `UiContext.submitFrame`
   (`packages/ui/src/haxeon/ui/core/UiContext.hx`, line 567), so an unchanged UI frame allocates 8 objects where
-  [ADR 0011](0011-frames-cost-what-changed.md) wants none. `packages/ui/tests/frame-allocations/FrameAllocationTests.hx`
+  [ADR 0011](0011-frames-cost-what-changed.md) wants none. `packages/ui/tests/src/FrameAllocationTests.hx`
   checks that an idle frame allocates zero bytes and that a frame changing one row stays under a byte budget whatever
   the page size; its idle check fails for this reason alone.
 - **Every call is slow.** A symbol lookup, a signature parse or cache probe, a box per argument and a libffi call stand
@@ -167,7 +167,7 @@ Each step stands alone and leaves every suite passing.
    `HlLower` and `HlcFunctionLower` emitting a direct call for a function whose arguments and result are scalars,
    pointers or handles, and typed calls through a pointer (decision 1, indirect calls); the rest keep the dispatcher
    until their step. This fixes the idle frame. Validated by
-   `packages/ui/tests/frame-allocations` landing with it and passing, a zero-allocation test per scalar shape, and the
+   `packages/ui/tests/src/FrameAllocationTests.hx` landing with it and passing, a zero-allocation test per scalar shape, and the
    FFI suites on the VM and HL/C.
 3. **Conversions into the projection.** UTF-8, bytes views, owned pointers and record copies are generated Haxe around a
    direct call, and the pointer, bytes, aggregate and UTF-8 invoker families lose their callers. Validated by the FFI

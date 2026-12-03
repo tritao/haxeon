@@ -134,8 +134,8 @@ Wasm32 uses its tagged static target, and Wasm GC resolves the generated target 
 marker closure. After initial setup, recognizing an existing adapter allocates zero objects on all three targets.
 An unobserved `Signal<S>` holding an immutable struct with a managed reference also performs 1,024 distinct updates and
 reads without allocation on HashLink, Wasm32 and Wasm GC; the Wasm tests cover both 8 and 1,024 updates and both
-inlining modes. `packages/ui/tools/test-struct-allocations.sh` checks the same workload through a real
-`State<S>` and `StateStore` on all three targets, including managed-reference identity and both inlining modes.
+inlining modes. The UI test `StructStateAllocationsTests` checks the same workload through a real `State<S>` and
+`StateStore` on HashLink, including managed-reference identity.
 
 The semantic identity of a generic class remains its source declaration and type arguments. Its physical owner is
 specialized when an argument needs a struct layout or raw-pointer carrier; every stored field, constructor, instance

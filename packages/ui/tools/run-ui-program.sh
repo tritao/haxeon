@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds one of the native UI tree's Haxeon programs and runs it: tools/run-ui-program.sh TARGET [arguments...]
 #
-# TARGET is a program the native CMakeLists.txt declares with nkui_haxeon_program (nativekit_ui_framework_tests,
-# nativekit_ui_tree_hover_tests, ...), built into NATIVEKIT_BUILD_DIR, which must be configured already; this runs it
-# as its ctest does: the checkout's VM, the tree's libraries, the test fonts, and on Linux a virtual X server.
+# TARGET is a program the native CMakeLists.txt declares with nkui_haxeon_program (nativekit_ui_virtual_list_bench,
+# nativekit_ui_showcase), built into NATIVEKIT_BUILD_DIR, which must be configured already; this runs it as its ctest
+# does: the checkout's VM, the tree's libraries, the test font, and on Linux a virtual X server.
 set -euo pipefail
 
 module_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -34,12 +34,8 @@ library_variable=LD_LIBRARY_PATH
 if [[ -n "${!library_variable:-}" ]]; then
     library_path="$library_path:${!library_variable}"
 fi
-fonts="$module_dir/native/vendor/skribidi/example/data"
 export "$library_variable=$library_path"
-export NKUI_TEST_FONT_PATH=${NKUI_TEST_FONT_PATH:-"$fonts/IBMPlexSans-Regular.ttf"}
-export NKUI_TEST_EMOJI_FONT_PATH=${NKUI_TEST_EMOJI_FONT_PATH:-"$fonts/NotoEmoji-Regular.ttf"}
-export NKUI_COLOR_FONT_PATH=${NKUI_COLOR_FONT_PATH:-"$fonts/NotoColorEmoji-Regular.ttf"}
-export NKUI_TEST_IMAGE_PATH=${NKUI_TEST_IMAGE_PATH:-"$repo_dir/vendor/sokol/assets/logo_s_small.png"}
+export NKUI_TEST_FONT_PATH=${NKUI_TEST_FONT_PATH:-"$module_dir/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"}
 export NKUI_SHOWCASE_IMAGE_PATH=${NKUI_SHOWCASE_IMAGE_PATH:-"$repo_dir/vendor/sokol/assets/logo_s_large.png"}
 
 launcher=()

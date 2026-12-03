@@ -1,1 +1,0 @@
-{"version":1,"package":{"name":"ui-activation-tests"},"entry":"ActivationTests","sourceRoots":["."],"dependencies":{"haxeon-ui":{"path":"../.."}},"target":"host","outputDir":"build"}

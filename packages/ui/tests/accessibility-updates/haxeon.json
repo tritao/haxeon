@@ -1,1 +1,0 @@
-{"version":1,"package":{"name":"ui-accessibility-updates-tests"},"entry":"AccessibilityUpdateTests","sourceRoots":["."],"dependencies":{"haxeon-ui":{"path":"../.."}},"target":"host","outputDir":"build"}

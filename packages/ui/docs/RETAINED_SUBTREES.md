@@ -78,9 +78,10 @@ and throws on a difference; `app/tools/check-ui-retention.py` runs the editor sc
 is also fingerprinted at the end of a frame, and a node still in the next tree whose fingerprint changed outside a build
 is reported, as is a geometry callback that changed a node layout had placed. A stale cache key, quiet update or edit
 outside a build shows up as a failure instead of old UI. It builds every view again, so a test that counts builds, as
-the framework smoke's laziness checks do, fails under the variable by design: such suites turn verification on where
-they mean to. `HAXEON_UI_VERIFY_LAYOUT=1` instead compares every retained layout solve with a full one; it builds
-nothing again, so every suite runs under it, and CI runs the framework suite so.
+the framework smoke's laziness checks do, would fail under it by design: the UI tests turn it on through
+`UiContext.diagnose` where they do not count builds (`tests/support/Verified.hx`). `verifyLayout`
+(`HAXEON_UI_VERIFY_LAYOUT=1` for a desktop host) instead compares every retained layout solve with a full one; it builds
+nothing again, and the framework smoke runs under it.
 
 Rules that keep it working:
 

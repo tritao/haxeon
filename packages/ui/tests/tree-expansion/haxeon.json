@@ -1,1 +1,0 @@
-{"version":1,"package":{"name":"ui-tree-expansion-tests"},"entry":"TreeExpansionTests","sourceRoots":[".","../support"],"dependencies":{"haxeon-ui":{"path":"../.."}},"target":"host","outputDir":"build"}

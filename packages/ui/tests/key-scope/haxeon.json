@@ -1,1 +1,0 @@
-{"version":1,"package":{"name":"ui-key-scope-tests"},"entry":"KeyScopeTests","sourceRoots":["."],"dependencies":{"haxeon-ui":{"path":"../.."}},"target":"host","outputDir":"build"}

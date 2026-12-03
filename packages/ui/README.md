@@ -51,17 +51,17 @@ rectangles and a `TooltipHoverGroup` for switching between neighboring anchors
 without restarting the initial delay. Wrap the window content in
 `TooltipOverlayHost` to lift tooltip surfaces above clipped containers.
 
-Run the picker interaction tests after building the native UI library:
+Run the picker interaction tests with the package's tests project:
 
 ```sh
-packages/ui/tools/test-search-picker.sh
+scripts/haxeon test --project packages/ui -- --filter SearchPicker
 ```
 
 Virtualized trees, lists and grids set `ScrollView.contentFollowsOffset`: offset
 changes invalidate their tracked content owner so the visible window is rebuilt.
 Ordinary scroll views move their retained content in place. Viewport resizing and
-offset clamping settle virtual content before painting. The regression project
-`tests/virtual-scroll/haxeon.json` covers cached views, wheel and animated scrolling,
+offset clamping settle virtual content before painting. The regression tests in
+`tests/src/VirtualScrollTests.hx` cover cached views, wheel and animated scrolling,
 horizontal grid windows, resizing and shrinking data without a selection click.
 
 ## Component Lab
@@ -169,8 +169,10 @@ With examples enabled, run the C API showcase with:
 ```
 
 It supports `--smoke-test` for a bounded rendering run. The Haxe framework
-showcase and framework tests live under `examples/ui_haxeon` and
-`tests/haxeon`; generated bindings are regenerated with
+showcase lives under `examples/ui_haxeon`. The framework's tests are the tests
+project in `tests` (`@:test` functions in `tests/src`, helpers in
+`tests/support`), run with `scripts/haxeon test --project packages/ui`; on Linux
+without a display, run it under `xvfb-run -a`. Generated bindings are regenerated with
 `tools/update-haxeon-hxi.sh` and verified with its `--check` option.
 
 `FontCollection.addDefaultFonts()` enables script and missing-character
@@ -316,7 +318,7 @@ semantic keyboard/accessibility activation. Raw `Click` events retain their
 mouse button, so secondary/context-menu and middle-button behavior stays
 available without invoking the primary action. Pressed feedback is primary-only,
 and click synthesis requires matching press/release buttons on the same target.
-The `nativekit_ui_activation` test (`tools/run-ui-program.sh nativekit_ui_activation_tests`)
+The activation test (`scripts/haxeon test --project packages/ui -- --filter activation`)
 verifies these rules across shared controls.
 
 Contextual commands use `CommandContext` to receive the active
@@ -532,8 +534,8 @@ and resets when the committed value changes. Nested content beyond eight levels
 uses a JSON text input. These controls have no application schema or history.
 
 ```sh
-scripts/haxeon run --project packages/ui/tests/properties/haxeon.json
-scripts/haxeon run --project packages/ui/tests/settings/haxeon.json
+scripts/haxeon test --project packages/ui -- --filter PropertyTests
+scripts/haxeon test --project packages/ui -- --filter SettingsTests
 ```
 
 Computed custom decorations on Box nodes are normalized to Custom nodes before

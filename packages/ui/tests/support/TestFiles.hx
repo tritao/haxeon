@@ -1,0 +1,14 @@
+/**
+ * Files the tests read, by paths from the tests project's directory, where `haxeon test` runs them: the package's own font,
+ * and fonts and an image of the libraries it vendors.
+ */
+class TestFiles {
+	/** The text font the package ships. */
+	public static inline final TEXT_FONT = "../assets/fonts/IBMPlexSans-Regular.ttf";
+
+	/** A monochrome emoji font, for text that mixes scripts and emoji. */
+	public static inline final EMOJI_FONT = "../native/vendor/skribidi/example/data/NotoEmoji-Regular.ttf";
+
+	/** A 22 by 22 pixel PNG image. */
+	public static inline final IMAGE = "../../../vendor/nativekit/vendor/sokol/assets/logo_s_small.png";
+}

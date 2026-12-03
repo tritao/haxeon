@@ -454,10 +454,13 @@ if(NOT NKUI_HAXEON_DIR)
     set(NKUI_HAXEON_DIR "${NKUI_PACKAGE_DIR}/../.." CACHE PATH
         "Haxeon checkout used to compile the NativeKit UI sources" FORCE)
 endif()
-# The Haxeon programs the native tests run, each compiled once per build of this tree by the Haxeon CLI from its
-# own manifest (the CLI caches the compile, so an unchanged program costs a couple of seconds), on every desktop
-# host, into this tree: nothing is written beside their sources. The tests run those modules on the checkout's VM
-# against this tree's libraries and build nothing themselves; a fixture test builds each program first.
+# The Haxeon programs the native tests run, the showcase and the virtual-list bench, each compiled once per build of
+# this tree by the Haxeon CLI from its own manifest (the CLI caches the compile, so an unchanged program costs a couple
+# of seconds), on every desktop host, into this tree: nothing is written beside their sources. The tests run those
+# modules on the checkout's VM against this tree's libraries and build nothing themselves; a fixture test builds each
+# program first. They run here, not under `haxeon test`, because the showcase's Graphics Lab draws a producer this tree
+# compiles into nativekit_ui only for examples. The UI's own tests are the tests project (`haxeon test --project
+# packages/ui`).
 if(WIN32)
     set(NKUI_HAXEON_CLI "${NKUI_HAXEON_DIR}/scripts/haxeon.cmd")
 else()
@@ -492,9 +495,6 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         set(NKUI_PROGRAM_ENVIRONMENT
             "${NKUI_PROGRAM_LIBRARY_VARIABLE}=${NKUI_PROGRAM_LIBRARY_PATH}"
             "NKUI_TEST_FONT_PATH=${NKUI_FONT_DATA}/IBMPlexSans-Regular.ttf"
-            "NKUI_TEST_EMOJI_FONT_PATH=${NKUI_FONT_DATA}/NotoEmoji-Regular.ttf"
-            "NKUI_COLOR_FONT_PATH=${NKUI_FONT_DATA}/NotoColorEmoji-Regular.ttf"
-            "NKUI_TEST_IMAGE_PATH=${NKUI_NATIVEKIT_DIR}/vendor/sokol/assets/logo_s_small.png"
             "NKUI_SHOWCASE_IMAGE_PATH=${NKUI_NATIVEKIT_DIR}/vendor/sokol/assets/logo_s_large.png")
         # Linux runs windows on a virtual X server, with software GL; the other desktops open real windows.
         set(NKUI_PROGRAM_LAUNCHER)
@@ -534,8 +534,6 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
             WORKING_DIRECTORY "${NKUI_HAXEON_DIR}")
         add_dependencies(${target} nativekit_ui nativekit_ui_haxeon_cli)
         add_dependencies(nativekit_ui_haxeon_programs ${target})
-        set_property(GLOBAL APPEND PROPERTY NKUI_HAXEON_PROGRAM_PROJECTS "${project}")
-        set_property(GLOBAL APPEND PROPERTY NKUI_HAXEON_PROGRAM_TARGETS ${target})
     endfunction()
 
     # A test running <program>.hl with the arguments after `timeout`.
@@ -551,7 +549,6 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         if(NKUI_PROGRAM_SHARED_DESKTOP)
             set_tests_properties(${name} PROPERTIES RESOURCE_LOCK nkui_desktop)
         endif()
-        set_property(GLOBAL APPEND PROPERTY NKUI_HAXEON_TESTED_PROGRAMS ${program})
         set_property(GLOBAL PROPERTY NKUI_HAXEON_TEST_COMMAND_${name} ${program} ${ARGN})
     endfunction()
 
@@ -577,27 +574,6 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         set_property(TEST ${name}_render_thread APPEND PROPERTY LABELS render-thread)
     endfunction()
 
-    nkui_haxeon_program(nativekit_ui_framework_tests "${NKUI_PACKAGE_DIR}/tests/haxeon")
-    nkui_haxeon_program(nativekit_ui_tree_hover_tests "${NKUI_PACKAGE_DIR}/tests/tree-hover")
-    nkui_haxeon_program(nativekit_ui_tree_selection_tests "${NKUI_PACKAGE_DIR}/tests/tree-selection")
-    nkui_haxeon_program(nativekit_ui_key_chord_tests "${NKUI_PACKAGE_DIR}/tests/key-chords")
-    nkui_haxeon_program(nativekit_ui_combobox_tests "${NKUI_PACKAGE_DIR}/tests/combobox")
-    nkui_haxeon_program(nativekit_ui_search_picker_tests "${NKUI_PACKAGE_DIR}/tests/search-picker")
-    nkui_haxeon_program(nativekit_ui_settings_tests "${NKUI_PACKAGE_DIR}/tests/settings")
-    nkui_haxeon_program(nativekit_ui_activation_tests "${NKUI_PACKAGE_DIR}/tests/activation")
-    nkui_haxeon_program(nativekit_ui_restyle_in_place_tests "${NKUI_PACKAGE_DIR}/tests/restyle-in-place")
-    nkui_haxeon_program(nativekit_ui_tooltip_content_tests "${NKUI_PACKAGE_DIR}/tests/tooltip-content")
-    nkui_haxeon_program(nativekit_ui_accessibility_updates_tests "${NKUI_PACKAGE_DIR}/tests/accessibility-updates")
-    nkui_haxeon_program(nativekit_ui_editor_resize_tests "${NKUI_PACKAGE_DIR}/tests/editor-resize")
-    nkui_haxeon_program(nativekit_ui_focus_feedback_tests "${NKUI_PACKAGE_DIR}/tests/focus-feedback")
-    nkui_haxeon_program(nativekit_ui_key_scope_tests "${NKUI_PACKAGE_DIR}/tests/key-scope")
-    nkui_haxeon_program(nativekit_ui_layout_defaults_tests "${NKUI_PACKAGE_DIR}/tests/layout-defaults")
-    nkui_haxeon_program(nativekit_ui_live_ui_hooks_tests "${NKUI_PACKAGE_DIR}/tests/live-ui-hooks")
-    nkui_haxeon_program(nativekit_ui_properties_tests "${NKUI_PACKAGE_DIR}/tests/properties")
-    nkui_haxeon_program(nativekit_ui_tree_expansion_tests "${NKUI_PACKAGE_DIR}/tests/tree-expansion")
-    nkui_haxeon_program(nativekit_ui_virtual_scroll_tests "${NKUI_PACKAGE_DIR}/tests/virtual-scroll")
-    nkui_haxeon_program(nativekit_ui_window_focus_tests "${NKUI_PACKAGE_DIR}/tests/window-focus")
-    nkui_haxeon_program(nativekit_ui_frame_allocations_tests "${NKUI_PACKAGE_DIR}/tests/frame-allocations")
     nkui_haxeon_program(nativekit_ui_virtual_list_bench "${NKUI_PACKAGE_DIR}/bench")
     # The cube producer the showcase's Graphics Lab draws is an example source of nativekit_ui.
     if(NK_BUILD_EXAMPLES)
@@ -611,29 +587,6 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
             LABELS "ui;haxe;showcase"
             TIMEOUT 1800
             FIXTURES_SETUP nkui_haxeon_programs)
-        nkui_haxeon_test(nativekit_ui_framework_smoke nativekit_ui_framework_tests "ui;haxe;framework" 120)
-        nkui_haxeon_render_thread_test(nativekit_ui_framework_smoke)
-        nkui_haxeon_test(nativekit_ui_tree_hover nativekit_ui_tree_hover_tests "ui;haxe;framework;performance" 120)
-        nkui_haxeon_test(nativekit_ui_tree_selection nativekit_ui_tree_selection_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_key_chords nativekit_ui_key_chord_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_combobox nativekit_ui_combobox_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_search_picker nativekit_ui_search_picker_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_settings nativekit_ui_settings_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_activation nativekit_ui_activation_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_restyle_in_place nativekit_ui_restyle_in_place_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_tooltip_content nativekit_ui_tooltip_content_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_accessibility_updates nativekit_ui_accessibility_updates_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_editor_resize nativekit_ui_editor_resize_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_focus_feedback nativekit_ui_focus_feedback_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_key_scope nativekit_ui_key_scope_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_layout_defaults nativekit_ui_layout_defaults_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_live_ui_hooks nativekit_ui_live_ui_hooks_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_properties nativekit_ui_properties_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_tree_expansion nativekit_ui_tree_expansion_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_virtual_scroll nativekit_ui_virtual_scroll_tests "ui;haxe;framework" 120)
-        nkui_haxeon_test(nativekit_ui_window_focus nativekit_ui_window_focus_tests "ui;haxe;framework" 120)
-        # An unchanged frame allocates nothing, and a frame changing one row stays under a budget whatever the page size.
-        nkui_haxeon_test(nativekit_ui_frame_allocations nativekit_ui_frame_allocations_tests "ui;haxe;framework;performance" 120)
         # Prints the virtual collections' timings, and fails when a window builds more than its overscan bound or a kept
         # frame is not reused.
         nkui_haxeon_test(nativekit_ui_virtual_list_bench nativekit_ui_virtual_list_bench "ui;haxe;performance" 300)
@@ -663,33 +616,6 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
             # render or layout node in it is something kept for the released tree, which a live patch would trip on.
             set_property(TEST nativekit_ui_explorer_soak PROPERTY FAIL_REGULAR_EXPRESSION
                 "census released type [^\n]*  haxeon\\.ui\\.(core\\.RenderNode|LayoutNode)[\n]")
-        endif()
-        # A test project with no program and test here is never built or run, and nothing notices: nine went stale that
-        # way, and the bench too. Every project under tests/ and bench/ must run.
-        file(GLOB NKUI_TEST_MANIFESTS "${NKUI_PACKAGE_DIR}/tests/*/haxeon.json" "${NKUI_PACKAGE_DIR}/bench/haxeon.json")
-        get_property(NKUI_PROGRAM_PROJECTS GLOBAL PROPERTY NKUI_HAXEON_PROGRAM_PROJECTS)
-        get_property(NKUI_PROGRAM_TARGETS GLOBAL PROPERTY NKUI_HAXEON_PROGRAM_TARGETS)
-        get_property(NKUI_TESTED_PROGRAMS GLOBAL PROPERTY NKUI_HAXEON_TESTED_PROGRAMS)
-        set(NKUI_UNRUN_TEST_PROJECTS)
-        foreach(NKUI_TEST_MANIFEST IN LISTS NKUI_TEST_MANIFESTS)
-            get_filename_component(NKUI_TEST_PROJECT "${NKUI_TEST_MANIFEST}" DIRECTORY)
-            list(FIND NKUI_PROGRAM_PROJECTS "${NKUI_TEST_PROJECT}" NKUI_PROGRAM_INDEX)
-            set(NKUI_TEST_PROJECT_RUNS FALSE)
-            if(NKUI_PROGRAM_INDEX GREATER -1)
-                list(GET NKUI_PROGRAM_TARGETS ${NKUI_PROGRAM_INDEX} NKUI_PROGRAM_TARGET)
-                if(NKUI_PROGRAM_TARGET IN_LIST NKUI_TESTED_PROGRAMS)
-                    set(NKUI_TEST_PROJECT_RUNS TRUE)
-                endif()
-            endif()
-            if(NOT NKUI_TEST_PROJECT_RUNS)
-                file(RELATIVE_PATH NKUI_TEST_PROJECT_NAME "${NKUI_PACKAGE_DIR}" "${NKUI_TEST_PROJECT}")
-                list(APPEND NKUI_UNRUN_TEST_PROJECTS "${NKUI_TEST_PROJECT_NAME}")
-            endif()
-        endforeach()
-        if(NKUI_UNRUN_TEST_PROJECTS)
-            list(JOIN NKUI_UNRUN_TEST_PROJECTS ", " NKUI_UNRUN_TEST_PROJECTS)
-            message(FATAL_ERROR "UI test projects with no nkui_haxeon_program and nkui_haxeon_test: "
-                "${NKUI_UNRUN_TEST_PROJECTS}")
         endif()
     endif()
 endif()
