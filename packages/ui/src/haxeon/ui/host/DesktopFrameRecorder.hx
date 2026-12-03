@@ -1,6 +1,5 @@
 package haxeon.ui.host;
 
-import haxe.Json;
 import haxeon.platform.FrameRecorder;
 import haxeon.platform.PlatformClock;
 import haxeon.platform.Surface;
@@ -8,7 +7,9 @@ import haxeon.platform.SurfaceFrameTiming;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
+import haxeon.ui.Rect;
 import haxeon.ui.Renderer;
+import haxeon.ui.core.UiInspector.UiNodeSnapshot;
 import haxeon.ui.host.UiApplication;
 import haxeon.ui.host.UiHostOptions;
 import nativekit.ffi.NativeKit;
@@ -16,6 +17,10 @@ import nativekit.ffi.NativeKitTypes.NativeWindowKind;
 import nativekit.ffi.NativeKitTypes.Result;
 import nativekit.ffi.NativeKitTypes.WindowHandle;
 import std.fs.Files;
+import std.json.Json;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.memory.Collector;
 import std.process.Command;
 import std.process.Environment;
@@ -28,7 +33,7 @@ class DesktopFrameRecorder {
 	final options:DesktopUiHostOptions;
 	public final enabled:Bool;
 	final eventHistory:Array<String> = [];
-	final frameHistory:Array<Dynamic> = [];
+	final frameHistory:Array<FrameRecord> = [];
 	final timingRecorder = new FrameRecorder();
 	var allocationCensusStarted = false;
 	var startedAt = -1.0;
@@ -203,7 +208,7 @@ class DesktopFrameRecorder {
 		var metrics = liveRuntime.app() == null
 			? null : liveRuntime.app().context().frameMetrics;
 		var displayedAt:Null<Float> = null;
-		var record = {
+		var record:FrameRecord = {
 			frame: liveRuntime.rendered,
 			pointerMoveCount: pointerCount,
 			pointerToPaintSeconds: pointerFirstAt < 0
@@ -328,12 +333,9 @@ class DesktopFrameRecorder {
 		counts.set(key, previous == null ? 1 : previous + 1);
 	}
 
-	/** Capture JSON names a function instead of failing on it (views may keep callbacks in inspected state). */
-	static function noFunctions(_:Dynamic, value:Dynamic):Dynamic
-		return Reflect.isFunction(value) ? "<function>" : value;
-
-	public static function diagnosticState(application:Null<UiApplication>):Dynamic {
-		if (!(application is UiDiagnosticsProvider)) return null;
+	/** The state the application reports for a capture, or JSON `null` when it reports none. */
+	public static function diagnosticState(application:Null<UiApplication>):JsonValue {
+		if (!(application is UiDiagnosticsProvider)) return JsonValue.Null;
 		var provider:UiDiagnosticsProvider = cast application;
 		return provider.diagnosticState();
 	}
@@ -349,45 +351,57 @@ class DesktopFrameRecorder {
 		}
 		File.saveContent(directory + "/ui-tree.txt", application.context().dumpTree() + "\n");
 		File.saveContent(directory + "/layout.json",
-			Json.stringify(application.context().inspect(true), noFunctions, "  ") + "\n");
-		File.saveContent(directory + "/app-state.json",
-			Json.stringify(diagnosticState(application), noFunctions, "  ") + "\n");
+			Json.print(List([for (node in application.context().inspect(true)) nodeJson(node)]), "  ") + "\n");
+		File.saveContent(directory + "/app-state.json", Json.print(diagnosticState(application), "  ") + "\n");
 		var metrics = application.context().frameMetrics;
 		var stats = renderer.stats();
-		var frameData:Dynamic = {
-			logicalWidth: state.logicalWidth,
-			logicalHeight: state.logicalHeight,
-			framebufferWidth: state.framebufferWidth,
-			framebufferHeight: state.framebufferHeight,
-			pixelScale: state.scale,
-			renderedFrames: state.rendered,
-			ui: metrics == null ? null : {
-				frameNumber: metrics.frameNumber, nodeCount: metrics.nodeCount,
-				submitSeconds: metrics.submitSeconds, renderSeconds: metrics.renderSeconds,
-				totalSeconds: metrics.totalSeconds, paintedNodes: metrics.paintedNodes,
-				paintSkippedNodes: metrics.paintSkippedNodes, emptyPaintNodes: metrics.emptyPaintNodes,
-				nativeLayoutSubmitted: metrics.nativeLayoutSubmitted,
-				nativeLayoutReused: metrics.nativeLayoutReused
-			},
-			renderer: {
-				pathPreparations: '${stats.pathPreparations}',
-				pathCacheHits: '${stats.pathCacheHits}',
-				pathCacheMisses: '${stats.pathCacheMisses}',
-				rasterCacheHits: '${stats.rasterCacheHits}',
-				rasterCacheMisses: '${stats.rasterCacheMisses}'
-			},
-			scheduling: {
-				eventCounts: countsObject(eventCounts),
-				frameRequestCounts: countsObject(frameRequestCounts),
-				hostLoop: loopTiming
-			}
-		};
-		File.saveContent(directory + "/frame-metrics.json",
-			Json.stringify(frameData, null, "  ") + "\n");
+		var frameData = object([
+			field("logicalWidth", number(state.logicalWidth)),
+			field("logicalHeight", number(state.logicalHeight)),
+			field("framebufferWidth", Integer(state.framebufferWidth)),
+			field("framebufferHeight", Integer(state.framebufferHeight)),
+			field("pixelScale", number(state.scale)),
+			field("renderedFrames", Integer(state.rendered)),
+			field("ui", metrics == null ? JsonValue.Null : object([
+				field("frameNumber", Integer(metrics.frameNumber)),
+				field("nodeCount", Integer(metrics.nodeCount)),
+				field("submitSeconds", number(metrics.submitSeconds)),
+				field("renderSeconds", number(metrics.renderSeconds)),
+				field("totalSeconds", number(metrics.totalSeconds)),
+				field("paintedNodes", Integer(metrics.paintedNodes)),
+				field("paintSkippedNodes", Integer(metrics.paintSkippedNodes)),
+				field("emptyPaintNodes", Integer(metrics.emptyPaintNodes)),
+				field("nativeLayoutSubmitted", Bool(metrics.nativeLayoutSubmitted)),
+				field("nativeLayoutReused", Bool(metrics.nativeLayoutReused))
+			])),
+			field("renderer", object([
+				field("pathPreparations", Integer(stats.pathPreparations)),
+				field("pathCacheHits", Integer(stats.pathCacheHits)),
+				field("pathCacheMisses", Integer(stats.pathCacheMisses)),
+				field("rasterCacheHits", Integer(stats.rasterCacheHits)),
+				field("rasterCacheMisses", Integer(stats.rasterCacheMisses))
+			])),
+			field("scheduling", object([
+				field("eventCounts", countsObject(eventCounts)),
+				field("frameRequestCounts", countsObject(frameRequestCounts)),
+				field("hostLoop", object([
+					field("loops", Integer(loopTiming.loops)),
+					field("waits", Integer(loopTiming.waits)),
+					field("pollSeconds", number(loopTiming.pollSeconds)),
+					field("backgroundSeconds", number(loopTiming.backgroundSeconds)),
+					field("waitSeconds", number(loopTiming.waitSeconds)),
+					field("pollFrameSeconds", number(loopTiming.pollFrameSeconds)),
+					field("waitFrameSeconds", number(loopTiming.waitFrameSeconds)),
+					field("pollFrames", Integer(loopTiming.pollFrames)),
+					field("waitFrames", Integer(loopTiming.waitFrames))
+				]))
+			]))
+		]);
+		File.saveContent(directory + "/frame-metrics.json", Json.print(frameData, "  ") + "\n");
 		File.saveContent(directory + "/events.jsonl",
-			[for (event in eventHistory) Json.stringify({event: event})].join("\n") + "\n");
+			[for (event in eventHistory) Json.print(object([field("event", Text(event))]))].join("\n") + "\n");
 		File.saveContent(directory + "/frame-timeline.jsonl",
-			[for (frame in frameHistory) Json.stringify(frame)].join("\n") + "\n");
+			[for (frame in frameHistory) Json.print(frameJson(frame))].join("\n") + "\n");
 		if (Environment.operatingSystem() == OperatingSystem.Linux) {
 			var nativeWindow = NativeKit.nk_window_get_native(window);
 			if (nativeWindow.status != Result.Ok) {
@@ -408,12 +422,197 @@ class DesktopFrameRecorder {
 		println("diagnostics captured in " + directory);
 	}
 
-	static function countsObject(counts:Map<String, Int>):Dynamic {
-		var result:Dynamic = {};
-		for (key in counts.keys()) {
-			var value = counts.get(key);
-			Reflect.setField(result, key, value == null ? 0 : value);
-		}
-		return result;
+	static function countsObject(counts:Map<String, Int>):JsonValue {
+		var keys = [for (key in counts.keys()) key];
+		keys.sort((first, second) -> first < second ? -1 : first > second ? 1 : 0);
+		return object([for (key in keys) field(key, Integer(counts.get(key) ?? 0))]);
 	}
+
+	static function frameJson(record:FrameRecord):JsonValue
+		return object([
+			field("frame", Integer(record.frame)),
+			field("pointerMoveCount", Integer(record.pointerMoveCount)),
+			field("pointerToPaintSeconds", optionalNumber(record.pointerToPaintSeconds)),
+			field("latestPointerToPaintSeconds", optionalNumber(record.latestPointerToPaintSeconds)),
+			field("hoverPaintUpdatedNodes", Integer(record.hoverPaintUpdatedNodes)),
+			field("reusedSubmission", Bool(record.reusedSubmission)),
+			field("repaintOnly", Bool(record.repaintOnly)),
+			field("allocatedBytes", number(record.allocatedBytes)),
+			field("allocations", number(record.allocations)),
+			field("betweenFramesAllocatedBytes", optionalNumber(record.betweenFramesAllocatedBytes)),
+			field("betweenFramesAllocations", optionalNumber(record.betweenFramesAllocations)),
+			field("prepareSeconds", number(record.prepareSeconds)),
+			field("applicationSubmitSeconds", number(record.applicationSubmitSeconds)),
+			field("contextRenderSeconds", number(record.contextRenderSeconds)),
+			field("prepareAllocatedBytes", number(record.prepareAllocatedBytes)),
+			field("submitAllocatedBytes", number(record.submitAllocatedBytes)),
+			field("startedAtSeconds", number(record.startedAtSeconds)),
+			field("presentationFrameId", optionalText(record.presentationFrameId)),
+			field("callbackMonotonicSeconds", optionalNumber(record.callbackMonotonicSeconds)),
+			field("submittedMonotonicSeconds", optionalNumber(record.submittedMonotonicSeconds)),
+			field("presentedMonotonicSeconds", optionalNumber(record.presentedMonotonicSeconds)),
+			field("requestReason", Text(record.requestReason)),
+			field("requestSerial", Integer(record.requestSerial)),
+			field("scriptedInputCount", Integer(record.scriptedInputCount)),
+			field("scriptedInputRequestAgeSeconds", optionalNumber(record.scriptedInputRequestAgeSeconds)),
+			field("scriptedInputDeliveryAgeSeconds", optionalNumber(record.scriptedInputDeliveryAgeSeconds)),
+			field("scriptedInputDispatchSeconds", number(record.scriptedInputDispatchSeconds)),
+			field("textInputCount", Integer(record.textInputCount)),
+			field("textInputRequestAgeSeconds", optionalNumber(record.textInputRequestAgeSeconds)),
+			field("textInputDispatchSeconds", number(record.textInputDispatchSeconds)),
+			field("requestAgeSeconds", optionalNumber(record.requestAgeSeconds)),
+			field("frameSeconds", number(record.frameSeconds)),
+			field("paintSeconds", number(record.paintSeconds)),
+			field("bookkeepingSeconds", number(record.bookkeepingSeconds)),
+			field("gcSeconds", number(record.gcSeconds)),
+			field("gcCollectionsTotal", number(record.gcCollectionsTotal)),
+			field("gcSecondsTotal", number(record.gcSecondsTotal)),
+			field("frameGcSeconds", number(record.frameGcSeconds)),
+			field("gcCollections", number(record.gcCollections)),
+			field("gcLastPauseSeconds", number(record.gcLastPauseSeconds)),
+			field("submitSeconds", optionalNumber(record.submitSeconds)),
+			field("styleResolutions", optionalInteger(record.styleResolutions)),
+			field("styleCacheHits", optionalInteger(record.styleCacheHits)),
+			field("styleCacheMisses", optionalInteger(record.styleCacheMisses)),
+			field("styleChangedNodes", optionalInteger(record.styleChangedNodes)),
+			field("viewSeconds", optionalNumber(record.viewSeconds)),
+			field("treeAndStyleSeconds", optionalNumber(record.treeAndStyleSeconds)),
+			field("nativeLayoutSeconds", optionalNumber(record.nativeLayoutSeconds)),
+			field("reconcileSeconds", optionalNumber(record.reconcileSeconds)),
+			field("renderSeconds", optionalNumber(record.renderSeconds)),
+			field("customPaintSeconds", optionalNumber(record.customPaintSeconds)),
+			field("nativeRenderSeconds", optionalNumber(record.nativeRenderSeconds)),
+			field("nodeCount", optionalInteger(record.nodeCount))
+		]);
+
+	/** A node of the inspected tree: its place, geometry, state, accessibility and style, with values as text. */
+	static function nodeJson(node:UiNodeSnapshot):JsonValue
+		return object([
+			field("id", Integer(node.id)),
+			field("parentId", Integer(node.parentId)),
+			field("depth", Integer(node.depth)),
+			field("visualKind", Text('${node.visualKind}')),
+			field("bounds", rectJson(node.bounds)),
+			field("clipBounds", rectJson(node.clipBounds)),
+			field("contentBounds", rectJson(node.contentBounds)),
+			field("paintBounds", rectJson(node.paintBounds)),
+			field("visible", Bool(node.visible)),
+			field("enabled", Bool(node.enabled)),
+			field("focusable", Bool(node.focusable)),
+			field("focused", Bool(node.focused)),
+			field("hovered", Bool(node.hovered)),
+			field("pressed", Bool(node.pressed)),
+			field("interactionStates", Text('${node.interactionStates}')),
+			field("zIndex", Integer(node.zIndex)),
+			field("role", node.role == null ? JsonValue.Null : Text('${node.role}')),
+			field("semanticStates", Text('${node.semanticStates}')),
+			field("label", optionalText(node.label)),
+			field("value", optionalText(node.value)),
+			field("actions", Text('${node.actions}')),
+			field("styleType", optionalText(node.styleType)),
+			field("styleEntries", object([
+				for (entry in node.styleEntries) field(entry.name, object([
+					field("value", Text(entry.describe())),
+					field("source", entry.source == null ? JsonValue.Null : Text('${entry.source}'))
+				]))
+			])),
+			field("matchingStyleRules", List([for (rule in node.matchingStyleRules) Text('$rule')])),
+			field("causesIsolation", Bool(node.causesIsolation)),
+			field("isolationReasons", texts(node.isolationReasons)),
+			field("inkOverflow", Text('${node.inkOverflow}')),
+			field("effectPasses", Integer(node.effectPasses)),
+			field("effectDescriptions", texts(node.effectDescriptions)),
+			field("backdropEffectPasses", Integer(node.backdropEffectPasses)),
+			field("backdropEffectDescriptions", texts(node.backdropEffectDescriptions)),
+			field("maskPasses", Integer(node.maskPasses)),
+			field("estimatedIntermediateTargets", Integer(node.estimatedIntermediateTargets)),
+			field("estimatedRenderTargetBytes", number(node.estimatedRenderTargetBytes))
+		]);
+
+	static function rectJson(rect:Rect):JsonValue
+		return object([
+			field("x", number(rect.x)),
+			field("y", number(rect.y)),
+			field("width", number(rect.width)),
+			field("height", number(rect.height))
+		]);
+
+	static function object(fields:Array<JsonField>):JsonValue
+		return Object(JsonObject.of(fields));
+
+	static function field(name:String, value:JsonValue):JsonField
+		return new JsonField(name, value);
+
+	static function texts(values:Array<String>):JsonValue
+		return List([for (value in values) Text(value)]);
+
+	static function optionalText(value:Null<String>):JsonValue
+		return value == null ? JsonValue.Null : Text(value);
+
+	/** A measured number; JSON has no NaN or infinity, so those are null. */
+	static function number(value:Float):JsonValue
+		return value.isFinite() ? Number(value) : JsonValue.Null;
+
+	static function optionalNumber(value:Null<Float>):JsonValue
+		return value == null ? JsonValue.Null : number(value);
+
+	static function optionalInteger(value:Null<Int>):JsonValue
+		return value == null ? JsonValue.Null : Integer(value);
+}
+
+/** One frame's timing and allocation record, kept typed until the capture is written. */
+private typedef FrameRecord = {
+	frame:Int,
+	pointerMoveCount:Int,
+	pointerToPaintSeconds:Null<Float>,
+	latestPointerToPaintSeconds:Null<Float>,
+	hoverPaintUpdatedNodes:Int,
+	reusedSubmission:Bool,
+	repaintOnly:Bool,
+	allocatedBytes:Float,
+	allocations:Float,
+	betweenFramesAllocatedBytes:Null<Float>,
+	betweenFramesAllocations:Null<Float>,
+	prepareSeconds:Float,
+	applicationSubmitSeconds:Float,
+	contextRenderSeconds:Float,
+	prepareAllocatedBytes:Float,
+	submitAllocatedBytes:Float,
+	startedAtSeconds:Float,
+	presentationFrameId:Null<String>,
+	callbackMonotonicSeconds:Null<Float>,
+	submittedMonotonicSeconds:Null<Float>,
+	presentedMonotonicSeconds:Null<Float>,
+	requestReason:String,
+	requestSerial:Int,
+	scriptedInputCount:Int,
+	scriptedInputRequestAgeSeconds:Null<Float>,
+	scriptedInputDeliveryAgeSeconds:Null<Float>,
+	scriptedInputDispatchSeconds:Float,
+	textInputCount:Int,
+	textInputRequestAgeSeconds:Null<Float>,
+	textInputDispatchSeconds:Float,
+	requestAgeSeconds:Null<Float>,
+	frameSeconds:Float,
+	paintSeconds:Float,
+	bookkeepingSeconds:Float,
+	gcSeconds:Float,
+	gcCollectionsTotal:Float,
+	gcSecondsTotal:Float,
+	frameGcSeconds:Float,
+	gcCollections:Float,
+	gcLastPauseSeconds:Float,
+	submitSeconds:Null<Float>,
+	styleResolutions:Null<Int>,
+	styleCacheHits:Null<Int>,
+	styleCacheMisses:Null<Int>,
+	styleChangedNodes:Null<Int>,
+	viewSeconds:Null<Float>,
+	treeAndStyleSeconds:Null<Float>,
+	nativeLayoutSeconds:Null<Float>,
+	reconcileSeconds:Null<Float>,
+	renderSeconds:Null<Float>,
+	customPaintSeconds:Null<Float>,
+	nativeRenderSeconds:Null<Float>,
+	nodeCount:Null<Int>
 }

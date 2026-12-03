@@ -10,6 +10,9 @@ import haxeon.ui.host.UiHost;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostOptions;
 import haxeon.ui.widgets.KeyedView;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.Text;
@@ -45,8 +48,8 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 
 	public function dispose():Void {}
 
-	public function diagnosticState():Dynamic
-		return {count: Main.count.value};
+	public function diagnosticState():JsonValue
+		return Object(JsonObject.of([new JsonField("count", Integer(Main.count.value))]));
 
 	/** Before a patch that removes code: let go of the UI built from the old code, its handlers among them. */
 	public function release():Void

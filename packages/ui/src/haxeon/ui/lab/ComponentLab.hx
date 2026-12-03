@@ -1,5 +1,8 @@
 package haxeon.ui.lab;
 
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -110,12 +113,18 @@ class ComponentLab implements Observable {
 	}
 
 	/** The selection and control values, for live-session diagnostics. */
-	public function diagnosticState():Dynamic return {
-		selectedStory: selectedId,
-		storyIds: [for (story in stories) story.id],
-		controls: {text: textValue, checked: checkboxValue, select: selectValue},
-		environment: {previewWidth: previewWidth}
-	};
+	public function diagnosticState():JsonValue return JsonValue.Object(JsonObject.of([
+		new JsonField("selectedStory", JsonValue.Text(selectedId)),
+		new JsonField("storyIds", JsonValue.List([for (story in stories) JsonValue.Text(story.id)])),
+		new JsonField("controls", JsonValue.Object(JsonObject.of([
+			new JsonField("text", JsonValue.Text(textValue)),
+			new JsonField("checked", JsonValue.Bool(checkboxValue)),
+			new JsonField("select", JsonValue.Text(selectValue))
+		]))),
+		new JsonField("environment", JsonValue.Object(JsonObject.of([
+			new JsonField("previewWidth", JsonValue.Number(previewWidth))
+		])))
+	]));
 
 	function environmentToolbar(ui:UiContext):View {
 		var items:Array<KeyedView> = [new KeyedView("label", new Text("Preview width"))];

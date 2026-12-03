@@ -27,6 +27,6 @@ interface UiFrameApplication extends UiApplication {
 
 /** Optional diagnostic state exposed by applications that support capture runs. */
 interface UiDiagnosticsProvider {
-	/** The application's state as plain data, written beside each captured frame as JSON for a test to compare. */
-	public function diagnosticState():Dynamic;
+	/** The application's state, written to a capture's `app-state.json` for a test to compare. */
+	public function diagnosticState():std.json.JsonValue;
 }

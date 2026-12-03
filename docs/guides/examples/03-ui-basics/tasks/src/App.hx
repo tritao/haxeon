@@ -10,6 +10,9 @@ import haxeon.ui.host.UiHostContext;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.KeyedView;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Checkbox;
@@ -160,8 +163,13 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 
 	public function dispose():Void {}
 
-	public function diagnosticState():Dynamic
-		return {tasks: tasks.length, selected: selected, tab: tab, dark: dark};
+	public function diagnosticState():JsonValue
+		return Object(JsonObject.of([
+			new JsonField("tasks", Integer(tasks.length)),
+			new JsonField("selected", Integer(selected)),
+			new JsonField("tab", JsonValue.Text(tab)),
+			new JsonField("dark", Bool(dark))
+		]));
 
 	/** Before a patch that removes code: let go of the UI built from the old code, its handlers among them. */
 	public function release():Void
