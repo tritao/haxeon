@@ -525,7 +525,7 @@ The failure mode is a stale UI: a subtree that should have rebuilt and did not.
 The risk is the key, not the mechanism, so:
 
 - The key is built from the same inputs the current keys use, plus tracked signal dependencies. No new invalidation source is invented.
-- A debug mode (`MATERIA_RETAINED_VERIFY=1`) rebuilds every retained subtree on a hit and compares the fresh `LayoutNode` tree with the cached one (structure, style fingerprint, text). It runs in the headless scenarios and fails the run on any difference. It is off in release.
+- A debug mode (`HAXEON_UI_VERIFY_RETENTION=1`) rebuilds every retained subtree on a hit and compares the fresh `LayoutNode` tree with the cached one (structure, style fingerprint, text). It runs in the headless scenarios and fails the run on any difference. It is off in release.
 - Behaviour-preserving first: porting `RetainedView` and `DockPanelCache` to the primitive must leave the existing scenarios and `edit-regression` unchanged.
 
 ## Stages, each with a go/no-go

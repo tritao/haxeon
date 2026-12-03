@@ -3,7 +3,6 @@ set -euo pipefail
 
 module_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 haxeon_dir=${HAXEON_DIR:-"$(cd "$module_dir/../.." && pwd)"}
-materia_dir=${MATERIA_DIR:-"$(dirname "$haxeon_dir")"}
 nativekit_dir=${NATIVEKIT_DIR:-"$haxeon_dir/vendor/nativekit"}
 build_dir=${NATIVEKIT_BUILD_DIR:-"$haxeon_dir/out/packages/ui/native"}
 

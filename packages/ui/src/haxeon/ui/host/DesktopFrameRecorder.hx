@@ -183,7 +183,7 @@ class DesktopFrameRecorder {
 	public function finishFrame(liveRuntime:UiHostRuntime, repaintOnly:Bool, frameFinishedAt:Float):Void {
 		if (!enabled) return;
 		if (!allocationCensusStarted && startedAt >= 0.0 && frameStartedAt - startedAt >= 4.0
-			&& Environment.variable("MATERIA_CAPTURE_ALLOCATIONS") == "1") {
+			&& options.captureAllocations) {
 			allocationCensusStarted = true;
 			Gc.censusReset();
 			Gc.censusStart(65536);
@@ -326,7 +326,7 @@ class DesktopFrameRecorder {
 		var renderer:Renderer = cast state.frameRenderer();
 		var directory:String = cast options.captureDirectory;
 		Files.createDirectory(directory).unwrap();
-		if (Environment.variable("MATERIA_CAPTURE_ALLOCATIONS") == "1") {
+		if (options.captureAllocations) {
 			stopCensus();
 			Gc.censusDump(directory + "/allocations.json");
 		}

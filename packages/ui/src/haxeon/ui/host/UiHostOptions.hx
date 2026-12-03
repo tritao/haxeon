@@ -72,17 +72,33 @@ class DesktopUiHostOptions extends UiHostOptions {
 	public var continuousFrames:Null<Void->Bool> = null;
 	public var eventHistoryLimit:Int = 100;
 	public var icons:Null<ApplicationIconSet> = null;
+	/**
+	 * With a capture, counts allocations by type and samples their call stacks from four seconds into it, and writes
+	 * them to `allocations.json` in the capture directory, for `scripts/alloc-sites.py`. Counting sends every allocation
+	 * through the ordinary allocator, so the capture's frame times are not measurements.
+	 */
+	public var captureAllocations:Bool = false;
+	/**
+	 * Collects at frame boundaries, holding collection off while a frame renders (`FrameGcScheduler`). Off, the collector
+	 * runs whenever its trigger is reached, for comparing the two.
+	 */
+	public var frameCollection:Bool = true;
 
 	public function new(?source:UiHostOptions) super(source);
 
 	/**
 	 * Applies the host's capture and scripted input flags and returns the options.
 	 * `--capture=DIR` (write diagnostics and, on X11, a window image to DIR),
-	 * `--capture-seconds=S` (capture after S seconds instead) and
-	 * `--input-script=PATH` (timed input, `ScriptedInput`). Other arguments are the app's and are left alone.
+	 * `--capture-seconds=S` (capture after S seconds instead), `--capture-allocations` (`captureAllocations`),
+	 * `--frame-gc=off` (`frameCollection`) and `--input-script=PATH` (timed input, `ScriptedInput`). Other arguments are
+	 * the app's and are left alone.
 	 */
 	public function withArguments(arguments:Array<String>):DesktopUiHostOptions {
 		for (argument in arguments) {
+			if (argument == "--capture-allocations") {
+				captureAllocations = true;
+				continue;
+			}
 			var separator = argument.find("=");
 			if (!argument.startsWith("--") || separator == null)
 				continue;
@@ -97,6 +113,12 @@ class DesktopUiHostOptions extends UiHostOptions {
 					}
 				case "--input-script":
 					inputScriptPath = value;
+				case "--frame-gc":
+					frameCollection = switch value {
+						case "on": true;
+						case "off": false;
+						case _: throw 'Invalid --frame-gc value "$value": on or off';
+					}
 				case _:
 			}
 		}
@@ -114,6 +136,8 @@ class DesktopUiHostOptions extends UiHostOptions {
 			throw "Desktop UI recording path cannot be empty";
 		if (captureSeconds > 0.0 && captureDirectory == null)
 			throw "Timed desktop captures require a directory";
+		if (captureAllocations && captureDirectory == null)
+			throw "Capturing allocations requires a capture directory";
 	}
 
 	@:allow(haxeon.ui.host.DesktopUiHost)

@@ -200,8 +200,9 @@ Every desktop app launched with `Runtime.launch` takes `--frames=N` after `--`, 
 without code of its own: the runtime requests redraws while idle and shuts down after the driven surface presents N
 frames. UI apps also take the UI host's flags: `--capture=DIR` writes diagnostics to DIR and on X11 saves an image of
 the app window as `frame.png`.
-`--capture-seconds=S` captures after S seconds instead, and `--input-script=PATH` plays timed input
-(`haxeon.ui.host.DesktopUiHostOptions.withArguments`):
+`--capture-seconds=S` captures after S seconds instead, `--capture-allocations` also writes where the app allocates
+(`allocations.json`, read with `scripts/alloc-sites.py`), `--frame-gc=off` lets the collector run inside frames, and
+`--input-script=PATH` plays timed input (`haxeon.ui.host.DesktopUiHostOptions.withArguments`):
 
 ```sh
 haxeon run -- --frames=10 --capture=out/capture

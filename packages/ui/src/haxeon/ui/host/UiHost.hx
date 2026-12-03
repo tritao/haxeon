@@ -90,7 +90,7 @@ class HostedUiApp implements App {
 	var captureToken:Null<haxe.Int64>;
 	var captureSubscription:EventSubscription;
 	var traceSubscription:EventSubscription;
-	final frameGc = FrameGcScheduler.fromSettings(Environment.variable);
+	var frameGc:FrameGcScheduler;
 	final diagnostics = UiDiagnostics.parse(Environment.variable);
 	#end
 
@@ -129,6 +129,7 @@ class HostedUiApp implements App {
 		#if !wasm
 		var desktop = new DesktopUiHostOptions(options).withArguments(Environment.arguments());
 		desktop.validate();
+		frameGc = FrameGcScheduler.fromSettings(desktop.frameCollection, Environment.variable);
 		recorder = new DesktopFrameRecorder(desktop);
 		var frames = desktop.captureFrameLimit(runtime.frameLimit);
 		// A capture counts only the frames the recorder can write.
