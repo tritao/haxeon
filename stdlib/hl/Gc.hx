@@ -103,6 +103,12 @@ extern class Gc {
 
 	/** Writes the census as JSON (per-type counts and bytes, sampled stacks with resolved names) to the file at `path`. */
 	@:hlNative("haxeon_runtime", "__gc_census_dump") public static function censusDump(path:String):Void;
+
+	/**
+	 * Collects, then prints what is alive to stderr as `census <label> ...` lines: per size class, by type, by nearest owner
+	 * and by path from the roots. `HL_GC_CENSUS_*` settings shape it (the fork's `gc_census.c`).
+	 */
+	@:hlNative("haxeon_runtime", "__gc_census") public static function census(label:String):Void;
 }
 #else
 /**
@@ -224,5 +230,8 @@ class Gc {
 	 * Writes the census as JSON (per-type counts and bytes, sampled stacks with resolved names) to the file at `path`.
 	 */
 	public static function censusDump(path:String):Void {}
+
+	/** Collects, then prints what is alive to stderr as `census <label> ...` lines. */
+	public static function census(label:String):Void {}
 }
 #end

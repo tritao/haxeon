@@ -130,7 +130,7 @@ class ExplorerSoak {
 		var reading = new SoakMemory(n(stats.get_surface_targets_live()), resources - cached, cached, gc.totalAllocated,
 			gc.allocationCount, n(stats.get_image_bytes()), n(stats.get_render_target_bytes()));
 		if (Environment.variable("HAXEON_UI_SOAK_CENSUS") != null) {
-			census(label);
+			hl.Gc.census(label);
 			_ = Stdio.stderr().writeText('census $label renderer $reading\n');
 		}
 		return reading;
@@ -167,7 +167,7 @@ class ExplorerSoak {
 	 */
 	public static function releaseCheck(explorer:UiExplorer):Void {
 		explorer.context.releaseRetained();
-		census("released");
+		hl.Gc.census("released");
 	}
 
 	/**
@@ -186,16 +186,6 @@ class ExplorerSoak {
 
 	/** Allocated bytes between two sampled call stacks: a frame allocates about a hundred kilobytes. */
 	static inline var ALLOCATION_SAMPLE_BYTES = 16384;
-
-	static function census(label:String):Void {
-		var text = haxe.io.Bytes.ofString(label);
-		var bytes = haxe.io.Bytes.alloc(text.length + 1);
-		bytes.blit(0, text, 0, text.length);
-		bytes.set(text.length, 0);
-		runtimeCensus(bytes.getData());
-	}
-
-	@:hlNative("std", "gc_census") static function runtimeCensus(label:hl.Bytes):Void {}
 
 	function openRandomPage(explorer:UiExplorer):Void {
 		var pages = tourPages();

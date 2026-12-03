@@ -140,6 +140,7 @@ DEFINE_PRIM(_BOOL,__sys_file_version,_BYTES _BYTES);
 
 extern void hl_gc_dump_memory( const char *filename );
 extern void hl_gc_census_dump( const char *filename );
+extern void hl_gc_census( vbyte *label );
 
 /* The collector takes a NUL-terminated UTF-8 path on every platform; taking a String here keeps that out of every caller. */
 HL_PRIM void HL_NAME(__gc_dump_memory)( vstring *path ) {
@@ -170,6 +171,13 @@ HL_PRIM void HL_NAME(__gc_census_dump)( vstring *path ) {
 	free(native_path);
 }
 DEFINE_PRIM(_VOID,__gc_census_dump,_STRING);
+
+HL_PRIM void HL_NAME(__gc_census)( vstring *label ) {
+	char *native_label = realtime_utf8_copy(label);
+	hl_gc_census((vbyte *)native_label);
+	free(native_label);
+}
+DEFINE_PRIM(_VOID,__gc_census,_STRING);
 
 extern vbyte *hl_sys_hl_file(void);
 HL_PRIM vstring *HL_NAME(__sys_program_path)(void) {

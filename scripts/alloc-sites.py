@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""Reads the allocation census a build wrote (HAXEON_COMPILER_ALLOC_CENSUS=<file>) and prints where it allocates.
+"""Reads an allocation census and prints where the program allocates.
 
 usage: alloc-sites.py <census.json> [top]
 
-Frames are the runtime's resolved names, innermost first. A "site" is the innermost frame that belongs to the compiler (a name starting
-with a prefix in SITE_PREFIXES); the runtime and standard-library frames above it are the allocator and the container that did the work.
+Any HashLink program writes one with hl.Gc.censusStart/censusStop/censusDump; the compiler with HAXEON_COMPILER_ALLOC_CENSUS=<file>,
+a UI app with the host's --capture-allocations, the explorer soak with --ui-soak-alloc-census=<file>.
+
+Frames are the runtime's resolved names, innermost first. A "site" is the innermost frame of the program's own code: not the standard
+library, the runtime or a compiler-generated helper (a name starting with a prefix in LIBRARY_PREFIXES or `__`, after any generated
+`$...:` prefix), which are the allocator and the container that did the work.
 Each stack is a sample taken once per `every` allocated bytes, so a site's bytes are samples x every, and its share is its bytes over the total.
 The per-type counts are exact.
 """
 import collections, json, re, sys
 
-SITE_PREFIXES = ("compiler.", "haxeon.", "app.")
+LIBRARY_PREFIXES = ("std.", "hl.", "haxe.", "sys.", "Std.", "StringTools.", "Lambda.", "?")
 PHASES = [  # outermost frame -> phase, first match wins when read from the outermost frame inward
     ("SemanticAssembly", "semantic"), ("ProgramTyper", "typing"), ("BodyTyper", "typing"), ("Typer.", "typing"),
     ("IrGenerator", "ir-generation"), ("IrInliner", "ir-passes"), ("IrProgramAssembler", "ir-assembly"),
@@ -30,7 +34,8 @@ def phase_of(frames):
 
 def site_of(frames):
     for frame in frames:
-        if frame.startswith(SITE_PREFIXES):
+        name = re.sub(r"^(\$[^:]*:)+", "", frame)
+        if not name.startswith(LIBRARY_PREFIXES) and not name.startswith("__") and "(<generated>" not in name:
             return frame
     return frames[0] if frames else "?"
 

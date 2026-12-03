@@ -33,15 +33,7 @@ class PeakProbe {
 
 	static function census(name:String):Void {
 		#if (haxeon && hl)
-		var text = haxe.io.Bytes.ofString(name);
-		var label = haxe.io.Bytes.alloc(text.length + 1);
-		label.blit(0, text, 0, text.length);
-		label.set(text.length, 0);
-		runtimeCensus(label.getData());
+		hl.Gc.census(name);
 		#end
 	}
-
-	#if (haxeon && hl)
-	@:hlNative("std", "gc_census") static function runtimeCensus(label:hl.Bytes):Void {}
-	#end
 }
