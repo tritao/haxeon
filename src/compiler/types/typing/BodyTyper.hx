@@ -258,8 +258,8 @@ class BodyTyper implements BodyTyping {
 			?ownerTypeArguments:Array<CompilerType>,
 			?inference:DeclarationTypeTable.FunctionInference, ?elaboration:GenericElaboration):TypedFunction {
 		var elaborationMark = elaboration == null ? null : session.closureConversion.mark();
-		var functionName = compiler.core.GlobalNames.of(specializedName == null
-			? (owner == null ? fn.name : owner + "." + fn.name) : specializedName);
+		var functionName = specializedName == null
+			? (owner == null ? fn.name : owner + "." + fn.name) : specializedName;
 		// An interface's default as a class was given it (`InterfaceDefaults`): the interface's type parameters are what the class
 		// implements it with.
 		var copied = fn.interfaceDefault;

@@ -96,8 +96,7 @@ class MonomorphFrames {
 	final structures:Map<String, OpenStructure> = [];
 
 	/**
-	 * The closed type of each structure that was open, by provisional name, so that a late read of a provisional name finds it. It
-	 * outlives the unit that wrote the literal, so it is kept outside that unit's arena, as the closed type is (`closeStructure`).
+	 * The closed type of each structure that was open, by provisional name, so that a late read of a provisional name finds it.
 	 */
 	final closedStructures:Map<String, CompilerType> = [];
 
@@ -538,12 +537,11 @@ class MonomorphFrames {
 			};
 		}
 		closing.remove(structure);
-		// The closed type outlives the unit that wrote the literal: it is made outside the unit's arena, and every later read of
-		// the structure, through its provisional name or its frame, gets it.
-		closed = compiler.core.Arena.toGlobal(TAnonymous(SemanticSignature.anonymousTypeName(fields), fields));
+		// Every later read of the structure, through its provisional name or its frame, gets the closed type.
+		closed = TAnonymous(SemanticSignature.anonymousTypeName(fields), fields);
 		structure.closed = closed;
 		structures.remove(structure.name);
-		closedStructures.set(compiler.core.GlobalNames.of(structure.name), closed);
+		closedStructures.set(structure.name, closed);
 		openCount--;
 		if (registered)
 			register(closed);
@@ -564,8 +562,7 @@ class MonomorphFrames {
 		var declaration = frame.declaration;
 		if (declaration == null || frame.literals.length == 0)
 			return;
-		// Kept for the session, outside the arena of the unit settling.
-		var origin = compiler.core.Arena.toGlobal({declaration: declaration, isField: frame.declarationIsField});
+		var origin = {declaration: declaration, isField: frame.declarationIsField};
 		for (structure in frame.literals)
 			if (structure.closed != null && reaches(type, closedFields(structure), []))
 				literalOrigins.set(closedFields(structure), origin);

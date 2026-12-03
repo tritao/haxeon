@@ -9,11 +9,7 @@ typedef LintFactCounts = {
 	final lambdaTrailingValues:Int;
 }
 
-/**
- * One unit's answers, by the name it asked about. A class rather than a nested map, so a table of them holds typed values
- * whose layout the runtime knows: an arena's copy follows a field to a map, not an untyped map stored in another
- * (docs/design/ARENAS.md, "Data rules for arenas").
- */
+/** One unit's answers, by the name it asked about. */
 class UnitAnswers {
 	public final answers:Map<String, Bool> = [];
 

@@ -255,7 +255,7 @@ class TypeRepresentation {
 
 	function functionUsesGenericEnum(fn:AstFunction, parameter:String):Bool {
 		var key =
-			compiler.core.GlobalNames.of(fn.span.file.path + ":" + fn.span.start + ":" + fn.name + ":" + parameter);
+			fn.span.file.path + ":" + fn.span.start + ":" + fn.name + ":" + parameter;
 		if (!enumBodyUses.exists(key)) {
 			var walk = new EnumUseWalk();
 			enumBodyUses.set(key, new ParameterEnumUsage(this, parameter, walk).uses(fn));
@@ -642,7 +642,7 @@ class TypeRepresentation {
 	 * the owner's type parameters as themselves; answered once per question (`kind`), owner and parameter.
 	 */
 	function ownerSignaturesHold(owner:AstClass, parameter:String, kind:String, holds:CompilerType->Bool):Bool {
-		var key = compiler.core.GlobalNames.of(kind + ":" + owner.name + ":" + parameter);
+		var key = kind + ":" + owner.name + ":" + parameter;
 		var known = signatureUses.get(key);
 		if (known != null)
 			return known;
@@ -788,7 +788,7 @@ class TypeRepresentation {
 	 * specialization, it is worked out once per build, and each unit that asks reads the methods that decided it.
 	 */
 	function ownerUsesGenericEnum(owner:AstClass, parameter:String):Bool {
-		var key = compiler.core.GlobalNames.of(owner.name + ":" + parameter), known = ownerEnumUses.get(key);
+		var key = owner.name + ":" + parameter, known = ownerEnumUses.get(key);
 		if (known == null) {
 			var walk = new EnumUseWalk();
 			known = {found: ownerWalksToGenericEnum(owner, parameter, walk), methods: walk.methods};

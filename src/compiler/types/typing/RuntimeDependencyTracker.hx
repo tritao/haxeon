@@ -13,11 +13,10 @@ class RuntimeDependencyTracker {
 	public function record(functionName:String, target:String):Void {
 		var targets = dependencies.get(functionName);
 		if (targets == null) {
-			// The session's table: made outside the arena of the body being typed, as are the names it keeps.
-			targets = compiler.core.Arena.within(compiler.core.Arena.global, () -> new RuntimeTargets());
-			dependencies.set(compiler.core.GlobalNames.of(functionName), targets);
+			targets = new RuntimeTargets();
+			dependencies.set(functionName, targets);
 		}
-		targets.names.set(compiler.core.GlobalNames.of(target), true);
+		targets.names.set(target, true);
 	}
 
 	public function ordered():Array<{
@@ -40,10 +39,7 @@ class RuntimeDependencyTracker {
 	}
 }
 
-/**
- * The runtime helpers one function asked for. A class rather than a nested map, so the tracker's table holds typed values whose
- * layout the runtime knows (docs/design/ARENAS.md, "Data rules for arenas").
- */
+/** The runtime helpers one function asked for. */
 class RuntimeTargets {
 	public final names:Map<String, Bool> = [];
 

@@ -14,12 +14,12 @@ import compiler.types.Type.NominalKind;
 class SemanticSignature {
 	/**
 	 * A structure's name: a digest of its fields' spelling, so that a name stays the same length however deep the structure
-	 * nests, and the names the process keeps (`GlobalNames`, `IrSymbol`) stop holding whole type spellings. 128 bits of SHA-256
+	 * nests, and the names the process keeps (`IrSymbol`) stop holding whole type spellings. 128 bits of SHA-256
 	 * make a collision between two structures out of reach, where checking for one would keep every spelling for the
 	 * process. Final controls field writes; it does not change the anonymous object layout.
 	 */
 	public static function anonymousTypeName(fields:Array<compiler.types.Type.AnonymousField>):String
-		return compiler.core.GlobalNames.of(anonymousName(fields, false));
+		return anonymousName(fields, false);
 
 	static function anonymousName(fields:Array<compiler.types.Type.AnonymousField>, provisional:Bool):String
 		return '$' + 'anon:' + compiler.core.TextDigest.sha256(anonymousFields([for (field in fields) {

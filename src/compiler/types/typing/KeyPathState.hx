@@ -16,12 +16,12 @@ class KeyPathState {
 		return constants == null ? null : constants.byParameter;
 	}
 
-	/** Records the constants `specialization` was made for, outside the arena of the work that made it: the session keeps them. */
+	/** Records the constants `specialization` was made for, which the session keeps. */
 	public function setConstants(specialization:String, constants:Map<String, String>):Void
-		parameters.set(specialization, compiler.core.Arena.toGlobal(new KeyPathConstants(constants)));
+		parameters.set(specialization, new KeyPathConstants(constants));
 }
 
-/** One specialization's key path constants; a class so the session's table holds typed values (docs/design/ARENAS.md). */
+/** One specialization's key path constants. */
 class KeyPathConstants {
 	public final byParameter:Map<String, String>;
 

@@ -144,10 +144,10 @@ class ProgramTypeUses {
 				});
 	}
 
-	/** Gives the program structure `name`, unless it has it: what it keeps is made outside the arena of the unit that met it. */
+	/** Gives the program structure `name`, unless it has it. */
 	public static function addStructure(session:TypingSession, name:String, fields:Array<AnonymousField>):Void
 		if (!session.anonymousTypes.exists(name))
-			session.anonymousTypes.set(compiler.core.GlobalNames.of(name), compiler.core.Arena.toGlobal(fields));
+			session.anonymousTypes.set(name, fields);
 
 	/** Asks for each of the enum specializations. */
 	public function registerEnums(session:TypingSession):Void {

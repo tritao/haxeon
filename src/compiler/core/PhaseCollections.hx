@@ -1,7 +1,7 @@
 package compiler.core;
 
 /**
- * Collections at the ends of a compile's phases (docs/design/ARENAS.md, "Long-term goal"). At the end of a phase its data is
+ * Collections at the ends of a compile's phases. At the end of a phase its data is
  * dead and the live set is smallest, so a collection there frees the most; the byte trigger stays as the safety net for
  * large inputs. A boundary collects only once half a trigger was allocated since the last collection, so collections stay
  * at least half a trigger apart.
