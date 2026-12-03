@@ -15,7 +15,7 @@ class UnusedModuleInvarianceMain {
 		var c = new Compiler();
 		c.livePatching = false;
 		c.addStandardLibrarySourceRoot("stdlib");
-		c.configure("invariance-" + withModule, "invariance", compiler.tools.CompilerDriver.targetDefines("hl"));
+		c.configure("invariance-" + withModule, "invariance", compiler.backend.BackendTargets.defines("hl"));
 		c.update("Main.hx", sys.io.File.getContent("tests/programs/closure-method-value-arguments.hx"));
 		if (withModule) {
 			c.update("UnusedReflect.hx", unused);

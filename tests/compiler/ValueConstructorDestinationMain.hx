@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.tools.CompilerDriver;
 import runtime.Runtime;
 import sys.FileSystem;
 import sys.io.File;
@@ -47,7 +47,7 @@ class ValueConstructorDestinationMain {
 		c.addStandardLibrarySourceRoot('stdlib');
 		c.setExportedFunctions(['ValueConstructorDestination.prepare', 'ValueConstructorDestination.perform']);
 		c.configure('value-destination-' + target + '-' + inlining, 'value-destination',
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		c.options = new CompileOptions({inlining: inlining});
 		c.update('ValueConstructorDestination.hx', source);
 		var result = c.compile('ValueConstructorDestination');

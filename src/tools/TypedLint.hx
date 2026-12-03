@@ -244,7 +244,7 @@ class TypedLint {
 	function configureFor(path:String):Void {
 		var configuration = workspace.configurationFor(path);
 		if (configuration == null)
-			service.configure("default", "default", compiler.tools.CompilerDriver.targetDefines("hl"));
+			service.configure("default", "default", compiler.backend.BackendTargets.defines("hl"));
 		else
 			service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(), configuration.ffi,
 				configuration.ffiIdentity, configuration.nullSafety.copy());

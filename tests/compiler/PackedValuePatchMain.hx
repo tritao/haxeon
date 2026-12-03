@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.backend.BackendTargets;
 import compiler.hl.HlType;
-import compiler.tools.CompilerDriver;
 import runtime.PatchSet;
 import runtime.Runtime;
 
@@ -21,7 +21,7 @@ class PackedValuePatchMain {
 	static function check(inlining:Bool):Void {
 		var compiler = new Compiler();
 		compiler.configure('packed-patch-' + inlining, 'packed-patch',
-			CompilerDriver.targetDefines('hl'));
+			BackendTargets.defines('hl'));
 		compiler.options = new CompileOptions({inlining: inlining});
 		compiler.addSourceRoot('stdlib');
 		compiler.update('Point.hx', point);

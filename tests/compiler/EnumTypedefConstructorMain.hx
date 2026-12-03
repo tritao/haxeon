@@ -3,9 +3,9 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
-import compiler.tools.CompilerDriver;
 import sys.io.File;
 
 class EnumTypedefConstructorMain {
@@ -137,7 +137,7 @@ class EnumTypedefConstructorMain {
 				var isolated = new Compiler();
 				isolated.addStandardLibrarySourceRoot("stdlib");
 				isolated.configure("enum-typedef-" + target + inlineEnabled, "enum-typedef",
-					CompilerDriver.targetDefines(target == Wasm32
+					BackendTargets.defines(target == Wasm32
 					? "wasm32" : "wasm-gc"));
 				isolated.options = new CompileOptions({inlining: inlineEnabled});
 				for (name => state in source.modules)

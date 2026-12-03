@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.tools.CompilerDriver;
 
 class MethodClosureValueMain {
 	static function checkMismatchedOverride(program:compiler.ir.model.Ir.IrProgram):Void {
@@ -41,7 +41,7 @@ class MethodClosureValueMain {
 				var c = new Compiler();
 				c.addStandardLibrarySourceRoot("stdlib");
 				c.configure("method-" + target + inlining, "method",
-					CompilerDriver.targetDefines(target));
+					BackendTargets.defines(target));
 				c.options = new CompileOptions({inlining: inlining});
 				// A plain build: a live one reflects whenever `Reflect` is loaded, as it is in every program with a stdlib, and boxes.
 				c.livePatching = false;

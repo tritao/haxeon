@@ -1,6 +1,6 @@
 import compiler.Compiler;
+import compiler.backend.BackendTargets;
 import compiler.ir.model.IrFunction;
-import compiler.tools.CompilerDriver;
 
 /**
  * `inline` and `@:keep` reach the lowered function whatever path the declaration takes: an inferred result or argument, a class method,
@@ -11,7 +11,7 @@ class FunctionModifiersMain {
 	static function main():Void {
 		var session = new Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
-		session.configure("function-modifiers", "function-modifiers", CompilerDriver.targetDefines("hl"));
+		session.configure("function-modifiers", "function-modifiers", BackendTargets.defines("hl"));
 		session.update("Main.hx",
 			"import Edited.Length; "
 			+ "inline function inlineExplicit():Int return 1; "

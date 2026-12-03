@@ -1,10 +1,10 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.tools.CompilerDriver;
 
 /** Closed native enum reads validate at the boundary without nullable raw-value boxing. */
 class NativeEnumProjectionMain {
@@ -19,7 +19,7 @@ class NativeEnumProjectionMain {
 			var compiler = new Compiler();
 			compiler.addStandardLibrarySourceRoot("stdlib");
 			compiler.configure("native-enum-negative", "native-enum",
-				CompilerDriver.targetDefines(target));
+				BackendTargets.defines(target));
 			compiler.options = new CompileOptions({inlining: inlining});
 			compiler.addFfiInterface("native_enums.hxi", schema);
 			compiler.update("Main.hx", 'import native_enums.*; function main():Int { $body return 42; }');
@@ -53,7 +53,7 @@ class NativeEnumProjectionMain {
 	static function checkNativeCallbacks():Void {
 		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
-		compiler.configure("native-enum-callback", "native-enum", CompilerDriver.targetDefines("hl"));
+		compiler.configure("native-enum-callback", "native-enum", BackendTargets.defines("hl"));
 		compiler.addFfiInterface("native_enums.hxi",
 			schema.substr(0, schema.length - 1) + ' callback Echo = fn(mode:Mode) -> Mode; }');
 		compiler.update("Main.hx", sys.io.File.getContent("tests/fixtures/native-enum-projection/CallbackMain.hx"));
@@ -103,7 +103,7 @@ class NativeEnumProjectionMain {
 		var session = new Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("nullary-" + target + inlining, "nullary",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});
 		session.addFfiInterface("native_enums.hxi", schema);
 		session.update("Main.hx", sys.io.File.getContent("tests/fixtures/native-enum-projection/Main.hx"));

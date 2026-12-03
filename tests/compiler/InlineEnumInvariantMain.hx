@@ -25,7 +25,7 @@ class InlineEnumInvariantMain {
 				var c = new Compiler();
 				c.addStandardLibrarySourceRoot("stdlib");
 				c.configure("enum-invariant-" + target + inlineEnabled, "enum-invariant",
-					compiler.tools.CompilerDriver.targetDefines(target));
+					compiler.backend.BackendTargets.defines(target));
 				c.options = new CompileOptions({inlining: inlineEnabled});
 				c.update("Main.hx",
 					'enum E { Code(value:Int); } function main():Int { var values:Array<E>=[Code(42)]; return switch values[0] { case Code(value): value; }; }');

@@ -1,10 +1,10 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.tools.CompilerDriver;
 
 /** Payload-free source enums use nominal scalar storage even in fields, reflection and arrays. */
 class SourceEnumTagMain {
@@ -19,7 +19,7 @@ class SourceEnumTagMain {
 		var session = new Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("source-tag-" + target + inlining, "source-tag",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});
 		session.update("Main.hx", sys.io.File.getContent("tests/programs/enum-tag-storage.hx"));
 		var program = session.compile("Main").ir, found = false;

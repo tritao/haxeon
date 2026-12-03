@@ -1,17 +1,17 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.tools.CompilerDriver;
 
 class RawEnumMain {
 	static function makeCompiler(target:String, inlining:Bool):Compiler {
 		var c = new Compiler();
 		c.addStandardLibrarySourceRoot("stdlib");
 		c.configure("raw-" + target + inlining, "raw",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		c.options = new CompileOptions({inlining: inlining});
 		return c;
 	}

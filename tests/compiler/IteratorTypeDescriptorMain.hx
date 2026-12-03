@@ -278,7 +278,7 @@ class IteratorTypeDescriptorMain {
 			// Typed for the target it is built for, as its standard library differs there (haxe.CallStack's natives).
 			var name = target == WasmGc ? "wasm-gc" : "wasm32";
 			runtime.configure("bytes-census:" + name, "bytes-census:" + name,
-				compiler.tools.CompilerDriver.targetDefines(name));
+				compiler.backend.BackendTargets.defines(name));
 			runtime.update("Main.hx", source);
 			// The census functions the module exports are what nothing in the program calls.
 			runtime.setExportedFunctions([

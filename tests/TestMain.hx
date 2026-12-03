@@ -3,6 +3,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.abi.PatchPlanner.PatchDecision;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmCfgAnalysis;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
@@ -48,7 +49,6 @@ import compiler.semantic.SemanticSignature;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import compiler.tools.CompilerArguments;
-import compiler.tools.CompilerDriver;
 import compiler.types.TypeRegistry;
 import compiler.types.TypeRegistry.TypeCompatibility;
 import compiler.types.TypedAst.TypedExpression;
@@ -1745,8 +1745,8 @@ class TestMain {
 		}
 		if (!exportsRejectedForHashLink)
 			throw "Compiler CLI accepted function exports for HashLink";
-		var wasmDefines = CompilerDriver.targetDefines("wasm32"),
-			hlDefines = CompilerDriver.targetDefines("hl");
+		var wasmDefines = BackendTargets.defines("wasm32"),
+			hlDefines = BackendTargets.defines("hl");
 		if (wasmDefines.join(",") != "haxeon,target=wasm32,wasm,wasm32"
 			|| hlDefines.join(",") != "haxeon,target=hl,hl,sys,target.sys,target.threaded")
 			throw "Compiler targets did not expose their canonical conditional defines";

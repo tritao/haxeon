@@ -28,6 +28,17 @@ class ErrorDirective extends CompileError {}
 
 /** Source-offset-preserving evaluation of Haxe conditional directives. */
 class ConditionalCompilation {
+	/** The defines `values` names (`NAME` or `NAME=VALUE`), by name; a define without a value is `"1"`. */
+	public static function defineMap(values:Array<String>):Map<String, String> {
+		var result:Map<String, String> = [];
+		for (value in values) {
+			var separator = value.indexOf("="),
+				name = separator < 0 ? value : value.substr(0, separator);
+			result.set(name, separator < 0 ? "1" : value.substr(separator + 1));
+		}
+		return result;
+	}
+
 	/**
 	 * Whether `file` stops itself with an active `#error` under `defines`: a module that says it is not available there.
 	 * A malformed directive is no answer; it is reported when the module is parsed.

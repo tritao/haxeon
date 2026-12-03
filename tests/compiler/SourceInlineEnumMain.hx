@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.tools.CompilerDriver;
 
 class SourceInlineEnumMain {
 	static function assertInline(program:compiler.ir.model.Ir.IrProgram, expected:Bool) {
@@ -65,7 +65,7 @@ class SourceInlineEnumMain {
 				var c = new Compiler();
 				c.addStandardLibrarySourceRoot("stdlib");
 				c.configure("first-" + target + inlining, "first",
-					CompilerDriver.targetDefines(target));
+					BackendTargets.defines(target));
 				c.options = new CompileOptions({inlining: inlining});
 				// A plain build: a live one reflects whenever `Reflect` is loaded, as it is in every program with a stdlib, and boxes.
 				// A plain build decides from what the entry reaches, so each edit below is reached, through a variable's initializer.
@@ -117,7 +117,7 @@ class SourceInlineEnumMain {
 		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.configure("native-map-enum-" + target + inlining, "map-enum",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		compiler.options = new CompileOptions({inlining: inlining});
 		compiler.update("Main.hx", sys.io.File.getContent("tests/programs/enum-array-iterator-escape.hx"));
 		var compiled = compiler.compile("Main"),

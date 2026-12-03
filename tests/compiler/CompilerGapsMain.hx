@@ -1,9 +1,9 @@
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.hl.HlWriter;
-import compiler.tools.CompilerDriver;
 import sys.io.File;
 
 /** Dynamic boundaries and collection callbacks, exercised on every runtime and with a reused compiler. */
@@ -41,7 +41,7 @@ class CompilerGapsMain {
 		c.addStandardLibrarySourceRoot("stdlib");
 		if (target != HashLink) {
 			var name = target == WasmGc ? "wasm-gc" : "wasm32";
-			c.configure("gaps:" + name, "gaps:" + name, CompilerDriver.targetDefines(name));
+			c.configure("gaps:" + name, "gaps:" + name, BackendTargets.defines(name));
 		}
 		return c;
 	}

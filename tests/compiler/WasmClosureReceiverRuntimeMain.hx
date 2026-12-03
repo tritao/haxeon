@@ -73,7 +73,7 @@ class WasmClosureReceiverRuntimeMain {
 		var session = new compiler.Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("closure-receiver-sharing-" + target + inlining, "closure-receiver-sharing",
-			compiler.tools.CompilerDriver.targetDefines(target));
+			compiler.backend.BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});
 		session.update("Main.hx",
 			'enum Tone { Dark; Light; } enum Heat { Cold; Hot; } '

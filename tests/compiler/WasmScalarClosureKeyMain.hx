@@ -1,17 +1,17 @@
 import compiler.Compiler;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmScalarAbi;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.verify.IrVerifier;
-import compiler.tools.CompilerDriver;
 
 /** Scalar closure signatures use the same key when planned by either compiler runtime. */
 class WasmScalarClosureKeyMain {
 	static function plan(exposed:Bool, nullable:Bool = false):WasmScalarAbi {
 		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
-		compiler.configure("scalar-key", "scalar-key", CompilerDriver.targetDefines("wasm32"));
+		compiler.configure("scalar-key", "scalar-key", BackendTargets.defines("wasm32"));
 		var boundary = exposed ? '@:expose function boundary(f:R->Int->Int):Int return 42;' : '';
 		compiler.update("Main.hx", 'struct R { public var x:Int; public function new(x:Int) this.x=x; } '
 			+ 'function apply(f:R->Int->Int):Int return f(new R(40),2); '

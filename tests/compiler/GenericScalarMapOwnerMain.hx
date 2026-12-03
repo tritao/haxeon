@@ -2,8 +2,8 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Frontend;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.tools.CompilerDriver;
 import sys.io.File;
 
 /** A shared generic owner must not reinterpret scalar map storage as a reference map. */
@@ -69,7 +69,7 @@ class GenericScalarMapOwnerMain {
 		for (target in ["hl", "wasm32", "wasm-gc"]) for (inlining in [false, true]) {
 			var compiler = new Compiler();
 			compiler.configure("map-owner-" + target + inlining, "map-owner",
-				CompilerDriver.targetDefines(target));
+				BackendTargets.defines(target));
 			compiler.options = new CompileOptions({inlining: inlining});
 			var fixed = StringTools.replace(StringTools.replace(probe, "Map<String,V>", "Map<String,Bool>"), "Null<V>",
 				"Null<Bool>");
@@ -89,7 +89,7 @@ class GenericScalarMapOwnerMain {
 		var compiler = new Compiler();
 		compiler.livePatching = false;
 		compiler.configure("owned-map-" + target + inlining, "owned-map",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		compiler.options = new CompileOptions({inlining: inlining});
 		compiler.update("PendingResources.hx",
 			File.getContent("tests/fixtures/generic-scalar-map-owner/PendingResources.hx"));

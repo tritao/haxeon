@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.tools.CompilerDriver;
 
 class NullStringMapMain {
 	static function main():Void {
@@ -17,7 +17,7 @@ class NullStringMapMain {
 			// The host calls `Main.census` by name, which nothing in the program calls.
 			c.setExportedFunctions(target == "hl" ? exports.concat(["Main.census"]) : exports);
 			c.configure("null-map-" + target + inlining, "null-map",
-				CompilerDriver.targetDefines(target));
+				BackendTargets.defines(target));
 			c.options = new CompileOptions({inlining: inlining});
 			var input = source;
 			if (target == "hl") input +=

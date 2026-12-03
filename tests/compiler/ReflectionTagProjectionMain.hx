@@ -89,7 +89,7 @@ class ReflectionTagProjectionMain {
 		var session = new compiler.Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("reflection-tag-projection-" + target + inlining, "reflection-tag-projection",
-			compiler.tools.CompilerDriver.targetDefines(target));
+			compiler.backend.BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});
 		session.update("Main.hx",
 			'enum Mode { First; Second; } '

@@ -1,12 +1,12 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.tools.CompilerDriver;
 import sys.io.File;
 
 /**
@@ -22,7 +22,7 @@ class WasmClosureVerificationOrderMain {
 				compiler.livePatching = false;
 				compiler.addStandardLibrarySourceRoot("stdlib");
 				compiler.configure("closure-verification-" + target + inlining, "closure-verification",
-					CompilerDriver.targetDefines(target));
+					BackendTargets.defines(target));
 				compiler.options = new CompileOptions({inlining: inlining, checkReuse: true});
 				compiler.update("Main.hx", source);
 				var initial = compiler.compile("Main"),
@@ -37,7 +37,7 @@ class WasmClosureVerificationOrderMain {
 					fresh.livePatching = false;
 					fresh.addStandardLibrarySourceRoot("stdlib");
 					fresh.configure("closure-verification-" + target + inlining, "closure-verification",
-						CompilerDriver.targetDefines(target));
+						BackendTargets.defines(target));
 					fresh.options = new CompileOptions({inlining: inlining, checkReuse: true});
 					fresh.update("Main.hx", edited);
 					var warmBytes = BackendArtifacts.wasm(changed.artifact).bytes;

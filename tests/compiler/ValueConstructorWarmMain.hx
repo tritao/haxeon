@@ -1,7 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.tools.CompilerDriver;
+import compiler.backend.BackendTargets;
 
 class ValueConstructorWarmMain {
 	static final five =
@@ -19,7 +19,7 @@ class ValueConstructorWarmMain {
 		var c = new Compiler();
 		c.livePatching = live;
 		c.configure('value-warm', 'value-warm',
-			CompilerDriver.targetDefines('hl'));
+			BackendTargets.defines('hl'));
 		c.options = new CompileOptions({inlining: useInlining, checkReuse: checking});
 		c.addSourceRoot('stdlib');
 		c.update('Main.hx', mainSource);

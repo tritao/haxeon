@@ -2,8 +2,8 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Frontend;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.tools.CompilerDriver;
 
 class EnumDynamicOrderMain {
 	static function main():Void {
@@ -26,7 +26,7 @@ class EnumDynamicOrderMain {
 		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.configure("enum-order-" + target + inlining, "enum-order",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		compiler.options = new CompileOptions({inlining: inlining});
 		compiler.update("Main.hx", sys.io.File.getContent("tests/programs/enum-dynamic-equality.hx"));
 		var result = compiler.compile("Main"),

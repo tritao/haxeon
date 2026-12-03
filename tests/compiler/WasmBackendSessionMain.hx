@@ -1,4 +1,5 @@
 import compiler.Compiler;
+import compiler.backend.BackendTargets;
 import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
 import compiler.tools.CompilerSession;
@@ -23,7 +24,7 @@ class WasmBackendSessionMain {
 		result.livePatching = false;
 		result.developmentMetadata = false;
 		result.addStandardLibrarySourceRoot("stdlib");
-		result.configure("wasm-session-" + target, "wasm-session", CompilerDriver.targetDefines(target));
+		result.configure("wasm-session-" + target, "wasm-session", BackendTargets.defines(target));
 		return result;
 	}
 

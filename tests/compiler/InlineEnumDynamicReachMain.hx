@@ -1,11 +1,11 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.hl.HlBackend;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.tools.CompilerDriver;
 
 class InlineEnumDynamicReachMain {
 	static final enums = ["DirectIntent", "ArrayIntent", "MapIntent", "ClosureIntent"];
@@ -20,7 +20,7 @@ class InlineEnumDynamicReachMain {
 		var driver = new Compiler();
 		driver.addStandardLibrarySourceRoot("stdlib");
 		driver.configure("inline-dynamic-reach-" + target + "-" + inlining, "inline-dynamic-reach",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		driver.options = new CompileOptions({inlining: inlining});
 		driver.update("Main.hx", sys.io.File.getContent("tests/programs/inline-enum-dynamic-reach.hx"));
 		var program = driver.compile("Main").ir;

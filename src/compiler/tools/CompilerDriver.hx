@@ -483,34 +483,6 @@ class CompilerDriver {
 		}
 	}
 
-	public static function targetDefines(target:String):Array<String> {
-		var result = ["haxeon", "target=" + target], backend = BackendTargets.parse(target);
-		switch backend {
-			case Wasm32:
-				result.push("wasm");
-				result.push("wasm32");
-			case Wasm64:
-				result.push("wasm");
-				result.push("wasm64");
-			case WasmGc:
-				result.push("wasm");
-				result.push("wasmgc");
-			case HashLink | HashLinkC:
-				// Haxe defines `hlc` when it compiles HashLink to C.
-				if (backend == HashLinkC)
-					result.push("hlc");
-				// Standard Haxe's names for a system target with threads, which HashLink's
-				// sys.thread provides: code guarding shared state with `#if target.threaded`
-				// must not compile its locks away here.
-				result.push("hl");
-				result.push("sys");
-				result.push("target.sys");
-				result.push("target.threaded");
-			default:
-		}
-		return result;
-	}
-
 	static function dumpFunction(result:CompileResult, index:Int, report:String->Void):Void {
 		var module = BackendArtifacts.hashLink(result.artifact).module, relocations = module.relocations;
 		for (position in 0...module.functions.length)

@@ -108,6 +108,15 @@ function verifyDiscoveredTests(work:String):Void {
 	if (File.getContent(log).indexOf('test "takesOne" takes arguments') < 0)
 		Script.fail('FAIL: a test taking an argument was not reported; its log:\n${File.getContent(log)}');
 	FileSystem.deleteFile(Path.join([work, "tests/src/checks/Arguments.hx"]));
+	// A test in a branch the build leaves out is not one: the entry would call a function that is not compiled.
+	write(work, "tests/src/checks/Conditional.hx", "package checks;\n\nimport std.test.Expect;\n\n#if wasm\n"
+		+ "@:test function onWasm():Void\n\tExpect.fail(\"compiled for Wasm\");\n#else\n"
+		+ "@:test function onHost():Void\n\tExpect.that(true);\n#end\n");
+	log = Path.join([work, "discovered-conditional.log"]);
+	expectStatus(haxeon(["test", "--", "--filter", "Conditional"], work, log), 0, log, "a test under #if");
+	if (File.getContent(log).indexOf("1 passed, 0 failed") < 0)
+		Script.fail('FAIL: a test in an inactive branch was discovered; its log:\n${File.getContent(log)}');
+	FileSystem.deleteFile(Path.join([work, "tests/src/checks/Conditional.hx"]));
 	// A test that outlives --timeout ends the run, named; it would end on its own, so a missed timeout cannot hang this.
 	write(work, "tests/src/checks/Slow.hx", "package checks;\n\nimport std.time.Instant;\n\n"
 		+ "@:test function spins():Void {\n\tvar start = Instant.now();\n\twhile (start.elapsed() < 20.0) {}\n}\n");

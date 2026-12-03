@@ -592,7 +592,7 @@ class ProjectWorkspace {
 				}]), [for (path in projectionPaths) {
 					path: path, text: projections.get(path)
 				}]);
-			var defines = inputs.defines.concat(compiler.tools.CompilerDriver.targetDefines(inputs.target));
+			var defines = inputs.defines.concat(compiler.backend.BackendTargets.defines(inputs.target));
 			return new HaxeProjectConfiguration(file, roots, inputs.entry == null ? [] : [inputs.entry], defines, [],
 				ffi, inputs.nullSafety, inputs.sourcePackages,
 				resolved.manifest.documentationRequired ? resolved.rootPackage.name : null, inputs.warnings([]));

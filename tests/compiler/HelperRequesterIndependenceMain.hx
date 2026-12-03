@@ -28,7 +28,7 @@ class HelperRequesterIndependenceMain {
 		var c = new Compiler();
 		c.livePatching = live;
 		c.addStandardLibrarySourceRoot("stdlib");
-		c.configure("independence", "independence", compiler.tools.CompilerDriver.targetDefines("hl"));
+		c.configure("independence", "independence", compiler.backend.BackendTargets.defines("hl"));
 		for (name => text in declarations)
 			c.update(name, text);
 		c.update("Main.hx", mainSource);

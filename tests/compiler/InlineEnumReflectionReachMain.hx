@@ -1,11 +1,11 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.hl.HlBackend;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.tools.CompilerDriver;
 
 class InlineEnumReflectionReachMain {
 	static function main():Void {
@@ -19,7 +19,7 @@ class InlineEnumReflectionReachMain {
 		var driver = new Compiler();
 		driver.addStandardLibrarySourceRoot("stdlib");
 		driver.configure("inline-reflection-reach-" + target + "-" + inlining, "inline-reflection-reach",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		driver.options = new CompileOptions({inlining: inlining});
 		driver.update("Main.hx", sys.io.File.getContent("tests/programs/inline-enum-reflection-reach.hx"));
 		var result = driver.compile("Main");

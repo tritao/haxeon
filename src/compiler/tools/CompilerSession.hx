@@ -187,7 +187,7 @@ class CompilerSession {
 			if (resumed == null) {
 				created.enablePublicationTracking();
 			}
-			var defines = request.defines.concat(CompilerDriver.targetDefines(request.target));
+			var defines = request.defines.concat(BackendTargets.defines(request.target));
 			created.configure("cli:" + request.target + ":" + defines.join("|"), "cli:" + request.target, defines);
 			created.options = request.options;
 			if (resumed == null) {

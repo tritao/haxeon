@@ -2,9 +2,9 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Frontend;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.ir.tools.IrInterpreter;
-import compiler.tools.CompilerDriver;
 
 class NominalInterfaceTypeMain {
 	static function main():Void {
@@ -20,7 +20,7 @@ class NominalInterfaceTypeMain {
 				var c = new Compiler();
 				c.addStandardLibrarySourceRoot("stdlib");
 				c.configure("nominal-" + target + inlining, "nominal",
-					CompilerDriver.targetDefines(target));
+					BackendTargets.defines(target));
 				c.options = new CompileOptions({inlining: inlining});
 				c.update("Main.hx", source);
 				var result = c.compile("Main"), temp = Sys.getEnv("TMPDIR");

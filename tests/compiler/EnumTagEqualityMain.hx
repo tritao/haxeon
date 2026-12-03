@@ -1,9 +1,9 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.ir.model.Ir;
 import compiler.ir.tools.IrInterpreter;
-import compiler.tools.CompilerDriver;
 
 /** The cost of synthesized tag equality is independent of the number of cases and of inlining. */
 class EnumTagEqualityMain {
@@ -18,7 +18,7 @@ class EnumTagEqualityMain {
 		var session = new Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("tag-equality-" + target + inlining, "tag-equality",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});
 		var cases = [for (index in 0...32) "C" + index + ";"].join(" ");
 		session.update("Main.hx",

@@ -1,10 +1,10 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.hl.HlBackend;
 import compiler.ir.tools.IrInterpreter;
-import compiler.tools.CompilerDriver;
 
 /** A cached value equality helper can keep an enum helper after its owner changes. */
 class EnumEqualityHelperReuseMain {
@@ -19,7 +19,7 @@ class EnumEqualityHelperReuseMain {
 		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.configure("enum-equality-helper-reuse-" + target + "-" + inlineEnabled, "enum-equality-helper-reuse",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		compiler.options = new CompileOptions({inlining: inlineEnabled});
 		compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		compiler.update("Value.hx", "enum Value implements Equatable { Empty; Item(value:Int); }");

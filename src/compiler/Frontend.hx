@@ -1,5 +1,6 @@
 package compiler;
 
+import compiler.backend.BackendTargets;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.core.SourceAnchor.SourceAnchors;
@@ -9,7 +10,6 @@ import compiler.ir.pipeline.TargetProfile;
 import compiler.runtime.CompilerIntrinsics;
 import compiler.runtime.NativeRegistry;
 import compiler.semantic.ModuleCanonicalizer;
-import compiler.tools.CompilerDriver;
 import compiler.types.TypedAst.TypedProgram;
 
 /**
@@ -58,11 +58,11 @@ class Frontend {
 		};
 	}
 
-	/** `file` typed as the entry module of a build for `target` (`CompilerDriver.targetDefines`). */
+	/** `file` typed as the entry module of a build for `target` (`BackendTargets.defines`). */
 	static function typeFile(file:SourceFile, target:String):{typed:TypedProgram, compiler:Compiler} {
 		var compiler = new Compiler();
 		compiler.addStandardLibrarySourceRoot("stdlib");
-		compiler.configure("frontend-" + target, "frontend", CompilerDriver.targetDefines(target));
+		compiler.configure("frontend-" + target, "frontend", BackendTargets.defines(target));
 		compiler.update(file.path, file.text, ENTRY);
 		compiler.analyze(ENTRY, null, true);
 		var typed = compiler.lastTypedProgram;

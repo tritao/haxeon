@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.tools.CompilerDriver;
 
 /** Generated closure conversions reuse interface helpers already assembled by earlier passes. */
 class ValueInterfaceHelperReuseMain {
@@ -11,7 +11,7 @@ class ValueInterfaceHelperReuseMain {
 			var c = new Compiler();
 			c.addStandardLibrarySourceRoot("stdlib");
 			c.configure("interface-reuse-" + target + inlining, "interface-reuse",
-				CompilerDriver.targetDefines(target));
+				BackendTargets.defines(target));
 			c.options = new CompileOptions({inlining: inlining});
 			c.update("Main.hx", sys.io.File.getContent("tests/programs/value-interface-helper-reuse.hx"));
 			var result = c.compile("Main"), temp = Sys.getEnv("TMPDIR");

@@ -251,7 +251,7 @@ class WasmStringFinalizationMain {
 		var session = new compiler.Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("enum-string-wide", "enum-string-wide",
-			compiler.tools.CompilerDriver.targetDefines("wasm-gc"));
+			compiler.backend.BackendTargets.defines("wasm-gc"));
 		session.update("Main.hx",
 			'enum LongName { $name(v:Int); } function main():Int { var value:Dynamic = $name(7); return Std.string(value).length == 65539 ? 42 : 1; }');
 		var program = session.compile("Main").ir;
@@ -423,7 +423,7 @@ class WasmStringFinalizationMain {
 		var session = new compiler.Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("string-finalization-" + target + inlining, "string-finalization",
-			compiler.tools.CompilerDriver.targetDefines(target));
+			compiler.backend.BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});
 		session.update("Main.hx",
 			'enum Tone { Dark; Light; Shade(value:Int); } enum Unused { NeverSeen(value:Int); } '

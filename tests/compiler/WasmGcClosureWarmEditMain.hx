@@ -1,8 +1,8 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.tools.CompilerDriver;
 
 /** An edit introducing another closure signature must match a fresh Wasm GC build. */
 class WasmGcClosureWarmEditMain {
@@ -17,7 +17,7 @@ class WasmGcClosureWarmEditMain {
 		result.livePatching = false;
 		result.addStandardLibrarySourceRoot("stdlib");
 		result.configure("gc-closure-warm-" + inlining, "gc-closure-warm",
-			CompilerDriver.targetDefines("wasm-gc"));
+			BackendTargets.defines("wasm-gc"));
 		result.options = new CompileOptions({inlining: inlining, checkReuse: true});
 		return result;
 	}

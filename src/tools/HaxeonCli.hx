@@ -905,7 +905,8 @@ class HaxeonCli {
 				resolved = resolved.withBuildDirectory(options.buildDirectory);
 			// A tests project that names no entry runs the functions its sources mark @:test, from an entry written for them.
 			if (command == Test && resolved.manifest.entry == null) {
-				var root = TestEntry.write(resolved, Path.join([resolved.buildDirectory, "test-entry"]));
+				var root = TestEntry.write(resolved, Path.join([resolved.buildDirectory, "test-entry"]),
+					options.defines);
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
 					resolved.manifest.withGeneratedEntry(TestEntry.MODULE, root));
 				if (options.buildDirectory != null)

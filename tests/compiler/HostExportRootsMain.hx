@@ -2,10 +2,10 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.ir.model.IrFunction.IrRetention;
 import compiler.tools.CompilerArguments;
-import compiler.tools.CompilerDriver;
 import compiler.tools.CompilerSession;
 
 class HostExportRootsMain {
@@ -40,7 +40,7 @@ class HostExportRootsMain {
 			var compiler = new Compiler();
 			compiler.addStandardLibrarySourceRoot("stdlib");
 			compiler.configure("host-roots-" + target + inlineEnabled, "host-roots",
-				CompilerDriver.targetDefines(target));
+				BackendTargets.defines(target));
 			compiler.options = new CompileOptions({inlining: inlineEnabled});
 			compiler.update("Main.hx", source);
 			var cold = compiler.compile("Main");

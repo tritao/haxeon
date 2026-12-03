@@ -1,10 +1,10 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.tools.CompilerDriver;
 
 class InterpreterInt32Main {
 	static function main():Void {
@@ -41,7 +41,7 @@ class InterpreterInt32Main {
 		var c = new Compiler();
 		c.addStandardLibrarySourceRoot("stdlib");
 		c.configure("interpreter-scalars-" + target + inlining, "interpreter-scalars",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		c.options = new CompileOptions({inlining: inlining});
 		c.update("Main.hx",
 			'function sub(value:Int):Int return value-1; function add(value:Int):Int return value+1; function mul(value:Int):Int return value*65536; function concat(a:String,b:String,c:String):String return a+b+c; function main():Int { if(sub(-2147483648)!=2147483647)return 1; if(add(2147483647)!=-2147483648)return 2; if(mul(65536)!=0)return 3; if(concat("one","two","three")!="onetwothree")return 4; return 42; }');

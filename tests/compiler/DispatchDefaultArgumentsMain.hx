@@ -1,6 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.tools.CompilerDriver;
+import compiler.backend.BackendTargets;
 import sys.io.File;
 
 /**
@@ -31,7 +31,7 @@ class DispatchDefaultArgumentsMain {
 		var made = new Compiler();
 		made.addStandardLibrarySourceRoot("stdlib");
 		made.configure("dispatch-defaults-" + target + inlining, "dispatch-defaults",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		return made;
 	}
 

@@ -1,10 +1,10 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.Backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.tools.CompilerDriver;
 
 /** Boxed nullary cases are immutable module roots, including when all ordinary owners have been cleared. */
 class NullaryEnumCacheMain {
@@ -18,7 +18,7 @@ class NullaryEnumCacheMain {
 		var session = new Compiler();
 		session.addStandardLibrarySourceRoot("stdlib");
 		session.configure("nullary-" + target + inlining, "nullary",
-			CompilerDriver.targetDefines(target));
+			BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});
 		session.update("Main.hx", sys.io.File.getContent("tests/fixtures/nullary-enum-cache/Main.hx"));
 		var program = session.compile("Main").ir, found = false;
