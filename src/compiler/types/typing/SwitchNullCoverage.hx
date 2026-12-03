@@ -5,6 +5,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedSwitchArm;
 import compiler.types.TypedAst.TypedSwitchPredicate;
+import compiler.types.TypedAst.TypedSwitchStep;
 
 /** One pattern position, as the null check reads it. */
 private enum NullPattern {
@@ -110,7 +111,7 @@ class SwitchNullCoverage {
 		if (constructorIndex >= 0)
 			return constructor(session, bodyTyper, type, constructorIndex, [for (predicate in predicates)
 				{
-					path: [predicate.index].concat([for (access in predicate.nestedPath ?? []) access.fieldIndex]),
+					path: [predicate.index].concat(enumFieldPath(predicate.path)),
 					predicate: predicate
 				}]);
 		return value == null ? Any : constant(bodyTyper, type, value);
@@ -157,10 +158,23 @@ class SwitchNullCoverage {
 		return Value('enum:$index', enumCase.name, type, arguments);
 	}
 
+	/**
+	 * The payload field indices of the leading constructor steps of `path`. Coverage does not split arrays or objects into
+	 * cases, so a predicate past one is placed where the path leaves the constructors, and counts as matching any value there.
+	 */
+	static function enumFieldPath(path:Array<TypedSwitchStep>):Array<Int> {
+		var fields = [];
+		for (step in path)
+			switch step {
+				case EnumField(_, _, fieldIndex, _): fields.push(fieldIndex);
+				default: break;
+			}
+		return fields;
+	}
+
 	static function argument(session:TypingSession, bodyTyper:BodyTyping, own:Null<TypedSwitchPredicate>,
 			below:Array<{path:Array<Int>, predicate:TypedSwitchPredicate}>):NullPattern {
-		if (own == null || own.arrayIndex >= 0 || own.arrayLength >= 0
-			|| (own.objectPath != null && own.objectPath.length > 0))
+		if (own == null || own.arrayLength >= 0 || enumFieldPath(own.path).length < own.path.length)
 			return Any;
 		var nested = own.nestedConstructorIndex;
 		if (nested != null)

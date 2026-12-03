@@ -36,7 +36,7 @@ import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedSwitchBinding;
-import compiler.types.TypedAst.TypedSwitchFieldAccess;
+import compiler.types.TypedAst.TypedSwitchStep;
 import compiler.types.TypedAst.TypedSwitchPredicate;
 import compiler.types.TypedAst.TypedSwitchCase;
 import compiler.types.TypedAst.TypedSwitchCoverageCase;
@@ -1301,215 +1301,15 @@ class BodyTyper implements BodyTyping {
 				var info = patternConstructor(name, span, expected, scope);
 				if (info == null)
 					return null;
-				var instanceType = enumInstance(expected) ?? TInstance(NominalKind.Enum, info.enumName, []);
-				var arguments = VoidArguments.fill(written, [
-					for (parameter in info.params)
-						enumParameterType(info.typeParameters, parameter, instanceType)
-				], Variable("_", span));
-				var required = requiredEnumParameters(info.params);
-				if (arguments.length < required || arguments.length > info.params.length)
-					fail(DiagnosticCode.PATTERN_OR_DEFER,
-						'Enum switch case "$name" expects $required to ${info.params.length} bindings', span);
-				var bindings:Array<TypedSwitchBinding> = [],
-					predicates:Array<TypedSwitchPredicate> = [];
-				for (index in 0...arguments.length) {
-					var parameter = info.params[index],
-						parameterType = enumParameterType(info.typeParameters, parameter, instanceType),
-						abstractName = enumAbstractPatternName(parameter.type),
-						storageType = session.representation.enumStorageType(info.typeParameters, parameter,
-							instanceType);
-					var argument = arguments[index];
-					// `name = pattern` binds the whole payload value, then matches it against `pattern` as usual.
-					while (true) {
-						switch argument {
-							case Capture(binding, pattern, bindingSpan):
-								bindings.push(bindPatternName(binding, bindingSpan, scope, parameterType, storageType,
-									index));
-								argument = pattern;
-								continue;
-							default:
-						}
-						break;
-					}
-					switch argument {
-						case Variable(binding, bindingSpan):
-							var constantName = enumAbstractPatternConstant(abstractName, binding);
-							if (binding != "_") {
-								var capture = constantName == null
-									? patternBindingName(binding, bindingSpan, parameterType, scope) : null;
-								if (capture != null)
-									bindings.push(bindPatternName(capture, bindingSpan, scope, parameterType,
-										storageType,
-										index));
-								else
-									predicates.push(typeEnumPredicate(argument, parameterType, storageType, index,
-										constantName));
-							}
-						case TemporaryVariable(local, bindingSpan):
-							bindings.push(bindPatternName(local.name, bindingSpan, scope, parameterType, storageType,
-								index, local));
-						case Call(_, _, _):
-							var nested = typeEnumPattern(argument, parameterType, scope);
-							if (nested == null) {
-								predicates.push(typeEnumPredicate(argument, parameterType, storageType, index, null));
-							} else {
-								predicates.push({
-									value: null,
-									arrayLength: -1,
-									type: parameterType,
-									storageType: storageType,
-									fieldStorageType: storageType,
-									index: index,
-									arrayIndex: -1,
-									nestedPath: [],
-									nestedConstructorIndex: nested.index
-								});
-								for (predicate in nested.predicates) {
-									var nestedPath:Array<TypedSwitchFieldAccess> = [
-										{
-											enumType: parameterType,
-											constructorIndex: nested.index,
-											fieldIndex: predicate.index,
-											storageType: predicate.fieldStorageType
-										}
-									];
-									if (predicate.nestedPath != null)
-										nestedPath = nestedPath.concat(predicate.nestedPath);
-									predicates.push({
-										value: predicate.value,
-										arrayLength: predicate.arrayLength,
-										type: predicate.type,
-										storageType: predicate.storageType,
-										fieldStorageType: storageType,
-										index: index,
-										arrayIndex: predicate.arrayIndex,
-										nestedPath: nestedPath,
-										objectPath: predicate.objectPath,
-										nestedConstructorIndex: predicate.nestedConstructorIndex
-									});
-								}
-								for (binding in nested.bindings) {
-									var nestedPath:Array<TypedSwitchFieldAccess> = [
-										{
-											enumType: parameterType,
-											constructorIndex: nested.index,
-											fieldIndex: binding.index,
-											storageType: binding.fieldStorageType
-										}
-									];
-									if (binding.nestedPath != null)
-										nestedPath = nestedPath.concat(binding.nestedPath);
-									bindings.push({
-										name: binding.name,
-										type: binding.type,
-										storageType: binding.storageType,
-										fieldStorageType: storageType,
-										index: index,
-										arrayIndex: binding.arrayIndex,
-										nestedPath: nestedPath
-									});
-								}
-							}
-						case ObjectLiteral(fields, patternSpan):
-							switch parameterType {
-								case TAnonymous(_, expectedFields):
-									for (field in fields) {
-										var expectedField = ExpressionTyper.anonymousField(expectedFields, field.name);
-										if (expectedField == null)
-											fail(DiagnosticCode.PATTERN_OR_DEFER,
-												'Unknown anonymous field "${field.name}" in enum pattern',
-												field.span);
-										switch field.value {
-											case Variable("_", _):
-											default:
-												var typed = coerce(typePatternValue(field.value, new Scope(),
-													expectedField.type), expectedField.type,
-													"enum object payload pattern", DiagnosticCode.PATTERN_OR_DEFER);
-												if (constantPatternKey(typed) == null)
-													fail(DiagnosticCode.PATTERN_OR_DEFER,
-														"Enum object payload patterns must be constants or '_'",
-														patternSpan);
-												predicates.push({
-													value: typed,
-													arrayLength: -1,
-													type: expectedField.type,
-													storageType: expectedField.type,
-													fieldStorageType: storageType,
-													index: index,
-													arrayIndex: -1,
-													objectPath: [
-														{
-															name: field.name,
-															storageType: expectedField.type
-														}
-													]
-												});
-										}
-									}
-								default:
-									fail(DiagnosticCode.PATTERN_OR_DEFER,
-										"Anonymous object payload patterns require an anonymous value",
-										patternSpan);
-							}
-						case ArrayLiteral(values, patternSpan):
-							switch parameterType {
-								case TArray(elementType):
-									var elementStorage = switch storageType {
-										case TArray(element): element;
-										default: elementType;
-									};
-									predicates.push({
-										value: null,
-										arrayLength: values.length,
-										type: parameterType,
-										storageType: storageType,
-										fieldStorageType: storageType,
-										index: index,
-										arrayIndex: -1
-									});
-									for (arrayIndex in 0...values.length)
-										switch values[arrayIndex] {
-											case Variable("_", _):
-											case Variable(binding, bindingSpan):
-												var capture = patternBindingName(binding, bindingSpan, elementType,
-													scope);
-												if (capture == null) {
-													predicates.push(typeEnumPredicate(values[arrayIndex], elementType,
-														elementStorage, index, null, arrayIndex, storageType));
-													continue;
-												}
-												bindings.push({
-													name: declarePatternName(capture, elementType, bindingSpan,
-														scope).id,
-													type: elementType,
-													storageType: elementStorage,
-													fieldStorageType: storageType,
-													index: index,
-													arrayIndex: arrayIndex
-												});
-											case TemporaryVariable(local, bindingSpan):
-												var binding = local.name;
-												bindings.push({
-													name: declarePatternName(binding, elementType, bindingSpan, scope,
-														local).id,
-													type: elementType,
-													storageType: elementStorage,
-													fieldStorageType: storageType,
-													index: index,
-													arrayIndex: arrayIndex
-												});
-											default:
-												predicates.push(typeEnumPredicate(values[arrayIndex], elementType,
-													elementStorage, index, null, arrayIndex,
-													storageType));
-										}
-								default:
-									fail(DiagnosticCode.PATTERN_OR_DEFER,
-										"Array payload pattern requires an Array value", patternSpan);
-							}
-						default:
-							predicates.push(typeEnumPredicate(argument, parameterType, storageType, index, null));
-					}
+				var instanceType = enumInstance(expected) ?? TInstance(NominalKind.Enum, info.enumName, []),
+					bindings:Array<TypedSwitchBinding> = [],
+					predicates:Array<TypedSwitchPredicate> = [],
+					payload = constructorPayload(info, name, written, instanceType, span);
+				for (index in 0...payload.length) {
+					var field = payload[index];
+					typePayloadPattern(field.pattern, field.type, field.abstractName, index, field.storageType, [],
+						bindings,
+						predicates, scope);
 				}
 				{
 					value:new TypedExpression(TEnumLiteral(info.enumName, info.index), instanceType, span, false, null,
@@ -1521,6 +1321,149 @@ class BodyTyper implements BodyTyping {
 				};
 			default: null;
 		};
+	}
+
+	/**
+	 * The payload patterns of `name(written)`, a pattern of the constructor `info` of `instanceType`: one per payload field, with
+	 * the field's type, how the constructor stores it and the enum abstract whose value names match as constants there.
+	 */
+	function constructorPayload(info:EnumConstructorInfo, name:String, written:Array<AstExpression>,
+			instanceType:CompilerType, span:SourceSpan):Array<{
+				pattern:AstExpression,
+				type:CompilerType,
+				storageType:CompilerType,
+				abstractName:Null<String>
+			}> {
+		var types = [
+			for (parameter in info.params)
+				enumParameterType(info.typeParameters, parameter, instanceType)
+		];
+		var patterns = VoidArguments.fill(written, types, Variable("_", span)),
+			required = requiredEnumParameters(info.params);
+		if (patterns.length < required || patterns.length > info.params.length)
+			fail(DiagnosticCode.PATTERN_OR_DEFER,
+				'Enum switch case "$name" expects $required to ${info.params.length} bindings',
+				span);
+		return [
+			for (index in 0...patterns.length)
+				{
+					pattern: patterns[index],
+					type: types[index],
+					storageType: session.representation.enumStorageType(info.typeParameters, info.params[index],
+						instanceType),
+					abstractName: enumAbstractPatternName(info.params[index].type)
+				}
+		];
+	}
+
+	/**
+	 * Types `pattern` for the value of `type` that `path` reaches from payload field `index` of the matched constructor, which
+	 * stores that field as `fieldStorageType`, adding what it binds and what it requires. Constructor, array and object patterns
+	 * recurse into their parts, so they nest in any order (`Group([Circle(1), Dot])`).
+	 */
+	function typePayloadPattern(pattern:AstExpression, type:CompilerType, abstractName:Null<String>, index:Int,
+			fieldStorageType:CompilerType, path:Array<TypedSwitchStep>, bindings:Array<TypedSwitchBinding>,
+			predicates:Array<TypedSwitchPredicate>, scope:Scope):Void {
+		function bind(name:String, span:SourceSpan, ?temporary:compiler.syntax.Ast.TemporaryLocal):Void
+			bindings.push({
+				name: declarePatternName(name, type, span, scope, temporary).id,
+				type: type,
+				fieldStorageType: fieldStorageType,
+				index: index,
+				path: path
+			});
+		function require(value:Null<TypedExpression>, arrayLength:Int, ?nestedConstructorIndex:Int):Void
+			predicates.push({
+				value: value,
+				arrayLength: arrayLength,
+				type: type,
+				fieldStorageType: fieldStorageType,
+				index: index,
+				path: path,
+				nestedConstructorIndex: nestedConstructorIndex
+			});
+		function part(pattern:AstExpression, partType:CompilerType, partAbstract:Null<String>,
+				step:TypedSwitchStep):Void
+			typePayloadPattern(pattern, partType, partAbstract, index, fieldStorageType, path.concat([step]), bindings,
+				predicates, scope);
+		switch pattern {
+			// `name = pattern` binds the whole value, then matches it against `pattern` as usual.
+			case Capture(name, inner, span):
+				bind(name, span);
+				typePayloadPattern(inner, type, abstractName, index, fieldStorageType, path, bindings, predicates,
+					scope);
+			case Variable("_", _):
+			case Variable(name, span):
+				var constantName = enumAbstractPatternConstant(abstractName, name),
+					capture = constantName == null ? patternBindingName(name, span, type, scope) : null;
+				if (capture != null)
+					bind(capture, span);
+				else
+					require(typePayloadConstant(pattern, type, constantName), -1);
+			case TemporaryVariable(local, span):
+				bind(local.name, span, local);
+			case Call(name, written, span):
+				var info = patternConstructor(name, span, type, scope);
+				if (info == null) {
+					require(typePayloadConstant(pattern, type, null), -1);
+					return;
+				}
+				require(null, -1, info.index);
+				var payload = constructorPayload(info, name, written,
+					enumInstance(type) ?? TInstance(NominalKind.Enum, info.enumName, []), span);
+				for (field in 0...payload.length)
+					part(payload[field].pattern, payload[field].type, payload[field].abstractName,
+						EnumField(type, info.index, field, payload[field].storageType));
+			case ObjectLiteral(fields, span):
+				switch type {
+					case TAnonymous(_, expectedFields):
+						for (field in fields) {
+							var expectedField = ExpressionTyper.anonymousField(expectedFields, field.name);
+							if (expectedField == null)
+								fail(DiagnosticCode.PATTERN_OR_DEFER,
+									'Unknown anonymous field "${field.name}" in enum pattern',
+									field.span);
+							part(field.value, expectedField.type, null,
+								ObjectField(type, field.name, expectedField.type));
+						}
+					default:
+						fail(DiagnosticCode.PATTERN_OR_DEFER,
+							"Anonymous object payload patterns require an anonymous value", span);
+				}
+			case ArrayLiteral(values, span):
+				switch type {
+					case TArray(elementType):
+						var stored = path.length == 0 ? fieldStorageType : stepStorageType(path[path.length - 1]),
+							elementStorage = switch stored {
+								case TArray(element): element;
+								default: elementType;
+							};
+						require(null, values.length);
+						for (element in 0...values.length)
+							part(values[element], elementType, null, ArrayElement(type, element, elementStorage));
+					default:
+						fail(DiagnosticCode.PATTERN_OR_DEFER, "Array payload pattern requires an Array value", span);
+				}
+			default:
+				require(typePayloadConstant(pattern, type, null), -1);
+		}
+	}
+
+	static function stepStorageType(step:TypedSwitchStep):CompilerType
+		return switch step {
+			case EnumField(_, _, _, storageType), ObjectField(_, _, storageType),
+				ArrayElement(_, _, storageType): storageType;
+		};
+
+	/** A constant payload pattern of `type`: the enum abstract value `constantName` names, when given, or `value` itself. */
+	function typePayloadConstant(value:AstExpression, type:CompilerType, constantName:Null<String>):TypedExpression {
+		var resolvedValue = switch value {
+			case Variable(_, span) if (constantName != null): Variable(constantName, span);
+			default: value;
+		};
+		return requireCaseConstant(coerce(typePatternValue(resolvedValue, new Scope(), type), type,
+			"enum payload pattern",
+			DiagnosticCode.PATTERN_OR_DEFER));
 	}
 
 	/** Classifies one case pattern, declaring the names it binds in `scope`. */
@@ -1601,18 +1544,6 @@ class BodyTyper implements BodyTyping {
 		return isAssignable(actual, expected);
 
 	/** Declares a name a pattern binds to the enum payload at `index`. */
-	function bindPatternName(name:String, span:SourceSpan, scope:Scope, type:CompilerType, storageType:CompilerType,
-			index:Int, ?temporary:compiler.syntax.Ast.TemporaryLocal):TypedSwitchBinding {
-		return {
-			name: declarePatternName(name, type, span, scope, temporary).id,
-			type: type,
-			storageType: storageType,
-			fieldStorageType: storageType,
-			index: index,
-			arrayIndex: -1
-		};
-	}
-
 	/**
 	 * A case written `name = pattern`: declares `name` as the matched subject and returns the pattern still to match, or null for
 	 * any other case.
@@ -1780,44 +1711,6 @@ class BodyTyper implements BodyTyping {
 			default: false;
 		};
 
-	function typeEnumPredicate(value:AstExpression, type:CompilerType, storageType:CompilerType, index:Int,
-			constantName:Null<String>, arrayIndex:Int = -1,
-			?fieldStorageType:CompilerType):TypedSwitchPredicate {
-		switch value {
-			case ArrayLiteral(values, span):
-				switch type {
-					case TArray(_):
-						return {
-							value: null,
-							arrayLength: values.length,
-							type: type,
-							storageType: storageType,
-							fieldStorageType: fieldStorageType == null ? storageType : fieldStorageType,
-							index: index,
-							arrayIndex: arrayIndex
-						};
-					default:
-						fail(DiagnosticCode.PATTERN_OR_DEFER, "Array payload pattern requires an Array value", span);
-				}
-			default:
-		}
-		var resolvedValue = switch value {
-			case Variable(_, span) if (constantName != null): Variable(Std.string(constantName), span);
-			default: value;
-		};
-		var typed = requireCaseConstant(coerce(typePatternValue(resolvedValue, new Scope(), type), type,
-			"enum payload pattern", DiagnosticCode.PATTERN_OR_DEFER));
-		return {
-			value: typed,
-			arrayLength: -1,
-			type: type,
-			storageType: storageType,
-			fieldStorageType: fieldStorageType == null ? storageType : fieldStorageType,
-			index: index,
-			arrayIndex: arrayIndex
-		};
-	}
-
 	/** The enum abstract a payload of `type` holds, `Null<Kind>` included, whose value names a pattern matches as constants. */
 	function enumAbstractPatternName(type:AstType):Null<String>
 		return switch type {
@@ -1850,23 +1743,21 @@ class BodyTyper implements BodyTyping {
 	}
 
 	function switchPredicateKey(predicate:TypedSwitchPredicate):String {
-		var path = [
-			for (access in predicate.nestedPath ?? [])
-				'${access.constructorIndex}.${access.fieldIndex}'
-		].join("/");
-		var objectPath = [for (access in predicate.objectPath ?? []) access.name].join("/");
-		if (predicate.nestedConstructorIndex != null)
-			return 'enum:${path}:${objectPath}:${predicate.nestedConstructorIndex}';
-		if (predicate.arrayLength >= 0)
-			return path.length == 0
-				&& objectPath.length == 0 ? 'array-length:${predicate.arrayLength}'
-				: 'path:${path}:${objectPath}:array-length:${predicate.arrayLength}';
-		var value = predicate.value;
-		if (value == null)
-			throw new InternalError("Equality payload predicate has no value");
-		return path.length == 0
-			&& objectPath.length == 0 ? Std.string(constantPatternKey(value))
-			: 'path:${path}:${objectPath}:${Std.string(constantPatternKey(value))}';
+		var path = [for (step in predicate.path)
+			switch step {
+				case EnumField(_, constructorIndex, fieldIndex, _): '$constructorIndex.$fieldIndex';
+				case ObjectField(_, name, _): '.$name';
+				case ArrayElement(_, index, _): '[$index]';
+			}].join("/");
+		var constraint = if (predicate.nestedConstructorIndex != null) 'enum:${predicate.nestedConstructorIndex}'
+			else if (predicate.arrayLength >= 0)
+			'array-length:${predicate.arrayLength}' else {
+				var value = predicate.value;
+				if (value == null)
+					throw new InternalError("Equality payload predicate has no value");
+				Std.string(constantPatternKey(value));
+			};
+		return path.length == 0 ? constraint : 'path:$path:$constraint';
 	}
 
 	public function switchCaseKey(value:TypedExpression, predicates:Array<TypedSwitchPredicate>):Null<String>
@@ -3422,14 +3313,17 @@ class BodyTyper implements BodyTyping {
 		if (predicate.index < 0 || predicate.index >= row.length)
 			return;
 		var node = row[predicate.index];
-		for (access in predicate.nestedPath ?? []) {
-			if (node.key != 'enum:${access.constructorIndex}' || access.fieldIndex >= node.arguments.length) {
-				node.opaque = true;
-				return;
+		for (step in predicate.path)
+			switch step {
+				case EnumField(_, constructorIndex, fieldIndex, _)
+					if (node.key == 'enum:$constructorIndex' && fieldIndex < node.arguments.length):
+					node = node.arguments[fieldIndex];
+				default:
+					// Arrays and objects are not split into cases: an arm constraining their parts covers what it covers.
+					node.opaque = true;
+					return;
 			}
-			node = node.arguments[access.fieldIndex];
-		}
-		if (predicate.arrayLength >= 0 || predicate.arrayIndex >= 0 || predicate.objectPath != null) {
+		if (predicate.arrayLength >= 0) {
 			node.opaque = true;
 			return;
 		}

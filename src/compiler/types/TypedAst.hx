@@ -320,48 +320,54 @@ typedef TypedSwitchArrayElement = {
 	final predicates:Array<TypedSwitchPredicate>;
 }
 
-/** Local binding introduced for one enum-constructor payload position. */
+/** Local binding introduced for one value an enum-constructor pattern reaches. */
 typedef TypedSwitchBinding = {
 	final name:String;
 	final type:CompilerType;
-	final storageType:CompilerType;
+
+	/** How the matched constructor stores its payload field `index`, where `path` starts. */
 	final fieldStorageType:CompilerType;
+
 	final index:Int;
-	final arrayIndex:Int;
-	final ?nestedPath:Array<TypedSwitchFieldAccess>;
+
+	/** The steps from payload field `index` to the bound value: none when the field itself is bound. */
+	final path:Array<TypedSwitchStep>;
 }
 
-/** One enum payload field traversed while matching a nested constructor pattern. */
-typedef TypedSwitchFieldAccess = {
-	/**
-		The enum type of the value whose payload field this access reads. The step before stores that value as its own
-		`storageType`, which a recursive generic enum erases (`Node(l:Tree<T>, ...)` keeps `l` as Dynamic), so lowering casts
-		the stored value back to this type before reading the field.
-	**/
-	final enumType:CompilerType;
+/**
+ * One step from a value an enum pattern reaches to a part of it, as nested patterns write them in any order:
+ * `Group([Circle({radius: 1})])` reaches the payload array, its first element, that element's payload object and its field.
+ * Each step names the type of the value it reads from: the step before stores that value as its own `storageType`, which a
+ * recursive generic enum erases (`Node(l:Tree<T>, ...)` keeps `l` as Dynamic), so lowering casts it back first.
+ */
+enum TypedSwitchStep {
+	/** Payload field `fieldIndex` of constructor `constructorIndex` of a value of the enum `enumType`. */
+	EnumField(enumType:CompilerType, constructorIndex:Int, fieldIndex:Int, storageType:CompilerType);
 
-	final constructorIndex:Int;
-	final fieldIndex:Int;
-	final storageType:CompilerType;
+	/** Field `name` of a value of the anonymous structure `objectType`. */
+	ObjectField(objectType:CompilerType, name:String, storageType:CompilerType);
+
+	/** Element `index` of a value of the array type `arrayType`, whose length an earlier predicate checked. */
+	ArrayElement(arrayType:CompilerType, index:Int, storageType:CompilerType);
 }
 
-/** One anonymous-object field traversed while matching an enum payload pattern. */
-typedef TypedSwitchObjectFieldAccess = {
-	final name:String;
-	final storageType:CompilerType;
-}
-
-/** Constant or structural constraint applied to one enum payload position. */
+/**
+ * A constraint on one value an enum-constructor pattern reaches: that it is constructor `nestedConstructorIndex`, an array
+ * of `arrayLength` elements, or equal to the constant `value`.
+ */
 typedef TypedSwitchPredicate = {
 	final value:Null<TypedExpression>;
 	final arrayLength:Int;
 	final type:CompilerType;
-	final storageType:CompilerType;
+
+	/** How the matched constructor stores its payload field `index`, where `path` starts. */
 	final fieldStorageType:CompilerType;
+
 	final index:Int;
-	final arrayIndex:Int;
-	final ?nestedPath:Array<TypedSwitchFieldAccess>;
-	final ?objectPath:Array<TypedSwitchObjectFieldAccess>;
+
+	/** The steps from payload field `index` to the constrained value: none when the field itself is constrained. */
+	final path:Array<TypedSwitchStep>;
+
 	final ?nestedConstructorIndex:Int;
 }
 

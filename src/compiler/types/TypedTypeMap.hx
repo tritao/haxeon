@@ -296,11 +296,9 @@ class TypedTypeMap {
 			{
 				name: binding.name,
 				type: map(binding.type),
-				storageType: map(binding.storageType),
 				fieldStorageType: map(binding.fieldStorageType),
 				index: binding.index,
-				arrayIndex: binding.arrayIndex,
-				nestedPath: fieldPath(binding.nestedPath)
+				path: steps(binding.path)
 			}];
 
 	function predicates(list:Array<TypedSwitchPredicate>):Array<TypedSwitchPredicate>
@@ -309,23 +307,18 @@ class TypedTypeMap {
 				value: optional(predicate.value),
 				arrayLength: predicate.arrayLength,
 				type: map(predicate.type),
-				storageType: map(predicate.storageType),
 				fieldStorageType: map(predicate.fieldStorageType),
 				index: predicate.index,
-				arrayIndex: predicate.arrayIndex,
-				nestedPath: fieldPath(predicate.nestedPath),
-				objectPath: predicate.objectPath == null ? null : [for (access in predicate.objectPath)
-					{
-						name: access.name, storageType: map(access.storageType)
-					}],
+				path: steps(predicate.path),
 				nestedConstructorIndex: predicate.nestedConstructorIndex
 			}];
 
-	function fieldPath(path:Null<Array<TypedSwitchFieldAccess>>):Null<Array<TypedSwitchFieldAccess>>
-		return path == null ? null : [for (access in path)
-			{
-				enumType: map(access.enumType), constructorIndex: access.constructorIndex,
-				fieldIndex: access.fieldIndex,
-				storageType: map(access.storageType)
+	function steps(path:Array<TypedSwitchStep>):Array<TypedSwitchStep>
+		return [for (step in path)
+			switch step {
+				case EnumField(enumType, constructorIndex, fieldIndex, storageType):
+					EnumField(map(enumType), constructorIndex, fieldIndex, map(storageType));
+				case ObjectField(objectType, name, storageType): ObjectField(map(objectType), name, map(storageType));
+				case ArrayElement(arrayType, index, storageType): ArrayElement(map(arrayType), index, map(storageType));
 			}];
 }

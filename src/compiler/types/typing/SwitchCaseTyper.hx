@@ -171,11 +171,9 @@ class SwitchCaseTyper {
 				{
 					name: local(binding.name),
 					type: binding.type,
-					storageType: binding.storageType,
 					fieldStorageType: binding.fieldStorageType,
 					index: binding.index,
-					arrayIndex: binding.arrayIndex,
-					nestedPath: binding.nestedPath
+					path: binding.path
 				}];
 		var arrayPattern = match.arrayPattern;
 		return {

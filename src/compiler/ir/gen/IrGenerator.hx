@@ -31,7 +31,7 @@ import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedSwitchArm;
 import compiler.types.TypedAst.TypedSwitchBinding;
 import compiler.types.TypedAst.TypedSwitchPredicate;
-import compiler.types.TypedAst.TypedSwitchFieldAccess;
+import compiler.types.TypedAst.TypedSwitchStep;
 import compiler.types.TypedAst.TypedSwitchArrayPattern;
 import compiler.types.TypedAst.TypedCaptureSource;
 import compiler.ir.gen.IrSsaVariables.IrSsaScratch;
@@ -4339,16 +4339,9 @@ class IrGenerator {
 		for (index in 0...predicates.length) {
 			var predicate = predicates[index];
 			builder.select(checkBlock);
-			var field = enumPayload(builder, builder.load(subjectName, subjectType), constructorIndex, predicate.index,
-				lowerType(predicate.fieldStorageType));
-			for (access in predicate.nestedPath ?? [])
-				field = nestedEnumField(builder, field, access);
-			for (access in predicate.objectPath ?? [])
-				field = builder.fieldGet(field, access.name, lowerType(access.storageType));
-			if (predicate.arrayIndex >= 0)
-				field = elementGet(builder, field, builder.constInt(predicate.arrayIndex),
-					lowerType(predicate.storageType));
-			field = abiBoundaryCast(builder, field, lowerType(predicate.type));
+			var field = abiBoundaryCast(builder, switchStepsValue(builder,
+				enumPayload(builder, builder.load(subjectName, subjectType), constructorIndex, predicate.index,
+				lowerType(predicate.fieldStorageType)), predicate.path), lowerType(predicate.type));
 			var nestedConstructorIndex = predicate.nestedConstructorIndex,
 				patternValue = predicate.value;
 			// Nested payload constructors and enum constants need the same null rejection.
@@ -4387,21 +4380,29 @@ class IrGenerator {
 	function lowerEnumBinding(builder:IrLocalsBuilder, subject:IrValue, constructorIndex:Int,
 			binding:TypedSwitchBinding):IrValue {
 		var field = enumPayload(builder, subject, constructorIndex, binding.index, lowerType(binding.fieldStorageType));
-		for (access in binding.nestedPath ?? [])
-			field = nestedEnumField(builder, field, access);
-		if (binding.arrayIndex >= 0)
-			field = elementGet(builder, field, builder.constInt(binding.arrayIndex), lowerType(binding.storageType));
-		return abiBoundaryCast(builder, field, lowerType(binding.type));
+		return abiBoundaryCast(builder, switchStepsValue(builder, field, binding.path), lowerType(binding.type));
 	}
 
 	/**
-		Reads one payload field of a nested constructor pattern from the payload value read before it. That value is in its
-		storage type, which a recursive generic enum erases to Dynamic, so it is cast back to its enum type first.
+		Follows a nested pattern's `path` from the payload `value` read before it. Each value along it is in its storage type,
+		which a recursive generic enum erases to Dynamic, so it is cast back to the type the step reads from first.
 	**/
-	function nestedEnumField(builder:IrLocalsBuilder, value:IrValue, access:TypedSwitchFieldAccess):IrValue
-		return enumPayload(builder, abiBoundaryCast(builder, value, lowerType(access.enumType)),
-			access.constructorIndex,
-			access.fieldIndex, lowerType(access.storageType));
+	function switchStepsValue(builder:IrLocalsBuilder, value:IrValue, path:Array<TypedSwitchStep>):IrValue {
+		for (step in path)
+			value = switch step {
+				case EnumField(enumType, constructorIndex, fieldIndex, storageType):
+					enumPayload(builder, abiBoundaryCast(builder, value, lowerType(enumType)), constructorIndex,
+						fieldIndex,
+						lowerType(storageType));
+				case ObjectField(objectType, name, storageType):
+					builder.fieldGet(abiBoundaryCast(builder, value, lowerType(objectType)), name,
+						lowerType(storageType));
+				case ArrayElement(arrayType, index, storageType):
+					elementGet(builder, abiBoundaryCast(builder, value, lowerType(arrayType)), builder.constInt(index),
+						lowerType(storageType));
+			};
+		return value;
+	}
 
 	/**
 	 * Payload `field` of `constructor` of the enum value `subject`. A payload of type `Void` has no storage
