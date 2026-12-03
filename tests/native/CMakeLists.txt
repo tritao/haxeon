@@ -42,7 +42,7 @@ set_target_properties(jit_native_properties PROPERTIES
 set(HAXEON_NATIVE_TEST_DIR "${CMAKE_BINARY_DIR}/native-tests")
 set(HAXEON_NATIVE_TEST_PROGRAMS
   gc_allocation_paths gc_census gc_empty_pages gc_owner_pages gc_owner_tlab gc_owner_classes gc_mark_completion
-  gc_stack_boundary gc_block_sizes
+  gc_stack_boundary gc_block_sizes gc_free_block
   string_map_hash code_link)
 set(HAXEON_NATIVE_TESTS)
 foreach(_program IN LISTS HAXEON_NATIVE_TEST_PROGRAMS)

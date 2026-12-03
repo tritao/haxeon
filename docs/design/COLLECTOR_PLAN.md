@@ -632,13 +632,16 @@ Runs beside phases 3 and 4 (decision 10). The design and annotations are in
     owner could free.
   - Then `Bytes` builders and the standard library's other buffers. Outside the standard library, buffers are
     freed through natives or `unsafe` code under the verify mode (ADR 0015 item 5).
-  - Needs `hl_gc_free_block` in the fork, and a verify mode run by the GC suites and the soak.
+  - `hl_gc_free_block` is in the fork, behind the allocator interface: the block goes back to its page's free list,
+    or a large block's page to the system, and stops counting towards the next collection. `HL_GC_FREE_VERIFY` keeps
+    freed blocks poisoned until the next full mark and reports any it reaches; `test-gc-free-block.sh` runs it. The
+    soak runs it once a buffer is freed this way.
   - Gate: collections per 4,000 UI frames, and per edit on the server, fall at the same trigger; the verify mode stays
     green.
 - **O5. Re-measure, then the decision point after phase 4.**
 
-Order: O1 first, since it decides where O2 goes. O2 and O3 can proceed together. O4 waits for phase 3's allocator
-interface, which `hl_gc_free_block` belongs behind.
+Order: O1 first, since it decides where O2 goes. O2 and O3 can proceed together. O4's runtime call is in place; its
+compiler side, `@:owned` fields (ADR 0015 item 2), comes next.
 
 ### Phase 5a: opportunistic evacuation under tracing
 

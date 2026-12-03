@@ -398,6 +398,7 @@ class TestCatalog {
 		"GcAllocationPathsMain",
 		"GcCensusMain",
 		"GcEmptyPagesMain",
+		"GcFreeBlockMain",
 		"GcOwnerPagesMain",
 		"GcOwnerRetirementMain",
 		"GcMarkClaimMain",

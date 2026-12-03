@@ -91,8 +91,9 @@ standard library. This ADR avoids that cost three ways:
    - The heap census reports live bytes by type, scanned or not. Its largest scanned types are the work list.
 
 5. **`hl_gc_free_block` from natives or `unsafe` code** covers buffers whose ownership item 2 cannot express.
-   - A verify mode, like `HL_GC_YOUNG_VERIFY`, poisons freed blocks and fails the next collection if any reference
-     reaches one.
+   - A verify mode, `HL_GC_FREE_VERIFY`, like `HL_GC_YOUNG_VERIFY`, poisons freed blocks and keeps them until the next
+     full mark, which reports each one still reached (`=2` stops the program). A stale word on a stack can reach a
+     freed block too, so a report is a lead, not a proof.
    - The GC suites and the UI soak run with it on.
 
 6. **No general annotation for objects that do not escape.** Objects passed to calls the compiler sees are handled by
@@ -218,8 +219,8 @@ standard library. This ADR avoids that cost three ways:
    - Holes for frame allocation that the check does not close: an enum constructor or memberwise constructor taken as
      a function value stores its argument; a nested function type compares its marks exactly rather than by variance.
    - The API documentation model does not show the mark yet.
-3. **Item 2:** after COLLECTOR_PLAN phase 3's allocator interface exists, with `hl_gc_free_block` behind it and the
-   verify mode. Array, map and string-builder storage first.
+3. **Item 2:** next. COLLECTOR_PLAN phase 3's allocator interface, `hl_gc_free_block` behind it and the verify mode are
+   in the fork. Array, map and string-builder storage first.
 4. **Item 4:** COLLECTOR_PLAN O2, driven by the census, one conversion at a time.
 
 Not verified while writing:
