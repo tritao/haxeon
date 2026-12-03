@@ -1,5 +1,6 @@
 package compiler.types.analysis;
 
+import compiler.core.Diagnostic.CompileError;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
@@ -126,7 +127,7 @@ class ClosureEscapes {
 			nested -> declaredIn(nested, locals));
 
 	/**
-	 * Warns (`W1008`) at the first use of each of `parameters` that keeps it, and returns which of `captured` (a lambda's
+	 * Fails (`E1034`) at the first use of each of `parameters` that keeps it, all of them in one error, and returns which of `captured` (a lambda's
 	 * captures, by field) the body keeps, for `TypingContext.lambdaKeeps`. `declared` says the parameters are written in a
 	 * declaration, where the warning's fix marks them `@:escaping`; a lambda's take that mark from the function type it is
 	 * written for.
@@ -134,7 +135,7 @@ class ClosureEscapes {
 	public static function check(statements:Array<TypedStatement>, parameters:Array<CheckedParameter>,
 			captured:Array<String>,
 			borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>, lambdaKeeps:Map<String, Map<String, ClosureEscape>>,
-			declared:Bool, warn:Diagnostic->Void):Map<String, ClosureEscape> {
+			declared:Bool):Map<String, ClosureEscape> {
 		var tracked:Map<String, Bool> = [];
 		for (parameter in parameters)
 			tracked.set(parameter.id, true);
@@ -143,21 +144,23 @@ class ClosureEscapes {
 		var keeps:Map<String, ClosureEscape> = [];
 		if (!tracked.iterator().hasNext())
 			return keeps;
-		var found = uses(statements, tracked, borrowed, lambdaKeeps);
+		var found = uses(statements, tracked, borrowed, lambdaKeeps), kept:Array<Diagnostic> = [];
 		for (parameter in parameters) {
 			var escape = found.get(parameter.id);
 			if (escape == null)
 				continue;
 			var at = new SourceSpan(parameter.span.file, parameter.span.start, parameter.span.start);
-			warn(new Diagnostic(DiagnosticCode.ESCAPING_CLOSURE,
+			kept.push(new Diagnostic(DiagnosticCode.ESCAPING_CLOSURE,
 				'Closure parameter "${parameter.name}" ${escape.how}, but it is not marked @:escaping', escape.span,
-				Warning,
+				Error,
 				declared ? [{
 					id: "escaping-closure",
 					title: 'Mark "${parameter.name}" @:escaping',
 					edits: [{span: at, replacement: "@:" + compiler.syntax.AstPredicates.ESCAPING_METADATA + " "}]
 				}] : null));
 		}
+		if (kept.length > 0)
+			throw new CompileError(kept[0], kept.slice(1));
 		for (name in captured) {
 			var escape = found.get(name);
 			if (escape != null)

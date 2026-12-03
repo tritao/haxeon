@@ -15,7 +15,7 @@ class ReflectMethodsMain {
 			+ "}\n"
 			+ "function increment(value:Int):Int return value + 1;\n"
 			+ "function decrement(value:Int):Int return value - 1;\n"
-			+ "function remove(callbacks:Array<(value:Int)->Int>, callback:(value:Int)->Int):Bool {\n"
+			+ "function remove(callbacks:Array<(value:Int)->Int>, @:escaping callback:(value:Int)->Int):Bool {\n"
 			+ "  for (index in 0...callbacks.length) if (Reflect.compareMethods(callbacks[index], callback)) { callbacks.splice(index, 1); return true; }\n"
 			+ "  return false;\n"
 			+ "}\n"

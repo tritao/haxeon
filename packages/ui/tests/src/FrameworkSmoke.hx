@@ -7098,7 +7098,7 @@ private class SmokeVectorExtension implements PropertyEditorExtension {
 			value:PropertyValue,
 			context:BuildContext,
 			enabled:Bool,
-			apply:PropertyValue->Void):View {
+			@:escaping apply:PropertyValue->Void):View {
 		return new TextField(key, editableTextValue(value), _ -> {}, null, descriptor.label, enabled: enabled,
 			onSubmit: text -> {
 				var parsed = parse(text);
@@ -7137,7 +7137,7 @@ private class SmokeHostApplication implements UiApplication {
 private class DockPanelSmoke implements View {
 	final create:Void->Void;
 	final dispose:Void->Void;
-	public function new(create:Void->Void, dispose:Void->Void) {
+	public function new(@:escaping create:Void->Void, @:escaping dispose:Void->Void) {
 		this.create = create;
 		this.dispose = dispose;
 	}

@@ -346,7 +346,7 @@ class ClosureTyper {
 			],
 			keptCaptures = ClosureEscapes.check(typedBody, checkedParameters, capturedClosures,
 				context.borrowedArguments,
-				context.lambdaKeeps, false, session.warn);
+				context.lambdaKeeps, false);
 		if (session.recordsLambdaTrailingValues && span.generatedReason == null
 			&& compiler.syntax.AstPredicates.endsInExpression(body))
 			session.output.records.lambdaTrailingValues.push({

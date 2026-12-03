@@ -47,7 +47,7 @@ class LintThrowNonExceptionMain {
 
 		// The option: off by default, run through the typed-rule tool only when `--only throw-non-exception` names it.
 		var ran:Null<String> = null;
-		function typedRules(rule:String, files:Array<String>, fix:Bool):Int {
+		function typedRules(rule:String, files:Array<String>):Int {
 			ran = rule;
 			return 1;
 		}

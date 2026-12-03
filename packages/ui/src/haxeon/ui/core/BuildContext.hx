@@ -1280,7 +1280,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Lazily creates resource-backed state and releases it when its widget unmounts. */
-	public function resourceState<T>(id:WidgetId, create:Void->T, dispose:T->Void):State<T> {
+	public function resourceState<T>(id:WidgetId, create:Void->T, @:escaping dispose:T->Void):State<T> {
 		if (id == null || create == null
 			|| dispose == null) throw "Resource state requires an ID, factory, and disposer";
 		if (!stateStore.contains(id)) {

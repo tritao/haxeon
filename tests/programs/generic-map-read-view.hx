@@ -3,7 +3,7 @@ class ReadView<V> {
 	final read:String->Null<V>;
 	final has:String->Bool;
 
-	public function new(read:String->Null<V>, has:String->Bool) {
+	public function new(@:escaping read:String->Null<V>, @:escaping has:String->Bool) {
 		this.read = read;
 		this.has = has;
 	}

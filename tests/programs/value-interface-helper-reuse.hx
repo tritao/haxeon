@@ -13,7 +13,7 @@ struct ResultValue implements Reading {
 }
 class CallbackOwner {
 	public var callback:Reading->ResultValue;
-	public function new(callback:Reading->ResultValue) this.callback = callback;
+	public function new(@:escaping callback:Reading->ResultValue) this.callback = callback;
 }
 function build(value:Reading):ResultValue return new ResultValue(value.read());
 function main():Int {

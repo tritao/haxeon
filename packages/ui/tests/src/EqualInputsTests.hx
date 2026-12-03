@@ -15,7 +15,7 @@ import std.test.Expect;
 	final key:String;
 	final value:Int;
 	final make:Void->View;
-	public function new(key:String, value:Int, make:Void->View) {
+	public function new(key:String, value:Int, @:escaping make:Void->View) {
 		this.key = key;
 		this.value = value;
 		this.make = make;

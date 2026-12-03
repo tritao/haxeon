@@ -173,7 +173,7 @@ class IrStageMemos {
 	 * The session's whole-program step `name` (`IrWalkMemo`), which reads a summary `S` of each function of its own, compared by
 	 * `same`; registered the first time the step asks for it.
 	 */
-	public function step<S, R>(name:String, same:(S, S) -> Bool):IrWalkMemo<S, R> {
+	public function step<S, R>(name:String, @:escaping same:(S, S) -> Bool):IrWalkMemo<S, R> {
 		var known = walks.get(name);
 		if (known != null)
 			return cast known;

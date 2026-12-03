@@ -354,8 +354,7 @@ class BodyTyper implements BodyTyping {
 		// Once per source function, on the body as typed (`ClosureEscapes`).
 		if (specializedName == null && closureParameters.length > 0)
 			ClosureEscapes.check(typedStatements, closureParameters, [], context.borrowedArguments, context.lambdaKeeps,
-				true,
-				session.warn);
+				true);
 		if (inference != null) {
 			closeSignature(declaration, functionName, argumentTypes, result);
 			var map = settleFrame(monomorphs);

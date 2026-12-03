@@ -137,7 +137,7 @@ class Requests {
 	 * Explicit interop for a native request, whose `decode` gives its outcome. A decoder that throws has a bug: the future
 	 * settles as `Stopped` and the exception reaches the event pump.
 	 */
-	public function trackNative<T>(request:haxe.Int64, decode:PlatformEvent->Outcome<T>,
+	public function trackNative<T>(request:haxe.Int64, @:escaping decode:PlatformEvent->Outcome<T>,
 			?cancelNative:Void->Void):Future<T> {
 		ensureLive();
 		if (decode == null) throw BindingError.invalidArgument("Requests.trackNative", "Decoder cannot be null");
@@ -148,7 +148,7 @@ class Requests {
 	}
 
 	/** Observes a native task without installing a managed worker callback. The caller owns the task. */
-	public function trackTask<T>(task:Task, decode:std.bytes.Bytes->T):Future<Result<T, NativeKitError>> {
+	public function trackTask<T>(task:Task, @:escaping decode:std.bytes.Bytes->T):Future<Result<T, NativeKitError>> {
 		ensureLive();
 		if (task == null || decode == null) throw BindingError.invalidArgument("Requests.trackTask",
 			"Task and decoder cannot be null");
@@ -168,14 +168,14 @@ class Requests {
 		}, () -> NativeKit.nk_dialog_cancel_checked(request));
 	}
 
-	function registerRequest<T>(request:haxe.Int64, decode:Delivery->Bool->Outcome<T>,
+	function registerRequest<T>(request:haxe.Int64, @:escaping decode:Delivery->Bool->Outcome<T>,
 			?cancelNative:Void->Void):Future<T> {
 		if (request == haxe.Int64.ofInt(0)) throw BindingError.invalidArgument("Requests.registerRequest",
 			"Request ID cannot be zero");
 		return register("request:" + request, decode, cancelNative);
 	}
 
-	function register<T>(key:String, decode:Delivery->Bool->Outcome<T>,
+	function register<T>(key:String, @:escaping decode:Delivery->Bool->Outcome<T>,
 			cancelNative:Null<Void->Void>):Future<T> {
 		ensureLive();
 		if (entries.exists(key)) throw BindingError.invalidState("Requests.register", "Operation is already tracked");

@@ -10,7 +10,7 @@ class Thread {
 	function new() {}
 
 	/** Starts a thread running `call`. The thread ends when `call` returns. */
-	public static function create(call:Void->Void):Thread {
+	public static function create(@:escaping call:Void->Void):Thread {
 		var previous = ThreadState.enter();
 		defer ThreadState.leave(previous);
 		call();
@@ -26,7 +26,7 @@ class Thread {
 		this.thread = thread;
 
 	/** Starts a thread running `call`. The thread ends when `call` returns. */
-	public static function create(call:Void->Void):Thread
+	public static function create(@:escaping call:Void->Void):Thread
 		return new Thread(std.thread.Thread.spawn("sys.thread", call));
 }
 #end

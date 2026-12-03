@@ -161,7 +161,7 @@ import std.test.Expect;
 @:access(haxeon.ui.core.ViewRoot) private class NativeScopeFixture implements View {
 	final key:String;
 	final make:BuildContext->RenderNode;
-	public function new(key:String, make:BuildContext->RenderNode) {
+	public function new(key:String, @:escaping make:BuildContext->RenderNode) {
 		this.key = key;
 		this.make = make;
 	}

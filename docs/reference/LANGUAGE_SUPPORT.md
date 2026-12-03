@@ -63,9 +63,9 @@ The current subset includes:
   (`[1.0, 2.0].map(Circle)`, `result.mapErr(ConfigError.Unreadable)`). A generic enum's case takes its type arguments
   from the expected function type.
 - A function-typed parameter does not outlive the call unless it is marked `@:escaping` (ADR 0015):
-  `function onChange(@:escaping listener:Int->Void)`. Warning `W1008` names one a body keeps without the mark (stored,
+  `function onChange(@:escaping listener:Int->Void)`. Error `E1034` names each one a body keeps without the mark (stored,
   returned, captured by a closure that may outlive the call, or passed to a parameter that keeps it), with a fix that
-  marks it; `haxeon lint --fix --only escaping-closure` applies them all. Calling it, comparing it with null, passing it to
+  marks it. Calling it, comparing it with null, passing it to
   a parameter that does not keep it, and capturing it in a lambda or local function that is only called keep nothing. A
   nullable or optional function parameter, a field and a local always may escape. The mark is part of the function type,
   written there as `(@:escaping f:() -> Void) -> Void`: a function that keeps its argument is not a value of a type that

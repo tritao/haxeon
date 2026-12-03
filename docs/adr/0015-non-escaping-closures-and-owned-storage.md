@@ -4,8 +4,8 @@ Date: 2026-12-03
 
 ## Status
 
-Proposed. Item 1's rule is implemented as a warning, with its migration applied across the repository (Implementation, step 2);
-the error and the frame-allocated closures are not. It narrows two entries of
+Proposed. Item 1's rule is implemented as an error, after its migration across the repository (Implementation, step 2);
+the frame-allocated closures are not. It narrows two entries of
 [LANGUAGE_ROADMAP.md](../design/LANGUAGE_ROADMAP.md), "Move-only types and parameter ownership" and "A collector-free
 subset", to what can be checked and pays now. It is the compile-time track of
 [COLLECTOR_PLAN.md](../design/COLLECTOR_PLAN.md), decision 10.
@@ -152,7 +152,7 @@ standard library. This ADR avoids that cost three ways:
    Item 1 is adopted if the escaping parameters number in the low hundreds or fewer. Otherwise the fallback above is
    used.
 
-   **Measured** (`haxeon lint --only escaping-closure`, which reports every function-typed parameter that is not only
+   **Measured** (a lint rule of the time, which reported every function-typed parameter that is not only
    called; generic functions through the specializations their users instantiate):
 
    | Code | Function-typed parameters | Only called | Passed on | Captured | Stored, returned or converted |
@@ -189,7 +189,7 @@ standard library. This ADR avoids that cost three ways:
      that marks it. A caller reads the callee's declared marks, never its body, so editing a body changes no caller.
    - A lambda passed to a parameter that does not keep it, or a local function the body only calls (itself included),
      is borrowed too, and so are the parameters it captures.
-   - `haxeon lint --fix --only escaping-closure` is the migration command.
+   - `haxeon lint --fix --only escaping-closure` was the migration command.
 
    **The migration.** Each warned parameter was judged rather than marked by rule. About 230 are marked: handlers,
    listeners, builders, lazy iterators, futures, deferred callbacks, and passes, stages and memos configured by closures.
@@ -207,11 +207,15 @@ standard library. This ADR avoids that cost three ways:
    a property editor's `build(apply)`, whose controls keep `apply`; a host's close request, which may close later; the
    scrollbar controller's `afterBuild`. RPC's injected `clock:Void->Float` became `std.time.TimeSource`.
 
+   **Done: the check as an error.** `E1034` names every parameter a function keeps without the mark, each with its fix,
+   in one error. It has no level and no `@:noWarning`, being a rule of the language. The migration command went with the
+   warning; the error's fix marks a parameter in an editor.
+
    **Open:**
    - An object made in a call and never let out of it cannot hold a borrowed closure: storing one in its field counts as
      keeping it. The interfaces above work around that. Accepting such fields would need the object's own escape to be
      inferred within the body (item 6), and is not planned until frame-allocated closures show it pays.
-   - Holes for frame allocation that the warning does not close: an enum constructor or memberwise constructor taken as
+   - Holes for frame allocation that the check does not close: an enum constructor or memberwise constructor taken as
      a function value stores its argument; a nested function type compares its marks exactly rather than by variance.
    - The API documentation model does not show the mark yet.
 3. **Item 2:** after COLLECTOR_PLAN phase 3's allocator interface exists, with `hl_gc_free_block` behind it and the

@@ -188,7 +188,7 @@ class QueryKind<V> extends QueryKindBase {
 	}
 
 	/** A kind whose values are set from outside: source texts, options, the target profile. */
-	public static function input<V>(name:String, digest:(V, Digest) -> Void, same:(V, V) -> Bool,
+	public static function input<V>(name:String, @:escaping digest:(V, Digest) -> Void, @:escaping same:(V, V) -> Bool,
 			?keyName:Int->String):QueryKind<V>
 		return new QueryKind<V>(name, null, digest, same, null, keyName);
 
@@ -196,8 +196,9 @@ class QueryKind<V> extends QueryKindBase {
 	 * A kind computed by `compute`, which reads other queries only through the database. `onCycle` gives the value a read
 	 * of this kind takes when it would close a cycle; without it, a cycle is an error.
 	 */
-	public static function derived<V>(name:String, compute:(QueryDatabase, Int) -> V, digest:(V, Digest) -> Void,
-			same:(V, V) -> Bool, ?onCycle:Int->V, ?keyName:Int->String):QueryKind<V>
+	public static function derived<V>(name:String, @:escaping compute:(QueryDatabase, Int) -> V,
+			@:escaping digest:(V, Digest) -> Void, @:escaping same:(V, V) -> Bool, ?onCycle:Int->V,
+			?keyName:Int->String):QueryKind<V>
 		return new QueryKind<V>(name, compute, digest, same, onCycle, keyName);
 
 	override public function describe(key:Int):String

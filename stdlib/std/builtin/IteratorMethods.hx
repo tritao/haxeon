@@ -8,11 +8,11 @@ package std.builtin;
 **/
 class IteratorMethods {
 	/** `values.map(transform)`: an iterator of what `transform` gives for each value, made as it is read. */
-	public static inline function map<T, S>(values:Iterator<T>, transform:T->S):MapIterator<T, S>
+	public static inline function map<T, S>(values:Iterator<T>, @:escaping transform:T->S):MapIterator<T, S>
 		return new MapIterator(values, transform);
 
 	/** `values.filter(test)`: an iterator of the values `test` accepts, found as it is read. */
-	public static inline function filter<T>(values:Iterator<T>, test:T->Bool):FilterIterator<T>
+	public static inline function filter<T>(values:Iterator<T>, @:escaping test:T->Bool):FilterIterator<T>
 		return new FilterIterator(values, test);
 
 	/** `values.fold(initial, combine)`: `combine` applied to each value and the result so far, from `initial`. */

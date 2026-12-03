@@ -11,7 +11,7 @@ class ExplorerPage {
 	public final builder:UiExplorer->Array<KeyedView>->Void;
 
 	public function new(id:String, title:String, group:String, description:String,
-			keywords:Array<String>, builder:UiExplorer->Array<KeyedView>->Void,
+			keywords:Array<String>, @:escaping builder:UiExplorer->Array<KeyedView>->Void,
 			?compactTitle:String) {
 		this.id = id;
 		this.title = title;

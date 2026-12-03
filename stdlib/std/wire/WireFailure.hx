@@ -22,7 +22,7 @@ class WireFailure extends Exception {
 	/** `decode` as a function that returns its `Result` (`settle`): what an RPC method's generated decoder is. */
 	@:allow(std.wire)
 	@:allow(haxeon.rpc)
-	static function decoding<I, T>(decode:I->T):I->Result<T, WireError>
+	static function decoding<I, T>(@:escaping decode:I->T):I->Result<T, WireError>
 		return input -> settle(decode, input);
 
 	@:allow(std.wire)

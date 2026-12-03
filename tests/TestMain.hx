@@ -689,7 +689,7 @@ class TestMain {
 		expectCompileError('function main():Int { var value:Int; value++; return value; }',
 			'Local "value" may be used before assignment');
 		Frontend.compile('class Box { public var value:Int; public function new() { this.value = 1; } } function main():Int { var box = new Box(); var old = box.value++; return old + box.value; }');
-		Frontend.compile('class Callbacks { public final callback:Int->Int; public function new(callback:Int->Int) this.callback = callback; } function invoke(value:Null<Callbacks>):Int { if (value != null) return value.callback(41); return 0; } function main():Int return invoke(new Callbacks(value -> value + 1));');
+		Frontend.compile('class Callbacks { public final callback:Int->Int; public function new(@:escaping callback:Int->Int) this.callback = callback; } function invoke(value:Null<Callbacks>):Int { if (value != null) return value.callback(41); return 0; } function main():Int return invoke(new Callbacks(value -> value + 1));');
 		Frontend.compile('class Owner { public function value():Int return 42; public function callback():Void->Int { return function() { return value(); }; } public function empty():Void->Void { return function() {}; } } function main():Int return 0;');
 		expectCompileError('class Values { public final value:Int; public function new(value:Int) this.value = value; } function main():Int return new Values(1).value();',
 			'Cannot call non-function field "value"');

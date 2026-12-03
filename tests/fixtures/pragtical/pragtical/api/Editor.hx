@@ -17,7 +17,7 @@ class Editor {
 		documents.push(document);
 	}
 
-	public function register(name:String, callback:Void->Int):Void {
+	public function register(name:String, @:escaping callback:Void->Int):Void {
 		commands.push(name);
 		callbacks[name] = callback;
 	}

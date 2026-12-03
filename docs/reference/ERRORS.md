@@ -306,6 +306,15 @@ class Main {
 }
 ```
 
+## E1034: Closure parameter escapes
+
+A function-typed parameter does not outlive the call unless it is marked `@:escaping` (ADR 0015). The function may call it,
+compare it with null, pass it to another parameter that does not keep it, or capture it in a lambda that is itself so
+passed and only does those things. This one is kept: stored, returned, thrown, bound to a local, converted, passed where it
+may be kept, or captured by a lambda that may outlive the call. Mark the parameter `@:escaping` (the error's fix), or stop
+keeping it. One error names every such parameter of the function. A nullable or optional function parameter is always
+escaping and is never reported.
+
 ## E2001: Missing module or type
 
 A module dependency or a type within a module could not be resolved. Check its spelling, package path, module contents, and project source roots or dependencies.
@@ -360,15 +369,6 @@ overrides and members with metadata are never reported.
 Every branch of a `try` before the statement returns or throws, so it never runs. Haxe accepts this, so Haxeon builds it
 and warns once, at the first such statement. Remove the dead code, or move it into the `try` or a `catch`. Code after any
 other statement that always leaves is `E1012`.
-
-## W1008: Closure parameter escapes
-
-A function-typed parameter does not outlive the call unless it is marked `@:escaping` (ADR 0015). The function may call it,
-compare it with null, pass it to another parameter that does not keep it, or capture it in a lambda that is itself so
-passed and only does those things. This one is kept: stored, returned, thrown, bound to a local, converted, passed where it
-may be kept, or captured by a lambda that may outlive the call. Mark the parameter `@:escaping` (the warning's fix, and
-`haxeon lint --fix --only escaping-closure` for a whole codebase), or stop keeping it. A nullable or optional function
-parameter is always escaping and is never reported.
 
 ## W4001: Shader compilation warning
 

@@ -2,13 +2,13 @@ import compiler.Compiler;
 import compiler.core.Diagnostic;
 
 /**
- * ADR 0015: a function-typed parameter does not outlive the call unless it is marked `@:escaping`. W1008 names each one a body
+ * ADR 0015: a function-typed parameter does not outlive the call unless it is marked `@:escaping`. E1034 names each one a body
  * keeps (stored, returned, captured by a closure that may outlive the call, passed to a parameter that keeps it) at the use
  * that keeps it, with a fix that marks the parameter. Calling it, comparing it with null, passing it to a parameter that does
  * not keep it (`sort` and `exists` included), and capturing it in a lambda or local function that is only called keep nothing.
  * The mark is part of the function type: a function that keeps its argument is not one that promises not to, and an override
  * or interface implementation may drop the mark but not add it. A caller depends on the callee's mark, so marking a callee
- * makes a caller that forwards to it warn.
+ * makes a caller that forwards to it fail.
  */
 class EscapingClosuresMain {
 	static final keeps = [
@@ -58,24 +58,24 @@ class EscapingClosuresMain {
 		var compiler = new Compiler("stdlib");
 		var source = keeps.concat(borrows).concat(uses).join("\n");
 		compiler.update("Main.hx", source);
-		var warnings = compile(compiler);
-		expect(warnings, [
+		var errors = compile(compiler);
+		expect(errors, [
 			'Closure parameter "make" is stored',
 			'Closure parameter "run" is returned',
 			'Closure parameter "run" is captured by a closure that may outlive the call',
 			'Closure parameter "run" is passed to a parameter that may keep it'
 		]);
 		// Each fix marks its parameter, where the parameter's name starts.
-		for (warning in warnings) {
-			var edits = warning.fixes == null || warning.fixes.length != 1 ? [] : warning.fixes[0].edits;
+		for (error in errors) {
+			var edits = error.fixes == null || error.fixes.length != 1 ? [] : error.fixes[0].edits;
 			if (edits.length != 1 || edits[0].replacement != "@:escaping " || edits[0].span.start != edits[0].span.end)
-				throw 'the fix of "${warning.message}" does not insert @:escaping';
+				throw 'the fix of "${error.message}" does not insert @:escaping';
 			var marked = source.substr(edits[0].span.start, 4);
 			if (marked != "make" && marked != "run:")
-				throw 'the fix of "${warning.message}" is not at its parameter: "$marked"';
+				throw 'the fix of "${error.message}" is not at its parameter: "$marked"';
 		}
 
-		// Marked, nothing warns; the program runs.
+		// Marked, nothing fails; the program runs.
 		var fixed = source.split("hold(make:").join("hold(@:escaping make:")
 			.split("returns(run:").join("returns(@:escaping run:")
 			.split("captures(run:").join("captures(@:escaping run:")
@@ -109,7 +109,7 @@ class EscapingClosuresMain {
 			"E1003", "interface");
 		accept(contract + " class Impl implements Runner { public function new() {}"
 			+ " public function run(task:() -> Void):Void task(); public function keep(task:() -> Void):Void task(); }");
-		Sys.println("PASS: W1008 names each closure parameter a body keeps, with a fix, and @:escaping is part of the function type");
+		Sys.println("PASS: E1034 names each closure parameter a body keeps, with a fix, and @:escaping is part of the function type");
 	}
 
 	static function accept(declarations:String):Void {
@@ -133,14 +133,17 @@ class EscapingClosuresMain {
 		throw 'accepted: $declarations';
 	}
 
-	static function compile(compiler:Compiler):Array<Diagnostic>
-		return [
-			for (warning in compiler.warnings(compiler.compile("Main").moduleNames))
-				if (warning.code == "W1008") warning
-		];
+	/** The E1034 errors of compiling `Main`, or none when it compiles. */
+	static function compile(compiler:Compiler):Array<Diagnostic> {
+		try
+			compiler.compile("Main")
+		catch (error:CompileError)
+			return [for (diagnostic in error.diagnostics) if (diagnostic.code == "E1034") diagnostic];
+		return [];
+	}
 
-	static function expect(warnings:Array<Diagnostic>, prefixes:Array<String>):Void {
-		var messages = [for (warning in warnings) warning.message];
+	static function expect(errors:Array<Diagnostic>, prefixes:Array<String>):Void {
+		var messages = [for (error in errors) error.message];
 		var matches = messages.length == prefixes.length;
 		for (index in 0...prefixes.length)
 			if (matches && messages[index].indexOf(prefixes[index]) != 0)

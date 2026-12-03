@@ -376,7 +376,7 @@ class WindowChromeDemo implements Disposable {
 		kind,
 		new SizedBox(key + "-box", new Text(""), width, height));
 
-	static function chromeButton(label:String, key:String, action:Void->Void, theme:Theme):Button {
+	static function chromeButton(label:String, key:String, @:escaping action:Void->Void, theme:Theme):Button {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fit();
 		style.height = LayoutAxis.fixed(32.0);

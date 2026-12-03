@@ -99,7 +99,7 @@ class RpcConnection {
 	 * already handled.
 	 */
 	public function register<Request, Response>(method:RpcMethod<Request, Response>,
-			handler:(Request, RpcContext<Response>) -> Void):Void {
+			@:escaping handler:(Request, RpcContext<Response>) -> Void):Void {
 		installRoutes([@:privateAccess method.route(handler, finish)]);
 	}
 
@@ -128,7 +128,8 @@ class RpcConnection {
 	 * Handles the peer's notifications `id` with `handler`, decoding each with `decode`; one that does not decode
 	 * closes the connection. Throws when `id` is not positive or is already handled.
 	 */
-	public function onNotification<T>(id:Int, decode:Bytes->Result<T, WireError>, handler:T->Void):Void {
+	public function onNotification<T>(id:Int, @:escaping decode:Bytes->Result<T, WireError>,
+			@:escaping handler:T->Void):Void {
 		if (id <= 0 || notifications.exists(id))
 			throw new Exception("Invalid or duplicate notification id");
 		notifications.set(id, bytes -> switch decode(bytes) {

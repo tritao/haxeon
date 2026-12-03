@@ -10,7 +10,7 @@ class Counter {
 		return () -> addTwo();
 }
 
-function wrap(operation:Int->Int):Void->Int
+function wrap(@:escaping operation:Int->Int):Void->Int
 	return () -> operation(40);
 
 function main():Int {

@@ -19,7 +19,7 @@ class ResumedCaptureChangePatchMain {
 			+ "class Pane {\n"
 			+ "  public var handler:Null<Int->Int> = null;\n"
 			+ "  public function new() {}\n"
-			+ "  public function onResolved(callback:Int->Int):Void handler = callback;\n"
+			+ "  public function onResolved(@:escaping callback:Int->Int):Void handler = callback;\n"
 			+ "  public static function build(pane:Pane):Void {\n"
 			+ "    var first = new Box(5);\n"
 			+ "    var second = new Box(7);\n"

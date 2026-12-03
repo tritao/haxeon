@@ -13,7 +13,7 @@ class Property<T> {
 	final equalValue:Null<(T, T) -> Bool>;
 	final read:Axis->T;
 
-	public function new(name:String, read:Axis->T, ?equalValue:(T, T) -> Bool) {
+	public function new(name:String, @:escaping read:Axis->T, ?equalValue:(T, T) -> Bool) {
 		this.name = name;
 		this.read = read;
 		this.equalValue = equalValue;

@@ -123,7 +123,7 @@ class LoadedModule {
 	}
 
 	@:allow(runtime.Runtime)
-	function close(dispose:hl.Abstract<"realtime_module">->Void):Bool {
+	function close(@:escaping dispose:hl.Abstract<"realtime_module">->Void):Bool {
 		mutex.acquire();
 		var current = handle;
 		if (current == null) {

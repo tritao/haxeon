@@ -42,6 +42,7 @@ enum abstract DiagnosticCode(String) to String {
 	var INTERNAL_ACCESS = "E1031";
 	var MISSING_DOCUMENTATION = "E1032";
 	var DROPPED_MUST_USE = "E1033";
+	var ESCAPING_CLOSURE = "E1034";
 	var MISSING_MODULE = "E2001";
 	var HXI_ERROR = "E3001";
 	var SHADER_ERROR = "E4001";
@@ -53,6 +54,5 @@ enum abstract DiagnosticCode(String) to String {
 	var UNUSED_LOCAL = "W1005";
 	var UNUSED_PRIVATE = "W1006";
 	var UNREACHABLE_AFTER_TRY = "W1007";
-	var ESCAPING_CLOSURE = "W1008";
 	var SHADER_WARNING = "W4001";
 }

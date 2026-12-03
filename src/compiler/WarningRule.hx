@@ -44,7 +44,6 @@ class WarningRule {
 		{name: "unused-local", code: DiagnosticCode.UNUSED_LOCAL},
 		{name: "unused-private", code: DiagnosticCode.UNUSED_PRIVATE},
 		{name: "unreachable-code", code: DiagnosticCode.UNREACHABLE_AFTER_TRY},
-		{name: "escaping-closure", code: DiagnosticCode.ESCAPING_CLOSURE},
 		{name: "shader", code: DiagnosticCode.SHADER_WARNING}
 	];
 

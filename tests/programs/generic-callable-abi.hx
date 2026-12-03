@@ -43,8 +43,15 @@ class Functions {
 	public static function shift(value:Float):Float
 		return value + 0.5;
 
-	public static function wrap(operation:Int->Int):Int->Int
-		return value -> operation(value) + 2;
+	/** Picks a function by what `operation` gives, without keeping `operation`: a store's `T->T` borrows its argument. */
+	public static function pick(operation:Int->Int):Int->Int
+		return operation(0) > 0 ? addThree : shiftInt;
+
+	static function addThree(value:Int):Int
+		return value + 3;
+
+	static function shiftInt(value:Int):Int
+		return value;
 }
 
 function main():Int {
@@ -75,7 +82,7 @@ function main():Int {
 	var floats = new Store<Float>(Functions.shift);
 	if (floats.apply(41.5) != 42.0)
 		return 6;
-	var nested = new Store<Int->Int>(Functions.wrap);
+	var nested = new Store<Int->Int>(Functions.pick);
 	var transformed = nested.apply(value -> value + 1);
 	if (transformed(39) != 42)
 		return 7;

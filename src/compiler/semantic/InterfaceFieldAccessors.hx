@@ -278,7 +278,17 @@ class InterfaceFieldAccessors {
 			isStatic: false,
 			visibility: AstVisibility.Public,
 			metadata: [{name: GENERATED, arguments: [], span: span}],
-			arguments: read ? [] : [{name: "value", type: type, span: span}],
+			// A setter keeps the value it writes: one of function type is escaping (ADR 0015).
+			arguments: read ? [] : [{
+				name: "value",
+				type: type,
+				span: span,
+				metadata: type.match(FunctionType(_, _, _)) ? [{
+					name: compiler.syntax.AstPredicates.ESCAPING_METADATA,
+					arguments: [],
+					span: span
+				}] : null
+			}],
 			result: type,
 			statements: statements,
 			span: span

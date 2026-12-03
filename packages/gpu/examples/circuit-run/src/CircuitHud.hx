@@ -19,7 +19,8 @@ class CircuitHud implements View {
 	final restart:Void->Void;
 	final toggleSound:Void->Void;
 
-	public function new(game:Circuit, soundEnabled:Void->Bool, restart:Void->Void, toggleSound:Void->Void) {
+	public function new(game:Circuit, @:escaping soundEnabled:Void->Bool, @:escaping restart:Void->Void,
+			@:escaping toggleSound:Void->Void) {
 		this.game = game;
 		this.soundEnabled = soundEnabled;
 		this.restart = restart;

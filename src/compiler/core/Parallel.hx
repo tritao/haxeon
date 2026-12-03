@@ -11,7 +11,8 @@ import sys.thread.Thread;
  * rethrown to the caller once every thread is done.
  */
 class Parallel {
-	public static function forEach(count:Int, threads:Int, work:Int->Void):Void {
+	/** `work` is marked escaping because the threads that run it hold it; they all end before this returns. */
+	public static function forEach(count:Int, threads:Int, @:escaping work:Int->Void):Void {
 		if (count <= 0)
 			return;
 		if (threads > count)

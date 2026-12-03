@@ -891,7 +891,7 @@ class UiExplorer implements Disposable {
 	function slider():Slider
 		return ShowcaseKit.slider(this);
 
-	function button(label:String, key:String, action:Void->Void, selected:Bool = false):Button
+	function button(label:String, key:String, @:escaping action:Void->Void, selected:Bool = false):Button
 		return ShowcaseKit.button(this, label, key, action, selected);
 
 	function disabledButton(label:String):Button

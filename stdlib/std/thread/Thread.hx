@@ -31,7 +31,7 @@ class Thread<T> {
 	}
 
 	/** Starts a thread named `name` running `run`; it ends when `run` returns. */
-	public static function spawn<T>(name:String, run:Void->T):Thread<T> {
+	public static function spawn<T>(name:String, @:escaping run:Void->T):Thread<T> {
 		if (name == null || name.length == 0 || run == null)
 			throw new Exception("std.thread.Thread.spawn takes a name and a function");
 		var thread = new Thread<T>(name, run);

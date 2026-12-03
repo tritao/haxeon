@@ -50,9 +50,6 @@ typedef TypedFinding = {
  *   The files of one project are typed in one analysis with every file's module a root, and its typed bodies read once: every
  *   function and method of the files, and the members of their abstracts that something calls (an instance member nobody calls
  *   is checked, and its typed body not kept).
- * - `escaping-closure`, which `--fix` fixes: each closure parameter its function keeps past the call without marking it
- *   `@:escaping`, the compiler's warning `W1008` (`ClosureEscapes`, ADR 0015). The fix marks each such parameter, which is how a
- *   codebase moves to the rule. Its files are typed together, as for `integer-text`.
  * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
  *   the program, so it needs the project's entry; it reports in the files named.
  *
@@ -75,7 +72,6 @@ class TypedLint {
 		"throw-non-exception",
 		"function-lambda",
 		"integer-text",
-		"escaping-closure",
 		"unreachable"
 	];
 
@@ -94,9 +90,6 @@ class TypedLint {
 	/** The absolute paths of the files being linted. */
 	final linted:Map<String, Bool> = [];
 
-	/** For `escaping-closure`: the `@:escaping` marks its fix inserts, by file and then offset. */
-	final escapingEdits:Map<String, Map<Int, String>> = [];
-
 	/** For `function-lambda`: whether every typing of each lambda ending in an expression agrees with its arrow, by file and offset. */
 	final voidLambdas:Map<String, Map<Int, Bool>> = [];
 
@@ -113,36 +106,13 @@ class TypedLint {
 	 * and returns 1 when it found anything or a file's program did not type, else 0. The programs are typed with the standard library
 	 * at `stdlib`.
 	 */
-	public static function run(rule:String, paths:Array<String>, base:String, stdlib:String = "stdlib",
-			fix:Bool = false):Int {
+	public static function run(rule:String, paths:Array<String>, base:String, stdlib:String = "stdlib"):Int {
 		if (rule == "function-lambda")
 			return fixFunctionLambdas(paths, base, stdlib);
-		var lint = new TypedLint(rule, stdlib), report = lint.report(paths, base);
+		var report = find(rule, paths, base, stdlib);
 		for (line in report.lines)
 			Sys.println(line);
-		if (fix && rule == "escaping-closure") {
-			lint.markEscaping();
-			return report.failed ? 1 : 0;
-		}
 		return report.lines.length > 0 || report.failed ? 1 : 0;
-	}
-
-	/**
-		Inserts `@:escaping` before each parameter the `escaping-closure` rule found kept, reformatting a file that was formatted
-		before: the migration ADR 0015 names.
-	**/
-	function markEscaping():Void {
-		var projects = new ProjectFormat();
-		for (path => marks in escapingEdits) {
-			var source = File.getContent(path),
-				edits = new SourceEdits(new compiler.core.Source.SourceFile(path, source));
-			for (offset => text in marks)
-				edits.replace(offset, offset, text);
-			var config = projects.forFile(path), edited = edits.apply();
-			if (Formatter.format(source, config) == source)
-				edited = Formatter.format(edited, config) ?? edited;
-			File.saveContent(path, edited);
-		}
 	}
 
 	/** The lines `run` prints, in file order and then source order, and whether a file's program did not type. */
@@ -151,31 +121,26 @@ class TypedLint {
 				lines:Array<String>,
 				failed:Bool
 			} {
-		return new TypedLint(rule, stdlib).report(paths, base);
-	}
-
-	/** `find` for this lint's rule. */
-	function report(paths:Array<String>, base:String):{lines:Array<String>, failed:Bool} {
-		var failed = false, lines:Array<String> = [];
+		var lint = new TypedLint(rule, stdlib), failed = false, lines:Array<String> = [];
 		var files = [for (path in paths) {
 			display: path,
 			absolute: Path.normalize(Path.isAbsolute(path) ? path : Path.join([base, path]))
 		}];
 		for (file in files)
-			linted.set(file.absolute, true);
+			lint.linted.set(file.absolute, true);
 		if (rule == "unreachable")
-			failed = !findUnreachable([for (file in files) file.absolute]);
-		else if (rule == "integer-text" || rule == "escaping-closure")
-			failed = !analyzeTogether([for (file in files) file.absolute]);
+			failed = !lint.findUnreachable([for (file in files) file.absolute]);
+		else if (rule == "integer-text")
+			failed = !lint.analyzeTogether([for (file in files) file.absolute]);
 		else
 			for (file in files)
-				if (!analyze(file.absolute))
+				if (!lint.analyze(file.absolute))
 					failed = true;
 		for (file in files) {
-			var findings = found.get(file.absolute);
+			var findings = lint.found.get(file.absolute);
 			if (findings == null)
 				continue;
-			found.remove(file.absolute);
+			lint.found.remove(file.absolute);
 			findings.sort((left, right) -> left.span.start - right.span.start);
 			for (finding in findings)
 				lines.push('${file.display}:${finding.span.file.lineColumnAt(finding.span.start).line}: ${finding.message}');
@@ -239,24 +204,18 @@ class TypedLint {
 		typed and scanned once. False when a configuration's program does not type.
 	**/
 	function analyzeTogether(paths:Array<String>):Bool {
-		var groups:Map<String, Array<String>> = [],
-			order:Array<String> = [],
-			first:Map<String, String> = [],
-			compilerPaths:Map<String, Array<String>> = [];
+		var groups:Map<String, Array<String>> = [], order:Array<String> = [], first:Map<String, String> = [];
 		for (path in paths) {
 			workspace.includeDocument(path, File.getContent(path), service, _ -> false);
-			var compilerPath = workspace.refresh(path, service, false),
-				module = ModulePath.fromFile(compilerPath),
+			var module = ModulePath.fromFile(workspace.refresh(path, service, false)),
 				configuration = workspace.configurationFor(path),
 				scope = configuration == null ? "default" : configuration.id;
 			if (!groups.exists(scope)) {
 				groups.set(scope, []);
-				compilerPaths.set(scope, []);
 				order.push(scope);
 				first.set(scope, path);
 			}
 			groups.get(scope).push(module);
-			compilerPaths.get(scope).push(compilerPath);
 		}
 		var typedAll = true;
 		for (scope in order) {
@@ -264,7 +223,7 @@ class TypedLint {
 			configureFor(first.get(scope));
 			try {
 				service.analyze(modules[0], null, modules);
-				collect(rule == "integer-text" ? integerText() : escapingClosures(compilerPaths.get(scope)));
+				collect(integerText());
 			} catch (failure:TypingFailure) {
 				reportErrors(failure);
 				typedAll = false;
@@ -404,27 +363,6 @@ class TypedLint {
 			for (fn in program.functions)
 				if (linted.exists(workspace.diskPath(fn.span.file.path)))
 					integerTextIn(fn.statements, out);
-		return out;
-	}
-
-	/**
-		The closure parameters kept past the call (`W1008`, `ClosureEscapes`) that the last analysis warned about in the linted
-		files of `paths` (their compiler paths), with the fix of each, which marks the parameter `@:escaping`.
-	**/
-	function escapingClosures(paths:Array<String>):Array<TypedFinding> {
-		var out:Array<TypedFinding> = [];
-		for (path in paths)
-			for (diagnostic in service.diagnostics(path))
-				if (diagnostic.code == compiler.core.DiagnosticCode.ESCAPING_CLOSURE) {
-					out.push({span: diagnostic.span, message: diagnostic.message});
-					for (fix in diagnostic.fixes)
-						for (edit in fix.edits) {
-							var file = workspace.diskPath(edit.span.file.path), edits = escapingEdits.get(file);
-							if (edits == null)
-								escapingEdits.set(file, edits = []);
-							edits.set(edit.span.start, edit.replacement);
-						}
-				}
 		return out;
 	}
 

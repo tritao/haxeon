@@ -27,7 +27,7 @@ class GenericCallableAbiMain {
 		var separate = new Compiler("stdlib");
 		var declarations =
 			'class Value { public final number:Int; public function new(number:Int) this.number = number; }'
-			+ ' class Comparator<T> { final compare:T->T->Bool; public function new(compare:T->T->Bool) this.compare = compare; public function equal(a:T, b:T):Bool return compare(a,b); }'
+			+ ' class Comparator<T> { final compare:T->T->Bool; public function new(@:escaping compare:T->T->Bool) this.compare = compare; public function equal(a:T, b:T):Bool return compare(a,b); }'
 			+ ' class Values { public static final comparator = new Comparator<Value>(equal); static function equal(a:Value, b:Value):Bool return a.number == b.number; }';
 		separate.update("Values.hx", declarations);
 		var consumer =

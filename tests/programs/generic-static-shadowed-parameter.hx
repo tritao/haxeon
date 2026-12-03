@@ -3,10 +3,10 @@
 class Task<T> {
 	final run:Void->T;
 
-	function new(run:Void->T)
+	function new(@:escaping run:Void->T)
 		this.run = run;
 
-	public static function start<T>(run:Void->T):Task<T>
+	public static function start<T>(@:escaping run:Void->T):Task<T>
 		return new Task<T>(run);
 
 	public function finish():T
