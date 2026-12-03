@@ -110,7 +110,7 @@ class HostedUiApp implements App {
 		defer if (!initialized) dispose();
 		fonts.addDefaultFonts();
 		session = new UiHostSession(() -> {});
-		context = new DesktopUiHostContext(fonts, runtime.events, window.nativeHandle(), surface.nativeHandle(),
+		context = new DesktopUiHostContext(fonts, runtime.events, window, surface.nativeHandle(),
 			session.stop, surface.requestFrame);
 		ui = new UiHostRuntime(session, context, window.nativeHandle(), surface.nativeHandle(), options.width,
 			options.height);

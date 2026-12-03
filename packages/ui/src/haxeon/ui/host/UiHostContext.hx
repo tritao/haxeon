@@ -2,6 +2,7 @@ package haxeon.ui.host;
 
 import haxe.Int64;
 import haxeon.platform.NativeKitStatus;
+import haxeon.platform.Window;
 import haxeon.platform.event.EventPump;
 import haxeon.ui.FontCollection;
 import haxeon.ui.host.UiHostOptions;
@@ -121,14 +122,17 @@ class UiHostContext {
 class DesktopUiHostContext extends UiHostContext {
 	/** Borrowed window handle for application-owned native dialogs. */
 	public final window:WindowHandle;
+	/** The host's window, for the requests that take one, such as `events.requests.messageDialog` and `openResource`. */
+	public final platformWindow:Window;
 	/** Borrowed main graphics surface used to create compatible auxiliary renderers. */
 	public final surface:SurfaceHandle;
 	/** An application may defer closing while it asks to save a document. */
 	@:allow(haxeon.ui.host.HostedUiApp)
-	private function new(fonts:FontCollection, events:EventPump, window:WindowHandle, surface:SurfaceHandle,
+	private function new(fonts:FontCollection, events:EventPump, platformWindow:Window, surface:SurfaceHandle,
 			@:escaping close:Void->Void, @:escaping scheduleFrame:Void->Void) {
 		super(fonts, events, close, scheduleFrame);
-		this.window = window;
+		this.platformWindow = platformWindow;
+		this.window = platformWindow.nativeHandle();
 		this.surface = surface;
 	}
 }
