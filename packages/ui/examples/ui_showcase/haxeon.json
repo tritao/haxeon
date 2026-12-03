@@ -15,10 +15,10 @@
   },
   "ffi": {
     "interfaces": [
-      "../../bindings/nativekit-ui-showcase.hxi"
+      "bindings/nativekit-ui-showcase.hxi"
     ],
     "projections": [
-      "../../bindings/nativekit-ui-showcase.hxmap"
+      "bindings/nativekit-ui-showcase.hxmap"
     ]
   },
   "target": "host",

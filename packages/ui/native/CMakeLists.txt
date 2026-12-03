@@ -74,6 +74,7 @@ add_library(nativekit_ui ${NK_LIBRARY_TYPE}
     src/prepare/text_engine.cpp
     src/prepare/system_fonts.cpp
     src/render/frame_resources.cpp
+    src/render/mesh_surface_producer.cpp
     src/render/render_plan_executor.cpp
     src/render/sealed_render_plan.cpp
     src/render/ui_renderer.cpp)
@@ -454,13 +455,12 @@ if(NOT NKUI_HAXEON_DIR)
     set(NKUI_HAXEON_DIR "${NKUI_PACKAGE_DIR}/../.." CACHE PATH
         "Haxeon checkout used to compile the NativeKit UI sources" FORCE)
 endif()
-# The Haxeon programs the native tests run, the showcase and the virtual-list bench, each compiled once per build of
-# this tree by the Haxeon CLI from its own manifest (the CLI caches the compile, so an unchanged program costs a couple
-# of seconds), on every desktop host, into this tree: nothing is written beside their sources. The tests run those
-# modules on the checkout's VM against this tree's libraries and build nothing themselves; a fixture test builds each
-# program first. They run here, not under `haxeon test`, because the showcase's Graphics Lab draws a producer this tree
-# compiles into nativekit_ui only for examples. The UI's own tests are the tests project (`haxeon test --project
-# packages/ui`).
+# The Haxeon programs of this tree, the showcase and the virtual-list bench, each compiled once per build of this tree
+# by the Haxeon CLI from its own manifest (the CLI caches the compile, so an unchanged program costs a couple of
+# seconds), on every desktop host, into this tree: nothing is written beside their sources. The bench's test runs its
+# module on the checkout's VM against this tree's libraries and builds nothing itself; a fixture test builds each
+# program first. The UI's own tests are the tests project (`haxeon test --project packages/ui`), and the showcase's
+# scenarios run through `haxeon run` (.github/workflows/nativekit-packages.yml).
 if(WIN32)
     set(NKUI_HAXEON_CLI "${NKUI_HAXEON_DIR}/scripts/haxeon.cmd")
 else()
@@ -494,8 +494,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         set(NKUI_FONT_DATA "${NKUI_PACKAGE_DIR}/native/vendor/skribidi/example/data")
         set(NKUI_PROGRAM_ENVIRONMENT
             "${NKUI_PROGRAM_LIBRARY_VARIABLE}=${NKUI_PROGRAM_LIBRARY_PATH}"
-            "NKUI_TEST_FONT_PATH=${NKUI_FONT_DATA}/IBMPlexSans-Regular.ttf"
-            "NKUI_SHOWCASE_IMAGE_PATH=${NKUI_NATIVEKIT_DIR}/vendor/sokol/assets/logo_s_large.png")
+            "NKUI_TEST_FONT_PATH=${NKUI_FONT_DATA}/IBMPlexSans-Regular.ttf")
         # Linux runs windows on a virtual X server, with software GL; the other desktops open real windows.
         set(NKUI_PROGRAM_LAUNCHER)
         if(NOT WIN32 AND NOT APPLE)
@@ -549,33 +548,10 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         if(NKUI_PROGRAM_SHARED_DESKTOP)
             set_tests_properties(${name} PROPERTIES RESOURCE_LOCK nkui_desktop)
         endif()
-        set_property(GLOBAL PROPERTY NKUI_HAXEON_TEST_COMMAND_${name} ${program} ${ARGN})
-    endfunction()
-
-    # The program test `name` again, as configured so far, with GTK rendering on NativeKit's render thread: the
-    # threaded frame path the other desktops and the phones ship (src/linux/gtk_render_thread.hpp in NativeKit). Only
-    # where each test has its own X server.
-    function(nkui_haxeon_render_thread_test name)
-        if(NKUI_PROGRAM_SHARED_DESKTOP OR WIN32 OR APPLE)
-            return()
-        endif()
-        get_property(command GLOBAL PROPERTY NKUI_HAXEON_TEST_COMMAND_${name})
-        list(POP_FRONT command program)
-        add_test(NAME ${name}_render_thread
-            COMMAND ${NKUI_PROGRAM_LAUNCHER} "${NKUI_HASHLINK}" "${CMAKE_BINARY_DIR}/${program}.hl" ${command}
-            WORKING_DIRECTORY "${NKUI_HAXEON_DIR}/out")
-        foreach(property LABELS TIMEOUT FIXTURES_REQUIRED ENVIRONMENT FAIL_REGULAR_EXPRESSION)
-            get_test_property(${name} ${property} value)
-            if(NOT value STREQUAL "NOTFOUND")
-                set_tests_properties(${name}_render_thread PROPERTIES ${property} "${value}")
-            endif()
-        endforeach()
-        set_property(TEST ${name}_render_thread APPEND PROPERTY ENVIRONMENT "NK_GTK_RENDER_THREAD=1")
-        set_property(TEST ${name}_render_thread APPEND PROPERTY LABELS render-thread)
     endfunction()
 
     nkui_haxeon_program(nativekit_ui_virtual_list_bench "${NKUI_PACKAGE_DIR}/bench")
-    # The cube producer the showcase's Graphics Lab draws is an example source of nativekit_ui.
+    # The showcase, for the tools that run it from this tree (tools/showcase.sh, the native visual suite).
     if(NK_BUILD_EXAMPLES)
         nkui_haxeon_program(nativekit_ui_showcase "${NKUI_PACKAGE_DIR}/examples/ui_showcase")
     endif()
@@ -590,39 +566,10 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         # Prints the virtual collections' timings, and fails when a window builds more than its overscan bound or a kept
         # frame is not reused.
         nkui_haxeon_test(nativekit_ui_virtual_list_bench nativekit_ui_virtual_list_bench "ui;haxe;performance" 300)
-        if(NK_BUILD_EXAMPLES)
-            nkui_haxeon_test(nativekit_ui_explorer_smoke nativekit_ui_showcase "ui;haxe;showcase;smoke" 60
-                --ui-smoke-test)
-            nkui_haxeon_render_thread_test(nativekit_ui_explorer_smoke)
-            nkui_haxeon_test(nativekit_ui_window_chrome nativekit_ui_showcase "graphics;ui;showcase;window-chrome" 60
-                --ui-window-chrome-test)
-            nkui_haxeon_test(nativekit_ui_showcase_static nativekit_ui_showcase "graphics;ui;showcase;visual" 60
-                --static-frame --stats)
-            # Scrolling the lists page with every frame's retained build, layout and render checked against full ones:
-            # guards scroll retention and the render compiler's segment and mesh reuse.
-            nkui_haxeon_test(nativekit_ui_scroll_verified nativekit_ui_showcase "graphics;ui;showcase;scroll" 120
-                --ui-scroll-measure)
-            set_property(TEST nativekit_ui_scroll_verified APPEND PROPERTY ENVIRONMENT
-                "HAXEON_UI_VERIFY_LAYOUT=1" "HAXEON_UI_VERIFY_RENDER=1" "HAXEON_UI_VERIFY_RETENTION=1")
-            nkui_haxeon_render_thread_test(nativekit_ui_scroll_verified)
-            # A seeded random walk of real input over the explorer, every retained frame checked against a full one, and
-            # what the renderer holds compared between two settled checkpoints (testing/ExplorerSoak.hx).
-            nkui_haxeon_test(nativekit_ui_explorer_soak nativekit_ui_showcase "graphics;ui;showcase;soak" 300
-                --ui-soak=1000)
-            set_property(TEST nativekit_ui_explorer_soak APPEND PROPERTY ENVIRONMENT
-                "HAXEON_UI_VERIFY_LAYOUT=1" "HAXEON_UI_VERIFY_RENDER=1" "HAXEON_UI_VERIFY_RETENTION=1"
-                "HL_GC_CENSUS_TOP=100000")
-            # After the walk the soak releases the UI and prints a census of what is alive (ExplorerSoak.releaseCheck); a
-            # render or layout node in it is something kept for the released tree, which a live patch would trip on.
-            set_property(TEST nativekit_ui_explorer_soak PROPERTY FAIL_REGULAR_EXPRESSION
-                "census released type [^\n]*  haxeon\\.ui\\.(core\\.RenderNode|LayoutNode)[\n]")
-        endif()
     endif()
 endif()
 
 if(NK_BUILD_EXAMPLES)
-    target_sources(nativekit_ui PRIVATE src/render/cube_surface_producer.cpp)
-    target_compile_definitions(nativekit_ui PRIVATE NKUI_ENABLE_SHOWCASE_PRODUCER=1)
     add_executable(nativekit_ui_c_api examples/ui_c_api/showcase.cpp)
     set(NKUI_C_API_FONT_PATH
         "${NKUI_VENDOR_DIR}/skribidi/example/data/IBMPlexSans-Regular.ttf")
@@ -764,8 +711,8 @@ if(NK_BUILD_EXAMPLES)
                     "${NKUI_HAXEON_MEMORY_CONTRACT}"
                     "${NKUI_PACKAGE_DIR}/bindings/nativekit-ui-browser.hxi"
                     "${NKUI_PACKAGE_DIR}/bindings/nativekit-ui.hxi"
-                    "${NKUI_PACKAGE_DIR}/bindings/nativekit-ui-showcase.hxi"
-                    "${NKUI_PACKAGE_DIR}/bindings/nativekit-ui-showcase.hxmap"
+                    "${NKUI_PACKAGE_DIR}/examples/ui_showcase/bindings/nativekit-ui-showcase.hxi"
+                    "${NKUI_PACKAGE_DIR}/examples/ui_showcase/bindings/nativekit-ui-showcase.hxmap"
                     "${NKUI_HAXEON_DIR}/common.hxml"
                     "${NKUI_HAXEON_DIR}/packages/platform/bindings/nativekit.hxi"
                     "${NKUI_HAXEON_DIR}/packages/platform/bindings/nativekit-net.hxi"

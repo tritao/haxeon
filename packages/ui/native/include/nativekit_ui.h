@@ -1160,6 +1160,31 @@ NKUI_API nkui_result nkui_image_load_file(const char *path NKUI_UTF8, nkui_image
 NKUI_API nkui_result nkui_graphics_surface_create(nk_graphics_image image,
                                                   nkui_resource *out_surface NKUI_OUT);
 
+/**
+ * Creates a Canvas surface that draws a coloured, indexed triangle mesh with a depth test.
+ * `positions` holds x, y, z for each vertex, `colors` one straight 0xRRGGBBAA color for each,
+ * and `indices` three vertex indices for each triangle. The arrays are copied. The camera starts
+ * at the origin looking down -z; move it with nkui_mesh_surface_set_view.
+ */
+NKUI_API nkui_result nkui_mesh_surface_create(const float *positions NKUI_IN_ARRAY(position_count),
+                                              uint32_t position_count,
+                                              const uint32_t *colors NKUI_IN_ARRAY(color_count),
+                                              uint32_t color_count,
+                                              const uint32_t *indices NKUI_IN_ARRAY(index_count),
+                                              uint32_t index_count,
+                                              nkui_resource *out_surface NKUI_OUT);
+
+/**
+ * Sets a mesh surface's camera: `model_view` is a column-major 4x4 matrix (16 values), and the
+ * projection is a perspective one with this vertical field of view, in radians, fitted to the
+ * aspect of the size the surface is drawn at. A change redraws the surface.
+ */
+NKUI_API nkui_result nkui_mesh_surface_set_view(nkui_resource surface,
+                                                const float *model_view NKUI_IN_ARRAY(model_view_count),
+                                                uint32_t model_view_count,
+                                                float vertical_field_of_view, float near_plane,
+                                                float far_plane);
+
 /* ------------------------------------------------------------------------- */
 /* Renderer APIs                                                             */
 /* ------------------------------------------------------------------------- */

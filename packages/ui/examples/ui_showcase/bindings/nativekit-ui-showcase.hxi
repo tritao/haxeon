@@ -1,0 +1,4 @@
+interface NativeKitUIShowcase @target("portable") @library("nativekit_ui") @depends("NativeKitUI") {
+	/** Records a guest exception in the browser host for human-readable diagnostics. */
+	extern fn nkui_showcase_diagnostic_report(stage: i32, message: utf8, stack: utf8, breadcrumbs: utf8) -> void;
+}

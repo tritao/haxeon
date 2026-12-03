@@ -767,6 +767,34 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		transaction_bytes: u32
 	) -> nkui_result;
 	/**
+	 * Creates a Canvas surface that draws a coloured, indexed triangle mesh with a depth test.
+	 * `positions` holds x, y, z for each vertex, `colors` one straight 0xRRGGBBAA color for each,
+	 * and `indices` three vertex indices for each triangle. The arrays are copied. The camera starts
+	 * at the origin looking down -z; move it with nkui_mesh_surface_set_view.
+	 */
+	extern fn nkui_mesh_surface_create(
+		positions: ptr<const<f32>> @in_array("position_count"),
+		position_count: u32,
+		colors: ptr<const<u32>> @in_array("color_count"),
+		color_count: u32,
+		indices: ptr<const<u32>> @in_array("index_count"),
+		index_count: u32,
+		out_surface: ptr<nkui_resource> @out
+	) -> nkui_result;
+	/**
+	 * Sets a mesh surface's camera: `model_view` is a column-major 4x4 matrix (16 values), and the
+	 * projection is a perspective one with this vertical field of view, in radians, fitted to the
+	 * aspect of the size the surface is drawn at. A change redraws the surface.
+	 */
+	extern fn nkui_mesh_surface_set_view(
+		surface: nkui_resource,
+		model_view: ptr<const<f32>> @in_array("model_view_count"),
+		model_view_count: u32,
+		vertical_field_of_view: f32,
+		near_plane: f32,
+		far_plane: f32
+	) -> nkui_result;
+	/**
 	 * Creates an immutable linear gradient paint.
 	 *
 	 * The gradient line runs from (`start_x`, `start_y`) to (`end_x`, `end_y`)

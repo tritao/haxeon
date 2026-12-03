@@ -146,9 +146,9 @@ jobs:
       - name: Run the UI native renderer test
         run: ctest --test-dir out/packages/ui/native-tests -R nativekit_ui_backend_smoke --output-on-failure --timeout 600
 
-  # The UI's tests project, then the showcase's scenarios and the virtual-list bench, on each desktop. The scenarios and
-  # the bench are programs of the native tree, run against its libraries (packages/ui/native/CMakeLists.txt,
-  # nkui_haxeon_program): the showcase's Graphics Lab draws a producer only that tree's examples build compiles.
+  # The UI's tests project, the showcase's scenarios and the virtual-list bench on each desktop. The tests and the
+  # scenarios build and load the native libraries as haxeon does for any program; the bench is a program of the native
+  # tree, run against its libraries (packages/ui/native/CMakeLists.txt, nkui_haxeon_program).
   ui-programs:
     strategy:
       fail-fast: false
@@ -168,7 +168,7 @@ jobs:
       - name: Configure and build the UI native tree
         run: >-
           cmake -S packages/ui/native -B out/packages/ui/native-showcase -GNinja
-          -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNK_BUILD_SHARED=ON -DNK_BUILD_TESTS=ON -DNK_BUILD_EXAMPLES=ON &&
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNK_BUILD_SHARED=ON -DNK_BUILD_TESTS=ON -DNK_BUILD_EXAMPLES=OFF &&
           cmake --build out/packages/ui/native-showcase --target nativekit_ui
       - name: Run the UI tests
         shell: bash
@@ -184,8 +184,44 @@ jobs:
       - name: Run the framework smoke tests on GTK's render thread
         if: runner.os == 'Linux'
         run: NK_GTK_RENDER_THREAD=1 xvfb-run -a ./scripts/haxeon test --project packages/ui -- --filter FrameworkSmoke
-      - name: Run the showcase scenarios and the bench
-        run: ctest --test-dir out/packages/ui/native-showcase -L "haxe|showcase" -j 2 --output-on-failure
+      # Each scenario's own check decides its status. Scrolling and the soak build, lay out and render every retained
+      # frame again in full and compare.
+      - name: Run the showcase scenarios
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then
+            export PATH="$(dirname "$(command -v cl)"):$PATH"
+          fi
+          launcher=()
+          if [[ $RUNNER_OS == Linux ]]; then
+            launcher=(xvfb-run -a)
+            export LIBGL_ALWAYS_SOFTWARE=1
+          fi
+          export NKUI_SHOWCASE_IMAGE_PATH="$PWD/vendor/nativekit/vendor/sokol/assets/logo_s_large.png"
+          showcase() {
+            ${launcher[@]+"${launcher[@]}"} ./scripts/haxeon run --project packages/ui/examples/ui_showcase -- "$@"
+          }
+          # On Linux the smoke and the verified scroll run again on GTK's render thread, the threaded frame path.
+          threaded() {
+            [[ $RUNNER_OS != Linux ]] || NK_GTK_RENDER_THREAD=1 showcase "$@"
+          }
+          showcase --ui-smoke-test
+          threaded --ui-smoke-test
+          showcase --ui-window-chrome-test
+          showcase --static-frame --stats
+          export HAXEON_UI_VERIFY_LAYOUT=1 HAXEON_UI_VERIFY_RENDER=1 HAXEON_UI_VERIFY_RETENTION=1
+          showcase --ui-scroll-measure
+          threaded --ui-scroll-measure
+          # A seeded random walk of real input over the explorer (testing/ExplorerSoak.hx). After it the soak releases
+          # the UI and prints a census of what is alive: a render or layout node there is kept for the released tree.
+          HL_GC_CENSUS_TOP=100000 showcase --ui-soak=1000 2>&1 | tee soak.log
+          if grep -E 'census released type .*  haxeon\.ui\.(core\.RenderNode|LayoutNode)$' soak.log; then
+            echo "the soak kept render or layout nodes of the released UI" >&2
+            exit 1
+          fi
+      - name: Run the virtual-list bench
+        run: ctest --test-dir out/packages/ui/native-showcase -R '^nativekit_ui_virtual_list_bench$' --output-on-failure
 
   gpu-examples:
     strategy:

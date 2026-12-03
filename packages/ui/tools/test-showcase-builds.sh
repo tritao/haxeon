@@ -37,8 +37,8 @@ for target in hl wasm32 wasm-gc; do
             --ffi-interface="$root/packages/platform/bindings/nativekit-net.hxi" \
             --ffi-projection="$root/packages/platform/bindings/nativekit-net.hxmap" \
             --ffi-interface="$ui/bindings/nativekit-ui.hxi" --ffi-projection="$ui/bindings/nativekit-ui.hxmap" \
-            --ffi-interface="$ui/bindings/nativekit-ui-showcase.hxi" \
-            --ffi-projection="$ui/bindings/nativekit-ui-showcase.hxmap" \
+            --ffi-interface="$ui/examples/ui_showcase/bindings/nativekit-ui-showcase.hxi" \
+            --ffi-projection="$ui/examples/ui_showcase/bindings/nativekit-ui-showcase.hxmap" \
             "$ui/examples/ui_showcase/$entry.hx" > "$work/$target.log" 2>&1; then
         cat "$work/$target.log" >&2
         exit 1

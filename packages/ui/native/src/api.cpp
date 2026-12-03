@@ -19,10 +19,8 @@
 #include "prepare/nanovg_path.h"
 #include "prepare/text_engine.h"
 #include "prepare/text_raster.h"
-#if defined(NKUI_ENABLE_SHOWCASE_PRODUCER)
-#include "render/cube_surface_producer.h"
-#endif
 #include "render/frame_resources.h"
+#include "render/mesh_surface_producer.h"
 #include "render/render_plan_executor.h"
 #include "render/render_cost.h"
 #include "render/ui_renderer.h"
@@ -1711,34 +1709,6 @@ extern "C" uint32_t nkui_api_version(void) {
     return NKUI_API_VERSION;
 }
 
-#if defined(NKUI_ENABLE_SHOWCASE_PRODUCER)
-extern "C" NKUI_API nkui_result nkui_showcase_cube_create(nkui_resource *out_surface) {
-    if (!out_surface)
-        return NKUI_ERROR_INVALID_ARGUMENT;
-    std::lock_guard<std::mutex> lock(resources_mutex);
-    ResourceSlot *slot = nullptr;
-    const nkui_result allocated =
-        allocate_resource(nkui::ResourceKind::RenderTarget, out_surface, &slot);
-    if (allocated != NKUI_OK)
-        return allocated;
-    slot->surface = std::make_shared<nkui::CubeSurfaceProducer>();
-    return NKUI_OK;
-}
-
-extern "C" NKUI_API nkui_result nkui_showcase_cube_set_rotation(nkui_resource surface,
-                                                                float radians) {
-    if (!std::isfinite(radians))
-        return NKUI_ERROR_INVALID_ARGUMENT;
-    std::lock_guard<std::mutex> lock(resources_mutex);
-    auto *slot = resolve(surface, nkui::ResourceKind::RenderTarget);
-    auto *cube = slot ? dynamic_cast<nkui::CubeSurfaceProducer *>(slot->surface.get()) : nullptr;
-    if (!cube)
-        return NKUI_ERROR_INVALID_HANDLE;
-    cube->set_rotation(radians);
-    return NKUI_OK;
-}
-#endif
-
 extern "C" nkui_result nkui_display_list_create(nkui_display_list *out_list) {
     if (!out_list)
         return NKUI_ERROR_INVALID_ARGUMENT;
@@ -3185,6 +3155,69 @@ extern "C" nkui_result nkui_graphics_surface_create(nk_graphics_image image,
         return result;
     }
     slot->graphics_image = image;
+    return NKUI_OK;
+}
+
+extern "C" nkui_result nkui_mesh_surface_create(const float *positions, uint32_t position_count,
+                                                const uint32_t *colors, uint32_t color_count,
+                                                const uint32_t *indices, uint32_t index_count,
+                                                nkui_resource *out_surface) {
+    if (!out_surface)
+        return NKUI_ERROR_INVALID_ARGUMENT;
+    out_surface->id = 0;
+    if (!positions || !colors || !indices || position_count == 0 || position_count % 3 != 0 ||
+        color_count != position_count / 3 || index_count == 0 || index_count % 3 != 0)
+        return NKUI_ERROR_INVALID_ARGUMENT;
+    auto data = std::make_shared<nkui::MeshSurfaceData>();
+    data->vertices.reserve(color_count);
+    for (uint32_t vertex = 0; vertex < color_count; ++vertex) {
+        const float *position = positions + vertex * 3;
+        if (!std::isfinite(position[0]) || !std::isfinite(position[1]) ||
+            !std::isfinite(position[2]))
+            return NKUI_ERROR_INVALID_ARGUMENT;
+        const uint32_t color = colors[vertex];
+        data->vertices.push_back({position[0], position[1], position[2],
+                                  static_cast<uint8_t>(color >> 24),
+                                  static_cast<uint8_t>(color >> 16),
+                                  static_cast<uint8_t>(color >> 8), static_cast<uint8_t>(color)});
+    }
+    data->indices.assign(indices, indices + index_count);
+    for (const uint32_t index : data->indices)
+        if (index >= color_count)
+            return NKUI_ERROR_INVALID_ARGUMENT;
+    std::lock_guard<std::mutex> lock(resources_mutex);
+    ResourceSlot *slot = nullptr;
+    const nkui_result allocated =
+        allocate_resource(nkui::ResourceKind::RenderTarget, out_surface, &slot);
+    if (allocated != NKUI_OK)
+        return allocated;
+    slot->surface = std::make_shared<nkui::MeshSurfaceProducer>(std::move(data));
+    return NKUI_OK;
+}
+
+extern "C" nkui_result nkui_mesh_surface_set_view(nkui_resource surface, const float *model_view,
+                                                  uint32_t model_view_count,
+                                                  float vertical_field_of_view, float near_plane,
+                                                  float far_plane) {
+    if (!model_view || model_view_count != 16 || !(vertical_field_of_view > 0.0f) ||
+        !(vertical_field_of_view < 3.14159265f) || !(near_plane > 0.0f) ||
+        !(far_plane > near_plane) || !std::isfinite(far_plane))
+        return NKUI_ERROR_INVALID_ARGUMENT;
+    nkui::MeshSurfaceView view;
+    for (uint32_t index = 0; index < 16; ++index) {
+        if (!std::isfinite(model_view[index]))
+            return NKUI_ERROR_INVALID_ARGUMENT;
+        view.model_view[index] = model_view[index];
+    }
+    view.vertical_field_of_view = vertical_field_of_view;
+    view.near_plane = near_plane;
+    view.far_plane = far_plane;
+    std::lock_guard<std::mutex> lock(resources_mutex);
+    auto *slot = resolve(surface, nkui::ResourceKind::RenderTarget);
+    auto *mesh = slot ? dynamic_cast<nkui::MeshSurfaceProducer *>(slot->surface.get()) : nullptr;
+    if (!mesh)
+        return NKUI_ERROR_INVALID_HANDLE;
+    mesh->set_view(view);
     return NKUI_OK;
 }
 

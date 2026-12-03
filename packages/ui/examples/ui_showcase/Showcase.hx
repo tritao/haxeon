@@ -7,7 +7,6 @@ import haxeon.ui.Color;
 import haxeon.ui.DisplayList;
 import haxeon.ui.FontCollection;
 import haxeon.ui.FrameInfo;
-import haxeon.ui.GraphicsSurface;
 import haxeon.ui.Image;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -15,6 +14,7 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.MeshSurface;
 import haxeon.ui.NativeKitUIResource;
 import haxeon.ui.Paint;
 import haxeon.ui.Path;
@@ -102,7 +102,7 @@ class Showcase implements Disposable {
 	final diamondPath:Path;
 	final unitRectPath:Path;
 	final image:Image;
-	final cubeSurface:GraphicsSurface;
+	final cubeSurface:MeshSurface;
 
 	final title:TextLayout;
 	final sidebarTitle:TextLayout;

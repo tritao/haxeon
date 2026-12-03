@@ -5,10 +5,10 @@ import haxeon.ui.Image;
 
 import ShowcaseCube;
 import haxeon.ui.Canvas;
-import haxeon.ui.GraphicsSurface;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.MeshSurface;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.animation.Animation;
@@ -70,7 +70,7 @@ class CubeView implements View {
 
 private class CubeViewPainter implements Disposable {
 	static inline var TwoPi:Float = 6.283185307179586;
-	final surface:GraphicsSurface;
+	final surface:MeshSurface;
 	final scheduler:AnimationScheduler;
 	final loop:LoopAnimation;
 	final animation:Animation;

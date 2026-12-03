@@ -7,7 +7,6 @@ import nativekit.ffi.NativeKitTypes;
 
 /** Typed compositable surface produced by NativeKit's renderer. */
 class GraphicsSurface extends NativeKitUIResource {
-	@:allow(ShowcaseCube)
 	private function new(value:nkui_resource)
 		super(value);
 

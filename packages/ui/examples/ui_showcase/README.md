@@ -33,10 +33,17 @@ tools/showcase.sh
 ```
 
 The example's `haxeon.json` describes the same desktop program as a package of
-its own, with its native cube interface (`bindings/nativekit-ui-showcase.hxi`),
-so `haxeon build` here and the editor and `haxeon lint` type its sources as
-the script compiles them. It is a friend of `haxeon-ui`, whose internals it
-reads.
+its own, with the web host's diagnostic interface (`bindings/nativekit-ui-showcase.hxi`),
+so `haxeon build` and `haxeon run` here, the editor and `haxeon lint` build and
+type it as the script does. It is a friend of `haxeon-ui`, whose internals it
+reads. The Graphics Lab's cube is a `MeshSurface` the showcase describes
+(`ShowcaseCube.hx`); it needs no native code of its own.
+
+CI runs the scenarios below through `haxeon run --project
+packages/ui/examples/ui_showcase -- ...`: `--ui-smoke-test`,
+`--ui-window-chrome-test`, `--static-frame --stats`, and, with every retained
+frame verified, `--ui-scroll-measure` and `--ui-soak=1000`
+(.github/workflows/nativekit-packages.yml).
 
 The two smoke modes exercise the UI Explorer and the focused Graphics Lab,
 respectively. `--static-frame` renders one canonical Graphics Lab frame, and
