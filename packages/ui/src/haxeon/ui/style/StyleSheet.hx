@@ -109,6 +109,21 @@ class StyleRule {
 	/** Whether the rule applies to `target` in `environment`. */
 	public function matches(target:StyleTarget, ?environment:StyleEnvironment):Bool
 		return selector.matches(target) && (condition == null || condition.matches(environment));
+
+	var source:Null<StyleSource> = null;
+
+	/**
+	 * Where the values it sets come from when its sheet is applied as `layer`: one object every style it sets shares, made
+	 * when the rule first applies, as the resolver's caches also take the rule to be fixed by then.
+	 */
+	internal function sourceIn(layer:String):StyleSource {
+		var known = source;
+		if (known != null && known.layer == layer)
+			return known;
+		var made = new StyleSource(stylesheet, selector.describe(), order, layer);
+		source = made;
+		return made;
+	}
 }
 
 /** Typed selector; deliberately does not parse or emit CSS syntax. */

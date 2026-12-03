@@ -20,6 +20,7 @@ import haxeon.ui.widgets.layout.Padding;
 internal class StyleResolver {
 	static inline var MaxCacheEntries:Int = 8192;
 	static final LocalTextSource = new StyleSource("local", "text", -1, "local");
+	static final LocalWidgetSource = new StyleSource("local", "widget", -1, "local");
 
 	final frameworkSource:StyleSource;
 	/**
@@ -290,7 +291,7 @@ internal class StyleResolver {
 			return specificity == 0 ? left.order - right.order : specificity;
 		});
 		for (rule in matches) {
-			var source = new StyleSource(sheet.name, rule.selector.describe(), rule.order, layer);
+			var source = rule.sourceIn(layer);
 			result.recordMatch(source);
 			for (declaration in rule.declarations)
 				declaration.applyTo(result, source);
@@ -307,7 +308,7 @@ internal class StyleResolver {
 	function applyLocal(result:ComputedStyle, local:Null<LayoutStyle>):Void {
 		if (local == null)
 			return;
-		var source = new StyleSource("local", "widget", -1, "local");
+		var source = LocalWidgetSource;
 		var changed = local.assigned;
 		// `handled` collects every field checked here, for localFieldsHandled.
 		var handled = 0, bit = 0;
