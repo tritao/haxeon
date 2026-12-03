@@ -132,8 +132,6 @@ class UiContext implements Disposable {
 
 	var disposed:Bool;
 	final customPaint = new CustomPaintCache();
-	/** Moved whenever a comparison finds the tree's shape changed: what was mounted may differ. */
-	var mountRevision:Int = 0;
 
 
 	var accessibilityBridge:Null<AccessibilityBridge>;
@@ -672,7 +670,6 @@ class UiContext implements Disposable {
 		}
 		var syncAllocatedAt = AllocationProbe.now();
 		var nodesById = submitted.nodesById;
-		if (styleInvalidation.treeChanged) mountRevision++;
 		// The native layout and geometry stay when nothing layout reads changed and the root was laid out; what the marks
 		// hold meanwhile is published with the next layout.
 		var nativeLayoutReused = !verifying && !styleInvalidation.nativeLayoutRequired
@@ -790,8 +787,7 @@ class UiContext implements Disposable {
 		stateStore.endFrame();
 		buildContext.pruneRetainedEdits(nodesById);
 		buildContext.pruneRenderScopes(nodesById);
-		buildContext.pruneKeyCaches(nodesById, mountRevision);
-		buildContext.stateStore.prunePaths(nodesById);
+		buildContext.pruneKeyCaches(nodesById);
 		submitted.interactionRevision = interactionStates.revision;
 		submitted.styleRevision = buildContext.styleRevision;
 		submitted.retainedEditRevision = buildContext.retainedEditRevision;

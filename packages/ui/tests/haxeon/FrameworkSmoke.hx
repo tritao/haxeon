@@ -5782,6 +5782,9 @@ class FrameworkSmoke {
 	static function transientWidgetLifetimeValid(context:UiContext):Bool {
 		var frame = new LayoutFrame(240, 80);
 		context.submit(new Text("lifetime baseline"), frame);
+		// The key caches are pruned as they grow (`BuildContext.pruneKeyCaches`): what was mounted before, and what the
+		// transient widgets leave, all goes when they are, so both counts are taken from pruned caches.
+		context.buildContext.pruneKeyCaches(@:privateAccess context.submitted.nodesById, true);
 		var before = context.buildContext.stateStore.diagnosticCounts();
 		var beforeKeys = context.buildContext.diagnosticKeyCounts();
 		for (index in 0...40) {
@@ -5793,6 +5796,7 @@ class FrameworkSmoke {
 			context.submit(scroll, frame);
 			context.submit(new Text("lifetime baseline"), frame);
 		}
+		context.buildContext.pruneKeyCaches(@:privateAccess context.submitted.nodesById, true);
 		var after = context.buildContext.stateStore.diagnosticCounts();
 		var afterKeys = context.buildContext.diagnosticKeyCounts();
 		return after.values == before.values && after.resources == before.resources

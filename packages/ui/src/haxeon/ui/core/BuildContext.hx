@@ -96,9 +96,10 @@ class BuildContext implements Disposable {
 	final idKeep:KeptWidgetIds = new KeptWidgetIds();
 
 	static inline var SCOPE_GROWTH_PRUNE = 256;
+	/** How many IDs the key caches gain before a prune walks them, at least: a quarter of what the last prune kept. */
+	public static inline var ID_GROWTH_PRUNE = 256;
 
-	// What pruneKeyCaches last saw, so it can tell when nothing could have gone stale.
-	var prunedMountedHash:Int;
+	// What pruneKeyCaches last kept, which growth is measured from.
 	var prunedIdCount:Int;
 	var prunedScopeEntries:Int;
 
@@ -167,9 +168,8 @@ class BuildContext implements Disposable {
 		};
 		deferredFocusRequester = _ -> {};
 		claimed = new IdSet();
-		prunedMountedHash = 0;
-		prunedIdCount = -1;
-		prunedScopeEntries = -1;
+		prunedIdCount = 0;
+		prunedScopeEntries = 0;
 		keyCachePrunes = 0;
 		rootScope = new KeyScope();
 		scope = rootScope;
@@ -732,26 +732,31 @@ class BuildContext implements Disposable {
 		}
 	}
 
-	/** Cache identities only for the committed tree and retained application state. */
 	/**
-	 * Drops the cached IDs and key paths of widgets that are no longer mounted. `mountedHash` summarizes which nodes are
-	 * mounted (any hash of their IDs in tree order will do). A cache entry only becomes stale when the mounted nodes change,
-	 * so with the same hash and the same cached IDs since the last walk there is nothing to find, and the walk over cached
-	 * keys is skipped. Scopes that hold no widget are created and dropped again by a build, a few
-	 * every frame, and are left until `SCOPE_GROWTH_PRUNE` of them have collected: they only cache path strings. A change that
-	 * goes unnoticed (a hash collision, or state released for a widget that stays unmounted) only leaves an entry cached until
-	 * the next change.
+	 * Drops the cached IDs and key paths of widgets that are no longer mounted, with the state store's diagnostic paths
+	 * of the same widgets, so an ID the store could give another path is never still cached for the old one. The caches
+	 * only hold memory: an ID is the same whenever its key path is built. So a walk waits until they have grown by
+	 * `ID_GROWTH_PRUNE` IDs, or a quarter of what the last walk kept, which bounds what they hold beyond the mounted
+	 * widgets at a constant cost per ID cached; `force` walks now. Scopes that hold no widget are created and dropped
+	 * again by a build, a few every frame, and are left until `SCOPE_GROWTH_PRUNE` of them have collected: they only cache
+	 * path strings.
 	 */
-	public function pruneKeyCaches(mounted:Map<Int, RenderNode>, mountedHash:Int):Void {
+	public function pruneKeyCaches(mounted:Map<Int, RenderNode>, force:Bool = false):Void {
 		// Scopes counted since the last prune of the tree: dropping paths lowers what that is measured from.
 		var scopeEntries = rootScope.cachedEntries();
 		if (scopeEntries < prunedScopeEntries) prunedScopeEntries = scopeEntries;
-		if (mountedHash == prunedMountedHash && rootScope.cachedIds() == prunedIdCount
-			&& scopeEntries - prunedScopeEntries < SCOPE_GROWTH_PRUNE) return;
+		var ids = rootScope.cachedIds();
+		if (ids < prunedIdCount) prunedIdCount = ids;
+		var quarter = Std.int(prunedIdCount / 4);
+		var allowance = quarter > ID_GROWTH_PRUNE ? quarter : ID_GROWTH_PRUNE;
+		var grown = ids - prunedIdCount;
+		var scopesGrown = scopeEntries - prunedScopeEntries;
+		if (!force && grown < allowance && scopesGrown < SCOPE_GROWTH_PRUNE) return;
 		keyCachePrunes++;
 		idKeep.mountedOrHeld(mounted, stateStore);
 		rootScope.pruneIds(idKeep);
 		idKeep.clear();
+		stateStore.prunePaths(mounted);
 		// Dropping a cached ID took its path out of its scope, and a scope it left empty out of its parent. What is left is
 		// the widgetless scopes builds make, which hold nothing from the start: those are dropped once enough collect.
 		scopeEntries = rootScope.cachedEntries();
@@ -760,7 +765,6 @@ class BuildContext implements Disposable {
 			rootScope.prune(keepPath);
 			prunedScopeEntries = rootScope.cachedEntries();
 		}
-		prunedMountedHash = mountedHash;
 		prunedIdCount = rootScope.cachedIds();
 	}
 

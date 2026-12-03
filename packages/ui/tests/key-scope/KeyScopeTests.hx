@@ -51,32 +51,32 @@ class KeyScopeTests {
 		context.id("second");
 		check(context.diagnosticKeyCounts().ids == 2 && context.keyCachePrunes == 0,
 			"ids are cached before any pruning");
-		context.pruneKeyCaches(mounted, 7);
+		context.pruneKeyCaches(mounted);
+		check(context.keyCachePrunes == 0 && context.diagnosticKeyCounts().ids == 2,
+			"a few cached ids wait for the caches to grow");
+		context.pruneKeyCaches(mounted, true);
 		check(context.diagnosticKeyCounts().ids == 0 && context.keyCachePrunes == 1,
 			"ids of unmounted widgets are pruned");
-		context.pruneKeyCaches(mounted, 7);
-		context.pruneKeyCaches(mounted, 7);
-		check(context.keyCachePrunes == 1,
-			"pruning is skipped while the mounted nodes and the cache sizes are unchanged");
-		context.id("third");
-		context.pruneKeyCaches(mounted, 7);
+		for (i in 0...BuildContext.ID_GROWTH_PRUNE - 1) context.id("grown" + i);
+		context.pruneKeyCaches(mounted);
+		check(context.keyCachePrunes == 1, "pruning waits until the caches have grown enough");
+		context.id("last");
+		context.pruneKeyCaches(mounted);
 		check(context.keyCachePrunes == 2 && context.diagnosticKeyCounts().ids == 0,
-			"a newly cached id is pruned though the mounted nodes did not change");
-		context.pruneKeyCaches(mounted, 8);
-		check(context.keyCachePrunes == 3, "a change in the mounted nodes makes pruning walk the caches again");
+			"caches grown enough are pruned of every unmounted id");
 		// Scopes that hold no widget only cache path strings: a few are left, a crowd of them is pruned.
 		for (i in 0...10) context.withScope(new Key("few" + i), () -> 0);
-		context.pruneKeyCaches(mounted, 8);
-		check(context.keyCachePrunes == 3 && context.diagnosticKeyCounts().paths == 10,
+		context.pruneKeyCaches(mounted);
+		check(context.keyCachePrunes == 2 && context.diagnosticKeyCounts().paths == 10,
 			"a few empty scopes are left for later");
 		for (i in 0...300) context.withScope(new Key("many" + i), () -> 0);
-		context.pruneKeyCaches(mounted, 8);
-		check(context.keyCachePrunes == 4 && context.diagnosticKeyCounts().paths == 0,
+		context.pruneKeyCaches(mounted);
+		check(context.keyCachePrunes == 3 && context.diagnosticKeyCounts().paths == 0,
 			"empty scopes are pruned once enough have collected");
 		// An id dropped from nested scopes takes the scopes it leaves empty with it: no prune of the whole tree is needed.
 		context.withScope(new Key("outer"), () -> context.withScope(new Key("inner"), () -> context.id("nested")));
 		check(context.diagnosticKeyCounts().paths == 3, "a nested id caches its path and both scopes");
-		context.pruneKeyCaches(mounted, 9);
+		context.pruneKeyCaches(mounted, true);
 		check(context.diagnosticKeyCounts().ids == 0 && context.diagnosticKeyCounts().paths == 0,
 			"a dropped id takes the scopes it left empty with it");
 		println("Key scope tests passed");

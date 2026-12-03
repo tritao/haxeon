@@ -30,7 +30,7 @@ class RetainedWidgetIdMain {
 		context.retainStateIds(ids);
 		context.stateStore.endFrame();
 		mounted = new Map();
-		context.pruneKeyCaches(mounted, 1);
+		context.pruneKeyCaches(mounted, true);
 		if (childScope.cachedWidgetId("child") != childId) throw "Pruning dropped a child ID of a retained native body";
 		if (abandonedScope.cachedWidgetId("abandoned") != null) throw "Pruning retained an abandoned ID";
 	}
@@ -56,7 +56,7 @@ class RetainedWidgetIdMain {
 		#end
 		context.beginFrame();
 		context.stateStore.endFrame();
-		context.pruneKeyCaches(mounted, 2);
+		context.pruneKeyCaches(mounted, true);
 		if (childScope.cachedWidgetId("child") != null) throw "Disposed native body kept its child ID cache";
 		context.dispose();
 		return 42;
