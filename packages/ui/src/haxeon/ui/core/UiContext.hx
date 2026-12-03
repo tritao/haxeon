@@ -147,6 +147,20 @@ class UiContext implements Disposable {
 	var reusedMetricsSeconds:Float = 0.0;
 	var reusedMetricsCachedStyles:Int = 0;
 	var reusedMetricsHoverNodes:Int = -1;
+
+	/**
+	 * What rendering the last frame measured (`prepareRender`). A reused submission's metrics are made when read
+	 * (`frameMetrics`), so an idle frame allocates none; these wait for that.
+	 */
+	var renderPending:Bool = false;
+	var renderSeconds:Float = 0.0;
+	var renderPaintedNodes:Int = 0;
+	var renderPaintSkippedNodes:Int = 0;
+	var renderEmptyPaintNodes:Int = 0;
+	var renderCustomPaintSeconds:Float = 0.0;
+	var renderNativeSeconds:Float = 0.0;
+	var renderCustomPaintBytes:Float = 0.0;
+	var renderNativeBytes:Float = 0.0;
 	var frameNumber:Int;
 	var diagnosticStage:Int = 0;
 
@@ -610,6 +624,7 @@ class UiContext implements Disposable {
 			reusedMetricsSeconds = submitStarted.elapsed();
 			reusedMetricsCachedStyles = buildContext.styleResolver.cachedStyleCount;
 			reusedMetricsHoverNodes = hoverPaintNodes;
+			renderPending = false;
 			diagnosticStage = 0;
 			return cast root;
 		}
@@ -977,16 +992,19 @@ class UiContext implements Disposable {
 			session.render(renderer, surface, frame);
 		else
 			step = session.frameStep(renderer, acquired, frame);
-		var renderMetrics = frameMetrics;
-		if (renderMetrics != null) {
-			var renderEndedAt = PlatformClock.now();
-			renderMetrics.completeRender(renderEndedAt - renderStartedAt, paintedNodes, paintSkippedNodes,
-				emptyPaintNodes);
-			renderMetrics.setRenderPhases(nativeRenderStartedAt - renderStartedAt,
-				renderEndedAt - nativeRenderStartedAt);
-			var renderEndAllocatedAt = AllocationProbe.now();
-			renderMetrics.setRenderAllocations(nativeRenderStartAllocatedAt - renderStartAllocatedAt,
-				renderEndAllocatedAt - nativeRenderStartAllocatedAt);
+		var renderMetrics = lastFrameMetrics;
+		if (pendingReusedMetrics || renderMetrics != null) {
+			var renderEndedAt = PlatformClock.now(), renderEndAllocatedAt = AllocationProbe.now();
+			renderSeconds = renderEndedAt - renderStartedAt;
+			renderPaintedNodes = paintedNodes;
+			renderPaintSkippedNodes = paintSkippedNodes;
+			renderEmptyPaintNodes = emptyPaintNodes;
+			renderCustomPaintSeconds = nativeRenderStartedAt - renderStartedAt;
+			renderNativeSeconds = renderEndedAt - nativeRenderStartedAt;
+			renderCustomPaintBytes = nativeRenderStartAllocatedAt - renderStartAllocatedAt;
+			renderNativeBytes = renderEndAllocatedAt - nativeRenderStartAllocatedAt;
+			renderPending = true;
+			if (!pendingReusedMetrics && renderMetrics != null) completeRenderMetrics(renderMetrics);
 		}
 		if (RenderCost.enabled) RenderCost.render(renderStartedAt, nativeRenderStartedAt, PlatformClock.now(),
 			submitted.nodeCount);
@@ -1454,8 +1472,17 @@ class UiContext implements Disposable {
 			reused.markReusedSubmission();
 			if (reusedMetricsHoverNodes >= 0) reused.hoverPaintUpdatedNodes = reusedMetricsHoverNodes;
 			pendingReusedMetrics = false;
+			if (renderPending) completeRenderMetrics(reused);
 		}
 		return lastFrameMetrics;
+	}
+
+	/** Puts what rendering the frame measured (kept by `prepareRender`) into its metrics. */
+	function completeRenderMetrics(metrics:UiFrameMetrics):Void {
+		renderPending = false;
+		metrics.completeRender(renderSeconds, renderPaintedNodes, renderPaintSkippedNodes, renderEmptyPaintNodes);
+		metrics.setRenderPhases(renderCustomPaintSeconds, renderNativeSeconds);
+		metrics.setRenderAllocations(renderCustomPaintBytes, renderNativeBytes);
 	}
 
 	/** Formats the current render and semantic tree for logs or developer tools. */

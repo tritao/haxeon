@@ -30,6 +30,9 @@ class UiHostRuntime implements Disposable {
 	public var lastPrepareAllocatedBytes(default, null):Float = 0.0;
 	public var lastSubmitAllocatedBytes(default, null):Float = 0.0;
 	public var lastFrameAllocatedBytes(default, null):Float = 0.0;
+
+	/** The allocations the last frame made, as `lastFrameAllocatedBytes` counts its bytes. */
+	public var lastFrameAllocations(default, null):Float = 0.0;
 	/** Capture-only phase timings; normal rendering does not read the clock. */
 	public var measureFrameTimings:Bool = false;
 	public var lastPaintSeconds(default, null):Float = 0.0;
@@ -124,7 +127,7 @@ class UiHostRuntime implements Disposable {
 		if (disposed || session.state != UiHostLifecycle.Running || !frameState.canRender() || application == null
 			|| renderer == null || frame == null)
 			return false;
-		var allocatedAt = AllocationProbe.now();
+		var allocatedAt = AllocationProbe.now(), allocationsAt = AllocationProbe.allocations();
 		try {
 			callbackDepth++;
 			// Include a whole animation wait when the frame ends it.
@@ -177,6 +180,7 @@ class UiHostRuntime implements Disposable {
 			lastContextRenderSeconds = PlatformClock.now() - phaseStarted;
 			lastPaintSeconds = lastContextRenderSeconds;
 			lastFrameAllocatedBytes = AllocationProbe.now() - allocatedAt;
+			lastFrameAllocations = AllocationProbe.allocations() - allocationsAt;
 			ProfileCounter.set("ui.frame.allocated_bytes", lastFrameAllocatedBytes);
 			// GPU time per frame, measured only while a capture records: it costs a GPU query per frame.
 			var recording = ProfileRecording.recording();

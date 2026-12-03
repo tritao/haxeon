@@ -32,6 +32,14 @@ class DesktopFrameRecorder {
 	final timingRecorder = new FrameRecorder();
 	var allocationCensusStarted = false;
 	var startedAt = -1.0;
+
+	/** The collector's counts when the last frame's record was finished, or -1 before the first: the start of the time between frames. */
+	var bytesAfterFrame = -1.0;
+	var allocationsAfterFrame = -1.0;
+
+	/** What was allocated from the end of the last frame's record to the start of this frame: event dispatch, polling, presenting. */
+	var betweenFramesBytes:Null<Float> = null;
+	var betweenFramesAllocations:Null<Float> = null;
 	var callbackSeconds = 0.0;
 	var requestReason = "none";
 	var requestSerial = 0;
@@ -130,6 +138,10 @@ class DesktopFrameRecorder {
 	public function begin(surface:Surface, callbackAt:Float, scriptedFrameCount:Int, scriptedFrameAt:Float,
 			scriptedFrameDeliveredAt:Float, scriptedFrameDispatch:Float):Void {
 		if (!enabled) return;
+		if (bytesAfterFrame >= 0.0) {
+			betweenFramesBytes = haxe.Int64.toFloat(Collector.allocatedBytes()) - bytesAfterFrame;
+			betweenFramesAllocations = haxe.Int64.toFloat(Collector.allocations()) - allocationsAfterFrame;
+		}
 		presentation = timingRecorder.begin(surface, callbackAt);
 		frameStartedAt = PlatformClock.now();
 		gcCountBefore = haxe.Int64.toFloat(Collector.collections());
@@ -174,9 +186,9 @@ class DesktopFrameRecorder {
 	public function ready():Bool {
 		var check = options.captureReady;
 		if (check != null && !check()) return false;
-		if (enabled) {
-			if (options.captureSeconds > 0.0 && startedAt < 0.0) startedAt = frameStartedAt;
-		}
+		// The first frame the capture is ready for starts its clock, whichever limit ends the run: the allocation census and the
+		// loop timing measure from it.
+		if (enabled && startedAt < 0.0) startedAt = frameStartedAt;
 		return true;
 	}
 
@@ -203,6 +215,9 @@ class DesktopFrameRecorder {
 			reusedSubmission: metrics == null ? false : metrics.reusedSubmission,
 			repaintOnly: repaintOnly,
 			allocatedBytes: liveRuntime.lastFrameAllocatedBytes,
+			allocations: liveRuntime.lastFrameAllocations,
+			betweenFramesAllocatedBytes: betweenFramesBytes,
+			betweenFramesAllocations: betweenFramesAllocations,
 			prepareSeconds: liveRuntime.lastPrepareSeconds,
 			applicationSubmitSeconds: liveRuntime.lastApplicationSubmitSeconds,
 			contextRenderSeconds: liveRuntime.lastContextRenderSeconds,
@@ -259,6 +274,8 @@ class DesktopFrameRecorder {
 		record.gcSecondsTotal = Collector.markingSeconds();
 		record.gcCollections = record.gcCollectionsTotal - gcCountBefore;
 		record.gcSeconds = record.gcSecondsTotal - gcSecondsBefore;
+		bytesAfterFrame = haxe.Int64.toFloat(Collector.allocatedBytes());
+		allocationsAfterFrame = haxe.Int64.toFloat(Collector.allocations());
 	}
 
 	public function elapsed():Bool

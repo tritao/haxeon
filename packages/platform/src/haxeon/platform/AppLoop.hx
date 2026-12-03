@@ -19,6 +19,10 @@ class AppLoop implements Disposable {
 	final readySubscription:EventSubscription;
 	final lostSubscription:EventSubscription;
 	final completionSubscription:EventSubscription;
+
+	/** What the event loop calls after polling (`afterPoll`), waiting or not: made once, so a step allocates no closure. */
+	final afterPollWaiting:Bool->Null<Float>;
+	final afterPollNotWaiting:Bool->Null<Float>;
 	var frameSubscription:Null<SurfaceFrameSubscription>;
 	var pending:Null<Int64>;
 	var submittedTiming:Null<SurfaceFrameTiming>;
@@ -45,6 +49,8 @@ class AppLoop implements Disposable {
 		this.recorder = recorder;
 		this.poll = poll;
 		this.limit = limit ?? new FrameLimit(0);
+		afterPollWaiting = hadEvent -> afterPoll(hadEvent, true);
+		afterPollNotWaiting = hadEvent -> afterPoll(hadEvent, false);
 		readySubscription = surface.onReady(() -> {
 			var wasLost = surfaceLost;
 			surfaceLost = false;
@@ -108,16 +114,19 @@ class AppLoop implements Disposable {
 		return advance(false);
 	}
 
+	/** After the events are polled: whether to stop, and how long to wait for the next (null: do not wait). */
+	function afterPoll(hadEvent:Bool, wait:Bool):Null<Float> {
+		stopped = stopped || app.shouldQuit();
+		var wake = stopped || poll == null ? null : poll();
+		return wait && !hadEvent && !frameRan && (!stopped || pending != null)
+			? (wake == null ? 0.1 : wake.min(0.1)) : null;
+	}
+
 	function advance(wait:Bool):Bool {
 		if (disposed)
 			return false;
 		try {
-			loop.step(hadEvent -> {
-				stopped = stopped || app.shouldQuit();
-				var wake = stopped || poll == null ? null : poll();
-				return wait && !hadEvent && !frameRan && (!stopped || pending != null)
-					? (wake == null ? 0.1 : wake.min(0.1)) : null;
-			});
+			loop.step(wait ? afterPollWaiting : afterPollNotWaiting);
 			if (recorder != null) {
 				var timing = submittedTiming;
 				submittedTiming = null;

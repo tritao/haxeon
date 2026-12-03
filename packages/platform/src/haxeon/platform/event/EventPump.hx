@@ -7,16 +7,27 @@ import haxeon.platform.async.Requests;
 import haxeon.platform.http.HttpExchange;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Event;
+import nativekit.ffi.NativeKitTypes.EventKind;
 import nativekit.ffi.NativeKitTypes.Handle;
 
 /** The managed owner of NativeKit's native event queue. */
 class EventPump {
 	/** The asynchronous requests answered through this pump. */
 	public final requests:Requests;
-	final listeners:Array<PlatformEvent->Void> = [];
+	/**
+	 * The listeners, and below the routes by source. Subscribing and unsubscribing replace an array rather than change it,
+	 * so a dispatch goes through the arrays it started with without copying them.
+	 */
+	var listeners:Array<PlatformEvent->Void> = [];
 	/** What other threads asked to run on the polling one (`post`), under `postedGuard`. */
 	final posted:Array<Void->Void> = [];
 	final postedGuard = new std.thread.Mutex();
+
+	/**
+	 * The buffer each poll fills. `NativeEvent.take` releases it, which clears it, before its event is dispatched, so a
+	 * listener that polls again finds it empty.
+	 */
+	final event = new Event();
 	/** The HTTP requests in flight, by request id. */
 	final exchanges:Map<String, HttpExchange> = [];
 	/** The notifications showing, by request id. */
@@ -37,7 +48,10 @@ class EventPump {
 		ensureLive();
 		if (runPosted())
 			return true;
-		var polled = NativeKit.nk_poll_event_checked(new Event());
+		var polled = NativeKit.nk_poll_event_checked(event);
+		// An empty queue leaves the event without a kind or a payload: nothing to decode or release.
+		if (polled.get_kind() == EventKind.None)
+			return false;
 		return switch new NativeEvent(polled).take() {
 			case Nothing: false;
 			case Happened(value):
@@ -86,6 +100,10 @@ class EventPump {
 	/** Runs what was posted; whether there was anything. */
 	function runPosted():Bool {
 		postedGuard.acquire();
+		if (posted.length == 0) {
+			postedGuard.release();
+			return false;
+		}
 		var actions = posted.splice(0, posted.length);
 		postedGuard.release();
 		for (action in actions)
@@ -113,8 +131,11 @@ class EventPump {
 		ensureLive();
 		if (listener == null)
 			throw BindingError.invalidArgument("EventPump.listen", "NativeKit event listeners cannot be null");
-		listeners.push(listener);
-		return new EventSubscription(this, () -> listeners.remove(listener));
+		listeners = listeners.concat([listener]);
+		return new EventSubscription(this, () -> {
+			var remaining = listeners.copy();
+			if (remaining.remove(listener)) listeners = remaining;
+		});
 	}
 
 	/**
@@ -126,20 +147,19 @@ class EventPump {
 		if (!source.isValid() || listener == null)
 			throw BindingError.invalidArgument("EventPump.listenSource", "A live source and listener are required");
 		var id = source.rawValue;
-		var known = sourceListeners.get(id);
-		if (known == null) {
-			known = [];
-			sourceListeners.set(id, known);
-		}
-		// The unsubscribe closure captures the list; a local never assigned again keeps its null check there.
-		final routes = known;
 		var route = new SourceRoute(listener);
-		routes.push(route);
+		var known = sourceListeners.get(id);
+		sourceListeners.set(id, known == null ? [route] : known.concat([route]));
 		return new EventSubscription(this, () -> {
 			route.active = false;
-			routes.remove(route);
-			if (routes.length == 0)
+			var current = sourceListeners.get(id);
+			if (current == null) return;
+			var remaining = current.copy();
+			if (!remaining.remove(route)) return;
+			if (remaining.length == 0)
 				sourceListeners.remove(id);
+			else
+				sourceListeners.set(id, remaining);
 		});
 	}
 
@@ -151,7 +171,7 @@ class EventPump {
 	@:allow(haxeon.platform.Runtime)
 	private function runtimeShutdown():Void {
 		disposed = true;
-		listeners.resize(0);
+		listeners = [];
 		sourceListeners.clear();
 		for (exchange in [for (exchange in exchanges) exchange])
 			exchange.abandon();
@@ -167,7 +187,7 @@ class EventPump {
 		ensureLive();
 		if (value == null)
 			return;
-		var snapshot = listeners.copy();
+		var snapshot = listeners;
 		var failure:Dynamic = null;
 		try {
 			requests.handle(value);
@@ -187,7 +207,7 @@ class EventPump {
 		if (source != null) {
 			var routes = sourceListeners.get(source.rawValue);
 			if (routes != null) {
-				for (route in routes.copy()) {
+				for (route in routes) {
 					if (!route.active || disposed)
 						continue;
 					try {

@@ -249,11 +249,21 @@ class UiFrameMetrics {
 
 /** Cumulative bytes allocated by the runtime, for attributing allocation to frame phases; 0 where the runtime has no counter. */
 internal class AllocationProbe {
+	/** Bytes allocated since the process started; 0 on Wasm, whose collectors do not count them. */
 	public static inline function now():Float {
 		#if wasm
 		return 0.0;
 		#else
 		return haxe.Int64.toFloat(std.memory.Collector.allocatedBytes());
+		#end
+	}
+
+	/** Allocations made since the process started; 0 on Wasm. */
+	public static inline function allocations():Float {
+		#if wasm
+		return 0.0;
+		#else
+		return haxe.Int64.toFloat(std.memory.Collector.allocations());
 		#end
 	}
 }

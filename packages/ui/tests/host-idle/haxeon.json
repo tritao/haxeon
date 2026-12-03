@@ -1,0 +1,1 @@
+{"version":1,"package":{"name":"ui-host-idle"},"entry":"HostIdleFrames","sourceRoots":["."],"dependencies":{"haxeon-ui":{"path":"../.."}},"target":"host","outputDir":"build"}

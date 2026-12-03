@@ -551,6 +551,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
     endfunction()
 
     nkui_haxeon_program(nativekit_ui_virtual_list_bench "${NKUI_PACKAGE_DIR}/bench")
+    nkui_haxeon_program(nativekit_ui_host_idle "${NKUI_PACKAGE_DIR}/tests/host-idle")
     # The showcase, for the tools that run it from this tree (tools/showcase.sh, the native visual suite).
     if(NK_BUILD_EXAMPLES)
         nkui_haxeon_program(nativekit_ui_showcase "${NKUI_PACKAGE_DIR}/examples/ui_showcase")
@@ -566,6 +567,8 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         # Prints the virtual collections' timings, and fails when a window builds more than its overscan bound or a kept
         # frame is not reused.
         nkui_haxeon_test(nativekit_ui_virtual_list_bench nativekit_ui_virtual_list_bench "ui;haxe;performance" 300)
+        # Fails when a frame in which nothing changes allocates more than its budget, counted over the whole host loop.
+        nkui_haxeon_test(nativekit_ui_host_idle nativekit_ui_host_idle "ui;haxe;performance" 300 --frames=300)
     endif()
 endif()
 
