@@ -1,11 +1,9 @@
+import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
 import haxeon.platform.Runtime;
-import haxeon.platform.event.PlatformEvent;
+import haxeon.platform.WindowOptions;
 import haxeon.ui.Paint.SolidPaint;
-import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
-import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
 import std.test.Expect;
 
-import haxeon.platform.Surface;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.DisplayList;
@@ -20,41 +18,17 @@ import haxeon.ui.TextStyle;
 
 import haxe.io.Bytes;
 import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
 
 // Starts a NativeKit runtime; a Wasm test run has no native libraries.
 #if !wasm
 @:test function canvasTransactionThroughGpu():Void {
-	var init = new InitOptions();
-	init.set_api_version(NativeKitConstants.NK_API_VERSION);
-	init.set_event_queue_capacity(32);
-	// Scoped, so a failed check leaves NativeKit stopped for the tests after it.
-	scoped var runtime = Runtime.startNative(init);
-
-	var windowOptions = new NativeWindowOptions();
-	windowOptions.set_flags(WindowFlags.Resizable);
-	windowOptions.set_width(256);
-	windowOptions.set_height(192);
-	windowOptions.set_title("Haxeon: NativeKit UI");
-	var createdWindow = NativeKit.nk_window_create(windowOptions);
-	if (createdWindow.status != Result.Ok)
-		return Expect.fail("check 11");
-	var window = createdWindow.out_window.borrow();
-	var surfaceOptions = new NativeSurfaceOptions();
-	surfaceOptions.set_flags(SurfaceFlags.ForwardCompatible | SurfaceFlags.Stencil);
-	surfaceOptions.set_api(GraphicsApi.Opengl);
-	surfaceOptions.set_major_version(3);
-	surfaceOptions.set_minor_version(3);
-	surfaceOptions.set_width(256);
-	surfaceOptions.set_height(192);
-	var createdSurface = NativeKit.nk_surface_create(new Handle(window.rawValue), surfaceOptions);
-	if (createdSurface.status != Result.Ok) {
-		NativeKit.nk_window_destroy(window);
-		return Expect.fail("check 12");
-	}
-	var surface = createdSurface.out_surface.borrow();
-	scoped var managedSurface = Surface.borrowNativeHandle(surface);
+	scoped var runtime = Runtime.start();
+	var windowOptions = new WindowOptions(256, 192);
+	windowOptions.title = "Haxeon: NativeKit UI";
+	var window = runtime.createWindow(windowOptions);
+	// The graphics API the system's renderer draws through, as an app's host asks for it.
+	var surface = window.createSurface(GpuSurfaceOptions.forGpu(256, 192));
 
 	var list = DisplayList.create();
 	var path = new PathBuilder().moveTo(0.0, 0.0).lineTo(244.0, 12.0).lineTo(244.0, 180.0).lineTo(12.0,
@@ -136,16 +110,15 @@ import nativekit.ffi.NativeKitTypes;
 	var submitted:Null<haxe.Int64> = null;
 	var failure:Null<haxeon.platform.NativeKitError> = null;
 	var attempts = 0;
-	var eventSubscription = runtime.events.listen(value -> switch value {
-		case SurfaceReady(source) if (source.rawValue == surface.rawValue): ready = true;
-		case SurfaceFrameComplete(source, token, outcome)
-			if (source.rawValue == surface.rawValue && submitted != null && submitted == token):
-			submitted = null;
-			switch outcome {
-				case Ok(_): rendered++;
-				case Err(error): failure = error;
-			}
-		case _:
+	var readySubscription = surface.onReady(() -> ready = true);
+	var frameSubscription = surface.onFrameComplete((token, outcome) -> {
+		if (submitted == null || submitted != token)
+			return;
+		submitted = null;
+		switch outcome {
+			case Ok(_): rendered++;
+			case Err(error): failure = error;
+		}
 	});
 	// Frames complete on the render thread, so a turn with no event waits for one.
 	while (rendered < 3 && attempts < 120) {
@@ -154,15 +127,15 @@ import nativekit.ffi.NativeKitTypes;
 		if (failure != null)
 			return Expect.fail("check 16");
 		if (ready && rendered < 3 && submitted == null) {
-			var size = NativeKit.nk_surface_get_framebuffer_size(surface);
+			var size = NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle());
 			if (size.status != Result.Ok || size.out_width <= 0 || size.out_height <= 0)
 				return Expect.fail("check 14");
-			var scale = NativeKit.nk_window_get_scale(window);
+			var scale = NativeKit.nk_window_get_scale(window.nativeHandle());
 			if (scale.status != Result.Ok || scale.out_scale <= 0.0)
 				return Expect.fail("check 15");
 			var frame = new FrameInfo(256.0, 192.0, size.out_width, size.out_height, scale.out_scale);
 			try {
-				var acquired = managedSurface.acquireFrame();
+				var acquired = surface.acquireFrame();
 				defer if (!acquired.isFinished()) acquired.cancel();
 				var step = renderer.frameStep(list, acquired, frame, false);
 				defer step.dispose();
@@ -200,8 +173,9 @@ import nativekit.ffi.NativeKitTypes;
 	}
 	if (!staleRejected)
 		return Expect.fail("check 7");
-	eventSubscription.dispose();
-	NativeKit.nk_surface_destroy(surface);
-	NativeKit.nk_window_destroy(window);
+	readySubscription.dispose();
+	frameSubscription.dispose();
+	surface.dispose();
+	window.dispose();
 }
 #end

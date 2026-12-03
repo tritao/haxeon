@@ -1,5 +1,6 @@
 // The smoke opens windows and native surfaces, which a Wasm test run has none of.
 #if !wasm
+import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
 import haxeon.platform.BindingError;
 import haxeon.platform.BindingErrorKind;
 import haxeon.platform.FrameTick;
@@ -14,7 +15,6 @@ import haxeon.ui.TextLayout.TextRangeRect;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.host.UiOverlay;
-import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
 import std.test.Expect;
 
@@ -178,7 +178,6 @@ import haxeon.ui.host.UiApplication;
 import haxeon.platform.PlatformClock;
 import haxeon.ui.core.UiDiagnostics;
 import std.math.Constants;
-import std.process.Environment as Process;
 import std.text.Numbers;
 import std.time.Instant;
 
@@ -4984,22 +4983,7 @@ class FrameworkSmoke {
 		var options = new WindowOptions(320, 192);
 		options.title = "UI overlay smoke";
 		var window = runtime.createWindow(options);
-		var surfaceOptions = new NativeSurfaceOptions();
-		surfaceOptions.set_width(320);
-		surfaceOptions.set_height(192);
-		var api = switch Process.operatingSystem() {
-			case MacOs: GraphicsApi.Metal;
-			case Windows: GraphicsApi.D3d11;
-			case _: GraphicsApi.Opengl;
-		};
-		surfaceOptions.set_api(api);
-		surfaceOptions.set_flags(SurfaceFlags.Stencil);
-		if (api == GraphicsApi.Opengl) {
-			surfaceOptions.set_flags(SurfaceFlags.Stencil | SurfaceFlags.ForwardCompatible);
-			surfaceOptions.set_major_version(3);
-			surfaceOptions.set_minor_version(3);
-		}
-		var surface = window.createSurfaceNative(surfaceOptions);
+		var surface = window.createSurface(GpuSurfaceOptions.forGpu(320, 192));
 		var ready = false;
 		surface.onReady(() -> ready = true);
 		var deadline = Instant.now().after(5.0);
