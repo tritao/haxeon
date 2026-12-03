@@ -597,6 +597,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
     nkui_haxeon_program(nativekit_ui_tree_expansion_tests "${NKUI_PACKAGE_DIR}/tests/tree-expansion")
     nkui_haxeon_program(nativekit_ui_virtual_scroll_tests "${NKUI_PACKAGE_DIR}/tests/virtual-scroll")
     nkui_haxeon_program(nativekit_ui_window_focus_tests "${NKUI_PACKAGE_DIR}/tests/window-focus")
+    nkui_haxeon_program(nativekit_ui_frame_allocations_tests "${NKUI_PACKAGE_DIR}/tests/frame-allocations")
     nkui_haxeon_program(nativekit_ui_virtual_list_bench "${NKUI_PACKAGE_DIR}/bench")
     # The cube producer the showcase's Graphics Lab draws is an example source of nativekit_ui.
     if(NK_BUILD_EXAMPLES)
@@ -631,6 +632,8 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         nkui_haxeon_test(nativekit_ui_tree_expansion nativekit_ui_tree_expansion_tests "ui;haxe;framework" 120)
         nkui_haxeon_test(nativekit_ui_virtual_scroll nativekit_ui_virtual_scroll_tests "ui;haxe;framework" 120)
         nkui_haxeon_test(nativekit_ui_window_focus nativekit_ui_window_focus_tests "ui;haxe;framework" 120)
+        # An unchanged frame allocates nothing, and a frame changing one row stays under a budget whatever the page size.
+        nkui_haxeon_test(nativekit_ui_frame_allocations nativekit_ui_frame_allocations_tests "ui;haxe;framework;performance" 120)
         # Prints the virtual collections' timings, and fails when a window builds more than its overscan bound or a kept
         # frame is not reused.
         nkui_haxeon_test(nativekit_ui_virtual_list_bench nativekit_ui_virtual_list_bench "ui;haxe;performance" 300)
