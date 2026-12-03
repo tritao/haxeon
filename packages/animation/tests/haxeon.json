@@ -3,9 +3,8 @@
   "package": {
     "name": "haxeon-animation-tests"
   },
-  "entry": "AnimationSmoke",
   "sourceRoots": [
-    "."
+    "src"
   ],
   "scopeSourceRoots": false,
   "dependencies": {

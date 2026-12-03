@@ -73,11 +73,11 @@ From the Haxeon root:
 cmake -S packages/animation/native -B build/animation-native -GNinja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build/animation-native
 ctest --test-dir build/animation-native --output-on-failure
-scripts/haxeon run --project packages/animation/tests/haxeon.json
+scripts/haxeon test --project packages/animation
 packages/animation/native/tools/update-haxeon-hxi.sh --check
 ```
 
 The native suite covers import, blending, IK, procedural rotations, lifetime/error handling and
 shader-equivalent deformation using the public bind streams and skin palettes. The renderer-free Haxe
-smoke covers playback, crossfade, pose-only evaluation, buffer reads, ownership and humanoid mapping/landmarks.
+tests cover playback, crossfade, pose-only evaluation, buffer reads, ownership and humanoid mapping/landmarks.
 The small Kenney test fixture retains its CC0 license; production characters stay with their applications.
