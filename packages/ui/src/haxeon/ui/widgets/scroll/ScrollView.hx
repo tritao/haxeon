@@ -121,9 +121,7 @@ class ScrollView implements View {
 			}
 			// Virtual content is built by the surrounding owner before ScrollView builds. Subscribe that owner to
 			// offset changes, so translating retained rows cannot leave an obsolete materialization window on screen.
-			if (contentFollowsOffset) controller.revision;
-			var builtOffsetX = controller.offsetX, builtOffsetY = controller.offsetY;
-			var builtViewportWidth = controller.viewportWidth, builtViewportHeight = controller.viewportHeight;
+			if (contentFollowsOffset) controller.follow();
 			// Fully materialized content only moves in place; it reads no scroll-dependent signal.
 			var binding = context.resourceState(context.id("controller-binding"),
 				() -> new ScrollBinding(),
@@ -174,14 +172,14 @@ class ScrollView implements View {
 			var scrollbar = showScrollbar && policy != ScrollbarVisibility.Hidden && axis != ScrollAxis.Horizontal;
 			var horizontal = showScrollbar && policy != ScrollbarVisibility.Hidden && axis != ScrollAxis.Vertical;
 			// Layout settles the offset against the viewport and the content, and moves the content by it. Once it has,
-			// a virtual window built for another viewport or offset is built again before the frame is published, and
-			// the scrollbars learn whether there is anything to scroll.
+			// a virtual window built for another viewport or offset (`ScrollController.follow`) is built again before
+			// the frame is published, and the scrollbars learn whether there is anything to scroll.
 			function settled():Void {
 				var viewportChanged = (axis != ScrollAxis.Horizontal
-					&& builtViewportHeight != controller.viewportHeight)
-					|| (axis != ScrollAxis.Vertical && builtViewportWidth != controller.viewportWidth);
-				var offsetChanged = (axis != ScrollAxis.Horizontal && builtOffsetY != controller.offsetY)
-					|| (axis != ScrollAxis.Vertical && builtOffsetX != controller.offsetX);
+					&& controller.builtViewportHeight != controller.viewportHeight)
+					|| (axis != ScrollAxis.Vertical && controller.builtViewportWidth != controller.viewportWidth);
+				var offsetChanged = (axis != ScrollAxis.Horizontal && controller.builtOffsetY != controller.offsetY)
+					|| (axis != ScrollAxis.Vertical && controller.builtOffsetX != controller.offsetX);
 				// Content whose size depends on its own window (a viewport that fits its rows) can disagree again after
 				// that rebuild; it settles on the next frame rather than by unbounded rebuilds.
 				if (context.buildFeedbackPass == 0 && (offsetChanged || viewportChanged) && controller.followed()) {

@@ -87,6 +87,8 @@ class ListView implements View {
 	var itemIds:Map<Int, WidgetId>;
 	var itemKeys:Map<Int, String>;
 	final modelDependencies:Dependencies = new Dependencies();
+	/* Counts the body's runs: the window made by one run is not the one the next made. */
+	var generation = 0;
 	final itemMetadata:Null<ListViewItemMetadata>;
 
 	/**
@@ -183,7 +185,30 @@ class ListView implements View {
 			selectedIndex = desired;
 		}
 		itemKeys = new Map();
+		context.retainDependencies(modelDependencies);
+		generation++;
+		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
+		var scroll = new ScrollView("viewport", new ListWindow(this, generation), viewportStyle, ScrollAxis.Vertical,
+			controller, onScroll:);
+		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
+		var rootStyle = root.layout.style;
+		rootStyle.width = viewportStyle.width;
+		rootStyle.height = viewportStyle.height;
+		root.layout.style = rootStyle;
+		var semantics = new Semantics(AccessibilityRole.Collection);
+		semantics.setSize = cachedCount;
+		semantics.orientation = AccessibilityOrientation.Vertical;
+		semantics.actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward;
+		root.semantics = semantics;
+		root.add(context.withScope(new Key("scroll-view"),
+			() -> context.build(scroll)));
+		return root;
+	}
 
+	/** The rows the offset and viewport need, with spacers for the rest of the content. */
+	function windowContent(context:BuildContext):ViewRoot {
+		// Virtual content is built for where the offset is: a scroll runs it again.
+		controller.follow();
 		var viewportHeight = controller.hasMetrics ? controller.viewportHeight.max(1.0)
 			: (viewportStyle.height.sizing == LayoutSizing.Fixed
 			? viewportStyle.height.value : fallbackViewportHeight);
@@ -194,7 +219,6 @@ class ListView implements View {
 		// A kept row does not run again, so its node stays recorded; only rows that left the window are forgotten.
 		for (index in [for (index in itemIds.keys()) index]) if (index < window.first || index >= window.last)
 			itemIds.remove(index);
-		context.retainDependencies(modelDependencies);
 
 		var rowViews:Array<KeyedView> = [];
 		if (window.count > 0) {
@@ -221,23 +245,7 @@ class ListView implements View {
 		var contentStyle = new LayoutStyle();
 		contentStyle.width = LayoutAxis.grow();
 		contentStyle.height = LayoutAxis.fixed(window.totalExtent);
-		var content = new Column("list-content", rowViews, contentStyle);
-		// The rows built depend on the offset.
-		var scroll = new ScrollView("viewport", content, viewportStyle, ScrollAxis.Vertical, controller,
-			onScroll:, contentFollowsOffset: true);
-		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
-		var rootStyle = root.layout.style;
-		rootStyle.width = viewportStyle.width;
-		rootStyle.height = viewportStyle.height;
-		root.layout.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Collection);
-		semantics.setSize = cachedCount;
-		semantics.orientation = AccessibilityOrientation.Vertical;
-		semantics.actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward;
-		root.semantics = semantics;
-		root.add(context.withScope(new Key("scroll-view"),
-			() -> context.build(scroll)));
-		return root;
+		return new Column("list-content", rowViews, contentStyle).build(context);
 	}
 
 	internal function rowBuilt(index:Int, id:WidgetId):Void itemIds.set(index, id);
@@ -397,6 +405,27 @@ class ListView implements View {
 	}
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
+}
+
+/** A list's window: the rows its offset and viewport need, run again for a scroll and for each run of the list. */
+private class ListWindow implements View {
+	final list:ListView;
+	final generation:Int;
+
+	public function new(list:ListView, generation:Int) {
+		this.list = list;
+		this.generation = generation;
+	}
+
+	public function scopeKey():Null<String> return "window";
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is ListWindow)) return false;
+		var other:ListWindow = cast previous;
+		return other.list == list && other.generation == generation;
+	}
+
+	public function body(context:BuildContext):ViewRoot return @:privateAccess list.windowContent(context);
 }
 
 /**

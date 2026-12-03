@@ -54,6 +54,24 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	function moved():Void
 		revisionSignal.update(++moves);
 
+	/**
+	 * Reads `revision`, so the build reading it runs again when the offset moves, and records the offset and viewport it
+	 * builds for: what virtual content, which shows only part of itself, calls as it builds.
+	 */
+	public function follow():Void {
+		revisionSignal.value;
+		builtOffsetX = offsetX;
+		builtOffsetY = offsetY;
+		builtViewportWidth = viewportWidth;
+		builtViewportHeight = viewportHeight;
+	}
+
+	/* The offset and viewport the content following the offset was last built for. */
+	@:allow(haxeon.ui.widgets.scroll.ScrollView) var builtOffsetX:Float = 0.0;
+	@:allow(haxeon.ui.widgets.scroll.ScrollView) var builtOffsetY:Float = 0.0;
+	@:allow(haxeon.ui.widgets.scroll.ScrollView) var builtViewportWidth:Float = 0.0;
+	@:allow(haxeon.ui.widgets.scroll.ScrollView) var builtViewportHeight:Float = 0.0;
+
 	/** Whether any view reads `revision`, and so needs a move announced before the frame is published. */
 	@:allow(haxeon.ui.widgets.scroll.ScrollView)
 	function followed():Bool

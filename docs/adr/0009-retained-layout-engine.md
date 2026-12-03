@@ -136,6 +136,14 @@ the JIT and allocated nothing, against Clay's 3.3 ms, with sizes differing from 
      with the kept one as today.
    - `ListView` first, then `VirtualList`, `VirtualGrid`, `TreeView` and `TableView` on the same builder; the window
      rebuild pass (`requestBuildFeedbackBeforeLayout`) goes with the last of them.
+
+   Measured again before building it (2026-12-03), it is deferred once more. With widget IDs kept in their key scopes,
+   a kept row costs about 3.5 us and the row that enters 14 us; most of the window rebuild (about 0.17 ms of 0.35) was
+   the scroll view built again around the rows, because the list's body read the offset. The window is now a scope of
+   its own, the one part that follows the offset (`ScrollController.follow`, which records the offset and viewport it
+   was built for, so layout asks for a rebuild only when it settles another): the submit's build phase on that scene
+   went from 0.70-0.90 to 0.49-0.64 ms. What builders would still remove, the kept rows' matching and the rare rebuild
+   pass after layout clamps the offset or the viewport resizes, is not yet worth calling builds mid-solve.
 5. Done: retained relayout, checked against a full solve in verify mode; geometry callbacks only read, which verify mode
    checks. Stage 7's Haxe half deleted `willEditRetained` and `RetainedAnimation` (ADR 0002).
 
