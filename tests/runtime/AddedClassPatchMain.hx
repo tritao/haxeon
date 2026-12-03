@@ -32,7 +32,7 @@ class AddedClassPatchMain {
 			+ "  var stored = Holder.stored;\n"
 			+ "  return total(panel) * 1000 + (stored == null ? 0 : stored(10)) * 10 + f(1)" + extra + ";\n"
 			+ "}\n";
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", program("", "keys.length", "(x:Int) -> x + offset", ""));
 		var build = compiler.compile("Main"),
 			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),

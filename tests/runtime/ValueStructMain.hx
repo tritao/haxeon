@@ -8,7 +8,7 @@ import sys.io.File;
 
 class ValueStructMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"@:value class Vec2 { public var x:Float; public var y:Float; public function new(x:Float, y:Float) { this.x = x; this.y = y; } } class Holder { public var point:Vec2; public function new(point:Vec2) { this.point = point; } } function main():Int { var holder = new Holder(new Vec2(20.0, 22.0)); return holder.point.x + holder.point.y == 42.0 ? 42 : 0; }");
 		var result = compiler.compile("Main"),
@@ -33,7 +33,7 @@ class ValueStructMain {
 				default: false;
 			}) type].length != 1)
 				throw "persisted backend state lost the value structure representation";
-		var representationChange = new Compiler();
+		var representationChange = new Compiler("stdlib");
 		representationChange.update("Main.hx", "class Point { public var x:Int; } function main():Int return 0;");
 		representationChange.compile("Main");
 		representationChange.update("Main.hx",
@@ -50,7 +50,7 @@ class ValueStructMain {
 			"Unsupported native representation");
 		expectCompileError("@:value @:repr class Point { public var x:Int; } function main():Int return 0;",
 			"requires exactly one string argument");
-		var nativeValue = new Compiler();
+		var nativeValue = new Compiler("stdlib");
 		nativeValue.update("Main.hx",
 			'@:value @:repr("C") class Point { public var x:Int32; } function main():Int return 42;');
 		var nativeResult = nativeValue.compile("Main");
@@ -60,7 +60,7 @@ class ValueStructMain {
 	}
 
 	static function expectCompileError(source:String, expected:String):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
 		try {
 			compiler.compile("Main");

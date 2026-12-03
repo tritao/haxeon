@@ -45,7 +45,7 @@ class TypedRuntimeModulesMain {
 		expectSameProgram(compile(bodySource), compile("import std.collections.HashMap; " + bodySource),
 			"A specialized map met in a body");
 
-		var withoutStdlib = new Compiler();
+		var withoutStdlib = new Compiler("stdlib");
 		withoutStdlib.update("Main.hx", bodySource);
 		var message = try {
 			withoutStdlib.compile("Main", null, false);
@@ -59,8 +59,7 @@ class TypedRuntimeModulesMain {
 	}
 
 	static function compile(source:String):compiler.Compiler.CompileResult {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
 		return compiler.compile("Main", null, false);
 	}

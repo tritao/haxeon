@@ -3,7 +3,7 @@ import compiler.Compiler;
 /** Importing a module and one of its secondary enums brings the enum's constructors into expressions. */
 class ImportedSecondaryEnumMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("app/Layout.hx",
 			"package app; enum Density { Full; Compact; } "
 			+ "class Layout { public static function pick(previous:Density):Density return switch previous { case Full: Compact; case Compact: Full; } }");

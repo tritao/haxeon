@@ -26,7 +26,7 @@ class HxiInterfaceOrderMain {
 			throw 'dependencies did not come first: $ordered';
 		Sys.println("PASS: interfaces come after the interfaces they depend on");
 		var configuration = new FfiConfiguration(sorted);
-		var compiler = new Compiler(null, configuration);
+		var compiler = new Compiler("stdlib", null, configuration);
 		if (compiler.ffi.interfaces().length != 4)
 			throw "Compiler configuration did not register the entire dependency graph";
 		if (names(sorted) != "a-policy.hxi,b-runtime.hxi,c-simkit.hxi,d-other.hxi")

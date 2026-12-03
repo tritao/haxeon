@@ -38,7 +38,7 @@ class ResumedCaptureChangePatchMain {
 		return program("    pane.onResolved(function(x) {\n      " + body + "\n    });\n");
 
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.enablePublicationTracking();
 		compiler.update("Main.hx", capturing("return x + firstStyle.value;"));
 		var build = compiler.compile("Main");
@@ -50,13 +50,13 @@ class ResumedCaptureChangePatchMain {
 		if (before != 15)
 			throw 'The program returned $before instead of 15 before the edit';
 		// The live session stops, and the next one resumes from the history it left beside the module.
-		var resumed = new Compiler(compiler.exportIdentityState());
+		var resumed = new Compiler("stdlib", compiler.exportIdentityState());
 		resumed.update("Main.hx", capturing("return x + first.value + second.value;"));
 		var changed = patch(resumed, live, build.revision, "capture change");
 		check(live, mainId, 22, "capture change");
 		// Resumed again: the lambda is deleted, and the module keeps both earlier versions of it.
 		resumed.acknowledgePublication(changed.revision);
-		var again = new Compiler(resumed.exportIdentityState());
+		var again = new Compiler("stdlib", resumed.exportIdentityState());
 		again.update("Main.hx", program(""));
 		patch(again, live, changed.revision, "deletion");
 		check(live, mainId, -1, "deletion");

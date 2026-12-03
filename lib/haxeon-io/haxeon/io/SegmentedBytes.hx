@@ -43,13 +43,11 @@ class SegmentedBytes {
 	public function segmentLength(index:Int):Int
 		return lengths[index];
 
-	#if !haxeon
-	/** Writes every segment to `output`, in order. (The self-hosted standard library has no streaming output yet.) */
+	/** Writes every segment to `output`, in order. */
 	public function writeTo(output:haxe.io.Output):Void {
 		for (index in 0...segments.length)
 			output.writeBytes(segments[index], 0, lengths[index]);
 	}
-	#end
 
 	/** The bytes as one buffer: the segment itself when there is exactly one that is whole, else a new exactly sized buffer. */
 	public function flatten():Bytes {

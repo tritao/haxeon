@@ -12,9 +12,8 @@ class UnusedModuleInvarianceMain {
 		+ "public static function poke(object:Dynamic):Void Reflect.setField(object, \"x\", 1); }";
 
 	static function build(withModule:Bool):compiler.Compiler.CompileResult {
-		var c = new Compiler();
+		var c = new Compiler("stdlib");
 		c.livePatching = false;
-		c.addStandardLibrarySourceRoot("stdlib");
 		c.configure("invariance-" + withModule, "invariance", compiler.backend.BackendTargets.defines("hl"));
 		c.update("Main.hx", sys.io.File.getContent("tests/programs/closure-method-value-arguments.hx"));
 		if (withModule) {

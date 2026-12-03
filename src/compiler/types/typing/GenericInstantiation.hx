@@ -158,8 +158,35 @@ class GenericInstantiation {
 	 * result's) and receives the ones `arguments` give, which are then closed and checked against their constraints. The
 	 * omitted arguments' defaults are appended to `arguments`. Returns the arguments' types under the substitutions.
 	 */
+	/**
+	 * The parameter types of a call of the generic `fn` that is specialized: its type arguments inferred from `arguments`,
+	 * which take the defaults of those omitted. The specialization is a unit of its own, named after its type arguments, so
+	 * they must be known now, and a literal's structure among them closes here.
+	 */
 	public function instantiate(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>, span:SourceSpan,
 			scope:Scope, substitutions:Map<String, CompilerType>):Array<CompilerType> {
+		bindTypeArguments(baseName, fn, arguments, span, substitutions);
+		settleTypeArguments(baseName, fn, arguments, substitutions, span);
+		for (parameter in [for (parameter in substitutions.keys()) parameter])
+			substitutions.set(parameter, session.monomorphs.closeReached(requiredMapValue(substitutions, parameter)));
+		return argumentTypes(baseName, fn, arguments, span, scope, substitutions);
+	}
+
+	/**
+	 * The parameter types of a call the compiler expands, of a generic `fn` it implements (a built-in type's method): as
+	 * `instantiate`, but no specialization is named, so the type arguments stay open for what follows the call to fix, as an
+	 * assignment's do.
+	 */
+	public function instantiateExpanded(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>,
+			span:SourceSpan,
+			scope:Scope, substitutions:Map<String, CompilerType>):Array<CompilerType> {
+		bindTypeArguments(baseName, fn, arguments, span, substitutions);
+		return argumentTypes(baseName, fn, arguments, span, scope, substitutions);
+	}
+
+	/** Checks the count of `arguments` and infers from them each type parameter of `fn` into `substitutions`. */
+	function bindTypeArguments(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>, span:SourceSpan,
+			substitutions:Map<String, CompilerType>):Void {
 		var required = fn.arguments.length;
 		while (required > 0 && compiler.syntax.AstPredicates.isOptionalArgument(fn.arguments[required - 1]))
 			required--;
@@ -177,10 +204,12 @@ class GenericInstantiation {
 				fail(DiagnosticCode.TYPE_CONSTRAINT, 'Cannot infer generic type parameter "$parameter" for "$baseName"',
 					span);
 		settleNullArguments(substitutions);
-		settleTypeArguments(baseName, fn, arguments, substitutions, span);
-		// The specialization is a unit of its own, named after its type arguments: a literal's structure among them closes here.
-		for (parameter in [for (parameter in substitutions.keys()) parameter])
-			substitutions.set(parameter, session.monomorphs.closeReached(requiredMapValue(substitutions, parameter)));
+	}
+
+	/** The parameter types of `fn` under `substitutions`, checked against its constraints; omitted arguments take defaults. */
+	function argumentTypes(baseName:String, fn:AstFunction, arguments:Array<TypedExpression>, span:SourceSpan,
+			scope:Scope,
+			substitutions:Map<String, CompilerType>):Array<CompilerType> {
 		validateConstraints(fn, substitutions, span);
 		var semanticExpected = bodyTyper.argumentTypesOf(fn, substitutions);
 		for (index in arguments.length...fn.arguments.length) {

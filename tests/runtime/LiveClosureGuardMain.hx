@@ -446,12 +446,10 @@ class LiveClosureGuardMain {
 		live:runtime.LoadedModule,
 		mainId:Int
 	} {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		// The test calls these as the live host does, by name: nothing in the programs reaches them.
 		compiler.setExportedFunctions(["Main.finish", "Main.liveRebuild", "Main.liveRelease", "Main.start"]);
-		if (stdlib) {
-			compiler.addStandardLibrarySourceRoot("stdlib");
-		}
+		if (stdlib) {}
 		compiler.update("Main.hx", source);
 		var build = compiler.compile("Main");
 		var live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),

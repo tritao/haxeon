@@ -9,7 +9,7 @@ import compiler.service.UnreachableFunctions;
  */
 class UnreachableFunctionsMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.options = compiler.options.withInlining(false);
 		compiler.update("Main.hx", [
 			"class Main {",

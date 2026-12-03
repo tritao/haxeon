@@ -12,7 +12,7 @@ class StaticInitLoopWarningMain {
 	static final entry = "class Main {\n\tstatic function main() {\n\ttrace(A.a);\n\t}\n}\n";
 
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", looping + entry);
 		var warnings = compile(compiler);
 		if (warnings.length != 1 || warnings[0].code != "W1002" || !warnings[0].severity.match(Warning)

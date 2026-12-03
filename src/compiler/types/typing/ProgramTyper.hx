@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.runtime.BuiltinMethods;
 import compiler.core.AllocationMeter;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
@@ -2807,14 +2808,20 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	/**
-	 * Whether `method` is an intrinsic the standard library declares (`StdlibNames.isIntrinsic`): an `extern` without a body
-	 * or a native binding. The compiler expands a call by the function's qualified name, so no other declaration can be one.
+	 * Whether `method` is an intrinsic the standard library declares (`CallResolver.expandsEachCall`): an `extern` without a
+	 * body or a native binding. The compiler expands a call by the function's qualified name, so no other declaration can be
+	 * one. A built-in type's method declared `extern` must be one the compiler implements: it has no other implementation.
 	 */
 	static function isIntrinsic(classDecl:AstClass, method:AstFunction):Bool {
 		var name = classDecl.name + "." + method.name;
-		if (!StdlibNames.isIntrinsic(name) || AstFunctions.hasMetadata(method, "hlNative")
-			|| AstFunctions.hasMetadata(method, "cNative"))
+		if (AstFunctions.hasMetadata(method, "hlNative") || AstFunctions.hasMetadata(method, "cNative"))
 			return false;
+		if (!CallResolver.expandsEachCall(name)) {
+			if (BuiltinMethods.declares(classDecl.name))
+				BodyTyper.fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
+					'Built-in method "$name" is declared extern, but the compiler does not implement it', method.span);
+			return false;
+		}
 		if (method.statements.length != 0)
 			BodyTyper.fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 				'Intrinsic "$name" cannot have a body: the compiler expands each call', method.span);

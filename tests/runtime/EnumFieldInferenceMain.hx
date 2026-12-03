@@ -8,7 +8,7 @@ import runtime.Runtime;
  */
 class EnumFieldInferenceMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("motion/MoveKind.hx", "package motion; enum MoveKind { Rapid; Feed(rate:Int); }");
 		compiler.update("motion/Mode.hx",
 			"package motion; enum abstract Mode(Int) from Int to Int { var Slow = 3; var Fast = 7; }");

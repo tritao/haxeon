@@ -6,7 +6,7 @@ class EnumConstructorTypeNameMain {
 		"package sim; enum abstract MotionType(Int) from Int to Int { var Static = 0; var Kinematic = 1; var Dynamic = 2; }";
 
 	static function main():Void {
-		var typePosition = new Compiler();
+		var typePosition = new Compiler("stdlib");
 		typePosition.update("sim/MotionType.hx", MOTION);
 		typePosition.update("Main.hx",
 			"import sim.MotionType; class Main { static function main():Int { var anything:Dynamic = 1; "
@@ -14,7 +14,7 @@ class EnumConstructorTypeNameMain {
 		typePosition.analyze("Main");
 		Sys.println("PASS: Dynamic in type positions is the built-in type");
 
-		var expression = new Compiler();
+		var expression = new Compiler("stdlib");
 		expression.update("sim/MotionType.hx", MOTION);
 		expression.update("Main.hx",
 			"import sim.MotionType; class Main { static function main():Int { var motion:MotionType = Dynamic; "

@@ -5,8 +5,7 @@ import sys.io.File;
 /** Builds a native JSON wire round-trip fixture using the compiler under test. */
 class JsonWireMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'import std.wire.JsonWire; import std.wire.MessagePack;
 @:wire enum State { @:id(1) Idle; @:id(2) Moving(steps:Array<Int>); }

@@ -26,8 +26,7 @@ class EnumTagPatchMain {
 			+ 'function main():Int return probe(make());\n';
 
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source(41));
 		var first = compiler.compile("Main");
 		var symbols = new HlSymbolTable();

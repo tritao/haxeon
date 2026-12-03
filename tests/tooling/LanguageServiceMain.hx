@@ -6,7 +6,7 @@ import compiler.service.LanguageService;
 
 class LanguageServiceMain {
 	static function main():Void {
-		var inlineService = new LanguageService(),
+		var inlineService = new LanguageService("stdlib"),
 			inlineSource =
 				"class Constants { public static inline final VALUE:Int = 42; } function main():Int return Constants.VALUE;";
 		inlineService.update("InlineNavigation.hx", inlineSource);
@@ -20,7 +20,7 @@ class LanguageServiceMain {
 			|| inlineService.references("InlineNavigation.hx", inlinePosition).length != 2)
 			throw "constant folding discarded declaration or reference identity";
 
-		var library = new LanguageService();
+		var library = new LanguageService("stdlib");
 		library.update("Helper.hx", "class Helper { public static function value():Int return 42; }");
 		library.analyze("Helper");
 		if (!library.isCurrent("Helper.hx") || library.documentSymbols("Helper.hx").length == 0)
@@ -32,7 +32,8 @@ class LanguageServiceMain {
 		catch (_:compiler.core.Diagnostic.CompileError)
 			rejectedBody = true;
 		if (!rejectedBody || library.isCurrent("Helper.hx")
-			|| library.compiler.modules.get("Helper").diagnostics.length == 0)
+			|| Needed.present(library.compiler.modules.get("Helper"),
+			"library.compiler.modules.get(\"Helper\")").diagnostics.length == 0)
 			throw "library analysis skipped body typing or published invalid source";
 		library.update("Helper.hx", "class Helper { public static function value():Int return 43; }");
 		library.analyze("Helper");
@@ -84,7 +85,7 @@ class LanguageServiceMain {
 		if (conditionalFormat == null || conditionalFormat.indexOf("#if missing") != 0
 			|| conditionalFormat.indexOf("\n  return 2;") < 0)
 			throw "source formatting did not preserve conditional compilation";
-		var service = new LanguageService();
+		var service = new LanguageService("stdlib");
 		service.update("Main.hx",
 			"typedef Count = Int; enum Kind { One; Two(Int); } interface Plugin { function activate():Void; } class Editor { public static var version:Int; public static function make():Int { return 1; } public var active:Int; public function open():Void { return; } } struct Point { public var x:Int; } function main():Int { var editor = new Editor(); editor.open(); editor.active; var text:String = \"x\"; text.length; var kind:Kind = Kind.One; var values = new Array<Int>(0); values.push(1); values.pop(); Editor.make(); return 42; }");
 		service.compile("Main");
@@ -113,7 +114,8 @@ class LanguageServiceMain {
 			throw "language service did not expose document symbols";
 		if (symbols[0].revision != 1 || symbols[0].stale)
 			throw "language service did not tag the current semantic snapshot";
-		var source = service.compiler.modules.get("Main").source.text,
+		var source = Needed.present(service.compiler.modules.get("Main"),
+			"service.compiler.modules.get(\"Main\")").source.text,
 			completion = service.complete("Main.hx", source.length),
 			hasMain = false,
 			hoverPosition = source.indexOf("main") + 4;
@@ -122,7 +124,7 @@ class LanguageServiceMain {
 				hasMain = true;
 		if (!hasMain || service.hover("Main.hx", hoverPosition) != "function main():Int")
 			throw "language service completion or hover failed";
-		var linkService = new LanguageService(),
+		var linkService = new LanguageService("stdlib"),
 			aliasSource = "import tools.Helper as H; function main():Int return 0;";
 		linkService.update("tools/Helper.hx", "package tools; class Helper {}");
 		linkService.update("AliasMain.hx", aliasSource);
@@ -143,7 +145,7 @@ class LanguageServiceMain {
 		if (!hasTwo || service.hover("Main.hx", kindPosition) != "One")
 			throw "language service member completion or enum hover failed";
 		// An enum's members complete as a class's do: statics on its name, constants and methods on a value, getters never.
-		var enumService = new LanguageService(),
+		var enumService = new LanguageService("stdlib"),
 			enumSource = 'enum Unit { public final factor:Int; Single {factor: 1}; Dozen {factor: 12}; '
 				+ 'public static final ALL:Array<Unit> = [Single, Dozen]; public static function base():Unit return Single; '
 				+ 'public function count(units:Int):Int return units * factor; } '
@@ -196,7 +198,7 @@ class LanguageServiceMain {
 		}
 		if (!hasPush || !hasPop || service.hover("Main.hx", arrayPosition + 3) != "push(value):Int")
 			throw "language service typed array completion failed";
-		var scopeCompletionService = new LanguageService(),
+		var scopeCompletionService = new LanguageService("stdlib"),
 			scopeCompletionSource =
 				"function main():Int { var value:Int = 1; if (true) { var value:String = \"inner\"; value; } return value; }";
 		scopeCompletionService.update("ScopeCompletion.hx", scopeCompletionSource);
@@ -215,7 +217,7 @@ class LanguageServiceMain {
 				outerDetail = item.detail;
 		if (innerDetail != "value:String" || outerDetail != "value:Int")
 			throw "compiler completion context did not preserve lexical shadowing";
-		var expectedService = new LanguageService(),
+		var expectedService = new LanguageService("stdlib"),
 			expectedSource =
 				"enum Choice { One; Two(value:Int); } function choose(candidate:Choice, count:Int):Choice return candidate; function main():Int return 0;";
 		expectedService.update("Expected.hx", expectedSource);
@@ -254,7 +256,7 @@ class LanguageServiceMain {
 		var edits = service.rename("Main.hx", methodPosition, "show");
 		if (edits.length != 2 || edits[0].replacement != "show" || edits[1].replacement != "show")
 			throw "language service rename query failed";
-		var localService = new LanguageService(),
+		var localService = new LanguageService("stdlib"),
 			localSource =
 				"function first(value:Int):Int { return value; } function second(value:Int):Int { return value; } function main():Int { return first(42); }";
 		localService.update("Locals.hx", localSource);
@@ -270,7 +272,7 @@ class LanguageServiceMain {
 			|| localReferences.length != 2
 			|| localEdits.length != 2)
 			throw "language service local symbol scope was not preserved";
-		var shadowService = new LanguageService(),
+		var shadowService = new LanguageService("stdlib"),
 			shadowSource =
 				"function main():Int { var value = 40; if (true) { var value = 2; value = value + 1; } return value + 2; }";
 		shadowService.update("Shadow.hx", shadowSource);
@@ -287,7 +289,7 @@ class LanguageServiceMain {
 			|| innerReferences.length != 3
 			|| outerReferences.length != 2)
 			throw "language service confused shadowed local identities";
-		var importService = new LanguageService();
+		var importService = new LanguageService("stdlib");
 		importService.update("editor/util/Math.hx",
 			"package editor.util; function add(a:Int, b:Int):Int { return a + b; }");
 		var importSource = "package editor; import editor.util.Math; function main():Int { return Math.add(20, 22); }";
@@ -304,13 +306,16 @@ class LanguageServiceMain {
 			importedDefinition = importService.definition("editor/Main.hx", importedPosition),
 			importedReferences = importService.references("editor/Main.hx", importedPosition),
 			importedEdits = importService.rename("editor/Main.hx", importedPosition, "sum");
-		if (importService.compiler.modules.get("editor.Main").semanticModel.index.symbolIdAt(importedPosition) == null
+		if (Needed.present(Needed.present(importService.compiler.modules.get("editor.Main"),
+			"importService.compiler.modules.get(\"editor.Main\")").semanticModel,
+			"Needed.present(importService.compiler.modules.get(\"editor.Main\"), \"importService.compiler.modules.get(\\\"editor.Main\\\")\").semanticModel")
+			.index.symbolIdAt(importedPosition) == null
 			|| importedDefinition == null
 			|| importedDefinition.path != "editor/util/Math.hx"
 			|| importedReferences.length != 2
 			|| importedEdits.length != 2)
 			throw "language service imported symbol resolution failed";
-		var enumService = new LanguageService();
+		var enumService = new LanguageService("stdlib");
 		enumService.update("model/Kind.hx", "package model; enum Kind { One; Two(value:Int); }");
 		var enumSource =
 			"package app; import model.Kind; function read(value:Kind):Int return switch value { case Kind.One: 1; case Kind.Two(item): item; }; function main():Int { var first:Kind = Kind.One; var second:Kind = Kind.Two(41); return read(first) + read(second); }";
@@ -329,7 +334,10 @@ class LanguageServiceMain {
 			enumDefinition = enumService.definition("app/Main.hx", enumLiteralPosition),
 			enumReferences = enumService.references("app/Main.hx", enumLiteralPosition),
 			enumRename = enumService.rename("app/Main.hx", enumConstructorPosition, "Pair");
-		if (enumService.compiler.modules.get("app.Main").semanticModel.index.symbolIdAt(enumLiteralPosition) == null
+		if (Needed.present(Needed.present(enumService.compiler.modules.get("app.Main"),
+			"enumService.compiler.modules.get(\"app.Main\")").semanticModel,
+			"Needed.present(enumService.compiler.modules.get(\"app.Main\"), \"enumService.compiler.modules.get(\\\"app.Main\\\")\").semanticModel")
+			.index.symbolIdAt(enumLiteralPosition) == null
 			|| enumService.compiler.modules.get("app.Main").semanticModel.index.symbolIdAt(enumConstructorPosition)
 			== null
 			|| enumDefinition == null
@@ -340,7 +348,7 @@ class LanguageServiceMain {
 		var enumSignature = enumService.signatureHelp("app/Main.hx", enumSource.lastIndexOf("41") + 1);
 		if (enumSignature == null || enumSignature.label != "Two(value:Int)" || enumSignature.activeParameter != 0)
 			throw "language service enum-constructor signature help failed";
-		var signatureService = new LanguageService(),
+		var signatureService = new LanguageService("stdlib"),
 			signatureSource =
 				"class Box { public function new(value:Int) {} } function add(left:Int, right:Int):Int return left + right; function main():Int { var box = new Box(1); return add(20, add(1, 2)); }";
 		signatureService.update("Signatures.hx", signatureSource);
@@ -354,7 +362,7 @@ class LanguageServiceMain {
 			|| constructorSignature == null
 			|| constructorSignature.label != "new(value:Int)")
 			throw "language service nested-call or constructor signature help failed";
-		var hierarchyService = new LanguageService(),
+		var hierarchyService = new LanguageService("stdlib"),
 			hierarchySource =
 				"typedef ParentAlias = Parent; class Parent { public function value():Int { return 42; } } class Child extends Parent { } function main():Int { var child:Child = new Child(); return child.value(); }";
 		hierarchyService.update("Hierarchy.hx", hierarchySource);
@@ -364,7 +372,10 @@ class LanguageServiceMain {
 			inheritedRename = hierarchyService.rename("Hierarchy.hx", inheritedUse, "score"),
 			aliasUse = hierarchySource.indexOf("ParentAlias =") + "ParentAlias = ".length,
 			aliasDefinition = hierarchyService.definition("Hierarchy.hx", aliasUse);
-		if (hierarchyService.compiler.modules.get("Hierarchy").semanticModel.index.symbolIdAt(inheritedUse) == null
+		if (Needed.present(Needed.present(hierarchyService.compiler.modules.get("Hierarchy"),
+			"hierarchyService.compiler.modules.get(\"Hierarchy\")").semanticModel,
+			"Needed.present(hierarchyService.compiler.modules.get(\"Hierarchy\"), \"hierarchyService.compiler.modules.get(\\\"Hierarchy\\\")\").semanticModel")
+			.index.symbolIdAt(inheritedUse) == null
 			|| hierarchyService.compiler.modules.get("Hierarchy").semanticModel.index.symbolIdAt(aliasUse) == null
 			|| inheritedDefinition == null
 			|| inheritedDefinition.span.start > hierarchySource.indexOf("value")
@@ -374,7 +385,7 @@ class LanguageServiceMain {
 			throw "language service did not resolve inheritance and alias navigation";
 		// A default method's body is typed in its interface's own terms for the editor: `this` is the interface and its type
 		// parameter is itself, in an interface-only module, also where no class implements the interface, and after an edit.
-		var defaultService = new LanguageService(),
+		var defaultService = new LanguageService("stdlib"),
 			defaultSource = "package lib; interface Source<T> { function next():T; "
 				+ "function twice():Array<T> { var first = next(); return [first, this.next()]; } "
 				+ "function each(visit:T->Void):Void { var call = (value:T) -> visit(value); call(next()); } }",
@@ -417,7 +428,7 @@ class LanguageServiceMain {
 			|| !definesAt("lib/Source.hx", editedDefault, "this.next", 6, nextDeclaration))
 			throw "language service did not index an edited interface default body";
 		// A type error elsewhere in the interface's module leaves its default typed and indexed.
-		var brokenService = new LanguageService(),
+		var brokenService = new LanguageService("stdlib"),
 			brokenSource = "function broken():Int return \"text\";\n" + StringTools.replace(lonelySource,
 				"package lib; ", "");
 		brokenService.update("Broken.hx", brokenSource);
@@ -428,7 +439,7 @@ class LanguageServiceMain {
 		if (brokenService.hover("Broken.hx", brokenSource.indexOf("return twice") + 8) != "twice:Int")
 			throw "language service did not index an interface default body beside an error";
 		// A local a lambda captures is the local its function declares, also from a lambda inside a lambda.
-		var captureService = new LanguageService(),
+		var captureService = new LanguageService("stdlib"),
 			captureSource = "function main():Int { var total = 0; var add = (value:Int) -> total += value; "
 				+ "var outer = () -> { var scale = 2; var inner = () -> total * scale; return inner(); }; "
 				+ "add(1); return outer(); }";
@@ -446,7 +457,7 @@ class LanguageServiceMain {
 			|| !captureDefines("total * scale", 2, totalDeclaration)
 			|| !captureDefines("scale; return", 2, scaleDeclaration))
 			throw "language service did not resolve a local a lambda captured";
-		var implementationService = new LanguageService(),
+		var implementationService = new LanguageService("stdlib"),
 			contractSource = "package api; interface Plugin { function run():Int; }",
 			baseSource =
 				"package base; import api.Plugin; class Base implements Plugin { public function run():Int return 1; }",
@@ -488,7 +499,7 @@ class LanguageServiceMain {
 			|| leafImplementations.length != 0
 			|| !implementationCancelled)
 			throw 'language service implementation navigation failed: interface=${interfaceImplementations.length}, method=${methodImplementations.length}, base=${baseImplementations.length}, override=${baseMethodImplementations.length}, leaf=${leafImplementations.length}';
-		var hierarchyTypeService = new LanguageService(),
+		var hierarchyTypeService = new LanguageService("stdlib"),
 			rootTypeSource = "package types; class Root {}",
 			namedTypeSource = "package types; interface Named {}",
 			branchTypeSource =
@@ -525,7 +536,7 @@ class LanguageServiceMain {
 		hierarchyTypeService.update("types/Root.hx", rootTypeSource + " ");
 		if (hierarchyTypeService.isTypeHierarchyCurrent(preparedRoot.identity, preparedRoot.revision))
 			throw "language service accepted a stale type hierarchy item";
-		var typeService = new LanguageService();
+		var typeService = new LanguageService("stdlib");
 		typeService.update("domain/Entity.hx", "package domain; class Entity {}");
 		var typeSource =
 			"package usecase; import domain.Entity; typedef EntityAlias = Entity; class Child extends Entity {} class Holder { public var entity:Entity; public function get():Entity return entity; } function identity(value:Entity):Entity return value; function main():Int return 0;";
@@ -554,7 +565,10 @@ class LanguageServiceMain {
 			primitiveTypeDefinition = typeService.typeDefinition("usecase/Main.hx", typeSource.lastIndexOf("0")),
 			typeReferences = typeService.references("usecase/Main.hx", typePosition),
 			typeRename = typeService.rename("usecase/Main.hx", typePosition, "Record");
-		if (typeService.compiler.modules.get("usecase.Main").semanticModel.index.symbolIdAt(typePosition) == null
+		if (Needed.present(Needed.present(typeService.compiler.modules.get("usecase.Main"),
+			"typeService.compiler.modules.get(\"usecase.Main\")").semanticModel,
+			"Needed.present(typeService.compiler.modules.get(\"usecase.Main\"), \"typeService.compiler.modules.get(\\\"usecase.Main\\\")\").semanticModel")
+			.index.symbolIdAt(typePosition) == null
 			|| typeDefinition == null
 			|| typeDefinition.path != "domain/Entity.hx"
 			|| explicitTypeDefinition == null
@@ -569,7 +583,7 @@ class LanguageServiceMain {
 			|| typeReferences.length != 8
 			|| typeRename.length != 8)
 			throw 'language service type-reference index failed: explicit=${explicitTypeDefinition != null}, value=${valueTypeDefinition != null}, field=${fieldTypeDefinition != null}, method=${methodTypeDefinition != null}, primitive=${primitiveTypeDefinition != null}, references=${typeReferences.length}, rename=${typeRename.length}';
-		var collisionService = new LanguageService(),
+		var collisionService = new LanguageService("stdlib"),
 			collisionSource =
 				"class Item { public function value():Int return 1; public function score():Int return value(); } function main():Int return new Item().value();";
 		collisionService.update("Collision.hx", collisionSource);
@@ -578,7 +592,7 @@ class LanguageServiceMain {
 		if (collisionService.rename("Collision.hx", collisionPosition, "score").length != 0
 			|| collisionService.rename("Collision.hx", collisionPosition, "not-valid").length != 0)
 			throw "language service allowed an unsafe rename";
-		var inheritedCollisionService = new LanguageService(),
+		var inheritedCollisionService = new LanguageService("stdlib"),
 			inheritedCollisionSource =
 				"class Parent { public function value():Int return 1; public function score():Int return 2; } class Child extends Parent {} function main():Int return new Child().value();";
 		inheritedCollisionService.update("InheritedCollision.hx", inheritedCollisionSource);
@@ -586,7 +600,7 @@ class LanguageServiceMain {
 		if (inheritedCollisionService.rename("InheritedCollision.hx", inheritedCollisionSource.lastIndexOf("value") + 1,
 			"score").length != 0)
 			throw "language service allowed an inherited-member rename collision";
-		var scopedRenameService = new LanguageService(),
+		var scopedRenameService = new LanguageService("stdlib"),
 			scopedRenameSource =
 				"function first(value:Int):Int return value; function second(item:Int):Int return item; function main():Int return first(42) + second(1);";
 		scopedRenameService.update("ScopedRename.hx", scopedRenameSource);
@@ -594,7 +608,7 @@ class LanguageServiceMain {
 		var scopedRenamePosition = scopedRenameSource.indexOf("return value") + "return ".length;
 		if (scopedRenameService.rename("ScopedRename.hx", scopedRenamePosition, "item").length != 2)
 			throw "language service treated another function's local as a rename collision";
-		var globalCollisionService = new LanguageService();
+		var globalCollisionService = new LanguageService("stdlib");
 		globalCollisionService.update("lib/Math.hx",
 			"package lib; function add(left:Int, right:Int):Int return left + right; function sum(left:Int, right:Int):Int return left + right;");
 		var globalCollisionSource = "package app; import lib.Math; function main():Int return Math.add(20, 22);";
@@ -605,20 +619,33 @@ class LanguageServiceMain {
 			throw "language service allowed a cross-module global rename collision";
 		if (enumService.rename("app/Main.hx", enumConstructorPosition, "One").length != 0)
 			throw "language service allowed an enum-case rename collision";
-		var incrementalService = new LanguageService();
+		var incrementalService = new LanguageService("stdlib");
 		incrementalService.update("inc/Values.hx", "package inc; function value():Int return 1;");
 		var incrementalSource =
 			"package incapp; import inc.Values; function helper():Int return Values.value(); function main():Int return helper();";
 		incrementalService.update("incapp/Main.hx", incrementalSource);
 		incrementalService.compile("incapp.Main");
-		var valuesIndex = incrementalService.compiler.modules.get("inc.Values").semanticModel.index,
-			firstMainIndex = incrementalService.compiler.modules.get("incapp.Main").semanticModel.index;
+		var valuesIndex = Needed.present(Needed.present(incrementalService.compiler.modules.get("inc.Values"),
+			"incrementalService.compiler.modules.get(\"inc.Values\")").semanticModel,
+			"Needed.present(incrementalService.compiler.modules.get(\"inc.Values\"), \"incrementalService.compiler.modules.get(\\\"inc.Values\\\")\").semanticModel")
+			.index,
+			firstMainIndex = Needed.present(Needed.present(incrementalService.compiler.modules.get("incapp.Main"),
+				"incrementalService.compiler.modules.get(\"incapp.Main\")").semanticModel,
+				"Needed.present(incrementalService.compiler.modules.get(\"incapp.Main\"), \"incrementalService.compiler.modules.get(\\\"incapp.Main\\\")\").semanticModel")
+				.index;
 		incrementalService.update("incapp/Main.hx",
 			"package incapp; import inc.Values; function helper():Int return Values.value() + 1; function main():Int return helper();");
 		var bodyAnalysis = incrementalService.compile("incapp.Main"),
-			secondMainIndex = incrementalService.compiler.modules.get("incapp.Main").semanticModel.index,
-			helperUse = incrementalService.compiler.modules.get("incapp.Main").source.text.lastIndexOf("helper");
-		if (valuesIndex != incrementalService.compiler.modules.get("inc.Values").semanticModel.index
+			secondMainIndex = Needed.present(Needed.present(incrementalService.compiler.modules.get("incapp.Main"),
+				"incrementalService.compiler.modules.get(\"incapp.Main\")").semanticModel,
+				"Needed.present(incrementalService.compiler.modules.get(\"incapp.Main\"), \"incrementalService.compiler.modules.get(\\\"incapp.Main\\\")\").semanticModel")
+				.index,
+			helperUse = Needed.present(incrementalService.compiler.modules.get("incapp.Main"),
+				"incrementalService.compiler.modules.get(\"incapp.Main\")").source.text.lastIndexOf("helper");
+		if (valuesIndex != Needed.present(Needed.present(incrementalService.compiler.modules.get("inc.Values"),
+			"incrementalService.compiler.modules.get(\"inc.Values\")").semanticModel,
+			"Needed.present(incrementalService.compiler.modules.get(\"inc.Values\"), \"incrementalService.compiler.modules.get(\\\"inc.Values\\\")\").semanticModel")
+			.index
 			|| firstMainIndex == secondMainIndex
 			|| secondMainIndex.revision != incrementalService.compiler.modules.get("incapp.Main").revision
 			|| secondMainIndex.symbolIdAt(helperUse) == null
@@ -630,23 +657,29 @@ class LanguageServiceMain {
 		if (dependencyBodyAnalysis.retyped.indexOf("main") >= 0
 			|| dependencyBodyAnalysis.retyped.indexOf("incapp.Main.helper") >= 0)
 			throw "body-only dependency edit unnecessarily rebuilt consumer indexes";
-		var structuralService = new LanguageService();
+		var structuralService = new LanguageService("stdlib");
 		structuralService.update("shape/Choice.hx", "package shape; enum Choice { One; }");
 		var structuralSource =
 			"package shapeapp; import shape.Choice; function helper(value:Choice):Int return switch value { case Choice.One: 1; default: 0; }; function main():Int return helper(Choice.One);";
 		structuralService.update("shapeapp/Main.hx", structuralSource);
 		structuralService.compile("shapeapp.Main");
-		var originalConsumerIndex = structuralService.compiler.modules.get("shapeapp.Main").semanticModel.index;
+		var originalConsumerIndex = Needed.present(Needed.present(structuralService.compiler.modules
+			.get("shapeapp.Main"), "structuralService.compiler.modules.get(\"shapeapp.Main\")").semanticModel,
+			"Needed.present(structuralService.compiler.modules.get(\"shapeapp.Main\"), \"structuralService.compiler.modules.get(\\\"shapeapp.Main\\\")\").semanticModel")
+			.index;
 		structuralService.update("shape/Choice.hx", "package shape; enum Choice { One; Two; }");
 		var structuralAnalysis = structuralService.compile("shapeapp.Main"),
-			updatedConsumerIndex = structuralService.compiler.modules.get("shapeapp.Main").semanticModel.index,
+			updatedConsumerIndex = Needed.present(Needed.present(structuralService.compiler.modules
+				.get("shapeapp.Main"), "structuralService.compiler.modules.get(\"shapeapp.Main\")").semanticModel,
+				"Needed.present(structuralService.compiler.modules.get(\"shapeapp.Main\"), \"structuralService.compiler.modules.get(\\\"shapeapp.Main\\\")\").semanticModel")
+				.index,
 			choiceUse = structuralSource.lastIndexOf("Choice.One") + "Choice.".length;
 		if (structuralAnalysis.retyped.indexOf("main") >= 0
 			|| structuralAnalysis.retyped.indexOf("shapeapp.Main.helper") < 0
 			|| originalConsumerIndex == updatedConsumerIndex
 			|| updatedConsumerIndex.symbolIdAt(choiceUse) == null)
 			throw "public enum change did not selectively refresh dependent semantic indexes";
-		var largeService = new LanguageService(),
+		var largeService = new LanguageService("stdlib"),
 			largeSource = new StringBuf();
 		for (index in 0...260)
 			largeSource.add('function candidate${StringTools.lpad(Std.string(index), "0", 3)}():Int return $index; ');
@@ -664,7 +697,10 @@ class LanguageServiceMain {
 		for (index in 0...firstLargeCompletion.length)
 			if (firstLargeCompletion[index].label != secondLargeCompletion[index].label)
 				throw "bounded completion ordering was not deterministic";
-		var largeIndex = largeService.compiler.modules.get("Large").semanticModel.index;
+		var largeIndex = Needed.present(Needed.present(largeService.compiler.modules.get("Large"),
+			"largeService.compiler.modules.get(\"Large\")").semanticModel,
+			"Needed.present(largeService.compiler.modules.get(\"Large\"), \"largeService.compiler.modules.get(\\\"Large\\\")\").semanticModel")
+			.index;
 		if (largeIndex.indexingMs < 0)
 			throw "semantic indexing timing was not recorded";
 		var cancelled = new CancellationToken();
@@ -680,24 +716,33 @@ class LanguageServiceMain {
 			referencesCancelled = true;
 		if (!completionCancelled || !referencesCancelled)
 			throw "language-service queries ignored cancellation";
-		var configuredService = new LanguageService();
+		var configuredService = new LanguageService("stdlib");
 		configuredService.update("Configured.hx", "function main():Int return 42;");
 		configuredService.analyze("Configured");
-		var defaultIndex = configuredService.compiler.modules.get("Configured").semanticModel.index;
+		var defaultIndex = Needed.present(Needed.present(configuredService.compiler.modules.get("Configured"),
+			"configuredService.compiler.modules.get(\"Configured\")").semanticModel,
+			"Needed.present(configuredService.compiler.modules.get(\"Configured\"), \"configuredService.compiler.modules.get(\\\"Configured\\\")\").semanticModel")
+			.index;
 		configuredService.configure("build-a", "scope-a", []);
 		if (configuredService.compiler.configurationIdentity != "build-a"
 			|| configuredService.isCurrent("Configured.hx"))
 			throw "compiler build identity did not invalidate semantic caches";
 		configuredService.analyze("Configured");
-		if (defaultIndex == configuredService.compiler.modules.get("Configured").semanticModel.index)
+		if (defaultIndex == Needed.present(Needed.present(configuredService.compiler.modules.get("Configured"),
+			"configuredService.compiler.modules.get(\"Configured\")").semanticModel,
+			"Needed.present(configuredService.compiler.modules.get(\"Configured\"), \"configuredService.compiler.modules.get(\\\"Configured\\\")\").semanticModel")
+			.index)
 			throw "semantic index was reused across build configurations";
-		var defineService = new LanguageService();
+		var defineService = new LanguageService("stdlib");
 		defineService.update("Stable.hx", "function stable():Int return 1;");
 		defineService.update("Conditional.hx",
 			"import Stable;\n#if feature && version >= 2.5\nfunction featureOnly():Int return Stable.stable();\n#else\nfunction fallbackOnly():Int return Stable.stable();\n#end\nfunction main():Int return Stable.stable();");
 		defineService.configure("without-feature", "shared-scope", []);
 		defineService.analyze("Conditional");
-		var stableIndex = defineService.compiler.modules.get("Stable").semanticModel.index,
+		var stableIndex = Needed.present(Needed.present(defineService.compiler.modules.get("Stable"),
+			"defineService.compiler.modules.get(\"Stable\")").semanticModel,
+			"Needed.present(defineService.compiler.modules.get(\"Stable\"), \"defineService.compiler.modules.get(\\\"Stable\\\")\").semanticModel")
+			.index,
 			hasFallback = false;
 		for (symbol in defineService.documentSymbols("Conditional.hx"))
 			if (symbol.name == "fallbackOnly")
@@ -711,9 +756,12 @@ class LanguageServiceMain {
 			if (symbol.name == "featureOnly")
 				hasFeature = true;
 		if (!hasFallback || !hasFeature
-			|| stableIndex != defineService.compiler.modules.get("Stable").semanticModel.index)
+			|| stableIndex != Needed.present(Needed.present(defineService.compiler.modules.get("Stable"),
+			"defineService.compiler.modules.get(\"Stable\")").semanticModel,
+			"Needed.present(defineService.compiler.modules.get(\"Stable\"), \"defineService.compiler.modules.get(\\\"Stable\\\")\").semanticModel")
+			.index)
 			throw "conditional compilation did not switch branches incrementally";
-		var malformedConditional = new LanguageService();
+		var malformedConditional = new LanguageService("stdlib");
 		malformedConditional.update("MalformedConditional.hx", "#if feature\nfunction main():Int return 1;");
 		try {
 			malformedConditional.analyze("MalformedConditional");
@@ -736,7 +784,7 @@ class LanguageServiceMain {
 			throw "failed edit did not identify stale semantic query results";
 		if (staleRename.length != 2 || !staleRename[0].stale || !staleRename[1].stale)
 			throw "rename did not preserve last-good semantic snapshot metadata";
-		var partialService = new LanguageService();
+		var partialService = new LanguageService("stdlib");
 		partialService.update("Partial.hx",
 			"function broken(:Int {} function alsoBroken(:Int {} function visible():Int return 42;");
 		try {
@@ -752,7 +800,7 @@ class LanguageServiceMain {
 			throw "parser recovery did not preserve a valid declaration after malformed declarations";
 		if (partialService.diagnostics("Partial.hx").length != 2)
 			throw "parser recovery did not collect multiple declaration diagnostics";
-		var delimiterService = new LanguageService();
+		var delimiterService = new LanguageService("stdlib");
 		delimiterService.update("Delimiter.hx", "function first():Int return 1 function second():Int return 2;");
 		try {
 			delimiterService.analyze("Delimiter");
@@ -766,7 +814,7 @@ class LanguageServiceMain {
 			|| delimiterDiagnostics[0].fixes.length != 1
 			|| delimiterDiagnostics[0].fixes[0].edits[0].replacement != ";")
 			throw "missing semicolon recovery did not expose a deterministic fix";
-		var signatureService = new LanguageService();
+		var signatureService = new LanguageService("stdlib");
 		signatureService.update("Signature.hx", "function pending(");
 		try
 			signatureService.analyze("Signature")
@@ -774,7 +822,7 @@ class LanguageServiceMain {
 		var signatureSymbols = signatureService.documentSymbols("Signature.hx");
 		if (signatureSymbols.length != 1 || signatureSymbols[0].name != "pending")
 			throw "unfinished function signature did not produce a recovered declaration";
-		var memberService = new LanguageService();
+		var memberService = new LanguageService("stdlib");
 		memberService.update("Members.hx",
 			"class Members { function broken(:Int {} function visible():Int return 42; }");
 		try
@@ -787,7 +835,7 @@ class LanguageServiceMain {
 				foundMethod = true;
 		if (!foundMethod)
 			throw "class-member recovery discarded a valid method after a malformed method";
-		var statementService = new LanguageService();
+		var statementService = new LanguageService("stdlib");
 		statementService.update("Statements.hx", "function retained():Int { var broken = ; return 42; }");
 		try
 			statementService.analyze("Statements")
@@ -795,7 +843,7 @@ class LanguageServiceMain {
 		var statementSymbols = statementService.documentSymbols("Statements.hx");
 		if (statementSymbols.length != 1 || statementSymbols[0].name != "retained")
 			throw "statement recovery discarded its enclosing function";
-		var expressionService = new LanguageService();
+		var expressionService = new LanguageService("stdlib");
 		var expressionSource = "function pending(argument:Int):Int { var available:String = \"ok\"; var incomplete =";
 		expressionService.update("Expression.hx", expressionSource);
 		try
@@ -808,7 +856,7 @@ class LanguageServiceMain {
 			throw "incomplete expression discarded its enclosing declaration";
 		if (completionNames.indexOf("argument") < 0 || completionNames.indexOf("available") < 0)
 			throw "recovered expression completion omitted current arguments or locals";
-		var brokenLocalService = new LanguageService(),
+		var brokenLocalService = new LanguageService("stdlib"),
 			brokenLocalSource =
 				'class Paths { static function directory(path:String):Int { var slash = path.lastIndexOf("/"); var backslash = path.lastIndexOf("\\\\"); var separator = sl > backslash ? slash : backslash; return separator; } }';
 		brokenLocalService.update("BrokenLocal.hx", brokenLocalSource);
@@ -878,7 +926,7 @@ class LanguageServiceMain {
 			throw "workspace completion index did not recover after indexing a newly added module";
 		// A type error in one function leaves the others typed: their locals have the types the typer found, not ones guessed from
 		// syntax, and both failed functions are reported.
-		var typedService = new LanguageService(),
+		var typedService = new LanguageService("stdlib"),
 			typedSource = "function names():Array<String> return [\"a\"];\n"
 				+ "function good():Int { var found = names(); return found.length; }\n"
 				+ "function bad():Int { var wrong:String = 1; return 0; }\n"
@@ -911,7 +959,7 @@ class LanguageServiceMain {
 			"language-service-index-" + Std.int(Sys.time() * 1000)
 		]),
 			discoveredPath = discoveredRoot + "/workspace/lib/Loaded.hx",
-			discoveredService = new LanguageService();
+			discoveredService = new LanguageService("stdlib");
 		sys.FileSystem.createDirectory(discoveredRoot + "/workspace/lib");
 		sys.io.File.saveContent(discoveredPath,
 			"package workspace.lib; class Loaded { public static function discoveredSlate():Int return 42; }");
@@ -937,7 +985,7 @@ class LanguageServiceMain {
 		sys.FileSystem.deleteDirectory(discoveredRoot);
 		// An open document is analysed as its own entry. Here it reaches host.Application only through the `extends`
 		// clause of the interface it imports, as exosuit's app reaches UiApplication through DesktopUiApplication.
-		var headerService = new LanguageService(),
+		var headerService = new LanguageService("stdlib"),
 			headerBaseSource = "package host; interface Application { public function context():Int; }",
 			headerShellSource =
 				"package app; import host.DesktopApplication; class Shell { public static function run(application:DesktopApplication):Int return application.context(); }";
@@ -982,7 +1030,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 	stub.echo(decoded);
 }
 ',
-			service = new LanguageService();
+			service = new LanguageService("stdlib");
 		service.update(path, source);
 		service.analyze("WireAndRpc");
 		for (call in [
@@ -1028,7 +1076,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 	 * keep it beside an error in another body.
 	 */
 	static function inferredDeclarationTypes():Void {
-		var service = new LanguageService(),
+		var service = new LanguageService("stdlib"),
 			lib =
 				"class Lib { public static var count = [for (i in 0...3) i * 2]; public static function scale(x) return x * 1.5; "
 				+ "public var label = 'a'; public function new(start) label = start; public function shout() return label + '!'; "

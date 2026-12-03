@@ -77,7 +77,7 @@ class KeyPathTypingMain {
 		expectError('class Model implements Diffable { public var x:Int=0; } function bit(p:KeyPath<Model,Int>):Int return haxeon.Diff.bit(p); ',
 			'\\Model.x', 'requires a known direct-field key path');
 		for (inlineEnabled in [false, true]) {
-			var c = new compiler.Compiler();
+			var c = new compiler.Compiler("stdlib");
 			c.update('model/Box.hx',
 				'package model; class Box<T> { public var item:T; public function new(item:T) this.item = item; }');
 			c.update('Main.hx',

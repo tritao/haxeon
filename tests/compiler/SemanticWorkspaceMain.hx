@@ -54,7 +54,7 @@ class SemanticWorkspaceMain {
 				throw "workspace should report ambiguous imported declarations";
 		}
 
-		var service = new LanguageService(),
+		var service = new LanguageService("stdlib"),
 			query = parsedState("Query", "function main():Int return Base;");
 		query.dependencies = [base.name, other.name];
 		service.compiler.modules.set(query.name, query);

@@ -15,7 +15,7 @@ class TypedInterfacePatchMain {
 		+ "class Store { static var saved:Reader=new Base(); public static function run():Int return value(saved)"
 		+ (extra ? "+value(new Added())" : "") + "; }\n" + "function main():Int return Store.run();\n";
 	static function exercise():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source(false, 0));
 		var first = compiler.compile("Main"),
 			live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),

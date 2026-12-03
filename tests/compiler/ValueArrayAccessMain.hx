@@ -82,21 +82,13 @@ class ValueArrayAccessMain {
 			+ '&& sliced != null && sliced.x == 5 && sliced.owner == owner && concatenated != null && concatenated.x == 5 '
 			+ '&& concatenated.owner == owner ? 42 : 0; }';
 		var nullableElementFrontend = compiler.Frontend.compile(nullableElementSource);
-		var nullableElementFile = new compiler.core.Source.SourceFile("<nullable-element-array>",
-			nullableElementSource),
-			nullableElementAst =
-				new compiler.syntax.Parser(new compiler.syntax.Lexer(nullableElementFile).tokenize()).parseProgram();
 		var nullableElementChecked =
-			compiler.ir.pipeline.IrProgramAssembler.generate(compiler.types.Typer.type(nullableElementAst),
+			compiler.Frontend.compile(nullableElementSource, compiler.Frontend.DEFAULT_TARGET,
 			compiler.ir.pipeline.TargetProfile.portable.withNativeArrayChecks(true));
-		var nullableFile = new compiler.core.Source.SourceFile("<nullable-array>", nullableSource),
-			nullableAst = new compiler.syntax.Parser(new compiler.syntax.Lexer(nullableFile).tokenize()).parseProgram();
 		var nullableCheckedFrontend =
-			compiler.ir.pipeline.IrProgramAssembler.generate(compiler.types.Typer.type(nullableAst),
+			compiler.Frontend.compile(nullableSource, compiler.Frontend.DEFAULT_TARGET,
 			compiler.ir.pipeline.TargetProfile.portable.withNativeArrayChecks(true));
-		var typedFile = new compiler.core.Source.SourceFile("<typed-array>", frontendSource),
-			typedAst = new compiler.syntax.Parser(new compiler.syntax.Lexer(typedFile).tokenize()).parseProgram();
-		var typedFrontend = compiler.ir.pipeline.IrProgramAssembler.generate(compiler.types.Typer.type(typedAst),
+		var typedFrontend = compiler.Frontend.compile(frontendSource, compiler.Frontend.DEFAULT_TARGET,
 			compiler.ir.pipeline.TargetProfile.portable.withNativeArrayChecks(true));
 		var hasTypedAllocation = false;
 		for (fn in typedFrontend.functions)
@@ -2183,9 +2175,7 @@ class ValueArrayAccessMain {
 			]) {
 				var linearDynamic:IrProgram;
 				if (test.checked) {
-					var file = new compiler.core.Source.SourceFile("<linear-dynamic-array>", test.source),
-						ast = new compiler.syntax.Parser(new compiler.syntax.Lexer(file).tokenize()).parseProgram();
-					linearDynamic = compiler.ir.pipeline.IrProgramAssembler.generate(compiler.types.Typer.type(ast),
+					linearDynamic = compiler.Frontend.compile(test.source, compiler.Frontend.DEFAULT_TARGET,
 						compiler.ir.pipeline.TargetProfile.portable.withNativeArrayChecks(true));
 				} else
 					linearDynamic = compiler.Frontend.compile(test.source);
@@ -2235,9 +2225,7 @@ class ValueArrayAccessMain {
 			]) {
 				var nullableWasm:IrProgram;
 				if (test.checked) {
-					var file = new compiler.core.Source.SourceFile("<escape-array>", test.source),
-						ast = new compiler.syntax.Parser(new compiler.syntax.Lexer(file).tokenize()).parseProgram();
-					nullableWasm = compiler.ir.pipeline.IrProgramAssembler.generate(compiler.types.Typer.type(ast),
+					nullableWasm = compiler.Frontend.compile(test.source, compiler.Frontend.DEFAULT_TARGET,
 						compiler.ir.pipeline.TargetProfile.portable.withNativeArrayChecks(true));
 				} else
 					nullableWasm = compiler.Frontend.compile(test.source);
@@ -2828,7 +2816,8 @@ class ValueArrayAccessMain {
 	}
 
 	static function run(program:IrProgram, path:String):{status:Int, error:String} {
-		HlWriter.writeFile(HlLower.lower(program), path);
+		// Semantic IR, as a standalone backend lowers it (`HlBackend`): its array allocations become physical first.
+		HlWriter.writeFile(HlLower.lower(compiler.ir.passes.arrays.IrArrayFactory.physical(program)), path);
 		var process = new sys.io.Process(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [path]);
 		var error = process.stderr.readAll().toString();
 		var status = process.exitCode();

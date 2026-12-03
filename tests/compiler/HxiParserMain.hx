@@ -35,8 +35,7 @@ class HxiParserMain {
 		+ '}\n';
 
 	static function newCompiler():Compiler {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		return compiler;
 	}
 

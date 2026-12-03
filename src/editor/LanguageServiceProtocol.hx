@@ -27,8 +27,8 @@ class LanguageServiceProtocol {
 	final activeRequestsMutex = new Mutex();
 	final serviceMutex = new Mutex();
 
-	public function new(?service:LanguageService) {
-		this.service = service == null ? new LanguageService() : service;
+	public function new(service:LanguageService) {
+		this.service = service;
 		this.service.compiler.enablePublicationTracking();
 	}
 

@@ -4,7 +4,7 @@ import compiler.ir.verify.IrVerifier;
 
 class EnumInterfaceIncrementalMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Probe.hx", "interface Probe { function read():Int; }");
 		compiler.update("Mode.hx", "enum Mode implements Probe { Value; public function read():Int return 1; }");
 		compiler.update("Main.hx",

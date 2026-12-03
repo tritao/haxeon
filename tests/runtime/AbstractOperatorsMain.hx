@@ -6,8 +6,7 @@ import sys.io.File;
 /** Exercises metadata-driven arithmetic and comparisons on numeric abstracts. */
 class AbstractOperatorsMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'abstract Millimetres(Float) from Float to Float {
   public inline function new(value:Float) this = value;
@@ -48,7 +47,7 @@ function main():Int {
 	}
 
 	static function rejectBadComparison():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'abstract Value(Int) { public inline function new(value:Int) this = value; @:op(A < B) public static function less(a:Value, b:Value):Int return 1; } function main():Int return new Value(1) < new Value(2) ? 42 : 0;');
 		try {
@@ -61,7 +60,7 @@ function main():Int {
 	}
 
 	static function rejectAmbiguousOperator():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'abstract First(Int) { public inline function new(value:Int) this = value; @:op(A + B) public static function add(a:First, b:Second):Int return 1; } abstract Second(Int) { public inline function new(value:Int) this = value; @:op(A + B) public static function add(a:First, b:Second):Int return 2; } function main():Int return new First(1) + new Second(2);');
 		try {

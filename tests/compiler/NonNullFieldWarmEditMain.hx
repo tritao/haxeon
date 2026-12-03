@@ -71,7 +71,7 @@ class NonNullFieldWarmEditMain {
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

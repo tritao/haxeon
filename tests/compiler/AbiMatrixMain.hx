@@ -441,7 +441,7 @@ class AbiMatrixMain {
 		};
 
 	static function assertSourceDecision(fixture:SourceFixture):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", fixture.before);
 		compiler.compile("Main");
 		var baseline = compiler.exportIdentityState();
@@ -555,12 +555,12 @@ class AbiMatrixMain {
 	static function assertCleanEquivalence():Void {
 		var before = "function value():Int { return 40; } function main():Int { return value(); }";
 		var after = "function value():Int { return 42; } function main():Int { return value(); }";
-		var incremental = new Compiler();
+		var incremental = new Compiler("stdlib");
 		incremental.update("Main.hx", before);
 		incremental.compile("Main");
 		incremental.update("Main.hx", after);
 		var incrementalResult = incremental.compile("Main");
-		var clean = new Compiler();
+		var clean = new Compiler("stdlib");
 		clean.update("Main.hx", after);
 		var cleanResult = clean.compile("Main");
 		var incrementalAbi = RuntimeAbiCodec.encode(RuntimeAbi.describe(incrementalResult.ir));

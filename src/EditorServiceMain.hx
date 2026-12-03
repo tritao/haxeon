@@ -4,7 +4,7 @@ import haxe.io.Eof;
 /** Standalone JSON-lines entry point for a Pragtical host process. */
 class EditorServiceMain {
 	static function main():Void {
-		var protocol = new LanguageServiceProtocol();
+		var protocol = new LanguageServiceProtocol(new compiler.service.LanguageService("stdlib"));
 		while (true) {
 			var line:String;
 			try {

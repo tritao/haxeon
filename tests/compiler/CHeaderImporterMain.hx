@@ -264,19 +264,25 @@ class CHeaderImporterMain {
 			"generated HXI source labels should be stable and path-independent");
 		var documentedModel = HxiParser.parse("documentation_fixture.hxi", documented),
 			documentation = documentedModel.documentation;
-		expect(documentation.get("docs_mode").raw.indexOf("Display mode accepted") >= 0,
+		expect(Needed.present(documentation.get("docs_mode"),
+			"documentation.get(\"docs_mode\")").raw.indexOf("Display mode accepted") >= 0,
 			"generated HXI type documentation should be retained by the parser");
-		expect(documentation.get("docs_mode.DOCS_MODE_DEFAULT").raw.indexOf("platform default") >= 0,
+		expect(Needed.present(documentation.get("docs_mode.DOCS_MODE_DEFAULT"),
+			"documentation.get(\"docs_mode.DOCS_MODE_DEFAULT\")").raw.indexOf("platform default") >= 0,
 			"generated HXI enum-value documentation should be retained by the parser");
-		expect(documentation.get("docs_level.DOCS_LEVEL_LOW").raw.indexOf("The documented level") >= 0
+		expect(Needed.present(documentation.get("docs_level.DOCS_LEVEL_LOW"),
+			"documentation.get(\"docs_level.DOCS_LEVEL_LOW\")").raw.indexOf("The documented level") >= 0
 			&& !documentation.exists("docs_level.DOCS_LEVEL_MEDIUM")
 			&& !documentation.exists("docs_level.DOCS_LEVEL_HIGH"),
 			"an undocumented enumerator should not take the comment of a documented one before it");
-		expect(documentation.get("docs_options").raw.indexOf("Options supplied") >= 0,
+		expect(Needed.present(documentation.get("docs_options"),
+			"documentation.get(\"docs_options\")").raw.indexOf("Options supplied") >= 0,
 			"generated HXI structure documentation should be retained by the parser");
-		expect(documentation.get("docs_create").raw.indexOf("@param options") >= 0,
+		expect(Needed.present(documentation.get("docs_create"),
+			"documentation.get(\"docs_create\")").raw.indexOf("@param options") >= 0,
 			"generated HXI documentation should be retained by the parser");
-		expect(documentation.get("docs_options.count").raw.indexOf("Number of entries") >= 0,
+		expect(Needed.present(documentation.get("docs_options.count"),
+			"documentation.get(\"docs_options.count\")").raw.indexOf("Number of entries") >= 0,
 			"generated HXI field documentation should be retained by the parser");
 		var documentedProjection = HxiProjection.source(documentedModel);
 		expect(documentedProjection.indexOf("Creates a documented resource.") >= 0

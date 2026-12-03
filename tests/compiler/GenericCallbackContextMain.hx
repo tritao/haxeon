@@ -10,7 +10,7 @@ class GenericCallbackContextMain {
 		+ 'public static function implicit():Int return make(function() return new Item(), function(value) { value.dispose(); }).value; } ';
 
 	static function accepted(expression:String):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", declarations + 'function main():Int return $expression;');
 		if (GeneratedProgramRunner.exitCode(compiler.compile("Main")) != 42)
 			throw "Generic callback context produced the wrong result";
@@ -23,14 +23,14 @@ class GenericCallbackContextMain {
 		accepted('new Factory<String>().make("tag", function() return new Item(), function(value) { value.dispose(); }).value');
 		var valid = declarations
 			+ 'function main():Int return Resources.make(function() return new Item(), function(value) { value.dispose(); }).value;';
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", valid);
 		compiler.compile("Main");
 		for (invalid in [
 			StringTools.replace(valid, "value.dispose(); }).value", "value.missing(); }).value"),
 			StringTools.replace(valid, "function(value) { value.dispose(); }", "function(value:String) {}")
 		]) {
-			for (candidate in [compiler, new Compiler()]) {
+			for (candidate in [compiler, new Compiler("stdlib")]) {
 				candidate.update("Main.hx", invalid);
 				var rejected = false;
 				try

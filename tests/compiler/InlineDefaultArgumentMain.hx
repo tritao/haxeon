@@ -29,7 +29,7 @@ class InlineDefaultArgumentMain {
 		return 'class Constants { public static inline var VALUE:Int = $value; }';
 
 	static function check(indexed:Bool, label:String, api:String, call:String, filler:String = "main"):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Constants.hx", constants(1));
 		compiler.update("Api.hx", "import Constants; " + api);
 		compiler.update("Main.hx", 'function main():Int return $call;');
@@ -45,7 +45,7 @@ class InlineDefaultArgumentMain {
 	}
 
 	static function checkRemovedDependency():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Constants.hx", constants(1));
 		compiler.update("Api.hx", "import Constants; function read(value:Int = Constants.VALUE):Int return value;");
 		compiler.update("Main.hx", "function main():Int return Api.read();");

@@ -102,11 +102,14 @@ function main():Int { var t = new T(); return t.pure(1) + t.dispatch(new Heavy()
 		// Native classification.
 		expect(IrAllocationReport.classifyNative("__math_sqrt") == null, "math is free");
 		expect(IrAllocationReport.classifyNative("__array_pop_i32") == null, "pop does not allocate");
-		expect(IrAllocationReport.classifyNative("__array_slice_ref").kind == "alloc", "slice copies");
-		expect(IrAllocationReport.classifyNative("__map_string_ref_set").kind == "grow", "map set can grow");
+		expect(Needed.present(IrAllocationReport.classifyNative("__array_slice_ref"),
+			"IrAllocationReport.classifyNative(\"__array_slice_ref\")").kind == "alloc", "slice copies");
+		expect(Needed.present(IrAllocationReport.classifyNative("__map_string_ref_set"),
+			"IrAllocationReport.classifyNative(\"__map_string_ref_set\")").kind == "grow", "map set can grow");
 		expect(IrAllocationReport.classifyNative("__map_string_ref_get") == null,
 			"reference map get returns the stored reference");
-		expect(IrAllocationReport.classifyNative("__sys_get_cwd").kind == "unknown",
+		expect(Needed.present(IrAllocationReport.classifyNative("__sys_get_cwd"),
+			"IrAllocationReport.classifyNative(\"__sys_get_cwd\")").kind == "unknown",
 			"unclassified natives are reported, not assumed free");
 
 		for (i in 0...program.functions.length)

@@ -37,7 +37,7 @@ class NullReferenceMain {
 	}
 
 	static function configuredCompiler():Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		return compiler;
 	}
 }

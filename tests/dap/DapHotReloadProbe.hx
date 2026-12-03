@@ -12,7 +12,7 @@ class DapHotReloadProbe {
 	static function checkpoint(stage:String):Void {}
 
 	static function main() {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Value.hx",
 			"function value():Int {\n  var result = 42;\n  if (true) {\n    var scoped = result + 100;\n    result = scoped - 99;\n    scoped = scoped + 0;\n  }\n  result = result - 1;\n  try {\n    throw \"patched-probe\";\n  } catch (error:Int) {\n    result = 0;\n  } catch (error:String) {\n    result = result + 0;\n  }\n  return result;\n}");
 		compiler.update("Main.hx", "function main():Int { return Value.value(); }");

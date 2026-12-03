@@ -19,7 +19,7 @@ class ModuleScopeMain {
 
 	static function main():Void {
 		// Two modules of one package each declare a private type of one name, and each reaches its own.
-		var privateTypes = new Compiler();
+		var privateTypes = new Compiler("stdlib");
 		privateTypes.update("pkg/A.hx",
 			"package pkg; private class Items { public var n = 1; public function new() {} } class A { public static function f():Int return new Items().n; }");
 		privateTypes.update("pkg/B.hx",
@@ -31,7 +31,7 @@ class ModuleScopeMain {
 		Sys.println("PASS: each module of a package keeps a private type of one name");
 
 		// Another module of the package does not reach a module's private type.
-		var hidden = new Compiler();
+		var hidden = new Compiler("stdlib");
 		hidden.update("pkg/A.hx", "package pkg; private class Items { public function new() {} } class A {}");
 		hidden.update("pkg/C.hx", "package pkg; class C { public static function make():Dynamic return new Items(); }");
 		hidden.update("Main.hx", "class Main { static function main() { trace(pkg.C.make()); } }");
@@ -40,14 +40,14 @@ class ModuleScopeMain {
 		Sys.println("PASS: a private type is not reached from another module of its package");
 
 		// A module-level function's `@:access` grants it what a method's grants the method.
-		var granted = new Compiler();
+		var granted = new Compiler("stdlib");
 		granted.update("Secret.hx", "class Secret { static var hidden = 41; }");
 		granted.update("Main.hx",
 			"@:access(Secret) function peek():Int return Secret.hidden + 1; class Main { static function main() { trace(peek()); } }");
 		error = failure(granted, "Main");
 		if (error != null)
 			throw '@:access on a module-level function: $error';
-		var refused = new Compiler();
+		var refused = new Compiler("stdlib");
 		refused.update("Secret.hx", "class Secret { static var hidden = 41; }");
 		refused.update("Main.hx",
 			"function peek():Int return Secret.hidden + 1; class Main { static function main() { trace(peek()); } }");
@@ -56,7 +56,7 @@ class ModuleScopeMain {
 		Sys.println("PASS: a module-level function's @:access grants it private access, and only it");
 
 		// A module-level function and a field of the module's class of the same name are an error where they are declared.
-		var clash = new Compiler();
+		var clash = new Compiler("stdlib");
 		clash.update("Util.hx",
 			"function check(x:Int):Int return x + 1; class Util { public static function check(x:Int):Int return x + 2; }");
 		clash.update("Main.hx", "class Main { static function main() { trace(Util.check(1)); } }");

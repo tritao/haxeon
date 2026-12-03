@@ -166,7 +166,7 @@ class LoadStoreMain {
 		var result = forward(fn);
 		expect(loads(result) == 0, "store then load");
 		expect(result.debugBindings[0].value.id == stored.id, "debug binding substitution");
-		switch result.blocks[0].terminator.value {
+		switch Needed.present(result.blocks[0].terminator, "result.blocks[0].terminator").value {
 			case Return(v):
 				expect(v.id == stored.id, "return substitution");
 			default:

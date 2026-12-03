@@ -99,7 +99,7 @@ class WarningSettingMain {
 			"the compile request passes the rules: " + flags.join(" "));
 		expect(CompileOptions.fromArguments(flags).warnings.length == 4, "the compiler reads the flags back");
 		// The editor's compiler gets the project's rules, so it reports what the build reports.
-		var service = new LanguageService(), workspace = new ProjectWorkspace();
+		var service = new LanguageService("stdlib"), workspace = new ProjectWorkspace();
 		workspace.initialize({rootUri: "file://" + app}, service);
 		var configuration = workspace.configurationFor(Path.join([app, "src", "Main.hx"]));
 		expect(configuration != null && spell(configuration.warnings.copy()) == spell(inputs.warnings([])),

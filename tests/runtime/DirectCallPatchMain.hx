@@ -54,7 +54,7 @@ class DirectCallPatchMain {
 			"Main.callBox" => 3 + v,
 			"Main.callCatch" => ("boom" + v).length * 100 + v
 		];
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		// Small callees would otherwise be inlined, leaving no call to look at.
 		compiler.options = new CompileOptions({inlining: false});
 		compiler.update("Main.hx", program(1, false));

@@ -21,8 +21,7 @@ class EnumTagReleaseSizeMain {
 	}
 
 	static function newSession(target:String, inlining:Bool):Compiler {
-		var session = new Compiler();
-		session.addStandardLibrarySourceRoot("stdlib");
+		var session = new Compiler("stdlib");
 		session.configure("tag-release-size", "tag-release-size",
 			compiler.backend.BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});

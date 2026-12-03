@@ -13,8 +13,7 @@ class PrimitiveStringEffectsMain {
 		+ 'function main():Int return new View().run();';
 
 	static function compiler():Compiler {
-		var result = new Compiler();
-		result.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+		var result = new Compiler("stdlib");
 		result.update("Support.hx", helpers);
 		result.update("Main.hx", view);
 		return result;

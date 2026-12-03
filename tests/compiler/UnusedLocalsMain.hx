@@ -9,7 +9,7 @@ import compiler.service.LanguageService;
  */
 class UnusedLocalsMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", [
 			"enum Shape { Circle(radius:Int); Square(side:Int); Pair(a:Int, b:Int); Swapped(a:Int, b:Int); }",
 			"function main():Int {",
@@ -102,7 +102,7 @@ class UnusedLocalsMain {
 			throw 'the fixed module kept its warning: ${describe(warnings)}';
 
 		// The language service publishes it with the document's diagnostics.
-		var service = new LanguageService();
+		var service = new LanguageService("stdlib");
 		service.update("Main.hx", "function main():Int { var value = 1; return 0; }");
 		service.analyze("Main");
 		var published = [

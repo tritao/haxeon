@@ -7,7 +7,7 @@ import compiler.Compiler;
 **/
 class PackageRootModuleMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.addSourceRoot("tests/compiler/packageroot/lib");
 		compiler.addPackageSourceRoot("app", "tests/compiler/packageroot/lib");
 		compiler.addSourceRoot("tests/compiler/packageroot/tests");

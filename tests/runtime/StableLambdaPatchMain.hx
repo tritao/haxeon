@@ -9,7 +9,7 @@ import runtime.Runtime;
  */
 class StableLambdaPatchMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		var program = (firstPrefix:String, secondPrefix:String, factor:Int) -> "class Ui {\n"
 			+ "  public static function first():Int {\n"
 			+ firstPrefix

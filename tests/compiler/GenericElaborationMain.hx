@@ -133,7 +133,7 @@ class GenericElaborationMain {
 	}
 
 	static function compiler(elaborate:Bool):Compiler {
-		var c = new Compiler();
+		var c = new Compiler("stdlib");
 		c.livePatching = false;
 		c.options = new CompileOptions({elaborateGenerics: elaborate});
 		c.addSourceRoot("stdlib");

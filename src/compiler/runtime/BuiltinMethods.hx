@@ -3,10 +3,10 @@ package compiler.runtime;
 import compiler.core.StdlibNames;
 
 /**
-	The methods of the built-in types that the standard library writes in Haxe, in `std.builtin`, rather than the compiler: the
-	dependency scanner loads a type's module when a source calls one of its names, and the typer resolves a call the type does
-	not implement natively to the module's function, with the receiver as its first argument (ADR 0007, section 21). A compiler
-	test checks each list against its module's functions.
+	The methods of the built-in types, declared in `std.builtin` (ADR 0007, section 21; ADR 0018): the dependency scanner
+	loads a type's module when a source names one of its methods, and the typer types a call or a method value by the
+	module's function, with the receiver as its first argument. A compiler test checks each list against its module's
+	functions.
 **/
 class BuiltinMethods {
 	/** Each module, with the methods it gives its type. */
@@ -27,9 +27,10 @@ class BuiltinMethods {
 		{
 			module: StdlibNames.ARRAY_METHODS,
 			methods: [
-				"filter", "map", "join", "lastIndexOf", "keyValueIterator", "fold", "any", "all", "count", "find",
-				"findIndex",
-				"flatMap"
+				"push", "add", "unshift", "pop", "shift", "insert", "remove", "contains", "indexOf", "exists", "resize",
+				"reverse", "copy", "concat", "slice", "splice", "sort", "iterator", "filter", "map", "join",
+				"lastIndexOf",
+				"keyValueIterator", "fold", "any", "all", "count", "find", "findIndex", "flatMap"
 			]
 		},
 		{
@@ -50,6 +51,14 @@ class BuiltinMethods {
 			]
 		}
 	];
+
+	/** Whether `module` declares a built-in type's methods. */
+	public static function declares(module:String):Bool {
+		for (entry in MODULES)
+			if (entry.module == module)
+				return true;
+		return false;
+	}
 
 	/** Whether `module`, one of `MODULES`, gives the method `name`. */
 	public static function provides(module:String, name:String):Bool {

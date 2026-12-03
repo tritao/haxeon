@@ -5,7 +5,7 @@ import sys.io.File;
 /** `import pkg.Module.member` brings a static member of the module's class, or a function declared in the module, into scope. */
 class StaticImportMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("util/Helpers.hx",
 			"package util; class Helpers { public static final LIMIT:Int = 5; public static function triple(value:Int):Int { return value * 3; } public static function clamp(value:Int, high:Int):Int { return value > high ? high : value; } } function plain(value:Int):Int { return value + 100; } class Other { public static function ten():Int { return 10; } }");
 		compiler.update("Main.hx",

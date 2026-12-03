@@ -8,7 +8,7 @@ class EnumImportOrderMain {
 		'import b.Second; import a.First; function main():Int { var value = Item; return value == a.First.Item ? 9 : 0; }';
 
 	static function compiler():Compiler {
-		var result = new Compiler();
+		var result = new Compiler("stdlib");
 		result.update("a/First.hx", "package a; enum First { Item; }");
 		result.update("b/Second.hx", "package b; enum Second { Item; }");
 		return result;

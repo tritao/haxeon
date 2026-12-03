@@ -5,8 +5,7 @@ import sys.io.File;
 /** Compiles language features required by the self-hosted FFI implementation. */
 class LanguageFeaturesMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"enum Value { Number(value:Int); Empty; }\n"
 			+ "class Constants { public static final names = ['a', 'b']; }\n"

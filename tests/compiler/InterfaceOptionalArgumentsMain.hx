@@ -8,7 +8,7 @@ class InterfaceOptionalArgumentsMain {
 	static final valid = "function main():Int { var service:Service = new Impl(); return service.value(40); }";
 
 	static function compiler():Compiler {
-		var result = new Compiler();
+		var result = new Compiler("stdlib");
 		result.update("Service.hx", declaration);
 		result.update("Impl.hx", implementation);
 		return result;

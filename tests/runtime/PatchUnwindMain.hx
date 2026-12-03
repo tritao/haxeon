@@ -9,8 +9,7 @@ import runtime.Runtime;
  */
 class PatchUnwindMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		var program = (message:String) -> "import haxe.CallStack;\n"
 			+ "@:noReturn function fail():Void { throw '"
 			+ message

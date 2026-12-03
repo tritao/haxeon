@@ -6,8 +6,7 @@ import sys.io.File;
 class SourceLocationMain {
 	static function main():Void {
 		var arguments = Sys.args();
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		var source =
 			"function position(?pos:SourceLocation):SourceLocation { if (pos == null) throw \"missing\"; return pos; }\nfunction main():Int {\n\treturn position().lineNumber;\n}\n";
 		compiler.update("Position.hx", source);

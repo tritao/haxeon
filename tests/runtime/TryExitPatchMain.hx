@@ -6,7 +6,7 @@ import runtime.Runtime;
 /** A function that leaves a try body early closes its trap on each exit path, and must still be patchable. */
 class TryExitPatchMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		var program = (early:Int,
 			late:Int) -> "class Gate { public static var open:Bool = true; public static function pick():Int { try { if (open) return "
 			+ early

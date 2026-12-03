@@ -7,8 +7,7 @@ import sys.io.File;
 
 class NativeMemoryMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("NativeMemory.hx", File.getContent("tests/programs/native-memory.hx"));
 		var result = compiler.compile("NativeMemory"),
 			sawOffset = false,
@@ -54,8 +53,7 @@ class NativeMemoryMain {
 		if (!restoredF32Load)
 			throw "Native pointer memory instructions and F32 types must survive IR persistence";
 
-		var u32Compiler = new Compiler();
-		u32Compiler.addStandardLibrarySourceRoot("stdlib");
+		var u32Compiler = new Compiler("stdlib");
 		u32Compiler.update("NativeU32RuntimeValues.hx", File.getContent("tests/programs/NativeU32RuntimeValues.hx"));
 		var u32Result = u32Compiler.compile("NativeU32RuntimeValues"),
 			u32RoundTrip:Null<compiler.ir.model.IrFunction> = null,
@@ -91,8 +89,7 @@ class NativeMemoryMain {
 		if (!sawU32Field)
 			throw "A managed UInt32 field must use the lossless I32 carrier";
 
-		var incrementalFlat = new Compiler();
-		incrementalFlat.addStandardLibrarySourceRoot("stdlib");
+		var incrementalFlat = new Compiler("stdlib");
 		incrementalFlat.update("model/Packet.hx", "package model; struct Packet { public var value:Int32; }");
 		incrementalFlat.update("app/Reader.hx",
 			"package app; import model.Packet; import runtime.memory.NativeSpan; class Reader { public static function copy(span:NativeSpan<Packet>):Packet return span.get(0); }");
@@ -134,8 +131,7 @@ class NativeMemoryMain {
 			"address-only and cannot be stored by value");
 		expectCompileError('import runtime.memory.RawPtr; @:value @:repr("C") class Pair { public var value:Int32; } function bad(pointer:RawPtr<Pair>):Int return pointer.ref.value; function main():Int return 0;',
 			"RawPtr.ref requires a Flat struct pointee");
-		var layoutCompiler = new Compiler();
-		layoutCompiler.addStandardLibrarySourceRoot("stdlib");
+		var layoutCompiler = new Compiler("stdlib");
 		var validLayout =
 			'@:value @:repr("C") @:assertLayout(4, "x", 0) class Pair { public var x:Int; } function main():Int return 0;';
 		layoutCompiler.update("Layout.hx", validLayout);
@@ -161,8 +157,7 @@ class NativeMemoryMain {
 	}
 
 	static function expectCompileError(source:String, expected:String):Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Negative.hx", source);
 		try {
 			compiler.compile("Negative");

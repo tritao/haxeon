@@ -80,7 +80,7 @@ class AmbiguousEnumAbstractValueMain {
 
 	/** The first diagnostic from analysing `Main` over the given files, or null when they analyse cleanly. */
 	static function failure(files:Array<Array<String>>):Null<String> {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		for (file in files)
 			compiler.update(file[0], file[1]);
 		try {

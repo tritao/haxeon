@@ -6,7 +6,7 @@ import compiler.ir.tools.IrInterpreter;
 /** Covers Haxe function-type argument labels and inferred collection constructors. */
 class FunctionTypeSyntaxMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"class Collections {\n"
 			+ "  var values:Array<Int>;\n"

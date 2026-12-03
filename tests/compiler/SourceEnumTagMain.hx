@@ -16,8 +16,7 @@ class SourceEnumTagMain {
 	}
 
 	static function check(target:String, inlining:Bool):Void {
-		var session = new Compiler();
-		session.addStandardLibrarySourceRoot("stdlib");
+		var session = new Compiler("stdlib");
 		session.configure("source-tag-" + target + inlining, "source-tag",
 			BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});
@@ -39,7 +38,7 @@ class SourceEnumTagMain {
 			throw "Reflected class fields must use four-byte tags, including nullable enum fields";
 		var pair = Lambda.find(program.objects, object -> object.name == "TaggedPair");
 		if (pair == null || pair.nativeLayout == null || pair.nativeLayout.size != 8
-			|| pair.fields[0].nativeLayout.size != 4)
+			|| Needed.present(pair.fields[0].nativeLayout, "pair.fields[0].nativeLayout").size != 4)
 			throw "Flat enum fields lost their native scalar size";
 		var temp = Sys.getEnv("TMPDIR");
 		if (temp == null)

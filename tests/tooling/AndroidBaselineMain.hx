@@ -43,7 +43,7 @@ class AndroidBaselineMain {
 			return Json.parse(File.getContent(output + ".live.json"));
 
 		File.saveContent(main, "function main():Void trace(value());\nfunction value():Int return 1;\n");
-		var session = new CompilerSession(), built = compile(module, session);
+		var session = new CompilerSession(), built = compile(module, null, session);
 		expect(FileSystem.exists(baseline), "a build writes its baseline");
 
 		// A body edit against the baseline the session wrote builds on the session and patches the module.

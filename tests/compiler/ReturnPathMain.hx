@@ -53,7 +53,7 @@ class ReturnPathMain {
 
 	/** The first diagnostic from analysing `source` with an enum `Kind`, or null when it analyses cleanly. */
 	static function analyse(source:String):Null<String> {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Kind.hx", "enum Kind { A; B; C; }");
 		compiler.update("Main.hx", source + "\nfunction main():Int return 0;");
 		try {

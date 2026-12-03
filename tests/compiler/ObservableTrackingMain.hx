@@ -7,7 +7,7 @@ import compiler.ir.tools.IrInterpreter;
 class ObservableTrackingMain {
 	static function main():Void {
 		for (inlineEnabled in [false, true]) {
-			var compiler = new Compiler();
+			var compiler = new Compiler("stdlib");
 			compiler.update("std/Observable.hx", "package std;\n\ninterface Observable {}\n");
 			compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}\n");
 			compiler.update("Tracked.hx", "interface Tracked extends Observable {}\n");
@@ -25,7 +25,7 @@ class ObservableTrackingMain {
 		}
 		var structRejected = false;
 		try {
-			var invalid = new Compiler();
+			var invalid = new Compiler("stdlib");
 			invalid.update("std/Observable.hx", "package std;\n\ninterface Observable {}\n");
 			invalid.update("Main.hx", "struct Bad implements Observable {} function main():Int return 0;\n");
 			invalid.compile("Main");

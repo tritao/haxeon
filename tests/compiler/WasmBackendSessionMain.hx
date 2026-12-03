@@ -20,10 +20,9 @@ class WasmBackendSessionMain {
 		"function main():Int { var values = [1, 2, 3, 4]; var total = 0; for (value in values) total += value; return total + 32; }";
 
 	static function compiler(target:String):Compiler {
-		var result = new Compiler();
+		var result = new Compiler("stdlib");
 		result.livePatching = false;
 		result.developmentMetadata = false;
-		result.addStandardLibrarySourceRoot("stdlib");
 		result.configure("wasm-session-" + target, "wasm-session", BackendTargets.defines(target));
 		return result;
 	}
@@ -57,7 +56,6 @@ class WasmBackendSessionMain {
 
 			// Equal pipeline inputs reuse the IR, and the module built from it. Registering a root again makes the session build
 			// rather than return its last result.
-			warm.addStandardLibrarySourceRoot("stdlib");
 			var third = warm.compile("Main");
 			expect(third.metrics.reuse == "ir+module",
 				'$target: an unchanged program was not reused (${third.metrics.reuse})');

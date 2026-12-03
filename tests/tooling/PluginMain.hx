@@ -19,7 +19,7 @@ class PluginMain {
 	];
 
 	static function main():Void {
-		var output = Sys.args()[0], compiler = new Compiler();
+		var output = Sys.args()[0], compiler = new Compiler("stdlib");
 		compiler.setExportedFunctions(hostFunctions);
 		compiler.enablePublicationTracking();
 		loadFixture(compiler, "pragtical/api/Plugin.hx");
@@ -84,7 +84,7 @@ class PluginMain {
 				throw error;
 		}
 
-		var resumed = new Compiler(compiler.exportIdentityState());
+		var resumed = new Compiler("stdlib", compiler.exportIdentityState());
 		resumed.setExportedFunctions(hostFunctions);
 		switch resumed.reconcileRuntime(first.artifact.hashLink().runtimeIdentity.sub(4, 16), bodyEdit.revision) {
 			case ContinuePatching:

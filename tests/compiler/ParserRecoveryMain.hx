@@ -7,7 +7,7 @@ import compiler.syntax.Parser;
 
 class ParserRecoveryMain {
 	static function main():Void {
-		var service = new LanguageService(),
+		var service = new LanguageService("stdlib"),
 			source =
 				"class Box { public var value:Int; public function read():Int return value; } function main():Int { var box:Box = new Box(); box.value; box.";
 		service.update("Main.hx", source);
@@ -45,7 +45,7 @@ class ParserRecoveryMain {
 			|| memberDefinition.stale)
 			throw "recovered member definition did not resolve to the current field";
 
-		var typeService = new LanguageService(),
+		var typeService = new LanguageService("stdlib"),
 			typeSource = "function main():Int { var unfinished:";
 		typeService.update("Type.hx", typeSource);
 		try
@@ -103,7 +103,7 @@ class ParserRecoveryMain {
 	}
 
 	static function assertNestedRecovery(tail:String):Void {
-		var service = new LanguageService(),
+		var service = new LanguageService("stdlib"),
 			source =
 				'function consume(value:Int):Int return value; function main():Int { var available:Int = 1; var values = [1]; $tail';
 		service.update("Nested.hx", source);

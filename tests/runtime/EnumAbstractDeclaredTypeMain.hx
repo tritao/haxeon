@@ -8,7 +8,7 @@ import runtime.Runtime;
  */
 class EnumAbstractDeclaredTypeMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Left.hx", "enum abstract Left(Int) from Int to Int { var Shared = 1; var OnlyLeft = 3; }");
 		compiler.update("Right.hx", "enum abstract Right(Int) from Int to Int { var Shared = 20; var OnlyRight = 4; }");
 		compiler.update("Main.hx",
@@ -59,7 +59,7 @@ class EnumAbstractDeclaredTypeMain {
 		Runtime.dispose(live);
 
 		// Declared as Int, the expected type no longer says which abstract, and neither is visible from Main: an error.
-		compiler = new Compiler();
+		compiler = new Compiler("stdlib");
 		compiler.update("Left.hx", "enum abstract Left(Int) from Int to Int { var Shared = 1; }");
 		compiler.update("Right.hx", "enum abstract Right(Int) from Int to Int { var Shared = 20; }");
 		compiler.update("Main.hx",

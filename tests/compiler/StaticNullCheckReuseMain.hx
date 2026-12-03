@@ -121,7 +121,7 @@ class StaticNullCheckReuseMain {
 		};
 		var valueChecked = build(sources, [valueObject]);
 		var read = byName(valueChecked).get("readA"), boxed = false, typedHelper = false;
-		for (block in read.blocks) for (located in block.instructions) switch located.value {
+		for (block in Needed.present(read, "read").blocks) for (located in block.instructions) switch located.value {
 			case ToDyn(_, _): boxed = true;
 			case Call(_, name, args) if (StringTools.startsWith(name.name, "$static$nonnull$value$")
 				&& Type.enumEq(args[0].type, Obj("Box"))):
@@ -149,7 +149,8 @@ class StaticNullCheckReuseMain {
 		var init = new IrFunction("__init", [], Void, b.blocks, Ordinary),
 			checked = byName(IrStaticNullChecks.run([init], [referenceObject])).get("__init");
 		var checks:Array<String> = [];
-		for (block in checked.blocks) for (located in block.instructions) switch located.value {
+		for (block in Needed.present(checked, "checked").blocks) for (located in block.instructions)
+			switch located.value {
 			case Call(_, name, _) if (StringTools.startsWith(name.name, "__static$nonnull$")): checks.push(name.name);
 			default:
 		}

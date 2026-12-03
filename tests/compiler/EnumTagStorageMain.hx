@@ -191,17 +191,21 @@ class EnumTagStorageMain {
 	static function main():Void {
 		var expanded = program(), original = IrEnumTagStorage.adapterNames(expanded).get("Mode");
 		expanded.enums.push({name: "Earlier", cases: [{name: "Only", params: []}]});
-		var occupied = IrEnumTagStorage.adapterNames(expanded).get("Earlier").box, main = expanded.functions[0];
+		var occupied = Needed.present(IrEnumTagStorage.adapterNames(expanded).get("Earlier"),
+			"IrEnumTagStorage.adapterNames(expanded).get(\"Earlier\")").box,
+			main = expanded.functions[0];
 		expanded.functions.push(new IrFunction(occupied, main.arguments, main.result, main.blocks, Ordinary));
 		var additional = IrEnumTagStorage.request(expanded, "Earlier"),
 			preserved = IrEnumTagStorage.adapterNames(expanded).get("Mode");
-		if (preserved.box != original.box || preserved.unbox != original.unbox || additional.box == original.box
+		if (Needed.present(preserved, "preserved").box != Needed.present(original, "original").box
+			|| preserved.unbox != original.unbox || additional.box == original.box
 			|| additional.unbox == original.unbox
 			|| additional.box == occupied)
 			throw "Adding an enum must preserve existing tag adapter linkage";
 		IrEnumTagLowering.escapes(expanded);
 		var afterEscape = IrEnumTagStorage.adapterNames(expanded).get("Mode");
-		if (afterEscape.box != original.box || afterEscape.unbox != original.unbox)
+		if (Needed.present(afterEscape, "afterEscape").box != Needed.present(original, "original").box
+			|| afterEscape.unbox != original.unbox)
 			throw "Finishing later escapes changed existing tag adapter linkage";
 		IrVerifier.verify(expanded);
 		var logical = new IrProgram("logical"),

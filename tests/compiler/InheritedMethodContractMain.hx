@@ -31,9 +31,9 @@ class InheritedMethodContractMain {
 	}
 
 	static function main():Void {
-		var warm = new Compiler();
+		var warm = new Compiler("stdlib");
 		for (method in invalid)
-			for (c in [warm, new Compiler()]) {
+			for (c in [warm, new Compiler("stdlib")]) {
 				c.update("Base.hx", base);
 				c.update("Child.hx", child(method));
 				c.update("Main.hx", 'function main():Int {var x:Base=new Child();return x.connector("power");}');
@@ -53,7 +53,7 @@ class InheritedMethodContractMain {
 		warm.update("Base.hx", base.split("connector(").join("recordGeometry("));
 		reject(warm);
 		warm.update("Base.hx", base);
-		var noBase = new Compiler();
+		var noBase = new Compiler("stdlib");
 		noBase.update("Main.hx",
 			'class Child {public function new(){} override public function record():Int return 1;} function main():Int return new Child().record();');
 		reject(noBase);
@@ -76,7 +76,7 @@ class InheritedMethodContractMain {
 		}
 		warm.update("Base.hx", base);
 		reject(warm);
-		var generic = new Compiler();
+		var generic = new Compiler("stdlib");
 		generic.update("Base.hx",
 			'class Base<T> {public function new(){} public function connector(name:T):T return name;}');
 		generic.update("Middle.hx", 'class Middle<U> extends Base<U> {public function new(){super();}}');

@@ -109,8 +109,7 @@ class NullSafetyMain {
 			throw 'a warn rule should build with one W1003 warning, got ${describe(warned.diagnostics)}';
 		// A rebuild that does not type a checked class's constructor again leaves its fields as that constructor set them: what
 		// it has of the constructor is its signature alone.
-		var session = new Compiler();
-		session.addStandardLibrarySourceRoot("stdlib");
+		var session = new Compiler("stdlib");
 		session.update("Box.hx",
 			"@:nullSafety(Strict) class Box { public final name:String; public function new() { name = \"a\"; } }");
 		session.update("Main.hx", "class Main { static function main() { trace(new Box().name); } }");
@@ -131,8 +130,7 @@ class NullSafetyMain {
 			"@:nullSafety(MODE)", '@:nullSafety($mode)');
 
 	static function compile(source:String, ?rules:Array<NullSafetyRule>):{failed:Bool, diagnostics:Array<Diagnostic>} {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		if (rules != null)
 			compiler.options = new CompileOptions({nullSafety: rules});
 		compiler.update("Main.hx", source);

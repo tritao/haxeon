@@ -27,7 +27,7 @@ class DeclaredEqualityInliningMain {
 			+ '&& new Modulo(1) == new Modulo(11) && new CustomChild(1) != new CustomChild(11) && new CustomChild(1).equals(new CustomChild(11)) '
 			+ '&& new Child(1, 7) != new Child(2, 7) && haxeon.Diff.fingerprint(new Child(1, 7)) != haxeon.Diff.fingerprint(new Child(2, 7)) ? 42 : 0; }';
 		for (inlineEnabled in [false, true]) {
-			var compiler = new Compiler();
+			var compiler = new Compiler("stdlib");
 			compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}\n");
 			compiler.update("std/Hashable.hx", "package std;\n\ninterface Hashable extends Equatable {}\n");
 			compiler.update("std/Diffable.hx", "package std;\n\ninterface Diffable {}\n");

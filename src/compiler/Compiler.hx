@@ -291,7 +291,11 @@ class Compiler {
 	var cachedCompileResult:Null<CompileResult>;
 
 	/** A compiler starts with the compiler intrinsics: lowering emits them and std calls them by name. */
-	public function new(?identityState:Bytes, ?ffiConfiguration:FfiConfiguration) {
+	/**
+	 * A compiler of the standard library at `stdlib`: the SDK's (`build.HaxeonSdk.stdlib`), or the checkout's for its tools
+	 * and tests. Every program has it, since the built-in types' methods are declared there (ADR 0018).
+	 */
+	public function new(stdlib:String, ?identityState:Bytes, ?ffiConfiguration:FfiConfiguration) {
 		natives = new NativeRegistry(compiler.runtime.CompilerIntrinsics.configuration());
 		if (identityState == null) {
 			moduleId = HlRuntimeIdentity.createModuleId();
@@ -322,6 +326,9 @@ class Compiler {
 			for (source in ffiConfiguration.projectionSources())
 				ffi.registerProjection(source.path, source.text);
 		}
+		sourceLoader.addStandardLibraryRoot(stdlib);
+		sourceLoader.addPortableLibraryRoot(stdlib);
+		state.inputs.addSourceRoot("standard:" + stdlib);
 	}
 
 	public function exportIdentityState():Bytes {
@@ -431,6 +438,13 @@ class Compiler {
 		if (rootModules.indexOf(name) < 0)
 			rootModules.push(name);
 
+	/**
+	 * The module `name` for a tool to read its declarations: the build's, or else read through a private loader, so the
+	 * build's modules and lookup caches are as they were (as `ModuleSourceLoader.visitSources` reads).
+	 */
+	public function readModule(name:String):Null<ModuleState>
+		return modules.exists(name) ? modules.get(name) : sourceLoader.copy().load(name, []);
+
 	/** Loads a stdlib module a host calls into, as the stdlib it is, and compiles it with every entry. */
 	public function addHostModule(name:String):Void {
 		sourceLoader.load(name, modules);
@@ -469,13 +483,6 @@ class Compiler {
 	public function addSourceRoot(path:String, dependency = false):Void {
 		sourceLoader.addRoot(path, dependency);
 		state.inputs.addSourceRoot("source:" + path);
-	}
-
-	/** Register the compiler-owned standard library root separately from project source roots. */
-	public function addStandardLibrarySourceRoot(path:String):Void {
-		sourceLoader.addStandardLibraryRoot(path);
-		sourceLoader.addPortableLibraryRoot(path);
-		state.inputs.addSourceRoot("standard:" + path);
 	}
 
 	/** Add a package-scoped source root for a resolved local dependency. */

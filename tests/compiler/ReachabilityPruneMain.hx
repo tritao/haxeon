@@ -13,10 +13,9 @@ class ReachabilityPruneMain {
 		+ "function main():Int { var live = new Live(); var f:Dynamic = Reflect.field(live, \"hidden\"); return f == null ? 1 : f(); }";
 
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		// A plain build prunes; a live one (the default of a `Compiler`) keeps every function.
 		compiler.livePatching = false;
-		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main", null, false);
 		// A plain build prunes at the prune point of the pipeline (`IrEntryPrune`), so its program in the result is already pruned; a live build
@@ -35,8 +34,7 @@ class ReachabilityPruneMain {
 			"a mentioned class keeps the methods nothing calls too: they can be reached by name");
 		expect(GeneratedProgramRunner.exitCode(result) == 42,
 			"a method reached only by name through Reflect.field runs");
-		var liveCompiler = new Compiler();
-		liveCompiler.addStandardLibrarySourceRoot("stdlib");
+		var liveCompiler = new Compiler("stdlib");
 		liveCompiler.update("Main.hx", source);
 		var live = liveCompiler.compile("Main", null, false),
 			liveNames:Map<String, Bool> = [for (fn in live.ir.functions) fn.name => true];
@@ -47,9 +45,8 @@ class ReachabilityPruneMain {
 			"a live build keeps the method of a class nothing mentions as a declaration stub");
 		expect(GeneratedProgramRunner.exitCode(live) == 42, "the pruned live program runs");
 		// A call on a class nothing constructs keeps the method's slot, as a stub that throws; what the body called is gone.
-		var stubCompiler = new Compiler();
+		var stubCompiler = new Compiler("stdlib");
 		stubCompiler.livePatching = false;
-		stubCompiler.addStandardLibrarySourceRoot("stdlib");
 		stubCompiler.update("Main.hx",
 			"class Base { public function new() {} public function update():Int return fromBodyOnly(); } "
 			+ "function fromBodyOnly():Int return 9; "

@@ -9,7 +9,7 @@ import compiler.Compiler;
  */
 class MethodCallInvalidationMain {
 	static function check(label:String, main:String, callerName:String):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Gate.hx", "class Gate { public function new() {} public function worst():Float return 1.0; }");
 		compiler.update("Main.hx", main);
 		compiler.compile("Main", null, false);

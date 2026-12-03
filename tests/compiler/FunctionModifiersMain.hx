@@ -9,8 +9,7 @@ import compiler.ir.model.IrFunction;
  */
 class FunctionModifiersMain {
 	static function main():Void {
-		var session = new Compiler();
-		session.addStandardLibrarySourceRoot("stdlib");
+		var session = new Compiler("stdlib");
 		session.configure("function-modifiers", "function-modifiers", BackendTargets.defines("hl"));
 		session.update("Main.hx",
 			"import Edited.Length; "

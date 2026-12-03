@@ -1,4 +1,3 @@
-import Type as HaxeType;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Frontend;
@@ -157,8 +156,7 @@ class TestMain {
 		// Haxe rejects whether or not anything uses it; one in a package is a different path.
 		expectCompileError('class Math { public static function add(a:Int, b:Int):Int return a + b; } function main():Int return Math.add(20, 22);',
 			"Type name Math is redefined from module Main", true);
-		var packagedMath = new Compiler();
-		packagedMath.addStandardLibrarySourceRoot("stdlib");
+		var packagedMath = new Compiler("stdlib");
 		packagedMath.update("app/Main.hx",
 			"package app; class Math { public static function add(a:Int, b:Int):Int return a + b; } function main():Int return Math.add(20, 22);");
 		packagedMath.compile("app.Main");
@@ -232,19 +230,19 @@ class TestMain {
 			Frontend.compile('typedef AssemblyPhysicalPart = { var id:String; @:optional var collisionHull:Array<Float>; } function hullLength(source:Array<AssemblyPhysicalPart>, definitionId:String):Int { var parts = [for (part in source) if (part.id == definitionId) part]; if (parts.length != 1 || parts[0].collisionHull == null || parts[0].collisionHull.length < 3 || parts[0].collisionHull.length % 3 != 0) throw "bad hull"; var vertices = parts[0].collisionHull; return vertices.length; } function main():Int return hullLength([{id: "part", collisionHull: [1.0, 2.0, 3.0]}], "part");');
 		if (new IrInterpreter(nullableArrayFieldProgram).run("main") != 3)
 			throw "A null-checked optional field on a constant-indexed array element was not narrowed";
-		var nullableImportedArrayFieldCompiler = new Compiler();
+		var nullableImportedArrayFieldCompiler = new Compiler("stdlib");
 		nullableImportedArrayFieldCompiler.update("cadbridge/AssemblySimulationBridge.hx",
 			"package cadbridge; typedef AssemblyPhysicalPart = { var id:String; @:optional var collisionHull:Array<Float>; }");
 		nullableImportedArrayFieldCompiler.update("Main.hx",
 			'import cadbridge.AssemblySimulationBridge.AssemblyPhysicalPart; function hullLength(source:Array<AssemblyPhysicalPart>, definitionId:String):Int { var parts = [for (part in source) if (part.id == definitionId) part]; if (parts.length != 1 || parts[0].collisionHull == null || parts[0].collisionHull.length < 3 || parts[0].collisionHull.length % 3 != 0) throw "bad hull"; var vertices = parts[0].collisionHull; return vertices.length; } function main():Int return hullLength([{id: "part", collisionHull: [1.0, 2.0, 3.0]}], "part");');
 		nullableImportedArrayFieldCompiler.compile("Main");
-		var packageScopedSourceCompiler = new Compiler();
+		var packageScopedSourceCompiler = new Compiler("stdlib");
 		packageScopedSourceCompiler.addPackageSourceRoot("app", "tests");
 		packageScopedSourceCompiler.update("app/RobotArm.hx", "class RobotArm { public function new() {} }");
 		packageScopedSourceCompiler.update("app/Main.hx",
 			"package app; import app.RobotArm; function main():Int { new RobotArm(); return 42; }");
 		packageScopedSourceCompiler.compile("app.Main");
-		var enumDependencyCompiler = new Compiler();
+		var enumDependencyCompiler = new Compiler("stdlib");
 		enumDependencyCompiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		enumDependencyCompiler.update("app/Item.hx",
 			"package app; enum Item implements Equatable { Value(value:Int); }");
@@ -1068,9 +1066,13 @@ class TestMain {
 			for (argument in fn.arguments)
 				instructionValues.set(argument.id, argument);
 			for (block in fn.blocks)
-				for (instruction in block.instructions)
-					for (parameter in HaxeType.enumParameters(instruction.value))
-						collectInstructionValues(parameter, instructionValues);
+				for (instruction in block.instructions) {
+					var output = compiler.ir.model.IrOperands.output(instruction.value);
+					if (output != null)
+						instructionValues.set(output.id, output);
+					for (input in compiler.ir.model.IrOperands.inputs(instruction.value))
+						instructionValues.set(input.id, input);
+				}
 			for (block in fn.blocks)
 				for (instruction in block.instructions) {
 					var encoded = IrInstructionCodec.encode(instruction.value),
@@ -1229,22 +1231,22 @@ class TestMain {
 		if (restoredType.id != stableTypeId || restoredType.fields[0].id != stableFieldId
 			|| restoredType.methods[0].id != stableMethodId)
 			throw "Type identities did not survive persistence and restart";
-		var identityCompiler = new Compiler();
+		var identityCompiler = new Compiler("stdlib");
 		var identityDeclaration = identityCompiler.types.declareClass("demo.Persistent", null, [{
 			name: "value",
 			type: "Int"
 		}], []);
-		var resumedTypes = new Compiler(identityCompiler.exportIdentityState()).types;
+		var resumedTypes = new Compiler("stdlib", identityCompiler.exportIdentityState()).types;
 		if (resumedTypes.declareClass("demo.Persistent", null, [{name: "value", type: "Int"}], []).descriptor.id
 			!= identityDeclaration.descriptor.id)
 			throw "Compiler identity state did not preserve nominal type IDs";
-		var abiCompiler = new Compiler();
+		var abiCompiler = new Compiler("stdlib");
 		abiCompiler.update("Main.hx", "class Box { public var value:Int; } function main():Int { return 42; }");
 		abiCompiler.compile("Main");
 		var abiState = abiCompiler.exportIdentityState();
 		if (abiState.compare(abiCompiler.exportIdentityState()) != 0)
 			throw "Published ABI persistence was not deterministic";
-		var resumedAbiCompiler = new Compiler(abiState);
+		var resumedAbiCompiler = new Compiler("stdlib", abiState);
 		resumedAbiCompiler.update("Main.hx",
 			"class Box { public var value:String; } function main():Int { return 42; }");
 		if (!resumedAbiCompiler.compile("Main").requiresReload)
@@ -1268,17 +1270,17 @@ class TestMain {
 			|| packaged.imports[1].alias != "HaxeBytes")
 			throw "Package and import declarations were not preserved in the AST";
 		Sys.println("PASS: package and import declarations are represented in the frontend");
-		var nestedTypeCompiler = new Compiler();
+		var nestedTypeCompiler = new Compiler("stdlib");
 		nestedTypeCompiler.update("sample/Types.hx", "package sample; typedef Inner = Int;");
 		nestedTypeCompiler.update("Main.hx",
 			"import sample.Types.Inner; function main():Int { var value:Inner = 42; return value; }");
 		nestedTypeCompiler.compile("Main");
-		var moduleImportCompiler = new Compiler();
+		var moduleImportCompiler = new Compiler("stdlib");
 		moduleImportCompiler.update("sample/Types.hx",
 			"package sample; class Types {} class Inner { public function new() {} }");
 		moduleImportCompiler.update("Main.hx", "import sample.Types; function main():Int { new Inner(); return 0; }");
 		moduleImportCompiler.compile("Main");
-		var methodDependencyCompiler = new Compiler();
+		var methodDependencyCompiler = new Compiler("stdlib");
 		methodDependencyCompiler.update("sample/Failure.hx",
 			"package sample; class Failure { public function new() {} }");
 		methodDependencyCompiler.update("sample/Service.hx",
@@ -1294,7 +1296,7 @@ class TestMain {
 		Frontend.compile("class InferredConditionalConstructor { public final values:Array<Int>; public function new(?values) { this.values = values == null ? [] : values; } } function main():Int return new InferredConditionalConstructor([42]).values[0];");
 		Frontend.compile("class InferredCalls { public function new() {} function target(value:Int):Int return value; public function forward(value):Int return this.target(value); } function main():Int return new InferredCalls().forward(42);");
 		Frontend.compile("class OptionalConstructor { public function new(?value:String) {} } function main():Int { new OptionalConstructor(); return 42; }");
-		var voidEntryCompiler = new Compiler();
+		var voidEntryCompiler = new Compiler("stdlib");
 		voidEntryCompiler.update("Main.hx", "class Main { public static function main():Void {} }");
 		voidEntryCompiler.compile("Main");
 		Sys.println("PASS: constructor parameters infer from declared field constraints");
@@ -1383,8 +1385,7 @@ class TestMain {
 			|| metadataProgram.enums[0].metadata[0].name != "wire"
 			|| metadataProgram.enums[0].cases[0].metadata[0].name != "id")
 			throw "Class metadata and top-level visibility were not preserved";
-		var wireCollisionCompiler = new Compiler();
-		wireCollisionCompiler.addStandardLibrarySourceRoot("stdlib");
+		var wireCollisionCompiler = new Compiler("stdlib");
 		wireCollisionCompiler.update("foo/Bar.hx", "package foo; @:wire class Bar { @:id(1) public var value:Int; }");
 		wireCollisionCompiler.update("foo_Bar.hx", "@:wire class foo_Bar { @:id(1) public var value:Int; }");
 		wireCollisionCompiler.update("Main.hx",
@@ -1844,7 +1845,7 @@ class TestMain {
 			'"haxeon.Hashing.hash" is expanded by the compiler at each call and has no function value; call it in a lambda',
 			true);
 		try {
-			var compiler = new Compiler();
+			var compiler = new Compiler("stdlib");
 			compiler.update("haxeon/Diff.hx",
 				"package haxeon; class Diff { public static function copy<T>(value:T):T return value; }");
 			compiler.update("Main.hx", "function main():Int return haxeon.Diff.copy(1);");
@@ -1859,16 +1860,16 @@ class TestMain {
 			"Declaration @:hlNative requires one library string");
 		expectCompileError('@:hlNative(42) extern class Native { public static function read():Int; } function main():Int return 42;',
 			"Declaration @:hlNative library must be a string literal");
-		var modularExtern = new Compiler();
+		var modularExtern = new Compiler("stdlib");
 		modularExtern.update("Main.hx",
 			'@:hlNative("std", "sys_time") extern function nativeTime():Float; function main():Int { nativeTime(); return 42; }');
 		modularExtern.compile("Main");
-		var externClass = new Compiler();
+		var externClass = new Compiler("stdlib");
 		externClass.update("Clock.hx",
 			'extern class Clock { @:hlNative("std", "sys_time") public static function now():Float; }');
 		externClass.update("Main.hx", 'import Clock; function main():Int { Clock.now(); return 42; }');
 		externClass.compile("Main");
-		var externAbstract = new Compiler();
+		var externAbstract = new Compiler("stdlib");
 		externAbstract.update("Clock.hx",
 			'extern abstract Clock(Float) { @:hlNative("std", "sys_time") public static function now():Float; }');
 		externAbstract.update("Main.hx", 'import Clock; function main():Int { Clock.now(); return 42; }');
@@ -1987,7 +1988,7 @@ class TestMain {
 			"Abstract constructors cannot return a value");
 		expectCompileError("abstract Loop<T>(Loop<T>) {} function main():Int return 0;",
 			'Cyclic abstract representation involving "Loop"');
-		var modularAbstract = new Compiler();
+		var modularAbstract = new Compiler("stdlib");
 		var modularAbstractDeclaration =
 			"abstract Identity<T>(T) from T to T { public function new(value:T) { this = value; } public static function wrap(value:T):Identity<T> return value; public function unwrap():T return this; }",
 			modularAbstractMain =
@@ -1999,7 +2000,7 @@ class TestMain {
 				for (fn in modularAbstractBuild.ir.functions)
 					if (StringTools.startsWith(fn.name, "$generic:Identity.")) fn.name
 			];
-		var resumedAbstract = new Compiler(modularAbstract.exportIdentityState());
+		var resumedAbstract = new Compiler("stdlib", modularAbstract.exportIdentityState());
 		resumedAbstract.update("Identity.hx", modularAbstractDeclaration);
 		resumedAbstract.update("Main.hx", modularAbstractMain);
 		var resumedAbstractBuild = resumedAbstract.compile("Main"),
@@ -2012,7 +2013,7 @@ class TestMain {
 		if (modularAbstractBodies.length != 3 || modularAbstractBodies.join(",") != resumedAbstractBodies.join(","))
 			throw "Generic abstract method specializations did not survive compiler restart";
 		Sys.println("PASS: generic abstracts resolve instantiated representations across modules");
-		var callEffectCompiler = new Compiler();
+		var callEffectCompiler = new Compiler("stdlib");
 		callEffectCompiler.update("Main.hx",
 			'class Service { public var failure:Null<String>; public function new() { failure = null; } function mutate():Void { failure = "changed"; } public function update():Void { if (failure != null) return; mutate(); if (failure != null) return; } } function main():Int { new Service().update(); return 42; }');
 		callEffectCompiler.compile("Main");
@@ -2034,27 +2035,27 @@ class TestMain {
 		expectCompileError('class Service { public static var calls = 0; public static function touch(value:Float):Bool { calls++; return value > 0; } } class Bound { public final value:Float; public function new(value:Float) this.value = value; } typedef Limits = {var lower:Null<Bound>;}; function valid(limits:Limits):Bool return limits.lower != null && Service.touch(limits.lower.value) && limits.lower.value < 0; function main():Int return valid({lower: new Bound(1.0)}) ? 1 : 0;',
 			'Field "value" requires an object: the null check on "limits.lower" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
 		Sys.println("PASS: an impure right operand invalidates facts from the left side of a condition");
-		var branchingSuperCompiler = new Compiler();
+		var branchingSuperCompiler = new Compiler("stdlib");
 		branchingSuperCompiler.update("Main.hx",
 			'class Base { public final code:Int; function new(code:Int) this.code = code; } class Child extends Base { public function new(flag:Bool, other:Bool) super(flag ? (other ? 40 : 41) : 1); } function main():Int return new Child(true, true).code + 2;');
 		branchingSuperCompiler.compile("Main");
 		Sys.println("PASS: branching super-constructor arguments lower without cross-block receiver values");
-		var overriddenNoReturnCompiler = new Compiler();
+		var overriddenNoReturnCompiler = new Compiler("stdlib");
 		overriddenNoReturnCompiler.update("Main.hx",
 			'class Part { public function new() {} public function size():Int return 42; } class Base { public function new() {} public function make():Part throw "abstract"; function fail():Int throw "failed"; public function guarded(flag:Bool):Int { if (flag) return 1; return fail(); } } class Child extends Base { public function new() super(); override public function make():Part return new Part(); } function main():Int { var base:Base = new Child(); var part = base.make(); return part.size() + base.guarded(true) - 1; }');
 		overriddenNoReturnCompiler.compile("Main");
 		Sys.println("PASS: overridden throwing methods return values");
-		var assignmentConversionCompiler = new Compiler();
+		var assignmentConversionCompiler = new Compiler("stdlib");
 		assignmentConversionCompiler.update("Main.hx",
 			'enum Resize { Changed(width:Int, height:Int); } class View { public function new() {} public function setViewport(width:Float, height:Float):Void {} } function main():Int { var view = new View(); var width = 900.0; var height = 650.0; switch Resize.Changed(1200, 800) { case Resize.Changed(nextWidth, nextHeight): width = nextWidth; height = nextHeight; } view.setViewport(width, height); return 42; }');
 		assignmentConversionCompiler.compile("Main");
 		Sys.println("PASS: flow refinement preserves coerced local types after numeric assignments");
-		var initializerLambdaCompiler = new Compiler();
+		var initializerLambdaCompiler = new Compiler("stdlib");
 		initializerLambdaCompiler.update("Main.hx",
 			'class Callbacks { public var callback:Void->Void = function() {}; public function new() {} } function main():Int { new Callbacks().callback(); return 42; }');
 		initializerLambdaCompiler.compile("Main");
 		Sys.println("PASS: closure-valued field initializers retain source-module ownership");
-		var invalidTypeTestCompiler = new Compiler();
+		var invalidTypeTestCompiler = new Compiler("stdlib");
 		invalidTypeTestCompiler.update("Main.hx",
 			'function main():Int { var name = "String"; return Std.isOfType("value", name) ? 1 : 0; }');
 		var invalidTypeTestRejected = false;
@@ -2166,8 +2167,7 @@ class TestMain {
 		Sys.println("PASS: a class used as a value is reported as unsupported, not a crash");
 		// A type's visibility is part of its declaration: making it internal is checked again in a session that analyzed it
 		// public, not taken for an edit of bodies alone.
-		var exposureCompiler = new Compiler();
-		exposureCompiler.addStandardLibrarySourceRoot("stdlib");
+		var exposureCompiler = new Compiler("stdlib");
 		exposureCompiler.update("Helper.hx", "class Helper { public function new() {} }");
 		exposureCompiler.update("Main.hx",
 			"class Api { public static function make():Helper return new Helper(); } function main():Int return Api.make() == null ? 1 : 0;");
@@ -2183,12 +2183,12 @@ class TestMain {
 		Sys.println("PASS: making a type internal is a declaration change a session checks again");
 		Frontend.compile('function read(value:Dynamic):Int { if (Std.isOfType(value, String)) return value.length; return 0; } function convert(value:Dynamic):Int return Std.int(value); function main():Int return read("haxeon") + convert(42.5);');
 		Sys.println("PASS: Dynamic type tests refine locals and Std.int accepts numeric Dynamic values");
-		var nullObjectCompiler = new Compiler();
+		var nullObjectCompiler = new Compiler("stdlib");
 		nullObjectCompiler.update("Main.hx",
 			'function main():Int { var value = { optional: null }; value.optional; return 42; }');
 		nullObjectCompiler.compile("Main");
 		Sys.println("PASS: unconstrained null object fields retain a storable runtime representation");
-		var conversionCompiler = new Compiler();
+		var conversionCompiler = new Compiler("stdlib");
 		conversionCompiler.update("Value.hx", "abstract Value(Int) from Int to Int {}");
 		conversionCompiler.update("Main.hx",
 			"import Value; function read(value:Value):Int return value; function main():Int return read(42);");
@@ -2218,7 +2218,7 @@ class TestMain {
 		Sys.println("PASS: generic function arguments infer through implemented interfaces");
 		expectCompileError("interface Source<T> { function get():T; } class TextSource implements Source<String> { public function get():String return \"no\"; } function consume(value:Source<Int>):Int return 42; function main():Int return consume(new TextSource());",
 			'Type mismatch for argument 1 to "Main.consume": expected Source<Int>, got TextSource');
-		var genericReloadCompiler = new Compiler();
+		var genericReloadCompiler = new Compiler("stdlib");
 		genericReloadCompiler.update("Main.hx",
 			"class Box<T> { public function new() {} } function main():Int { var value:Box<Int> = new Box<Int>(); return 42; }");
 		genericReloadCompiler.compile("Main");
@@ -2238,7 +2238,7 @@ class TestMain {
 		expectCompileError("interface Root<T> {} interface Left extends Root<Int> {} interface Right extends Root<String> {} interface Diamond extends Left, Right {} function main():Int return 0;",
 			'Conflicting inherited interface instantiations for "Root": Root<Int> and Root<String>');
 		Frontend.compile("interface Root<T> {} interface Left<T> extends Root<T> {} interface Right<T> extends Root<T> {} interface Diamond<T> extends Left<T>, Right<T> {} function main():Int return 42;");
-		var modularDiamond = new Compiler();
+		var modularDiamond = new Compiler("stdlib");
 		modularDiamond.update("Root.hx", "interface Root<T> { function value():T; }");
 		modularDiamond.update("Left.hx", "import Root; interface Left<T> extends Root<T> {}");
 		modularDiamond.update("Right.hx", "import Root; interface Right<T> extends Root<T> {}");
@@ -2262,7 +2262,7 @@ class TestMain {
 		Frontend.compile("class Counter { var value:Int = 40; public function new() { value += 2; } public function read():Int return value; } function main():Int return new Counter().read();");
 		Frontend.compile("class Parent { public function new(value:Int) { } } class Child extends Parent { public function new() { super(42); } } function main():Int { var child = new Child(); return 42; }");
 		Frontend.compile("typedef Score = Int; interface Rated { function rate(value:Score):Score; } class Item implements Rated { public function rate(value:Int):Int { return value; } } function main():Int { return new Item().rate(42); }");
-		var semanticSignatureCompiler = new Compiler();
+		var semanticSignatureCompiler = new Compiler("stdlib");
 		semanticSignatureCompiler.update("Main.hx",
 			"typedef Score = Int; function consume(value:Score):Score { return value; } function main():Int { return consume(42); }");
 		semanticSignatureCompiler.compile("Main");
@@ -2270,7 +2270,7 @@ class TestMain {
 			"typedef Score = Int; function consume(value:Int):Int { return value; } function main():Int { return consume(42); }");
 		if (semanticSignatureCompiler.compile("Main").requiresReload)
 			throw "Alias-equivalent function spelling changed the semantic ABI";
-		var semanticFieldCompiler = new Compiler();
+		var semanticFieldCompiler = new Compiler("stdlib");
 		semanticFieldCompiler.update("Main.hx",
 			"typedef Score = Int; class Item { public var score:Score; } function main():Int { return 42; }");
 		semanticFieldCompiler.compile("Main");
@@ -2399,7 +2399,7 @@ class TestMain {
 			default:
 				throw "Typed AST did not preserve the concrete generic call argument representation";
 		}
-		var genericAbiCompiler = new Compiler();
+		var genericAbiCompiler = new Compiler("stdlib");
 		genericAbiCompiler.update("Main.hx", genericAbiSource);
 		// This test reads the calls in the IR, which the inliner would remove.
 		genericAbiCompiler.options = new CompileOptions({inlining: false});
@@ -2457,7 +2457,7 @@ class TestMain {
 			layoutGeneric = Typer.type(layoutGenericProgram);
 		if ([for (fn in layoutGeneric.functions) if (fn.name.indexOf("[layout]") >= 0) fn].length == 0)
 			throw "Nested generic representation did not select the layout policy";
-		var incrementalGeneric = new Compiler();
+		var incrementalGeneric = new Compiler("stdlib");
 		incrementalGeneric.update("Main.hx",
 			'class Box {} function identity<T>(value:T):T return value; function main():Int { identity("text"); return 42; }');
 		var firstGenericBuild = incrementalGeneric.compile("Main"),
@@ -2506,7 +2506,7 @@ class TestMain {
 			if (error.message != "Generic specialization name collision")
 				throw error;
 		}
-		var resumedGeneric = new Compiler(incrementalGeneric.exportIdentityState());
+		var resumedGeneric = new Compiler("stdlib", incrementalGeneric.exportIdentityState());
 		resumedGeneric.update("Main.hx",
 			'class Box {} function identity<T>(value:T):T return value; function main():Int { identity(new Box()); return 42; }');
 		var resumedGenericBuild = resumedGeneric.compile("Main"),
@@ -2517,7 +2517,7 @@ class TestMain {
 		resumedGenericBodies.sort(Reflect.compare);
 		if (resumedGenericBuild.requiresReload || resumedGenericBodies.join(",") != sharedGenericBodies.join(","))
 			throw "Generic specialization identity did not survive compiler restart";
-		var pruningCompiler = new Compiler();
+		var pruningCompiler = new Compiler("stdlib");
 		pruningCompiler.update("Library.hx",
 			"class Library { public static function identity<T>(value:T):T return value; }");
 		pruningCompiler.update("Main.hx", "import Library; function main():Int return Library.identity(42);");
@@ -2596,7 +2596,7 @@ class TestMain {
 			throw "Class interface contracts were not retained in the typed AST";
 		expectCompileError("interface Plugin { function activate():Void; } class Missing implements Plugin { } function main():Int { return 0; }",
 			'Class "Missing" does not implement "Plugin.activate"');
-		var interfaceCompiler = new Compiler(),
+		var interfaceCompiler = new Compiler("stdlib"),
 			interfaceV1 =
 				"interface Plugin { function score(value:Int):Int; } class SearchPlugin implements Plugin { public function score(value:Int):Int { return value; } } function consume(plugin:Plugin):Int { return plugin.score(42); } function main():Int { return consume(new SearchPlugin()); }";
 		interfaceCompiler.update("Main.hx", interfaceV1);
@@ -2613,13 +2613,13 @@ class TestMain {
 		interfaceCompiler.update("Main.hx", interfaceV1);
 		if (interfaceCompiler.compile("Main").requiresReload)
 			throw "Restoring an unpublished invalid interface contract required reload";
-		var importedEnumCompiler = new Compiler();
+		var importedEnumCompiler = new Compiler("stdlib");
 		importedEnumCompiler.update("Kinds.hx", "enum Choice { Bytes(value:Int); Empty; }");
 		importedEnumCompiler.update("Data.hx", "class Bytes {}");
 		importedEnumCompiler.update("Main.hx",
 			"import Kinds.Choice; import Data.Bytes; function consume(value:Bytes):Int return 0; function main():Int { var payload:Bytes = new Bytes(); var choice:Choice = Bytes(42); return consume(payload) + switch choice { case Bytes(value): value; case Empty: 0; }; }");
 		importedEnumCompiler.compile("Main");
-		var ambiguousConstructorCompiler = new Compiler();
+		var ambiguousConstructorCompiler = new Compiler("stdlib");
 		ambiguousConstructorCompiler.update("First.hx", "enum FirstChoice { Same(value:Int); }");
 		ambiguousConstructorCompiler.update("Second.hx", "enum SecondChoice { Same(value:String); }");
 		ambiguousConstructorCompiler.update("Main.hx",
@@ -2649,7 +2649,7 @@ class TestMain {
 		objectCode.entryPoint = 0;
 		if (HlWriter.encode(objectCode).flatten().length == 0)
 			throw "HashLink object type did not serialize";
-		var incrementalClass = new Compiler();
+		var incrementalClass = new Compiler("stdlib");
 		incrementalClass.update("Main.hx",
 			"class Math { public static function add(a:Int, b:Int):Int { return a + b; } } function main():Int { return Math.add(20, 22); }");
 		var incrementalResult = incrementalClass.compile("Main");
@@ -2693,8 +2693,7 @@ class TestMain {
 	 * an empty `winner` that using `X` reports it as ambiguous.
 	 */
 	static function importedNameCase(imports:String, winner:String):Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("a/A.hx", "package a; class A {} class X { public static function fromA():Int return 1; }");
 		compiler.update("b/B.hx", "package b; class B {} class X { public static function fromB():Int return 2; }");
 		if (winner == "") {
@@ -2723,8 +2722,7 @@ class TestMain {
 	static function expectCompileError(source:String, expected:String, modules = false):Void {
 		try {
 			if (modules) {
-				var compiler = new Compiler();
-				compiler.addStandardLibrarySourceRoot("stdlib");
+				var compiler = new Compiler("stdlib");
 				compiler.update("Main.hx", source);
 				compiler.compile("Main");
 			} else
@@ -2747,7 +2745,7 @@ class TestMain {
 		source:String
 	}, expectedSubstring:String,
 			label:String):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		for (module in initial)
 			compiler.update(module.path, module.source);
 		compiler.compile("Main");
@@ -2795,7 +2793,7 @@ class TestMain {
 
 	static function expectIdentityError(state:HaxeBytes, expected:String):Void {
 		try {
-			new Compiler(state);
+			new Compiler("stdlib", state);
 			throw 'compiler accepted invalid identity state; expected "$expected"';
 		} catch (error:InternalError) {
 			if (error.message != expected)
@@ -2811,15 +2809,6 @@ class TestMain {
 			if (error.message != expected)
 				throw error;
 		}
-	}
-
-	static function collectInstructionValues(value:Dynamic, values:Map<Int, compiler.ir.model.Ir.IrValue>):Void {
-		if (Std.isOfType(value, compiler.ir.model.Ir.IrValue)) {
-			var irValue:compiler.ir.model.Ir.IrValue = cast value;
-			values.set(irValue.id, irValue);
-		} else if (Std.isOfType(value, std.Array)) // `Array` alone is IrType.Array here
-			for (item in (cast value:Array<Dynamic>))
-				collectInstructionValues(Reflect.hasField(item, "value") ? Reflect.field(item, "value") : item, values);
 	}
 
 	static function decodeIndex(input:BytesInput):Int {

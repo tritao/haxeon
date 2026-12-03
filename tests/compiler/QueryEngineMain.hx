@@ -323,7 +323,7 @@ class QueryEngineMain {
 		written.write(2, new RecordedResult(database.revision, []));
 		written.write(2, new RecordedResult(database.revision, [QueryRead.of(written.index, 0)]));
 		var third = database.commit();
-		expect(written.result(1) == null && written.result(2).reads.length == 1,
+		expect(written.result(1) == null && Needed.present(written.result(2), "written.result(2)").reads.length == 1,
 			"the last write of a key is the one kept");
 		database.rollBack(second);
 		expect(written.result(1) != null && written.result(2) == null,
@@ -825,7 +825,8 @@ class QueryEngineMain {
 		other.put(database, 0, new Box(2));
 		database.rollBack(taken);
 		expect(state.kept(0) == null, "a value the undone build put is dropped");
-		expect(state.kept(1) != null && state.kept(1).value == 5, "one it put equal keeps the one put before");
+		expect(Needed.present(Needed.present(state.kept(1), "state.kept(1)"), "state.kept(1)") != null
+			&& state.kept(1).value == 5, "one it put equal keeps the one put before");
 		expect(other.kept(0) != null, "a kind of values not of the state keeps them when nothing was undone");
 		database.newRevision(false);
 		state.put(database, 0, kept);

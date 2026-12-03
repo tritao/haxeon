@@ -16,8 +16,7 @@ class NativeEnumProjectionMain {
 			'var mode:Mode=0;', 'var raw:Int=Mode.Off;',
 			'var mode:Mode="off";', 'var raw:String=Mode.Off;'
 		]) {
-			var compiler = new Compiler();
-			compiler.addStandardLibrarySourceRoot("stdlib");
+			var compiler = new Compiler("stdlib");
 			compiler.configure("native-enum-negative", "native-enum",
 				BackendTargets.defines(target));
 			compiler.options = new CompileOptions({inlining: inlining});
@@ -33,8 +32,7 @@ class NativeEnumProjectionMain {
 	}
 
 	static function checkDependencies():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.addFfiProjection("native_enums.hxmap",
 			'{"interface":"native_enums","package":"nativeprobe","modules":{"functions":"NativeCalls","types":"NativeTypes"}}');
 		compiler.addFfiProjection("dependent.hxmap",
@@ -51,8 +49,7 @@ class NativeEnumProjectionMain {
 	}
 
 	static function checkNativeCallbacks():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.configure("native-enum-callback", "native-enum", BackendTargets.defines("hl"));
 		compiler.addFfiInterface("native_enums.hxi",
 			schema.substr(0, schema.length - 1) + ' callback Echo = fn(mode:Mode) -> Mode; }');
@@ -100,8 +97,7 @@ class NativeEnumProjectionMain {
 	}
 
 	static function check(target:String, inlining:Bool):Void {
-		var session = new Compiler();
-		session.addStandardLibrarySourceRoot("stdlib");
+		var session = new Compiler("stdlib");
 		session.configure("nullary-" + target + inlining, "nullary",
 			BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});

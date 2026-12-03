@@ -12,8 +12,7 @@ class LoopArrayEffectsMain {
 		return prelude + body + ' } } function main():Int return new View().run();';
 
 	static function check(label:String, body:String, accepted:Bool):Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source(body));
 		try {
 			var compiled = compiler.compile("Main");

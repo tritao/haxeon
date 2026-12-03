@@ -13,7 +13,7 @@ class StringConstantsMain {
 		+ 'var used = allocated() - before; return used < 1000.0 && total == 2000 ? 42 : 1; }';
 
 	static function main():Void {
-		var fixed = new Compiler();
+		var fixed = new Compiler("stdlib");
 		fixed.livePatching = false;
 		fixed.registerNative("allocated", "std", "gc_total_allocated", [], CompilerType.TFloat);
 		fixed.update("Main.hx", source);
@@ -23,7 +23,7 @@ class StringConstantsMain {
 		for (constant in fixedResult.artifact.hashLink().module.constants)
 			if (constant.fields.length != 3)
 				throw "A String constant has three fields: its data, its length and its hash (0 until a map computes it)";
-		var live = new Compiler();
+		var live = new Compiler("stdlib");
 		live.livePatching = true;
 		live.registerNative("allocated", "std", "gc_total_allocated", [], CompilerType.TFloat);
 		live.update("Main.hx", source);

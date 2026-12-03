@@ -13,9 +13,8 @@ class WasmGcClosureWarmEditMain {
 		+ 'var c:Dynamic = function(x:Bool):Int return x ? 1 : 0; var g:Bool->Int = cast c; return f(40) + g(true); }';
 
 	static function compiler(inlining:Bool):Compiler {
-		var result = new Compiler();
+		var result = new Compiler("stdlib");
 		result.livePatching = false;
-		result.addStandardLibrarySourceRoot("stdlib");
 		result.configure("gc-closure-warm-" + inlining, "gc-closure-warm",
 			BackendTargets.defines("wasm-gc"));
 		result.options = new CompileOptions({inlining: inlining, checkReuse: true});

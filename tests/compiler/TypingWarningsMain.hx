@@ -10,7 +10,7 @@ class TypingWarningsMain {
 	static final quiet = "function other():Int { return 1; }";
 
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source("var m = [\"a\" => 40]; return m.get(\"a\") + other();", quiet));
 		var warnings = compile(compiler);
 		if (warnings.length != 1 || warnings[0].code != "W1001" || !warnings[0].severity.match(Warning))
@@ -55,7 +55,7 @@ class TypingWarningsMain {
 
 		// A class's copy of an interface default warns in the interface's file. An edit that does not type the copy again keeps the
 		// warning; one that takes the copy from the class drops it.
-		var defaults = new Compiler();
+		var defaults = new Compiler("stdlib");
 		defaults.update("Measured.hx",
 			'interface Measured { function size():Int; function twice():Int { var m = ["a" => size()]; return m.get("a") * 2; } }');
 		defaults.update("Other.hx", "class Other { public static function value():Int return 1; }");
@@ -72,7 +72,7 @@ class TypingWarningsMain {
 			throw 'a class without the copy kept its warning: ${describe(warnings)}';
 
 		// The language service publishes the same warnings with the document's diagnostics.
-		var service = new LanguageService();
+		var service = new LanguageService("stdlib");
 		service.update("Main.hx", source("var m = [\"a\" => 40]; return m.get(\"a\") + other();", quiet));
 		service.analyze("Main");
 		var published = [

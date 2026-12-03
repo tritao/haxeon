@@ -48,8 +48,7 @@ function main():Int {
 }';
 
 	static function compiler():Compiler {
-		var result = new Compiler();
-		result.addStandardLibrarySourceRoot("stdlib");
+		var result = new Compiler("stdlib");
 		result.update("shapes/Measured.hx", SOURCE);
 		result.update("shapes/Unrelated.hx", OTHER);
 		result.update("Main.hx", MAIN);
@@ -158,8 +157,7 @@ function main():Int {
 
 	static function wasm(source:Compiler):Void {
 		for (target in [Wasm32, WasmGc]) {
-			var isolated = new Compiler();
-			isolated.addStandardLibrarySourceRoot("stdlib");
+			var isolated = new Compiler("stdlib");
 			isolated.configure("interface-defaults-" + target, "interface-defaults",
 				BackendTargets.defines(target == Wasm32 ? "wasm32" : "wasm-gc"));
 			isolated.options = new CompileOptions({});

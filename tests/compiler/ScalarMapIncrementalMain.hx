@@ -3,8 +3,7 @@ import compiler.Compiler;
 /** Cached map operations must retain the typer's selected physical owner. */
 class ScalarMapIncrementalMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Other.hx", "class Other { public static function code():Int return 42; }");
 		compiler.update("Main.hx", 'import std.collections.HashMap; function main():Int { '
 			+ 'var map:Map<Float,Int> = new Map(); map.set(Math.NaN, 7); map.set(Math.NaN, 8); '

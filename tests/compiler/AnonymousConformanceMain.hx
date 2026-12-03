@@ -29,8 +29,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejectedNonrecursiveAnonymousHash():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'enum Link implements Hashable { End; Next(node:Link); } typedef Record = {link:Link, values:Array<Int>}; function main():Int { var value:Record = {link:End, values:[]}; return haxeon.Hashing.hash(value); }');
 		var diagnostic:Null<CompileError> = null;
@@ -44,8 +43,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejectedRecursiveHash(operation:String):Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'typedef Chain = {value:Int, next:Null<Chain>}; function main():Int { var c:Chain = {value:1, next:null}; '
 			+ operation + ' }');
@@ -61,8 +59,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejectedRecursiveEquality():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'typedef Chain = {value:Int, next:Null<Chain>}; function main():Int { var c:Chain = {value:1, next:null}; return haxeon.Equality.equals(c,c) ? 1 : 0; }');
 		var diagnostic:Null<CompileError> = null;
@@ -78,8 +75,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejectedMutualRecursiveHash():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'typedef Left = {right:Null<Right>}; typedef Right = {left:Null<Left>}; function main():Int { var v:Left = {right:null}; return haxeon.Hashing.hash(v); }');
 		var diagnostic:Null<CompileError> = null;
@@ -94,8 +90,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejectedNestedRecursiveHash():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'typedef Chain = {next:Null<Chain>}; typedef Wrapper = {chain:Chain}; function main():Int { var v:Wrapper = {chain:{next:null}}; return haxeon.Hashing.hash(v); }');
 		var diagnostic:Null<CompileError> = null;
@@ -110,8 +105,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejectedStructRecursiveHash():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'struct Link implements Hashable { public final node:Null<Node>; public function new(node:Null<Node>) this.node = node; } typedef Node = {link:Null<Link>}; function main():Int { var value:Node = {link:null}; return haxeon.Hashing.hash(value); }');
 		var diagnostic:Null<CompileError> = null;
@@ -125,8 +119,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejectedGenericRecursiveHash():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'typedef Chain = {next:Null<Chain>}; function hashable<T:Hashable>(value:T):Int return 0; function main():Int { var value:Chain = {next:null}; return hashable(value); }');
 		var diagnostic:Null<CompileError> = null;
@@ -141,8 +134,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejectedNominalGenericRecursiveHash():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'struct Link implements Hashable { public final node:Null<Node>; public function new(node:Null<Node>) this.node = node; } typedef Node = {link:Null<Link>}; function hashable<T:Hashable>(value:T):Int return 0; function main():Int return hashable(new Link(null));');
 		var diagnostic:Null<CompileError> = null;
@@ -155,8 +147,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejectedNestedGenericRecursiveHash():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'enum Box<T> implements Hashable { Boxed(value:T); public function equals(other:Box<T>):Bool return true; public function hash():Int return 0; } typedef Chain = {next:Null<Chain>}; typedef Outer = {box:Box<Box<Chain>>}; function main():Int { var value:Outer = {box:Boxed(Boxed({next:null}))}; return haxeon.Hashing.hash(value); }');
 		var diagnostic:Null<CompileError> = null;
@@ -171,8 +162,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejectedChangedGenericRecursiveHash():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'enum Box<T> implements Hashable { End; Item(value:T); Next(value:Box<Chain>); public function equals(other:Box<T>):Bool return true; public function hash():Int return 0; } typedef Chain = {next:Null<Chain>}; typedef Outer = {box:Box<Int>}; function main():Int { var value:Outer = {box:End}; return haxeon.Hashing.hash(value); }');
 		var diagnostic:Null<CompileError> = null;
@@ -187,16 +177,14 @@ class AnonymousConformanceMain {
 	}
 
 	static function acceptFiniteNestedGeneric():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'enum Box<T> implements Hashable { Boxed(value:T); public function equals(other:Box<T>):Bool return true; public function hash():Int return 0; } typedef Inner = {box:Box<Int>}; typedef Outer = {box:Box<Inner>}; function main():Int { var value:Outer = {box:Boxed({box:Boxed(1)})}; return haxeon.Hashing.hash(value); }');
 		compiler.compile("Main");
 	}
 
 	static function rejectedCustomStructRecursiveHash():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'struct Link implements Hashable { public final node:Null<Node>; public function new(node:Null<Node>) this.node = node; public function equals(other:Link):Bool return true; public function hash():Int return 0; } typedef Node = {link:Null<Link>}; function main():Int { var value:Node = {link:null}; return haxeon.Hashing.hash(value); }');
 		var diagnostic:Null<CompileError> = null;
@@ -211,8 +199,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejectedEnumRecursiveHash():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'enum Link implements Hashable { End; Next(node:Null<Node>); } typedef Node = {link:Link}; function main():Int { var value:Node = {link:End}; return haxeon.Hashing.hash(value); }');
 		var diagnostic:Null<CompileError> = null;
@@ -226,8 +213,7 @@ class AnonymousConformanceMain {
 	}
 
 	static function rejected(source:String, capability:String):Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
 		var diagnostic:Null<CompileError> = null;
 		try

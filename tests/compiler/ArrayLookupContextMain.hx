@@ -6,7 +6,7 @@ class ArrayLookupContextMain {
 		'function main():Int { var values:Array<a.Expected> = [a.Expected.Present]; if (values.indexOf(Present) != 0 || !values.contains(Present)) return 1; return 42; }';
 
 	static function compiler():Compiler {
-		var result = new Compiler();
+		var result = new Compiler("stdlib");
 		result.update("a/Expected.hx", "package a; enum Expected { Present; Absent; }");
 		result.update("b/Other.hx", "package b; enum Other { Present; }");
 		return result;
@@ -30,7 +30,7 @@ class ArrayLookupContextMain {
 				try
 					candidate.compile("Main")
 				catch (error:CompileError) {
-					if (error.diagnostic.code != "E1002")
+					if (error.diagnostic.code != "E1009")
 						throw error;
 					rejected = true;
 				}

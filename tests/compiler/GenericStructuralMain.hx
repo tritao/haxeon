@@ -7,7 +7,7 @@ import compiler.Compiler;
  */
 class GenericStructuralMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Shape.hx", "class Shape { public var a:Int; public function new() { a = 1; } }");
 		compiler.update("Reader.hx",
 			"class Reader { public var shape:Shape; public var count:Int; public function new() { shape = new Shape(); count = 0; } "

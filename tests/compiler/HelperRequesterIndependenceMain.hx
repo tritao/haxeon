@@ -27,9 +27,8 @@ class HelperRequesterIndependenceMain {
 		+ "return (AUser.same(l, l, c, c) ? 1 : 0) + (ZUser.same(l, l, c, c) ? 10 : 0); } }";
 
 	static function newCompiler(live:Bool):Compiler {
-		var c = new Compiler();
+		var c = new Compiler("stdlib");
 		c.livePatching = live;
-		c.addStandardLibrarySourceRoot("stdlib");
 		c.configure("independence", "independence", compiler.backend.BackendTargets.defines("hl"));
 		for (name => text in declarations)
 			c.update(name, text);

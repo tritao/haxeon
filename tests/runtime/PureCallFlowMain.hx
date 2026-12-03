@@ -5,8 +5,7 @@ import sys.io.File;
 /** `@:pure` calls keep nullable field refinements that other calls invalidate. */
 class PureCallFlowMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"import Math;\n"
 			+ "typedef Limits = {var lower:Null<Float>; var upper:Null<Float>;};\n"

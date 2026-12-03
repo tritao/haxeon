@@ -14,7 +14,7 @@ class Completion {
 }
 
 function main():Int {
-	var compiler = new Compiler();
+	var compiler = new Compiler("stdlib");
 	compiler.enablePublicationTracking();
 	compiler.update("Helper.hx", "class Helper { public static function answer(value:Int = 42):Int return value; }");
 	compiler.update("Probe.hx",

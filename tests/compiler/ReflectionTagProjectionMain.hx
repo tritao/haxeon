@@ -80,14 +80,14 @@ class ReflectionTagProjectionMain {
 				["Holder"], functions);
 		var generated = [for (fn in functions) fn.name => true];
 		for (name in ["read", "write", "count", "name", "has", "delete", "copy"])
-			if (generated.exists(name) || !Lambda.exists(remaining, native -> native.name == name))
+			if (generated.exists(name)
+				|| !Lambda.exists(Needed.present(remaining, "the remaining natives"), native -> native.name == name))
 				throw "Unnecessary tag layout adapter: " + name;
 		Sys.println("PASS: tag-only layouts share native checked field operations and listing");
 	}
 
 	static function checkExecution(target:String, inlining:Bool):Void {
-		var session = new compiler.Compiler();
-		session.addStandardLibrarySourceRoot("stdlib");
+		var session = new compiler.Compiler("stdlib");
 		session.configure("reflection-tag-projection-" + target + inlining, "reflection-tag-projection",
 			compiler.backend.BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});

@@ -127,17 +127,18 @@ class NativeLayoutMain {
 			&& constantReturn(windows64.functions, "valueOffset") == 8
 			&& constantReturn(windows64.functions, "longSize") == 4,
 			"C long layout queries must follow the selected Windows LLP64 ABI");
-		var targetCompiler = new Compiler();
+		var targetCompiler = new Compiler("stdlib");
 		targetCompiler.configure("native-layout-wasm32", "native-layout-wasm32", ["target=wasm32"]);
 		targetCompiler.update("NativeLayoutMain.hx",
 			'@:value @:repr("C") class Pair { public var tag:UInt8; public var value:Int64; public var ratio:Float32; } '
 			+ 'function main():Int return sizeof<Pair>();');
 		var compiled = targetCompiler.compile("NativeLayoutMain"),
-			compiledPair = requireClass(targetCompiler.lastTypedProgram.classes, "Pair");
+			compiledPair = requireClass(Needed.present(targetCompiler.lastTypedProgram,
+				"targetCompiler.lastTypedProgram").classes, "Pair");
 		expect(requireLayout(compiledPair.nativeLayouts, "portable-abi32").size == 24
 			&& hasIntConstant(compiled.ir, "main", 24),
 			"CLI target selection must reach typing and lower layout intrinsics as constants");
-		var hxiTargetCompiler = new Compiler();
+		var hxiTargetCompiler = new Compiler("stdlib");
 		hxiTargetCompiler.addFfiInterface("native-layout-target.hxi",
 			'interface target @target("x86_64-pc-windows-msvc") { }');
 		expect(hxiTargetCompiler.nativeLayoutTarget() == "x86_64-pc-windows-msvc",
@@ -146,11 +147,12 @@ class NativeLayoutMain {
 			'@:value @:repr("C") class LongRecord { public var value:CLong; } '
 			+ 'function main():Int return sizeof<LongRecord>();');
 		var hxiCompiled = hxiTargetCompiler.compile("Target"),
-			hxiLongRecord = requireClass(hxiTargetCompiler.lastTypedProgram.classes, "LongRecord");
+			hxiLongRecord = requireClass(Needed.present(hxiTargetCompiler.lastTypedProgram,
+				"hxiTargetCompiler.lastTypedProgram").classes, "LongRecord");
 		expect(requireLayout(hxiLongRecord.nativeLayouts, "x86_64-pc-windows-msvc").size == 4
 			&& hxiCompiled.artifact.hashLink().module.ints.indexOf(4) >= 0,
 			"the registered HXI target must reach record layout and query constant folding");
-		var cachedLayoutCompiler = new Compiler();
+		var cachedLayoutCompiler = new Compiler("stdlib");
 		cachedLayoutCompiler.configure("native-layout-cached", "native-layout-cached",
 			["native-abi-target=portable-abi64"]);
 		cachedLayoutCompiler.update("Transform.hx",
@@ -161,11 +163,12 @@ class NativeLayoutMain {
 		cachedLayoutCompiler.update("Main.hx",
 			StringTools.replace(cachedMain, "sizeof<Transform>() == 24", "alignof<Transform>() == 8"));
 		var cachedLayoutCompiled = cachedLayoutCompiler.compile("Main"),
-			cachedTransform = requireClass(cachedLayoutCompiler.lastTypedProgram.classes, "Transform");
+			cachedTransform = requireClass(Needed.present(cachedLayoutCompiler.lastTypedProgram,
+				"cachedLayoutCompiler.lastTypedProgram").classes, "Transform");
 		expect(requireLayout(cachedTransform.nativeLayouts, "portable-abi64").size == 24
 			&& cachedLayoutCompiled.artifact.hashLink().module.ints.indexOf(42) >= 0,
 			"retyped class methods must see cached cross-module layouts before folding sizeof/alignof queries");
-		var descriptorCompiler = new Compiler();
+		var descriptorCompiler = new Compiler("stdlib");
 		descriptorCompiler.configure("type-info-cache", "type-info-cache", ["native-abi-target=portable-abi64"]);
 		descriptorCompiler.update("Record.hx", "struct Record { public var x:Int; }");
 		descriptorCompiler.update("Main.hx",
@@ -190,7 +193,7 @@ class NativeLayoutMain {
 						descriptorInvalidated = true;
 		expect(descriptorInvalidated,
 			"changing a struct schema must report the typeInfo layout dependency invalidation");
-		var defaultCompiler = new Compiler();
+		var defaultCompiler = new Compiler("stdlib");
 		defaultCompiler.configure("descriptor-defaults", "descriptor-defaults", ["native-abi-target=portable-abi64"]);
 		defaultCompiler.update("model/Leaf.hx",
 			"package model; struct Leaf { public var zero:Int = 0; public var absent:String; public var nullable:Null<Int> = null; "
@@ -200,7 +203,8 @@ class NativeLayoutMain {
 		defaultCompiler.update("Main.hx",
 			"import model.Root; class Main { static function main():Int return typeInfo<Root>().hash.length; }");
 		defaultCompiler.compile("Main");
-		var defaultRoot = requireDescriptor(defaultCompiler.lastTypedProgram.nativeTypeDescriptors, "model.Root"),
+		var defaultRoot = requireDescriptor(Needed.present(defaultCompiler.lastTypedProgram,
+			"defaultCompiler.lastTypedProgram").nativeTypeDescriptors, "model.Root"),
 			defaultLeaf = descriptorField(defaultRoot.fields, "leaf");
 		var defaultJson = compiler.types.NativeTypeDescriptorCodec.toJson([defaultRoot]);
 		expect(defaultJson.indexOf("0.100000001490116119384765625") >= 0,
@@ -239,7 +243,8 @@ class NativeLayoutMain {
 			roundTripLeaf = descriptorField(requireDescriptor(defaultRoundTrip, "model.Root").fields, "leaf");
 		expect(compiler.types.NativeTypeDescriptorCodec.toJson(defaultRoundTrip)
 			== compiler.types.NativeTypeDescriptorCodec.toJson([defaultRoot])
-			&& descriptorField(roundTripLeaf.fields, "zero").defaultValue.type == "Int"
+			&& Needed.present(descriptorField(roundTripLeaf.fields, "zero").defaultValue,
+			"descriptorField(roundTripLeaf.fields, \"zero\").defaultValue").type == "Int"
 			&& Type.enumEq(descriptorField(roundTripLeaf.fields, "zero").defaultValue.value, IntValue(0))
 			&& descriptorField(roundTripLeaf.fields, "absent").defaultValue == null
 			&& Type.enumEq(descriptorField(roundTripLeaf.fields, "nullable").defaultValue.value, NullValue)
@@ -250,7 +255,8 @@ class NativeLayoutMain {
 			&& Type.enumEq(descriptorField(roundTripLeaf.fields, "unsignedWord").defaultValue.value, IntValue(65535))
 			&& Type.enumEq(descriptorField(roundTripLeaf.fields, "signedWord").defaultValue.value, IntValue(-32768)),
 			"nested absent, zero, null, narrow integer, and Float32 defaults must survive binary artifact round-trip");
-		var narrowDescriptor = requireDescriptor(defaultCompiler.lastTypedProgram.nativeTypeDescriptors, "model.Leaf"),
+		var narrowDescriptor = requireDescriptor(Needed.present(defaultCompiler.lastTypedProgram,
+			"defaultCompiler.lastTypedProgram").nativeTypeDescriptors, "model.Leaf"),
 			malformedNarrowDescriptor:Dynamic = Reflect.copy(narrowDescriptor),
 			malformedNarrowFields = narrowDescriptor.fields.copy();
 		for (index in 0...malformedNarrowFields.length)
@@ -301,7 +307,8 @@ class NativeLayoutMain {
 			+ "public var ratio:Float32 = 0.1; public var unsignedByte:UInt8 = 251; public var signedByte:Int8 = -128; "
 			+ "public var unsignedWord:UInt16 = 65535; public var signedWord:Int16 = -32768; }");
 		var changedDefaultCompile = defaultCompiler.compile("Main"),
-			changedDefaultRoot = requireDescriptor(defaultCompiler.lastTypedProgram.nativeTypeDescriptors,
+			changedDefaultRoot = requireDescriptor(Needed.present(defaultCompiler.lastTypedProgram,
+				"defaultCompiler.lastTypedProgram").nativeTypeDescriptors,
 				"model.Root"),
 			changedUnsignedByte = descriptorField(descriptorField(changedDefaultRoot.fields, "leaf").fields,
 				"unsignedByte").defaultValue;
@@ -316,7 +323,8 @@ class NativeLayoutMain {
 			+ "public var ratio:Float32 = 0.1; public var unsignedByte:UInt8 = 251; public var signedByte:Int8 = -128; "
 			+ "public var unsignedWord:UInt16 = 65535; public var signedWord:Int16 = -32768; }");
 		var absentDefaultCompile = defaultCompiler.compile("Main"),
-			absentDefaultRoot = requireDescriptor(defaultCompiler.lastTypedProgram.nativeTypeDescriptors, "model.Root"),
+			absentDefaultRoot = requireDescriptor(Needed.present(defaultCompiler.lastTypedProgram,
+				"defaultCompiler.lastTypedProgram").nativeTypeDescriptors, "model.Root"),
 			absentNullable = descriptorField(descriptorField(absentDefaultRoot.fields, "leaf").fields,
 				"nullable").defaultValue;
 		expect(absentNullable == null && absentDefaultRoot.hash != changedDefaultRoot.hash,
@@ -329,7 +337,8 @@ class NativeLayoutMain {
 			+ "public var ratio:Float32 = 0.2; public var unsignedByte:UInt8 = 251; public var signedByte:Int8 = -128; "
 			+ "public var unsignedWord:UInt16 = 65535; public var signedWord:Int16 = -32768; }");
 		var changedFloat32Compile = defaultCompiler.compile("Main"),
-			changedFloat32Root = requireDescriptor(defaultCompiler.lastTypedProgram.nativeTypeDescriptors,
+			changedFloat32Root = requireDescriptor(Needed.present(defaultCompiler.lastTypedProgram,
+				"defaultCompiler.lastTypedProgram").nativeTypeDescriptors,
 				"model.Root"),
 			changedFloat32 = descriptorField(descriptorField(changedFloat32Root.fields, "leaf").fields,
 				"ratio").defaultValue;

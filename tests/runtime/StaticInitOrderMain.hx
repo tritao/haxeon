@@ -10,7 +10,7 @@ import sys.io.File;
 
 class StaticInitOrderMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Provider.hx", "class Provider { public static var value:Int = 40; }");
 		compiler.update("Consumer.hx",
 			"import Provider; class Consumer { public static var value:Int = Provider.value + 2; } function main():Int { return Consumer.value; }");
@@ -24,7 +24,7 @@ class StaticInitOrderMain {
 		var fields:Array<String> = [];
 		for (index in 0...80)
 			fields.push('public static var value$index:Int = ' + (index == 0 ? '1' : 'value${index - 1} + 1') + ';');
-		compiler = new Compiler();
+		compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'class Chain { ${fields.join(" ")} } '
 			+ 'class Colour { public final red:Int; public function new(red:Int) this.red = red; '
@@ -68,7 +68,7 @@ class StaticInitOrderMain {
 				expected:801
 		}];
 		for (description => test in forward) {
-			compiler = new Compiler();
+			compiler = new Compiler("stdlib");
 			compiler.update("Main.hx", test.source);
 			var ordered = compiler.compile("Main");
 			live = Runtime.load(ordered.artifact.hashLink().hashLinkBytes().flatten(),
@@ -86,7 +86,7 @@ class StaticInitOrderMain {
 		if (full.status != 2)
 			throw "Stateless frontend initialized a consumer before its provider: " + full.output;
 		// The first probe has no reads; later probes must not reuse its cached references.
-		compiler = new Compiler();
+		compiler = new Compiler("stdlib");
 		compiler.update("catalog/Category.hx",
 			'package catalog; enum abstract Category(String) to String { var Welding = "Welding"; }');
 		compiler.update("catalog/Catalog.hx",
@@ -124,7 +124,7 @@ class StaticInitOrderMain {
 					+ ".wasm"), bytes);
 			}
 		}
-		compiler = new Compiler();
+		compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'class Missing { public static final values:Array<Int> = null; } class Consumer { public static final count:Int = Missing.values.length; } function main():Int return Consumer.count;');
 		var nullResult = compiler.compile("Main");

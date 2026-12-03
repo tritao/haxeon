@@ -5,8 +5,7 @@ import sys.io.File;
 /** Builds a native fixture for equality selected by declared conformance. */
 class EqualityMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'import haxeon.Equality;
 import haxeon.Hashing;

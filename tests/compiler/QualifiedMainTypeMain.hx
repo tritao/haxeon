@@ -3,7 +3,7 @@ import compiler.ir.tools.IrInterpreter;
 
 class QualifiedMainTypeMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("pkg/Widget.hx",
 			"package pkg; class Widget { public var value:Int; public function new(value:Int) this.value=value; } "
 			+ "class Extra { public var value:Int; public function new(value:Int) this.value=value; }");

@@ -3,7 +3,7 @@ import compiler.service.LanguageService;
 /** A constructor a class inherits is not written in its module, but editors still show and follow it. */
 class ImplicitConstructorServiceMain {
 	static function main():Void {
-		var service = new LanguageService(),
+		var service = new LanguageService("stdlib"),
 			main = "function main():Int { var d = new Derived(40); return d.n + 2; }";
 		service.update("Base.hx", "class Base { public var n:Int; public function new(n:Int) { this.n = n; } }");
 		service.update("Derived.hx", "class Derived extends Base {}");

@@ -6,8 +6,7 @@ class NullArrayContextMain {
 		+ 'class Holder { public var values:Array<Null<Box>>; public function new(values:Array<Null<Box>>) { this.values = values; } } ';
 
 	static function compiler(body:String):Compiler {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			prefix
 			+ 'function make():Holder { '
@@ -27,8 +26,7 @@ class NullArrayContextMain {
 			+ 'function make():Holder { var values = [null]; values.push(new Box()); return new Holder(values); } '
 			+ 'function main():Int return 0;';
 		result.update("Main.hx", source);
-		var fresh = new Compiler();
-		fresh.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+		var fresh = new Compiler("stdlib");
 		fresh.update("Main.hx", source);
 		for (candidate in [result, fresh]) {
 			var rejected = false;

@@ -48,7 +48,7 @@ class ClosureNarrowingMain {
 
 	/** The first diagnostic from analysing a function with `body`, or null when it analyses cleanly. */
 	static function analyse(body:String):Null<String> {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"typedef Layout = { yaw:Float };\nfunction f(seed:Null<Layout>, cb:() -> Void):Float {\n  var o:Null<Layout> = seed;\n  if (o == null) o = { yaw: 1.0 };\n"
 			+ body + "\n}\nfunction main():Int return 0;");

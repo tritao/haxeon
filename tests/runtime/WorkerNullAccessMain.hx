@@ -7,8 +7,7 @@ class WorkerNullAccessMain {
 	static function main():Void {
 		var source = File.getContent("tests/fixtures/WorkerNullAccess.hx");
 		for (inlineEnabled in [false, true]) {
-			var compiler = new Compiler();
-			compiler.addStandardLibrarySourceRoot("stdlib");
+			var compiler = new Compiler("stdlib");
 			compiler.configure("worker-null", "test", []);
 			compiler.options = new CompileOptions({inlining: inlineEnabled});
 			var input = inlineEnabled ? StringTools.replace(source, 'stack.indexOf("resolveTarget") >= 0',

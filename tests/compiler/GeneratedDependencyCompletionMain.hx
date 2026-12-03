@@ -7,8 +7,7 @@ class GeneratedDependencyCompletionMain {
 	static function main():Void {
 		var source = File.getContent("tests/programs/enum-generated-dependencies.hx");
 		for (inlineEnabled in [false, true]) {
-			var compiler = new Compiler();
-			compiler.addStandardLibrarySourceRoot("stdlib");
+			var compiler = new Compiler("stdlib");
 			compiler.configure("generated-dependencies", "test", []);
 			compiler.options = new CompileOptions({inlining: inlineEnabled});
 			compiler.update("Main.hx", source);

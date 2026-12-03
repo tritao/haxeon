@@ -551,7 +551,8 @@ class BuildSystemMain {
 		var root = temporaryDirectory("jobserver"),
 			server = JobServer.start(root, 2);
 		expect(server != null, "a job server should start on hosts with FIFOs");
-		expect(server.makeFlags.indexOf("--jobserver-auth=fifo:" + server.path) >= 0,
+		expect(Needed.present(Needed.present(server, "server"),
+			"server").makeFlags.indexOf("--jobserver-auth=fifo:" + server.path) >= 0,
 			"clients find the pool through MAKEFLAGS");
 		expect(server.acquire() && server.acquire(), "a pool of two tokens hands out two tokens");
 		var third = false, finished = new Lock();
@@ -566,7 +567,7 @@ class BuildSystemMain {
 		server.release();
 		expect(server.acquire() && server.acquire(), "returned tokens are usable again");
 		server.stop();
-		expect(!FileSystem.exists(server.path), "stopping the server removes its FIFO");
+		expect(!FileSystem.exists(Needed.present(server, "server").path), "stopping the server removes its FIFO");
 		FileTree.remove(root);
 	}
 
@@ -1340,10 +1341,13 @@ class BuildSystemMain {
 		expect(project.rootPackage.name == "app", "root package should be identified");
 		expect(project.packages.names().join(",") == "bar,foo,app",
 			"nested packages should be ordered dependency-first");
-		expect(project.packages.get("foo").nativeSources.length == 1
-			&& project.packages.get("foo").includeDirs.length == 1,
+		expect(Needed.present(project.packages.get("foo"), "project.packages.get(\"foo\")").nativeSources.length == 1
+			&& Needed.present(project.packages.get("foo"), "project.packages.get(\"foo\")").includeDirs.length == 1,
 			"native package metadata should be resolved");
-		expect(project.packages.get("foo").manifest.native.standard == "c++20",
+		expect(Needed.present(Needed.present(project.packages.get("foo"),
+			"project.packages.get(\"foo\")").manifest.native,
+			"Needed.present(project.packages.get(\"foo\"), \"project.packages.get(\\\"foo\\\")\").manifest.native")
+			.standard == "c++20",
 			"native language standards should be resolved from package metadata");
 		expect(project.rootPackage.sources.length == 1 && project.rootPackage.sources[0].indexOf("Main.hx") >= 0,
 			"source roots should expand into a deterministic Haxe source manifest");
@@ -1377,7 +1381,7 @@ class BuildSystemMain {
 		expect(compileAction != null && compileAction.dependencies.length == 0,
 			"the Haxe compiler request must not wait for native package actions");
 		var hasDescriptorBinary = false, hasDescriptorJson = false;
-		for (output in compileAction.outputs) {
+		for (output in Needed.present(compileAction, "compileAction").outputs) {
 			hasDescriptorBinary = hasDescriptorBinary || StringTools.endsWith(output, ".descriptors");
 			hasDescriptorJson = hasDescriptorJson || StringTools.endsWith(output, ".descriptors.json");
 		}
@@ -1404,7 +1408,7 @@ class BuildSystemMain {
 		// Only live sessions ask the compiler to keep the history patches address a running module by.
 		var compilerArguments = function(plan:ExecutionPlan):Array<String> {
 			var compile = compilerAction(plan);
-			return switch compile.action {
+			return switch Needed.present(compile, "compile").action {
 				case Compiler(_, arguments, _, _, _): arguments;
 				default: [];
 			};
@@ -1542,11 +1546,12 @@ class BuildSystemMain {
 		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
 			hostLayout = new TargetLayout(new BuildEnvironment(project.root, Path.join([project.root, "build"]))),
 			host = CompilerInputs.of(project, hostLayout),
-			appRoot = project.packages.get("app").sourceRoots[0],
-			libRoot = project.packages.get("lib").sourceRoots[0];
+			appRoot = Needed.present(project.packages.get("app"), "project.packages.get(\"app\")").sourceRoots[0],
+			libRoot = Needed.present(project.packages.get("lib"), "project.packages.get(\"lib\")").sourceRoots[0];
 		expect(host.target == "hl" && host.entry == "Main",
 			"a host build compiles HashLink code from the manifest's entry");
-		expect(host.roots.join(",") == project.packages.get("lib").sourceRoots.concat([appRoot]).join(","),
+		expect(host.roots.join(",") == Needed.present(project.packages.get("lib"),
+			"project.packages.get(\"lib\")").sourceRoots.concat([appRoot]).join(","),
 			"every package's source roots are compiler roots, dependencies first");
 		expect(host.packageRoots.length == 1 && host.packageRoots[0].packageName == "lib"
 			&& host.packageRoots[0].path == libRoot,
@@ -1586,7 +1591,7 @@ class BuildSystemMain {
 					output: hostLayout.hashLinkModulePath("main"),
 					compilerHome: sdk()
 				})),
-			arguments = switch compilerAction(execution).action {
+			arguments = switch Needed.present(compilerAction(execution), "compilerAction(execution)").action {
 				case Compiler(_, arguments, _, _, _): arguments;
 				case _: [];
 			};
@@ -1704,7 +1709,7 @@ class BuildSystemMain {
 		expect(git != null && path != null
 			&& PackageSourceTools.describe(git.source) == "git:https://example.invalid/foo.git@main",
 			"git dependency metadata should remain a source declaration");
-		expect(switch path.source {
+		expect(switch Needed.present(path, "path").source {
 			case project.PackageSource.Path(value): value == "../path-dependency";
 			case _: false;
 		}, "path dependency metadata should remain a path source declaration");
@@ -1746,7 +1751,11 @@ class BuildSystemMain {
 			'{"name":"foo","version":"1.0.0","classPath":"src","dependencies":{}}\n');
 		File.saveContent(Path.join([foo, "src", "Foo.hx"]), "class Foo {}\n");
 		var project = new PackageResolver(new HaxelibSourceAcquirer(cache)).resolve(Path.join([app, "haxeon.json"]));
-		expect(project.packages.get("foo").source != null && FileSystem.exists(Path.join([foo, "haxeon.json"])),
+		expect(Needed.present(project.packages.get("foo"), "project.packages.get(\"foo\")").source != null
+			&& FileSystem.exists(Path.join([
+				foo,
+				"haxeon.json"
+			])),
 			"Haxelib metadata should be adapted into a cached Haxeon manifest");
 		var bad = Path.join([cache, "bad", "1.0.0"]);
 		ensureDirectory(bad);
@@ -1786,7 +1795,7 @@ class BuildSystemMain {
 		expect(entry != null && entry.resolvedRevision == "1.1.0" && entry.checksum == checksum,
 			"registry resolution should select the highest non-yanked SemVer release and lock its checksum");
 		var locked = resolver.resolve(Path.join([app, "haxeon.json"]), project.lockfile, true);
-		expect(locked.packages.get("foo").source != null,
+		expect(Needed.present(locked.packages.get("foo"), "locked.packages.get(\"foo\")").source != null,
 			"locked registry releases should resolve through the same adapter");
 		File.saveContent(Path.join([foo, ".haxeon-checksum"]), "tampered\n");
 		expectThrows(() -> resolver.resolve(Path.join([app, "haxeon.json"])),
@@ -1867,7 +1876,8 @@ class BuildSystemMain {
 			project = resolver.resolve(manifest),
 			entry = project.lockfile.get("foo");
 		expect(project.packages.get("foo") != null && project.packages.get("bar") != null
-			&& project.packages.get("foo").root == Path.normalize(FileSystem.fullPath(foo)),
+			&& Needed.present(project.packages.get("foo"), "project.packages.get(\"foo\")").root
+			== Path.normalize(FileSystem.fullPath(foo)),
 			"a live registry package should resolve from its directory under its registry name, with its path dependency");
 		expect(entry != null && entry.resolvedRevision == "0.3.0" && entry.checksum == null
 			&& entry.dependencies.length == 1 && entry.dependencies[0].name == "bar",
@@ -1878,7 +1888,8 @@ class BuildSystemMain {
 				locked.dependencies) : locked
 		]),
 			kept = resolver.resolve(manifest, released, true).lockfile.get("foo");
-		expect(kept.resolvedRevision == "0.3.7" && kept.checksum == "released-checksum",
+		expect(Needed.present(Needed.present(kept, "kept"), "kept").resolvedRevision == "0.3.7"
+			&& kept.checksum == "released-checksum",
 			"a live registry package should keep a lockfile's entry in range as it is");
 		var published = Json.parse(RegistryPublisher.publishedManifest(Path.join([foo, "haxeon.json"]), "foo", "0.3.0",
 			RegistryIndex.load(registry).liveDirectories()));
@@ -1897,8 +1908,9 @@ class BuildSystemMain {
 			"publishing should copy the package less its publish.exclude, a * segment matching any one");
 		var fromRelease = new PackageResolver(new RegistrySourceAcquirer(Path.join([root, "cache"]),
 			release)).resolve(manifest);
-		expect(fromRelease.lockfile.get("foo").checksum != null
-			&& fromRelease.lockfile.get("bar").resolvedRevision == "0.3.0",
+		expect(Needed.present(fromRelease.lockfile.get("foo"), "fromRelease.lockfile.get(\"foo\")").checksum != null
+			&& Needed.present(fromRelease.lockfile.get("bar"), "fromRelease.lockfile.get(\"bar\")").resolvedRevision
+			== "0.3.0",
 			"the published packages should resolve from the release's registry, with checksums");
 		FileTree.remove(root);
 	}
@@ -1922,7 +1934,8 @@ class BuildSystemMain {
 					entry.id.name == "foo" ? new PackageLockEntry(entry.id, entry.source, "1.0.0", "old",
 					entry.dependencies) : entry
 			]);
-		expect(resolver.resolve(manifest, old, true).lockfile.get("foo").resolvedRevision == "1.1.0",
+		expect(Needed.present(resolver.resolve(manifest, old, true).lockfile.get("foo"),
+			"resolver.resolve(manifest, old, true).lockfile.get(\"foo\")").resolvedRevision == "1.1.0",
 			"a locked registry version that is gone should be picked again within the range");
 		expectThrows(() -> resolver.resolve(manifest, old, true, null, null, true),
 			"a strict resolution should refuse a locked registry version that is gone");
@@ -1944,7 +1957,8 @@ class BuildSystemMain {
 				"haxeon.toml"
 			]));
 		expect(project.packages.get("foo") != null
-			&& project.packages.get("foo").root == Path.normalize(FileSystem.fullPath(local)),
+			&& Needed.present(project.packages.get("foo"), "project.packages.get(\"foo\")").root
+			== Path.normalize(FileSystem.fullPath(local)),
 			"[patch.haxeon] should resolve the package from its directory");
 		FileTree.remove(root);
 	}
@@ -1957,7 +1971,8 @@ class BuildSystemMain {
 		writePackage(foo, '{"package":{"name":"foo"}}', []);
 		var acquirer = new RecordingSourceAcquirer(),
 			project = new PackageResolver(acquirer).resolve(Path.join([app, "haxeon.json"]));
-		expect(acquirer.calls == 1 && project.packages.get("foo").source != null,
+		expect(acquirer.calls == 1
+			&& Needed.present(project.packages.get("foo"), "project.packages.get(\"foo\")").source != null,
 			"package resolution should delegate source acquisition and retain the source identity");
 		FileTree.remove(root);
 	}
@@ -1986,9 +2001,11 @@ class BuildSystemMain {
 		]),
 			parsed = PackageLockfile.parse("haxeon.lock", lock.toJson());
 		lock.validateGraph(parsed);
-		expect(parsed.get("foo").resolvedRevision == "0123456789012345678901234567890123456789"
+		expect(Needed.present(parsed.get("foo"), "parsed.get(\"foo\")").resolvedRevision
+			== "0123456789012345678901234567890123456789"
 			&& switch parsed.get("foo").resolvedSource() {
-				case project.PackageSource.Git(_, revision): revision == parsed.get("foo").resolvedRevision;
+				case project.PackageSource.Git(_, revision): revision == Needed.present(parsed.get("foo"),
+					"parsed.get(\"foo\")").resolvedRevision;
 				case _: false;
 			}, "lockfiles should round-trip immutable Git revisions and dependency edges");
 	}

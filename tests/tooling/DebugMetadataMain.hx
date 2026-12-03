@@ -150,7 +150,7 @@ class DebugMetadataMain {
 	static function testSourceSnapshots():Void {
 		var text = "// café 😀\nfunction main():Int {\n  return 42;\n}",
 			source = new SourceFile("snapshot.hx", text),
-			compiler = new compiler.Compiler();
+			compiler = new compiler.Compiler("stdlib");
 		compiler.update(source.path, source.text);
 		compiler.update("unused.hx", "function unused():Int return 0;");
 		var result = compiler.compile("snapshot"),

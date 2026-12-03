@@ -7,7 +7,7 @@ import compiler.core.Diagnostic;
  */
 class UnreachableAfterTryMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", [
 			"function main():Int {",
 			"  try { return 1; } catch (error:Dynamic) { return 2; }",

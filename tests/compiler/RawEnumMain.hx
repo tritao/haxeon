@@ -8,8 +8,7 @@ import compiler.ir.model.IrFunction;
 
 class RawEnumMain {
 	static function makeCompiler(target:String, inlining:Bool):Compiler {
-		var c = new Compiler();
-		c.addStandardLibrarySourceRoot("stdlib");
+		var c = new Compiler("stdlib");
 		c.configure("raw-" + target + inlining, "raw",
 			BackendTargets.defines(target));
 		c.options = new CompileOptions({inlining: inlining});
@@ -93,7 +92,7 @@ class RawEnumMain {
 		if (raw32 != null) {
 			var branches = 0;
 			for (block in raw32.blocks)
-				switch block.terminator.value {
+				switch Needed.present(block.terminator, "block.terminator").value {
 					case Branch(_, _, _):
 						branches++;
 					default:

@@ -48,7 +48,7 @@ class WasmGcConstantDiamondMain {
 			b.select(extraBlock);
 			var e = b.constInt(13);
 			b.jump(join);
-			inputs.push({block: extraBlock.id, value: e});
+			inputs.push({block: Needed.present(extraBlock, "extraBlock").id, value: e});
 		}
 		b.select(join);
 		b.returnValue(b.phi(I32, inputs));

@@ -4,7 +4,7 @@ import sys.io.File;
 
 class NamespaceMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("left/Item.hx",
 			"package left; class Item { public var value:Int; public function new(value:Int):Void { this.value = value; } }");
 		compiler.update("right/Item.hx",

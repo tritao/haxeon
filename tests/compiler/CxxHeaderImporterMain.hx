@@ -116,7 +116,7 @@ class CxxHeaderImporterMain {
 			"C++ object pointer results should default to borrowed ownership");
 		var parsed:HxiInterface = HxiParser.parse("cxx_import_fixture.hxi", generated),
 			functions = HxiAbi.forInterface(parsed).functions(),
-			resetAbi:Null<Dynamic> = null;
+			resetAbi:Null<compiler.ffi.HxiNativeSignature.HxiFunctionAbi> = null;
 		HxiValidator.validate(parsed, []);
 		for (functionAbi in functions)
 			if (functionAbi.name == "__cxx_nkui__DisplayList__reset")
@@ -366,8 +366,9 @@ class CxxHeaderImporterMain {
 				|| virtualDraw.loweredName == null ? null : Lambda.find(virtual.plans,
 				plan -> plan.name == virtualDraw.loweredName),
 			virtualProjection = virtualRenderer == null
-				? "" : Lambda.find(CxxProjection.sources(virtual.model, virtual.hxi, null, virtual.plans),
-				source -> source.file == "Renderer.hx")
+				? ""
+				: Needed.present(Lambda.find(CxxProjection.sources(virtual.model, virtual.hxi, null, virtual.plans),
+				source -> source.file == "Renderer.hx"), "the Renderer.hx source")
 				.source;
 		expect(virtualRenderer != null
 			&& virtualDraw != null
@@ -418,10 +419,12 @@ class CxxHeaderImporterMain {
 			&& thunkSource.indexOf(thunkMethod.thunkSymbol) >= 0,
 			"opted-in C++ thunks should emit stable C-ABI exception boundaries");
 		if (thunkAddPlan != null)
-			expect(thunkAddPlan.symbol == thunkFunction.thunkSymbol && thunkAddPlan.dispatch == DirectSymbol,
+			expect(thunkAddPlan.symbol == Needed.present(thunkFunction, "thunkFunction").thunkSymbol
+				&& thunkAddPlan.dispatch == DirectSymbol,
 				"throwing free functions should lower to their generated thunk symbol");
 		if (thunkFailPlan != null)
-			expect(thunkFailPlan.symbol == thunkMethod.thunkSymbol && thunkFailPlan.dispatch == DirectSymbol,
+			expect(thunkFailPlan.symbol == Needed.present(thunkMethod, "thunkMethod").thunkSymbol
+				&& thunkFailPlan.dispatch == DirectSymbol,
 				"throwing methods should use a direct call to their generated thunk");
 		var msvcThunked = CxxHeaderImporter.importHeader("tests/ffi/cxx_thunk_fixture.hpp", "x86_64-pc-windows-msvc",
 			["tests/ffi"], "clang++", "cxx_thunk",
@@ -456,13 +459,16 @@ class CxxHeaderImporterMain {
 			"cxx_view", "CxxStringViewFixture", null, null, "c++20", null, null, false, false, false, true),
 			stringViewText = HxiWriter.write(stringView.hxi, "// test"),
 			stringViewSource = CxxThunkGenerator.source(stringView.model),
-			stringViewProjection = Lambda.find(CxxProjection.sources(stringView.model, stringView.hxi, null,
+			stringViewProjection =
+				Needed.present(Lambda.find(CxxProjection.sources(stringView.model, stringView.hxi, null,
 				stringView.plans),
-				source -> source.file == "Text.hx")
+				source -> source.file == "Text.hx"), "the Text.hx source")
 				.source,
-			stringViewFunctions = Lambda.find(CxxProjection.sources(stringView.model, stringView.hxi, null,
+			stringViewFunctions =
+				Needed.present(Lambda.find(CxxProjection.sources(stringView.model, stringView.hxi, null,
 				stringView.plans),
-				source -> source.file == "CxxStringViewFixtureFunctions.hx")
+				source -> source.file == "CxxStringViewFixtureFunctions.hx"),
+				"the CxxStringViewFixtureFunctions.hx source")
 				.source,
 			viewRecord = Lambda.find(stringView.model.records, record -> record.qualifiedName == "cxxview::Text"),
 			viewMethod = viewRecord == null ? null : Lambda.find(viewRecord.methods, method -> method.name == "count"),
@@ -511,8 +517,11 @@ class CxxHeaderImporterMain {
 			spanText = HxiWriter.write(span.hxi, "// test"),
 			spanSource = CxxThunkGenerator.source(span.model),
 			spanSources = CxxProjection.sources(span.model, span.hxi, null, span.plans),
-			spanProjection = Lambda.find(spanSources, source -> source.file == "Buffer.hx").source,
-			spanFunctions = Lambda.find(spanSources, source -> source.file == "CxxSpanFixtureFunctions.hx").source,
+			spanProjection = Needed.present(Lambda.find(spanSources, source -> source.file == "Buffer.hx"),
+				"Lambda.find(spanSources, source -> source.file == \"Buffer.hx\")").source,
+			spanFunctions = Needed.present(Lambda.find(spanSources,
+				source -> source.file == "CxxSpanFixtureFunctions.hx"),
+				"Lambda.find(spanSources, source -> source.file == \"CxxSpanFixtureFunctions.hx\")").source,
 			spanRecord = Lambda.find(span.model.records, record -> record.qualifiedName == "cxxspan::Buffer"),
 			spanMethod = spanRecord == null ? null : Lambda.find(spanRecord.methods,
 				method -> method.name == "byteCount"),

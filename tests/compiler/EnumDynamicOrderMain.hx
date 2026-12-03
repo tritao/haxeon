@@ -23,8 +23,7 @@ class EnumDynamicOrderMain {
 	}
 
 	static function checkTarget(target:String, inlining:Bool, temp:String):Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.configure("enum-order-" + target + inlining, "enum-order",
 			BackendTargets.defines(target));
 		compiler.options = new CompileOptions({inlining: inlining});

@@ -6,8 +6,7 @@ import sys.io.File;
 /** Final fields on anonymous types remain read-only through nested access. */
 class FinalAnonymousMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'typedef Frame = { final x:Float; }
 	typedef Occurrence = { final pose:Frame; }

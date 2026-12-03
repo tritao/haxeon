@@ -139,8 +139,7 @@ class LiveObjectLayoutMain {
 	}
 
 	static function compiler():Compiler {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		// The test calls these as a host does, by name: nothing in the programs reaches them.
 		compiler.setExportedFunctions([
 			"Main.failure", "Main.finish", "Main.fresh", "Main.later", "Main.reflected", "Main.rounds", "Main.start",

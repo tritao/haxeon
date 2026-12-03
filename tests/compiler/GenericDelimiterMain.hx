@@ -20,7 +20,7 @@ class GenericDelimiterMain {
 			"function first(parts:Array<Int>=[42]):Int return parts[0]; function main():Int return first();",
 			"function main():Int { var parts:Array<Int>=[42]; var deeper:Array<Array<Array<Int>>>=[[[42]]]; return parts[0]+deeper[0][0][0]-42; }"
 		]) {
-			var compiler = new Compiler();
+			var compiler = new Compiler("stdlib");
 			for (revision in 0...3) {
 				// Move between compact and spaced delimiters before changing the value.
 				compiler.update("Main.hx",
@@ -34,7 +34,7 @@ class GenericDelimiterMain {
 		}
 		var operators =
 			"function main():Int { var x=64; x>>=2; if (x!=16) return 1; x<<=1; if(x!=32) return 2; var u=-1; u>>>=28; if(u!=15) return 3; if (!(x>=32) || !(x >= 31) || x>32 || !(x>>2==8) || !(u>>>1==7)) return 4; return 42; }";
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", operators);
 		if (execute(compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten()) != 42)
 			throw "Comparison or shift operators changed";

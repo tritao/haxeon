@@ -103,7 +103,7 @@ class TypedLint {
 		if (RULES.indexOf(rule) < 0)
 			throw new InternalError('Unknown typed lint rule "$rule"');
 		this.rule = rule;
-		service = new LanguageService(null, stdlib);
+		service = new LanguageService(stdlib);
 		service.recordsLambdaTrailingValues = rule == "function-lambda";
 	}
 

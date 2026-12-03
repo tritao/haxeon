@@ -22,8 +22,7 @@ class InlineEnumInvariantMain {
 	static function main():Void {
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlineEnabled in [false, true]) {
-				var c = new Compiler();
-				c.addStandardLibrarySourceRoot("stdlib");
+				var c = new Compiler("stdlib");
 				c.configure("enum-invariant-" + target + inlineEnabled, "enum-invariant",
 					compiler.backend.BackendTargets.defines(target));
 				c.options = new CompileOptions({inlining: inlineEnabled});

@@ -11,8 +11,7 @@ class RetiredSourceClassMain {
 		+ 'return P.same(a,b) && Q.same(a,b) ? 42 : 1; } }';
 
 	static function make(source:String):Compiler {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Shared.hx",
 			'struct Shared implements Equatable { public final value:Int; public function new(value:Int) this.value=value; }');
 		compiler.update("P.hx", source);

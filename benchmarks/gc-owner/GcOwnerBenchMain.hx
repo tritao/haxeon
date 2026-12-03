@@ -92,7 +92,7 @@ function main():Int { return 0; }";
 			Sys.println('  result $result');
 		}
 		if (mode != "program") {
-			var compiler = new Compiler();
+			var compiler = new Compiler("stdlib");
 			compiler.update("Main.hx", StringTools.replace(StringTools.replace(moduleSource, "ITER",
 				Std.string(iterations)), "LIVE", Std.string(liveNodes)));
 			var compiled = compiler.compile("Main");

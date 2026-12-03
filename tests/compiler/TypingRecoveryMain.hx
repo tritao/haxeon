@@ -78,8 +78,7 @@ class TypingRecoveryMain {
 	];
 
 	static function compiler():Compiler {
-		var c = new Compiler();
-		c.addStandardLibrarySourceRoot("stdlib");
+		var c = new Compiler("stdlib");
 		return c;
 	}
 

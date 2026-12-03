@@ -15,8 +15,7 @@ class EnumTypedefConstructorMain {
 		'var edit=Edit.InsertBlock(["root"],"hello"); return switch edit { case Edit.InsertBlock(path,block): path.length + block.length + 36; case Edit.Empty: 0; };';
 
 	static function compiler(alias = 'SourceEdit'):Compiler {
-		var result = new Compiler();
-		result.addStandardLibrarySourceRoot("stdlib");
+		var result = new Compiler("stdlib");
 		result.update("document/SourceEdit.hx", SOURCE);
 		result.update("document/OtherEdit.hx", OTHER);
 		result.update("document/Edits.hx", 'package document; typedef Edit = $alias;');
@@ -134,8 +133,7 @@ class EnumTypedefConstructorMain {
 		// Compile for each target: production IR already contains the selected target's value ABI.
 		for (target in [Wasm32, WasmGc])
 			for (inlineEnabled in [false, true]) {
-				var isolated = new Compiler();
-				isolated.addStandardLibrarySourceRoot("stdlib");
+				var isolated = new Compiler("stdlib");
 				isolated.configure("enum-typedef-" + target + inlineEnabled, "enum-typedef",
 					BackendTargets.defines(target == Wasm32
 					? "wasm32" : "wasm-gc"));

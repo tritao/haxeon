@@ -82,8 +82,7 @@ class PrivateAccessMain {
 	 * variable is readable in its own module only.
 	 */
 	static function warmEdits():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		function item(visibility:String):String
 			return 'package pkg; class Item { $visibility var value:Int = 1; $visibility function read():Int return value; '
 				+ 'public function new() {} }';
@@ -98,8 +97,7 @@ class PrivateAccessMain {
 		compiler.update("pkg/Item.hx", item("public").split("public function read").join("function read"));
 		expectCompileError(compiler, "Cannot access private field read", "private method after an edit");
 
-		compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		compiler = new Compiler("stdlib");
 		compiler.update("pkg/Settings.hx", "package pkg; private var hits = 1; function count():Int return hits;");
 		compiler.update("Main.hx", "import pkg.Settings; function main():Int return pkg.Settings.count();");
 		compiler.compile("Main");

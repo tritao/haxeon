@@ -1969,7 +1969,7 @@ class BodyTyper implements BodyTyping {
 			else if (session.signatures.exists(functionName)) {
 				var fn = session.signatures.required(functionName),
 					methodInfo = session.methodInfoOf(functionName);
-				if (fn.isExtern == true && StdlibNames.isIntrinsic(functionName))
+				if (fn.isExtern == true && CallResolver.expandsEachCall(functionName))
 					fail(DiagnosticCode.VALUE_CONVERSION,
 						'"$functionName" is expanded by the compiler at each call and has no function value; call it in a lambda',
 						span);
@@ -2319,13 +2319,15 @@ class BodyTyper implements BodyTyping {
 
 	/**
 	 * The member `name` of the value `receiver`, read as a value. The value's own members come first; where it has none of the
-	 * name, a static extension read as a value is the extension bound to it (`var trim = text.trim;`), as in Haxe.
+	 * name, a built-in type's method (`run(values.push)`, ADR 0018) or a static extension read as a value is the function
+	 * bound to it (`var trim = text.trim;`), as in Haxe.
 	 */
 	function memberOrExtension(receiver:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression {
 		try
 			return typedMemberWithFlow(receiver, name, span, scope)
 		catch (error:CompileError) {
-			var bound = callResolver.boundStaticExtension(receiver, name, span, scope);
+			var bound = callResolver.boundBuiltinMethod(receiver, name, span, scope)
+				?? callResolver.boundStaticExtension(receiver, name, span, scope);
 			if (bound == null)
 				throw error;
 			return bound;

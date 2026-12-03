@@ -41,7 +41,7 @@ class GcOwnerRetirementMain {
 	}
 
 	static function main() {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		// The test calls these as a host does, by name: nothing in the program reaches them.
 		compiler.setExportedFunctions(["Main.makeBox", "Main.make"]);
 		compiler.update("Main.hx",

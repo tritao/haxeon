@@ -15,11 +15,10 @@ class WireFinalWarmMain {
 		'@:wire class WireRecord { @:id(1) public final value:String = "7"; public function new() {} }';
 
 	static function make(record:String):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		// Every build checks what it reuses against what a fresh build makes.
 		compiler.options = new CompileOptions({checkReuse: true});
-		compiler.addStandardLibrarySourceRoot("stdlib");
 		compiler.update("Main.hx", mainSource);
 		compiler.update("WireRecord.hx", record);
 		return compiler;
@@ -35,7 +34,6 @@ class WireFinalWarmMain {
 			var warm = make(initial);
 			warm.compile("Main");
 			warm.update("WireRecord.hx", edited);
-			warm.addStandardLibrarySourceRoot("stdlib");
 			var warmBytes = warm.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
 			var coldBytes = make(edited).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
 			if (warmBytes.compare(coldBytes) != 0)

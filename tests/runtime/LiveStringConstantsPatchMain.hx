@@ -22,7 +22,7 @@ class LiveStringConstantsPatchMain {
 			+ "  return Probe.run(\"" + call + "\");\n" + "}\n";
 
 	static function newCompiler():Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = true;
 		compiler.registerNative("allocated", "std", "gc_total_allocated", [], CompilerType.TFloat);
 		return compiler;

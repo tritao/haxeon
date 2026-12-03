@@ -4,7 +4,7 @@ import sys.io.File;
 
 class ImportClassMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.addSourceRoot("tests/fixtures");
 		compiler.update("editor/widgets/SearchPlugin.hx",
 			"package editor.widgets; class SearchPlugin { public var bias:Int; public function new(bias:Int) { this.bias = bias; } public function score(value:Int):Int { return value + this.bias; } } class SearchPluginOptions { public var bias:Int; public function new() { this.bias = 0; } }");

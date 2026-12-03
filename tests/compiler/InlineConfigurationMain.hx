@@ -39,8 +39,8 @@ class InlineConfigurationMain {
 		expect(rejected, "reject nonboolean inline setting");
 		var source =
 			'class Main { static inline function helper(x:Int):Int { return x + 1; } public static function main():Int { return helper(41); } }';
-		var first = new Compiler(),
-			second = new Compiler();
+		var first = new Compiler("stdlib"),
+			second = new Compiler("stdlib");
 		first.update("Main.hx", source);
 		second.update("Main.hx", source);
 		first.options = new CompileOptions({inlining: false});

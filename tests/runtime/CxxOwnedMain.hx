@@ -7,8 +7,7 @@ class CxxOwnedMain {
 		var output = Sys.args()[0],
 			hxiPath = Sys.args()[1],
 			projectionDirectory = Sys.args()[2],
-			compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+			compiler = new Compiler("stdlib");
 		compiler.addFfiInterface(hxiPath, File.getContent(hxiPath));
 		compiler.update("OwnedWidget.hx", File.getContent(projectionDirectory + "/OwnedWidget.hx"));
 		compiler.update("Widget.hx", File.getContent(projectionDirectory + "/Widget.hx"));

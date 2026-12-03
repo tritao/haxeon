@@ -116,7 +116,7 @@ class LspProtocolMain {
 		incrementalStore.applyChanges(incrementalDocument.uri, 3, [{text: "replacement"}]);
 		if (incrementalDocument.source != "replacement")
 			throw "incremental synchronization rejected a compatible full-document change";
-		var service = new LanguageService(),
+		var service = new LanguageService("stdlib"),
 			protocol = new LspProtocol(service);
 		service.compiler.enablePublicationTracking();
 		var initialized = request(protocol,
@@ -150,7 +150,7 @@ class LspProtocolMain {
 			throw "LSP did not register project and source file watchers";
 		if (protocol.handle('{"jsonrpc":"2.0","id":"haxeon/register-watchers","result":null}').length != 0)
 			throw "LSP did not accept the client watcher-registration response";
-		var refreshProtocol = new LspProtocol();
+		var refreshProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib"));
 		request(refreshProtocol, Json.stringify({
 			jsonrpc: "2.0",
 			id: 11,
@@ -192,7 +192,7 @@ class LspProtocolMain {
 				.length != 0)
 				throw "LSP retained a completed refresh request";
 		}
-		var unsupportedRefreshProtocol = new LspProtocol();
+		var unsupportedRefreshProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib"));
 		request(unsupportedRefreshProtocol,
 			'{"jsonrpc":"2.0","id":12,"method":"initialize","params":{"capabilities":{}}}');
 		if (unsupportedRefreshProtocol.handle(refreshChange).length != 0)
@@ -202,7 +202,7 @@ class LspProtocolMain {
 			fixtureMainUri = FileUri.fromPath(fixtureMainPath),
 			fixtureSource = sys.io.File.getContent(fixtureMainPath),
 			fixtureDocument = new LspDocument(fixtureMainUri, fixtureMainPath, 1, fixtureSource),
-			projectProtocol = new LspProtocol();
+			projectProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib"));
 		request(projectProtocol, Json.stringify({
 			jsonrpc: "2.0",
 			id: 40,
@@ -323,7 +323,7 @@ class LspProtocolMain {
 		sys.io.File.saveContent(watchMainPath, watchMainSource);
 		sys.io.File.saveContent(watchHelperPath,
 			"package lib; class Helper { public function new() {} public function answer():Int return 1; }");
-		var watchProtocol = new LspProtocol(),
+		var watchProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib")),
 			watchMainUri = FileUri.fromPath(watchMainPath),
 			watchHelperUri = FileUri.fromPath(watchHelperPath),
 			watchDocument = new LspDocument(watchMainUri, watchMainPath, 1, watchMainSource);
@@ -480,7 +480,9 @@ class LspProtocolMain {
 			method: "workspace/didChangeConfiguration",
 			params: {settings: {haxeon: {configuration: secondConfigPath}}}
 		}));
-		if (watchProtocol.project.configurationFor(Path.join([alternateRoot, "Alternate.hx"])).file != secondConfigPath)
+		if (Needed.present(watchProtocol.project.configurationFor(Path.join([alternateRoot, "Alternate.hx"])),
+			"watchProtocol.project.configurationFor(Path.join([alternateRoot, \"Alternate.hx\"]))").file
+			!= secondConfigPath)
 			throw "explicit Haxe build selection did not override path ownership";
 		FileTree.remove(watchRoot);
 		var folderRoot = Path.join([temporaryRoot, "haxeon-lsp-folders-" + runId]),
@@ -498,7 +500,7 @@ class LspProtocolMain {
 		sys.io.File.saveContent(Path.join([folderB, "build.hxml"]), "-cp src\n-main FolderB\n");
 		sys.io.File.saveContent(folderAPath, "function main():Int return 1;");
 		sys.io.File.saveContent(folderBPath, "function main():Int return 2;");
-		var folderProtocol = new LspProtocol();
+		var folderProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib"));
 		request(folderProtocol, Json.stringify({
 			jsonrpc: "2.0",
 			id: 434,
@@ -845,7 +847,7 @@ class LspProtocolMain {
 			addDeclaration = callDocument.position(callSource.indexOf("add"));
 		if (!hasSemanticToken(callSemantic.result.data, addDeclaration.line, addDeclaration.character, 12, 17))
 			throw "deprecated documentation did not annotate the semantic declaration token";
-		var importService = new LanguageService(),
+		var importService = new LanguageService("stdlib"),
 			importProtocol = new LspProtocol(importService),
 			helperPath = "/workspace/tools/Helper.hx",
 			_ = FileUri.fromPath(helperPath),
@@ -921,7 +923,7 @@ class LspProtocolMain {
 		}));
 		if (staleResolve.length != 1 || Json.parse(staleResolve[0]).error.code != -32801)
 			throw "completion resolve accepted stale candidate data";
-		var blockingService = new BlockingLanguageService(),
+		var blockingService = new BlockingLanguageService("stdlib"),
 			blockingProtocol = new LspProtocol(blockingService),
 			cancelledResponse:String = null,
 			cancelledDone = new sys.thread.Lock(),
@@ -992,7 +994,7 @@ class LspProtocolMain {
 			throw "navigation did not outrank coloring or report valid queue/analysis timing";
 		if (Json.parse(cancelledResponse).error.code != -32800)
 			throw "LSP did not cancel an active completion request";
-		var foregroundService = new LanguageService(),
+		var foregroundService = new LanguageService("stdlib"),
 			foregroundProtocol = new LspProtocol(foregroundService),
 			foregroundResponse:String = null,
 			foregroundDone = new sys.thread.Lock(),
@@ -1030,7 +1032,7 @@ class LspProtocolMain {
 				foregroundHasMain = true;
 		if (!foregroundHasMain || foregroundProtocol.lastForegroundAnalysisMs < 0)
 			throw "first-open completion did not demand a current semantic snapshot";
-		var interruptedService = new CancellableBlockingDiagnosticLanguageService(),
+		var interruptedService = new CancellableBlockingDiagnosticLanguageService("stdlib"),
 			interruptedProtocol = new LspProtocol(interruptedService),
 			interruptedCompletion:Dynamic = null,
 			resumedDiagnostics = new sys.thread.Lock(),
@@ -1087,7 +1089,7 @@ class LspProtocolMain {
 			|| !interruptedCompletionHasAnswer)
 			throw "completion did not return locals after interrupting background diagnostics";
 		Sys.println("PASS: foreground completion interrupts background diagnostics and they resume afterward");
-		var syntaxTokenService = new CountingDiagnosticLanguageService(),
+		var syntaxTokenService = new CountingDiagnosticLanguageService("stdlib"),
 			syntaxTokenProtocol = new LspProtocol(syntaxTokenService),
 			syntaxTokenUri = "file:///workspace/SyntaxTokens.hx",
 			syntaxTokenSource =
@@ -1132,7 +1134,7 @@ class LspProtocolMain {
 		if (syntaxTokenService.analyzeCalls != 1)
 			throw "repeated semantic tokens reanalyzed an unchanged broken document";
 		Sys.println("PASS: semantic tokens reuse recovered syntax while diagnostics are deferred");
-		var diagnosticService = new LanguageService(),
+		var diagnosticService = new LanguageService("stdlib"),
 			diagnosticProtocol = new LspProtocol(diagnosticService),
 			choiceUri = "file:///workspace/shape/Choice.hx",
 			consumerUri = "file:///workspace/shapeapp/Main.hx",
@@ -1210,7 +1212,7 @@ class LspProtocolMain {
 		}));
 		if (closedDependent.length != 0)
 			throw "LSP published diagnostics for a closed file outside the workspace";
-		var scheduledService = new LanguageService(),
+		var scheduledService = new LanguageService("stdlib"),
 			scheduledProtocol = new LspProtocol(scheduledService),
 			scheduledMessages:Array<String> = [],
 			scheduledDiagnostics = new sys.thread.Lock(),
@@ -1314,12 +1316,12 @@ class LspProtocolMain {
 		if (staleChange.length != 0)
 			throw "LSP accepted an out-of-order document version";
 		var state = service.compiler.modules.get("workspace.Main");
-		if (!state.pendingIrFunctions.exists("main"))
-			throw 'Language analysis did not defer IR: pending=${[for (name in state.pendingIrFunctions.keys()) name]}, typed=${[for (name in state.typedFunctions.keys()) name]}';
+		if (!Needed.present(state, "state").pendingIrFunctions.exists("main"))
+			throw 'Language analysis did not defer IR: pending=${[for (name in Needed.present(state, "state").pendingIrFunctions.keys()) name]}, typed=${[for (name in state.typedFunctions.keys()) name]}';
 		var build = service.compile("workspace.Main");
 		state = service.compiler.modules.get("workspace.Main");
-		if (build.regenerated.indexOf("main") < 0 || state.pendingIrFunctions.exists("main"))
-			throw 'Runtime build did not lower deferred IR: regenerated=${build.regenerated}, pending=${[for (name in state.pendingIrFunctions.keys()) name]}';
+		if (build.regenerated.indexOf("main") < 0 || Needed.present(state, "state").pendingIrFunctions.exists("main"))
+			throw 'Runtime build did not lower deferred IR: regenerated=${build.regenerated}, pending=${[for (name in Needed.present(state, "state").pendingIrFunctions.keys()) name]}';
 		var broken = "function main(:Int { return 0; }";
 		protocol.handle(Json.stringify({
 			jsonrpc: "2.0",
@@ -1334,7 +1336,7 @@ class LspProtocolMain {
 		}));
 		if (staleRename.length != 1 || Json.parse(staleRename[0]).error.code != -32801)
 			throw "LSP rename did not reject a stale semantic snapshot";
-		var deltaProtocol = new LspProtocol(),
+		var deltaProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib")),
 			deltaUri = "file:///workspace/Delta.hx",
 			deltaSource =
 				"function main():Int { var a:Dynamic = 1; var b:Dynamic = 2; var c:Dynamic = 3; var d:Dynamic = 4; var e:Dynamic = 5; return 0; }";
@@ -1392,7 +1394,7 @@ class LspProtocolMain {
 		}));
 		if (!Reflect.hasField(unknownHistory.result, "data"))
 			throw "unknown semantic token history did not fall back to a full result";
-		var diagnosticProtocol = new LspProtocol(),
+		var diagnosticProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib")),
 			diagnosticUri = "file:///workspace/PullDiagnostic.hx",
 			diagnosticSource = "function main():Int return 0;";
 		request(diagnosticProtocol, '{"jsonrpc":"2.0","id":86,"method":"initialize","params":{}}');
@@ -1437,7 +1439,7 @@ class LspProtocolMain {
 			|| changedDiagnostics.result.items.length != 1
 			|| changedDiagnostics.result.items[0].code != "E0001")
 			throw "document pull diagnostics did not invalidate after an edit";
-		var blockingDiagnosticService = new BlockingDiagnosticLanguageService(),
+		var blockingDiagnosticService = new BlockingDiagnosticLanguageService("stdlib"),
 			blockingDiagnosticProtocol = new LspProtocol(blockingDiagnosticService),
 			workspaceCancellation:String = null,
 			workspaceCancellationDone = new sys.thread.Lock();
@@ -1475,7 +1477,7 @@ class LspProtocolMain {
 		diagnosticDispatcher.finish();
 		if (Json.parse(workspaceCancellation).error.code != -32800)
 			throw "workspace pull diagnostics did not honor cancellation";
-		var incrementalProtocol = new LspProtocol(),
+		var incrementalProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib")),
 			incrementalUri = "file:///workspace/ProtocolIncremental.hx",
 			incrementalSource = "function main():Int return 1;";
 		request(incrementalProtocol, '{"jsonrpc":"2.0","id":8921,"method":"initialize","params":{}}');
@@ -1515,7 +1517,7 @@ class LspProtocolMain {
 		if (!hasSemanticToken(incrementallyUpdatedTokens.result.data, 0, numberOffset, 19, 0)
 			|| semanticTokenLength(incrementallyUpdatedTokens.result.data, 0, numberOffset, 19) != 2)
 			throw "incremental document change did not reach compiler-backed LSP queries";
-		var formattingProtocol = new LspProtocol(),
+		var formattingProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib")),
 			formattingUri = "file:///workspace/Formatting.hx",
 			formattingSource =
 				"function main():Int {\nvar text = \"{ literal }\"; // }\nif (true) {\nreturn 42;   \n}\n}\n",
@@ -1556,7 +1558,7 @@ class LspProtocolMain {
 			rangeFormattedSource = applyLspEdit(formattingDocument, rangeFormattingResponse.result[0]);
 		if (rangeFormattedSource.indexOf("\nvar text") < 0 || rangeFormattedSource.indexOf("\n\t\treturn 42;\n") < 0)
 			throw "LSP range formatting changed lines outside its requested range";
-		var implementationProtocol = new LspProtocol(),
+		var implementationProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib")),
 			implementationUri = "file:///workspace/Implementation.hx",
 			implementationSource =
 				"interface Worker { function work():Int; } class First implements Worker { public function work():Int return 1; } class Second implements Worker { public function work():Int return 2; } function main():Int return new First().work();",
@@ -1586,7 +1588,7 @@ class LspProtocolMain {
 		}));
 		if (implementationLocations.result.length != 2 || implementationLocations.result[0].uri != implementationUri)
 			throw "LSP implementation navigation did not map multiple compiler locations";
-		var typeHierarchyProtocol = new LspProtocol(),
+		var typeHierarchyProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib")),
 			typeHierarchyUri = "file:///workspace/TypeHierarchy.hx",
 			typeHierarchySource =
 				"class Root {} interface Named {} class Branch extends Root implements Named {} class Leaf extends Branch {} function main():Int return 0;",
@@ -1653,7 +1655,7 @@ class LspProtocolMain {
 			throw 'LSP type hierarchy did not map direct class and interface relationships: super=${Json.stringify(branchSupertypes.result)}, branch=${Json.stringify(branchSubtypes.result)}, root=${Json.stringify(rootSubtypes.result)}';
 		if (protocol.handle('{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":999}}').length != 0)
 			throw "LSP cancellation notification produced a response";
-		var lifecycle = new LspProtocol(),
+		var lifecycle = new LspProtocol(new compiler.service.LanguageService("stdlib")),
 			shutdown = lifecycle.handle('{"jsonrpc":"2.0","id":20,"method":"shutdown"}');
 		if (shutdown.length != 1 || Json.parse(shutdown[0]).result != null)
 			throw "LSP shutdown did not return a null result";
@@ -1666,7 +1668,7 @@ class LspProtocolMain {
 	}
 
 	static function recoveredTypeNavigation():Void {
-		var service = new LanguageService(),
+		var service = new LanguageService("stdlib"),
 			protocol = new LspProtocol(service),
 			uri = "file:///app/Holder.hx";
 		service.update("left/Widget.hx", "package left; class Widget {}");
@@ -1767,7 +1769,7 @@ class LspProtocolMain {
 	}
 
 	static function recoveredDefinitionNavigation():Void {
-		var service = new LanguageService(),
+		var service = new LanguageService("stdlib"),
 			protocol = new LspProtocol(service),
 			uri = "file:///workspace/Active.hx";
 		var source =
@@ -1894,7 +1896,7 @@ class LspProtocolMain {
 		sys.io.File.saveContent(base + "/lib/code/Value.hx",
 			"class Value { public static function answer():Int return 42; }");
 		var mainPath = base + "/app/src/app/Main.hx",
-			protocol = new LspProtocol();
+			protocol = new LspProtocol(new compiler.service.LanguageService("stdlib"));
 		sys.io.File.saveContent(mainPath,
 			"package app; class Main { public static function main():Int return Value.answer(); }");
 		request(protocol, Json.stringify({
@@ -1929,7 +1931,7 @@ class LspProtocolMain {
 		var mainPath = base + "/app/src/Main.hx",
 			uri = FileUri.fromPath(mainPath),
 			source = "class Main { public static function main():Int return lib.Cache.size(); }",
-			protocol = new LspProtocol(),
+			protocol = new LspProtocol(new compiler.service.LanguageService("stdlib")),
 			codes:Array<String> = [];
 		sys.io.File.saveContent(mainPath, source);
 		try {
@@ -1976,7 +1978,7 @@ class LspProtocolMain {
 				"/** A tool. */ class Tool { /** The answer. */ public static function answer():Int return 42; }",
 			toolPath = base + "/src/Tool.hx",
 			uri = FileUri.fromPath(toolPath),
-			protocol = new LspProtocol();
+			protocol = new LspProtocol(new compiler.service.LanguageService("stdlib"));
 		sys.io.File.saveContent(base + "/src/Main.hx", main);
 		sys.io.File.saveContent(toolPath, undocumented);
 		function codes(messages:Array<String>):Null<Array<String>> {
@@ -2031,7 +2033,7 @@ class LspProtocolMain {
 			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"dep":{"git":"https://example.invalid/dep.git","rev":"0123456789012345678901234567890123456789"}}}');
 		sys.io.File.saveContent(base + "/src/Main.hx", "class Main { public static function main():Int return 0; }");
 		Sys.putEnv("HAXEON_SOURCE_CACHE", base + "/cache");
-		var protocol = new LspProtocol(), messages:Array<String> = [];
+		var protocol = new LspProtocol(new compiler.service.LanguageService("stdlib")), messages:Array<String> = [];
 		try {
 			messages = protocol.handle(Json.stringify({
 				jsonrpc: "2.0",
@@ -2098,7 +2100,7 @@ class LspProtocolMain {
 			sys.FileSystem.createDirectory(haxe.io.Path.directory(path));
 			sys.io.File.saveContent(path, text);
 		}
-		var protocol = new LspProtocol();
+		var protocol = new LspProtocol(new compiler.service.LanguageService("stdlib"));
 		request(protocol, Json.stringify({
 			jsonrpc: "2.0",
 			id: 811,
@@ -2176,7 +2178,7 @@ class LspProtocolMain {
 			uri = FileUri.fromPath(mainPath),
 			source =
 				"package app; import dep.Value; class Main { public static function main():Int { var answer = Value.answer(); return answer; } }",
-			protocol = new LspProtocol();
+			protocol = new LspProtocol(new compiler.service.LanguageService("stdlib"));
 		sys.io.File.saveContent(mainPath, source);
 		request(protocol, Json.stringify({
 			jsonrpc: "2.0",
@@ -2237,7 +2239,7 @@ class LspProtocolMain {
 			[base + "/app", base + "/app/src", base + "/app/src/app"],
 			[base]
 		]) {
-			var nested = new LspProtocol();
+			var nested = new LspProtocol(new compiler.service.LanguageService("stdlib"));
 			request(nested, Json.stringify({
 				jsonrpc: "2.0",
 				id: 803,
@@ -2277,7 +2279,7 @@ class LspProtocolMain {
 			if (!nested.project.isConfiguration(base + "/app/haxeon.json"))
 				throw "manifest edits are not watched";
 		}
-		var deferred = new LspProtocol(),
+		var deferred = new LspProtocol(new compiler.service.LanguageService("stdlib")),
 			dependencyPath = base + "/lib/code/dep/Value.hx",
 			deferredSource = StringTools.replace(source, "var answer =",
 				'var expression = new EReg("x", ""); var answer =');
@@ -2366,7 +2368,7 @@ class LspProtocolMain {
 			'{"interface":"fixture","package":"projected","modules":{"functions":"Fixture","types":"FixtureTypes","constants":"FixtureConstants"}}');
 		sys.io.File.saveContent(base + "/app/haxeon.json",
 			'{"version":1,"package":{"name":"demo"},"sourceRoots":["src"],"scopeSourceRoots":false,"ffi":{"interfaces":["fixture.hxi"],"projections":["fixture.hxmap"]}}');
-		var ffiProtocol = new LspProtocol(),
+		var ffiProtocol = new LspProtocol(new compiler.service.LanguageService("stdlib")),
 			ffiSource =
 				"package app; import projected.FixtureConstants; class Main { public static function main():Int { var value = FixtureConstants.VALUE; return value; } }";
 		request(ffiProtocol, Json.stringify({

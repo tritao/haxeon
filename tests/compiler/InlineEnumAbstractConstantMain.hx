@@ -8,7 +8,7 @@ class InlineEnumAbstractConstantMain {
 		return 'enum abstract Mode(Int) to Int {var Active = $value; var Inactive = 7;}';
 
 	static function checkIncremental(indexed:Bool):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Mode.hx", mode(41));
 		var constants =
 			'import Mode; class Constants {public static inline var ACTIVE:Mode = Mode.Active; public static inline var ALIAS:Mode = ACTIVE;}';
@@ -31,7 +31,7 @@ class InlineEnumAbstractConstantMain {
 	}
 
 	static function reject(declarations:String, initializer:String, message:String):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", declarations
 			+ ' class Constants {public static inline var VALUE:Mode = $initializer;} function main():Int return 0;');
 		try {

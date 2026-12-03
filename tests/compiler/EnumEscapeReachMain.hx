@@ -68,8 +68,8 @@ class EnumEscapeReachMain {
 		if (eligibility.allowed.exists("Payload"))
 			throw "Inline eligibility ignored transitive escape";
 		var projected = compiler.ir.passes.enums.IrClosedEnumTagAbi.run(program);
-		if (!compiler.ir.verify.IrVerifier.sameType(Lambda.find(projected.objects,
-			entry -> entry.name == "Leaf").fields[0].type, EnumTag("Tag")))
+		if (!compiler.ir.verify.IrVerifier.sameType(Needed.present(Lambda.find(projected.objects,
+			entry -> entry.name == "Leaf"), "the projected Leaf object").fields[0].type, EnumTag("Tag")))
 			throw "Closed-tag ABI ignored the same transitive escape";
 		var nativeRoots:Array<IrType> = [];
 		IrEnumEscapeReach.addNativeRoot(nativeRoots, Abstract("probe-map"));

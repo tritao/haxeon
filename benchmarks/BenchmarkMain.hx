@@ -276,7 +276,7 @@ class BenchmarkMain {
 	}
 
 	static function fixtureCompiler():Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		for (path in fixturePaths)
 			compiler.update(path, fixture(path));
 		return compiler;
@@ -345,7 +345,7 @@ class BenchmarkMain {
 	}
 
 	static function generatedCompiler(size:Int):Compiler {
-		var compiler = new Compiler(), nodes = size - 2;
+		var compiler = new Compiler("stdlib"), nodes = size - 2;
 		compiler.update("Core.hx", "function value():Int { return 1; }");
 		for (index in 0...nodes)
 			compiler.update(nodePath(index), nodeSource(index, nodes, false));

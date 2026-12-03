@@ -9,7 +9,7 @@ import compiler.core.Diagnostic;
  */
 class UnusedPrivatesMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", [
 			"private var counter = 0;",
 			"private var used = 1;",

@@ -5,9 +5,8 @@ import sys.io.File;
 
 class WasmDynamicStringMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.configure("wasm-dynamic-string", "wasm-dynamic-string", ["wasm", "target=wasm32"]);
-		compiler.addStandardLibrarySourceRoot("stdlib");
 		var source = File.getContent("tests/fixtures/dynamic-string-methods/Main.hx");
 		for (incremental in [false, true]) {
 			compiler.update("Main.hx", incremental ? StringTools.replace(source, "return 42;", "return 43;") : source);

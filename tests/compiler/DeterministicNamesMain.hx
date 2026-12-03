@@ -37,7 +37,7 @@ class DeterministicNamesMain {
 	}
 
 	static function main():Void {
-		var incremental = new Compiler();
+		var incremental = new Compiler("stdlib");
 		incremental.update("A.hx", a);
 		incremental.update("B.hx", b1);
 		incremental.update("Util.hx", util1);
@@ -47,7 +47,7 @@ class DeterministicNamesMain {
 		incremental.update("Util.hx", util2);
 		var afterEdit = generatedNames(incremental);
 
-		var cold = new Compiler();
+		var cold = new Compiler("stdlib");
 		cold.update("A.hx", a);
 		cold.update("B.hx", b2);
 		cold.update("Util.hx", util2);

@@ -12,8 +12,7 @@ class ReadOnlyArrayMain {
 		rejectSource('import haxe.ds.ReadOnlyArray; function main():Int { var values:ReadOnlyArray<{x:Float}> = [{x: "bad"}]; return 42; }');
 		rejectSource('abstract Hidden(Array<{x:Float}>) {} function main():Int { var values:Hidden = [{x: 1}]; return 42; }');
 		rejectSource('abstract MethodOnly(Array<{x:Float}>) { @:from public static function convert(value:Array<{x:Float}>):MethodOnly return cast value; } function main():Int { var values:MethodOnly = [{x: 1}]; return 42; }');
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'import haxe.ds.ReadOnlyArray;
 function main():Int {
@@ -29,8 +28,7 @@ function main():Int {
 	}
 
 	static function rejectSource(source:String):Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
 		try {
 			compiler.compile("Main");
@@ -41,8 +39,7 @@ function main():Int {
 	}
 
 	static function reject(statement:String):Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'import haxe.ds.ReadOnlyArray; function main():Int { var values:ReadOnlyArray<Int> = [1, 2]; ' + statement
 			+ '; return 42; }');

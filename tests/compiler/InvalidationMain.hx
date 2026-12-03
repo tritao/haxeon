@@ -5,7 +5,7 @@ import compiler.semantic.Invalidation.InvalidationKind;
 
 class InvalidationMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Leaf.hx", "function value():Int return 42;");
 		compiler.update("Middle.hx", "function value():Int return Leaf.value();");
 		compiler.update("Main.hx", "function main():Int return Middle.value() + Inferring.value();");
@@ -38,7 +38,7 @@ class InvalidationMain {
 		expectReason(inferred.invalidations, "main", DependencySignature, "Inferring.value");
 		expectInvalidated(inferred.invalidations, ["Inferred.value", "Inferring.value", "main"]);
 
-		var structural = new Compiler();
+		var structural = new Compiler("stdlib");
 		structural.update("model/Value.hx",
 			"package model; class Value { public var kept:Int; public function new() kept = 1; }");
 		structural.update("Main.hx",
@@ -57,7 +57,7 @@ class InvalidationMain {
 				+ layout.invalidations);
 
 		// A call through a local still reads the method it resolves to: a change to its signature retypes the caller.
-		var methods = new Compiler();
+		var methods = new Compiler("stdlib");
 		methods.update("demo/Box.hx",
 			"package demo; class Box { public var value:Int = 1; public function new() {} public function read():Int return value; }");
 		methods.update("Main.hx",
@@ -71,7 +71,7 @@ class InvalidationMain {
 
 		// A class's members name its methods; each method's signature is a fact of its own. A signature edit retypes the callers of
 		// that method, not the readers of the class's other members.
-		var members = new Compiler();
+		var members = new Compiler("stdlib");
 		members.update("Box.hx",
 			"class Box { public function new() {} public function a():Int return 1; public function b():Int return 2; }");
 		members.update("UsesA.hx", "function useA(box:Box):Int return box.a();");
@@ -85,7 +85,7 @@ class InvalidationMain {
 			"a method's signature edit retyped readers of the class's other members: " + memberEdit.retyped);
 
 		// Same-named declarations in other packages are other facts: a change to one retypes none of the other's readers.
-		var collision = new Compiler();
+		var collision = new Compiler("stdlib");
 		collision.update("left/Box.hx", "package left; class Box { public function new() {} }");
 		collision.update("right/Box.hx", "package right; class Box {}");
 		collision.update("LeftUse.hx", "function consume(box:left.Box):Int return 42;");
@@ -99,7 +99,7 @@ class InvalidationMain {
 
 		// An argument renamed with its uses is a signature change: a build that kept the validated signature would type the new
 		// body against the old name.
-		var renamed = new Compiler();
+		var renamed = new Compiler("stdlib");
 		renamed.update("Lib.hx", "function twice(value:Int):Int return value * 2;");
 		renamed.update("Main.hx", "function main():Int return Lib.twice(21);");
 		renamed.compile("Main");
@@ -121,8 +121,7 @@ class InvalidationMain {
 		// calls against, and by the drift check that compares a cached body's answers with a fresh inference. Inferred over
 		// a different table, the second called functions pure that the first did not (`MessagePackReader.readFloat` among
 		// them), so cached bodies looked drifted on every edit.
-		var wire = new Compiler();
-		wire.addStandardLibrarySourceRoot("stdlib");
+		var wire = new Compiler("stdlib");
 		var wireSource = sys.io.File.getContent("tests/programs/messagepack-wire.hx");
 		wire.update("messagepack-wire.hx", wireSource);
 		wire.compile("messagepack-wire");
@@ -133,8 +132,7 @@ class InvalidationMain {
 
 		// The typer counts a generated flags helper as pure. The drift check must count it the same way, or a body that calls one
 		// looks drifted whenever purity is inferred again: on every edit anywhere.
-		var flags = new Compiler();
-		flags.addStandardLibrarySourceRoot("stdlib");
+		var flags = new Compiler("stdlib");
 		flags.update("Perm.hx", "enum abstract Perm(Int) implements Flags { var Read = 1; var Write = 2; }");
 		// A call the typer knows is pure keeps what a check narrowed: `name` stays a String across `contains`.
 		flags.update("Uses.hx", "class Uses { var name:Null<String> = \"a\"; public function new() {}\n"
@@ -151,7 +149,7 @@ class InvalidationMain {
 
 		// A lambda is retyped with the function it is written in, and only then: editing `run` retypes the lambda inside it, while
 		// editing `other` leaves it alone.
-		var closures = new Compiler();
+		var closures = new Compiler("stdlib");
 		var closureSource = (body:String, otherValue:Int) -> "function apply(f:Int->Int, x:Int):Int return f(x);\n"
 			+ "function run(a:Int):Int { return apply(function(v:Int):Int return "
 			+ body
@@ -173,7 +171,7 @@ class InvalidationMain {
 
 		// Package code is typed when the program reaches it. A copy of an interface default in a class nothing reaches is never
 		// typed, which must not make it new on every edit elsewhere.
-		var library = new Compiler();
+		var library = new Compiler("stdlib");
 		library.update("lib/Reader.hx",
 			"package lib; interface Reader { function next():Int; function twice():Int return next() * 2; }", null,
 			null, true);

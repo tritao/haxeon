@@ -18,7 +18,7 @@ class NativeDescriptorConformanceMain {
 		return values.indexOf(value) >= 0;
 
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.configure("descriptor-conformance", "descriptor-conformance", ["native-abi-target=portable-abi64"]);
 		compiler.update("schema/Resource.hx", "package schema; interface Resource {}");
 		compiler.update("schema/Component.hx", "package schema; interface Component {}");
@@ -43,7 +43,7 @@ class NativeDescriptorConformanceMain {
 			+ "c = accept(new ConflictingRoles()), native = typeInfo<NativeValue>(); "
 			+ "return a.length == 64 && b.length == 64 && c.length == 64 && native.hash.length == 64 ? 42 : 1; } }");
 		compiler.compile("app.Main");
-		var descriptors = compiler.lastTypedProgram.nativeTypeDescriptors,
+		var descriptors = Needed.present(compiler.lastTypedProgram, "compiler.lastTypedProgram").nativeTypeDescriptors,
 			flat = descriptor(descriptors, "model.FlatResource"),
 			inherited = descriptor(descriptors, "model.InheritedResource"),
 			conflicting = descriptor(descriptors, "model.ConflictingRoles"),
@@ -72,7 +72,7 @@ class NativeDescriptorConformanceMain {
 			&& decodedInherited.interfaces.join(",") == inherited.interfaces.join(",")
 			&& NativeTypeDescriptorCodec.toJson(decoded) == NativeTypeDescriptorCodec.toJson(descriptors),
 			"versioned binary and JSON descriptor round-trip preserves conformance facts");
-		var incremental = new Compiler();
+		var incremental = new Compiler("stdlib");
 		incremental.configure("descriptor-interface-invalidation", "descriptor-interface-invalidation",
 			["native-abi-target=portable-abi64"]);
 		incremental.update("schema/Resource.hx", "package schema; interface Resource {}");
@@ -81,21 +81,24 @@ class NativeDescriptorConformanceMain {
 		incremental.update("app/Main.hx",
 			"package app; import model.Item; class Main { static function main():Int return typeInfo<Item>().hash.length; }");
 		incremental.compile("app.Main");
-		var oldDirect = descriptor(incremental.lastTypedProgram.nativeTypeDescriptors, "model.Item");
+		var oldDirect = descriptor(Needed.present(incremental.lastTypedProgram,
+			"incremental.lastTypedProgram").nativeTypeDescriptors, "model.Item");
 		incremental.update("model/Item.hx",
 			"package model; import schema.Resource; struct Item implements Resource { public var count:Int; }");
 		var directCompile = incremental.compile("app.Main"),
-			newDirect = descriptor(incremental.lastTypedProgram.nativeTypeDescriptors, "model.Item");
+			newDirect = descriptor(Needed.present(incremental.lastTypedProgram,
+				"incremental.lastTypedProgram").nativeTypeDescriptors, "model.Item");
 		expect(oldDirect.hash != newDirect.hash && directCompile.retyped.indexOf("app.Main.main") >= 0,
 			"adding direct interface conformance changes the descriptor and invalidates cross-module typeInfo callers");
 		incremental.update("model/Item.hx",
 			"package model; import schema.Resource; struct Item { public var count:Int; }");
 		var removedCompile = incremental.compile("app.Main"),
-			removedDirect = descriptor(incremental.lastTypedProgram.nativeTypeDescriptors, "model.Item");
+			removedDirect = descriptor(Needed.present(incremental.lastTypedProgram,
+				"incremental.lastTypedProgram").nativeTypeDescriptors, "model.Item");
 		expect(newDirect.hash != removedDirect.hash && removedCompile.retyped.indexOf("app.Main.main") >= 0,
 			"removing direct interface conformance changes the descriptor and invalidates cross-module typeInfo callers");
 
-		var ancestor = new Compiler();
+		var ancestor = new Compiler("stdlib");
 		ancestor.configure("descriptor-interface-ancestor-invalidation", "descriptor-interface-ancestor-invalidation",
 			["native-abi-target=portable-abi64"]);
 		ancestor.update("schema/Resource.hx", "package schema; interface Resource {}");
@@ -106,10 +109,12 @@ class NativeDescriptorConformanceMain {
 		ancestor.update("app/Main.hx",
 			"package app; import model.Item; class Main { static function main():Int return typeInfo<Item>().hash.length; }");
 		ancestor.compile("app.Main");
-		var oldInherited = descriptor(ancestor.lastTypedProgram.nativeTypeDescriptors, "model.Item");
+		var oldInherited = descriptor(Needed.present(ancestor.lastTypedProgram,
+			"ancestor.lastTypedProgram").nativeTypeDescriptors, "model.Item");
 		ancestor.update("schema/BaseResource.hx", "package schema; interface BaseResource {}");
 		var ancestorCompile = ancestor.compile("app.Main"),
-			newInherited = descriptor(ancestor.lastTypedProgram.nativeTypeDescriptors, "model.Item");
+			newInherited = descriptor(Needed.present(ancestor.lastTypedProgram,
+				"ancestor.lastTypedProgram").nativeTypeDescriptors, "model.Item");
 		expect(contains(oldInherited.interfaces, "interface:schema.Resource<>")
 			&& !contains(newInherited.interfaces, "interface:schema.Resource<>")
 			&& oldInherited.hash != newInherited.hash

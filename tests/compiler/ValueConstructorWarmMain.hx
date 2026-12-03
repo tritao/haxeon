@@ -16,7 +16,7 @@ class ValueConstructorWarmMain {
 	static var checking:Bool = false;
 
 	static function compiler(source:String, live:Bool):Compiler {
-		var c = new Compiler();
+		var c = new Compiler("stdlib");
 		c.livePatching = live;
 		c.configure('value-warm', 'value-warm',
 			BackendTargets.defines('hl'));

@@ -37,7 +37,7 @@ class ModuleVariablesMain {
 	}
 
 	static function compiled(sources:Map<String, String>):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		for (path => source in sources)
 			compiler.update(path, source);
 		return compiler;

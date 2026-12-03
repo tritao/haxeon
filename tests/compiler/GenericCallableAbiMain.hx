@@ -24,7 +24,7 @@ class GenericCallableAbiMain {
 	}
 
 	static function main():Void {
-		var separate = new Compiler();
+		var separate = new Compiler("stdlib");
 		var declarations =
 			'class Value { public final number:Int; public function new(number:Int) this.number = number; }'
 			+ ' class Comparator<T> { final compare:T->T->Bool; public function new(compare:T->T->Bool) this.compare = compare; public function equal(a:T, b:T):Bool return compare(a,b); }'
@@ -42,11 +42,11 @@ class GenericCallableAbiMain {
 		separate.update("Values.hx", declarations);
 		run(separate, consumer, 42);
 		var source = File.getContent("tests/programs/generic-callable-abi.hx");
-		var result = new Compiler();
+		var result = new Compiler("stdlib");
 		run(result, source, 42);
 		run(result, StringTools.replace(source, "value + 0.5", "value + 1.5"), 6);
 		run(result, source, 42);
-		for (candidate in [result, new Compiler()]) {
+		for (candidate in [result, new Compiler("stdlib")]) {
 			reject(candidate, StringTools.replace(source, "Functions.optional(true)",
 				"function(left:String, right:String):Bool return left == right"),
 				"E1003");

@@ -56,8 +56,10 @@ class ValueLaneNativeSource {
 			}
 		}
 		function edge(from:Int, target:Int):String {
-			var reads:Array<String> = [], writes:Array<String> = [];
-			for (item in blocks.get(target).instructions) switch item.value {
+			var reads:Array<String> = [], writes:Array<String> = [], targetBlock = blocks.get(target);
+			if (targetBlock == null)
+				throw new InternalError('Missing lane runtime block $target');
+			for (item in targetBlock.instructions) switch item.value {
 				case Phi(value, inputs):
 					var input = null;
 					for (candidate in inputs) if (candidate.block == from) input = candidate.value;
@@ -89,7 +91,8 @@ class ValueLaneNativeSource {
 					default: throw new InternalError('Unsupported lane runtime C instruction: ${item.value}');
 				};
 				if (expression != null)
-					out.add("\t" + (value.type == Void ?"":variable(value) + " = ") + expression + ";\n");
+					out.add("\t" + (value == null || value.type == Void ?"":variable(value) + " = ") + expression
+						+ ";\n");
 			}
 			if (block.terminator == null) throw new InternalError('Unterminated lane runtime block ${block.id}');
 			out.add("\t" + (switch block.terminator.value {

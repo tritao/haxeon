@@ -28,8 +28,7 @@ class DynamicStringMain {
 	}
 
 	static function configured():Compiler {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		return compiler;
 	}
 

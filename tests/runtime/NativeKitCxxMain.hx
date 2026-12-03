@@ -8,8 +8,7 @@ class NativeKitCxxMain {
 			hxiPath = Sys.args()[1],
 			projectionPath = Sys.args()[2],
 			functionsPath = Sys.args()[3],
-			compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+			compiler = new Compiler("stdlib");
 		compiler.addFfiInterface(hxiPath, File.getContent(hxiPath));
 		compiler.update("DisplayList.hx", File.getContent(projectionPath));
 		compiler.update("NativeKitDisplayListFunctions.hx", File.getContent(functionsPath));

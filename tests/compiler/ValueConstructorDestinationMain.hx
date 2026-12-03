@@ -43,8 +43,7 @@ class ValueConstructorDestinationMain {
 	}
 
 	static function check(source:String, dir:String, target:String, inlining:Bool):Void {
-		var c = new Compiler();
-		c.addStandardLibrarySourceRoot('stdlib');
+		var c = new Compiler("stdlib");
 		c.setExportedFunctions(['ValueConstructorDestination.prepare', 'ValueConstructorDestination.perform']);
 		c.configure('value-destination-' + target + '-' + inlining, 'value-destination',
 			BackendTargets.defines(target));

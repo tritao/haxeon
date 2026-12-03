@@ -3,7 +3,7 @@ import compiler.Compiler;
 
 class InstanceInitializerMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"class Box { public var value:Int = 40; } function main():Int { return new Box().value; }");
 		var first = compiler.compile("Main");

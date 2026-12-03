@@ -35,10 +35,9 @@ class Main {
 	}
 
 	static function newCompiler(plain:Bool, directory:String, options:CompileOptions):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = !plain;
 		compiler.options = options;
-		compiler.addStandardLibrarySourceRoot("stdlib");
 		// Modules the file refers to are found beside it, as with `-cp .` in Haxe.
 		compiler.addSourceRoot(directory == "" ? "." : directory);
 		return compiler;

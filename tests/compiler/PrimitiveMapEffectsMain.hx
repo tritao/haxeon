@@ -11,8 +11,7 @@ class PrimitiveMapEffectsMain {
 		+ 'function main():Int return new View().run();';
 
 	static function compiler(source:String):Compiler {
-		var result = new Compiler();
-		result.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+		var result = new Compiler("stdlib");
 		result.update("Support.hx", source);
 		result.update("Main.hx", mainSource);
 		return result;
@@ -35,8 +34,7 @@ class PrimitiveMapEffectsMain {
 			+ 'public function run(flags:Map<String,Bool>):Int { if (provider == null) return 0; var total = 0; '
 			+ 'for (i in 0...2) if (flags.exists("x")) total += provider.value; return total; } } '
 			+ 'function main():Int return new View().run(["x"=>true]);';
-		var result = new Compiler();
-		result.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+		var result = new Compiler("stdlib");
 		result.update("Main.hx", source);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 14)
 			throw "loop lost a fact across a typed map read";

@@ -10,8 +10,7 @@ class RawBytePointerMain {
 		+ 'return Raw.ucs2length(identity(bytes.getData()), 0) + Raw.ucs2length(pointer, 0); }';
 
 	static function compiler():Compiler {
-		var result = new Compiler();
-		result.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+		var result = new Compiler("stdlib");
 		result.update("Main.hx", source);
 		return result;
 	}

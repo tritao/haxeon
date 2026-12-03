@@ -10,8 +10,7 @@ import compiler.ir.model.IrFunction;
 
 class FlagsMain {
 	static function makeCompiler(target:String, inlining:Bool):Compiler {
-		var c = new Compiler();
-		c.addStandardLibrarySourceRoot("stdlib");
+		var c = new Compiler("stdlib");
 		c.configure("flags-" + target + inlining, "flags",
 			BackendTargets.defines(target));
 		c.options = new CompileOptions({inlining: inlining});

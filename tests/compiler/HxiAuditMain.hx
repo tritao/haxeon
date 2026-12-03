@@ -33,7 +33,8 @@ class HxiAuditMain {
 			null, null, "portable-abi32"));
 		if (canonical32.target != "portable-abi32" || HxiAbi.forInterface(canonical32).pointerBits != 32)
 			throw "canonical audit output should carry the portable 32-bit target contract";
-		if (canonical.documentation.get("audit_open").raw.indexOf("fixture handle") < 0)
+		if (Needed.present(canonical.documentation.get("audit_open"),
+			"canonical.documentation.get(\"audit_open\")").raw.indexOf("fixture handle") < 0)
 			throw "canonical audit output should preserve Doxygen comments";
 		Sys.println("PASS: C header ABI audit compares normalized target models");
 	}

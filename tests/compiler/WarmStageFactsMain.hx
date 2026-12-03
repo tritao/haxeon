@@ -101,7 +101,7 @@ class WarmStageFactsMain {
 
 	/** Inlining is off, so no callee's body is copied into `Main`: what `Main` reads of its callees goes through the stages' facts. */
 	static function newCompiler(files:Map<String, String>, release:Bool, check:Bool):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.developmentMetadata = !release;
 		compiler.options = new CompileOptions({inlining: false, checkReuse: check});

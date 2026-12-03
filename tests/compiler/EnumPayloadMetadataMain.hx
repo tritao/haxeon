@@ -100,7 +100,7 @@ class EnumPayloadMetadataMain {
 		for (entry in throughStruct.enums) if (entry.name == "ThroughStruct" && entry.isRecursive != true)
 			throw "A value struct hid recursive enum storage";
 
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Value.hx", declaration);
 		compiler.update("Other.hx", "class Other { public static function code():Int return 1; }");
 		compiler.update("Main.hx",

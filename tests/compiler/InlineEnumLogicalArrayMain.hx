@@ -35,7 +35,7 @@ class InlineEnumLogicalArrayMain {
 		};
 		var planner = new compiler.ir.passes.enums.IrInlineEnumLayout([declaration], [owner],
 			target == HashLink ? 64 : 32, target),
-			packet = planner.shape("Element").valueObject;
+			packet = Needed.present(planner.shape("Element"), "planner.shape(\"Element\")").valueObject;
 		var declarations:Array<IrEnum>= [{name: declaration.name, cases: declaration.cases,
 			inlineStorage: packet.name}];
 		var table = compiler.ir.model.IrObjectTable.of([owner.name => owner, packet.name => packet]),

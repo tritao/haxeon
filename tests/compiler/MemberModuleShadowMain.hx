@@ -18,7 +18,7 @@ class MemberModuleShadowMain {
 			+ 'function methodReference():Int { var f:Void->Int=get; return f(); } '
 			+ 'function read():Int return value+get()+callback(1)+standalone()+Choice.score()+new Point(0).read()+local()-2+methodReference()-get(); '
 			+ 'static function main():Int return new Main().read(); }';
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Base.hx", base);
 		compiler.update("Main.hx", consumer);
 		check(compiler, 42);
@@ -29,7 +29,7 @@ class MemberModuleShadowMain {
 		compiler.update("Base.hx", base);
 		compiler.update("Main.hx", StringTools.replace(consumer, "return 100", "return 101"));
 		check(compiler, 42);
-		var rebound = new Compiler();
+		var rebound = new Compiler("stdlib");
 		var emptyBase = 'class Base { public function new() {} }';
 		var memberBase = 'class Base { public function new() {} public function value():Int return 41; }';
 		rebound.update("Base.hx", emptyBase);

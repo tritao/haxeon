@@ -264,7 +264,7 @@ class InferredTypeWarmEditMain {
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.options = new CompileOptions({checkReuse: true});
 		compiler.addSourceRoot("stdlib");

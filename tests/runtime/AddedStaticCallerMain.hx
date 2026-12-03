@@ -19,8 +19,7 @@ class AddedStaticCallerMain {
 			+ "  var panel = new Panel();\n"
 			+ "  return panel.menu().length + panel.header().length;\n"
 			+ "}\n";
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", program("", "plural(keys.length, \"Item\")"));
 		var build = compiler.compile("Main"),
 			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),

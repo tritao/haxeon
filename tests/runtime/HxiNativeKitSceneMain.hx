@@ -12,8 +12,7 @@ class HxiNativeKitSceneMain {
 			nativekitRoot = Sys.args()[3],
 			nativekitHxi = File.getContent(Sys.args()[4]),
 			gpuHxi = File.getContent(Sys.args()[5]),
-			compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+			compiler = new Compiler("stdlib");
 		compiler.addSourceRoot(Sys.getCwd() + "/packages/platform/src");
 		compiler.addSourceRoot(Sys.getCwd() + "/packages/gpu/src");
 		compiler.addSourceRoot(nativekitRoot + "/modules/scene/bindings/haxe");

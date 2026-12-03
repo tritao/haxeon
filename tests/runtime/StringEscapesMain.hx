@@ -118,8 +118,7 @@ class StringEscapesMain {
 		for (index in 0...cases.length)
 			source += 'function case$index():Int return ${cases[index].body};\n';
 		source += "function main():Int return " + [for (index in 0...cases.length) 'case$index()'].join(" + ") + ";";
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main"),
 			live = Runtime.load(result.artifact.hashLink().hashLinkBytes().flatten(),
@@ -153,8 +152,7 @@ class StringEscapesMain {
 		for (literal in malformed) {
 			var rejected = false;
 			try {
-				var checker = new Compiler();
-				checker.addStandardLibrarySourceRoot("stdlib");
+				var checker = new Compiler("stdlib");
 				checker.update("Main.hx", 'function main():Int { var s = $literal; return s.length; }');
 				checker.compile("Main");
 			} catch (error:Dynamic) {

@@ -15,8 +15,7 @@ class FieldAssignmentContextMain {
 		'function main():Int { Data.staticRanges = []; Data.staticRanges.push("wrong"); return 42; }';
 
 	static function compiler(source:String):Compiler {
-		var result = new Compiler();
-		result.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+		var result = new Compiler("stdlib");
 		result.update("Main.hx", declarations + source);
 		return result;
 	}

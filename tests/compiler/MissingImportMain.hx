@@ -38,8 +38,7 @@ class MissingImportMain {
 				imports: []
 			}
 		]) {
-			var compiler = new Compiler();
-			compiler.addStandardLibrarySourceRoot("stdlib");
+			var compiler = new Compiler("stdlib");
 			compiler.update("first/Controls.hx", "package first; class Controls {} class Widget {}");
 			compiler.update("second/Widget.hx", "package second; class Widget {}");
 			compiler.update("hidden/Widget.hx", "package hidden; private class Widget {}");
@@ -61,8 +60,7 @@ class MissingImportMain {
 		}
 		// The prelude's declarations live in `std` (ADR 0007, section 2): an import of the old root name names a module that
 		// does not exist, which no fallback to the prelude hides.
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", "import Equatable;\n\nfunction main():Int\n\treturn 0;\n");
 		var failure:Null<CompileError> = null;
 		try compiler.compile("Main") catch (error:CompileError) failure = error;

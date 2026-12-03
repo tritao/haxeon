@@ -6,8 +6,7 @@ import sys.io.File;
 /** Native arrays and module-local arrays must agree on String storage without copying. */
 class LoadedArrayCastMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		var source = File.getContent("tests/fixtures/loaded-array-cast/Main.hx");
 		for (incremental in [false, true]) {
 			compiler.update("Main.hx", incremental ? StringTools.replace(source, "return 42;", "return 43;") : source);

@@ -24,7 +24,7 @@ function main():Int {
 }';
 
 	static function build(live:Bool):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = live;
 		compiler.registerNative("allocated", "std", "gc_total_allocated", [], CompilerType.TFloat);
 		compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");

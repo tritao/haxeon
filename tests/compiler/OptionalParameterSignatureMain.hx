@@ -8,7 +8,7 @@ import compiler.compilation.PipelineSnapshot;
  */
 class OptionalParameterSignatureMain {
 	static function check(label:String, gateBefore:String, gateAfter:String, mainBefore:String, mainAfter:String):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Gate.hx", gateBefore);
 		compiler.update("Main.hx", mainBefore);
 		compiler.compile("Main", null, false);
@@ -28,13 +28,13 @@ class OptionalParameterSignatureMain {
 	 * regenerated.
 	 */
 	static function checkDefault(label:String, gateBefore:String, gateAfter:String, caller:String):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Gate.hx", gateBefore);
 		compiler.update("Main.hx", caller);
 		compiler.compile("Main", null, false);
 		compiler.update("Gate.hx", gateAfter);
 		var changed = compiler.compile("Main", null, false);
-		var fresh = new Compiler();
+		var fresh = new Compiler("stdlib");
 		fresh.update("Gate.hx", gateAfter);
 		fresh.update("Main.hx", caller);
 		var difference = PipelineSnapshot.irDifference(changed.ir, fresh.compile("Main", null, false).ir);

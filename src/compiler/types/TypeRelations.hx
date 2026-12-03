@@ -243,7 +243,7 @@ class TypeRelations {
 						// A function whose argument is required cannot stand for one a call may omit it from (Haxe's `Cant_force_optional`).
 						if (actualArguments.length != expectedArguments.length
 							|| !FunctionTypes.acceptsOptional(actualOptional, expectedOptional)
-							|| !convertsInFunction(actualResult, expectedResult)) false;
+							|| !resultConverts(actualResult, expectedResult)) false;
 						else {
 							var compatible = true;
 							for (index in 0...actualArguments.length)
@@ -262,6 +262,13 @@ class TypeRelations {
 	 * read as a Float or a nullable number read as the number (`Int->Void` takes a `Float->Void`, `Null<Int>->Void` an
 	 * `Int->Void`), which Haxe unifies there. The function value is converted by an adapter (ConversionResolver.functionAdapter).
 	 */
+	/**
+	 * Whether a function's result of type `actual` stands for `expected`: as an argument does, or any result for `Void`,
+	 * which the adapter drops (`run(values.push)` where `run` takes a `String->Void`), as Haxe unifies them.
+	 */
+	function resultConverts(actual:CompilerType, expected:CompilerType):Bool
+		return expected.match(TVoid) || convertsInFunction(actual, expected);
+
 	public function convertsInFunction(actual:CompilerType, expected:CompilerType):Bool
 		return isAssignable(actual, expected) || conversion(actual, expected).match(IntToFloat | UnwrapNullableDefault);
 

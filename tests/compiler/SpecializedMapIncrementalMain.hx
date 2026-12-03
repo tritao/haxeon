@@ -3,8 +3,7 @@ import compiler.Compiler;
 /** Type-only map dependencies and their specialized owners survive incremental edits. */
 class SpecializedMapIncrementalMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Value.hx",
 			"struct Value { public var number:Int; public function new(number:Int) this.number = number; }");
 		compiler.update("Holder.hx", "class Holder { public var entries:Map<Int, Value>; public function new() {} }");

@@ -16,8 +16,7 @@ class TextEditIntentInlineMain {
 	}
 
 	static function check(target:String, inlining:Bool):Void {
-		var driver = new Compiler();
-		driver.addStandardLibrarySourceRoot("stdlib");
+		var driver = new Compiler("stdlib");
 		driver.configure("text-intent-" + target + "-" + inlining, "text-intent",
 			BackendTargets.defines(target));
 		driver.options = new CompileOptions({inlining: inlining});

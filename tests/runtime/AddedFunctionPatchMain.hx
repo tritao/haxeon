@@ -17,7 +17,7 @@ class AddedFunctionPatchMain {
 			+ use
 			+ ";\n"
 			+ "}\n";
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", program("", ""));
 		var build = compiler.compile("Main"),
 			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),

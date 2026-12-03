@@ -5,7 +5,7 @@ import sys.io.File;
 
 class ArrayBoundsMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.registerNative("array_int_alloc", "haxeon_runtime", "array_int_alloc", [CompilerType.TInt],
 			CompilerType.TArray(CompilerType.TInt));
 		compiler.update("Main.hx",

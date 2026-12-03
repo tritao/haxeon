@@ -8,8 +8,7 @@ class CxxThunkMain {
 			hxiPath = Sys.args()[1],
 			counterPath = Sys.args()[2],
 			functionsPath = Sys.args()[3],
-			compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+			compiler = new Compiler("stdlib");
 		compiler.addFfiInterface(hxiPath, File.getContent(hxiPath));
 		compiler.update("Counter.hx", File.getContent(counterPath));
 		compiler.update("CxxThunkFixtureFunctions.hx", File.getContent(functionsPath));

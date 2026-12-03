@@ -88,7 +88,7 @@ class GeneratedFunctionRenumberingMain {
 		live:runtime.LoadedModule,
 		mainId:Int
 	} {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
 		var build = compiler.compile("Main");
 		var live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),

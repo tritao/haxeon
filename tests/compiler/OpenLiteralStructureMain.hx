@@ -70,7 +70,7 @@ class OpenLiteralStructureMain {
 	}
 
 	static function compiler(reverse:Bool):Compiler {
-		var c = new Compiler();
+		var c = new Compiler("stdlib");
 		c.livePatching = false;
 		c.options = new CompileOptions({reverseTypingOrder: reverse});
 		c.addSourceRoot("stdlib");

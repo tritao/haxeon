@@ -13,11 +13,10 @@ class NullableAbstractWarmMain {
 		'struct Value implements Equatable { public var x:Int; public function new(x:Int) this.x=x; public function equals(other:Value):Bool return x==other.x; } abstract Wrap(Value) { public function new(x:Int) this=new Value(x); }';
 
 	static function make(source:String):Compiler {
-		var c = new Compiler();
+		var c = new Compiler("stdlib");
 		c.livePatching = false;
 		// Every build checks what it reuses against what a fresh build makes.
 		c.options = new CompileOptions({checkReuse: true});
-		c.addStandardLibrarySourceRoot("stdlib");
 		c.update("Main.hx", entry);
 		c.update("Wrap.hx", source);
 		return c;
@@ -35,13 +34,11 @@ class NullableAbstractWarmMain {
 		var warm = make(initial);
 		warm.compile("Main");
 		warm.update("Wrap.hx", edited);
-		warm.addStandardLibrarySourceRoot("stdlib");
 		var a = warm.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
 			b = make(edited).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
 		if (a.compare(b) != 0)
 			throw "warm/cold differ after changing abstract representation";
 		warm.update("Wrap.hx", initial);
-		warm.addStandardLibrarySourceRoot("stdlib");
 		var c = warm.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
 			d = make(initial).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
 		if (c.compare(d) != 0)

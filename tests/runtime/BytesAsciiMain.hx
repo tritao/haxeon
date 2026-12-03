@@ -32,8 +32,7 @@ class BytesAsciiMain {
 		]));
 		if (built != 0)
 			throw "Could not build byte snapshot guard";
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.registerNative("armSnapshot", "bytes_decode_guards", "arm", [CompilerType.TBytes], CompilerType.TVoid);
 		compiler.registerNative("disarmSnapshot", "bytes_decode_guards", "disarm", [], CompilerType.TInt);
 		compiler.update("Main.hx",

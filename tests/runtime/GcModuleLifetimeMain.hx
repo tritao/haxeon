@@ -41,7 +41,7 @@ class GcModuleLifetimeMain {
 	}
 
 	static function main() {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		// The test calls `make` as a host does, by name: nothing in the program reaches it.
 		compiler.setExportedFunctions(["Main.make"]);
 		compiler.update("Main.hx",

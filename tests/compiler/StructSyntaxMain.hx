@@ -37,7 +37,8 @@ class StructSyntaxMain {
 			annotationProgram =
 				new Parser(new Lexer(new SourceFile("Annotation.hx", annotationSource)).tokenize()).parseProgram();
 		if (annotationProgram.abstracts.length != 1 || annotationProgram.abstracts[0].values == null
-			|| annotationProgram.abstracts[0].metadata.length != 1
+			|| Needed.present(annotationProgram.abstracts[0].metadata, "annotationProgram.abstracts[0].metadata").length
+			!= 1
 			|| annotationProgram.abstracts[0].metadata[0].name != "annotation")
 			throw "metadata on an annotation enum abstract must survive parsing";
 		var valueSource = "enum abstract Op(Int) { @:deprecated(\"use B\") var A; var B; }",

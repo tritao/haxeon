@@ -17,8 +17,7 @@ class InlineEnumDynamicReachMain {
 	}
 
 	static function check(target:String, inlining:Bool):Void {
-		var driver = new Compiler();
-		driver.addStandardLibrarySourceRoot("stdlib");
+		var driver = new Compiler("stdlib");
 		driver.configure("inline-dynamic-reach-" + target + "-" + inlining, "inline-dynamic-reach",
 			BackendTargets.defines(target));
 		driver.options = new CompileOptions({inlining: inlining});

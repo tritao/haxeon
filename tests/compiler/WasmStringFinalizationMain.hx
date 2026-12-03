@@ -248,8 +248,7 @@ class WasmStringFinalizationMain {
 	/** Exercise the wide descriptor encoding in an actual GC module. */
 	static function checkGcWideDescriptorExecution():Void {
 		var name = StringTools.lpad("X", "x", 65536);
-		var session = new compiler.Compiler();
-		session.addStandardLibrarySourceRoot("stdlib");
+		var session = new compiler.Compiler("stdlib");
 		session.configure("enum-string-wide", "enum-string-wide",
 			compiler.backend.BackendTargets.defines("wasm-gc"));
 		session.update("Main.hx",
@@ -420,8 +419,7 @@ class WasmStringFinalizationMain {
 	}
 
 	static function checkExecution(target:String, inlining:Bool):Void {
-		var session = new compiler.Compiler();
-		session.addStandardLibrarySourceRoot("stdlib");
+		var session = new compiler.Compiler("stdlib");
 		session.configure("string-finalization-" + target + inlining, "string-finalization",
 			compiler.backend.BackendTargets.defines(target));
 		session.options = new CompileOptions({inlining: inlining});

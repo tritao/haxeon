@@ -8,8 +8,7 @@ import compiler.backend.wasm.WasmBackend;
 class ValueInterfaceHelperReuseMain {
 	static function main() {
 		for (target in ["hl", "wasm32", "wasm-gc"]) for (inlining in [false, true]) {
-			var c = new Compiler();
-			c.addStandardLibrarySourceRoot("stdlib");
+			var c = new Compiler("stdlib");
 			c.configure("interface-reuse-" + target + inlining, "interface-reuse",
 				BackendTargets.defines(target));
 			c.options = new CompileOptions({inlining: inlining});

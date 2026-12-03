@@ -11,7 +11,7 @@ import compiler.ir.verify.IrVerifier;
 class ReferenceIdentityMain {
 	/** A compiler of `source` as module `Main`, beside stand-ins for the prelude's value capabilities. */
 	static function make(source:String):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		compiler.update("std/Hashable.hx", "package std;\n\ninterface Hashable extends Equatable {}");
 		compiler.update("Main.hx", source);
@@ -38,7 +38,7 @@ class ReferenceIdentityMain {
 			if (Std.string(error).indexOf("Reference identity requires class or interface references") < 0) throw error;
 	}
 	static function main():Void {
-		var hashCompiler = new Compiler();
+		var hashCompiler = new Compiler("stdlib");
 		hashCompiler.update("std/reactive/ReactiveHash.hx",
 			sys.io.File.getContent("stdlib/std/reactive/ReactiveHash.hx"));
 		hashCompiler.update("std/reactive/ReactiveSource.hx", 'package std.reactive; class ReactiveSource { '

@@ -95,8 +95,7 @@ class CheckBuildParityMain {
 	}
 
 	static function fresh(files:Map<String, String>):Compiler {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		var names = [for (name in files.keys()) name];
 		names.sort(Reflect.compare);
 		for (name in names)

@@ -42,8 +42,7 @@ class EqualityConformanceMain {
 	}
 
 	static function operatorCompiler(custom:Bool):Compiler {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Id.hx", operatorSource(custom));
 		compiler.update("Main.hx", 'function main():Int return haxeon.Equality.equals(new Id(1), new Id(1)) ? 42 : 0;');
 		return compiler;
@@ -72,8 +71,7 @@ class EqualityConformanceMain {
 	}
 
 	static function rejected(source:String, capability:String, ?detail:String):Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
 		var diagnostic:Null<CompileError> = null;
 		try

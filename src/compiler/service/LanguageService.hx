@@ -242,17 +242,16 @@ class LanguageService {
 
 	/**
 	 * The standard library every configuration compiles with: the SDK's, which `haxeon lsp` and `haxeon lint` name
-	 * (`build.HaxeonSdk.stdlib`), or `stdlib` in the working directory, where the checkout's tests run.
+	 * (`build.HaxeonSdk.stdlib`), or the checkout's for its tools and tests.
 	 */
 	final stdlib:String;
 
 	/** Whether analyses record `TypedProgram.lambdaTrailingValues` (`CompileOptions.lambdaTrailingValues`), for the typed lint. */
 	public var recordsLambdaTrailingValues = false;
 
-	public function new(?identityState:haxe.io.Bytes, stdlib:String = "stdlib") {
+	public function new(stdlib:String, ?identityState:haxe.io.Bytes) {
 		this.stdlib = stdlib;
-		compiler = new Compiler(identityState);
-		compiler.addStandardLibrarySourceRoot(stdlib);
+		compiler = new Compiler(stdlib, identityState);
 	}
 
 	/**
@@ -301,8 +300,7 @@ class LanguageService {
 			// Keep a small cache for navigation between projects; updates reach every cached scope.
 			var selected = configurationCompilers.get(key);
 			if (selected == null) {
-				selected = new Compiler(compiler.exportIdentityState(), ffi);
-				selected.addStandardLibrarySourceRoot(stdlib);
+				selected = new Compiler(stdlib, compiler.exportIdentityState(), ffi);
 				for (path => source in editorSources)
 					selected.update(path, source.text, null, source.physicalPath);
 				configurationCompilers.set(key, selected);
@@ -1755,13 +1753,7 @@ class LanguageService {
 				}
 			case TArray(_):
 				addMember("length", "field", "length:Int", prefix, result);
-				addMember("copy", "method", "copy():Array", prefix, result);
-				addMember("concat", "method", "concat(other):Array", prefix, result);
-				addMember("slice", "method", "slice(start,end):Array", prefix, result);
-				addMember("indexOf", "method", "indexOf(value):Int", prefix, result);
-				addMember("push", "method", "push(value):Int", prefix, result);
-				addMember("pop", "method", "pop():Element", prefix, result);
-				addMember("shift", "method", "shift():Element", prefix, result);
+				addBuiltinMethods(StdlibNames.ARRAY_METHODS, prefix, result);
 			case TMap(_, _):
 				addMember("set", "method", "set(key,value):Void", prefix, result);
 				addMember("exists", "method", "exists(key):Bool", prefix, result);
@@ -1777,6 +1769,26 @@ class LanguageService {
 				addMember("substring", "method", "substring(start,end):String", prefix, result);
 			default:
 		}
+	}
+
+	/**
+	 * A built-in type's methods, from the module declaring them (ADR 0018): each function, written without the receiver it
+	 * takes first.
+	 */
+	function addBuiltinMethods(module:String, prefix:String, result:Array<CompletionItem>):Void {
+		var state = compiler.readModule(module);
+		if (state == null)
+			return;
+		// A module no build has parsed is parsed here for its declarations only; the builtin modules use no conditionals.
+		var ast = effectiveAst(state)
+			?? new compiler.syntax.Parser(new compiler.syntax.Lexer(state.source).tokenize()).parseProgram();
+		for (declaration in ast.classes)
+			if (sourceName(declaration.name) == sourceName(module))
+				for (method in declaration.methods)
+					if (method.isStatic && method.arguments.length > 0)
+						addMember(method.name, "method",
+							'${method.name}(${[for (index in 1...method.arguments.length) typeName(method.arguments[index].type)].join(",")}):${typeName(method.result)}',
+							prefix, result);
 	}
 
 	static function addClassMembers(state:ModuleState, ast:compiler.syntax.Ast.AstProgram,

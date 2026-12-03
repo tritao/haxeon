@@ -19,7 +19,7 @@ class UnreachableDeclarationMain {
 	static final UNREFERENCED = "function main():Int return 42;";
 
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Holder.hx", HOLDER);
 		compiler.update("Capture.hx", CAPTURE);
 		compiler.update("Main.hx", REFERENCED);

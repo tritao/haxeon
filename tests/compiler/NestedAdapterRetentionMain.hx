@@ -3,7 +3,7 @@ import compiler.Compiler;
 /** A retained generic lambda can own an adapter, which owns its capture environment. */
 class NestedAdapterRetentionMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Util.hx",
 			"function wrap<T>(value:T):Int { var f = function(x:Int):Int return x+1; var nested = function():Int { var d:Dynamic->Dynamic = f; return d(41); }; return nested(); }");
 		compiler.update("Other.hx", "function other():Int return 0;");

@@ -18,7 +18,7 @@ class LocalTypeLoadMain {
 			"a catch clause" => "function f():Int { try { return 1; } catch (e:Boom) { return 2; } }"
 		];
 		for (description => body in bodies) {
-			var compiler = new Compiler();
+			var compiler = new Compiler("stdlib");
 			compiler.update("Helper.hx", "enum abstract Helper(Int) from Int to Int { var One = 1; }");
 			compiler.update("Boom.hx", "class Boom { public function new() {} }");
 			compiler.update("Main.hx", body + "\nfunction main():Int return 0;");
@@ -30,7 +30,7 @@ class LocalTypeLoadMain {
 		}
 		// A sibling module's sub-type, named through the module (`Types.Kind`) only in a local annotation: the
 		// dependency is the module that resolved (`pk.Types`), not the dotted type name, which names no module.
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("pk/Types.hx", "package pk; class Types {} enum abstract Kind(Int) { var One = 1; }");
 		compiler.update("pk/User.hx",
 			"package pk; class User { public static function f():Int { var k:Types.Kind = cast 1; return 0; } }");

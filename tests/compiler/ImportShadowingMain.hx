@@ -33,7 +33,7 @@ class ImportShadowingMain {
 	}
 
 	static function compiler(user:String, withOwn:Bool = true):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("native/Types.hx", NATIVE);
 		if (withOwn)
 			compiler.update("app/Kind.hx", OWN);

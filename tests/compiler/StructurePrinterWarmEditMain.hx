@@ -42,7 +42,8 @@ class StructurePrinterWarmEditMain {
 
 	/** The printer the session keeps for the structure whose first field is `field`. */
 	static function printer(compiler:Compiler, field:String):IrFunction {
-		for (structure in compiler.state.lastTypedProgram.anonymousTypes)
+		for (structure in Needed.present(compiler.state.lastTypedProgram,
+			"compiler.state.lastTypedProgram").anonymousTypes)
 			if (structure.fields.length > 0 && structure.fields[0].name == field) {
 				var name = structure.name,
 					kept =
@@ -55,7 +56,7 @@ class StructurePrinterWarmEditMain {
 	}
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.options = new CompileOptions({checkReuse: check});
 		compiler.addSourceRoot("stdlib");

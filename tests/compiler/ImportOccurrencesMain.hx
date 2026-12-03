@@ -12,7 +12,7 @@ class ImportOccurrencesMain {
 	static final missing = aliases + 'function main():Int return Planner.fingerprint(P.plan());';
 
 	static function compiler(source:String):Compiler {
-		var c = new Compiler();
+		var c = new Compiler("stdlib");
 		c.livePatching = false;
 		c.update("probe/Planner.hx", planner);
 		c.update("Main.hx", source);

@@ -8,7 +8,7 @@ class ProfilerHotReloadTarget {
 		var args = Sys.args(),
 			beforePatch = args.length > 0 ? Std.parseFloat(args[0]) : 5.0,
 			afterPatch = args.length > 1 ? Std.parseFloat(args[1]) : 3.0;
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Work.hx",
 			"function work():Int { var result = 42; if (true) { var scoped = result + 100; result = scoped - 99; scoped = scoped + 0; } result = result - 1; try { throw \"profile\"; } catch (error:Int) { result = 0; } catch (error:String) { result = result + 0; } return result; }");
 		compiler.update("Main.hx", "function main():Int return Work.work();");

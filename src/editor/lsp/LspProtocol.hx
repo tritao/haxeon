@@ -113,8 +113,8 @@ class LspProtocol {
 	var shutdownRequested = false;
 	var exitRequested = false;
 
-	public function new(?service:LanguageService)
-		this.service = service == null ? new LanguageService() : service;
+	public function new(service:LanguageService)
+		this.service = service;
 
 	/** Handle one JSON-RPC message and return zero or more JSON-RPC messages. */
 	public function handle(message:String):Array<String> {

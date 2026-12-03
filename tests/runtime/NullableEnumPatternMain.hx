@@ -6,7 +6,7 @@ import sys.io.File;
 
 class NullableEnumPatternMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		var source = File.getContent("tests/programs/nullable-enum-array-pattern.hx");
 		for (incremental in [false, true]) {
 			compiler.update("Main.hx", incremental ? StringTools.replace(source, "return 42;", "return 43;") : source);

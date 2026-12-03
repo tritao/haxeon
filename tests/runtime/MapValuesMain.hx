@@ -5,7 +5,7 @@ import runtime.Runtime;
 /** Exercises string map value iteration and a nested capture that depends on it. */
 class MapValuesMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'class Main { static function main():Int { '
 			+ 'var bindings:Map<String, String> = []; bindings.set("selectedIndex", "selectedIndex@114"); '

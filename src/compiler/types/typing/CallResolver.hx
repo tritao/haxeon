@@ -450,6 +450,48 @@ class CallResolver {
 			return boundEnumValueFunction(value, extension.key, name, span, scope);
 		if (extension.owner.kind != ModuleFunctions)
 			MemberAccess.method(session, extension.owner.name, name, span);
+		var key = extension.key;
+		return boundFunction(value, fn, key, name, span, scope,
+			passed -> BodyTyper.functionTypeParameters(fn).length == 0 ? ClosureCall(Variable(key, span), passed,
+			span) : Call(key, passed, span));
+	}
+
+	/**
+	 * `value.name` read as a value where the built-in type of `value` declares the method `name` (ADR 0018): the declaration
+	 * bound to the value, which it calls as `value.name(...)`. A method the compiler implements comes before a static
+	 * extension of the name, and one written in Haxe after it, as for a call. Null when the type declares no such method.
+	 */
+	public function boundBuiltinMethod(receiver:TypedExpression, name:String, span:SourceSpan,
+			scope:Scope):Null<TypedExpression> {
+		var value = BodyTyper.unwrapNullable(receiver), library = builtinMethodModule(value.type);
+		if (library == null)
+			return null;
+		var fn = session.signatures.get(library + "." + name);
+		if (fn == null || fn.isExtern != true && staticExtensions.find(value.type, name, span) != null)
+			return null;
+		session.runtimeDependencyTracker.record(session.currentContext.name, library);
+		return boundFunction(value, fn, library + "." + name, name, span, scope,
+			passed -> MethodCall(passed[0], name, passed.slice(1), span));
+	}
+
+	/** The module declaring the methods of the built-in type `type`, or null for any other type. */
+	static function builtinMethodModule(type:CompilerType):Null<String>
+		return switch compiler.types.Monomorphs.resolve(type) {
+			case TArray(_): StdlibNames.ARRAY_METHODS;
+			case TString: StdlibNames.STRING_METHODS;
+			case TMap(_, _): StdlibNames.MAP_METHODS;
+			case TIterator(_): StdlibNames.ITERATOR_METHODS;
+			case TInt: StdlibNames.INT_METHODS;
+			case TFloat: StdlibNames.FLOAT_METHODS;
+			default: null;
+		};
+
+	/**
+	 * The function `fn`, declared `key`, with its first argument bound to `value`: a lambda of the rest that holds the value,
+	 * evaluated once, and calls `makeCall` of the held value and its own arguments.
+	 */
+	function boundFunction(value:TypedExpression, fn:AstFunction, key:String, name:String, span:SourceSpan, scope:Scope,
+			makeCall:Array<AstExpression>->AstExpression):TypedExpression {
 		var parameters = BodyTyper.functionTypeParameters(fn), substitutions:Map<String, CompilerType> = [];
 		if (parameters.length > 0) {
 			genericInstantiation.inferArgumentTypeParameters(fn, 0, fn.arguments[0], value.type, parameters,
@@ -457,7 +499,7 @@ class CallResolver {
 			for (parameter in parameters)
 				if (!substitutions.exists(parameter))
 					fail(DiagnosticCode.TYPE_CONSTRAINT,
-						'Cannot infer the type parameter "$parameter" of "${extension.key}" from the value it is read on; call it instead',
+						'Cannot infer the type parameter "$parameter" of "$key" from the value it is read on; call it instead',
 						span);
 		}
 		var types = bodyTyper.argumentTypesOf(fn, substitutions),
@@ -487,9 +529,7 @@ class CallResolver {
 			for (index in 1...types.length)
 				DefaultArguments.dispatchType(fn.arguments[index], types[index], session.relations)
 		], result, FunctionTypes.ofArguments(arguments)),
-			call = parameters.length == 0 ? ClosureCall(Variable(extension.key, span), passed,
-				span) : Call(extension.key,
-				passed, span),
+			call = makeCall(passed),
 			bound = bodyTyper.typeExpression(Lambda(arguments, [switch result {
 				case TVoid: Expression(call, span);
 				default: Return(call, span);
@@ -974,12 +1014,12 @@ class CallResolver {
 	**/
 	public function typeGenericCallArguments(fn:AstFunction, arguments:Array<AstExpression>, scope:Scope,
 			span:SourceSpan, ?leading:Array<TypedExpression>,
-			?presetSubstitutions:Map<String, CompilerType>, written = false):{
+			?presetSubstitutions:Map<String, CompilerType>, written = false, ?callName:String):{
 				arguments:Array<TypedExpression>,
 				substitutions:Map<String, CompilerType>
 			} {
 		return typeGenericArguments(BodyTyper.functionTypeParameters(fn), fn.arguments, arguments, scope, span, leading,
-			presetSubstitutions, fn, written);
+			presetSubstitutions, fn, written, callName);
 	}
 
 	/**
@@ -988,11 +1028,12 @@ class CallResolver {
 	**/
 	function typeGenericArguments(parameters:Array<String>, declaredArguments:Array<AstArgument>,
 			arguments:Array<AstExpression>, scope:Scope, span:SourceSpan, ?leading:Array<TypedExpression>,
-			?presetSubstitutions:Map<String, CompilerType>, ?fn:AstFunction, written = false):{
+			?presetSubstitutions:Map<String, CompilerType>, ?fn:AstFunction, written = false, ?callName:String):{
 				arguments:Array<TypedExpression>,
 				substitutions:Map<String, CompilerType>
 			} {
-		var callName = fn == null ? "constructor" : fn.name;
+		// A call's name and argument numbers as its source writes them: a receiver passed first (`leading`) is not counted.
+		callName = callName ?? (fn == null ? "constructor" : fn.name);
 		arguments = NamedArguments.bind(declaredArguments, arguments, leading == null ? 0 : leading.length, callName);
 		arguments = RestArguments.pack(declaredArguments, arguments, leading == null ? 0 : leading.length, span);
 		var substitutions:Map<String, CompilerType> = presetSubstitutions == null ? [] : copyMap(presetSubstitutions),
@@ -1048,8 +1089,7 @@ class CallResolver {
 				genericInstantiation.inferArgumentTypeParameters(fn, offset + index, declared, argument.type,
 					parameters, substitutions, argument.span);
 			else if (expected != null)
-				argument = bodyTyper.coerceArgument(argument, expected, fn == null ? "call" : fn.name,
-					offset + index + 1);
+				argument = bodyTyper.coerceArgument(argument, expected, callName, index + 1);
 			typed.push(argument);
 		}
 		while (lambdas.length > 0) {
@@ -3344,245 +3384,246 @@ class CallResolver {
 		session.monomorphs.afterKnown(element, known -> ValueEqualityGenerator.request(session, known, origin, span));
 	}
 
+	/**
+	 * `receiver.name(arguments)` on an array. A method the compiler implements (`ARRAY_INTRINSICS`) has its arguments typed by
+	 * its declaration in `std.builtin.ArrayMethods` and then builds its operation; any other is that module's Haxe function
+	 * (ADR 0018).
+	 */
 	public function typeArrayMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
 			span:SourceSpan, scope:Scope):TypedExpression {
-		var result = typeArrayMethodInner(receiver, name, arguments, span, scope);
-		switch name {
-			case "unshift" | "pop" | "shift" | "resize" | "remove" | "insert" | "reverse" | "splice" | "sort":
-				scope.invalidateExpressionNamespace("array-entry:");
-			default:
-		}
-		var element = switch receiver.type {
-			case TArray(value): value;
-			default: throw new InternalError("Not an array");
-		}, value = switch element {
-			case TNullable(inner): inner;
-			default: element;
-		};
-		if ((name == "indexOf" || name == "contains" || name == "remove") && session.relations.isValueClass(value))
-			session.invalidateUnknownCall(scope);
-		return result;
-	}
-
-	function typeArrayMethodInner(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
-			span:SourceSpan, scope:Scope):TypedExpression {
-		var element = switch receiver.type {
-			case TArray(value): value;
-			default: throw new InternalError("Not an array");
-		};
+		var element = arrayElement(receiver);
 		// An element still to be fixed (`var list = []`) is checked once the push that fixes it has been typed.
 		session.monomorphs.whenKnown(element, () -> {
 			if (RuntimeType.arrayName(session.monomorphs.settled(element)) == null)
 				fail(DiagnosticCode.RUNTIME_SUPPORT, "This array element type has no compiler-owned runtime ABI", span);
 		});
-		// A comparison with an element still to be fixed fixes it from the value compared, as Haxe unifies the two, before
-		// what the method needs of the element (its equality, its storage) is decided.
-		var comparedValue:Null<TypedExpression> = null;
-		if ((name == "indexOf" || name == "contains" || name == "remove")
-			&& arguments.length == 1
-			&& compiler.types.Monomorphs.containsUnbound(element)) {
-			comparedValue = bodyTyper.coerce(typeExpressionValue(arguments[0], scope, element), element,
-				"array element",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf(name, "x"));
-			element = compiler.types.Monomorphs.resolve(element);
-		}
-		if (name == "push" || name == "add") {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, 'Array.$name expects one argument', span);
-			var value = bodyTyper.coerce(typeExpressionValue(arguments[0], scope, element), element, "array element",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf(name, "x"));
-			return new TypedExpression(TArrayPush(receiver, value), TInt, span);
-		}
-		if (name == "exists") {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, "Array.exists expects one predicate", span);
-			var predicateType = CompilerType.TFunction([element], TBool, []);
-			var predicate = bodyTyper.coerce(typeExpressionValue(arguments[0], scope, predicateType), predicateType,
-				"array predicate", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf(name, "f"));
-			invalidateClosureWrites(arguments[0], null, scope);
-			scope.invalidateAllExpressions();
-			var context = session.currentContext.name;
-			var id = session.counters.nextFunctionAdapter(context);
-			var prefix = "$array-exists:" + context + ":" + id;
-			var arrayName = prefix + ":array",
-				predicateName = prefix + ":predicate",
-				indexName = prefix + ":index",
-				resultName = prefix + ":result";
-			var array = new TypedExpression(TLocal(arrayName), receiver.type, span);
-			var index = new TypedExpression(TLocal(indexName), TInt, span);
-			var call = new TypedExpression(TClosureCall(new TypedExpression(TLocal(predicateName), predicateType, span),
-				[new TypedExpression(TIndex(array, index), element, span)]),
-				TBool, span);
-			var statements:Array<compiler.types.TypedAst.TypedStatement> = [
-				TVar(arrayName, receiver, span),
-				TVar(predicateName, predicate, span),
-				TVar(indexName, new TypedExpression(TIntLiteral(0), TInt, span), span),
-				TVar(resultName, new TypedExpression(TBoolLiteral(false), TBool, span), span),
-				TWhile(new TypedExpression(TLess(index, new TypedExpression(TArrayLength(array), TInt, span)), TBool,
-					span), [
-						TIf(call, [
-							TAssign(resultName, new TypedExpression(TBoolLiteral(true), TBool, span), span),
-							TBreak(span)
-						], [], span),
-						TIncrement(indexName, TInt, 1, span)
-					], span)
-			];
-			return new TypedExpression(TBlockExpression(statements,
-				new TypedExpression(TLocal(resultName), TBool, span)), TBool, span);
-		}
+		var build = ARRAY_INTRINSICS.get(name);
+		// `join` is written in Haxe for any element; the runtime joins Strings itself.
+		if (build == null && name == "join" && sameType(enumAbstractStorage(element), TString))
+			build = (resolver, call) -> new TypedExpression(TCollectionCall(call.receiver, "join", call.arguments),
+				TString,
+				call.span);
+		if (build == null)
+			return typeArrayLibraryMethod(receiver, name, arguments, span, scope);
+		var method = session.signatures.get(StdlibNames.ARRAY_METHODS + "." + name);
+		if (method == null)
+			throw new InternalError('The standard library declares no Array.$name');
+		var typed = declaredBuiltinArguments(StdlibNames.ARRAY_METHODS, "Array", method, receiver, arguments, span,
+			scope);
+		return build(this, {
+			receiver: receiver,
+			element: arrayElement(receiver),
+			arguments: typed,
+			written: arguments,
+			span: span,
+			scope: scope
+		});
+	}
 
-		if (name == "iterator") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Array.iterator expects no arguments", span);
-			return iterator(receiver, element, span);
-		}
-		if (name == "unshift") {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, "Array.unshift expects one argument", span);
-			var value = bodyTyper.coerce(typeExpressionValue(arguments[0], scope, element), element, "array element",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("unshift", "x"));
-			return new TypedExpression(TArrayUnshift(receiver, value), TInt, span);
-		}
-		if (name == "pop") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Array.pop expects no arguments", span);
-			return takeOrNull(receiver, element, array -> new TypedExpression(TArrayPop(array), element, span), span);
-		}
-		if (name == "shift") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Array.shift expects no arguments", span);
-			return takeOrNull(receiver, element,
-				array -> new TypedExpression(TCollectionCall(array, "shift", []), element, span), span);
-		}
-		if (name == "resize") {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, "Array.resize expects one argument", span);
-			var length = bodyTyper.coerce(typeExpressionValue(arguments[0], scope), TInt, "array length",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING,
-				ParameterOf("resize", "len"));
-			return new TypedExpression(TCollectionCall(receiver, "resize", [length]), TVoid, span);
-		}
-		if (name == "remove") {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, "Array.remove expects one argument", span);
-			var deferred = TypeRepresentation.mentionsTypeParameter(element);
-			if (!deferred)
-				requestArrayValueEquality(element, span);
-			var value = comparedValue != null ? comparedValue
-				: bodyTyper.coerce(typeExpressionValue(arguments[0], scope, element), element, "array element",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("remove", "x"));
-			// On a type parameter's element, the equality the search uses is the representation's: the elaboration pass chooses it.
-			return deferred ? new TypedExpression(TParameterOperation(ArraySearch("remove"), [receiver, value]),
-				TBool, span) : arraySearch("remove", receiver, value, span, false);
-		}
-		if (name == "insert") {
-			if (arguments.length != 2)
-				fail(DiagnosticCode.CALL_FORM, "Array.insert expects a position and value", span);
-			var position = bodyTyper.coerce(typeExpressionValue(arguments[0], scope), TInt, "insert position",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING,
-				ParameterOf("insert", "pos")),
-				value = bodyTyper.coerce(typeExpressionValue(arguments[1], scope, element), element, "array element",
-					DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("insert", "x"));
-			return new TypedExpression(TCollectionCall(receiver, "insert", [position, value]), TVoid, span);
-		}
-		if (name == "reverse") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Array.reverse expects no arguments", span);
-			return new TypedExpression(TCollectionCall(receiver, "reverse", []), TVoid, span);
-		}
-		if (name == "copy") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Array.copy expects no arguments", span);
-			return new TypedExpression(TCollectionCall(receiver, "copy", []), TArray(element), span);
-		}
-		if (name == "concat") {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, "Array.concat expects one argument", span);
-			// Coerced as any argument is: a nullable array is read as the array, as in Haxe (null throws at run time).
-			var other = bodyTyper.coerce(typeExpressionValue(arguments[0], scope, TArray(element)), TArray(element),
-				"Array.concat argument", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("concat", "a"));
-			return new TypedExpression(TCollectionCall(receiver, "concat", [other]), TArray(element), span);
-		}
-		if (name == "slice") {
-			if (arguments.length < 1 || arguments.length > 2)
-				fail(DiagnosticCode.CALL_FORM, "Array.slice expects a start and optional end", span);
-			var start = bodyTyper.coerce(typeExpressionValue(arguments[0], scope), TInt, "slice start",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING,
-				ParameterOf("slice", "pos")),
-				end = arguments.length == 2 ? bodyTyper.coerce(typeExpressionValue(arguments[1], scope), TInt,
-					"slice end",
-					DiagnosticCode.ASSIGNMENT_OR_BINDING) : new TypedExpression(TArrayLength(receiver), TInt, span);
-			return new TypedExpression(TCollectionCall(receiver, "slice", [start, end]), TArray(element), span);
-		}
-		if (name == "splice") {
-			if (arguments.length != 2)
-				fail(DiagnosticCode.CALL_FORM, "Array.splice expects a position and length", span);
-			var position = bodyTyper.coerce(typeExpressionValue(arguments[0], scope), TInt, "splice position",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING,
-				ParameterOf("splice", "pos")),
-				length = bodyTyper.coerce(typeExpressionValue(arguments[1], scope), TInt, "splice length",
-					DiagnosticCode.ASSIGNMENT_OR_BINDING,
-					ParameterOf("splice", "len"));
-			return new TypedExpression(TCollectionCall(receiver, "splice", [position, length]), TArray(element), span);
-		}
-		if (name == "sort") {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, "Array.sort expects one comparator", span);
-			var comparatorType = CompilerType.TFunction([element, element], TInt, []),
-				comparator = bodyTyper.coerce(typeExpressionValue(arguments[0], scope, comparatorType), comparatorType,
-					"array comparator", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("sort", "f"));
-			invalidateClosureWrites(arguments[0], null, scope);
-			scope.invalidateAllExpressions();
-			return new TypedExpression(TArraySort(receiver, comparator), TVoid, span);
-		}
-		if (name == "join" && sameType(enumAbstractStorage(element), TString)) {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, "Array.join expects one separator", span);
-			var separator = bodyTyper.coerce(typeExpressionValue(arguments[0], scope, TString), TString,
-				"join separator",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("join", "sep"));
-			return new TypedExpression(TCollectionCall(receiver, "join", [separator]), TString, span);
-		}
-		if (name == "indexOf") {
+	/**
+	 * The array methods the compiler implements, each building its operation from the typed call, with the effects it has on
+	 * what typing knows: the registry of them. `std.builtin.ArrayMethods` declares exactly these as `extern` functions, which
+	 * the typer (`ProgramTyper`) and `StdlibNamesMain` check.
+	 */
+	static final ARRAY_INTRINSICS:Map<String, (CallResolver, BuiltinCall) -> TypedExpression> = ["push" => (resolver,
+		call) -> new TypedExpression(TArrayPush(call.receiver, call.arguments[0]), TInt, call.span),
+		"add" => (resolver, call) -> new TypedExpression(TArrayPush(call.receiver, call.arguments[0]), TInt, call.span),
+		"unshift" => (resolver, call) -> resolver.movingEntries(call,
+		new TypedExpression(TArrayUnshift(call.receiver, call.arguments[0]), TInt, call.span)),
+		"pop" => (resolver, call) -> resolver.movingEntries(call, resolver.takeOrNull(call.receiver, call.element,
+		array -> new TypedExpression(TArrayPop(array), call.element, call.span), call.span)),
+		"shift" => (resolver, call) -> resolver.movingEntries(call, resolver.takeOrNull(call.receiver, call.element,
+		array -> new TypedExpression(TCollectionCall(array, "shift", []), call.element, call.span), call.span)),
+		"insert" => (resolver, call) -> resolver.movingEntries(call,
+		new TypedExpression(TCollectionCall(call.receiver, "insert", call.arguments), TVoid, call.span)),
+		"resize" => (resolver, call) -> resolver.movingEntries(call,
+		new TypedExpression(TCollectionCall(call.receiver, "resize", call.arguments), TVoid, call.span)),
+		"reverse" => (resolver, call) -> resolver.movingEntries(call,
+		new TypedExpression(TCollectionCall(call.receiver, "reverse", []), TVoid, call.span)),
+		"splice" => (resolver, call) -> resolver.movingEntries(call,
+		new TypedExpression(TCollectionCall(call.receiver, "splice", call.arguments), TArray(call.element), call.span)),
+		"copy" => (resolver, call) -> new TypedExpression(TCollectionCall(call.receiver, "copy", []),
+		TArray(call.element),
+		call.span),
+		"concat" => (resolver, call) -> new TypedExpression(TCollectionCall(call.receiver, "concat", call.arguments),
+		TArray(call.element), call.span),
+		"slice" => (resolver, call) -> new TypedExpression(TCollectionCall(call.receiver, "slice", [
+			call.arguments[0],
+			resolver.orLength(call.arguments[1], call.receiver, call.span)
+		]), TArray(call.element), call.span),
+		"iterator" => (resolver, call) -> resolver.iterator(call.receiver, call.element, call.span),
+		"sort" => (resolver, call) -> {
+			resolver.invalidateClosureWrites(call.written[0], null, call.scope);
+			call.scope.invalidateAllExpressions();
+			resolver.movingEntries(call,
+				new TypedExpression(TArraySort(call.receiver, call.arguments[0]), TVoid, call.span));
+		},
+			"exists" => (resolver, call) -> {
+		resolver.invalidateClosureWrites(call.written[0], null, call.scope);
+		call.scope.invalidateAllExpressions();
+		resolver.arrayExists(call.receiver, call.element, call.arguments[0], call.span);
+	},
+		"indexOf" => (resolver, call) -> resolver.arraySearchCall("indexOf", call),
+		"contains" => (resolver, call) -> resolver.arraySearchCall("contains", call),
+		"remove" => (resolver, call) -> resolver.movingEntries(call, resolver.arraySearchCall("remove", call))];
+
+	/**
+	 * Whether the compiler expands each call of the function `name` instead of calling it: an intrinsic (`StdlibNames`), or a
+	 * built-in type's method it implements (`std.builtin.ArrayMethods.push`). Either is declared `extern`, without a body.
+	 */
+	public static function expandsEachCall(name:String):Bool
+		return StdlibNames.isIntrinsic(name) || implementsBuiltinMethod(name);
+
+	/** Whether the compiler implements the built-in method `name` (`std.builtin.ArrayMethods.push`), declared `extern`. */
+	public static function implementsBuiltinMethod(name:String):Bool {
+		var dot = name.lastIndexOf(".");
+		return dot > 0 && builtinIntrinsics(name.substr(0, dot)).indexOf(name.substr(dot + 1)) >= 0;
+	}
+
+	/** The methods the compiler implements of the built-in type whose methods `module` declares. */
+	public static function builtinIntrinsics(module:String):Array<String>
+		return module == StdlibNames.ARRAY_METHODS ? [for (name in ARRAY_INTRINSICS.keys()) name] : [];
+
+	/** `result`, an operation that moves or removes the array's elements: what typing knew of its entries no longer holds. */
+	function movingEntries(call:BuiltinCall, result:TypedExpression):TypedExpression {
+		call.scope.invalidateExpressionNamespace("array-entry:");
+		return result;
+	}
+
+	/** `values.indexOf(x)`, `contains` or `remove`: a search comparing elements as `==` does for their type. */
+	function arraySearchCall(name:String, call:BuiltinCall):TypedExpression {
+		var element = call.element, value = call.arguments[0];
+		if (name == "indexOf")
 			switch enumAbstractStorage(element) {
 				case TInt, TFloat, TBool, TString, TNativeScalar("u32"):
 				default:
 					if (RuntimeType.arrayName(element) != "ref")
 						fail(DiagnosticCode.RUNTIME_SUPPORT,
-							"Array.indexOf currently supports primitive, String, and reference arrays only",
-							span);
+							"Array.indexOf currently supports primitive, String, and reference arrays only", call.span);
 			}
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, "Array.indexOf expects one argument", span);
-			var deferred = TypeRepresentation.mentionsTypeParameter(element);
-			if (!deferred)
-				requestArrayValueEquality(element, span);
-			var value = comparedValue != null ? comparedValue
-				: bodyTyper.coerce(typeExpressionValue(arguments[0], scope, element), element, "array element",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("indexOf", "x"));
-			// On a type parameter's element, the equality the search uses is the representation's: the elaboration pass chooses it.
-			return deferred ? new TypedExpression(TParameterOperation(ArraySearch("indexOf"), [receiver, value]),
-				TInt, span) : arraySearch("indexOf", receiver, value, span, false);
+		// A value class's equality may run code typing cannot see.
+		var stored = switch element {
+			case TNullable(inner): inner;
+			default: element;
+		};
+		if (session.relations.isValueClass(stored))
+			session.invalidateUnknownCall(call.scope);
+		// On a type parameter's element, the equality the search uses is the representation's: the elaboration pass chooses it.
+		if (TypeRepresentation.mentionsTypeParameter(element))
+			return new TypedExpression(TParameterOperation(ArraySearch(name), [call.receiver, value]),
+				name == "indexOf" ? TInt : TBool, call.span);
+		requestArrayValueEquality(element, call.span);
+		return arraySearch(name, call.receiver, value, call.span, false);
+	}
+
+	/** Whether `argument` is the null an omitted optional argument of a declared built-in method takes. */
+	static function isOmitted(argument:TypedExpression):Bool
+		return switch argument.expression {
+			case TNullLiteral: true;
+			case TNullableWrap(inner): isOmitted(inner);
+			default: false;
+		};
+
+	/** An optional `end` of an array method as the runtime takes it: the array's length where it is null, as in Haxe. */
+	function orLength(end:TypedExpression, array:TypedExpression, span:SourceSpan):TypedExpression {
+		if (isOmitted(end))
+			return new TypedExpression(TArrayLength(array), TInt, span);
+		switch end.expression {
+			case TNullableWrap(inner): return inner;
+			default:
 		}
-		if (name == "contains") {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM, "Array.contains expects one argument", span);
-			var deferred = TypeRepresentation.mentionsTypeParameter(element);
-			if (!deferred)
-				requestArrayValueEquality(element, span);
-			var value = comparedValue != null ? comparedValue
-				: bodyTyper.coerce(typeExpressionValue(arguments[0], scope, element), element, "array element",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("contains", "x"));
-			// On a type parameter's element, the equality the search uses is the representation's: the elaboration pass chooses it.
-			return deferred ? new TypedExpression(TParameterOperation(ArraySearch("contains"), [receiver, value]),
-				TBool, span) : arraySearch("contains", receiver, value, span, false);
-		}
-		var library = typeBuiltinMethod(StdlibNames.ARRAY_METHODS, "Array", receiver,
-			name,
-			arguments, span, scope);
+		var id = '$' + 'array-end:${session.currentContext.arrayTakeTemporary++}',
+			local = new TypedExpression(TLocal(id), end.type, span);
+		return new TypedExpression(TBlockExpression([TVar(id, end, span)],
+			new TypedExpression(TConditional(new TypedExpression(TEqual(local,
+			new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), end.type, span)), TBool,
+			span), new TypedExpression(TArrayLength(array), TInt, span),
+			new TypedExpression(TCast(local), TInt, span)), TInt, span)), TInt, span);
+	}
+
+	function arrayElement(receiver:TypedExpression):CompilerType
+		return switch compiler.types.Monomorphs.resolve(receiver.type) {
+			case TArray(value): value;
+			default: throw new InternalError("Not an array");
+		};
+
+	function typeArrayLibraryMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
+			span:SourceSpan, scope:Scope):TypedExpression {
+		var library = typeBuiltinMethod(StdlibNames.ARRAY_METHODS, "Array", receiver, name, arguments, span, scope);
 		if (library != null)
 			return library;
 		throw MissingMember.field(MissingMember.haxeType(receiver.type), name, span);
+	}
+
+	/**
+	 * The arguments of `receiver.name(arguments)` typed as a call of `method`, the declaration of a built-in type's method that
+	 * takes the receiver first (ADR 0018), and converted to its parameters; the receiver is not among them. An omitted
+	 * optional argument is null. `kind` names the receiver's type in errors.
+	 */
+	function declaredBuiltinArguments(library:String, kind:String, method:AstFunction, receiver:TypedExpression,
+			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):Array<TypedExpression> {
+		var required = method.arguments.length;
+		while (required > 1 && AstPredicates.isOptionalArgument(method.arguments[required - 1]))
+			required--;
+		var given = [for (argument in arguments) if (!argument.match(NamedArgument(_, _, _))) argument].length,
+			named = arguments.length - given;
+		if (named == 0 && (given < required - 1 || given > method.arguments.length - 1)) {
+			var expected = required == method.arguments.length
+				? '${required - 1}' : '${required - 1} to ${method.arguments.length - 1}';
+			fail(DiagnosticCode.CALL_FORM,
+				'$kind.${method.name} expects $expected argument${expected == "1" ? "" : "s"}, got $given',
+				span);
+		}
+		session.runtimeDependencyTracker.record(session.currentContext.name, library);
+		// The receiver's type arguments are the call's, as a generic class's are its methods': the arguments convert to them
+		// (`floats.push(4)`) rather than refine them, and an element still to be fixed is fixed by them (`[].push(1)`).
+		var parameters = BodyTyper.functionTypeParameters(method), preset:Map<String, CompilerType> = [];
+		genericInstantiation.inferArgumentTypeParameters(method, 0, method.arguments[0], receiver.type, parameters,
+			preset,
+			receiver.span);
+		var fixed = [for (parameter in parameters) if (!preset.exists(parameter)) parameter].length == 0,
+			callName = '$kind.${method.name}',
+			prepared = typeGenericCallArguments(method, arguments, scope, span, [receiver], preset, fixed, callName),
+			expected = genericInstantiation.instantiateExpanded(callName, method, prepared.arguments, span, scope,
+				prepared.substitutions);
+		return [
+			for (index in 1...prepared.arguments.length)
+				bodyTyper.coerceArgument(prepared.arguments[index], expected[index], callName, index)
+		];
+	}
+
+	/** `values.exists(predicate)`: the elements tried in order until `predicate` accepts one. */
+	function arrayExists(receiver:TypedExpression, element:CompilerType, predicate:TypedExpression,
+			span:SourceSpan):TypedExpression {
+		var predicateType = predicate.type;
+		var context = session.currentContext.name;
+		var id = session.counters.nextFunctionAdapter(context);
+		var prefix = "$array-exists:" + context + ":" + id;
+		var arrayName = prefix + ":array",
+			predicateName = prefix + ":predicate",
+			indexName = prefix + ":index",
+			resultName = prefix + ":result";
+		var array = new TypedExpression(TLocal(arrayName), receiver.type, span);
+		var index = new TypedExpression(TLocal(indexName), TInt, span);
+		var call = new TypedExpression(TClosureCall(new TypedExpression(TLocal(predicateName), predicateType, span),
+			[new TypedExpression(TIndex(array, index), element, span)]),
+			TBool, span);
+		var statements:Array<compiler.types.TypedAst.TypedStatement> = [
+			TVar(arrayName, receiver, span),
+			TVar(predicateName, predicate, span),
+			TVar(indexName, new TypedExpression(TIntLiteral(0), TInt, span), span),
+			TVar(resultName, new TypedExpression(TBoolLiteral(false), TBool, span), span),
+			TWhile(new TypedExpression(TLess(index, new TypedExpression(TArrayLength(array), TInt, span)), TBool,
+				span), [
+					TIf(call, [
+						TAssign(resultName, new TypedExpression(TBoolLiteral(true), TBool, span), span),
+						TBreak(span)
+					], [], span),
+					TIncrement(indexName, TInt, 1, span)
+				], span)
+		];
+		return new TypedExpression(TBlockExpression(statements,
+			new TypedExpression(TLocal(resultName), TBool, span)), TBool, span);
 	}
 
 	/** Choose a raw collection operation without changing the nominal element checked at the call site. */
@@ -4217,4 +4258,19 @@ class CallResolver {
 				target
 			]), TBool, span);
 	}
+}
+
+/** A call of a built-in type's method the compiler implements, its arguments typed by the method's declaration. */
+typedef BuiltinCall = {
+	final receiver:TypedExpression;
+	final element:CompilerType;
+
+	/** The arguments after the receiver, converted to the declared parameters; an omitted optional one is null. */
+	final arguments:Array<TypedExpression>;
+
+	/** The arguments as written, for the effects a closure argument has. */
+	final written:Array<AstExpression>;
+
+	final span:SourceSpan;
+	final scope:Scope;
 }

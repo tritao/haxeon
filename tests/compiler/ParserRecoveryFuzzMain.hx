@@ -11,7 +11,7 @@ class ParserRecoveryFuzzMain {
 	static function main():Void {
 		var source =
 			"class Box { public var value:Int; public function read(scale:Int):Int { if (scale > 0) return value * scale; return 0; } } function helper(value:Int):Int return value; function main():Int { var box:Box = new Box(); var values = [1, 2]; var callback = (item:Int) -> item + 1; box.value; return switch (values[0]) { case 1: callback(helper(41)); default: box.read(1); }; }",
-			service = new LanguageService();
+			service = new LanguageService("stdlib");
 		service.update("Main.hx", source);
 		service.analyze("Main");
 		var baselineMs = bestAnalysisMs(service, source);

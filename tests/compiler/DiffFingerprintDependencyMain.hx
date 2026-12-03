@@ -6,7 +6,7 @@ import compiler.ir.tools.IrInterpreter;
 class DiffFingerprintDependencyMain {
 	static function main():Void {
 		for (inlineEnabled in [false, true]) {
-			var compiler = new Compiler();
+			var compiler = new Compiler("stdlib");
 			compiler.update("std/Diffable.hx", "package std;\n\ninterface Diffable {}");
 			compiler.update("haxeon/Diff.hx",
 				'package haxeon; class Diff { public static extern function fingerprint<T:Diffable>(value:T):Int; }');

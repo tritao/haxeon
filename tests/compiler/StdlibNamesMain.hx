@@ -29,7 +29,7 @@ class StdlibNamesMain {
 		for (entry in compiler.runtime.BuiltinMethods.MODULES) {
 			var source = typeSource(entry.module),
 				functions = [],
-				publicFunction = ~/public static (inline )?function ([a-zA-Z0-9_]+)/;
+				publicFunction = ~/public static (inline |extern )?function ([a-zA-Z0-9_]+)/;
 			if (source == null)
 				fail('BuiltinMethods names ${entry.module}, which the standard library does not declare');
 			var rest:String = source;
@@ -42,6 +42,17 @@ class StdlibNamesMain {
 			listed.sort(Reflect.compare);
 			if (functions.join(",") != listed.join(","))
 				fail('BuiltinMethods lists ${listed.join(", ")} for ${entry.module}, which declares ${functions.join(", ")}');
+			// Its extern functions are exactly the methods the compiler implements (ADR 0018).
+			var externs = [], externFunction = ~/public static extern function ([a-zA-Z0-9_]+)/, rest:String = source;
+			while (externFunction.match(rest)) {
+				externs.push(externFunction.matched(1));
+				rest = externFunction.matchedRight();
+			}
+			var implemented = compiler.types.typing.CallResolver.builtinIntrinsics(entry.module);
+			externs.sort(Reflect.compare);
+			implemented.sort(Reflect.compare);
+			if (externs.join(",") != implemented.join(","))
+				fail('${entry.module} declares the extern functions ${externs.join(", ")}, but the compiler implements ${implemented.join(", ")}');
 		}
 	}
 

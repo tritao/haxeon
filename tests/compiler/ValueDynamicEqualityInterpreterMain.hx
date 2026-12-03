@@ -27,7 +27,7 @@ class ValueDynamicEqualityInterpreterMain {
 			+ 'return x.value==1 && y.value==11 && x.label=="owned" && y.label=="owned" ? 42 : 2; }';
 		if (new IrInterpreter(Frontend.compile(ownedSource)).run("main") != 42)
 			throw "a mutating equality method changed its borrowed Dynamic boxes";
-		var compiler = new compiler.Compiler();
+		var compiler = new compiler.Compiler("stdlib");
 		compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		compiler.update("Item.hx",
 			"struct Item implements Equatable { public var value:Int; public function new(value:Int) this.value=value%10; }");

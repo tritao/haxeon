@@ -13,7 +13,7 @@ class NamedArgumentsMain {
 	static final inner = "struct Inner { public final a:Int = 0; }";
 
 	static function compiler():Compiler {
-		var result = new Compiler();
+		var result = new Compiler("stdlib");
 		result.update("Shapes.hx", library);
 		result.update("Pair.hx", "struct Pair { public final a:Int; public final b:Int = 2; }");
 		result.update("Built.hx", "struct Built { public final a:Int; public function new(a:Int) this.a = a; }");

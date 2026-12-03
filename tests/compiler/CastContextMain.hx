@@ -10,8 +10,7 @@ class CastContextMain {
 		+ 'function main():Int { var bytes = Host.roundTrip(Bytes.ofString("ok")); var rejected = false; try { var wrong:hl.Abstract<"wrong_bytes"> = cast bytes; } catch (error:Dynamic) rejected = true; if (!rejected) return 99; return bytes.length; }';
 
 	static function main():Void {
-		var result = new Compiler();
-		result.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+		var result = new Compiler("stdlib");
 		result.update("Main.hx", source);
 		if (GeneratedProgramRunner.exitCode(result.compile("Main")) != 2)
 			throw "cast context fixture execution failed";
@@ -27,8 +26,7 @@ class CastContextMain {
 		}
 		if (!rejected)
 			throw "opaque handle implicitly converted to managed bytes";
-		var cold = new Compiler();
-		cold.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+		var cold = new Compiler("stdlib");
 		cold.update("Main.hx", invalid);
 		rejected = false;
 		try

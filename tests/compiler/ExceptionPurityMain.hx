@@ -34,8 +34,7 @@ class ExceptionPurityMain {
 	}
 
 	static function compile(source:String):Void {
-		var c = new Compiler();
-		c.addStandardLibrarySourceRoot("stdlib");
+		var c = new Compiler("stdlib");
 		c.update("Main.hx", source);
 		c.analyze("Main");
 	}

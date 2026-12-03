@@ -8,7 +8,7 @@ import compiler.hl.HlCode;
  */
 class AddedFunctionLayoutMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.addFfiInterface("fixture.hxi",
 			'interface Fixture @target("x86_64-linux-gnu") @library("fixture") {\n'
 			+ '\textern fn add(left: i32, right: i32) -> i32 @symbol("native_fixture_add");\n'

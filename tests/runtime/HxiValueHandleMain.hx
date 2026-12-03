@@ -6,8 +6,7 @@ class HxiValueHandleMain {
 	static function main():Void {
 		var output = Sys.args()[0],
 			library = Sys.args()[1],
-			compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+			compiler = new Compiler("stdlib");
 		compiler.addFfiInterface("value-handles.hxi",
 			'interface ValueHandles @target("x86_64-linux-gnu") @library("$library") {\n'
 			+ '\thandle value_handle : u32 @destroy("native_fixture_value_handle_destroy");\n'

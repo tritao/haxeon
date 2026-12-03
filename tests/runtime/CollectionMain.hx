@@ -5,7 +5,7 @@ import sys.io.File;
 
 class CollectionMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.registerNative("array_int_init", "haxeon_runtime", "array_int_init",
 			[CompilerType.TInstance(Class, "IntArray", [])], CompilerType.TVoid);
 		compiler.registerNative("array_int_push", "haxeon_runtime", "array_int_push", [

@@ -34,8 +34,7 @@ class RuntimeFastPathsMain {
 	}
 
 	static function create():Compiler {
-		var c = new Compiler();
-		c.addStandardLibrarySourceRoot("stdlib");
+		var c = new Compiler("stdlib");
 		return c;
 	}
 }

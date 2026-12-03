@@ -14,7 +14,8 @@ class SemanticProgramMain {
 			"function identity(value:Int):Int return value; function main():Int return identity(42);");
 		var parsed = new Parser(new Lexer(source).tokenize()).parseProgram();
 		var semantic = SemanticProgram.analyze(parsed);
-		var identity = semantic.declarations.symbol(DeclarationKind.Function, "identity").id;
+		var identity = Needed.present(semantic.declarations.symbol(DeclarationKind.Function, "identity"),
+			"semantic.declarations.symbol(DeclarationKind.Function, \"identity\")").id;
 		expect(semantic.lifecycle.stage(identity) == SignatureTyped,
 			"analysis should stop at typed signatures before Typer runs");
 

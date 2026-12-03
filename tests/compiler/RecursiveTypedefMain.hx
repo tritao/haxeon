@@ -46,7 +46,7 @@ class Marker {}
 		expect(treeFields != null && treeFields.length == 2, "a recursive typedef resolves to its two fields");
 		var children = field(treeFields, "children");
 		expect(children != null, "the recursive field is present");
-		switch children.type {
+		switch Needed.present(children, "children").type {
 			case CompilerType.TArray(element):
 				expect(fieldsOf(element) == treeFields,
 					"the element type is the structure itself, sharing its field list");
@@ -76,7 +76,7 @@ class Marker {}
 		// Recursion through `Null<>` works the same way.
 		var chain = resolve("Chain");
 		var next = field(fieldsOf(chain), "next");
-		switch next.type {
+		switch Needed.present(next, "next").type {
 			case CompilerType.TNullable(inner):
 				expect(fieldsOf(inner) == fieldsOf(chain), "a nullable back-reference is the structure itself");
 			default:
@@ -95,10 +95,10 @@ class Marker {}
 		// Mutual recursion: each refers to the other, and both stay consistent.
 		var left = resolve("Left"), right = resolve("Right");
 		var leftToRight = field(fieldsOf(left), "right");
-		switch leftToRight.type {
+		switch Needed.present(leftToRight, "leftToRight").type {
 			case CompilerType.TNullable(rightType):
 				var back = field(fieldsOf(rightType), "left");
-				switch back.type {
+				switch Needed.present(back, "back").type {
 					case CompilerType.TNullable(leftType): expect(TypeRelations.equals(leftType, left),
 						"following the pair round returns to Left");
 					default: expect(false, "Right.left should be nullable");
@@ -123,7 +123,8 @@ class Marker {}
 			"Wrap<Int> equals itself");
 		expect(!TypeRelations.equals(wrapInt, wrapFloat), "Wrap<Int> and Wrap<Float> differ");
 		expect(nameOf(wrapInt) != nameOf(wrapFloat), "and are named apart");
-		expect(field(fieldsOf(wrapInt), "item").type == CompilerType.TInt, "the type argument is substituted");
+		expect(Needed.present(field(fieldsOf(wrapInt), "item"), "field(fieldsOf(wrapInt), \"item\")").type
+			== CompilerType.TInt, "the type argument is substituted");
 
 		// Everything that walks a structure must finish.
 		expect(SemanticSignature.type(CompilerType.TArray(tree)).indexOf("Array<") == 0,

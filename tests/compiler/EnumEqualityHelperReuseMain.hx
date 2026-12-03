@@ -16,8 +16,7 @@ class EnumEqualityHelperReuseMain {
 	}
 
 	static function check(target:String, inlineEnabled:Bool):Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.configure("enum-equality-helper-reuse-" + target + "-" + inlineEnabled, "enum-equality-helper-reuse",
 			BackendTargets.defines(target));
 		compiler.options = new CompileOptions({inlining: inlineEnabled});

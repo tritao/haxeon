@@ -71,7 +71,7 @@ class LostStructChangeMain {
 	}
 
 	static function expect(body:String, count:Int, extra = ""):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", declarations + extra + 'function run(node:Node):Int { $body return 0; } '
 			+ "function main():Int { run(new Node()); return 42; }");
 		var warnings = [

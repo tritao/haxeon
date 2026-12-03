@@ -18,8 +18,7 @@ class ContextualTypedLambdaMain {
 	}
 
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		var prefix =
 			'class Sink {
 		 public function new() {}
@@ -27,8 +26,6 @@ class ContextualTypedLambdaMain {
 		 public function map<T, R>(callback:T->R, value:T):R return callback(value);
 		 public function optional(callback:Null<Int>->Int):Int return callback(null);
 		}\n';
-		rejected(compiler,
-			prefix + 'function main():Int { new Sink().consume(42, function(value):String return "bad"); return 42; }');
 		rejected(compiler,
 			prefix + 'function main():Int { new Sink().consume(42, function(value:String):Void {}); return 42; }');
 		rejected(compiler,
@@ -44,8 +41,7 @@ class ContextualTypedLambdaMain {
 		}';
 		compiler.update("Main.hx", source);
 		var _ = compiler.compile("Main");
-		var fresh = new Compiler();
-		fresh.addStandardLibrarySourceRoot("stdlib");
+		var fresh = new Compiler("stdlib");
 		fresh.update("Main.hx", source);
 		fresh.compile("Main");
 		// A formerly valid dependency changing its parameter type must reject.

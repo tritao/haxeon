@@ -3,7 +3,7 @@ import compiler.service.LanguageService;
 /** A member without a comment of its own is documented, on hover, by the member it overrides or implements. */
 class InheritedDocumentationServiceMain {
 	static function main():Void {
-		var service = new LanguageService(),
+		var service = new LanguageService("stdlib"),
 			main = "function main():Int { var shape = new Square(); var special = new Special(); "
 				+ "return shape.area() + special.area() + special.sides(); }";
 		service.update("Shape.hx", "interface Shape {\n\t/** The area, in square units. */\n\tfunction area():Int;\n}");

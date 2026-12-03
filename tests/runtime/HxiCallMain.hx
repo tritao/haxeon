@@ -6,11 +6,10 @@ class HxiCallMain {
 	static function main():Void {
 		var output = Sys.args()[0],
 			library = Sys.args()[1],
-			compiler = new Compiler();
+			compiler = new Compiler("stdlib");
 		var target = Sys.getEnv("HAXEON_GC_BOUNDARY_TARGET");
 		if (target == null)
 			target = "x86_64-linux-gnu";
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
 		compiler.addFfiProjection("fixture.hxmap",
 			'{"interface":"Fixture","resultPolicies":{"FixtureResult":{"successValue":"FORTY_TWO","failure":"FixtureError.of","checkedSuffix":"_checked"}}}');
 		compiler.addFfiInterface("fixture.hxi",

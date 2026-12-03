@@ -55,7 +55,7 @@ class DeclarationHeaderDependencyMain {
 	}
 
 	static function expectAnalyzes(description:String, sources:Map<String, String>, ?entry:String):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		for (path => source in sources)
 			compiler.update(path, source);
 		compiler.update("Main.hx", "import ui.Derived; " + (entry == null ? use : entry));

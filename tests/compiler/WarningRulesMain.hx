@@ -54,7 +54,7 @@ class WarningRulesMain {
 	}
 
 	static function testLevels():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", "function main():Int { var unused = 1; return 0; }");
 		var result = compiler.compile("Main");
 		expect(compiler.warnings(result.moduleNames).length == 1, "the unused local warns");
@@ -80,7 +80,7 @@ class WarningRulesMain {
 		expect(compiler.warnings(result.moduleNames).length == 0, "a later rule on the module wins");
 
 		// The language service shows the document's warnings at the same levels.
-		var service = new LanguageService();
+		var service = new LanguageService("stdlib");
 		service.configure("default", "default", [], null, "", null, null, [WarningRule.parse("unused-local=error")]);
 		service.update("Main.hx", "function main():Int { var unused = 1; return 0; }");
 		service.analyze("Main");
@@ -90,7 +90,7 @@ class WarningRulesMain {
 	}
 
 	static function testMetadata():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", [
 			"class Main {",
 			"  public static function main():Int { var shown = 1; return Quiet.run() + loud(); }",

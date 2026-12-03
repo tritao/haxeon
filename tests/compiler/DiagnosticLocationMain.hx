@@ -31,8 +31,7 @@ class DiagnosticLocationMain {
 			{text: "import haxe.ds.Option;\n\nfunction helper() {}\n", at: "function helper"},
 			{text: "", at: ""}
 		]) {
-			var c = new Compiler();
-			c.addStandardLibrarySourceRoot("stdlib");
+			var c = new Compiler("stdlib");
 			c.update("Main.hx", source.text);
 			try {
 				c.compile("Main");

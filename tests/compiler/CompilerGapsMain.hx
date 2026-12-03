@@ -37,8 +37,7 @@ class CompilerGapsMain {
 	];
 
 	static function create(target:BackendTarget):Compiler {
-		var c = new Compiler();
-		c.addStandardLibrarySourceRoot("stdlib");
+		var c = new Compiler("stdlib");
 		if (target != HashLink) {
 			var name = target == WasmGc ? "wasm-gc" : "wasm32";
 			c.configure("gaps:" + name, "gaps:" + name, BackendTargets.defines(name));

@@ -8,7 +8,7 @@ import compiler.Compiler;
 class EnumAbstractValueShadowedByClassMain {
 	/** A program whose Owner uses the class Carry, so it is loaded, beside a member that names the value. */
 	static function program(member:String):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Carry.hx", "class Carry { public static final SPEED = 3; public function new() {} }");
 		compiler.update("Mode.hx", "enum abstract Mode(Int) { var Free = 0; var Carry = 1; var Hang = 2; }");
 		compiler.update("Owner.hx",
@@ -27,7 +27,7 @@ class EnumAbstractValueShadowedByClassMain {
 	 * of another object, as real code does.
 	 */
 	static function packaged(member:String):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("pk/Carry.hx",
 			"package pk; class Carry { public static final SPEED = 3; public function new() {} }");
 		compiler.update("pk/Mode.hx",

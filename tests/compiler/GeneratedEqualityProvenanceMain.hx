@@ -3,8 +3,7 @@ import compiler.Compiler;
 
 class GeneratedEqualityProvenanceMain {
 	static function create(sources:Map<String, String>):Compiler {
-		var c = new Compiler();
-		c.addStandardLibrarySourceRoot("stdlib");
+		var c = new Compiler("stdlib");
 		c.livePatching = false;
 		c.developmentMetadata = true;
 		for (path => source in sources)
@@ -18,7 +17,7 @@ class GeneratedEqualityProvenanceMain {
 			0));
 		var generatedSpan = compiler.core.Source.SourceSpan.generated("test-helper");
 		var generated = compiler.ir.model.SourceProvenance.user(generatedSpan.merge(generatedSpan));
-		if (user.location.generatedText
+		if (Needed.present(user.location, "user.location").generatedText
 			|| !generated.location.generatedText
 			|| !Type.enumEq(generated.origin,
 			compiler.ir.model.SourceProvenance.SourceOrigin.CompilerGenerated("test-helper")))

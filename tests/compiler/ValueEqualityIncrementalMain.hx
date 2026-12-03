@@ -4,7 +4,7 @@ import compiler.ir.tools.IrInterpreter;
 /** A cached caller must pick up a value type's added comparison field. */
 class ValueEqualityIncrementalMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		compiler.update("Point.hx",
 			"struct Point implements Equatable { public var x:Int; public function new(seed:Int) x = seed % 2; }");
@@ -18,7 +18,7 @@ class ValueEqualityIncrementalMain {
 		var changed = compiler.compile("Main");
 		if (new IrInterpreter(changed.ir).run("main") != 2)
 			throw "value equality retained a stale field list after a layout edit";
-		var declared = new Compiler();
+		var declared = new Compiler("stdlib");
 		declared.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		declared.update("Record.hx", "class Record { public var x:Int; public function new(seed:Int) x = seed % 2; }");
 		declared.update("Main.hx",

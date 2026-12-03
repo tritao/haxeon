@@ -6,7 +6,7 @@ import compiler.Compiler;
  */
 class SamePackageEnumAbstractValueMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("VisualKind.hx",
 			"enum abstract VisualKind(Int) from Int to Int { var Box = 1; var Text = 2; }");
 		compiler.update("shapes/ShapeType.hx",

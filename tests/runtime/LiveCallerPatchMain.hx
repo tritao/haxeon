@@ -18,7 +18,7 @@ class LiveCallerPatchMain {
 	];
 
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Other.hx",
 			"class Other {\n  public static function twice(v:Int):Int return Main.scale(v) + Main.scale(v);\n}\n");
 		compiler.update("Main.hx", source(0));
@@ -50,7 +50,7 @@ class LiveCallerPatchMain {
 	 * calls the slot `scale` left.
 	 */
 	static function assemblerRecompilesCallers():Void {
-		var first = new Compiler(), second = new Compiler();
+		var first = new Compiler("stdlib"), second = new Compiler("stdlib");
 		for (compiler in [first, second])
 			compiler.update("Other.hx",
 				"class Other {\n  public static function twice(v:Int):Int return Main.scale(v) + Main.scale(v);\n}\n");

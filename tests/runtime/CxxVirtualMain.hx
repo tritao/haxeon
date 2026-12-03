@@ -7,8 +7,7 @@ class CxxVirtualMain {
 		var output = Sys.args()[0],
 			hxiPath = Sys.args()[1],
 			projectionPath = Sys.args()[2],
-			compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+			compiler = new Compiler("stdlib");
 		compiler.addFfiInterface(hxiPath, File.getContent(hxiPath));
 		compiler.update("Renderer.hx", File.getContent(projectionPath));
 		compiler.update("Main.hx",

@@ -37,7 +37,7 @@ class GenericStructFunctionMain {
 			throw 'missing specialization: point=$point other=$other reference=$reference constrained=$constrained';
 		if (new compiler.ir.tools.IrInterpreter(program).run("main") != 42)
 			throw "generic struct value semantics failed";
-		var incremental = new compiler.Compiler();
+		var incremental = new compiler.Compiler("stdlib");
 		for (expected in [42, 41, 42]) {
 			incremental.update("Main.hx",
 				expected == 41 ? StringTools.replace(source, "? 42 : 1", "? 41 : 1") : source);

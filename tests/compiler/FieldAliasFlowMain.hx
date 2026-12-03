@@ -5,7 +5,7 @@ import compiler.ir.tools.IrInterpreter;
 /** A write through one name invalidates refinements of the same field through aliases; a setter call, what its body can change. */
 class FieldAliasFlowMain {
 	static function main():Void {
-		var compiler = new Compiler(),
+		var compiler = new Compiler("stdlib"),
 			source = 'class Cell { public var item:Null<Int>; public var keep:Null<Int>; '
 				+ 'public function new() { item=null; keep=9; } } '
 				+ 'function main():Int { var first=new Cell(); var alias=first; first.item=null; first.keep=9; alias.item=41; '
@@ -19,14 +19,13 @@ class FieldAliasFlowMain {
 			if (interpreted != expected || native != expected)
 				throw 'field alias flow expected $expected, interpreter=$interpreted, HashLink=$native';
 		}
-		var dynamicCompiler = new Compiler();
-		dynamicCompiler.addStandardLibrarySourceRoot("stdlib");
+		var dynamicCompiler = new Compiler("stdlib");
 		dynamicCompiler.update("Main.hx", 'class Cell { public var item:Null<Int>; public function new() item=null; } '
 			+ 'function main():Int { var first=new Cell(); var alias:Dynamic=first; first.item=null; alias.item=42; '
 			+ 'return first.item == null ? 0 : first.item; }');
 		var dynamicResult = GeneratedProgramRunner.exitCode(dynamicCompiler.compile("Main"));
 		if (dynamicResult != 42) throw 'Dynamic field alias returned $dynamicResult';
-		var setter = new Compiler();
+		var setter = new Compiler("stdlib");
 		// The fact is observed through a nullable reference, whose field needs the null check to still hold.
 		setter.update("Main.hx", 'class Box { public final n:Int; public function new(n:Int) this.n = n; } '
 			+ 'class Cell { public var item:Null<Box>; public var trigger(get,set):Int; '
@@ -35,7 +34,7 @@ class FieldAliasFlowMain {
 		var rejected = false;
 		try setter.compile("Main") catch (error:CompileError) rejected = error.diagnostic.code == "E1005";
 		if (!rejected) throw "property setter preserved a field refinement across its side effects";
-		var inlineClearing = new Compiler();
+		var inlineClearing = new Compiler("stdlib");
 		inlineClearing.update("Main.hx", 'class Box { public final n:Int; public function new(n:Int) this.n = n; } '
 			+ 'class Cell { public var item:Null<Box>; public var trigger(get,set):Int; '
 			+ 'public function new() item=new Box(1); function get_trigger():Int return 0; '
@@ -60,7 +59,7 @@ class FieldAliasFlowMain {
 			+ 'inline function set_width(v:Int):Int { assigned |= 1; return width = v; } '
 			+ 'inline function set_height(v:Int):Int { this.assigned |= 2; return this.height = v; } } '
 			+ 'class Log { public static var items:Array<Int> = []; public static function add(v:Int) items.push(v); }',
-			compiler = new Compiler();
+			compiler = new Compiler("stdlib");
 		compiler.update("Style.hx", style);
 		compiler.update("Main.hx",
 			'class Options { public var style:Null<Style>; public function new() style = null; } '

@@ -12,8 +12,7 @@ class HxiOutputsMain {
 	static function main():Void {
 		var output = Sys.args()[0],
 			library = Sys.args()[1],
-			compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+			compiler = new Compiler("stdlib");
 		compiler.addFfiInterface("outputs.hxi",
 			'interface Outputs @target("x86_64-linux-gnu") @library("$library") {\n'
 			+ '\tstruct fixture_point { x: i32; y: i32; }\n'

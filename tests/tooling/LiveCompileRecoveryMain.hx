@@ -24,8 +24,8 @@ class LiveCompileRecoveryMain {
 		expect(server != null, "the server's state must be readable");
 		function request(value:CompilerServerRequest):Int {
 			var socket = new Socket();
-			socket.connect(new Host("127.0.0.1"), server.port);
-			CompilerServerProtocol.writeRequest(socket.output, server.token, value);
+			socket.connect(new Host("127.0.0.1"), Needed.present(server, "server").port);
+			CompilerServerProtocol.writeRequest(socket.output, Needed.present(server, "server").token, value);
 			var status = -1;
 			while (status < 0)
 				switch CompilerServerProtocol.readResponse(socket.input) {

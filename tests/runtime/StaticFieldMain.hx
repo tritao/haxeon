@@ -5,7 +5,7 @@ import runtime.Runtime;
 
 class StaticFieldMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"class Counter { public static var value:Int = 40; public static function bump():Int { value++; return value; } } function main():Int { return Counter.bump(); }");
 		var first = compiler.compile("Main"),

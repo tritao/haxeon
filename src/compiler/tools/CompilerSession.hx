@@ -180,9 +180,9 @@ class CompilerSession {
 		if (existing != null)
 			existing.options = request.options;
 		if (existing == null) {
-			var resumed = baseline != null ? resumeBaseline(baseline, interfaces, projections,
+			var resumed = baseline != null ? resumeBaseline(baseline, request.stdlib, interfaces, projections,
 				report) : request.live ? resumeLiveModule(request, identity, interfaces, projections, report) : null;
-			var created = resumed == null ? new Compiler() : resumed;
+			var created = resumed == null ? new Compiler(request.stdlib) : resumed;
 			compiler = created;
 			if (resumed == null) {
 				created.enablePublicationTracking();
@@ -202,7 +202,6 @@ class CompilerSession {
 					created.addFfiInterface(source.path, source.text);
 				}
 			}
-			created.addStandardLibrarySourceRoot(request.stdlib);
 			for (root in request.roots)
 				created.addSourceRoot(root, request.dependencyRoots.indexOf(root) >= 0);
 			for (root in request.packageRoots)
@@ -263,10 +262,11 @@ class CompilerSession {
 	}
 
 	/** A compiler resumed from the identity state at `path`, as the module built from it left it. */
-	function resumeBaseline(path:String, interfaces:Array<FfiInterfaceSource>, projections:Array<FfiProjectionSource>,
+	function resumeBaseline(path:String, stdlib:String, interfaces:Array<FfiInterfaceSource>,
+			projections:Array<FfiProjectionSource>,
 			report:String->Void):Compiler {
 		report("compiling against the baseline " + path);
-		return new Compiler(File.getBytes(path), new FfiConfiguration(interfaces, projections));
+		return new Compiler(stdlib, File.getBytes(path), new FfiConfiguration(interfaces, projections));
 	}
 
 	/** Writes the session's identity state to `path`: the baseline a later request compiles against (`CompilerRequest.baseline`). */
@@ -354,7 +354,7 @@ class CompilerSession {
 				report("live history does not match the published module; starting a new module");
 				return null;
 			}
-			var resumed = new Compiler(bytes.sub(separator + 1, bytes.length - separator - 1),
+			var resumed = new Compiler(request.stdlib, bytes.sub(separator + 1, bytes.length - separator - 1),
 				new FfiConfiguration(interfaces, projections));
 			report("resuming the published live module " + File.getContent(published + ".live.full"));
 			return resumed;

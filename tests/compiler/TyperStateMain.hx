@@ -197,7 +197,7 @@ class TyperStateMain {
 	}
 
 	static function compilerOf(files:Map<String, String>):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
@@ -258,7 +258,7 @@ class TyperStateMain {
 	}
 
 	static function newCompiler():Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		compiler.update("Lib.hx", libSource);

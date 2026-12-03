@@ -15,7 +15,7 @@ class CastTypeMain {
 	static final MAIN = "package app; function main():Int return Measure.of(null);";
 
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("app/Shape.hx", SHAPE);
 		compiler.update("app/Circle.hx", CIRCLE);
 		compiler.update("app/Measure.hx", MEASURE);

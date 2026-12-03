@@ -4,7 +4,7 @@ import runtime.Runtime;
 
 class ReplMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Int { return a + b; }");
 		compiler.update("Main.hx", "function main():Int { return 0; }");
 		compiler.compile("Main");

@@ -58,7 +58,8 @@ class ModuleSourceLoaderCacheMain {
 		check(loader.load("pkg.foo", modules) == null, "pkg.foo aliased pkg/Foo.hx");
 		check(loader.load("Pkg.Foo", modules) == null, "Pkg.Foo aliased pkg/Foo.hx");
 		check(loader.load("pkg.sub.deep", modules) == null, "pkg.sub.deep aliased pkg/sub/Deep.hx");
-		check(modules.get("pkg.Foo").source.path.indexOf("pkg/Foo.hx") >= 0, "pkg.Foo resolved to the wrong path");
+		check(Needed.present(modules.get("pkg.Foo"), "modules.get(\"pkg.Foo\")").source.path.indexOf("pkg/Foo.hx") >= 0,
+			"pkg.Foo resolved to the wrong path");
 		check(loader.listingReads <= 3, "case probes re-listed directories: " + loader.listingReads);
 
 		// Package loading keeps readDirectory order for module insertion, returns a sorted result, skips import.hx.

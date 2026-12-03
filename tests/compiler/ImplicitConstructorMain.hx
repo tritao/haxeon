@@ -40,7 +40,7 @@ class ImplicitConstructorMain {
 			"a base with only field initializers still has a constructor to run");
 
 		// Editing the base's constructor retypes the derived one.
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Base.hx", "class Base { public var n:Int; public function new(n:Int) { this.n = n; } }");
 		compiler.update("Derived.hx", "class Derived extends Base {}");
 		compiler.update("Main.hx", "function main():Int { var d = new Derived(40); return d.n + 2; }");
@@ -63,7 +63,7 @@ class ImplicitConstructorMain {
 		expect(incompatible, "a caller of the inherited constructor sees the new signature");
 
 		// The same holds across edits: gaining, losing or changing the base constructor, and explicit constructors in between.
-		var edits = new Compiler();
+		var edits = new Compiler("stdlib");
 		edits.update("Base.hx", "class Base { public var n:Int; }");
 		edits.update("Derived.hx", "class Derived extends Base {}");
 		edits.update("Main.hx", "function main():Int { var d = new Derived(); return 42; }");
@@ -74,7 +74,7 @@ class ImplicitConstructorMain {
 		edits.update("Base.hx", "class Base { public var n:Int = 40; }");
 		edits.update("Main.hx", "function main():Int { var d = new Derived(); return d.n + 2; }");
 		expectValue(edits, "a base that loses it again, keeping an initializer");
-		var chain = new Compiler();
+		var chain = new Compiler("stdlib");
 		chain.update("Base.hx", "class Base { public var n:Int; public function new(n:Int) { this.n = n; } }");
 		chain.update("Middle.hx", "class Middle extends Base {}");
 		chain.update("Leaf.hx", "class Leaf extends Middle {}");
@@ -85,7 +85,7 @@ class ImplicitConstructorMain {
 		expectValue(chain, "a base constructor that gains an optional argument");
 		chain.update("Middle.hx", "class Middle extends Base { public function new(n:Int) { super(n, 2); } }");
 		expectValue(chain, "a middle class that then writes its own constructor");
-		var explicit = new Compiler();
+		var explicit = new Compiler("stdlib");
 		explicit.update("Base.hx", "class Base { public var n:Int; public function new(n:Int) { this.n = n; } }");
 		explicit.update("Derived.hx", "class Derived extends Base { public function new(n:Int) { super(n); } }");
 		explicit.update("Main.hx", "function main():Int { var d = new Derived(40); return d.n + 2; }");

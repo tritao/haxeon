@@ -1,12 +1,65 @@
 package std.builtin;
 
 /**
-	Array methods written in Haxe instead of built into the compiler. A call
-	`values.name(arguments)` that the compiler does not implement natively is
-	typed as `ArrayMethods.name(values, arguments)`, so adding an array method
-	means adding a generic function here.
+	The methods of `Array`, each taking the array first: `values.name(arguments)` is typed as a call of
+	`ArrayMethods.name(values, arguments)`, and `values.name` read as a value is that function bound to `values`
+	(ADR 0018). An `extern` one is implemented by the compiler; the others are written here.
 **/
 class ArrayMethods {
+	/** `values.push(value)`: adds `value` at the end and gives the new length. */
+	public static extern function push<T>(values:Array<T>, value:T):Int;
+
+	/** `values.add(value)`: `push`. */
+	public static extern function add<T>(values:Array<T>, value:T):Int;
+
+	/** `values.unshift(value)`: adds `value` at the start and gives the new length. */
+	public static extern function unshift<T>(values:Array<T>, value:T):Int;
+
+	/** `values.pop()`: removes the last element and gives it, or null when the array is empty. */
+	public static extern function pop<T>(values:Array<T>):Null<T>;
+
+	/** `values.shift()`: removes the first element and gives it, or null when the array is empty. */
+	public static extern function shift<T>(values:Array<T>):Null<T>;
+
+	/** `values.insert(pos, value)`: inserts `value` before index `pos`; a negative one counts from the end. */
+	public static extern function insert<T>(values:Array<T>, pos:Int, value:T):Void;
+
+	/** `values.remove(value)`: removes the first element equal to `value`, and gives whether there was one. */
+	public static extern function remove<T>(values:Array<T>, value:T):Bool;
+
+	/** `values.contains(value)`: whether an element equals `value`. */
+	public static extern function contains<T>(values:Array<T>, value:T):Bool;
+
+	/** `values.indexOf(value)`: the first index of an element equal to `value`, or -1. */
+	public static extern function indexOf<T>(values:Array<T>, value:T):Int;
+
+	/** `values.exists(predicate)`: whether `predicate` accepts an element, trying them in order until one is. */
+	public static extern function exists<T>(values:Array<T>, predicate:T->Bool):Bool;
+
+	/** `values.resize(len)`: shortens the array to `len` elements, or lengthens it with default values. */
+	public static extern function resize<T>(values:Array<T>, len:Int):Void;
+
+	/** `values.reverse()`: reverses the elements in place. */
+	public static extern function reverse<T>(values:Array<T>):Void;
+
+	/** `values.copy()`: a new array of the same elements. */
+	public static extern function copy<T>(values:Array<T>):Array<T>;
+
+	/** `values.concat(other)`: a new array of the elements of `values`, then those of `other`. */
+	public static extern function concat<T>(values:Array<T>, other:Array<T>):Array<T>;
+
+	/** `values.slice(pos, end)`: a new array of the elements from `pos` to before `end`, the end by default. */
+	public static extern function slice<T>(values:Array<T>, pos:Int, ?end:Int):Array<T>;
+
+	/** `values.splice(pos, len)`: removes `len` elements from `pos` and gives them, as a new array. */
+	public static extern function splice<T>(values:Array<T>, pos:Int, len:Int):Array<T>;
+
+	/** `values.sort(compare)`: sorts in place, `compare(a, b)` negative when `a` goes first. */
+	public static extern function sort<T>(values:Array<T>, compare:T->T->Int):Void;
+
+	/** `values.iterator()`: the elements, in order. */
+	public static extern function iterator<T>(values:Array<T>):Iterator<T>;
+
 	/** `values.filter(predicate)`: a new array of the values `predicate` accepts, in order. */
 	public static function filter<T>(values:Array<T>, predicate:T->Bool):Array<T> {
 		var result:Array<T> = [];

@@ -67,7 +67,7 @@ class GenericScalarMapOwnerMain {
 			+ 'function main():Int { var map:Map<String,Bool>=[]; var view=new ReadView<Bool>(map); return 0; }');
 		var probe = File.getContent("tests/fixtures/generic-scalar-map-owner/Probe.hx");
 		for (target in ["hl", "wasm32", "wasm-gc"]) for (inlining in [false, true]) {
-			var compiler = new Compiler();
+			var compiler = new Compiler("stdlib");
 			compiler.configure("map-owner-" + target + inlining, "map-owner",
 				BackendTargets.defines(target));
 			compiler.options = new CompileOptions({inlining: inlining});
@@ -86,7 +86,7 @@ class GenericScalarMapOwnerMain {
 		Sys.println("PASS: unsupported scalar-map owners fail closed; supported concrete and specialized fields remain valid");
 	}
 	static function checkOwnedMaps(target:String, inlining:Bool):Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.configure("owned-map-" + target + inlining, "owned-map",
 			BackendTargets.defines(target));

@@ -8,7 +8,7 @@ import compiler.ir.verify.IrVerifier;
  */
 class IncrementalSnapshotMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Util.hx",
 			"function one():Int { return 1; } function two():Int { return one() + 1; } function unused():Int { return 9; }");
 		compiler.update("Main.hx",
@@ -30,7 +30,7 @@ class IncrementalSnapshotMain {
 
 		// The same edit with an index to maintain refreshes the whole module snapshot, which regenerates the IR of every function
 		// of the module. A function whose regenerated IR equals the published one is not reported, so it is not lowered or patched.
-		var indexed = new Compiler();
+		var indexed = new Compiler("stdlib");
 		indexed.update("Util.hx",
 			"function one():Int { return 1; } function two():Int { return one() + 1; } function unused():Int { return 9; }");
 		indexed.update("Main.hx",
@@ -48,7 +48,7 @@ class IncrementalSnapshotMain {
 		// A syntactic lambda name has no capture suffix. When captures change, it must not keep a previous body
 		// alive alongside the newly typed closure, even if that old body now calls a constructor with another ABI.
 		for (withIndex in [false, true]) {
-			var closures = new Compiler();
+			var closures = new Compiler("stdlib");
 			var first = "class Main { public function new() {} public function run():Int { "
 				+ "var f = function() return new Counter(); return f().value; } "
 				+ "public static function main():Int return new Main().run(); } "

@@ -73,7 +73,7 @@ class ReadOnlyPropertyMain {
 			+ 'function main():Void { var item = new Item(); @:privateAccess item.value = 1; item.value = 2; }');
 		expectError(classes
 			+ 'function main():Void { var item = new Item(); @:privateAccess { item.value = 1; } item.value = 2; }');
-		var compiler = new compiler.Compiler();
+		var compiler = new compiler.Compiler("stdlib");
 		compiler.update('Main.hx',
 			classes + 'function main():Void { var item = new Item(); @:privateAccess item.value = 1; }');
 		compiler.compile('Main');
@@ -103,7 +103,7 @@ class ReadOnlyPropertyMain {
 	}
 
 	static function qualifiedAccess():Void {
-		var compiler = new compiler.Compiler();
+		var compiler = new compiler.Compiler("stdlib");
 		compiler.update('model/Item.hx',
 			'package model; class Item { public var value(default,null):Int; public function new() value=0; }');
 		compiler.update('Main.hx',

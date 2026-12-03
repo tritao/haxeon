@@ -7,7 +7,7 @@ import sys.io.File;
 
 class StructuralIterationMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Lambda.hx", File.getContent("stdlib/Lambda.hx"));
 		var source = File.getContent("tests/programs/structural-iteration.hx");
 		var collectionStart = source.indexOf("class Collection"),
@@ -59,7 +59,7 @@ class StructuralIterationMain {
 			'function consume(values:Iterable<Int>):Int return 0; function main():Int return consume(["wrong"]);',
 			'class Bad { public function new() {} public function hasNext():Bool return false; public function next():String return "wrong"; } function main():Int { var it:Iterator<Int> = new Bad(); return 0; }'
 		]) {
-			var rejected = false, invalidCompiler = new Compiler();
+			var rejected = false, invalidCompiler = new Compiler("stdlib");
 			invalidCompiler.update("Main.hx", invalid);
 			try
 				invalidCompiler.compile("Main")

@@ -39,8 +39,7 @@ class HxiFlagsMain {
 			&& natives.length == 6,
 			"flags should project to nominal bitwise-friendly types without narrowing the ABI; natives="
 			+ [for (native in natives) native.name].join(","));
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.addFfiInterface("flag-widths.hxi", source);
 		compiler.update("FlagsMain.hx",
 			'import flag_widths.*; function main():Int { var first=read_word(); var updated=mutate_word(first.value); send_words([updated.value]); var values=read_words(2); return WideFlags.low().contains(WideFlags.low()) ? values[0].rawValue : 0; }');

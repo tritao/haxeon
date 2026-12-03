@@ -203,7 +203,7 @@ class PurityWarmEditMain {
 	}
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.options = new CompileOptions({checkReuse: check});
 		compiler.addSourceRoot("stdlib");

@@ -5,8 +5,7 @@ import sys.io.File;
 /** Compiles regex literals and the supported EReg inspection operations. */
 class ERegMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"function main():Int {\n"
 			+ "  var expression = ~/world/i;\n"

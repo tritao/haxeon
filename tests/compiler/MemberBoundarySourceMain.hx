@@ -34,7 +34,7 @@ class MemberBoundarySourceMain {
 			"	}",
 			"}"
 		];
-		var c = new Compiler();
+		var c = new Compiler("stdlib");
 		c.livePatching = false;
 		c.options = new CompileOptions();
 		c.addSourceRoot("stdlib");

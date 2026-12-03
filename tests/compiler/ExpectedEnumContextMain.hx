@@ -6,7 +6,7 @@ class ExpectedEnumContextMain {
 		'import a.Expected; import b.Other; function make():a.Expected { var values = []; return Case(values); } function main():Int return switch make() { case a.Expected.Case(values): values.length + 7; };';
 
 	static function compiler():Compiler {
-		var result = new Compiler();
+		var result = new Compiler("stdlib");
 		result.update("a/Expected.hx", "package a; enum Expected { Case(values:Array<Int>); }");
 		result.update("b/Other.hx", "package b; enum Other { Case; }");
 		return result;

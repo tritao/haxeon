@@ -5,8 +5,7 @@ import sys.io.File;
 /** Numeric records need only owned byte storage, including inside pointer-bearing parents. */
 class HxiNumericStorageMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.addFfiInterface("numeric-storage.hxi",
 			'
 interface NumericStorage @target("x86_64-linux-gnu") @library("unused_numeric_storage") {

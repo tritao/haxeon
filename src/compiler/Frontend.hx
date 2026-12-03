@@ -19,8 +19,9 @@ import compiler.types.TypedAst.TypedProgram;
  * included, and an error is thrown as a build's is.
  */
 class Frontend {
-	public static function compile(source:String, target = DEFAULT_TARGET):IrProgram
-		return compileFile(new SourceFile("<memory>", source), target);
+	/** `source`'s IR for `profile`, portable by default. */
+	public static function compile(source:String, target = DEFAULT_TARGET, ?profile:TargetProfile):IrProgram
+		return build(new SourceFile("<memory>", source), target, profile).program;
 
 	public static function compileFile(file:SourceFile, target = DEFAULT_TARGET):IrProgram
 		return build(file, target).program;
@@ -48,11 +49,12 @@ class Frontend {
 	/** The target a source is typed for unless a test names another: the command line's default. */
 	public static inline final DEFAULT_TARGET = "hl";
 
-	static function build(file:SourceFile, target:String):{program:IrProgram, compiler:Compiler} {
+	static function build(file:SourceFile, target:String, ?profile:TargetProfile):{program:IrProgram,
+		compiler:Compiler} {
 		var analyzed = typeFile(file, target);
-		// The IR stays portable: a test runs the passes and the backend it checks on it.
+		// The IR stays portable unless a test names a profile: it runs the passes and the backend it checks on it.
 		return {
-			program: IrProgramAssembler.generate(analyzed.typed, TargetProfile.portable,
+			program: IrProgramAssembler.generate(analyzed.typed, profile ?? TargetProfile.portable,
 				new NativeRegistry(CompilerIntrinsics.configuration()).irNatives()),
 			compiler: analyzed.compiler
 		};
@@ -60,8 +62,7 @@ class Frontend {
 
 	/** `file` typed as the entry module of a build for `target` (`BackendTargets.defines`). */
 	static function typeFile(file:SourceFile, target:String):{typed:TypedProgram, compiler:Compiler} {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.configure("frontend-" + target, "frontend", BackendTargets.defines(target));
 		compiler.update(file.path, file.text, ENTRY);
 		compiler.analyze(ENTRY, null, true);

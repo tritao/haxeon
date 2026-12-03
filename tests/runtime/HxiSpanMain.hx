@@ -11,8 +11,7 @@ class HxiSpanMain {
 	static function main():Void {
 		var output = Sys.args()[0],
 			library = Sys.args()[1],
-			compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+			compiler = new Compiler("stdlib");
 		compiler.addFfiInterface("spans.hxi",
 			'interface Spans @target("x86_64-linux-gnu") @library("$library") {\n'
 			+ '\textern fn values(which: i32) -> nullable<ptr<const<f64>>> @span("native_fixture_span_values_count") @symbol("native_fixture_span_values");\n'

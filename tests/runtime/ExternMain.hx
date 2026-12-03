@@ -4,7 +4,7 @@ import compiler.Compiler;
 /** Focused semantic coverage for source-declared HashLink bindings. */
 class ExternMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Clock.hx",
 			'extern abstract Clock(Float) from Float { @:hlNative("std", "sys_time") public function shifted():Float; }');
 		compiler.update("Main.hx",
@@ -17,7 +17,7 @@ class ExternMain {
 				found = true;
 		if (!found)
 			throw "Extern abstract instance method did not produce a native binding";
-		var classCompiler = new Compiler();
+		var classCompiler = new Compiler("stdlib");
 		classCompiler.update("Native.hx",
 			'@:hlNative("platform") extern class Native { public static function poll():Int; @:hlNative("override", "renamed") public static function draw():Void; }');
 		classCompiler.update("Main.hx", "import Native; function main():Int { Native.draw(); return Native.poll(); }");
@@ -34,12 +34,12 @@ class ExternMain {
 		}
 		if (!inherited || !overridden)
 			throw "Extern class native library inheritance or method override was not preserved";
-		var bytesCompiler = new Compiler();
+		var bytesCompiler = new Compiler("stdlib");
 		bytesCompiler.update("hl/Bytes.hx", sys.io.File.getContent("stdlib/hl/Bytes.hx"));
 		bytesCompiler.update("Main.hx",
 			"function identity(value:hl.Bytes):hl.Bytes return value; function main():Int return 42;");
 		bytesCompiler.compile("Main");
-		var handleCompiler = new Compiler();
+		var handleCompiler = new Compiler("stdlib");
 		handleCompiler.update("hl/Abstract.hx", sys.io.File.getContent("stdlib/hl/Abstract.hx"));
 		handleCompiler.update("Main.hx",
 			'import hl.Abstract; function identity(value:Abstract<"module">):Abstract<"module"> return value; function main():Int return 42;');

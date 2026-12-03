@@ -5,8 +5,7 @@ import sys.io.File;
 /** Compiles method-identity checks against HashLink's closure semantics. */
 class ReflectMethodsMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"class Handler {\n"
 			+ "  var delta:Int;\n"

@@ -37,8 +37,7 @@ class HostExportRootsMain {
 		if (session.prepare(request, _ -> {}) != declared || !declared.compile(entry).unchanged)
 			throw "Unchanged CLI export roots did not reuse the session";
 		for (inlineEnabled in [false, true]) for (target in ["hl", "wasm32", "wasm-gc"]) {
-			var compiler = new Compiler();
-			compiler.addStandardLibrarySourceRoot("stdlib");
+			var compiler = new Compiler("stdlib");
 			compiler.configure("host-roots-" + target + inlineEnabled, "host-roots",
 				BackendTargets.defines(target));
 			compiler.options = new CompileOptions({inlining: inlineEnabled});

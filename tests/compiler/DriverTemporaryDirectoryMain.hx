@@ -19,7 +19,7 @@ class DriverTemporaryDirectoryMain {
 		File.saveContent(Path.join([project, "haxe.json"]), '{"classPath":["src"],"main":"Main"}');
 		FileSystem.createDirectory(Path.join([project, "src"]));
 		File.saveContent(Path.join([project, "src", "Main.hx"]), 'function main():Int return 42;');
-		var protocol = new LspProtocol();
+		var protocol = new LspProtocol(new compiler.service.LanguageService("stdlib"));
 		var messages = protocol.handle(Json.stringify({
 			jsonrpc: "2.0",
 			id: 1,

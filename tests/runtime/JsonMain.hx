@@ -5,8 +5,7 @@ import sys.io.File;
 /** Compiles JSON parsing and printing against the native-target standard library. */
 class JsonMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"import haxe.Json; function main():Int {\n"
 			+ "  var encoded = Json.stringify({ text: 'Olá 😀', number: 40, ok: true, items: [1, 2] });\n"

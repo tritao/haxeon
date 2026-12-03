@@ -3,7 +3,7 @@ import compiler.Compiler;
 /** An explicit import outranks a same-named unpackaged type elsewhere in the program. */
 class ImportOutranksRootTypeMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		// An unpackaged Path, like UiKit's, reached by another module.
 		compiler.update("Path.hx", "class Path { public var drawing:Bool = true; public function new() {} }");
 		compiler.update("Canvas.hx",

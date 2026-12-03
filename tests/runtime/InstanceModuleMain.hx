@@ -4,7 +4,7 @@ import sys.io.File;
 
 class InstanceModuleMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"class Box { public var value:Int = 40; public function new(value:Int) { this.value = this.value + value; } public function get():Int { return this.value; } } function main():Int { var box = new Box(2); return box.get(); }");
 		var result = compiler.compile("Main");

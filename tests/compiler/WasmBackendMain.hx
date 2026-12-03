@@ -352,7 +352,7 @@ class WasmBackendMain {
 		unusedRuntimeProgram.functions.push(new IrFunction("runtime.Ryu.format", [], Bytes, [], Ordinary));
 		if (IrReachability.withGeneratedRuntimeRoots(unusedRuntimeProgram, "main").exists("runtime.Ryu.format"))
 			throw "Wasm reachability must not root unused generated runtime helpers";
-		var intrinsicCompiler = new Compiler();
+		var intrinsicCompiler = new Compiler("stdlib");
 		intrinsicCompiler.update("Main.hx", "function main():Int { var text = \"value=\" + 42; return text.length; }");
 		var intrinsicProgram = intrinsicCompiler.compile("Main").ir;
 		var intrinsicNative:Null<compiler.ir.model.Ir.IrNative> = null;

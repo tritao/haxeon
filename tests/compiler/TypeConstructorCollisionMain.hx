@@ -3,7 +3,7 @@ import compiler.Compiler;
 /** Covers enum constructor aliases not shadowing visible class type names. */
 class TypeConstructorCollisionMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("nativekit/ui/core/DockNode.hx",
 			"package nativekit.ui.core; enum DockNode { Empty; Tabs(ids:Array<String>, active:String); "
 			+ "Split(first:DockNode, second:DockNode); }");

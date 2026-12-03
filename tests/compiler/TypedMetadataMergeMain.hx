@@ -119,8 +119,7 @@ class TypedMetadataMergeMain {
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);
 		return compiler;

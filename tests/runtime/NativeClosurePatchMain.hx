@@ -7,7 +7,7 @@ import runtime.Runtime;
 	also called dynamically, which reads its type, so the patched code must give it the native's type. */
 class NativeClosurePatchMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("StdMath.hx",
 			'@:hlNative("std") extern class StdMath { static function math_sqrt(value:Float):Float; }');
 		var program =

@@ -8,8 +8,7 @@ class CxxStringViewMain {
 			hxiPath = Sys.args()[1],
 			textPath = Sys.args()[2],
 			functionsPath = Sys.args()[3],
-			compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot(Sys.getCwd() + "/stdlib");
+			compiler = new Compiler("stdlib");
 		compiler.addFfiInterface(hxiPath, File.getContent(hxiPath));
 		compiler.update("Text.hx", File.getContent(textPath));
 		compiler.update("cxx_viewFunctions.hx", File.getContent(functionsPath));

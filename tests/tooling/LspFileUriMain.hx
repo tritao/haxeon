@@ -24,7 +24,7 @@ class LspFileUriMain {
 			throw "Percent-encoded plus decoded incorrectly";
 		if (ProjectWorkspace.pathFromUri(uri) != StringTools.replace(FileSystem.absolutePath(source), "\\", "/"))
 			throw "Workspace file URI decoded incorrectly";
-		var protocol = new LspProtocol();
+		var protocol = new LspProtocol(new compiler.service.LanguageService("stdlib"));
 		var messages = protocol.handle(Json.stringify({
 			jsonrpc: "2.0",
 			id: 1,

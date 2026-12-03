@@ -16,14 +16,14 @@ class ModuleSubTypeMain {
 
 	static function main():Void {
 		// Package folders.
-		var nested = new Compiler();
+		var nested = new Compiler("stdlib");
 		nested.update("app/Robot.hx", ROBOT);
 		nested.update("app/Stock.hx", STOCK);
 		nested.update("app/Main.hx", MAIN);
 		nested.compile("app.Main");
 		// Files of package `app` directly under the source root, as Materia's app keeps them: the
 		// owning module must not load a second time under another name.
-		var flat = new Compiler();
+		var flat = new Compiler("stdlib");
 		flat.update("Robot.hx", ROBOT);
 		flat.update("Stock.hx", STOCK);
 		flat.update("Main.hx", MAIN);

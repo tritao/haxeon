@@ -5,8 +5,7 @@ import sys.io.File;
 /** Compiles and executes the Array-backed List compatibility subset. */
 class ListMain {
 	static function main():Void {
-		var compiler = new Compiler();
-		compiler.addStandardLibrarySourceRoot("stdlib");
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"function main():Int {\n"
 			+ "  var values:List<Int> = new List();\n"

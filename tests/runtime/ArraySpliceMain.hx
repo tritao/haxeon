@@ -5,7 +5,7 @@ import sys.io.File;
 /** Compiles Array.splice across the compiler-owned array ABI specializations. */
 class ArraySpliceMain {
 	static function main():Void {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			"class Box {\n"
 			+ "  public var value:Int;\n"

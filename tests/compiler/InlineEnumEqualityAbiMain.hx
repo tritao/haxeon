@@ -42,7 +42,7 @@ class InlineEnumEqualityAbiMain {
 			objects = [owner].concat(planner.generatedObjects()),
 			table = IrObjectTable.of([for (object in objects) object.name => object]),
 			access = new IrInlineEnumCaseAccess(shape, table),
-			storage:IrType = Obj(shape.valueObject.name),
+			storage:IrType = Obj(Needed.present(shape, "shape").valueObject.name),
 			logical = compiler.types.Type.CompilerType.TInstance(compiler.types.Type.NominalKind.Enum, declaration.name,
 				[]),
 			equality = EnumEqualityGenerator.equalsName(logical),
@@ -56,7 +56,7 @@ class InlineEnumEqualityAbiMain {
 			name: declaration.name,
 			cases: declaration.cases,
 			isRecursive: false,
-			inlineStorage: shape.valueObject.name
+			inlineStorage: Needed.present(shape, "shape").valueObject.name
 		}];
 		program.staticFields = [for (name in ["first", "same", "different", "empty", "nil"]) {
 			name: name, type: storage
@@ -72,7 +72,7 @@ class InlineEnumEqualityAbiMain {
 			program.functions.push(new IrFunction(field == "tag" ? tagName : field == "number" ? numberName : ownerName,
 				b.arguments, result.type, b.blocks,
 				compiler.ir.model.IrFunction.IrFunctionKind
-				.Provider(compiler.ir.model.TypeKey.of(Obj(shape.valueObject.name)),
+				.Provider(compiler.ir.model.TypeKey.of(Obj(Needed.present(shape, "shape").valueObject.name)),
 				compiler.core.Provides.ProviderOperations
 				.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
 				field))));

@@ -293,7 +293,7 @@ class WarmRebuildReuseMain {
 	 */
 	static function liveFieldInitializer(failures:Array<String>):Void {
 		try {
-			var compiler = new Compiler();
+			var compiler = new Compiler("stdlib");
 			compiler.livePatching = true;
 			compiler.addSourceRoot("stdlib");
 			compiler.update("model/Value.hx",
@@ -723,7 +723,7 @@ class WarmRebuildReuseMain {
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {
-		var compiler = new Compiler();
+		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
