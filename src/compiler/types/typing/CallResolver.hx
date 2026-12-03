@@ -338,7 +338,7 @@ class CallResolver {
 			// Haxe names the receiver's type as declared, nullable included (`Null<Box<Int>> has no field get`).
 			if (declaredReceiver == null)
 				throw missing;
-			throw MissingMember.field(MissingMember.haxeType(declaredReceiver.type), name, span);
+			throw missingMember(declaredReceiver.type, name, span);
 		}
 	}
 
@@ -1375,7 +1375,7 @@ class CallResolver {
 				null;
 		};
 		if (className == null)
-			throw MissingMember.field(MissingMember.haxeType(receiver.type), name, span);
+			throw missingMember(receiver.type, name, span);
 		var methodInfo = findMethod(className, name);
 		var classReference = switch receiver.expression {
 			case TClassRef(_):
@@ -1415,9 +1415,7 @@ class CallResolver {
 			}
 		}
 		if (methodInfo == null || methodInfo.isStatic)
-			throw MissingMember.field(classReference ? staticOwner(className) : MissingMember.haxeType(receiver.type),
-				name,
-				span);
+			throw classReference ? missingStatic(className, name, span) : missingMember(receiver.type, name, span);
 		MemberAccess.method(session, methodInfo.owner, name, span);
 		var methodOwnerType = projectNominal(receiver.type, methodInfo.owner),
 			substitutions = session.representation.nominalSubstitutions(methodOwnerType),
@@ -1538,7 +1536,7 @@ class CallResolver {
 			if (candidate.name == name && !candidate.isStatic && candidate.name != "new")
 				method = candidate;
 		if (method == null)
-			throw MissingMember.field(MissingMember.haxeType(receiver.type), name, span);
+			throw missingMember(receiver.type, name, span);
 		MemberAccess.method(session, abstractName, name, span);
 		var methodKey = abstractName + "." + name,
 			signature = session.signatures.required(methodKey),
@@ -2082,7 +2080,7 @@ class CallResolver {
 		} else {
 			var dot = name.lastIndexOf(".");
 			if (dot > 0 && isStaticOwner(name.substr(0, dot)))
-				throw MissingMember.field(staticOwner(name.substr(0, dot)), name.substr(dot + 1), span);
+				throw missingStatic(name.substr(0, dot), name.substr(dot + 1), span);
 			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				UnresolvedNameKind.WantedFunction, name, span));
 		}
@@ -2661,13 +2659,33 @@ class CallResolver {
 	/** The type a qualified name denotes, when its static members can be accessed: the name itself, or the enum abstract a typedef names. */
 	function isStaticOwner(name:String):Bool
 		return session.classDecls.exists(name) || session.declarations.enums.exists(name)
-			|| session.declarations.abstractDeclaration(name) != null;
+			|| session.declarations.abstractDeclaration(name) != null
+			|| session.declarations.leftOutDeclaration(name) != null;
 
 	/** The type whose statics a type's name stands for, as Haxe spells it (`Class<Foo>`, `Enum<Color>`, `Abstract<Flag>`). */
 	function staticOwner(name:String):String
 		return session.declarations.abstractDeclaration(name) != null
 			? 'Abstract<$name>' : session.declarations.enums.exists(name)
 			? 'Enum<$name>' : 'Class<$name>';
+
+	/** The error for a static member `owner` lacks: one `@:only` left out of this build names its targets. */
+	function missingStatic(owner:String, name:String, span:SourceSpan):MissingMember {
+		var leftOut = session.declarations.leftOutDeclaration(owner) ?? session.declarations.leftOutDeclaration(owner,
+			name);
+		return leftOut != null ? MissingMember.leftOut(leftOut, span) : MissingMember.field(staticOwner(owner), name,
+			span);
+	}
+
+	/** The error for a member a value of `type` lacks: one `@:only` left out of this build names its targets. */
+	function missingMember(type:CompilerType, name:String, span:SourceSpan):MissingMember {
+		var leftOut = switch compiler.types.Monomorphs.follow(type) {
+			case TInstance(_, owner, _), TAbstract(owner, _, _): session.declarations.leftOutDeclaration(owner, name);
+			default: null;
+		};
+		return leftOut != null ? MissingMember.leftOut(leftOut,
+			span) : MissingMember.field(MissingMember.haxeType(type), name,
+			span);
+	}
 
 	function typeReference(name:String):Null<String> {
 		if (session.classDecls.exists(name) || PlatformAbi.isType(name))
@@ -3552,7 +3570,7 @@ class CallResolver {
 		var library = typeBuiltinMethod(StdlibNames.ARRAY_METHODS, "Array", receiver, name, arguments, span, scope);
 		if (library != null)
 			return library;
-		throw MissingMember.field(MissingMember.haxeType(receiver.type), name, span);
+		throw missingMember(receiver.type, name, span);
 	}
 
 	/**
@@ -3699,7 +3717,7 @@ class CallResolver {
 				scope);
 			if (library != null)
 				return library;
-			throw MissingMember.field(MissingMember.haxeType(receiver.type), name, span);
+			throw missingMember(receiver.type, name, span);
 		}
 		if (arguments.length != 0)
 			fail(DiagnosticCode.CALL_FORM, 'Iterator.$name expects no arguments', span);
@@ -3807,7 +3825,7 @@ class CallResolver {
 				arguments, span, scope);
 			if (library != null)
 				return library;
-			throw MissingMember.field(MissingMember.haxeType(receiver.type), name, span);
+			throw missingMember(receiver.type, name, span);
 		}
 		if (arguments.length != 1)
 			fail(DiagnosticCode.CALL_FORM, 'Map.$name expects one argument', span);

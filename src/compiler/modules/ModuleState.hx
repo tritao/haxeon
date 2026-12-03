@@ -102,6 +102,9 @@ class ModuleState {
 	/** The parser's warnings about this module's source (`Parser.warnings`), replaced each time it is parsed. */
 	public var parseWarnings:Array<Diagnostic> = [];
 
+	/** The declarations `@:only` left out of this module for the build's target, replaced each time it is parsed. */
+	public var leftOut:Array<compiler.semantic.TargetOnly.LeftOutDeclaration> = [];
+
 	/** The declarations that say `@:noWarning`, read each time the module is parsed; null for none. */
 	public var warningSuppressions:Null<compiler.WarningRule.WarningSuppressions> = null;
 	public var typedFunctions:Map<String, TypedFunction> = [];
@@ -242,6 +245,7 @@ class ModuleState {
 		result.typingWarnings = [for (key => warnings in typingWarnings) key => warnings.copy()];
 		result.generationWarnings = generationWarnings.copy();
 		result.parseWarnings = parseWarnings;
+		result.leftOut = leftOut;
 		result.warningSuppressions = warningSuppressions;
 		result.signatureFingerprints = copyMap(signatureFingerprints);
 		result.interfaceFingerprints = copyMap(interfaceFingerprints);

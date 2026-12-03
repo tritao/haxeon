@@ -32,6 +32,9 @@ class ModuleAnalyzer {
 	 */
 	final keepsTokens:Bool;
 	final defines:Map<String, String>;
+
+	/** The target the build is for: what `@:only` keeps (`TargetOnly`). */
+	final target:compiler.backend.Backend.BackendTarget;
 	final sourceLoader:ModuleSourceLoader;
 	final declarationOwners:DeclarationOwners;
 	// Import resolution reads the declarations of modules that are not parsed yet, once per imported declaration. Each such
@@ -48,7 +51,7 @@ class ModuleAnalyzer {
 	var resolutionReads:Null<Map<Int, Bool>> = null;
 
 	public function new(modules:Map<String, ModuleState>, types:TypeRegistry, natives:NativeRegistry, compiledOnce:Bool,
-			defines:Map<String, String>,
+			defines:Map<String, String>, target:compiler.backend.Backend.BackendTarget,
 			sourceLoader:ModuleSourceLoader, ?buildSemanticModels = true, ?declarationOwners:DeclarationOwners,
 			?keepsTokens = true, ?scriptModule:String) {
 		this.scriptModule = scriptModule;
@@ -59,6 +62,7 @@ class ModuleAnalyzer {
 		this.buildSemanticModels = buildSemanticModels;
 		this.keepsTokens = keepsTokens || buildSemanticModels;
 		this.defines = defines;
+		this.target = target;
 		this.sourceLoader = sourceLoader;
 		this.declarationOwners = declarationOwners == null ? new DeclarationOwners() : declarationOwners;
 		if (declarationOwners == null)
@@ -156,6 +160,7 @@ class ModuleAnalyzer {
 			state.conditionalDefines = parsed.defines;
 			state.embeddedInputs = parsed.embeddedInputs;
 			state.parseWarnings = parsed.warnings;
+			state.leftOut = parsed.leftOut;
 			state.tokens = buildSemanticModels || keepsTokens && !state.packageCode ? parsed.tokens : TokenTable.empty;
 			state.ast = parsed.ast;
 			state.warningSuppressions = compiler.WarningRule.WarningSuppressions.of(parsed.ast);
@@ -163,6 +168,10 @@ class ModuleAnalyzer {
 			if (!state.source.isStandardLibrarySource)
 				checkStandardTypeNames(state.name, state.parsedAst());
 			indexDeclarations(state.name, state.parsedAst());
+			// A type `@:only` left out is still the module's: a name that means it resolves to it, for the error that says so.
+			for (declaration in state.leftOut)
+				if (declaration.member == null)
+					indexDeclaration(declaration.type, state.name);
 			if (buildSemanticModels)
 				state.semanticModel = new compiler.semantic.SemanticModel(state.parsedAst(), state.source, state.name,
 					state.revision, state.tokens);
@@ -641,9 +650,19 @@ class ModuleAnalyzer {
 					fields: program.fields
 				};
 		}
+		// A module that marks a declaration `@:only` reads the target, as one that tests it with `#if` does.
+		var testedDefines = conditional.defines, leftOut:Array<TargetOnly.LeftOutDeclaration> = [];
+		if (TargetOnly.uses(program)) {
+			program = TargetOnly.fold(program, state.name, target, leftOut);
+			if (testedDefines.indexOf("target") < 0) {
+				testedDefines = testedDefines.concat(["target"]);
+				testedDefines.sort(Reflect.compare);
+			}
+		}
 		program = ModuleFields.fold(TypeStatics.fold(EnumConstants.fold(program)), state.name);
 		declareAnchors(state.source, program);
-		return new LookupParse(state.source, conditional.defines, tokens, program, embedded.inputs(), parser.warnings);
+		return new LookupParse(state.source, testedDefines, tokens, program, embedded.inputs(), parser.warnings,
+			leftOut);
 	}
 
 	/**
@@ -968,12 +987,16 @@ private class LookupParse {
 	/** The parser's warnings (`Parser.warnings`). */
 	public final warnings:Array<compiler.core.Diagnostic>;
 
-	public function new(source, defines, tokens, ast, embeddedInputs, warnings) {
+	/** What `@:only` left out for this target (`TargetOnly`). */
+	public final leftOut:Array<TargetOnly.LeftOutDeclaration>;
+
+	public function new(source, defines, tokens, ast, embeddedInputs, warnings, leftOut) {
 		this.source = source;
 		this.defines = defines;
 		this.tokens = tokens;
 		this.ast = ast;
 		this.embeddedInputs = embeddedInputs;
 		this.warnings = warnings;
+		this.leftOut = leftOut;
 	}
 }

@@ -255,6 +255,17 @@ class DeclarationIndex {
 	public function bindSourcePackages(packages:compiler.SourcePackages):Void
 		sourcePackages = packages;
 
+	/** What `@:only` left out of the build's modules for its target, by type and by `Type.member` (`TargetOnly`). */
+	var leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration> = [];
+
+	public function bindLeftOut(declarations:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>):Void
+		leftOut = declarations;
+
+	/** The type `type`, or its member `member`, when `@:only` left it out of this build: for the error that names its targets. */
+	public function leftOutDeclaration(type:String,
+			?member:String):Null<compiler.semantic.TargetOnly.LeftOutDeclaration>
+		return leftOut.get(member == null ? type : type + "." + member);
+
 	public static function validated(program:AstProgram):DeclarationIndex
 		return registered(program).validate(program);
 
@@ -775,6 +786,10 @@ class DeclarationIndex {
 				classDecl.typeParameters.length, span);
 		if (PlatformAbi.isType(name))
 			return PlatformAbi.valueType(name);
+		var leftOut = leftOutDeclaration(name);
+		if (leftOut != null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.LOOKUP_OR_DECLARATION,
+				compiler.semantic.TargetOnly.unavailable(leftOut), span));
 		throw new CompileError(Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
 			UnresolvedNameKind.WantedType, name, span));
 	}

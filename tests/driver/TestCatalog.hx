@@ -234,6 +234,7 @@ class TestCatalog {
 		"AbiMatrixMain",
 		"AddedFunctionLayoutMain",
 		"ChangedNativeLayoutMain",
+		"TargetOnlyMain",
 		"ParserRecoveryMain",
 		"ScopedEscapeCheckerMain",
 		"DeferControlMain",

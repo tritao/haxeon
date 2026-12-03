@@ -1283,6 +1283,10 @@ class TypeRepresentation {
 					for (field in declaration.fields)
 						if (field.name == name && !field.isStatic)
 							return session.declarations.types.fieldType(className, field, nominalSubstitutions(type));
+					var leftOut = session.declarations.leftOutDeclaration(className, name);
+					if (leftOut != null)
+						throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER,
+							compiler.semantic.TargetOnly.unavailable(leftOut), span));
 					if (declaration.base != null)
 						return fieldType(session.declarations.resolve(declaration.base, declaration.span,
 							nominalSubstitutions(type)), name, span);

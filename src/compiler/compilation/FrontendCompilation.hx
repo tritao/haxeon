@@ -704,6 +704,7 @@ class FrontendCompilation {
 			build.reads = reads;
 			semantic.declarations.bindReads(reads);
 			semantic.declarations.bindSourcePackages(new compiler.SourcePackages(context.options.sourcePackages));
+			semantic.declarations.bindLeftOut(leftOutDeclarations(context, names));
 			build.allocationAfterAnalysis = AllocationMeter.sample();
 			build.analysisDoneAt = now();
 			var typedResult = Typer.typeAnalyzedMeasured(semantic, selected, context.natives.signatures(),
@@ -1521,6 +1522,21 @@ class FrontendCompilation {
 	 * of the unannotated functions earlier builds typed (`ModuleState.inferredSignatures`), read from the module that owns each, which
 	 * the typer gives the functions it does not type again.
 	 */
+	/** What `@:only` left out of the modules `names` for the build's target, by type and by `Type.member`. */
+	static function leftOutDeclarations(context:CompilationContext,
+			names:Array<String>):Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration> {
+		var result:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration> = [];
+		for (name in names) {
+			var state = context.state.modules.get(name);
+			if (state != null)
+				for (declaration in state.leftOut)
+					result.set(declaration.member == null
+						? declaration.type : declaration.type + "." + declaration.member,
+						declaration);
+		}
+		return result;
+	}
+
 	static function keptDeclarations(context:CompilationContext, names:Array<String>, owners:Map<String, String>,
 			typeUses:Map<String, compiler.types.typing.ProgramTypeUses>):compiler.types.typing.ProgramTyper
 		.KeptDeclarations {

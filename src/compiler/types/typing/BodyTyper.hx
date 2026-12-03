@@ -2141,6 +2141,10 @@ class BodyTyper implements BodyTyping {
 									scope);
 							return classObject;
 						}
+						var leftOut = session.declarations.leftOutDeclaration(className);
+						if (leftOut != null)
+							fail(DiagnosticCode.NAME_OR_MEMBER, compiler.semantic.TargetOnly.unavailable(leftOut),
+								referencePrefixSpan(leadingParts(name, parts, classEnd), span));
 						classEnd--;
 					}
 					var object = typeExpression(Variable(objectName, span), scope);
@@ -2774,6 +2778,9 @@ class BodyTyper implements BodyTyping {
 		var result = findStaticFieldNullable(className, name);
 		if (result != null)
 			return result;
+		var leftOut = session.declarations.leftOutDeclaration(className, name);
+		if (leftOut != null)
+			throw MissingMember.leftOut(leftOut, span);
 		throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER,
 			'Unknown static field "${TypeStatics.displayOwner(className)}.$name"', span));
 	}

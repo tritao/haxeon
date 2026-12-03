@@ -32,6 +32,13 @@ class MissingMember extends CompileError {
 		return new MissingMember(DiagnosticCode.NAME_OR_MEMBER, '$owner has no field $name', span,
 			AbstractProperties.nameSpan(span, name, true));
 
+	/** The error for a use of a member `@:only` left out of this build (`TargetOnly`). */
+	public static function leftOut(declaration:compiler.semantic.TargetOnly.LeftOutDeclaration,
+			span:SourceSpan):MissingMember
+		return new MissingMember(DiagnosticCode.NAME_OR_MEMBER, compiler.semantic.TargetOnly.unavailable(declaration),
+			span,
+			declaration.member == null ? span : AbstractProperties.nameSpan(span, declaration.member, true));
+
 	/**
 	 * `type` as Haxe spells it in that error: platform types by their Haxe paths, a structure by its fields, a function type as
 	 * `Int -> Int` or `(Int, String) -> Void`.

@@ -594,9 +594,9 @@ async function run(name, target) {
     const text = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
     const reason = text.split("\n").find(line => /Uncaught exception|: E\d{4}:/.test(line)) ?? "";
     return {failure: `did not compile: ${reason.replace(/^.*(Uncaught exception |E\d{4}: )/, "").slice(0, 120)}`,
-      // Where a native-only program must stop: an #error saying its module is not available on Wasm, or a std member this
-      // target does not declare (the program runs on HL, so the member is there).
-      unavailable: /: E0002: .* is not available on Wasm|: E1005: Class<std\.[\w.]+> has no field /.test(reason)};
+      // Where a native-only program must stop: at a declaration @:only keeps to other targets, or at an #error saying its
+      // module is not available on Wasm.
+      unavailable: /: E\d{4}: .* is only available on |: E0002: .* is not available on Wasm/.test(reason)};
   }
   const module = new WebAssembly.Module(fs.readFileSync(file));
   const imports = WebAssembly.Module.imports(module);
@@ -644,7 +644,7 @@ async function run(name, target) {
       skipped++;
       for (const target of ["wasm32", "wasm-gc"])
         if (!results[target].unavailable)
-          failures.push(`${name} (${target}): native-only, but compiling it for Wasm did not stop at its module's #error`
+          failures.push(`${name} (${target}): native-only, but compiling it for Wasm did not stop at a declaration it lacks`
             + (results[target].failure === undefined ? "" : ` (${results[target].failure})`));
       continue;
     }
@@ -652,7 +652,7 @@ async function run(name, target) {
       if (results.wasm32.failure !== undefined)
         failures.push(`${name} (wasm32): ${results.wasm32.failure}`);
       if (!results["wasm-gc"].unavailable)
-        failures.push(`${name} (wasm-gc): wasm32-only, but compiling it for Wasm GC did not stop at its module's #error`
+        failures.push(`${name} (wasm-gc): wasm32-only, but compiling it for Wasm GC did not stop at a declaration it lacks`
           + (results["wasm-gc"].failure === undefined ? "" : ` (${results["wasm-gc"].failure})`));
       continue;
     }

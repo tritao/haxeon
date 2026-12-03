@@ -1,0 +1,71 @@
+import compiler.Compiler;
+import compiler.backend.BackendTargets;
+import compiler.core.Diagnostic.CompileError;
+
+/**
+ * `@:only` (ADR 0020): a declaration exists on the targets it names. On any other target it is left out before anything reads
+ * it, so its body may use what only its targets have, and a use of it says where it is available. A session that changes
+ * target parses the module again.
+ */
+class TargetOnlyMain {
+	static final DEVICE = "class Device {\n"
+		+ "\t// hl.Gc is an #error on Wasm: the body is read only where the method is there.\n"
+		+ "\t@:only(hl) public static function collections():Int return hl.Gc.collections() >= 0 ? 1 : 0;\n"
+		+ "\t@:only(hl, wasm32) public static function linear():Int return 2;\n"
+		+ "\tpublic static function shared():Int return 40;\n"
+		+ "\t@:only(hl) public var handle = 3;\n"
+		+ "\tpublic function new() {}\n"
+		+ "}\n"
+		+ "@:only(hl) class Native {}\n";
+
+	static function main():Void {
+		var session = new Compiler("stdlib");
+		function compile(target:String, body:String):Null<String> {
+			session.configure("target-only-" + target, "target-only", BackendTargets.defines(target));
+			session.update("Main.hx", DEVICE + "function main():Int {\n" + body + "\n}\n");
+			return try {
+				session.compile("Main");
+				null;
+			} catch (error:CompileError) error.diagnostic.message;
+		}
+		function expect(target:String, body:String, error:Null<String>):Void {
+			var actual = compile(target, body);
+			if (actual != error)
+				throw 'On $target, `$body` gave ${actual == null ? "no error" : '"$actual"'}, not ${error == null ? "none" : '"$error"'}';
+		}
+		var shared = "return Device.shared() + 2;";
+		for (target in ["hl", "wasm32", "wasm-gc"])
+			expect(target, shared, null);
+		expect("hl", "return Device.collections() + Device.linear() + Device.shared() - 1;", null);
+		expect("wasm32", "return Device.collections();", "Device.collections is only available on hl");
+		expect("wasm32", "return Device.linear() + Device.shared();", null);
+		expect("wasm-gc", "return Device.linear();", "Device.linear is only available on hl and wasm32");
+		expect("wasm-gc", "return new Device().handle;", "Device.handle is only available on hl");
+		expect("wasm32", "var native:Native = null; return 42;", "Native is only available on hl");
+		// Back on hl, the same session has the declarations again.
+		expect("hl", "return new Device().handle + Device.collections() + 38;", null);
+		Sys.println("PASS: @:only leaves declarations out of other targets and names where they are");
+
+		for (written => error in [
+			"@:only(wasm33)"
+				=> 'Unknown target "wasm33" in @:only; the targets are hl, hlc, wasm, wasm32, wasm64, wasmgc',
+			"@:only" => "@:only names the targets a declaration is on: hl, hlc, wasm, wasm32, wasm64, wasmgc",
+			"@:only(hl, hl)" => '@:only names "hl" twice',
+			"@:only(\"hl\")" => "@:only takes target names (hl, hlc, wasm, wasm32, wasm64, wasmgc), not an expression"
+		]) {
+			var source =
+				'class Odd {\n\t$written public static function value():Int return 42;\n}\nfunction main():Int return 42;\n';
+			for (target in ["hl", "wasm32"]) {
+				session.configure("target-only-" + target, "target-only", BackendTargets.defines(target));
+				session.update("Main.hx", source);
+				var actual = try {
+					session.compile("Main");
+					null;
+				} catch (error:CompileError) error.diagnostic.message;
+				if (actual != error)
+					throw 'On $target, $written gave ${actual == null ? "no error" : '"$actual"'}, not "$error"';
+			}
+		}
+		Sys.println("PASS: a malformed @:only is an error on every target");
+	}
+}
