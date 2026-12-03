@@ -156,6 +156,25 @@ Implemented (step 2).
 
 The "never reassigned `var`" warning (FUTURE_LANGUAGE.md) uses the same walker as level 1. It is left for when `let` lands.
 
+## Typing warnings and the query engine
+
+`TypingWarnings` keeps the typer's warnings across builds outside the query engine (QUERY_ENGINE.md, Inventory). Each module
+holds a map from the source function or initializer that raised them to its warnings (`ModuleState.typingWarnings`), and
+every build reconciles it: what was typed again replaces its entry, what was reused keeps it, and an entry whose declaration
+is gone is dropped. That needs the module's declarations, the interface default copies, and a rollback copy of each module
+it writes. Generation warnings take a second path (`publishGeneration`). A no-op build still walks what it typed and compares
+lists. That cost is kept small (only functions with warnings, or a stored entry, are recorded), but it is not zero.
+
+In the engine, a warning is part of the result that raised it. A typed unit's recorded result carries its warnings, and a
+generated function's computed result carries those its generation raised. A module's warnings are then a summary over its
+units' results, the parser's first. A reused unit brings its warnings along, a deleted unit takes them with it, and a
+rollback undoes them with the result. Nothing is reconciled by name, and a no-op reads no warnings at all. Parse warnings
+stay where they are, since they already follow the parse.
+
+This lands with the slice of QUERY_ENGINE.md's step 3 that puts a unit's typed body into the database beside its record
+(3b, "Design changes from the plan"). The warnings belong with the body that raised them: while module state keeps the body,
+the warnings stay beside it.
+
 ## Checks
 
 - Targeted programs for each binding kind and for shadowing, sibling blocks, lambdas capturing a local, `#if`-only uses,
