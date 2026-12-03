@@ -294,25 +294,30 @@ class WasmGcInterop implements WasmInteropRepresentation {
 				argumentLocals[6], true, outputLocal));
 			return Handled(instructions);
 		}
-		if (name == "structWithRoots") {
+		if (name == "structStorage") {
+			// The bytes object has a slot for roots (field 3), so a structure's storage is the bytes themselves.
 			if ((switch (output.type) {
 				case ManagedBytes: false;
 				default: true;
 			})
-				|| arguments.length != 2
+				|| arguments.length != 1
+				|| argumentLocals.length != 1)
+				throw new InternalError("Invalid Wasm GC HXI structure storage signature");
+			return Handled([LocalGet(argumentLocals[0]), LocalSet(outputLocal)]);
+		}
+		if (name == "structSetRoots") {
+			if (arguments.length != 2
 				|| (switch (arguments[0].type) {
-				case ManagedBytes: false;
-				default: true;
-			})
-				|| !Type.enumEq(arguments[1].type, Array(ManagedBytes))
-				|| argumentLocals.length != 2)
-				throw new InternalError("Invalid Wasm GC HXI structure root attachment signature");
+					case ManagedBytes: false;
+					default: true;
+				})
+					|| !Type.enumEq(arguments[1].type, Array(ManagedBytes))
+					|| argumentLocals.length != 2)
+					throw new InternalError("Invalid Wasm GC HXI structure root attachment signature");
 			return Handled([
 				LocalGet(argumentLocals[0]),
 				LocalGet(argumentLocals[1]),
-				StructSet(plan.managedBytesTypeIndex, 3),
-				LocalGet(argumentLocals[0]),
-				LocalSet(outputLocal)
+				StructSet(plan.managedBytesTypeIndex, 3)
 			]);
 		}
 		if (name == "structGetRoots") {
@@ -324,11 +329,20 @@ class WasmGcInterop implements WasmInteropRepresentation {
 				})
 					|| argumentLocals.length != 1)
 					throw new InternalError("Invalid Wasm GC HXI structure root query signature");
+			// Null when the structure holds none yet.
+			var rootsType = plan.arrayType(ManagedBytes);
 			return Handled([
+				RefNull(Type(rootsType)),
+				LocalSet(outputLocal),
 				LocalGet(argumentLocals[0]),
 				StructGet(plan.managedBytesTypeIndex, 3),
-				RefCast({nullable: false, heap: Type(plan.arrayType(ManagedBytes))}),
-				LocalSet(outputLocal)
+				RefTest({nullable: false, heap: Type(rootsType)}),
+				If(null),
+				LocalGet(argumentLocals[0]),
+				StructGet(plan.managedBytesTypeIndex, 3),
+				RefCast({nullable: false, heap: Type(rootsType)}),
+				LocalSet(outputLocal),
+				End
 			]);
 		}
 		return UseDefault;

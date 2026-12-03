@@ -891,15 +891,16 @@ class HxiHaxeEmitter {
 						output.add('\tpublic static inline function __hxi_attach(bytes:std.bytes.Bytes):$projectedName return cast bytes;\n');
 						output.add('\tpublic static function arrayOf(values:Array<$projectedName>):$projectedName { var bytes = ${model.name}.__hxi_struct_alloc(values.length * $size); for (index in 0...values.length) ${model.name}.__hxi_struct_copy(bytes, index * $size, values[index], $size); return cast bytes; }\n');
 					} else {
-						output.add('\tpublic static function __hxi_attach(bytes:std.bytes.Bytes):$projectedName { var roots:Array<std.bytes.Bytes> = []; for (__slot in 0...${rootSlots + 1}) roots.push(null); roots[0] = bytes; return cast ${model.name}.__hxi_struct_with_roots(bytes, roots); }\n');
-						output.add('\tpublic static function arrayOf(values:Array<$projectedName>):$projectedName { var bytes = ${model.name}.__hxi_struct_alloc(values.length * $size); var roots:Array<std.bytes.Bytes> = []; for (__slot in 0...(values.length * $rootSlots + 1)) roots.push(null); roots[0] = bytes; var result:$projectedName = cast ${model.name}.__hxi_struct_with_roots(bytes, roots); for (index in 0...values.length) { ${model.name}.__hxi_struct_copy(bytes, index * $size, values[index], $size); var sourceRoots = ${model.name}.__hxi_struct_get_roots(values[index]); for (__slot in 1...${rootSlots + 1}) { var __retained = sourceRoots[__slot]; if (__retained != null) roots[index * $rootSlots + __slot] = __retained; } } return result; }\n');
+						// The roots, which keep alive what the pointer fields borrow, are made when the first is stored (ADR 0017).
+						output.add('\tpublic static function __hxi_attach(bytes:std.bytes.Bytes):$projectedName return cast ${model.name}.__hxi_struct_storage(bytes);\n');
+						output.add('\tpublic static function arrayOf(values:Array<$projectedName>):$projectedName { var storage = ${model.name}.__hxi_struct_alloc(values.length * $size); var bytes = ${model.name}.__hxi_struct_storage(storage); for (index in 0...values.length) { ${model.name}.__hxi_struct_copy(storage, index * $size, values[index], $size); ${model.name}.__hxi_struct_move_roots(values[index], 1, bytes, index * $rootSlots + 1, $rootSlots, values.length * $rootSlots + 1); } return cast bytes; }\n');
 					}
 					usesNestedStructures = true;
 					var sizeField = Lambda.find(fields, field -> field.structSize),
 						sizeInitialization = sizeField == null ? ""
 							: ' ${model.name}.__hxi_struct_setI32(bytes, ${abi.fieldOffset(name, sizeField.name)}, $size);';
 					var retainStorage = pointerFree ? ' this = bytes;'
-						: ' var roots:Array<std.bytes.Bytes> = []; for (__slot in 0...${rootSlots + 1}) roots.push(null); roots[0] = bytes; this = ${model.name}.__hxi_struct_with_roots(bytes, roots);';
+						: ' this = ${model.name}.__hxi_struct_storage(bytes);';
 					output.add('\tpublic inline function new() { var bytes = std.bytes.Bytes.alloc($size); for (index in 0...$size) bytes.set(index, 0);$sizeInitialization$retainStorage }\n');
 					for (field in fields) {
 						var projectedField = Lambda.find(projectedStruct.fields,
@@ -925,13 +926,13 @@ class HxiHaxeEmitter {
 										? "haxe.Int64.ofInt(values.length)" : "values.length",
 										rootSlot = Std.int(fieldOffset / pointerSize) + 1;
 								emitDocumentation(output, model, '$name.${field.name}', "\t");
-								output.add('\tpublic function set_$fieldName(values:Array<$pointed>):Void { var bytes = $pointed.arrayOf(values); ${model.name}.__hxi_struct_get_roots(this)[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
+								output.add('\tpublic function set_$fieldName(values:Array<$pointed>):Void { var bytes = $pointed.arrayOf(values); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
 								var pointedStruct = Lambda.find(plan.structures, value -> value.name == pointed);
 								if (pointedStruct != null
 									&& pointerFreeValue(Named(pointedStruct.nativeName), declarations, [])) {
 									var packedLength = lengthAccess == "I64"
 										? "haxe.Int64.ofInt(values.length)" : "values.length";
-									output.add('\tpublic function set_${fieldName}_packed(values:${pointed}Buffer):Void { var bytes = values.__hxi_bytes(); ${model.name}.__hxi_struct_get_roots(this)[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $packedLength); }\n');
+									output.add('\tpublic function set_${fieldName}_packed(values:${pointed}Buffer):Void { var bytes = values.__hxi_bytes(); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $packedLength); }\n');
 								}
 								continue;
 							}
@@ -956,8 +957,8 @@ class HxiHaxeEmitter {
 										: '${model.name}.__hxi_struct_getI32(this, ${abi.fieldOffset(name, lengthField.name)})',
 									rootSlot = Std.int(fieldOffset / pointerSize) + 1;
 								emitDocumentation(output, model, '$name.${field.name}', "\t");
-								output.add('\tpublic function get_$fieldName():Array<String> { var bytes = ${model.name}.__hxi_struct_get_roots(this)[$rootSlot]; var count = $countExpression; var values:Array<String> = []; if (bytes != null) for (index in 0...count) values.push(${model.name}.__hxi_struct_get_utf8(bytes, index * $pointerSize, false)); return values; }\n');
-								output.add('\tpublic function set_$fieldName(values:Array<String>):Void { var storage = ${model.name}.__hxi_struct_alloc(values.length * $pointerSize); var roots:Array<std.bytes.Bytes> = []; for (__slot in 0...values.length + 1) roots.push(null); roots[0] = storage; var bytes:std.bytes.Bytes = ${model.name}.__hxi_struct_with_roots(storage, roots); for (index in 0...values.length) { var __text = ${model.name}.__hxi_struct_utf8_copy(values[index]); ${model.name}.__hxi_struct_set_borrowed_bytes(bytes, index * $pointerSize, __text); roots[index + 1] = __text; } ${model.name}.__hxi_struct_get_roots(this)[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
+								output.add('\tpublic function get_$fieldName():Array<String> { var __roots = ${model.name}.__hxi_struct_get_roots(this); var bytes = __roots == null ? null : __roots[$rootSlot]; var count = $countExpression; var values:Array<String> = []; if (bytes != null) for (index in 0...count) values.push(${model.name}.__hxi_struct_get_utf8(bytes, index * $pointerSize, false)); return values; }\n');
+								output.add('\tpublic function set_$fieldName(values:Array<String>):Void { var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_alloc(values.length * $pointerSize)); var roots = ${model.name}.__hxi_struct_roots(bytes, values.length + 1); for (index in 0...values.length) { var __text = ${model.name}.__hxi_struct_utf8_copy(values[index]); ${model.name}.__hxi_struct_set_borrowed_bytes(bytes, index * $pointerSize, __text); roots[index + 1] = __text; } ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
 								continue;
 							}
 							usesBorrowedBuffers = true;
@@ -967,7 +968,7 @@ class HxiHaxeEmitter {
 								lengthExpression = lengthBytes == 8 ? "haxe.Int64.ofInt(value.length)" : "value.length";
 							emitDocumentation(output, model, '$name.${field.name}', "\t");
 							output.add('\tpublic inline function get_${fieldName}_bytes():std.bytes.Bytes return ${model.name}.__hxi_struct_copy_pointer(this, $fieldOffset, ${abi.fieldOffset(name, lengthField.name)}, $lengthBytes);\n');
-							output.add('\tpublic function set_${fieldName}_bytes(value:std.bytes.Bytes):Void { ${model.name}.__hxi_struct_get_roots(this)[$rootSlot] = value; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, value); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
+							output.add('\tpublic function set_${fieldName}_bytes(value:std.bytes.Bytes):Void { ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = value; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, value); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
 							continue;
 						}
 						var array = arrayType(field.type, declarations);
@@ -983,8 +984,8 @@ class HxiHaxeEmitter {
 									output.add('\tpublic function set_${fieldName}(index:Int, value:${nestedElement.name}):Void { if (index < 0 || index >= ${array.length}) throw "HXI array index out of bounds"; ${model.name}.__hxi_struct_copy(this, $fieldOffset + index * ${nestedElement.size}, value, ${nestedElement.size}); }\n');
 									continue;
 								}
-								output.add('\tpublic function get_${fieldName}(index:Int):${nestedElement.name} { if (index < 0 || index >= ${array.length}) throw "HXI array index out of bounds"; var offset = $fieldOffset + index * ${nestedElement.size}; var bytes = ${model.name}.__hxi_struct_slice(this, offset, ${nestedElement.size}); var roots:Array<std.bytes.Bytes> = []; for (__root in 0...${nestedSlots + 1}) roots.push(null); roots[0] = bytes; var sourceRoots = ${model.name}.__hxi_struct_get_roots(this); var result:${nestedElement.name} = cast ${model.name}.__hxi_struct_with_roots(bytes, roots); for (__slot in 1...${nestedSlots + 1}) { var __retained = sourceRoots[$baseSlot + index * $nestedSlots + __slot]; if (__retained != null) roots[__slot] = __retained; } return result; }\n');
-								output.add('\tpublic function set_${fieldName}(index:Int, value:${nestedElement.name}):Void { if (index < 0 || index >= ${array.length}) throw "HXI array index out of bounds"; var offset = $fieldOffset + index * ${nestedElement.size}; ${model.name}.__hxi_struct_copy(this, offset, value, ${nestedElement.size}); var destinationRoots = ${model.name}.__hxi_struct_get_roots(this); var sourceRoots = ${model.name}.__hxi_struct_get_roots(value); for (__slot in 1...${nestedSlots + 1}) destinationRoots[$baseSlot + index * $nestedSlots + __slot] = sourceRoots[__slot]; }\n');
+								output.add('\tpublic function get_${fieldName}(index:Int):${nestedElement.name} { if (index < 0 || index >= ${array.length}) throw "HXI array index out of bounds"; var offset = $fieldOffset + index * ${nestedElement.size}; var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_slice(this, offset, ${nestedElement.size})); ${model.name}.__hxi_struct_move_roots(this, $baseSlot + index * $nestedSlots + 1, bytes, 1, $nestedSlots, ${nestedSlots + 1}); return cast bytes; }\n');
+								output.add('\tpublic function set_${fieldName}(index:Int, value:${nestedElement.name}):Void { if (index < 0 || index >= ${array.length}) throw "HXI array index out of bounds"; var offset = $fieldOffset + index * ${nestedElement.size}; ${model.name}.__hxi_struct_copy(this, offset, value, ${nestedElement.size}); ${model.name}.__hxi_struct_move_roots(value, 1, this, $baseSlot + index * $nestedSlots + 1, $nestedSlots, ${rootSlots + 1}); }\n');
 								continue;
 							}
 							if (arrayType(array.element, declarations) != null)
@@ -1034,8 +1035,8 @@ class HxiHaxeEmitter {
 								output.add('\tpublic inline function set_$fieldName(value:${nested.name}):Void ${model.name}.__hxi_struct_copy(this, $fieldOffset, value, ${nested.size});\n');
 								continue;
 							}
-							output.add('\tpublic function get_$fieldName():${nested.name} { var bytes = ${model.name}.__hxi_struct_slice(this, $fieldOffset, ${nested.size}); var roots:Array<std.bytes.Bytes> = []; for (__root in 0...${nestedSlots + 1}) roots.push(null); roots[0] = bytes; var sourceRoots = ${model.name}.__hxi_struct_get_roots(this); var result:${nested.name} = cast ${model.name}.__hxi_struct_with_roots(bytes, roots); for (__slot in 1...${nestedSlots + 1}) { var __retained = sourceRoots[$baseSlot + __slot]; if (__retained != null) roots[__slot] = __retained; } return result; }\n');
-							output.add('\tpublic function set_$fieldName(value:${nested.name}):Void { ${model.name}.__hxi_struct_copy(this, $fieldOffset, value, ${nested.size}); var destinationRoots = ${model.name}.__hxi_struct_get_roots(this); var sourceRoots = ${model.name}.__hxi_struct_get_roots(value); for (__slot in 1...${nestedSlots + 1}) destinationRoots[$baseSlot + __slot] = sourceRoots[__slot]; }\n');
+							output.add('\tpublic function get_$fieldName():${nested.name} { var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_slice(this, $fieldOffset, ${nested.size})); ${model.name}.__hxi_struct_move_roots(this, $baseSlot + 1, bytes, 1, $nestedSlots, ${nestedSlots + 1}); return cast bytes; }\n');
+							output.add('\tpublic function set_$fieldName(value:${nested.name}):Void { ${model.name}.__hxi_struct_copy(this, $fieldOffset, value, ${nested.size}); ${model.name}.__hxi_struct_move_roots(value, 1, this, $baseSlot + 1, $nestedSlots, ${rootSlots + 1}); }\n');
 							continue;
 						}
 						var value = project(abi.classify(field.type), false, profile);
@@ -1053,7 +1054,7 @@ class HxiHaxeEmitter {
 							emitScalarProperty(output, model, name, field, scalarPropertyName(fieldName, fieldNames),
 								value.haxeType,
 								'cast ${model.name}.__hxi_struct_get_utf8(this, $fieldOffset, ${value.nullable})',
-								'${model.name}.__hxi_struct_set_utf8(this, $fieldOffset, value, ${value.nullable})',
+								'{ ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1}); ${model.name}.__hxi_struct_set_utf8(this, $fieldOffset, value, ${value.nullable}); }',
 								declarations);
 							continue;
 						}
@@ -1198,8 +1199,13 @@ class HxiHaxeEmitter {
 			output.add('@:hlNative("haxeon_runtime", "structCopy") extern function __hxi_struct_copy(bytes:std.bytes.Bytes, offset:Int, value:std.bytes.Bytes, length:Int):Void;\n');
 		}
 		if (emitFunctions && (structureDeclarations.length > 0 || usesUtf8StringCopies)) {
-			output.add('@:hlNative("haxeon_runtime", "structWithRoots") extern function __hxi_struct_with_roots(bytes:std.bytes.Bytes, roots:Array<std.bytes.Bytes>):std.bytes.Bytes;\n');
-			output.add('@:hlNative("haxeon_runtime", "structGetRoots") extern function __hxi_struct_get_roots(bytes:std.bytes.Bytes):Array<std.bytes.Bytes>;\n');
+			output.add('@:hlNative("haxeon_runtime", "structStorage") extern function __hxi_struct_storage(bytes:std.bytes.Bytes):std.bytes.Bytes;\n');
+			output.add('@:hlNative("haxeon_runtime", "structGetRoots") extern function __hxi_struct_get_roots(bytes:std.bytes.Bytes):Null<Array<std.bytes.Bytes>>;\n');
+			output.add('@:hlNative("haxeon_runtime", "structSetRoots") extern function __hxi_struct_set_roots(bytes:std.bytes.Bytes, roots:Array<std.bytes.Bytes>):Void;\n');
+			output.add('/** The roots of structure storage `bytes`, made with `count` empty slots when it has none yet. */\n');
+			output.add('function __hxi_struct_roots(bytes:std.bytes.Bytes, count:Int):Array<std.bytes.Bytes> { var roots = __hxi_struct_get_roots(bytes); if (roots != null) return roots; var made:Array<std.bytes.Bytes> = []; made.resize(count); __hxi_struct_set_roots(bytes, made); return made; }\n');
+			output.add('/** Copies `count` root slots of `source` from `from` over those of `target` from `to`, making the target\'s (`targetSlots`) only when there is one to copy or to clear. */\n');
+			output.add('function __hxi_struct_move_roots(source:std.bytes.Bytes, from:Int, target:std.bytes.Bytes, to:Int, count:Int, targetSlots:Int):Void { var sourceRoots = __hxi_struct_get_roots(source); if (sourceRoots == null && __hxi_struct_get_roots(target) == null) return; var targetRoots = __hxi_struct_roots(target, targetSlots); for (slot in 0...count) targetRoots[to + slot] = sourceRoots == null ? null : sourceRoots[from + slot]; }\n');
 		}
 		if (emitFunctions && usesPointerFields) {
 			output.add('@:hlNative("haxeon_runtime", "structGetPointer") extern function __hxi_struct_get_pointer(bytes:std.bytes.Bytes, offset:Int, nullable:Bool):hl.Abstract<"native_pointer">;\n');
@@ -2388,7 +2394,7 @@ class HxiHaxeEmitter {
 		if (utf8ArrayPointer(parameter.type)) {
 			var pointerSize = Std.int(abi.pointerBits / 8);
 			return [
-				'if ($name.length > ${maxArrayCount(pointerSize)}) throw "HXI input array exceeds the 256 MiB safety limit"; var __array_storage_$name = __hxi_struct_alloc($name.length * $pointerSize); var __array_roots_$name:Array<std.bytes.Bytes> = []; for (__root in 0...($name.length + 1)) __array_roots_$name.push(null); __array_roots_$name[0] = __array_storage_$name; var __array_$name:std.bytes.Bytes = __hxi_struct_with_roots(__array_storage_$name, __array_roots_$name); for (__index in 0...$name.length) { var __text = __hxi_struct_utf8_copy($name[__index]); __array_roots_$name[__index + 1] = __text; __hxi_struct_set_borrowed_bytes(__array_$name, __index * $pointerSize, __text); }'
+				'if ($name.length > ${maxArrayCount(pointerSize)}) throw "HXI input array exceeds the 256 MiB safety limit"; var __array_$name = __hxi_struct_storage(__hxi_struct_alloc($name.length * $pointerSize)); var __array_roots_$name = __hxi_struct_roots(__array_$name, $name.length + 1); for (__index in 0...$name.length) { var __text = __hxi_struct_utf8_copy($name[__index]); __array_roots_$name[__index + 1] = __text; __hxi_struct_set_borrowed_bytes(__array_$name, __index * $pointerSize, __text); }'
 			];
 		}
 		var element = arrayElementInfo(parameter.type, abi, profile);

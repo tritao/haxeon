@@ -1076,7 +1076,7 @@ class HxiParserMain {
 		expect(borrowedBufferSource.indexOf("function get_data_bytes():std.bytes.Bytes") >= 0
 			&& borrowedBufferSource.indexOf("__hxi_struct_copy_pointer(this, 0, 8, 8)") >= 0
 			&& borrowedBufferSource.indexOf("function set_data_bytes(value:std.bytes.Bytes)") >= 0
-			&& borrowedBufferSource.indexOf("__hxi_struct_get_roots(this)[1] = value") >= 0,
+			&& borrowedBufferSource.indexOf("__hxi_struct_roots(this, 3)[1] = value") >= 0,
 			"borrowed structure buffers should project bounded copying accessors and retained setters");
 		var borrowedArray = parseValidated("borrowed-array.hxi",
 			'interface arrays @target("x86_64-linux-gnu") @library("arrays") { struct item { name: utf8; } struct holder { items: ptr<const<item>> @borrowed @length_field("count"); count: u32; } }');
@@ -1085,7 +1085,7 @@ class HxiParserMain {
 			&& borrowedArraySource.indexOf("function set_items(values:Array<item>)") >= 0
 			&& borrowedArraySource.indexOf("item.arrayOf(values)") >= 0
 			&& borrowedArraySource.indexOf("__hxi_struct_set_borrowed_bytes(this, 0, bytes)") >= 0
-			&& borrowedArraySource.indexOf("__hxi_struct_get_roots(this)[1] = bytes") >= 0
+			&& borrowedArraySource.indexOf("__hxi_struct_roots(this, 3)[1] = bytes") >= 0
 			&& borrowedArraySource.indexOf("__hxi_struct_setI32(this, 8, values.length)") >= 0,
 			"borrowed structure arrays should pack elements, set their count, and retain the packed bytes");
 		var borrowedStrings = parseValidated("borrowed-strings.hxi",

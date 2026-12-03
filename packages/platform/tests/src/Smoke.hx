@@ -338,6 +338,20 @@ class Smoke {
 @:test function eventDecoders():Void
 	Expect.that(NativeKitEventDecoderTests.run(), "an event decoder check failed; its trace says which");
 
+/**
+ * A native structure with a pointer field is just its storage until Haxe stores a managed pointer in it (ADR 0017): an
+ * event, which native code fills, is a bytes object and its data.
+ */
+@:test function pointerStructureStorageOnly():Void {
+	#if !wasm
+	var before = std.memory.Collector.allocations();
+	var event = new nativekit.ffi.NativeKitTypes.Event();
+	var made = std.memory.Collector.allocations() - before;
+	Expect.equal(haxe.Int64.toInt(made), 2);
+	Expect.equal(event.get_kind(), nativekit.ffi.NativeKitTypes.EventKind.None);
+	#end
+}
+
 private class FrameLimitApp implements App {
 	public var presented(default, null) = 0;
 	public var disposed(default, null) = false;

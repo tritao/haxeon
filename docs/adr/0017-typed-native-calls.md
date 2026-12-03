@@ -202,12 +202,15 @@ Most of these structures are filled by native code (an event, a frame target), w
 no root.
 
 Instead:
-- **Construction allocates the storage only.**
-- **The table is made on first use.** The first Haxe store of a managed pointer into the structure makes its roots
-  table: one allocation, with one slot per pointer field (nested and array fields counted as now), kept on the storage
-  object itself. There is no view in between.
-- **Copies carry the table along.** Copying a structure (`arrayOf`, a nested setter) copies the table only when the
-  source has one.
+- **Construction allocates the storage only.** On HashLink and Wasm GC the bytes object has the slot for roots; on
+  wasm32 plain bytes keep their data inline and have none, so a pointer-bearing structure's storage is a view of its
+  bytes, as before, but without roots.
+- **The table is made on first use.** The first Haxe store of a managed pointer makes it: one allocation, with a slot
+  per pointer-sized offset as before. The runtime stores into it (UTF-8 fields on Wasm), so generated code makes it
+  before such a call; readers accept a structure without one.
+- **Copies carry the table along.** Copying a structure (`arrayOf`, a nested getter or setter) copies root slots only
+  when the source has a table, or clears them when only the target has one. A nested structure read from a field gets
+  its own table, never its parent's.
 
 ## Steps
 
@@ -244,7 +247,7 @@ Each step stands alone and leaves every suite passing.
    caller's frame, which needs a way for the generated wrapper to take a local's address and its lowering on each
    target. Validated by a zero-allocation test per output shape (scalar, handle, structure, mixed), the FFI and package
    suites with Wasm parity, and a lower budget in `nativekit_ui_host_idle`.
-10. **Roots on demand.** Decision 10 in `HxiHaxeEmitter` and `native/runtime/bytes.c`, after step 9. Validated by the
+10. **Roots on demand.** Decision 10 in `HxiHaxeEmitter`, `native/runtime/bytes.c` and the two Wasm runtimes. Validated by the
     FFI structure tests (pointer fields set from Haxe and from C, nested and array fields, copies), the GC stress
     run of the package suites, and a zero-allocation test for constructing a pointer-bearing structure that native
     code fills.

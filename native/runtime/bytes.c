@@ -42,20 +42,27 @@ HL_PRIM realtime_bytes *HL_NAME(__bytes_view)( realtime_bytes *bytes, int offset
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),__bytes_view,_ABSTRACT(realtime_bytes) _I32 _I32);
 
-HL_PRIM realtime_bytes *HL_NAME(structWithRoots)( realtime_bytes *bytes, varray *roots ) {
-	if( bytes == NULL || roots == NULL || roots->size < 1 || hl_type_size(roots->at) != (int)sizeof(void *) )
-		hl_error("HXI structure root storage is invalid");
-	realtime_bytes *result = HL_NAME(__bytes_view)(bytes,0,bytes->length);
-	hl_gc_store_ref(&result->roots,roots,&hlt_array);
-	return result;
+/* A structure's storage, which can keep the managed values its pointer fields borrow: here the bytes themselves, whose object
+   has the slot (`roots`). It starts without them; generated code makes them when it first stores one. */
+HL_PRIM realtime_bytes *HL_NAME(structStorage)( realtime_bytes *bytes ) {
+	if( bytes == NULL ) hl_error("HXI structure storage is missing");
+	return bytes;
 }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),structWithRoots,_ABSTRACT(realtime_bytes) _ARR);
+DEFINE_PRIM(_ABSTRACT(realtime_bytes),structStorage,_ABSTRACT(realtime_bytes));
 
+/* The managed values a structure's pointer fields borrow, by pointer-sized slot plus one, or null before it holds any. */
 HL_PRIM varray *HL_NAME(structGetRoots)( realtime_bytes *bytes ) {
-	if( bytes == NULL || bytes->roots == NULL ) hl_error("HXI structure has no managed root storage");
+	if( bytes == NULL ) hl_error("HXI structure storage is missing");
 	return bytes->roots;
 }
 DEFINE_PRIM(_ARR,structGetRoots,_ABSTRACT(realtime_bytes));
+
+HL_PRIM void HL_NAME(structSetRoots)( realtime_bytes *bytes, varray *roots ) {
+	if( bytes == NULL || roots == NULL || hl_type_size(roots->at) != (int)sizeof(void *) )
+		hl_error("HXI structure root storage is invalid");
+	hl_gc_store_ref(&bytes->roots,roots,&hlt_array);
+}
+DEFINE_PRIM(_VOID,structSetRoots,_ABSTRACT(realtime_bytes) _ARR);
 
 HL_PRIM realtime_bytes *HL_NAME(__bytes_alloc)( int length ) {
 	return realtime_bytes_make(length);

@@ -425,8 +425,9 @@ class WasmLinearRuntime {
 			case "structCopy": addStructCopy(module, name, bytesDataPointer());
 			case "structCopyPointer": addStructCopyPointer(module, name, allocator, bytesDataPointer());
 			case "structSetBorrowedBytes": addStructSetBorrowedBytes(module, name, bytesDataPointer());
-			case "structWithRoots": addStructWithRoots(module, name, allocator, bytesDataPointer());
+			case "structStorage": addStructStorage(module, name, allocator);
 			case "structGetRoots": addStructGetRoots(module, name);
+			case "structSetRoots": addStructSetRoots(module, name);
 			case "structUtf8Copy": addStructUtf8Copy(module, name, allocator, bytesDataPointer());
 			case "structGetPointer": addStructGetPointer(module, name, bytesDataPointer());
 			case "structFromLinear": addStructFromLinear(module, name, allocator);
@@ -1245,50 +1246,82 @@ class WasmLinearRuntime {
 		]));
 	}
 
-	static function addStructWithRoots(module:WasmModule, name:String, allocator:Int, bytesDataPointer:Int):Int {
-		var builder = WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32], results: [I32]}, [
+	/**
+	 * A structure's storage, able to keep the managed values its pointer fields borrow: plain bytes keep their data
+	 * inline and have no slot for them, so the storage is a view of `bytes`, with no roots until generated code sets them.
+	 */
+	static function addStructStorage(module:WasmModule, name:String, allocator:Int):Int {
+		var builder = WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]}, [
 			{type: I32},
 			{type: I32}
 		], [
 			LocalGet(0),
 			I32Load(WasmLayout.STRING_LENGTH_OFFSET),
-			LocalSet(2),
+			LocalSet(1),
 			I32Const(WasmLayout.BYTES_VIEW_SIZE),
 			Call(allocator),
-			LocalSet(3),
-			LocalGet(3),
+			LocalSet(2),
+			LocalGet(2),
 			I32Const(module.runtimeTypeId(ManagedBytes)),
 			I32Store(0),
-			LocalGet(3),
+			LocalGet(2),
 			I32Const(WasmLayout.BYTES_VIEW_MAGIC),
 			I32Store(WasmLayout.BYTES_VIEW_MARKER_OFFSET),
-			LocalGet(3),
 			LocalGet(2),
+			LocalGet(1),
 			I32Store(WasmLayout.STRING_LENGTH_OFFSET),
-			LocalGet(3),
 			LocalGet(2),
+			LocalGet(1),
 			I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET),
-			LocalGet(3),
+			LocalGet(2),
 			LocalGet(0),
 			I32Store(WasmLayout.BYTES_VIEW_OWNER_OFFSET),
-			LocalGet(3),
+			LocalGet(2),
 			I32Const(0),
 			I32Store(WasmLayout.BYTES_VIEW_DATA_OFFSET),
-			LocalGet(3),
-			LocalGet(1),
+			LocalGet(2),
+			I32Const(0),
 			I32Store(WasmLayout.BYTES_VIEW_ROOTS_OFFSET),
-			LocalGet(3),
+			LocalGet(2),
 			Return
 		]);
 		return module.addFunction(builder);
 	}
 
+	/** The roots of a structure's storage, or 0 for one without them, or for bytes that are not a view. */
 	static function addStructGetRoots(module:WasmModule, name:String):Int {
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]}, [],
 			[
 				LocalGet(0),
+				I32Load(WasmLayout.BYTES_VIEW_MARKER_OFFSET),
+				I32Const(WasmLayout.BYTES_VIEW_MAGIC),
+				I32Eq,
+				I32Eqz,
+				If(null),
+				I32Const(0),
+				Return,
+				End,
+				LocalGet(0),
 				I32Load(WasmLayout.BYTES_VIEW_ROOTS_OFFSET),
 				Return
+			]));
+	}
+
+	/** Sets a structure's roots; its storage is a view (`addStructStorage`, or a slice of one). */
+	static function addStructSetRoots(module:WasmModule, name:String):Int {
+		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32], results: []}, [],
+			[
+				LocalGet(0),
+				I32Load(WasmLayout.BYTES_VIEW_MARKER_OFFSET),
+				I32Const(WasmLayout.BYTES_VIEW_MAGIC),
+				I32Eq,
+				I32Eqz,
+				If(null),
+				Unreachable,
+				End,
+				LocalGet(0),
+				LocalGet(1),
+				I32Store(WasmLayout.BYTES_VIEW_ROOTS_OFFSET)
 			]));
 	}
 
