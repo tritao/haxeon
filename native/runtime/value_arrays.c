@@ -87,9 +87,9 @@ static int realtime_value_array_reference_bytes(realtime_value_array *array, int
 }
 
 static vbyte *realtime_value_array_alloc_lane(realtime_value_array *array, int bytes, bool references) {
-	vbyte *lane = (vbyte*)hl_gc_alloc_gen_owner(&hlt_array, HL_WSIZE + bytes,
+	vbyte *lane = (vbyte*)hl_gc_alloc_gen_owner(&hlt_array_storage, HL_WSIZE + bytes,
 		(references ? MEM_KIND_DYNAMIC : MEM_KIND_NOPTR) | MEM_ZERO, array->array.at->gc_owner);
-	*(hl_type**)lane = &hlt_array;
+	*(hl_type**)lane = &hlt_array_storage;
 	return lane;
 }
 
