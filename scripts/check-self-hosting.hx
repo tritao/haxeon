@@ -17,7 +17,8 @@ function main() {
 	// compile cannot slip into one unnoticed. An entry with a known gap is listed with why it does not build yet; the check
 	// fails once it builds, so the list is cut as gaps close.
 	var buildingEntries = [
-		"compiler.tools.HaxeonCompiler", "Main", "FfiImportMain", "FfiAuditMain", "FfiCheckMain", "EditorServiceMain",
+		"compiler.tools.HaxeonCompiler", "Main", "FfiImportMain", "FfiAuditMain", "FfiCheckMain", "FfiProjectMain",
+		"EditorServiceMain",
 		"compiler.tools.CompilerServer", "build.HaxeonBuild", "tools.HaxeonCli", "LspMain", "LintMain"
 	];
 	var entryGaps:Map<String, String> = [];

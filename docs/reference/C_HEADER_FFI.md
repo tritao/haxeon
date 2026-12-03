@@ -755,6 +755,25 @@ haxeon ffi check packages/platform/bindings/nativekit.hxi packages/ui/bindings/n
 An interface's dependencies are given with it. `--profile=portable-abi32`
 lays portable interfaces out for 32-bit targets instead of 64-bit ones.
 
+## Reading the generated bindings
+
+`haxeon ffi project` prints the Haxe a build generates for interfaces: each
+projected module after a `// path.hx` line, through the same registry a
+compile uses. `--module=NAME` prints the module of that dotted name, and `--projection=FILE.hxmap`
+(repeatable) applies a package's projection map, as its build does:
+
+```sh
+haxeon ffi project packages/platform/bindings/nativekit.hxi \
+  --projection=packages/platform/bindings/nativekit.hxmap --module=nativekit.ffi.NativeKit
+```
+
+With `--calls` it prints one line per C function instead: whether HashLink
+calls it `direct` or through the runtime's `dispatch`, each argument's IR type
+and passing mode, the result with its ownership, length or record size, and
+the signature string. A function outside the direct-call rule, and for now
+one returning bytes, is dispatched. As with `ffi check`, an interface's
+dependencies are given with it, in any order.
+
 ## WebAssembly GC
 
 The `wasm-gc` target bridges scalar slots and pointer-free fixed-layout

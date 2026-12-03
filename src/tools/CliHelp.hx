@@ -39,6 +39,8 @@ class CliHelp {
 		"Usage: haxeon ffi audit --target=<triple> --target=<triple> [--profile=portable|portable-abi64|portable-abi32] [--format=text|json] [--output=<file>] [--library=<name>] [--interface=<name>] [--depends=<interface>] [--dependency-hxi=<path>] [--include=<dir>] [--source-label=<path>] [--exclude-header=<path>] <header>";
 	public static final FFI_CHECK_USAGE =
 		"Usage: haxeon ffi check [--profile=portable-abi64|portable-abi32] <interface.hxi>...";
+	public static final FFI_PROJECT_USAGE =
+		"Usage: haxeon ffi project [--profile=portable-abi64|portable-abi32] [--projection=FILE.hxmap]... [--module=NAME] [--calls] <interface.hxi>...";
 	public static final HEAP_INSPECT_USAGE = "Usage: haxeon heap inspect BYTECODE DUMP [--report PATH] | --capture DIR";
 
 	static final WORKSPACE_COMMANDS = ["plan", "build", "test"];
@@ -48,7 +50,8 @@ class CliHelp {
 		"heap inspect" => HEAP_INSPECT_USAGE,
 		"ffi import" => FFI_IMPORT_USAGE,
 		"ffi audit" => FFI_AUDIT_USAGE,
-		"ffi check" => FFI_CHECK_USAGE
+		"ffi check" => FFI_CHECK_USAGE,
+		"ffi project" => FFI_PROJECT_USAGE
 	];
 
 	static final GROUPS:Array<CommandGroup> = [
@@ -314,11 +317,12 @@ class CliHelp {
 				},
 				{
 					name: "ffi",
-					summary: "Import C or C++ headers as HXI, audit their ABI across targets, or check HXI interfaces",
+					summary: "Import C or C++ headers as HXI, audit their ABI across targets, check HXI interfaces, or print their Haxe",
 					details: [
 						"Usage: haxeon ffi import ...   (docs/reference/C_HEADER_FFI.md)",
 						"       haxeon ffi audit ...",
-						"       haxeon ffi check ..."
+						"       haxeon ffi check ...",
+						"       haxeon ffi project ..."
 					]
 				},
 				{
