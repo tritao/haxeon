@@ -126,7 +126,7 @@ Runtime and tools:
 - [0012](adr/0012-text-model.md): text is UTF-8 on every target, and positions in it are an opaque `TextIndex` (accepted, staged).
 - [0013](adr/0013-reference-bound.md): `T:Reference` bounds a type parameter to objects with identity, every class conforming and an interface opting in by extending it (accepted).
 - [0014](adr/0014-read-only-values.md): read-only values in the language: what read-only means, and whether views, checked casts or a type modifier carry it (proposed).
-- [0015](adr/0015-checked-ownership-in-core-libraries.md): checked `@:noEscape` and `@:owned` annotations and pointer-free layouts in the core libraries, to cut collector work with no run-time cost (proposed).
+- [0015](adr/0015-non-escaping-closures-and-owned-storage.md): function-typed parameters do not escape unless marked `@:escaping`, owned storage inside the standard library, and pointer-free layouts, to cut collector work with no run-time cost (proposed).
 
 ## Reports
 

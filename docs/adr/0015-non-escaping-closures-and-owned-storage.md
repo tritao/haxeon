@@ -1,0 +1,165 @@
+# 15. Non-escaping closures, owned storage and pointer-free layouts
+
+Date: 2026-12-03
+
+## Status
+
+Proposed. Nothing is implemented. Item 1 is gated by a measurement (see Implementation). It narrows two entries of
+[LANGUAGE_ROADMAP.md](../design/LANGUAGE_ROADMAP.md), "Move-only types and parameter ownership" and "A collector-free
+subset", to what can be checked and pays now. It is the compile-time track of
+[COLLECTOR_PLAN.md](../design/COLLECTOR_PLAN.md), decision 10.
+
+## Context
+
+The aim is memory management with the least overhead.
+
+Every scheme that runs at run time pays on every program:
+
+- **Tracing** pays in pauses proportional to the live data that holds pointers, and in memory held between
+  collections. On the UI, a collection is a fixed mark of the live heap. Making `Bytes` pointer-free, so the marker
+  skips it, cut that mark by about a third: data the marker does not scan costs nothing.
+- **Reference counting** pays on every pointer store, through a barrier that logs or counts, and needs a tracer for
+  cycles besides. C++- and Swift-style counting of locals is ruled out by COLLECTOR_PLAN decision 1: exceptions
+  through `setjmp`, cycles, atomic counts, and conservative stacks.
+
+Only work done ahead of time costs nothing at run time: values never allocated, allocations proven not to escape, and
+buffers freed by their single owner. The compiler already does part of this:
+
+- scalar replacement of non-escaping value-class instances (INLINING_AND_VALUE_TYPES.md);
+- flat structs stored inline and passed without allocating;
+- `scoped var` and `defer` for deterministic cleanup.
+
+Three kinds of allocation remain that nothing proves short-lived:
+
+- **Closures passed to calls that only call them:** `sort`, `forEach`, `filter`, tree visits, `withLock`, timing
+  scopes. Each closure and each variable it captures is a heap allocation. An escape analysis cannot remove them across
+  an interface call, a native or a function it does not see. And a fact inferred from a body changes when that body is
+  edited, which forces the callers to be recompiled.
+- **Storage replaced on growth:** an array's storage when it grows, a map's table when it rehashes, a string builder's
+  buffer. Each has one owner, but only a collection reclaims it.
+- **Live data kept as object graphs** that every mark must walk.
+
+ARENAS.md set aside explicit container ownership, because it needed non-escape annotations across the compiler and the
+standard library. This ADR avoids that cost three ways:
+
+- it fixes the default for one kind of parameter, closures, instead of annotating values;
+- it keeps ownership inside the standard library's own containers;
+- it leaves live-data layout to measurement.
+
+## Decision
+
+1. **A function-typed parameter does not escape, unless it is marked `@:escaping`.** This is Swift's rule.
+   - **What the callee may do with such a parameter:** call it, or pass it to another non-escaping parameter.
+   - **What is a compile error:** storing it in a field, array, map or global; returning it; throwing it; capturing
+     it in a closure that escapes; converting it to `Dynamic`; or passing it to an escaping parameter.
+   - **What escapes regardless of the default:**
+     - fields and locals of function type;
+     - `Null<F>` and optional function parameters;
+     - a type parameter instantiated with a function type;
+     - `Dynamic`.
+   - **The rule is part of the method's type.** An interface method declares it, an override must match it, and a
+     function value's type carries it: a non-escaping function type converts to an escaping one only by a check of its
+     origin, as for any other parameter use.
+   - **The error names the fix.** The compiler offers adding `@:escaping` to the parameter, and a migration command
+     applies that across a codebase where a body stores the closure.
+   - **Backends allocate a closure passed only to non-escaping parameters, and its captured variables, in the caller's
+     frame.** On Wasm GC the engine allocates every closure, so only the rule applies there, and programs behave the
+     same on every target.
+
+2. **Owned storage inside the standard library: `@:owned` on a private field.** It is not a feature for code outside
+   the standard library, and the compiler rejects it there.
+   - **What it marks:** a field that holds the only reference to its block, such as array storage, a map's table, or a
+     builder's buffer.
+   - **The check:** reads of the field may only index it, pass it to native operations declared as borrowing their
+     buffer (item 3), or move it out with `take()`, which empties the field. The field is private, so the check is local
+     to the class.
+   - **Freeing:** assigning the field frees the block it replaced, and disposal frees the current block, both through a
+     new runtime call, `hl_gc_free_block`.
+     - On HashLink, the block goes back to its page's free list, or to the line heap after COLLECTOR_PLAN phase 3,
+       without a collection.
+     - On Wasm GC it does nothing.
+     - On Linear32 it goes to that collector's free list.
+
+3. **Natives keep their contract in the FFI declarations.** Byte-buffer arguments are already declared there as
+   borrowed, mutable or output buffers. A native that keeps a reference past the call says so in the same place.
+   There is no separate annotation for natives.
+
+4. **Pointer-free layouts are a design rule, measured rather than annotated.**
+   - Long-lived data in the core libraries is kept as flat arrays of scalars and structs, with indices or generational
+     handles instead of object graphs.
+   - The heap census reports live bytes by type, scanned or not. Its largest scanned types are the work list.
+
+5. **`hl_gc_free_block` from natives or `unsafe` code** covers buffers whose ownership item 2 cannot express.
+   - A verify mode, like `HL_GC_YOUNG_VERIFY`, poisons freed blocks and fails the next collection if any reference
+     reaches one.
+   - The GC suites and the UI soak run with it on.
+
+6. **No general annotation for objects that do not escape.** Objects passed to calls the compiler sees are handled by
+   inferred escape summaries (ARENAS.md, open decision 1). An object annotation is added only if the census shows
+   allocations that only it would remove.
+
+7. **The syntax is metadata, one form.**
+   - Haxe already gives meaning to metadata such as `@:generic` and `@:native`.
+   - The compiler's own sources can carry it while they still build with stock Haxe (ADR 0006).
+   - There is no keyword twin. If move-only types come later, they take Swift's matching words, `borrowing` and
+     `consuming`, as metadata too.
+
+8. **Not in this ADR:**
+   - move-only types, `inout`, stored borrows, owned strings, and a second set of containers;
+   - any change to what code without function-typed parameters means.
+
+## Consequences
+
+- **Run time:** nothing is added, neither barrier, count nor check. Closures passed to non-escaping parameters no longer
+  allocate on HashLink and the C backend. Replaced storage is freed when it is replaced.
+- **Collector:** the heap reaches the trigger less often, and pointer-free live data shortens every mark. If counting
+  is ever adopted, frame closures and owned blocks need no counts.
+- **Source:**
+  - Every function-typed parameter that is stored gets `@:escaping`: signal and event connections, timers, futures and
+    their continuations, reactive scopes, and callback registries. The marking documents what the API does.
+  - Haxe code brought in fails where it stores a callback, until the migration command marks it.
+- **Compiler:**
+  - The parser and `AstArgument` gain metadata on arguments; today the parser expects an identifier there.
+  - The typer carries the escaping bit in function types and checks the uses above.
+  - The backends need frame storage for closures: the HashLink JIT, the AOT C backend, and Linear32.
+- **Incremental builds:** a caller depends on a declared bit of the callee's signature, not on its body, so editing a
+  body never forces callers to be recompiled.
+
+## Alternatives considered
+
+- **Non-escaping only when annotated (`@:noEscape`):** no migration, but every core API has to opt in, and annotations
+  with opposite meanings would coexist with item 6. Kept as the fallback if the measurement below shows the migration
+  is too large.
+- **Escape inference only:** no source change, but it stops at interfaces, natives and code it does not see, and a body
+  edit changes its callers' code.
+- **Deferred reference counting (LXR, COLLECTOR_PLAN phase 5b):** safe and needs no annotations, but every pointer
+  store pays. It remains the plan's option after phase 4.
+- **Trusted, unchecked annotations:** one mistake becomes a use-after-free in a core library that every program
+  inherits.
+- **Full ownership (Rust-like):** a second language beside Haxe's. The roadmap's collector-free subset records it as not
+  planned as a whole.
+
+## Implementation
+
+1. **Measure, with no behaviour change:**
+   - a lint count of function-typed parameters whose closure escapes, across std, packages/ui, the editor and the
+     compiler;
+   - the share of per-frame UI allocations and per-edit server allocations that are closures passed to calls that
+     only call them;
+   - the census of scanned live data (COLLECTOR_PLAN O1).
+
+   Item 1 is adopted if the escaping parameters number in the low hundreds or fewer. Otherwise the fallback above is
+   used.
+2. **Item 1:**
+   - parser and AST support, and the typer's check, as a warning, with the migration command;
+   - then the check as an error;
+   - then frame-allocated closures in the backends, measured with the existing allocation censuses.
+3. **Item 2:** after COLLECTOR_PLAN phase 3's allocator interface exists, with `hl_gc_free_block` behind it and the
+   verify mode. Array, map and string-builder storage first.
+4. **Item 4:** COLLECTOR_PLAN O2, driven by the census, one conversion at a time.
+
+Not verified while writing:
+
+- where array, map and buffer growth happen on each target;
+- how much of the UI's scanned live data is in types the core libraries own;
+- the counts in step 1.

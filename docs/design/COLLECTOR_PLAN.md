@@ -159,7 +159,7 @@ pinning.
 9. **`HL_GC_INCREMENTAL` and the checked-arena runtime are removal candidates** once phases 2 and 3 pass their gates.
    That is a user decision; the plan only records that they then have no measured use.
 10. **Overhead is cut below the collector first** (added 2026-12-02). The core libraries remove work the collector
-    would otherwise do, through checked annotations ([ADR 0015](../adr/0015-checked-ownership-in-core-libraries.md))
+    would otherwise do, through checked annotations ([ADR 0015](../adr/0015-non-escaping-closures-and-owned-storage.md))
     and pointer-free layouts. This adds nothing at run time. See
     [Overhead below the collector](#overhead-below-the-collector). It runs beside phases 3 and 4, not after them.
 
@@ -576,7 +576,7 @@ libraries that dominate each workload, since those steps change how much old dat
 ### Overhead below the collector
 
 Runs beside phases 3 and 4 (decision 10). The design and annotations are in
-[ADR 0015](../adr/0015-checked-ownership-in-core-libraries.md). No step adds a barrier, a count or a run-time check.
+[ADR 0015](../adr/0015-non-escaping-closures-and-owned-storage.md). No step adds a barrier, a count or a run-time check.
 
 - **O1. Census of scanned live data.**
   - The heap census gains a split by type into scanned and unscanned bytes, and by owning package.
@@ -588,18 +588,21 @@ Runs beside phases 3 and 4 (decision 10). The design and annotations are in
   - Each conversion is its own change, measured on the workload it targets.
   - Gate: UI pause median (pinned, three runs) and compile-server collection time per edit both lower, and no
     allocation regression in the existing censuses.
-- **O3. `@:noEscape` and use of the facts.**
-  - The checker for annotated parameters and methods.
-  - Escape summaries for direct calls, as ARENAS.md open decision 1 describes.
-  - Scalar replacement and stack placement across calls that the facts prove safe.
-  - Annotations on the interfaces and natives of the core libraries' hot paths: the UI's layout and paint paths,
-    iterators, and the compiler's IR readers.
+- **O3. Non-escaping closure parameters** (ADR 0015 item 1).
+  - First a lint count of function-typed parameters whose closure escapes, and the share of per-frame and per-edit
+    allocations that are closures passed to calls that only call them. These decide between the default rule and the
+    opt-in fallback.
+  - Then the rule: a warning with a migration command adding `@:escaping`, then an error.
+  - Then frame-allocated closures in the HashLink JIT, the AOT C backend and Linear32.
+  - Escape summaries for direct calls, as ARENAS.md open decision 1 describes, cover objects; there is no object
+    annotation.
   - Gate: fewer allocations per frame in the UI census and per edit on the server; self-compile byte-identical; the
-    checker rejects a set of negative tests.
+    check rejects a set of negative tests.
 - **O4. `@:owned` buffers.**
   - Array, map and string-builder storage first; its replacements on growth are the most common garbage that one
     owner could free.
-  - Then `Bytes` buffers, frame vertex and text data, and the compiler's columns.
+  - Then `Bytes` builders and the standard library's other buffers. Outside the standard library, buffers are
+    freed through natives or `unsafe` code under the verify mode (ADR 0015 item 5).
   - Needs `hl_gc_free_block` in the fork, and a verify mode run by the GC suites and the soak.
   - Gate: collections per 4,000 UI frames, and per edit on the server, fall at the same trigger; the verify mode stays
     green.
@@ -659,8 +662,8 @@ frees.
 - Wasm GC (the engine owns the heap) and Linear32's own collector (`WasmLinearGc.hx`, `native/wasm/heap.c`). Linear32
   could adopt phases 2 and 3 later.
 - Precise stack maps, concurrent marking, parallel evacuation.
-- Any language change in the collector phases: none of phases 0–5 is visible to Haxeon source. The annotations of
-  decision 10 are core-library metadata (ADR 0015), not a change to what unannotated code means.
+- Any language change in the collector phases: none of phases 0–5 is visible to Haxeon source. Decision 10's one
+  language rule, closure parameters that do not escape unless marked, is decided in ADR 0015 on its own measurement.
 
 ## Relation to existing work
 
