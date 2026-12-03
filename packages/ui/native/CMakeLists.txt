@@ -496,6 +496,12 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
             endif()
             list(APPEND NKUI_PROGRAM_ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
         endif()
+        # Without a virtual X server per test, the programs' windows share the desktop. They then run one at a time:
+        # macOS gives a window another covers no frames, and a test that starts covers the windows of one running.
+        set(NKUI_PROGRAM_SHARED_DESKTOP TRUE)
+        if(NKUI_PROGRAM_LAUNCHER)
+            set(NKUI_PROGRAM_SHARED_DESKTOP FALSE)
+        endif()
     endif()
 
     # The CLI's launcher first builds the CLI itself, in the checkout's own native build; two compiles doing that at
@@ -533,6 +539,9 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
             TIMEOUT ${timeout}
             FIXTURES_REQUIRED nkui_haxeon_programs
             ENVIRONMENT "${NKUI_PROGRAM_ENVIRONMENT}")
+        if(NKUI_PROGRAM_SHARED_DESKTOP)
+            set_tests_properties(${name} PROPERTIES RESOURCE_LOCK nkui_desktop)
+        endif()
         set_property(GLOBAL APPEND PROPERTY NKUI_HAXEON_TESTED_PROGRAMS ${program})
     endfunction()
 
