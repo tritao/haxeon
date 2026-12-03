@@ -4,14 +4,15 @@ import compiler.core.DiagnosticCode;
 import compiler.core.StdlibNames;
 import compiler.syntax.Ast.TemporaryLocal;
 import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.analysis.Scope;
 
 /**
  * The one rule for turning a typed value into a String. Concatenation (`"a" + value`), `Std.string(value)` and string
  * interpolation (which lowers to `Std.string`) all use it, so a value prints the same way through each:
- * - an abstract with a `toString()` method, where its type is known (not through a type parameter), calls it, private or
- *   not, and a nullable one that holds null is `null`, as Haxe does;
+ * - an abstract or an enum with a `toString()` method, where its type is known (not through a type parameter), calls it,
+ *   private or not, and a nullable one that holds null is `null`, as Haxe does for an abstract;
  * - an enum abstract that names its values (a raw-value enum, `Flags`) prints its name, and a nullable one `null`;
  * - a String, or an abstract that converts to one, is itself;
  * - Float and Dynamic values go through `Std.string`, and everything else through the runtime's boxed conversion.
@@ -30,30 +31,41 @@ class StringConversion {
 		// A type parameter's value converts as its representation does: the elaboration pass chooses how (`GenericElaboration`).
 		if (TypeRepresentation.mentionsTypeParameter(value.type))
 			return new TypedExpression(TParameterOperation(ToString, [value]), TString, value.span);
-		var called = abstractToString(session, value, bodyTyper, scope);
+		var called = declaredToString(session, value, bodyTyper, scope);
 		return called != null ? called : convertValue(session, value, bodyTyper);
 	}
 
 	/**
-	 * `value.toString()` for a value of an abstract that declares an instance `toString` taking no arguments, or null. A
-	 * nullable value is held once and tested for null first. Haxe makes this call only where the abstract is the static
-	 * type, so a value converted through a type parameter prints its underlying value instead.
+	 * `value.toString()` for a value of an abstract or an enum that declares an instance `toString` taking no arguments, or
+	 * null. A nullable value is held once and tested for null first. The call is made only where the type is the static
+	 * one, as Haxe does for an abstract: a value converted through a type parameter or `Dynamic` prints its underlying
+	 * value, and an enum value its case.
 	 */
-	static function abstractToString(session:TypingSession, value:TypedExpression, bodyTyper:BodyTyping,
+	static function declaredToString(session:TypingSession, value:TypedExpression, bodyTyper:BodyTyping,
 			scope:Scope):Null<TypedExpression> {
 		var span = value.span, nullable = false, abstractType = value.type;
 		switch value.type {
-			case TNullable(inner = TAbstract(_, _, _)):
+			case TNullable(inner = TAbstract(_, _, _) | TInstance(NominalKind.Enum, _, _)):
 				nullable = true;
 				abstractType = inner;
 			default:
 		}
-		var declaration = switch abstractType {
-			case TAbstract(name, _, _): session.declarations.abstractDeclaration(name);
-			default: null;
+		var methods = switch abstractType {
+			case TAbstract(name, _, _):
+				var declaration = session.declarations.abstractDeclaration(name);
+				if (declaration == null)
+					return null;
+				declaration.methods;
+			case TInstance(NominalKind.Enum, name, _):
+				var declaration = session.declarations.enums.get(name);
+				if (declaration == null)
+					return null;
+				declaration.methods;
+			default:
+				return null;
 		};
-		if (declaration == null || !Lambda.exists(declaration.methods, method -> method.name == "toString"
-			&& !method.isStatic && method.arguments.length == 0))
+		if (!Lambda.exists(methods,
+			method -> method.name == "toString" && !method.isStatic && method.arguments.length == 0))
 			return null;
 		var inner = new Scope(scope);
 		function hold(name:String, held:TypedExpression):{
