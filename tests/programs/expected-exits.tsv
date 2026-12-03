@@ -742,6 +742,7 @@ std-fs-watch	42
 std-process	42
 std-thread	42
 std-io	42
+std-json	42
 abstract-classes	42
 typedef-statics	42
 generic-base-specialized-by-subclass	42
