@@ -173,7 +173,8 @@ class HlcFunctionLower {
 		// A call's result area: words in this frame, which the collector scans with the rest of the stack.
 		eachRow((block, row) -> {
 			if (body.opcode(row) == IrOpcode.Call
-				&& body.symbol(row).name == compiler.ir.passes.scalars.IrHlScalarRef.RESULT_AREA) {
+				&& (body.symbol(row).name == compiler.ir.passes.scalars.IrHlScalarRef.RESULT_AREA
+				|| body.symbol(row).name == compiler.ir.passes.scalars.IrHlScalarRef.FRAME_BYTES)) {
 				var words = Std.int((HlLoweringDecisions.resultAreaSize(body, row) + 7) / 8);
 				write('\tint64 ra${body.output(row)}[$words];\n');
 			}

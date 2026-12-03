@@ -4,7 +4,7 @@ Date: 2026-12-03
 
 ## Status
 
-Accepted. Steps 1, 2, 9a and 10 are implemented, and step 5 on the VM and HL/C; decisions 9 and 10, and their steps,
+Accepted. Steps 1, 2, 9a and 10 are implemented, and steps 5 and 9b on the VM and HL/C; decisions 9 and 10, and their steps,
 were added once the idle host loop was measured. It refines [ADR 0004](0004-runtime-library-and-backends.md) and [ADR 0008](0008-native-layers.md) in how a
 Haxeon program reaches native code, and its last step builds on structure values
 ([STRUCTURE_VALUES.md](../design/STRUCTURE_VALUES.md)). The fork change in decision 3 follows ADR 0008's rule for the VM:
@@ -204,7 +204,8 @@ Instead:
   results on Wasm), so returning it allocates nothing. The `_checked` variant with several outputs returns the same
   value instead of copying it into an anonymous object.
 - **Scalar outputs are written into the caller's frame.** The wrapper passes C a pointer to its own local for each
-  scalar output: a reference to a register on HashLink, a slot on the shadow stack on wasm32. Wasm GC is
+  scalar output: on HashLink eight bytes in its own frame (`RawPtr.frameBytes`, made as a call's result area is), a
+  slot on the shadow stack on wasm32. Wasm GC is
   single-threaded and has no linear memory for the program's values; there the outputs go through one scratch area the
   module keeps.
 - **Call sites do not change.** `var size = nk_surface_get_framebuffer_size(surface)` reads its fields as before.

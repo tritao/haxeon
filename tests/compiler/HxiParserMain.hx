@@ -266,10 +266,14 @@ class HxiParserMain {
 		resultPolicyCompiler.update("ResultPolicyMain.hx", resultPolicyMain);
 		resultPolicyCompiler.analyze("ResultPolicyMain");
 		var resultPolicyCompile = resultPolicyCompiler.compile("ResultPolicyMain");
-		expect(resultPolicyCompile.ir.cNatives.length == 3
-			&& resultPolicyCompile.ir.cNatives[0].symbol == "nk_last_error"
-			&& resultPolicyCompile.ir.cNatives[1].symbol == "nk_run"
-			&& resultPolicyCompile.ir.cNatives[2].symbol == "nk_create",
+		var resultPolicySymbols:Array<String> = [];
+		for (native in resultPolicyCompile.ir.cNatives)
+			if (resultPolicySymbols.indexOf(native.symbol) < 0)
+				resultPolicySymbols.push(native.symbol);
+		// nk_create's output crosses in the caller's frame on HashLink: a second entry for the same symbol.
+		expect(resultPolicySymbols.join(" ") == "nk_last_error nk_run nk_create"
+			&& Lambda.exists(resultPolicyCompile.ir.cNatives,
+			native -> native.name == "result_policy.__hxi_frame_nk_create"),
 			"checked result wrappers should typecheck without adding native symbols or hiding raw status calls");
 		var styleProfile = HxiProjectionProfile.parse("style.hxmap",
 			'{"interface":"style","typePrefix":"lib_","functionPrefix":"lib_","functionCase":"camel","fieldCase":"camel","constantPrefix":"LIB_","constantCase":"camel"}');
@@ -475,6 +479,15 @@ class HxiParserMain {
 			&& outputSource.indexOf("function double(value:Int):Int") >= 0
 			&& outputNatives[0].name == "outputs.__hxi_raw_read",
 			"directed parameters should project private raw calls and typed public wrappers");
+		// Scalar outputs: on HashLink, bytes in the caller's frame through a second extern; on Wasm, managed buffers.
+		var frameRead = Lambda.find(outputNatives, native -> native.name == "outputs.__hxi_frame_read");
+		expect(frameRead != null && frameRead.arguments[1].match(RawPtr)
+			&& frameRead.argumentModes[1].match(Value)
+			&& outputSource.indexOf("extern function __hxi_frame_read(arg0:Int, arg1:runtime.memory.RawPtr<Int>, arg2:")
+			>= 0
+			&& outputSource.indexOf("runtime.memory.RawPtr.frameBytes(8)") >= 0
+			&& outputSource.indexOf("#if wasm __hxi_raw_read(") >= 0,
+			"scalar outputs should cross in the caller's frame on HashLink and in buffers on Wasm");
 		expectError('interface bad @target("x86_64-linux-gnu") { extern fn read(value: i32 @out) -> void; }',
 			"requires a pointer type");
 		expectError('interface bad @target("x86_64-linux-gnu") { extern fn read(value: nullable<ptr<i32>> @out) -> void; }',

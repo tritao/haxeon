@@ -19,6 +19,12 @@ class IrHlScalarRef {
 	public static inline final RESULT_AREA = "$hl:result-area";
 
 	public static inline final AREA_STORE = "$hl:area-store";
+
+	/**
+	 * `FRAME_BYTES(size)`: a `RawPtr` to `size` bytes in this frame (`RawPtr.frameBytes`), made as a result area is, which
+	 * native code writes into during a call. Unlike a result area it is a plain pointer, so no pass promotes it.
+	 */
+	public static inline final FRAME_BYTES = "$hl:frame-bytes";
 	public static inline final AREA_LOAD = "$hl:area-load";
 
 	/** The bytes each leaf takes in a result area, whatever its type: a word. */

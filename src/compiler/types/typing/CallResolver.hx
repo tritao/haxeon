@@ -769,6 +769,8 @@ class CallResolver {
 
 	public function typeRawPointerNullCall(name:String, arguments:Array<AstExpression>, span:SourceSpan,
 			expectedType:Null<CompilerType>):Null<TypedExpression> {
+		if (name == "RawPtr.frameBytes" || StringTools.endsWith(name, ".RawPtr.frameBytes"))
+			return typeFrameBytesCall(arguments, span, expectedType);
 		if (name != "RawPtr.nullPtr" && !StringTools.endsWith(name, ".RawPtr.nullPtr"))
 			return null;
 		if (arguments.length != 0)
@@ -779,6 +781,29 @@ class CallResolver {
 				new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), expectedType, span);
 			case _:
 				fail(DiagnosticCode.VALUE_CONVERSION, "RawPtr.nullPtr needs an expected RawPtr<T> type", span);
+				null;
+		};
+	}
+
+	/** `RawPtr.frameBytes(N)`: bytes in the caller's frame, on the targets that declare it (`IrHlScalarRef.FRAME_BYTES`). */
+	function typeFrameBytesCall(arguments:Array<AstExpression>, span:SourceSpan,
+			expectedType:Null<CompilerType>):TypedExpression {
+		var leftOut = session.declarations.leftOutDeclaration("runtime.memory.RawPtr", "frameBytes");
+		if (leftOut != null)
+			fail(DiagnosticCode.NAME_OR_MEMBER, compiler.semantic.TargetOnly.unavailable(leftOut), span);
+		var size = arguments.length == 1 ? (switch arguments[0] {
+			case IntegerLiteral(value, _): value;
+			case _: 0;
+		}) : 0;
+		if (size <= 0)
+			fail(DiagnosticCode.CALL_FORM, "RawPtr.frameBytes expects one positive constant byte count", span);
+		return switch expectedType {
+			case TAbstract(declaration, typeArguments,
+				_) if (isRawPointerAbstract(declaration) && typeArguments.length == 1):
+				new TypedExpression(TCall("$rawptr.frameBytes", [new TypedExpression(TIntLiteral(size), TInt, span)]),
+					expectedType, span);
+			case _:
+				fail(DiagnosticCode.VALUE_CONVERSION, "RawPtr.frameBytes needs an expected RawPtr<T> type", span);
 				null;
 		};
 	}

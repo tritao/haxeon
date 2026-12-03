@@ -186,7 +186,9 @@ class HlLoweringDecisions {
 			case compiler.ir.passes.scalars.IrHlScalarRef.ADDRESS: ScalarRefAddress;
 			case compiler.ir.passes.scalars.IrHlScalarRef.LOAD: ScalarRefLoad;
 			case compiler.ir.passes.scalars.IrHlScalarRef.STORE: ScalarRefStore;
-			case compiler.ir.passes.scalars.IrHlScalarRef.RESULT_AREA: ResultArea;
+			case compiler.ir.passes.scalars.IrHlScalarRef.RESULT_AREA,
+				compiler.ir.passes.scalars.IrHlScalarRef.FRAME_BYTES:
+				ResultArea;
 			case compiler.ir.passes.scalars.IrHlScalarRef.AREA_STORE: AreaStore;
 			case compiler.ir.passes.scalars.IrHlScalarRef.AREA_LOAD: AreaLoad;
 			case "__array_push_i32", "__array_push_i64", "__array_push_f64", "__array_push_bool", "__array_push_bytes",

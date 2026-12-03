@@ -387,6 +387,35 @@ class HxiHaxeEmitter {
 					fixedResult: fixedResult,
 					blocking: fn.blocking
 				});
+			var frame = supported && returnValue != null && entryPair == null && parameters != null
+				? frameOutputs(parameters, abi, profile) : [];
+			if (frame.length > 0 && returnValue != null) {
+				// The HashLink variant: the frame outputs cross as pointers into the caller's frame (decision 9).
+				var frameArguments = arguments.copy(), frameModes = argumentModes.copy();
+				for (index in frame) {
+					frameArguments[index] = IrType.RawPtr;
+					frameModes[index] = Value;
+				}
+				result.push({
+					name: nativeModule + ".__hxi_frame_" + fn.name,
+					library: library,
+					symbol: fn.symbol,
+					signature: callSignature(codes.join(",") + ">" + abiDescriptor(fn.result, declarations, abi,
+						aggregateDescriptors), fn.callConvention),
+					arguments: frameArguments,
+					argumentModes: frameModes,
+					result: resultContract.managedBytes
+						|| fixedResult != null ? ManagedBytes : fn.semantics.result.match(NativeSpan(_, _))
+						? IrType.RawPtr : irType(returnValue.code, true),
+					pointerOwnership: resultContract.ownership,
+					pointerRelease: resultContract.release,
+					pointerLength: resultContract.length,
+					pointerNullable: returnValue.nullable,
+					pointerSize: Std.int(abi.pointerBits / 8),
+					fixedResult: fixedResult,
+					blocking: fn.blocking
+				});
+			}
 			var spanInputs = supported && returnValue != null ? spanCompanionInputs(fn.semantics) : null;
 			if (spanInputs != null && returnValue != null)
 				result.push({
@@ -1252,6 +1281,13 @@ class HxiHaxeEmitter {
 						}
 				case _:
 			}
+		if (emitFunctions) {
+			// A float output in the caller's frame is read and seeded through these: RawPtr has no f32-to-Float conversion.
+			output.add('#if !wasm\n');
+			output.add('@:hlNative("haxeon_runtime", "pointerGetF32") extern function __hxi_frame_f32(pointer:runtime.memory.RawPtr<Int>):Float;\n');
+			output.add('@:hlNative("haxeon_runtime", "pointerSetF32") extern function __hxi_frame_set_f32(pointer:runtime.memory.RawPtr<Int>, value:Float):Void;\n');
+			output.add('#end\n');
+		}
 		if (emitFunctions && usesNestedStructures) {
 			output.add('@:hlNative("haxeon_runtime", "__bytes_alloc") extern function __hxi_struct_alloc(length:Int):std.bytes.Bytes;\n');
 			output.add('@:hlNative("haxeon_runtime", "structSlice") extern function __hxi_struct_slice(bytes:std.bytes.Bytes, offset:Int, length:Int):std.bytes.Bytes;\n');
@@ -1362,9 +1398,23 @@ class HxiHaxeEmitter {
 						}
 				var entryPair = entryCallbackPair(parameters, fn.arguments, abi, declarations, profile);
 				emitCNative(output, library, fn.symbol, signature, fn.blocking);
+				var frame = entryPair == null
+					&& projectedFunction.hasOutputParameters ? frameOutputs(parameters, abi, profile) : [];
 				if (entryPair == null)
 					output.add('extern function $rawName(${[for (index in 0...argumentTypes.length) 'arg$index:${argumentTypes[index]}'].join(", ")}):$resultType;\n');
-				else {
+				if (frame.length > 0) {
+					// On HashLink the scalar outputs are bytes in the caller's frame (decision 9b); Wasm keeps the buffers.
+					var frameTypes = [
+						for (index in 0...argumentTypes.length)
+							frame.indexOf(index) < 0 ? argumentTypes[index]
+							: 'runtime.memory.RawPtr<${frameView(outputInfo(parameters[index], abi, profile).code)}>'
+					];
+					output.add('#if !wasm\n');
+					emitCNative(output, library, fn.symbol, signature, fn.blocking);
+					output.add('extern function __hxi_frame_${fn.name}(${[for (index in 0...frameTypes.length) 'arg$index:${frameTypes[index]}'].join(", ")}):$resultType;\n');
+					output.add('#end\n');
+				}
+				if (entryPair != null) {
 					// The callback crosses as its entry's pointer and the closure's id as `user_data`, which the Haxe side does not pass.
 					var pair = entryPair,
 						nativeArguments:Array<String> = [],
@@ -1405,6 +1455,7 @@ class HxiHaxeEmitter {
 							emitOutputWrapper(output, fn.name, publicName, parameters, argumentTypes, resultType, abi,
 								profile, library, nativeSymbol,
 								signature, pointerOwnedSlotHelper, model.documentation.get(fn.name), functionModule,
+								frame,
 								ownedHandleResult,
 								aggregateResult == null ? null : aggregateResult.name, nativeFlagsMask(fn.result, abi),
 								structSize(result.code) == 8, nativeEnumDecoder(fn.result, abi, profile));
@@ -1649,6 +1700,51 @@ class HxiHaxeEmitter {
 				null;
 		};
 	}
+
+	/**
+	 * The scalar outputs of a function that cross, on HashLink, as pointers into the caller's frame (decision 9b): each
+	 * out or in-out value that is not a structure or a pointer, in a function with no queried output.
+	 */
+	static function frameOutputs(parameters:Array<compiler.ffi.HxiModel.HxiParameter>, abi:HxiAbi,
+			profile:HxiProjectionProfile):Array<Int> {
+		for (parameter in parameters)
+			switch parameter.direction {
+				case OutBuffer(_) | OutArray(_): return [];
+				case _:
+			}
+		var indices = [], queried = queriedCountParameters(parameters);
+		for (index in 0...parameters.length) {
+			var parameter = parameters[index];
+			switch parameter.direction {
+				case Out | InOut if (!queried.exists(parameter.name)):
+					var info = outputInfo(parameter, abi, profile);
+					if (!info.structure && !info.opaquePointer && structAccess(info.code) != null)
+						indices.push(index);
+				case _:
+			}
+		}
+		return indices;
+	}
+
+	/** The type a frame output's slot is viewed as: eight bytes, read at the output's width. */
+	static function frameView(code:Int):String
+		return switch code {
+			case 7 | 8: "haxe.Int64";
+			case 10: "Float";
+			case _: "Int";
+		};
+
+	/** Reads frame output `local`, of type code `code`, as the value `__hxi_struct_get` gives. */
+	static function frameRead(local:String, code:Int):String
+		return switch code {
+			case 1: '(($local.load() << 24) >> 24)';
+			case 2: '($local.load() & 0xFF)';
+			case 3: '(($local.load() << 16) >> 16)';
+			case 4: '($local.load() & 0xFFFF)';
+			case 9: '__hxi_frame_f32($local)';
+			case 15: '($local.load() != 0)';
+			case _: '$local.load()';
+		};
 
 	static function outputInfo(parameter:compiler.ffi.HxiModel.HxiParameter, abi:HxiAbi,
 			profile:HxiProjectionProfile):{
@@ -2015,7 +2111,7 @@ class HxiHaxeEmitter {
 			rawArgumentTypes:Array<String>, resultType:String, abi:HxiAbi, profile:HxiProjectionProfile, library:String,
 			nativeSymbol:String,
 			signature:String, pointerOwnedSlotHelper:String, documentation:Null<HxiDocumentation>, moduleName:String,
-			?ownedHandleResult:String,
+			frame:Array<Int>, ?ownedHandleResult:String,
 			?aggregateResultType:String, ?nativeResultMask:String, nativeResultWide:Bool = false,
 			?nativeResultDecoder:String):Void {
 		var arguments:Array<String> = [],
@@ -2079,20 +2175,32 @@ class HxiHaxeEmitter {
 						default: false;
 					}))
 						arguments.push('${parameter.name}:${info.haxeType}');
+					var inOut = parameter.direction.match(InOut),
+						inFrame = frame.indexOf(index) >= 0;
+					var nativeValue = info.handle
+						|| (info.flagsMask != null || info.enumDecoder != null)
+						&& info.haxeType != "haxe.Int64" ? '${parameter.name}.rawValue' : info.code == 15
+						? '(${parameter.name} ? 1 : 0)' : parameter.name;
 					if (info.structure)
-						setup.push('var $local:${info.haxeType} = ${(switch (parameter.direction) { case InOut: true; default: false; }) ? parameter.name : "new " + info.haxeType + "()"};');
-					else {
+						setup.push('var $local:${info.haxeType} = ${inOut ? parameter.name : "new " + info.haxeType + "()"};');
+					else if (inFrame) {
+						// Eight bytes in this frame, zeroed or seeded, of which C writes the output's width.
+						var view = frameView(info.code),
+							zero = view == "haxe.Int64" ? "haxe.Int64.make(0, 0)" : view == "Float" ? "0.0" : "0";
+						setup.push('#if wasm');
 						setup.push('var $local = std.bytes.Bytes.alloc(${info.size});');
-						if ((switch (parameter.direction) {
-							case InOut: true;
-							default: false;
-						})) {
-							var nativeValue = info.handle
-								|| (info.flagsMask != null || info.enumDecoder != null)
-								&& info.haxeType != "haxe.Int64" ? '${parameter.name}.rawValue' : info.code == 15
-								? '(${parameter.name} ? 1 : 0)' : parameter.name;
+						if (inOut)
 							setup.push('__hxi_struct_set${structAccess(info.code)}($local, 0, $nativeValue);');
-						}
+						setup.push('#else');
+						setup.push('var $local:runtime.memory.RawPtr<$view> = runtime.memory.RawPtr.frameBytes(8);');
+						setup.push(inOut ? (info.code == 9 ? '__hxi_frame_set_f32($local, $nativeValue);'
+							: '$local.store(${info.size < 4 ? '($nativeValue) & ${info.size == 1 ? "0xFF" : "0xFFFF"}' : nativeValue});')
+							: '$local.store($zero);');
+						setup.push('#end');
+					} else {
+						setup.push('var $local = std.bytes.Bytes.alloc(${info.size});');
+						if (inOut)
+							setup.push('__hxi_struct_set${structAccess(info.code)}($local, 0, $nativeValue);');
 					}
 					pass(local);
 					var expression = if (info.opaquePointer) {
@@ -2107,8 +2215,9 @@ class HxiHaxeEmitter {
 						} else
 							'__hxi_struct_get_pointer($local, 0, ${info.nullable})';
 					} else
-						info.structure ? local : info.code == 15
-							? '__hxi_struct_get${structAccess(info.code)}($local, 0) != 0'
+						info.structure ? local : frame.indexOf(index) >= 0
+							? '(#if wasm ${info.code == 15 ? '__hxi_struct_get${structAccess(info.code)}($local, 0) != 0' : '__hxi_struct_get${structAccess(info.code)}($local, 0)'} #else ${frameRead(local, info.code)} #end)'
+							: info.code == 15 ? '__hxi_struct_get${structAccess(info.code)}($local, 0) != 0'
 							: '__hxi_struct_get${structAccess(info.code)}($local, 0)';
 					if (info.handle) {
 						expression = 'cast($expression, ${info.rawHaxeType})';
@@ -2210,7 +2319,8 @@ class HxiHaxeEmitter {
 		for (statement in setup)
 			output.add('\t$statement\n');
 		var status = resultType == "Void" ? "" : "__status = ",
-			call = '__hxi_raw_$nativeName(${callArguments.join(", ")})';
+			call = frame.length == 0 ? '__hxi_raw_$nativeName(${callArguments.join(", ")})'
+				: '#if wasm __hxi_raw_$nativeName(${callArguments.join(", ")}) #else __hxi_frame_$nativeName(${callArguments.join(", ")}) #end';
 		if (resultType != "Void")
 			output.add('\tvar __status:$resultType;\n');
 		if (queries.length > 0) {

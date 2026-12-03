@@ -300,6 +300,17 @@ FIXTURE_API void native_fixture_double_value( int32_t *value ) {
 	if( value != NULL ) *value *= 2;
 }
 
+FIXTURE_API int32_t native_fixture_scalar_outputs( int32_t seed, int8_t *a, uint16_t *b, int64_t *c, float *d, double *e, int16_t *f, float *g ) {
+	*a = (int8_t)-seed;
+	*b = (uint16_t)(65536 - seed);
+	*c = (int64_t)seed << 40;
+	*d = (float)seed + 0.5f;
+	*e = seed * 0.25;
+	*f = (int16_t)(*f * -2);
+	*g = *g * 2.0f;
+	return seed;
+}
+
 FIXTURE_API int32_t native_fixture_shift_point( native_fixture_point *point ) {
 	if( point == NULL ) return -1;
 	point->x += 1;

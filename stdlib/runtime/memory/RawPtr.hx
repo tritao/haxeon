@@ -11,6 +11,13 @@ abstract RawPtr<T>(hl.Bytes) from hl.Bytes to hl.Bytes {
 	public static inline function nullPtr():RawPtr<Dynamic>
 		return cast null;
 
+	/**
+		`bytes` bytes (a constant) in the calling function's frame, for native code to write into during a call: valid until
+		the function returns, and not seen by the collector, so they hold no managed pointer. They start undefined.
+	 */
+	@:only(hl) public static inline function frameBytes(bytes:Int):RawPtr<Dynamic>
+		return cast null;
+
 	/** Reports whether this pointer is null. It does not validate the address. */
 	public inline function isNull():Bool
 		return (this:hl.Bytes) == null;

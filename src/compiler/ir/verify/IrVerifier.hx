@@ -1399,6 +1399,12 @@ class IrVerifier {
 						throw new InternalError('Invalid scalar reference intrinsic type for $name');
 					return;
 				}
+				if (name == IrHlScalarRef.FRAME_BYTES) {
+					if (args.length != 1 || !sameType(args[0].type, I32) || !sameType(out.type, RawPtr))
+						throw new InternalError("Invalid frame bytes intrinsic");
+					require(values, args[0]);
+					return;
+				}
 				if (name == IrHlScalarRef.RESULT_AREA || name == IrHlScalarRef.AREA_STORE
 					|| name == IrHlScalarRef.AREA_LOAD) {
 					switch instruction {

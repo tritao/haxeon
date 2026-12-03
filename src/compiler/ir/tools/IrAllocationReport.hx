@@ -88,7 +88,8 @@ class IrAllocationReport {
 	/** How a runtime native relates to the heap, or null when it never allocates. */
 	public static function classifyNative(name:String):Null<{kind:String, what:String}> {
 		if (IrScalarWordBits.matches(name) || name == IrHlScalarRef.ADDRESS || name == IrHlScalarRef.LOAD
-			|| name == IrHlScalarRef.STORE || name == IrHlScalarRef.RESULT_AREA || name == IrHlScalarRef.AREA_STORE
+			|| name == IrHlScalarRef.STORE || name == IrHlScalarRef.RESULT_AREA || name == IrHlScalarRef.FRAME_BYTES
+			|| name == IrHlScalarRef.AREA_STORE
 			|| name == IrHlScalarRef.AREA_LOAD
 			|| name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME)
 			return null;
