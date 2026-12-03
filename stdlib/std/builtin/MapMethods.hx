@@ -1,10 +1,45 @@
 package std.builtin;
 
 /**
-	Map methods written in Haxe instead of built into the compiler. A call `map.name(arguments)` that the compiler does not
-	implement natively is typed as `MapMethods.name(map, arguments)`, so adding a map method means adding a generic function here.
+	The methods of `Map`, each taking the map first: `map.name(arguments)` is typed as a call of `MapMethods.name(map,
+	arguments)`, and `map.name` read as a value is that function bound to `map` (ADR 0020). An `extern` one is implemented
+	by the compiler; the others are written here.
 **/
 class MapMethods {
+	/** `map.set(key, value)`: maps `key` to `value`, in place of any value it had. */
+	public static extern function set<K, V>(map:Map<K, V>, key:K, value:V):Void;
+
+	/** `map.get(key)`: the value of `key`, or null when the map has none. */
+	public static extern function get<K, V>(map:Map<K, V>, key:K):Null<V>;
+
+	/** `map.exists(key)`: whether `key` has a value. */
+	public static extern function exists<K, V>(map:Map<K, V>, key:K):Bool;
+
+	/** `map.remove(key)`: removes `key` and its value, and gives whether there was one. */
+	public static extern function remove<K, V>(map:Map<K, V>, key:K):Bool;
+
+	/** `map.keys()`: the keys, as they are when it is called. */
+	public static extern function keys<K, V>(map:Map<K, V>):Iterator<K>;
+
+	/** `map.values()`: the values, in the order `keys()` gives their keys. */
+	public static extern function values<K, V>(map:Map<K, V>):Iterator<V>;
+
+	/** `map.iterator()`: `values()`, which `for (value in map)` walks. */
+	public static extern function iterator<K, V>(map:Map<K, V>):Iterator<V>;
+
+	/** `map.copy()`: a new map of the same entries. */
+	public static extern function copy<K, V>(map:Map<K, V>):Map<K, V>;
+
+	/** `map.clear()`: removes every entry. */
+	public static extern function clear<K, V>(map:Map<K, V>):Void;
+
+	/** `map.size()`: the number of entries. */
+	public static extern function size<K, V>(map:Map<K, V>):Int;
+
+	/** `map.toString()`: `[key => value, ...]`, each key and value as `Std.string` gives it. */
+	public static function toString<K, V>(map:Map<K, V>):String
+		return Std.stringifyMap(map);
+
 	/**
 		The map's entries as `{key, value}`, as Haxe's `haxe.iterators.MapKeyValueIterator` gives them: the keys as `keys()` lists
 		them, each with its value read when the entry is reached.

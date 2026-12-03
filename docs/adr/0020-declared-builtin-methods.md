@@ -4,7 +4,7 @@ Date: 2026-12-03
 
 ## Status
 
-Proposed. It completes [ADR 0007](0007-standard-library-layout.md) section 21, which declared in `std.builtin` the
+Accepted, and implemented for `Array`, `String` and `Map`. It completes [ADR 0007](0007-standard-library-layout.md) section 21, which declared in `std.builtin` the
 methods of the built-in types that are written in Haxe, for the methods the compiler implements.
 
 ## Context

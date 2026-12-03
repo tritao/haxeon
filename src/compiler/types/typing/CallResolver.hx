@@ -3470,7 +3470,8 @@ class CallResolver {
 	/** The methods the compiler implements of the built-in type whose methods `module` declares. */
 	public static function builtinIntrinsics(module:String):Array<String>
 		return module == StdlibNames.ARRAY_METHODS ? [for (name in ARRAY_INTRINSICS.keys()) name]
-			: module == StdlibNames.STRING_METHODS ? [for (name in STRING_INTRINSICS.keys()) name] : [];
+			: module == StdlibNames.STRING_METHODS ? [for (name in STRING_INTRINSICS.keys()) name]
+			: module == StdlibNames.MAP_METHODS ? [for (name in MAP_INTRINSICS.keys()) name] : [];
 
 	/** `result`, an operation that moves or removes the array's elements: what typing knew of its entries no longer holds. */
 	function movingEntries(call:BuiltinCall, result:TypedExpression):TypedExpression {
@@ -3583,7 +3584,7 @@ class CallResolver {
 			arguments:Array<AstExpression>, span:SourceSpan, scope:Scope):BuiltinCall {
 		var method = session.signatures.get(library + "." + name);
 		if (method == null)
-			throw new InternalError('The standard library declares no $kind.$name');
+			throw new InternalError('Module "$library", which declares $kind.$name, is not in the program');
 		var required = method.arguments.length;
 		while (required > 1 && AstPredicates.isOptionalArgument(method.arguments[required - 1]))
 			required--;
@@ -3759,93 +3760,73 @@ class CallResolver {
 		return call;
 	}
 
+	/**
+	 * `receiver.name(arguments)` on a map: as `typeArrayMethod`, by `MAP_INTRINSICS` and `std.builtin.MapMethods`.
+	 */
 	public function typeMapMethod(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
 			span:SourceSpan, scope:Scope):TypedExpression {
-		var mapType = switch receiver.type {
+		var entry = switch receiver.type {
 			case TMap(key, value): {key: key, value: value};
 			default: throw new InternalError("Not a map");
 		};
-		DeclaredConformance.requireMapRuntime(session, mapType.key, mapType.value, span);
-		if (name == "set") {
-			if (arguments.length != 2)
-				fail(DiagnosticCode.CALL_FORM, "Map.set expects a key and value", span);
-			var key = bodyTyper.coerce(typeExpressionValue(arguments[0], scope, mapType.key), mapType.key, "map key",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "k")),
-				value = bodyTyper.coerce(typeExpressionValue(arguments[1], scope, mapType.value), mapType.value,
-					"map value",
-					DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "v"));
-			var entryPath = FlowAnalysis.mapEntryPath(receiver, key);
+		DeclaredConformance.requireMapRuntime(session, entry.key, entry.value, span);
+		var build = MAP_INTRINSICS.get(name);
+		if (build != null)
+			return build(this,
+				declaredBuiltinCall(StdlibNames.MAP_METHODS, "Map", name, receiver, arguments, span, scope),
+				entry.key, entry.value);
+		var library = typeBuiltinMethod(StdlibNames.MAP_METHODS, "Map", receiver, name, arguments, span, scope);
+		if (library != null)
+			return library;
+		throw missingMember(receiver.type, name, span);
+	}
+
+	/**
+	 * The map methods the compiler implements, each building its operation from the typed call and the map's key and value
+	 * types, with the effects it has on what typing knows of the entries. `std.builtin.MapMethods` declares exactly these as
+	 * `extern` functions.
+	 */
+	static final MAP_INTRINSICS:Map<String, (CallResolver, BuiltinCall, CompilerType,
+		CompilerType) -> TypedExpression> = ["set" => (resolver, call, key, value) -> {
+			var entryPath = FlowAnalysis.mapEntryPath(call.receiver, call.arguments[0]);
 			if (entryPath != null)
-				scope.refineExpression(entryPath, mapType.value, FlowAnalysis.entryFactsSurviveCalls(scope, receiver));
-			return new TypedExpression(TCollectionCall(receiver, "set", [key, value]), TVoid, span);
-		}
-		if (name == "copy") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Map.copy expects no arguments", span);
-			return new TypedExpression(TCollectionCall(receiver, "copy", []), receiver.type, span);
-		}
-		if (name == "keys") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Map.keys expects no arguments", span);
-			var values = new TypedExpression(TCollectionCall(receiver, "keys", []), TArray(mapType.key), span);
-			return iterator(values, mapType.key, span);
-		}
-		if (name == "values") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Map.values expects no arguments", span);
-			var values = new TypedExpression(TCollectionCall(receiver, "values", []), TArray(mapType.value), span);
-			return iterator(values, mapType.value, span);
-		}
-		if (name == "iterator") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Map.iterator expects no arguments", span);
-			var values = new TypedExpression(TCollectionCall(receiver, "values", []), TArray(mapType.value), span);
-			return iterator(values, mapType.value, span);
-		}
-		if (name == "clear") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Map.clear expects no arguments", span);
-			var entriesPath = FlowAnalysis.mapEntriesPath(receiver);
-			if (entriesPath != null)
-				scope.invalidateExpressionNamespaceCompletely(entriesPath);
-			return new TypedExpression(TCollectionCall(receiver, "clear", []), TVoid, span);
-		}
-		if (name == "size") {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Map.size expects no arguments", span);
-			return new TypedExpression(TCollectionCall(receiver, "size", []), TInt, span);
-		}
-		if (name == "toString" && session.signatures.exists(StdlibNames.STD + ".stringifyMap")) {
-			if (arguments.length != 0)
-				fail(DiagnosticCode.CALL_FORM, "Map.toString expects no arguments", span);
-			return stringifyMap(receiver, span, scope);
-		}
-		if (name != "exists" && name != "remove" && name != "get") {
-			var library = typeBuiltinMethod(StdlibNames.MAP_METHODS, "Map", receiver, name,
-				arguments, span, scope);
-			if (library != null)
-				return library;
-			throw missingMember(receiver.type, name, span);
-		}
-		if (arguments.length != 1)
-			fail(DiagnosticCode.CALL_FORM, 'Map.$name expects one argument', span);
-		var key = bodyTyper.coerce(typeExpressionValue(arguments[0], scope, mapType.key), mapType.key, "map key",
-			DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf(name, "k"));
-		return switch name {
-			case "exists": new TypedExpression(TCollectionCall(receiver, "exists", [key]), TBool, span);
-			case "remove":
-				// Another key spelling may name the same entry, so removing any key forgets what is known about all of them.
-				var entriesPath = FlowAnalysis.mapEntriesPath(receiver);
-				if (entriesPath != null)
-					scope.invalidateExpressionNamespaceCompletely(entriesPath);
-				new TypedExpression(TCollectionCall(receiver, "remove", [key]), TBool, span);
-			case "get":
-				var entryPath = FlowAnalysis.mapEntryPath(receiver, key),
-					refined = entryPath == null ? null : scope.resolveExpression(entryPath);
-				new TypedExpression(TMapGet(receiver, key), refined == null ? nullableMapValue(mapType.value) : refined,
-					span);
-			default: throw new InternalError('Unknown map method "$name"');
-		};
+				call.scope.refineExpression(entryPath, value, FlowAnalysis.entryFactsSurviveCalls(call.scope,
+					call.receiver));
+			new TypedExpression(TCollectionCall(call.receiver, "set", call.arguments), TVoid, call.span);
+		},
+			"get" => (resolver, call, key, value) -> {
+		var entryPath = FlowAnalysis.mapEntryPath(call.receiver, call.arguments[0]),
+			refined = entryPath == null ? null : call.scope.resolveExpression(entryPath);
+		new TypedExpression(TMapGet(call.receiver, call.arguments[0]), refined ?? nullableMapValue(value), call.span);
+	},
+		"exists" => (resolver, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver, "exists",
+		call.arguments), TBool, call.span),
+		// Another key spelling may name the same entry, so removing any key forgets what is known about all of them.
+		"remove" => (resolver, call, key, value) -> resolver.forgettingEntries(call,
+		new TypedExpression(TCollectionCall(call.receiver, "remove", call.arguments), TBool, call.span)),
+		"clear" => (resolver, call, key, value) -> resolver.forgettingEntries(call,
+		new TypedExpression(TCollectionCall(call.receiver, "clear", []), TVoid, call.span)),
+		"keys" => (resolver, call, key, value) -> resolver.iterator(new TypedExpression(TCollectionCall(call.receiver,
+		"keys", []), TArray(key), call.span), key, call.span),
+		"values" => (resolver, call, key, value) -> resolver.mapValues(call, value),
+		"iterator" => (resolver, call, key, value) -> resolver.mapValues(call, value),
+		"copy" => (resolver, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver, "copy", []),
+		call.receiver.type, call.span),
+		"size" => (resolver, call, key, value) -> new TypedExpression(TCollectionCall(call.receiver, "size", []), TInt,
+		call.span)];
+
+	/** `map.values()`: an iterator over a snapshot of the values. */
+	function mapValues(call:BuiltinCall, value:CompilerType):TypedExpression
+		return iterator(new TypedExpression(TCollectionCall(call.receiver, "values", []), TArray(value), call.span),
+			value,
+			call.span);
+
+	/** `result`, an operation that removes the map's entries: what typing knew of any entry no longer holds. */
+	function forgettingEntries(call:BuiltinCall, result:TypedExpression):TypedExpression {
+		var entriesPath = FlowAnalysis.mapEntriesPath(call.receiver);
+		if (entriesPath != null)
+			call.scope.invalidateExpressionNamespaceCompletely(entriesPath);
+		return result;
 	}
 
 	public static function nullableMapValue(type:CompilerType):CompilerType

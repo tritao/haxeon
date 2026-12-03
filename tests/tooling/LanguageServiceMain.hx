@@ -87,7 +87,7 @@ class LanguageServiceMain {
 			throw "source formatting did not preserve conditional compilation";
 		var service = new LanguageService("stdlib");
 		service.update("Main.hx",
-			"typedef Count = Int; enum Kind { One; Two(Int); } interface Plugin { function activate():Void; } class Editor { public static var version:Int; public static function make():Int { return 1; } public var active:Int; public function open():Void { return; } } struct Point { public var x:Int; } function main():Int { var editor = new Editor(); editor.open(); editor.active; var text:String = \"x\"; text.length; var kind:Kind = Kind.One; var values = new Array<Int>(0); values.push(1); values.pop(); Editor.make(); return 42; }");
+			"typedef Count = Int; enum Kind { One; Two(Int); } interface Plugin { function activate():Void; } class Editor { public static var version:Int; public static function make():Int { return 1; } public var active:Int; public function open():Void { return; } } struct Point { public var x:Int; } function main():Int { var editor = new Editor(); editor.open(); editor.active; var text:String = \"x\"; text.length; var kind:Kind = Kind.One; var values = new Array<Int>(0); values.push(1); values.pop(); var scores:Map<String, Int> = []; scores.set(\"a\", 1); Editor.make(); return 42; }");
 		service.compile("Main");
 		var symbols = service.documentSymbols("Main.hx"),
 			foundClass = false,
@@ -201,6 +201,13 @@ class LanguageServiceMain {
 		}
 		if (!hasPush || !hasPop || service.hover("Main.hx", arrayPosition + 3) != "push(Int):Int")
 			throw "language service typed array completion failed";
+		var mapCompletion = service.complete("Main.hx", source.indexOf("scores.set") + "scores.".length),
+			mapDetails:Map<String, String> = [];
+		for (item in mapCompletion)
+			mapDetails.set(item.label, item.detail);
+		if (mapDetails.get("set") != "set(String,Int):Void" || mapDetails.get("get") != "get(String):Null<Int>"
+			|| mapDetails.get("keys") != "keys():Iterator<String>" || mapDetails.get("toString") != "toString():String")
+			throw 'language service typed map completion failed: $mapDetails';
 		var scopeCompletionService = new LanguageService("stdlib"),
 			scopeCompletionSource =
 				"function main():Int { var value:Int = 1; if (true) { var value:String = \"inner\"; value; } return value; }";

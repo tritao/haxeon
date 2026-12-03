@@ -48,7 +48,8 @@ class TypedRuntimeModulesMain {
 		// A standard library root without the module: the compiler stops and names it.
 		sys.FileSystem.createDirectory("out/empty-stdlib");
 		var withoutStdlib = new Compiler("out/empty-stdlib");
-		withoutStdlib.update("Main.hx", bodySource);
+		withoutStdlib.update("Main.hx",
+			value + "function main():Int { var entries = new Map<Int, Value>(); return entries == null ? 1 : 42; }");
 		var message = try {
 			withoutStdlib.compile("Main", null, false);
 			"";

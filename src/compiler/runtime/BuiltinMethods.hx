@@ -38,7 +38,13 @@ class BuiltinMethods {
 			module: StdlibNames.ITERATOR_METHODS,
 			methods: ["map", "filter", "fold", "any", "all", "count", "find", "toArray"]
 		},
-		{module: StdlibNames.MAP_METHODS, methods: ["keyValueIterator"]},
+		{
+			module: StdlibNames.MAP_METHODS,
+			methods: [
+				"set", "get", "exists", "remove", "keys", "values", "iterator", "copy", "clear", "size", "toString",
+				"keyValueIterator"
+			]
+		},
 		{module: StdlibNames.INT_METHODS, methods: ["abs", "min", "max", "clamp", "sign"]},
 		{module: StdlibNames.INT64_METHODS, methods: ["abs", "min", "max", "clamp", "sign", "toInt", "toFloat"]},
 		{
