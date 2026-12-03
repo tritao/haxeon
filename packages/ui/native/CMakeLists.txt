@@ -186,6 +186,15 @@ if(NK_BUILD_TESTS)
                 set_tests_properties(nativekit_ui_backend_smoke PROPERTIES
                     ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
                 set(NKUI_BACKEND_SMOKE_REGISTERED ON)
+                # Again with GTK rendering on NativeKit's render thread, the threaded frame path the other desktops
+                # and the phones ship (src/linux/gtk_render_thread.hpp in NativeKit).
+                add_test(NAME nativekit_ui_backend_smoke_render_thread
+                    COMMAND ${NKUI_BACKEND_XVFB_RUN} -a
+                        $<TARGET_FILE:nativekit_ui_backend_smoke_test>)
+                set_tests_properties(nativekit_ui_backend_smoke_render_thread PROPERTIES
+                    ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;NK_GTK_RENDER_THREAD=1"
+                    LABELS "graphics;gpu;ui;render-thread"
+                    TIMEOUT 45)
             endif()
         endif()
         if(NKUI_BACKEND_SMOKE_REGISTERED)
@@ -543,6 +552,29 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
             set_tests_properties(${name} PROPERTIES RESOURCE_LOCK nkui_desktop)
         endif()
         set_property(GLOBAL APPEND PROPERTY NKUI_HAXEON_TESTED_PROGRAMS ${program})
+        set_property(GLOBAL PROPERTY NKUI_HAXEON_TEST_COMMAND_${name} ${program} ${ARGN})
+    endfunction()
+
+    # The program test `name` again, as configured so far, with GTK rendering on NativeKit's render thread: the
+    # threaded frame path the other desktops and the phones ship (src/linux/gtk_render_thread.hpp in NativeKit). Only
+    # where each test has its own X server.
+    function(nkui_haxeon_render_thread_test name)
+        if(NKUI_PROGRAM_SHARED_DESKTOP OR WIN32 OR APPLE)
+            return()
+        endif()
+        get_property(command GLOBAL PROPERTY NKUI_HAXEON_TEST_COMMAND_${name})
+        list(POP_FRONT command program)
+        add_test(NAME ${name}_render_thread
+            COMMAND ${NKUI_PROGRAM_LAUNCHER} "${NKUI_HASHLINK}" "${CMAKE_BINARY_DIR}/${program}.hl" ${command}
+            WORKING_DIRECTORY "${NKUI_HAXEON_DIR}/out")
+        foreach(property LABELS TIMEOUT FIXTURES_REQUIRED ENVIRONMENT FAIL_REGULAR_EXPRESSION)
+            get_test_property(${name} ${property} value)
+            if(NOT value STREQUAL "NOTFOUND")
+                set_tests_properties(${name}_render_thread PROPERTIES ${property} "${value}")
+            endif()
+        endforeach()
+        set_property(TEST ${name}_render_thread APPEND PROPERTY ENVIRONMENT "NK_GTK_RENDER_THREAD=1")
+        set_property(TEST ${name}_render_thread APPEND PROPERTY LABELS render-thread)
     endfunction()
 
     nkui_haxeon_program(nativekit_ui_framework_tests "${NKUI_PACKAGE_DIR}/tests/haxeon")
@@ -579,6 +611,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
             TIMEOUT 1800
             FIXTURES_SETUP nkui_haxeon_programs)
         nkui_haxeon_test(nativekit_ui_framework_smoke nativekit_ui_framework_tests "ui;haxe;framework" 120)
+        nkui_haxeon_render_thread_test(nativekit_ui_framework_smoke)
         nkui_haxeon_test(nativekit_ui_tree_hover nativekit_ui_tree_hover_tests "ui;haxe;framework;performance" 120)
         nkui_haxeon_test(nativekit_ui_tree_selection nativekit_ui_tree_selection_tests "ui;haxe;framework" 120)
         nkui_haxeon_test(nativekit_ui_key_chords nativekit_ui_key_chord_tests "ui;haxe;framework" 120)
@@ -604,6 +637,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
         if(NK_BUILD_EXAMPLES)
             nkui_haxeon_test(nativekit_ui_explorer_smoke nativekit_ui_showcase "ui;haxe;showcase;smoke" 60
                 --ui-smoke-test)
+            nkui_haxeon_render_thread_test(nativekit_ui_explorer_smoke)
             nkui_haxeon_test(nativekit_ui_window_chrome nativekit_ui_showcase "graphics;ui;showcase;window-chrome" 60
                 --ui-window-chrome-test)
             nkui_haxeon_test(nativekit_ui_showcase_static nativekit_ui_showcase "graphics;ui;showcase;visual" 60
@@ -614,6 +648,7 @@ if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${NKUI_HAXEON_CLI}")
                 --ui-scroll-measure)
             set_property(TEST nativekit_ui_scroll_verified APPEND PROPERTY ENVIRONMENT
                 "HAXEON_UI_VERIFY_LAYOUT=1" "HAXEON_UI_VERIFY_RENDER=1" "HAXEON_UI_VERIFY_RETENTION=1")
+            nkui_haxeon_render_thread_test(nativekit_ui_scroll_verified)
             # A seeded random walk of real input over the explorer, every retained frame checked against a full one, and
             # what the renderer holds compared between two settled checkpoints (testing/ExplorerSoak.hx).
             nkui_haxeon_test(nativekit_ui_explorer_soak nativekit_ui_showcase "graphics;ui;showcase;soak" 300

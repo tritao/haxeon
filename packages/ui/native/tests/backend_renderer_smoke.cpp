@@ -118,6 +118,22 @@ bool start_blocking_render_task(BlockingRenderTask &task) {
     return true;
 }
 
+/* A GL surface of `window` on the graphics device of `shared`, with the options nkgpu_surface_create gives a GL
+   surface. */
+bool create_shared_gl_surface(nk_window window, nk_graphics_api api, int32_t width, int32_t height,
+                              nk_surface shared, nk_surface *out) {
+    nk_surface_options options{};
+    options.struct_size = sizeof(options);
+    options.flags = api == NK_GRAPHICS_OPENGL ? NK_SURFACE_FORWARD_COMPATIBLE : 0;
+    options.api = api;
+    options.major_version = 3;
+    options.minor_version = api == NK_GRAPHICS_OPENGL ? 3 : 0;
+    options.width = width;
+    options.height = height;
+    options.share_surface = shared;
+    return nk_surface_create(window, &options, out) == NK_OK;
+}
+
 bool wait_surface_ready(nk_window window, nk_surface surface, int32_t &width, int32_t &height,
                         nk_surface_frame_target &target) {
     if (!check(nk_window_activate(window) == NK_OK, "activate scheduler stress window"))
@@ -1159,13 +1175,24 @@ int main() {
         int32_t scheduler_height[2]{};
         nk_window_options scheduler_window_options = window_options;
         scheduler_window_options.title = "NativeKit scheduler stress";
+        /* Direct3D 11 and Metal surfaces share the process's device. A GL device is shared only on request, so on GL
+           the second surface shares the first's, and both render on one device as they do there. */
+        const nk_graphics_api scheduler_api = nkgpu_default_graphics_api();
+        const bool scheduler_shares_explicitly =
+            scheduler_api == NK_GRAPHICS_OPENGL || scheduler_api == NK_GRAPHICS_OPENGL_ES;
         for (size_t index = 0; index < 2; ++index) {
             if (!check(nk_window_create(&scheduler_window_options, &scheduler_windows[index]) ==
                            NK_OK,
                        "create scheduler stress window") ||
-                !check(nkgpu_surface_create(
-                           scheduler_windows[index], scheduler_window_options.width,
-                           scheduler_window_options.height, &scheduler_surfaces[index]) == NKGPU_OK,
+                !check(index == 1 && scheduler_shares_explicitly
+                           ? create_shared_gl_surface(scheduler_windows[index], scheduler_api,
+                                                      scheduler_window_options.width,
+                                                      scheduler_window_options.height,
+                                                      scheduler_surfaces[0], &scheduler_surfaces[index])
+                           : nkgpu_surface_create(scheduler_windows[index],
+                                                  scheduler_window_options.width,
+                                                  scheduler_window_options.height,
+                                                  &scheduler_surfaces[index]) == NKGPU_OK,
                        "create scheduler stress surface") ||
                 !wait_surface_ready(scheduler_windows[index], scheduler_surfaces[index],
                                     scheduler_width[index], scheduler_height[index],
@@ -1738,7 +1765,8 @@ cleanup:
         result = result ? result : 25;
     if (window && nk_window_destroy(window) != NK_OK)
         result = result ? result : 26;
-    for (size_t index = 0; index < 2; ++index) {
+    /* The second scheduler surface may share the first's device, which then closes last. */
+    for (size_t index = 2; index-- > 0;) {
         if (scheduler_surfaces[index] && nk_surface_destroy(scheduler_surfaces[index]) != NK_OK)
             result = result ? result : 27;
         if (scheduler_windows[index] && nk_window_destroy(scheduler_windows[index]) != NK_OK)
