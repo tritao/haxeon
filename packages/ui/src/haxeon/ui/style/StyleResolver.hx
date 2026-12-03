@@ -22,6 +22,11 @@ internal class StyleResolver {
 	static final LocalTextSource = new StyleSource("local", "text", -1, "local");
 
 	final frameworkSource:StyleSource;
+	/**
+	 * Every property at its default, from `frameworkSource`: where each resolution starts. A resolution shares its storage
+	 * and copies it, at its full size, on its first change.
+	 */
+	final defaultStyle:ComputedStyle;
 	final scheduler:Null<AnimationScheduler>;
 	/**
 	 * Each transitioning value, as a signal: a resolution reads it, so a transition's step rebuilds only what resolved
@@ -50,6 +55,10 @@ internal class StyleResolver {
 
 	public function new(?scheduler:AnimationScheduler) {
 		frameworkSource = new StyleSource("framework", "default", -1, "framework");
+		defaultStyle = new ComputedStyle();
+		var defaults = StyleValue.defaults();
+		for (property in StyleProperty.all())
+			defaultStyle.setDeclaration(defaults[property.slot], frameworkSource);
 		this.scheduler = scheduler;
 		animatedValues = new Map();
 		targets = new Map();
@@ -143,10 +152,7 @@ internal class StyleResolver {
 			cacheEntryCount = 0;
 		}
 
-		var result = new ComputedStyle();
-		var defaults = StyleValue.defaults();
-		for (property in StyleProperty.all())
-			result.setDeclaration(defaults[property.slot], frameworkSource);
+		var result = new ComputedStyle(defaultStyle);
 
 		if (parent != null)
 			for (property in StyleProperty.all())
