@@ -117,10 +117,10 @@
 			"raise_reason": "the frozen input moved from 6652fbf72 to 37c0831b6 and now takes the checkout's standard library (a pinned one broke on every compiler-stdlib coupling, as std.bytes.BytesBounds did): about 2k more lines of program and the current stdlib, measured on it"
 		},
 		"generated_300_body_edit_instructions": {
-			"value": 267584899,
+			"value": 275834173,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions).",
-			"raise_reason": "perf-guard now sends the request haxeon build sends (cli_request): the inputs report, the full diagnostic format (which renders the frozen input's 59 warnings with their source lines every build), the standard library by --stdlib rather than as a listed root, absolute paths and the diagnostic directory; a method change, not a compiler change"
+			"raise_reason": "ADR 0020: native Array and String method calls are typed through their declarations in std.builtin (generic call typing, declaring module loaded)"
 		},
 		"generated_1200_body_edit_instructions": {
 			"value": 951553220,

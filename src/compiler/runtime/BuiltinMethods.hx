@@ -3,7 +3,7 @@ package compiler.runtime;
 import compiler.core.StdlibNames;
 
 /**
-	The methods of the built-in types, declared in `std.builtin` (ADR 0007, section 21; ADR 0018): the dependency scanner
+	The methods of the built-in types, declared in `std.builtin` (ADR 0007, section 21; ADR 0020): the dependency scanner
 	loads a type's module when a source names one of its methods, and the typer types a call or a method value by the
 	module's function, with the receiver as its first argument. A compiler test checks each list against its module's
 	functions.
@@ -21,7 +21,8 @@ class BuiltinMethods {
 				"findLast",
 				"slice", "byteLength", "codePointCount", "codePoints", "utf8Bytes", "utf16Units", "indices",
 				"graphemes",
-				"toLowerCase", "toUpperCase"
+				"toLowerCase", "toUpperCase", "charAt", "charCodeAt", "indexOf", "lastIndexOf", "substr", "substring",
+				"split"
 			]
 		},
 		{

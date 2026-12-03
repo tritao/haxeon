@@ -25,6 +25,7 @@ import compiler.semantic.SemanticIndex.SemanticCompletionContext;
 import compiler.semantic.SemanticIndex.SemanticSymbolId;
 import compiler.semantic.SemanticModel;
 import compiler.semantic.TypeStatics;
+import compiler.syntax.AstPredicates;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
@@ -1753,7 +1754,7 @@ class LanguageService {
 				}
 			case TArray(_):
 				addMember("length", "field", "length:Int", prefix, result);
-				addBuiltinMethods(StdlibNames.ARRAY_METHODS, prefix, result);
+				addBuiltinMethods(StdlibNames.ARRAY_METHODS, type, prefix, result);
 			case TMap(_, _):
 				addMember("set", "method", "set(key,value):Void", prefix, result);
 				addMember("exists", "method", "exists(key):Bool", prefix, result);
@@ -1765,17 +1766,16 @@ class LanguageService {
 				addMember("size", "method", "size():Int", prefix, result);
 			case TString:
 				addMember("length", "field", "length:Int", prefix, result);
-				addMember("indexOf", "method", "indexOf(needle):Int", prefix, result);
-				addMember("substring", "method", "substring(start,end):String", prefix, result);
+				addBuiltinMethods(StdlibNames.STRING_METHODS, type, prefix, result);
 			default:
 		}
 	}
 
 	/**
-	 * A built-in type's methods, from the module declaring them (ADR 0018): each function, written without the receiver it
-	 * takes first.
+	 * The methods of `receiver`, a built-in type, from the module declaring them (ADR 0020): each function, written without
+	 * the receiver it takes first, its type parameters as the receiver binds them (`push(Int):Int` on an `Array<Int>`).
 	 */
-	function addBuiltinMethods(module:String, prefix:String, result:Array<CompletionItem>):Void {
+	function addBuiltinMethods(module:String, receiver:CompilerType, prefix:String, result:Array<CompletionItem>):Void {
 		var state = compiler.readModule(module);
 		if (state == null)
 			return;
@@ -1785,11 +1785,28 @@ class LanguageService {
 		for (declaration in ast.classes)
 			if (sourceName(declaration.name) == sourceName(module))
 				for (method in declaration.methods)
-					if (method.isStatic && method.arguments.length > 0)
+					if (method.isStatic && method.visibility.reachable(false) && method.arguments.length > 0) {
+						var names:Map<String, String> = [];
+						bindTypeParameters(method.arguments[0].type, receiver, method.typeParameters ?? [], names);
 						addMember(method.name, "method",
-							'${method.name}(${[for (index in 1...method.arguments.length) typeName(method.arguments[index].type)].join(",")}):${typeName(method.result)}',
+							'${method.name}(${[for (index in 1...method.arguments.length) (AstPredicates.isOptionalArgument(method.arguments[index]) ? "?" : "") + typeName(method.arguments[index].type, names)].join(",")}):${typeName(method.result, names)}',
 							prefix, result);
+					}
 	}
+
+	/** Maps each of `parameters` that `declared` names to the part of `actual` at its place, as display text. */
+	static function bindTypeParameters(declared:Null<AstType>, actual:CompilerType, parameters:Array<String>,
+			names:Map<String, String>):Void
+		switch [declared, actual] {
+			case [NamedType(name), _] if (parameters.indexOf(name) >= 0):
+				names.set(name, compilerTypeName(actual));
+			case [ArrayType(element), TArray(value)] | [NullableType(element), TNullable(value)]:
+				bindTypeParameters(element, value, parameters, names);
+			case [MapType(key, value), TMap(actualKey, actualValue)]:
+				bindTypeParameters(key, actualKey, parameters, names);
+				bindTypeParameters(value, actualValue, parameters, names);
+			default:
+		}
 
 	static function addClassMembers(state:ModuleState, ast:compiler.syntax.Ast.AstProgram,
 			declaration:compiler.syntax.Ast.AstClass, isStatic:Bool, prefix:String, result:Array<CompletionItem>):Void {
@@ -2415,7 +2432,8 @@ class LanguageService {
 	static inline function isIdentifierStart(code:Int):Bool
 		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95;
 
-	static function typeName(type:Null<AstType>):String {
+	/** `type` as written, each name `names` maps (a type parameter bound by a receiver) replaced by what it maps to. */
+	static function typeName(type:Null<AstType>, ?names:Map<String, String>):String {
 		// Syntax-only indexes may not have an inferred field/argument type yet.
 		// Use the same display placeholder as an explicit InferredType node.
 		if (type == null)
@@ -2429,14 +2447,16 @@ class LanguageService {
 			case VoidType: "Void";
 			case InferredType: "_";
 			case NativeAbstractType(declaration, tag): '$declaration<"$tag">';
-			case NamedType(name): name;
-			case AppliedType(name, arguments): '$name<${[for (argument in arguments) typeName(argument)].join(",")}>';
-			case ArrayType(element): 'Array<${typeName(element)}>';
-			case MapType(key, value): 'Map<${typeName(key)},${typeName(value)}>';
-			case NullableType(element): 'Null<${typeName(element)}>';
+			case NamedType(name): names == null ? name : names.get(name) ?? name;
+			case AppliedType(name,
+				arguments): '$name<${[for (argument in arguments) typeName(argument, names)].join(",")}>';
+			case ArrayType(element): 'Array<${typeName(element, names)}>';
+			case MapType(key, value): 'Map<${typeName(key, names)},${typeName(value, names)}>';
+			case NullableType(element): 'Null<${typeName(element, names)}>';
 			case FunctionType(arguments,
-				result, _): '(${[for (argument in arguments) typeName(argument)].join(",")})->${typeName(result)}';
-			case AnonymousType(fields): '{${[for (field in fields) (field.optional ? "?" : "") + field.name + ":" + typeName(field.type)].join(",")}}';
+				result,
+				_): '(${[for (argument in arguments) typeName(argument, names)].join(",")})->${typeName(result, names)}';
+			case AnonymousType(fields): '{${[for (field in fields) (field.optional ? "?" : "") + field.name + ":" + typeName(field.type, names)].join(",")}}';
 		};
 	}
 

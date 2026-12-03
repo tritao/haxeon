@@ -42,7 +42,7 @@ class StdlibNamesMain {
 			listed.sort(Reflect.compare);
 			if (functions.join(",") != listed.join(","))
 				fail('BuiltinMethods lists ${listed.join(", ")} for ${entry.module}, which declares ${functions.join(", ")}');
-			// Its extern functions are exactly the methods the compiler implements (ADR 0018).
+			// Its extern functions are exactly the methods the compiler implements (ADR 0020).
 			var externs = [], externFunction = ~/public static extern function ([a-zA-Z0-9_]+)/, rest:String = source;
 			while (externFunction.match(rest)) {
 				externs.push(externFunction.matched(1));

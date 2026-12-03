@@ -17,7 +17,8 @@ class BodyCounters {
 	/** Function adapters (and other generated locals sharing their numbering) already made in each body. */
 	final functionAdapters:Map<String, Int> = [];
 
-	final substrings:Map<String, Int> = [];
+	/** The temporaries a built-in method call binds its receiver and arguments to (`substr`, an optional argument). */
+	final builtinTemporaries:Map<String, Int> = [];
 
 	public function new() {}
 
@@ -37,7 +38,7 @@ class BodyCounters {
 			target.lambdaCache.set(key, lambda);
 		raise(lambdaVariants, target.lambdaVariants);
 		raise(functionAdapters, target.functionAdapters);
-		raise(substrings, target.substrings);
+		raise(builtinTemporaries, target.builtinTemporaries);
 	}
 
 	static function raise(counts:Map<String, Int>, target:Map<String, Int>):Void
@@ -61,9 +62,9 @@ class BodyCounters {
 		return count == null ? 0 : count;
 	}
 
-	/** The next `substr` lowering number in body `context`. */
-	public function nextSubstring(context:String):Int
-		return next(substrings, context);
+	/** The next number of a built-in method call's temporaries in body `context`. */
+	public function nextBuiltinTemporary(context:String):Int
+		return next(builtinTemporaries, context);
 
 	static function next(counts:Map<String, Int>, key:String):Int {
 		var count = counts.get(key), id = count == null ? 0 : count;

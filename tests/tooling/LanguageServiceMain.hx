@@ -184,6 +184,9 @@ class LanguageServiceMain {
 		for (item in stringCompletion)
 			if (item.label == "length" && item.detail == "length:Int")
 				hasLength = true;
+			else if (item.label == "substring" && item.detail != "substring(Int,?Int):String"
+				|| item.label == "matchesAt")
+				throw 'language service completed String.${item.label} as ${item.detail}';
 		if (!hasLength || service.hover("Main.hx", stringPosition + 3) != "length:Int")
 			throw "language service typed string completion failed";
 		var arrayPosition = source.indexOf("values.push") + "values.".length,
@@ -191,12 +194,12 @@ class LanguageServiceMain {
 			hasPush = false,
 			hasPop = false;
 		for (item in arrayCompletion) {
-			if (item.label == "push" && item.detail == "push(value):Int")
+			if (item.label == "push" && item.detail == "push(Int):Int")
 				hasPush = true;
-			if (item.label == "pop" && item.detail == "pop():Element")
+			if (item.label == "pop" && item.detail == "pop():Null<Int>")
 				hasPop = true;
 		}
-		if (!hasPush || !hasPop || service.hover("Main.hx", arrayPosition + 3) != "push(value):Int")
+		if (!hasPush || !hasPop || service.hover("Main.hx", arrayPosition + 3) != "push(Int):Int")
 			throw "language service typed array completion failed";
 		var scopeCompletionService = new LanguageService("stdlib"),
 			scopeCompletionSource =

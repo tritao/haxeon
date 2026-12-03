@@ -1,4 +1,4 @@
-# 18. The built-in types' methods are declared
+# 20. The built-in types' methods are declared
 
 Date: 2026-12-03
 
@@ -32,7 +32,7 @@ The methods the compiler implements are declared in `std.builtin` beside those w
 `extern` says the compiler implements the function, as for `std.Comparison.compare`. The declaration is the method's
 signature, documentation and parameter names. It is the only place they are written.
 
-Which methods the compiler implements is its registry of builders, one per method (`CallResolver.ARRAY_INTRINSICS`):
+Which methods the compiler implements is its registry of builders, one per method (`CallResolver.ARRAY_INTRINSICS`, `STRING_INTRINSICS`):
 the keys are the methods, the value builds the operation and states its effects on what typing knows (an operation that
 moves elements forgets the entries typing knew). The two sides are checked against each other: the typer rejects a
 built-in method declared `extern` that no builder implements, and a compiler test rejects a builder whose method the
@@ -46,7 +46,10 @@ arguments, lambdas typed from their parameter and an element still to be fixed (
 does the compiler build what the method is: `TArrayPush` and the other operations, from typed arguments. What stays per
 method is what the operation is, never how its arguments are typed. The receiver's type arguments are the call's, as a
 generic class's are its methods': the arguments convert to them (`floats.push(4)`). No specialization is named, so the
-type arguments are not required to be known at the call (`GenericInstantiation.instantiateExpanded`).
+type arguments are not required to be known at the call (`GenericInstantiation.instantiateExpanded`). An optional
+parameter is nullable, as any function's is (`text.indexOf("o", start)` with `start:Null<Int>`): where the operation has
+a form without it, an argument null only at run time chooses that form then, the receiver and the arguments evaluated
+once, in order (`CallResolver.withOptional`).
 
 ### 3. A method read as a value is the declaration bound to its receiver
 

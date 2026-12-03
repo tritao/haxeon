@@ -33,7 +33,8 @@ class ModuleMain {
 			mainReads = facts.unitRecord(facts.existing(FactAspect.Unit, "main"));
 		if (mainReads == null || mainReads.reads.indexOf(facts.existing(FactAspect.Signature, "Math.add")) < 0)
 			throw "Typing did not record that main read the signature of the function it calls";
-		if (first.metrics.modules != 2 || first.metrics.retypedFunctions == 0 || first.metrics.moduleNatives <= 1
+		// The program's modules: its two and the standard library modules they reach.
+		if (first.metrics.modules <= 2 || first.metrics.retypedFunctions == 0 || first.metrics.moduleNatives <= 1
 			|| first.metrics.elapsedMs < 0.0)
 			throw 'Compile metrics did not describe the initial module build: modules=${first.metrics.modules}, retyped=${first.metrics.retypedFunctions}, natives=${first.metrics.moduleNatives}, elapsed=${first.metrics.elapsedMs}';
 		if (first.metrics.declarationMs < 0.0

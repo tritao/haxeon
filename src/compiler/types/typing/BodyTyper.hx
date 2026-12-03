@@ -2319,7 +2319,7 @@ class BodyTyper implements BodyTyping {
 
 	/**
 	 * The member `name` of the value `receiver`, read as a value. The value's own members come first; where it has none of the
-	 * name, a built-in type's method (`run(values.push)`, ADR 0018) or a static extension read as a value is the function
+	 * name, a built-in type's method (`run(values.push)`, ADR 0020) or a static extension read as a value is the function
 	 * bound to it (`var trim = text.trim;`), as in Haxe.
 	 */
 	function memberOrExtension(receiver:TypedExpression, name:String, span:SourceSpan, scope:Scope):TypedExpression {

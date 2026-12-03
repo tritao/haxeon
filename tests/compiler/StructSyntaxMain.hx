@@ -2,7 +2,6 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import compiler.types.Typer;
 
 class StructSyntaxMain {
 	static function main():Void {
@@ -95,8 +94,7 @@ class StructSyntaxMain {
 
 	static function expectTypingError(source:String, fragment:String):Void {
 		try {
-			Typer.typeLibrary(new Parser(new Lexer(new SourceFile("InvalidStruct.hx", source)).tokenize())
-				.parseProgram());
+			compiler.Frontend.type(source);
 			throw 'expected a type diagnostic containing "$fragment"';
 		} catch (error:CompileError) {
 			if (error.diagnostic.message.indexOf(fragment) < 0)

@@ -38,10 +38,10 @@
 			"raise_reason": "the frozen input's move to 86a97431a measured +7.5% (b02b7fe47, within tolerance, not written); the checkout's std, which the input compiles with, adds the regex DFA and Unicode text code on top (about +0.8%)"
 		},
 		"main_thread_instructions": {
-			"value": 67937874247,
+			"value": 70111508836,
 			"tolerance": 0.03,
 			"why": "Stable to well under a percent with perf; compared only where perf is installed and allowed.",
-			"raise_reason": "+0.9% from EReg runs on std.regex (Haxe) instead of the PCRE2 binding (ADR 0012), so a program using EReg compiles the engine and runs it; the other +3.2% was already on main at 77a415268, measured the same day"
+			"raise_reason": "ADR 0020: native Array and String method calls are typed through their declarations in std.builtin (generic call typing, declaring module loaded)"
 		}
 	}
 }

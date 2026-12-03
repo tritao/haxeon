@@ -31,7 +31,8 @@ class PluginMain {
 
 		var first = compiler.compile("Main");
 		File.saveBytes(output, first.artifact.hashLink().hashLinkBytes().flatten());
-		if (first.metrics.modules != 6 || first.requiresReload || first.artifact.hashLink().patchBytes != null)
+		// The program's modules: the six fixtures and the standard library modules they reach.
+		if (first.metrics.modules <= 6 || first.requiresReload || first.artifact.hashLink().patchBytes != null)
 			throw "Initial plugin workload did not compile as a stable module";
 		var disposedModules = 0,
 			live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),

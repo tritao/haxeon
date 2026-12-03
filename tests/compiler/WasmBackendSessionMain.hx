@@ -54,8 +54,10 @@ class WasmBackendSessionMain {
 			expect(cold.compile("Main").artifact.wasm().bytes.compare(secondBytes) == 0,
 				'$target: a warm edit built another module than a cold build');
 
-			// Equal pipeline inputs reuse the IR, and the module built from it. Registering a root again makes the session build
-			// rather than return its last result.
+			// Equal pipeline inputs reuse the IR, and the module built from it. Registering an empty root makes the session build
+			// rather than return its last result, and changes no module.
+			FileSystem.createDirectory("out/wasm-session-empty-root");
+			warm.addSourceRoot("out/wasm-session-empty-root");
 			var third = warm.compile("Main");
 			expect(third.metrics.reuse == "ir+module",
 				'$target: an unchanged program was not reused (${third.metrics.reuse})');

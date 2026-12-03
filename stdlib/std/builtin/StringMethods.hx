@@ -17,14 +17,45 @@ internal extern function asciiLowerCase(text:String):String;
 internal extern function asciiUpperCase(text:String):String;
 
 /**
-	String methods written in Haxe instead of built into the compiler. A call `text.name(arguments)` that the compiler does not
-	implement natively is typed as `StringMethods.name(text, arguments)`, so adding a string method means adding a function here.
+	The String methods, receiver first (ADR 0020). The compiler implements those declared `extern`; a call of any other,
+	`text.name(arguments)`, is typed as `StringMethods.name(text, arguments)`, so adding a string method means adding a function
+	here.
 
 	The Haxe-style methods count code units, as `String.length` does: UTF-16 units on every target (Wasm counts them over its
 	UTF-8 storage). Positions are `TextIndex` values in the methods that take or answer one (ADR 0012). Whitespace is a space, a tab, a line feed, a vertical tab, a form feed or a carriage
 	return.
 **/
 class StringMethods {
+	/** `text.charAt(index)`: the code unit at `index` as a String, empty when `index` is outside `text`. */
+	public static extern function charAt(text:String, index:Int):String;
+
+	/** `text.charCodeAt(index)`: the code unit at `index`. */
+	public static extern function charCodeAt(text:String, index:Int):Int;
+
+	/**
+		`text.indexOf(str, startIndex)`: the position of the first occurrence of `str` at or after `startIndex` (the start when
+		omitted), or -1.
+	**/
+	public static extern function indexOf(text:String, str:String, ?startIndex:Int):Int;
+
+	/**
+		`text.lastIndexOf(str, startIndex)`: the position of the last occurrence of `str` at or before `startIndex` (the end
+		when omitted), or -1.
+	**/
+	public static extern function lastIndexOf(text:String, str:String, ?startIndex:Int):Int;
+
+	/**
+		`text.substr(pos, len)`: the `len` code units from `pos` (to the end when omitted). A negative `pos` counts from the end
+		and a negative `len` selects nothing.
+	**/
+	public static extern function substr(text:String, pos:Int, ?len:Int):String;
+
+	/** `text.substring(startIndex, endIndex)`: the code units from `startIndex` up to `endIndex` (the end when omitted). */
+	public static extern function substring(text:String, startIndex:Int, ?endIndex:Int):String;
+
+	/** `text.split(delimiter)`: the parts of `text` between the occurrences of `delimiter`. */
+	public static extern function split(text:String, delimiter:String):Array<String>;
+
 	/** `text.startsWith(prefix)`: whether `text` begins with `prefix`; every text begins with the empty one. */
 	public static function startsWith(text:String, prefix:String):Bool
 		return text.length >= prefix.length && matchesAt(text, prefix, 0);

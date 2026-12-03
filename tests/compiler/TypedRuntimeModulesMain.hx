@@ -45,7 +45,9 @@ class TypedRuntimeModulesMain {
 		expectSameProgram(compile(bodySource), compile("import std.collections.HashMap; " + bodySource),
 			"A specialized map met in a body");
 
-		var withoutStdlib = new Compiler("stdlib");
+		// A standard library root without the module: the compiler stops and names it.
+		sys.FileSystem.createDirectory("out/empty-stdlib");
+		var withoutStdlib = new Compiler("out/empty-stdlib");
 		withoutStdlib.update("Main.hx", bodySource);
 		var message = try {
 			withoutStdlib.compile("Main", null, false);
@@ -54,7 +56,7 @@ class TypedRuntimeModulesMain {
 			Std.string(error);
 		}
 		if (message.indexOf('Module "std.collections.HashMap"') < 0 || message.indexOf("is not in the program") < 0)
-			throw 'Without a stdlib root a specialized map must stop the compiler and name the module: $message';
+			throw 'Without the map module a specialized map must stop the compiler and name the module: $message';
 		Sys.println("PASS: every module typing calls is in the graph before typing; the frontend runs once");
 	}
 

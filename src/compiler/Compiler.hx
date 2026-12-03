@@ -293,7 +293,7 @@ class Compiler {
 	/** A compiler starts with the compiler intrinsics: lowering emits them and std calls them by name. */
 	/**
 	 * A compiler of the standard library at `stdlib`: the SDK's (`build.HaxeonSdk.stdlib`), or the checkout's for its tools
-	 * and tests. Every program has it, since the built-in types' methods are declared there (ADR 0018).
+	 * and tests. Every program has it, since the built-in types' methods are declared there (ADR 0020).
 	 */
 	public function new(stdlib:String, ?identityState:Bytes, ?ffiConfiguration:FfiConfiguration) {
 		natives = new NativeRegistry(compiler.runtime.CompilerIntrinsics.configuration());

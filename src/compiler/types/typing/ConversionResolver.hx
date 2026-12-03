@@ -383,7 +383,7 @@ class ConversionResolver {
 	static function mentionsTypeParameter(actual:CompilerType, expected:CompilerType):Bool
 		return TypeRepresentation.mentionsTypeParameter(actual) || TypeRepresentation.mentionsTypeParameter(expected);
 
-	static function nonNullable(type:CompilerType):CompilerType
+	public static function nonNullable(type:CompilerType):CompilerType
 		return switch type {
 			case TNullable(element): nonNullable(element);
 			default: type;

@@ -393,8 +393,10 @@ class GenericInstantiation {
 	/** The type argument `index` of `fn` expects once `substitutions` binds every type parameter it mentions. */
 	public function expectedArgumentType(fn:Null<AstFunction>, index:Int, argument:AstArgument,
 			substitutions:Map<String, CompilerType>):CompilerType {
+		// As callers see it: an optional argument (`?start:Int`) is nullable.
 		if (fn == null || !AstFunctions.isInferred(argument.type))
-			return session.declarations.resolve(argument.type, argument.span, substitutions);
+			return compiler.types.DeclarationTypes.DeclaredTypes.optional(argument,
+				session.declarations.resolve(argument.type, argument.span, substitutions));
 		var pattern = inferredArgumentPattern(fn, index);
 		return pattern == null ? TDynamic : DeclarationTypeTable.substitute(pattern, substitutions);
 	}

@@ -32,7 +32,7 @@ class FieldAssignmentContextMain {
 				try
 					candidate.compile("Main")
 				catch (error:CompileError) {
-					if (error.diagnostic.code != "E1002")
+					if (error.diagnostic.code != "E1009")
 						throw error;
 					rejected = true;
 				}

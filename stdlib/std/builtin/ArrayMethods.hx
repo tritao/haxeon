@@ -3,7 +3,7 @@ package std.builtin;
 /**
 	The methods of `Array`, each taking the array first: `values.name(arguments)` is typed as a call of
 	`ArrayMethods.name(values, arguments)`, and `values.name` read as a value is that function bound to `values`
-	(ADR 0018). An `extern` one is implemented by the compiler; the others are written here.
+	(ADR 0020). An `extern` one is implemented by the compiler; the others are written here.
 **/
 class ArrayMethods {
 	/** `values.push(value)`: adds `value` at the end and gives the new length. */
