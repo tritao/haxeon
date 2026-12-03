@@ -276,6 +276,14 @@ var HaxeonWasmHost = (() => {
   }
 
   /** Loads the SDK's WebGL2 host and starts a managed app on its canvas. */
+  /**
+   * The page's launch arguments, from its query: `?name=value` is `--name=value`, and `?name` is `--name`, so a page
+   * passes the switches a desktop launch takes on its command line.
+   */
+  function queryArguments(search = typeof location === "undefined" ? "" : location.search) {
+    return [...new URLSearchParams(search)].map(([name, value]) => value === "" ? `--${name}` : `--${name}=${value}`);
+  }
+
   async function mountApp(module, canvas, callbacks) {
     try {
       return await loadAndRun(module, canvas, callbacks);
@@ -308,12 +316,12 @@ var HaxeonWasmHost = (() => {
       document.head.append(script);
     });
     const contract = emscriptenContract(emscripten, memory);
-    const guest = await instantiate(module, {emscripten, memory, contract});
+    const guest = await instantiate(module, {emscripten, memory, contract, args: queryArguments()});
     guest.exports.main();
     runApp(guest.exports, callbacks);
     return guest.exports;
   }
 
   return {instantiate, scalarRuntime, memoryContract, emscriptenContract, instantiateEmscripten, runApp, mountApp,
-    HaxeonExit};
+    queryArguments, HaxeonExit};
 })();

@@ -6,10 +6,10 @@ import haxeon.platform.event.EventPump;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.InitOptions;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
-
 #if !wasm
 import std.process.Environment;
 #end
+
 /** Owns one initialized NativeKit generation and all windows created through it. */
 class Runtime implements Disposable {
 	final windows = new DisposalRegistry();
@@ -27,8 +27,27 @@ class Runtime implements Disposable {
 	/** Requested diagnostic frame count, or zero when no limit was supplied. */
 	public var frameLimit(default, null):Int = 0;
 
+	/**
+	 * What the app was launched with, on every target: the process's arguments on desktop; on the web, the ones the page
+	 * gives the host, which `HaxeonWasmHost.mountApp` makes from the page's query (`?name=value` is `--name=value`). An
+	 * app takes its switches here, never from the process's environment, which the web does not have.
+	 */
+	public final arguments:Array<String>;
+
 	private function new() {
 		events = new EventPump();
+		arguments = launchArguments();
+	}
+
+	static function launchArguments():Array<String> {
+		#if wasmgc
+		// The host's arguments are strings in linear memory, which a Wasm GC program does not have.
+		return [];
+		#elseif wasm
+		return [for (index in 0...haxeon.wasm.HaxeonHost.argument_count()) haxeon.wasm.HaxeonHost.argument(index)];
+		#else
+		return Environment.arguments();
+		#end
 	}
 
 	/** Starts NativeKit, configured by `options`. */
@@ -74,15 +93,15 @@ class Runtime implements Disposable {
 	public static function openApp(create:Runtime->App, ?options:RuntimeOptions):AppLaunch {
 		if (create == null)
 			throw BindingError.invalidArgument("Runtime.openApp", "An application factory is required");
-		var frameLimit = #if wasm 0 #else FrameLimit.fromArguments(Environment.arguments()) #end;
 		var runtime = start(options);
-		runtime.frameLimit = frameLimit;
 		var app:Null<App> = null;
 		var opened = false;
 		defer if (!opened) {
 			defer runtime.dispose();
 			if (app != null) app.dispose();
 		}
+		var frameLimit = FrameLimit.fromArguments(runtime.arguments);
+		runtime.frameLimit = frameLimit;
 		app = create(runtime);
 		var surface = runtime.drivingSurface;
 		if (app == null || surface == null)

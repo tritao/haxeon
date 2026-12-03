@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Every module of the standard library and of each first-party package type-checks, not only what a test, an example or the
 # site reaches: `haxeon doc` types a library's own modules without an entry, as the site's API build does. Widgets nothing else
-# compiled once stayed broken on main until that build ran. The host target only: most packages bind NativeKit, which has no
-# Wasm build, and ui-showcase builds ui for the web. The pre-push hook runs it too (scripts/hooks/pre-push).
+# compiled once stayed broken on main until that build ran. Modules type-check for the host: most packages bind NativeKit,
+# which has no Wasm build of its own. Each example with a web page (a web/ directory) also type-checks for wasm32, as the
+# site builds it: code that only desktop has (std.process) otherwise breaks only the site's build. The pre-push hook runs it
+# too (scripts/hooks/pre-push).
 set -euo pipefail
 source "$(dirname "$0")/../../scripts/lib/env.sh"
 
@@ -32,5 +34,19 @@ for manifest in "$haxeon_root"/packages/*/haxeon.json "$haxeon_root"/packages/*/
 	check "$(basename "$package")" --project "$manifest"
 done
 
-[[ $status == 0 ]] && echo "PASS: every module of the standard library and of $((checked - 1)) packages type-checks"
+web=0
+for page in "$haxeon_root"/packages/*/examples/*/web; do
+	example=$(dirname "$page")
+	name=$(basename "$example")
+	if "$haxeon_root/scripts/haxeon" check --project "$example" --target wasm32 --diagnostic-format short \
+		> "$work/$name-wasm32.log" 2>&1; then
+		web=$((web + 1))
+	else
+		cat "$work/$name-wasm32.log" >&2
+		echo "FAIL: web example $name does not type-check for wasm32; log: $work/$name-wasm32.log" >&2
+		status=1
+	fi
+done
+
+[[ $status == 0 ]] && echo "PASS: every module of the standard library and of $((checked - 1)) packages type-checks, and $web web examples for wasm32"
 exit "$status"

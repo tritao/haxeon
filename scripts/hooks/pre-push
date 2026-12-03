@@ -5,8 +5,8 @@
 # or renames a file under src/ also type-checks every module and every tests/compiler main with stock Haxe
 # (tests/integration/test-type-check-all.sh, about twenty seconds): a main that imports what was removed fails there, and
 # otherwise only in the test driver. A push that changes a Haxe file of a package or of the standard library type-checks every
-# module of each (tests/integration/test-package-modules.sh, about two minutes): a module nothing else compiles fails there, and
-# otherwise only in the site's API build. Enable it in a checkout with `git config core.hooksPath scripts/hooks`;
+# module of each, and each example with a web page for wasm32 (tests/integration/test-package-modules.sh, about two minutes): a
+# module nothing else compiles, or desktop-only code in a web example, fails there, and otherwise only in the site's build. Enable it in a checkout with `git config core.hooksPath scripts/hooks`;
 # `git push --no-verify` skips it, SKIP_SELF_BUILD=1 only the self-build check, SKIP_PACKAGE_MODULES=1 only the package one.
 #
 # It checks the files the pushed commits change, as they are in this working tree: run it from the tree you push. A push that

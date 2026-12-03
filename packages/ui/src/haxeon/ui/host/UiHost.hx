@@ -127,7 +127,7 @@ class HostedUiApp implements App {
 		#end
 
 		#if !wasm
-		var desktop = new DesktopUiHostOptions(options).withArguments(Environment.arguments());
+		var desktop = new DesktopUiHostOptions(options).withArguments(runtime.arguments);
 		desktop.validate();
 		frameGc = FrameGcScheduler.fromSettings(desktop.frameCollection, Environment.variable);
 		recorder = new DesktopFrameRecorder(desktop);
