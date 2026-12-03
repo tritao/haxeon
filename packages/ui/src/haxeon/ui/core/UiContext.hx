@@ -32,6 +32,7 @@ import haxeon.ui.core.UiInspector;
 import haxeon.ui.core.TreeDiff;
 import haxeon.ui.core.TreeDiff.TreeDiffFrame;
 import haxeon.platform.PlatformClock;
+import std.time.Instant;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
@@ -562,7 +563,10 @@ class UiContext implements Disposable {
 			build:Void->View,
 			reconcileNewFocus:Bool,
 			buildFeedbackPass:Int):RenderNode {
-		var submitStartedAt = PlatformClock.now();
+		// The submit's own durations are on std's clock, which the VM reads without a native call, so an unchanged frame
+		// allocates nothing; the platform clock is read for the cost probes, whose records meet native ones.
+		var submitStarted = Instant.now();
+		var submitStartedAt = RenderCost.time();
 		diagnosticStage = 1;
 		ensureLive();
 		if (frame == null || build == null) throw "A UI frame requires a view and layout frame";
@@ -603,7 +607,7 @@ class UiContext implements Disposable {
 			frameNumber++;
 			lastFrameMetrics = null;
 			pendingReusedMetrics = true;
-			reusedMetricsSeconds = PlatformClock.now() - submitStartedAt;
+			reusedMetricsSeconds = submitStarted.elapsed();
 			reusedMetricsCachedStyles = buildContext.styleResolver.cachedStyleCount;
 			reusedMetricsHoverNodes = hoverPaintNodes;
 			diagnosticStage = 0;
@@ -860,7 +864,7 @@ class UiContext implements Disposable {
 			styleInvalidation.compositeInvalidatedNodes,
 			styleInvalidation.semanticsInvalidatedNodes,
 			styleInvalidation.hitGeometryInvalidatedNodes,
-			submitEndedAt - submitStartedAt,
+			submitStarted.elapsed(),
 			!nativeLayoutReused,
 			nativeLayoutReused,
 			resolvedGeometryChangedNodes,

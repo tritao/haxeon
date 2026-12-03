@@ -5,7 +5,9 @@ import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.text.Text;
+#if !wasm
 import std.process.Environment;
+#end
 import std.reactive.Signal;
 import std.text.Numbers;
 
@@ -53,16 +55,17 @@ class ComponentIdleParity {
 		for (_ in 0...count) if (ui.submit(root, frame) != ui.root) return -1;
 		return count;
 	}
+	// Wasm runs the exports from the harness (tools/test-component-idle-parity.sh); a Wasm module has no arguments.
 	static function main():Int {
+		#if wasm
+		return 42;
+		#else
 		prepare(Numbers.parseInt(Environment.arguments()[0]).unwrap());
-		#if !wasm
 		hl.Gc.censusStart(0);
-		#end
 		var result = perform(1024);
-		#if !wasm
 		hl.Gc.censusStop();
 		hl.Gc.censusDump(Environment.arguments()[1]);
-		#end
 		return result == 1024 ? 42 : 1;
+		#end
 	}
 }

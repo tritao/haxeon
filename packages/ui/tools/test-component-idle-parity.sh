@@ -52,6 +52,7 @@ for (const entry of WebAssembly.Module.imports(module)) {
   const group = imports[entry.module] ??= {};
   const mathName = entry.name.replace(/^__math_/, '');
   if ((entry.module === 'std' && entry.name === 'sys_time') ||
+      (entry.module === 'haxeon_runtime' && entry.name === '__sys_monotonic_time') ||
       (entry.module === 'nativekit' && entry.name === 'nk_time_seconds')) group[entry.name] = () => 0;
   else if (entry.module === 'haxeon_runtime' && entry.name.startsWith('__math_') &&
       (mathName === 'is_finite' || typeof Math[mathName] === 'function'))
