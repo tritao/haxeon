@@ -319,7 +319,9 @@ class NativeTypeDescriptor {
 		append(buffer, value == null ? "-" : Std.string(value));
 
 	static function append(buffer:StringBuf, value:String):Void {
-		buffer.add(value.length);
+		// Each part is prefixed with its size in UTF-8 bytes, as std.wire.MessagePackSchema reads it: the same on every
+		// target, where a string's length need not be.
+		buffer.add(Bytes.ofString(value).length);
 		buffer.add(":");
 		buffer.add(value);
 	}
