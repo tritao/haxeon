@@ -244,9 +244,9 @@ class DependencyScanner {
 			case NewArray(element, length, _):
 				scanAnnotation(element, dependencies, typeParameters);
 				scanExpression(length, dependencies, typeParameters);
+			// A type position, as an annotation is: `sizeof<CLong>()` names a native scalar, no module.
 			case NativeLayoutQuery(_, type, _, _):
-				scanType(type, dependencies.required, dependencies.companionOwners, typeParameters,
-					mentionedIn(dependencies));
+				scanAnnotation(type, dependencies, typeParameters);
 			case KeyPathLiteral(root, _, _):
 				// The parser cannot yet distinguish a qualified root from its field suffix.
 				// Load existing source prefixes; the typer diagnoses an unresolved root.

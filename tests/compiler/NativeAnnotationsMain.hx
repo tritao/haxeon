@@ -1,12 +1,10 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.Compiler;
+import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
-import compiler.syntax.Lexer;
-import compiler.syntax.Parser;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationValue;
 import compiler.types.NativeTypeDescriptorCodec;
-import compiler.types.Typer;
 
 class NativeAnnotationsMain {
 	static function main():Void {
@@ -15,8 +13,7 @@ class NativeAnnotationsMain {
 			+ "@:annotation struct Options { public var label:String; public var enabled:Bool; public var parent:Null<Int>; public var count:Int; } "
 			+ "@:Range(0.25, 1.0) struct Position { @:Replicate(owner) public var flags:Int; } "
 			+ "@:Options(\"server\", true, null, -2) struct Config { public var id:Int; }",
-			typed = Typer.typeLibrary(new Parser(new Lexer(new SourceFile("NativeAnnotations.hx", source)).tokenize())
-				.parseProgram()),
+			typed = Frontend.typeFile(new SourceFile("NativeAnnotations.hx", source), Frontend.DEFAULT_TARGET, true),
 			position = requireDescriptor(typed.nativeTypeDescriptors, "Position"),
 			range = position.annotationValues[0],
 			replicate = position.fields[0].annotationValues[0],
@@ -43,11 +40,11 @@ class NativeAnnotationsMain {
 		var decoded = NativeTypeDescriptorCodec.decode(NativeTypeDescriptorCodec.encode([position]));
 		expect(NativeTypeDescriptorCodec.toJson(decoded).indexOf('"value": 0.25') >= 0,
 			"typed annotation values must survive descriptor artifact serialization");
-		var defaultedAnnotation = Typer.typeLibrary(new Parser(new Lexer(new SourceFile("AnnotationDefaults.hx",
+		var defaultedAnnotation = Frontend.typeFile(new SourceFile("AnnotationDefaults.hx",
 			"@:annotation struct Options { public var label:String; public var enabled:Bool = true; public var retries:Int = 3; } "
 			+ "@:Options(retries = 5, label = \"server\") struct Config { public var id:Int; } "
-			+ "@:Options(\"client\", retries = 2) struct MixedConfig { public var id:Int; }")).tokenize())
-			.parseProgram()),
+			+ "@:Options(\"client\", retries = 2) struct MixedConfig { public var id:Int; }"), Frontend.DEFAULT_TARGET,
+			true),
 			defaultedValues = requireDescriptor(defaultedAnnotation.nativeTypeDescriptors,
 				"Config").annotationValues[0].arguments,
 			mixedValues = requireDescriptor(defaultedAnnotation.nativeTypeDescriptors,
@@ -183,8 +180,7 @@ class NativeAnnotationsMain {
 
 	static function expectTypeError(source:String, expected:String):Void {
 		try {
-			Typer.typeLibrary(new Parser(new Lexer(new SourceFile("InvalidAnnotation.hx", source)).tokenize())
-				.parseProgram());
+			Frontend.typeFile(new SourceFile("InvalidAnnotation.hx", source), Frontend.DEFAULT_TARGET, true);
 			throw 'expected an annotation diagnostic containing "$expected"';
 		} catch (error:CompileError) {
 			if (error.diagnostic.message.indexOf(expected) < 0)

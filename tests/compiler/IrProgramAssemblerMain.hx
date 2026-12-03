@@ -4,7 +4,6 @@ import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import compiler.types.Typer;
 
 class IrProgramAssemblerMain {
 	static function main():Void {
@@ -90,8 +89,8 @@ class IrProgramAssemblerMain {
 			"managed values must retain scalar width and signedness without a C layout");
 		var wcharSource = new SourceFile("WChar.hx", 'struct FlatWChar { public var value:CWChar; } '
 			+ 'struct ManagedWChar { public var text:String; public var value:CWChar; }');
-		var wcharProgram = new Parser(new Lexer(wcharSource).tokenize()).parseProgram();
-		var windowsFields = objectsOf(Typer.typeLibrary(wcharProgram, "x86_64-pc-windows-msvc"));
+		var windowsFields = objectsOf(Frontend.typeFile(wcharSource, Frontend.DEFAULT_TARGET, true,
+			"x86_64-pc-windows-msvc"));
 		var windowsFlat = findObjectField(findObject(windowsFields, "FlatWChar"), "value");
 		var windowsManaged = findObjectField(findObject(windowsFields, "ManagedWChar"), "value");
 		expect(windowsFlat.nativeLayout != null && windowsFlat.nativeLayout.size == 2
@@ -153,9 +152,8 @@ class IrProgramAssemblerMain {
 			"IR interpretation must normalize nullable narrow payloads");
 
 		var source = new SourceFile("Box.hx", "class Box { public var value:Int; } function main():Int return 0;"),
-			typed = Typer.type(new Parser(new Lexer(source).tokenize()).parseProgram()),
-			objects = objectsOf(typed);
-		expect(objects.length == 1 && objects[0].name == "Box" && objects[0].fields.length == 1,
+			box = findObject(objectsOf(Frontend.typeFile(source)), "Box");
+		expect(box.fields.length == 1,
 			"typed object metadata should become IR metadata");
 
 		Sys.println("PASS: IR program assembly and runtime selection");

@@ -37,7 +37,15 @@ class Frontend {
 
 	/** `source` typed as a program's entry module, as a build types it. */
 	public static function type(source:String, target = DEFAULT_TARGET):TypedProgram
-		return typeFile(new SourceFile("<memory>", source), target).typed;
+		return typeFile(new SourceFile("<memory>", source), target);
+
+	/**
+	 * `file` typed as the entry module of a build for `target`, its diagnostics naming the file. A `library` declares no
+	 * `main`; `nativeAbi` names the C ABI its native layouts are for (`native-abi-target`), the target's own by default.
+	 */
+	public static function typeFile(file:SourceFile, target = DEFAULT_TARGET, library = false,
+			?nativeAbi:String):TypedProgram
+		return analyze(file, target, library, nativeAbi).typed;
 
 	/** The name a function the source declares at its top has in the program: `Main.name`, and `main` for `main`. */
 	public static function functionName(name:String):String
@@ -51,7 +59,7 @@ class Frontend {
 
 	static function build(file:SourceFile, target:String, ?profile:TargetProfile):{program:IrProgram,
 		compiler:Compiler} {
-		var analyzed = typeFile(file, target);
+		var analyzed = analyze(file, target, false, null);
 		// The IR stays portable unless a test names a profile: it runs the passes and the backend it checks on it.
 		return {
 			program: IrProgramAssembler.generate(analyzed.typed, profile ?? TargetProfile.portable,
@@ -60,12 +68,18 @@ class Frontend {
 		};
 	}
 
-	/** `file` typed as the entry module of a build for `target` (`BackendTargets.defines`). */
-	static function typeFile(file:SourceFile, target:String):{typed:TypedProgram, compiler:Compiler} {
-		var compiler = new Compiler("stdlib");
-		compiler.configure("frontend-" + target, "frontend", BackendTargets.defines(target));
+	/** `file` typed as the entry module of a build for `target` (`BackendTargets.defines`), as `typeFile` describes. */
+	static function analyze(file:SourceFile, target:String, library:Bool,
+			nativeAbi:Null<String>):{
+				typed:TypedProgram,
+				compiler:Compiler
+			} {
+		var compiler = new Compiler("stdlib"), defines = BackendTargets.defines(target);
+		if (nativeAbi != null)
+			defines.push("native-abi-target=" + nativeAbi);
+		compiler.configure("frontend-" + target, "frontend", defines);
 		compiler.update(file.path, file.text, ENTRY);
-		compiler.analyze(ENTRY, null, true);
+		compiler.analyze(ENTRY, null, !library);
 		var typed = compiler.lastTypedProgram;
 		if (typed == null)
 			throw new InternalError("An analysis keeps its typed program");

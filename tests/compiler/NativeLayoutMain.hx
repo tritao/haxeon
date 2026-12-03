@@ -4,7 +4,7 @@ import compiler.Compiler;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import compiler.types.Typer;
+import compiler.Frontend;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationValue.*;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationValue;
 import compiler.types.Type.NominalKind;
@@ -40,7 +40,8 @@ class NativeLayoutMain {
 			+ 'function pairInfoSize():Null<Int> return typeInfo<Pair>().size; '
 			+ 'function longSize():Int return sizeof<CLong>();',
 			program = new Parser(new Lexer(new SourceFile("native-layout.hx", source)).tokenize()).parseProgram(),
-			typed = Typer.typeLibrary(program),
+			file = new SourceFile("native-layout.hx", source),
+			typed = Frontend.typeFile(file, Frontend.DEFAULT_TARGET, true),
 			pair = requireClass(typed.classes, "Pair"),
 			outer = requireClass(typed.classes, "Outer"),
 			longValue = requireClass(typed.classes, "LongValue");
@@ -105,10 +106,10 @@ class NativeLayoutMain {
 		expect(requireLayout(longValue.nativeLayouts, "portable-abi32").size == 4
 			&& requireLayout(longValue.nativeLayouts, "portable-abi64").size == 8,
 			"C long fields must follow the target ABI integer width");
-		var typed32 = Typer.typeLibrary(program, "portable-abi32"),
-			typedI386 = Typer.typeLibrary(program, "i686-linux-gnu"),
-			typed64 = Typer.typeLibrary(program, "portable-abi64"),
-			windows64 = Typer.typeLibrary(program, "x86_64-pc-windows-msvc");
+		var typed32 = Frontend.typeFile(file, Frontend.DEFAULT_TARGET, true, "portable-abi32"),
+			typedI386 = Frontend.typeFile(file, Frontend.DEFAULT_TARGET, true, "i686-linux-gnu"),
+			typed64 = Frontend.typeFile(file, Frontend.DEFAULT_TARGET, true, "portable-abi64"),
+			windows64 = Frontend.typeFile(file, Frontend.DEFAULT_TARGET, true, "x86_64-pc-windows-msvc");
 		expect(constantReturn(typed32.functions, "pairSize") == 24
 			&& constantReturn(typed32.functions, "pairAlignment") == 8
 			&& constantReturn(typed32.functions, "valueOffset") == 8
@@ -394,8 +395,15 @@ class NativeLayoutMain {
 			"requires a flat struct or native value record type");
 		expectError('function bad():Int return typeInfo<String>().size;',
 			"typeInfo requires a struct or legacy C value record");
-		expectError('struct Bad { public var count:Int = next(); } function next():Int return 1;',
-			"executable and computed defaults are unsupported");
+		// A computed default runs in the struct's memberwise initializer, so its descriptor holds none.
+		var computed = requireDescriptor(Frontend.typeFile(new SourceFile("computed-default.hx",
+			'struct Computed { public var count:Int = next(); } function next():Int return 1;'),
+			Frontend.DEFAULT_TARGET,
+			true).nativeTypeDescriptors, "Computed");
+		expect(descriptorField(computed.fields, "count").defaultValue == null,
+			"a computed struct default must leave the descriptor's default absent");
+		expectError('@:value @:repr("C") class Bad { public var count:Int = next(); } function next():Int return 1;',
+			"cannot have an initializer");
 		expectError('struct Bad { public var value:UInt8 = 256; } function main():Int return typeInfo<Bad>().hash.length;',
 			"outside the range");
 		expectError('struct Bad { public var value:UInt8 = -1; } function main():Int return typeInfo<Bad>().hash.length;',
@@ -476,7 +484,7 @@ class NativeLayoutMain {
 
 	static function constantReturn(functions:Array<compiler.types.TypedAst.TypedFunction>, name:String):Int {
 		for (fn in functions)
-			if (fn.name == name && fn.statements.length == 1)
+			if (fn.name == Frontend.functionName(name) && fn.statements.length == 1)
 				switch fn.statements[0] {
 					case compiler.types.TypedAst.TypedStatement.TReturn(expression, _):
 						switch expression.expression {
@@ -494,8 +502,7 @@ class NativeLayoutMain {
 
 	static function expectError(source:String, expected:String):Void {
 		try {
-			Typer.typeLibrary(new Parser(new Lexer(new SourceFile("invalid-native-layout.hx", source)).tokenize())
-				.parseProgram());
+			Frontend.typeFile(new SourceFile("invalid-native-layout.hx", source), Frontend.DEFAULT_TARGET, true);
 			throw 'expected native layout error containing "$expected"';
 		} catch (error:CompileError) {
 			if (error.diagnostic.message.indexOf(expected) < 0)

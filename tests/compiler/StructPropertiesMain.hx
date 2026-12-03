@@ -1,8 +1,6 @@
+import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
-import compiler.syntax.Lexer;
-import compiler.syntax.Parser;
-import compiler.types.Typer;
 
 class StructPropertiesMain {
 	static function main():Void {
@@ -16,9 +14,10 @@ class StructPropertiesMain {
 			+ "function requireFlat<T:Flat>(value:T):T return value;\n"
 			+ "function requirePortable<T:Portable>(value:T):T return value;\n"
 			+ "function relayFlat<T:Flat>(value:T):T return requireFlat(value);\n"
+			+ "function flatAddress(address:Address):Address return requireFlat(address);\n"
 			+ "function main():Int {\n"
 			+ "\tvar point = new Point(1.5, 2);\n\tvar flat = requireFlat(point);\n"
-			+ "\tvar address = requireFlat(new Address());\n\tvar forwarded = relayFlat(point);\n\tvar portable = requirePortable(forwarded);\n"
+			+ "\tvar forwarded = relayFlat(point);\n\tvar portable = requirePortable(forwarded);\n"
 			+ "\tvar scalar = requirePortable(42);\n"
 			+ "\treturn portable.y + scalar - 2;\n}\n");
 		expectError("@:flat struct HasString { public var name:String; } function main():Int return 0;",
@@ -31,7 +30,7 @@ class StructPropertiesMain {
 			+ "struct Address implements Nested { public var pointer:RawPtr<Int>; } function main():Int return 0;",
 			"Address.pointer", "struct Address");
 		expectTypingError("abstract RawPtr<T>(hl.Bytes) {} struct Address { public var pointer:RawPtr<Int>; } "
-			+ "function requirePortable<T:Portable>(value:T):T return value; function main():Int { requirePortable(new Address()); return 42; }",
+			+ "function requirePortable<T:Portable>(value:T):T return value; function portableAddress(address:Address):Address return requirePortable(address); function main():Int return 42;",
 			"Address.pointer");
 		expectPortableLayouts();
 		Sys.println("PASS: Flat and Portable struct properties, assertions, constraints, and interface requirements");
@@ -54,7 +53,7 @@ class StructPropertiesMain {
 			"x86_64-pc-linux-gnu",
 			"aarch64-unknown-linux-gnu"
 		]) {
-			var typed = Typer.typeLibrary(parse(source), target),
+			var typed = typeLibrary(source, target),
 				point = requireClass(typed.classes, "Point"),
 				nested = requireClass(typed.classes, "Nested"),
 				fixed = requireClass(typed.classes, "FixedFields"),
@@ -112,7 +111,7 @@ class StructPropertiesMain {
 
 	static function constantReturn(functions:Array<compiler.types.TypedAst.TypedFunction>, name:String):Int {
 		for (fn in functions)
-			if (fn.name == name && fn.statements.length == 1)
+			if (fn.name == Frontend.functionName(name) && fn.statements.length == 1)
 				switch fn.statements[0] {
 					case compiler.types.TypedAst.TypedStatement.TReturn(expression, _):
 						switch expression.expression {
@@ -125,11 +124,11 @@ class StructPropertiesMain {
 	}
 
 	static function expectSuccess(source:String):Void
-		Typer.typeLibrary(parse(source));
+		typeLibrary(source);
 
 	static function expectTypingError(source:String, fragment:String):Void {
 		try {
-			Typer.typeLibrary(parse(source));
+			typeLibrary(source);
 			throw 'expected a type diagnostic containing "$fragment"';
 		} catch (error:CompileError) {
 			if (error.diagnostic.message.indexOf(fragment) < 0)
@@ -139,7 +138,7 @@ class StructPropertiesMain {
 
 	static function expectError(source:String, fragment:String, marker:String):Void {
 		try {
-			Typer.typeLibrary(parse(source));
+			typeLibrary(source);
 			throw 'expected a type diagnostic containing "$fragment"';
 		} catch (error:CompileError) {
 			if (error.diagnostic.message.indexOf(fragment) < 0)
@@ -149,6 +148,8 @@ class StructPropertiesMain {
 		}
 	}
 
-	static function parse(source:String):compiler.syntax.Ast.AstProgram
-		return new Parser(new Lexer(new SourceFile("StructProperties.hx", source)).tokenize()).parseProgram();
+	/** `source` typed as a library module, its native layouts for `nativeAbi`. */
+	static function typeLibrary(source:String, ?nativeAbi:String):compiler.types.TypedAst.TypedProgram
+		return Frontend.typeFile(new SourceFile("StructProperties.hx", source), Frontend.DEFAULT_TARGET, true,
+			nativeAbi);
 }

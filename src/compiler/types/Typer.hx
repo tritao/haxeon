@@ -3,58 +3,81 @@ package compiler.types;
 import compiler.semantic.GenericSpecializationRegistry;
 import compiler.semantic.ProgramFacts;
 import compiler.semantic.SemanticProgram;
-import compiler.syntax.Ast.AstProgram;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.ProgramTyper;
+import compiler.types.typing.ProgramTyper.KeptDeclarations;
+import compiler.types.typing.ProgramTyper.SelectedDefault;
 import compiler.types.typing.RetainedFromPrevious;
 
 typedef TyperPhaseMetrics = compiler.types.typing.TypingMetrics.TyperPhaseMetrics;
 typedef MeasuredTypedProgram = compiler.types.typing.TypingMetrics.MeasuredTypedProgram;
 
-/** Public entry points for semantic-to-typed-program conversion. */
+/** What a typing of an analyzed program types and keeps: each field optional, the default the one a plain build takes. */
+typedef TypingRequest = {
+	/** The declarations to type, by name; every one when null. */
+	final ?selected:Map<String, Bool>;
+
+	/** The signatures of the native functions the program may call, by name. */
+	final ?externals:Map<String, {arguments:Array<CompilerType>, result:CompilerType}>;
+
+	/** The function the program starts at, when not `main`. */
+	final ?entryPoint:String;
+
+	/** Where the entry point is declared, for the error a missing one reports. */
+	final ?entrySpan:compiler.core.Source.SourceSpan;
+
+	/** Whether the program must have an entry point; true by default, false for a library. */
+	final ?requireMain:Bool;
+
+	/** The specializations the session made of generic code, which this typing adds to. */
+	final ?specializations:GenericSpecializationRegistry;
+
+	/** The C ABI native layouts are computed for. */
+	final ?nativeAbiTarget:String;
+
+	/** The last build's typed program, whose declarations a warm build keeps (`ProgramTyper.declarationsKept`). */
+	final ?cachedMetadata:TypedProgram;
+
+	/** What whole-program inference says of the functions (which are pure, which never return), read instead of inferred. */
+	final ?facts:ProgramFacts;
+
+	/** What a warm build keeps of the last one's typed bodies. */
+	final ?retained:RetainedFromPrevious;
+
+	/** What a warm build keeps of the last one's declarations. */
+	final ?kept:KeptDeclarations;
+
+	/** Type the bodies in reverse order: `CompileOptions.reverseTypingOrder`, which checks that typing is order-independent. */
+	final ?reverseTypingOrder:Bool;
+
+	/** `CompileOptions.elaborateGenerics`. */
+	final ?elaborateGenerics:Bool;
+
+	/** The null-safety rules the program is checked against. */
+	final ?nullSafety:Array<compiler.NullSafetyRule>;
+
+	/** `CompileOptions.lambdaTrailingValues`. */
+	final ?lambdaTrailingValues:Bool;
+
+	/** The interface defaults to check in the interface's own terms (`ProgramTyper.checkDefaults`). */
+	final ?defaults:Array<SelectedDefault>;
+
+	/** Return the defaults that typed, for the editor to index. */
+	final ?keepDefaults:Bool;
+}
+
+/**
+ * Typing of an analyzed program: the frontend's step (`FrontendCompilation`). A program is typed with its standard library,
+ * which declares the built-in types' methods, so code outside the compiler types sources through `Compiler` or `Frontend`.
+ */
 class Typer {
-	public static function type(program:AstProgram):TypedProgram
-		return new ProgramTyper(new BodyTyper(null, null)).typeProgramMeasured(SemanticProgram.analyze(program), null,
-			true, null).program;
-
-	/** Type a reusable module without requiring an executable main function. */
-	public static function typeLibrary(program:AstProgram, ?nativeAbiTarget:String):TypedProgram
-		return new ProgramTyper(new BodyTyper(null, null,
-			nativeAbiTarget)).typeProgramMeasured(SemanticProgram.analyze(program), null, false, null).program;
-
-	public static function typeSelected(program:AstProgram, selected:Map<String, Bool>,
-			?externals:Map<String, {
-				arguments:Array<CompilerType>,
-				result:CompilerType
-			}>, ?entryPoint:String):TypedProgram
-		return typeAnalyzed(SemanticProgram.analyze(program), selected, externals, entryPoint);
-
-	public static function typeAnalyzed(semantic:SemanticProgram, selected:Map<String, Bool>,
-			?externals:Map<String, {
-				arguments:Array<CompilerType>,
-				result:CompilerType
-			}>, ?entryPoint:String):TypedProgram
-		return typeAnalyzedMeasured(semantic, selected, externals, entryPoint).program;
-
-	public static function typeAnalyzedMeasured(semantic:SemanticProgram, selected:Map<String, Bool>,
-			?externals:Map<String, {
-				arguments:Array<CompilerType>,
-				result:CompilerType
-			}>, ?entryPoint:String, ?specializations:GenericSpecializationRegistry,
-			?nativeAbiTarget:String, ?cachedMetadata:TypedProgram, ?facts:ProgramFacts, requireMain:Bool = true,
-			?retained:RetainedFromPrevious, reverseTypingOrder:Bool = false,
-			?kept:compiler.types.typing.ProgramTyper.KeptDeclarations,
-			elaborateGenerics:Bool = false,
-			?entrySpan:compiler.core.Source.SourceSpan, ?nullSafety:Array<compiler.NullSafetyRule>,
-			lambdaTrailingValues:Bool = false,
-			?defaults:Array<compiler.types.typing.ProgramTyper.SelectedDefault>,
-			keepDefaults:Bool = false):MeasuredTypedProgram
-		return new ProgramTyper(new BodyTyper(externals, specializations, nativeAbiTarget),
-			reverseTypingOrder, elaborateGenerics, nullSafety, lambdaTrailingValues).typeProgramMeasured(semantic,
-			selected, requireMain,
-			entryPoint,
-			cachedMetadata, facts,
-			retained, kept, entrySpan, defaults, keepDefaults);
+	/** `semantic` typed as `request` asks. */
+	public static function type(semantic:SemanticProgram, request:TypingRequest):MeasuredTypedProgram
+		return new ProgramTyper(new BodyTyper(request.externals, request.specializations, request.nativeAbiTarget),
+			request.reverseTypingOrder == true, request.elaborateGenerics == true, request.nullSafety,
+			request.lambdaTrailingValues == true).typeProgramMeasured(semantic, request.selected,
+			request.requireMain != false, request.entryPoint, request.cachedMetadata, request.facts, request.retained,
+			request.kept, request.entrySpan, request.defaults, request.keepDefaults == true);
 }

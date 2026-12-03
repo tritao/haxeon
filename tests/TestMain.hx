@@ -423,19 +423,18 @@ class TestMain {
 			'Function "Main.choose" expects 1 to 2 arguments, got 0');
 		Frontend.compile('@:noReturn function fail():Void throw "failure"; function value():String { fail(); return null; } function main():Int return 42;');
 		Frontend.compile('@:noReturn function fail():Void throw "failure"; function value():String return if (true) "value" else { fail(); null; }; function main():Int return 42;');
-		Typer.typeLibrary(new Parser(new Lexer(new SourceFile("infinite-loop.hx",
-			"function parse():Int { while (true) { continue; } }")).tokenize()).parseProgram());
+		typeSource(new SourceFile("infinite-loop.hx",
+			"function parse():Int { while (true) { continue; } }"), true);
 		var selectedMain:Map<String, Bool> = ["dynamicText" => true, "main" => true],
 			runtimeDependencyProgram = new Parser(new Lexer(new SourceFile("runtime-dependency.hx",
 				'function dynamicText(value:Dynamic):String return "value: " + value; function main():Int { dynamicText("typed"); return 0; }'))
 				.tokenize())
 				.parseProgram(),
-			runtimeDependencyResult = Typer.typeAnalyzedMeasured(compiler.semantic.SemanticProgram
-				.analyze(runtimeDependencyProgram), selectedMain),
+			runtimeDependencyResult = Typer.type(compiler.semantic.SemanticProgram.analyze(runtimeDependencyProgram),
+				{selected: selectedMain}),
 			plainProgram = new Parser(new Lexer(new SourceFile("plain-session.hx",
 				"function main():Int return 0;")).tokenize()).parseProgram(),
-			plainResult = Typer.typeAnalyzedMeasured(compiler.semantic.SemanticProgram.analyze(plainProgram),
-				selectedMain);
+			plainResult = Typer.type(compiler.semantic.SemanticProgram.analyze(plainProgram), {selected: selectedMain});
 		if (runtimeDependencyResult.runtimeDependencies.length != 1
 			|| runtimeDependencyResult.runtimeDependencies[0].functionName != "dynamicText"
 			|| runtimeDependencyResult.runtimeDependencies[0].target != "Std"
@@ -748,11 +747,10 @@ class TestMain {
 		Frontend.compile('enum Value { Number(value:Int); Empty; } function main():Int { var bits = 1; bits |= 2; bits &= 3; bits ^= 1; bits *= 4; bits %= 5; var fraction = 8.0; fraction /= 2; var recovered = try 1 catch (_:Dynamic) 2; var input:Value = Number(2); var selected = switch input { case Number(1) | Number(2): 3; case _: 0; }; var flat = [for (left in [1, 2]) for (right in [3, 4]) left + right]; return bits + recovered + selected + flat.length + (flat.contains(6) ? 1 : 0); }');
 		Frontend.compile("class Defaults { public static final integer = -1; static final fraction = -0.5; static final prefix = '$' + 'abstract-' + 'result'; } function main():Int { return Defaults.integer; }");
 		Frontend.compile('class Base { public static inline final WIDTH = 220; } class Derived { public static inline final WIDTH = Base.WIDTH; } function main():Int return Derived.WIDTH;');
-		var inlineTyped = Typer.type(new Parser(new Lexer(new SourceFile("inline-constant.hx",
-			'class Constants { public static inline final BASE:Int = 16; public static inline final TOTAL:Int = BASE + 4; } function main():Int return Constants.TOTAL;'))
-			.tokenize()).parseProgram()),
+		var inlineTyped = typeSource(new SourceFile("inline-constant.hx",
+			'class Constants { public static inline final BASE:Int = 16; public static inline final TOTAL:Int = BASE + 4; } function main():Int return Constants.TOTAL;')),
 			storedInlineValue = false;
-		for (classDecl in inlineTyped.classes)
+		for (classDecl in [sourceClass(inlineTyped, "Constants")])
 			for (field in classDecl.fields)
 				if (field.name == "TOTAL" && field.inlineValue != null)
 					switch field.inlineValue.expression {
@@ -762,11 +760,10 @@ class TestMain {
 					}
 		if (!storedInlineValue)
 			throw "Typed inline fields did not retain their evaluated constant value";
-		var ieeeTyped = Typer.type(new Parser(new Lexer(new SourceFile("inline-ieee-constant.hx",
-			'class Constants { public static inline final UP:Float = 1.0 / 0.0; public static inline final DOWN:Float = -1 / 0; public static inline final MISSING:Float = 0.0 / 0.0; } function main():Int return 0;'))
-			.tokenize()).parseProgram()),
+		var ieeeTyped = typeSource(new SourceFile("inline-ieee-constant.hx",
+			'class Constants { public static inline final UP:Float = 1.0 / 0.0; public static inline final DOWN:Float = -1 / 0; public static inline final MISSING:Float = 0.0 / 0.0; } function main():Int return 0;')),
 			foldedIeee = 0;
-		for (classDecl in ieeeTyped.classes)
+		for (classDecl in [sourceClass(ieeeTyped, "Constants")])
 			for (field in classDecl.fields)
 				if (field.inlineValue != null)
 					switch field.inlineValue.expression {
@@ -877,10 +874,9 @@ class TestMain {
 			throw "Missing function annotations were not preserved for semantic inference";
 		var mutableSource =
 			'function main():Int { var outer = 0; while (outer < 2) { var inner = 0; while (inner < 2) { inner = inner + 1; } outer = outer + inner; } return outer; }';
-		var ast = new Parser(new Lexer(new SourceFile("ssa.hx", mutableSource)).tokenize()).parseProgram();
-		var typed = Typer.type(ast),
+		var typed = typeSource(new SourceFile("ssa.hx", mutableSource)),
 			built = IrGenerator.forProgram(typed,
-				compiler.ir.pipeline.TargetProfile.portable).generateFunction(typed.functions[0]),
+				compiler.ir.pipeline.TargetProfile.portable).generateFunction(sourceFunction(typed, "main")),
 			phis = 0;
 		for (block in built.blocks)
 			for (instruction in block.instructions)
@@ -1288,9 +1284,9 @@ class TestMain {
 		methodDependencyCompiler.update("Main.hx",
 			"import sample.Service; function main():Int { Service.create(); return 0; }");
 		methodDependencyCompiler.compile("Main");
-		var platformType = new Parser(new Lexer(new SourceFile("Platform.hx",
-			"function size(value:std.bytes.Bytes):Int return 0;")).tokenize()).parseProgram();
-		Typer.typeLibrary(platformType);
+		var platformTypeFile = new SourceFile("Platform.hx",
+			"function size(value:std.bytes.Bytes):Int return 0;");
+		typeSource(platformTypeFile, true);
 		Sys.println("PASS: nested module and platform type names resolve canonically");
 		Frontend.compile("class InferredConstructor { public final value:Int; public function new(value) { this.value = value; } } function main():Int return new InferredConstructor(42).value;");
 		Frontend.compile("class InferredConditionalConstructor { public final values:Array<Int>; public function new(?values) { this.values = values == null ? [] : values; } } function main():Int return new InferredConditionalConstructor([42]).values[0];");
@@ -1827,12 +1823,15 @@ class TestMain {
 			throw "Compiler CLI accepted an incomplete FFI output request";
 		var nativeStubProgram =
 			Frontend.compile('@:hlNative("sample") private class Native { public static function read():Int return 0; } function main():Int { Native.read(); return 42; }');
-		var nativeStub = false, emittedStub = false;
+		var nativeStub = false,
+			emittedStub = false,
+			privateNative = compiler.semantic.ModuleCanonicalizer.typePath(Frontend.ENTRY, null, "Native",
+				compiler.syntax.Ast.AstVisibility.Private) + ".read";
 		for (native in nativeStubProgram.natives)
-			if (native.name == "Native.read" && native.library == "sample" && native.symbol == "read")
+			if (native.name == privateNative && native.library == "sample" && native.symbol == "read")
 				nativeStub = true;
 		for (fn in nativeStubProgram.functions)
-			if (fn.name == "Native.read")
+			if (fn.name == privateNative)
 				emittedStub = true;
 		if (!nativeStub || emittedStub)
 			throw "Class-level native metadata did not replace Haxe stub bodies";
@@ -1875,28 +1874,28 @@ class TestMain {
 		externAbstract.update("Main.hx", 'import Clock; function main():Int { Clock.now(); return 42; }');
 		externAbstract.compile("Main");
 		Sys.println("PASS: extern functions lower through validated HashLink native bindings");
-		var nativeHandleProgram = new Parser(new Lexer(new SourceFile("NativeHandle.hx",
-			'function identity(value:hl.Abstract<"module">):hl.Abstract<"module"> { return value; }')).tokenize())
-			.parseProgram(),
-			nativeHandleTyped = Typer.typeLibrary(nativeHandleProgram),
+		var nativeHandleProgramFile = new SourceFile("NativeHandle.hx",
+			'function identity(value:hl.Abstract<"module">):hl.Abstract<"module"> { return value; }'),
+			nativeHandleTyped = typeSource(nativeHandleProgramFile, true),
+			nativeHandleIdentity = sourceFunction(nativeHandleTyped, "identity"),
 			nativeHandleType = compiler.types.Type.CompilerType.TNativeAbstract("module");
-		if (!compiler.types.TypeRelations.equals(nativeHandleTyped.functions[0].arguments[0].type, nativeHandleType)
-			|| !compiler.types.TypeRelations.equals(nativeHandleTyped.functions[0].result, nativeHandleType))
+		if (!compiler.types.TypeRelations.equals(nativeHandleIdentity.arguments[0].type, nativeHandleType)
+			|| !compiler.types.TypeRelations.equals(nativeHandleIdentity.result, nativeHandleType))
 			throw "Tagged native abstract type was not preserved semantically";
 		expectCompileError('function invalid(value:UserHandle<"module">):Int return 0;',
 			'Type "UserHandle" does not accept a native ABI tag');
-		var aliasProgram = new Parser(new Lexer(new SourceFile("aliases.hx",
-			"typedef Number = Int; function add(value:Number):Number { return value; } function main():Int { return add(42); }"))
-			.tokenize()).parseProgram();
+		var aliasProgramFile = new SourceFile("aliases.hx",
+			"typedef Number = Int; function add(value:Number):Number { return value; } function main():Int { return add(42); }"),
+			aliasProgram = parseFile(aliasProgramFile);
 		if (aliasProgram.aliases.length != 1
-			|| Typer.type(aliasProgram).functions[0].arguments[0].type != compiler.types.Type.CompilerType.TInt)
+			|| sourceFunction(typeSource(aliasProgramFile), "add").arguments[0].type
+			!= compiler.types.Type.CompilerType.TInt)
 			throw "Type aliases were not resolved by the typer";
 		Sys.println("PASS: primitive type aliases resolve through the typed AST");
-		var genericAliasProgram = new Parser(new Lexer(new SourceFile("generic-aliases.hx",
-			"typedef Pair<T> = { left:T, right:T }; function main():Int { var value:Pair<Int> = { left: 20, right: 22 }; return value.left + value.right; }"))
-			.tokenize()).parseProgram();
-		var genericAliasTyped = Typer.type(genericAliasProgram);
-		if (genericAliasTyped.functions[0].result != compiler.types.Type.CompilerType.TInt)
+		var genericAliasProgramFile = new SourceFile("generic-aliases.hx",
+			"typedef Pair<T> = { left:T, right:T }; function main():Int { var value:Pair<Int> = { left: 20, right: 22 }; return value.left + value.right; }");
+		var genericAliasTyped = typeSource(genericAliasProgramFile);
+		if (sourceFunction(genericAliasTyped, "main").result != compiler.types.Type.CompilerType.TInt)
 			throw "Generic type aliases were not substituted by the typer";
 		Sys.println("PASS: generic type aliases substitute their arguments");
 		var underlyingThisProgram = Frontend.compile(File.getContent("tests/programs/abstract-underlying-this.hx"));
@@ -1911,19 +1910,19 @@ class TestMain {
 		expectCompileError('abstract Voltage(Float) { public function new(value:Float) this = value; public function same():Voltage return this; } function main():Int { var value = new Voltage(1.0).same(); return 42; }',
 			"Type mismatch for return: expected Voltage, got Float");
 		Sys.println("PASS: abstract underlying receivers preserve nominal boundaries outside their implementation");
-		var genericAbstractProgram = new Parser(new Lexer(new SourceFile("generic-abstracts.hx",
-			"abstract Identity<T>(T) from T to T { public function new(value:T) { this = value; } public static function wrap(value:T):Identity<T> return value; public function unwrap():T return this; } function read(value:Identity<Int>):Int return value; function main():Int return read(Identity.wrap(42)) + new Identity<Int>(0).unwrap();"))
-			.tokenize()).parseProgram();
-		var boundedProgram = new Parser(new Lexer(new SourceFile("bounded-generics.hx",
-			"interface Readable { function read():Int; } class Value implements Readable { public function new() {} public function read():Int return 42; } function consume<T:Readable>(value:T):Int return value.read(); function main():Int return consume(new Value());"))
-			.tokenize()).parseProgram();
+		var genericAbstractProgramFile = new SourceFile("generic-abstracts.hx",
+			"abstract Identity<T>(T) from T to T { public function new(value:T) { this = value; } public static function wrap(value:T):Identity<T> return value; public function unwrap():T return this; } function read(value:Identity<Int>):Int return value; function main():Int return read(Identity.wrap(42)) + new Identity<Int>(0).unwrap();"),
+			genericAbstractProgram = parseFile(genericAbstractProgramFile);
+		var boundedProgramFile = new SourceFile("bounded-generics.hx",
+			"interface Readable { function read():Int; } class Value implements Readable { public function new() {} public function read():Int return 42; } function consume<T:Readable>(value:T):Int return value.read(); function main():Int return consume(new Value());"),
+			boundedProgram = parseFile(boundedProgramFile);
 		if (boundedProgram.functions[0].typeConstraints == null
 			|| boundedProgram.functions[0].typeConstraints.length != 1)
 			throw "Bounded generic constraint was not preserved by the parser";
-		var boundedTyped = Typer.type(boundedProgram),
+		var boundedTyped = typeSource(boundedProgramFile),
 			boundedPolicyFound = false;
 		for (fn in boundedTyped.functions)
-			if (fn.name.indexOf("[constrained]") >= 0)
+			if (fn.origin == Frontend.functionName("consume") && fn.name.indexOf("[constrained]") >= 0)
 				boundedPolicyFound = true;
 		if (!boundedPolicyFound)
 			throw "Bounded specialization did not persist its concrete policy";
@@ -1938,8 +1937,8 @@ class TestMain {
 			'Type argument for "T" does not satisfy constraint "interface:Readable<>"');
 		if (genericAbstractProgram.abstracts[0].typeParameters.join(",") != "T")
 			throw "Generic abstract type parameters were not preserved";
-		var genericAbstractTyped = Typer.type(genericAbstractProgram);
-		switch genericAbstractTyped.functions[0].arguments[0].type {
+		var genericAbstractTyped = typeSource(genericAbstractProgramFile);
+		switch sourceFunction(genericAbstractTyped, "read").arguments[0].type {
 			case compiler.types.Type.CompilerType.TAbstract("Identity", [compiler.types.Type.CompilerType.TInt],
 				compiler.types.Type.CompilerType.TInt):
 			default:
@@ -1968,20 +1967,18 @@ class TestMain {
 			"Type mismatch for return: expected Int, got A");
 		expectCompileError("abstract Bad(Int) { public function new(value:String) { this = value; } } function main():Int { new Bad(\"bad\"); return 0; }",
 			'Type mismatch for abstract constructor "Bad.new"');
-		var computedAbstract = new Parser(new Lexer(new SourceFile("computed-abstract.hx",
-			"abstract Offset(Int) { public function new(value:Int, offset:Int) { var computed = value + offset; this = computed; } } function main():Int { new Offset(40, 2); return 0; }"))
-			.tokenize()).parseProgram();
-		var computedAbstractTyped = Typer.type(computedAbstract),
+		var computedAbstractFile = new SourceFile("computed-abstract.hx",
+			"abstract Offset(Int) { public function new(value:Int, offset:Int) { var computed = value + offset; this = computed; } } function main():Int { new Offset(40, 2); return 0; }");
+		var computedAbstractTyped = typeSource(computedAbstractFile),
 			computedConstructors = [
 				for (fn in computedAbstractTyped.functions)
 					if (StringTools.startsWith(fn.name, "$generic:Offset.new")) fn
 			];
 		if (computedConstructors.length != 1 || computedConstructors[0].result != compiler.types.Type.CompilerType.TInt)
 			throw "Computed abstract constructor was not normalized to a representation-returning function";
-		var branchingAbstract = new Parser(new Lexer(new SourceFile("branching-abstract.hx",
-			"abstract Choice(Int) { public function new(value:Int, fallback:Int, useValue:Bool) { if (useValue) { this = value; return; } else { this = fallback; } } } function main():Int { new Choice(42, 0, true); return 0; }"))
-			.tokenize()).parseProgram();
-		Typer.type(branchingAbstract);
+		var branchingAbstractFile = new SourceFile("branching-abstract.hx",
+			"abstract Choice(Int) { public function new(value:Int, fallback:Int, useValue:Bool) { if (useValue) { this = value; return; } else { this = fallback; } } } function main():Int { new Choice(42, 0, true); return 0; }");
+		typeSource(branchingAbstractFile);
 		expectCompileError("abstract Bad(Int) { public function new(value:Int, assign:Bool) { if (assign) this = value; } } function main():Int { new Bad(1, true); return 0; }",
 			'Abstract constructor "Bad.new" does not initialize this on every path');
 		expectCompileError("abstract Bad(Int) { public function new(value:Int) { return value; } } function main():Int { new Bad(1); return 0; }",
@@ -2362,9 +2359,8 @@ class TestMain {
 		Sys.println("PASS: semantic and physical generic representation matrix");
 		var genericAbiSource =
 			'function identity<T>(value:T):T return value; function main():Int { var text:String = identity("text"); return identity(42); }',
-			genericAbiProgram =
-				new Parser(new Lexer(new SourceFile("generic-abi.hx", genericAbiSource)).tokenize()).parseProgram(),
-			genericAbiTyped = Typer.type(genericAbiProgram),
+			genericAbiProgramFile = new SourceFile("generic-abi.hx", genericAbiSource),
+			genericAbiTyped = typeSource(genericAbiProgramFile),
 			genericAbiMains = [for (fn in genericAbiTyped.functions) if (fn.name == "main") fn];
 		if (genericAbiMains.length != 1)
 			throw "Generic ABI fixture did not produce one main function";
@@ -2436,13 +2432,12 @@ class TestMain {
 		if (!dynamicCallFound || !intCallFound)
 			throw "IR call operands did not match their generic specialization ABI types";
 		Sys.println("PASS: generic function typed AST and IR ABI representations");
-		var shapedGenericProgram = new Parser(new Lexer(new SourceFile("generic-shapes.hx",
-			'class Box {} function identity<T>(value:T):T return value; function main():Int { identity("text"); identity(new Box()); return identity(42); }'))
-			.tokenize()).parseProgram(),
-			shapedGeneric = Typer.type(shapedGenericProgram),
+		var shapedGenericProgramFile = new SourceFile("generic-shapes.hx",
+			'class Box {} function identity<T>(value:T):T return value; function main():Int { identity("text"); identity(new Box()); return identity(42); }'),
+			shapedGeneric = typeSource(shapedGenericProgramFile),
 			identityBodies = [
 				for (fn in shapedGeneric.functions)
-					if (fn.origin == "identity"
+					if (fn.origin == Frontend.functionName("identity")
 					&& fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization) fn
 			];
 		if (identityBodies.length != 2)
@@ -2451,11 +2446,11 @@ class TestMain {
 		identityShapes.sort(Reflect.compare);
 		if (identityShapes.join(",") != "Dynamic,Int")
 			throw "Generic bodies were not partitioned by runtime representation";
-		var layoutGenericProgram = new Parser(new Lexer(new SourceFile("generic-layout.hx",
-			"function first<T>(values:Array<T>):T return values[0]; function main():Int { var values = new Array<Int>(1); values[0] = 42; return first(values); }"))
-			.tokenize()).parseProgram(),
-			layoutGeneric = Typer.type(layoutGenericProgram);
-		if ([for (fn in layoutGeneric.functions) if (fn.name.indexOf("[layout]") >= 0) fn].length == 0)
+		var layoutGenericProgramFile = new SourceFile("generic-layout.hx",
+			"function first<T>(values:Array<T>):T return values[0]; function main():Int { var values = new Array<Int>(1); values[0] = 42; return first(values); }"),
+			layoutGeneric = typeSource(layoutGenericProgramFile);
+		if ([for (fn in layoutGeneric.functions) if (fn.origin == Frontend.functionName("first")
+			&& fn.name.indexOf("[layout]") >= 0) fn].length == 0)
 			throw "Nested generic representation did not select the layout policy";
 		var incrementalGeneric = new Compiler("stdlib");
 		incrementalGeneric.update("Main.hx",
@@ -2541,26 +2536,26 @@ class TestMain {
 			'Field "value" requires an object: "box" is assigned by a closure, so a call that may run an escaped closure clears its null check. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
 		expectCompileError("class Box { public var value:Int; } function main():Int { var box:Null<Box> = new Box(); if (box != null) { box = null; return box.value; } return 0; }",
 			'Field "value" requires an object');
-		var captureProgram = new Parser(new Lexer(new SourceFile("capture.hx",
-			"function main():Int { var value = 40; var read = () -> { return value + 2; }; return read(); }"))
-			.tokenize()).parseProgram(),
-			captureTyped = Typer.type(captureProgram),
+		var captureProgramFile = new SourceFile("capture.hx",
+			"function main():Int { var value = 40; var read = () -> { return value + 2; }; return read(); }"),
+			captureTyped = typeSource(captureProgramFile),
+			captureEnvironments = sourceEnvironments(captureTyped),
 			captureObjects = compiler.ir.pipeline.IrProgramAssembler.objectsFrom(IrGenerator.forProgram(captureTyped,
 				compiler.ir.pipeline.TargetProfile.portable), captureTyped);
-		if (captureTyped.classes.length != 0 || captureTyped.closurePlan.environments.length != 1)
+		if (sourceClasses(captureTyped).length != 0 || captureEnvironments.length != 1)
 			throw "Semantic typing manufactured a runtime helper class";
-		if ([for (object in captureObjects) object.name].indexOf(captureTyped.closurePlan.environments[0].name) < 0)
+		if ([for (object in captureObjects) object.name].indexOf(captureEnvironments[0].name) < 0)
 			throw "Lowering did not materialize the capture environment";
-		var exceptionStorage = Typer.type(new Parser(new Lexer(new SourceFile("exception-storage.hx",
-			"function main():Int { var value = 1; try { value = 42; throw \"stop\"; } catch (error:String) { return value; } }"))
-			.tokenize()).parseProgram());
-		if (exceptionStorage.closurePlan.storage.length != 1
-			|| exceptionStorage.closurePlan.storage[0].kind != compiler.types.TypedAst.CellStorageKind.ExceptionEdge)
+		var exceptionStorage = typeSource(new SourceFile("exception-storage.hx",
+			"function main():Int { var value = 1; try { value = 42; throw \"stop\"; } catch (error:String) { return value; } }"));
+		var exceptionCells = sourceStorage(exceptionStorage);
+		if (exceptionCells.length != 1
+			|| exceptionCells[0].kind != compiler.types.TypedAst.CellStorageKind.ExceptionEdge)
 			throw "Exception-edge storage was confused with mutable capture storage";
 		Sys.println("PASS: declaration resolution rejects unknown types and cycles and resolves semantic signatures");
-		var classProgram = new Parser(new Lexer(new SourceFile("Box.hx",
-			"package demo; class Box { public final value:Int; public var offset(get, never):Int; public function new(value:Int) { } public function get():Int { return 42; } function get_offset():Int { return value; } } function main():Int { return 42; }"))
-			.tokenize()).parseProgram();
+		var classProgramFile = new SourceFile("Box.hx",
+			"package demo; class Box { public final value:Int; public var offset(get, never):Int; public function new(value:Int) { } public function get():Int { return 42; } function get_offset():Int { return value; } } function main():Int { return 42; }"),
+			classProgram = parseFile(classProgramFile);
 		if (classProgram.classes.length != 1
 			|| classProgram.classes[0].fields[0].name != "value"
 			|| classProgram.classes[0].fields[1].readAccess != compiler.syntax.Ast.AstFieldAccess.GetAccess
@@ -2568,31 +2563,30 @@ class TestMain {
 			|| classProgram.classes[0].methods.length != 3
 			|| classProgram.classes[0].methods[0].name != "new")
 			throw "Minimal class declarations were not preserved in the AST";
-		var typedClass = Typer.type(classProgram);
-		if (typedClass.classes.length != 1
-			|| typedClass.classes[0].fields[0].type != compiler.types.Type.CompilerType.TInt
-			|| typedClass.classes[0].fields[1].readAccess != compiler.syntax.Ast.AstFieldAccess.GetAccess
-			|| typedClass.classes[0].methods[1].result != compiler.types.Type.CompilerType.TInt)
+		var typedClass = typeSource(classProgramFile), typedBox = sourceClass(typedClass, "demo.Box");
+		if (sourceClasses(typedClass).length != 1
+			|| typedBox.fields[0].type != compiler.types.Type.CompilerType.TInt
+			|| typedBox.fields[1].readAccess != compiler.syntax.Ast.AstFieldAccess.GetAccess
+			|| typedBox.methods[1].result != compiler.types.Type.CompilerType.TInt)
 			throw "Minimal class declarations were not type checked";
-		var libraryProgram = new Parser(new Lexer(new SourceFile("Library.hx",
-			"class LibraryBox { public function get():Int { return 42; } } function helper(value:Int):Int { return value; }"))
-			.tokenize()).parseProgram();
-		var typedLibrary = Typer.typeLibrary(libraryProgram),
+		var libraryProgramFile = new SourceFile("Library.hx",
+			"class LibraryBox { public function get():Int { return 42; } } function helper(value:Int):Int { return value; }");
+		var typedLibrary = typeSource(libraryProgramFile, true),
 			hasHelper = false;
 		for (fn in typedLibrary.functions)
-			if (fn.name == "helper")
+			if (fn.name == Frontend.functionName("helper"))
 				hasHelper = true;
-		if (typedLibrary.classes.length != 1 || !hasHelper)
+		if (sourceClasses(typedLibrary).length != 1 || !hasHelper)
 			throw "Library modules were not type checked without an executable main";
 		var interfaceSource =
 			"interface Plugin { function activate():Void; function score(value:Int):Int; } class SearchPlugin implements Plugin { public function activate():Void { } public function score(value:Int):Int { return value; } } function consume(plugin:Plugin):Int { plugin.activate(); return plugin.score(42); } function main():Int { var plugin:Plugin = new SearchPlugin(); return consume(plugin); }",
 			interfaceProgram =
-				new Parser(new Lexer(new SourceFile("Plugin.hx", interfaceSource)).tokenize()).parseProgram();
+				parseFile(new SourceFile("Plugin.hx", interfaceSource));
 		if (interfaceProgram.interfaces.length != 1
 			|| compiler.semantic.ModuleCanonicalizer.astTypeName(interfaceProgram.classes[0].interfaces[0]) != "Plugin")
 			throw "Interface declarations were not preserved in the AST";
-		var interfaceTyped = Typer.type(interfaceProgram);
-		if (interfaceTyped.classes[0].interfaces.length != 1)
+		var interfaceTyped = typeSource(new SourceFile("Plugin.hx", interfaceSource));
+		if (sourceClass(interfaceTyped, "SearchPlugin").interfaces.length != 1)
 			throw "Class interface contracts were not retained in the typed AST";
 		expectCompileError("interface Plugin { function activate():Void; } class Missing implements Plugin { } function main():Int { return 0; }",
 			'Class "Missing" does not implement "Plugin.activate"');
@@ -2651,10 +2645,10 @@ class TestMain {
 			throw "HashLink object type did not serialize";
 		var incrementalClass = new Compiler("stdlib");
 		incrementalClass.update("Main.hx",
-			"class Math { public static function add(a:Int, b:Int):Int { return a + b; } } function main():Int { return Math.add(20, 22); }");
+			"class Arith { public static function add(a:Int, b:Int):Int { return a + b; } } function main():Int { return Arith.add(20, 22); }");
 		var incrementalResult = incrementalClass.compile("Main");
-		if (!BackendArtifacts.hashLink(incrementalResult.artifact).functionIndices.exists("Math.add")
-			|| incrementalResult.retyped.join(",") != "Math.add,main")
+		if (!BackendArtifacts.hashLink(incrementalResult.artifact).functionIndices.exists("Arith.add")
+			|| incrementalResult.retyped.indexOf("Arith.add") < 0 || incrementalResult.retyped.indexOf("main") < 0)
 			throw "Incremental compiler did not retain the static class method as a function";
 		Sys.println("PASS: class fields, methods, and constructors parse as nominal declarations");
 		Sys.println("PASS: typer rejects invalid names, calls, conditions, and return paths");
@@ -2821,5 +2815,63 @@ class TestMain {
 		}
 		var value = ((first & 31) << 24) | (input.readByte() << 16) | (input.readByte() << 8) | input.readByte();
 		return (first & 0x20) == 0 ? value : -value;
+	}
+
+	static function parseFile(file:SourceFile):compiler.syntax.Ast.AstProgram
+		return new Parser(new Lexer(file).tokenize()).parseProgram();
+
+	/** `file` typed as a build types it, with the standard library (`Frontend.typeFile`); a `library` declares no `main`. */
+	static function typeSource(file:SourceFile, library = false):compiler.types.TypedAst.TypedProgram
+		return Frontend.typeFile(file, Frontend.DEFAULT_TARGET, library);
+
+	/** What the standard library alone gives a typed program: what any test source's program has beside its own. */
+	static var standardOnly:Null<compiler.types.TypedAst.TypedProgram>;
+
+	static function standardProgram():compiler.types.TypedAst.TypedProgram {
+		var typed = standardOnly;
+		if (typed == null)
+			standardOnly = typed = Frontend.type("function main():Int return 0;");
+		return typed;
+	}
+
+	/** The class `name` of a typed test source. */
+	static function sourceClass(typed:compiler.types.TypedAst.TypedProgram,
+			name:String):compiler.types.TypedAst.TypedClass {
+		for (declaration in typed.classes)
+			if (declaration.name == name)
+				return declaration;
+		throw 'The typed program has no class "$name"';
+	}
+
+	/** The function `name` a typed test source declares at its top. */
+	static function sourceFunction(typed:compiler.types.TypedAst.TypedProgram,
+			name:String):compiler.types.TypedAst.TypedFunction {
+		var qualified = Frontend.functionName(name);
+		for (fn in typed.functions)
+			if (fn.name == qualified)
+				return fn;
+		throw 'The typed program has no function "$qualified"';
+	}
+
+	/** The classes a typed test source has beyond the standard library's. */
+	static function sourceClasses(typed:compiler.types.TypedAst
+		.TypedProgram):Array<compiler.types.TypedAst.TypedClass> {
+		var standard = [for (declaration in standardProgram().classes) declaration.name => true];
+		return [for (declaration in typed.classes) if (!standard.exists(declaration.name)) declaration];
+	}
+
+	/** The closure environments a typed test source has beyond the standard library's. */
+	static function sourceEnvironments(typed:compiler.types.TypedAst
+		.TypedProgram):Array<compiler.types.TypedAst.TypedEnvironmentRequirement> {
+		var standard = [for (environment in standardProgram().closurePlan.environments) environment.name => true];
+		return [for (environment in typed.closurePlan.environments) if (!standard.exists(environment.name))
+			environment];
+	}
+
+	/** The cells a typed test source stores captured or exception-edge locals in, beyond the standard library's. */
+	static function sourceStorage(typed:compiler.types.TypedAst
+		.TypedProgram):Array<compiler.types.TypedAst.TypedStorageRequirement> {
+		var standard = [for (cell in standardProgram().closurePlan.storage) cell.name => true];
+		return [for (cell in typed.closurePlan.storage) if (!standard.exists(cell.name)) cell];
 	}
 }

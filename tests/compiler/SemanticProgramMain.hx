@@ -24,14 +24,14 @@ class SemanticProgramMain {
 		expect(semantic.declarations.symbol(DeclarationKind.Function, "identity") != null,
 			"semantic analysis should own validated declarations");
 		var selected:Map<String, Bool> = ["identity" => true, "main" => true];
-		var typed = Typer.typeAnalyzed(semantic, selected);
+		var typed = Typer.type(semantic, {selected: selected}).program;
 		expect(typed.functions.length == 2, "Typer should consume the analyzed semantic program");
 		expect(semantic.lifecycle.stage(identity) == Finalized, "successful typing should finalize declarations");
 
 		var declarationsOnly = SemanticProgram.analyzeThrough(parsed, Declared);
 		expect(declarationsOnly.lifecycle.stage(identity) == Declared, "declaration-only analysis advanced too far");
 		try {
-			Typer.typeAnalyzed(declarationsOnly, selected);
+			Typer.type(declarationsOnly, {selected: selected});
 			throw "Typer accepted declarations without signatures";
 		} catch (error:InternalError) {
 			expect(error.message.indexOf("signature-typed is required") >= 0,

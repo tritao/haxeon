@@ -22,7 +22,7 @@ class TyperBoundaryMain {
 			+ 'var text = "answer=" + 1.5; return copied; }';
 		var program = parse("TyperBoundary.hx", source),
 			specializations = new GenericSpecializationRegistry(),
-			measured = Typer.typeAnalyzedMeasured(SemanticProgram.analyze(program), null, null, null, specializations),
+			measured = Typer.type(SemanticProgram.analyze(program), {specializations: specializations}),
 			typed = measured.program;
 		assertProgramShape(typed);
 		expect(specializations.exportState().length > 0, "generic calls should preserve emitted specialization state");
@@ -47,19 +47,19 @@ class TyperBoundaryMain {
 		assertDiagnostic(value
 			+ "class H { public var v:V; public function new(?v:V) this.v = v; } function main():Int { return 0; }",
 			"E1002", "");
-		Typer.type(parse("NullableValueField.hx",
-			value + "class H { public var v:Null<V>; public function new() {} } function main():Int { return 0; }"));
+		typeFile("NullableValueField.hx",
+			value + "class H { public var v:Null<V>; public function new() {} } function main():Int { return 0; }");
 		// `inline` on functions and methods is recorded on the typed function (the inliner uses it as a hint).
-		var inlineProgram = Typer.type(parse("InlineFlag.hx",
+		var inlineProgram = typeFile("InlineFlag.hx",
 			"inline function f():Int return 1; function g():Int return 2; "
 			+ "class C { public inline function m():Int return 3; public function n():Int return 4; public function new() {} } "
-			+ "function main():Int return f() + g() + new C().m() + new C().n();"));
+			+ "function main():Int return f() + g() + new C().m() + new C().n();");
 		var inlineFlags:Map<String, Bool> = [];
 		for (fn in inlineProgram.functions)
 			inlineFlags.set(fn.name, fn.isInline == true);
-		expect(inlineFlags.get("f") == true && inlineFlags.get("C.m") == true,
+		expect(inlineFlags.get(compiler.Frontend.functionName("f")) == true && inlineFlags.get("C.m") == true,
 			"inline functions and methods should carry the inline flag");
-		expect(inlineFlags.get("g") == false && inlineFlags.get("C.n") == false,
+		expect(inlineFlags.get(compiler.Frontend.functionName("g")) == false && inlineFlags.get("C.n") == false,
 			"ordinary functions and methods should not carry the inline flag");
 		Sys.println("PASS: Typer subsystem boundaries preserve typed output and diagnostics");
 	}
@@ -92,7 +92,7 @@ class TyperBoundaryMain {
 
 	static function assertDiagnosticAt(path:String, source:String, code:String, messagePart:String):Void {
 		try {
-			Typer.type(parse(path, source));
+			typeFile(path, source);
 			throw 'Expected $code diagnostic';
 		} catch (error:CompileError) {
 			expect(error.diagnostic.code == code, 'Expected diagnostic $code, got ${error.diagnostic.code}');
@@ -113,6 +113,10 @@ class TyperBoundaryMain {
 
 	static function parse(path:String, source:String):compiler.syntax.Ast.AstProgram
 		return new Parser(new Lexer(new SourceFile(path, source)).tokenize()).parseProgram();
+
+	/** `source`, the file `path`, typed as a build types it, with the standard library. */
+	static function typeFile(path:String, source:String):TypedProgram
+		return compiler.Frontend.typeFile(new SourceFile(path, source));
 
 	static function expect(condition:Bool, message:String):Void {
 		if (!condition)

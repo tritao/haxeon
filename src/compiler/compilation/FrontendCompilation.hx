@@ -707,16 +707,28 @@ class FrontendCompilation {
 			semantic.declarations.bindLeftOut(leftOutDeclarations(context, names));
 			build.allocationAfterAnalysis = AllocationMeter.sample();
 			build.analysisDoneAt = now();
-			var typedResult = Typer.typeAnalyzedMeasured(semantic, selected, context.natives.signatures(),
-				semanticAssembly.entryPoint, context.state.genericSpecializations,
-				context.nativeLayoutTarget(), canReuseSemantic ? context.state.lastTypedProgram : null,
-				semanticAssembly.facts, build.lowerToIr || context.requireEntry,
-				retainedFromPrevious(context, names, selected, semanticAssembly.invalidated, semanticAssembly.owners,
-				build.lowerToIr, [for (classDecl in canonicalProgram.classes) classDecl.name => true],
-				previousSemantic), context.options.reverseTypingOrder,
-				keptDeclarations(context, names, semanticAssembly.owners, typeUses),
-				context.options.elaborateGenerics, semanticAssembly.entrySpan, context.options.nullSafety,
-				context.options.lambdaTrailingValues, selectedDefaults(build), build.indexSemantics);
+			var typedResult = Typer.type(semantic, {
+				selected: selected,
+				externals: context.natives.signatures(),
+				entryPoint: semanticAssembly.entryPoint,
+				entrySpan: semanticAssembly.entrySpan,
+				requireMain: build.lowerToIr || context.requireEntry,
+				specializations: context.state.genericSpecializations,
+				nativeAbiTarget: context.nativeLayoutTarget(),
+				cachedMetadata: canReuseSemantic ? context.state.lastTypedProgram : null,
+				facts: semanticAssembly.facts,
+				retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
+					semanticAssembly.owners, build.lowerToIr,
+					[for (classDecl in canonicalProgram.classes) classDecl.name => true], previousSemantic),
+				kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses),
+				reverseTypingOrder: context.options.reverseTypingOrder,
+				elaborateGenerics: context.options.elaborateGenerics,
+				nullSafety: context.options.nullSafety,
+				lambdaTrailingValues: context.options.lambdaTrailingValues,
+				defaults: selectedDefaults(build),
+				// The editor indexes the lambdas written in the defaults.
+				keepDefaults: build.indexSemantics
+			});
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
 			build.typingDoneAt = now();
 			var typedNew = typedResult.program;
