@@ -1,6 +1,10 @@
-import haxe.Json;
+import std.json.Json;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.wire.MessagePackSchema;
 import std.wire.WireError;
+import std.wire.MessagePackSchema.MessagePackSchemaDefault;
 import std.wire.MessagePackSchema.MessagePackSchemaSourceKind;
 import sys.io.File;
 
@@ -54,10 +58,30 @@ struct SchemaUnicodeDefault {
 function rejects<T>(result:Result<T, WireError>):Bool
 	return result.isErr();
 
-function field(fields:Array<Dynamic>, name:String):Dynamic {
-	for (value in fields) if (Reflect.field(value, "name") == name) return value;
-	throw 'missing schema fixture field "$name"';
+/** `value`, an object, with its field `name` set to `replacement`. */
+function withField(value:JsonValue, name:String, replacement:JsonValue):JsonValue
+	return Object(JsonObject.of([
+		for (field in value.asObject()) field.name == name ? new JsonField(name, replacement) : field
+	]));
+
+/** `owner` with the node named `name` in its `fields` list replaced by `edit` of it. */
+function withNode(owner:JsonValue, name:String, edit:JsonValue->JsonValue):JsonValue
+	return withField(owner, "fields", List([
+		for (node in owner.field("fields").asList()) node.field("name").asText() == name ? edit(node) : node
+	]));
+
+/** The artifact `json` with the descriptor whose hash is `hash` replaced by `edit` of it. */
+function tamper(json:String, hash:String, edit:JsonValue->JsonValue):String {
+	var artifact = Json.parse(json).unwrap();
+	return Json.print(withField(artifact, "descriptors", List([
+		for (descriptor in artifact.field("descriptors").asList())
+			descriptor.field("hash").asText() == hash ? edit(descriptor) : descriptor
+	])));
 }
+
+/** A field default object as the compiler writes it. */
+function defaultValue(type:String, value:JsonValue):JsonValue
+	return Object(JsonObject.of([new JsonField("type", Text(type)), new JsonField("value", value)]));
 
 function main():Int {
 	var artifactPath = Sys.getEnv("HAXEON_SCHEMA_VALIDATION_ARTIFACT");
@@ -82,80 +106,31 @@ function main():Int {
 	var unicodeInfo:Dynamic = typeInfo<SchemaUnicodeDefault>();
 	schema.requireDescriptor(unicodeInfo.hash, unicodeInfo.type).unwrap();
 	var unicodeDefault = schema.fieldDefaultValue(unicodeInfo.hash, unicodeInfo.type, ["title"]).unwrap();
-	if (unicodeDefault == null || unicodeDefault.type != "String" || unicodeDefault.value != "é") return 17;
-	var zero = schema.fieldDefaultValue(info.hash, info.type, ["leaf", "zero"]).unwrap(),
-		optional = schema.fieldDefaultValue(info.hash,
-			info.type,
-			[
-				"leaf",
-				"optional"
-			]).unwrap(),
-		narrow = schema.fieldDefaultValue(info.hash,
-			info.type,
-			[
-				"leaf",
-				"narrow"
-			]).unwrap(),
-		ratio = schema.fieldDefaultValue(info.hash,
-			info.type,
-			[
-				"leaf",
-				"ratio"
-			]).unwrap(),
-		absent = schema.fieldDefaultValue(info.hash,
-			info.type,
-			[
-				"leaf",
-				"absent"
-			]).unwrap(),
-		title = schema.fieldDefaultValue(info.hash,
-			info.type,
-			["title"]).unwrap();
-	var unsigned32 = schema.fieldDefaultValue(info.hash,
-		info.type, ["leaf", "unsigned32"]).unwrap(),
-		signed32 = schema.fieldDefaultValue(info.hash,
-			info.type,
-			[
-				"leaf",
-				"signed32"
-			]).unwrap(),
-		highBit = schema.fieldDefaultValue(info.hash,
-			info.type,
-			[
-				"leaf",
-				"highBit"
-			]).unwrap();
-	if (zero == null || zero.type != "Int" || zero.value != 0
-		|| optional == null || optional.type != "Null" || optional.value != null || narrow == null
-		|| narrow.type != "Int"
-		|| narrow.value != 250 || ratio == null || ratio.type != "Float" || ratio.value != 0.10000000149011612
-		|| absent != null || title == null || title.type != "String" || title.value != "root") return 1;
-	if (unsigned32 == null
-		|| unsigned32.type != "Int" || unsigned32.value != 0 || signed32 == null || signed32.type != "Int"
-		|| signed32.value != 123456789 || highBit == null || highBit.type != "Int" || highBit.value != -1) return 16;
+	if (unicodeDefault == null || !unicodeDefault.match(TextDefault("é"))) return 17;
+	function leafDefault(name:String):Null<MessagePackSchemaDefault>
+		return schema.fieldDefaultValue(info.hash, info.type, ["leaf", name]).unwrap();
+	var zero = leafDefault("zero"),
+		optional = leafDefault("optional"),
+		narrow = leafDefault("narrow"),
+		ratio = leafDefault("ratio"),
+		absent = leafDefault("absent"),
+		title = schema.fieldDefaultValue(info.hash, info.type, ["title"]).unwrap();
+	if (zero == null || !zero.match(IntDefault(0)) || optional == null || !optional.match(NullDefault)
+		|| narrow == null || !narrow.match(IntDefault(250)) || ratio == null
+		|| !ratio.match(FloatDefault(0.10000000149011612)) || absent != null || title == null
+		|| !title.match(TextDefault("root"))) return 1;
+	var unsigned32 = leafDefault("unsigned32"), signed32 = leafDefault("signed32"), highBit = leafDefault("highBit");
+	if (unsigned32 == null || !unsigned32.match(IntDefault(0)) || signed32 == null
+		|| !signed32.match(IntDefault(123456789)) || highBit == null || !highBit.match(IntDefault(-1))) return 16;
 	if (!rejects(MessagePackSchema.fromJson('{"formatVersion":2,"descriptors":[]}'))) return 2;
 	if (!rejects(schema.fieldDefaultValue(info.hash, info.type, ["leaf", "missing"]))) return 3;
 	if (!rejects(MessagePackSchema.fromJson(StringTools.replace(json,
 		info.hash, StringTools.lpad("", "0", 64))))) return 4;
-	var sourceKindTamper:Dynamic = Json.parse(json),
-		sourceKindDescriptors:Array<Dynamic> = cast Reflect.field(sourceKindTamper,
-			"descriptors");
-	for (descriptor in sourceKindDescriptors) if (Reflect.field(descriptor, "hash") == info.hash)
-		Reflect.setField(descriptor,
-		"sourceKind",
-		"class");
-	if (!rejects(MessagePackSchema.fromJson(Json.stringify(sourceKindTamper)))) return 10;
-	var interfaceOrderTamper:Dynamic = Json.parse(json),
-		interfaceDescriptors:Array<Dynamic> = cast Reflect.field(interfaceOrderTamper,
-			"descriptors");
-	for (descriptor in interfaceDescriptors) if (Reflect.field(descriptor, "hash") == info.hash)
-		Reflect.setField(descriptor,
-		"interfaces",
-		[
-			"interface:SchemaRole<>",
-			"interface:SchemaResource<>"
-		]);
-	if (!rejects(MessagePackSchema.fromJson(Json.stringify(interfaceOrderTamper)))) return 11;
+	if (!rejects(MessagePackSchema.fromJson(tamper(json, info.hash,
+		descriptor -> withField(descriptor, "sourceKind", Text("class")))))) return 10;
+	if (!rejects(MessagePackSchema.fromJson(tamper(json, info.hash,
+		descriptor -> withField(descriptor, "interfaces",
+		List([Text("interface:SchemaRole<>"), Text("interface:SchemaResource<>")])))))) return 11;
 	var legacyPath = Sys.getEnv("HAXEON_SCHEMA_LEGACY_ARTIFACT");
 	if (legacyPath == null) throw "HAXEON_SCHEMA_LEGACY_ARTIFACT must name the pre-conformance fixture";
 	var legacy = MessagePackSchema.fromJson(File.getContent(legacyPath)).unwrap(),
@@ -165,38 +140,15 @@ function main():Int {
 	if (legacy.sourceFacts(legacyHash, legacyType).unwrap() != null) return 12;
 	if (!rejects(legacy.requireSourceFacts(legacyHash, legacyType))) return 13;
 	var legacyDefault = legacy.fieldDefaultValue(legacyHash, legacyType, ["value"]).unwrap();
-	if (legacyDefault == null || legacyDefault.type != "Int" || legacyDefault.value != 7) return 14;
-	var wrongType:Dynamic = Json.parse(json),
-		descriptors:Array<Dynamic> = cast Reflect.field(wrongType, "descriptors"),
-		root:Dynamic = null;
-	for (descriptor in descriptors) if (Reflect.field(descriptor, "hash") == info.hash) root = descriptor;
-	var leaf = field(cast Reflect.field(root, "fields"), "leaf"),
-		leafFields:Array<Dynamic> = cast Reflect.field(leaf,
-			"fields");
-	Reflect.setField(field(leafFields, "zero"), "defaultValue", {type: "String", value: "wrong"});
-	if (!rejects(MessagePackSchema.fromJson(Json.stringify(wrongType)))) return 5;
-	var outOfRange:Dynamic = Json.parse(json),
-		outDescriptors:Array<Dynamic> = cast Reflect.field(outOfRange,
-			"descriptors");
-	for (descriptor in outDescriptors) if (Reflect.field(descriptor, "hash") == info.hash) {
-		var outLeaf = field(cast Reflect.field(descriptor,
-			"fields"), "leaf"),
-			outLeafFields:Array<Dynamic> = cast Reflect.field(outLeaf,
-				"fields");
-		Reflect.setField(field(outLeafFields, "narrow"), "defaultValue", {type: "Int", value: 256});
-	}
-	if (!rejects(MessagePackSchema.fromJson(Json.stringify(outOfRange)))) return 6;
-	var outOfFloat32Range:Dynamic = Json.parse(json),
-		float32Descriptors:Array<Dynamic> = cast Reflect.field(outOfFloat32Range,
-			"descriptors");
-	for (descriptor in float32Descriptors) if (Reflect.field(descriptor, "hash") == info.hash) {
-		var floatLeaf = field(cast Reflect.field(descriptor,
-			"fields"), "leaf"),
-			floatLeafFields:Array<Dynamic> = cast Reflect.field(floatLeaf,
-				"fields");
-		Reflect.setField(field(floatLeafFields, "ratio"), "defaultValue",
-			{type: "Float", value: 3.5 * Math.pow(10, 38)});
-	}
-	if (!rejects(MessagePackSchema.fromJson(Json.stringify(outOfFloat32Range)))) return 7;
+	if (legacyDefault == null || !legacyDefault.match(IntDefault(7))) return 14;
+	function withLeafDefault(name:String, replacement:JsonValue):String
+		return tamper(json, info.hash, descriptor -> withNode(descriptor, "leaf",
+			leaf -> withNode(leaf, name, node -> withField(node, "defaultValue", replacement))));
+	if (!rejects(MessagePackSchema.fromJson(withLeafDefault("zero", defaultValue("String", Text("wrong")))))) return 5;
+	if (!rejects(MessagePackSchema.fromJson(withLeafDefault("narrow", defaultValue("Int", Integer(256)))))) return 6;
+	if (!rejects(MessagePackSchema.fromJson(withLeafDefault("ratio",
+		defaultValue("Float", Number(3.5 * Math.pow(10, 38))))))) return 7;
+	// An unedited round trip through std.json keeps every hash, so the rejections above are the edits' own.
+	if (!MessagePackSchema.fromJson(tamper(json, info.hash, descriptor -> descriptor)).isOk()) return 18;
 	return 42;
 }

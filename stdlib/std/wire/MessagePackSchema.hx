@@ -1,13 +1,26 @@
 package std.wire;
 
 import haxe.crypto.Sha256;
-import haxe.io.Bytes;
+import std.json.Json;
+import std.json.JsonValue;
 import std.text.TextCursor;
 
-/** A source-declared scalar default exposed by a validated descriptor. */
-typedef MessagePackSchemaDefaultValue = {
-	final type:String;
-	final value:Dynamic;
+/** A field's source-declared default in a validated descriptor, as its constant's declared type says. */
+enum MessagePackSchemaDefault {
+	/** An integer constant, for `Int` and the narrow integer types. */
+	IntDefault(value:Int);
+
+	/** A floating-point constant, for `Float` and `Float32`. */
+	FloatDefault(value:Float);
+
+	/** A string constant. */
+	TextDefault(value:String);
+
+	/** A boolean constant. */
+	BoolDefault(value:Bool);
+
+	/** An explicit `null`, for a nullable field. */
+	NullDefault;
 }
 
 /** What a described type is declared as: its code is the descriptor's `sourceKind`. */
@@ -44,9 +57,9 @@ class MessagePackSchema {
 	static inline final MAX_ITEMS:Int = 0x100000;
 	static inline final MAX_DEPTH:Int = 128;
 
-	final descriptors:Map<String, Dynamic>;
+	final descriptors:Map<String, JsonValue>;
 
-	function new(descriptors:Map<String, Dynamic>) {
+	function new(descriptors:Map<String, JsonValue>) {
 		this.descriptors = descriptors;
 	}
 
@@ -60,36 +73,33 @@ class MessagePackSchema {
 	}
 
 	static function parse(json:String):MessagePackSchema {
-		try {
-			var artifact:Dynamic = haxe.Json.parse(json),
-				formatVersion:Dynamic = Reflect.field(artifact, "formatVersion"),
-				descriptorsValue:Dynamic = Reflect.field(artifact, "descriptors");
-			if ((formatVersion != FORMAT_VERSION && formatVersion != LEGACY_FORMAT_VERSION)
-				|| !(descriptorsValue is Array))
-				throw new WireFailure(IncompatibleSchema("Unsupported writer descriptor artifact format or missing descriptors"));
-			var descriptors:Array<Dynamic> = cast descriptorsValue;
-			if (descriptors.length > MAX_ITEMS)
-				throw new WireFailure(IncompatibleSchema("Writer descriptor artifact contains too many descriptors"));
-			var identities:Map<String, Bool> = [],
-				byHashType:Map<String, Dynamic> = [];
-			for (descriptor in descriptors) {
-				validateDescriptor(descriptor, formatVersion);
-				var name = fieldString(descriptor, "name"),
-					identity = name.byteLength() + ":" + name + fieldString(descriptor, "type");
-				if (identities.exists(identity))
-					throw new WireFailure(IncompatibleSchema("Writer descriptor artifact contains a duplicate descriptor identity"));
-				identities.set(identity, true);
-				var key = descriptorKey(fieldString(descriptor, "hash"), fieldString(descriptor, "type"));
-				if (byHashType.exists(key))
-					throw new WireFailure(IncompatibleSchema("Writer descriptor artifact contains a duplicate hash and type"));
-				byHashType.set(key, descriptor);
-			}
-			return new MessagePackSchema(byHashType);
-		} catch (failure:WireFailure) {
-			throw failure;
-		} catch (error:Dynamic) {
-			throw new WireFailure(IncompatibleSchema('Invalid writer descriptor artifact: $error'));
+		// Nodes nest within MAX_DEPTH, each a field list inside a node object, under the artifact's own two levels.
+		var artifact = switch Json.parse(json, MAX_DEPTH * 2 + 8) {
+			case Ok(value): value;
+			case Err(error): throw new WireFailure(IncompatibleSchema('Invalid writer descriptor artifact: $error'));
 		}
+		var formatVersion = intOf(artifact.field("formatVersion")),
+			descriptorsValue = artifact.field("descriptors"),
+			descriptors = descriptorsValue == null ? null : descriptorsValue.asList();
+		if ((formatVersion != FORMAT_VERSION && formatVersion != LEGACY_FORMAT_VERSION) || descriptors == null)
+			throw new WireFailure(IncompatibleSchema("Unsupported writer descriptor artifact format or missing descriptors"));
+		if (descriptors.length > MAX_ITEMS)
+			throw new WireFailure(IncompatibleSchema("Writer descriptor artifact contains too many descriptors"));
+		var identities:Map<String, Bool> = [],
+			byHashType:Map<String, JsonValue> = [];
+		for (descriptor in descriptors) {
+			validateDescriptor(descriptor, formatVersion);
+			var name = fieldString(descriptor, "name"),
+				identity = name.byteLength() + ":" + name + fieldString(descriptor, "type");
+			if (identities.exists(identity))
+				throw new WireFailure(IncompatibleSchema("Writer descriptor artifact contains a duplicate descriptor identity"));
+			identities.set(identity, true);
+			var key = descriptorKey(fieldString(descriptor, "hash"), fieldString(descriptor, "type"));
+			if (byHashType.exists(key))
+				throw new WireFailure(IncompatibleSchema("Writer descriptor artifact contains a duplicate hash and type"));
+			byHashType.set(key, descriptor);
+		}
+		return new MessagePackSchema(byHashType);
 	}
 
 	/** Verify the envelope's hash identifies the expected record in this artifact. */
@@ -110,7 +120,7 @@ class MessagePackSchema {
 			throw new WireFailure(IncompatibleSchema("Writer descriptor has invalid source conformance facts"));
 		return {
 			sourceKind: sourceKind,
-			interfaces: [for (value in fieldArray(descriptor, "interfaces")) cast value]
+			interfaces: [for (value in fieldArray(descriptor, "interfaces")) text(value, "interface")]
 		};
 	}
 
@@ -123,20 +133,19 @@ class MessagePackSchema {
 
 	/**
 		Return the declared default for a root or recursively nested descriptor field.
-		Null means the field has no source initializer; an explicit nullable null
-		is `{type: "Null", value: null}`.
+		Null means the field has no source initializer; an explicit nullable null is `NullDefault`.
 	 */
 	public function fieldDefaultValue(hash:String, type:String,
-			fieldPath:Array<String>):Result<Null<MessagePackSchemaDefaultValue>, WireError> {
+			fieldPath:Array<String>):Result<Null<MessagePackSchemaDefault>, WireError> {
 		if (fieldPath == null || fieldPath.length == 0)
 			throw new Exception("Writer field default lookup requires a nonempty field path");
 		return WireFailure.settle(path -> findFieldDefault(hash, type, path), fieldPath);
 	}
 
-	function findFieldDefault(hash:String, type:String, fieldPath:Array<String>):Null<MessagePackSchemaDefaultValue> {
+	function findFieldDefault(hash:String, type:String, fieldPath:Array<String>):Null<MessagePackSchemaDefault> {
 		var descriptor = requireDescriptorValue(hash, type),
 			fields = fieldArray(descriptor, "fields"),
-			node:Dynamic = null;
+			node:Null<JsonValue> = null;
 		for (index in 0...fieldPath.length) {
 			var segment = fieldPath[index];
 			node = null;
@@ -150,14 +159,27 @@ class MessagePackSchema {
 			if (index + 1 < fieldPath.length)
 				fields = fieldArray(node, "fields");
 		}
-		var value:Dynamic = Reflect.field(node, "defaultValue");
-		return value == null ? null : {type: fieldString(value, "type"), value: Reflect.field(value, "value")};
+		var value = node.field("defaultValue");
+		if (value == null || value.match(Null))
+			return null;
+		// Validation admitted only constants that match their declared type.
+		var constant = value.field("value"),
+			integer = intOf(constant),
+			number = constant == null ? null : constant.asNumber();
+		return switch [fieldString(value, "type"), constant] {
+			case ["Null", _]: NullDefault;
+			case ["Int", _] if (integer != null): IntDefault(integer);
+			case ["Float", _] if (number != null): FloatDefault(number);
+			case ["String", Text(text)]: TextDefault(text);
+			case ["Bool", Bool(flag)]: BoolDefault(flag);
+			case _: throw new WireFailure(IncompatibleSchema("Writer descriptor default does not match its value type"));
+		}
 	}
 
 	static function descriptorKey(hash:String, type:String):String
 		return hash.byteLength() + ":" + hash + type;
 
-	static function validateDescriptor(value:Dynamic, formatVersion:Int):Void {
+	static function validateDescriptor(value:JsonValue, formatVersion:Int):Void {
 		requireObject(value, "descriptor");
 		var descriptorVersion = fieldInt(value, "version");
 		if ((formatVersion == LEGACY_FORMAT_VERSION && descriptorVersion != LEGACY_DESCRIPTOR_VERSION)
@@ -177,8 +199,7 @@ class MessagePackSchema {
 		var annotations = fieldArray(value, "annotations");
 		checkItems(annotations.length);
 		for (annotation in annotations)
-			if (!(annotation is String))
-				throw new WireFailure(IncompatibleSchema("Writer descriptor annotation must be a string"));
+			text(annotation, "annotation");
 		validateAnnotationValues(fieldArray(value, "annotationValues"));
 		validateNodes(fieldArray(value, "fields"), 0, true);
 		validateNodes(fieldArray(value, "arguments"), 0, true);
@@ -187,7 +208,7 @@ class MessagePackSchema {
 			throw new WireFailure(IncompatibleSchema('Writer descriptor content hash mismatch for "${fieldString(value, "name")}"'));
 	}
 
-	function requireDescriptorValue(hash:String, type:String):Dynamic {
+	function requireDescriptorValue(hash:String, type:String):JsonValue {
 		var descriptor = descriptors.get(descriptorKey(hash, type));
 		if (descriptor == null)
 			throw new WireFailure(unavailable(hash, type));
@@ -197,14 +218,14 @@ class MessagePackSchema {
 	static function unavailable(hash:String, type:String):WireError
 		return IncompatibleSchema('Writer descriptor "$type" with hash "$hash" is unavailable');
 
-	static function canonicalInterfaces(values:Array<Dynamic>):Bool {
+	static function canonicalInterfaces(values:Array<JsonValue>):Bool {
 		checkItems(values.length);
 		var previous:Null<String> = null;
 		for (value in values) {
-			if (!(value is String))
+			var identity = value.asText();
+			if (identity == null)
 				return false;
-			var identity:String = cast value;
-			if (!validInterfaceIdentity(identity) || (previous != null && Reflect.compare(previous, identity) >= 0))
+			if (!validInterfaceIdentity(identity) || (previous != null && previous >= identity))
 				return false;
 			previous = identity;
 		}
@@ -239,7 +260,7 @@ class MessagePackSchema {
 		return depth == 0;
 	}
 
-	static function validateNodes(nodes:Array<Dynamic>, depth:Int, uniqueNames:Bool):Void {
+	static function validateNodes(nodes:Array<JsonValue>, depth:Int, uniqueNames:Bool):Void {
 		checkDepth(depth);
 		checkItems(nodes.length);
 		var names:Map<String, Bool> = [];
@@ -258,8 +279,7 @@ class MessagePackSchema {
 			var annotations = fieldArray(node, "annotations");
 			checkItems(annotations.length);
 			for (annotation in annotations)
-				if (!(annotation is String))
-					throw new WireFailure(IncompatibleSchema("Writer descriptor annotation must be a string"));
+				text(annotation, "annotation");
 			validateAnnotationValues(fieldArray(node, "annotationValues"));
 			validateDefaultValue(node);
 			validateNodes(fieldArray(node, "fields"), depth + 1, true);
@@ -269,29 +289,27 @@ class MessagePackSchema {
 		validateRenameAliases(nodes);
 	}
 
-	static function validateDefaultValue(node:Dynamic):Void {
-		if (!Reflect.hasField(node, "defaultValue"))
-			throw new WireFailure(IncompatibleSchema("Writer descriptor node is missing its default value contract"));
-		var value:Dynamic = Reflect.field(node, "defaultValue");
+	static function validateDefaultValue(node:JsonValue):Void {
+		var value = node.field("defaultValue");
 		if (value == null)
+			throw new WireFailure(IncompatibleSchema("Writer descriptor node is missing its default value contract"));
+		if (value.match(Null))
 			return;
 		requireObject(value, "field default");
-		if (!Reflect.hasField(value, "value"))
+		var constant = value.field("value");
+		if (constant == null)
 			throw new WireFailure(IncompatibleSchema("Writer descriptor default must include a value"));
 		var type = fieldString(value, "type"),
-			constant:Dynamic = Reflect.field(value, "value");
-		if (type == "Float"
-			&& containsFloat32(node)
-			&& (constant is Float || constant is Int)
-			&& float32DefaultBits(cast constant) == null)
+			number = constant.asNumber(),
+			integer = intOf(constant);
+		if (type == "Float" && containsFloat32(node) && number != null && float32DefaultBits(number) == null)
 			throw new WireFailure(IncompatibleSchema('Writer descriptor Float32 default is not finite at "${fieldString(node, "name")}"'));
 		var valid = switch type {
-			case "Int": constant is Int && integerDefaultTypeAccepted(node, cast constant);
-			case "Float": (constant is Int || constant is Float) && (cast constant).isFinite()
-				&& defaultTypeAccepted(node, "Float");
-			case "String": constant is String && defaultTypeAccepted(node, "String");
-			case "Bool": constant is Bool && defaultTypeAccepted(node, "Bool");
-			case "Null": constant == null && nullableDefaultType(node);
+			case "Int": integer != null && integerDefaultTypeAccepted(node, integer);
+			case "Float": number != null && defaultTypeAccepted(node, "Float");
+			case "String": constant.asText() != null && defaultTypeAccepted(node, "String");
+			case "Bool": constant.asBool() != null && defaultTypeAccepted(node, "Bool");
+			case "Null": constant.match(Null) && nullableDefaultType(node);
 			case _:
 				false;
 		};
@@ -299,7 +317,7 @@ class MessagePackSchema {
 			throw new WireFailure(IncompatibleSchema('Writer descriptor default does not match field type "${fieldString(node, "type")}"'));
 	}
 
-	static function integerDefaultTypeAccepted(node:Dynamic, value:Int):Bool {
+	static function integerDefaultTypeAccepted(node:JsonValue, value:Int):Bool {
 		var fieldType = fieldString(node, "type");
 		if (fieldType == "Int" || integerDefaultFits(fieldType, value))
 			return true;
@@ -322,7 +340,7 @@ class MessagePackSchema {
 		};
 	}
 
-	static function containsFloat32(node:Dynamic):Bool {
+	static function containsFloat32(node:JsonValue):Bool {
 		var fieldType = fieldString(node, "type");
 		if (fieldType == "native-scalar:f32")
 			return true;
@@ -379,7 +397,7 @@ class MessagePackSchema {
 		return integer;
 	}
 
-	static function defaultTypeAccepted(node:Dynamic, valueType:String):Bool {
+	static function defaultTypeAccepted(node:JsonValue, valueType:String):Bool {
 		var fieldType = fieldString(node, "type");
 		if (fieldType == valueType || (valueType == "Float" && fieldType == "native-scalar:f32"))
 			return true;
@@ -391,7 +409,7 @@ class MessagePackSchema {
 		return false;
 	}
 
-	static function nullableDefaultType(node:Dynamic):Bool {
+	static function nullableDefaultType(node:JsonValue):Bool {
 		var fieldType = fieldString(node, "type");
 		if (fieldType.startsWith("Null<"))
 			return true;
@@ -401,14 +419,14 @@ class MessagePackSchema {
 		return false;
 	}
 
-	static function validateLayout(flat:Bool, size:Dynamic, alignment:Dynamic, offset:Dynamic):Void {
+	static function validateLayout(flat:Bool, size:Null<Int>, alignment:Null<Int>, offset:Null<Int>):Void {
 		if ((size != null && size < 0) || (alignment != null && alignment <= 0) || (offset != null && offset < 0))
 			throw new WireFailure(IncompatibleSchema("Writer descriptor contains invalid layout values"));
 		if (flat && size != null && alignment == null || flat && size == null && alignment != null)
 			throw new WireFailure(IncompatibleSchema("Flat writer descriptor must report both size and alignment or neither"));
 	}
 
-	static function validateRenameAliases(nodes:Array<Dynamic>):Void {
+	static function validateRenameAliases(nodes:Array<JsonValue>):Void {
 		var names:Map<String, String> = [];
 		for (node in nodes) {
 			var name = fieldString(node, "name");
@@ -421,10 +439,10 @@ class MessagePackSchema {
 					var arguments = fieldArray(annotation, "arguments");
 					if (arguments.length != 1 || fieldString(arguments[0], "type") != "String")
 						throw new WireFailure(IncompatibleSchema('Invalid @:renamedFrom metadata on writer field "$name"'));
-					var aliasValue:Dynamic = Reflect.field(arguments[0], "value");
-					if (!(aliasValue is String))
+					var aliasValue = arguments[0].field("value"),
+						alias = aliasValue == null ? null : aliasValue.asText();
+					if (alias == null)
 						throw new WireFailure(IncompatibleSchema('Invalid @:renamedFrom name on writer field "$name"'));
-					var alias:String = cast aliasValue;
 					if (alias.isEmpty() || alias == name || names.exists(alias))
 						throw new WireFailure(IncompatibleSchema('Rename collision for writer field alias "$alias" on "$name"'));
 					names.set(alias, name);
@@ -432,7 +450,7 @@ class MessagePackSchema {
 		}
 	}
 
-	static function validateAnnotationValues(values:Array<Dynamic>):Void {
+	static function validateAnnotationValues(values:Array<JsonValue>):Void {
 		checkItems(values.length);
 		for (annotation in values) {
 			requireObject(annotation, "annotation value");
@@ -445,38 +463,32 @@ class MessagePackSchema {
 				requireObject(argument, "annotation argument");
 				var name = fieldString(argument, "name"),
 					type = fieldString(argument, "type"),
-					value:Dynamic = Reflect.field(argument, "value");
+					value = argument.field("value");
 				if (name.isEmpty() || type.isEmpty() || names.exists(name))
 					throw new WireFailure(IncompatibleSchema("Writer annotation argument is incomplete or duplicated"));
 				names.set(name, true);
-				if (value != null && !(value is String) && !(value is Bool)
-					&& !(value is Int) && !(value is Float))
+				if (value != null && (value.asList() != null || value.asObject() != null))
 					throw new WireFailure(IncompatibleSchema("Writer annotation value is not a supported scalar constant"));
-				if (value is Float && !(cast value).isFinite())
-					throw new WireFailure(IncompatibleSchema("Writer annotation value is non-finite"));
 				if (!annotationValueMatches(type, value))
 					throw new WireFailure(IncompatibleSchema('Writer annotation value does not match declared type "$type"'));
 			}
 		}
 	}
 
-	static function annotationValueMatches(type:String, value:Dynamic):Bool {
-		if (value == null)
+	/** Whether `value`, a scalar constant or null (absent or `null`), is one of the declared `type`. */
+	static function annotationValueMatches(type:String, value:Null<JsonValue>):Bool {
+		if (value == null || value.match(Null))
 			return type.startsWith("Null<");
 		return switch type {
-			case "Int":
-				value is Int;
-			case "Float": value is Int || value is Float;
-			case "String":
-				value is String;
-			case "Bool":
-				value is Bool;
-			default:
-				false;
+			case "Int": intOf(value) != null;
+			case "Float": value.asNumber() != null;
+			case "String": value.asText() != null;
+			case "Bool": value.asBool() != null;
+			default: false;
 		};
 	}
 
-	static function descriptorHash(descriptor:Dynamic):String {
+	static function descriptorHash(descriptor:JsonValue):String {
 		var canonical = new StringBuf();
 		var version = fieldInt(descriptor, "version");
 		append(canonical, fieldString(descriptor, "type"));
@@ -498,7 +510,7 @@ class MessagePackSchema {
 		return Sha256.encode(canonical.toString());
 	}
 
-	static function appendNodes(buffer:StringBuf, nodes:Array<Dynamic>):Void {
+	static function appendNodes(buffer:StringBuf, nodes:Array<JsonValue>):Void {
 		append(buffer, '${nodes.length}');
 		for (node in nodes) {
 			append(buffer, fieldString(node, "name"));
@@ -508,7 +520,7 @@ class MessagePackSchema {
 			appendNullableInt(buffer, fieldNullableInt(node, "size"));
 			appendNullableInt(buffer, fieldNullableInt(node, "alignment"));
 			appendNullableInt(buffer, fieldNullableInt(node, "offset"));
-			appendDefault(buffer, node, Reflect.field(node, "defaultValue"));
+			appendDefault(buffer, node, node.field("defaultValue"));
 			appendStrings(buffer, fieldArray(node, "annotations"));
 			appendAnnotationValues(buffer, fieldArray(node, "annotationValues"));
 			appendNodes(buffer, fieldArray(node, "fields"));
@@ -517,40 +529,40 @@ class MessagePackSchema {
 		}
 	}
 
-	static function appendDefault(buffer:StringBuf, node:Dynamic, value:Dynamic):Void {
-		if (value == null) {
+	static function appendDefault(buffer:StringBuf, node:JsonValue, value:Null<JsonValue>):Void {
+		if (value == null || value.match(Null)) {
 			append(buffer, "0");
 			return;
 		}
 		append(buffer, "1");
-		var type = fieldString(value, "type"),
-			constant:Dynamic = Reflect.field(value, "value");
+		var type = fieldString(value, "type");
 		append(buffer, type);
-		if (constant == null)
+		var constant = value.field("value");
+		if (constant == null || constant.match(Null)) {
 			append(buffer, "n");
-		else if (type == "Int" && constant is Int)
-			append(buffer, 'i$constant');
-		else if (type == "Float" && (constant is Float || constant is Int)) {
-			if (containsFloat32(node)) {
-				var bits = float32DefaultBits(cast constant);
-				append(buffer, bits == null ? 'f$constant' : 'f32i$bits');
-			} else
-				append(buffer, 'f$constant');
-		} else if (type == "String" && constant is String)
-			append(buffer, 's$constant');
-		else if (type == "Bool" && constant is Bool)
-			append(buffer, '$constant' == "true" ? "b1" : "b0");
-		else
-			throw new WireFailure(IncompatibleSchema("Writer descriptor default does not match its value type"));
+			return;
+		}
+		var integer = intOf(constant), number = constant.asNumber();
+		if (type == "Int" && integer != null)
+			append(buffer, 'i$integer');
+		else if (type == "Float" && number != null) {
+			var bits = containsFloat32(node) ? float32DefaultBits(number) : null;
+			append(buffer, bits == null ? 'f${numberText(constant)}' : 'f32i$bits');
+		} else
+			switch [type, constant] {
+				case ["String", Text(text)]: append(buffer, 's$text');
+				case ["Bool", Bool(flag)]: append(buffer, flag ? "b1" : "b0");
+				case _: throw new WireFailure(IncompatibleSchema("Writer descriptor default does not match its value type"));
+			}
 	}
 
-	static function appendStrings(buffer:StringBuf, values:Array<Dynamic>):Void {
+	static function appendStrings(buffer:StringBuf, values:Array<JsonValue>):Void {
 		append(buffer, '${values.length}');
 		for (value in values)
-			append(buffer, cast value);
+			append(buffer, text(value, "string list item"));
 	}
 
-	static function appendAnnotationValues(buffer:StringBuf, values:Array<Dynamic>):Void {
+	static function appendAnnotationValues(buffer:StringBuf, values:Array<JsonValue>):Void {
 		append(buffer, '${values.length}');
 		for (annotation in values) {
 			append(buffer, fieldString(annotation, "name"));
@@ -559,25 +571,25 @@ class MessagePackSchema {
 			for (argument in arguments) {
 				append(buffer, fieldString(argument, "name"));
 				var type = fieldString(argument, "type"),
-					value:Dynamic = Reflect.field(argument, "value");
+					value = argument.field("value");
 				append(buffer, type);
-				if (value == null)
+				if (value == null || value.match(Null))
 					append(buffer, "n");
-				else if (type == "Int" && value is Int)
-					append(buffer, 'i$value');
-				else if (type == "Float" && (value is Float || value is Int))
-					append(buffer, 'f$value');
-				else if (value is String)
-					append(buffer, 's$value');
-				else if (value is Bool)
-					append(buffer, '$value' == "true" ? "b1" : "b0");
+				else if (type == "Int" && intOf(value) != null)
+					append(buffer, 'i${intOf(value)}');
+				else if (type == "Float" && value.asNumber() != null)
+					append(buffer, 'f${numberText(value)}');
 				else
-					throw new WireFailure(IncompatibleSchema("Writer annotation value does not match its declared type"));
+					switch value {
+						case Text(text): append(buffer, 's$text');
+						case Bool(flag): append(buffer, flag ? "b1" : "b0");
+						case _: throw new WireFailure(IncompatibleSchema("Writer annotation value does not match its declared type"));
+					}
 			}
 		}
 	}
 
-	static function appendNullableInt(buffer:StringBuf, value:Dynamic):Void
+	static function appendNullableInt(buffer:StringBuf, value:Null<Int>):Void
 		append(buffer, value == null ? "-" : '$value');
 
 	static function append(buffer:StringBuf, value:String):Void {
@@ -587,43 +599,68 @@ class MessagePackSchema {
 		buffer.add(value);
 	}
 
-	static function requireObject(value:Dynamic, label:String):Void
-		if (value == null || value is Array || !Reflect.isObject(value))
+	static function requireObject(value:JsonValue, label:String):Void
+		if (value.asObject() == null)
 			throw new WireFailure(IncompatibleSchema('Invalid writer $label object'));
 
-	static function fieldString(value:Dynamic, name:String):String {
-		var result:Dynamic = Reflect.field(value, name);
-		if (!(result is String))
+	/**
+		The `Int` a JSON integer is, or null when `value` is not an integer within 32 bits: the writer's `Int` constants
+		are 32-bit, and a wider integer is only a `Float` constant.
+	**/
+	static function intOf(value:Null<JsonValue>):Null<Int> {
+		var integer = value == null ? null : value.asInteger();
+		return integer == null || integer < -2147483648 || integer > 2147483647 ? null : integer.toInt();
+	}
+
+	/** A numeric constant as the hash writes it: an integer within 32 bits in decimal, any other as its `Float` prints. */
+	static function numberText(value:JsonValue):String {
+		var integer = intOf(value);
+		return integer != null ? '$integer' : '${value.asNumber()}';
+	}
+
+	static function text(value:JsonValue, label:String):String {
+		var result = value.asText();
+		if (result == null)
+			throw new WireFailure(IncompatibleSchema('Writer descriptor $label must be a string'));
+		return result;
+	}
+
+	static function fieldString(value:JsonValue, name:String):String {
+		var field = value.field(name), result = field == null ? null : field.asText();
+		if (result == null)
 			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be a string'));
-		return cast result;
+		return result;
 	}
 
-	static function fieldBool(value:Dynamic, name:String):Bool {
-		var result:Dynamic = Reflect.field(value, name);
-		if (!(result is Bool))
+	static function fieldBool(value:JsonValue, name:String):Bool {
+		var field = value.field(name), result = field == null ? null : field.asBool();
+		if (result == null)
 			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be a boolean'));
-		return cast result;
+		return result;
 	}
 
-	static function fieldInt(value:Dynamic, name:String):Int {
-		var result:Dynamic = Reflect.field(value, name);
-		if (!(result is Int))
+	static function fieldInt(value:JsonValue, name:String):Int {
+		var result = intOf(value.field(name));
+		if (result == null)
 			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an integer'));
-		return cast result;
+		return result;
 	}
 
-	static function fieldNullableInt(value:Dynamic, name:String):Dynamic {
-		var result:Dynamic = Reflect.field(value, name);
-		if (result != null && !(result is Int))
+	static function fieldNullableInt(value:JsonValue, name:String):Null<Int> {
+		var field = value.field(name);
+		if (field == null || field.match(Null))
+			return null;
+		var result = intOf(field);
+		if (result == null)
 			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an integer or null'));
 		return result;
 	}
 
-	static function fieldArray(value:Dynamic, name:String):Array<Dynamic> {
-		var result:Dynamic = Reflect.field(value, name);
-		if (!(result is Array))
+	static function fieldArray(value:JsonValue, name:String):Array<JsonValue> {
+		var field = value.field(name), result = field == null ? null : field.asList();
+		if (result == null)
 			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an array'));
-		return cast result;
+		return result;
 	}
 
 	static function checkItems(count:Int):Void
