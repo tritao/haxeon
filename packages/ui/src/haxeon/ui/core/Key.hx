@@ -1,7 +1,5 @@
 package haxeon.ui.core;
 
-import haxe.io.Bytes;
-
 /** Caller-chosen stable key; the validated string is the complete identity value. */
 abstract Key(String) {
 	/** A key for `value`, which identifies a widget among its siblings. Throws when it is empty. */
@@ -17,12 +15,21 @@ abstract Key(String) {
 		return this;
 }
 
-/** Length-prefixed key path with deterministic UTF-8 hashing. */
+/**
+ * Length-prefixed key path with deterministic UTF-8 hashing. A scope keeps the FNV-1a state of its path, so the ID of a
+ * widget in it is that state carried over the widget's local key: the hash of the whole path, made without the path.
+ * It also keeps the IDs a build resolved for its local keys (ADR 0011): the one cache of widget IDs, pruned with the
+ * scopes.
+ */
 class KeyScope {
 	final path:String;
 	final root:KeyScope;
+	/* FNV-1a over the UTF-8 bytes of `path`. */
+	var hash:Int;
 	var children:Null<Map<String, KeyScope>>;
 	var widgetPaths:Null<Map<String, String>>;
+	/* The IDs resolved for local keys of this scope, each with its path in `widgetPaths`. */
+	var widgetIds:Null<Map<String, WidgetId>>;
 	// Dense lists let pruning visit retained entries without map iterator snapshots.
 	var childScopes:Null<Array<KeyScope>>;
 	var widgetKeys:Null<Array<String>>;
@@ -30,11 +37,14 @@ class KeyScope {
 	/** The scope this one is a child of; null for the root. */
 	var parentScope:Null<KeyScope> = null;
 	var entries:Int;
+	/* On the root: how many IDs the tree's scopes hold. */
+	var ids:Int = 0;
 
 	/** The scope at `path`; a build starts from the root scope, and `child` makes the deeper ones. */
 	public function new(path:String = "", ?root:KeyScope) {
 		this.path = path;
 		this.root = root == null ? this : root;
+		hash = hashText(FnvOffset, path);
 		entries = 0;
 	}
 
@@ -58,7 +68,68 @@ class KeyScope {
 
 	/** The id of the widget `localKey` names in this scope: the same in every build, so its state and focus survive. */
 	public function widgetId(localKey:String):WidgetId {
-		return widgetIdForPath(widgetPath(localKey));
+		var value = localHash(localKey) & 0x7fffffff;
+		return new WidgetId(value == 0 ? 1 : value);
+	}
+
+	/** FNV-1a of this scope's path followed by `localKey`'s segment: the hash of `widgetPath(localKey)`. */
+	internal function localHash(localKey:String):Int {
+		if (localKey == null || localKey.isEmpty()) throw "Local widget keys must not be empty";
+		return hashText(hashByte(hashDecimal(hash, localKey.byteLength()), ":".code), localKey);
+	}
+
+	/** The ID resolved for `localKey` in this scope while it is cached, or null. */
+	internal inline function cachedWidgetId(localKey:String):Null<WidgetId>
+		return widgetIds == null ? null : widgetIds.get(localKey);
+
+	/** Caches `id` as the one resolved for `localKey`, with its path. */
+	internal function cacheWidgetId(localKey:String, id:WidgetId):Void {
+		widgetPath(localKey);
+		if (widgetIds == null) widgetIds = new Map();
+		if (!widgetIds.exists(localKey)) root.ids++;
+		widgetIds.set(localKey, id);
+	}
+
+	/** How many IDs the tree's scopes hold. */
+	public inline function cachedIds():Int return root.ids;
+
+	/**
+	 * Drops the IDs `keep` declines, with their paths, and the scopes that leave empty; false when this scope holds
+	 * nothing after. Allocates nothing: it walks the dense key lists.
+	 */
+	internal function pruneIds(keep:WidgetIdKeep):Bool {
+		var keys = widgetKeys;
+		if (widgetIds != null && keys != null) {
+			var read = 0, write = 0;
+			while (read < keys.length) {
+				var key = keys[read++];
+				var id = widgetIds.get(key);
+				if (id == null || keep.keeps(id.value)) {
+					keys[write++] = key;
+					continue;
+				}
+				widgetIds.remove(key);
+				root.ids--;
+				widgetPaths.remove(key);
+				root.entries--;
+			}
+			keys.resize(write);
+		}
+		var scopes = childScopes;
+		if (children != null && scopes != null) {
+			var read = 0, write = 0;
+			while (read < scopes.length) {
+				var child = scopes[read++];
+				if (child.pruneIds(keep)) {
+					scopes[write++] = child;
+				} else {
+					children.remove(child.childKey);
+					root.entries--;
+				}
+			}
+			scopes.resize(write);
+		}
+		return !empty();
 	}
 
 	/** Reuses the exact scoped path for hashing and diagnostic identity. */
@@ -75,24 +146,6 @@ class KeyScope {
 		widgetKeys.push(localKey);
 		root.entries++;
 		return result;
-	}
-
-	/**
-	 * Drops the path made for `localKey`, as the widget ID cache does when it drops its entry. A scope that holds nothing
-	 * then leaves its parent, and so on up, as `prune` would drop it: the cost is the depth, not the tree.
-	 */
-	internal function forget(localKey:String):Void {
-		if (widgetPaths == null || !widgetPaths.remove(localKey)) return;
-		widgetKeys.remove(localKey);
-		root.entries--;
-		var scope = this;
-		while (scope != root && scope.empty()) {
-			var parent = scope.parentScope;
-			if (parent == null || parent.children == null || !parent.children.remove(scope.childKey)) break;
-			parent.childScopes.remove(scope);
-			root.entries--;
-			scope = parent;
-		}
 	}
 
 	/** Whether it holds no widget path and no child scope. */
@@ -115,6 +168,7 @@ class KeyScope {
 					keys[write++] = key;
 				} else {
 					widgetPaths.remove(key);
+					if (widgetIds != null && widgetIds.remove(key)) root.ids--;
 					root.entries--;
 				}
 			}
@@ -138,15 +192,48 @@ class KeyScope {
 		return live;
 	}
 
-	internal static function widgetIdForPath(fullPath:String):WidgetId {
-		var bytes = Bytes.ofString(fullPath);
-		var hash = -2128831035;
-		for (index in 0...bytes.length) hash = (hash ^ bytes.get(index)) * 16777619;
-		var value = hash & 0x7fffffff;
-		return new WidgetId(value == 0 ? 1 : value);
+	static inline var FnvOffset = -2128831035;
+
+	static inline function hashByte(hash:Int, byte:Int):Int return (hash ^ byte) * 16777619;
+
+	/* FNV-1a over `value`'s decimal digits. */
+	static function hashDecimal(hash:Int, value:Int):Int {
+		var divisor = 1;
+		while (divisor <= value / 10) divisor *= 10;
+		while (divisor > 0) {
+			hash = hashByte(hash, "0".code + Std.int(value / divisor) % 10);
+			divisor = Std.int(divisor / 10);
+		}
+		return hash;
+	}
+
+	/* FNV-1a over `text`'s UTF-8 bytes, encoded as it goes so nothing is allocated. */
+	static function hashText(hash:Int, text:String):Int {
+		for (code in text.codePoints()) {
+			if (code < 0x80) hash = hashByte(hash, code);
+			else if (code < 0x800) {
+				hash = hashByte(hash, 0xc0 | (code >> 6));
+				hash = hashByte(hash, 0x80 | (code & 0x3f));
+			} else if (code < 0x10000) {
+				hash = hashByte(hash, 0xe0 | (code >> 12));
+				hash = hashByte(hash, 0x80 | ((code >> 6) & 0x3f));
+				hash = hashByte(hash, 0x80 | (code & 0x3f));
+			} else {
+				hash = hashByte(hash, 0xf0 | (code >> 18));
+				hash = hashByte(hash, 0x80 | ((code >> 12) & 0x3f));
+				hash = hashByte(hash, 0x80 | ((code >> 6) & 0x3f));
+				hash = hashByte(hash, 0x80 | (code & 0x3f));
+			}
+		}
+		return hash;
 	}
 
 	internal inline function pathValue():String return path;
+}
+
+/** Which widget IDs a prune keeps. */
+internal interface WidgetIdKeep {
+	function keeps(id:Int):Bool;
 }
 
 /**

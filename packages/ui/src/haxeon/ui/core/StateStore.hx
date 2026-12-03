@@ -1,6 +1,5 @@
 package haxeon.ui.core;
 
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderScope;
 import haxeon.ui.core.WidgetId;
 
@@ -88,14 +87,21 @@ class StateStore implements Disposable {
 		return cast result;
 	}
 
-	/** Resolve hash collisions without aliasing state belonging to another scoped path. */
-	public function resolveWidgetId(path:String):WidgetId {
-		var value = KeyScope.widgetIdForPath(path).value;
+	/**
+	 * The ID for `path`, whose hash is `hash`: the hash's own unless another path holds it, then the next free one, so
+	 * state belonging to another scoped path is never aliased.
+	 */
+	public function resolveWidgetId(hash:Int, path:String):WidgetId {
+		var value = hash & 0x7fffffff;
+		if (value == 0) value = 1;
 		while (paths.exists(value) && paths.get(value) != path) value = value == 0x7fffffff ? 1 : value + 1;
 		var id = new WidgetId(value);
 		rememberPath(id, path);
 		return id;
 	}
+
+	/** Whether the path `id` was made for is recorded. */
+	public inline function knowsPath(id:WidgetId):Bool return paths.exists(id.value);
 
 	/** Records the scoped key path used to make a widget ID for diagnostics. */
 	public function rememberPath(id:WidgetId, path:String):Void {
@@ -144,7 +150,7 @@ class StateStore implements Disposable {
 	}
 
 	/** Borrowed membership for one key-cache prune, including hidden native bodies. */
-	@:allow(haxeon.ui.core.WidgetIdCache) function retainedWidgetIds(mounted:Map<Int, RenderNode>):IdSet {
+	@:allow(haxeon.ui.core.BuildContext) function retainedWidgetIds(mounted:Map<Int, RenderNode>):IdSet {
 		retainedWidgetScratch.clear();
 		for (index in 0...managedCount) {
 			var id = managedIds[index];
@@ -340,6 +346,9 @@ class StateStore implements Disposable {
 
 	/** Whether the widget `id` has state. */
 	public function contains(id:WidgetId):Bool return id != null && handles.exists(id.value);
+
+	/** Whether the widget whose ID is `value` has state. */
+	public inline function containsValue(value:Int):Bool return handles.exists(value);
 
 	/** Lets each state value that keeps a build's callbacks go of them (`BuildCallbacks`), for a release. */
 	internal function releaseBuildCallbacks():Void {

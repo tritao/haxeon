@@ -22,13 +22,28 @@ class KeyScopeTests {
 		check(!root.prune(_ -> false) && root.cachedEntries() == 0, "empty tree fully pruned");
 		var remounted = root.child(new Key("a"));
 		check(remounted != a && remounted.widgetId("keep").value == original, "remount recreates deterministic ID");
+		// An ID is the path's hash and caches nothing; the remounted scope keeps the path a build cached in it.
+		var remountedPath = remounted.widgetPath("keep");
 		for (_ in 0...20) {
 			for (i in 0...8) root.child(new Key("branch" + i)).widgetPath("item");
 			var branchPath = root.child(new Key("branch3")).widgetPath("item");
-			root.prune(path -> path == kept || path == branchPath);
+			root.prune(path -> path == remountedPath || path == branchPath);
 			check(root.cachedEntries() == 4,
 				"compaction removes neighbouring stale branches without losing live branches");
 		}
+		// A scope's IDs are the hash of the whole path, carried from the scope's own: Unicode keys and nested scopes too.
+		var reference = (path:String) -> {
+			var bytes = haxe.io.Bytes.ofString(path), hash = -2128831035;
+			for (index in 0...bytes.length) hash = (hash ^ bytes.get(index)) * 16777619;
+			var value = hash & 0x7fffffff;
+			return value == 0 ? 1 : value;
+		};
+		var unicode = root.child(new Key("ünï")).child(new Key("日本")).child(new Key("😀x"));
+		for (scope in [root, a, unicode])
+			for (localKey in ["k", "item:417", "ä", "名前", "🙂", "a|b:c"])
+				check(scope.widgetId(localKey).value == reference(scope.widgetPath(localKey)),
+					'incremental ID of $localKey equals the whole path\'s hash');
+		root.prune(_ -> false);
 		// The build context walks its key caches only when something could have gone stale.
 		var context = new BuildContext(new StateStore());
 		var mounted = new Map<Int, RenderNode>();

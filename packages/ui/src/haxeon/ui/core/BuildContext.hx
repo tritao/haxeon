@@ -92,7 +92,8 @@ class BuildContext implements Disposable {
 	var focusRequester:WidgetId->Bool;
 	var deferredFocusRequester:WidgetId->Void;
 	final claimed:IdSet;
-	final idsByPath:WidgetIdCache;
+	/* What a key-cache prune keeps, reused so a prune allocates nothing. */
+	final idKeep:KeptWidgetIds = new KeptWidgetIds();
 
 	static inline var SCOPE_GROWTH_PRUNE = 256;
 
@@ -166,7 +167,6 @@ class BuildContext implements Disposable {
 		};
 		deferredFocusRequester = _ -> {};
 		claimed = new IdSet();
-		idsByPath = new WidgetIdCache();
 		prunedMountedHash = 0;
 		prunedIdCount = -1;
 		prunedScopeEntries = -1;
@@ -363,6 +363,7 @@ class BuildContext implements Disposable {
 		buildBeforeLayoutFeedbackRequested = false;
 		localObserved.clear();
 		claimed.clear();
+		// The scopes and the IDs they cache are bounded together: each cached ID has its path in its scope.
 		if (rootScope.cachedEntries() >= 8192) rootScope = new KeyScope();
 		scope = rootScope;
 		stateStore.beginFrame();
@@ -416,7 +417,7 @@ class BuildContext implements Disposable {
 
 	/** Bounded-run diagnostics for retained key path caches. */
 	public function diagnosticKeyCounts():{ids:Int, paths:Int} return {
-		ids: idsByPath.count,
+		ids: rootScope.cachedIds(),
 		paths: rootScope.cachedEntries()
 	};
 
@@ -512,16 +513,14 @@ class BuildContext implements Disposable {
 
 	/** Logical owner/resource identities need not introduce a render node or claim a retained body's root twice. */
 	function resolveId(localKey:String):WidgetId {
-		var path = scope.widgetPath(localKey);
-		var id = idsByPath.get(path);
-		if (id == null) {
-			if (idsByPath.count >= 8192) {
-				idsByPath.clear();
-			}
-			id = stateStore.resolveWidgetId(path);
-			idsByPath.set(path, id, scope, localKey);
+		// The scope keeps the ID its local key resolved to: a widget built again finds it by that key.
+		var id = scope.cachedWidgetId(localKey);
+		if (id != null) {
+			if (!stateStore.knowsPath(id)) stateStore.rememberPath(id, scope.widgetPath(localKey));
+			return id;
 		}
-		stateStore.rememberPath(id, path);
+		id = stateStore.resolveWidgetId(scope.localHash(localKey), scope.widgetPath(localKey));
+		scope.cacheWidgetId(localKey, id);
 		return id;
 	}
 
@@ -747,10 +746,11 @@ class BuildContext implements Disposable {
 		// Scopes counted since the last prune of the tree: dropping paths lowers what that is measured from.
 		var scopeEntries = rootScope.cachedEntries();
 		if (scopeEntries < prunedScopeEntries) prunedScopeEntries = scopeEntries;
-		if (mountedHash == prunedMountedHash && idsByPath.count == prunedIdCount
+		if (mountedHash == prunedMountedHash && rootScope.cachedIds() == prunedIdCount
 			&& scopeEntries - prunedScopeEntries < SCOPE_GROWTH_PRUNE) return;
 		keyCachePrunes++;
-		idsByPath.prune(mounted, stateStore);
+		idKeep.mountedOrHeld(mounted, stateStore);
+		rootScope.pruneIds(idKeep);
 		// Dropping a cached ID took its path out of its scope, and a scope it left empty out of its parent. What is left is
 		// the widgetless scopes builds make, which hold nothing from the start: those are dropped once enough collect.
 		scopeEntries = rootScope.cachedEntries();
@@ -760,7 +760,7 @@ class BuildContext implements Disposable {
 			prunedScopeEntries = rootScope.cachedEntries();
 		}
 		prunedMountedHash = mountedHash;
-		prunedIdCount = idsByPath.count;
+		prunedIdCount = rootScope.cachedIds();
 	}
 
 	static function keepPath(_:String):Bool return true;
@@ -1312,5 +1312,25 @@ private class RetainedEditCache {
 		var result = node.snapshotForCompare(prior);
 		prior = result;
 		return result;
+	}
+}
+
+/** The IDs a key-cache prune keeps: those mounted, with state, or held by a retained body. */
+private class KeptWidgetIds implements haxeon.ui.core.Key.WidgetIdKeep {
+	var mounted:Null<Map<Int, RenderNode>> = null;
+	var states:Null<StateStore> = null;
+	var retained:Null<IdSet> = null;
+
+	public function new() {}
+
+	public function mountedOrHeld(mounted:Map<Int, RenderNode>, states:StateStore):Void {
+		this.mounted = mounted;
+		this.states = states;
+		retained = @:privateAccess states.retainedWidgetIds(mounted);
+	}
+
+	public function keeps(id:Int):Bool {
+		var mounted = this.mounted, states = this.states, retained = this.retained;
+		return mounted != null && (mounted.exists(id) || states.containsValue(id) || retained.has(id));
 	}
 }
