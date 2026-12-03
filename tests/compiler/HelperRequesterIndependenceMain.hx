@@ -5,6 +5,8 @@ import compiler.Compiler;
  * (`session.generatedFunctionOrigin`, `HelperOwner`): the code, the source attribution and the program's behavior are the same whether
  * one module or two ask for it, whichever of them is typed first, and after the first asker is edited away in a warm session.
  * Covered: the value equality helper of a declared struct and of a structural type (an array of it), the enum equality helper of an array of an enum.
+ * The first asker can also leave the program while another still calls the helpers it holds: its module joins the build for those
+ * helpers alone, and keeps none of its own functions, a constructor included.
  */
 class HelperRequesterIndependenceMain {
 	static final declarations = [
@@ -98,5 +100,18 @@ class HelperRequesterIndependenceMain {
 			helpers(warmResult), helpers(only.compile("Main")));
 		if (GeneratedProgramRunner.exitCode(warmResult) != 11)
 			throw "the warm program changed behavior";
+
+		// Warm: the first asker, a class with a constructor, leaves the program while ZUser still calls the helpers it holds.
+		var left = newCompiler(live);
+		left.update("AUser.hx", "class AUser { final scale:Int; public function new(scale:Int) this.scale = scale; "
+			+ "public function same(a:Array<Inner>, b:Array<Inner>, c:Array<Color>, d:Array<Color>):Bool "
+			+ "return haxeon.Equality.equals(a, b) && haxeon.Equality.equals(c, d); }");
+		left.update("ZUser.hx", user("ZUser", true));
+		left.update("Main.hx", StringTools.replace(mainSource, "AUser.same(", "new AUser(2).same("));
+		left.compile("Main");
+		left.update("Main.hx", StringTools.replace(mainSource, "AUser.same(l, l, c, c)", "false"));
+		var leftResult = left.compile("Main");
+		if (GeneratedProgramRunner.exitCode(leftResult) != 10)
+			throw "the program changed behavior after the first asker left it";
 	}
 }

@@ -2080,7 +2080,9 @@ class FrontendCompilation {
 			for (method in classDecl.methods)
 				if (method.name == "new")
 					hasConstructor = true;
-			if (hasInstanceInitializer || hasConstructor)
+			// Kept by the assembly's owners, as the module's other functions are: a module that joins the program only for the
+			// helpers it holds (`ModuleFunctionEdges.stillCalled`) was not assembled, and keeps none of its constructors.
+			if ((hasInstanceInitializer || hasConstructor) && owners.get(className + ".new") == name)
 				valid.set(className + ".new", true);
 		}
 		// A specialization cannot survive the removal of its physical owner. Its nested generated
