@@ -2,6 +2,7 @@ import haxe.io.Bytes;
 import std.wire.MessagePackCodec;
 import std.wire.MessagePackReader;
 import std.wire.MessagePackWriter;
+import std.wire.WireFailure;
 
 function main():Int {
 	var integers = new MessagePackWriter();
@@ -77,12 +78,26 @@ function main():Int {
 	if (!reader.readBool())
 		return 11;
 	reader.readNil();
-	if (reader.readInt() != -7)
+	if (reader.readInt() != -7 || reader.hasItem())
 		return 12;
 	if (reader.readString() != "bytes" || reader.readBinary().toString() != "raw")
 		return 13;
-	if (!reader.atEnd())
+	if (reader.hasItem() || !reader.atEnd())
 		return 14;
+	// A container is read to its end through hasItem: reading past it fails rather than reading the value after it.
+	var short = new MessagePackWriter();
+	short.writeArrayHeader(1);
+	short.writeInt(1);
+	short.writeInt(2);
+	var shortReader = new MessagePackReader(short.getBytes()), overran = false;
+	shortReader.readArrayHeader();
+	shortReader.readInt();
+	try
+		shortReader.readInt()
+	catch (_:WireFailure)
+		overran = true;
+	if (!overran)
+		return 19;
 
 	var unknown = new MessagePackWriter();
 	unknown.writeMapHeader(1);

@@ -15,7 +15,9 @@ records, enums, arrays, and maps. JSON uses the same key mode, defaults and
 required-field rules as [MessagePack](MESSAGEPACK.md). Unknown record members
 are skipped as complete values, including nested values.
 
-The envelope has `version: 1` and a `value` member. Arrays are JSON arrays.
+The envelope has `version: 1` and then a `value` member, in that order, so the decoder
+knows the version before it reads the value: it streams the text without building a tree.
+Arrays are JSON arrays.
 Name-keyed records are JSON objects, with members written in declaration order.
 Structurally identical unannotated typedefs use the same schema and field
 order. Records without a declaration use the compiler's canonical field order.
@@ -37,7 +39,8 @@ Each declaration chooses its own shape, so a named record can contain a
 numbered enum or vice versa. Maps of any supported key type are arrays of
 pairs. Enum map keys are constructor names for named enums and integers for
 numbered enums. The decoder rejects unsupported envelope versions. `Int64`
-and binary values use `i64:` and `base64:` tagged strings. Nonfinite floats
+and binary values use `i64:` and `base64:` tagged strings; an `Int64` also reads
+from a plain JSON integer, which keeps every digit. Nonfinite floats
 use `float:` tagged strings. Recursive schemas remain unsupported.
 
 ## Data that must last: pin IDs

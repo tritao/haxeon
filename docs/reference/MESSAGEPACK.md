@@ -163,6 +163,13 @@ key, the last occurrence wins. A top-level generated decode and
 low-level reader remains stream-oriented, so callers using it directly may
 decode multiple consecutive values.
 
+A container is read to its end through `hasItem()`: after `readArrayHeader()`
+or `readMapHeader()`, read items while `hasItem()` is true; its answering false
+leaves the container. The count a header returns is only a size hint, the same
+reader shape works for JSON (whose headers return 0), and reading a value past a
+container's end fails as `Malformed` instead of reading on into the value after
+it.
+
 `readInt64()` accepts signed integer markers and unsigned `uint64` values only
 when the unsigned value fits in signed `haxe.Int64`; `readInt()` continues to
 reject 64-bit markers instead of silently narrowing them. A transport should
@@ -190,8 +197,8 @@ class UserCodec implements MessagePackCodec<User> {
 	public function decode(reader:MessagePackReader):User {
 		var id = 0;
 		var name = "";
-		var fields = reader.readMapHeader();
-		for (_ in 0...fields) {
+		reader.readMapHeader();
+		while (reader.hasItem()) {
 			switch (reader.readInt()) {
 				case 1: id = reader.readInt();
 				case 2: name = reader.readString();

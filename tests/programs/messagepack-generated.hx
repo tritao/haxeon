@@ -302,7 +302,7 @@ function main():Int {
 	if (unicodeReader.readMapHeader() != 3 || unicodeReader.readString() != "é" || unicodeReader.readInt() != 1
 		|| unicodeReader.readString() != "é"
 		|| unicodeReader.readInt() != 2 || unicodeReader.readString() != "😀" || unicodeReader.readInt() != 3
-		|| !unicodeReader.atEnd())
+		|| unicodeReader.hasItem() || !unicodeReader.atEnd())
 		return 27;
 
 	var optionalUser:Null<WireUser> = user;

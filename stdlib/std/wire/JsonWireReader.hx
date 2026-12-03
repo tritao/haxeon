@@ -2,43 +2,52 @@ package std.wire;
 
 import haxe.crypto.Base64;
 import haxe.io.Bytes;
+import std.json.JsonReader;
+import std.json.JsonToken;
 import std.math.Constants;
+import std.text.Numbers;
 
-private class JsonWireReadFrame {
-	public final values:Array<Dynamic>;
-	public final map:Bool;
-	public var index:Int = 0;
+/** What a container open in a `JsonWireReader` is written as. */
+private enum JsonWireFrameKind {
+	/** `[item, ...]`. */
+	Items;
 
-	public function new(values:Array<Dynamic>, map:Bool) {
-		this.values = values;
-		this.map = map;
-	}
+	/** `[[key, value], ...]`, a map. */
+	Pairs;
 
-	public function length():Int
-		return map ? values.length * 2 : values.length;
-
-	public function at(index:Int):Dynamic {
-		if (!map)
-			return values[index];
-		var pair:Array<Dynamic> = cast values[index >> 1];
-		if (pair == null || pair.length != 2)
-			throw new WireFailure(Malformed("Invalid JSON wire map pair"));
-		return pair[index & 1];
-	}
+	/** `{"name": value, ...}`, a record. */
+	Fields;
 }
 
-/** Reads one value from the JSON wire envelope event by event, as `MessagePackReader` reads MessagePack, within limits. */
+private class JsonWireReadFrame {
+	public final kind:JsonWireFrameKind;
+
+	/** How many items `hasItem` has answered true for. */
+	public var items:Int = 0;
+
+	/** In a map, whether a pair's `[` has been read and its `]` not yet. */
+	public var inPair:Bool = false;
+
+	public function new(kind:JsonWireFrameKind)
+		this.kind = kind;
+}
+
+/**
+ * Reads one value from the JSON wire envelope as it streams past, event by event, as `MessagePackReader` reads
+ * MessagePack, within limits. It builds no tree: each read takes the next token of a `JsonReader`.
+ */
 class JsonWireReader {
-	final root:Dynamic;
+	final reader:JsonReader;
 	final maxContainer:Int;
 	final maxDepth:Int;
 	final frames:Array<JsonWireReadFrame> = [];
+	var pending:Null<JsonToken> = null;
 	var consumed:Bool = false;
 
 	/**
-	 * A reader of the JSON wire envelope `source`, `{"version": 1, "value": ...}`, refusing more than `maxContainer`
-	 * items in a container, `maxDepth` levels of nesting, or `maxBytes` bytes of text. It fails the decode with a
-	 * `WireFailure` when `source` is not such an envelope or is over the limit.
+	 * A reader of the JSON wire envelope `source`, `{"version": 1, "value": ...}` with `version` first, refusing more
+	 * than `maxContainer` items in a container, `maxDepth` levels of nesting, or `maxBytes` bytes of text. It fails the
+	 * decode with a `WireFailure` when `source` is not such an envelope or is over a limit.
 	 */
 	public function new(source:String, ?maxContainer:Int = 1000000, ?maxDepth:Int = 64,
 			?maxBytes:Int = 16 * 1024 * 1024) {
@@ -46,180 +55,134 @@ class JsonWireReader {
 			throw new Exception("Invalid JSON wire input or limits");
 		if (source.byteLength() > maxBytes)
 			throw new WireFailure(LimitExceeded("JSON input exceeds configured limit"));
-		var envelope:Dynamic;
-		try
-			envelope = haxe.Json.parse(source)
-		catch (error:Dynamic)
-			throw new WireFailure(Malformed('Invalid JSON: $error'));
-		if (envelope == null || Reflect.field(envelope, "version") != 1 || !Reflect.hasField(envelope, "value"))
-			throw new WireFailure(Malformed("Unsupported JSON wire version or missing value"));
-		root = Reflect.field(envelope, "value");
+		// The envelope's object is one level more than the value's.
+		reader = new JsonReader(source, maxDepth + 1);
 		this.maxContainer = maxContainer;
 		this.maxDepth = maxDepth;
+		var envelope = take().match(ObjectStart) && take().match(Name("version")) && take().match(Integer(1))
+			&& take().match(Name("value"));
+		if (!envelope)
+			throw new WireFailure(Malformed("Unsupported JSON wire version or missing value"));
 	}
 
-	function peek():Dynamic {
-		trimCompleted();
-		if (frames.length == 0) {
-			if (consumed)
-				throw new WireFailure(Malformed("JSON wire value has ended"));
-			return root;
+	function peek():JsonToken {
+		var token = pending;
+		if (token == null) {
+			token = reader.next();
+			pending = token;
 		}
-		var frame = frames[frames.length - 1];
-		if (frame.index >= frame.length())
-			throw new WireFailure(Malformed("JSON wire container has ended"));
-		return frame.at(frame.index);
+		return switch token {
+			case Failed(error): throw new WireFailure(Malformed('Invalid JSON: $error'));
+			case _: token;
+		}
 	}
 
-	function take():Dynamic {
-		var value = peek();
+	function take():JsonToken {
+		var token = peek();
+		pending = null;
+		return token;
+	}
+
+	/** The next token, which starts a value: a container's end there means it had fewer items than were read. */
+	function takeValue():JsonToken {
+		if (frames.length == 0 && consumed)
+			throw new WireFailure(Malformed("JSON wire value has ended"));
+		var token = take();
+		switch token {
+			case ListEnd, ObjectEnd, End:
+				throw new WireFailure(Malformed("JSON wire container has ended"));
+			case _:
+		}
 		if (frames.length == 0)
 			consumed = true;
-		else
-			frames[frames.length - 1].index++;
-		return value;
-	}
-
-	function trimCompleted():Void {
-		while (frames.length > 0 && frames[frames.length - 1].index == frames[frames.length - 1].length())
-			frames.pop();
-	}
-
-	function open(map:Bool):Int {
-		var value:Dynamic = take();
-		if (!(value is Array))
-			throw new WireFailure(Malformed("Expected JSON wire container"));
-		var values:Array<Dynamic> = cast value;
-		return pushFrame(values, map);
-	}
-
-	/**
-	 * Enters the object that comes next, and returns how many fields it has: each is read as its name, then its value.
-	 * It fails the decode with a `WireFailure` when what comes next is not an object.
-	 */
-	public function readObjectHeader():Int {
-		var value = take();
-		if (!isObjectValue(value))
-			throw new WireFailure(Malformed("Expected JSON wire object"));
-		var names = Reflect.fields(value);
-		if (names.length > maxContainer)
-			throw new WireFailure(LimitExceeded("JSON wire container exceeds configured limit"));
-		var pairs:Array<Dynamic> = [];
-		for (name in names)
-			pairs.push([name, Reflect.field(value, name)]);
-		return pushFrame(pairs, true);
-	}
-
-	function pushFrame(values:Array<Dynamic>, map:Bool):Int {
-		if (values.length > maxContainer)
-			throw new WireFailure(LimitExceeded("JSON wire container exceeds configured limit"));
-		if (frames.length >= maxDepth)
-			throw new WireFailure(LimitExceeded("JSON wire nesting exceeds configured limit"));
-		if (values.length > 0)
-			frames.push(new JsonWireReadFrame(values, map));
-		return values.length;
+		return token;
 	}
 
 	/** Whether the whole value has been read. */
-	public function atEnd():Bool {
-		trimCompleted();
+	public function atEnd():Bool
 		return consumed && frames.length == 0;
-	}
 
 	/** Fails the decode with `TrailingData` unless the value is consumed: a decoded value must be the whole input. */
 	public function requireEnd():Void {
-		if (!atEnd())
+		if (!atEnd() || !take().match(ObjectEnd) || !take().match(End))
 			throw new WireFailure(TrailingData);
 	}
 
 	/** Whether what comes next is null. */
 	public function isNil():Bool
-		return peek() == null;
+		return peek().match(Null);
 
 	/** Whether what comes next is a string. */
 	public function isString():Bool
-		return peek() is String;
+		return peek().match(Text(_) | Name(_));
 
 	/** Whether what comes next is an object. */
 	public function isObject():Bool
-		return isObjectValue(peek());
-
-	function isObjectValue(value:Dynamic):Bool
-		return Reflect.isObject(value) && !(value is String) && !(value is Array);
+		return peek().match(ObjectStart);
 
 	/** Reads a null; fails the decode with a `WireFailure` when what comes next is not one. */
 	public function readNil():Void
-		if (take() != null)
+		if (!takeValue().match(Null))
 			throw new WireFailure(Malformed("Expected JSON null"));
 
 	/** Reads a boolean; fails the decode with a `WireFailure` when what comes next is not one. */
-	public function readBool():Bool {
-		var value = take();
-		if (!(value is Bool))
-			throw new WireFailure(Malformed("Expected JSON boolean"));
-		return cast value;
-	}
-
-	/** Reads an integer; fails the decode with a `WireFailure` when what comes next is not one. */
-	public function readInt():Int {
-		var value = take();
-		if (value is String) {
-			var key:String = cast value;
-			var colon = key.find(":");
-			if (colon != null)
-				key = key.slice(key.startIndex(), colon);
-			var parsed = Std.parseInt(key);
-			if (parsed == null)
-				throw new WireFailure(Malformed("Expected JSON wire integer key"));
-			return parsed;
+	public function readBool():Bool
+		return switch takeValue() {
+			case Bool(value): value;
+			case _: throw new WireFailure(Malformed("Expected JSON boolean"));
 		}
-		if (!(value is Int))
-			throw new WireFailure(Malformed("Expected JSON integer"));
-		return cast value;
-	}
 
 	/**
-	 * Reads a 64-bit integer: a JSON integer, or a string `"i64:..."` for one past the `Int` range. It fails the decode
-	 * with a `WireFailure` when what comes next is neither.
+	 * Reads an integer, or a record's field key written `"id:name"` as its id; fails the decode with a `WireFailure`
+	 * when what comes next is neither.
 	 */
-	public function readInt64():haxe.Int64 {
-		var value:Dynamic = take();
-		if (value is Int)
-			return haxe.Int64.ofInt(cast value);
-		if (!(value is String))
-			throw new WireFailure(Malformed("Expected JSON Int64"));
-		var encoded:String = cast value;
-		if (!encoded.startsWith("i64:"))
-			throw new WireFailure(Malformed("Expected JSON Int64"));
-		return haxe.Int64.parseString(encoded.removePrefix("i64:"));
-	}
+	public function readInt():Int
+		return switch takeValue() {
+			case Integer(value) if (value >= -2147483648 && value <= 2147483647): value.toInt();
+			case Text(key) | Name(key):
+				var colon = key.find(":");
+				switch Numbers.parseInt(colon == null ? key : key.slice(key.startIndex(), colon)) {
+					case Ok(id): id;
+					case Err(_): throw new WireFailure(Malformed("Expected JSON wire integer key"));
+				}
+			case _: throw new WireFailure(Malformed("Expected JSON integer"));
+		}
+
+	/**
+	 * Reads a 64-bit integer: a JSON integer, or a string `"i64:..."`, as `JsonWireWriter` writes one. It fails the
+	 * decode with a `WireFailure` when what comes next is neither.
+	 */
+	public function readInt64():Int64
+		return switch takeValue() {
+			case Integer(value): value;
+			case Text(encoded) if (encoded.startsWith("i64:")):
+				switch Numbers.parseInt64(encoded.removePrefix("i64:")) {
+					case Ok(value): value;
+					case Err(_): throw new WireFailure(Malformed("Expected JSON Int64"));
+				}
+			case _: throw new WireFailure(Malformed("Expected JSON Int64"));
+		}
 
 	/**
 	 * Reads a number, or `"float:NaN"`, `"float:+Infinity"` or `"float:-Infinity"`; fails the decode with a
 	 * `WireFailure` when what comes next is none of these.
 	 */
-	public function readFloat():Float {
-		var value:Dynamic = take();
-		if (value is String) {
-			return switch (cast value:String) {
-				case "float:NaN": Constants.NaN;
-				case "float:+Infinity": Constants.POSITIVE_INFINITY;
-				case "float:-Infinity": Constants.NEGATIVE_INFINITY;
-				default: throw new WireFailure(Malformed("Expected JSON float"));
-			};
+	public function readFloat():Float
+		return switch takeValue() {
+			case Number(value): value;
+			case Integer(value): value.toFloat();
+			case Text("float:NaN"): Constants.NaN;
+			case Text("float:+Infinity"): Constants.POSITIVE_INFINITY;
+			case Text("float:-Infinity"): Constants.NEGATIVE_INFINITY;
+			case _: throw new WireFailure(Malformed("Expected JSON float"));
 		}
-		if (!(value is Float) && !(value is Int))
-			throw new WireFailure(Malformed("Expected JSON float"));
-		return cast value;
-	}
 
-	/** Reads a string; fails the decode with a `WireFailure` when what comes next is not one. */
-	public function readString():String {
-		var value = take();
-		if (!(value is String))
-			throw new WireFailure(Malformed("Expected JSON string"));
-		return cast value;
-	}
+	/** Reads a string, a record's field name included; fails the decode with a `WireFailure` when it is not one. */
+	public function readString():String
+		return switch takeValue() {
+			case Text(value) | Name(value): value;
+			case _: throw new WireFailure(Malformed("Expected JSON string"));
+		}
 
 	/**
 	 * Reads bytes, written as a string `"base64:..."`; fails the decode with a `WireFailure` when what comes next is
@@ -233,21 +196,77 @@ class JsonWireReader {
 	}
 
 	/**
-	 * Enters the array that comes next, and returns how many items it has; fails the decode with a `WireFailure` when
-	 * what comes next is not an array.
+	 * Enters the array that comes next; its items are read while `hasItem()` answers true. Answers 0, as JSON does not
+	 * write how many items follow: the size hint `MessagePackReader` gives where it knows. It fails the decode with a
+	 * `WireFailure` when what comes next is not an array.
 	 */
 	public function readArrayHeader():Int
-		return open(false);
+		return open(false, Items, "Expected JSON wire array");
 
 	/**
-	 * Enters the map that comes next, written as an array of `[key, value]` pairs, and returns how many entries it has;
-	 * each is read as its key, then its value.
+	 * Enters the map that comes next, written as an array of `[key, value]` pairs; while `hasItem()` answers true, an
+	 * entry follows, read as its key, then its value. Answers 0, as `readArrayHeader` does.
 	 */
 	public function readMapHeader():Int
-		return open(true);
+		return open(false, Pairs, "Expected JSON wire map");
+
+	/**
+	 * Enters the object that comes next; while `hasItem()` answers true, a field follows, read as its name, then its
+	 * value. Answers 0, as `readArrayHeader` does. It fails the decode with a `WireFailure` when what comes next is not
+	 * an object.
+	 */
+	public function readObjectHeader():Int
+		return open(true, Fields, "Expected JSON wire object");
+
+	function open(object:Bool, kind:JsonWireFrameKind, expected:String):Int {
+		var opened = switch takeValue() {
+			case ObjectStart: object;
+			case ListStart: !object;
+			case _: false;
+		}
+		if (!opened)
+			throw new WireFailure(Malformed(expected));
+		if (frames.length >= maxDepth)
+			throw new WireFailure(LimitExceeded("JSON wire nesting exceeds configured limit"));
+		frames.push(new JsonWireReadFrame(kind));
+		return 0;
+	}
+
+	/**
+	 * Whether the container entered last has another item; answering false, it reads the container's end and leaves
+	 * it. Every container is read this way to its end, so one with more items than its reader took fails the decode.
+	 */
+	public function hasItem():Bool {
+		if (frames.length == 0)
+			throw new Exception("JsonWireReader.hasItem: no container is open");
+		var frame = frames[frames.length - 1];
+		if (frame.inPair) {
+			if (!take().match(ListEnd))
+				throw new WireFailure(Malformed("Invalid JSON wire map pair"));
+			frame.inPair = false;
+		}
+		var more = switch [frame.kind, peek()] {
+			case [Items | Pairs, ListEnd] | [Fields, ObjectEnd]:
+				take();
+				frames.pop();
+				false;
+			case [Pairs, ListStart]:
+				take();
+				frame.inPair = true;
+				true;
+			case [Pairs, _]:
+				throw new WireFailure(Malformed("Invalid JSON wire map pair"));
+			case _: true;
+		}
+		if (more && ++frame.items > maxContainer)
+			throw new WireFailure(LimitExceeded("JSON wire container exceeds configured limit"));
+		return more;
+	}
 
 	/** Skips what comes next, with all it contains. */
-	public function skip():Void {
-		take();
-	}
+	public function skip():Void
+		switch reader.skipValue(takeValue()) {
+			case Failed(error): throw new WireFailure(Malformed('Invalid JSON: $error'));
+			case _:
+		}
 }

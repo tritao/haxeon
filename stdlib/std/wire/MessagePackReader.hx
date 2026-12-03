@@ -33,6 +33,9 @@ class MessagePackReader {
 	final maxBytes:Int;
 	var bufferedMarker:Null<Int>;
 
+	/** Per open container, how many values are left in it; a map's entry is two, its key and its value. */
+	final remaining:Array<Int> = [];
+
 	/**
 	 * A reader of `bytes`, refusing more than `maxContainer` items in a container, `maxDepth` levels of nesting, or
 	 * input over `maxBytes` bytes. Each read throws a `MessagePackError` when the input is malformed or past a limit.
@@ -58,9 +61,9 @@ class MessagePackReader {
 	public function position():Int
 		return input.position - (bufferedMarker == null ? 0 : 1);
 
-	/** Whether every byte has been read. */
+	/** Whether every byte has been read, and every container left. */
 	public function atEnd():Bool
-		return bufferedMarker == null && input.position == totalBytes;
+		return bufferedMarker == null && input.position == totalBytes && remaining.length == 0;
 
 	/** Fails the decode with `TrailingData` unless the input is consumed: a decoded value must be the whole input. */
 	public function requireEnd():Void {
@@ -85,11 +88,14 @@ class MessagePackReader {
 	}
 
 	/** Reads nil. Throws when what comes next is not. */
-	public function readNil():Void
+	public function readNil():Void {
+		beginValue();
 		expect(0xc0, "nil");
+	}
 
 	/** Reads a boolean. Throws when what comes next is not one. */
 	public function readBool():Bool {
+		beginValue();
 		var marker = readByte();
 		if (marker == 0xc2)
 			return false;
@@ -100,6 +106,7 @@ class MessagePackReader {
 
 	/** Reads an integer that fits in an `Int`. Throws when what comes next is not one, or does not fit. */
 	public function readInt():Int {
+		beginValue();
 		var marker = readByte();
 		if (marker <= 0x7f)
 			return marker;
@@ -130,6 +137,7 @@ class MessagePackReader {
 
 	/** Reads signed MessagePack integers into a Haxe Int64. */
 	public function readInt64():haxe.Int64 {
+		beginValue();
 		var marker = readByte();
 		if (marker <= 0x7f)
 			return haxe.Int64.ofInt(marker);
@@ -162,6 +170,7 @@ class MessagePackReader {
 
 	/** Reads a float, 32- or 64-bit. Throws when what comes next is not one. */
 	public function readFloat():Float {
+		beginValue();
 		var marker = readByte();
 		if (marker == 0xca)
 			return decodeFloat32(input.readInt32());
@@ -184,31 +193,70 @@ class MessagePackReader {
 
 	/** Reads a string, from its UTF-8. Throws when what comes next is not one. */
 	public function readString():String {
+		beginValue();
 		var length = readLength(readByte(), 31, 0xa0, 0xd9, 0xda, 0xdb, "string");
 		return readStringBytes(length);
 	}
 
 	/** Reads a binary value. Throws when what comes next is not one. */
 	public function readBinary():Bytes {
+		beginValue();
 		var length = readLength(readByte(), -1, -1, 0xc4, 0xc5, 0xc6, "binary");
 		return readBytes(length);
 	}
 
 	/**
-	 * Enters the array that comes next and returns how many items follow. Throws when what comes next is not an array.
+	 * Enters the array that comes next and returns how many items follow, which are read while `hasItem()` answers true.
+	 * Throws when what comes next is not an array.
 	 */
-	public function readArrayHeader():Int
-		return readLength(readByte(), 15, 0x90, -1, 0xdc, 0xdd, "array");
+	public function readArrayHeader():Int {
+		beginValue();
+		return enter(readLength(readByte(), 15, 0x90, -1, 0xdc, 0xdd, "array"), 1);
+	}
 
 	/**
-	 * Enters the map that comes next and returns how many entries follow, each a key then a value. Throws when what
-	 * comes next is not a map.
+	 * Enters the map that comes next and returns how many entries follow; while `hasItem()` answers true, an entry
+	 * follows, read as its key, then its value. Throws when what comes next is not a map.
 	 */
-	public function readMapHeader():Int
-		return readLength(readByte(), 15, 0x80, -1, 0xde, 0xdf, "map");
+	public function readMapHeader():Int {
+		beginValue();
+		return enter(readLength(readByte(), 15, 0x80, -1, 0xde, 0xdf, "map"), 2);
+	}
+
+	function enter(count:Int, valuesPerItem:Int):Int {
+		if (remaining.length >= maxDepth)
+			throw new WireFailure(LimitExceeded("MessagePack nesting exceeds configured limit"));
+		remaining.push(count * valuesPerItem);
+		return count;
+	}
+
+	/**
+	 * Whether the container entered last has another item; answering false, it leaves the container. Every container is
+	 * read this way to its end, so one with more items than its reader took fails the decode, and reading past its end
+	 * does too, rather than reading on into the values after it.
+	 */
+	public function hasItem():Bool {
+		if (remaining.length == 0)
+			throw new Exception("MessagePackReader.hasItem: no container is open");
+		if (remaining[remaining.length - 1] > 0)
+			return true;
+		remaining.pop();
+		return false;
+	}
+
+	/** Counts the value about to be read against the container it is in. */
+	function beginValue():Void {
+		var top = remaining.length - 1;
+		if (top < 0)
+			return;
+		if (remaining[top] == 0)
+			throw new WireFailure(Malformed("MessagePack container has ended"));
+		remaining[top]--;
+	}
 
 	/** Reads an extension value. Throws when what comes next is not one. */
 	public function readExtension():MessagePackExtension {
+		beginValue();
 		var marker = readByte(), length:Int;
 		switch marker {
 			case 0xd4:
@@ -235,8 +283,10 @@ class MessagePackReader {
 	}
 
 	/** Skips one complete value, including nested arrays, maps, or extensions. */
-	public function skip():Void
+	public function skip():Void {
+		beginValue();
 		skipValue(0);
+	}
 
 	function skipValue(depth:Int):Void {
 		if (depth > maxDepth)

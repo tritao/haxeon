@@ -83,7 +83,8 @@ class MessagePackInterop {
 				case "array-mixed":
 					if (reader.readArrayHeader() != 3)
 						fail(vector.name, "decoded array length differs");
-					if (reader.readInt() != 1 || reader.readInt() != -2 || reader.readString() != "x")
+					if (reader.readInt() != 1 || reader.readInt() != -2 || reader.readString() != "x"
+						|| reader.hasItem())
 						fail(vector.name, "decoded array differs");
 					writer.writeArrayHeader(3);
 					writer.writeInt(1);
@@ -93,7 +94,7 @@ class MessagePackInterop {
 					if (reader.readMapHeader() != 2)
 						fail(vector.name, "decoded map length differs");
 					if (reader.readString() != "a" || reader.readInt() != 1 || reader.readString() != "b"
-						|| !reader.readBool())
+						|| !reader.readBool() || reader.hasItem())
 						fail(vector.name, "decoded map differs");
 					writer.writeMapHeader(2);
 					writer.writeString("a");
@@ -103,7 +104,8 @@ class MessagePackInterop {
 				case "string-key-utf8":
 					if (reader.readMapHeader() != 3 || reader.readString() != "é" || reader.readInt() != 1
 						|| reader.readString() != "é"
-						|| reader.readInt() != 2 || reader.readString() != "😀" || reader.readInt() != 3)
+						|| reader.readInt() != 2 || reader.readString() != "😀" || reader.readInt() != 3
+						|| reader.hasItem())
 						fail(vector.name, "decoded UTF-8 map ordering differs");
 					writer.writeMapHeader(3);
 					writer.writeString("é");
@@ -114,8 +116,9 @@ class MessagePackInterop {
 					writer.writeInt(3);
 				case "nested":
 					if (reader.readArrayHeader() != 2 || reader.readMapHeader() != 1 || reader.readString() != "a"
-						|| reader.readInt() != 1
-						|| reader.readArrayHeader() != 2 || reader.readBool() || !reader.readBool())
+						|| reader.readInt() != 1 || reader.hasItem()
+						|| reader.readArrayHeader() != 2 || reader.readBool() || !reader.readBool() || reader.hasItem()
+						|| reader.hasItem())
 						fail(vector.name, "decoded nested value differs");
 					writer.writeArrayHeader(2);
 					writer.writeMapHeader(1);

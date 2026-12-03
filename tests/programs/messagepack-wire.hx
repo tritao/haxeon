@@ -37,8 +37,8 @@ class OpaqueValueCodec implements MessagePackCodec<OpaqueValue> {
 
 	public function decode(reader:MessagePackReader):OpaqueValue {
 		var text = "";
-		var count = reader.readMapHeader();
-		for (_ in 0...count) {
+		reader.readMapHeader();
+		while (reader.hasItem()) {
 			if (reader.readString() == "text")
 				text = reader.readString();
 			else

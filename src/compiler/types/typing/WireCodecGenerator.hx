@@ -900,11 +900,8 @@ class WireCodecGenerator {
 						case TAnonymous(value, _): value;
 						default: "record";
 					},
-						countName = "__wire_count",
-						indexName = "__wire_index",
 						named = fields.length == 0 || fields[0].id == 0;
-				statements = readRecordHeader(reader, named, countName, request.span);
-				statements.push(TVar(indexName, intLiteral(0, request.span), request.span));
+				statements = readRecordHeader(reader, named, request.span);
 				for (index in 0...fields.length) {
 					var field = fields[index].field,
 						defaultExpression = field.initializer == null
@@ -921,9 +918,7 @@ class WireCodecGenerator {
 						statements.push(TVar(fieldSeenLocal(index),
 							new TypedExpression(TBoolLiteral(false), TBool, request.span), request.span));
 				}
-				statements.push(TWhile(new TypedExpression(TLess(local(indexName, TInt, request.span),
-					local(countName, TInt, request.span)), TBool,
-					request.span),
+				statements.push(TWhile(method(reader, "hasItem", [], TBool, request.span),
 					decodeMapBody(session, classes, enums, fields, reader, named, request.span), request.span));
 				for (index in 0...fields.length) {
 					var field = fields[index].field;
@@ -974,38 +969,33 @@ class WireCodecGenerator {
 				statements.push(TReturn(new TypedExpression(TObjectLiteral(name, objectFields, false), type,
 					request.span), request.span));
 			case TArray(element):
-				var countName = "__wire_count",
+				var sizeName = "__wire_size",
 					indexName = "__wire_index",
 					resultName = "__wire_result",
 					resultType = TArray(element);
-				statements.push(TVar(countName, method(reader, "readArrayHeader", [], TInt, request.span),
+				// The size is a hint: the count where the format writes one (MessagePack), else 0 and the array grows.
+				statements.push(TVar(sizeName, method(reader, "readArrayHeader", [], TInt, request.span),
 					request.span));
 				statements.push(TVar(indexName, intLiteral(0, request.span), request.span));
 				statements.push(TVar(resultName, new TypedExpression(TNewArray(element,
-					local(countName, TInt, request.span)), resultType, request.span),
+					local(sizeName, TInt, request.span)), resultType, request.span),
 					request.span));
-				statements.push(TWhile(new TypedExpression(TLess(local(indexName, TInt, request.span),
-					local(countName, TInt, request.span)), TBool,
-					request.span),
+				statements.push(TWhile(method(reader, "hasItem", [], TBool, request.span),
 					decodeArrayBody(session, classes, enums, resultName, resultType, element, reader, indexName,
 					request.span), request.span));
 				statements.push(TReturn(local(resultName, resultType, request.span), request.span));
 			case TMap(keyType, valueType):
-				var countName = "__wire_count",
-					indexName = "__wire_index",
-					keyName = "__wire_key",
+				var keyName = "__wire_key",
 					resultName = "__wire_result",
 					resultType = TMap(keyType, valueType);
-				statements.push(TVar(countName, method(reader, "readMapHeader", [], TInt, request.span), request.span));
-				statements.push(TVar(indexName, intLiteral(0, request.span), request.span));
+				statements.push(expressionStatement(method(reader, "readMapHeader", [], TInt, request.span),
+					request.span));
 				statements.push(TVar(resultName,
 					new TypedExpression(TNewMap(keyType, valueType), resultType, request.span), request.span));
 				statements.push(TDeclare(keyName, keyType, request.span));
-				statements.push(TWhile(new TypedExpression(TLess(local(indexName, TInt, request.span),
-					local(countName, TInt, request.span)), TBool,
-					request.span),
+				statements.push(TWhile(method(reader, "hasItem", [], TBool, request.span),
 					decodeMapValueBody(session, classes, enums, resultName, resultType, keyType, valueType, reader,
-					keyName, indexName, request.span),
+					keyName, request.span),
 					request.span));
 				statements.push(TReturn(local(resultName, resultType, request.span), request.span));
 			case TInstance(NominalKind.Enum, name, _):
@@ -1025,31 +1015,20 @@ class WireCodecGenerator {
 			type:CompilerType, reader:TypedExpression, span:SourceSpan):Array<TypedStatement> {
 		var declaration = requiredEnum(enums, name, span),
 			cases = wireEnumCases(declaration, span),
-			countName = "__wire_enum_map_count",
-			payloadCountName = "__wire_enum_payload_count",
 			named = cases[0].id == 0,
-			result = readRecordHeader(reader, named, countName, span),
+			result = readRecordHeader(reader, named, span),
 			fallback:Array<TypedStatement> = [
 				TThrow(stringLiteral('Unknown MessagePack constructor for enum "$name"', span), span)
-			];
-		result.push(TIf(new TypedExpression(TNot(new TypedExpression(TEqual(local(countName, TInt, span),
-			intLiteral(1, span)), TBool, span)), TBool, span),
-			[TThrow(stringLiteral('Invalid MessagePack shape for enum "$name"', span), span)], [], span));
+			],
+			hasItem = method(reader, "hasItem", [], TBool, span),
+			invalidShape = [TThrow(stringLiteral('Invalid MessagePack shape for enum "$name"', span), span)];
+		result.push(TIf(new TypedExpression(TNot(hasItem), TBool, span), invalidShape, [], span));
 		result = result.concat(readMemberKey(reader, named, span, jsonMode));
-		result.push(TVar(payloadCountName, method(reader, "readArrayHeader", [], TInt, span), span));
+		result.push(expressionStatement(method(reader, "readArrayHeader", [], TInt, span), span));
 		for (caseIndex in 0...cases.length) {
 			var wireCase = cases[cases.length - caseIndex - 1],
 				payload = wirePayload(session, type, name, wireCase.index),
-				written = Lambda.count(payload, field -> field.type != null),
-				branch:Array<TypedStatement> = [
-					TIf(new TypedExpression(TNot(new TypedExpression(TEqual(local(payloadCountName, TInt, span),
-						intLiteral(written, span)), TBool, span)),
-						TBool, span),
-						[
-							TThrow(stringLiteral('Invalid MessagePack payload for enum "$name.${wireCase.caseDecl.name}"',
-								span), span)
-						], [], span)
-				];
+				branch:Array<TypedStatement> = [];
 			var arguments:Array<TypedExpression> = [];
 			for (field in payload) {
 				if (field.type == null) {
@@ -1064,6 +1043,12 @@ class WireCodecGenerator {
 				branch = branch.concat(decodeValueAssignment(session, classes, enums, parameter, parameterType, reader,
 					span));
 			}
+			// A payload with fewer fields fails its reads; one with more, or a second entry, fails here.
+			branch.push(TIf(hasItem, [
+				TThrow(stringLiteral('Invalid MessagePack payload for enum "$name.${wireCase.caseDecl.name}"', span),
+					span)
+			], [], span));
+			branch.push(TIf(hasItem, invalidShape, [], span));
 			branch.push(TReturn(new TypedExpression(TEnumConstruct(name, wireCase.index, arguments), type, span),
 				span));
 			var condition = matchesMemberKey(wireCase.id, wireCase.caseDecl.name, span);
@@ -1134,10 +1119,7 @@ class WireCodecGenerator {
 					new TypedExpression(TBoolLiteral(true), TBool, span), span));
 			fallback = [TIf(condition, assignment, fallback, span)];
 		}
-		result = result.concat(fallback);
-		result.push(TAssign("__wire_index",
-			new TypedExpression(TAdd(local("__wire_index", TInt, span), intLiteral(1, span)), TInt, span), span));
-		return result;
+		return result.concat(fallback);
 	}
 
 	function decodeArrayBody(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
@@ -1155,16 +1137,12 @@ class WireCodecGenerator {
 	function decodeMapValueBody(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
 			resultName:String,
 			resultType:CompilerType, keyType:CompilerType, valueType:CompilerType, reader:TypedExpression,
-			keyName:String, indexName:String,
-			span:SourceSpan):Array<TypedStatement> {
+			keyName:String, span:SourceSpan):Array<TypedStatement> {
 		var key = local(keyName, keyType, span),
 			map = local(resultName, resultType, span),
 			target = new TypedExpression(TMapGet(map, key), valueType, span),
 			result:Array<TypedStatement> = mapKeyDecodeStatements(reader, keyName, keyType, enums, span);
-		result = result.concat(decodeValueAssignment(session, classes, enums, target, valueType, reader, span));
-		result.push(TAssign(indexName,
-			new TypedExpression(TAdd(local(indexName, TInt, span), intLiteral(1, span)), TInt, span), span));
-		return result;
+		return result.concat(decodeValueAssignment(session, classes, enums, target, valueType, reader, span));
 	}
 
 	function decodeFieldAssignment(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
@@ -1371,16 +1349,15 @@ class WireCodecGenerator {
 		return writing ? "writeMapHeader" : "readMapHeader";
 	}
 
-	function readRecordHeader(reader:TypedExpression, named:Bool, countName:String,
-			span:SourceSpan):Array<TypedStatement> {
+	function readRecordHeader(reader:TypedExpression, named:Bool, span:SourceSpan):Array<TypedStatement> {
 		var header = method(reader, recordHeader(false, named), [], TInt, span);
 		if (!jsonMode || named)
-			return [TVar(countName, header, span)];
+			return [expressionStatement(header, span)];
 		// In JSON the enclosing shape distinguishes a name from a numbered string key.
 		var isObject = local("__wire_object", TBool, span);
 		return [
 			TVar("__wire_object", method(reader, "isObject", [], TBool, span), span),
-			TVar(countName, new TypedExpression(TConditional(isObject,
+			expressionStatement(new TypedExpression(TConditional(isObject,
 				method(reader, "readObjectHeader", [], TInt, span), header), TInt, span), span)
 		];
 	}
