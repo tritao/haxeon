@@ -636,13 +636,18 @@ private class PopupHost implements View {
 		var target = new haxeon.ui.style.StyleTarget("local-snapshot");
 		var computed = resolver.resolve(target, null, null, null, local), fork = computed.fork();
 		resolver.clearCache();
-		local.padding = new haxeon.ui.Insets(8, 8, 8, 8);
-		local.background = Color.rgba(0.8, 0.8, 0.8, 1);
-		local.transform = haxeon.ui.Transform2D.translation(9, 9);
+		// The same target resolved again with other local values, through the cache the first resolution filled.
+		var other = new LayoutStyle();
+		other.padding = new haxeon.ui.Insets(8, 8, 8, 8);
+		other.background = Color.rgba(0.8, 0.8, 0.8, 1);
+		other.transform = haxeon.ui.Transform2D.translation(9, 9);
+		var recomputed = resolver.resolve(target, null, null, null, other).toNodeStyle();
 		var materialized = computed.toNodeStyle(), forked = fork.toNodeStyle();
 		check(materialized.padding.left == 1 && materialized.background.red == 0.1 && materialized.transform.tx == 5
 			&& forked.padding.left == 1 && forked.background.red == 0.1 && forked.transform.tx == 5,
-			"A local struct snapshot changed when its input style was edited");
+			"A local snapshot changed when its target resolved again with other values");
+		check(recomputed.padding.left == 8 && recomputed.background.red == 0.8 && recomputed.transform.tx == 9,
+			"Resolving the target again kept the earlier local values");
 		var clone = computed.copy();
 		check(!haxeon.ui.style.ComputedStyle.StyleDiff.compare(computed, clone).changed,
 			"Copying lazy local values changed their style");

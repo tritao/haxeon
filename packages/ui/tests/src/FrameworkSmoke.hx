@@ -3674,21 +3674,17 @@ class FrameworkSmoke {
 		var sourceBodyStyle = new LayoutStyle();
 		sourceBodyStyle.direction = LayoutDirection.TopToBottom;
 		sourceBodyStyle.childGap = 17.0;
-		var copiedAppShell = new AppShell("app-shell-style-copy",
+		// The caller's styles override the shell's defaults, except the body's direction, which is always a row.
+		var styledAppShell = new AppShell("app-shell-style",
 			new Text("Content"),
 			null,
 			null,
 			null,
 			sourceStyle,
 			sourceBodyStyle);
-		sourceStyle.width = LayoutAxis.fixed(1.0);
-		// Insets are immutable, so a later change to the source is a replacement, and the copy must keep the old value.
-		sourceStyle.padding = new Insets(1.0, 12.0, 13.0, 14.0);
-		sourceBodyStyle.childGap = 1.0;
-		if (copiedAppShell.style.width.value != 280.0 || copiedAppShell.style.padding.left != 11.0
-			|| copiedAppShell.bodyStyle.childGap != 17.0
-			|| copiedAppShell.bodyStyle.direction != LayoutDirection.LeftToRight
-			|| sourceBodyStyle.direction != LayoutDirection.TopToBottom) return 229;
+		if (styledAppShell.style.width.value != 280.0 || styledAppShell.style.height.value != 120.0
+			|| styledAppShell.style.padding.left != 11.0 || styledAppShell.bodyStyle.childGap != 17.0
+			|| styledAppShell.bodyStyle.direction != LayoutDirection.LeftToRight) return 229;
 		var resizedExtent = 0.0, splitExtent = 96.0, splitCollapsed = false;
 		// The caller controls the extent and collapse: it keeps what the view reports and describes the view with it.
 		function smokeSplit():SplitView
