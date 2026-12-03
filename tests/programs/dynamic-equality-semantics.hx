@@ -18,6 +18,7 @@ function main():Int {
 		threeFloat:Dynamic = 3.0,
 		half:Dynamic = 0.5;
 	var mixed:Array<Dynamic> = [Red, Green, Blue];
+	var absent:Dynamic = null, yes:Dynamic = true, text:Dynamic = "x", object:Dynamic = {};
 	var checks = [
 		// Dynamic enum equality follows declared value equality.
 		green == otherGreen
@@ -35,7 +36,21 @@ function main():Int {
 			&& twoFloat == two
 			&& two != threeFloat
 			&& threeFloat != two
-			&& half != two
+			&& half != two,
+		// A Dynamic meets a typed value as a Dynamic: the typed side is boxed, so null or another type is unequal.
+		!(absent == true)
+			&& !(true == absent)
+			&& absent != true
+			&& !(absent == 3)
+			&& !(absent == 1.5)
+			&& !(object.missing == true),
+		!(text == true)
+			&& !(text == 1)
+			&& yes == true
+			&& yes != false
+			&& two == 2
+			&& two != 3
+			&& half == 0.5
 	];
 	for (index in 0...checks.length)
 		if (!checks[index])

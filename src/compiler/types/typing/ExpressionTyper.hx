@@ -3187,6 +3187,14 @@ class ExpressionTyper {
 			var helper = ValueEqualityGenerator.requestName(session, left.type, session.currentContext.name, span);
 			return new TypedExpression(TCall(helper, [left, right]), TBool, span);
 		}
+		// A Dynamic meets a typed value as a Dynamic, as in Haxe: the typed side is boxed and the runtime compares the values.
+		// Unboxing the Dynamic instead would make `dynamic == true` fail on a Dynamic holding null or another type.
+		if (operation == 2 && sameType(left.type, TDynamic) != sameType(right.type, TDynamic) && !isNullOperand(left)
+			&& !isNullOperand(right)) {
+			left = bodyTyper.coerce(left, TDynamic, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
+			right = bodyTyper.coerce(right, TDynamic, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
+			return new TypedExpression(TEqual(left, right), TBool, span);
+		}
 		if (operation == 2 && session.relations.isAssignable(left.type, right.type)) {
 			left = bodyTyper.coerce(left, right.type, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
 			return equalAs(right.type, left, right, span);
