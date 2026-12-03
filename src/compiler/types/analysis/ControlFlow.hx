@@ -120,23 +120,36 @@ class ControlFlow {
 			default: false;
 		};
 
+	/**
+	 * Whether a `break` of the loop whose body is `statements` can run: one of its own, as a statement or an expression,
+	 * not one of a nested loop or lambda. A `continue` stays in the loop, so it is not one.
+	 */
 	static function canBreakCurrentLoop(statements:Array<TypedStatement>):Bool {
-		var breaks = false;
-		for (statement in statements)
-			switch statement {
-				case TBreak(_):
-					return true;
-				// A nested loop's breaks are its own.
-				case TWhile(_, _, _), TDoWhile(_, _, _), TForIn(_, _, _, _, _):
-				default:
-					// Branches' statements, and `break` as an expression, as in `var x = if (done) break else next()`.
-					TypedChildren.ofStatement(statement,
-						expression -> if (!breaks && containsLoopJump(expression)) breaks = true,
-						nested -> if (!breaks && canBreakCurrentLoop(nested)) breaks = true);
-					if (breaks)
-						return true;
+		var found = false;
+		var visitStatements:Array<TypedStatement>->Void = null;
+		function visit(child:TypedExpression):Void {
+			if (found)
+				return;
+			switch child.expression {
+				case TBreakExpression: found = true;
+				case kind: TypedChildren.ofExpression(kind, visit, visitStatements);
 			}
-		return false;
+		}
+		visitStatements = function(list:Array<TypedStatement>):Void {
+			for (statement in list) {
+				if (found)
+					return;
+				switch statement {
+					case TBreak(_): found = true;
+					// A nested loop's body breaks that loop; only its condition or iterable runs in this one.
+					case TWhile(condition, _, _), TDoWhile(_, condition, _): visit(condition);
+					case TForIn(_, _, iterable, _, _): visit(iterable);
+					case _: TypedChildren.ofStatement(statement, visit, visitStatements);
+				}
+			}
+		};
+		visitStatements(statements);
+		return found;
 	}
 
 	/**
