@@ -6,11 +6,11 @@ package std.bytes;
  * Bytes module every program loads stays free of what this one uses.
  */
 function toHex(bytes:Bytes):String {
-	var text = new StringBuf();
+	var text = new std.text.StringBuilder();
 	for (index in 0...bytes.length) {
 		var value = bytes.get(index);
-		text.addChar(hexDigit(value >> 4));
-		text.addChar(hexDigit(value & 15));
+		text.appendChar(hexDigit(value >> 4));
+		text.appendChar(hexDigit(value & 15));
 	}
 	return text.toString();
 }

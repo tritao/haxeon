@@ -1,7 +1,7 @@
 package std.wire;
 
-import haxe.crypto.Base64;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
+import std.encoding.Base64;
 import std.math.Constants;
 import std.text.Format;
 import std.text.TextCursor;
@@ -30,7 +30,7 @@ private class JsonWireWriteFrame {
  */
 class JsonWireWriter {
 	final maxBytes:Int;
-	final output = new StringBuf();
+	final output = new std.text.StringBuilder();
 	final frames:Array<JsonWireWriteFrame> = [];
 	var hasRoot:Bool = false;
 
@@ -39,7 +39,7 @@ class JsonWireWriter {
 		if (maxBytes < 0)
 			throw new Exception("JSON writer limit cannot be negative");
 		this.maxBytes = maxBytes;
-		output.add('{"version":1,"value":');
+		output.append('{"version":1,"value":');
 	}
 
 	function beginValue(stringValue:Bool):Void {
@@ -53,17 +53,17 @@ class JsonWireWriter {
 		switch frame.kind {
 			case ArrayValues:
 				if (frame.remaining != frame.size)
-					output.add(",");
+					output.append(",");
 			case MapPairs, ObjectMembers:
 				if (frame.remaining % 2 == 0) {
 					if (frame.kind == ObjectMembers && !stringValue)
 						throw new Exception("JSON object key must be a string");
 					if (frame.remaining != frame.size)
-						output.add(",");
+						output.append(",");
 					if (frame.kind == MapPairs)
-						output.add("[");
+						output.append("[");
 				} else
-					output.add(frame.kind == ObjectMembers ? ":" : ",");
+					output.append(frame.kind == ObjectMembers ? ":" : ",");
 		}
 		frame.remaining--;
 	}
@@ -72,17 +72,17 @@ class JsonWireWriter {
 		while (frames.length > 0) {
 			var frame = frames[frames.length - 1];
 			if (frame.kind == MapPairs && frame.remaining % 2 == 0)
-				output.add("]");
+				output.append("]");
 			if (frame.remaining != 0)
 				return;
-			output.add(frame.kind == ObjectMembers ? "}" : "]");
+			output.append(frame.kind == ObjectMembers ? "}" : "]");
 			frames.pop();
 		}
 	}
 
 	function writeLiteral(value:String):Void {
 		beginValue(false);
-		output.add(value);
+		output.append(value);
 		endValue();
 	}
 
@@ -122,7 +122,7 @@ class JsonWireWriter {
 		if (value == null)
 			throw new Exception("JSON wire string cannot be null; writeNil instead");
 		beginValue(true);
-		output.add('"');
+		output.append('"');
 		// Every escaped character is ASCII: the runs between them are appended whole.
 		var cursor = new TextCursor(value), start = cursor.index();
 		while (!cursor.atEnd()) {
@@ -140,12 +140,12 @@ class JsonWireWriter {
 				};
 			if (escaped == null)
 				continue;
-			output.add(value.slice(start, at));
-			output.add(escaped);
+			output.append(value.slice(start, at));
+			output.append(escaped);
 			start = cursor.index();
 		}
-		output.add(value.slice(start));
-		output.add('"');
+		output.append(value.slice(start));
+		output.append('"');
 		endValue();
 	}
 
@@ -176,9 +176,9 @@ class JsonWireWriter {
 		if (count < 0 || count > 1000000)
 			throw new Exception("JSON container count exceeds limit");
 		beginValue(false);
-		output.add(kind == ObjectMembers ? "{" : "[");
+		output.append(kind == ObjectMembers ? "{" : "[");
 		if (count == 0) {
-			output.add(kind == ObjectMembers ? "}" : "]");
+			output.append(kind == ObjectMembers ? "}" : "]");
 			endValue();
 		} else
 			frames.push(new JsonWireWriteFrame(kind, kind == ArrayValues ? count : count * 2));

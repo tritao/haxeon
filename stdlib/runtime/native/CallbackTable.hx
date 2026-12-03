@@ -73,7 +73,7 @@ class CallbackTable<F> {
 		if (!live(id))
 			return;
 		errorKinds[id] = EXCEPTION;
-		errorMessages[id] = Std.string(error);
+		errorMessages[id] = '$error';
 	}
 
 	/** The kind of the unread error of the closure `id` names: 0 for none, 1 an exception, 2 a call on another thread. */

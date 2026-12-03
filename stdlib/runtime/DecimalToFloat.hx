@@ -22,7 +22,7 @@ class DecimalToFloat {
 			return 0.0;
 		// The value is at least 10^(count + exponent - 1) and below 10^(count + exponent).
 		if (count + exponent > 310)
-			return Math.POSITIVE_INFINITY;
+			return std.math.Constants.POSITIVE_INFINITY;
 		if (count + exponent < -324)
 			return 0.0;
 		var leading = count < 17 ? count : 17, mantissa = 0.0;
@@ -33,9 +33,9 @@ class DecimalToFloat {
 		if (count <= 15 && scale >= -22 && scale <= 22)
 			return scale < 0 ? mantissa / exactPowerOfTen(-scale) : mantissa * exactPowerOfTen(scale);
 		// Two steps keep the estimate from overflowing or underflowing before the last one.
-		var estimate = scale < -290 ? mantissa * 1e-290 * Math.pow(10, scale + 290) : scale > 290
-			? mantissa * Math.pow(10,
-			scale - 290) * 1e290 : mantissa * Math.pow(10, scale);
+		var ten = 10.0;
+		var estimate = scale < -290 ? mantissa * 1e-290 * ten.pow(scale + 290) : scale > 290
+			? mantissa * ten.pow(scale - 290) * 1e290 : mantissa * ten.pow(scale);
 		return correct(digits, exponent, estimate);
 	}
 
@@ -54,7 +54,7 @@ class DecimalToFloat {
 		if (exponent > 0)
 			BigNatural.multiplyPowerOfFive(decimal, exponent);
 		var fives = exponent < 0 ? BigNatural.powerOfFive(-exponent) : [1];
-		var bits = estimate == Math.POSITIVE_INFINITY ? maxFinite : FloatBits.toInt64(estimate);
+		var bits = estimate == std.math.Constants.POSITIVE_INFINITY ? maxFinite : FloatBits.toInt64(estimate);
 		while (true) {
 			var field = haxe.Int64.toInt(bits >>> 52), fraction = bits & fractionMask;
 			var significand = field == 0 ? fraction : fraction | haxe.Int64.make(0x100000, 0);
@@ -64,7 +64,7 @@ class DecimalToFloat {
 			var above = compare(decimal, fives, exponent, significand * 2 + 1, power - 1);
 			if (above > 0 || above == 0 && odd) {
 				if (bits == maxFinite)
-					return Math.POSITIVE_INFINITY;
+					return std.math.Constants.POSITIVE_INFINITY;
 				bits = bits + 1;
 				continue;
 			}
@@ -194,7 +194,7 @@ private class BigNatural {
 			}
 		if (carry != 0)
 			value.push(carry);
-		var limbs = Std.int(shift / BITS);
+		var limbs = (shift / BITS).toInt();
 		return limbs == 0 ? value : [for (_ in 0...limbs) 0].concat(value);
 	}
 

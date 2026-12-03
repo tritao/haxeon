@@ -1,7 +1,8 @@
 package std.wire;
 
-import haxe.io.Bytes;
-import haxe.io.BytesOutput;
+import runtime.FloatBits;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
 
 /**
 	Small, deterministic MessagePack writer for typed codecs.
@@ -14,7 +15,7 @@ class MessagePackWriter {
 	/** The largest output a writer makes by default, in bytes. */
 	public static inline final DEFAULT_MAX_BYTES:Int = 16 * 1024 * 1024;
 
-	final output:BytesOutput;
+	final output:BytesBuffer;
 	final maxBytes:Int;
 	var size:Int;
 
@@ -22,8 +23,7 @@ class MessagePackWriter {
 	public function new(?maxBytes:Int = DEFAULT_MAX_BYTES) {
 		if (maxBytes < 0)
 			throw new Exception("MessagePack writer limit cannot be negative");
-		this.output = new BytesOutput();
-		this.output.bigEndian = true;
+		this.output = new BytesBuffer();
 		this.maxBytes = maxBytes;
 		this.size = 0;
 	}
@@ -81,15 +81,17 @@ class MessagePackWriter {
 		}
 		writeByte(0xd3);
 		reserve(8);
-		output.writeInt32(haxe.Int64.toInt(haxe.Int64.ushr(value, 32)));
-		output.writeInt32(haxe.Int64.toInt(value));
+		putUInt32(haxe.Int64.toInt(haxe.Int64.ushr(value, 32)));
+		putUInt32(haxe.Int64.toInt(value));
 	}
 
 	/** Writes a MessagePack float64 value. */
 	public function writeFloat(value:Float):Void {
 		writeByte(0xcb);
 		reserve(8);
-		output.writeDouble(value);
+		var bits = FloatBits.toInt64(value);
+		putUInt32(haxe.Int64.toInt(haxe.Int64.ushr(bits, 32)));
+		putUInt32(haxe.Int64.toInt(bits));
 	}
 
 	/** Writes `value`, as UTF-8. Throws for null: write `writeNil` instead. */
@@ -201,7 +203,7 @@ class MessagePackWriter {
 	function writeBytes(value:Bytes):Void {
 		reserve(value.length);
 		if (value.length > 0)
-			output.write(value);
+			output.add(value);
 	}
 
 	function writeUInt16(value:Int):Void {
@@ -210,15 +212,21 @@ class MessagePackWriter {
 	}
 
 	function writeUInt32(value:Int):Void {
-		writeByte(value >>> 24);
-		writeByte(value >>> 16);
-		writeByte(value >>> 8);
-		writeByte(value);
+		reserve(4);
+		putUInt32(value);
+	}
+
+	/** Appends `value`'s four bytes, most significant first, in room already reserved. */
+	function putUInt32(value:Int):Void {
+		output.addByte((value >>> 24) & 0xFF);
+		output.addByte((value >>> 16) & 0xFF);
+		output.addByte((value >>> 8) & 0xFF);
+		output.addByte(value & 0xFF);
 	}
 
 	function writeByte(value:Int):Void {
 		reserve(1);
-		output.writeByte(value);
+		output.addByte(value & 0xFF);
 	}
 
 	function reserve(amount:Int):Void {

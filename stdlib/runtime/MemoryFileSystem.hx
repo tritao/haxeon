@@ -1,7 +1,7 @@
 package runtime;
 
 #if wasm
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * The Wasm filesystem behind `std.fs` (and so `sys.io.File` and `sys.FileSystem`)
@@ -26,7 +26,7 @@ internal class MemoryFileSystem {
 	/** The absolute, normalized form of `path`. */
 	public static function normalize(path:String):String {
 		var source = path == null ? "" : path;
-		if (!StringTools.startsWith(source, "/"))
+		if (!source.startsWith("/"))
 			source = workingDirectory + "/" + source;
 		var parts:Array<String> = [];
 		for (part in source.split("/"))
@@ -65,7 +65,7 @@ internal class MemoryFileSystem {
 		for (entry in entries.keys())
 			if (entry != "/" && parentOf(entry) == target)
 				names.push(entry.substr(entry.lastIndexOf("/") + 1));
-		names.sort(Reflect.compare);
+		names.sort((first, second) -> first < second ? -1 : first > second ? 1 : 0);
 		return names;
 	}
 
@@ -120,10 +120,10 @@ internal class MemoryFileSystem {
 			if (directory != (replaced.content == null) || directory && hasChildren(target))
 				return false;
 		}
-		if (StringTools.startsWith(target, source + "/"))
+		if (target.startsWith(source + "/"))
 			return false;
 		var prefix = source + "/";
-		var inside = [for (entry in entries.keys()) if (StringTools.startsWith(entry, prefix)) entry];
+		var inside = [for (entry in entries.keys()) if (entry.startsWith(prefix)) entry];
 		for (entry in inside) {
 			entries.set(target + entry.substr(source.length), entries.get(entry));
 			entries.remove(entry);

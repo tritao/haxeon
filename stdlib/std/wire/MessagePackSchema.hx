@@ -1,8 +1,10 @@
 package std.wire;
 
-import haxe.crypto.Sha256;
+import std.bytes.Bytes;
+import std.crypto.Sha256;
 import std.json.Json;
 import std.json.JsonValue;
+import std.text.StringBuilder;
 import std.text.TextCursor;
 
 /** A field's source-declared default in a validated descriptor, as its constant's declared type says. */
@@ -489,7 +491,7 @@ class MessagePackSchema {
 	}
 
 	static function descriptorHash(descriptor:JsonValue):String {
-		var canonical = new StringBuf();
+		var canonical = new StringBuilder();
 		var version = fieldInt(descriptor, "version");
 		append(canonical, fieldString(descriptor, "type"));
 		append(canonical, '$version');
@@ -507,10 +509,10 @@ class MessagePackSchema {
 		appendAnnotationValues(canonical, fieldArray(descriptor, "annotationValues"));
 		appendNodes(canonical, fieldArray(descriptor, "fields"));
 		appendNodes(canonical, fieldArray(descriptor, "arguments"));
-		return Sha256.encode(canonical.toString());
+		return Sha256.digest(Bytes.ofString(canonical.toString())).toHex();
 	}
 
-	static function appendNodes(buffer:StringBuf, nodes:Array<JsonValue>):Void {
+	static function appendNodes(buffer:StringBuilder, nodes:Array<JsonValue>):Void {
 		append(buffer, '${nodes.length}');
 		for (node in nodes) {
 			append(buffer, fieldString(node, "name"));
@@ -529,7 +531,7 @@ class MessagePackSchema {
 		}
 	}
 
-	static function appendDefault(buffer:StringBuf, node:JsonValue, value:Null<JsonValue>):Void {
+	static function appendDefault(buffer:StringBuilder, node:JsonValue, value:Null<JsonValue>):Void {
 		if (value == null || value.match(Null)) {
 			append(buffer, "0");
 			return;
@@ -556,13 +558,13 @@ class MessagePackSchema {
 			}
 	}
 
-	static function appendStrings(buffer:StringBuf, values:Array<JsonValue>):Void {
+	static function appendStrings(buffer:StringBuilder, values:Array<JsonValue>):Void {
 		append(buffer, '${values.length}');
 		for (value in values)
 			append(buffer, text(value, "string list item"));
 	}
 
-	static function appendAnnotationValues(buffer:StringBuf, values:Array<JsonValue>):Void {
+	static function appendAnnotationValues(buffer:StringBuilder, values:Array<JsonValue>):Void {
 		append(buffer, '${values.length}');
 		for (annotation in values) {
 			append(buffer, fieldString(annotation, "name"));
@@ -589,14 +591,13 @@ class MessagePackSchema {
 		}
 	}
 
-	static function appendNullableInt(buffer:StringBuf, value:Null<Int>):Void
+	static function appendNullableInt(buffer:StringBuilder, value:Null<Int>):Void
 		append(buffer, value == null ? "-" : '$value');
 
-	static function append(buffer:StringBuf, value:String):Void {
+	static function append(buffer:StringBuilder, value:String):Void {
 		// Each part is prefixed with its size in UTF-8 bytes, as a wire format counts.
-		buffer.add(value.byteLength());
-		buffer.add(":");
-		buffer.add(value);
+		buffer.append('${value.byteLength()}:');
+		buffer.append(value);
 	}
 
 	static function requireObject(value:JsonValue, label:String):Void

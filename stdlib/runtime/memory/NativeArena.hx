@@ -33,7 +33,7 @@ class NativeArena {
 			throw "NativeArena allocation type must have a fixed native layout";
 		if (alignment > 16)
 			throw "NativeArena currently supports native alignments up to 16 bytes";
-		if (count > Std.int(0x7FFFFFFF / elementSize))
+		if (count > (0x7FFFFFFF / elementSize).toInt())
 			throw "NativeArena allocation size exceeds the supported range";
 		var size = elementSize * count, block:NativeArenaBlock = null, offset = 0;
 		if (size > 0x7FFFFFFF - (alignment - 1))

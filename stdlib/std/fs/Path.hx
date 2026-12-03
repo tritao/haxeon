@@ -64,7 +64,11 @@ abstract Path(String) {
 
 	static function onWindows():Bool {
 		if (windows == null)
-			windows = Sys.systemName() == "Windows";
+		#if wasm
+		windows = false;
+		#else
+		windows = std.process.Environment.operatingSystem() == std.process.OperatingSystem.Windows;
+		#end
 		return windows;
 	}
 

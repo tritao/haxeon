@@ -94,7 +94,7 @@ function parseFloat(text:String):Result<Float, ParseError> {
 	}
 	if (!cursor.atEnd())
 		return Err(Invalid(cursor.index()));
-	var value = Std.parseFloat(text);
+	var value = runtime.NumberText.parseFloat(text);
 	return value.isFinite() ? Ok(value) : Err(OutOfRange);
 }
 

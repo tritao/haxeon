@@ -1,6 +1,6 @@
 package std.wire;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
  * Frames (`MessagePackFrame`) assembled from a byte stream as it arrives. `feed` takes what it can and says how much; 0 is

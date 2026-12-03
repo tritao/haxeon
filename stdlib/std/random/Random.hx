@@ -31,7 +31,7 @@ class Random {
 	public static function fromEntropy():Random {
 		var microseconds = std.time.Clock.unixTime() * 1000000.0, cpu = std.time.Clock.processCpuTime() * 1000000000.0;
 		return new Random((microseconds % 2147483647.0).toInt() ^ (cpu % 2147483647.0).toInt()
-			^ Std.random(0x7FFFFFFF));
+			^ runtime.SystemRandom.next(0x7FFFFFFF));
 	}
 
 	/** The next 32 random bits, as an `Int`. */

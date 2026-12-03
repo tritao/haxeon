@@ -21,9 +21,9 @@ private typedef RyuUInt128 = {
 #if !wasm
 /** Binary64 to shortest-decimal conversion: the runtime's own off Wasm. */
 class Ryu {
-	/** `value` in the shortest decimal that reads back as it, as `Std.string` prints a `Float`. */
+	/** `value` in the shortest decimal that reads back as it, as interpolation prints a `Float`. */
 	public static function format(value:Float):String
-		return Std.string(value);
+		return '$value';
 }
 #else
 /** Binary64 to shortest-decimal conversion, implemented in ordinary Haxe. */
@@ -270,9 +270,9 @@ class Ryu {
 
 	static function appendUnsignedInt(output:Array<Int>, value:Int):Void {
 		if (value >= 100)
-			output.push("0".code + Std.int(value / 100));
+			output.push("0".code + (value / 100).toInt());
 		if (value >= 10)
-			output.push("0".code + Std.int(value / 10) % 10);
+			output.push("0".code + (value / 10).toInt() % 10);
 		output.push("0".code + value % 10);
 	}
 

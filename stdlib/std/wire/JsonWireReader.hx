@@ -1,7 +1,7 @@
 package std.wire;
 
-import haxe.crypto.Base64;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
+import std.encoding.Base64;
 import std.json.JsonReader;
 import std.json.JsonToken;
 import std.math.Constants;
@@ -192,7 +192,10 @@ class JsonWireReader {
 		var encoded = readString();
 		if (!encoded.startsWith("base64:"))
 			throw new WireFailure(Malformed("Expected JSON binary"));
-		return Base64.decode(encoded.removePrefix("base64:"));
+		return switch Base64.decode(encoded.removePrefix("base64:")) {
+			case Ok(bytes): bytes;
+			case Err(_): throw new WireFailure(Malformed("Invalid base64 in JSON binary"));
+		}
 	}
 
 	/**

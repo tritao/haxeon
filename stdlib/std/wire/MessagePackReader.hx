@@ -1,7 +1,7 @@
 package std.wire;
 
-import haxe.io.Bytes;
-import haxe.io.BytesInput;
+import runtime.FloatBits;
+import std.bytes.Bytes;
 import std.text.Format;
 
 /** A MessagePack extension value: its application-defined type and its bytes. */
@@ -26,7 +26,8 @@ class MessagePackReader {
 	/** The deepest nesting a reader takes by default. */
 	public static inline final DEFAULT_MAX_DEPTH:Int = 64;
 
-	final input:BytesInput;
+	final input:Bytes;
+	var offset = 0;
 	final totalBytes:Int;
 	final maxContainer:Int;
 	final maxDepth:Int;
@@ -46,8 +47,7 @@ class MessagePackReader {
 			throw new Exception("MessagePack input cannot be null");
 		if (maxContainer < 0 || maxDepth < 0 || maxBytes < 0)
 			throw new Exception("MessagePack reader limits cannot be negative");
-		this.input = new BytesInput(bytes);
-		this.input.bigEndian = true;
+		this.input = bytes;
 		this.totalBytes = bytes.length;
 		this.maxContainer = maxContainer;
 		this.maxDepth = maxDepth;
@@ -59,11 +59,11 @@ class MessagePackReader {
 
 	/** How many bytes have been read. */
 	public function position():Int
-		return input.position - (bufferedMarker == null ? 0 : 1);
+		return offset - (bufferedMarker == null ? 0 : 1);
 
 	/** Whether every byte has been read, and every container left. */
 	public function atEnd():Bool
-		return bufferedMarker == null && input.position == totalBytes && remaining.length == 0;
+		return bufferedMarker == null && offset == totalBytes && remaining.length == 0;
 
 	/** Fails the decode with `TrailingData` unless the input is consumed: a decoded value must be the whole input. */
 	public function requireEnd():Void {
@@ -82,8 +82,8 @@ class MessagePackReader {
 	}
 
 	function peekMarker():Int {
-		if (bufferedMarker == null && input.position < totalBytes)
-			bufferedMarker = input.readByte();
+		if (bufferedMarker == null && offset < totalBytes)
+			bufferedMarker = readUInt8();
 		return bufferedMarker ?? -1;
 	}
 
@@ -118,7 +118,7 @@ class MessagePackReader {
 			case 0xcd:
 				return readUInt16();
 			case 0xce:
-				var value = input.readInt32();
+				var value = readInt32();
 				if (value < 0)
 					throw new WireFailure(Malformed("MessagePack uint32 does not fit in Haxe Int"));
 				return value;
@@ -127,7 +127,7 @@ class MessagePackReader {
 			case 0xd1:
 				return signed16(readUInt16());
 			case 0xd2:
-				return input.readInt32();
+				return readInt32();
 			case 0xcf, 0xd3:
 				throw new WireFailure(Malformed("MessagePack Int64 requires readInt64"));
 			default:
@@ -149,9 +149,9 @@ class MessagePackReader {
 			case 0xcd:
 				return haxe.Int64.ofInt(readUInt16());
 			case 0xce:
-				return haxe.Int64.make(0, input.readInt32());
+				return haxe.Int64.make(0, readInt32());
 			case 0xcf:
-				var high = input.readInt32(), low = input.readInt32();
+				var high = readInt32(), low = readInt32();
 				if (high < 0)
 					throw new WireFailure(Malformed("MessagePack uint64 does not fit in signed Haxe Int64"));
 				return haxe.Int64.make(high, low);
@@ -160,9 +160,9 @@ class MessagePackReader {
 			case 0xd1:
 				return haxe.Int64.ofInt(signed16(readUInt16()));
 			case 0xd2:
-				return haxe.Int64.ofInt(input.readInt32());
+				return haxe.Int64.ofInt(readInt32());
 			case 0xd3:
-				return haxe.Int64.make(input.readInt32(), input.readInt32());
+				return haxe.Int64.make(readInt32(), readInt32());
 			default:
 				unexpected(marker, "integer");
 		}
@@ -173,9 +173,9 @@ class MessagePackReader {
 		beginValue();
 		var marker = readByte();
 		if (marker == 0xca)
-			return decodeFloat32(input.readInt32());
+			return decodeFloat32(readInt32());
 		if (marker == 0xcb)
-			return input.readDouble();
+			return FloatBits.fromInt64(haxe.Int64.make(readInt32(), readInt32()));
 		throw new WireFailure(Malformed('Expected MessagePack float, got marker 0x${Format.hex(marker, 2)}'));
 	}
 
@@ -385,14 +385,14 @@ class MessagePackReader {
 	}
 
 	function readLength32(kind:String):Int {
-		var value = input.readInt32();
+		var value = readInt32();
 		if (value < 0)
 			throw new WireFailure(Malformed('MessagePack $kind length does not fit in Haxe Int'));
 		return checkedLength(value, kind);
 	}
 
 	function checkedLength(value:Int, kind:String):Int {
-		if (value < 0 || value > maxBytes || value > totalBytes - input.position)
+		if (value < 0 || value > maxBytes || value > totalBytes - offset)
 			throw new WireFailure(Malformed('Invalid MessagePack $kind length'));
 		if ((kind == "array" || kind == "map") && value > maxContainer)
 			throw new WireFailure(LimitExceeded('MessagePack $kind exceeds configured limit'));
@@ -402,23 +402,39 @@ class MessagePackReader {
 	function readStringBytes(length:Int):String {
 		if (length == 0)
 			return "";
-		return input.readString(length);
+		return take(length).getString(offset - length, length);
 	}
 
 	function readBytes(length:Int):Bytes
-		return input.read(length);
+		return take(length).sub(offset - length, length);
 
 	function skipBytes(length:Int):Void {
-		if (length < 0 || length > totalBytes - input.position)
+		if (length < 0)
 			throw new WireFailure(Truncated);
-		input.read(length);
+		take(length);
 	}
 
 	function readUInt8():Int
-		return input.readByte();
+		return take(1).get(offset - 1);
 
-	function readUInt16():Int
-		return (input.readByte() << 8) | input.readByte();
+	function readUInt16():Int {
+		var bytes = take(2);
+		return (bytes.get(offset - 2) << 8) | bytes.get(offset - 1);
+	}
+
+	function readInt32():Int {
+		var bytes = take(4);
+		return (bytes.get(offset - 4) << 24) | (bytes.get(offset - 3) << 16) | (bytes.get(offset - 2) << 8)
+			| bytes.get(offset - 1);
+	}
+
+	/** Moves past the next `count` bytes and answers the input, or fails the decode with `Truncated` when it ends first. */
+	inline function take(count:Int):Bytes {
+		if (count > totalBytes - offset)
+			throw new WireFailure(Truncated);
+		offset += count;
+		return input;
+	}
 
 	function signedByte(value:Int):Int
 		return value >= 0x80 ? value - 0x100 : value;
@@ -436,9 +452,7 @@ class MessagePackReader {
 			bufferedMarker = null;
 			return cast marker;
 		}
-		if (input.position >= totalBytes)
-			throw new WireFailure(Truncated);
-		return input.readByte();
+		return readUInt8();
 	}
 
 	function expect(expected:Int, kind:String):Void {

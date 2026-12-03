@@ -1,6 +1,6 @@
 package std.wire;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /**
 	Minimal versioned frame for transporting one MessagePack value.

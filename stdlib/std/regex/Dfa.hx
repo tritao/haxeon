@@ -127,7 +127,7 @@ internal class Dfa {
 		classFlags = [for (sample in samples) sample == 10 ? NEWLINE : isWord(sample) ? WORD : 0];
 		edgeClass = bounds.length;
 		stride = bounds.length + 1;
-		var byBudget = Std.int(MAX_STEPS / stride);
+		var byBudget = (MAX_STEPS / stride).toInt();
 		maxStates = byBudget < 16 ? 16 : byBudget > MAX_STATES ? MAX_STATES : byBudget;
 		asciiClasses = [for (code in 0...128) search(code)];
 	}

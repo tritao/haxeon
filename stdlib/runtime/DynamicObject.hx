@@ -23,7 +23,7 @@ class DynamicObject {
 
 	/** The dynamic object behind `value`, or null when it is any other value. */
 	public static function of(value:Dynamic):Null<DynamicObject>
-		return Std.isOfType(value, DynamicObject) ? cast value : null;
+		return value is DynamicObject ? cast value : null;
 
 	/** The value of the field `name`, or null when there is none. */
 	public function get(name:String):Dynamic {
@@ -69,16 +69,16 @@ class DynamicObject {
 
 	/** The object as `{name: value, ...}`. */
 	public function toString():String {
-		var output = new StringBuf();
-		output.add("{");
+		var output = new std.text.StringBuilder();
+		output.append("{");
 		for (index in 0...names.length) {
 			if (index > 0)
-				output.add(", ");
-			output.add(names[index]);
-			output.add(" : ");
-			output.add(Std.string(values[index]));
+				output.append(", ");
+			output.append(names[index]);
+			output.append(" : ");
+			output.append('${values[index]}');
 		}
-		output.add("}");
+		output.append("}");
 		return output.toString();
 	}
 }
