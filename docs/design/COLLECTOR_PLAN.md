@@ -595,12 +595,10 @@ Runs beside phases 3 and 4 (decision 10). The design and annotations are in
       - Live data grows at every collection, 7.3 MB to 17.3 MB, as that cache fills. It holds 7,592 entries there, and
         is bounded at 8,192 and cleared whole when full, which is the UI's sawtooth of live data.
       - The UI's mark is therefore mostly that cache: about 1.9 KB per entry, mostly arrays of pointers.
-      - Each cached `ComputedStyle` holds two arrays of a slot per property (50): the values and their sources. The
-        sources are read at run time only for their layer (`Text`, `Button`, `NineSliceView`, `SelectionPopup`, and the
-        inherited-key cache), so a flat style keeps a byte of layer per slot and full sources only for inspection. How
-        the inspector gets them back is the open choice: the resolver records them while an inspector is open, which
-        needs a restyle when it opens, or the inspector re-resolves the node it shows. A style revision would also let
-        the inspector rebuild its entries only when the style changes.
+      - Each cached `ComputedStyle` held two arrays of a slot per property (50): the values and their sources. A style
+        has only a few distinct sources (the defaults, its matching rules, the local style), so it now keeps those in a
+        small table and a byte per slot that indexes it. The slots hold no pointers, and the inspector still reads
+        exact sources, with no recording mode or re-resolution.
     - **UI live compile server:** after its last edit, 313 MB live.
       - The mark reads 131 MB of words in 3.95M blocks; 1.35M blocks (181 MB) are not scanned.
       - Pointer-array storage accounts for 45 MB of those reads.

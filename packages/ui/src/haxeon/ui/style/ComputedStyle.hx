@@ -1,5 +1,6 @@
 package haxeon.ui.style;
 
+import haxe.io.Bytes;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -19,8 +20,15 @@ private class InheritedKeyCache {
 
 /** Authoritative Haxe-side result of style resolution. Values remain in their typed declarations. */
 class ComputedStyle {
+	static inline var MaxSources:Int = 255;
 	var values:Array<StyleValue>;
-	var sources:Array<Null<StyleSource>>;
+	/**
+	 * Where each slot's value came from, as one byte: 0 for none, otherwise 1 + its index in `sources`. A style has a few
+	 * distinct sources (the defaults, its matching rules, the local style), so the slots hold no pointers.
+	 */
+	var slotSources:Bytes;
+	/** The distinct sources `slotSources` names. */
+	var sources:Array<StyleSource>;
 	internal var matchingRules(default, null):Array<StyleSource>;
 	var shared:Bool;
 	var rulesShared:Bool;
@@ -30,10 +38,13 @@ class ComputedStyle {
 	public function new(?from:ComputedStyle) {
 		if (from == null) {
 			values = [];
+			slotSources = Bytes.alloc(StylePropertyBase.slotCount());
+			slotSources.fill(0, slotSources.length, 0);
 			sources = [];
 			matchingRules = [];
 		} else {
 			values = from.values;
+			slotSources = from.slotSources;
 			sources = from.sources;
 			matchingRules = from.matchingRules;
 			from.shared = true;
@@ -51,12 +62,39 @@ class ComputedStyle {
 		var property = value.property;
 		if (property.inherited) inheritedKeyCache = null;
 		var slot = property.slot;
-		if (slot >= values.length) {
-			values.resize(slot + 1);
-			sources.resize(slot + 1);
+		if (slot >= values.length) values.resize(slot + 1);
+		if (slot >= slotSources.length) {
+			var grown = Bytes.alloc(StylePropertyBase.slotCount());
+			grown.fill(0, grown.length, 0);
+			grown.blit(0, slotSources, 0, slotSources.length);
+			slotSources = grown;
 		}
 		values[slot] = value;
-		sources[slot] = source;
+		slotSources.set(slot, source == null ? 0 : sourceIndex(source) + 1);
+	}
+
+	/** The index of `source` in `sources`, added if new; when the table is full, it keeps only the sources in use. */
+	function sourceIndex(source:StyleSource):Int {
+		var index = sources.indexOf(source);
+		if (index >= 0) return index;
+		if (sources.length == MaxSources) {
+			var kept:Array<StyleSource> = [];
+			for (slot in 0...slotSources.length) {
+				var held = slotSources.get(slot);
+				if (held == 0) continue;
+				var known = sources[held - 1];
+				var at = kept.indexOf(known);
+				if (at < 0) {
+					at = kept.length;
+					kept.push(known);
+				}
+				slotSources.set(slot, at + 1);
+			}
+			sources = kept;
+			if (sources.length == MaxSources) throw "A computed style holds more distinct sources than it can name";
+		}
+		sources.push(source);
+		return sources.length - 1;
 	}
 
 	internal function setColor(property:StyleColorProperty, value:Color, source:Null<StyleSource>):Void
@@ -83,7 +121,10 @@ class ComputedStyle {
 
 	inline function isSet(slot:Int):Bool return slot < values.length && values[slot] != null;
 	inline function valueAt(slot:Int):Null<StyleValue> return slot < values.length ? values[slot] : null;
-	inline function sourceAt(slot:Int):Null<StyleSource> return slot < sources.length ? sources[slot] : null;
+	inline function sourceAt(slot:Int):Null<StyleSource> {
+		var held = slot < slotSources.length ? slotSources.get(slot) : 0;
+		return held == 0 ? null : sources[held - 1];
+	}
 
 	/** Whether a rule or the widget set `property`; otherwise its default applies. */
 	public function has(property:StylePropertyBase):Bool return property != null && isSet(property.slot);
@@ -282,6 +323,7 @@ class ComputedStyle {
 	function ensureWritable():Void {
 		if (!shared) return;
 		values = values.copy();
+		slotSources = slotSources.sub(0, slotSources.length);
 		sources = sources.copy();
 		shared = false;
 	}
