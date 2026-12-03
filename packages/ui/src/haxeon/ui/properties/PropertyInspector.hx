@@ -46,7 +46,7 @@ class PropertyInspector implements View {
 	public var controller(default, null):ScrollController;
 
 	/** Whether the rows take input. */
-	public final enabled:Bool;
+	public var enabled(default, null):Bool;
 
 	/** The label column's width, in logical pixels. */
 	public var labelWidth(default, null):Float;
@@ -137,6 +137,13 @@ class PropertyInspector implements View {
 		this.labelWidth = labelWidth;
 		this.stackedRows = stackedRows;
 	}
+
+	/**
+	 * Turns the rows' input on or off, for an owner that locks them for a while (a running simulation, a drag elsewhere),
+	 * keeping editor drafts and section state as `setStyle` does.
+	 */
+	public function setEnabled(enabled:Bool):Void
+		this.enabled = enabled;
 
 	/** Changes a section's expansion state for the next submitted frame. */
 	public function setSectionExpanded(sectionId:String, expanded:Bool):Bool {
