@@ -3,6 +3,7 @@ package haxeon.ui.host;
 import haxeon.platform.DisposalRegistration;
 import haxeon.platform.Surface;
 import haxeon.platform.SurfaceFrame;
+import haxeon.platform.SurfaceFrameStep;
 import haxeon.platform.Window;
 import haxeon.platform.event.EventPump;
 import haxeon.ui.FrameInfo;
@@ -98,6 +99,8 @@ internal class UiSurfaceFrame {
 	public final layout:LayoutFrame;
 	public final dimensions:FrameInfo;
 	final target:Surface;
+	// The steps a frame submits, kept so a frame makes no array.
+	final submitted:Array<SurfaceFrameStep> = [];
 
 	public function new(surface:Surface, width:Int, height:Int) {
 		layout = new LayoutFrame(width, height);
@@ -120,8 +123,12 @@ internal class UiSurfaceFrame {
 			context.render(renderer, target, dimensions);
 		} else {
 			var step = context.frameStep(renderer, acquired, dimensions);
-			defer step.dispose();
-			acquired.submit([step]);
+			defer {
+				submitted.resize(0);
+				step.dispose();
+			}
+			submitted.push(step);
+			acquired.submit(submitted);
 		}
 	}
 }

@@ -11,6 +11,8 @@ import haxeon.ui.core.RenderNode;
 /** The retained display lists of custom painters, by node id, and their bindings in the layout session. */
 internal class CustomPaintCache {
 	final entries:Map<Int, PaintEntry> = new Map();
+	// The keys of `entries`, which a frame walks without the key array a map's iteration makes.
+	final entryIds:Array<Int> = [];
 	final stale:Array<Int> = [];
 
 	/** Nodes whose painter ran in the last `update`. */
@@ -54,6 +56,7 @@ internal class CustomPaintCache {
 			if (entry == null) {
 				entry = new PaintEntry();
 				entries.set(nodeId, entry);
+				entryIds.push(nodeId);
 			}
 			var contentReused = entry.list != null && canReuse(entry, node);
 			if (contentReused) {
@@ -104,7 +107,13 @@ internal class CustomPaintCache {
 			if (contentReused) skipped++;
 		}
 		stale.resize(0);
-		for (nodeId in entries.keys()) if (!isCurrentPainter(currentNodes.get(nodeId))) stale.push(nodeId);
+		var kept = 0;
+		for (index in 0...entryIds.length) {
+			var nodeId = entryIds[index];
+			if (isCurrentPainter(currentNodes.get(nodeId))) entryIds[kept++] = nodeId;
+			else stale.push(nodeId);
+		}
+		entryIds.resize(kept);
 		for (nodeId in stale) {
 			unbind(session, nodeId);
 			entries.get(nodeId).release();
@@ -160,6 +169,7 @@ internal class CustomPaintCache {
 		session.clearCustomPaints();
 		for (entry in entries) entry.release();
 		entries.clear();
+		entryIds.resize(0);
 	}
 
 	/** Matches the render traversal's eligibility checks. */

@@ -49,13 +49,14 @@ class LayoutSession implements Disposable {
 	/** How many nodes the last solve laid out. */
 	public function nodeCount():Int return solver.nodes;
 	var measureFunction:Null<LayoutMeasureCallback>;
-	final renderableContents:Map<Int, LayoutRenderableContent>;
+	// The nodes with renderable content, in tree order, and their content: arrays, which a frame walks without allocating.
+	final renderableIds:Array<Int> = [];
+	final renderables:Array<LayoutRenderableContent> = [];
 
 	private function new(value:nkui_layout_session) {
 		this.value = value;
 		disposed = false;
 		measureFunction = null;
-		renderableContents = new Map();
 	}
 
 	/** A new session, with its own native layout state. */
@@ -328,7 +329,8 @@ class LayoutSession implements Disposable {
 	}
 
 	function collectRenderableContents():Void {
-		renderableContents.clear();
+		renderableIds.resize(0);
+		renderables.resize(0);
 		// The transaction already visited every node in tree order and noted the ones with content.
 		for (node in transaction.nodesWithIntrinsicContent()) {
 			var content = node.intrinsicContent;
@@ -337,16 +339,16 @@ class LayoutSession implements Disposable {
 			if (node.visualKind != LayoutVisualKind.Custom)
 				throw "Intrinsic content requires a Custom layout node";
 			var renderable = content.asRenderable();
-			if (renderable != null)
-				renderableContents.set(node.id, renderable);
+			if (renderable != null) {
+				renderableIds.push(node.id);
+				renderables.push(renderable);
+			}
 		}
 	}
 
 	function updateRenderablePaints():Void {
-		for (nodeId in renderableContents.keys()) {
-			var content = renderableContents.get(nodeId);
-			if (content == null)
-				continue;
+		for (index in 0...renderableIds.length) {
+			var nodeId = renderableIds[index], content = renderables[index];
 			var geometry = solver.itemOfId(nodeId);
 			if (geometry == null || !geometry.visible || geometry.width <= 0.0 || geometry.height <= 0.0
 				|| geometry.clipBounds.width <= 0.0 || geometry.clipBounds.height <= 0.0)

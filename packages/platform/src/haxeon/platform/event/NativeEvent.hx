@@ -74,13 +74,8 @@ internal class NativeEvent {
 
 	/** Decodes and releases the event, including when decoding throws. */
 	public function take():Delivery {
-		var value:Delivery;
-		try value = decode() catch (error:Dynamic) {
-			release();
-			throw error;
-		}
-		release();
-		return value;
+		defer release();
+		return decode();
 	}
 
 	/** Releases the native payload. Returns false after the first release. */

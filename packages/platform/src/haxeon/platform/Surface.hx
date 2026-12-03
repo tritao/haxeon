@@ -29,6 +29,10 @@ class Surface implements Disposable {
 	final dependents = new haxeon.platform.DisposalRegistry();
 	var frameSubscription:Null<SurfaceFrameSubscription>;
 
+	/** The step handles a frame of this surface submits, kept so a frame makes no array. */
+	@:allow(haxeon.platform.SurfaceFrame)
+	final stepHandles:Array<Int> = [];
+
 	@:allow(haxeon.platform.Window)
 	private function new(value:SurfaceHandle, ownsHandle:Bool, events:Null<EventPump>) {
 		this.value = value;

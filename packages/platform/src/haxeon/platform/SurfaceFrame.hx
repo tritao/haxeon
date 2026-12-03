@@ -67,7 +67,8 @@ class SurfaceFrame {
 		ensureOpen();
 		if (steps == null)
 			throw BindingError.invalidArgument("SurfaceFrame.submit", "Frame steps must not be null");
-		var handles = [];
+		var handles = surface.stepHandles;
+		handles.resize(0);
 		for (step in steps) {
 			if (step == null)
 				throw BindingError.invalidArgument("SurfaceFrame.submit", "Frame step must not be null");
