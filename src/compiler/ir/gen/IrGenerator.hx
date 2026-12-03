@@ -4294,9 +4294,15 @@ class IrGenerator {
 				blockOf(plan.nullArm), tableBlock);
 			builder.select(tableBlock);
 		}
-		var subject = builder.load(subjectName, subjectType), offset = plan.offset;
-		builder.switchOn(offset == null ? builder.enumIndex(subject) : offset == 0 ? subject : builder.sub(subject,
-			builder.constInt(offset)), [for (arm in plan.entries) arm >= 0 ? entryBlocks[arm] : otherwise], otherwise);
+		// A switch whose only arms are `null` and a catch-all has no case to dispatch on: it goes to the catch-all.
+		if (plan.entries.filter(arm -> arm >= 0).length == 0)
+			builder.jump(otherwise);
+		else {
+			var subject = builder.load(subjectName, subjectType), offset = plan.offset;
+			builder.switchOn(offset == null ? builder.enumIndex(subject) : offset == 0 ? subject : builder.sub(subject,
+				builder.constInt(offset)), [for (arm in plan.entries) arm >= 0 ? entryBlocks[arm] : otherwise],
+				otherwise);
+		}
 		for (index in 0...arms.length) {
 			var arm = arms[index], failure = blockOf(plan.fallbacks[index]);
 			if (arm.predicates.length > 0)

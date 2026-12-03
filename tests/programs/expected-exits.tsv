@@ -29,6 +29,7 @@ contextual-callbacks	42
 generic-contextual-callback	42
 nullable-map-get	42
 switch-arm-null-context	42
+enum-switch-null-and-capture	42
 loop-continue-expression	42
 enum-own-to-string	42
 enum-array-pattern	42
