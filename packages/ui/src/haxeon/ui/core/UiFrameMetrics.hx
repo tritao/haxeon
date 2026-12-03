@@ -253,7 +253,7 @@ internal class AllocationProbe {
 		#if wasm
 		return 0.0;
 		#else
-		return std.memory.Collector.allocatedBytes();
+		return haxe.Int64.toFloat(std.memory.Collector.allocatedBytes());
 		#end
 	}
 }

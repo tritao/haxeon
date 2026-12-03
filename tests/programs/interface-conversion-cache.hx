@@ -54,7 +54,7 @@ function main():Int {
 			labels += name(object);
 		}
 	#if !wasm
-	if (std.memory.Collector.allocatedBytes() - before > 1024.0)
+	if (std.memory.Collector.allocatedBytes() - before > 1024)
 		return 1;
 	#end
 	// 1001 rounds of (4 + 9) areas and 2 labels of 7 each.

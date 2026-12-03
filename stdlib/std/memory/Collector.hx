@@ -1,15 +1,109 @@
 package std.memory;
 
 #if wasm
-#error "std.memory.Collector is not available on Wasm: Wasm32 collects on its own budget and Wasm GC leaves collection to the engine, and neither counts what it allocates"
+#error "std.memory.Collector is not available on Wasm: Wasm32 collects on its own budget and Wasm GC leaves collection to the engine"
 #end
+import haxe.Int64;
+
 /**
- * The garbage collector: what it has counted, and its census of allocations by type. The counts are the whole process's:
- * measure an interval with nothing else running, as a test does.
+ * The garbage collector: collecting, what it has counted, how it decides when to collect, and its censuses. Counts and
+ * sizes are integers, times are in seconds. The counts are the whole process's: measure an interval with nothing else
+ * running, as a test does.
  */
 extern class Collector {
+	/**
+	 * Collects now, as the collector would next: only what was allocated since the last collection when young
+	 * collections are on and no full one is due, else everything. The call for a host that picks its own times, such as
+	 * between frames.
+	 */
+	@:hlNative("std", "gc_collect") public static function collect():Void;
+
+	/** Collects everything now, and gives empty pages back. */
+	@:hlNative("std", "gc_major") public static function collectFully():Void;
+
+	/**
+	 * Lets the collector collect when allocation reaches its trigger (`enabled`), or not. A heap that may not collect
+	 * grows until it may again: pair turning it off with `collect` at points the program chooses.
+	 */
+	@:hlNative("std", "gc_enable") public static function setAutomatic(enabled:Bool):Void;
+
 	/** Bytes allocated since the process started. */
-	@:hlNative("std", "gc_total_allocated") public static function allocatedBytes():Float;
+	@:hlNative("haxeon_runtime", "__collector_allocated_bytes") public static function allocatedBytes():Int64;
+
+	/** Allocations made since the process started. */
+	@:hlNative("haxeon_runtime", "__collector_allocations") public static function allocations():Int64;
+
+	/** Collections since the process started. */
+	@:hlNative("haxeon_runtime", "__collector_collections") public static function collections():Int64;
+
+	/** Bytes the heap holds in pages now. */
+	@:hlNative("haxeon_runtime", "__collector_heap_bytes") public static function heapBytes():Int64;
+
+	/** Bytes allocated since the last collection. */
+	@:hlNative("haxeon_runtime",
+		"__collector_allocated_bytes_since_collection") public static function allocatedBytesSinceCollection():Int64;
+
+	/**
+	 * The bytes allocated after a collection at which the next one starts: the heap's size times `triggerFraction`, and
+	 * never fewer than `minimumTriggerBytes`.
+	 */
+	@:hlNative("haxeon_runtime", "__collector_trigger_bytes") public static function triggerBytes():Int64;
+
+	/** The fraction of the heap that may be allocated between collections (0.2 unless set, kept within 0.05 to 4). */
+	@:hlNative("std", "gc_get_mark_threshold") public static function triggerFraction():Float;
+
+	/** Sets `triggerFraction`. */
+	@:hlNative("std", "gc_set_mark_threshold") public static function setTriggerFraction(fraction:Float):Void;
+
+	/** The fewest bytes allocated between two collections, however small the heap. */
+	@:hlNative("haxeon_runtime",
+		"__collector_minimum_trigger_bytes") public static function minimumTriggerBytes():Int64;
+
+	/**
+	 * Sets `minimumTriggerBytes`. A short process with a large live heap collects far less often with a larger one, for
+	 * that much more peak memory.
+	 */
+	@:hlNative("haxeon_runtime",
+		"__collector_set_minimum_trigger_bytes") public static function setMinimumTriggerBytes(bytes:Int64):Void;
+
+	/** Seconds spent marking, in total. */
+	@:hlNative("haxeon_runtime", "__collector_marking_seconds") public static function markingSeconds():Float;
+
+	/** How long the last collection paused the program, in seconds. */
+	@:hlNative("haxeon_runtime", "__collector_last_pause_seconds") public static function lastPauseSeconds():Float;
+
+	/** The longest a collection has paused the program, in seconds. */
+	@:hlNative("haxeon_runtime",
+		"__collector_longest_pause_seconds") public static function longestPauseSeconds():Float;
+
+	/** Whether this system can collect a slice at a time (`collectIncrementally`); where it cannot, a slice collects fully. */
+	@:hlNative("std", "gc_incremental_supported") public static function canCollectIncrementally():Bool;
+
+	/**
+	 * Collects for about `budgetSeconds` (more than 0, at most 0.1), starting a collection when none is under way, and
+	 * answers whether the collection finished.
+	 */
+	@:hlNative("haxeon_runtime",
+		"__collector_collect_incrementally") public static function collectIncrementally(budgetSeconds:Float):Bool;
+
+	/** Whether a collection taken a slice at a time has started and not finished marking. */
+	@:hlNative("std", "gc_incremental_pending") public static function isMarking():Bool;
+
+	/** Whether a collection taken a slice at a time has finished marking and is giving memory back. */
+	@:hlNative("std", "gc_incremental_reclaiming") public static function isReclaiming():Bool;
+
+	/**
+	 * Begins a frame: until `endFrame`, the slices the collector takes on its own and `collectIncrementally`'s share
+	 * `budgetSeconds` (at least 0, at most 0.1, or infinite for no limit). Zero puts slices off until the frame ends;
+	 * pressure may still collect fully.
+	 */
+	@:hlNative("haxeon_runtime", "__collector_begin_frame") public static function beginFrame(budgetSeconds:Float):Void;
+
+	/** Ends the frame `beginFrame` began, and its budget. */
+	@:hlNative("std", "gc_frame_end") public static function endFrame():Void;
+
+	/** Seconds of the frame's budget left; infinite outside a frame, or in one without a limit. */
+	@:hlNative("haxeon_runtime", "__collector_frame_seconds_left") public static function frameSecondsLeft():Float;
 
 	/**
 	 * Counts every allocation by type from now on, into the census; `stackEveryBytes` > 0 also samples call stacks once
@@ -25,4 +119,13 @@ extern class Collector {
 
 	/** Writes the census as JSON (per-type counts and bytes, sampled stacks with resolved names) to the file at `path`. */
 	@:hlNative("haxeon_runtime", "__gc_census_dump") public static function writeCensus(path:String):Void;
+
+	/**
+	 * Collects, then prints what is alive to stderr as `census LABEL ...` lines: per size class, by type, by nearest owner
+	 * and by path from the roots. `HL_GC_CENSUS_*` settings shape it.
+	 */
+	@:hlNative("haxeon_runtime", "__gc_census") public static function printLiveCensus(label:String):Void;
+
+	/** Writes a dump of the whole heap to the file at `path`, for HashLink's memory tools. */
+	@:hlNative("haxeon_runtime", "__gc_dump_memory") public static function writeHeapDump(path:String):Void;
 }

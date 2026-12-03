@@ -27,10 +27,20 @@ if [[ $status != 1 ]] || ! rg -q 'Test-only software GC requires HL_GC_INCREMENT
  echo 'FAIL: Apple test backend accepted disabled validation'
  exit 1
 fi
+# The scheduler is UI code on std.memory.Collector, so its probe is built by Haxeon; the barrier probes test code stock
+# Haxe compiles, against the GC extern alone, leaving the pinned Haxe toolchain's other standard types intact.
+root_dir=$root
+haxe_bin="$root/.tools/haxe/haxe"
+source "$root/scripts/lib/env.sh"
+source "$root/scripts/lib/haxeon-compiler.sh"
+haxeon_compile --output="$work/FrameGcSchedulerProbe.hl" --entry=FrameGcSchedulerProbe --root=tests/native \
+ --package-root=haxeon.ui=packages/ui/src/haxeon/ui tests/native/FrameGcSchedulerProbe.hx
 mkdir -p "$work/stdlib/hl"
 cp "$root/stdlib/hl/Gc.hx" "$work/stdlib/hl/Gc.hx"
+for probe in GcWriteBarrierProbe GcRuntimeWriteProbe; do
+ "$root/.tools/haxe/haxe" -cp "$root/tests/native" -cp "$work/stdlib" -hl "$work/$probe.hl" -main "$probe"
+done
 for probe in FrameGcSchedulerProbe GcWriteBarrierProbe GcRuntimeWriteProbe; do
- "$root/.tools/haxe/haxe" -cp "$root/tests/native" -cp "$root/packages/ui/src" -cp "$work/stdlib" -hl "$work/$probe.hl" -main "$probe"
  for threads in 1 4; do HL_GC_THREADS=$threads "$vm" "$work/$probe.hl"; done
 done
 "${CC:-cc}" -dynamiclib "$root/tests/native/native_call_fixture.c" -lpthread -o "$work/fixture.dylib"

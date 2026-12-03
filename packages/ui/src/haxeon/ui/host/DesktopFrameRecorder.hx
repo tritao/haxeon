@@ -11,12 +11,12 @@ import haxeon.platform.event.PlatformEvent;
 import haxeon.ui.Renderer;
 import haxeon.ui.host.UiApplication;
 import haxeon.ui.host.UiHostOptions;
-import hl.Gc;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.NativeWindowKind;
 import nativekit.ffi.NativeKitTypes.Result;
 import nativekit.ffi.NativeKitTypes.WindowHandle;
 import std.fs.Files;
+import std.memory.Collector;
 import std.process.Command;
 import std.process.Environment;
 import std.process.OperatingSystem;
@@ -65,7 +65,7 @@ class DesktopFrameRecorder {
 	var presentation:Null<SurfaceFrameTiming>;
 	var frameStartedAt = 0.0;
 	var gcCountBefore = 0.0;
-	var gcMicrosBefore = 0.0;
+	var gcSecondsBefore = 0.0;
 	var collectionStartedAt = 0.0;
 	var collectionSeconds = 0.0;
 	var frame:{
@@ -132,8 +132,8 @@ class DesktopFrameRecorder {
 		if (!enabled) return;
 		presentation = timingRecorder.begin(surface, callbackAt);
 		frameStartedAt = PlatformClock.now();
-		gcCountBefore = Gc.collections();
-		gcMicrosBefore = Gc.markMicros();
+		gcCountBefore = haxe.Int64.toFloat(Collector.collections());
+		gcSecondsBefore = Collector.markingSeconds();
 		frame = {
 			scriptedFrameCount: scriptedFrameCount,
 			scriptedFrameAt: scriptedFrameAt,
@@ -185,8 +185,8 @@ class DesktopFrameRecorder {
 		if (!allocationCensusStarted && startedAt >= 0.0 && frameStartedAt - startedAt >= 4.0
 			&& options.captureAllocations) {
 			allocationCensusStarted = true;
-			Gc.censusReset();
-			Gc.censusStart(65536);
+			Collector.resetCensus();
+			Collector.startCensus(65536);
 		}
 		var metrics = liveRuntime.app() == null
 			? null : liveRuntime.app().context().frameMetrics;
@@ -235,7 +235,7 @@ class DesktopFrameRecorder {
 			gcSecondsTotal: 0.0,
 			frameGcSeconds: collectionSeconds,
 			gcCollections: 0.0,
-			gcLastPauseSeconds: Gc.lastPauseMicros() / 1000000.0,
+			gcLastPauseSeconds: Collector.lastPauseSeconds(),
 			submitSeconds: metrics == null ? null : metrics.submitSeconds,
 			styleResolutions: metrics == null ? null : metrics.styleResolutions,
 			styleCacheHits: metrics == null ? null : metrics.styleCacheHits,
@@ -255,10 +255,10 @@ class DesktopFrameRecorder {
 			timingRecorder.track(presentation, seconds -> record.presentedMonotonicSeconds = seconds);
 		frameHistory.push(record);
 		record.bookkeepingSeconds = PlatformClock.now() - frameFinishedAt;
-		record.gcCollectionsTotal = Gc.collections();
-		record.gcSecondsTotal = Gc.markMicros() / 1000000.0;
+		record.gcCollectionsTotal = haxe.Int64.toFloat(Collector.collections());
+		record.gcSecondsTotal = Collector.markingSeconds();
 		record.gcCollections = record.gcCollectionsTotal - gcCountBefore;
-		record.gcSeconds = record.gcSecondsTotal - gcMicrosBefore / 1000000.0;
+		record.gcSeconds = record.gcSecondsTotal - gcSecondsBefore;
 	}
 
 	public function elapsed():Bool
@@ -302,7 +302,7 @@ class DesktopFrameRecorder {
 
 	public function stopCensus():Void {
 		if (!allocationCensusStarted) return;
-		Gc.censusStop();
+		Collector.stopCensus();
 		allocationCensusStarted = false;
 	}
 
@@ -328,7 +328,7 @@ class DesktopFrameRecorder {
 		Files.createDirectory(directory).unwrap();
 		if (options.captureAllocations) {
 			stopCensus();
-			Gc.censusDump(directory + "/allocations.json");
+			Collector.writeCensus(directory + "/allocations.json");
 		}
 		File.saveContent(directory + "/ui-tree.txt", application.context().dumpTree() + "\n");
 		File.saveContent(directory + "/layout.json",

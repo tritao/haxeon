@@ -128,6 +128,9 @@ unsupported feature is today. No module is half-present, with functions that thr
 `runtime.*` and `hl.*` stop being packages a program can import. Their declarations become `internal` to the modules
 that use them, or move to one internal package the compiler keeps out of a program's imports. What a program legitimately
 needs from them (`hl.Gc`'s counters and controls, for one) gets a public home: `std.memory.Collector`.
+Its names say what a call does, not how HashLink does it (`collectFully`, not `major`); its counts and sizes are
+`Int64` and its times seconds, as std's are elsewhere. `hl.Gc` keeps HashLink's own natives, doubles and microseconds,
+for the code stock Haxe compiles: the compiler and the VM's tests.
 
 ### 6. Errors follow ERROR_MODEL.md everywhere
 

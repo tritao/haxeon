@@ -113,9 +113,9 @@ function main():Int {
 }
 
 /** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
-function hostAllocatedBytes():Float {
+function hostAllocatedBytes():haxe.Int64 {
 	#if wasm
-	return 0.0;
+	return 0;
 	#else
 	return std.memory.Collector.allocatedBytes();
 	#end

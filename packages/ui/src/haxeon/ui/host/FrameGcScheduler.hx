@@ -1,6 +1,7 @@
 package haxeon.ui.host;
 
-import hl.Gc;
+import haxe.Int64;
+import std.memory.Collector;
 
 /**
  * Keeps garbage collections out of frames. HashLink collects stop-the-world whenever allocation since
@@ -24,7 +25,7 @@ class FrameGcScheduler {
 	 * seen, and each collection's pause is set by the live data it marks rather than by the trigger, so a lower floor
 	 * mostly lowers how far the heap grows, most of all under continuous animation (`ForcePressure` times this).
 	 */
-	public static inline final MinTriggerBytes = 32.0 * 1024 * 1024;
+	public static inline final MinTriggerBytes = 32 * 1024 * 1024;
 
 	/** Whether frames hold collection off at all; when false every method does nothing. */
 	public final enabled:Bool;
@@ -38,18 +39,18 @@ class FrameGcScheduler {
 	/** Whether frame boundaries advance incremental marking: asked for, and supported by the collector. */
 	public final incremental:Bool;
 
-	/** How long each incremental marking slice may run, in microseconds. */
-	public final sliceMicros:Float;
+	/** How long each incremental marking slice may run, in seconds. */
+	public final sliceSeconds:Float;
 
 	/** How many incremental marking slices ran after frames. */
 	public var incrementalSlices(default, null):Int = 0;
 	var inFrame = false;
 
-	/** A scheduler, `incremental` when the collector supports it, with slices of `sliceMicros` (1000 when out of range). */
-	public function new(enabled:Bool, incremental:Bool = false, sliceMicros:Float = 1000.0) {
+	/** A scheduler, `incremental` when the collector supports it, with slices of `sliceSeconds` (0.001 when out of range). */
+	public function new(enabled:Bool, incremental:Bool = false, sliceSeconds:Float = 0.001) {
 		this.enabled = enabled;
-		this.incremental = enabled && incremental && Gc.incrementalSupported();
-		this.sliceMicros = sliceMicros > 0.0 && sliceMicros <= 100000.0 ? sliceMicros : 1000.0;
+		this.incremental = enabled && incremental && Collector.canCollectIncrementally();
+		this.sliceSeconds = sliceSeconds > 0.0 && sliceSeconds <= 0.1 ? sliceSeconds : 0.001;
 	}
 
 	/**
@@ -59,7 +60,7 @@ class FrameGcScheduler {
 	 */
 	public static function fromSettings(enabled:Bool, variable:String->Null<String>):FrameGcScheduler {
 		if (enabled && variable("HL_GC_MIN_TRIGGER") == null)
-			Gc.setMinTrigger(MinTriggerBytes);
+			Collector.setMinimumTriggerBytes(MinTriggerBytes);
 		return new FrameGcScheduler(enabled, variable("HL_GC_INCREMENTAL") == "1");
 	}
 
@@ -69,8 +70,8 @@ class FrameGcScheduler {
 			return;
 		inFrame = true;
 		if (incremental)
-			Gc.beginFrame(sliceMicros);
-		Gc.enable(false);
+			Collector.beginFrame(sliceSeconds);
+		Collector.setAutomatic(false);
 	}
 
 	/** Safe to call repeatedly and after a failed frame. */
@@ -78,33 +79,33 @@ class FrameGcScheduler {
 		if (!enabled || !inFrame)
 			return;
 		inFrame = false;
-		Gc.enable(true);
+		Collector.setAutomatic(true);
 		try {
 			if (pressure() >= ForcePressure) {
 				forcedCollections++;
-				Gc.collect();
-			} else if (incremental && Gc.frameRemaining() > 0.0
-				&& (Gc.incrementalPending() || pressure() >= IdlePressure)) {
+				Collector.collect();
+			} else if (incremental && Collector.frameSecondsLeft() > 0.0
+				&& (Collector.isMarking() || pressure() >= IdlePressure)) {
 				incrementalSlices++;
-				Gc.step(sliceMicros);
+				Collector.collectIncrementally(sliceSeconds);
 			}
 		} catch (error:Dynamic) {
-			if (incremental) Gc.endFrame();
+			if (incremental) Collector.endFrame();
 			throw error;
 		}
-		if (incremental) Gc.endFrame();
+		if (incremental) Collector.endFrame();
 	}
 
 	/** Called when nothing is pending: collect now rather than inside a later frame. */
 	public function idle():Void {
-		if (!enabled || inFrame || (!Gc.incrementalPending() && pressure() < IdlePressure))
+		if (!enabled || inFrame || (!Collector.isMarking() && pressure() < IdlePressure))
 			return;
 		idleCollections++;
-		Gc.collect();
+		Collector.collect();
 	}
 
 	function pressure():Float {
-		var trigger = Gc.triggerBytes();
-		return trigger <= 0.0 ? 0.0 : Gc.allocatedSinceCollection() / trigger;
+		var trigger = Collector.triggerBytes();
+		return trigger <= 0 ? 0.0 : Int64.toFloat(Collector.allocatedBytesSinceCollection()) / Int64.toFloat(trigger);
 	}
 }

@@ -1,4 +1,4 @@
-import hl.Gc;
+import std.memory.Collector;
 
 class DeferAllocationCounter {
 	public static var value:Int = 0;
@@ -182,33 +182,33 @@ function main():Int {
 	if (ScopedCompositeCounter.run(8) != 24) return 10;
 	ExceptionAllocationCounter.failure = "failure";
 	if (ExceptionAllocationCounter.baseline(8) != 8 || ExceptionAllocationCounter.guarded(8) != 8) return 8;
-	var before = Gc.totalAllocated();
+	var before = Collector.allocatedBytes();
 	var result = DeferAllocationCounter.run(1024);
 	var scopedResult = ScopedAllocationCounter.run(1024);
 	var structResult = ScopedValueCounter.run(1024);
-	var nullableBefore = Gc.totalAllocated();
+	var nullableBefore = Collector.allocatedBytes();
 	var nullableStructResult = ScopedValueCounter.runNullable(1024);
-	var mutableBefore = Gc.totalAllocated();
+	var mutableBefore = Collector.allocatedBytes();
 	var mutableResult = ScopedMutableCounter.run(1024);
 	var directMutableResult = ScopedMutableCounter.runDirect(1024);
-	var compositeBefore = Gc.totalAllocated();
+	var compositeBefore = Collector.allocatedBytes();
 	var compositeResult = ScopedCompositeCounter.run(1024);
-	var after = Gc.totalAllocated();
+	var after = Collector.allocatedBytes();
 	if (result != 1024 || scopedResult != 512 || structResult != 1024 || nullableStructResult != 512
 		|| mutableResult != 1024 || directMutableResult != 1024 || compositeResult != 3072 || after != before) {
 		ScopedCompositeCounter.baseline(8);
-		var baselineBefore = Gc.totalAllocated();
+		var baselineBefore = Collector.allocatedBytes();
 		var baselineComposite = ScopedCompositeCounter.baseline(1024);
-		var baselineAfter = Gc.totalAllocated();
+		var baselineAfter = Collector.allocatedBytes();
 		Sys.println('allocation census: defer=$result scoped=$scopedResult value=$structResult nullable=$nullableStructResult mutable=$mutableResult directMutable=$directMutableResult composite=$compositeResult bytes=${after - before} nullableBytes=${mutableBefore - nullableBefore} mutableBytes=${compositeBefore - mutableBefore} compositeBytes=${after - compositeBefore}');
 		Sys.println('composite baseline result=$baselineComposite bytes=${baselineAfter - baselineBefore}');
 		return 2;
 	}
-	var baselineStart = Gc.totalAllocated();
+	var baselineStart = Collector.allocatedBytes();
 	var baselineResult = ExceptionAllocationCounter.baseline(1024);
-	var baselineEnd = Gc.totalAllocated();
+	var baselineEnd = Collector.allocatedBytes();
 	var guardedResult = ExceptionAllocationCounter.guarded(1024);
-	var guardedEnd = Gc.totalAllocated();
+	var guardedEnd = Collector.allocatedBytes();
 	if (baselineResult != 1024 || guardedResult != 1024 || guardedEnd - baselineEnd != baselineEnd - baselineStart) {
 		Sys.println('exception allocation census: baseline=${baselineEnd - baselineStart} guarded=${guardedEnd - baselineEnd}');
 		return 9;

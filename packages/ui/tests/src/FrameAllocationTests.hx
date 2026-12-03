@@ -108,7 +108,7 @@ class FrameAllocations {
 		if (census)
 			Collector.stopCensus();
 		ui.dispose();
-		return allocated / (2 * rows);
+		return haxe.Int64.toFloat(allocated) / (2 * rows);
 	}
 
 	public static function dumpCensus():Void {

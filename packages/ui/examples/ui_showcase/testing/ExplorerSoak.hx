@@ -5,6 +5,7 @@ import NativeKitUI;
 import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.UiKey;
 import std.io.Stdio;
+import std.memory.Collector;
 import std.process.Environment;
 
 /**
@@ -126,11 +127,11 @@ class ExplorerSoak {
 		inline function n(value:haxe.Int64):Float return haxe.Int64.toFloat(value);
 		var cached = n(stats.get_cache_resources());
 		var resources = n(stats.get_resource_creations()) - n(stats.get_resource_destructions());
-		var gc = hl.Gc.stats();
-		var reading = new SoakMemory(n(stats.get_surface_targets_live()), resources - cached, cached, gc.totalAllocated,
-			gc.allocationCount, n(stats.get_image_bytes()), n(stats.get_render_target_bytes()));
+		var reading = new SoakMemory(n(stats.get_surface_targets_live()), resources - cached, cached,
+			n(Collector.allocatedBytes()), n(Collector.allocations()), n(stats.get_image_bytes()),
+			n(stats.get_render_target_bytes()));
 		if (Environment.variable("HAXEON_UI_SOAK_CENSUS") != null) {
-			hl.Gc.census(label);
+			Collector.printLiveCensus(label);
 			_ = Stdio.stderr().writeText('census $label renderer $reading\n');
 		}
 		return reading;
@@ -167,7 +168,7 @@ class ExplorerSoak {
 	 */
 	public static function releaseCheck(explorer:UiExplorer):Void {
 		explorer.context.releaseRetained();
-		hl.Gc.census("released");
+		Collector.printLiveCensus("released");
 	}
 
 	/**
@@ -176,12 +177,12 @@ class ExplorerSoak {
 	 * the ordinary allocator, so the run's times are not measurements. Read the file with `scripts/alloc-sites.py`.
 	 */
 	public static function beginAllocationCensus():Void
-		hl.Gc.censusStart(ALLOCATION_SAMPLE_BYTES);
+		Collector.startCensus(ALLOCATION_SAMPLE_BYTES);
 
 	/** Stops the census `beginAllocationCensus` began, before the checkpoint's own reading allocates, and writes it to `path`. */
 	public static function endAllocationCensus(path:String):Void {
-		hl.Gc.censusStop();
-		hl.Gc.censusDump(path);
+		Collector.stopCensus();
+		Collector.writeCensus(path);
 	}
 
 	/** Allocated bytes between two sampled call stacks: a frame allocates about a hundred kilobytes. */
