@@ -112,6 +112,9 @@ maps and strings are charged to the object holding them) and by path from the ro
 the pages mapped, resident and live. Live data at a collection raises every later peak by its size; data that dies between
 two collections still counts at the second one, so releasing it earlier only helps if a collection runs in between.
 
+Paths go four owners deep and list those holding at least 1 MB. To find what keeps one object alive, list them all, deeper:
+`HL_GC_CENSUS_DEPTH=10 HL_GC_CENSUS_PATH_MIN=0 HL_GC_CENSUS_TOP=100000`, then read the paths that end at its type.
+
 
 ### Raw two-terminal workflow
 
