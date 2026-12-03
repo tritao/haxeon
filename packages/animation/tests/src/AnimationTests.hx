@@ -5,6 +5,10 @@ import haxeon.animation.rig.HumanBone;
 import haxeon.animation.rig.HumanPose;
 import haxeon.animation.rig.HumanoidRig;
 import std.bytes.Bytes;
+import std.json.Json;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.test.Expect;
 
 /** Playback, crossfade, pose-only evaluation, buffer reads and ownership, on a small skinned character. */
@@ -53,15 +57,21 @@ import std.test.Expect;
 		"RightLeg",
 		"RightFoot"
 	];
-	var nodes = [for (i in 0...names.length) {
-		name: "mixamorig:" + names[i], translation: [0.0, i * 0.1, 0.0]
-	}];
-	var document = haxe.Json.stringify({
-		asset: {version: "2.0"},
-		scene: 0,
-		scenes: [{nodes: [for (i in 0...names.length) i]}],
-		nodes: nodes
-	});
+	function object(fields:Array<JsonField>):JsonValue
+		return Object(JsonObject.of(fields));
+	var nodes = [
+		for (i in 0...names.length) object([
+			new JsonField("name", Text("mixamorig:" + names[i])),
+			new JsonField("translation", List([Number(0.0), Number(i * 0.1), Number(0.0)]))
+		])
+	];
+	var document = Json.print(object([
+		new JsonField("asset", object([new JsonField("version", Text("2.0"))])),
+		new JsonField("scene", Integer(0)),
+		new JsonField("scenes",
+			List([object([new JsonField("nodes", List([for (i in 0...names.length) Integer(i)]))])])),
+		new JsonField("nodes", List(nodes))
+	]));
 	var human = AnimationAsset.fromBytes(Bytes.ofString(document));
 	var rig = HumanoidRig.detect(human);
 	Expect.equal(rig.mapping.name, "mixamo");

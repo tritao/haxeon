@@ -207,10 +207,11 @@ function allocationChecks():Bool {
 		var result = operation(1024);
 		std.memory.Collector.stopCensus();
 		std.memory.Collector.writeCensus(dump);
-		var census = haxe.Json.parse(sys.io.File.getContent(dump));
+		var census = std.json.Json.parse(sys.io.File.getContent(dump)).unwrap().field("allocations");
 		sys.FileSystem.deleteFile(dump);
-		if (census.allocations != 0 || result != (index == 0 ? 1047552 : 523776)) {
-			Sys.println("Key path census mode " + index + ": result=" + result + ", allocations=" + census.allocations);
+		var allocations = census == null ? null : census.asInteger();
+		if (allocations != 0 || result != (index == 0 ? 1047552 : 523776)) {
+			Sys.println("Key path census mode " + index + ": result=" + result + ", allocations=" + allocations);
 			return false;
 		}
 		index++;

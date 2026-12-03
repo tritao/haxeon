@@ -3,7 +3,7 @@ package haxeon.agent;
 /** Builds JSON text without untyped values. Callers keep commas and nesting balanced through the helpers. */
 internal class JsonWriter {
 	public static function quote(text:String):String
-		return haxe.Json.stringify(text);
+		return std.json.Json.print(std.json.JsonValue.Text(text));
 
 	public static function field(name:String, rawValue:String):String
 		return quote(name) + ":" + rawValue;

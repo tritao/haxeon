@@ -1,88 +1,71 @@
 package haxeon.agent;
 
+import std.json.Json;
+import std.json.JsonValue;
+
 /**
-	The one place agentkit touches untyped JSON. Model output and tool arguments
-	arrive as JSON text, so this wrapper parses once and exposes typed lookups;
-	nothing else in the package handles `Dynamic`.
+	A JSON object with typed lookups. Model output and tool arguments arrive as JSON text, so this parses once and each
+	lookup says what it falls back to when a field is missing or of another kind.
 **/
 class JsonObject {
-	final value:Dynamic;
+	final value:JsonValue;
 
-	function new(value:Dynamic)
+	function new(value:JsonValue)
 		this.value = value;
 
 	/** Parses a JSON object, or returns null for malformed text and non-object values. */
 	public static function parse(text:String):Null<JsonObject> {
 		if (text == null)
 			return null;
-		var parsed:Dynamic = null;
-		try
-			parsed = haxe.Json.parse(text)
-		catch (_:Dynamic)
-			return null;
-		return isObject(parsed) ? new JsonObject(parsed) : null;
+		return switch Json.parse(text) {
+			case Ok(parsed) if (parsed.asObject() != null): new JsonObject(parsed);
+			case _: null;
+		}
 	}
-
-	static function isObject(candidate:Dynamic):Bool
-		return candidate != null && !(candidate is String) && !(candidate is Array)
-			&& !(candidate is Bool)
-			&& !(candidate is Float) && !(candidate is Int);
 
 	/** Canonical JSON text for this object. */
 	public function toString():String
-		return haxe.Json.stringify(value);
+		return Json.print(value);
 
-	/** Whether the object has a field `name`. */
-	public function has(name:String):Bool
-		return Reflect.hasField(value, name) && Reflect.field(value, name) != null;
+	/** Whether the object has a field `name` that is not null. */
+	public function has(name:String):Bool {
+		var field = value.field(name);
+		return field != null && !field.match(Null);
+	}
 
 	/** Field `name` as a string, or `fallback` when it is missing or not a string. */
 	public function string(name:String, fallback:String = ""):String {
-		var field:Dynamic = Reflect.field(value, name);
-		return (field is String) ? field : fallback;
+		var field = value.field(name), text = field == null ? null : field.asText();
+		return text == null ? fallback : text;
 	}
 
-	/** Field `name` as an integer, truncating a float, or `fallback` when it is not a number. */
+	/** Field `name` as an integer, truncating a fraction, or `fallback` when it is not a number in `Int`'s range. */
 	public function int(name:String, fallback:Int = 0):Int {
-		var field:Dynamic = Reflect.field(value, name);
-		return (field is Int) ? field : (field is Float) ? (field:Float).toInt() : fallback;
+		var field = value.field(name), number = field == null ? null : field.asNumber();
+		return number == null || number < -2147483648.0 || number >= 2147483648.0 ? fallback : number.toInt();
 	}
 
 	/** Field `name` as a boolean, or `fallback` when it is not one. */
 	public function bool(name:String, fallback:Bool = false):Bool {
-		var field:Dynamic = Reflect.field(value, name);
-		return (field is Bool) ? field : fallback;
+		var field = value.field(name), flag = field == null ? null : field.asBool();
+		return flag == null ? fallback : flag;
 	}
 
 	/** Field `name` as an object, or null when it is not one. */
 	public function object(name:String):Null<JsonObject> {
-		var field:Dynamic = Reflect.field(value, name);
-		return isObject(field) ? new JsonObject(field) : null;
+		var field = value.field(name);
+		return field == null || field.asObject() == null ? null : new JsonObject(field);
 	}
 
 	/** Elements that are objects; other elements are skipped. */
 	public function objects(name:String):Array<JsonObject> {
-		var field:Dynamic = Reflect.field(value, name);
-		var result:Array<JsonObject> = [];
-		if (field is Array) {
-			var items:Array<Dynamic> = field;
-			for (item in items)
-				if (isObject(item))
-					result.push(new JsonObject(item));
-		}
-		return result;
+		var field = value.field(name), items = field == null ? null : field.asList();
+		return items == null ? [] : [for (item in items) if (item.asObject() != null) new JsonObject(item)];
 	}
 
 	/** The string elements of array field `name`; other elements are skipped. */
 	public function strings(name:String):Array<String> {
-		var field:Dynamic = Reflect.field(value, name);
-		var result:Array<String> = [];
-		if (field is Array) {
-			var items:Array<Dynamic> = field;
-			for (item in items)
-				if (item is String)
-					result.push(item);
-		}
-		return result;
+		var field = value.field(name), items = field == null ? null : field.asList();
+		return items == null ? [] : [for (item in items) if (item.asText() != null) item.asText()];
 	}
 }
