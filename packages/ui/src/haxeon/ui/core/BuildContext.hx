@@ -751,6 +751,7 @@ class BuildContext implements Disposable {
 		keyCachePrunes++;
 		idKeep.mountedOrHeld(mounted, stateStore);
 		rootScope.pruneIds(idKeep);
+		idKeep.clear();
 		// Dropping a cached ID took its path out of its scope, and a scope it left empty out of its parent. What is left is
 		// the widgetless scopes builds make, which hold nothing from the start: those are dropped once enough collect.
 		scopeEntries = rootScope.cachedEntries();
@@ -1322,6 +1323,13 @@ private class KeptWidgetIds implements haxeon.ui.core.Key.WidgetIdKeep {
 	var retained:Null<IdSet> = null;
 
 	public function new() {}
+
+	/** Lets go of what the last prune read: the mounted nodes it was given are the tree a release lets go of. */
+	public function clear():Void {
+		mounted = null;
+		states = null;
+		retained = null;
+	}
 
 	public function mountedOrHeld(mounted:Map<Int, RenderNode>, states:StateStore):Void {
 		this.mounted = mounted;

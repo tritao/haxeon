@@ -38,6 +38,7 @@ class RetainedWidgetIdMain {
 		for (_ in 0...frames) {
 			context.idKeep.mountedOrHeld(mounted, context.stateStore);
 			context.rootScope.pruneIds(context.idKeep);
+			context.idKeep.clear();
 			context.stateStore.prunePaths(mounted);
 			if (childScope.cachedWidgetId("child") != childId) return -1;
 		}
