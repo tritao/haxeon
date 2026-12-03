@@ -1,5 +1,6 @@
 package std.fs;
 
+import std.build.InputFiles;
 import std.bytes.Bytes;
 import std.fs.EntryKind;
 import std.fs.FileNatives;
@@ -9,21 +10,34 @@ import std.fs.FileNatives.WriteMode;
 // What `Files` and `Root` do, written once: each takes the root it resolves paths beneath, null for the process's own
 // view, and turns the natives' answer into a Result.
 
+// While `std.build.InputFiles` records, whole-file reads, listings and writes by path (not beneath a `Root`, whose paths
+// name no file on their own) are noted as `sys.io.File` and `sys.FileSystem` note theirs.
+
 internal function read(root:Null<RootHandle>, path:Path):Result<Bytes, FileError> {
 	var bytes = FileNatives.read(root, path.toString());
+	if (root == null && InputFiles.isRecording())
+		if (bytes == null) InputFiles.readFailed(path.toString()) else InputFiles.bytesRead(path.toString(), bytes);
 	return bytes == null ? Err(FileNatives.lastError()) : Ok(bytes);
 }
 
 internal function readText(root:Null<RootHandle>, path:Path):Result<String, FileError> {
 	var text = FileNatives.readText(root, path.toString());
+	if (root == null && InputFiles.isRecording())
+		if (text == null) InputFiles.readFailed(path.toString()) else InputFiles.textRead(path.toString(), text);
 	return text == null ? Err(FileNatives.lastError()) : Ok(text);
 }
 
-internal function write(root:Null<RootHandle>, path:Path, content:Bytes, mode:WriteMode):Result<Void, FileError>
+internal function write(root:Null<RootHandle>, path:Path, content:Bytes, mode:WriteMode):Result<Void, FileError> {
+	if (root == null)
+		InputFiles.wrote(path.toString());
 	return done(FileNatives.write(root, path.toString(), content, mode));
+}
 
-internal function writeAtomic(root:Null<RootHandle>, path:Path, content:Bytes):Result<Void, FileError>
+internal function writeAtomic(root:Null<RootHandle>, path:Path, content:Bytes):Result<Void, FileError> {
+	if (root == null)
+		InputFiles.wrote(path.toString());
 	return done(FileNatives.writeAtomic(root, path.toString(), content, true));
+}
 
 internal function metadata(root:Null<RootHandle>, path:Path, follow:Bool):Result<Metadata, FileError> {
 	var found = FileNatives.metadata(root, path.toString(), follow);
@@ -32,6 +46,9 @@ internal function metadata(root:Null<RootHandle>, path:Path, follow:Bool):Result
 
 internal function list(root:Null<RootHandle>, path:Path):Result<Array<Entry>, FileError> {
 	var entries = FileNatives.list(root, path.toString());
+	if (root == null && InputFiles.isRecording())
+		if (entries == null) InputFiles.listingFailed(path.toString())
+		else InputFiles.listingRead(path.toString(), [for (entry in entries) entry.name]);
 	return entries == null ? Err(FileNatives.lastError()) : Ok(entries);
 }
 

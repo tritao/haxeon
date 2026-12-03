@@ -22,6 +22,7 @@
 
 package sys.io;
 
+import std.build.InputFiles;
 import haxe.io.Bytes;
 import std.fs.FileHandle;
 import std.fs.FileNatives;
@@ -34,19 +35,32 @@ import std.fs.OpenMode;
  * `Result` instead; on Wasm the files are the session's in-memory filesystem.
  */
 class File {
-	/** The text of the file `path`, read as UTF-8. Throws when it cannot be read. */
+	/**
+	 * The text of the file `path`, read as UTF-8. Throws when it cannot be read. While `std.build.InputFiles` records,
+	 * the read is noted for the cache that depends on it, as are the other reads and the writes here.
+	 */
 	public static function getContent(path:String):String {
 		var text = FileNatives.readText(null, path);
-		if (text == null)
+		if (text == null) {
+			if (InputFiles.isRecording())
+				InputFiles.readFailed(path);
 			throw failed("read", path);
+		}
+		if (InputFiles.isRecording())
+			InputFiles.textRead(path, text);
 		return text;
 	}
 
 	/** The bytes of the file `path`. Throws when it cannot be read. */
 	public static function getBytes(path:String):Bytes {
 		var bytes = FileNatives.read(null, path);
-		if (bytes == null)
+		if (bytes == null) {
+			if (InputFiles.isRecording())
+				InputFiles.readFailed(path);
 			throw failed("read", path);
+		}
+		if (InputFiles.isRecording())
+			InputFiles.bytesRead(path, bytes);
 		return bytes;
 	}
 
@@ -55,13 +69,18 @@ class File {
 		saveBytes(path, Bytes.ofString(content == null ? "" : content));
 
 	/** Adds `content`, in UTF-8, at the end of the file `path`, creating it when missing. */
-	public static function appendContent(path:String, content:String):Void
+	public static function appendContent(path:String, content:String):Void {
+		InputFiles.wrote(path);
 		if (!FileNatives.write(null, path, Bytes.ofString(content == null ? "" : content), WriteMode.Append))
 			throw failed("append to", path);
+	}
 
 	/** Writes `bytes` as the file `path`, replacing what it held. */
-	public static function saveBytes(path:String, bytes:Bytes):Void
-		if (!FileNatives.write(null, path, bytes, Replace)) throw failed("write", path);
+	public static function saveBytes(path:String, bytes:Bytes):Void {
+		InputFiles.wrote(path);
+		if (!FileNatives.write(null, path, bytes, Replace))
+			throw failed("write", path);
+	}
 
 	/**
 	 * Opens `path` to read it as a stream; throws when it cannot be opened. Files are read as their bytes on every

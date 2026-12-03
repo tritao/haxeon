@@ -22,6 +22,7 @@ gc-dump-paths	native-only	Censuses and heap dumps are HashLink's collector's
 stdlib-io-sockets	skip	sys.net sockets are HashLink-only; Wasm has no socket host
 stdlib-stat	skip	FileSystem.stat and Timer.stamp need the Sys and file natives, which are not implemented on Wasm
 stdlib-process	native-only	sys.io.Process starts host processes, which a Wasm module cannot
+std-input-files	native-only	std.build.InputFiles records a host program's reads, started again with std.process, which a Wasm module cannot
 std-process	native-only	std.process starts host processes, which a Wasm module cannot
 std-thread	native-only	std.thread starts threads, and a Wasm module runs on one
 gc-stats	native-only	hl.Gc is HashLink's, and not available on Wasm
