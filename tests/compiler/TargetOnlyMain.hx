@@ -3,7 +3,7 @@ import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
 
 /**
- * `@:only` (ADR 0020): a declaration exists on the targets it names. On any other target it is left out before anything reads
+ * `@:only` (ADR 0021): a declaration exists on the targets it names. On any other target it is left out before anything reads
  * it, so its body may use what only its targets have, and a use of it says where it is available. A session that changes
  * target parses the module again.
  */

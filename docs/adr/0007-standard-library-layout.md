@@ -132,7 +132,7 @@ Its names say what a call does, not how HashLink does it (`collectFully`, not `m
 `Int64` and its times seconds, as std's are elsewhere. `hl.Gc` keeps HashLink's own natives, doubles and microseconds,
 for the code stock Haxe compiles: the compiler and the VM's tests. A target declares what its collector can do: wasm32's
 collects and counts its collections, so `Collector` has those three members there, and the rest are `@:only(hl)`
-([ADR 0020](0020-target-only-declarations.md)); Wasm GC leaves collection to the engine, so `Collector` is a compile
+([ADR 0021](0021-target-only-declarations.md)); Wasm GC leaves collection to the engine, so `Collector` is a compile
 error there, as `hl.Gc` is on every Wasm target.
 
 ### 6. Errors follow ERROR_MODEL.md everywhere

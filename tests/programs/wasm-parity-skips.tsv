@@ -2,7 +2,7 @@
 # Every other program in expected-exits.tsv must exit as it does on HL on both Wasm targets.
 # mode: skip = known not to work on Wasm yet (the suite fails once it passes on both targets).
 # mode: native-only = not available on Wasm by design: it must fail to compile there, at a declaration @:only keeps to other
-#   targets (ADR 0020) or at its module's #error.
+#   targets (ADR 0021) or at its module's #error.
 # mode: wasm32-only = runs on wasm32; not available on Wasm GC by design, where it must stop as a native-only program does.
 # mode: gc-linear-memory = supported C-native scratch memory; execution is still required.
 # name	mode	reason

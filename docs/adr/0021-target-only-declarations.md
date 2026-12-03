@@ -1,4 +1,4 @@
-# 20. Declarations available on some targets: `@:only`
+# 21. Declarations available on some targets: `@:only`
 
 Date: 2026-12-03
 
