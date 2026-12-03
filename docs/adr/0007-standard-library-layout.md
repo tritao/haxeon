@@ -381,7 +381,11 @@ Decided 2026-11-30, so that `std` stops calling `Lambda`, and searching or foldi
   `flatMap`, in `std.builtin.ArrayMethods`.
 - **An iterator has the same methods,** in `std.builtin.IteratorMethods`: `map` and `filter` are lazy and answer an
   iterator, `fold`, `any`, `all`, `count`, `find` and `toArray` run it to its end, or for `any`, `all` and `find`, until
-  they know. A collection of its own reaches them through its `iterator()`.
+  they know. A collection of its own reaches them through its `iterator()`. An iterator is what `for` reads as one: a
+  structure of `hasNext` and `next`, or a class or interface with those methods, unless it declares a method of the name.
+- **A method that answers an iterator answers a class of its own,** such as `text.codePoints()`'s `CodePointIterator`, not
+  a structure of closures: a class is one object, called directly; a structure is an object and its closures, called
+  through them.
 - **`any` and `all`, not `exists` and `foreach`:** the pair says what each answers. `find` answers `Null<T>`, as an absent
   value is (section 3).
 - **`Lambda` is the compatibility package's.** The standard library stops calling it in the same change.

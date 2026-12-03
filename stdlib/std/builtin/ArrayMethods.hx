@@ -43,10 +43,8 @@ class ArrayMethods {
 	}
 
 	/** Each index with the element there when `next()` reaches it, as Haxe's `ArrayKeyValueIterator`. */
-	public static function keyValueIterator<T>(values:Array<T>):KeyValueIterator<Int, T> {
-		var current = 0;
-		return {hasNext: () -> current < values.length, next: () -> {key: current, value: values[current++]}};
-	}
+	public static inline function keyValueIterator<T>(values:Array<T>):ArrayKeyValueIterator<T>
+		return new ArrayKeyValueIterator(values);
 
 	/** Joins elements that are not Strings (which the runtime joins directly) as interpolation writes them. */
 	public static function join<T>(values:Array<T>, separator:String):String {
@@ -112,5 +110,24 @@ class ArrayMethods {
 			for (item in transform(value))
 				result.push(item);
 		return result;
+	}
+}
+
+/** What `values.keyValueIterator()` gives: each index with the element there when `next()` reaches it. */
+class ArrayKeyValueIterator<T> {
+	final values:Array<T>;
+	var current:Int = 0;
+
+	internal function new(values:Array<T>)
+		this.values = values;
+
+	/** Whether `next()` has a value to give. */
+	public inline function hasNext():Bool
+		return current < values.length;
+
+	/** The next value; call it only after `hasNext()` answered true. */
+	public inline function next():{key:Int, value:T} {
+		var key = current++;
+		return {key: key, value: values[key]};
 	}
 }

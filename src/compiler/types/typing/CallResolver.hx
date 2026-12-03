@@ -26,6 +26,8 @@ import compiler.syntax.AstPredicates;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
 import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
+import compiler.types.IterationProtocol;
+import compiler.types.IterationProtocol;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
 import compiler.types.analysis.ClosureEffects;
@@ -682,14 +684,29 @@ class CallResolver {
 			if (library != null)
 				return library;
 		}
-		// An iterator made in Haxe is a structure of `hasNext` and `next`: it has the iterator methods too (ADR 0007, section 22).
-		if (isIteratorStructure(receiver.type)) {
+		// An iterator made in Haxe has the iterator methods too (ADR 0007, section 22).
+		if (hasIteratorMethods(receiver.type, name)) {
 			var library = typeBuiltinMethod(StdlibNames.ITERATOR_METHODS, "Iterator", receiver, name, arguments, span,
 				scope);
 			if (library != null)
 				return library;
 		}
 		return resolveInstanceMethod(receiver, name, arguments, span, scope, expectedType, contextualGenericArguments);
+	}
+
+	/**
+	 * Whether a value of `type` reaches the iterator methods for `name`: it is an iterator as `for` reads one, a structure of
+	 * `hasNext():Bool` and `next():T` or a class or interface with those methods, and declares no method `name` of its own.
+	 */
+	function hasIteratorMethods(type:CompilerType, name:String):Bool {
+		var followed = compiler.types.Monomorphs.follow(type);
+		return switch followed {
+			case TAnonymous(_, _): isIteratorStructure(followed);
+			case TInstance(kind, owner, _) if (kind == NominalKind.Class || kind == NominalKind.Interface):
+				findMethod(owner, name) == null
+					&& IterationProtocol.element(session.declarations, followed, false) != null;
+			default: false;
+		};
 	}
 
 	/** Whether `type` is a structure of exactly `hasNext():Bool` and `next():T`, as `Iterator<T>` is. */

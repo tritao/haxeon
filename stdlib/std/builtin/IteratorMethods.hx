@@ -8,33 +8,12 @@ package std.builtin;
 **/
 class IteratorMethods {
 	/** `values.map(transform)`: an iterator of what `transform` gives for each value, made as it is read. */
-	public static function map<T, S>(values:Iterator<T>, transform:T->S):Iterator<S>
-		return {hasNext: () -> values.hasNext(), next: () -> transform(values.next())};
+	public static inline function map<T, S>(values:Iterator<T>, transform:T->S):MapIterator<T, S>
+		return new MapIterator(values, transform);
 
 	/** `values.filter(test)`: an iterator of the values `test` accepts, found as it is read. */
-	public static function filter<T>(values:Iterator<T>, test:T->Bool):Iterator<T> {
-		var ready = false, pending:Null<T> = null;
-		function advance():Bool {
-			while (!ready && values.hasNext()) {
-				var value = values.next();
-				if (test(value)) {
-					pending = value;
-					ready = true;
-				}
-			}
-			return ready;
-		}
-		return {hasNext: advance,
-			next: () -> {
-				if (!advance())
-					throw new Exception("Iterator.next: no value is left");
-				ready = false;
-				var value:T = cast pending;
-				pending = null;
-				value;
-			}
-		};
-	}
+	public static inline function filter<T>(values:Iterator<T>, test:T->Bool):FilterIterator<T>
+		return new FilterIterator(values, test);
 
 	/** `values.fold(initial, combine)`: `combine` applied to each value and the result so far, from `initial`. */
 	public static function fold<T, R>(values:Iterator<T>, initial:R, combine:(R, T) -> R):R {
@@ -80,4 +59,58 @@ class IteratorMethods {
 	/** `values.toArray()`: the values left, in order, as a new array. */
 	public static function toArray<T>(values:Iterator<T>):Array<T>
 		return [for (value in values) value];
+}
+
+/** What `values.map(transform)` gives: each value of `values` through `transform`, as it is read. */
+class MapIterator<T, S> {
+	final values:Iterator<T>;
+	final transform:T->S;
+
+	internal function new(values:Iterator<T>, transform:T->S) {
+		this.values = values;
+		this.transform = transform;
+	}
+
+	/** Whether `next()` has a value to give. */
+	public inline function hasNext():Bool
+		return values.hasNext();
+
+	/** The next value; call it only after `hasNext()` answered true. */
+	public inline function next():S
+		return transform(values.next());
+}
+
+/** What `values.filter(test)` gives: the values of `values` that `test` accepts, found as it is read. */
+class FilterIterator<T> {
+	final values:Iterator<T>;
+	final test:T->Bool;
+	var ready:Bool = false;
+	var pending:Null<T> = null;
+
+	internal function new(values:Iterator<T>, test:T->Bool) {
+		this.values = values;
+		this.test = test;
+	}
+
+	/** Whether `next()` has a value to give. */
+	public function hasNext():Bool {
+		while (!ready && values.hasNext()) {
+			var value = values.next();
+			if (test(value)) {
+				pending = value;
+				ready = true;
+			}
+		}
+		return ready;
+	}
+
+	/** The next value; call it only after `hasNext()` answered true. */
+	public function next():T {
+		if (!hasNext())
+			throw new Exception("Iterator.next: no value is left");
+		ready = false;
+		var value:T = cast pending;
+		pending = null;
+		return value;
+	}
 }

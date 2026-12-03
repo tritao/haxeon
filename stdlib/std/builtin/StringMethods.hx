@@ -2,8 +2,11 @@ package std.builtin;
 
 import std.text.Storage;
 import std.text.TextIndex;
+import std.text.TextIterators.CodePointIterator;
+import std.text.TextIterators.GraphemeIterator;
+import std.text.TextIterators.TextIndexIterator;
+import std.text.TextIterators.Utf16UnitIterator;
 import std.text.unicode.CaseMapping;
-import std.text.unicode.Graphemes;
 
 /** The runtime's lowercasing of ASCII letters, every other code point kept: `toLowerCase` for ASCII text. */
 @:hlNative("haxeon_runtime", "__string_to_lower_case")
@@ -209,16 +212,8 @@ class StringMethods {
 	}
 
 	/** `text.codePoints()`: an iterator of the code points of `text`, in order. */
-	public static function codePoints(text:String):Iterator<Int> {
-		var offset = 0, end = Storage.end(text);
-		return {hasNext: () -> offset < end,
-			next: () -> {
-				var code = Storage.codePointAt(text, offset);
-				offset = Storage.next(text, offset);
-				code;
-			}
-		};
-	}
+	public static inline function codePoints(text:String):CodePointIterator
+		return new CodePointIterator(text);
 
 	/**
 		`text.utf8Bytes()`: the UTF-8 bytes of `text`, read in place, for the formats that are bytes (hexadecimal, Base64,
@@ -231,54 +226,19 @@ class StringMethods {
 		`text.utf16Units()`: an iterator of the UTF-16 code units of `text`, in order, a code point above 0xFFFF as its two
 		surrogates. For the edges that speak UTF-16 (a platform's text APIs, LSP positions), not for reading text.
 	**/
-	public static function utf16Units(text:String):Iterator<Int> {
-		var offset = 0, end = Storage.end(text), low = -1;
-		return {hasNext: () -> low >= 0 || offset < end,
-			next: () -> {
-				var unit = low;
-				if (unit >= 0)
-					low = -1;
-				else {
-					var code = Storage.codePointAt(text, offset);
-					offset = Storage.next(text, offset);
-					if (code < 0x10000)
-						unit = code;
-					else {
-						low = 0xDC00 | ((code - 0x10000) & 0x3FF);
-						unit = 0xD800 | ((code - 0x10000) >> 10);
-					}
-				}
-				unit;
-			}
-		};
-	}
+	public static inline function utf16Units(text:String):Utf16UnitIterator
+		return new Utf16UnitIterator(text);
 
 	/** `text.indices()`: an iterator of the index where each code point of `text` starts, in order. */
-	public static function indices(text:String):Iterator<TextIndex> {
-		var offset = 0, end = Storage.end(text);
-		return {hasNext: () -> offset < end,
-			next: () -> {
-				var index = new TextIndex(offset);
-				offset = Storage.next(text, offset);
-				index;
-			}
-		};
-	}
+	public static inline function indices(text:String):TextIndexIterator
+		return new TextIndexIterator(text);
 
 	/**
 		`text.graphemes()`: an iterator of the user-perceived characters of `text` (UAX #29 extended grapheme clusters), in
 		order, each as the text it spans: `"e\u0301🇵🇹"` is `"é"` (e and a combining accent) and the flag.
 	**/
-	public static function graphemes(text:String):Iterator<String> {
-		var offset = 0, end = Storage.end(text);
-		return {hasNext: () -> offset < end,
-			next: () -> {
-				var start = offset;
-				offset = Graphemes.clusterEnd(text, offset);
-				Storage.slice(text, start, offset);
-			}
-		};
-	}
+	public static inline function graphemes(text:String):GraphemeIterator
+		return new GraphemeIterator(text);
 
 	/**
 		`text.toLowerCase()`: `text` lowercased by Unicode's default case conversion, the same on every target: `"ÀÉ"` is

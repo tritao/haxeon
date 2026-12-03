@@ -99,17 +99,8 @@ class SortedMap<K:Comparable, V> {
 		return sortedKeys.copy().iterator();
 
 	/** The keys and values in key order, for `for (key => value in map)`, as they are when iteration starts. */
-	public function keyValueIterator():KeyValueIterator<K, V> {
-		var keys = sortedKeys.copy(), values = sortedValues.copy(), index = 0;
-		return {hasNext: () -> index < keys.length,
-			next: () -> {
-				var at = index++;
-				{
-					key:keys[at], value:values[at]
-				};
-			}
-		};
-	}
+	public inline function keyValueIterator():SortedMapKeyValueIterator<K, V>
+		return new SortedMapKeyValueIterator(sortedKeys.copy(), sortedValues.copy());
 
 	/** Where `key` is (its index), or where it would go as `-(index + 1)` when it is absent. */
 	function search(key:K):Int {
@@ -124,5 +115,27 @@ class SortedMap<K:Comparable, V> {
 				return middle;
 		}
 		return -(low + 1);
+	}
+}
+
+/** What `map.keyValueIterator()` gives: the keys and values in key order, as they were when it was made. */
+class SortedMapKeyValueIterator<K, V> {
+	final keys:Array<K>;
+	final values:Array<V>;
+	var index:Int = 0;
+
+	internal function new(keys:Array<K>, values:Array<V>) {
+		this.keys = keys;
+		this.values = values;
+	}
+
+	/** Whether `next()` has a value to give. */
+	public inline function hasNext():Bool
+		return index < keys.length;
+
+	/** The next value; call it only after `hasNext()` answered true. */
+	public inline function next():{key:K, value:V} {
+		var at = index++;
+		return {key: keys[at], value: values[at]};
 	}
 }
