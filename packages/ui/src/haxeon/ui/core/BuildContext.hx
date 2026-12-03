@@ -604,6 +604,9 @@ class BuildContext implements Disposable {
 		&& submittedInstances.get(node.id.value) == node;
 
 	function recordPriors(node:RenderNode, root:RenderNode, skipRoot:Bool):Void {
+		// A component's body inside answers for itself: kept, it is the same nodes; built again, new nodes the comparison
+		// meets as new; changed by what it read, it records its own priors when it runs.
+		if (node != root && renderScopeAt(node) != null) return;
 		if ((node != root || !skipRoot) && wasSubmitted(node)
 			&& !patchPriors.exists(node.id.value)) patchPriors.set(node.id.value,
 			node);
