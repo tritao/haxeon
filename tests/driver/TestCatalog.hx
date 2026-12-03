@@ -400,7 +400,6 @@ class TestCatalog {
 		"GcEmptyPagesMain",
 		"GcOwnerPagesMain",
 		"GcOwnerRetirementMain",
-		"GcIncrementalMain",
 		"GcMarkClaimMain",
 		"JitInlineAllocationMain",
 		"JitBoxedAllocationMain",

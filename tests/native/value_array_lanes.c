@@ -298,15 +298,8 @@ int main(void) {
 
 	large = hl_gc_alloc_gen(NULL, 16 << 20, MEM_KIND_RAW | MEM_ZERO);
 	if( !worker(prepare_reference) ) return 5;
-	bool incremental = hl_gc_incremental_supported();
-	if( getenv("HL_GC_INCREMENTAL_TEST_SOFTWARE") != NULL && !incremental ) return 13;
-	if( incremental && (hl_gc_step(0.001) || !hl_gc_incremental_pending()) ) return 5;
-	/* Reallocate both lanes after the reference was installed, including during an incremental mark when supported. */
+	/* Reallocate both lanes after the reference was installed. */
 	if( !worker(install_reference_and_grow) ) return 5;
-	if( incremental ) {
-		int slices = 0;
-		while( !hl_gc_step(1000.0) ) if( ++slices > 10000 ) return 5;
-	}
 	if( !realtime___value_array_is_initialized(values, 998)
 		|| realtime___value_array_is_initialized(values, 999) ) return 6;
 	varray *partial = realtime___value_array_slice(values, 998, 1001);

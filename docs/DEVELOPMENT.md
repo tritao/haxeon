@@ -363,7 +363,7 @@ HashLink build:
 ```sh
 compiler=$(scripts/haxeon dev tool-path compiler.tools.HaxeonCompiler)   # the compiler CLI
 main=$(scripts/haxeon dev tool-path Main)                                # the compiler entry the driver uses
-probe=$(scripts/haxeon dev tool-path --cp tests/runtime GcModuleLifetimeMain)
+probe=$(scripts/haxeon dev tool-path --cp tests/runtime GcCensusMain)
 ```
 
 Builds live in `out/tools/<main>-<key>.hl`. The key hashes `common.hxml`, every file under its class paths and any `--cp` directories,

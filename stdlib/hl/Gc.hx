@@ -42,29 +42,6 @@ extern class Gc {
 	/** Actual automatic collection threshold, including the allocation floor. */
 	@:hlNative("std", "gc_trigger_bytes") public static function triggerBytes():Float;
 
-	/** Experimental Linux incremental mark slice; true when complete. Unsupported systems collect fully.
-      Budget is best effort, in microseconds; valid range is (0, 100000]. */
-	@:hlNative("std", "gc_step") public static function step(budgetMicros:Float):Bool;
-
-	/** Reset a process-wide soft allowance shared by automatic slices and step().
-      Zero defers incremental work; -1 disables the limit. Pressure may collect fully. */
-	@:hlNative("std", "gc_frame_begin") public static function beginFrame(budgetMicros:Float):Bool;
-
-	/** Ends the frame `beginFrame` began, dropping its allowance. */
-	@:hlNative("std", "gc_frame_end") public static function endFrame():Void;
-
-	/** Remaining microseconds, or -1 when unlimited. */
-	@:hlNative("std", "gc_frame_remaining") public static function frameRemaining():Float;
-
-	/** Whether incremental collection works on this system. */
-	@:hlNative("std", "gc_incremental_supported") public static function incrementalSupported():Bool;
-
-	/** Whether an incremental collection has started and not finished marking. */
-	@:hlNative("std", "gc_incremental_pending") public static function incrementalPending():Bool;
-
-	/** Whether an incremental collection has finished marking and is reclaiming memory. */
-	@:hlNative("std", "gc_incremental_reclaiming") public static function incrementalReclaiming():Bool;
-
 	/** Collects now, fully. */
 	@:hlNative("std", "gc_major") public static function major():Void;
 

@@ -201,7 +201,6 @@ function-wrapper
 gc-collection-pacing
 gc-controls
 gc-dump-paths
-gc-incremental
 gc-shared-graph
 gc-stats
 generic-abstract

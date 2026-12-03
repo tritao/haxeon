@@ -156,8 +156,8 @@ pinning.
 
    Every form of counting pays on every pointer store. The lowest-overhead route is decision 10, so counts are taken
    only if what decision 10 leaves still needs them. Concurrent tracing is a later, separate decision.
-9. **`HL_GC_INCREMENTAL` and the checked-arena runtime are removal candidates** once phases 2 and 3 pass their gates.
-   That is a user decision; the plan only records that they then have no measured use.
+9. **`HL_GC_INCREMENTAL` and the checked-arena runtime are removed** (decided 2026-12-03, before phase 3): neither had a
+   measured use, and the allocator interface no longer has to carry them.
 10. **Overhead is cut below the collector first** (added 2026-12-02). The core libraries remove work the collector
     would otherwise do, through checked annotations ([ADR 0015](../adr/0015-non-escaping-closures-and-owned-storage.md))
     and pointer-free layouts. This adds nothing at run time. See
@@ -493,8 +493,8 @@ Replace the fixed and small variable partitions with Immix-style blocks.
 - **First make the allocator interface real** (review): move the ~74 uses of allocator internals in `gc.c`,
   `gc_incremental.c`, `gc_arena.c` and `gc_census.c` behind functions, with allocation buffers on the interface's
   side, and no behaviour change. This is its own commit series and its own gate (byte-identical self-compile, the
-  `test-gc-*` scripts). If decision 9 removes the incremental collector and the arena runtime first, 38 of those
-  uses go with them.
+  `test-gc-*` scripts). Decision 9 removed the incremental collector and the arena runtime first, and their uses
+  with them.
 
 - **Block** = a fixed 64 KB page (line-heap pages do not grow), so the page map, `gc_pheader`, kinds and owner
   classes stay. A block still
@@ -732,7 +732,7 @@ frees.
    barrier may cost more than it saves there.
 4. **Tracing or counts after phase 4** (the decision point): which workloads decide it, and is the compile server
    alone enough reason for 5b?
-5. **Remove the incremental collector and the checked-arena runtime** after phases 2–3 (decision 9)?
+5. **Remove the incremental collector and the checked-arena runtime** (decision 9)? Done, before phase 3.
 6. **Phase order if phase 0 shows high young survival:** line heap first.
 
 ## Claims to check

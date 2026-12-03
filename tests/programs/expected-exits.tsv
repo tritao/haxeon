@@ -456,7 +456,6 @@ nullable-concrete-interfaces	42
 dynamic-equality-semantics	42
 enum-eq-structural	42
 array-last-index-of	42
-gc-incremental	42
 json-utf8-parser	42
 toml-parser	42
 switch-expression-loop-control	0

@@ -25,11 +25,6 @@ static double micros_to_seconds( double micros ) {
 	return micros / 1e6;
 }
 
-/* A budget in seconds, as HashLink's natives take it: microseconds, and -1 for no limit. */
-static double budget_micros( double seconds ) {
-	return isinf(seconds) && seconds > 0 ? -1.0 : seconds * 1e6;
-}
-
 /* Collecting is the runtime's on every target, so a Wasm build defines the same natives (WasmLinearRuntime). */
 HL_PRIM void HL_NAME(__collector_collect)( void ) {
 	hl_gc_collect();
@@ -96,21 +91,3 @@ HL_PRIM double HL_NAME(__collector_longest_pause_seconds)( void ) {
 }
 DEFINE_PRIM(_F64,__collector_longest_pause_seconds,_NO_ARG);
 
-HL_PRIM bool HL_NAME(__collector_collect_incrementally)( double budget_seconds ) {
-	if( !(budget_seconds > 0) || budget_seconds > 0.1 )
-		hl_error("Collector.collectIncrementally: the budget must be more than 0 and at most 0.1 seconds");
-	return hl_gc_step(budget_micros(budget_seconds));
-}
-DEFINE_PRIM(_BOOL,__collector_collect_incrementally,_F64);
-
-HL_PRIM void HL_NAME(__collector_begin_frame)( double budget_seconds ) {
-	if( !hl_gc_frame_begin(budget_micros(budget_seconds)) )
-		hl_error("Collector.beginFrame: the budget must be infinite, or at least 0 and at most 0.1 seconds");
-}
-DEFINE_PRIM(_VOID,__collector_begin_frame,_F64);
-
-HL_PRIM double HL_NAME(__collector_frame_seconds_left)( void ) {
-	double micros = hl_gc_frame_remaining();
-	return micros < 0 ? INFINITY : micros_to_seconds(micros);
-}
-DEFINE_PRIM(_F64,__collector_frame_seconds_left,_NO_ARG);

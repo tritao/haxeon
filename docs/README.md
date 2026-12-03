@@ -157,6 +157,6 @@ Runtime performance, October 2026. The experiments that failed their gates are l
 | [jit-boxed-allocation-layout](reports/2026-10-jit-boxed-allocation-layout.md) | Stage 3: opt-in (`HL_JIT_ALLOC_BOX=1`), timings pending |
 | [compiler-gc-marking](reports/2026-10-compiler-gc-marking.md) | Opt-in candidate |
 | [gc-allocation-profile](reports/2026-10-gc-allocation-profile.md) | Accepted (allocation fast entry) |
-| [gc-profile](reports/2026-10-gc-profile.md) | Experimental incremental marking (`HL_GC_INCREMENTAL=1`) |
+| [gc-profile](reports/2026-10-gc-profile.md) | Experimental incremental marking, since removed (COLLECTOR_PLAN decision 9) |
 | [ir-opportunity-census](reports/2026-10-ir-opportunity-census.md) | Census of the IR after inlining |
 

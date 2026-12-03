@@ -251,20 +251,6 @@ DEFINE_INT_REF_MAP()
 
 #undef DEFINE_INT_REF_MAP
 
-/* The maps above are the VM's own (maps.h): an arena copies and evacuates them along the VM's map layout, which the
-   scalar-valued maps share (their values block holds keys only, or no pointers). */
-#if defined(__GNUC__)
-__attribute__((constructor)) static void realtime_map_layouts( void ) {
-	static const uchar *names[] = {
-		USTR("map_string_i32"), USTR("map_string_i64"), USTR("map_string_bool"), USTR("map_string_f64"), USTR("map_string_bytes"),
-		USTR("map_string_ref"), USTR("map_int_i32"), USTR("map_int_i64"), USTR("map_int_bool"), USTR("map_int_f64"),
-		USTR("map_int_bytes"), USTR("map_int_ref")
-	};
-	for( unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++ )
-		hl_gc_arena_register_layout(names[i], hl_gc_arena_map_layout);
-}
-#endif
-
 DEFINE_PRIM(_ABSTRACT(map_string_i32),__map_string_i32_alloc,_NO_ARG);
 DEFINE_PRIM(_VOID,__map_string_i32_set,_ABSTRACT(map_string_i32) _STRING _I32);
 DEFINE_PRIM(_BOOL,__map_string_i32_exists,_ABSTRACT(map_string_i32) _STRING);

@@ -81,37 +81,6 @@ extern class Collector {
 	@:only(hl) @:hlNative("haxeon_runtime",
 		"__collector_longest_pause_seconds") public static function longestPauseSeconds():Float;
 
-	/** Whether this system can collect a slice at a time (`collectIncrementally`); where it cannot, a slice collects fully. */
-	@:only(hl) @:hlNative("std", "gc_incremental_supported") public static function canCollectIncrementally():Bool;
-
-	/**
-	 * Collects for about `budgetSeconds` (more than 0, at most 0.1), starting a collection when none is under way, and
-	 * answers whether the collection finished.
-	 */
-	@:only(hl) @:hlNative("haxeon_runtime",
-		"__collector_collect_incrementally") public static function collectIncrementally(budgetSeconds:Float):Bool;
-
-	/** Whether a collection taken a slice at a time has started and not finished marking. */
-	@:only(hl) @:hlNative("std", "gc_incremental_pending") public static function isMarking():Bool;
-
-	/** Whether a collection taken a slice at a time has finished marking and is giving memory back. */
-	@:only(hl) @:hlNative("std", "gc_incremental_reclaiming") public static function isReclaiming():Bool;
-
-	/**
-	 * Begins a frame: until `endFrame`, the slices the collector takes on its own and `collectIncrementally`'s share
-	 * `budgetSeconds` (at least 0, at most 0.1, or infinite for no limit). Zero puts slices off until the frame ends;
-	 * pressure may still collect fully.
-	 */
-	@:only(hl) @:hlNative("haxeon_runtime",
-		"__collector_begin_frame") public static function beginFrame(budgetSeconds:Float):Void;
-
-	/** Ends the frame `beginFrame` began, and its budget. */
-	@:only(hl) @:hlNative("std", "gc_frame_end") public static function endFrame():Void;
-
-	/** Seconds of the frame's budget left; infinite outside a frame, or in one without a limit. */
-	@:only(hl) @:hlNative("haxeon_runtime",
-		"__collector_frame_seconds_left") public static function frameSecondsLeft():Float;
-
 	/**
 	 * Counts every allocation by type from now on, into the census; `stackEveryBytes` > 0 also samples call stacks once
 	 * per that many allocated bytes.

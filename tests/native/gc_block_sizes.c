@@ -1,5 +1,6 @@
-/* Exercise shift/division block lookup through interior roots and exact heap
- * edges. Sizes cover fixed/variable classes and dedicated large allocations. */
+/* Exercise shift/division block lookup through exact roots, and heap edges that
+ * point inside a block, which keep nothing. Sizes cover fixed/variable classes and
+ * dedicated large allocations. */
 #include <hl.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -11,7 +12,6 @@ static const int sizes[]={8,16,24,32,40,64,128,192,8192,1048568,1048576,1114112}
 static void *roots[COUNT];
 static void **invalid_holder;
 static int finalized, verified;
-static bool interior_roots=true;
 static void finalize(void *p) { (void)p; finalized++; }
 static void *setup(void *unused) {
  int marker; (void)unused; hl_register_thread(&marker);
@@ -20,7 +20,7 @@ static void *setup(void *unused) {
   void **target=hl_gc_alloc_gen(NULL,3*sizeof(void*),MEM_KIND_FINALIZER|MEM_ZERO);
   target[0]=(void*)finalize; target[2]=(void*)(uintptr_t)(i+42);
   hl_gc_store_ref(object,target,&hlt_dyn);
-  roots[i]=(char*)object+1; // Unaligned interior ROOT is accepted.
+  roots[i]=object;
  }
  invalid_holder=hl_gc_alloc_gen(NULL,8*sizeof(void*),MEM_KIND_RAW|MEM_ZERO);
  void **invalid=hl_gc_alloc_gen(NULL,3*sizeof(void*),MEM_KIND_FINALIZER|MEM_ZERO);
@@ -33,7 +33,7 @@ static void *verify(void *unused) {
  int marker; (void)unused; hl_register_thread(&marker);
  verified=1;
  for(int i=0;i<COUNT;i++) {
-  void **object=(void**)((char*)roots[i]-(interior_roots?1:0)), **target=object[0];
+  void **object=(void**)roots[i], **target=object[0];
   if(target[2]!=(void*)(uintptr_t)(i+42)) verified=0;
  }
  hl_unregister_thread(); return NULL;
@@ -44,23 +44,18 @@ static void worker(void *(*fn)(void*)) {
 }
 int main(void) {
  int marker; hl_global_init(); hl_register_thread(&marker); hl_gc_enable(false);
- if(!hl_gc_incremental_supported()) return 77;
  for(int i=0;i<COUNT;i++) hl_add_root(&roots[i]);
  hl_add_root(&invalid_holder); worker(setup);
- // Incremental heap fields use exact starts; the rejected target is finalized.
- int steps=0; while(!hl_gc_step(100)) if(++steps>100000) return 2;
+ // Heap fields and explicit roots take exact starts: the target reached only inside is finalized.
+ hl_gc_major();
  if(finalized!=1) return 3;
  worker(verify); if(!verified) return 4;
- // Ordinary explicit roots require exact starts (its stack roots accept interiors).
- for(int i=0;i<COUNT;i++) roots[i]=(char*)roots[i]-1;
- interior_roots=false;
- hl_gc_major(); worker(verify); if(!verified || finalized!=1) return 5;
  for(int i=0;i<COUNT;i++) roots[i]=NULL;
  invalid_holder=NULL;
  for(int i=0;i<6;i++) hl_gc_major();
  if(finalized!=COUNT+1) return 6;
  for(int i=0;i<COUNT;i++) hl_remove_root(&roots[i]);
  hl_remove_root(&invalid_holder); hl_unregister_thread(); hl_global_free();
- puts("PASS: block lookup across size classes, interior roots and exact heap edges");
+ puts("PASS: block lookup across size classes, exact roots and heap edges");
  return 0;
 }

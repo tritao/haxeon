@@ -286,10 +286,6 @@ Design debt and levers left once the peak work lands:
   migration to bodies edited in place ([IR_CORE_COLUMNS.md](docs/design/IR_CORE_COLUMNS.md)),
   and several passes run on bodies already; the stages before the encode
   point still work on objects.
-- **The checked-arena runtime.** The fork's write tracking, evacuation and
-  layout registration are unused by the compiler (the pilot did not pay,
-  [ARENAS.md](docs/design/ARENAS.md)). Either make it a language feature with
-  users and tests, or shrink it to what is used.
 - **Ownership by lifetime instead of one-shot switches.** Several "when no
   session is kept, release X" points exist; build data should live in a build
   scope and session data in a session scope, so a one-shot compile just drops
