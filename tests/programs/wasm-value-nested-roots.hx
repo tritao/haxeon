@@ -30,7 +30,9 @@ function main():Int {
 		if (Retained.rows[i].padding.bottom != i + 4)
 			return 52;
 	}
-	hl.Gc.major();
+	#if !wasmgc
+	std.memory.Collector.collectFully();
+	#end
 	for (i in 0...1000) {
 		if (Retained.rows[i].tag != i)
 			return 61;

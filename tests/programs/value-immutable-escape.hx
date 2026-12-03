@@ -84,7 +84,9 @@ function main():Int {
 	for (round in 0...8) {
 		if (churn(round) != 300000)
 			return 1;
-		hl.Gc.major();
+		#if !wasmgc
+		std.memory.Collector.collectFully();
+		#end
 		for (i in 0...1000) {
 			var direct:Padding = cast Retained.boxes[i * 4];
 			var argument:Padding = cast Retained.boxes[i * 4 + 1];

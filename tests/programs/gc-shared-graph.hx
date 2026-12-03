@@ -27,7 +27,9 @@ function main():Int {
 	var size = 30000;
 	var root = makeGraph(size);
 	for (round in 0...16) {
-		hl.Gc.major();
+		#if !wasmgc
+		std.memory.Collector.collectFully();
+		#end
 		var common = root.common;
 		if (common.value != 42 || common.left != common || common.right != common || common.common != common)
 			return 1;

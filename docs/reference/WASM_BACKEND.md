@@ -51,7 +51,10 @@ under `#if wasm`, shared by both targets:
   throws when the pattern is compiled.
 - `Std.random` is a fixed-seed xorshift generator; `Reflect.compare` follows
   `hl_dyn_compare` for null, strings, numbers and booleans.
-- `hl.Gc` controls are ignored and its counters read zero. `Sys.getEnv` returns
+- `hl.Gc` is not available. On wasm32, `std.memory.Collector` collects
+  (`collect`, `collectFully`) and counts its collections; its other controls and
+  counters are HashLink's. On Wasm GC, which leaves collection to the engine,
+  importing it is a compile error. `Sys.getEnv` returns
   null, `Sys.systemName` is `"Web"`, and `Sys.executablePath` is empty.
 
 - `std.thread` is not available: importing it is a compile error. Haxe's

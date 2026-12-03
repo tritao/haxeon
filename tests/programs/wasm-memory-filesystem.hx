@@ -157,16 +157,7 @@ function numbers():Int {
 		&& haxe.Int64.compare(nan, min) == 0 ? 0 : 64;
 }
 
-function gc():Int {
-	hl.Gc.enable(false);
-	hl.Gc.enable(true);
-	hl.Gc.major();
-	hl.Gc.setMarkThreshold(0.5);
-	return hl.Gc.markThreshold() == 0.5 && hl.Gc.heapBytes() == 0.0
-		&& hl.Gc.allocatedSinceCollection() == 0.0 ? 0 : 128;
-}
-
 function main():Int {
-	var result = host() | files() | failures() | moves() | atomic() | numbers() | gc();
+	var result = host() | files() | failures() | moves() | atomic() | numbers();
 	return result == 0 ? 42 : result;
 }

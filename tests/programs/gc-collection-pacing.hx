@@ -1,3 +1,5 @@
+import std.memory.Collector;
+
 class Cell {
 	public var next:Cell;
 	public var value:Int;
@@ -11,8 +13,8 @@ function main():Int {
 	// A tiny live set that churns through a lot of garbage must not be re-marked every few megabytes: a major
 	// collection waits for a minimum amount of allocation as well as a fraction of the heap.
 	var live = new Cell(1);
-	var collectionsBefore = hl.Gc.collections();
-	var allocatedBefore = hl.Gc.totalAllocated();
+	var collectionsBefore = Collector.collections();
+	var allocatedBefore = Collector.allocatedBytes();
 	for (round in 0...64) {
 		var head:Cell = null;
 		for (i in 0...100000) {
@@ -21,12 +23,12 @@ function main():Int {
 			head = cell;
 		}
 	}
-	var collections = hl.Gc.collections() - collectionsBefore;
-	var allocated = hl.Gc.totalAllocated() - allocatedBefore;
+	var collections = haxe.Int64.toFloat(Collector.collections() - collectionsBefore);
+	var allocated = haxe.Int64.toFloat(Collector.allocatedBytes() - allocatedBefore);
 	if (live.value != 1)
 		return 1;
-	// The loop really allocated (Wasm reports zero for both counters, which also satisfies the bound).
-	if (allocated != 0 && allocated < 100000000)
+	// The loop really allocated.
+	if (allocated < 100000000)
 		return 2;
 	// A smaller configured floor deliberately permits more collections. Keep
 	// checking pacing against that floor rather than the default-floor budget.

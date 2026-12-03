@@ -1,5 +1,6 @@
-// hl.Gc.censusDump and hl.Gc.dump write the file their String argument names, exactly. A path handed to a native as a C string
+// Collector.writeCensus and Collector.writeHeapDump write the file their String argument names, exactly. A path handed to a native as a C string
 // needs a NUL terminator; without one the file was written as "census.json!".
+import std.memory.Collector;
 import sys.FileSystem;
 
 class Box {
@@ -26,11 +27,11 @@ function main():Int {
 	var directory = "out/" + haxe.io.Path.withoutExtension(haxe.io.Path.withoutDirectory(Sys.programPath()))
 		+ "-dumps-é";
 	clear(directory);
-	hl.Gc.censusStart(0);
+	Collector.startCensus(0);
 	var kept = [for (i in 0...100) new Box(i)];
-	hl.Gc.censusStop();
-	hl.Gc.censusDump(directory + "/census.json");
-	hl.Gc.dumpMemory(directory + "/heap-é.dump");
+	Collector.stopCensus();
+	Collector.writeCensus(directory + "/census.json");
+	Collector.writeHeapDump(directory + "/heap-é.dump");
 	var names = FileSystem.readDirectory(directory);
 	names.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
 	var exact = names.length == 2 && names[0] == "census.json" && names[1] == "heap-é.dump";

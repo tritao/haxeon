@@ -1,14 +1,15 @@
 package std.memory;
 
-#if wasm
-#error "std.memory.Collector is not available on Wasm: Wasm32 collects on its own budget and Wasm GC leaves collection to the engine"
+#if wasmgc
+#error "std.memory.Collector is not available on Wasm GC, which leaves collection to the engine"
 #end
 import haxe.Int64;
 
 /**
  * The garbage collector: collecting, what it has counted, how it decides when to collect, and its censuses. Counts and
  * sizes are integers, times are in seconds. The counts are the whole process's: measure an interval with nothing else
- * running, as a test does.
+ * running, as a test does. On wasm32, whose collector collects everything at once and counts only its collections,
+ * `collect`, `collectFully` and `collections` are all there is.
  */
 extern class Collector {
 	/**
@@ -16,11 +17,15 @@ extern class Collector {
 	 * collections are on and no full one is due, else everything. The call for a host that picks its own times, such as
 	 * between frames.
 	 */
-	@:hlNative("std", "gc_collect") public static function collect():Void;
+	@:hlNative("haxeon_runtime", "__collector_collect") public static function collect():Void;
 
 	/** Collects everything now, and gives empty pages back. */
-	@:hlNative("std", "gc_major") public static function collectFully():Void;
+	@:hlNative("haxeon_runtime", "__collector_collect_fully") public static function collectFully():Void;
 
+	/** Collections since the process started. */
+	@:hlNative("haxeon_runtime", "__collector_collections") public static function collections():Int64;
+
+	#if !wasm
 	/**
 	 * Lets the collector collect when allocation reaches its trigger (`enabled`), or not. A heap that may not collect
 	 * grows until it may again: pair turning it off with `collect` at points the program chooses.
@@ -32,9 +37,6 @@ extern class Collector {
 
 	/** Allocations made since the process started. */
 	@:hlNative("haxeon_runtime", "__collector_allocations") public static function allocations():Int64;
-
-	/** Collections since the process started. */
-	@:hlNative("haxeon_runtime", "__collector_collections") public static function collections():Int64;
 
 	/** Bytes the heap holds in pages now. */
 	@:hlNative("haxeon_runtime", "__collector_heap_bytes") public static function heapBytes():Int64;
@@ -128,4 +130,5 @@ extern class Collector {
 
 	/** Writes a dump of the whole heap to the file at `path`, for HashLink's memory tools. */
 	@:hlNative("haxeon_runtime", "__gc_dump_memory") public static function writeHeapDump(path:String):Void;
+	#end
 }

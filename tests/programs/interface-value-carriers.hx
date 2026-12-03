@@ -71,8 +71,8 @@ function main():Int {
 	var optionalFn = InterfaceValueCensus.optionalBound, optional = optionalFn(saved, true);
 	if (optional == null || optional.number != saved.number || optional.owner != saved.owner
 		|| optionalFn(saved, false) != null) return 5;
-	#if !wasm
-	hl.Gc.major();
+	#if !wasmgc
+	std.memory.Collector.collectFully();
 	#end
 	for (count in [8, 1024]) {
 		#if !wasm

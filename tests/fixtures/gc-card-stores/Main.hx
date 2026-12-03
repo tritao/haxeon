@@ -136,7 +136,7 @@ class Main {
 		var total = 0;
 		for (round in 0...6) {
 			// What is kept is old after this collection, and everything store() makes is young.
-			hl.Gc.major();
+			std.memory.Collector.collectFully();
 			store(round);
 			// Churn, so collections also land between the stores of the next round.
 			var churn = 0;

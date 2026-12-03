@@ -35,7 +35,9 @@ class InterfaceUnboxCensus {
 
 function main():Int {
 	InterfaceUnboxCensus.prepare();
-	hl.Gc.major();
+	#if !wasmgc
+	std.memory.Collector.collectFully();
+	#end
 	InterfaceUnboxCensus.perform(1);
 	for (count in [8, 1024]) {
 		#if !wasm

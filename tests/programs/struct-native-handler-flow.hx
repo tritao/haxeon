@@ -47,7 +47,9 @@ class Events {
 	public static function noop():Void {}
 	public static function collect():Void {
 		calls++;
-		hl.Gc.major();
+		#if !wasmgc
+		std.memory.Collector.collectFully();
+		#end
 	}
 	public static function reenter():Void {
 		calls++;

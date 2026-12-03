@@ -39,10 +39,17 @@ function main():Int {
 	view.x = 7;
 	if (boxed.read() != 7 || raw.x != 5 || view.owner != owner) return 5;
 	var advance:Dynamic = raw.advance;
-	hl.Gc.major();
+	collectFully();
 	if (advance() != 6 || raw.x != 6 || boxed.read() != 7) return 6;
 	var retained:Dynamic = makeAdvance();
-	hl.Gc.major();
+	collectFully();
 	if (retained() != 11 || retained() != 12) return 7;
 	return 42;
+}
+
+/** Collects everything, where a program can ask its collector to: Wasm GC's engine collects when it decides. */
+function collectFully():Void {
+	#if !wasmgc
+	std.memory.Collector.collectFully();
+	#end
 }

@@ -86,8 +86,8 @@ function makeRoot(seed:Int):RootBox {
 function collectRoots():Void {
 	#if eval
 	eval.vm.Gc.full_major();
-	#else
-	hl.Gc.major();
+	#elseif !wasmgc
+	std.memory.Collector.collectFully();
 	#end
 }
 

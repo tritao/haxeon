@@ -199,7 +199,7 @@ function main():Int {
 	var choiceBox = new ChoiceBox(choice);
 	var mergedSnapshot = mergedChoiceAround(choiceBox.value, chooser.fallback, () -> {
 		choiceBox.value = null;
-		hl.Gc.major();
+		collectFully();
 	});
 	if (mergedSnapshot.n != 42 || mergedSnapshot.text != "managed" || choiceBox.value != null) return 47;
 	try {
@@ -238,7 +238,7 @@ function main():Int {
 	if (nativeHolder.value == null || (cast nativeHolder.value.narrow:Int) != 1) return 28;
 	var nativeSnapshot = changeNativeAround(nativeHolder.value, () -> {
 		nativeHolder.value = null;
-		hl.Gc.major();
+		collectFully();
 		throw "expected";
 	});
 	if (nativeSnapshot == null || (cast nativeSnapshot.narrow:Int) != -1 || nativeHolder.value != null) return 29;
@@ -259,7 +259,7 @@ function main():Int {
 	if (sameValue(null, expectedValue) || relayValue(null) != 0 || relayTypedValue(null) != 0) return 34;
 	var valueSnapshot = relaySnapshot(a.value, () -> {
 		a.value = null;
-		hl.Gc.major();
+		collectFully();
 	});
 	if (valueSnapshot != 4342 || a.value != null) return 35;
 	if (snapshotBeforeLaterArgument(new Value(42, "managed")) != 42) return 36;
@@ -366,21 +366,21 @@ function main():Int {
 	if (absentBack != null || number(absentBack) != 0) return 19;
 	var afterCatch = catchAfterWrite(a.value, () -> {
 		a.value = null;
-		hl.Gc.major();
+		collectFully();
 		throw "expected";
 	});
 	if (number(afterCatch) != 43 || text(afterCatch) != "managed" || a.value != null) return 10;
 	a.value = new Value(42, "managed");
 	var afterMethod = methodAfterWrite(a.value, () -> {
 		a.value = null;
-		hl.Gc.major();
+		collectFully();
 		throw "expected";
 	});
 	if (number(afterMethod) != 43 || text(afterMethod) != "managed" || a.value != null) return 26;
 	a.value = afterCatch;
 	var snapshot = around(a.value, () -> {
 		a.value = null;
-		hl.Gc.major();
+		collectFully();
 	});
 	if (a.value != null || number(snapshot) != 43 || text(snapshot) != "managed"
 		|| recurse(snapshot, 5) != 43) return 4;
@@ -412,5 +412,12 @@ function hostAllocatedBytes():haxe.Int64 {
 	return 0;
 	#else
 	return std.memory.Collector.allocatedBytes();
+	#end
+}
+
+/** Collects everything, where a program can ask its collector to: Wasm GC's engine collects when it decides. */
+function collectFully():Void {
+	#if !wasmgc
+	std.memory.Collector.collectFully();
 	#end
 }

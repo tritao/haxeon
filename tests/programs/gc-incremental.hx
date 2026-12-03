@@ -1,4 +1,4 @@
-import hl.Gc;
+import std.memory.Collector;
 
 class IncrementalCell {
 	public var next:IncrementalCell;
@@ -11,37 +11,45 @@ class IncrementalCell {
 }
 
 function main():Int {
-	if (!Gc.incrementalSupported())
+	if (!Collector.canCollectIncrementally())
 		return 42;
-	Gc.enable(false);
-	if (!Gc.beginFrame(0.0) || Gc.frameRemaining() != 0.0 || Gc.step(1000.0) || Gc.incrementalPending())
+	// A budget out of range is refused, not ignored.
+	var refused = try {
+		Collector.collectIncrementally(0.0);
+		false;
+	} catch (_:Dynamic) true;
+	if (!refused)
+		return 10;
+	Collector.setAutomatic(false);
+	Collector.beginFrame(0.0);
+	if (Collector.frameSecondsLeft() != 0.0 || Collector.collectIncrementally(0.001) || Collector.isMarking())
 		return 5;
-	Gc.endFrame();
-	if (Gc.frameRemaining() != -1.0)
+	Collector.endFrame();
+	if (Collector.frameSecondsLeft() != Math.POSITIVE_INFINITY)
 		return 6;
 	var head:IncrementalCell = null;
 	for (i in 0...100000)
 		head = new IncrementalCell(i, head);
-	var before = Gc.collections();
-	if (Gc.step(0.001) || !Gc.incrementalPending())
+	var before = Collector.collections();
+	if (Collector.collectIncrementally(1e-9) || !Collector.isMarking())
 		return 1;
 	var finished = false;
 	for (slice in 0...10000) {
 		// Exercise generated allocations and reference stores while a cycle is pending.
 		for (i in 0...32)
 			head = new IncrementalCell(1, head);
-		if (Gc.step(1000.0)) {
+		if (Collector.collectIncrementally(0.001)) {
 			finished = true;
 			break;
 		}
 	}
 	if (!finished)
 		return 2;
-	if (Gc.incrementalReclaiming())
+	if (Collector.isReclaiming())
 		return 7;
-	if (Gc.incrementalPending())
+	if (Collector.isMarking())
 		return 8;
-	if (Gc.collections() != before + 1.0)
+	if (Collector.collections() != before + 1)
 		return 9;
 	var count = 0;
 	var cursor = head;
@@ -51,10 +59,10 @@ function main():Int {
 	}
 	if (count <= 100000 || head.value != 1)
 		return 3;
-	Gc.step(0.001);
-	Gc.major();
-	if (Gc.incrementalPending() || head.value != 1)
+	Collector.collectIncrementally(1e-9);
+	Collector.collectFully();
+	if (Collector.isMarking() || head.value != 1)
 		return 4;
-	Gc.enable(true);
+	Collector.setAutomatic(true);
 	return 42;
 }

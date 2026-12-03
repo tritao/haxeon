@@ -51,8 +51,8 @@ function main():Int {
 	ReactiveRuntime.withTracking(mainCollector, () -> {
 		mainFresh = new ThreadScopeModel();
 		mainSource.recordFieldRead(0);
-		#if !wasm
-		hl.Gc.major();
+		#if !wasmgc
+		std.memory.Collector.collectFully();
 		#end
 		#if wasm
 		Thread.create(function() {

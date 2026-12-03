@@ -112,8 +112,8 @@ class EnumCensus {
 
 function main():Int {
 	EnumCensus.prepareRoots();
-	#if !wasm
-	hl.Gc.major();
+	#if !wasmgc
+	std.memory.Collector.collectFully();
 	#end
 	if (EnumCensus.checkRoots() != 42)
 		return 3;

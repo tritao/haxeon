@@ -50,7 +50,7 @@ class ManagedClosureCensus {
 function main():Int {
 	ManagedClosureCensus.prepare();
 	#if !wasm
-	hl.Gc.major();
+	std.memory.Collector.collectFully();
 	var before = std.memory.Collector.allocatedBytes();
 	#end
 	if (ManagedClosureCensus.perform(8) != 8 || ManagedClosureCensus.perform(1024) != 1024) return 1;

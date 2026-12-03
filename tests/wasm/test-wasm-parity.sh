@@ -539,7 +539,7 @@ const modes = new Map(table("wasm-parity-skips.tsv").map(([name, mode]) => [name
 const cases = gcCases.map(name => ({name, expected: 42}))
 	.concat(table("expected-exits.tsv").map(([name, expected]) => ({name, expected: Number(expected)})));
 for (const [name, mode] of modes)
-  if (!["skip", "native-only", "gc-linear-memory"].includes(mode))
+  if (!["skip", "native-only", "wasm32-only", "gc-linear-memory"].includes(mode))
     throw new Error(`Unknown Wasm parity mode ${mode} for ${name}`);
 for (const name of modes.keys())
   if (!cases.some(entry => entry.name === name))
@@ -594,8 +594,9 @@ async function run(name, target) {
     const text = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
     const reason = text.split("\n").find(line => /Uncaught exception|: E\d{4}:/.test(line)) ?? "";
     return {failure: `did not compile: ${reason.replace(/^.*(Uncaught exception |E\d{4}: )/, "").slice(0, 120)}`,
-      // An #error saying the module is not available on Wasm, which a native-only program must stop at.
-      unavailable: /: E0002: .* is not available on Wasm/.test(reason)};
+      // Where a native-only program must stop: an #error saying its module is not available on Wasm, or a std member this
+      // target does not declare (the program runs on HL, so the member is there).
+      unavailable: /: E0002: .* is not available on Wasm|: E1005: Class<std\.[\w.]+> has no field /.test(reason)};
   }
   const module = new WebAssembly.Module(fs.readFileSync(file));
   const imports = WebAssembly.Module.imports(module);
@@ -645,6 +646,14 @@ async function run(name, target) {
         if (!results[target].unavailable)
           failures.push(`${name} (${target}): native-only, but compiling it for Wasm did not stop at its module's #error`
             + (results[target].failure === undefined ? "" : ` (${results[target].failure})`));
+      continue;
+    }
+    if (mode === "wasm32-only") {
+      if (results.wasm32.failure !== undefined)
+        failures.push(`${name} (wasm32): ${results.wasm32.failure}`);
+      if (!results["wasm-gc"].unavailable)
+        failures.push(`${name} (wasm-gc): wasm32-only, but compiling it for Wasm GC did not stop at its module's #error`
+          + (results["wasm-gc"].failure === undefined ? "" : ` (${results["wasm-gc"].failure})`));
       continue;
     }
     if (mode === "skip") {

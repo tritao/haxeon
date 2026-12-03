@@ -25,14 +25,14 @@ function main():Int {
 	// A closure-valued data global starts at null, not HashLink's raw function-pointer sentinel.
 	if (FunctionGlobals.read != null || FunctionGlobals.apply != null) return 1;
 	FunctionGlobals.prepare();
-	#if !wasm
-	hl.Gc.major();
+	#if !wasmgc
+	std.memory.Collector.collectFully();
 	#end
 	if (FunctionGlobals.total() != 42) return 2;
 	var saved = FunctionGlobals.read;
 	FunctionGlobals.read = null;
-	#if !wasm
-	hl.Gc.major();
+	#if !wasmgc
+	std.memory.Collector.collectFully();
 	#end
 	if (FunctionGlobals.read != null || saved() != 40) return 3;
 	FunctionGlobals.read = saved;

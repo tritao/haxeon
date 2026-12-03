@@ -98,7 +98,9 @@ function main():Int {
 		if (State.order != "ds") return 12;
 	}
 	#end
-	hl.Gc.major();
+	#if !wasmgc
+	std.memory.Collector.collectFully();
+	#end
 	if (b.first == null || b.first.child == null || b.first.child.text != "live") return 13;
 	var before = hostAllocatedBytes();
 	for (i in 0...10000) copy(b, a);

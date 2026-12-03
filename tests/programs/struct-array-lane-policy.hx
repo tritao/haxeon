@@ -156,7 +156,10 @@ function main():Int {
 				for (i in old...index) expected[i] = -1;
 		}
 		if (!checkLanes(expected, tiny, mixed, nullable, owner)) return 7;
-		if (step % 16 == 0) hl.Gc.major();
+		#if !wasmgc
+		if (step % 16 == 0)
+			std.memory.Collector.collectFully();
+		#end
 	}
 	for (n in [8, 1024]) {
 		LanePolicyCensus.prepare(n);

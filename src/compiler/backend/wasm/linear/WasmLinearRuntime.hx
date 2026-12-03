@@ -114,6 +114,17 @@ class WasmLinearRuntime {
 		if (dynamicArray != null)
 			return dynamicArray;
 		return switch symbol {
+			// std.memory.Collector: wasm32's collector only collects fully, and counts its collections in the heap state.
+			case "__collector_collect" | "__collector_collect_fully":
+				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [], results: []}, [],
+					[Call(context.collectorFunction), Return]));
+			case "__collector_collections":
+				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [], results: [I64]}, [], [
+					I32Const(context.heapState),
+					I32Load(WasmLayout.HEAP_STATE_COLLECTION_COUNT),
+					I64ExtendI32U,
+					Return
+				]));
 			case CLOSURE_RECEIVER_QUERY: module.addFunction(closureReceiverQuery(name));
 			case "__haxeon_bytes_data_pointer": addBytesDataPointer(module);
 			case "__haxeon_cstring_copy": addCStringCopy(module, allocator);

@@ -25,7 +25,7 @@ class DynamicCallbackHost {
 	public static var saved:Dynamic;
 	public static function identity(value:Dynamic):Dynamic {
 		saved = value;
-		hl.Gc.major();
+		collectFully();
 		return value;
 	}
 	public static function fail(value:Dynamic):Dynamic throw "expected";
@@ -51,14 +51,14 @@ function main():Int {
 	result.inner.number = 7;
 	if (original.inner.number != 42) return 2;
 	original.inner.number = 9;
-	hl.Gc.major();
+	collectFully();
 	var saved:DynamicCallbackValue = cast DynamicCallbackHost.saved;
 	if (saved.inner.number != 42 || saved.inner.owner != owner || saved.name != "kept") return 3;
 	var second = listeners[0](new DynamicCallbackValue(5, owner, "again"));
 	if (second.inner.number != 5 || second.inner.owner != owner || second.name != "again") return 4;
 	var onlyRoot = makeSavedCallbackValue();
 	DynamicCallbackHost.saved = null;
-	hl.Gc.major();
+	collectFully();
 	var afterGc:DynamicCallbackValue = cast onlyRoot;
 	if (afterGc.inner.number != 33 || afterGc.inner.owner.id != 91 || afterGc.name != "rooted") return 5;
 	afterGc.inner.number = 14;
@@ -71,4 +71,11 @@ function main():Int {
 	try failureView(original) catch (_:Dynamic) caught = true;
 	if (!caught || original.inner.number != 9) return 7;
 	return 42;
+}
+
+/** Collects everything, where a program can ask its collector to: Wasm GC's engine collects when it decides. */
+function collectFully():Void {
+	#if !wasmgc
+	std.memory.Collector.collectFully();
+	#end
 }

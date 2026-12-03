@@ -1,36 +1,42 @@
-import hl.Gc;
+import std.memory.Collector;
 
 function main():Int {
 	var failures = 0;
-	if (Gc.markThreshold() < 0.19 || Gc.markThreshold() > 0.21)
+	if (Collector.triggerFraction() < 0.19 || Collector.triggerFraction() > 0.21)
 		failures += 1;
-	Gc.setMarkThreshold(0.5);
-	if (Gc.markThreshold() < 0.49 || Gc.markThreshold() > 0.51)
+	Collector.setTriggerFraction(0.5);
+	if (Collector.triggerFraction() < 0.49 || Collector.triggerFraction() > 0.51)
 		failures += 2;
-	Gc.setMarkThreshold(100.0);
-	if (Gc.markThreshold() > 4.01)
+	Collector.setTriggerFraction(100.0);
+	if (Collector.triggerFraction() > 4.01)
 		failures += 4;
-	Gc.setMarkThreshold(0.2);
-	var before = Gc.collections();
-	Gc.enable(false);
+	Collector.setTriggerFraction(0.2);
+	var before = Collector.collections();
+	Collector.setAutomatic(false);
 	var keep:Array<Array<Int>> = [];
 	for (i in 0...20000)
 		keep.push([i, i, i, i, i, i, i, i]);
-	if (Gc.collections() != before)
+	if (Collector.collections() != before)
 		failures += 8;
-	Gc.enable(true);
-	Gc.major();
-	if (Gc.collections() <= before)
+	Collector.setAutomatic(true);
+	Collector.collectFully();
+	if (Collector.collections() <= before)
 		failures += 16;
-	if (Gc.lastPauseMicros() <= 0.0)
+	if (Collector.lastPauseSeconds() <= 0.0)
 		failures += 32;
-	if (Gc.maxPauseMicros() < Gc.lastPauseMicros())
+	if (Collector.longestPauseSeconds() < Collector.lastPauseSeconds())
 		failures += 64;
-	if (Gc.heapBytes() <= 0.0)
+	if (Collector.heapBytes() <= 0)
 		failures += 128;
-	var since = Gc.allocatedSinceCollection();
+	var since = Collector.allocatedBytesSinceCollection();
 	var extra:Array<Int> = [0, 1, 2, 3, 4, 5, 6, 7];
-	if (extra.length != 8 || Gc.allocatedSinceCollection() <= since)
+	if (extra.length != 8 || Collector.allocatedBytesSinceCollection() <= since)
 		failures += 256;
+	// The trigger is never below its floor.
+	var minimum = Collector.minimumTriggerBytes(), floor = 64 * 1024 * 1024;
+	Collector.setMinimumTriggerBytes(floor);
+	if (Collector.minimumTriggerBytes() != floor || Collector.triggerBytes() < floor)
+		failures += 512;
+	Collector.setMinimumTriggerBytes(minimum);
 	return failures == 0 ? 42 : failures;
 }

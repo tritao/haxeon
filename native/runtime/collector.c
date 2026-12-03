@@ -30,6 +30,17 @@ static double budget_micros( double seconds ) {
 	return isinf(seconds) && seconds > 0 ? -1.0 : seconds * 1e6;
 }
 
+/* Collecting is the runtime's on every target, so a Wasm build defines the same natives (WasmLinearRuntime). */
+HL_PRIM void HL_NAME(__collector_collect)( void ) {
+	hl_gc_collect();
+}
+DEFINE_PRIM(_VOID,__collector_collect,_NO_ARG);
+
+HL_PRIM void HL_NAME(__collector_collect_fully)( void ) {
+	hl_gc_major();
+}
+DEFINE_PRIM(_VOID,__collector_collect_fully,_NO_ARG);
+
 HL_PRIM int64 HL_NAME(__collector_allocated_bytes)( void ) {
 	return count(ALLOCATED_BYTES);
 }

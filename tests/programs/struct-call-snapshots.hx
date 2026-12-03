@@ -251,7 +251,9 @@ function main():Int {
 	if (called.inner.count != 11 || called.extra != 6 || holder.value.extra != 4) return 3;
 	var observed = around(holder.value, () -> {
 		holder.value.inner.count = 33;
-		hl.Gc.major();
+		#if !wasmgc
+		std.memory.Collector.collectFully();
+		#end
 	});
 	if (observed.inner.count != 12 || observed.inner.label != "managed" || holder.value.inner.count != 33) return 10;
 	holder.value = new Value(10, "managed", 4);

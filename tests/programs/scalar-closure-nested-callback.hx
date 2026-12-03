@@ -38,7 +38,9 @@ function main():Int {
 	var original = new Value(31, new Anchor(19));
 	var valueCallback:ValueCallback = value -> new Value(value.number + 11, value.owner);
 	var erasedMap:Dynamic = Host.map;
-	hl.Gc.major();
+	#if !wasmgc
+	std.memory.Collector.collectFully();
+	#end
 	var mapped:Value = cast erasedMap(original, valueCallback);
 	if (mapped.number != 42 || mapped.owner != original.owner || original.number != 31) return 4;
 	var valueFactory:Void->ValueCallback = cast makeVarargs(args -> valueCallback);

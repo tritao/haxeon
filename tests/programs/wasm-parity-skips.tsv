@@ -1,7 +1,9 @@
 # Manifest programs the Wasm parity suite does not require yet (tests/wasm/test-wasm-parity.sh).
 # Every other program in expected-exits.tsv must exit as it does on HL on both Wasm targets.
 # mode: skip = known not to work on Wasm yet (the suite fails once it passes on both targets).
-# mode: native-only = not available on Wasm by design: it must fail to compile there, with its module's #error.
+# mode: native-only = not available on Wasm by design: it must fail to compile there, at its module's #error or at a std
+#   member the target does not declare.
+# mode: wasm32-only = runs on wasm32; not available on Wasm GC by design, where it must stop at its module's #error.
 # mode: gc-linear-memory = supported C-native scratch memory; execution is still required.
 # name	mode	reason
 messagepack-interop	skip	Reads its vectors from fixture files through sys.io.File and Sys.args
@@ -11,18 +13,18 @@ sys-runtime	skip	Sys natives are not implemented on Wasm
 native-memory	skip	The native memory runtime is not implemented on Wasm
 native-memory-flat-struct	skip	The parity harness does not provide a native allocator; the runtime-boundaries integration test covers both Wasm targets
 jit-stack-trace	skip	haxe.CallStack natives are not implemented on Wasm
-gc-controls	skip	Uses HashLink GC natives that have no Wasm counterpart
+gc-controls	native-only	The collector's controls are HashLink's; Wasm GC has no Collector, wasm32 only collects and counts collections
 sys-println-dynamic	skip	Prints through the host print import, which this suite does not provide (covered by wasm-host-services)
 test-shards	skip	A harness for HashLink test programs: it reads Sys.args and times its groups, which the Wasm hosts do not provide
 sha256	gc-linear-memory	C crypto uses validated linear scratch memory on the GC backend
 sha256-string-digests	gc-linear-memory	C crypto uses validated linear scratch memory on the GC backend
-gc-dump-paths	skip	Wasm has no collector: hl.Gc census and heap dump write no file
+gc-dump-paths	native-only	Censuses and heap dumps are HashLink's collector's
 stdlib-io-sockets	skip	sys.net sockets are HashLink-only; Wasm has no socket host
 stdlib-stat	skip	FileSystem.stat and Timer.stamp need the Sys and file natives, which are not implemented on Wasm
 stdlib-process	native-only	sys.io.Process starts host processes, which a Wasm module cannot
 std-process	native-only	std.process starts host processes, which a Wasm module cannot
 std-thread	native-only	std.thread starts threads, and a Wasm module runs on one
-gc-stats	skip	Wasm has no collector: hl.Gc.stats reports zeros
+gc-stats	native-only	hl.Gc is HashLink's, and not available on Wasm
 nested-call-stack	skip	haxe.CallStack natives are not implemented on Wasm
 package-stack-trace	skip	haxe.CallStack natives are not implemented on Wasm
 std-net	native-only	std.net opens host sockets, which a Wasm module cannot
@@ -32,3 +34,6 @@ std-test	gc-linear-memory	the runner prints its report, which hands text to the 
 std-regex-re2	gc-linear-memory	it prints each case std.regex answers differently from RE2, which hands text to the host through linear scratch memory on the GC backend
 text-graphemes	gc-linear-memory	it prints each case that splits differently from Unicode's, which hands text to the host through linear scratch memory on the GC backend
 std-channel	native-only	std.thread starts threads, and a Wasm module runs on one
+gc-incremental	native-only	Slice-at-a-time collection is HashLink's collector's
+gc-collection-pacing	native-only	Reads the bytes allocated, which only HashLink's collector counts
+collector-collect	wasm32-only	Wasm GC has no Collector: the engine collects
