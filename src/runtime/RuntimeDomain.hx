@@ -86,11 +86,11 @@ class RuntimeDomain {
 			activateWithModule(plugin, module);
 			return;
 		}
-		if (!active)
+		var previous = current;
+		if (!active || previous == null)
 			throw new RuntimeError(RuntimeStatus.Incompatible,
 				'Runtime domain "$name" requires explicit shutdown after failure');
-		var previous = current,
-			candidate = new OwnedGeneration(plugin, module),
+		var candidate = new OwnedGeneration(plugin, module),
 			state:Null<Bytes> = null;
 		try {
 			if (Std.isOfType(previous.plugin, ReloadablePlugin))

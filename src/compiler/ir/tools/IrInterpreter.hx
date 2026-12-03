@@ -370,6 +370,8 @@ class IrInterpreter {
 					functionName = methodFunction(interpObject(receiver).type, methodName),
 					target = functions.get(functionName),
 					args = [receiver];
+				if (target == null)
+					throw 'IR interpreter has no method "$functionName"';
 				for (index in 0...arguments.length) {
 					var argument = arguments[index],
 						item = value(values, argument);
@@ -502,22 +504,13 @@ class IrInterpreter {
 					case Obj(target): objectIsOfType(input, target);
 					case Enum(target): Std.isOfType(input, InterpEnum) && cast(input, InterpEnum).type == target;
 					case Virtual(target): objectImplements(input, target);
-					case I32: switch Type.typeof(input) {
-							case TInt: true;
-							default: false;
-						};
-					case F64: switch Type.typeof(input) {
-							case TFloat: true;
-							default: false;
-						};
-					case Bool: switch Type.typeof(input) {
-							case TBool: true;
-							default: false;
-						};
-					case I64: haxe.Int64.isInt64(input);
+					case I32: input is Int;
+					case F64: (input is Float && !(input is Int));
+					case Bool: input is Bool;
+					case I64: isInt64(input);
 					case TypeRef: Std.isOfType(input, InterpTypeRef);
 					case Bytes: Std.isOfType(input, String);
-					case ManagedBytes: Std.isOfType(input, haxe.io.Bytes);
+					case ManagedBytes: isBytes(input);
 					case Array(_): Std.isOfType(input, InterpArray);
 					case Iterator(element): Std.isOfType(input, InterpIterator)
 						&& IrVerifier.sameType(cast(input, InterpIterator).values.elementType, element);
@@ -624,7 +617,7 @@ class IrInterpreter {
 	}
 
 	function dynamicEqual(left:Dynamic, right:Dynamic):Bool {
-		if (haxe.Int64.isInt64(left) && haxe.Int64.isInt64(right))
+		if (isInt64(left) && isInt64(right))
 			return haxe.Int64.compare(cast left, cast right) == 0;
 		if (left == right)
 			return true;
@@ -742,11 +735,16 @@ class IrInterpreter {
 		return false;
 	}
 
+	/** Whether `input` is a 64-bit integer, which stock Haxe tests through the abstract's own function. */
+	static function isInt64(input:Dynamic):Bool
+		return #if haxeon input is haxe.Int64 #else haxe.Int64.isInt64(input) #end;
+
+	/** Whether `input` is a Bytes object: haxe.io.Bytes is std.bytes.Bytes under Haxeon, a typedef that is not a runtime type. */
+	static function isBytes(input:Dynamic):Bool
+		return #if haxeon input is std.bytes.Bytes #else Std.isOfType(input, haxe.io.Bytes) #end;
+
 	static function numericValue(input:Dynamic):Bool
-		return switch Type.typeof(input) {
-			case TInt, TFloat: true;
-			default: false;
-		};
+		return input is Int || input is Float;
 
 	function closureView(input:Dynamic, type:IrType):InterpClosure {
 		if (!Std.isOfType(input, InterpClosure))
@@ -843,21 +841,12 @@ class IrInterpreter {
 		return switch type {
 			case Nullable(element): matchesArrayElement(input, element);
 			case Dyn: true;
-			case I32: switch Type.typeof(input) {
-					case TInt: true;
-					default: false;
-				};
-			case F64: switch Type.typeof(input) {
-					case TFloat: true;
-					default: false;
-				};
-			case Bool: switch Type.typeof(input) {
-					case TBool: true;
-					default: false;
-				};
-			case I64: haxe.Int64.isInt64(input);
+			case I32: input is Int;
+			case F64: (input is Float && !(input is Int));
+			case Bool: input is Bool;
+			case I64: isInt64(input);
 			case Bytes: Std.isOfType(input, String);
-			case ManagedBytes: Std.isOfType(input, haxe.io.Bytes);
+			case ManagedBytes: isBytes(input);
 			case Obj(name): objectIsOfType(input, name);
 			case Virtual(name): objectImplements(input, name);
 			case Enum(name): Std.isOfType(input, InterpEnum) && cast(input, InterpEnum).type == name;

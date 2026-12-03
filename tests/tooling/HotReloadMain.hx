@@ -79,19 +79,22 @@ class HotReloadMain {
 		compiler.update("Value.hx",
 			"function value():Int { var ratio:Float = 2.75; var label:String = \"patched source\"; var result = 0; while (result < 43) { result = result + 1; } return (result * 2) >> 1; }");
 		var changed = compiler.compile("Main");
-		var decoded = HlSectionPatch.decode(changed.artifact.hashLink().patchBytes);
+		var patch = changed.artifact.hashLink().patchBytes;
+		if (patch == null)
+			throw "the edit made no patch";
+		var decoded = HlSectionPatch.decode(patch);
 		if (decoded.moduleId.compare(initial.artifact.hashLink().runtimeIdentity.sub(4, 16)) != 0)
 			throw "HLP module identity does not match its load manifest";
 		// Value.value and the two callers that inlined it, each in its home's section: `main` is named after no declaration.
 		var replaced = [for (section in decoded.content.replaced) section.path];
 		if (replaced.join(",") != "Probe,Value,$shared" || decoded.content.removed.length != 0)
 			throw 'HLP did not replace exactly the sections of the edited function and its inlining callers: $replaced';
-		var nativeDecoded = Runtime.inspectPatch(changed.artifact.hashLink().patchBytes);
+		var nativeDecoded = Runtime.inspectPatch(patch);
 		if (nativeDecoded.baseRevision != decoded.baseRevision || nativeDecoded.revision != decoded.revision)
 			throw 'native and Haxe HLP decoders disagree: ${nativeDecoded.baseRevision}/${nativeDecoded.revision} vs ${decoded.baseRevision}/${decoded.revision}';
 		try {
-			Runtime.inspectPatch(changed.artifact.hashLink().patchBytes.sub(0,
-				changed.artifact.hashLink().patchBytes.length - 1));
+			Runtime.inspectPatch(patch.sub(0,
+				patch.length - 1));
 			throw "native decoder accepted truncated HLP";
 		} catch (error:RuntimeError) {
 			if (error.status != RuntimeStatus.BadFormat)
@@ -118,7 +121,7 @@ class HotReloadMain {
 				throw error;
 		}
 		Runtime.patchSet(loaded,
-			new PatchSet(liveRevision, changed.revision, changed.artifact.hashLink().patchBytes,
+			new PatchSet(liveRevision, changed.revision, patch,
 			changed.changedFunctions));
 		liveRevision = changed.revision;
 		if (Runtime.patchJitCount(loaded) != changed.changedFunctions.length)

@@ -105,13 +105,27 @@ class LiveClosureGuardMain {
 		live:runtime.LoadedModule,
 		mainId:Int
 	}):Void {
-		var cache = session.compiler.state.backend.hashLink().assembler.cache, dropped = 0;
+		var backend = session.compiler.state.backend.hashLink();
+		if (backend == null)
+			throw "the session has no HashLink backend";
+		var cache = backend.assembler.cache, dropped = 0;
 		for (name in cache.slots)
 			if (compiler.abi.RetiredName.is(name)) {
-				var blocks = cache.functions.get(name).blocks;
-				if (blocks.length != 1 || blocks[0].instructions.length != 1
-					|| !blocks[0].instructions[0].value.match(compiler.ir.model.Ir.IrInstruction.ConstNull(_))
-					|| !blocks[0].terminator.value.match(compiler.ir.model.Ir.IrTerminator.Throw(_)))
+				var retired = cache.functions.get(name);
+				if (retired == null)
+					throw 'the compiler has no IR for the dropped function $name';
+				var blocks = retired.blocks, terminator = blocks.length == 1 ? blocks[0].terminator : null;
+				if (terminator == null)
+					throw 'the compiler still keeps the IR of the dropped function $name';
+				if (blocks[0].instructions.length != 1
+					|| !(switch blocks[0].instructions[0].value {
+						case ConstNull(_): true;
+						case _: false;
+					})
+						|| !(switch terminator.value {
+					case Throw(_): true;
+					case _: false;
+				}))
 					throw 'the compiler still keeps the IR of the dropped function $name';
 				dropped++;
 			}
@@ -455,7 +469,7 @@ class LiveClosureGuardMain {
 		session.compiler.update("Main.hx", source);
 		var changed = session.compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
-			throw '$label: required a reload: ${[for (reason in (changed.reloadReasons : Array<Dynamic>)) Std.string(reason)].join(", ")}';
+			throw '$label: required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
 		return changed;
 	}
 

@@ -13,7 +13,7 @@ import sys.io.File;
  * tests/, and tests/TestMain.hx. A file is run when what runs the tests names it: a suite command of tests/suites.txt, the test driver
  * (tests/driver, which the driver-default suite runs), a GitHub workflow, or a file one of those reaches in turn (a test script, a
  * helper script under scripts/, an hxml file, a test main, a source file beside the mains). A file names another by its file name
- * (`test-hot-reload.sh`, `plugin-test.hxml`) or, for Haxe, by its class name (`ModuleMain`), as a whole word.
+ * (`test-hot-reload.sh`, `hot-reload-test.hxml`) or, for Haxe, by its class name (`ModuleMain`), as a whole word.
  *
  * tests/unregistered.txt lists the files that are deliberately not run, each with its reason: helpers, manual tools, and tests that
  * fail today or need what CI does not have. A listed file that something runs, or that does not exist, is an error too, so the list

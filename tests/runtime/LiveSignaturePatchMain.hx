@@ -64,9 +64,10 @@ class LiveSignaturePatchMain {
 		var compiler = new Compiler();
 		compiler.options = new CompileOptions({inlining: inlining});
 		compiler.update("Main.hx", program(1));
-		var build = compiler.compile("Main"),
-			live = Runtime.load(build.artifact.hashLink().hashLinkBytes().flatten(),
-				build.artifact.hashLink().runtimeIdentity),
+		var first = compiler.compile("Main");
+		var build:Dynamic = first,
+			live = Runtime.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+				first.artifact.hashLink().runtimeIdentity),
 			mainId = Runtime.requireFunctionId(live, "main");
 		// The kept point sums 3, a new one 5, the stored scaler doubles 4, and scale(1) is 2.
 		expect(Runtime.callInt(live, mainId), 305082, "before the edits");

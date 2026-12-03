@@ -9,7 +9,7 @@ private extern class BoundaryGc {
 }
 
 class GcModuleLifetimeMain {
-	static var ballast:hl.NativeArray<Dynamic>;
+	static var ballast:Array<Dynamic>;
 
 	static function finish() {
 		for (_ in 0...10000)
@@ -49,7 +49,8 @@ class GcModuleLifetimeMain {
 		var compiled = compiler.compile("Main");
 		var bytes = compiled.artifact.hashLink().hashLinkBytes().flatten();
 		Gc.enable(false);
-		ballast = new hl.NativeArray<Dynamic>(2000000);
+		ballast = [];
+		ballast.resize(2000000);
 		for (i in 0...12) {
 			generation(bytes, compiled.artifact.hashLink().runtimeIdentity,
 				"Main.make");

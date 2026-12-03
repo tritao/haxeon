@@ -21,6 +21,20 @@ class GcOwnerRetirementMain {
 		retained.push(closure);
 	}
 
+	/**
+	 * Holds an object of a new module past the module's disposal, which then cannot retire, and drops it. The frame that held
+	 * it is gone once this returns, so the collector, which scans frames conservatively, finds the object through nothing.
+	 */
+	static function holdBox(bytes:haxe.io.Bytes, identity:haxe.io.Bytes, generation:Int):Void {
+		var module = Runtime.load(bytes, identity);
+		var box = Runtime.retainObject(module, Runtime.requireFunctionId(module, "Main.makeBox"));
+		Runtime.dispose(module);
+		collect();
+		if (Runtime.retryRetirements() == 0)
+			throw 'module retired while one of its objects was held, generation $generation';
+		box.release();
+	}
+
 	static function collect() {
 		Gc.major();
 		Gc.major();
@@ -40,13 +54,7 @@ function make():() -> Int { var values = [40, 2]; return function() return value
 
 		// A plain object of the module is a block of the module like any other, however the JIT allocated it.
 		for (generation in 0...3) {
-			var module = Runtime.load(bytes, compiled.artifact.hashLink().runtimeIdentity);
-			var box = Runtime.retainObject(module, Runtime.requireFunctionId(module, "Main.makeBox"));
-			Runtime.dispose(module);
-			collect();
-			if (Runtime.retryRetirements() == 0)
-				throw 'module retired while one of its objects was held, generation $generation';
-			box.release();
+			holdBox(bytes, compiled.artifact.hashLink().runtimeIdentity, generation);
 			collect();
 			if (Runtime.retryRetirements() != 0)
 				throw 'module retirement blocked after its object was dropped, generation $generation: ${Runtime.describeBlockedRetirements()}';

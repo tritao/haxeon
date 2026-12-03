@@ -163,7 +163,7 @@ class LambdaRenumberPatchMain {
 			build.artifact.hashLink().runtimeIdentity);
 		var session = {
 			compiler: compiler,
-			build: build,
+			build: (build: Dynamic),
 			live: live,
 			mainId: Runtime.requireFunctionId(live, "main")
 		};

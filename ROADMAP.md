@@ -66,7 +66,7 @@ identities for every nominal type.
 Done: HLP framing and validation, atomic compatible function patching (including functions with traps and handlers),
 revision checks and stale-patch rejection, JIT allocation reclamation, in-memory module loading and patching, the
 non-moving type arena, typed lifecycle calls through `RuntimeDomain`, and a multi-module plugin that patches bodies in
-place and reloads on structural edits (`tests/hxml/plugin-test.hxml`).
+place and reloads on structural edits (`tests/tooling/PluginMain.hx`).
 
 - [~] Structural class layout and base changes are classified as full-reload generations and rebuild HashLink type
   metadata; compatible appended metadata keeps stable addresses.

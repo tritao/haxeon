@@ -4,12 +4,11 @@
 set -euo pipefail
 
 source "$(cd "$(dirname "$0")/../.." && pwd)/scripts/lib/env.sh"
-haxeon_require_haxe
 haxeon_require_hashlink
 haxeon_export_library_path
 out="$haxeon_suite_out/hld3"
 mkdir -p "$out"
-"$haxeon_haxe" --cwd "$haxeon_root" tests/hxml/dap-hot-reload-probe.hxml -hl "$out/dap-hot-reload-probe.hl"
+(cd "$haxeon_root" && scripts/haxeon tests/hxml/dap-hot-reload-probe.hxml --hl "$out/dap-hot-reload-probe.hl")
 cd "$out"
 # The timeout only catches a hang. The probe runs the whole compiler three times under -debug and waits on nothing but the
 # debugger's acknowledgements, about 2 s here; the rest is headroom for a slow runner under the suite's parallel load.

@@ -9,7 +9,7 @@ source "$root_dir/scripts/lib/env.sh"
 out_dir=$haxeon_suite_out # where the test main writes (tests/SuiteOutput.hx) and this script reads
 mkdir -p "$out_dir"
 export out_dir
-"$root_dir/.tools/haxe/haxe" tests/hxml/static-init-order-test.hxml -hl "$out_dir/static-init-order-test.hl"
+"$root_dir/scripts/haxeon" tests/hxml/static-init-order-test.hxml --hl "$out_dir/static-init-order-test.hl"
 "$("$root_dir/scripts/hashlink-path.sh")/hl" "$out_dir/static-init-order-test.hl"
 node <<'JS'
 const fs = require("fs");
