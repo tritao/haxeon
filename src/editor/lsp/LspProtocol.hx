@@ -1338,7 +1338,7 @@ class LspProtocol {
 		if (configuration != null)
 			configure(configuration);
 		else
-			service.configure("default", "default", []);
+			service.configure("default", "default", compiler.tools.CompilerDriver.targetDefines("hl"));
 		return project.compilerPath(path);
 	}
 

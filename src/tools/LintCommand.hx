@@ -51,7 +51,7 @@ class LintCommand {
 	/** The rules `--only` selects; the typed ones run only when it names them. */
 	static final RULES =
 		"unused-imports, import-order, redundant-argument-name, function-lambda, unbound-local, module-namespace, throw-non-exception, "
-		+ "integer-text, unreachable";
+		+ "integer-text, escaping-closure, unreachable";
 
 	/**
 	 * Lints the files `arguments` names. `typedRules` runs a typed rule on the expanded files and returns its status: the
@@ -99,7 +99,7 @@ class LintCommand {
 						checkOrder = false;
 						checkArguments = false;
 					case rule = "unbound-local" | "module-namespace" | "throw-non-exception" | "integer-text"
-						| "unreachable":
+						| "escaping-closure" | "unreachable":
 						checkUnused = false;
 						checkOrder = false;
 						checkArguments = false;
@@ -133,6 +133,7 @@ class LintCommand {
 					case "throw-non-exception": 'Rule "throw-non-exception" has no fix: throw a haxe.Exception subclass at each throw it names';
 					case "unreachable": 'Rule "unreachable" has no fix: remove each function it names, or call it';
 					case "integer-text": 'Rule "integer-text" has no fix: read the text through TextIndex, a view or a search';
+					case "escaping-closure": 'Rule "escaping-closure" has no fix: it counts what ADR 0015 decides on';
 					default: 'Rule "module-namespace" has no fix: import each member it names, or write it in full';
 				});
 			if (typedRules == null)

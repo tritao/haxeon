@@ -6,6 +6,7 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
+import compiler.ir.gen.DebugNames;
 import compiler.modules.ModulePath;
 import compiler.semantic.AliasTable.ModuleNamespaceUse;
 import compiler.service.FunctionLambdas;
@@ -50,6 +51,10 @@ typedef TypedFinding = {
  *   The files of one project are typed in one analysis with every file's module a root, and its typed bodies read once: every
  *   function and method of the files, and the members of their abstracts that something calls (an instance member nobody calls
  *   is checked, and its typed body not kept).
+ * - `escaping-closure`: each function-typed parameter that its function keeps past the call (stores, returns, throws,
+ *   converts or assigns to a local), captures in a closure, or passes on to another call (`ClosureParameterUses`). A parameter
+ *   that is only called is not reported. ADR 0015 decides from these whether such parameters stop escaping by default. Its
+ *   files are typed together, as for `integer-text`.
  * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
  *   the program, so it needs the project's entry; it reports in the files named.
  *
@@ -72,6 +77,7 @@ class TypedLint {
 		"throw-non-exception",
 		"function-lambda",
 		"integer-text",
+		"escaping-closure",
 		"unreachable"
 	];
 
@@ -130,7 +136,7 @@ class TypedLint {
 			lint.linted.set(file.absolute, true);
 		if (rule == "unreachable")
 			failed = !lint.findUnreachable([for (file in files) file.absolute]);
-		else if (rule == "integer-text")
+		else if (rule == "integer-text" || rule == "escaping-closure")
 			failed = !lint.analyzeTogether([for (file in files) file.absolute]);
 		else
 			for (file in files)
@@ -223,7 +229,7 @@ class TypedLint {
 			configureFor(first.get(scope));
 			try {
 				service.analyze(modules[0], null, modules);
-				collect(integerText());
+				collect(rule == "integer-text" ? integerText() : escapingClosures());
 			} catch (failure:TypingFailure) {
 				reportErrors(failure);
 				typedAll = false;
@@ -238,7 +244,7 @@ class TypedLint {
 	function configureFor(path:String):Void {
 		var configuration = workspace.configurationFor(path);
 		if (configuration == null)
-			service.configure("default", "default", []);
+			service.configure("default", "default", compiler.tools.CompilerDriver.targetDefines("hl"));
 		else
 			service.configure(configuration.id, configuration.scopeId, configuration.defines.copy(), configuration.ffi,
 				configuration.ffiIdentity, configuration.nullSafety.copy());
@@ -363,6 +369,42 @@ class TypedLint {
 			for (fn in program.functions)
 				if (linted.exists(workspace.diskPath(fn.span.file.path)))
 					integerTextIn(fn.statements, out);
+		return out;
+	}
+
+	/**
+		The function-typed parameters of the functions the last analysis typed in a linted file that their function does more with
+		than call. A generic function is typed through its specializations, which share its declaration and are reported once; one
+		that the linted files never instantiate is not typed, so lint a library together with the code that uses it.
+	**/
+	function escapingClosures():Array<TypedFinding> {
+		var program = service.compiler.lastTypedProgram, out:Array<TypedFinding> = [], seen:Map<String, Bool> = [];
+		if (program != null)
+			for (fn in program.functions) {
+				if (!linted.exists(workspace.diskPath(fn.span.file.path)))
+					continue;
+				for (argument in fn.arguments) {
+					if (!ClosureParameterUses.isClosureType(argument.type))
+						continue;
+					var key = fn.span.file.path + ":" + fn.span.start + ":" + argument.name;
+					if (seen.exists(key))
+						continue;
+					seen.set(key, true);
+					var what = switch ClosureParameterUses.of(fn, argument.name) {
+						case Escapes(how): 'escapes: it $how';
+						case Captured: "is captured by a closure";
+						case Forwarded: "is passed on to another call";
+						case CalledOnly: null;
+					}
+					if (what != null) {
+						var name = DebugNames.sourceLocal(argument.name);
+						out.push({
+							span: fn.span,
+							message: 'closure parameter "${name == null ? argument.name : name}" $what'
+						});
+					}
+				}
+			}
 		return out;
 	}
 
