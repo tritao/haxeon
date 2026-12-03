@@ -4,7 +4,8 @@ Date: 2026-12-03
 
 ## Status
 
-Proposed. It refines [ADR 0004](0004-runtime-library-and-backends.md) and [ADR 0008](0008-native-layers.md) in how a
+Accepted. Steps 1 and 2 are implemented; decisions 9 and 10, and their steps, were added once the idle host loop was
+measured. It refines [ADR 0004](0004-runtime-library-and-backends.md) and [ADR 0008](0008-native-layers.md) in how a
 Haxeon program reaches native code, and its last step builds on structure values
 ([STRUCTURE_VALUES.md](../design/STRUCTURE_VALUES.md)). The fork change in decision 3 follows ADR 0008's rule for the VM:
 kept small, not sent upstream.
@@ -160,6 +161,54 @@ bytes, more than 16 bytes, nested, with arrays), each as an argument, a result a
 x64, Windows x64, macOS arm64, Linux arm64 under qemu, and Wasm. Beside it: every scalar call shape allocates zero
 bytes per call, and the frame-allocations idle check is exactly zero.
 
+### 9. Outputs go into storage the caller keeps
+
+A function with out or in-out parameters makes no managed object per call.
+
+Today the projection allocates for a call with outputs:
+- a 4- or 8-byte scratch buffer per scalar output (two objects each);
+- a result object holding the status and the outputs (`Nk_poll_eventOutResult`);
+- and, in the `_checked` variant, an anonymous object copied from it.
+
+The event pump polls about four times a frame, so this alone is most of what an idle loop allocates once the calls are
+direct.
+
+Instead:
+- **One output class per function.** For each function with outputs, the projection generates a class named after it
+  with an `Out` suffix (`Nk_surface_get_framebuffer_sizeOut`). It has one field per output, and the native scratch the
+  call writes into, made once with the object.
+- **The caller passes it in.** The function takes this class as its last parameter and returns the status alone. The
+  call writes into the scratch and decodes into the fields, which are scalars, handles or the caller's own structures,
+  so nothing is allocated. The `_checked` variant takes the same parameter and returns nothing.
+- **Structures are not wrapped again.** A structure passed as an out or in-out parameter is already the caller's
+  storage, so it is written in place and gets no field in the output class. A function whose only outputs are such
+  structures takes no output class at all.
+- **Allocation shows at the call site.** Code that calls rarely writes `new ...Out()` at the call. Code on a hot path
+  keeps one in a field, as `EventPump` keeps its `Event`. There is no second, allocating form of the function.
+
+The one-output shorthand, which returns the value itself, goes too: it hides the scratch buffer it needs. A function with
+no outputs is unchanged.
+
+### 10. A structure pays for managed roots only when it holds a managed pointer
+
+A structure whose fields include a pointer can carry managed storage that native code reads through that pointer, such as
+a bytes view, a UTF-8 copy, or a nested array. That storage must stay alive as long as the structure. Today every such
+structure gets a roots array at construction, whether or not Haxe ever stores a pointer in it. The array is:
+- sized from the structure's byte size rather than its pointer fields;
+- built one `push` at a time;
+- attached through a second bytes object that views the first.
+
+Most of these structures are filled by native code (an event, a frame target), whose pointers are native-owned and need
+no root.
+
+Instead:
+- **Construction allocates the storage only.**
+- **The table is made on first use.** The first Haxe store of a managed pointer into the structure makes its roots
+  table: one allocation, with one slot per pointer field (nested and array fields counted as now), kept on the storage
+  object itself. There is no view in between.
+- **Copies carry the table along.** Copying a structure (`arrayOf`, a nested setter) copies the table only when the
+  source has one.
+
 ## Steps
 
 Each step stands alone and leaves every suite passing.
@@ -190,6 +239,14 @@ Each step stands alone and leaves every suite passing.
    no libffi on every CI platform and the full FFI and package suites.
 8. **By-value records on structure values.** Decisions 7 and 8, when structure values can hold a C layout. Validated by
    the conformance matrix on all five targets.
+9. **Outputs into caller storage.** Decision 9 in `HxiHaxeEmitter`, with every caller in the packages moved in the same
+   change: hot paths keep their output objects, the rest construct them at the call. It does not depend on steps 3 to 8
+   and comes next. Validated by a zero-allocation test per output shape (scalar, handle, structure, mixed), the
+   package suites with Wasm parity, and a lower budget in `nativekit_ui_host_idle`.
+10. **Roots on demand.** Decision 10 in `HxiHaxeEmitter` and `native/runtime/bytes.c`, after step 9. Validated by the
+    FFI structure tests (pointer fields set from Haxe and from C, nested and array fields, copies), the GC stress
+    run of the package suites, and a zero-allocation test for constructing a pointer-bearing structure that native
+    code fills.
 
 ## Consequences
 
@@ -209,5 +266,7 @@ Each step stands alone and leaves every suite passing.
   zero-allocation tests cover each scalar shape's value as well as its cost.
 - **Structure values.** Step 8 depends on that track and gives it a second user: a layout that must equal C's, checked
   against clang.
+- **Callers change.** The bindings declare about 300 out and in-out parameters, and every caller of their functions moves to the output class in step 9.
+  A call with outputs now takes one more argument, and the allocation it used to hide is written where it happens.
 - **The AOT backend.** A native call in generated C is a C call, so the C compiler can inline a shim or a static
   library's function, and an AOT program links no dispatcher at all.
