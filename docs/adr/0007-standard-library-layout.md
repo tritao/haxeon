@@ -425,6 +425,13 @@ Decided 2026-11-30, so that `std` stops calling `Math` and `Std.int`, which are 
   however large, and `toInt()` is the one conversion to an `Int`: toward zero, a value beyond the range giving the
   nearest bound and NaN giving 0, so every `Float` has one answer. `value.floor().toInt()` says both steps.
 - **`Math` and `Std.int` are the compatibility package's.** The standard library stops calling them in the same change.
+- **A built-in type's methods are found from the value's static type,** decided 2026-12-03. A `Dynamic` value has only
+  its own fields, so `value.abs()` on a `Dynamic` reads a field named `abs` and never calls `IntMethods.abs`; a program
+  casts to the type first. The compiler warns where a call on a `Dynamic` names one of these methods, and a missing
+  field fails with an error naming the field and the value's type, not a null access. It is not an error, since a
+  `Dynamic` object may have a field of that name. Finding the methods at run time is rejected: every program would load
+  every method module by name, and each backend would carry a table of them, to serve `Dynamic`, which this ADR moves
+  to the compatibility package.
 - **`Std.string` and `Std.isOfType`:** these are replaced by the language itself; see section 25.
 
 ### 25. Type tests and text conversion: `is` and interpolation
