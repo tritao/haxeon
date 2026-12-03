@@ -1,5 +1,5 @@
 // `value is Type`: a type test at run time, against classes and their subclasses, interfaces, enums, typedefs naming a
-// class, and the basic types. `is` is a word only between a value and a type, so it stays usable as a name.
+// class, the basic types, `haxe.Int64` and `std.bytes.Bytes`. `is` is a word only between a value and a type, so it stays usable as a name.
 
 interface Shape {}
 
@@ -37,6 +37,15 @@ function main():Int {
 	var both = tile is Square && number is Int, either = text is Int || flag is Bool;
 	if (!both || !either)
 		return 6;
+	// `haxe.Int64` is the 64-bit value here as in any type, so a test against it narrows to that value.
+	var wide:Dynamic = haxe.Int64.make(1, 2);
+	if (!(wide is haxe.Int64) || number is haxe.Int64 || wide is Int)
+		return 7;
+	if (wide is haxe.Int64 && haxe.Int64.compare(cast wide, haxe.Int64.make(1, 2)) != 0)
+		return 8;
+	var data:Dynamic = std.bytes.Bytes.alloc(2);
+	if (!(data is std.bytes.Bytes) || text is std.bytes.Bytes || wide is std.bytes.Bytes)
+		return 9;
 	var is = 40;
 	return is + 2;
 }

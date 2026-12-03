@@ -4171,6 +4171,10 @@ class CallResolver {
 			case "Bool": TBool;
 			case "String": TString;
 			case "Array": TArray(TDynamic);
+			// The values `haxe.Int64` and `std.bytes.Bytes` name wherever a type is written (DeclarationIndex), not the classes
+			// that hold their functions.
+			case StdlibNames.INT64: TInt64;
+			case StdlibNames.BYTES: TBytes;
 			default:
 				// A typedef names what it stands for, as in Haxe; an abstract has no runtime type to test against.
 				if (session.declarations.aliases.exists(targetName))
