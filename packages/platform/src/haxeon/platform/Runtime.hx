@@ -5,6 +5,7 @@ import haxeon.platform.WindowOptions;
 import haxeon.platform.event.EventPump;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.InitOptions;
+import nativekit.ffi.NativeKitTypes.RenderThread;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
 #if !wasm
 import std.process.Environment;
@@ -28,15 +29,45 @@ class Runtime implements Disposable {
 	public var frameLimit(default, null):Int = 0;
 
 	/**
-	 * What the app was launched with, on every target: the process's arguments on desktop; on the web, the ones the page
-	 * gives the host, which `HaxeonWasmHost.mountApp` makes from the page's query (`?name=value` is `--name=value`). An
-	 * app takes its switches here, never from the process's environment, which the web does not have.
+	 * What the app was launched with, on every target, less the runtime's own (`ownsArgument`): the process's arguments
+	 * on desktop; on the web, the ones the page gives the host, which `HaxeonWasmHost.mountApp` makes from the page's
+	 * query (`?name=value` is `--name=value`). An app takes its switches here, never from the process's environment,
+	 * which the web does not have.
 	 */
 	public final arguments:Array<String>;
 
-	private function new() {
+	/** Every launch argument, the runtime's own included. */
+	final launched:Array<String>;
+
+	private function new(launched:Array<String>) {
 		events = new EventPump();
-		arguments = launchArguments();
+		this.launched = launched;
+		arguments = [for (argument in launched) if (!ownsArgument(argument)) argument];
+	}
+
+	/**
+	 * Whether `argument` is one the runtime takes, which a program that checks its own arguments skips:
+	 * `--frames=N` stops after N presented frames, and `--render-thread=ui|dedicated|default` chooses where frames
+	 * render (`RuntimeOptions.renderThread`), for a GL driver that shares contexts badly.
+	 */
+	public static function ownsArgument(argument:String):Bool
+		return argument == "--frames" || argument.startsWith("--frames=") || argument.startsWith(RENDER_THREAD);
+
+	static inline final RENDER_THREAD = "--render-thread=";
+
+	static function renderThreadArgument(launched:Array<String>):Null<RenderThread> {
+		var chosen:Null<RenderThread> = null;
+		for (argument in launched) {
+			if (!argument.startsWith(RENDER_THREAD)) continue;
+			chosen = switch argument.substr(RENDER_THREAD.length) {
+				case "ui": RenderThread.Ui;
+				case "dedicated": RenderThread.Dedicated;
+				case "default": RenderThread.Default;
+				case value: throw BindingError.invalidArgument("Runtime.start",
+					'Unknown --render-thread "$value"; expected ui, dedicated or default');
+			};
+		}
+		return chosen;
 	}
 
 	static function launchArguments():Array<String> {
@@ -50,24 +81,27 @@ class Runtime implements Disposable {
 		#end
 	}
 
-	/** Starts NativeKit, configured by `options`. */
+	/** Starts NativeKit, configured by `options` and by the runtime's own launch arguments (`ownsArgument`). */
 	public static function start(?options:RuntimeOptions):Runtime
-		return startNative((options == null ? new RuntimeOptions() : options).nativeValue());
+		return startNative((options ?? new RuntimeOptions()).nativeValue());
 
 	/** Opens a window. */
 	public function createWindow(options:WindowOptions):Window
 		return createWindowNative(options.nativeValue());
 
-	/** Starts NativeKit from a generated init record. */
+	/** Starts NativeKit from a generated init record, which the runtime's own launch arguments override. */
 	public static function startNative(?options:InitOptions):Runtime {
+		var launched = launchArguments();
 		var configured = options;
 		if (configured == null) {
 			configured = new InitOptions();
 			configured.set_api_version(NativeKit.nk_api_version());
 		}
+		var renderThread = renderThreadArgument(launched);
+		if (renderThread != null) configured.render_thread = renderThread;
 		NativeKit.nk_init_checked(configured);
 		haxeon.ProfileNativeTrace.install("nativekit");
-		return new Runtime();
+		return new Runtime(launched);
 	}
 
 	/** Opens a window from a generated options record. */
@@ -100,7 +134,7 @@ class Runtime implements Disposable {
 			defer runtime.dispose();
 			if (app != null) app.dispose();
 		}
-		var frameLimit = FrameLimit.fromArguments(runtime.arguments);
+		var frameLimit = FrameLimit.fromArguments(runtime.launched);
 		runtime.frameLimit = frameLimit;
 		app = create(runtime);
 		var surface = runtime.drivingSurface;

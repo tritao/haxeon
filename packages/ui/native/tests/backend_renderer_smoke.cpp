@@ -32,6 +32,9 @@
 
 namespace {
 
+/* Where every runtime the test starts renders (main's --render-thread=ui). */
+nk_render_thread chosen_render_thread = NK_RENDER_THREAD_DEFAULT;
+
 bool check(bool result, const char *operation) {
     if (result)
         return true;
@@ -704,6 +707,7 @@ bool run_shutdown_orphan_completion_test() {
     nk_init_options init{};
     init.struct_size = sizeof(init);
     init.api_version = NK_API_VERSION;
+    init.render_thread = chosen_render_thread;
     bool initialized = false;
     nk_window first_window{};
     nk_surface first_surface{};
@@ -853,6 +857,7 @@ bool run_renderer_release_test() {
     nk_init_options init{};
     init.struct_size = sizeof(init);
     init.api_version = NK_API_VERSION;
+    init.render_thread = chosen_render_thread;
     if (!check(nk_init(&init) == NK_OK, "renderer release nk_init"))
         return false;
     nk_window window{};
@@ -936,7 +941,15 @@ bool run_renderer_release_test() {
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    /* `--render-thread=ui` renders on the UI thread, which GTK offers beside its render thread. */
+    for (int index = 1; index < argc; ++index) {
+        if (std::strcmp(argv[index], "--render-thread=ui") != 0) {
+            std::fprintf(stderr, "unknown argument %s\n", argv[index]);
+            return 2;
+        }
+        chosen_render_thread = NK_RENDER_THREAD_UI;
+    }
     nk_window window{};
     nk_surface surface{};
     nkgpu_renderer producer{};
@@ -966,6 +979,7 @@ int main() {
     nk_init_options init{};
     init.struct_size = sizeof(init);
     init.api_version = NK_API_VERSION;
+    init.render_thread = chosen_render_thread;
     if (!check(nk_init(&init) == NK_OK, "nk_init"))
         return 1;
     initialized = true;

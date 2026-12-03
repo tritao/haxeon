@@ -1227,11 +1227,11 @@ interface NativeKit @target("portable") @library("nativekit") {
 	 * Logical executor that owns an API contract or callback.
 	 *
 	 * Executors name thread-affinity domains rather than threads. PLATFORM and APP
-	 * remain bound to the thread that called nk_init(). Backends that support a
-	 * physical render executor bind RENDER to a dedicated thread; GTK and default
-	 * Web backends continue to alias it to APP until their native context model is
-	 * migrated. The distinction is part of the contract so callers do not need to
-	 * redesign APIs when a backend changes its physical ownership.
+	 * remain bound to the thread that called nk_init(). RENDER is a dedicated
+	 * thread, or an alias of APP on the web and when nk_init_options.render_thread
+	 * asks for the UI thread (nk_render_thread). The distinction is part of the
+	 * contract so callers do not need to redesign APIs when a backend changes its
+	 * physical ownership.
 	 */
 	enum nk_executor : u32 {
 		/**
@@ -2307,6 +2307,27 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 * Highest pointer-button value reserved for state queries.
 		 */
 		NK_POINTER_BUTTON_LAST = 7;
+	}
+	/**
+	 * The thread surface frames render on (NK_EXECUTOR_RENDER), chosen at nk_init().
+	 * A backend that cannot render where asked fails nk_init() with
+	 * NK_ERROR_UNSUPPORTED.
+	 */
+	enum nk_render_thread : u32 {
+		/**
+		 * The backend's own: a dedicated thread on every backend but the web.
+		 */
+		NK_RENDER_THREAD_DEFAULT = 0;
+		/**
+		 * A thread of its own; not on the web, whose canvas only its thread reaches.
+		 */
+		NK_RENDER_THREAD_DEDICATED = 1;
+		/**
+		 * The UI thread that called nk_init(), on GTK and the web. On GTK it avoids
+		 * the second GL context a dedicated thread draws in, for drivers that share
+		 * contexts badly.
+		 */
+		NK_RENDER_THREAD_UI = 2;
 	}
 	/**
 	 * Loading lifecycle for one cached URI resource asset.
@@ -5446,9 +5467,9 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 */
 		event_queue_capacity: u32;
 		/**
-		 * Reserved for compatible extensions; initialize to zero.
+		 * The thread surface frames render on; zero selects the backend's own.
 		 */
-		reserved: u32;
+		render_thread: nk_render_thread;
 		/**
 		 * Stable reverse-DNS or package-style application identifier.
 		 */

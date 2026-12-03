@@ -207,10 +207,6 @@ jobs:
           launcher=()
           [[ $RUNNER_OS != Linux ]] || launcher=(xvfb-run -a)
           ${launcher[@]+"${launcher[@]}"} ./scripts/haxeon test --project packages/ui
-      # The threaded frame path the other desktops and the phones ship: GTK renders on NativeKit's render thread.
-      - name: Run the framework smoke tests on GTK's render thread
-        if: runner.os == 'Linux'
-        run: NK_GTK_RENDER_THREAD=1 xvfb-run -a ./scripts/haxeon test --project packages/ui -- --filter FrameworkSmoke
       # Each scenario's own check decides its status. Scrolling and the soak build, lay out and render every retained
       # frame again in full and compare.
       - name: Run the showcase scenarios
@@ -229,17 +225,18 @@ jobs:
           showcase() {
             ${launcher[@]+"${launcher[@]}"} ./scripts/haxeon run --project packages/ui/examples/ui_showcase -- "$@"
           }
-          # On Linux the smoke and the verified scroll run again on GTK's render thread, the threaded frame path.
-          threaded() {
-            [[ $RUNNER_OS != Linux ]] || NK_GTK_RENDER_THREAD=1 showcase "$@"
+          # On Linux the smoke and the verified scroll run again on GTK's UI thread, which it offers beside its render
+          # thread for GL drivers that share contexts badly.
+          ui_thread() {
+            [[ $RUNNER_OS != Linux ]] || showcase "$@" --render-thread=ui
           }
           showcase --ui-smoke-test
-          threaded --ui-smoke-test
+          ui_thread --ui-smoke-test
           showcase --ui-window-chrome-test
           showcase --static-frame --stats
           export HAXEON_UI_VERIFY_LAYOUT=1 HAXEON_UI_VERIFY_RENDER=1 HAXEON_UI_VERIFY_RETENTION=1
           showcase --ui-scroll-measure
-          threaded --ui-scroll-measure
+          ui_thread --ui-scroll-measure
           # A seeded random walk of real input over the explorer (testing/ExplorerSoak.hx). After it the soak releases
           # the UI and prints a census of what is alive: a render or layout node there is kept for the released tree.
           HL_GC_CENSUS_TOP=100000 showcase --ui-soak=1000 2>&1 | tee soak.log

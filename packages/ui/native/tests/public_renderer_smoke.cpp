@@ -1114,6 +1114,11 @@ int main(int argc, char **argv) {
     nk_init_options init{};
     init.struct_size = sizeof(init);
     init.api_version = NK_API_VERSION;
+    /* These cases draw on the init thread, outside the frame path: GTK's UI thread. Elsewhere frames
+       render on the backend's own thread. */
+#if defined(__linux__) && !defined(__ANDROID__)
+    init.render_thread = NK_RENDER_THREAD_UI;
+#endif
     if (nk_init(&init) != NK_OK)
         return 1;
     nk_window_options window_options{};

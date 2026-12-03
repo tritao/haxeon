@@ -119,7 +119,8 @@ class ShowcaseDesktop {
 				&& arg.indexOf("--ui-visual-case=") != 0 && arg.indexOf("--ui-visual-frames=") != 0
 				&& arg.indexOf("--ui-soak=") != 0 && arg.indexOf("--ui-soak-seed=") != 0
 				&& arg.indexOf("--ui-soak-alloc-census=") != 0
-				&& arg.indexOf("--page=") != 0 && arg.indexOf("--theme=") != 0)
+				&& arg.indexOf("--page=") != 0 && arg.indexOf("--theme=") != 0
+				&& !Runtime.ownsArgument(arg))
 				return 2;
 
 		// The runtime owns NativeKit, the event pump, and the window with its surface: disposing it releases them all.

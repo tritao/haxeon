@@ -287,6 +287,8 @@ bool run(nk_surface surface, bool recorded, bool encoded = false) {
 int main() {
     if (!retained_geometry_storage() || !command_state_boundaries()) return 1;
     nk_init_options init{}; init.struct_size = sizeof(init); init.api_version = NK_API_VERSION;
+    /* The test draws on the init thread, outside the frame path: GTK's UI thread. */
+    init.render_thread = NK_RENDER_THREAD_UI;
     if (nk_init(&init) != NK_OK) return 1;
     nk_window_options options{}; options.struct_size = sizeof(options);
     options.width = options.height = 64; options.title = "UIKit stream buffers";

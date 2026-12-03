@@ -187,14 +187,14 @@ if(NK_BUILD_TESTS)
                 set_tests_properties(nativekit_ui_backend_smoke PROPERTIES
                     ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
                 set(NKUI_BACKEND_SMOKE_REGISTERED ON)
-                # Again with GTK rendering on NativeKit's render thread, the threaded frame path the other desktops
-                # and the phones ship (src/linux/gtk_render_thread.hpp in NativeKit).
-                add_test(NAME nativekit_ui_backend_smoke_render_thread
+                # Again with GTK rendering on its UI thread, which it offers beside its render thread for GL drivers
+                # that share contexts badly (nk_render_thread in NativeKit).
+                add_test(NAME nativekit_ui_backend_smoke_ui_thread
                     COMMAND ${NKUI_BACKEND_XVFB_RUN} -a
-                        $<TARGET_FILE:nativekit_ui_backend_smoke_test>)
-                set_tests_properties(nativekit_ui_backend_smoke_render_thread PROPERTIES
-                    ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;NK_GTK_RENDER_THREAD=1"
-                    LABELS "graphics;gpu;ui;render-thread"
+                        $<TARGET_FILE:nativekit_ui_backend_smoke_test> --render-thread=ui)
+                set_tests_properties(nativekit_ui_backend_smoke_ui_thread PROPERTIES
+                    ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1"
+                    LABELS "graphics;gpu;ui;ui-thread"
                     TIMEOUT 45)
             endif()
         endif()
