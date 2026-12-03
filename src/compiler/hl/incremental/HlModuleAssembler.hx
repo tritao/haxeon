@@ -1093,18 +1093,26 @@ class HlModuleAssembler {
 		var previousNatives = runtimeNatives;
 		// A live build adds to the published natives those of the functions it lowers again, so it keeps no function's.
 		var nativeUses = queries == null || livePatching ? null : queries.natives;
-		runtimeNatives = HlLower.discoverRuntimeNatives(ordered, reuseLowered && previousNatives.length > 0
-			? previousNatives : null, reuseLowered && previousNatives.length > 0 ? regenerated : null, nativeUses);
-		// New runtime imports shift every function slot. Publish a fresh module,
-		// never reuse opcodes or patch a live module with the old slot layout.
-		if (reuseLowered && runtimeNatives.length != previousNatives.length) {
+		var changedNatives:Array<String> = [];
+		if (reuseLowered && previousNatives.length > 0) {
+			var extended = HlLower.extendRuntimeNatives(previousNatives, ordered, regenerated, nativeUses);
+			runtimeNatives = extended.natives;
+			changedNatives = extended.changed;
+		} else
+			runtimeNatives = HlLower.discoverRuntimeNatives(ordered, nativeUses);
+		// New runtime imports shift every function slot, and the published code calls a changed one as it was. Publish a fresh
+		// module, never reuse opcodes or patch a live module with the old natives.
+		if (reuseLowered && (runtimeNatives.length != previousNatives.length || changedNatives.length > 0)) {
 			reload = true;
-			var known = [for (native in previousNatives) native.name => true];
-			layoutReasons.push('runtime natives added: '
-				+ [for (native in runtimeNatives) if (!known.exists(native.name)) native.name].join(", "));
+			var known = [for (native in previousNatives) native.name => true],
+				added = [for (native in runtimeNatives) if (!known.exists(native.name)) native.name];
+			if (added.length > 0)
+				layoutReasons.push('runtime natives added: ' + added.join(", "));
+			if (changedNatives.length > 0)
+				layoutReasons.push('runtime natives changed: ' + changedNatives.join(", "));
 			reuseLowered = false;
 			startFresh();
-			runtimeNatives = HlLower.discoverRuntimeNatives(ordered, null, null, nativeUses);
+			runtimeNatives = HlLower.discoverRuntimeNatives(ordered, nativeUses);
 		}
 		// The natives of C calls sit with the runtime natives, before every function slot. When they change, every function slot
 		// moves, so publish a fresh module.
@@ -1114,7 +1122,7 @@ class HlModuleAssembler {
 			layoutReasons.push("C call natives");
 			reuseLowered = false;
 			startFresh();
-			runtimeNatives = HlLower.discoverRuntimeNatives(ordered, null, null, nativeUses);
+			runtimeNatives = HlLower.discoverRuntimeNatives(ordered, nativeUses);
 		}
 		dispatchNatives = nextDispatch;
 		function slotLayout():Map<String, Int> {

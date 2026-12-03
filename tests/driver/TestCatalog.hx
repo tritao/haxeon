@@ -233,6 +233,7 @@ class TestCatalog {
 		"FunctionModifiersMain",
 		"AbiMatrixMain",
 		"AddedFunctionLayoutMain",
+		"ChangedNativeLayoutMain",
 		"ParserRecoveryMain",
 		"ScopedEscapeCheckerMain",
 		"DeferControlMain",

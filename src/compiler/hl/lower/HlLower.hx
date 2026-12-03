@@ -405,15 +405,37 @@ class HlLower {
 	 * The runtime natives lowering `program` calls, in the order lowering meets them: the program's own, then those its functions'
 	 * rows need. `memo` keeps each function's own list (`functionNatives`) while the function is the same object.
 	 */
-	public static function discoverRuntimeNatives(program:IrProgram, ?baseline:Array<IrNative>,
-			?selected:Array<String>,
+	public static function discoverRuntimeNatives(program:IrProgram,
 			?memo:compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>):Array<IrNative> {
-		var runtimeNatives = baseline == null ? program.natives.copy() : baseline.copy(),
-			selectedNames:Map<String, Bool> = [],
-			byName:Map<String, IrNative> = [for (native in runtimeNatives) native.name => native];
-		if (baseline != null)
-			for (native in program.natives)
-				addNative(runtimeNatives, byName, native);
+		var runtimeNatives = program.natives.copy();
+		addRuntimeNatives(runtimeNatives, [for (native in runtimeNatives) native.name => native], null, program, null,
+			memo);
+		return runtimeNatives;
+	}
+
+	/**
+	 * `baseline`, the natives a module was published with, followed by those `program` and its `selected` functions call that it
+	 * lacks, as `discoverRuntimeNatives` finds them. `changed` names the baseline's natives the program declares with another
+	 * library, symbol or signature: the published module's code calls them as they were, so they cannot be kept.
+	 */
+	public static function extendRuntimeNatives(baseline:Array<IrNative>, program:IrProgram, selected:Array<String>,
+			?memo:compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>):{
+				natives:Array<IrNative>,
+				changed:Array<String>
+			} {
+		var runtimeNatives = baseline.copy(), changed:Array<String> = [];
+		var byName = [for (native in runtimeNatives) native.name => native];
+		for (native in program.natives)
+			addNative(runtimeNatives, byName, native, changed);
+		addRuntimeNatives(runtimeNatives, byName, changed, program, selected, memo);
+		return {natives: runtimeNatives, changed: changed};
+	}
+
+	/** The natives the typed interface tables and the rows of `program`'s functions (all, or only `selected`) call, added. */
+	static function addRuntimeNatives(runtimeNatives:Array<IrNative>, byName:Map<String, IrNative>,
+			changed:Null<Array<String>>,
+			program:IrProgram, selected:Null<Array<String>>,
+			memo:Null<compiler.ir.reuse.IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>>):Void {
 		if (Lambda.exists(program.functions,
 			fn -> compiler.ir.passes.objects.IrTypedInterfaceDispatch.isDispatchEntry(fn.name))) {
 			addNative(runtimeNatives, byName, {
@@ -422,15 +444,16 @@ class HlLower {
 				symbol: "typed_method_slot",
 				arguments: [IrType.TypeRef],
 				result: IrType.Abstract(HlTypedInterfaceTables.SLOT_TYPE)
-			});
+			}, changed);
 			addNative(runtimeNatives, byName, {
 				name: HlTypedInterfaceTables.ENTRY_NATIVE,
 				library: "std",
 				symbol: "typed_method_entry",
 				arguments: [IrType.Dyn, IrType.Abstract(HlTypedInterfaceTables.SLOT_TYPE)],
 				result: IrType.Abstract(HlTypedInterfaceTables.ENTRY_TYPE)
-			});
+			}, changed);
 		}
+		var selectedNames:Map<String, Bool> = [];
 		if (selected != null)
 			for (name in selected)
 				selectedNames.set(name, true);
@@ -443,9 +466,8 @@ class HlLower {
 						own = memo.keep(fn, own);
 				}
 				for (native in own)
-					addNative(runtimeNatives, byName, native);
+					addNative(runtimeNatives, byName, native, changed);
 			}
-		return runtimeNatives;
 	}
 
 	/** The runtime natives lowering the rows of `fn` calls, each once, in the order they come; they depend on nothing else. */
@@ -1133,12 +1155,22 @@ class HlLower {
 		});
 	}
 
-	/** `ensureNative` of `native` on a list whose natives `byName` has by name: a program's whole list is too long to search. */
-	static function addNative(natives:Array<IrNative>, byName:Map<String, IrNative>, native:IrNative):Void {
+	/**
+	 * `ensureNative` of `native` on a list whose natives `byName` has by name: a program's whole list is too long to search. A
+	 * native already there with another signature goes into `changed` when there is one (the list began as a published
+	 * module's), and is an internal error when there is not.
+	 */
+	static function addNative(natives:Array<IrNative>, byName:Map<String, IrNative>, native:IrNative,
+			changed:Null<Array<String>>):Void {
 		var known = byName.get(native.name);
 		if (known != null) {
-			if (known != native)
+			if (known == native)
+				return;
+			if (changed == null)
 				checkSameNative(known, native.arguments, native.result, native.library, native.symbol);
+			else if (!sameNative(known, native.arguments, native.result, native.library, native.symbol)
+				&& !changed.contains(native.name))
+				changed.push(native.name);
 			return;
 		}
 		var added:IrNative = {
@@ -1152,10 +1184,14 @@ class HlLower {
 		byName.set(native.name, added);
 	}
 
+	static function sameNative(native:IrNative, arguments:Array<IrType>, result:IrType, library:String,
+			symbol:String):Bool
+		return native.library == library && native.symbol == symbol && IrTypeIdentity.same(native.result, result)
+			&& IrTypeIdentity.sameList(native.arguments, arguments);
+
 	static function checkSameNative(native:IrNative, arguments:Array<IrType>, result:IrType, library:String,
 			symbol:String):Void
-		if (native.library != library || native.symbol != symbol || !IrTypeIdentity.same(native.result, result)
-			|| !IrTypeIdentity.sameList(native.arguments, arguments))
+		if (!sameNative(native, arguments, result, library, symbol))
 			throw new InternalError('Conflicting HashLink runtime native signature for "${native.name}": ${native.arguments} -> ${native.result}, expected $arguments -> $result');
 
 	function lowerNative(native:IrNative):Void {
