@@ -737,6 +737,24 @@ haxeon ffi audit \
   /path/to/nativekit_ui_import.h
 ```
 
+## Checking the direct-call rule
+
+A native call is a direct call when its signature follows one rule
+([ADR 0017](../adr/0017-typed-native-calls.md), decision 2): scalars, pointers
+and handles; bytes and UTF-8 as a pointer; an aggregate result through an
+out-pointer; and a callback with a pointer that carries its closure, beside a
+`user_data` pointer of the function's. A record passed or returned by value,
+in a function or in a callback it takes, is outside it. `haxeon ffi check`
+validates interfaces and lists each function outside the rule; for now the
+rule is a report, and the command exits zero whatever it finds:
+
+```sh
+haxeon ffi check packages/platform/bindings/nativekit.hxi packages/ui/bindings/nativekit-ui.hxi
+```
+
+An interface's dependencies are given with it. `--profile=portable-abi32`
+lays portable interfaces out for 32-bit targets instead of 64-bit ones.
+
 ## WebAssembly GC
 
 The `wasm-gc` target bridges scalar slots and pointer-free fixed-layout

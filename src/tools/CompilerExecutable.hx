@@ -14,6 +14,7 @@ import haxe.io.Path;
  *   haxeon-aot lint ...       the lint rules that need the compiler's analysis (`LintMain`), as `haxeon lint` runs them
  *   haxeon-aot ffi-import ... the C and C++ header importer (`FfiImportMain`), as `haxeon ffi import`
  *   haxeon-aot ffi-audit ...  the cross-target C ABI auditor (`FfiAuditMain`), as `haxeon ffi audit`
+ *   haxeon-aot ffi-check ...  the HXI direct-call report (`FfiCheckMain`), as `haxeon ffi check`
  *   haxeon-aot ARGUMENTS      one compile (`compiler.tools.HaxeonCompiler`), as `hl compiler.hl ARGUMENTS`
  *
  * The compiler's own arguments are options (`--entry=...`) and source paths, never these words. Under the JIT each role is a
@@ -40,6 +41,8 @@ class CompilerExecutable {
 				Sys.exit(FfiImportMain.run(arguments.slice(1)));
 			case "ffi-audit":
 				Sys.exit(FfiAuditMain.run(arguments.slice(1)));
+			case "ffi-check":
+				Sys.exit(FfiCheckMain.run(arguments.slice(1)));
 			case _:
 				Sys.exit(compiler.tools.HaxeonCompiler.run(arguments));
 		}

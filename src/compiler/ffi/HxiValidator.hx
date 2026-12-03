@@ -14,6 +14,13 @@ import compiler.ffi.HxiModel.HxiOwnership;
 import compiler.ffi.HxiModel.HxiHandleDisposition;
 import compiler.ffi.HxiAbi.HxiAbiValue;
 
+/** A function outside the direct-call rule (`HxiValidator.directCallBreaches`): what breaks it, and where. */
+typedef HxiDirectCallBreach = {
+	final functionName:String;
+	final reason:String;
+	final span:SourceSpan;
+}
+
 /** Performs semantic checks over raw HXI models and their visible dependency declarations. */
 class HxiValidator {
 	static function pointerLike(type:HxiType):Bool
@@ -1020,6 +1027,110 @@ class HxiValidator {
 			case Array(element, _):
 				validateType(element, names, declarations, span, false);
 		}
+
+	/**
+	 * The functions of `value` outside the rule a native call is direct under (docs/adr/0017-typed-native-calls.md, decision 2),
+	 * one entry per value that breaks it. A signature may take and return scalars, pointers and handles; bytes and UTF-8 as a
+	 * pointer; an aggregate result through an out-pointer; and a callback with a pointer native code passes back to it, beside a
+	 * `user_data` pointer of the function's. A record by value is outside it, in a signature or in a callback's. Unions,
+	 * bit-fields, packed records, `long double` and variadic functions are too, but HXI cannot declare them: the header importer
+	 * refuses them. The rule is a report until the interfaces in the repository follow it.
+	 */
+	public static function directCallBreaches(value:HxiInterface,
+			visible:Array<HxiDeclaration>):Array<HxiDirectCallBreach> {
+		var declarations:Map<String, HxiDeclaration> = [];
+		for (declaration in visible)
+			declarations.set(declarationName(declaration).name, declaration);
+		for (declaration in value.declarations)
+			declarations.set(declarationName(declaration).name, declaration);
+		var breaches:Array<HxiDirectCallBreach> = [];
+		for (declaration in value.declarations)
+			switch declaration {
+				case Function(name, parameters, result, _, _, _, _, span):
+					function breach(reason:String, at:SourceSpan)
+						breaches.push({functionName: name, reason: reason, span: at});
+					var userData = Lambda.exists(parameters, parameter -> voidPointer(parameter.type, declarations));
+					for (parameter in parameters) {
+						var record = byValueRecord(parameter.type, declarations);
+						if (record != null)
+							breach('passes record "$record" by value (${parameter.name})', parameter.span);
+						switch callbackOf(parameter.type, declarations) {
+							case Callback(callbackName, callbackParameters, callbackResult, _, _):
+								if (!Lambda.exists(callbackParameters, each -> pointer(each.type, declarations)))
+									breach('takes callback "$callbackName", which has no pointer to carry its closure (${parameter.name})',
+										parameter.span);
+								if (!userData)
+									breach('takes callback "$callbackName" with no user_data pointer (${parameter.name})',
+										parameter.span);
+								for (each in callbackParameters) {
+									var callbackRecord = byValueRecord(each.type, declarations);
+									if (callbackRecord != null)
+										breach('takes callback "$callbackName", which passes record "$callbackRecord" by value',
+											parameter.span);
+								}
+								var resultRecord = byValueRecord(callbackResult, declarations);
+								if (resultRecord != null)
+									breach('takes callback "$callbackName", which returns record "$resultRecord" by value',
+										parameter.span);
+							case _:
+						}
+					}
+					var resultRecord = byValueRecord(result, declarations);
+					if (resultRecord != null)
+						breach('returns record "$resultRecord" by value', span);
+				case _:
+			}
+		return breaches;
+	}
+
+	/** The record `type` is by value, through aliases and `const`, or null. */
+	static function byValueRecord(type:HxiType, declarations:Map<String, HxiDeclaration>):Null<String>
+		return switch type {
+			case Const(element): byValueRecord(element, declarations);
+			case Named(name): switch declarations.get(name) {
+					case Alias(_, target, _): byValueRecord(target, declarations);
+					case Structure(_, _, _): name;
+					case _: null;
+				};
+			case _: null;
+		};
+
+	/** The callback declaration `type` names, through aliases and `nullable`, or null. */
+	static function callbackOf(type:HxiType, declarations:Map<String, HxiDeclaration>):Null<HxiDeclaration>
+		return switch type {
+			case Const(element) | Nullable(element): callbackOf(element, declarations);
+			case Named(name): switch declarations.get(name) {
+					case Alias(_, target, _): callbackOf(target, declarations);
+					case callback = Callback(_, _, _, _, _): callback;
+					case _: null;
+				};
+			case _: null;
+		};
+
+	static function pointer(type:HxiType, declarations:Map<String, HxiDeclaration>):Bool
+		return switch type {
+			case Pointer(_): true;
+			case Const(element) | Nullable(element): pointer(element, declarations);
+			case Named(name): switch declarations.get(name) {
+					case Alias(_, target, _): pointer(target, declarations);
+					case _: false;
+				};
+			case _: false;
+		};
+
+	static function voidPointer(type:HxiType, declarations:Map<String, HxiDeclaration>):Bool
+		return switch type {
+			case Pointer(element): switch element {
+					case Primitive("void") | Const(Primitive("void")): true;
+					case _: false;
+				};
+			case Const(element) | Nullable(element): voidPointer(element, declarations);
+			case Named(name): switch declarations.get(name) {
+					case Alias(_, target, _): voidPointer(target, declarations);
+					case _: false;
+				};
+			case _: false;
+		};
 
 	static function declarationName(value:HxiDeclaration):{name:String, span:SourceSpan} return switch value {
 		case Opaque(name, span) | Alias(name, _, span) | Handle(name, _, _, span) | Constant(name, _,

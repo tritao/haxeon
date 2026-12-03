@@ -775,7 +775,8 @@ class HaxeonCli {
 		return switch command {
 			case "import": runCompilerRole("ffi-import", "FfiImportMain", arguments);
 			case "audit": runCompilerRole("ffi-audit", "FfiAuditMain", arguments);
-			case _: throw new UsageError('Usage: haxeon ffi import|audit ... (unknown ffi command "$command")');
+			case "check": runCompilerRole("ffi-check", "FfiCheckMain", arguments);
+			case _: throw new UsageError('Usage: haxeon ffi import|audit|check ... (unknown ffi command "$command")');
 		};
 	}
 

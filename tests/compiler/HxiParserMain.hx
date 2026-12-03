@@ -83,6 +83,7 @@ class HxiParserMain {
 
 	static function main():Void {
 		checkWriterLayout();
+		checkDirectCallRule();
 		var rawSource = 'interface raw @target("x86_64-linux-gnu") { extern fn invalid(value: i32 @out) -> void; }',
 			raw = HxiParser.parse("raw.hxi", rawSource);
 		switch raw.declarations[0] {
@@ -1150,6 +1151,59 @@ class HxiParserMain {
 			duplicateRejected = true;
 		expect(duplicateRejected, "compiler should reject duplicate FFI interface names");
 		Sys.println("PASS: HXI parsing and semantic validation are separate stages");
+	}
+
+	/** What breaks the direct-call rule of the functions of `declarations`, as `function: reason` lines. */
+	static function directCallBreaches(declarations:String):Array<String> {
+		var model = parseValidated("rule.hxi", 'interface Rule @target("x86_64-linux-gnu") @library("rule") {\n'
+			+ '\topaque rule_context;\n'
+			+ '\thandle rule_window : u32;\n'
+			+ '\tenum rule_mode : u8 { OFF = 0; ON = 1; }\n'
+			+ '\tstruct rule_point { x: f32; y: f32; }\n'
+			+ '\ttype rule_alias = rule_point;\n'
+			+ '\tcallback rule_event = fn(context: ptr<rule_context>, user_data: nullable<ptr<void>>) -> void;\n'
+			+ '\tcallback rule_bare = fn(value: i32) -> i32;\n'
+			+ '\tcallback rule_record_event = fn(point: rule_point, user_data: nullable<ptr<void>>) -> void;\n'
+			+ '\tcallback rule_record_result = fn(user_data: nullable<ptr<void>>) -> rule_point;\n'
+			+ declarations
+			+ '}\n');
+		return [for (breach in HxiValidator.directCallBreaches(model, [])) '${breach.functionName}: ${breach.reason}'];
+	}
+
+	static function checkDirectCallRule():Void {
+		var accepted =
+			directCallBreaches('\textern fn integers(a: i8, b: u8, c: i16, d: u16, e: i32, f: u32, g: i64, h: u64, i: usize) -> c_long;\n'
+			+ '\textern fn floats(a: f32, b: f64) -> f32;\n'
+			+ '\textern fn flags(value: bool32, mode: rule_mode) -> bool32;\n'
+			+ '\textern fn pointers(context: ptr<rule_context>, optional: nullable<ptr<rule_context>>, point: ptr<const<rule_point>>) -> ptr<rule_context> @borrowed;\n'
+			+ '\textern fn handles(window: rule_window) -> rule_window;\n'
+			+ '\textern fn text(value: utf8) -> nullable<utf8> @borrowed;\n'
+			+ '\textern fn bytes(data: ptr<const<u8>> @in_array("count"), count: u64) -> void;\n'
+			+ '\textern fn output(base: i32, point: ptr<rule_point> @out) -> i32;\n'
+			+ '\textern fn listen(callback: rule_event, user_data: nullable<ptr<void>>) -> void;\n');
+		expect(accepted.length == 0,
+			'scalars, pointers, handles, UTF-8, bytes, out-pointers and callbacks with user data follow the direct-call rule: $accepted');
+		var rejected = directCallBreaches('\textern fn byValue(point: rule_point) -> void;\n'
+			+ '\textern fn constByValue(point: const<rule_point>) -> void;\n'
+			+ '\textern fn aliasByValue(point: rule_alias) -> void;\n'
+			+ '\textern fn recordResult() -> rule_point;\n'
+			+ '\textern fn noUserData(callback: rule_event) -> void;\n'
+			+ '\textern fn bareCallback(callback: rule_bare, user_data: nullable<ptr<void>>) -> void;\n'
+			+ '\textern fn recordCallback(callback: rule_record_event, user_data: nullable<ptr<void>>) -> void;\n'
+			+ '\textern fn recordResultCallback(callback: rule_record_result, user_data: nullable<ptr<void>>) -> void;\n');
+		var expected = [
+			'byValue: passes record "rule_point" by value (point)',
+			'constByValue: passes record "rule_point" by value (point)',
+			'aliasByValue: passes record "rule_point" by value (point)',
+			'recordResult: returns record "rule_point" by value',
+			'noUserData: takes callback "rule_event" with no user_data pointer (callback)',
+			'bareCallback: takes callback "rule_bare", which has no pointer to carry its closure (callback)',
+			'recordCallback: takes callback "rule_record_event", which passes record "rule_point" by value',
+			'recordResultCallback: takes callback "rule_record_result", which returns record "rule_point" by value'
+		];
+		expect(rejected.join("\n") == expected.join("\n"),
+			'the direct-call rule reports each breach:\n${rejected.join("\n")}');
+		Sys.println("PASS: the direct-call rule accepts scalars, pointers, handles and callbacks with user data, and reports records by value");
 	}
 
 	static function parseValidated(path:String, text:String, ?visible:Array<HxiDeclaration>):HxiInterface {

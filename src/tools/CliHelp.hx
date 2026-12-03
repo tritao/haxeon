@@ -36,6 +36,8 @@ class CliHelp {
 		"Usage: haxeon ffi import [--manifest=<file>] --target=<triple> --output=<file> [--language=c|c++] [--cxx-profile=default|direct|virtual] [--std=<standard>] [--clang=<path>] [--cxx-trivial-values] [--cxx-lifetimes] [--cxx-virtual] [--cxx-thunks=<file>] [--cxx-owned=<factory>=<release>] [--cxx-select=<qualified-declaration>] [--library=<name>] [--interface=<name>] [--haxe-output-dir=<directory>] [--haxe-source-manifest=<file>] [--depends=<interface>] [--include=<dir>] [--define=<name[=value]>] [--compile-commands=<path>] [--source-label=<path>] [--exclude-header=<path>] <header>";
 	public static final FFI_AUDIT_USAGE =
 		"Usage: haxeon ffi audit --target=<triple> --target=<triple> [--profile=portable|portable-abi64|portable-abi32] [--format=text|json] [--output=<file>] [--library=<name>] [--interface=<name>] [--depends=<interface>] [--dependency-hxi=<path>] [--include=<dir>] [--source-label=<path>] [--exclude-header=<path>] <header>";
+	public static final FFI_CHECK_USAGE =
+		"Usage: haxeon ffi check [--profile=portable-abi64|portable-abi32] <interface.hxi>...";
 	public static final HEAP_INSPECT_USAGE = "Usage: haxeon heap inspect BYTECODE DUMP [--report PATH] | --capture DIR";
 
 	static final WORKSPACE_COMMANDS = ["plan", "build", "test"];
@@ -44,7 +46,8 @@ class CliHelp {
 		"package check" => "Usage: haxeon package check [--project PATH]",
 		"heap inspect" => HEAP_INSPECT_USAGE,
 		"ffi import" => FFI_IMPORT_USAGE,
-		"ffi audit" => FFI_AUDIT_USAGE
+		"ffi audit" => FFI_AUDIT_USAGE,
+		"ffi check" => FFI_CHECK_USAGE
 	];
 
 	static final GROUPS:Array<CommandGroup> = [
@@ -309,10 +312,11 @@ class CliHelp {
 				},
 				{
 					name: "ffi",
-					summary: "Import C or C++ headers as HXI, or audit their ABI across targets",
+					summary: "Import C or C++ headers as HXI, audit their ABI across targets, or check HXI interfaces",
 					details: [
 						"Usage: haxeon ffi import ...   (docs/reference/C_HEADER_FFI.md)",
-						"       haxeon ffi audit ..."
+						"       haxeon ffi audit ...",
+						"       haxeon ffi check ..."
 					]
 				},
 				{
