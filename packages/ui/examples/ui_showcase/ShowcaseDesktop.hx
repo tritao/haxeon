@@ -78,6 +78,7 @@ class ShowcaseDesktop {
 		// A random walk of real input over the explorer for this many frames (ExplorerSoak), then its memory checkpoints.
 		var uiSoakFrames = 0;
 		var uiSoakSeed = 1;
+		var uiSoakAllocationCensus:Null<String> = null;
 		for (arg in args)
 			if (arg.startsWith("--ui-visual-case=")) {
 				switch Numbers.parseInt(arg.removePrefix("--ui-visual-case=")) {
@@ -101,6 +102,10 @@ class ShowcaseDesktop {
 					case Ok(parsed): uiSoakSeed = parsed;
 					case Err(_): return 2;
 				}
+			} else if (arg.startsWith("--ui-soak-alloc-census=")) {
+				var path = arg.removePrefix("--ui-soak-alloc-census=");
+				if (path == "") return 2;
+				uiSoakAllocationCensus = path;
 			}
 		// The process shows the Graphics Lab (a fixed rendering workload) or the explorer, chosen here; it never switches.
 		var graphicsMode = smoke || staticFrame;
@@ -113,6 +118,7 @@ class ShowcaseDesktop {
 				&& arg != "--ui-window-chrome-test" && arg != "--static-frame" && arg != "--stats"
 				&& arg.indexOf("--ui-visual-case=") != 0 && arg.indexOf("--ui-visual-frames=") != 0
 				&& arg.indexOf("--ui-soak=") != 0 && arg.indexOf("--ui-soak-seed=") != 0
+				&& arg.indexOf("--ui-soak-alloc-census=") != 0
 				&& arg.indexOf("--page=") != 0 && arg.indexOf("--theme=") != 0)
 				return 2;
 
@@ -274,11 +280,14 @@ class ShowcaseDesktop {
 						framebufferWidth, framebufferHeight, frameState.scale);
 					frameState.explorer.render(elapsed);
 					if (soakCheckpoint) {
+						if (soakBefore != null && uiSoakAllocationCensus != null)
+							ExplorerSoak.endAllocationCensus(uiSoakAllocationCensus);
 						var reading = ExplorerSoak.measure(frameState.explorer, 'soak-${frameState.rendered}');
 						println('nativekit_ui_showcase soak frame=${frameState.rendered} $reading');
-						if (soakBefore == null)
+						if (soakBefore == null) {
 							soakBefore = reading;
-						else {
+							if (uiSoakAllocationCensus != null) ExplorerSoak.beginAllocationCensus();
+						} else {
 							soakFailure = ExplorerSoak.growth(soakBefore, reading);
 							println('nativekit_ui_showcase soak '
 								+ ExplorerSoak.allocation(soakBefore, reading, frameState.rendered - soakWarmUp));

@@ -170,6 +170,23 @@ class ExplorerSoak {
 		census("released");
 	}
 
+	/**
+	 * Begins counting allocations by type and sampling their call stacks, for `--ui-soak-alloc-census=<file>`: the
+	 * frames between the two checkpoints, which `endAllocationCensus` writes. Counting sends every allocation through
+	 * the ordinary allocator, so the run's times are not measurements. Read the file with `scripts/alloc-sites.py`.
+	 */
+	public static function beginAllocationCensus():Void
+		hl.Gc.censusStart(ALLOCATION_SAMPLE_BYTES);
+
+	/** Stops the census `beginAllocationCensus` began, before the checkpoint's own reading allocates, and writes it to `path`. */
+	public static function endAllocationCensus(path:String):Void {
+		hl.Gc.censusStop();
+		hl.Gc.censusDump(path);
+	}
+
+	/** Allocated bytes between two sampled call stacks: a frame allocates about a hundred kilobytes. */
+	static inline var ALLOCATION_SAMPLE_BYTES = 16384;
+
 	static function census(label:String):Void {
 		var text = haxe.io.Bytes.ofString(label);
 		var bytes = haxe.io.Bytes.alloc(text.length + 1);
