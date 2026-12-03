@@ -2,6 +2,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcMethod;
 import haxeon.rpc.RpcProtocol;
+import std.time.ManualTime;
 import std.wire.MessagePack;
 
 interface Pinned {
@@ -32,9 +33,9 @@ class OtherImpl implements OtherService {
 
 function main():Int {
 	var pair = MemoryTransport.pair();
-	var clock = () -> 0.0;
-	var client = new RpcConnection(pair.client, clock);
-	var server = new RpcConnection(pair.server, clock);
+	var time = new ManualTime();
+	var client = new RpcConnection(pair.client, time);
+	var server = new RpcConnection(pair.server, time);
 	server.serve<Pinned>(new PinnedImpl());
 	server.serve<OtherService>(new OtherImpl());
 

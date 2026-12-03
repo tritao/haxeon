@@ -337,7 +337,7 @@ class StyleInterpolatedProperty<T> extends StyleTypedProperty<T> {
 
 	/** A property that transitions can animate, blending with `interpolate`. */
 	public function new(name:String, defaultValue:T, inherited:Bool, impact:StyleImpact,
-			interpolate:T->T->Float->T) {
+			@:escaping interpolate:T->T->Float->T) {
 		if (interpolate == null) throw "An interpolated style property requires an interpolator";
 		super(name, defaultValue, inherited, impact);
 		this.interpolate = interpolate;

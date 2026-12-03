@@ -36,7 +36,7 @@ class HttpExchange {
 	var cancelRequested = false;
 
 	@:allow(haxeon.platform.http.HttpClient)
-	private function new(request:haxe.Int64, stream:Null<HttpStreamHandle>, forget:HttpExchange->Void) {
+	private function new(request:haxe.Int64, stream:Null<HttpStreamHandle>, @:escaping forget:HttpExchange->Void) {
 		this.request = request;
 		this.stream = stream;
 		this.forget = forget;
@@ -47,11 +47,11 @@ class HttpExchange {
 	}
 
 	/** Gives each piece of a streaming request's body to `handler` as it arrives, in order. */
-	public function onData(handler:Bytes->Void):Void
+	public function onData(@:escaping handler:Bytes->Void):Void
 		dataHandler = handler;
 
 	/** Gives `handler` the request's progress as NativeKit reports it. */
-	public function onProgress(handler:HttpProgress->Void):Void
+	public function onProgress(@:escaping handler:HttpProgress->Void):Void
 		progressHandler = handler;
 
 	/** Asks NativeKit to stop the request; its futures settle `Cancelled` once it has. False when it already ended. */

@@ -4,10 +4,12 @@ import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod.RpcRoute;
 import std.async.Future;
 import std.async.Promise;
+import std.time.Instant;
+import std.time.TimeSource;
 import std.wire.WireError;
 
 private typedef PendingCall = {
-	var deadline:Float;
+	var deadline:Instant;
 	var response:Bytes->Void;
 	var failure:RpcError->Void;
 }
@@ -15,7 +17,7 @@ private typedef PendingCall = {
 /**
  * One established connection to a peer, over a transport: calls and notifications both ways. The handshake and
  * reconnecting belong to its owner, an `RpcClient` or a server. `poll` does its work without blocking, within a budget.
- * A request is sent once and never replayed. Clock values and deadlines are monotonic milliseconds.
+ * A request is sent once and never replayed. Its deadlines are instants of the connection's `TimeSource`.
  */
 class RpcConnection {
 	/**
@@ -25,7 +27,7 @@ class RpcConnection {
 	public var closeError(default, null):Null<RpcError>;
 
 	final transport:MessageTransport;
-	final clock:Void->Float;
+	final time:TimeSource;
 	final maxMessageBytes:Int;
 	final maxCalls:Int;
 	final maxQueuedBytes:Int;
@@ -46,10 +48,10 @@ class RpcConnection {
 	var sendBytesLeft:Int = 0;
 
 	/**
-	 * A connection over `transport`, with `clock` giving monotonic milliseconds. It refuses a message over
+	 * A connection over `transport`, reading deadlines from `time` (`MonotonicTime.shared`, or a test's `ManualTime`). It refuses a message over
 	 * `maxMessageBytes`, more than `maxCalls` calls in flight, and more than `maxQueuedBytes` bytes waiting to be sent.
 	 */
-	public function new(transport:MessageTransport, clock:Void->Float, maxMessageBytes:Int = 4 * 1024 * 1024,
+	public function new(transport:MessageTransport, time:TimeSource, maxMessageBytes:Int = 4 * 1024 * 1024,
 			maxCalls:Int = 256,
 			maxQueuedBytes:Int = 8 * 1024 * 1024) {
 		if (maxMessageBytes < 128
@@ -58,7 +60,7 @@ class RpcConnection {
 			|| maxQueuedBytes > 0x7fffffff - maxMessageBytes)
 			throw new Exception("Invalid RPC connection limits");
 		this.transport = transport;
-		this.clock = clock;
+		this.time = time;
 		this.maxMessageBytes = maxMessageBytes;
 		this.maxCalls = maxCalls;
 		this.maxQueuedBytes = maxQueuedBytes;
@@ -77,13 +79,13 @@ class RpcConnection {
 		return activeCount;
 
 	/** Earliest active deadline, for the host's event-loop scheduler. */
-	public function nextDeadline():Null<Float> {
-		var earliest:Null<Float> = null;
+	public function nextDeadline():Null<Instant> {
+		var earliest:Null<Instant> = null;
 		for (call in pending)
-			if (earliest == null || call.deadline < earliest)
+			if (earliest == null || call.deadline.isBefore(earliest))
 				earliest = call.deadline;
 		for (request in active)
-			if (earliest == null || request.deadline < earliest)
+			if (earliest == null || request.deadline.isBefore(earliest))
 				earliest = request.deadline;
 		return earliest;
 	}
@@ -163,10 +165,10 @@ class RpcConnection {
 		if (pendingCount >= maxCalls || nextId == 0x7fffffff || outgoing.length > 0)
 			return fail(Busy);
 		var id = nextId++;
-		var deadline = clock() + timeoutMs;
+		var deadline = time.now().after(timeoutMs / 1000);
 		var bytes = RpcProtocol.encode(Request(id, method.key, timeoutMs, method.encodeRequest(request)),
 			maxMessageBytes);
-		if (clock() >= deadline)
+		if (!time.now().isBefore(deadline))
 			return fail(TimedOut(false));
 		if (!trySend(bytes))
 			return fail(isOpen() ? Busy : Disconnected(false));
@@ -318,10 +320,10 @@ class RpcConnection {
 			outgoing.shift();
 			queuedBytes -= bytes.length;
 		}
-		var now = clock();
+		var now = time.now();
 		var expired:Array<Int> = [];
 		for (id => call in pending)
-			if (now >= call.deadline)
+			if (!now.isBefore(call.deadline))
 				expired.push(id);
 		for (id in expired) {
 			var call = takePending(id);
@@ -330,7 +332,7 @@ class RpcConnection {
 		}
 		var expiredRequests:Array<Int> = [];
 		for (id => state in active)
-			if (now >= state.deadline)
+			if (!now.isBefore(state.deadline))
 				expiredRequests.push(id);
 		for (id in expiredRequests) {
 			var state = active.get(id);
@@ -374,7 +376,7 @@ class RpcConnection {
 			case Response(id, bytes):
 				var call = takePending(id);
 				if (call != null) {
-					if (clock() >= call.deadline)
+					if (!time.now().isBefore(call.deadline))
 						call.failure(TimedOut(true));
 					else
 						call.response(bytes);
@@ -382,7 +384,8 @@ class RpcConnection {
 			case Failed(id, failure):
 				var call = takePending(id);
 				if (call != null)
-					call.failure(clock() >= call.deadline ? TimedOut(true) : RpcProtocol.errorFromWire(failure));
+					call.failure(!time.now().isBefore(call.deadline)
+						? TimedOut(true) : RpcProtocol.errorFromWire(failure));
 			case Cancel(id):
 				var state = active.get(id);
 				if (state != null) {
@@ -406,7 +409,7 @@ class RpcConnection {
 					enqueue(Failed(id, RpcProtocol.errorToWire(Busy)));
 					return;
 				}
-				var state = new RpcRequestState(id, clock() + timeoutMs, clock);
+				var state = new RpcRequestState(id, time.now().after(timeoutMs / 1000), time);
 				active.set(id, state);
 				activeCount++;
 				try

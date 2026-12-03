@@ -361,6 +361,15 @@ Every branch of a `try` before the statement returns or throws, so it never runs
 and warns once, at the first such statement. Remove the dead code, or move it into the `try` or a `catch`. Code after any
 other statement that always leaves is `E1012`.
 
+## W1008: Closure parameter escapes
+
+A function-typed parameter does not outlive the call unless it is marked `@:escaping` (ADR 0015). The function may call it,
+compare it with null, pass it to another parameter that does not keep it, or capture it in a lambda that is itself so
+passed and only does those things. This one is kept: stored, returned, thrown, bound to a local, converted, passed where it
+may be kept, or captured by a lambda that may outlive the call. Mark the parameter `@:escaping` (the warning's fix, and
+`haxeon lint --fix --only escaping-closure` for a whole codebase), or stop keeping it. A nullable or optional function
+parameter is always escaping and is never reported.
+
 ## W4001: Shader compilation warning
 
 The shader tool reported a warning for this source location. Read its message and adjust the shader if needed.

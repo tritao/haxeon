@@ -2,6 +2,7 @@ package compiler.documentation;
 
 import compiler.core.StdlibNames;
 import compiler.documentation.ApiModel.ApiType;
+import compiler.types.FunctionTypes;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 
@@ -38,14 +39,14 @@ class ApiTypeEncoder {
 					encodeWithin(root, active),
 					encodeWithin(value, active)
 				]);
-			case TFunction(arguments, result, optional):
+			case TFunction(arguments, result, flags):
 				{kind: "function",
 					// An optional argument's checked type is `Null<T>`: the model gives `T`, as declared, beside its flag.
 					arguments: [for (index in 0...arguments.length) encodeWithin(switch arguments[index] {
-						case TNullable(element) if (index < optional.length && optional[index]): element;
+						case TNullable(element) if (FunctionTypes.isOptional(flags, index)): element;
 						case argument: argument;
 					}, active)],
-						optional: [for (index in 0...arguments.length) index < optional.length && optional[index]],
+						optional: [for (index in 0...arguments.length) FunctionTypes.isOptional(flags, index)],
 						result: encodeWithin(result, active)};
 			case TAnonymous(_, fields): anonymous(fields, active);
 			case TMonomorph(cell): cell.bound == null ? builtin("Dynamic") : encodeWithin(cell.bound, active);

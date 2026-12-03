@@ -32,8 +32,8 @@ enum AstType {
 	ArrayType(element:AstType);
 	MapType(key:AstType, value:AstType);
 	NullableType(element:AstType);
-	/** `optional` flags the arguments written `?x:T`, whose type is then `Null<T>`; see `CompilerType.TFunction`. */
-	FunctionType(arguments:Array<AstType>, result:AstType, optional:Array<Bool>);
+	/** `flags` marks the arguments written `?x:T`, whose type is then `Null<T>`, and `@:escaping`; see `CompilerType.TFunction`. */
+	FunctionType(arguments:Array<AstType>, result:AstType, flags:Array<Int>);
 	AnonymousType(fields:Array<AstAnonymousField>);
 }
 
@@ -62,6 +62,9 @@ typedef AstArgument = {
 
 	/** The temporary this argument is, when the typer built the function (`TemporaryLocal`). */
 	final ?local:TemporaryLocal;
+
+	/** Written before the argument's name, as `@:escaping`; null when there is none. */
+	final ?metadata:Array<AstMetadata>;
 }
 
 /** Source spelling of a field's read or write accessor policy. */

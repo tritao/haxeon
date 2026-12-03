@@ -55,7 +55,7 @@ class BuildSession {
 	}
 
 	/** Leaves `work` for the next time the watch is idle, replacing what was left under `key`. */
-	public function whenIdle(key:String, work:Void->Void):Void {
+	public function whenIdle(key:String, @:escaping work:Void->Void):Void {
 		if (!idleWork.exists(key))
 			idleOrder.push(key);
 		idleWork.set(key, work);

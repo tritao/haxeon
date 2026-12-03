@@ -457,7 +457,8 @@ class RenderNode {
 
 	/** Capture listeners run before target delivery. Non-bubbling focus events still capture root to target;
 	 * a target's default listener runs once, and an ancestor's default listener does not run for them. */
-	public function on(kind:String, handler:UiEvent->Void, phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
+	public function on(kind:String, @:escaping handler:UiEvent->Void,
+			phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
 		var delivery = switch phase {
 			case Capture:
 				CaptureHandler;
@@ -472,11 +473,11 @@ class RenderNode {
 	/** A target-only bubble listener keeps its normal order after target-phase listeners. */
 	@:allow(haxeon.ui.widgets.scroll.ScrollView) @:allow(haxeon.ui.widgets.controls
 		.Tabs) function onTargetBubble(kind:String,
-			handler:UiEvent->Void):RenderNode {
+			@:escaping handler:UiEvent->Void):RenderNode {
 		return addHandler(kind, handler, TargetBubbleHandler);
 	}
 
-	function addHandler(kind:String, handler:UiEvent->Void, phase:HandlerPhase):RenderNode {
+	function addHandler(kind:String, @:escaping handler:UiEvent->Void, phase:HandlerPhase):RenderNode {
 		if (kind == null || kind.isEmpty() || handler == null) throw "Event handlers require a kind and callback";
 		if (handlers == null) handlers = [];
 		handlers.push(new HandlerEntry(kind, phase, handler));
@@ -486,7 +487,7 @@ class RenderNode {
 	/** Primary pointer clicks and semantic activation (keyboard/accessibility).
 	 * Other mouse buttons remain available to raw Click/context-menu handlers.
 	 */
-	public function onActivate(handler:UiEvent->Void, phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
+	public function onActivate(@:escaping handler:UiEvent->Void, phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
 		if (handler == null) throw "Activation handlers require a callback";
 		on(UiEventKind.Click, event -> {
 			if (event.button == 0) handler(event);
@@ -495,7 +496,7 @@ class RenderNode {
 	}
 
 	/** Runs when a pointer press targets a node outside this node's subtree. */
-	public function onPointerDownOutside(handler:UiEvent->Void):RenderNode {
+	public function onPointerDownOutside(@:escaping handler:UiEvent->Void):RenderNode {
 		if (handler == null) throw "Outside pointer handlers require a callback";
 		if (outsidePointerDownHandlers == null) outsidePointerDownHandlers = [];
 		outsidePointerDownHandlers.push(handler);
@@ -521,7 +522,7 @@ class RenderNode {
 	 * Calls `handler` each time layout places the node, with where it went; for a widget that positions something by
 	 * its geometry. Returns the node.
 	 */
-	public function onResolved(handler:ResolvedLayoutItem->Void):RenderNode {
+	public function onResolved(@:escaping handler:ResolvedLayoutItem->Void):RenderNode {
 		if (handler == null) throw "Resolved geometry handlers cannot be null";
 		if (resolvedHandlers == null) resolvedHandlers = [];
 		resolvedHandlers.push(handler);
@@ -566,7 +567,7 @@ class RenderNode {
 	 * retained display-list reuse and must change whenever its local output can
 	 * change for reasons other than size or computed style.
 	 */
-	public function onPaint(handler:Canvas->ResolvedLayoutItem->Void, ?cacheKey:String):RenderNode {
+	public function onPaint(@:escaping handler:Canvas->ResolvedLayoutItem->Void, ?cacheKey:String):RenderNode {
 		if (layout.visualKind != LayoutVisualKind.Custom) throw "Custom paint handlers require a Custom render node";
 		if (handler == null) throw "Render paint handlers cannot be null";
 		if (cacheKey != null && cacheKey.isEmpty()) throw "Render paint cache keys cannot be empty";
@@ -1042,7 +1043,7 @@ private class HandlerEntry {
 	public final phase:HandlerPhase;
 	public final handler:UiEvent->Void;
 
-	public function new(kind:String, phase:HandlerPhase, handler:UiEvent->Void) {
+	public function new(kind:String, phase:HandlerPhase, @:escaping handler:UiEvent->Void) {
 		this.kind = kind;
 		this.phase = phase;
 		this.handler = handler;

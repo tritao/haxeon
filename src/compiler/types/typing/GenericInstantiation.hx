@@ -11,6 +11,7 @@ import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstFunctions;
+import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
@@ -86,7 +87,8 @@ class GenericInstantiation {
 					type: NamedType(hidden),
 					optional: parameter.optional,
 					defaultValue: parameter.defaultValue,
-					span: parameter.span
+					span: parameter.span,
+					metadata: parameter.metadata
 				};
 				concrete.push(iterable);
 				semanticArguments.push(argument);
@@ -96,7 +98,10 @@ class GenericInstantiation {
 				// under the same concrete-type list.
 				if (IterationProtocol.name(expected) != null)
 					concrete.push(expected);
-				semanticArguments.push(bodyTyper.coerceArgument(argument, expected, baseName, index + 1));
+				var coerced = bodyTyper.coerceArgument(argument, expected, baseName, index + 1);
+				bodyTyper.recordBorrowedArguments([coerced], [expected],
+					[FunctionTypes.ofArgument(fn.arguments[index])]);
+				semanticArguments.push(coerced);
 			}
 		}
 		if (concrete.length > 0)

@@ -16,7 +16,7 @@ import compiler.ir.reuse.IrStageMemos.IrStageQueries;
  */
 class IrFunctionStages {
 	/** An assembly stage that runs the pass `make` gives, on the assembly's functions; `done` reads the pass after the run. */
-	public static function stage(name:String, make:(IrAssembly, IrPipelineContext) -> IrFunctionPass,
+	public static function stage(name:String, @:escaping make:(IrAssembly, IrPipelineContext) -> IrFunctionPass,
 			?done:(IrAssembly, IrFunctionPass) -> Void):compiler.ir.pipeline.IrStage.IrAssemblyStage {
 		return new compiler.ir.pipeline.IrStage.IrAssemblyStage(name, (assembly, context) -> {
 			var pass = make(assembly, context);
@@ -33,7 +33,7 @@ class IrFunctionStages {
 	 * the pass after the run and gives the stage's program.
 	 */
 	public static function programStage(name:String,
-			make:(IrProgram, IrPipelineContext) -> IrFunctionPass,
+			@:escaping make:(IrProgram, IrPipelineContext) -> IrFunctionPass,
 			?done:(IrProgram, IrFunctionPass) -> IrProgram):compiler.ir.pipeline.IrStage {
 		return new compiler.ir.pipeline.IrStage(name, (program, context) -> {
 			var pass = make(program, context);

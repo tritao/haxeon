@@ -53,5 +53,6 @@ enum abstract DiagnosticCode(String) to String {
 	var UNUSED_LOCAL = "W1005";
 	var UNUSED_PRIVATE = "W1006";
 	var UNREACHABLE_AFTER_TRY = "W1007";
+	var ESCAPING_CLOSURE = "W1008";
 	var SHADER_WARNING = "W4001";
 }

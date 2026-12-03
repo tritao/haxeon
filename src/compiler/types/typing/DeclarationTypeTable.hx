@@ -50,7 +50,7 @@ class FunctionInference {
 	/** The settled signature, set when the body has been typed. */
 	public var signature(default, null):Null<InferredSignature> = null;
 
-	public function new(onProvisional:InferredSignature->Void)
+	public function new(@:escaping onProvisional:InferredSignature->Void)
 		this.onProvisional = onProvisional;
 
 	public function provisional(signature:InferredSignature):Void
@@ -286,8 +286,8 @@ class DeclarationTypeTable implements DeclarationTypes {
 			case TMap(key, value): TMap(substituteWithin(key, substitutions), substituteWithin(value, substitutions));
 			case TKeyPath(root, value, writable):
 				TKeyPath(substituteWithin(root, substitutions), substituteWithin(value, substitutions), writable);
-			case TFunction(arguments, result, optional): TFunction(substituteEach(arguments, substitutions),
-				substituteWithin(result, substitutions), optional);
+			case TFunction(arguments, result, flags): TFunction(substituteEach(arguments, substitutions),
+				substituteWithin(result, substitutions), flags);
 			case TInstance(kind, name, arguments): TInstance(kind, name, substituteEach(arguments, substitutions));
 			case TAbstract(name, arguments, representation):
 				TAbstract(name, substituteEach(arguments, substitutions),
@@ -311,7 +311,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * declarations"). With `check` (`--check-reuse`), the first read of a seeded signature types the body again and fails, naming the
 	 * function, when the signature differs.
 	 */
-	public function seedFunctions(previous:String->Null<InferredSignature>, selected:Map<String, Bool>,
+	public function seedFunctions(@:escaping previous:String->Null<InferredSignature>, selected:Map<String, Bool>,
 			check:Bool):Void {
 		previousSignature = previous;
 		this.selected = selected;

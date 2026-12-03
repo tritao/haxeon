@@ -1,3 +1,4 @@
+import std.time.ManualTime;
 import haxeon.rpc.*;
 import haxe.io.Bytes;
 
@@ -21,16 +22,15 @@ class Connector implements RpcConnector {
 }
 
 function main():Int {
-	var now = 0.0;
-	var clock = () -> now;
+	var time = new ManualTime(), start = time.now();
 	var pair = MemoryTransport.pair(4096, 16);
 	var connector = new Connector(pair.client);
 	var options = new RpcPeerOptions("fixture/1", ["read", "events"], ["read"], 50, 1024, 4, 4096);
 	var ready = 0;
-	var client = new RpcClient(connector, clock, () -> 1.0, options, (_, _, _) -> {
+	var client = new RpcClient(connector, time, () -> 1.0, options, (_, _, _) -> {
 		ready++;
 	}, 10, 40, 30);
-	var server = RpcHandshake.server(pair.server, clock, options);
+	var server = RpcHandshake.server(pair.server, time, options);
 	for (index in 0...8) {
 		client.poll();
 		server.poll();
@@ -66,12 +66,14 @@ function main():Int {
 	pair.server.close();
 	client.poll();
 	var dropped = client.lastError;
-	if (client.isCurrent(1) || client.nextWakeAt() != 10 || dropped == null || !dropped.match(Disconnected(false)))
+	var wake = client.nextWakeAt();
+	if (client.isCurrent(1) || wake == null || Math.abs(wake.secondsSince(start) - 0.010) > 1e-9 || dropped == null
+		|| !dropped.match(Disconnected(false)))
 		return 5;
-	now = 10;
+	time.advance(0.010);
 	pair = MemoryTransport.pair(4096, 16);
 	connector.transport = pair.client;
-	server = RpcHandshake.server(pair.server, clock, new RpcPeerOptions("fixture/2", ["read"], [], 50, 1024, 4, 4096));
+	server = RpcHandshake.server(pair.server, time, new RpcPeerOptions("fixture/2", ["read"], [], 50, 1024, 4, 4096));
 	for (index in 0...8) {
 		client.poll();
 		server.poll();
@@ -83,7 +85,7 @@ function main():Int {
 		return 7;
 
 	pair = MemoryTransport.pair(4096, 16);
-	server = RpcHandshake.server(pair.server, clock, options);
+	server = RpcHandshake.server(pair.server, time, options);
 	if (!pair.client.send(RpcProtocol.encode(Hello(1, RpcProtocol.CODEC_VERSION, "fixture/1", ["read"]), 1024)))
 		return 8;
 	server.poll();
@@ -98,8 +100,8 @@ function main():Int {
 	// A refusal the server's policy gives reaches the client as the error it chose, and ends the client.
 	pair = MemoryTransport.pair(4096, 16);
 	connector.transport = pair.client;
-	var refusing = new RpcClient(connector, clock, () -> 1.0, options, (_, _, _) -> {}, 10, 40, 30);
-	server = RpcHandshake.server(pair.server, clock, options,
+	var refusing = new RpcClient(connector, time, () -> 1.0, options, (_, _, _) -> {}, 10, 40, 30);
+	server = RpcHandshake.server(pair.server, time, options,
 		(application, capabilities) -> Err(AuthorizationFailed("fixture is not allowed")));
 	for (index in 0...8) {
 		refusing.poll();

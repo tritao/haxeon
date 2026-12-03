@@ -11,7 +11,7 @@ class EventSubscription implements Disposable {
 	var disposed = false;
 
 	@:allow(haxeon.platform.event.EventPump)
-	private function new(events:EventPump, remove:Void->Void) {
+	private function new(events:EventPump, @:escaping remove:Void->Void) {
 		this.events = events;
 		this.remove = remove;
 	}

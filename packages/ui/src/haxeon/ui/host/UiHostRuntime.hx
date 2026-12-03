@@ -354,7 +354,7 @@ class UiHostSession implements Disposable {
 	var disposed:Bool = false;
 	var stopNotified:Bool = false;
 
-	public function new(stopCallback:Void->Void) this.stopCallback = stopCallback;
+	public function new(@:escaping stopCallback:Void->Void) this.stopCallback = stopCallback;
 
 	@:allow(haxeon.ui.host.UiHostRuntime)
 	@:allow(haxeon.ui.host.HostedUiApp)

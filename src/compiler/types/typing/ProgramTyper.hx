@@ -566,8 +566,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				+ session.representation.genericOwnerRequestCount()
 				+ session.programOutput.closureConversion.generatedFunctionCount()
 				+ session.enumRepresentations.count();
-		var reached = new ReachedBodies(program, declaresFunction, name -> session.classDecls.exists(name)
-			? session.classDecls.get(name) : null);
+		var reached = new ReachedBodies(program, declaresFunction, session.classDecls);
 		function generatedNow():Array<Map<String, TypedFunction>>
 			return [flagMethods, rawMethods, codecs, hashes, compares, equalities, enumMethods, dynamicStructures];
 		while (true) {
@@ -1345,6 +1344,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
 					'Method "${declaration.name}.${method.name}" does not match interface "$interfaceName"',
 					implementation.span);
+			failKeptBeyond(declaration.name, implementation, interfaceName, method);
 		}
 	}
 
@@ -2769,7 +2769,19 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					'Method "${classDecl.name}.${method.name}" does not match interface "$interfaceName"',
 					span);
 			}
+			if (implementationMethod != null)
+				failKeptBeyond(classDecl.name, implementationMethod, interfaceName, method);
 		}
+	}
+
+	/** Fails when `implementation` keeps an argument (`@:escaping`) that `interfaceName`'s `method` does not let it keep. */
+	static function failKeptBeyond(owner:String, implementation:AstFunction, interfaceName:String,
+			method:AstFunction):Void {
+		var kept = DeclarationIndex.keptBeyond(implementation, method);
+		if (kept != null)
+			BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
+				'Method "$owner.${method.name}" may keep its argument "$kept" (@:escaping), which interface "$interfaceName" does not let it keep',
+				implementation.span);
 	}
 
 	function sameSignature(left:AstFunction, right:AstFunction, ?leftSubstitutions:Map<String, CompilerType>,
@@ -2865,18 +2877,21 @@ private class ReachedBodies {
 	final walkedGenerated:Map<String, Bool> = [];
 	final program:compiler.syntax.Ast.AstProgram;
 	final declares:Null<String->Bool>;
-	final classOf:String->Null<compiler.syntax.Ast.AstClass>;
+	final classes:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstClass>;
 	var walked = 0;
 
 	/** The program's bodies, without `declares` to ask: made when first needed. */
 	var bodies:Null<Map<String, Bool>> = null;
 
 	public function new(program:compiler.syntax.Ast.AstProgram, declares:Null<String->Bool>,
-			classOf:String->Null<compiler.syntax.Ast.AstClass>) {
+			classes:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstClass>) {
 		this.program = program;
 		this.declares = declares;
-		this.classOf = classOf;
+		this.classes = classes;
 	}
+
+	function classOf(name:String):Null<compiler.syntax.Ast.AstClass>
+		return classes.exists(name) ? classes.get(name) : null;
 
 	/** Whether `name` is a body the program declares: not an extern, nor a method of an extern class. */
 	function declaredBody(name:String):Bool {

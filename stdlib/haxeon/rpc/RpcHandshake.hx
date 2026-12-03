@@ -1,6 +1,8 @@
 package haxeon.rpc;
 
 import haxe.io.Bytes;
+import std.time.Instant;
+import std.time.TimeSource;
 
 /** One bounded, nonblocking handshake. Rejection waits for peer close or deadline
  * after sending Refused, so accepted bytes are not discarded by abrupt close. */
@@ -8,10 +10,10 @@ internal class RpcHandshake {
 	public var connection(default, null):Null<RpcConnection>;
 	public var failure(default, null):Null<RpcError>;
 	public var remoteApplication(default, null):Null<String>;
-	public final deadline:Float;
+	public final deadline:Instant;
 
 	final transport:MessageTransport;
-	final clock:Void->Float;
+	final time:TimeSource;
 	final options:RpcPeerOptions;
 	final initiator:Bool;
 	final offered:Array<String>;
@@ -23,36 +25,36 @@ internal class RpcHandshake {
 	var refusalSent:Bool = false;
 	var done:Bool = false;
 
-	private function new(transport:MessageTransport, clock:Void->Float, options:RpcPeerOptions, initiator:Bool,
+	private function new(transport:MessageTransport, time:TimeSource, options:RpcPeerOptions, initiator:Bool,
 			offered:Array<String>,
 			authorize:Null<(String, Array<String>) -> Result<Void, RpcError>>) {
 		this.transport = transport;
-		this.clock = clock;
+		this.time = time;
 		this.options = options;
 		this.initiator = initiator;
 		this.offered = offered.copy();
 		this.authorize = authorize;
-		deadline = clock() + options.timeoutMs;
+		deadline = time.now().after(options.timeoutMs / 1000);
 		if (initiator)
 			outgoing = RpcProtocol.encode(Hello(RpcProtocol.VERSION, RpcProtocol.CODEC_VERSION, options.application,
 				offered),
 				options.maxMessageBytes);
 	}
 
-	public static function client(transport:MessageTransport, clock:Void->Float, options:RpcPeerOptions,
+	public static function client(transport:MessageTransport, time:TimeSource, options:RpcPeerOptions,
 			offered:Array<String>):RpcHandshake {
 		for (capability in offered)
 			if (options.offered().indexOf(capability) < 0)
 				throw new Exception("Handshake cannot widen policy");
-		return new RpcHandshake(transport, clock, options, true, offered, null);
+		return new RpcHandshake(transport, time, options, true, offered, null);
 	}
 
 	/** Authorization authenticates application-level policy: `authorize` takes the peer's application and the agreed
 	 * capabilities, and refuses with an error (usually `AuthorizationFailed(reason)`). Transport authentication must be
 	 * completed by the adapter before this handshake is constructed. */
-	public static function server(transport:MessageTransport, clock:Void->Float, options:RpcPeerOptions,
+	public static function server(transport:MessageTransport, time:TimeSource, options:RpcPeerOptions,
 			?authorize:(String, Array<String>) -> Result<Void, RpcError>):RpcHandshake {
-		return new RpcHandshake(transport, clock, options, false, options.offered(), authorize);
+		return new RpcHandshake(transport, time, options, false, options.offered(), authorize);
 	}
 
 	public function isFinished():Bool
@@ -115,7 +117,7 @@ internal class RpcHandshake {
 	}
 
 	function establish():Void {
-		connection = new RpcConnection(transport, clock, options.maxMessageBytes, options.maxCalls,
+		connection = new RpcConnection(transport, time, options.maxMessageBytes, options.maxCalls,
 			options.maxQueuedBytes);
 		done = true;
 	}
@@ -129,7 +131,7 @@ internal class RpcHandshake {
 			close();
 			return;
 		}
-		if (clock() >= deadline) {
+		if (!time.now().isBefore(deadline)) {
 			if (failure == null)
 				failure = HandshakeTimeout;
 			close();

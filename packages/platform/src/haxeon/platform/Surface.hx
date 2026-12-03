@@ -67,7 +67,7 @@ class Surface implements Disposable {
 		return events == pump;
 
 	/** Observes readiness for this surface. */
-	public function onReady(handler:Void->Void):EventSubscription {
+	public function onReady(@:escaping handler:Void->Void):EventSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onReady", "Ready handler is required");
 		return listen(event -> switch event {
@@ -77,7 +77,7 @@ class Surface implements Disposable {
 	}
 
 	/** Observes loss of the surface drawable or context. */
-	public function onLost(handler:Void->Void):EventSubscription {
+	public function onLost(@:escaping handler:Void->Void):EventSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onLost", "Lost handler is required");
 		return listen(event -> switch event {
@@ -87,7 +87,7 @@ class Surface implements Disposable {
 	}
 
 	/** Observes logical and framebuffer resize dimensions for this surface. */
-	public function onResize(handler:Int->Int->Int->Int->Void):EventSubscription {
+	public function onResize(@:escaping handler:Int->Int->Int->Int->Void):EventSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onResize", "Resize handler is required");
 		return listen(event -> switch event {
@@ -98,7 +98,7 @@ class Surface implements Disposable {
 	}
 
 	/** Observes completion of submitted frames for this surface: each frame's token, and whether it was shown. */
-	public function onFrameComplete(handler:Int64->Result<Void, NativeKitError>->Void):EventSubscription {
+	public function onFrameComplete(@:escaping handler:Int64->Result<Void, NativeKitError>->Void):EventSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onFrameComplete", "Completion handler is required");
 		return listen(event -> switch event {
@@ -107,7 +107,7 @@ class Surface implements Disposable {
 		});
 	}
 
-	function listen(handler:PlatformEvent->Void):EventSubscription {
+	function listen(@:escaping handler:PlatformEvent->Void):EventSubscription {
 		ensureLive();
 		if (events == null)
 			throw BindingError.invalidState("Surface.listen", "Borrow the surface with its event pump to subscribe");
@@ -118,7 +118,7 @@ class Surface implements Disposable {
 	}
 
 	/** Replaces the current frame handler and roots it until dispose/detach succeeds. */
-	public function onFrame(handler:Int->Int->Void):SurfaceFrameSubscription {
+	public function onFrame(@:escaping handler:Int->Int->Void):SurfaceFrameSubscription {
 		ensureLive();
 		clearFrameCallback();
 		var handlerBridge = new SurfaceFrameHandler(handler);
@@ -135,7 +135,7 @@ class Surface implements Disposable {
 	}
 
 	/** Registers a frame callback with a monotonic timestamp and framebuffer dimensions. */
-	public function onFrameTick(handler:FrameTick->Void):SurfaceFrameSubscription {
+	public function onFrameTick(@:escaping handler:FrameTick->Void):SurfaceFrameSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onFrameTick", "Frame handler must not be null");
 		return onFrame((width, height) -> handler(new FrameTick(PlatformClock.now(), width, height)));
@@ -202,7 +202,7 @@ class Surface implements Disposable {
 	}
 
 	/** Registers a resource that must be released before this surface. */
-	public function registerDependent(release:Void->Void):DisposalRegistration {
+	public function registerDependent(@:escaping release:Void->Void):DisposalRegistration {
 		ensureLive();
 		return dependents.register(release);
 	}
@@ -254,7 +254,7 @@ class Surface implements Disposable {
 private class SurfaceFrameHandler {
 	final handler:Int->Int->Void;
 
-	public function new(handler:Int->Int->Void)
+	public function new(@:escaping handler:Int->Int->Void)
 		this.handler = handler;
 
 	public function invoke(_surface:SurfaceHandle, width:Int, height:Int):Void

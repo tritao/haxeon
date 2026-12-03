@@ -41,11 +41,11 @@ class Notification {
 	}
 
 	/** Calls `handler` with the action the user chose when they activate the notification ("default" for its body). */
-	public function onActivated(handler:String->Void):Void
+	public function onActivated(@:escaping handler:String->Void):Void
 		activated = handler;
 
 	/** Calls `handler` when the notification is dismissed, by the user, the platform or `close`. */
-	public function onDismissed(handler:Void->Void):Void
+	public function onDismissed(@:escaping handler:Void->Void):Void
 		dismissed = handler;
 
 	/** Removes the notification; `onDismissed` follows. Does nothing once it has ended. */

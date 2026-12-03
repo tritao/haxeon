@@ -27,6 +27,8 @@ import compiler.semantic.GenericSpecializationRegistry;
 import compiler.types.typing.InlineConstantState.ResolvedInlineConstant;
 import compiler.types.typing.CallResolver.EnumConstructorInfo;
 import compiler.types.analysis.BindingWalker;
+import compiler.types.analysis.ClosureEscapes;
+import compiler.types.analysis.ClosureEscapes.CheckedParameter;
 import compiler.types.analysis.MapEscapeAnalysis;
 import compiler.types.analysis.ControlFlow;
 import compiler.types.analysis.Scope;
@@ -331,10 +333,13 @@ class BodyTyper implements BodyTyping {
 			arguments.push({name: "this", type: abstractReceiver});
 		// Resolved again inside the body: with no substitutions given, the body's own context supplies them.
 		rejectDuplicateParameters(fn.arguments);
-		var bodyArgumentTypes = argumentTypesOf(declaration, substitutions);
+		var bodyArgumentTypes = argumentTypesOf(declaration, substitutions),
+			closureParameters:Array<CheckedParameter> = [];
 		for (index in 0...fn.arguments.length) {
 			var argument = fn.arguments[index], type = bodyArgumentTypes[index];
 			var parameter = scope.define(argument.name, type, argument.span);
+			if (ClosureEscapes.isBorrowedParameter(type, FunctionTypes.ofArgument(argument)))
+				closureParameters.push({id: parameter.id, name: argument.name, span: argument.span});
 			var constants = session.keyPaths.constantsOf(functionName);
 			if (constants != null && constants.exists(argument.name)) {
 				parameter.keyPathConstant = constants.get(argument.name);
@@ -346,6 +351,11 @@ class BodyTyper implements BodyTyping {
 		context.expectedReturnType = result;
 		var monomorphs = frame == null ? session.monomorphs.begin(session.closureConversion.mark()) : frame;
 		var typedStatements = typeStatements(fn.statements, scope, result);
+		// Once per source function, on the body as typed (`ClosureEscapes`).
+		if (specializedName == null && closureParameters.length > 0)
+			ClosureEscapes.check(typedStatements, closureParameters, [], context.borrowedArguments, context.lambdaKeeps,
+				true,
+				session.warn);
 		if (inference != null) {
 			closeSignature(declaration, functionName, argumentTypes, result);
 			var map = settleFrame(monomorphs);
@@ -2224,7 +2234,7 @@ class BodyTyper implements BodyTyping {
 		var literal = LambdaSyntax.annotated(expression);
 		if (literal != null && expectedType != null)
 			switch statements[0] {
-				case VarDeclaration(_, FunctionType(parameters, resultType, optional), _, _):
+				case VarDeclaration(_, FunctionType(parameters, resultType, flags), _, _):
 					switch expectedType {
 						case TFunction(expectedParameters,
 							expectedResult, _) if (parameters.length == expectedParameters.length):
@@ -2243,7 +2253,7 @@ class BodyTyper implements BodyTyping {
 								}];
 							var result = session.declarations.resolve(resultType, span, context.typeSubstitutions);
 							var value = typeExpression(literal, scope,
-								TFunction(resolved, result, FunctionTypes.canonical(optional)));
+								TFunction(resolved, result, FunctionTypes.canonical(flags)));
 							// An unbound generic result uses Dynamic as an inference hint.
 							return (switch (expectedResult) {
 								case TDynamic: true;
@@ -2924,6 +2934,21 @@ class BodyTyper implements BodyTyping {
 		rejectScopedDynamic(value, expected);
 		return conversionResolver.coerce(value, expected, context,
 			code == null ? DiagnosticCode.VALUE_CONVERSION : code, use);
+	}
+
+	/**
+	 * Records the arguments a call passes to parameters that do not keep them, for the body's `ClosureEscapes` analysis:
+	 * `arguments[i]` goes to a parameter of type `types[i]` declared with `flags`' flag `i`.
+	 */
+	public function recordBorrowedArguments(arguments:Array<TypedExpression>, types:Array<CompilerType>,
+			flags:Array<Int>):Void {
+		if (!session.inBody())
+			return;
+		var borrowed = session.currentContext.borrowedArguments;
+		for (index in 0...arguments.length)
+			if (index < types.length
+				&& ClosureEscapes.isBorrowedParameter(types[index], FunctionTypes.flag(flags, index)))
+				borrowed.set(ClosureEscapes.core(arguments[index]), true);
 	}
 
 	public function coerceArgument(value:TypedExpression, expected:CompilerType, callee:String, position:Int,

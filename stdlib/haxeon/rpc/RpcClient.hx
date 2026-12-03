@@ -1,5 +1,8 @@
 package haxeon.rpc;
 
+import std.time.Instant;
+import std.time.TimeSource;
+
 /**
  * The client side of an RPC peer: connects through its connector, handshakes, and reconnects with backoff when the
  * connection drops. It does nothing by itself: `poll` does the work, and `nextWakeAt` says when to poll next, for a host to
@@ -23,7 +26,7 @@ class RpcClient {
 	public var remoteApplication(default, null):Null<String>;
 
 	final connector:RpcConnector;
-	final clock:Void->Float;
+	final time:TimeSource;
 	final random:Void->Float;
 	final options:RpcPeerOptions;
 	final ready:(RpcConnection, Int, Array<String>) -> Void;
@@ -32,9 +35,9 @@ class RpcClient {
 	final connectTimeoutMs:Int;
 	var ceiling:Array<String>;
 	var retryStep:Float;
-	var retryAt:Float;
-	var connectDeadline:Float = 0;
-	var connectedAt:Float = 0;
+	var retryAt:Instant;
+	var connectDeadline:Instant;
+	var connectedAt:Instant;
 	var attempt:Null<RpcConnectAttempt>;
 	var handshake:Null<RpcHandshake>;
 	var connection:Null<RpcConnection>;
@@ -42,18 +45,19 @@ class RpcClient {
 	var polling:Bool = false;
 
 	/**
-	 * A client connecting through `connector`, with `clock` giving the time in milliseconds and `random` a value in [0,
+	 * A client connecting through `connector`, reading the time from `time` and with `random` giving a value in [0,
 	 * 1) for the backoff's jitter. `ready` is called with each new connection, its generation and the capabilities
 	 * agreed. Retries wait from `baseBackoffMs`, doubling up to `maxBackoffMs`; an attempt gives up after
 	 * `connectTimeoutMs`.
 	 */
-	public function new(connector:RpcConnector, clock:Void->Float, random:Void->Float, options:RpcPeerOptions,
-			ready:(RpcConnection, Int, Array<String>) -> Void, baseBackoffMs:Int = 100, maxBackoffMs:Int = 10000,
+	public function new(connector:RpcConnector, time:TimeSource, @:escaping random:Void->Float, options:RpcPeerOptions,
+			@:escaping ready:(RpcConnection, Int, Array<String>) -> Void, baseBackoffMs:Int = 100,
+			maxBackoffMs:Int = 10000,
 			connectTimeoutMs:Int = 10000) {
 		if (baseBackoffMs < 1 || maxBackoffMs < baseBackoffMs || connectTimeoutMs < 1)
 			throw new Exception("Invalid RPC reconnect limits");
 		this.connector = connector;
-		this.clock = clock;
+		this.time = time;
 		this.random = random;
 		this.options = options;
 		this.ready = ready;
@@ -62,7 +66,7 @@ class RpcClient {
 		this.connectTimeoutMs = connectTimeoutMs;
 		ceiling = options.offered();
 		retryStep = baseBackoffMs;
-		retryAt = clock();
+		retryAt = connectDeadline = connectedAt = time.now();
 	}
 
 	/** The open connection, or null when the client is not connected. */
@@ -78,10 +82,10 @@ class RpcClient {
 		return token == generation && current() != null;
 
 	/**
-	 * When `poll` next has work, in `clock` time: the next retry, the attempt's or handshake's deadline, or the
+	 * When `poll` next has work, on `time`: the next retry, the attempt's or handshake's deadline, or the
 	 * connection's next request deadline. Null when there is none.
 	 */
-	public function nextWakeAt():Null<Float> {
+	public function nextWakeAt():Null<Instant> {
 		return switch state {
 			case Disconnected: retryAt;
 			case Connecting: connectDeadline;
@@ -108,7 +112,7 @@ class RpcClient {
 				return;
 		}
 		retryStep = baseBackoffMs;
-		retryAt = clock();
+		retryAt = time.now();
 	}
 
 	/** Closes the client for good: abandons an attempt, closes the connection, and never connects again. */
@@ -175,7 +179,7 @@ class RpcClient {
 			pending.cancel();
 		if (negotiating != null)
 			negotiating.close();
-		retryAt = clock() + retryStep * (0.5 + 0.5 * sample);
+		retryAt = time.now().after(retryStep * (0.5 + 0.5 * sample) / 1000);
 		retryStep = Math.min(maxBackoffMs, retryStep * 2);
 		if (established != null)
 			established.close();
@@ -191,11 +195,11 @@ class RpcClient {
 		generation++;
 		var token = generation;
 		state = Connecting;
-		connectDeadline = clock() + connectTimeoutMs;
+		connectDeadline = time.now().after(connectTimeoutMs / 1000);
 		var pending:RpcConnectAttempt;
 		try
 			pending = connector.connect(result -> {
-				if (generation != token || state != Connecting || clock() >= connectDeadline) {
+				if (generation != token || state != Connecting || !time.now().isBefore(connectDeadline)) {
 					switch result {
 						case Ok(transport):
 							if (transport != activeTransport)
@@ -212,7 +216,7 @@ class RpcClient {
 							return;
 						}
 						activeTransport = transport;
-						handshake = RpcHandshake.client(transport, clock, options, ceiling);
+						handshake = RpcHandshake.client(transport, time, options, ceiling);
 						state = Handshaking;
 					case Err(error):
 						failed(error);
@@ -248,10 +252,10 @@ class RpcClient {
 	function pollInternal(messageBudget:Int, byteBudget:Int):Void {
 		switch state {
 			case Disconnected:
-				if (clock() >= retryAt)
+				if (!time.now().isBefore(retryAt))
 					start();
 			case Connecting:
-				if (clock() >= connectDeadline)
+				if (!time.now().isBefore(connectDeadline))
 					failed(ConnectTimeout);
 			case Handshaking:
 				var negotiating = handshake;
@@ -268,7 +272,7 @@ class RpcClient {
 						ceiling = negotiating.capabilities();
 						remoteApplication = negotiating.remoteApplication;
 						state = Connected;
-						connectedAt = clock();
+						connectedAt = time.now();
 						lastError = null;
 						ready(established, generation, ceiling.copy());
 					}
@@ -282,7 +286,7 @@ class RpcClient {
 				if (state != Connected || connection != established)
 					return;
 				if (!established.isOpen()) {
-					if (clock() - connectedAt >= maxBackoffMs)
+					if (time.now().secondsSince(connectedAt) * 1000 >= maxBackoffMs)
 						retryStep = baseBackoffMs;
 					failed(established.closeError ?? Disconnected(false));
 				}

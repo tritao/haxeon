@@ -626,16 +626,14 @@ class IrBodyMain {
 		])
 			main.instructions.push(new Located(instruction, SourceProvenance.generated("body-pass-test")));
 		var fn = new IrFunction("Main.copies", [source], I32, [main], Ordinary);
-		var consulted:Array<String> = [];
 		var readerBody = IrBodyBuilder.encode(reader);
+		var callees = new KnownCallees(["Main.reader" => readerBody]);
 		expect(compiler.ir.passes.cleanup.IrCopyElision.hasCopiesBody(IrBodyBuilder.encode(fn))
 			&& !compiler.ir.passes.cleanup.IrCopyElision.hasCopiesBody(readerBody), "finding value copies");
 		var elided = editsSoundly("copy elision", fn,
-			(body, scratch) -> compiler.ir.passes.cleanup.IrCopyElision.runBody(body,
-			name -> name == "Main.reader" ? readerBody : null,
-			(type, method) -> null, name -> consulted.push(name), scratch));
+			(body, scratch) -> compiler.ir.passes.cleanup.IrCopyElision.runBody(body, callees, scratch));
 		expect(!compiler.ir.passes.cleanup.IrCopyElision.hasCopiesBody(IrBodyBuilder.encode(elided))
-			&& consulted.indexOf("Main.reader") >= 0, "copy elision passes the source and consults the callee");
+			&& callees.consulted.indexOf("Main.reader") >= 0, "copy elision passes the source and consults the callee");
 	}
 
 	static function check(fn:IrFunction):Void {
@@ -650,4 +648,22 @@ class IrBodyMain {
 	static function expect(condition:Bool, what:String):Void
 		if (!condition)
 			throw 'IrBody: $what';
+}
+
+/** Callees for copy elision: the bodies given, no methods, and each name consulted. */
+class KnownCallees implements compiler.ir.passes.cleanup.IrCopyElision.IrCopyElisionCallees {
+	final bodies:Map<String, IrBody>;
+	public final consulted:Array<String> = [];
+
+	public function new(bodies:Map<String, IrBody>)
+		this.bodies = bodies;
+
+	public function bodyOf(name:String):Null<IrBody>
+		return bodies.get(name);
+
+	public function resolveMethod(receiver:IrType, method:String):Null<String>
+		return null;
+
+	public function consult(name:String):Void
+		consulted.push(name);
 }

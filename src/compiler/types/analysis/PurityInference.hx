@@ -27,13 +27,21 @@ class PurityDependencyEntry extends compiler.query.RecordedQueryKind.RecordedRes
  * every `toString` being pure. Abstract operators and implicit conversions can run at almost any
  * expression, so inference is used only when all of them are pure.
  */
+/** What purity inference asks about names, of the declarations it is over. */
+interface PurityNames {
+	/** Whether the function `name` is declared pure (`@:pure`). */
+	function isAnnotatedPure(name:String):Bool;
+
+	/** Whether `name` names a type. */
+	function isTypeName(name:String):Bool;
+}
+
 class PurityInference {
 	public static inline var TO_STRING = "$to-string";
 	static inline var FRESH_CONSTRUCTOR = "$fresh-constructor:";
 
 	final signatures:Map<String, AstFunction>;
-	final isAnnotatedPure:String->Bool;
-	final isTypeName:String->Bool;
+	final names:PurityNames;
 	final getters:Map<String, Array<String>>;
 	final setters:Map<String, Bool>;
 	final constructors:Map<String, Bool>;
@@ -94,11 +102,9 @@ class PurityInference {
 	 * `tables` when given, an inference over the same declarations' shapes, and are made from the declarations otherwise.
 	 */
 	function new(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>, enums:Map<String, AstEnum>,
-			isAnnotatedPure:String->Bool,
-			isTypeName:String->Bool, ?tables:PurityInference) {
+			names:PurityNames, ?tables:PurityInference) {
 		this.signatures = signatures;
-		this.isAnnotatedPure = isAnnotatedPure;
-		this.isTypeName = isTypeName;
+		this.names = names;
 		this.classes = classes;
 		if (tables != null) {
 			overridden = tables.overridden;
@@ -301,8 +307,8 @@ class PurityInference {
 	/** An inference over these declarations; with `tables`, one over the same declarations' shapes whose tables it takes. */
 	public static function create(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>,
 			enums:Map<String, AstEnum>,
-			isAnnotatedPure:String->Bool, isTypeName:String->Bool, ?tables:PurityInference):PurityInference
-		return new PurityInference(signatures, classes, enums, isAnnotatedPure, isTypeName, tables);
+			names:PurityNames, ?tables:PurityInference):PurityInference
+		return new PurityInference(signatures, classes, enums, names, tables);
 
 	/** What inference takes a function for (`roleOf`): a candidate, published when pure. */
 	public static inline final CANDIDATE = 1;
@@ -318,7 +324,7 @@ class PurityInference {
 	 * conversion (`STRING`), each walked for what it depends on; 0 for none of them, or an extern or a function pure by annotation.
 	 */
 	public function roleOf(name:String, fn:AstFunction, abstracts:Map<String, AstAbstract>):Int {
-		if (fn.isExtern == true || isAnnotatedPure(name))
+		if (fn.isExtern == true || names.isAnnotatedPure(name))
 			return 0;
 		var owner = compiler.core.QualifiedName.parent(name), role = isCandidate(name) ? CANDIDATE : 0;
 		if (isOperatorMethod(fn, owner, abstracts))
@@ -358,9 +364,9 @@ class PurityInference {
 	 */
 	public static function infer(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>,
 			abstracts:Map<String, AstAbstract>, aliases:Map<String, AstTypeAlias>,
-			enums:Map<String, AstEnum>, isAnnotatedPure:String->Bool, isTypeName:String->Bool,
+			enums:Map<String, AstEnum>, names:PurityNames,
 			?found:Map<String, Null<Map<String, Bool>>>):Map<String, Bool> {
-		var inference = new PurityInference(signatures, classes, enums, isAnnotatedPure, isTypeName),
+		var inference = new PurityInference(signatures, classes, enums, names),
 			dependencies:Map<String, Map<String, Bool>> = [],
 			receiverFacts:Map<String, Bool> = [],
 			operatorMethods:Array<String> = [],
@@ -408,7 +414,7 @@ class PurityInference {
 			for (name => needs in dependencies) {
 				for (dependency in needs.keys())
 					if (dependency == TO_STRING ? !stringsPure : !dependencies.exists(dependency)
-						&& !isAnnotatedPure(dependency)) {
+						&& !names.isAnnotatedPure(dependency)) {
 						dependencies.remove(name);
 						changed = true;
 						break;
@@ -601,7 +607,7 @@ class PurityInference {
 		var keys = name.indexOf(".") >= 0 ? [name] : [sibling(functionName, name), name];
 		for (key in keys) {
 			noteAnnotation(key);
-			if (signatures.exists(key) || isAnnotatedPure(key))
+			if (signatures.exists(key) || names.isAnnotatedPure(key))
 				return key;
 		}
 		return null;
@@ -631,7 +637,8 @@ class PurityInference {
 			if (candidate != null)
 				noteAnnotation(candidate);
 			if (candidate != null
-				&& (isAnnotatedPure(candidate) || (signatures.exists(candidate) && signatures.get(candidate).isStatic)))
+				&& (names.isAnnotatedPure(candidate)
+				|| (signatures.exists(candidate) && signatures.get(candidate).isStatic)))
 				return candidate;
 		}
 		return null;
@@ -652,13 +659,13 @@ class PurityInference {
 		noteAnnotation(key);
 		var fn = signatures.get(key);
 		if (fn == null || fn.isExtern == true)
-			return isAnnotatedPure(key);
+			return names.isAnnotatedPure(key);
 		if (fn.isDynamic == true)
 			return false;
 		if (fn.isStatic)
 			return true;
 		var owner = compiler.core.QualifiedName.parent(key);
-		if (owner == null || !isTypeName(owner))
+		if (owner == null || !names.isTypeName(owner))
 			return true;
 		return classes.exists(owner) && fn.name != "new";
 	}

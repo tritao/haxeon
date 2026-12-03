@@ -29,37 +29,13 @@ class IrOperands {
 				MemoryStore(_, _, _): null;
 		};
 
-	/** Borrowed empty view and private predicate result, compared by reference. */
+	/** The shared empty view. */
 	static final noInputs:haxe.ds.ReadOnlyArray<IrValue> = [];
 
-	static final matchedInputs:haxe.ds.ReadOnlyArray<IrValue> = [];
-
 	/** Phi inputs are edge uses and are verified separately. */
-	public static inline function inputs(instruction:IrInstruction):haxe.ds.ReadOnlyArray<IrValue>
-		return operandView(instruction, null);
-
-	/** Tests all SSA values, including phi edge uses, without temporary input arrays. */
-	public static inline function anyValue(instruction:IrInstruction, test:IrValue->Bool):Bool {
-		var result = output(instruction);
-		if (result != null && test(result))
-			return true;
-		return operandView(instruction, test) == matchedInputs;
-	}
-
-	/** A null predicate returns the input view. Otherwise only the two shared predicate results are returned. */
-	static function operandView(instruction:IrInstruction, test:Null<IrValue->Bool>):haxe.ds.ReadOnlyArray<IrValue>
+	public static function inputs(instruction:IrInstruction):haxe.ds.ReadOnlyArray<IrValue>
 		return switch instruction {
-			case Phi(_, inputs):
-				if (test == null) noInputs else {
-					var found = false;
-					for (input in inputs)
-						if (test(input.value)) {
-							found = true;
-							break;
-						}
-					found ? matchedInputs : noInputs;
-				}
-			case ConstVoid(_), ConstInt(_, _), ConstFloat(_, _), ConstString(_, _), StaticDataAddress(_, _),
+			case Phi(_, _), ConstVoid(_), ConstInt(_, _), ConstFloat(_, _), ConstString(_, _), StaticDataAddress(_, _),
 				ConstBool(_, _), ConstNull(_), TypeValue(_, _),
 				BeginTry(_, _, _), EndTry(_, _), Catch(_), GlobalGet(_, _), StaticClosure(_, _), NewObject(_, _),
 				ValueInit(_): noInputs;
@@ -70,39 +46,39 @@ class IrOperands {
 				ArraySize(_, value), IteratorNew(_, value), IteratorHasNext(_, value), IteratorNext(_, value),
 				EnumIndex(_, value), EnumField(_, value, _, _),
 				MemoryLoad(_, value, _, _):
-				test == null ? [value] : test(value) ? matchedInputs : noInputs;
+				[value];
 			case Add(_, a, b), Sub(_, a, b), Mul(_, a, b), Div(_, a, b), Mod(_, a, b), BitAnd(_, a, b), BitXor(_, a, b),
 				BitOr(_, a, b), ShiftLeft(_, a, b),
 				ShiftRight(_, a, b), UnsignedShiftRight(_, a, b), Less(_, a, b), LessEqual(_, a, b), Equal(_, a, b),
 				FieldSet(a, _, b), ArrayGet(_, a, b),
 				PointerOffset(_, a, b), MemoryStore(a, b, _):
-				test == null ? [a, b] : test(a) || test(b) ? matchedInputs : noInputs;
-			case ArraySet(array, index, value):
-				test == null ? [array, index, value] : test(array) || test(index)
-					|| test(value) ? matchedInputs : noInputs;
+				[a, b];
+			case ArraySet(array, index, value): [array, index, value];
 			case Call(_, _, arguments), CNativeCall(_, _, arguments), MakeEnum(_, _, _, arguments),
 				Intrinsic(_, _, arguments):
-				if (test == null) arguments else {
-					var found = false;
-					for (argument in arguments)
-						if (test(argument)) {
-							found = true;
-							break;
-						}
-					found ? matchedInputs : noInputs;
-				}
-			case CallClosure(_, receiver, arguments), MethodCall(_, receiver, _, arguments, _):
-				if (test == null)[receiver].concat(arguments) else {
-					var found = test(receiver);
-					if (!found)
-						for (argument in arguments)
-							if (test(argument)) {
-								found = true;
-								break;
-							}
-					found ? matchedInputs : noInputs;
-				}
+				arguments;
+			case CallClosure(_, receiver, arguments),
+				MethodCall(_, receiver, _, arguments, _): [receiver].concat(arguments);
 		};
+
+	/** Tests all SSA values, including phi edge uses, without temporary input arrays. */
+	public static function anyValue(instruction:IrInstruction, test:IrValue->Bool):Bool {
+		var result = output(instruction);
+		if (result != null && test(result))
+			return true;
+		switch instruction {
+			case Phi(_, inputs):
+				for (input in inputs)
+					if (test(input.value))
+						return true;
+				return false;
+			default:
+		}
+		for (index in 0...count(instruction))
+			if (test(at(instruction, index)))
+				return true;
+		return false;
+	}
 
 	/** How many values `inputs` returns for `instruction`, without making the array. */
 	public static function count(instruction:IrInstruction):Int

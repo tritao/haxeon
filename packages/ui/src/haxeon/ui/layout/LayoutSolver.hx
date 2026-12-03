@@ -62,21 +62,24 @@ class LayoutSolver {
 
 	public function new(ownsNodes:Bool = true) {
 		this.ownsNodes = ownsNodes;
-		locator = new LayoutLocator(function(id:Int, out:LayoutLocator):Bool {
-			var content = locatingIn;
-			var box = this.ownsNodes ? laidOutBox(id) : referenceBox(id);
-			if (content == null || box == null || box == content) return false;
-			var x = 0.0, y = 0.0;
-			var at:Null<LayoutBox> = box;
-			while (at != null && at != content) {
-				x += at.relX;
-				y += at.relY;
-				at = at.parentBox;
-			}
-			if (at == null) return false;
-			out.set(x, y, box.outWidth, box.outHeight);
-			return true;
-		});
+		locator = new LayoutLocator(this);
+	}
+
+	/** `LayoutLocator.locate`: where node `id` is in the scroll content being settled, put in `out`. */
+	internal function locateInContent(id:Int, out:LayoutLocator):Bool {
+		var content = locatingIn;
+		var box = ownsNodes ? laidOutBox(id) : referenceBox(id);
+		if (content == null || box == null || box == content) return false;
+		var x = 0.0, y = 0.0;
+		var at:Null<LayoutBox> = box;
+		while (at != null && at != content) {
+			x += at.relX;
+			y += at.relY;
+			at = at.parentBox;
+		}
+		if (at == null) return false;
+		out.set(x, y, box.outWidth, box.outHeight);
+		return true;
 	}
 
 	/** Text is measured with `session`'s fonts; Custom nodes without content of their own with `fallback`. */

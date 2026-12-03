@@ -266,6 +266,7 @@ class TestCatalog {
 		"BindingAnalysisMain",
 		"ImplicitConstructorMain",
 		"ClosureEffectsMain",
+		"EscapingClosuresMain",
 		"TypingWarningsMain",
 		"CheckBuildParityMain",
 		"LostStructChangeMain",

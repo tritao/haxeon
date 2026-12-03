@@ -47,7 +47,7 @@ private class Contribution {
  * where they reach a change through impure nodes, and every node that is found impure makes its pure dependents checked again,
  * which gives the greatest fixpoint again, cycles included. `--check-reuse` compares the answers with `PurityInference.infer`'s.
  */
-class ProgramPurity {
+class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNames {
 	final facts:DeclarationFacts;
 
 	/** The inferred-pure functions and constructions, and the value-class methods that write nothing of their receiver. */
@@ -556,7 +556,7 @@ class ProgramPurity {
 	}
 
 	function newInference():PurityInference
-		return PurityInference.create(signatures, classes, enums, isAnnotatedPure, isTypeName);
+		return PurityInference.create(signatures, classes, enums, this);
 
 	/** The inference over the program the last update was over, made when first asked for after it was let go. */
 	public function currentInference():PurityInference {
@@ -568,10 +568,10 @@ class ProgramPurity {
 		return current;
 	}
 
-	function isAnnotatedPure(name:String):Bool
+	public function isAnnotatedPure(name:String):Bool
 		return PurityAnnotations.isDeclaredPure(name, signatures, classes);
 
-	function isTypeName(name:String):Bool
+	public function isTypeName(name:String):Bool
 		return PurityAnnotations.isTypeName(name, classes, interfaces, enums, abstracts);
 
 	static function annotatedIn(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>):String->Bool
@@ -901,8 +901,7 @@ class ProgramPurity {
 			aliases:Map<String, AstTypeAlias>):Void {
 		var found:Map<String, Null<Map<String, Bool>>> = [];
 		var fresh = PurityInference.infer(signatures, classes, abstracts, aliases, enums,
-			annotatedIn(signatures, classes),
-			name -> PurityAnnotations.isTypeName(name, classes, interfaces, enums, abstracts), found);
+			new DeclaredPurityNames(signatures, classes, interfaces, enums, abstracts), found);
 		function fail(message:String):Void
 			throw new compiler.core.InternalError("--check-reuse: purity kept across builds " + message);
 		for (name in pure.keys())
@@ -943,4 +942,29 @@ class ProgramPurity {
 			count--;
 		return count == 0;
 	}
+}
+
+/** `PurityInference.PurityNames` of a set of declarations, as `ProgramPurity`'s are of those it keeps. */
+private class DeclaredPurityNames implements compiler.types.analysis.PurityInference.PurityNames {
+	final signatures:Map<String, AstFunction>;
+	final classes:Map<String, AstClass>;
+	final interfaces:Map<String, AstInterface>;
+	final enums:Map<String, AstEnum>;
+	final abstracts:Map<String, AstAbstract>;
+
+	public function new(signatures:Map<String, AstFunction>, classes:Map<String, AstClass>,
+			interfaces:Map<String, AstInterface>,
+			enums:Map<String, AstEnum>, abstracts:Map<String, AstAbstract>) {
+		this.signatures = signatures;
+		this.classes = classes;
+		this.interfaces = interfaces;
+		this.enums = enums;
+		this.abstracts = abstracts;
+	}
+
+	public function isAnnotatedPure(name:String):Bool
+		return PurityAnnotations.isDeclaredPure(name, signatures, classes);
+
+	public function isTypeName(name:String):Bool
+		return PurityAnnotations.isTypeName(name, classes, interfaces, enums, abstracts);
 }

@@ -28,15 +28,15 @@ class LayoutLocator {
 	public var width(default, null):Float = 0.0;
 	public var height(default, null):Float = 0.0;
 
-	final find:(id:Int, out:LayoutLocator) -> Bool;
+	final solver:haxeon.ui.layout.LayoutSolver;
 
 	@:allow(haxeon.ui.layout.LayoutSolver)
-	function new(find:(id:Int, out:LayoutLocator) -> Bool) {
-		this.find = find;
+	function new(solver:haxeon.ui.layout.LayoutSolver) {
+		this.solver = solver;
 	}
 
 	/** Whether the node whose ID is `id` is in the content; when it is, `x`, `y`, `width` and `height` are its box. */
-	public function locate(id:Int):Bool return find(id, this);
+	public function locate(id:Int):Bool return solver.locateInContent(id, this);
 
 	@:allow(haxeon.ui.layout.LayoutSolver)
 	function set(x:Float, y:Float, width:Float, height:Float):Void {

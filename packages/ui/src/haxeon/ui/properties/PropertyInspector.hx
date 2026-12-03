@@ -274,7 +274,7 @@ private class PropertyInspectorSectionHeader implements View {
 	final section:PropertyInspectorSection;
 	final onToggle:Void->Void;
 
-	public function new(key:String, section:PropertyInspectorSection, onToggle:Void->Void) {
+	public function new(key:String, section:PropertyInspectorSection, @:escaping onToggle:Void->Void) {
 		this.key = key;
 		this.section = section;
 		this.onToggle = onToggle;

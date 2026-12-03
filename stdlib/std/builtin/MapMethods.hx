@@ -57,7 +57,7 @@ class MapKeyValueIterator<K, V> {
 	final keys:Iterator<K>;
 	final value:K->V;
 
-	internal function new(keys:Iterator<K>, value:K->V) {
+	internal function new(keys:Iterator<K>, @:escaping value:K->V) {
 		this.keys = keys;
 		this.value = value;
 	}

@@ -578,7 +578,8 @@ enum ScrollbarVisibility {
 internal class ScrollBinding implements Disposable implements BuildCallbacks {
 	var controller:Null<ScrollController>;
 	public function new() {}
-	public function attach(value:ScrollController, scheduler:AnimationScheduler, changed:ScrollController->Void):Void {
+	public function attach(value:ScrollController, scheduler:AnimationScheduler,
+			@:escaping changed:ScrollController->Void):Void {
 		if (controller != value) {
 			dispose();
 			controller = value;
@@ -605,7 +606,7 @@ private class ContentScroll implements LayoutScroll {
 	final settled:Void->Void;
 
 	public function new(controller:ScrollController, extent:Null<(Float, Float) -> {width:Float, height:Float}>,
-			settled:Void->Void) {
+			@:escaping settled:Void->Void) {
 		this.controller = controller;
 		this.extent = extent;
 		this.settled = settled;

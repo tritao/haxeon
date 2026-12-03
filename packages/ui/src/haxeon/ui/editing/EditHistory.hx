@@ -325,7 +325,7 @@ class EditOperation {
 	 * An operation `label` that `apply` performs and `undo` reverses; `merge` may fold a later operation with the same
 	 * `coalesceKey` into this one.
 	 */
-	public function new(label:String, apply:Void->Void, undo:Void->Void,
+	public function new(label:String, @:escaping apply:Void->Void, @:escaping undo:Void->Void,
 			?coalesceKey:String, ?merge:EditOperation->Bool, ?mergeData:Dynamic,
 			?estimatedRetainedBytes:Int = 256, affectsPersistence:Bool = true) {
 		if (label == null || label.isEmpty() || apply == null || undo == null)
@@ -360,7 +360,7 @@ class EditOperation {
 	 * The merge callback can use this to keep the original undo point while
 	 * extending the operation's final state.
 	 */
-	public function replaceActions(apply:Void->Void, undo:Void->Void):Void {
+	public function replaceActions(@:escaping apply:Void->Void, @:escaping undo:Void->Void):Void {
 		if (apply == null || undo == null)
 			throw "Merged edit actions cannot be null";
 		applyAction = apply;

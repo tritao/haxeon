@@ -62,6 +62,14 @@ The current subset includes:
   `Circle` where a function returning its enum is expected or where it is the one case of that name in sight
   (`[1.0, 2.0].map(Circle)`, `result.mapErr(ConfigError.Unreadable)`). A generic enum's case takes its type arguments
   from the expected function type.
+- A function-typed parameter does not outlive the call unless it is marked `@:escaping` (ADR 0015):
+  `function onChange(@:escaping listener:Int->Void)`. Warning `W1008` names one a body keeps without the mark (stored,
+  returned, captured by a closure that may outlive the call, or passed to a parameter that keeps it), with a fix that
+  marks it; `haxeon lint --fix --only escaping-closure` applies them all. Calling it, comparing it with null, passing it to
+  a parameter that does not keep it, and capturing it in a lambda or local function that is only called keep nothing. A
+  nullable or optional function parameter, a field and a local always may escape. The mark is part of the function type,
+  written there as `(@:escaping f:() -> Void) -> Void`: a function that keeps its argument is not a value of a type that
+  promises not to, and an override or interface implementation may drop the mark but not add it.
 - The prelude declares `Result<T, E>` (`Ok(value)`, `Err(error)`) for failures a caller is meant to handle, with
   `isOk`, `isErr`, `map`, `mapErr`, `andThen`, `unwrapOr` and `unwrap`, which throws for an `Err`. A failure that is a
   bug throws instead.

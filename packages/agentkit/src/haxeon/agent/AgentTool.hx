@@ -34,6 +34,6 @@ class AgentTool {
 	 * Runs the call with `input` and passes its result to `done`, now or later. The default reports the tool as not
 	 * implemented.
 	 */
-	public function execute(input:JsonObject, context:ToolContext, done:ToolResult->Void):Void
+	public function execute(input:JsonObject, context:ToolContext, @:escaping done:ToolResult->Void):Void
 		done(ToolResult.error("Tool is not implemented: " + name));
 }

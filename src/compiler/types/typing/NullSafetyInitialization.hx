@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.core.Diagnostic;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
@@ -49,7 +50,7 @@ class NullSafetyInitialization {
 			return;
 		var pending:Map<String, Bool> = [for (field in unassigned) field.name => true];
 		if (constructor != null)
-			pending = new ConstructorFlow(report).assign(constructor.statements, pending);
+			pending = new ConstructorFlow(checker, warns, warnings).assign(constructor.statements, pending);
 		for (field in unassigned)
 			if (pending.exists(field.name))
 				report('Field "${field.name}" is not nullable thus should have an initial value or should be initialized in constructor.',
@@ -88,13 +89,23 @@ class NullSafetyInitialization {
 
 /** The constructor's walk: which fields are still unassigned at each point, and what uses them before that. */
 private class ConstructorFlow {
-	final report:(String, SourceSpan) -> Void;
+	/** Where a use before assignment is reported (`NullSafety.reportFor`). */
+	final checker:NullSafety;
+
+	final warns:Bool;
+	final warnings:Null<Array<Diagnostic>>;
 
 	/** Locals the constructor set to `this`, which are `this`. */
 	final aliases:Map<String, Bool> = [];
 
-	public function new(report:(String, SourceSpan) -> Void)
-		this.report = report;
+	public function new(checker:NullSafety, warns:Bool, warnings:Null<Array<Diagnostic>>) {
+		this.checker = checker;
+		this.warns = warns;
+		this.warnings = warnings;
+	}
+
+	function report(message:String, span:SourceSpan):Void
+		checker.reportFor(warns, message, span, warnings);
 
 	/** The fields of `pending` still unassigned after `statements`. */
 	public function assign(statements:Array<TypedStatement>, pending:Map<String, Bool>):Map<String, Bool> {

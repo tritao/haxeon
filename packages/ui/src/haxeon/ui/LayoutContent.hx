@@ -60,7 +60,7 @@ class LayoutRenderableContent implements LayoutContent implements Disposable {
 	var paintedGeometry:Null<ResolvedLayoutItem>;
 
 	/** Content measured by `measurement` and drawn by `painter`. */
-	public function new(measurement:LayoutContent, painter:LayoutContentPaint,
+	public function new(measurement:LayoutContent, @:escaping painter:LayoutContentPaint,
 			canvasCapacity:Int = 4096) {
 		if (measurement == null || painter == null)
 			throw "Renderable content requires measurement and paint callbacks";
@@ -140,7 +140,7 @@ class LayoutMeasuredContent implements LayoutContent {
 	 * Content measured by `callback`; raise `version` when its size may have changed, so layout measures it again.
 	 * Throws without a callback or with a negative version.
 	 */
-	public function new(callback:LayoutContentMeasure, version:Int = 0) {
+	public function new(@:escaping callback:LayoutContentMeasure, version:Int = 0) {
 		if (callback == null || version < 0)
 			throw "Measured content requires a callback and non-negative version";
 		this.callback = callback;

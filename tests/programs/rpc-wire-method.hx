@@ -2,6 +2,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
 import haxeon.rpc.RpcMethod;
+import std.time.ManualTime;
 
 @:wire typedef Query = {
 	@:id(1) var name:String;
@@ -14,9 +15,9 @@ import haxeon.rpc.RpcMethod;
 
 function main():Int {
 	var pair = MemoryTransport.pair();
-	var clock = () -> 0.0;
-	var client = new RpcConnection(pair.client, clock);
-	var server = new RpcConnection(pair.server, clock);
+	var time = new ManualTime();
+	var client = new RpcConnection(pair.client, time);
+	var server = new RpcConnection(pair.server, time);
 	var method = RpcMethod.wire<Query, Answer>(100);
 	server.register(method, (request, context) -> {
 		context.respond({text: "Hello " + request.name, length: request.name.length});

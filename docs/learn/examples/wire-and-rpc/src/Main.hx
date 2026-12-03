@@ -1,6 +1,7 @@
 import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcMethod;
+import std.time.MonotonicTime;
 import std.wire.JsonWire;
 import std.wire.MessagePack;
 
@@ -21,9 +22,9 @@ function main():Void {
 	final restored = JsonWire.decode<Greeting>(json);
 
 	final pair = MemoryTransport.pair();
-	final clock = () -> 0.0;
-	final client = new RpcConnection(pair.client, clock);
-	final server = new RpcConnection(pair.server, clock);
+	final time = MonotonicTime.shared;
+	final client = new RpcConnection(pair.client, time);
+	final server = new RpcConnection(pair.server, time);
 	final echo = RpcMethod.wire<Greeting, Greeting>(100);
 	server.register(echo, (request, context) -> {
 		context.respond({text: request.text.toUpperCase()});

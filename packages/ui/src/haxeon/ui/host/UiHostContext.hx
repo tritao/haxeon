@@ -51,7 +51,7 @@ class UiHostContext {
 	/** The platform event pump the host delivers input and window events through. */
 	public final events:EventPump;
 	/** An application may defer closing while it asks to save or confirm. */
-	public var onCloseRequested:Null<(Void -> Void) -> Void> = null;
+	public var onCloseRequested:Null < (@:escaping close:Void->Void) -> Void > = null;
 	final close:Void->Void;
 	final scheduleFrame:Void->Void;
 	/** Runs background work during host iterations, independently of rendering. */
@@ -64,7 +64,7 @@ class UiHostContext {
 
 	/** A context over `fonts` and `events`; `close` closes the window, `scheduleFrame` asks the host for a frame. */
 	internal function new(fonts:FontCollection, events:EventPump,
-			close:Void->Void, scheduleFrame:Void->Void) {
+			@:escaping close:Void->Void, @:escaping scheduleFrame:Void->Void) {
 		this.fonts = fonts;
 		this.events = events;
 		this.close = close;
@@ -126,7 +126,7 @@ class DesktopUiHostContext extends UiHostContext {
 	/** An application may defer closing while it asks to save a document. */
 	@:allow(haxeon.ui.host.HostedUiApp)
 	private function new(fonts:FontCollection, events:EventPump, window:WindowHandle, surface:SurfaceHandle,
-			close:Void->Void, scheduleFrame:Void->Void) {
+			@:escaping close:Void->Void, @:escaping scheduleFrame:Void->Void) {
 		super(fonts, events, close, scheduleFrame);
 		this.window = window;
 		this.surface = surface;

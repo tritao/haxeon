@@ -22,7 +22,7 @@ class WasmGcFunctionContext {
 	public final scalarLocals:compiler.backend.wasm.WasmScalarLocals;
 
 	public function new(gc:WasmGcContext, irFunction:Null<IrFunction>, exceptionTag:Null<Int>,
-			allocateLocal:WasmValueType->Int) {
+			@:escaping allocateLocal:WasmValueType->Int) {
 		this.gc = gc;
 		this.irFunction = irFunction;
 		this.exceptionTag = exceptionTag;

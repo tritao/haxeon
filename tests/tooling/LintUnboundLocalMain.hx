@@ -118,7 +118,7 @@ class LintUnboundLocalMain {
 
 		// The option: off by default, run through the typed-rule tool only when `--only unbound-local` names it.
 		var ran:Null<Array<String>> = null;
-		function typedRules(rule:String, files:Array<String>):Int {
+		function typedRules(rule:String, files:Array<String>, fix:Bool):Int {
 			ran = rule == "unbound-local" ? files : null;
 			return 1;
 		}

@@ -572,7 +572,7 @@ internal class StyleTransitionAnimation implements Animation {
 	var elapsed:Float;
 
 	public function new(from:StyleValue, to:StyleValue, duration:Float, easing:Easing,
-			onUpdate:StyleValue->Void, onComplete:Void->Void) {
+			@:escaping onUpdate:StyleValue->Void, @:escaping onComplete:Void->Void) {
 		this.from = from;
 		this.to = to;
 		this.duration = duration;

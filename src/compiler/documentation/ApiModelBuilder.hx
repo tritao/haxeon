@@ -663,11 +663,12 @@ class ApiModelBuilder {
 				{kind: "builtin", path: "Map", arguments: [inner(key), inner(value)]};
 			case NullableType(element):
 				{kind: "builtin", path: "Null", arguments: [inner(element)]};
-			case FunctionType(arguments, result, optional):
+			case FunctionType(arguments, result, flags):
 				{
 					kind: "function",
 					arguments: [for (argument in arguments) inner(argument)],
-					optional: [for (index in 0...arguments.length) index < optional.length && optional[index]],
+					optional: [for (index in 0...arguments.length) compiler.types.FunctionTypes.isOptional(flags,
+						index)],
 					result: inner(result)
 				};
 			case AnonymousType(fields):

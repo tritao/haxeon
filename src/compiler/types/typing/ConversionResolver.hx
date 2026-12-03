@@ -29,8 +29,8 @@ class ConversionResolver {
 	final collectionMethodCall:(receiver:TypedExpression, method:String) -> TypedExpression;
 
 	public function new(session:TypingSession,
-			abstractMethodCall:(receiver:TypedExpression, method:String, span:SourceSpan) -> TypedExpression,
-			collectionMethodCall:(receiver:TypedExpression, method:String) -> TypedExpression) {
+			@:escaping abstractMethodCall:(receiver:TypedExpression, method:String, span:SourceSpan) -> TypedExpression,
+			@:escaping collectionMethodCall:(receiver:TypedExpression, method:String) -> TypedExpression) {
 		this.session = session;
 		this.abstractMethodCall = abstractMethodCall;
 		this.collectionMethodCall = collectionMethodCall;

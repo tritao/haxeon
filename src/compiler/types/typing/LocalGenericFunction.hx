@@ -30,7 +30,8 @@ class LocalGenericFunction {
 	var compileVariant:(Map<String, CompilerType>, CompilerType, String) -> TypedExpression;
 
 	public function initialize(binding:String, closure:TypedExpression,
-			compileVariant:(Map<String, CompilerType>, CompilerType, String) -> TypedExpression):Array<TypedStatement> {
+			@:escaping compileVariant:(Map<String, CompilerType>, CompilerType,
+		String) -> TypedExpression):Array<TypedStatement> {
 		this.familyBinding = binding;
 		this.compileVariant = compileVariant;
 		var span = signature.span, family = new TypedExpression(TLocal(binding), TArray(TDynamic), span);
@@ -121,13 +122,13 @@ class LocalGenericFunction {
 		var inferred = AstFunctions.isInferred(signature.result);
 		var result = inferred ? variable(session, 'the result of "${signature.name}"', signature.span)
 			: session.declarations.resolve(signature.result, signature.span, own);
-		var optional = FunctionTypes.ofArguments(signature.arguments);
-		semantic = TFunction(arguments, result, optional);
+		var flags = FunctionTypes.ofArguments(signature.arguments);
+		semantic = TFunction(arguments, result, flags);
 		physicalResult = inferred ? variable(session, 'the closure result of "${signature.name}"', signature.span)
 			: erase(result);
 		physical = TFunction([for (index in 0...arguments.length)
 			erase(DefaultArguments.dispatchType(signature.arguments[index], arguments[index], session.relations))],
-			physicalResult, optional);
+			physicalResult, flags);
 	}
 
 	public function finish(result:CompilerType, elaboration:GenericElaboration):Void {
@@ -139,10 +140,10 @@ class LocalGenericFunction {
 	public function instantiate(substitutions:Map<String, CompilerType>,
 			relations:TypeRelations):CompilerType
 		return switch GenericElaboration.substitute(semantic, [owner], substitutions) {
-			case TFunction(arguments, result, optional):
+			case TFunction(arguments, result, flags):
 				TFunction([for (index in 0...arguments.length)
 					DefaultArguments.dispatchType(signature.arguments[index], arguments[index], relations)], result,
-					optional);
+					flags);
 			default:
 				throw new InternalError("Generic local without a function type");
 		};

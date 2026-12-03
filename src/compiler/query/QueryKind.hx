@@ -177,8 +177,8 @@ class QueryKind<V> extends QueryKindBase {
 	final active:Array<Bool> = [];
 	final scratch = new Digest();
 
-	function new(name:String, compute:Null<(QueryDatabase, Int) -> V>, digestValue:(V, Digest) -> Void,
-			sameValue:(V, V) -> Bool, onCycle:Null<Int->V>, keyName:Null<Int->String>) {
+	function new(name:String, compute:Null<(QueryDatabase, Int) -> V>, @:escaping digestValue:(V, Digest) -> Void,
+			@:escaping sameValue:(V, V) -> Bool, onCycle:Null<Int->V>, keyName:Null<Int->String>) {
 		super(name);
 		this.compute = compute;
 		this.digestValue = digestValue;

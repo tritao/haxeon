@@ -15,7 +15,7 @@ import haxeon.ui.widgets.layout.Column;
 /** Two focusable boxes; the first runs `handler` when clicked, as the app's current code would install it. */
 @:access(haxeon.ui.core.ViewRoot) private class ButtonsView implements View {
 	public var handler:UiEvent->Void;
-	public function new(handler:UiEvent->Void) this.handler = handler;
+	public function new(@:escaping handler:UiEvent->Void) this.handler = handler;
 	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(120);

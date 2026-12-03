@@ -68,7 +68,7 @@ class WindowTitleBar implements View {
 	/** `view` as a client region, which takes the pointer instead of dragging the window. */
 	static function client(key:String, view:View):View
 		return new WindowChrome(key, WindowDecorationRegionKind.Client, view);
-	function control(label:String, icon:IconName, action:Void->Void):Button {
+	function control(label:String, icon:IconName, @:escaping action:Void->Void):Button {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(CONTROL_WIDTH);
 		style.height = LayoutAxis.fixed(height);

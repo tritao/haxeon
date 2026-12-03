@@ -51,8 +51,9 @@ class IrInlineEnumLowering {
 	final mappedIds:Array<Int> = [];
 
 	function new(planner:IrInlineEnumLayout, eligibility:IrInlineEnumEligibility,
-			helper:(name:String, enumName:String, constructor:Int, field:Int) -> String, values:Map<String, Bool>,
-			contracts:Map<String, Bool>, mapped:IrType->IrType, containsMapped:IrType->Bool) {
+			@:escaping helper:(name:String, enumName:String, constructor:Int, field:Int) -> String,
+			values:Map<String, Bool>,
+			contracts:Map<String, Bool>, @:escaping mapped:IrType->IrType, @:escaping containsMapped:IrType->Bool) {
 		this.planner = planner;
 		this.eligibility = eligibility;
 		this.helper = helper;
@@ -630,7 +631,8 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 
 	public function new(lowering:IrInlineEnumLowering, builder:Null<IrBodyBuilder>,
 			stageMemos:Null<IrStageMemos>,
-			layout:() -> String, helper:(name:String, enumName:String, constructor:Int, field:Int) -> IrFunction) {
+			@:escaping layout:() -> String,
+			@:escaping helper:(name:String, enumName:String, constructor:Int, field:Int) -> IrFunction) {
 		this.lowering = lowering;
 		this.builder = builder;
 		this.stageMemos = stageMemos;

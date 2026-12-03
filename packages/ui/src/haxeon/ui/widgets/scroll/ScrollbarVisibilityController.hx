@@ -42,7 +42,8 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	 * build the scrollbar from it.
 	 */
 	public function syncWithBuild(clock:AnimationScheduler, source:ScrollController, policy:ScrollbarVisibility,
-			reduceMotion:Bool, viewportHovered:Bool, afterBuild:(Void -> Void) -> Void):Void {
+			reduceMotion:Bool, viewportHovered:Bool,
+			@:escaping afterBuild:(@:escaping callback:Void->Void) -> Void):Void {
 		this.afterBuild = afterBuild;
 		ownerBuilding = true;
 		attach(clock);
@@ -55,7 +56,7 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	var ownerBuilding = false;
 
 	/** Where a change made inside another scope's build is signalled from: once that build is laid out. */
-	var afterBuild:Null<(Void -> Void) -> Void> = null;
+	var afterBuild:Null < (@:escaping callback:Void->Void) -> Void > = null;
 
 	var notifyQueued = false;
 

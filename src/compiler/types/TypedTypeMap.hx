@@ -14,7 +14,7 @@ class TypedTypeMap {
 	/** The helper calls named provisionally while their type had an empty type variable, by their settled names. */
 	final names:Null<Map<String, String>>;
 
-	public function new(map:CompilerType->CompilerType, ?names:Map<String, String>) {
+	public function new(@:escaping map:CompilerType->CompilerType, ?names:Map<String, String>) {
 		this.map = map;
 		this.names = names;
 	}

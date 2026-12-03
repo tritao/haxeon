@@ -90,9 +90,9 @@ class SearchPicker implements View {
 	 */
 	public function new(key:String,
 			model:SearchPickerModel,
-			buildRow:(BuildContext, Int, Bool, Bool, Int) -> View,
-			onDismiss:Void->Void,
-			onChanged:Void->Void,
+			@:escaping buildRow:(BuildContext, Int, Bool, Bool, Int) -> View,
+			@:escaping onDismiss:Void->Void,
+			@:escaping onChanged:Void->Void,
 			width:Float = 480,
 			rowHeight:Float = 32,
 			maxListHeight:Float = 360,
@@ -248,7 +248,7 @@ class SearchPicker implements View {
 private class SearchPickerInput implements View {
 	final input:TextField;
 	final resolved:(BuildContext, ViewRoot) -> Void;
-	public function new(input:TextField, resolved:(BuildContext, ViewRoot) -> Void) {
+	public function new(input:TextField, @:escaping resolved:(BuildContext, ViewRoot) -> Void) {
 		this.input = input;
 		this.resolved = resolved;
 	}
@@ -267,7 +267,7 @@ private class SearchPickerRow implements View {
 	final activate:Void->Void;
 	final hover:Bool->Void;
 	public function new(child:View,
-			label:String, selected:Bool, enabled:Bool, activate:Void->Void, hover:Bool->Void) {
+			label:String, selected:Bool, enabled:Bool, @:escaping activate:Void->Void, @:escaping hover:Bool->Void) {
 		this.child = child;
 		this.label = label;
 		this.selected = selected;

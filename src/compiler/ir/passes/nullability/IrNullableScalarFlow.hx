@@ -146,7 +146,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			kept = step.kept(known.database, program, functions, [], [], candidateRead);
 			memo = step;
 		}
-		var made = new IrBodyNullableScalars(scratch, candidates, helpers, resolveMethod);
+		var made = new IrBodyNullableScalars(scratch, candidates, helpers, this);
 		flow = made;
 		if (kept != null) {
 			var chosen = [for (name in kept.candidates) name => true];
@@ -191,7 +191,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			if (summaries[index] & MAY_BE_CANDIDATE != 0)
 				chosen.set(functions[index].name, functions[index]);
 		}
-		var analysis = new IrBodyNullableScalars(scratch, chosen, needs, resolveMethod),
+		var analysis = new IrBodyNullableScalars(scratch, chosen, needs, this),
 			builder = scratch.bodyBuilder,
 			changed = true;
 		while (changed) {
@@ -345,6 +345,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
  * boxed to its nullable type, a phi of candidates, and, in a specialization, an argument.
  */
 @:nullSafety(Strict)
+@:access(compiler.ir.passes.nullability.IrNullableScalarFlow)
 class IrBodyNullableScalars {
 	static inline final CANDIDATE = 1;
 	static inline final NULL = 2;
@@ -352,7 +353,8 @@ class IrBodyNullableScalars {
 	final scratch:IrPassScratch;
 	final functions:Map<String, IrFunction>;
 	final checks:Map<String, IrType>;
-	final resolve:(String, String) -> Null<String>;
+	/** The pass this runs for, whose `resolveMethod` says what a call runs. */
+	final pass:IrNullableScalarFlow;
 
 	/** The reader of the rewrite being made, through which it reads the candidates and asks for helpers; null to only analyze. */
 	public var reader:Null<IrFactReader> = null;
@@ -370,11 +372,11 @@ class IrBodyNullableScalars {
 	var changed = false;
 
 	public function new(scratch:IrPassScratch, functions:Map<String, IrFunction>, checks:Map<String, IrType>,
-			resolve:(String, String) -> Null<String>) {
+			pass:IrNullableScalarFlow) {
 		this.scratch = scratch;
 		this.functions = functions;
 		this.checks = checks;
-		this.resolve = resolve;
+		this.pass = pass;
 		states = scratch.firstInts;
 		order = scratch.pendingIds;
 		parts = scratch.secondInts;
@@ -481,7 +483,7 @@ class IrBodyNullableScalars {
 		var method = body.symbol(row).name, current = reader;
 		if (current != null)
 			current.read(IrNullableScalarFlow.RESOLVE, receiver + "\u0001" + method);
-		var name = resolve(receiver, method);
+		var name = pass.resolveMethod(receiver, method);
 		if (name == null)
 			return null;
 		var called = candidate(name);

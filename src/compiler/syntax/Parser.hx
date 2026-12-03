@@ -496,6 +496,10 @@ class Parser {
 			default: false;
 		};
 
+	/** Metadata written before an argument's name, as `@:escaping`, or null when there is none. */
+	function parseArgumentMetadata():Null<Array<compiler.syntax.Ast.AstMetadata>>
+		return check(TokenKind.At) ? parseMetadata() : null;
+
 	function parseMetadata():Array<compiler.syntax.Ast.AstMetadata> {
 		var result = [];
 		while (match(TokenKind.At)) {
@@ -1175,7 +1179,8 @@ class Parser {
 		var arguments:Array<AstArgument> = [];
 		if (!check(TokenKind.RightParen) && !recoveringAtEnd()) {
 			do {
-				var rest = matchEllipsis(),
+				var metadata = parseArgumentMetadata(),
+					rest = matchEllipsis(),
 					optional = match(TokenKind.Question),
 					argumentToken = consume(TokenKind.Identifier);
 				var argumentType = restType(rest, match(TokenKind.Colon) ? parseType() : InferredType),
@@ -1188,7 +1193,8 @@ class Parser {
 					span: spanBetween(argumentToken, previous()),
 					optional: optional,
 					defaultValue: defaultValue,
-					defaultValueSpan: hasDefault ? spanBetween(defaultStart, previous()) : null
+					defaultValueSpan: hasDefault ? spanBetween(defaultStart, previous()) : null,
+					metadata: metadata
 				});
 			} while (match(TokenKind.Comma));
 			rejectEarlyRest(arguments);
@@ -1778,7 +1784,8 @@ class Parser {
 			var arguments:Array<AstArgument> = [];
 			if (!check(TokenKind.RightParen))
 				do {
-					var rest = matchEllipsis(),
+					var metadata = parseArgumentMetadata(),
+						rest = matchEllipsis(),
 						optional = match(TokenKind.Question),
 						argumentName = textOf(consume(TokenKind.Identifier));
 					consume(TokenKind.Colon);
@@ -1793,7 +1800,8 @@ class Parser {
 						span: span,
 						optional: optional,
 						defaultValue: defaultValue,
-						defaultValueSpan: hasDefault ? spanBetween(defaultStart, previous()) : null
+						defaultValueSpan: hasDefault ? spanBetween(defaultStart, previous()) : null,
+						metadata: metadata
 					});
 				} while (match(TokenKind.Comma));
 			rejectEarlyRest(arguments);
@@ -1903,7 +1911,8 @@ class Parser {
 			var arguments:Array<AstArgument> = [];
 			if (!check(TokenKind.RightParen))
 				do {
-					var rest = matchEllipsis(),
+					var metadata = parseArgumentMetadata(),
+						rest = matchEllipsis(),
 						optional = match(TokenKind.Question),
 						argument = consume(TokenKind.Identifier),
 						type = restType(rest, match(TokenKind.Colon) ? parseType() : InferredType),
@@ -1913,7 +1922,8 @@ class Parser {
 						type: type,
 						span: spanBetween(argument, previous()),
 						optional: optional,
-						defaultValue: defaultValue
+						defaultValue: defaultValue,
+						metadata: metadata
 					});
 				} while (match(TokenKind.Comma));
 			rejectEarlyRest(arguments);
@@ -2224,10 +2234,10 @@ class Parser {
 		return [Expression(expression, expressionSpan(expression))];
 	}
 
-	/** The function type a local function or a lambda with a declared result exposes: its parameters' types and optional flags. */
+	/** The function type a local function or a lambda with a declared result exposes: its parameters' types and flags. */
 	static function localFunctionType(arguments:Array<AstArgument>, result:AstType):AstType
 		return FunctionType([for (argument in arguments) localParameterType(argument)], result,
-			[for (argument in arguments) AstPredicates.isOptionalArgument(argument)]);
+			compiler.types.FunctionTypes.ofArguments(arguments));
 
 	/** The parameter type a local function exposes: nullable by Haxe's rule (`AstPredicates.isNullableArgument`), as for declared functions. */
 	public static function localParameterType(argument:AstArgument):AstType {
@@ -2747,7 +2757,8 @@ class Parser {
 			var arguments:Array<AstArgument> = [];
 			if (!check(TokenKind.RightParen))
 				do {
-					var rest = matchEllipsis(),
+					var metadata = parseArgumentMetadata(),
+						rest = matchEllipsis(),
 						optional = match(TokenKind.Question),
 						argument = consume(TokenKind.Identifier),
 						type = restType(rest, match(TokenKind.Colon) ? parseType() : InferredType),
@@ -2757,7 +2768,8 @@ class Parser {
 						type: type,
 						span: spanBetween(argument, previous()),
 						optional: optional,
-						defaultValue: defaultValue
+						defaultValue: defaultValue,
+						metadata: metadata
 					});
 				} while (match(TokenKind.Comma));
 			rejectEarlyRest(arguments);
@@ -3800,9 +3812,11 @@ class Parser {
 
 	function parseType():AstType {
 		if (match(TokenKind.LeftParen)) {
-			var arguments = [], optionals:Array<Bool> = [];
+			var arguments = [], flags:Array<Int> = [];
 			if (!check(TokenKind.RightParen)) {
 				do {
+					// `(@:escaping f:() -> Void) -> Void`: an argument the function may keep (ADR 0015).
+					var escaping = AstPredicates.marksEscaping(parseArgumentMetadata());
 					// `(...Int)->Int`, `(...values:Int)->Int`: a rest parameter is a `haxe.Rest<T>`, as in Haxe, which does not
 					// require it last in a type.
 					var rest = matchEllipsis();
@@ -3813,12 +3827,13 @@ class Parser {
 					}
 					var argument = restType(rest, parseType());
 					arguments.push(optional ? NullableType(argument) : argument);
-					optionals.push(optional);
+					flags.push((optional ? compiler.types.FunctionTypes.OPTIONAL : compiler.types.FunctionTypes.NONE)
+						| (escaping ? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE));
 				} while (match(TokenKind.Comma));
 			}
 			consume(TokenKind.RightParen);
 			consume(TokenKind.Arrow);
-			return chainedFunctionType(arguments, parseType(), optionals);
+			return chainedFunctionType(arguments, parseType(), compiler.types.FunctionTypes.canonical(flags));
 		}
 		var atomic = parseAtomicType();
 		if (match(TokenKind.Arrow))
@@ -3832,28 +3847,32 @@ class Parser {
 	/** A structure's `function name(a:A, ?b:B):R` field after its name, as the type `(A, ?B) -> R`. */
 	function parseMethodFieldType():AstType {
 		consume(TokenKind.LeftParen);
-		var arguments = [], optionals:Array<Bool> = [];
+		var arguments = [], flags:Array<Int> = [];
 		if (!check(TokenKind.RightParen))
 			do {
-				var optional = match(TokenKind.Question);
+				var escaping = AstPredicates.marksEscaping(parseArgumentMetadata()),
+					optional = match(TokenKind.Question);
 				consume(TokenKind.Identifier);
 				consume(TokenKind.Colon);
 				var argument = parseType();
 				arguments.push(optional ? NullableType(argument) : argument);
-				optionals.push(optional);
+				flags.push((optional ? compiler.types.FunctionTypes.OPTIONAL : compiler.types.FunctionTypes.NONE)
+					| (escaping ? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE));
 			} while (match(TokenKind.Comma));
 		consume(TokenKind.RightParen);
 		consume(TokenKind.Colon);
-		return FunctionType(arguments, parseType(), optionals);
+		return FunctionType(arguments, parseType(), compiler.types.FunctionTypes.canonical(flags));
 	}
 
-	static function chainedFunctionType(arguments:Array<AstType>, result:AstType, optional:Array<Bool>):AstType
+	static function chainedFunctionType(arguments:Array<AstType>, result:AstType, flags:Array<Int>):AstType
 		return switch result {
-			case FunctionType(nextArguments, finalResult, nextOptional):
+			case FunctionType(nextArguments, finalResult, nextFlags):
 				FunctionType(arguments.concat(nextArguments), finalResult,
-					[for (index in 0...arguments.length) index < optional.length
-					&& optional[index]].concat(nextOptional));
-			default: FunctionType(arguments, result, optional);
+					compiler.types.FunctionTypes.canonical([
+						for (index in 0...arguments.length)
+							compiler.types.FunctionTypes.flag(flags, index)
+					].concat(nextFlags)));
+			default: FunctionType(arguments, result, flags);
 		};
 
 	function parseAtomicType():AstType {

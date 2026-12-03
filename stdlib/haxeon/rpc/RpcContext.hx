@@ -12,14 +12,15 @@ class RpcContext<Response> {
 	final encode:Response->Bytes;
 	final complete:(Bytes, Null<RpcError>) -> Bool;
 
-	internal function new(state:RpcRequestState, encode:Response->Bytes, complete:(Bytes, Null<RpcError>) -> Bool) {
+	internal function new(state:RpcRequestState, @:escaping encode:Response->Bytes,
+			@:escaping complete:(Bytes, Null<RpcError>) -> Bool) {
 		this.state = state;
 		this.encode = encode;
 		this.complete = complete;
 	}
 
-	/** When the request expires, in the connection's clock milliseconds. */
-	public function deadline():Float
+	/** When the request expires, on the connection's `TimeSource`. */
+	public function deadline():std.time.Instant
 		return state.deadline;
 
 	/** Whether the request was cancelled or has expired, so an answer would be dropped. */

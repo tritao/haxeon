@@ -44,11 +44,11 @@ enum CompilerType {
 	/** Invariant stored-field reference; writable paths can be viewed as readable paths. */
 	TKeyPath(root:CompilerType, value:CompilerType, writable:Bool);
 	/**
-	 * A function type. `optional` flags the arguments a call may omit, as Haxe's `TFun` does (`(?x:Int)->Void`); it may be
-	 * shorter than `arguments`, an argument past its end being required, so `[]` is a type with no optional argument.
-	 * `FunctionTypes` reads and compares the flags.
+	 * A function type. `flags` marks the arguments a call may omit, as Haxe's `TFun` does (`(?x:Int)->Void`), and the
+	 * function-typed arguments the function may keep (`@:escaping`, ADR 0015). It may be shorter than `arguments`, an argument
+	 * past its end having no flag, so `[]` is a type with neither. `FunctionTypes` reads and compares the flags.
 	 */
-	TFunction(arguments:Array<CompilerType>, result:CompilerType, optional:Array<Bool>);
+	TFunction(arguments:Array<CompilerType>, result:CompilerType, flags:Array<Int>);
 
 	/**
 	 * A structural record type. The structure can contain itself: `typedef Tree = {children:Array<Tree>}` resolves to

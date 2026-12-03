@@ -326,7 +326,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	inline function clampY(value:Float):Float return (hasMetrics ? value.min(maxScrollY) : value).max(0);
 
 	@:allow(haxeon.ui.widgets.scroll.ScrollBinding)
-	function bind(callback:ScrollController->Void, ?clock:haxeon.ui.animation.AnimationScheduler,
+	function bind(@:escaping callback:ScrollController->Void, ?clock:haxeon.ui.animation.AnimationScheduler,
 			?owner:ScrollBinding):Void {
 		if (binding.scheduler != null && binding.scheduler != clock) binding.scheduler.remove(this);
 		binding.changed = callback;

@@ -67,7 +67,7 @@ class PropertyDescriptor {
 	 * or step, or an Enum without options.
 	 */
 	public function new(id:String, label:String, type:PropertyType,
-			read:PropertyReader, write:PropertyWriter, ?settings:PropertyDescriptorOptions) {
+			@:escaping read:PropertyReader, @:escaping write:PropertyWriter, ?settings:PropertyDescriptorOptions) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || read == null || write == null)
 			throw "Property descriptors require an ID, label, reader, and writer";
 		var config = settings == null ? new PropertyDescriptorOptions() : settings;
@@ -299,7 +299,7 @@ class PropertyPendingEdit {
 	public function new() {}
 
 	/** Calls `listener` with the result when it arrives, or now if it has. */
-	public function onComplete(listener:PropertyEditResult->Void):Void {
+	public function onComplete(@:escaping listener:PropertyEditResult->Void):Void {
 		if (result == null) listeners.push(listener);
 		else listener(result);
 	}

@@ -209,7 +209,7 @@ class TextEditorLayout implements Disposable {
 					record.rows = null;
 				}
 			} else {
-				record = new TextEditorParagraphRecord(paragraphText, shape, shaped);
+				record = new TextEditorParagraphRecord(paragraphText, this);
 			}
 			used.push(record);
 			record.start = range.start;
@@ -291,7 +291,7 @@ class TextEditorLayout implements Disposable {
 					}
 				}
 			if (record == null)
-				record = new TextEditorParagraphRecord(chunkText, shape, shaped);
+				record = new TextEditorParagraphRecord(chunkText, this);
 			else if (record.text != chunkText) {
 				// Keep only source-mapped prefix/suffix portions. Repartitioned
 				// boundaries may change both ends of a chunk, so the middle
@@ -1070,11 +1070,11 @@ class TextEditorLayout implements Disposable {
 	}
 
 	/** Shapes a group when its geometry is first needed. */
-	function shape(record:TextEditorParagraphRecord):TextLayout
+	internal function shape(record:TextEditorParagraphRecord):TextLayout
 		return TextLayout.create(fonts, record.text, width, textStyle, paragraphStyle);
 
 	/** After a group is shaped outside recomputeMetrics: its real height replaces the estimate, moving the groups after it. */
-	function shaped(record:TextEditorParagraphRecord):Void {
+	internal function shaped(record:TextEditorParagraphRecord):Void {
 		if (placing) return;
 		var previousHeight = record.height, previousWidth = contentWidth;
 		measureRecord(record);
@@ -1179,7 +1179,8 @@ internal class TextEditorParagraphRecord implements Disposable {
 	public var layout(get, never):TextLayout;
 	public var laidOut(get, never):Bool;
 	var value:Null<TextLayout> = null;
-	final shapeText:TextEditorParagraphRecord->TextLayout;
+	/** The layout the group belongs to, which shapes it (`TextEditorLayout.shape`) and places it once shaped. */
+	final owner:TextEditorLayout;
 	var whitespaceText:Null<String>;
 	var whitespace:Array<{start:Int, end:Int, kind:Int}> = [];
 	var directionText:Null<String>;
@@ -1232,10 +1233,10 @@ internal class TextEditorParagraphRecord implements Disposable {
 
 	function get_layout():TextLayout {
 		if (value == null) {
-			value = shapeText(this);
+			value = owner.shape(this);
 			// Rows estimated before it was shaped give way to measured ones.
 			rows = null;
-			onShaped(this);
+			owner.shaped(this);
 		}
 		return value;
 	}
@@ -1257,13 +1258,9 @@ internal class TextEditorParagraphRecord implements Disposable {
 		value = null;
 	}
 
-	final onShaped:TextEditorParagraphRecord->Void;
-
-	public function new(text:String, shapeText:TextEditorParagraphRecord->TextLayout,
-			?onShaped:TextEditorParagraphRecord->Void) {
+	public function new(text:String, owner:TextEditorLayout) {
 		this.text = text;
-		this.shapeText = shapeText;
-		this.onShaped = onShaped == null ? _ -> {} : onShaped;
+		this.owner = owner;
 		start = 0;
 		end = 0;
 		y = 0.0;

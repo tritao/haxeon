@@ -4,7 +4,8 @@ Date: 2026-12-03
 
 ## Status
 
-Proposed. The lint that measures item 1 is implemented, and its measurement is recorded under Implementation; nothing else is. It narrows two entries of
+Proposed. Item 1's rule is implemented as a warning, with its migration applied across the repository (Implementation, step 2);
+the error and the frame-allocated closures are not. It narrows two entries of
 [LANGUAGE_ROADMAP.md](../design/LANGUAGE_ROADMAP.md), "Move-only types and parameter ownership" and "A collector-free
 subset", to what can be checked and pays now. It is the compile-time track of
 [COLLECTOR_PLAN.md](../design/COLLECTOR_PLAN.md), decision 10.
@@ -179,6 +180,40 @@ standard library. This ADR avoids that cost three ways:
    - parser and AST support, and the typer's check, as a warning, with the migration command;
    - then the check as an error;
    - then frame-allocated closures in the backends, measured with the existing allocation censuses.
+
+   **Done: the rule as a warning.**
+   - Arguments take metadata in declarations and in function types (`(@:escaping f:() -> Void) -> Void`). The escaping
+     bit is a flag of `TFunction`, beside the optional one. A function that keeps an argument does not convert to a type
+     that does not, and the reverse converts. An override or interface implementation may drop the mark but not add it.
+   - `ClosureEscapes` checks each body as it is typed and warns `W1008` at the use that keeps a parameter, with a fix
+     that marks it. A caller reads the callee's declared marks, never its body, so editing a body changes no caller.
+   - A lambda passed to a parameter that does not keep it, or a local function the body only calls (itself included),
+     is borrowed too, and so are the parameters it captures.
+   - `haxeon lint --fix --only escaping-closure` is the migration command.
+
+   **The migration.** Each warned parameter was judged rather than marked by rule. About 230 are marked: handlers,
+   listeners, builders, lazy iterators, futures, deferred callbacks, and passes, stages and memos configured by closures.
+   Fifteen designs changed instead, because a helper object stored a callback only for the length of one call:
+   - data in place of a predicate: the demanded-bodies walk takes the invalid sets, the reached-bodies walk the class
+     table, the receiver-mutation proof builds its class's field tables once;
+   - a reference to the owner in place of bound methods: text-editor paragraph records (two closures fewer per
+     paragraph), the layout locator, the nullable-scalar flow;
+   - a search that overrides a method in place of a stored test (`AstScan`, `GenericEnumUsage`);
+   - small interfaces in place of bundles of bound methods (`ClosureNames`, `IrCopyElisionCallees`, `PurityNames`);
+   - `IrOperands.anyValue` over `count`/`at`, and the escape reach walking its lists in one call instead of handing back
+     a closure.
+
+   It also found contracts that kept a callback without saying so: an agent tool's `execute(done)`, which completes later;
+   a property editor's `build(apply)`, whose controls keep `apply`; a host's close request, which may close later; the
+   scrollbar controller's `afterBuild`. RPC's injected `clock:Void->Float` became `std.time.TimeSource`.
+
+   **Open:**
+   - An object made in a call and never let out of it cannot hold a borrowed closure: storing one in its field counts as
+     keeping it. The interfaces above work around that. Accepting such fields would need the object's own escape to be
+     inferred within the body (item 6), and is not planned until frame-allocated closures show it pays.
+   - Holes for frame allocation that the warning does not close: an enum constructor or memberwise constructor taken as
+     a function value stores its argument; a nested function type compares its marks exactly rather than by variance.
+   - The API documentation model does not show the mark yet.
 3. **Item 2:** after COLLECTOR_PLAN phase 3's allocator interface exists, with `hl_gc_free_block` behind it and the
    verify mode. Array, map and string-builder storage first.
 4. **Item 4:** COLLECTOR_PLAN O2, driven by the census, one conversion at a time.

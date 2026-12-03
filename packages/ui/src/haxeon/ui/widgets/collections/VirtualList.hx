@@ -61,7 +61,7 @@ class VirtualList implements View {
 	public function new(key:String,
 			itemCount:Int,
 			itemHeight:Float,
-			itemBuilder:Int->View,
+			@:escaping itemBuilder:Int->View,
 			?viewportStyle:LayoutStyle,
 			?keyForIndex:Int->String,
 			?controller:ScrollController,

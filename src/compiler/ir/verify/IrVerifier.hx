@@ -2087,7 +2087,7 @@ class IrInlineEnumChecks {
 	public final context:String;
 	public final check:IrFunction->Void;
 
-	public function new(context:String, check:IrFunction->Void) {
+	public function new(context:String, @:escaping check:IrFunction->Void) {
 		this.context = context;
 		this.check = check;
 	}
@@ -2223,7 +2223,7 @@ class IrVerifyTable<V> {
 
 	public var reader:Null<compiler.ir.reuse.IrFactReader> = null;
 
-	public function new(kind:Int, read:String->Null<V>, has:String->Bool) {
+	public function new(kind:Int, @:escaping read:String->Null<V>, @:escaping has:String->Bool) {
 		this.kind = kind;
 		this.read = read;
 		this.has = has;

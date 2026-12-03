@@ -12,6 +12,8 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
 import compiler.types.FunctionTypes;
+import compiler.types.analysis.ClosureEscapes;
+import compiler.types.analysis.ClosureEscapes.CheckedParameter;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.CellStorageKind;
@@ -330,6 +332,21 @@ class ClosureTyper {
 		var typedBody = bodyTyper.typeStatements(body, typedBodyScope, expectedFunction == null
 			|| inferContextualResult ? null : expectedFunction.result),
 			inferredResult:CompilerType;
+		// On the body as typed (`ClosureEscapes`): the lambda's own closure parameters, and which closures it captures it keeps.
+		var flags = lambdaFlags(arguments, expectedFunction == null ? null : expectedFunction.flags),
+			checkedParameters:Array<CheckedParameter> = [
+				for (index in 0...arguments.length)
+					if (ClosureEscapes.isBorrowedParameter(lambdaArguments[index].type,
+					FunctionTypes.flag(flags, index)))
+					{id: lambdaArguments[index].name, name: arguments[index].name, span: arguments[index].span}
+			],
+			capturedClosures = [
+				for (capture in captures)
+					if (compiler.types.Monomorphs.follow(capture.type).match(TFunction(_, _, _))) capture.field
+			],
+			keptCaptures = ClosureEscapes.check(typedBody, checkedParameters, capturedClosures,
+				context.borrowedArguments,
+				context.lambdaKeeps, false, session.warn);
 		if (session.recordsLambdaTrailingValues && span.generatedReason == null
 			&& compiler.syntax.AstPredicates.endsInExpression(body))
 			session.output.records.lambdaTrailingValues.push({
@@ -390,8 +407,7 @@ class ClosureTyper {
 					requiredMapValue(lambdaCellTypes, name),
 					requiredMapValue(lambdaCellKinds, name));
 		var lambdaResult = new TypedExpression(TLambda(lambdaName, environment, captures),
-			TFunction([for (argument in lambdaArguments) argument.type], inferredResult,
-			FunctionTypes.ofArguments(arguments)),
+			TFunction([for (argument in lambdaArguments) argument.type], inferredResult, flags),
 			span);
 		if (generic != null && elaboration != null && elaborationMark != null) {
 			generic.finish(inferredResult, elaboration);
@@ -399,6 +415,8 @@ class ClosureTyper {
 			lambdaResult = elaboration.expression(lambdaResult);
 		}
 		session.leaveBody(lambdaContext);
+		if (session.inBody())
+			session.currentContext.lambdaKeeps.set(lambdaName, keptCaptures);
 		if (generic == null && variantSubstitutions == null) {
 			session.counters.lambdaCache.set(variantKey, lambdaResult);
 			session.monomorphs.recordLambda(variantKey);
@@ -406,14 +424,27 @@ class ClosureTyper {
 		return lambdaResult;
 	}
 
+	/**
+	 * A lambda's argument flags: those its arguments are written with, and `@:escaping` where the function type it is typed
+	 * against has it, so `(f) -> kept = f` may keep `f` where that type says its callers expect it kept (ADR 0015).
+	 */
+	static function lambdaFlags(arguments:Array<AstArgument>, expected:Null<Array<Int>>):Array<Int>
+		return FunctionTypes.canonical([
+			for (index in 0...arguments.length)
+				FunctionTypes.ofArgument(arguments[index])
+				| (expected != null
+				&& FunctionTypes.isEscaping(expected, index) ? FunctionTypes.ESCAPING : FunctionTypes.NONE)
+		]);
+
 	static function expectedFunctionType(type:Null<CompilerType>):Null<{
 		arguments:Array<CompilerType>,
-		result:CompilerType
+		result:CompilerType,
+		flags:Array<Int>
 	}> {
 		if (type == null)
 			return null;
 		return switch type {
-			case TFunction(arguments, result, _): {arguments: arguments, result: result};
+			case TFunction(arguments, result, flags): {arguments: arguments, result: result, flags: flags};
 			case TNullable(inner): expectedFunctionType(inner);
 			default: null;
 		};

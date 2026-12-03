@@ -373,7 +373,7 @@ class Renderer implements Disposable {
 	@:allow(haxeon.gpu.Buffer, haxeon.gpu.Image, haxeon.gpu.Sampler, haxeon.gpu.Shader, haxeon.gpu.ShaderBuilder,
 		haxeon.gpu.Pipeline, haxeon.gpu.PipelineBuilder, haxeon.gpu.Readback, haxeon.gpu.Timestamp, haxeon.gpu.Batch,
 		haxeon.gpu.Uniforms)
-	function registerResource(release:Void->Void):haxeon.platform.DisposalRegistration {
+	function registerResource(@:escaping release:Void->Void):haxeon.platform.DisposalRegistration {
 		ensureLive();
 		return resources.register(release);
 	}

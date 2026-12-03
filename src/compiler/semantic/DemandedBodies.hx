@@ -22,8 +22,9 @@ import compiler.syntax.Ast.AstType;
  *
  * It over-approximates, never under: a body typed and never called is pruned after lowering, as before.
  *
- * A settled body, one an earlier build typed that has not changed since, is reached and not scanned: what it reaches was
- * typed with it. A build walks what changed, and a build where nothing did walks nothing.
+ * A settled body, one an earlier build typed (`ModuleState.typedBodies`) that has not changed since, is reached and not
+ * scanned: what it reaches was typed with it. A build walks what changed, and a build where nothing did walks nothing. A
+ * settled module is one whose last good revision is its current one, and whose static initializers are settled too.
  */
 class DemandedBodies {
 	final program:AstProgram;
@@ -41,8 +42,11 @@ class DemandedBodies {
 	final owners:Map<String, String>;
 	final modules:Map<String, ModuleState>;
 	final extensions:StaticExtensionTable;
-	final settled:String->Bool;
-	final settledModule:String->Bool;
+
+	/** The bodies and modules this build found changed, which are not settled whatever their state says. */
+	final invalid:Map<String, Bool>;
+
+	final invalidModules:Map<String, Bool>;
 
 	final reached:Map<String, Bool> = [];
 	final created:Map<String, Bool> = [];
@@ -64,16 +68,27 @@ class DemandedBodies {
 
 	function new(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>,
-			modules:Map<String, ModuleState>, names:ProgramNames, settled:String->Bool, settledModule:String->Bool) {
+			modules:Map<String, ModuleState>, names:ProgramNames, invalid:Map<String, Bool>,
+			invalidModules:Map<String, Bool>) {
 		this.program = program;
 		this.functionList = functionList;
 		this.derived = derived;
 		this.names = names;
 		this.owners = owners;
-		this.settled = settled;
-		this.settledModule = settledModule;
+		this.invalid = invalid;
+		this.invalidModules = invalidModules;
 		this.modules = modules;
 		this.extensions = names.staticExtensions;
+	}
+
+	function settled(name:String):Bool {
+		var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
+		return state != null && state.typedBodies.exists(name) && !invalid.exists(name);
+	}
+
+	function settledModule(name:String):Bool {
+		var state = modules.get(name);
+		return state != null && state.lastGoodRevision == state.revision && !invalidModules.exists(name);
 	}
 
 	function lookup(module:Null<String>):Null<ModuleLookup> {
@@ -120,15 +135,15 @@ class DemandedBodies {
 	 * that the build is asked to type as roots (`rootModules`: a library `haxeon doc` describes), and those the walk reaches
 	 * from them and from the roots. `entryPoint` is a root whatever its module, and so is each function
 	 * the build exports (`exported`: a Wasm module's exports) and each of `changed`, a kept body that
-	 * changed. `settled` says which bodies are settled, which the result leaves out, and `settledModule` which modules' static
-	 * initializers are.
+	 * changed. A settled body is left out; `invalid` and `invalidModules` are the bodies and modules this build found
+	 * changed, which are not settled.
 	 */
 	public static function of(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>, modules:Map<String, ModuleState>, names:ProgramNames, entryPoint:Null<String>,
 			exported:Array<String>,
-			rootModules:Array<String>, changed:Array<String>, settled:String->Bool,
-			settledModule:String->Bool):Map<String, Bool> {
-		var walk = new DemandedBodies(program, functionList, derived, owners, modules, names, settled, settledModule);
+			rootModules:Array<String>, changed:Array<String>, invalid:Map<String, Bool>,
+			invalidModules:Map<String, Bool>):Map<String, Bool> {
+		var walk = new DemandedBodies(program, functionList, derived, owners, modules, names, invalid, invalidModules);
 		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], changed);
 		return walk.reached;
 	}

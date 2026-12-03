@@ -27,7 +27,7 @@ class Command {
 	 * A command that runs `action`, enabled while `enabled` says so (always, without it) and shown checked while
 	 * `checked` does. Throws without an id, a label or an action.
 	 */
-	public function new(id:String, label:String, action:Void->Void,
+	public function new(id:String, label:String, @:escaping action:Void->Void,
 			?shortcut:Shortcut, ?enabled:Void->Bool, ?checked:Void->Bool) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || action == null)
 			throw "Commands require a stable ID, label, and action";
@@ -73,7 +73,7 @@ class Command {
 
 	/** Creates a command whose action and predicates receive invocation context. */
 	public static function contextual(id:String, label:String,
-			action:CommandContext->CommandResult, ?shortcut:Shortcut,
+			@:escaping action:CommandContext->CommandResult, ?shortcut:Shortcut,
 			enabled:CommandContext->Bool = null,
 			checked:CommandContext->Bool = null):Command {
 		if (action == null)

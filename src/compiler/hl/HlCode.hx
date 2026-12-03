@@ -92,7 +92,7 @@ class HlDebugSection {
 	public static function of(kind:Int, version:Int, flags:Int, payload:haxe.io.Bytes, ?compression:Int):HlDebugSection
 		return new HlDebugSection(kind, version, flags, compression, haxeon.io.SegmentedBytes.ofBytes(payload), null);
 
-	public static function lazy(kind:Int, version:Int, flags:Int, produce:Void->haxeon.io.SegmentedBytes,
+	public static function lazy(kind:Int, version:Int, flags:Int, @:escaping produce:Void->haxeon.io.SegmentedBytes,
 			?compression:Int):HlDebugSection
 		return new HlDebugSection(kind, version, flags, compression, null, produce);
 

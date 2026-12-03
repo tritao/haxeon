@@ -78,7 +78,8 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * A kind whose values `compute` makes, reading other queries only through the database, or, without it, that a stage computes
 	 * in its own run. A cycle is an error.
 	 */
-	public function new(name:String, same:(V, V) -> Bool, ?compute:(QueryDatabase, Int) -> V, ?keyName:Int->String,
+	public function new(name:String, @:escaping same:(V, V) -> Bool, ?compute:(QueryDatabase, Int) -> V,
+			?keyName:Int->String,
 			ofState:Bool = false) {
 		super(name);
 		this.same = same;

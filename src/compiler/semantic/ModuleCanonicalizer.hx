@@ -39,7 +39,8 @@ class ModuleCanonicalizer {
 					optional: argument.optional,
 					defaultValueSpan: argument.defaultValueSpan,
 					defaultValue: canonicalOptionalExpression(argument.defaultValue, module, entry, locals,
-						functionAliases)
+						functionAliases),
+					metadata: argument.metadata
 				}],
 			result = canonicalType(fn.result, functionAliases, fn.typeParameters),
 			statements = canonicalBlock(fn.statements, module, entry, locals, functionAliases,
@@ -362,7 +363,8 @@ class ModuleCanonicalizer {
 					optional: argument.optional,
 					defaultValueSpan: argument.defaultValueSpan,
 					defaultValue: canonicalOptionalExpression(argument.defaultValue, module, entry, locals,
-						methodAliases)
+						methodAliases),
+					metadata: argument.metadata
 				}],
 			result = canonicalType(method.result, methodAliases, parameters),
 			statements = canonicalBlock(method.statements, module, entry, locals, methodAliases,
@@ -427,7 +429,8 @@ class ModuleCanonicalizer {
 					span: argument.span,
 					optional: argument.optional,
 					defaultValueSpan: argument.defaultValueSpan,
-					defaultValue: canonicalOptionalExpression(argument.defaultValue, module, entry, locals, aliases)
+					defaultValue: canonicalOptionalExpression(argument.defaultValue, module, entry, locals, aliases),
+					metadata: argument.metadata
 				}];
 		// A default's body (`InterfaceDefaults`) is canonicalized as a method's is, with the type parameters in scope.
 		var statements:Array<AstStatement> = [];
@@ -876,7 +879,8 @@ class ModuleCanonicalizer {
 						// A local function's optional parameters and defaults let calls omit them.
 						optional: argument.optional,
 						defaultValue: canonicalOptionalExpression(argument.defaultValue, module, entry, locals,
-							aliases)
+							aliases),
+						metadata: argument.metadata
 					}],
 					canonicalBlock(body, module, entry, locals, aliases,
 					[for (argument in arguments) argument.name]), identity, s, isInline, isNamed,
@@ -999,8 +1003,8 @@ class ModuleCanonicalizer {
 			case NullableType(element): NullableType(canonicalType(element, aliases, typeParameters));
 			case FunctionType(arguments,
 				result,
-				optional): FunctionType([for (argument in arguments) canonicalType(argument, aliases, typeParameters)],
-				canonicalType(result, aliases, typeParameters), optional);
+				flags): FunctionType([for (argument in arguments) canonicalType(argument, aliases, typeParameters)],
+				canonicalType(result, aliases, typeParameters), flags);
 			case AnonymousType(fields): AnonymousType([for (field in fields)
 				{
 					name: field.name,

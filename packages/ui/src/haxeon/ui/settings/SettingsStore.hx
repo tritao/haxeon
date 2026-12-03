@@ -165,7 +165,7 @@ class SettingsStore implements Observable {
 	 * below the prefix; an empty prefix hears every change. Returns a function
 	 * that removes the listener.
 	 */
-	public function onChanged(prefix:String, listener:String->Void):Void->Void {
+	public function onChanged(prefix:String, @:escaping listener:String->Void):Void->Void {
 		if (listener == null)
 			throw "Settings listeners cannot be null";
 		var entry = new SettingsListener(prefix == null ? "" : prefix, listener);
@@ -343,7 +343,7 @@ private class SettingsListener {
 	public final prefix:String;
 	public final listener:String->Void;
 
-	public function new(prefix:String, listener:String->Void) {
+	public function new(prefix:String, @:escaping listener:String->Void) {
 		this.prefix = prefix;
 		this.listener = listener;
 	}

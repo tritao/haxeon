@@ -687,14 +687,10 @@ class SemanticAssembly {
 			var owner = owners.get(name), state = owner == null ? null : modules.get(owner);
 			return state != null && state.typedBodies.exists(name);
 		}
-		function settledModule(name:String):Bool {
-			var state = modules.get(name);
-			return state != null && state.lastGoodRevision == state.revision && !invalidModules.exists(name);
-		}
 		var demanded = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
 			programNames, entryPoint, context.exportedFunctions(), context.rootModules,
 			[for (name in invalid.keys()) if (kept(name)) name],
-			name -> typedBody(name) && !invalid.exists(name), settledModule),
+			invalid, invalidModules),
 			selected:Map<String, Bool> = [];
 		var declared:Map<String, Bool> = invalid.keys().hasNext() ? [for (fn in functions) fn.name => true] : [];
 		for (name in invalid.keys())

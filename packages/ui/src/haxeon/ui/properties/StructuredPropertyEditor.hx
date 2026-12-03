@@ -93,7 +93,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			value:PropertyValue,
 			context:BuildContext,
 			enabled:Bool,
-			apply:PropertyValue->Void):View {
+			@:escaping apply:PropertyValue->Void):View {
 		var committed:JsonValue = switch value {
 			case Custom(_, data) if (data is JsonValue): data;
 			default: JsonValue.List([]);
@@ -324,7 +324,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					function action(label:String,
 							suffix:String,
 							icon:haxeon.ui.icons.IconName,
-							edit:Array<JsonValue>->Void,
+							@:escaping edit:Array<JsonValue>->Void,
 							available:Bool):Void {
 						var buttonStyle = new LayoutStyle();
 						buttonStyle.width = LayoutAxis.fixed(28);

@@ -46,7 +46,7 @@ typedef TypingCheckpoint = {
  * representations, the facts about purity and no-return functions) and the body context stack, plus where typing writes:
  * the output of the unit being typed (`output`), merged into the program's (`programOutput`) in declaration order.
  */
-class TypingSession {
+class TypingSession implements compiler.types.analysis.PurityInference.PurityNames {
 	/** The program's functions by name (`SemanticProgram.signatures`): a lookup reads the function's signature. */
 	public var signatures = new DeclarationTable<AstFunction>(FactAspect.Signature, FactAspect.Signature,
 		DeclarationPrints.KIND_FUNCTIONS);
@@ -610,6 +610,10 @@ class TypingSession {
 	inline function get_currentContext():TypingContext
 		return bodyContexts[bodyContexts.length - 1];
 
+	/** Whether a body is being typed, so `currentContext` is its context. */
+	public function inBody():Bool
+		return bodyContexts.length > 0;
+
 	/** Helpers requested while checking defaults belong to the callee's real function, not its pseudo-body. */
 	public function generatedFunctionOrigin():String {
 		var name = currentContext.name;
@@ -778,7 +782,7 @@ class TypingSession {
 	 * later compile whose purity answer for `name` changed types this body again, even though its own source did not change.
 	 */
 	public function isPureCall(name:String):Bool {
-		var answer = inferredPureFunctions.exists(name) || isDeclaredPure(name);
+		var answer = inferredPureFunctions.exists(name) || isAnnotatedPure(name);
 		var recorder = reads();
 		if (recorder != null)
 			recorder.read(FactAspect.Purity, name);
@@ -909,7 +913,7 @@ class TypingSession {
 	}
 
 	/** Annotated functions and read-only compiler intrinsics; the inference seeds from these. */
-	function isDeclaredPure(name:String):Bool
+	public function isAnnotatedPure(name:String):Bool
 		return compiler.types.analysis.PurityAnnotations.isDeclaredPure(name, signatures.withoutReads(),
 			classDecls.withoutReads());
 
@@ -965,11 +969,11 @@ class TypingSession {
 			var program = programInference, tables = program == null ? null : program();
 			programInference = null;
 			inference = compiler.types.analysis.PurityInference.create(signatures.withoutReads(),
-				classDecls.withoutReads(), enumDecls.withoutReads(), isDeclaredPure, isTypeName, tables);
+				classDecls.withoutReads(), enumDecls.withoutReads(), this, tables);
 			if (tables != null && checkPurityTables) {
 				var different = compiler.types.analysis.PurityInference.differentTable(inference,
 					compiler.types.analysis.PurityInference.create(signatures.withoutReads(), classDecls.withoutReads(),
-					enumDecls.withoutReads(), isDeclaredPure, isTypeName));
+					enumDecls.withoutReads(), this));
 				if (different != null)
 					throw new compiler.core
 						.InternalError('--check-reuse: the program purity\'s $different are not those the typed declarations give');
@@ -993,7 +997,8 @@ class TypingSession {
 	 * Takes the pure functions as already inferred, over the program this session types, and the tables of the inference that found
 	 * them (`ProgramFacts.inference`); `check` (`--check-reuse`) compares those with tables made from this session's declarations.
 	 */
-	public function usePureFunctions(known:Map<String, Bool>, inference:() -> compiler.types.analysis.PurityInference,
+	public function usePureFunctions(known:Map<String, Bool>,
+			@:escaping inference:() -> compiler.types.analysis.PurityInference,
 			check:Bool):Void {
 		localPurity = null;
 		programInference = inference;
@@ -1007,11 +1012,10 @@ class TypingSession {
 		inferredPureFunctions = compiler.types.analysis.PurityInference.infer(signatures.withoutReads(),
 			classDecls.withoutReads(),
 			declarations.abstracts.withoutReads(), declarations.aliases.withoutReads(), enumDecls.withoutReads(),
-			isDeclaredPure,
-			isTypeName);
+			this);
 	}
 
-	function isTypeName(name:String):Bool
+	public function isTypeName(name:String):Bool
 		return compiler.types.analysis.PurityAnnotations.isTypeName(name, classDecls.withoutReads(),
 			interfaceDecls.withoutReads(), enumDecls.withoutReads(),
 			declarations.abstracts.withoutReads())

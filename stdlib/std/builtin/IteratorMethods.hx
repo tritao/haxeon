@@ -66,7 +66,7 @@ class MapIterator<T, S> {
 	final values:Iterator<T>;
 	final transform:T->S;
 
-	internal function new(values:Iterator<T>, transform:T->S) {
+	internal function new(values:Iterator<T>, @:escaping transform:T->S) {
 		this.values = values;
 		this.transform = transform;
 	}
@@ -87,7 +87,7 @@ class FilterIterator<T> {
 	var ready:Bool = false;
 	var pending:Null<T> = null;
 
-	internal function new(values:Iterator<T>, test:T->Bool) {
+	internal function new(values:Iterator<T>, @:escaping test:T->Bool) {
 		this.values = values;
 		this.test = test;
 	}

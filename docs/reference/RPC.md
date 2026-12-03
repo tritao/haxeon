@@ -102,7 +102,7 @@ handshake and connection. Disconnect fails accepted calls with ambiguity; no cal
 or resource-creating subscriptions are automatically replayed.
 
 Poll from the host event loop, including on transport readiness. `nextWakeAt()`
-returns the next absolute clock deadline for connection timeout, handshake,
+returns the next deadline, an `Instant`, for connection timeout, handshake,
 backoff or pending RPC work; the host owns timers and cancellation. Polling is
 nonblocking and non-reentrant. Retry delay doubles to a configured cap with
 injected jitter in the upper half of each delay. A stable connected lifetime
@@ -151,8 +151,9 @@ For custom codecs, pass the functions explicitly to
 `new RpcMethod<Query, Answer>(100, encodeQuery, decodeQuery, encodeAnswer, decodeAnswer)`,
 whose decoders return a `Result<T, WireError>`.
 
-Poll each endpoint from its event loop. Inject a monotonic clock returning
-milliseconds; `RpcContext.deadline()` uses the same clock domain. Polling is
+Poll each endpoint from its event loop. Give each endpoint a `std.time.TimeSource`:
+`MonotonicTime.shared`, or in a test a `ManualTime` it advances by hand.
+`RpcContext.deadline()` is an `Instant` of that source. Polling is
 nonblocking and not reentrant. Handlers must also avoid blocking the loop.
 
 A context completes at most once. `respond`/`fail` return false after completion,

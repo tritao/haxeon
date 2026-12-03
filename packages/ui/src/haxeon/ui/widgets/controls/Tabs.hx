@@ -199,8 +199,8 @@ class Tabs implements View {
 	function buildStrip(context:BuildContext,
 			rootComputed:ComputedStyle,
 			active:String,
-			select:String->Void,
-			latest:Void->Tabs):RenderNode {
+			@:escaping select:String->Void,
+			@:escaping latest:Void->Tabs):RenderNode {
 		var stripStyle = new LayoutStyle();
 		stripStyle.width = LayoutAxis.fit();
 		stripStyle.height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight);
@@ -339,7 +339,7 @@ class Tabs implements View {
 	}
 
 	function buildClosableHeader(context:BuildContext, item:TabItem, buttonNode:ViewRoot, focused:Signal<Bool>,
-			latest:Void->Tabs):RenderNode {
+			@:escaping latest:Void->Tabs):RenderNode {
 		var tabKey = item.key;
 		var rowStyle = new LayoutStyle();
 		rowStyle.direction = LayoutDirection.LeftToRight;
@@ -421,7 +421,7 @@ class Tabs implements View {
 
 	/** The drag is the strip's own bookkeeping, read only by these handlers, so changing it reruns nothing. */
 	static function installTabDragHandlers(modifier:RootModifier, tabKey:String, drag:TabDragState,
-			latest:Void->Tabs):Void {
+			@:escaping latest:Void->Tabs):Void {
 		modifier.on(UiEventKind.PointerDown, event -> {
 			if (event.button != 0) return;
 			drag.active = true;

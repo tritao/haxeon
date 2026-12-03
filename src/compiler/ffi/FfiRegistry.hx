@@ -72,7 +72,7 @@ class FfiRegistry {
 
 	var hasPortableInterface = false;
 
-	public function new(projected:(path:String, source:String) -> Void)
+	public function new(@:escaping projected:(path:String, source:String) -> Void)
 		this.projected = projected;
 
 	/** Lay out portable interfaces for `profile`; the ones already registered keep theirs, so it cannot change after them. */

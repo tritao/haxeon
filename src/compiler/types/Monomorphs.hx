@@ -169,8 +169,8 @@ class Monomorphs {
 				resolveWithin(value, anonymous),
 				writable);
 			case TFunction(arguments,
-				result, optional): TFunction([for (argument in arguments) resolveWithin(argument, anonymous)],
-				resolveWithin(result, anonymous), optional);
+				result, flags): TFunction([for (argument in arguments) resolveWithin(argument, anonymous)],
+				resolveWithin(result, anonymous), flags);
 			case TInstance(kind, name, arguments): TInstance(kind, name,
 				[for (argument in arguments) resolveWithin(argument,
 				anonymous)]);

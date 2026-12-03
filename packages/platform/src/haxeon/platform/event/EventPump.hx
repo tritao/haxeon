@@ -96,7 +96,7 @@ class EventPump {
 	 * From any thread: runs `action` on the thread that polls, at its next poll, waking a `wait` in progress. A file
 	 * watch delivers its changes this way.
 	 */
-	internal function post(action:Void->Void):Void {
+	internal function post(@:escaping action:Void->Void):Void {
 		postedGuard.acquire();
 		posted.push(action);
 		postedGuard.release();
@@ -133,7 +133,7 @@ class EventPump {
 	}
 
 	/** Adds an observer which receives decoded, fully managed events. */
-	public function listen(listener:PlatformEvent->Void):EventSubscription {
+	public function listen(@:escaping listener:PlatformEvent->Void):EventSubscription {
 		ensureLive();
 		if (listener == null)
 			throw BindingError.invalidArgument("EventPump.listen", "NativeKit event listeners cannot be null");
@@ -148,7 +148,7 @@ class EventPump {
 	 * Routes key, window close and resize, surface ready, lost, and resize, and frame completion events by source.
 	 * Returning true from a key handler stops subsequent handlers for that source.
 	 */
-	public function listenSource(source:Handle, listener:PlatformEvent->Bool):EventSubscription {
+	public function listenSource(source:Handle, @:escaping listener:PlatformEvent->Bool):EventSubscription {
 		ensureLive();
 		if (!source.isValid() || listener == null)
 			throw BindingError.invalidArgument("EventPump.listenSource", "A live source and listener are required");
@@ -250,5 +250,5 @@ private class SourceRoute {
 	public final listener:PlatformEvent->Bool;
 	public var active = true;
 
-	public function new(listener:PlatformEvent->Bool) this.listener = listener;
+	public function new(@:escaping listener:PlatformEvent->Bool) this.listener = listener;
 }

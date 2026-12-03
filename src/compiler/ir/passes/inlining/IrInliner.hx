@@ -298,7 +298,7 @@ class IrInlineQueries {
  * on IR content, never on the order of `program.functions`, so an incremental build matches a clean one.
  */
 @:nullSafety(Strict)
-class IrInliner extends IrFactSource {
+class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCopyElision.IrCopyElisionCallees {
 	/** Instruction budget for a callee without an `inline` hint. */
 	public static inline var SmallBudget = 24;
 
@@ -325,7 +325,7 @@ class IrInliner extends IrFactSource {
 	/** An object's description and direct subclasses (`objectText`), by the object's name. */
 	static inline final OBJECT = 1;
 
-	/** A function's source, which copy elision reads (`pristineBody`), as its version. */
+	/** A function's source, which copy elision reads (`bodyOf`), as its version. */
 	static inline final SOURCE = 2;
 
 	/** That a function's form depends on where the walk made it (`impure`): a value never the same, so its memo never holds. */
@@ -389,14 +389,6 @@ class IrInliner extends IrFactSource {
 	/** The rows a splice puts in place of the call. */
 	final madeRows:Array<Int> = [];
 
-	/**
-	 * Copy elision's callbacks, made once. One field, set last: a method is taken as a value only once every other field is
-	 * set.
-	 */
-	final copyElisionCallbacks:{final bodyOf:String->Null<IrBody>;
-	final resolve:IrType->String->Null<String>;
-	final consult:String->Void;
-	};
 	final impure:Array<Bool> = [];
 	final visiting:Array<Bool> = [];
 	final entryPoint:String;
@@ -526,7 +518,6 @@ class IrInliner extends IrFactSource {
 		}
 		table = new IrObjectTable(objects, subclasses);
 		resolution = IrMethodResolution.ofProgram(program);
-		copyElisionCallbacks = {bodyOf: pristineBody, resolve: resolveMethod, consult: consultName};
 		computeComponents(program);
 		var known = facts;
 		if (memos != null && known != null && queries != null) {
@@ -855,7 +846,7 @@ class IrInliner extends IrFactSource {
 	}
 
 	/** The source body of the function named `name` (null for none), as copy elision reads its callees. */
-	function pristineBody(name:String):Null<IrBody> {
+	public function bodyOf(name:String):Null<IrBody> {
 		var id = idOfName(name);
 		if (id < 0)
 			return null;
@@ -872,7 +863,7 @@ class IrInliner extends IrFactSource {
 	}
 
 	/** Records a function copy elision consulted in the function being inlined: its source (`SOURCE`). */
-	function consultName(name:String):Void
+	public function consult(name:String):Void
 		if (recording() && idOfName(name) >= 0)
 			read(SOURCE, name);
 
@@ -1294,8 +1285,7 @@ class IrInliner extends IrFactSource {
 		}
 		body.sweepAliases();
 		IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields);
-		var callbacks = copyElisionCallbacks;
-		IrCopyElision.runBody(body, callbacks.bodyOf, callbacks.resolve, callbacks.consult, passScratch);
+		IrCopyElision.runBody(body, this, passScratch);
 	}
 
 	/** Value receivers are non-null values; reference receivers must retain the method call's null check. */

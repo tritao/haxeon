@@ -2,6 +2,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
 import std.async.Future;
+import std.time.ManualTime;
 
 // A service's expected failures in a Result: the response type is Result<Answer, E>, with E the service's own error
 // enum, and a call answers Result<Result<Answer, E>, RpcError>, the outer one the call's, the inner one the service's.
@@ -49,9 +50,9 @@ class DirectoryImpl implements Directory {
 
 function main():Int {
 	var pair = MemoryTransport.pair();
-	var clock = () -> 0.0;
-	var server = new RpcConnection(pair.server, clock);
-	var client = new RpcConnection(pair.client, clock);
+	var time = new ManualTime();
+	var server = new RpcConnection(pair.server, time);
+	var client = new RpcConnection(pair.client, time);
 	server.serve<Directory>(new DirectoryImpl());
 	var stub = client.of<Directory>();
 	var answers:Array<String> = [];

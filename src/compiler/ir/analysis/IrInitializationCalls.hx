@@ -46,8 +46,9 @@ class IrInitializationCalls {
 	 * the walk follows), how to find a function by name (`find`) and how to read what one calls (`detail`, `IrInitCalls.calls`),
 	 * asked only for the functions the walk reaches or asks about.
 	 */
-	public function new(functions:Array<IrFunction>, stores:Array<Null<IrInitCalls>>, detail:IrFunction->IrInitCalls,
-			find:String->Null<IrFunction>, ?declarations:compiler.ir.model.IrProgramIndex) {
+	public function new(functions:Array<IrFunction>, stores:Array<Null<IrInitCalls>>,
+			@:escaping detail:IrFunction->IrInitCalls,
+			@:escaping find:String->Null<IrFunction>, ?declarations:compiler.ir.model.IrProgramIndex) {
 		this.functions = functions;
 		this.find = find;
 		this.detail = detail;

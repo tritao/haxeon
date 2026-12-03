@@ -98,7 +98,7 @@ private class ParameterSubstitution {
 			case TIterator(element): TIterator(within(element));
 			case TMap(key, value): TMap(within(key), within(value));
 			case TKeyPath(root, value, writable): TKeyPath(within(root), within(value), writable);
-			case TFunction(arguments, result, optional): TFunction(each(arguments), within(result), optional);
+			case TFunction(arguments, result, flags): TFunction(each(arguments), within(result), flags);
 			case TInstance(kind, name, arguments): TInstance(kind, name, each(arguments));
 			case TAbstract(name, arguments, representation): TAbstract(name, each(arguments), within(representation));
 			case TAnonymous(name, fields): structure(type, name, fields);

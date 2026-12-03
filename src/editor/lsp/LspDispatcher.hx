@@ -32,7 +32,7 @@ class LspDispatcher {
 	var diagnosticsPending = false;
 	var finished = false;
 
-	public function new(protocol:LspProtocol, emit:String->Void, capacity:Int = 64, debounceMs:Int = 150) {
+	public function new(protocol:LspProtocol, @:escaping emit:String->Void, capacity:Int = 64, debounceMs:Int = 150) {
 		if (capacity < 1)
 			throw new InternalError("LSP dispatcher capacity must be positive");
 		if (debounceMs < 0)

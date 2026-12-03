@@ -63,14 +63,15 @@ private class DecoratedControl implements View {
 	final make:BuildContext->View;
 	final decorate:Null<(BuildContext, RootModifier) -> Void>;
 
-	public function new(key:String, make:BuildContext->View, ?decorate:(BuildContext, RootModifier) -> Void) {
+	public function new(key:String, @:escaping make:BuildContext->View,
+			?decorate:(BuildContext, RootModifier) -> Void) {
 		this.key = key;
 		this.make = make;
 		this.decorate = decorate;
 	}
 
 	/** A decorated plain node, which its builder makes in each pass. */
-	public static function ofNodes(key:String, make:BuildContext->RenderNode):DecoratedControl
+	public static function ofNodes(key:String, @:escaping make:BuildContext->RenderNode):DecoratedControl
 		return new DecoratedControl(key, _ -> new NodeView(make));
 
 	public function body(context:BuildContext):ViewRoot {
@@ -103,7 +104,7 @@ private class TestRange implements haxeon.ui.semantics.Semantics.SemanticsRangeS
 private class NodeView implements View {
 	final make:BuildContext->RenderNode;
 
-	public function new(make:BuildContext->RenderNode) this.make = make;
+	public function new(@:escaping make:BuildContext->RenderNode) this.make = make;
 
 	public function body(context:BuildContext):ViewRoot return make(context);
 }
@@ -375,7 +376,7 @@ private class FieldDecoration implements View {
 	final field:TextField;
 	final onPress:Void->Void;
 
-	public function new(field:TextField, onPress:Void->Void) {
+	public function new(field:TextField, @:escaping onPress:Void->Void) {
 		this.field = field;
 		this.onPress = onPress;
 	}

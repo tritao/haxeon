@@ -23,7 +23,7 @@ private class SlowTool extends AgentTool {
 	public function new()
 		super("slow", "Waits", new ToolSchema(), ReadOnly);
 
-	override function execute(input:JsonObject, context:ToolContext, done:ToolResult->Void):Void
+	override function execute(input:JsonObject, context:ToolContext, @:escaping done:ToolResult->Void):Void
 		finish = done;
 }
 
@@ -79,7 +79,7 @@ private class IgnoreSink implements HttpStreamSink {
 private class FakeCancel implements Cancelable {
 	final action:Void->Void;
 
-	public function new(action:Void->Void)
+	public function new(@:escaping action:Void->Void)
 		this.action = action;
 
 	public function cancel():Void

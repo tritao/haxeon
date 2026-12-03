@@ -351,7 +351,8 @@ class ImplicitConstructors {
 				span: span,
 				optional: argument.optional,
 				defaultValueSpan: argument.defaultValueSpan,
-				defaultValue: argument.defaultValue
+				defaultValue: argument.defaultValue,
+				metadata: argument.metadata
 			});
 			forwarded.push(Variable(argument.name, span));
 		}
@@ -401,9 +402,9 @@ class ImplicitConstructors {
 			case ArrayType(element): ArrayType(substitute(element, substitutions));
 			case MapType(key, value): MapType(substitute(key, substitutions), substitute(value, substitutions));
 			case NullableType(element): NullableType(substitute(element, substitutions));
-			case FunctionType(arguments, result, optional):
+			case FunctionType(arguments, result, flags):
 				FunctionType([for (argument in arguments) substitute(argument, substitutions)],
-					substitute(result, substitutions), optional);
+					substitute(result, substitutions), flags);
 			case AnonymousType(fields):
 				AnonymousType([for (field in fields)
 					{

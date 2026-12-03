@@ -34,7 +34,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 	/** Whether a key gained a value since the last sweep: a kind that gained none holds no more values than the sweep left. */
 	var grown = false;
 
-	public function new(database:QueryDatabase, name:String, same:(V, V) -> Bool) {
+	public function new(database:QueryDatabase, name:String, @:escaping same:(V, V) -> Bool) {
 		super(name);
 		this.database = database;
 		this.same = same;

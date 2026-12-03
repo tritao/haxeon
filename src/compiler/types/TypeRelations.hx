@@ -229,20 +229,21 @@ class TypeRelations {
 					case TIterator(actualElement): equals(actualElement, expectedElement);
 					default: false;
 				}
-			case TFunction(expectedArguments, expectedResult, expectedOptional):
+			case TFunction(expectedArguments, expectedResult, expectedFlags):
 				switch actual {
-					case TFunction(actualArguments, actualResult, actualOptional):
+					case TFunction(actualArguments, actualResult, actualFlags):
 						if (FunctionTypes.hasUnit(expectedArguments) || FunctionTypes.hasUnit(actualArguments)) {
-							var expectedKept = FunctionTypes.withoutUnits(expectedArguments, expectedOptional),
-								actualKept = FunctionTypes.withoutUnits(actualArguments, actualOptional);
+							var expectedKept = FunctionTypes.withoutUnits(expectedArguments, expectedFlags),
+								actualKept = FunctionTypes.withoutUnits(actualArguments, actualFlags);
 							expectedArguments = expectedKept.arguments;
-							expectedOptional = expectedKept.optional;
+							expectedFlags = expectedKept.flags;
 							actualArguments = actualKept.arguments;
-							actualOptional = actualKept.optional;
+							actualFlags = actualKept.flags;
 						}
-						// A function whose argument is required cannot stand for one a call may omit it from (Haxe's `Cant_force_optional`).
+						// A function whose argument is required cannot stand for one a call may omit it from (Haxe's `Cant_force_optional`),
+						// nor one that keeps an argument for one that does not.
 						if (actualArguments.length != expectedArguments.length
-							|| !FunctionTypes.acceptsOptional(actualOptional, expectedOptional)
+							|| !FunctionTypes.accepts(actualFlags, expectedFlags)
 							|| !resultConverts(actualResult, expectedResult)) false;
 						else {
 							var compatible = true;
@@ -742,7 +743,7 @@ class TypeRelations {
 						&& equalsWithin(value, otherValue, visiting);
 					default: false;
 				}
-			case TFunction(arguments, result, optional): sameFunction(right, arguments, result, optional, visiting);
+			case TFunction(arguments, result, flags): sameFunction(right, arguments, result, flags, visiting);
 			case TKeyPath(root, value, writable): switch right {
 					case TKeyPath(otherRoot, otherValue, otherWritable): writable == otherWritable
 						&& equalsWithin(root, otherRoot,
@@ -829,19 +830,19 @@ class TypeRelations {
 		};
 
 	static function sameFunction(type:CompilerType, arguments:Array<CompilerType>, result:CompilerType,
-			optional:Array<Bool>, visiting:Null<Array<FieldPair>>):Bool
+			flags:Array<Int>, visiting:Null<Array<FieldPair>>):Bool
 		return switch type {
-			case TFunction(otherArguments, otherResult, otherOptional):
+			case TFunction(otherArguments, otherResult, otherFlags):
 				if (FunctionTypes.hasUnit(arguments) || FunctionTypes.hasUnit(otherArguments)) {
-					var kept = FunctionTypes.withoutUnits(arguments, optional),
-						otherKept = FunctionTypes.withoutUnits(otherArguments, otherOptional);
+					var kept = FunctionTypes.withoutUnits(arguments, flags),
+						otherKept = FunctionTypes.withoutUnits(otherArguments, otherFlags);
 					arguments = kept.arguments;
-					optional = kept.optional;
+					flags = kept.flags;
 					otherArguments = otherKept.arguments;
-					otherOptional = otherKept.optional;
+					otherFlags = otherKept.flags;
 				}
 				if (arguments.length != otherArguments.length
-					|| !FunctionTypes.sameOptional(optional, otherOptional)) false;
+					|| !FunctionTypes.sameFlags(flags, otherFlags)) false;
 				else {
 					var same = true;
 					for (index in 0...arguments.length)

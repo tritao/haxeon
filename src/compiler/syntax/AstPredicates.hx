@@ -62,6 +62,22 @@ class AstPredicates {
 	public static function isOptionalArgument(argument:AstArgument):Bool
 		return argument.optional == true || argument.defaultValue != null;
 
+	/** Whether `argument` is written `@:escaping`: a function-typed argument its function may keep past the call (ADR 0015). */
+	public static function isEscapingArgument(argument:AstArgument):Bool
+		return marksEscaping(argument.metadata);
+
+	/** Whether the metadata written before an argument, in a declaration or a function type, holds `@:escaping`. */
+	public static function marksEscaping(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool {
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.name == ESCAPING_METADATA)
+					return true;
+		return false;
+	}
+
+	/** The metadata that marks an escaping argument, without its `@:`. */
+	public static inline final ESCAPING_METADATA = "escaping";
+
 	/**
 	 * Whether `argument`'s type is made nullable, by Haxe's rule: `?x:Int` and `?x:Int = 7` are `Null<Int>`, as is
 	 * `x:Int = null`; `x:Int = 7` is `Int`.

@@ -50,7 +50,7 @@ class InterfaceFieldAccessors {
 			for (argument in method.arguments)
 				compiler.syntax.AstPredicates.isOptionalArgument(argument) ? NullableType(argument.type) : argument.type
 		], method.result,
-			[for (argument in method.arguments) compiler.syntax.AstPredicates.isOptionalArgument(argument)]), erased);
+			compiler.types.FunctionTypes.ofArguments(method.arguments)), erased);
 	}
 
 	/** Whether `name` is a hidden accessor of a physical variable (`$get_x`, `$set_x`). */

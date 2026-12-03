@@ -40,7 +40,7 @@ class BottomBar implements View {
 	public final bottomInset:Float;
 
 	/** A bottom bar over `items` with `selected` current. Throws when `key` is empty. */
-	public function new(key:String, items:Array<BottomBarItem>, selected:String, onSelect:String->Void,
+	public function new(key:String, items:Array<BottomBarItem>, selected:String, @:escaping onSelect:String->Void,
 			?style:LayoutStyle,
 			bottomInset:Float = defaultBottomInset) {
 		if (key == null || key.isEmpty()) throw "Bottom bars require a stable key";

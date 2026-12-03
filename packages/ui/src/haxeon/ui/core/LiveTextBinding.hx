@@ -17,7 +17,7 @@ internal class LiveTextBinding extends ReactiveDependencySet implements Disposab
 
 	public var value(default, null):String = "";
 
-	public function new(read:Void->String, context:BuildContext) {
+	public function new(@:escaping read:Void->String, context:BuildContext) {
 		super();
 		this.read = read;
 		this.context = context;
@@ -58,7 +58,7 @@ internal class LiveTextBinding extends ReactiveDependencySet implements Disposab
 		}
 	}
 
-	public function rebind(next:Void->String):Void {
+	public function rebind(@:escaping next:Void->String):Void {
 		if (!attached) {
 			read = next;
 			return;

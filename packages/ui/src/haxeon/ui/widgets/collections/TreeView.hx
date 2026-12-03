@@ -1146,13 +1146,13 @@ private class TreeViewRow implements View {
 			compactLeafIndent:Bool,
 			selected:Bool,
 			guideOpacity:Float,
-			onSelect:Void->Void,
-			onActivate:UiEvent->Void,
-			onToggle:Void->Void,
-			onClick:UiEvent->Void,
-			onKey:UiEvent->Void,
-			onBuilt:RenderNode->Void,
-			onContextMenu:UiEvent->Void) {
+			@:escaping onSelect:Void->Void,
+			@:escaping onActivate:UiEvent->Void,
+			@:escaping onToggle:Void->Void,
+			@:escaping onClick:UiEvent->Void,
+			@:escaping onKey:UiEvent->Void,
+			@:escaping onBuilt:RenderNode->Void,
+			@:escaping onContextMenu:UiEvent->Void) {
 		this.key = key;
 		this.itemKey = itemKey;
 		this.child = child;
@@ -1294,7 +1294,7 @@ private class TreeDisclosure implements View {
 	final rowHeight:Float;
 	final onToggle:Void->Void;
 
-	public function new(key:String, expanded:Bool, rowHeight:Float, onToggle:Void->Void) {
+	public function new(key:String, expanded:Bool, rowHeight:Float, @:escaping onToggle:Void->Void) {
 		this.key = key;
 		this.expanded = expanded;
 		this.rowHeight = rowHeight;

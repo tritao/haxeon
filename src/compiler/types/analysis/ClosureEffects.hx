@@ -25,8 +25,14 @@ import compiler.types.analysis.Scope.LocalFunction;
  * directly. Impure top-level calls may invoke an escaped closure. Closures that escape through objects are as
  * invisible here as they are to any other call the typer makes.
  */
-/** The local a name at a position refers to, resolved in a scope; null when it names no local. */
-typedef LocalResolver = (name:String, span:SourceSpan, scope:Scope) -> Null<LocalBinding>;
+/** What `ClosureEffects` asks of the typer about the names a walked body uses. */
+interface ClosureNames {
+	/** The outer local a free name of the walked body refers to at a position, resolved in a scope; null when it names none. */
+	function outerLocal(name:String, span:SourceSpan, scope:Scope):Null<LocalBinding>;
+
+	/** Whether a call of the function `name` is known to assign nothing. */
+	function isPureCall(name:String):Bool;
+}
 
 class ClosureEffects extends BindingWalker {
 	/** Source names of the outer variables the closure may assign. */
@@ -37,30 +43,26 @@ class ClosureEffects extends BindingWalker {
 
 	final scope:Scope;
 	final visited:Array<LocalFunction>;
-	final isPureCall:Null<String->Bool>;
-
-	/** The outer local a free name of the walked body refers to at a position, resolved in a scope (`BodyTyper.localAt`). */
-	final local:LocalResolver;
+	final names:ClosureNames;
 	final lambdaDeclarations:Map<String, Bool> = [];
 
 	/**
 	 * `scope` is where the closure's free names resolve: the scope it was created in. `visited` holds the local
 	 * functions already analysed, so a recursive one is analysed once.
 	 */
-	public static function of(arguments:Array<AstArgument>, body:Array<AstStatement>, scope:Scope, local:LocalResolver,
-			?visited:Array<LocalFunction>, ?isPureCall:String->Bool):ClosureEffects {
-		var effects = new ClosureEffects(scope, local, visited == null ? [] : visited, isPureCall);
+	public static function of(arguments:Array<AstArgument>, body:Array<AstStatement>, scope:Scope, names:ClosureNames,
+			?visited:Array<LocalFunction>):ClosureEffects {
+		var effects = new ClosureEffects(scope, names, visited == null ? [] : visited);
 		effects.lambdaDepth = 1;
 		effects.walkFunction(arguments, body);
 		return effects;
 	}
 
-	function new(scope:Scope, local:LocalResolver, visited:Array<LocalFunction>, isPureCall:Null<String->Bool>) {
+	function new(scope:Scope, names:ClosureNames, visited:Array<LocalFunction>) {
 		super();
 		this.scope = scope;
-		this.local = local;
+		this.names = names;
 		this.visited = visited;
-		this.isPureCall = isPureCall;
 	}
 
 	override function declared(name:String, declaration:String, kind:BindingKind, type:Null<AstType>,
@@ -89,16 +91,16 @@ class ClosureEffects extends BindingWalker {
 				unknown = true;
 			return;
 		}
-		var outer = local(name, span, scope);
+		var outer = names.outerLocal(name, span, scope);
 		if (outer != null)
 			followLocal(outer);
-		else if (isPureCall != null && !isPureCall(name))
+		else if (!names.isPureCall(name))
 			unknown = true;
 	}
 
 	/** `local.member(...)` is a method call or a call of a function stored in a field; either may run a closure. */
 	override function memberCall(root:String, declaration:Null<String>, name:String, dot:Int, span:SourceSpan):Void {
-		if (declaration != null || local(root, span, scope) != null || isPureCall != null && !isPureCall(name))
+		if (declaration != null || names.outerLocal(root, span, scope) != null || !names.isPureCall(name))
 			unknown = true;
 	}
 
@@ -106,7 +108,7 @@ class ClosureEffects extends BindingWalker {
 	override function used(name:String, declaration:Null<String>, span:SourceSpan):Void {
 		if (declaration != null || name.indexOf(".") >= 0)
 			return;
-		var outer = local(name, span, scope);
+		var outer = names.outerLocal(name, span, scope);
 		if (outer == null)
 			return;
 		var declared = scope.declaredTypeOf(outer);
@@ -142,7 +144,7 @@ class ClosureEffects extends BindingWalker {
 			return;
 		visited.push(known);
 		var inner = ClosureEffects.of(known.arguments, known.body, known.declaredIn == null ? scope : known.declaredIn,
-			local, visited, isPureCall);
+			names, visited);
 		for (written in inner.writes.keys())
 			writes.set(written, true);
 		if (inner.unknown)

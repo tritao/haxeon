@@ -166,7 +166,8 @@ class InterfaceDefaults {
 					optional: argument.optional,
 					defaultValue: argument.defaultValue,
 					defaultValueSpan: argument.defaultValueSpan,
-					local: argument.local
+					local: argument.local,
+					metadata: argument.metadata
 				}
 		];
 		return {

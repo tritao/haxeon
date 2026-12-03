@@ -38,6 +38,15 @@ class TypingContext {
 	 */
 	public final warnings:Array<Diagnostic> = [];
 
+	/**
+	 * The function values this body passes to parameters that do not keep them (`ClosureEscapes.isBorrowedParameter`): each such
+	 * argument as `ClosureEscapes.core` gives it, recorded when the call is resolved.
+	 */
+	public final borrowedArguments = new haxe.ds.ObjectMap<compiler.types.TypedAst.TypedExpression, Bool>();
+
+	/** For each lambda written in this body, by name, the captures its own body keeps (`ClosureEscapes`). */
+	public final lambdaKeeps:Map<String, Map<String, compiler.types.analysis.ClosureEscapes.ClosureEscape>> = [];
+
 	/** Declarations (see `BindingWalker.key`) the body assigns, including from lambdas: they may need a cell to be captured. */
 	public final assignedDeclarations:Map<String, Bool> = [];
 

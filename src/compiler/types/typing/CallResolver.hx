@@ -53,7 +53,7 @@ typedef EnumConstructorInfo = {
 };
 
 /** Resolves callable lookup, dispatch, construction, and source arguments. */
-class CallResolver {
+class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureNames {
 	final session:TypingSession;
 	final genericInstantiation:GenericInstantiation;
 	final bodyTyper:BodyTyping;
@@ -1025,7 +1025,9 @@ class CallResolver {
 		}
 		for (i in arguments.length + offset...parameters.length)
 			typed.push(omitted(i));
-		return coerceArguments(typed, types, name);
+		var coerced = coerceArguments(typed, types, name);
+		bodyTyper.recordBorrowedArguments(coerced, types, FunctionTypes.ofArguments(parameters));
+		return coerced;
 	}
 
 	/**
@@ -1204,7 +1206,7 @@ class CallResolver {
 		if (allTypeParametersBound(parameters, substitutions))
 			return session.declarations.resolve(declared, span, substitutions);
 		return switch declared {
-			case FunctionType(arguments, result, optional):
+			case FunctionType(arguments, result, flags):
 				for (argument in arguments)
 					if (mentionsUnbound(argument, parameters, substitutions))
 						return null;
@@ -1216,7 +1218,7 @@ class CallResolver {
 					mentionsUnbound(result, parameters, substitutions) ? openResult(result, span, argumentSpan,
 					parameters, substitutions, opened, fallbacks) : session.declarations.resolve(result, span,
 					substitutions),
-					FunctionTypes.canonical(optional));
+					FunctionTypes.canonical(flags));
 			default: null;
 		};
 	}
@@ -1624,8 +1626,8 @@ class CallResolver {
 		if (callableFieldType == null)
 			return null;
 		return switch callableFieldType {
-			case TFunction(argumentTypes, result, optional):
-				var typed = functionValueArguments(arguments, argumentTypes, optional, null, scope, span,
+			case TFunction(argumentTypes, result, flags):
+				var typed = functionValueArguments(arguments, argumentTypes, flags, null, scope, span,
 					'Function field "$name"', name);
 				new TypedExpression(TClosureCall(bodyTyper.typedMember(receiver, name, span), typed), result, span);
 			default:
@@ -1650,8 +1652,8 @@ class CallResolver {
 		}
 		var fieldCallable = typeExpressionValue(Variable(name, span), scope);
 		return switch fieldCallable.type {
-			case TFunction(argumentTypes, result, optional):
-				var typed = functionValueArguments(arguments, argumentTypes, optional, null, scope, span,
+			case TFunction(argumentTypes, result, flags):
+				var typed = functionValueArguments(arguments, argumentTypes, flags, null, scope, span,
 					'Function field "$name"', name);
 				new TypedExpression(TClosureCall(fieldCallable, typed), result, span);
 			default:
@@ -1822,7 +1824,7 @@ class CallResolver {
 		} else
 			session.nullSafety.checkCallee(typedCallee);
 		var functionType = switch typedCallee.type {
-			case TFunction(parameters, result, optional): {arguments: parameters, result: result, optional: optional};
+			case TFunction(parameters, result, flags): {arguments: parameters, result: result, flags: flags};
 			default: null;
 		};
 		if ((switch (typedCallee.type) {
@@ -1842,7 +1844,7 @@ class CallResolver {
 				? "Cannot call non-function expression" : 'Cannot call non-function "$callableName"', span);
 		var calleeLocal = callableName == null ? null : bodyTyper.localAt(callee, scope),
 			calleeFunction = calleeLocal == null ? null : calleeLocal.localFunction,
-			typedArguments = functionValueArguments(arguments, functionType.arguments, functionType.optional,
+			typedArguments = functionValueArguments(arguments, functionType.arguments, functionType.flags,
 				calleeFunction == null ? null : calleeFunction.arguments, scope, span,
 				callableName == null ? "Function expression" : 'Function value "$callableName"',
 				callableName == null ? "function expression" : callableName);
@@ -1938,7 +1940,7 @@ class CallResolver {
 	 * = 2):Int`) is called with its default.
 	 */
 	function functionValueArguments(arguments:Array<AstExpression>, parameters:Array<CompilerType>,
-			optional:Array<Bool>,
+			flags:Array<Int>,
 			localParameters:Null<Array<AstArgument>>, scope:Scope, span:SourceSpan, callee:String,
 			coercionName:String):Array<TypedExpression> {
 		var restIndex = parameters.length - 1;
@@ -1947,7 +1949,7 @@ class CallResolver {
 			span) : RestArguments.packAt(-1, arguments, span);
 		if (localParameters != null && localParameters.length != parameters.length)
 			localParameters = null;
-		var required = FunctionTypes.requiredCount(optional, parameters.length);
+		var required = FunctionTypes.requiredCount(flags, parameters.length);
 		if (localParameters != null)
 			while (required > 0 && AstPredicates.isOptionalArgument(localParameters[required - 1]))
 				required--;
@@ -1966,7 +1968,9 @@ class CallResolver {
 				coercionName) : new TypedExpression(TNullLiteral,
 				TNull, span));
 		}
-		return coerceArguments(typed, parameters, coercionName);
+		var coerced = coerceArguments(typed, parameters, coercionName);
+		bodyTyper.recordBorrowedArguments(coerced, parameters, flags);
+		return coerced;
 	}
 
 	function invalidateClosureWrites(callee:AstExpression, callableName:Null<String>, scope:Scope):Void {
@@ -1986,14 +1990,19 @@ class CallResolver {
 	 * What the closure being called can assign, when it is known: a lambda called where it is written, or a local
 	 * function that is never reassigned. Null for any other function value, which may assign anything captured.
 	 */
-	/** The local `name` at `span` refers to, in `scope` (`ClosureEffects.LocalResolver`). */
-	function outerLocal(name:String, span:SourceSpan, scope:Scope):Null<compiler.types.analysis.Scope.LocalBinding>
+	/** The local `name` at `span` refers to, in `scope` (`ClosureEffects.ClosureNames`). */
+	public function outerLocal(name:String, span:SourceSpan,
+			scope:Scope):Null<compiler.types.analysis.Scope.LocalBinding>
 		return bodyTyper.localAt(Variable(name, span), scope);
+
+	/** Whether a call of `name` is known to assign nothing (`ClosureEffects.ClosureNames`). */
+	public function isPureCall(name:String):Bool
+		return session.isPureCall(name);
 
 	function calledClosureEffects(callee:AstExpression, callableName:Null<String>, scope:Scope):Null<ClosureEffects> {
 		switch callee {
 			case Lambda(arguments, body, _, _):
-				return ClosureEffects.of(arguments, body, scope, outerLocal, null, session.isPureCall);
+				return ClosureEffects.of(arguments, body, scope, this);
 			default:
 		}
 		var calleeLocal = callableName == null ? null : bodyTyper.localAt(callee, scope),
@@ -2001,7 +2010,7 @@ class CallResolver {
 		if (known == null)
 			return null;
 		return ClosureEffects.of(known.arguments, known.body, known.declaredIn == null ? scope : known.declaredIn,
-			outerLocal, [known], session.isPureCall);
+			this, [known]);
 	}
 
 	function callDynamicMethod(callee:TypedExpression, name:String, arguments:Array<AstExpression>,
@@ -2043,8 +2052,8 @@ class CallResolver {
 			};
 		}
 		return switch callee.type {
-			case TFunction(parameters, result, optional):
-				var typed = functionValueArguments(arguments, parameters, optional, null, scope, span,
+			case TFunction(parameters, result, flags):
+				var typed = functionValueArguments(arguments, parameters, flags, null, scope, span,
 					'Function field "$name"', name);
 				session.invalidateUnknownCall(scope);
 				new TypedExpression(TClosureCall(callee, typed), result, span);
@@ -3632,12 +3641,16 @@ class CallResolver {
 			prepared = typeGenericCallArguments(method, arguments, scope, span, [receiver], preset, fixed, callName),
 			expected = genericInstantiation.instantiateExpanded(callName, method, prepared.arguments, span, scope,
 				prepared.substitutions);
+		var typed = [
+			for (index in 1...prepared.arguments.length)
+				bodyTyper.coerceArgument(prepared.arguments[index], expected[index], callName, index)
+		];
+		// A callback the declaration does not mark @:escaping is only called while the method runs.
+		bodyTyper.recordBorrowedArguments(typed, expected.slice(1),
+			FunctionTypes.ofArguments(method.arguments).slice(1));
 		return {
 			receiver: receiver,
-			arguments: [
-				for (index in 1...prepared.arguments.length)
-					bodyTyper.coerceArgument(prepared.arguments[index], expected[index], callName, index)
-			],
+			arguments: typed,
 			written: arguments,
 			span: span,
 			scope: scope
@@ -3949,6 +3962,8 @@ class CallResolver {
 					typed.push(bodyTyper.typeDefaultExpression(parameter, semanticExpected[index], constructorName));
 			}
 			typed = coerceArguments(typed, semanticExpected, constructorName);
+			bodyTyper.recordBorrowedArguments(typed, semanticExpected,
+				FunctionTypes.ofArguments(constructor.arguments));
 		}
 		var typeArguments = [for (parameter in parameters) requiredMapValue(substitutions, parameter)],
 			valueType = TInstance(NominalKind.Class, typeName, typeArguments),

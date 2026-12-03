@@ -35,7 +35,8 @@ class FileWatch implements Disposable {
 	var disposed:Bool = false;
 
 	/** A watch delivering its events to `listener` through `events`; `Unsupported` where the system cannot watch. */
-	public static function create(events:EventPump, listener:FileWatchEvent->Void):Result<FileWatch, FileError> {
+	public static function create(events:EventPump,
+			@:escaping listener:FileWatchEvent->Void):Result<FileWatch, FileError> {
 		if (events == null || listener == null)
 			throw BindingError.invalidArgument("FileWatch.create", "A file watch needs an event pump and a listener");
 		var watch = new FileWatch(events, listener, try Watcher.open());
@@ -43,7 +44,7 @@ class FileWatch implements Disposable {
 		return Ok(watch);
 	}
 
-	function new(events:EventPump, listener:FileWatchEvent->Void, watcher:Watcher) {
+	function new(events:EventPump, @:escaping listener:FileWatchEvent->Void, watcher:Watcher) {
 		this.events = events;
 		this.listener = listener;
 		this.watcher = watcher;

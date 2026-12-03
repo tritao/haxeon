@@ -43,7 +43,7 @@ class Window implements Disposable {
 	}
 
 	/** Receives keys for this window in registration order. Return true to handle a key. */
-	public function onKey(handler:Key->Int->InputAction->Modifiers->Bool):EventSubscription {
+	public function onKey(@:escaping handler:Key->Int->InputAction->Modifiers->Bool):EventSubscription {
 		ensureCanCreate();
 		if (handler == null)
 			throw BindingError.invalidArgument("Window.onKey", "Key handler is required");
@@ -54,7 +54,7 @@ class Window implements Disposable {
 	}
 
 	/** Observes a close request from this window. */
-	public function onClose(handler:Void->Void):EventSubscription {
+	public function onClose(@:escaping handler:Void->Void):EventSubscription {
 		ensureCanCreate();
 		if (handler == null)
 			throw BindingError.invalidArgument("Window.onClose", "Close handler is required");
@@ -68,7 +68,7 @@ class Window implements Disposable {
 	}
 
 	/** Observes changes to the window's logical client size. */
-	public function onResize(handler:Int->Int->Void):EventSubscription {
+	public function onResize(@:escaping handler:Int->Int->Void):EventSubscription {
 		ensureCanCreate();
 		if (handler == null)
 			throw BindingError.invalidArgument("Window.onResize", "Resize handler is required");
@@ -116,7 +116,7 @@ class Window implements Disposable {
 	}
 
 	/** Registers an adapter-owned child that must be released before this window. */
-	public function registerDependent(dispose:Void->Void):DisposalRegistration {
+	public function registerDependent(@:escaping dispose:Void->Void):DisposalRegistration {
 		ensureCanCreate();
 		return children.register(dispose);
 	}

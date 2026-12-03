@@ -25,7 +25,7 @@ class SidebarHost implements View {
 	 * A sidebar showing `model`'s selected destination under a strip of its destinations, calling `onSelect` with the
 	 * one the user picks; `iconProvider` gives each an icon.
 	 */
-	public function new(key:String, model:SidebarModel, onSelect:String->Void,
+	public function new(key:String, model:SidebarModel, @:escaping onSelect:String->Void,
 			?iconProvider:String->Null<haxeon.ui.icons.IconName>, activeOnly:Bool = false,
 			?headerActions:String->Null<View>) {
 		this.activeOnly = activeOnly;

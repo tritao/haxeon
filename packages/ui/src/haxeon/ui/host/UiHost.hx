@@ -39,13 +39,13 @@ import std.process.Environment;
 
 /** Runs a UI application on the current platform. */
 class UiHost {
-	public static function run(create:UiHostContext->UiApplication, options:UiHostOptions):Void {
+	public static function run(@:escaping create:UiHostContext->UiApplication, options:UiHostOptions):Void {
 		var runtimeOptions = configure(create, options);
 		Runtime.launch(runtime -> new HostedUiApp(runtime, options, create), runtimeOptions);
 	}
 
 	/** Opens a UI application for a desktop runner that supplies ticks, such as live mode. */
-	public static function open(create:UiHostContext->UiApplication, options:UiHostOptions):AppLaunch {
+	public static function open(@:escaping create:UiHostContext->UiApplication, options:UiHostOptions):AppLaunch {
 		var runtimeOptions = configure(create, options);
 		return Runtime.openApp(runtime -> new HostedUiApp(runtime, options, create), runtimeOptions);
 	}
@@ -94,7 +94,7 @@ class HostedUiApp implements App {
 	final diagnostics = UiDiagnostics.parse(Environment.variable);
 	#end
 
-	public function new(runtime:Runtime, options:UiHostOptions, create:UiHostContext->UiApplication) {
+	public function new(runtime:Runtime, options:UiHostOptions, @:escaping create:UiHostContext->UiApplication) {
 		this.options = options;
 		this.create = create;
 		logicalWidth = options.width;

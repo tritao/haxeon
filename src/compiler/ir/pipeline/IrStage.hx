@@ -17,12 +17,12 @@ class IrStage extends IrStageHooks {
 	/** When the stage runs; null runs it always. Read once per run, as the stage is reached. */
 	public var enabled(default, null):Null<(IrProgram, IrPipelineContext) -> Bool> = null;
 
-	public function new(name:String, run:(IrProgram, IrPipelineContext) -> IrProgram) {
+	public function new(name:String, @:escaping run:(IrProgram, IrPipelineContext) -> IrProgram) {
 		super(name);
 		this.run = run;
 	}
 
-	public function when(predicate:(IrProgram, IrPipelineContext) -> Bool):IrStage {
+	public function when(@:escaping predicate:(IrProgram, IrPipelineContext) -> Bool):IrStage {
 		enabled = predicate;
 		return this;
 	}
@@ -119,12 +119,12 @@ class IrAssemblyStage extends IrStageHooks {
 	/** When the stage runs; null runs it always. Read once per run, as the stage is reached. */
 	public var enabled(default, null):Null<(IrAssembly, IrPipelineContext) -> Bool> = null;
 
-	public function new(name:String, run:(IrAssembly, IrPipelineContext) -> IrAssembly) {
+	public function new(name:String, @:escaping run:(IrAssembly, IrPipelineContext) -> IrAssembly) {
 		super(name);
 		this.run = run;
 	}
 
-	public function when(predicate:(IrAssembly, IrPipelineContext) -> Bool):IrAssemblyStage {
+	public function when(@:escaping predicate:(IrAssembly, IrPipelineContext) -> Bool):IrAssemblyStage {
 		enabled = predicate;
 		return this;
 	}

@@ -308,7 +308,7 @@ class BuildContext implements Disposable {
 	}
 
 	/** Installs the UiContext focus route used by composite keyboard widgets. */
-	public function setFocusRequester(requester:WidgetId->Bool):Void {
+	public function setFocusRequester(@:escaping requester:WidgetId->Bool):Void {
 		if (requester == null) throw "Build context requires a focus request route";
 		focusRequester = requester;
 	}
@@ -317,7 +317,7 @@ class BuildContext implements Disposable {
 	public function requestFocus(id:WidgetId):Bool return id != null && focusRequester(id);
 
 	/** Installs the focus route for targets revealed by the next layout. */
-	public function setDeferredFocusRequester(requester:WidgetId->Void):Void {
+	public function setDeferredFocusRequester(@:escaping requester:WidgetId->Void):Void {
 		if (requester == null) throw "Build context requires a deferred focus route";
 		deferredFocusRequester = requester;
 	}
@@ -379,7 +379,7 @@ class BuildContext implements Disposable {
 	 * that brings its own state in line with what it just built, as a disabled control closes its stored popup. A write
 	 * there rebuilds before publishing. Geometry callbacks (`RenderNode.onResolved`) only read.
 	 */
-	public function afterBuild(callback:Void->Void):Void afterBuildCallbacks.push(callback);
+	public function afterBuild(@:escaping callback:Void->Void):Void afterBuildCallbacks.push(callback);
 
 	internal function runAfterBuild():Void {
 		if (afterBuildCallbacks.length == 0) return;

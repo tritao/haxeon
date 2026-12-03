@@ -32,7 +32,7 @@ class IrValueObjectRows extends IrFunctionPass {
 	final declarations:() -> Int;
 
 	public function new(opcode:IrOpcode, objects:IrObjectTable, builder:IrBodyBuilder,
-			rewrite:IrFunction->IrFunction, declarations:() -> Int) {
+			@:escaping rewrite:IrFunction->IrFunction, @:escaping declarations:() -> Int) {
 		this.declarations = declarations;
 		this.opcode = opcode;
 		this.objects = objects;

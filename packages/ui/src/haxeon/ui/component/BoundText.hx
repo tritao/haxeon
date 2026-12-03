@@ -15,7 +15,7 @@ class BoundText implements View {
 	final read:Void->String;
 
 	/** A text node keyed `key` whose text is `read()`, updated in place when what `read` depends on changes. */
-	public function new(key:String, read:Void->String) {
+	public function new(key:String, @:escaping read:Void->String) {
 		if (key == null || key.isEmpty() || read == null) throw "A text binding needs a key and getter";
 		this.key = key;
 		this.read = read;

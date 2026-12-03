@@ -57,10 +57,10 @@ class MissingMember extends CompileError {
 			case TAnonymous(_, fields) if (fields.length == 0): "{ }";
 			case TAnonymous(_, fields):
 				'{ ${[for (field in fields) (field.optional ? "?" : "") + field.name + " : " + haxeType(field.type)].join(", ")} }';
-			case TFunction(arguments, result, optional):
+			case TFunction(arguments, result, flags):
 				var spelled = [
 					for (index in 0...arguments.length)
-						(FunctionTypes.isOptional(optional, index) ? "?" : "") + functionPart(arguments[index])
+						(FunctionTypes.isOptional(flags, index) ? "?" : "") + functionPart(arguments[index])
 				];
 				(arguments.length == 1 ? spelled[0] : '(${spelled.join(", ")})') + " -> " + functionPart(result);
 			case followed: SemanticSignature.display(followed);

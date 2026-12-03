@@ -319,7 +319,8 @@ class IrStageQueries {
 
 	final functionsByKey:Array<Int> = [];
 
-	public function new(database:compiler.query.QueryDatabase, name:String, same:(IrFunction, IrFunction) -> Bool) {
+	public function new(database:compiler.query.QueryDatabase, name:String,
+			@:escaping same:(IrFunction, IrFunction) -> Bool) {
 		// A local, so that naming a key does not read the queries before they are made.
 		var byKey = functionsByKey;
 		functions = database.register(new compiler.query.ComputedQueryKind<IrFunction>(name, same, null,

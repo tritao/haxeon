@@ -336,7 +336,7 @@ class TooltipHoverDelay implements DelayedAnimation implements Disposable {
 	public var durationSeconds:Float;
 
 	/** A delay that calls `changed` with true once `delaySeconds` pass after `start`, and with false when cancelled. */
-	public function new(scheduler:AnimationScheduler, changed:Bool->Void, delaySeconds:Float = 0.8) {
+	public function new(scheduler:AnimationScheduler, @:escaping changed:Bool->Void, delaySeconds:Float = 0.8) {
 		this.durationSeconds = delaySeconds;
 		this.scheduler = scheduler;
 		this.changed = changed;
@@ -392,7 +392,7 @@ class TooltipHoverGroup implements Animation implements Disposable {
 	public var delaySeconds:Float;
 
 	/** A group calling `changed` with the key of the tooltip to show, or null for none. */
-	public function new(scheduler:AnimationScheduler, changed:Null<String>->Void, delaySeconds:Float) {
+	public function new(scheduler:AnimationScheduler, @:escaping changed:Null<String>->Void, delaySeconds:Float) {
 		this.scheduler = scheduler;
 		this.changed = changed;
 		this.delaySeconds = delaySeconds;

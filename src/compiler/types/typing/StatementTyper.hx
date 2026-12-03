@@ -172,10 +172,7 @@ class StatementTyper {
 		var result = session.monomorphs.create('the result of local function "$name"', span);
 		if (result == null)
 			return null;
-		return TFunction(parameters, result, compiler.types.FunctionTypes.canonical([
-			for (argument in arguments)
-				compiler.syntax.AstPredicates.isOptionalArgument(argument)
-		]));
+		return TFunction(parameters, result, compiler.types.FunctionTypes.ofArguments(arguments));
 	}
 
 	function declareGenericFunction(name:String, declared:Null<AstType>,

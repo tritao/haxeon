@@ -44,6 +44,11 @@ interface BodyTyping {
 	 */
 	function coerceArgument(value:TypedExpression, expected:CompilerType, callee:String, position:Int,
 			?use:NullSafetyUse):TypedExpression;
+
+	/** Records the arguments a call passes to parameters that do not keep them (`TypingContext.borrowedArguments`). */
+	function recordBorrowedArguments(arguments:Array<TypedExpression>, types:Array<CompilerType>,
+			flags:Array<Int>):Void;
+
 	function typeStatements(statements:Array<AstStatement>, scope:Scope,
 			result:Null<CompilerType>):Array<TypedStatement>;
 	function settleMonomorphs(frame:MonomorphFrame, statements:Array<TypedStatement>):Array<TypedStatement>;

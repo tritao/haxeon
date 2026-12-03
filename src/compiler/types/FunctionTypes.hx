@@ -3,10 +3,18 @@ package compiler.types;
 import compiler.types.Type.CompilerType;
 
 /**
- * The argument lists of a `TFunction`: its optional-argument flags, which may be shorter than its arguments (a missing flag
- * is false), and its `Void` arguments, which take none.
+ * The argument lists of a `TFunction`: its argument flags, which may be shorter than its arguments (a missing flag is
+ * `NONE`), and its `Void` arguments, which take none.
+ *
+ * A flag is a set of bits. `OPTIONAL` marks an argument a call may omit. `ESCAPING` marks a function-typed argument the
+ * function may keep past the call (`@:escaping`, ADR 0015); without it, the function only calls that argument or passes it
+ * to another argument that does not escape either.
  */
 class FunctionTypes {
+	public static inline final NONE = 0;
+	public static inline final OPTIONAL = 1;
+	public static inline final ESCAPING = 2;
+
 	/**
 	 * Whether a function type has an argument of type `Void`, which takes none (`VoidArguments`): `T->U` at `T` = `Void` is the
 	 * function with no arguments, so function types compare and unify by their other arguments (`withoutUnits`).
@@ -18,59 +26,80 @@ class FunctionTypes {
 		return false;
 	}
 
-	/** `arguments` without their `Void` ones, and `optional` in step; both as given when there are none. */
+	/** `arguments` without their `Void` ones, and `flags` in step; both as given when there are none. */
 	public static function withoutUnits(arguments:Array<CompilerType>,
-			optional:Array<Bool>):{
+			flags:Array<Int>):{
 				arguments:Array<CompilerType>,
-				optional:Array<Bool>
+				flags:Array<Int>
 			} {
 		if (!hasUnit(arguments))
-			return {arguments: arguments, optional: optional};
-		var kept:Array<CompilerType> = [], flags:Array<Bool> = [];
+			return {arguments: arguments, flags: flags};
+		var kept:Array<CompilerType> = [], keptFlags:Array<Int> = [];
 		for (index in 0...arguments.length)
 			if (!Monomorphs.follow(arguments[index]).match(TVoid)) {
 				kept.push(arguments[index]);
-				flags.push(isOptional(optional, index));
+				keptFlags.push(flag(flags, index));
 			}
-		return {arguments: kept, optional: flags};
+		return {arguments: kept, flags: keptFlags};
 	}
 
 	/** The flags of a function declared with `arguments`. */
-	public static function ofArguments(arguments:Array<compiler.syntax.Ast.AstArgument>):Array<Bool>
-		return canonical([for (argument in arguments) compiler.syntax.AstPredicates.isOptionalArgument(argument)]);
+	public static function ofArguments(arguments:Array<compiler.syntax.Ast.AstArgument>):Array<Int>
+		return canonical([for (argument in arguments) ofArgument(argument)]);
+
+	/** The flag of one declared argument. */
+	public static function ofArgument(argument:compiler.syntax.Ast.AstArgument):Int
+		return (compiler.syntax.AstPredicates.isOptionalArgument(argument) ? OPTIONAL : NONE)
+			| (compiler.syntax.AstPredicates.isEscapingArgument(argument) ? ESCAPING : NONE);
+
+	/** The flag of argument `index`. */
+	public static inline function flag(flags:Array<Int>, index:Int):Int
+		return index < flags.length ? flags[index] : NONE;
 
 	/** Whether argument `index` may be omitted. */
-	public static function isOptional(optional:Array<Bool>, index:Int):Bool
-		return index < optional.length && optional[index];
+	public static function isOptional(flags:Array<Int>, index:Int):Bool
+		return (flag(flags, index) & OPTIONAL) != 0;
 
-	/** The flags in their shortest form, without trailing false flags, so equal flags have equal arrays. */
-	public static function canonical(optional:Array<Bool>):Array<Bool> {
-		var length = optional.length;
-		while (length > 0 && !optional[length - 1])
+	/** Whether argument `index` is declared `@:escaping`. */
+	public static function isEscaping(flags:Array<Int>, index:Int):Bool
+		return (flag(flags, index) & ESCAPING) != 0;
+
+	/** The flags in their shortest form, without trailing `NONE` flags, so equal flags have equal arrays. */
+	public static function canonical(flags:Array<Int>):Array<Int> {
+		var length = flags.length;
+		while (length > 0 && flags[length - 1] == NONE)
 			length--;
-		return length == optional.length ? optional : optional.slice(0, length);
+		return length == flags.length ? flags : flags.slice(0, length);
 	}
 
-	public static function sameOptional(left:Array<Bool>, right:Array<Bool>):Bool {
+	public static function sameFlags(left:Array<Int>, right:Array<Int>):Bool {
 		var length = left.length > right.length ? left.length : right.length;
 		for (index in 0...length)
-			if (isOptional(left, index) != isOptional(right, index))
+			if (flag(left, index) != flag(right, index))
 				return false;
 		return true;
 	}
 
-	/** Whether a value of a function type with flags `actual` can stand for one with `expected`: Haxe's `Cant_force_optional`. */
-	public static function acceptsOptional(actual:Array<Bool>, expected:Array<Bool>):Bool {
-		for (index in 0...expected.length)
-			if (expected[index] && !isOptional(actual, index))
+	/**
+	 * Whether a value of a function type with flags `actual` can stand for one with `expected`. A required argument cannot stand
+	 * for one a call may omit (Haxe's `Cant_force_optional`), and a function that keeps an argument cannot stand for one whose
+	 * callers may pass a closure that does not outlive the call.
+	 */
+	public static function accepts(actual:Array<Int>, expected:Array<Int>):Bool {
+		var length = actual.length > expected.length ? actual.length : expected.length;
+		for (index in 0...length) {
+			if (isOptional(expected, index) && !isOptional(actual, index))
 				return false;
+			if (isEscaping(actual, index) && !isEscaping(expected, index))
+				return false;
+		}
 		return true;
 	}
 
 	/** How many leading arguments a call must pass: those up to the last required one. */
-	public static function requiredCount(optional:Array<Bool>, argumentCount:Int):Int {
+	public static function requiredCount(flags:Array<Int>, argumentCount:Int):Int {
 		var required = argumentCount;
-		while (required > 0 && isOptional(optional, required - 1))
+		while (required > 0 && isOptional(flags, required - 1))
 			required--;
 		return required;
 	}

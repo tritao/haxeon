@@ -25,7 +25,7 @@ class Thread<T> {
 	/** Posted once the thread has left the runtime, after its function returned (nativeThreadSpawn). */
 	var exited:Null<hl.Abstract<"hl_semaphore">> = null;
 
-	function new(name:String, run:Void->T) {
+	function new(name:String, @:escaping run:Void->T) {
 		this.name = name;
 		this.run = run;
 	}

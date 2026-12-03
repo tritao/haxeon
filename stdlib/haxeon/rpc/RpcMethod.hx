@@ -35,8 +35,10 @@ class RpcMethod<Request, Response> {
 	public final decodeResponse:Bytes->Result<Response, WireError>;
 
 	/** A qualified service method uses zero for name routing or a positive ID scoped to its interface. */
-	public function new(id:Int, encodeRequest:Request->Bytes, decodeRequest:Bytes->Result<Request, WireError>,
-			encodeResponse:Response->Bytes, decodeResponse:Bytes->Result<Response, WireError>, ?name:String) {
+	public function new(id:Int, @:escaping encodeRequest:Request->Bytes,
+			@:escaping decodeRequest:Bytes->Result<Request, WireError>,
+			@:escaping encodeResponse:Response->Bytes, @:escaping decodeResponse:Bytes->Result<Response, WireError>,
+			?name:String) {
 		if (name == null) {
 			if (id <= 0)
 				throw new Exception("RPC method id must be positive");
@@ -55,8 +57,8 @@ class RpcMethod<Request, Response> {
 		this.decodeResponse = decodeResponse;
 	}
 
-	function route(handler:(Request, RpcContext<Response>) -> Void,
-			finish:(RpcRequestState, Bytes, Null<RpcError>) -> Bool):RpcRoute {
+	function route(@:escaping handler:(Request, RpcContext<Response>) -> Void,
+			@:escaping finish:(RpcRequestState, Bytes, Null<RpcError>) -> Bool):RpcRoute {
 		var selectors = [key];
 		if (id > 0 && name != null)
 			selectors.push(Name(name));

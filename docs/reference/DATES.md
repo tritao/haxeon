@@ -32,3 +32,22 @@ outside its range, as a 30th of February.
 A `DateTime` is held as seconds since the Unix epoch, so it orders as they do (`std.Comparison.compare`) and is exact to
 the millisecond. The calendar is the proleptic Gregorian one, for every year. Time zones and local time are not part of
 it; Haxe's `Date` keeps local time as Haxe has it. Measuring elapsed time is `std.time.Instant`'s, on the monotonic clock.
+
+## Time sources
+
+Code that keeps deadlines takes a `std.time.TimeSource`, whose `now()` gives an `Instant`, rather than reading the clock
+itself, so that it can be tested without waiting. `MonotonicTime.shared` reads the monotonic clock. A `ManualTime` stands
+still until a test moves it with `advance(seconds)`:
+
+```haxe
+import std.time.ManualTime;
+
+function main() {
+	final time = new ManualTime();
+	final deadline = time.now().after(0.5);
+	time.advance(1.0);
+	trace(deadline.isBefore(time.now())); // true
+}
+```
+
+`haxeon.rpc` takes one for its connections, handshakes and clients.

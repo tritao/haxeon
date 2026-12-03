@@ -18,7 +18,7 @@ class DisposalRegistry {
 	 * Registers `release` to run when the registry releases its entries. The registration it returns detaches it, for a
 	 * resource disposed of on its own. Throws when `release` is null.
 	 */
-	public function register(release:Void->Void):DisposalRegistration {
+	public function register(@:escaping release:Void->Void):DisposalRegistration {
 		if (release == null) throw BindingError.invalidArgument("DisposalRegistry.register",
 			"Release callback cannot be null");
 		var entry = new DisposalRegistration(this, release);

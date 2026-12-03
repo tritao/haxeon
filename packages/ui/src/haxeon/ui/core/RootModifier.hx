@@ -77,14 +77,15 @@ class RootModifier {
 	public function new() {}
 
 	/** Adds a listener after the root's own, as `RenderNode.on` would. */
-	public function on(kind:String, handler:UiEvent->Void, phase:UiEventPhase = UiEventPhase.Bubble):RootModifier {
+	public function on(kind:String, @:escaping handler:UiEvent->Void,
+			phase:UiEventPhase = UiEventPhase.Bubble):RootModifier {
 		if (kind == null || kind.isEmpty() || handler == null) throw "Modifier listeners require a kind and callback";
 		listeners.push(new ModifierListener(kind, handler, phase));
 		return this;
 	}
 
 	/** Calls `handler` each time layout places the root. */
-	public function onResolved(handler:ResolvedLayoutItem->Void):RootModifier {
+	public function onResolved(@:escaping handler:ResolvedLayoutItem->Void):RootModifier {
 		if (handler == null) throw "Resolved geometry handlers cannot be null";
 		resolvedHandlers.push(handler);
 		return this;
@@ -94,7 +95,7 @@ class RootModifier {
 	 * Calls `handler` with the root each time this modifier is applied to it, after the body built it: how a caller learns
 	 * the root's ID, to focus it or to recognize it as an event's target.
 	 */
-	public function onRoot(handler:ViewRoot->Void):RootModifier {
+	public function onRoot(@:escaping handler:ViewRoot->Void):RootModifier {
 		if (handler == null) throw "Root handlers cannot be null";
 		rootHandlers.push(handler);
 		return this;
@@ -245,7 +246,7 @@ private class ModifierListener {
 	public final handler:UiEvent->Void;
 	public final phase:UiEventPhase;
 
-	public function new(kind:String, handler:UiEvent->Void, phase:UiEventPhase) {
+	public function new(kind:String, @:escaping handler:UiEvent->Void, phase:UiEventPhase) {
 		this.kind = kind;
 		this.handler = handler;
 		this.phase = phase;

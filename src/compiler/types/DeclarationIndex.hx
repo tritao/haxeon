@@ -699,11 +699,11 @@ class DeclarationIndex {
 					case TNullable(_): resolved;
 					default: TNullable(resolved);
 				}
-			case FunctionType(arguments, result, optional):
+			case FunctionType(arguments, result, flags):
 				TFunction([
 					for (argument in arguments)
 						resolveInner(argument, span, resolving, substitutions)
-				], resolveInner(result, span, resolving, substitutions), FunctionTypes.canonical(optional));
+				], resolveInner(result, span, resolving, substitutions), FunctionTypes.canonical(flags));
 			case AnonymousType(parsedFields):
 				var fields:Array<AnonymousField> = [];
 				fillAnonymousFields(parsedFields, span, resolving, substitutions, fields);
@@ -1268,6 +1268,10 @@ class DeclarationIndex {
 							&& !compatibleInheritedSignature(method, original, own, inherited, member))
 							fail('Method "$member" has an incompatible signature with inherited "$ancestor"',
 								method.span);
+						var kept = keptBeyond(method, original);
+						if (kept != null)
+							fail('Method "$member" may keep its argument "$kept" (@:escaping), which inherited "$ancestor" does not let it keep',
+								method.span);
 						if (method.visibility == AstVisibility.Private && original.visibility.reachable(false))
 							fail('Method "$member" cannot reduce the public visibility of inherited "$ancestor"',
 								method.span);
@@ -1314,6 +1318,19 @@ class DeclarationIndex {
 			if (base != null)
 				substitutions = inheritance.substitutions(base);
 		}
+	}
+
+	/**
+	 * The first argument `method` is declared to keep past the call (`@:escaping`, ADR 0015) where `contract`, the method it
+	 * overrides or implements, is not; null when there is none. A caller of `contract` may pass a closure that only lives as long
+	 * as the call, so whatever runs for it must not keep it. An override may drop the mark, as it then keeps less.
+	 */
+	public static function keptBeyond(method:AstFunction, contract:AstFunction):Null<String> {
+		for (index in 0...Std.int(Math.min(method.arguments.length, contract.arguments.length)))
+			if (compiler.syntax.AstPredicates.isEscapingArgument(method.arguments[index])
+				&& !compiler.syntax.AstPredicates.isEscapingArgument(contract.arguments[index]))
+				return method.arguments[index].name;
+		return null;
 	}
 
 	static function inferredPair(method:AstFunction, original:AstFunction):Bool

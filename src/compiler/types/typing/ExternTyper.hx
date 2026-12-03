@@ -19,7 +19,7 @@ class ExternTyper {
 	final argumentTypes:ArgumentTypesResolver;
 	final lowerType:TypeResolver;
 
-	public function new(argumentTypes:ArgumentTypesResolver, lowerType:TypeResolver) {
+	public function new(@:escaping argumentTypes:ArgumentTypesResolver, @:escaping lowerType:TypeResolver) {
 		this.argumentTypes = argumentTypes;
 		this.lowerType = lowerType;
 	}

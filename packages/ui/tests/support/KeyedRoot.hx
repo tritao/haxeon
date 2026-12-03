@@ -12,7 +12,7 @@ class KeyedRoot implements View {
 
 	final make:Void->View;
 
-	public function new(key:String, make:Void->View) {
+	public function new(key:String, @:escaping make:Void->View) {
 		this.key = key;
 		this.make = make;
 	}

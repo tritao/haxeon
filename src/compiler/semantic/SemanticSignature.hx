@@ -102,7 +102,7 @@ class SemanticSignature {
 			case TKeyPath(root, value,
 				writable): (writable ? "WritableKeyPath<" : "KeyPath<") + each([root, value]) + ">";
 			case TFunction(arguments, result,
-				optional): '(${[for (index in 0...arguments.length) optionalMark(optional, index) + spell(arguments[index], provisional)].join(",")})->${spell(result, provisional)}';
+				flags): '(${[for (index in 0...arguments.length) flagMark(flags, index) + spell(arguments[index], provisional)].join(",")})->${spell(result, provisional)}';
 			// An open literal structure has no name yet: nothing spelled from one may outlive its unit (MonomorphFrames).
 			case TAnonymous(name, fields) if (compiler.types.Monomorphs.isOpenStructureName(name)):
 				if (!provisional)
@@ -141,7 +141,7 @@ class SemanticSignature {
 			case TKeyPath(root, value,
 				writable): (writable ? "WritableKeyPath<" : "KeyPath<") + display(root) + "," + display(value) + ">";
 			case TFunction(arguments, result,
-				optional): '(${[for (index in 0...arguments.length) optionalMark(optional, index) + display(arguments[index])].join(",")})->${display(result)}';
+				flags): '(${[for (index in 0...arguments.length) flagMark(flags, index) + display(arguments[index])].join(",")})->${display(result)}';
 			// A structure's name is a digest; a recursive one is shown by the typedef that declares it, since its fields contain it.
 			case TAnonymous(name,
 				_) if (isRecursiveAnonymousName(name)): name.substr(RECURSIVE_ANONYMOUS_PREFIX.length);
@@ -151,8 +151,10 @@ class SemanticSignature {
 			case TMonomorph(cell): cell.bound == null ? "Unknown" : display(cell.bound);
 		};
 
-	static function optionalMark(optional:Array<Bool>, index:Int):String
-		return compiler.types.FunctionTypes.isOptional(optional, index) ? "?" : "";
+	/** An argument's flags as they are written: `@:escaping` before `?`. */
+	static function flagMark(flags:Array<Int>, index:Int):String
+		return (compiler.types.FunctionTypes.isEscaping(flags, index) ? "@:escaping " : "")
+			+ (compiler.types.FunctionTypes.isOptional(flags, index) ? "?" : "");
 
 	static function displayApplied(name:String, arguments:Array<CompilerType>):String {
 		var shown = StdlibNames.displayName(name);
@@ -179,12 +181,14 @@ class SemanticSignature {
 	}
 
 	/**
-	 * An argument as callers see it: its type, whether it may be omitted, and what it defaults to. A caller that
-	 * omits an argument is lowered with the default at the call site, so a changed default changes every such call
-	 * although each still type-checks; the default's source text stands for its value.
+	 * An argument as callers see it: its type, whether it may be omitted, what it defaults to, and whether the function may
+	 * keep it (`@:escaping`). A caller that omits an argument is lowered with the default at the call site, so a changed default
+	 * changes every such call although each still type-checks; the default's source text stands for its value.
 	 */
 	static function parsedArgument(argument:AstArgument, definitions:Map<String, AstType>):String {
-		var type = argument.name + ":" + parsedType(argument.type, definitions, []);
+		var type = (compiler.syntax.AstPredicates.isEscapingArgument(argument) ? "@:escaping " : "") + argument.name
+			+ ":"
+			+ parsedType(argument.type, definitions, []);
 		if (argument.defaultValue == null)
 			return (argument.optional == true ? "?" : "") + type;
 		var span = argument.span;
@@ -250,8 +254,8 @@ class SemanticSignature {
 			case MapType(key,
 				value): 'Map<${parsedType(key, aliases, resolving)},${parsedType(value, aliases, resolving)}>';
 			case NullableType(element): 'Null<${parsedType(element, aliases, resolving)}>';
-			case FunctionType(arguments, result, optional):
-				'(${[for (index in 0...arguments.length) optionalMark(optional, index) + parsedType(arguments[index], aliases, resolving)].join(",")})->${parsedType(result, aliases, resolving)}';
+			case FunctionType(arguments, result, flags):
+				'(${[for (index in 0...arguments.length) flagMark(flags, index) + parsedType(arguments[index], aliases, resolving)].join(",")})->${parsedType(result, aliases, resolving)}';
 			case AnonymousType(fields):
 				var ordered = fields.copy();
 				ordered.sort((left, right) -> Reflect.compare(left.name, right.name));

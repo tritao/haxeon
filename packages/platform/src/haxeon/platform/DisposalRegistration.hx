@@ -7,7 +7,7 @@ class DisposalRegistration {
 	var action:Null<Void->Void>;
 
 	@:allow(haxeon.platform.DisposalRegistry)
-	private function new(owner:DisposalRegistry, action:Void->Void) {
+	private function new(owner:DisposalRegistry, @:escaping action:Void->Void) {
 		this.owner = owner;
 		this.action = action;
 	}

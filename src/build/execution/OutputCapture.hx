@@ -22,7 +22,7 @@ class OutputCapture {
 	#end
 
 	/** Sends every line printed from now on to `lines`, until `end`. */
-	public static function begin(lines:String->Void):Void {
+	public static function begin(@:escaping lines:String->Void):Void {
 		lock();
 		listener = lines;
 		pending = new BytesBuffer();

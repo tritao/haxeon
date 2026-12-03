@@ -203,7 +203,7 @@ class LspProtocol {
 	public function shouldExit():Bool
 		return exitRequested;
 
-	public function enableProfilerNotifications(emit:String->Void):Void
+	public function enableProfilerNotifications(@:escaping emit:String->Void):Void
 		profiler.setEmitter(message -> emit(notification(Reflect.field(message, "method"),
 			Reflect.field(message, "params"))));
 

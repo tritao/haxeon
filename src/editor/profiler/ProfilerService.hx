@@ -35,7 +35,7 @@ class ProfilerService {
 
 	public function new() {}
 
-	public function setEmitter(emitter:Dynamic->Void):Void
+	public function setEmitter(@:escaping emitter:Dynamic->Void):Void
 		this.emitter = emitter;
 
 	public function execute(command:String, arguments:Array<Dynamic>):Dynamic {

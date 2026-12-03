@@ -67,6 +67,24 @@ private class EnumUseWalk {
 	public function new() {}
 }
 
+/** A search of a body for a type that reaches a generic enum through an owner's type parameter (`enumContainsParameter`). */
+@:access(compiler.types.typing.TypeRepresentation)
+private class ParameterEnumUsage extends compiler.types.analysis.GenericEnumUsage {
+	final representation:TypeRepresentation;
+	final parameter:String;
+	final walk:EnumUseWalk;
+
+	public function new(representation:TypeRepresentation, parameter:String, walk:EnumUseWalk) {
+		super();
+		this.representation = representation;
+		this.parameter = parameter;
+		this.walk = walk;
+	}
+
+	override function mentions(type:AstType):Bool
+		return representation.enumContainsParameter(type, parameter, walk);
+}
+
 /** Whether an owner's parameter reaches a generic enum (`ownerUsesGenericEnum`), and the methods that decided it. */
 private typedef OwnerEnumUse = {
 	final found:Bool;
@@ -240,8 +258,7 @@ class TypeRepresentation {
 			compiler.core.GlobalNames.of(fn.span.file.path + ":" + fn.span.start + ":" + fn.name + ":" + parameter);
 		if (!enumBodyUses.exists(key)) {
 			var walk = new EnumUseWalk();
-			enumBodyUses.set(key, compiler.types.analysis.GenericEnumUsage.uses(fn,
-				type -> enumContainsParameter(type, parameter, walk)));
+			enumBodyUses.set(key, new ParameterEnumUsage(this, parameter, walk).uses(fn));
 			readMethods(walk.methods);
 		}
 		return enumBodyUses.get(key);
@@ -803,8 +820,7 @@ class TypeRepresentation {
 			walk.methods.push(owner.name + "." + method.name);
 			for (argument in method.arguments) if (enumContainsParameter(argument.type, parameter, walk)) found = true;
 			if (enumContainsParameter(method.result, parameter, walk)) found = true;
-			if (!found && compiler.types.analysis.GenericEnumUsage.uses(method,
-				type -> enumContainsParameter(type, parameter, walk))) found = true;
+			if (!found && new ParameterEnumUsage(this, parameter, walk).uses(method)) found = true;
 		}
 		seen.pop();
 		return found;

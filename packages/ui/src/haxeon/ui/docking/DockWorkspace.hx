@@ -408,7 +408,7 @@ class DockWorkspace implements View {
 			nodeKey:String,
 			availableWidth:Float,
 			paneCache:DockPanelCache,
-			create:Void->View):View {
+			@:escaping create:Void->View):View {
 		var retainable = fillPaneCacheKey(panelIds, activePanelId, context, nodeKey, availableWidth);
 		var selected = activePanelId == null && panelIds != null && panelIds.length > 0 ? panelIds[0] : activePanelId;
 		// Length prefixes keep arbitrary panel IDs distinct from split-path components.
@@ -579,7 +579,7 @@ private class DockPaneView implements View {
 			retainable:Bool,
 			keyA:Int,
 			keyB:Int,
-			create:Void->View,
+			@:escaping create:Void->View,
 			cache:DockPanelCache,
 			interaction:DockWorkspaceInteraction) {
 		this.key = key;
@@ -980,7 +980,7 @@ class DockPanelContent {
 	public var observed:Bool = false;
 
 	/** A panel retained by what its build observes; the preferred way to make a panel retained. */
-	public static function observing(panelId:String, build:DockPanelBuilder,
+	public static function observing(panelId:String, @:escaping build:DockPanelBuilder,
 			?buildWithWidth:WidthAwareDockPanelBuilder):DockPanelContent {
 		var content = new DockPanelContent(panelId, build, buildWithWidth);
 		content.observed = true;
@@ -989,7 +989,7 @@ class DockPanelContent {
 
 	/** Like `observing`, for a panel that is always built at its pane width. */
 	public static function observingWithWidth(panelId:String,
-			buildWithWidth:WidthAwareDockPanelBuilder):DockPanelContent {
+			@:escaping buildWithWidth:WidthAwareDockPanelBuilder):DockPanelContent {
 		var content = new DockPanelContent(panelId, null, buildWithWidth);
 		content.observed = true;
 		return content;

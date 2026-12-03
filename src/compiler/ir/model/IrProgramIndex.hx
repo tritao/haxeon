@@ -434,7 +434,7 @@ private class IrNameTable<T> {
 	var count = -1;
 	var byName:Map<String, T> = [];
 
-	public function new(nameOf:T->String)
+	public function new(@:escaping nameOf:T->String)
 		this.nameOf = nameOf;
 
 	public function over(list:Array<T>):Map<String, T> {

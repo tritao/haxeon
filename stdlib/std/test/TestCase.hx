@@ -9,7 +9,7 @@ struct TestCase {
 	public final run:Void->Void;
 
 	/** The test `name`, which `run` runs. */
-	public function new(name:String, run:Void->Void) {
+	public function new(name:String, @:escaping run:Void->Void) {
 		this.name = name;
 		this.run = run;
 	}

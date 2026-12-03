@@ -61,7 +61,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 */
 	final session:Null<Array<IrWalkMemo<S, Dynamic>>>;
 
-	public function new(name:String, same:(S, S) -> Bool, session:Null<Array<IrWalkMemo<S, Dynamic>>>) {
+	public function new(name:String, @:escaping same:(S, S) -> Bool, session:Null<Array<IrWalkMemo<S, Dynamic>>>) {
 		super(name);
 		this.same = same;
 		this.session = session;

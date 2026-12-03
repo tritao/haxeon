@@ -12,7 +12,7 @@ internal class SseParser {
 	var dataLines:Array<String> = [];
 	var started = false;
 
-	public function new(onEvent:(name:String, data:String) -> Void)
+	public function new(@:escaping onEvent:(name:String, data:String) -> Void)
 		this.onEvent = onEvent;
 
 	public function feed(chunk:Bytes):Void {

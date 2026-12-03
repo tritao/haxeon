@@ -44,7 +44,7 @@ class ClipboardService implements Disposable {
 	 * Reads the clipboard's text and answers `handler` with it, or with why not: `Unsupported` without a host,
 	 * `Cancelled` when the read was, or what the platform reported.
 	 */
-	public function readText(handler:Result<String, NativeKitError>->Void):Void {
+	public function readText(@:escaping handler:Result<String, NativeKitError>->Void):Void {
 		ensureLive();
 		if (handler == null)
 			throw "Clipboard reads require a completion handler";

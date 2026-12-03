@@ -55,9 +55,9 @@ internal class SelectionPopup implements View {
 			activeIndex:Int,
 			trigger:WidgetId,
 			link:SelectionPopupLink,
-			onSelect:Int->Void,
-			onClose:Void->Void,
-			onActive:Int->Void) {
+			@:escaping onSelect:Int->Void,
+			@:escaping onClose:Void->Void,
+			@:escaping onActive:Int->Void) {
 		this.options = options;
 		this.visibleIndices = visibleIndices;
 		this.selectedValue = selectedValue;

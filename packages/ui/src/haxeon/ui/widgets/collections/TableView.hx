@@ -92,7 +92,7 @@ class TableView implements View {
 			rowCount:Int,
 			columns:Array<TableColumn>,
 			rowHeight:Float,
-			cellBuilder:Int->TableColumn->View,
+			@:escaping cellBuilder:Int->TableColumn->View,
 			?viewportStyle:LayoutStyle,
 			?rowKeyForIndex:Int->String,
 			?controller:ScrollController,
@@ -311,8 +311,8 @@ private class TableHeader implements View {
 			headerHeight:Float,
 			totalWidth:Float,
 			controller:ScrollController,
-			onResize:Int->Float->Void,
-			onSort:Int->Void,
+			@:escaping onResize:Int->Float->Void,
+			@:escaping onSort:Int->Void,
 			sortColumn:Int,
 			sortAscending:Bool) {
 		this.key = key;
@@ -374,8 +374,8 @@ private class TableHeaderCell implements View {
 			columnIndex:Int,
 			headerHeight:Float,
 			sortSuffix:String,
-			onResize:Float->Void,
-			onSort:Void->Void) {
+			@:escaping onResize:Float->Void,
+			@:escaping onSort:Void->Void) {
 		this.key = key;
 		this.column = column;
 		this.columnIndex = columnIndex;

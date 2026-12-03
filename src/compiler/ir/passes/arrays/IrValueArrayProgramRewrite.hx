@@ -333,7 +333,7 @@ class IrValueArrayProgramRewrite {
 
 	/** A fact's value naming `print()` in `stageMemos`'s session, computed when asked; 0 without a session. */
 	static function elementFact(stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
-			print:() -> String):() -> Int {
+			@:escaping print:() -> String):() -> Int {
 				if (stageMemos == null)
 					return () -> 0;
 				var facts = stageMemos.stageFacts;
@@ -705,8 +705,9 @@ private class ValueArrayElementPass extends compiler.ir.pipeline.IrFunctionPass 
 	final requests:IrValueArrayRequests;
 	final element:() -> Int;
 
-	public function new(gate:IrFunction->Bool, rewrite:IrFunction->IrFunction, requests:IrValueArrayRequests,
-			element:() -> Int) {
+	public function new(@:escaping gate:IrFunction->Bool, @:escaping rewrite:IrFunction->IrFunction,
+			requests:IrValueArrayRequests,
+			@:escaping element:() -> Int) {
 		this.gate = gate;
 		this.rewrite = rewrite;
 		this.requests = requests;

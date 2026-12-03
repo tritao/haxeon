@@ -138,13 +138,13 @@ class SemanticTypeMap<V> {
 						&& same(valueA, valueB);
 					default: false;
 				}
-			case TFunction(argumentsA, resultA, optionalA):
+			case TFunction(argumentsA, resultA, flagsA):
 				switch right {
-					case TFunction(argumentsB, resultB, optionalB):
+					case TFunction(argumentsB, resultB, flagsB):
 						if (argumentsA.length != argumentsB.length || !same(resultA, resultB))
 							return false;
 						for (index in 0...argumentsA.length)
-							if (FunctionTypes.isOptional(optionalA, index) != FunctionTypes.isOptional(optionalB, index)
+							if (FunctionTypes.flag(flagsA, index) != FunctionTypes.flag(flagsB, index)
 								|| !same(argumentsA[index], argumentsB[index]))
 								return false;
 						true;
@@ -188,10 +188,10 @@ class SemanticTypeMap<V> {
 				code;
 			case TNullable(element), TArray(element), TIterator(element): code ^ hash(element);
 			case TMap(key, value), TKeyPath(key, value, _): mix(code ^ hash(key)) ^ hash(value);
-			case TFunction(arguments, result, optional):
+			case TFunction(arguments, result, flags):
 				code ^= hash(result);
 				for (index in 0...arguments.length)
-					code = mix(code + (FunctionTypes.isOptional(optional, index) ? 1 : 0)) ^ hash(arguments[index]);
+					code = mix(code + FunctionTypes.flag(flags, index)) ^ hash(arguments[index]);
 				code;
 			case TAnonymous(name, _): code ^ text(closedName(name));
 			case TMonomorph(cell): code ^ text(cell.origin);

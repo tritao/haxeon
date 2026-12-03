@@ -880,6 +880,8 @@ class CanonicalComparison {
 			return false;
 		if (!(optional(left.local, right.local, temporary)))
 			return false;
+		if (!(optionalArray(left.metadata, right.metadata, astMetadata)))
+			return false;
 		return true;
 	}
 

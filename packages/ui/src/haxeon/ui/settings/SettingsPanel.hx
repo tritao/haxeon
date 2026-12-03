@@ -348,7 +348,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		return root;
 	}
 
-	function compactBody(inspector:View, onCategory:ViewRoot->Void):View {
+	function compactBody(inspector:View, @:escaping onCategory:ViewRoot->Void):View {
 		var options = [for (category in categories()) new haxeon.ui.widgets.controls.Select.SelectOption(category,
 			[for (part in category.split("/")) SettingsCatalog.labelOf(part)].join(" › ")
 			+ " (" + categoryCount(category) + ")",
@@ -483,7 +483,7 @@ private class SettingsTreeModel implements TreeViewModel {
 private class SettingsFocusRegion implements View {
 	final child:View;
 	final built:ViewRoot->Void;
-	public function new(child:View, built:ViewRoot->Void) {
+	public function new(child:View, @:escaping built:ViewRoot->Void) {
 		this.child = child;
 		this.built = built;
 	}

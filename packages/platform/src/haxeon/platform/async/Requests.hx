@@ -293,7 +293,7 @@ private class NativeRequestEntry {
 	public final receive:Delivery->Void;
 	public final shutdown:Void->Void;
 
-	public function new(receive:Delivery->Void, shutdown:Void->Void) {
+	public function new(@:escaping receive:Delivery->Void, @:escaping shutdown:Void->Void) {
 		this.receive = receive;
 		this.shutdown = shutdown;
 	}

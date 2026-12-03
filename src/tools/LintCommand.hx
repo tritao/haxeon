@@ -27,8 +27,9 @@ import sys.io.File;
  * `function-lambda`, see FunctionLambdas); `--only` checks one rule. All four read syntax only, though `--fix` hands the lambdas
  * whose syntax cannot show an arrow means the same to the typed tool, which converts those whose types show it does. A file turns a
  * syntax rule off for itself with `// @lint:off RULE` (`rulesOff`). The opt-in rules
- * `unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text` and `unreachable` (TypedLint) need the compiler's
- * analysis, so each runs only when `--only` names it, through `typedRules`, which runs it in a tool that links the compiler.
+ * `unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`, `escaping-closure` and `unreachable` (TypedLint) need
+ * the compiler's analysis, so each runs only when `--only` names it, through `typedRules`, which runs it in a tool that links the
+ * compiler. Of those, only `escaping-closure` has a fix: it marks `@:escaping` each closure parameter its function keeps.
  *
  * Each file's imports resolve against its own project: the source roots of the nearest manifest (haxeon.toml or haxeon.json) and
  * of its path dependencies, the directory its package declaration implies, Haxeon's standard library, and any manifest given with `--manifest`. Never against the
@@ -59,7 +60,7 @@ class LintCommand {
 	 * process.
 	 */
 	public static function run(arguments:Array<String>, ?standardLibrary:String,
-			?typedRules:(rule:String, files:Array<String>) -> Int):Int {
+			?typedRules:(rule:String, files:Array<String>, fix:Bool) -> Int):Int {
 		var fix = false,
 			manifests:Array<String> = [],
 			paths:Array<String> = [],
@@ -127,18 +128,17 @@ class LintCommand {
 			return 0;
 		}
 		if (typedRule != null) {
-			if (fix)
+			if (fix && typedRule != "escaping-closure")
 				throw new InternalError(switch typedRule {
 					case "unbound-local": 'Rule "unbound-local" has no fix: give each local it names a type';
 					case "throw-non-exception": 'Rule "throw-non-exception" has no fix: throw a haxe.Exception subclass at each throw it names';
 					case "unreachable": 'Rule "unreachable" has no fix: remove each function it names, or call it';
 					case "integer-text": 'Rule "integer-text" has no fix: read the text through TextIndex, a view or a search';
-					case "escaping-closure": 'Rule "escaping-closure" has no fix: it counts what ADR 0015 decides on';
 					default: 'Rule "module-namespace" has no fix: import each member it names, or write it in full';
 				});
 			if (typedRules == null)
 				throw new InternalError('Rule "$typedRule" needs the typed lint tool');
-			return typedRules(typedRule, SourceFiles.expand(paths));
+			return typedRules(typedRule, SourceFiles.expand(paths), fix);
 		}
 		var command = new LintCommand();
 		if (standardLibrary != null)
@@ -205,7 +205,7 @@ class LintCommand {
 		}
 		// The lambdas only a type can show agree, once the edits above are written and the files read again.
 		var typedStatus = typedLambdaFiles.length > 0
-			&& typedRules != null ? typedRules("function-lambda", typedLambdaFiles) : 0;
+			&& typedRules != null ? typedRules("function-lambda", typedLambdaFiles, true) : 0;
 		return found > 0 && !fix ? 1 : typedStatus;
 	}
 

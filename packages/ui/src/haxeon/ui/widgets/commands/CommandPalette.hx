@@ -102,7 +102,7 @@ private class CommandPaletteModel implements SearchPickerModel {
 	final onDismiss:Null<Void->Void>;
 
 	public function new(registry:CommandRegistry, context:CommandContext, query:String, selected:Int,
-			onQuery:String->Void, onSelection:Int->Void, onResult:Null<CommandResult->Void>,
+			@:escaping onQuery:String->Void, @:escaping onSelection:Int->Void, onResult:Null<CommandResult->Void>,
 			onDismiss:Null<Void->Void>) {
 		commands = [];
 		this.context = context == null ? new CommandContext() : context;

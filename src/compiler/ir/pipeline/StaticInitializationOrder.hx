@@ -102,7 +102,7 @@ class StaticInitializationOrder {
 	final referencesOf:IrFunction->IrStaticReferences;
 
 	function new(classList:Array<TypedClass>, initializers:Map<String, IrFunction>, program:IrFunctionIndex,
-			referencesOf:IrFunction->IrStaticReferences) {
+			@:escaping referencesOf:IrFunction->IrStaticReferences) {
 		this.initializers = initializers;
 		this.referencesOf = referencesOf;
 		functions = program;

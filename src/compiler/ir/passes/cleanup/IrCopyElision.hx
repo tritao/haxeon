@@ -45,13 +45,9 @@ class IrCopyElision {
 		"__std_int_f64"
 	];
 
-	/**
-	 * On a body, in place: the callees it analyzes are `bodyOf`'s, a method call's target `resolve`'s for the receiver's type,
-	 * and each function looked at is reported through `consult`; whether any copy was dropped.
-	 */
-	public static function runBody(body:IrBody, bodyOf:String->Null<IrBody>, resolve:IrType->String->Null<String>,
-			consult:String->Void, scratch:IrPassScratch):Bool
-		return scratch.copyElision.run(body, bodyOf, resolve, consult);
+	/** On a body, in place, with the callees `callees` gives: whether any copy was dropped. */
+	public static function runBody(body:IrBody, callees:IrCopyElisionCallees, scratch:IrPassScratch):Bool
+		return scratch.copyElision.run(body, callees);
 
 	/** Whether `body` contains a generated value copy at all, so a function without other work can be skipped. */
 	public static function hasCopiesBody(body:IrBody):Bool {
@@ -84,6 +80,18 @@ class IrCopyElision {
 		};
 }
 
+/** What copy elision asks of the pass that runs it about the functions a body calls. */
+interface IrCopyElisionCallees {
+	/** The body of the function `name`, as it is before this run changes any; null when it is not known. */
+	function bodyOf(name:String):Null<IrBody>;
+
+	/** The function a call of `method` on a receiver of type `receiver` runs; null when it is not known. */
+	function resolveMethod(receiver:IrType, method:String):Null<String>;
+
+	/** Called for each function whose body the run looked at, which the result then depends on. */
+	function consult(name:String):Void;
+}
+
 /**
  * `IrCopyElision.runBody`'s pass, on a body in place. Its tables are kept from one function to the next
  * (`IrPassScratch.copyElision`).
@@ -91,9 +99,8 @@ class IrCopyElision {
 @:allow(compiler.ir.passes.cleanup.IrCopyElision)
 @:nullSafety(Strict)
 class IrBodyCopyElision {
-	var bodyOf:String->Null<IrBody> = noBody;
-	var resolve:IrType->String->Null<String> = noTarget;
-	var consult:String->Void = ignore;
+	/** The run's callees; null between runs. */
+	var callees:Null<IrCopyElisionCallees> = null;
 
 	/** Per function, for the one being run: whether a callee's result depends on a parameter, by "name#index". */
 	final resultDependencies:Map<String, Bool> = [];
@@ -126,11 +133,24 @@ class IrBodyCopyElision {
 
 	public function new() {}
 
-	function run(body:IrBody, bodyOf:String->Null<IrBody>, resolve:IrType->String->Null<String>,
-			consult:String->Void):Bool {
-		this.bodyOf = bodyOf;
-		this.resolve = resolve;
-		this.consult = consult;
+	function bodyOf(name:String):Null<IrBody> {
+		var callees = this.callees;
+		return callees == null ? null : callees.bodyOf(name);
+	}
+
+	function resolve(receiver:IrType, method:String):Null<String> {
+		var callees = this.callees;
+		return callees == null ? null : callees.resolveMethod(receiver, method);
+	}
+
+	function consult(name:String):Void {
+		var callees = this.callees;
+		if (callees != null)
+			callees.consult(name);
+	}
+
+	function run(body:IrBody, callees:IrCopyElisionCallees):Bool {
+		this.callees = callees;
 		if (remembered) {
 			resultDependencies.clear();
 			remembered = false;
@@ -152,21 +172,11 @@ class IrBodyCopyElision {
 				row = body.nextRow(row);
 			}
 		}
-		this.bodyOf = noBody;
-		this.resolve = noTarget;
-		this.consult = ignore;
+		this.callees = null;
 		return elided;
 	}
 
 	// What the functions are between runs, so the tables keep no caller's closures alive.
-
-	static function noBody(name:String):Null<IrBody>
-		return null;
-
-	static function noTarget(type:IrType, method:String):Null<String>
-		return null;
-
-	static function ignore(name:String):Void {}
 
 	function marks(tables:Array<IrValueMarks>, depth:Int):IrValueMarks {
 		while (tables.length <= depth)

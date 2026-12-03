@@ -120,7 +120,7 @@ class MonomorphFrames {
 	/** Where the uses being settled write the names they settle (`settleUses`). */
 	var settlingNames:Map<String, String> = [];
 
-	public function new(register:CompilerType->Void)
+	public function new(@:escaping register:CompilerType->Void)
 		this.register = register;
 
 	public function begin(conversionMark:ClosureConversionMark):MonomorphFrame {
@@ -214,7 +214,7 @@ class MonomorphFrames {
 	 * Runs `check` once the types it needs are known: now when `type` mentions no empty type variable, otherwise when the
 	 * innermost body has been typed (and the variable filled, or reported).
 	 */
-	public function whenKnown(type:CompilerType, check:Void->Void):Void {
+	public function whenKnown(type:CompilerType, @:escaping check:Void->Void):Void {
 		if (frames.length == 0 || !compiler.types.Monomorphs.containsUnbound(type) && !mentionsOpen(type))
 			check();
 		else
@@ -226,7 +226,7 @@ class MonomorphFrames {
 	 * fills them is settled. What is named or generated after a type (an equality helper) must see the type the variable ends
 	 * as, which a later statement can still fix (`var o = None; o = Some(1);`) or settling makes Dynamic.
 	 */
-	public function afterKnown(type:CompilerType, use:CompilerType->Void):Void {
+	public function afterKnown(type:CompilerType, @:escaping use:CompilerType->Void):Void {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
 			use(type);
 		else
@@ -237,7 +237,7 @@ class MonomorphFrames {
 	 * The name `name` gives `type`, for a call of a helper named after it: a provisional name while `type` mentions an empty type
 	 * variable, which settling its frame replaces with `name` of the filled type (`settleUses`, `TypedTypeMap`).
 	 */
-	public function knownName(type:CompilerType, name:CompilerType->String):String {
+	public function knownName(type:CompilerType, @:escaping name:CompilerType->String):String {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
 			return name(type);
 		var provisional = OPEN_NAME_PREFIX + provisionalNames++;
@@ -503,8 +503,8 @@ class MonomorphFrames {
 				replaceStructures(value, close, closing));
 			case TKeyPath(root, value, writable): TKeyPath(replaceStructures(root, close, closing),
 				replaceStructures(value, close, closing), writable);
-			case TFunction(arguments, result, optional): TFunction(each(arguments), replaceStructures(result, close,
-				closing), optional);
+			case TFunction(arguments, result, flags): TFunction(each(arguments), replaceStructures(result, close,
+				closing), flags);
 			case TInstance(kind, name, arguments): TInstance(kind, name, each(arguments));
 			case TAbstract(name, arguments, representation): TAbstract(name, each(arguments),
 				replaceStructures(representation, close, closing));

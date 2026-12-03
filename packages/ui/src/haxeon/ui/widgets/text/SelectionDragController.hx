@@ -20,13 +20,15 @@ internal class SelectionDragController implements Animation implements Disposabl
 	public function new() {}
 
 	public function configure(scheduler:AnimationScheduler, editor:TextEditorState,
-			geometry:Void->Null<ResolvedLayoutItem>, selectAt:(Float, Float) -> Void, scroll:Float->Bool):Void {
+			@:escaping geometry:Void->Null<ResolvedLayoutItem>, @:escaping selectAt:(Float, Float) -> Void,
+			@:escaping scroll:Float->Bool):Void {
 		configureAdapter(scheduler, () -> !editor.isDisposed() && editor.draggingSelection, geometry,
 			selectAt, scroll);
 	}
 
-	public function configureAdapter(scheduler:AnimationScheduler, active:Void->Bool,
-			geometry:Void->Null<ResolvedLayoutItem>, selectAt:(Float, Float) -> Void, scroll:Float->Bool):Void {
+	public function configureAdapter(scheduler:AnimationScheduler, @:escaping active:Void->Bool,
+			@:escaping geometry:Void->Null<ResolvedLayoutItem>, @:escaping selectAt:(Float, Float) -> Void,
+			@:escaping scroll:Float->Bool):Void {
 		this.scheduler = scheduler;
 		this.active = active;
 		this.geometry = geometry;

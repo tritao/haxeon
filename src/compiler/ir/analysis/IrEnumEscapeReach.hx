@@ -252,7 +252,7 @@ class IrEnumEscapeReach {
 
 	/** The enums `roots` reach that are not a callable `supportsCallableEscape` accepts. */
 	public function collect(roots:Array<IrType>, supportsCallableEscape:IrType->Bool):Map<String, Bool>
-		return walker(supportsCallableEscape)(roots);
+		return walkEach([roots], supportsCallableEscape)[0];
 
 	/** `collect` as the session's walk `name` (`collectEach`). */
 	public function collectWalked(name:String, roots:Array<IrType>, supportsCallableEscape:IrType->Bool,
@@ -260,7 +260,7 @@ class IrEnumEscapeReach {
 		return collectEach(name, [roots], supportsCallableEscape, stageMemos)[0];
 
 	/**
-	 * The enums one walk reaches after each list of `lists` (`walker`), each a map of its own. In a session the walk is the session's
+	 * The enums one walk reaches after each list of `lists` (`walkEach`), each a map of its own. In a session the walk is the session's
 	 * walk `name` (`IrWalkMemo`): last build's results while this reach reads what last build's did, the lists are the same and
 	 * `supportsCallableEscape` answers what it answered then; else walked again. With `--check-reuse` kept results are walked again
 	 * and compared.
@@ -345,16 +345,12 @@ class IrEnumEscapeReach {
 		return true;
 	}
 
-	function walkEach(lists:Array<Array<IrType>>, supportsCallableEscape:IrType->Bool):Array<Map<String, Bool>> {
-		var walk = walker(supportsCallableEscape);
-		return [for (roots in lists) walk(roots).copy()];
-	}
-
 	/**
-	 * A walk that takes roots one list after the other and gives, after each, every enum it has reached so far: what one list
-	 * reaches through what an earlier one visited, that one reached already, so the walk visits each part of the program once.
+	 * One walk that takes the roots of `lists` one list after the other and gives, after each, every enum it has reached so far:
+	 * what one list reaches through what an earlier one visited, that one reached already, so the walk visits each part of the
+	 * program once.
 	 */
-	public function walker(supportsCallableEscape:IrType->Bool):Array<IrType>->Map<String, Bool> {
+	function walkEach(lists:Array<Array<IrType>>, supportsCallableEscape:IrType->Bool):Array<Map<String, Bool>> {
 		index();
 		var unsupported:Map<String, Bool> = [],
 			visited:Map<String, Bool> = [],
@@ -461,8 +457,8 @@ class IrEnumEscapeReach {
 						if (child.isValue)
 							for (field in child.fields)
 								walkReferences(field.type);
-							else
-								walk(child);
+						else
+							walk(child);
 					}
 				case Nullable(inner), Array(inner), Iterator(inner):
 					walkReferences(inner);
@@ -534,13 +530,16 @@ class IrEnumEscapeReach {
 				for (child in children)
 					walk(child);
 		};
-		return function(roots:Array<IrType>):Map<String, Bool> {
-			for (root in roots) {
+		var reached:Array<Map<String, Bool>> = [];
+		for (index in 0...lists.length) {
+			for (root in lists[index]) {
 				inspect(root, true);
 				walkReferences(root);
 			}
-			return unsupported;
-		};
+			// The walk's own map goes to the last list: nothing changes it after.
+			reached.push(index == lists.length - 1 ? unsupported : unsupported.copy());
+		}
+		return reached;
 	}
 }
 

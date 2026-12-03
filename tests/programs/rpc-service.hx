@@ -4,6 +4,7 @@ import haxeon.rpc.RpcError;
 import haxeon.rpc.RpcProtocol;
 import std.async.Future;
 import std.async.Promise;
+import std.time.ManualTime;
 
 typedef Query = {
 	var name:String;
@@ -59,9 +60,9 @@ class GreeterImpl implements Greeter {
 
 function main():Int {
 	var pair = MemoryTransport.pair();
-	var clock = () -> 0.0;
-	var server = new RpcConnection(pair.server, clock);
-	var client = new RpcConnection(pair.client, clock);
+	var time = new ManualTime();
+	var server = new RpcConnection(pair.server, time);
+	var client = new RpcConnection(pair.client, time);
 	var implementation = new GreeterImpl();
 	server.serve<Greeter>(implementation);
 	var stub = client.of<Greeter>();
