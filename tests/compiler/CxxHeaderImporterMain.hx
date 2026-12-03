@@ -94,6 +94,7 @@ class CxxHeaderImporterMain {
 		expect(missingDependency.indexOf("CXX019") >= 0 && missingDependency.indexOf("cxxmissing::Hidden") >= 0,
 			"missing selected C++ type dependencies should have an explicit diagnostic");
 		var generated = HxiWriter.write(imported.hxi, "// test");
+		expect(generated.indexOf("@nonBlocking") < 0, "lowered C++ functions should be blocking");
 		expect(imported.plans.length == 5,
 			"C++ lowering should expose one direct native call plan per imported function or method");
 		for (plan in imported.plans)

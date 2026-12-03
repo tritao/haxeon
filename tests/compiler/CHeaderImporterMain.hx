@@ -82,6 +82,11 @@ class CHeaderImporterMain {
 		expect(Std.isOfType(firstModel, HxiInterface)
 			&& firstModel.name == "import_fixture_h", "C header importer should return a typed HXI interface");
 		expect(first == second, "C header import must be deterministic");
+		// A header says nothing about blocking, so every imported function blocks; only a human writes @nonBlocking.
+		expect([for (declaration in firstModel.declarations) switch declaration {
+			case Function(_, _, _, _, blocking, _, _, _): blocking;
+			default: true;
+		}].indexOf(false) < 0 && first.indexOf("@nonBlocking") < 0, "imported C functions should be blocking");
 		expect(first.indexOf("struct sample_options") >= 0, "record layout should come from Clang");
 		expect(first.indexOf("title: nullable<utf8>") >= 0,
 			"annotated UTF-8 field offsets should be preserved");
