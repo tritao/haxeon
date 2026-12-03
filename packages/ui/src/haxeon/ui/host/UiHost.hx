@@ -220,7 +220,7 @@ class HostedUiApp implements App {
 
 	public function afterFrame():Void {}
 
-	function poll():Null<Float> {
+	function poll():Float {
 		var onPoll = context.onPoll;
 		if (onPoll != null) onPoll();
 		var now = PlatformClock.now();
@@ -229,7 +229,7 @@ class HostedUiApp implements App {
 			capturePending = false;
 			if (recorder.enabled) recorder.write(context.window, ui);
 			session.stop();
-			return null;
+			return Math.POSITIVE_INFINITY;
 		}
 		var nextInput:Null<Float> = null;
 		if (script != null) {

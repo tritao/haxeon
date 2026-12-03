@@ -22,10 +22,13 @@ class EventLoop {
 		return hadEvent;
 	}
 
-	/** Drains a batch, then optionally waits for the timeout selected by the caller. */
-	public function step(afterPoll:Bool->Null<Float>):Bool {
+	/**
+	 * Drains a batch, then waits for events as long as `afterPoll` says, given whether there were any: the seconds to wait,
+	 * or 0 or less not to. Whether it waited.
+	 */
+	public function step(afterPoll:Bool->Float):Bool {
 		var waitSeconds = afterPoll(drain());
-		if (waitSeconds == null)
+		if (waitSeconds <= 0.0)
 			return false;
 		events.wait(waitSeconds);
 		return true;

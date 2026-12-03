@@ -15,14 +15,14 @@ class AppLoop implements Disposable {
 	final app:App;
 	final recorder:Null<FrameRecorder>;
 	final limit:FrameLimit;
-	final poll:Null<Void->Null<Float>>;
+	final poll:Null<Void->Float>;
 	final readySubscription:EventSubscription;
 	final lostSubscription:EventSubscription;
 	final completionSubscription:EventSubscription;
 
 	/** What the event loop calls after polling (`afterPoll`), waiting or not: made once, so a step allocates no closure. */
-	final afterPollWaiting:Bool->Null<Float>;
-	final afterPollNotWaiting:Bool->Null<Float>;
+	final afterPollWaiting:Bool->Float;
+	final afterPollNotWaiting:Bool->Float;
 	var frameSubscription:Null<SurfaceFrameSubscription>;
 	var pending:Null<Int64>;
 	var submittedTiming:Null<SurfaceFrameTiming>;
@@ -42,7 +42,7 @@ class AppLoop implements Disposable {
 
 	@:allow(haxeon.platform.Runtime)
 	private function new(events:EventPump, surface:Surface, app:App, recorder:Null<FrameRecorder>,
-			?poll:Void->Null<Float>, ?limit:FrameLimit) {
+			?poll:Void->Float, ?limit:FrameLimit) {
 		loop = new EventLoop(events);
 		this.surface = surface;
 		this.app = app;
@@ -114,12 +114,11 @@ class AppLoop implements Disposable {
 		return advance(false);
 	}
 
-	/** After the events are polled: whether to stop, and how long to wait for the next (null: do not wait). */
-	function afterPoll(hadEvent:Bool, wait:Bool):Null<Float> {
+	/** After the events are polled: whether to stop, and how long to wait for the next (0: do not wait). */
+	function afterPoll(hadEvent:Bool, wait:Bool):Float {
 		stopped = stopped || app.shouldQuit();
-		var wake = stopped || poll == null ? null : poll();
-		return wait && !hadEvent && !frameRan && (!stopped || pending != null)
-			? (wake == null ? 0.1 : wake.min(0.1)) : null;
+		var wake = stopped || poll == null ? Math.POSITIVE_INFINITY : poll();
+		return wait && !hadEvent && !frameRan && (!stopped || pending != null) ? wake.min(0.1) : 0.0;
 	}
 
 	function advance(wait:Bool):Bool {

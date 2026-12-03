@@ -23,7 +23,7 @@ class Runtime implements Disposable {
 	var drivingSurface:Null<Surface>;
 	var frameRecorder:Null<FrameRecorder>;
 	var presentationLimit:Null<FrameLimit>;
-	var pollWork:Null<Void->Null<Float>>;
+	var pollWork:Null<Void->Float>;
 
 	/** Requested diagnostic frame count, or zero when no limit was supplied. */
 	public var frameLimit(default, null):Int = 0;
@@ -150,10 +150,11 @@ class Runtime implements Disposable {
 
 	/**
 	 * Registers the surface that schedules application frames. Other windows can own their own surfaces.
-	 * Optional poll work runs after native events and can return a shorter desktop wait in seconds.
+	 * Optional poll work runs after native events and returns the longest the desktop loop may wait for the next, in seconds
+	 * (`Math.POSITIVE_INFINITY` for no limit of its own).
 	 * A custom limit lets hosts restrict which presentations count toward a capture.
 	 */
-	public function drive(surface:Surface, ?recorder:FrameRecorder, ?poll:Void->Null<Float>, ?limit:FrameLimit):Void {
+	public function drive(surface:Surface, ?recorder:FrameRecorder, ?poll:Void->Float, ?limit:FrameLimit):Void {
 		ensureLive();
 		if (surface == null || !surface.usesEventPump(events) || drivingSurface != null)
 			throw BindingError.invalidArgument("Runtime.drive", "An unused frame driver from this runtime is required");
