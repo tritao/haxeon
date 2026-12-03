@@ -2,11 +2,37 @@ package compiler.hl.lower;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrCNative;
+import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrScalarStorage;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrValueId;
+
+/** A C value as an ordinary C call's signature string names it, the runtime's `haxeon_native_type` (`native_call.c`). */
+enum abstract CValueCode(Int) from Int to Int {
+	var Void = 0;
+	var I8 = 1;
+	var U8 = 2;
+	var I16 = 3;
+	var U16 = 4;
+	var I32 = 5;
+	var U32 = 6;
+	var I64 = 7;
+	var U64 = 8;
+	var F32 = 9;
+	var F64 = 10;
+	var Pointer = 11;
+}
+
+/**
+ * An ordinary C function both HashLink backends call directly (`HlLoweringDecisions.directCNative`): the C value of each
+ * argument and of the result. The native table holds it as a plain C function (`HlLoweringDecisions.PLAIN_C_LIBRARY`).
+ */
+typedef DirectCNative = {
+	final arguments:Array<CValueCode>;
+	final result:CValueCode;
+}
 
 /** What a call lowers to in both HashLink backends (`HlLoweringDecisions.classifyCall`). */
 enum HlCallKind {
@@ -305,6 +331,109 @@ class HlLoweringDecisions {
 		case I32: {name: "__iterator_next_i32", result: IrType.I32};
 		default: {name: "__iterator_next", result: IrType.Dyn};
 	};
+
+	/**
+	 * What starts the library of a native that is a plain C function: the VM resolves the function's own symbol in the library
+	 * and calls it with the type the native table gives it (`HL_PLAIN_C_LIBRARY` in the VM's `hlmodule.h`).
+	 */
+	public static inline final PLAIN_C_LIBRARY = "!";
+
+	/** The native that puts a thread in or out of the GC's blocking mode, which a direct C call runs in. */
+	public static inline final BLOCKING_NATIVE = "__c_native_blocking";
+
+	/**
+	 * How ordinary C function `native` is called directly, or null when the runtime's dispatch calls it: directly when every
+	 * argument and the result is a scalar or a raw pointer passed as it is, so the call needs no conversion and no box.
+	 */
+	public static function directCNative(native:IrCNative):Null<DirectCNative> {
+		var signature = native.signature, separator = signature.indexOf(">");
+		// A record by value (`{`) or a calling convention of its own (`@`) stays with the dispatch.
+		if (separator < 0 || signature.indexOf("{") >= 0 || signature.indexOf("@") >= 0)
+			return null;
+		var argumentText = signature.substring(0, separator),
+			codes:Array<CValueCode> = [];
+		if (argumentText != "")
+			for (part in argumentText.split(",")) {
+				var code = Std.parseInt(part);
+				if (code == null)
+					return null;
+				codes.push(code);
+			}
+		if (codes.length != native.arguments.length)
+			return null;
+		for (index in 0...codes.length)
+			if (!native.argumentModes[index].match(Value) || !directValue(codes[index], native.arguments[index]))
+				return null;
+		var result:Null<Int> = Std.parseInt(signature.substr(separator + 1));
+		if (result == null)
+			return null;
+		if (result == CValueCode.Void ?!native.result.match(IrType.Void):!directValue(result, native.result))
+			return null;
+		return {arguments: codes, result: result};
+	}
+
+	/** Whether a value of IR type `type` passes as C value `code` with no conversion beyond a width or a float precision. */
+	static function directValue(code:CValueCode, type:IrType):Bool
+		return switch type {
+			case IrType.I32: switch code {
+					case CValueCode.I8 | CValueCode.U8 | CValueCode.I16 | CValueCode.U16 | CValueCode.I32
+						| CValueCode.U32: true;
+					case _: false;
+				};
+			// An HXI `bool32`.
+			case IrType.Bool: code == CValueCode.U32;
+			case IrType.I64: code == CValueCode.I64 || code == CValueCode.U64;
+			case IrType.F32: code == CValueCode.F32;
+			case IrType.F64: code == CValueCode.F32 || code == CValueCode.F64;
+			case IrType.RawPtr: code == CValueCode.Pointer;
+			case _: false;
+		};
+
+	/**
+	 * The type a direct C call passes or returns C value `code` as: a narrow integer as I32, extended by the caller, as the
+	 * upper bits of a narrow value in a register are not defined.
+	 */
+	public static function directCType(code:CValueCode):IrType
+		return switch code {
+			case CValueCode.Void: IrType.Void;
+			case CValueCode.I64 | CValueCode.U64: IrType.I64;
+			case CValueCode.F32: IrType.F32;
+			case CValueCode.F64: IrType.F64;
+			case CValueCode.Pointer: IrType.RawPtr;
+			case _: IrType.I32;
+		};
+
+	/**
+	 * Whether ordinary C function `native` can be a function value: one called directly whose values need no conversion, so a
+	 * closure of its native table entry, called as any typed closure, calls it as C does. A call through the closure does not
+	 * enter the GC's blocking mode.
+	 */
+	public static function cNativeValue(native:IrCNative):Bool {
+		var direct = directCNative(native);
+		if (direct == null)
+			return false;
+		for (index in 0...direct.arguments.length)
+			if (!exactDirectValue(direct.arguments[index], native.arguments[index]))
+				return false;
+		return direct.result == CValueCode.Void || exactDirectValue(direct.result, native.result);
+	}
+
+	static function exactDirectValue(code:CValueCode, type:IrType):Bool
+		return switch [code, type] {
+			case [CValueCode.I32 | CValueCode.U32, IrType.I32], [CValueCode.I64 | CValueCode.U64, IrType.I64],
+				[CValueCode.F32, IrType.F32], [CValueCode.F64, IrType.F64], [CValueCode.Pointer, IrType.RawPtr]: true;
+			case _: false;
+		};
+
+	/** The native table's entry for ordinary C function `native`, called directly as `direct`. */
+	public static function directCNativeEntry(native:IrCNative, direct:DirectCNative):IrNative
+		return {
+			name: native.name,
+			library: PLAIN_C_LIBRARY + native.library,
+			symbol: native.symbol,
+			arguments: [for (code in direct.arguments) directCType(code)],
+			result: directCType(direct.result)
+		};
 
 	/**
 	 * How a call of ordinary C function `native` with `argumentCount` arguments goes through the runtime's dispatch: the invoke

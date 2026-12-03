@@ -5,7 +5,10 @@ import compiler.core.InternalError;
 import compiler.hl.HlType;
 import compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
 import compiler.hl.lower.HlLoweringDecisions;
+import compiler.hl.lower.HlLoweringDecisions.CValueCode;
+import compiler.hl.lower.HlLoweringDecisions.DirectCNative;
 import compiler.ir.cfg.IrBodyGraph;
+import compiler.ir.model.Ir.IrCNative;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrOpcode;
@@ -488,6 +491,9 @@ class HlcFunctionLower {
 			case IrOpcode.Call:
 				lowerCall(row);
 			case IrOpcode.StaticClosure:
+				var native = module.cNatives.get(body.symbol(row).name);
+				if (native != null && !HlLoweringDecisions.cNativeValue(native))
+					throw unsupported('a C function whose values need a conversion as a function value');
 				var slot = module.requireSlot(body.symbol(row).name), id = temporaries++;
 				line('static vclosure cl$id;');
 				line('if( !cl$id.t ) { cl$id.fun = ${module.functionPointer(slot)}; cl$id.t = ${typeAddress(module.slotType(slot))}; }');
@@ -992,11 +998,16 @@ class HlcFunctionLower {
 		line('} else ${out}$slow; }');
 	}
 
-	/** An ordinary C function's call, through the runtime's dispatch as `HlLower.lowerCNativeCall` makes it. */
+	/** An ordinary C function's call, direct or through the runtime's dispatch as `HlLower.lowerCNativeCall` makes it. */
 	function lowerCNativeCall(row:Int):Void {
 		var name = body.symbol(row).name, native = module.cNatives.get(name), count = body.operandCount(row);
 		if (native == null)
 			throw new InternalError('Unknown ordinary C function "$name"');
+		var direct = HlLoweringDecisions.directCNative(native);
+		if (direct != null) {
+			lowerDirectCNativeCall(row, native, direct);
+			return;
+		}
 		var invocation = HlLoweringDecisions.cNativeInvocation(native, count),
 			slot = module.requireSlot(invocation.invoker);
 		var parameters = module.slotArguments(slot), arguments:Array<String> = [];
@@ -1026,6 +1037,45 @@ class HlcFunctionLower {
 			line('{ ${types.cType(result)} r$id = $call; ${v(output)} = ${dynamicCast('r$id', result, typeOf(output))}; }');
 		}
 	}
+
+	/**
+	 * A direct call of an ordinary C function, as `HlLower.lowerDirectCNativeCall` makes it: through the pointer the VM resolved
+	 * for its native, with each narrow integer converted to its C type both ways, in the GC's blocking mode.
+	 */
+	function lowerDirectCNativeCall(row:Int, native:IrCNative,
+			direct:DirectCNative):Void {
+		var slot = module.requireSlot(native.name), arguments:Array<String> = [];
+		for (index in 0...direct.arguments.length) {
+			var value = body.operand(row, index);
+			arguments.push(nullValues[value] ? "NULL" : switch native.arguments[index] {
+				case IrType.Bool: '(${v(value)} ? 1 : 0)';
+				case _: narrowInteger(v(value), direct.arguments[index]);
+			});
+		}
+		var blocking = module.functionPointer(module.requireSlot(HlLoweringDecisions.BLOCKING_NATIVE)),
+			call = '${module.functionPointer(slot)}(${arguments.join(",")})',
+			output = body.output(row);
+		line('$blocking(true);');
+		if (direct.result == CValueCode.Void || !output.exists()
+			|| types.isVoid(typeOf(output)))
+			line('$call;');
+		else
+			line('${v(output)} = ${switch native.result {
+				case IrType.Bool: '$call != 0';
+				case _: narrowInteger(call, direct.result);
+			}};');
+		line('$blocking(false);');
+	}
+
+	/** C expression `expression` as narrow C integer `code` reads it, if it is one. */
+	static function narrowInteger(expression:String, code:CValueCode):String
+		return switch code {
+			case CValueCode.I8: '(int)(signed char)($expression)';
+			case CValueCode.U8: '(int)(unsigned char)($expression)';
+			case CValueCode.I16: '(int)(short)($expression)';
+			case CValueCode.U16: '(int)(unsigned short)($expression)';
+			case _: expression;
+		};
 
 	/** `value` as a Dynamic, as `ToDyn` makes it. */
 	function boxed(value:IrValueId):String {

@@ -5,6 +5,8 @@ import compiler.core.InternalError;
 import compiler.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
 import compiler.hl.lower.HlLoweringDecisions.HlCallKind;
 import compiler.hl.lower.HlLoweringDecisions.InlineValueSlot;
+import compiler.hl.lower.HlLoweringDecisions.CValueCode;
+import compiler.hl.lower.HlLoweringDecisions.DirectCNative;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
@@ -155,7 +157,7 @@ class HlLower {
 
 	var enumTypeIndices:Map<String, Int> = [];
 	final cNatives:Map<String, IrCNative> = [];
-	final cDispatchNatives:Array<IrNative> = [];
+	final cCallNatives:Array<IrNative> = [];
 	final preparedRuntimeNatives:Null<Array<IrNative>>;
 
 	/** Lowers `program` by itself; its locations are placed in `sources`, which IR made from a compiler's modules needs. */
@@ -323,20 +325,37 @@ class HlLower {
 				&& native.pointerOwnership == "unspecified")
 				throw new InternalError('Ordinary C pointer result "${native.name}" requires @borrowed or @owned metadata before execution');
 		}
-		for (native in discoverCDispatchNatives(program))
-			cDispatchNatives.push(native);
+		for (native in discoverCNatives(program))
+			cCallNatives.push(native);
 		lowerProgramWithNatives(program, runtimeNatives);
 		return code;
 	}
 
 	/**
-	 * The runtime natives that ordinary C calls dispatch through, one per call shape, in first-use order. A module's layout
-	 * places them with the other natives, before every function, so functions a later build appends never move them.
+	 * The natives ordinary C calls need, in first-use order: each function called directly (`HlLoweringDecisions.directCNative`)
+	 * as a plain C native, with the native that puts the thread in the GC's blocking mode around its calls; and the runtime
+	 * natives the others dispatch through, one per call shape. A module's layout places them with the other natives, before
+	 * every function, so functions a later build appends never move them.
 	 */
-	public static function discoverCDispatchNatives(program:IrProgram):Array<IrNative> {
+	public static function discoverCNatives(program:IrProgram):Array<IrNative> {
 		var result:Array<IrNative> = [],
 			dispatchArities:Map<String, Bool> = [];
 		for (native in program.cNatives) {
+			var direct = HlLoweringDecisions.directCNative(native);
+			if (direct != null) {
+				if (!dispatchArities.exists(HlLoweringDecisions.BLOCKING_NATIVE)) {
+					dispatchArities.set(HlLoweringDecisions.BLOCKING_NATIVE, true);
+					result.push({
+						name: HlLoweringDecisions.BLOCKING_NATIVE,
+						library: "std",
+						symbol: "blocking",
+						arguments: [IrType.Bool],
+						result: IrType.Void
+					});
+				}
+				result.push(HlLoweringDecisions.directCNativeEntry(native, direct));
+				continue;
+			}
 			var arity = native.arguments.length;
 			var pointerResult = HlLoweringDecisions.isNativePointer(native.result),
 				bytesResult = HlLoweringDecisions.isManagedPointerBytes(native),
@@ -483,7 +502,7 @@ class HlLower {
 			var nextFunction = 0;
 			for (native in runtimeNatives)
 				addFunctionName(native.name, nextFunction++);
-			for (native in cDispatchNatives)
+			for (native in cCallNatives)
 				addFunctionName(native.name, nextFunction++);
 			for (fn in program.functions)
 				addFunctionName(fn.name, nextFunction++);
@@ -495,7 +514,7 @@ class HlLower {
 			for (native in runtimeNatives)
 				if (!functionIndices.exists(native.name))
 					addFunctionName(native.name, nextFunction++);
-			for (native in cDispatchNatives)
+			for (native in cCallNatives)
 				if (!functionIndices.exists(native.name))
 					addFunctionName(native.name, nextFunction++);
 		}
@@ -511,13 +530,13 @@ class HlLower {
 			slots = relocatable ? slotNames() : null,
 			previousTables = relocatable ? this.previousTables : null,
 			keptDeclarations = previousTables == null || slots == null ? null : previousTables.keptDeclarations(program,
-				runtimeEnums, runtimeNatives, cDispatchNatives, typedInterfaces.entries, slots, settings),
+				runtimeEnums, runtimeNatives, cCallNatives, typedInterfaces.entries, slots, settings),
 			liveDeclarations = live == null || live.serial == 0 ? null : live.declarations,
 			extended = previousTables,
 			metadata:compiler.hl.incremental.HlSymbolTable.HlTableLengths,
 			declarations:Null<compiler.hl.incremental.HlRelocations.HlLoweredDeclarations> = null;
 		if (liveDeclarations != null
-			&& !liveDeclarations.holds(program, runtimeEnums, runtimeNatives, cDispatchNatives,
+			&& !liveDeclarations.holds(program, runtimeEnums, runtimeNatives, cCallNatives,
 			typedInterfaces.entries))
 			liveDeclarations = null;
 		if (liveDeclarations != null && !checkingTrust) {
@@ -548,7 +567,7 @@ class HlLower {
 			// Only a session extends these tables in a later build.
 			if (queries != null)
 				declarations = new compiler.hl.incremental.HlRelocations.HlLoweredDeclarations(program, runtimeEnums,
-					runtimeNatives, cDispatchNatives, typedInterfaces.entries, objectTypeIndices, enumTypeIndices,
+					runtimeNatives, cCallNatives, typedInterfaces.entries, objectTypeIndices, enumTypeIndices,
 					interfaceBases, view.defined(), nativeVisible, code.natives);
 			if (extended != null && slots != null && extended.fits(symbols, slots, settings))
 				symbols.shareFrom(extended.tables);
@@ -792,7 +811,7 @@ class HlLower {
 		for (object in program.objects)
 			symbols.reserveObject(object.name);
 		if (fieldReserve > 0)
-			nativeVisible = nativeVisibleObjects(program.objects, [runtimeNatives, cDispatchNatives]);
+			nativeVisible = nativeVisibleObjects(program.objects, [runtimeNatives, cCallNatives]);
 		var valueObjects:Map<String, Bool> = [];
 		for (object in program.objects)
 			if (object.isValue)
@@ -850,7 +869,7 @@ class HlLower {
 			symbols.internGlobal(field.name, field.type);
 		for (native in runtimeNatives)
 			lowerNative(native);
-		for (native in cDispatchNatives)
+		for (native in cCallNatives)
 			lowerNative(native);
 	}
 
@@ -1733,6 +1752,7 @@ class HlLower {
 			case IrOpcode.CNativeCall:
 				lowerCNativeCall(row, output, registers, registerTypes, instructions);
 			case IrOpcode.StaticClosure:
+				requireFunctionValue(body.symbol(row).name);
 				instructions.push(HlInstruction.StaticClosure(defineRegister(output, registers, registerTypes),
 					requireFunction(body.symbol(row).name)));
 			case IrOpcode.InstanceClosure:
@@ -2037,6 +2057,11 @@ class HlLower {
 		var native = cNatives.get(functionName);
 		if (native == null)
 			throw new InternalError('Unknown ordinary C function "$functionName"');
+		var direct = HlLoweringDecisions.directCNative(native);
+		if (direct != null) {
+			lowerDirectCNativeCall(row, output, native, direct, registers, registerTypes, instructions);
+			return;
+		}
 		var invocation = HlLoweringDecisions.cNativeInvocation(native, argumentCount);
 		var callArguments = [for (_ in 0...3) temporaryRegister(IrType.RawPtr, registerTypes)];
 		for (index in 0...3)
@@ -2074,6 +2099,96 @@ class HlLower {
 			instructions.push(HlInstruction.Move(defineRegister(output, registers, registerTypes), dynamicResult));
 		else
 			instructions.push(HlInstruction.SafeCast(defineRegister(output, registers, registerTypes), dynamicResult));
+	}
+
+	/**
+	 * A direct call of ordinary C function `native` (`HlLoweringDecisions.directCNative`), in the GC's blocking mode as the
+	 * dispatch made it, since C code may block on another thread that needs a collection. A narrow integer is converted to its C
+	 * type both ways, as the dispatch's libffi did, and a `bool32` result is true when it is not zero.
+	 */
+	function lowerDirectCNativeCall(row:Int, output:IrValueId, native:IrCNative, direct:DirectCNative,
+			registers:Array<Int>,
+			registerTypes:Array<Int>, instructions:Array<HlInstruction>):Void {
+		var body = requireBody(), arguments:Array<Int> = [];
+		for (index in 0...direct.arguments.length) {
+			var code = direct.arguments[index], value = body.operand(row, index), type = native.arguments[index];
+			if (scratch.nullValues[value]) {
+				var empty = temporaryRegister(IrType.RawPtr, registerTypes);
+				instructions.push(HlInstruction.LoadNull(empty));
+				arguments.push(empty);
+				continue;
+			}
+			var source = requireRegister(value, registers);
+			arguments.push(switch [code, type] {
+				case [_, IrType.Bool]:
+					var converted = temporaryRegister(IrType.I32, registerTypes), done = freshLabel();
+					instructions.push(HlInstruction.LoadInt(converted, internInt(0)));
+					instructions.push(HlInstruction.JumpFalse(source, done));
+					instructions.push(HlInstruction.LoadInt(converted, internInt(1)));
+					instructions.push(HlInstruction.Label(done));
+					converted;
+				case [CValueCode.F32, IrType.F64]:
+					var converted = temporaryRegister(IrType.F32, registerTypes);
+					instructions.push(HlInstruction.ToSFloat(converted, source));
+					converted;
+				case [CValueCode.I8 | CValueCode.U8 | CValueCode.I16 | CValueCode.U16, _]:
+					var converted = temporaryRegister(IrType.I32, registerTypes);
+					narrowInteger(converted, source, code, registerTypes, instructions);
+					converted;
+				case _: source;
+			});
+		}
+		var blocking = requireFunction(HlLoweringDecisions.BLOCKING_NATIVE),
+			flag = temporaryRegister(IrType.Bool, registerTypes),
+			nothing = temporaryRegister(IrType.Void, registerTypes);
+		instructions.push(HlInstruction.LoadBool(flag, true));
+		instructions.push(HlInstruction.Call1(nothing, blocking, flag));
+		var resultType = HlLoweringDecisions.directCType(direct.result),
+			result = temporaryRegister(resultType, registerTypes);
+		instructions.push(HlInstruction.CallN(result, requireFunction(native.name), arguments));
+		instructions.push(HlInstruction.LoadBool(flag, false));
+		instructions.push(HlInstruction.Call1(nothing, blocking, flag));
+		if (direct.result == CValueCode.Void) {
+			defineRegister(output, registers, registerTypes);
+			return;
+		}
+		var destination = defineRegister(output, registers, registerTypes);
+		switch [direct.result, native.result] {
+			case [_, IrType.Bool]:
+				var done = freshLabel();
+				instructions.push(HlInstruction.LoadBool(destination, true));
+				instructions.push(HlInstruction.JumpNotEqual(result, constantRegister(0, instructions, registerTypes),
+					done));
+				instructions.push(HlInstruction.LoadBool(destination, false));
+				instructions.push(HlInstruction.Label(done));
+			case [CValueCode.F32, IrType.F64]:
+				instructions.push(HlInstruction.ToSFloat(destination, result));
+			case [CValueCode.I8 | CValueCode.U8 | CValueCode.I16 | CValueCode.U16, _]:
+				narrowInteger(destination, result, direct.result, registerTypes, instructions);
+			case _:
+				instructions.push(HlInstruction.Move(destination, result));
+		}
+	}
+
+	/** Throws unless the function `name` names can be a function value: an ordinary C function only as `cNativeValue` allows. */
+	function requireFunctionValue(name:String):Void {
+		var native = cNatives.get(name);
+		if (native != null && !HlLoweringDecisions.cNativeValue(native))
+			throw new InternalError('C function "$name" cannot be a function value: its values need a conversion or the runtime\'s dispatch');
+	}
+
+	/** `destination` set to `source` converted to narrow C integer `code` and back to I32: sign- or zero-extended. */
+	function narrowInteger(destination:Int, source:Int, code:CValueCode, registerTypes:Array<Int>,
+			instructions:Array<HlInstruction>):Void {
+		var bits = code == CValueCode.I8 || code == CValueCode.U8 ? 8 : 16;
+		if (code == CValueCode.U8 || code == CValueCode.U16) {
+			instructions.push(HlInstruction.BitAnd(destination, source,
+				constantRegister((1 << bits) - 1, instructions, registerTypes)));
+			return;
+		}
+		var shift = constantRegister(32 - bits, instructions, registerTypes);
+		instructions.push(HlInstruction.ShiftLeft(destination, source, shift));
+		instructions.push(HlInstruction.ShiftRight(destination, destination, shift));
 	}
 
 	function lowerFieldGet(row:Int, output:IrValueId, registers:Array<Int>, registerTypes:Array<Int>,

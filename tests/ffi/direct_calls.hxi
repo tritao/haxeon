@@ -1,0 +1,23 @@
+interface DirectCalls @target("portable") @library("direct_call_fixture") {
+	extern fn touch() -> void @symbol("direct_touch");
+	extern fn i8(value: i8) -> i8 @symbol("direct_i8");
+	extern fn u8(value: u8) -> u8 @symbol("direct_u8");
+	extern fn i16(value: i16) -> i16 @symbol("direct_i16");
+	extern fn u16(value: u16) -> u16 @symbol("direct_u16");
+	extern fn i8Noisy() -> i8 @symbol("direct_i8_noisy");
+	extern fn u16Noisy() -> u16 @symbol("direct_u16_noisy");
+	extern fn widen(a: i8, b: u8, c: i16, d: u16) -> i32 @symbol("direct_widen");
+	extern fn i32(left: i32, right: i32) -> i32 @symbol("direct_i32");
+	extern fn u32(value: u32) -> u32 @symbol("direct_u32");
+	extern fn i64(value: i64) -> i64 @symbol("direct_i64");
+	extern fn u64(value: u64) -> u64 @symbol("direct_u64");
+	extern fn f32(value: f32) -> f32 @symbol("direct_f32");
+	extern fn f64(left: f64, right: f64) -> f64 @symbol("direct_f64");
+	extern fn bool(value: bool32) -> bool32 @symbol("direct_bool");
+	extern fn mixed(a: i32, b: f64, c: i64, d: f32, e: i8, f: f64, g: u16, h: f32, i: i32, j: f64, k: i32, l: f64, m: i32,
+		n: f64, o: i32, p: f64) -> f64 @symbol("direct_mixed");
+	extern fn spillIntegers(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, i: i32, j: f64, k: f64, l: f64,
+		m: f64, n: f64, o: f64, p: f64) -> f64 @symbol("direct_spill_integers");
+	extern fn spillFloats(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: f64, h: f64, i: f64, j: f64, k: f64, l: f64,
+		m: f64, n: f64, o: f64, p: f64) -> f64 @symbol("direct_spill_floats");
+}

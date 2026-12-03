@@ -1,0 +1,129 @@
+import DirectCalls;
+import MissingCalls;
+import haxe.Int64;
+
+/**
+ * Every scalar shape of a direct C call (tests/integration/test-direct-c-calls.sh): its values, narrow integers and `bool32`
+ * converted to their C types both ways, and that a call allocates nothing.
+ */
+class DirectCallsCheck {
+	static inline final CALLS = 1000;
+
+	static var failures = 0;
+
+	static function check(shape:String, ok:Bool, allocated:Float):Void {
+		Sys.println('$shape ${ok ? "ok" : "WRONG"} allocated=$allocated');
+		if (!ok || allocated != 0)
+			failures++;
+	}
+
+	public static function run():Int {
+		var before = hl.Gc.totalAllocated();
+		for (_ in 0...CALLS)
+			DirectCalls.touch();
+		check("void", true, hl.Gc.totalAllocated() - before);
+
+		var ok = DirectCalls.i8(-128) == 127 && DirectCalls.i8(5) == 4 && DirectCalls.i8Noisy() == 127;
+		before = hl.Gc.totalAllocated();
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.i8(1) == 0;
+		check("i8", ok, hl.Gc.totalAllocated() - before);
+
+		ok = DirectCalls.u8(255) == 0 && DirectCalls.u8(300) == 45;
+		before = hl.Gc.totalAllocated();
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.u8(1) == 2;
+		check("u8", ok, hl.Gc.totalAllocated() - before);
+
+		ok = DirectCalls.i16(-32768) == 32767;
+		before = hl.Gc.totalAllocated();
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.i16(-5) == -6;
+		check("i16", ok, hl.Gc.totalAllocated() - before);
+
+		ok = DirectCalls.u16(65535) == 0 && DirectCalls.u16Noisy() == 65535;
+		before = hl.Gc.totalAllocated();
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.u16(7) == 8;
+		check("u16", ok, hl.Gc.totalAllocated() - before);
+
+		before = hl.Gc.totalAllocated();
+		ok = true;
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.widen(255, 300, 70000, -1) == -449825;
+		check("narrow-arguments", ok, hl.Gc.totalAllocated() - before);
+
+		before = hl.Gc.totalAllocated();
+		ok = true;
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.i32(10, 52) == -42;
+		check("i32", ok, hl.Gc.totalAllocated() - before);
+
+		ok = DirectCalls.u32(0x80000000) == 0;
+		before = hl.Gc.totalAllocated();
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.u32(0x40000001) == 0x80000002;
+		check("u32", ok, hl.Gc.totalAllocated() - before);
+
+		var large = Int64.make(1, 0), tripled = Int64.make(3, 0);
+		before = hl.Gc.totalAllocated();
+		ok = true;
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.i64(large) == tripled;
+		check("i64", ok, hl.Gc.totalAllocated() - before);
+
+		var all = Int64.make(-1, -1), zero = Int64.make(0, 0);
+		before = hl.Gc.totalAllocated();
+		ok = true;
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.u64(all) == zero;
+		check("u64", ok, hl.Gc.totalAllocated() - before);
+
+		// 0.1 is rounded to single precision on the way in.
+		ok = Math.abs(DirectCalls.f32(0.1) - 0.05000000074505806) < 1e-12;
+		before = hl.Gc.totalAllocated();
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.f32(3.0) == 1.5;
+		check("f32", ok, hl.Gc.totalAllocated() - before);
+
+		before = hl.Gc.totalAllocated();
+		ok = true;
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.f64(84.0, 2.0) == 42.0;
+		check("f64", ok, hl.Gc.totalAllocated() - before);
+
+		before = hl.Gc.totalAllocated();
+		ok = true;
+		for (_ in 0...CALLS)
+			ok = ok && !DirectCalls.bool(true) && DirectCalls.bool(false);
+		check("bool32", ok, hl.Gc.totalAllocated() - before);
+
+		before = hl.Gc.totalAllocated();
+		ok = true;
+		for (_ in 0...CALLS)
+			ok = ok
+				&& DirectCalls.mixed(1, 2.0, Int64.ofInt(3), 4.0, 5, 6.0, 7, 8.0, 9, 10.0, 11, 12.0, 13, 14.0, 15, 16.0)
+				== 136.0;
+		check("mixed", ok, hl.Gc.totalAllocated() - before);
+
+		// A function value of a C function is a closure of its address, as an address that arrives at run time becomes.
+		var integers = DirectCalls.spillIntegers, floats = DirectCalls.spillFloats, one = Int64.ofInt(1);
+		before = hl.Gc.totalAllocated();
+		ok = true;
+		for (_ in 0...CALLS)
+			ok = ok && integers(1, 2, 3, 4, 5, 6, 7, 8, 9, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0) == 310.0
+				&& floats(one, one, one, one, one, one, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0) == 71.0;
+		check("indirect", ok, hl.Gc.totalAllocated() - before);
+
+		// A library that is not there fails the first call to it, not the program's start.
+		var missing = try {
+			MissingCalls.absent(1);
+			"";
+		} catch (error:Dynamic) Std.string(error);
+		check("missing library", missing.indexOf("direct_call_missing") >= 0, 0);
+		return failures;
+	}
+}
+
+function main():Int
+	return DirectCallsCheck.run() == 0 ? 42 : 1;

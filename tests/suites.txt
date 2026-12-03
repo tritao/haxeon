@@ -145,6 +145,7 @@ native-cmake-libraries           ci          -- bash tests/integration/test-nati
 native-cmake-dependency          ci          -- bash tests/integration/test-native-cmake-dependency.sh
 native-call-integration          ci          -- tests/integration/test-native-call.sh
 hxi-call-integration             ci          -- tests/integration/test-hxi-call.sh
+direct-c-calls-integration       ci          -- bash tests/integration/test-direct-c-calls.sh
 world-native-record-layout-integration ci    -- tests/integration/test-world-native-record-layout.sh
 type-descriptor-artifact-integration ci      -- bash tests/integration/test-type-descriptor-artifact.sh
 native-u32-runtime-values-integration ci     -- tests/integration/test-native-u32-runtime-values.sh

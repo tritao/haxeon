@@ -1,0 +1,3 @@
+interface MissingCalls @target("portable") @library("direct_call_missing") {
+	extern fn absent(value: i32) -> i32 @symbol("direct_absent");
+}

@@ -4,23 +4,24 @@ import compiler.hl.HlCode;
 
 /**
  * A function an edit adds takes the slot after every slot the running module has, and never moves a native: code the edit
- * leaves alone still calls natives by the slots it was compiled with, ordinary C call dispatchers included.
+ * leaves alone still calls natives by the slots it was compiled with, direct C functions and C call dispatchers included.
  */
 class AddedFunctionLayoutMain {
 	static function main():Void {
 		var compiler = new Compiler();
 		compiler.addFfiInterface("fixture.hxi",
 			'interface Fixture @target("x86_64-linux-gnu") @library("fixture") {\n'
-			+ '\textern fn add(left: i32, right: i32) -> i32 @symbol("native_fixture_add");\n' + '}\n');
+			+ '\textern fn add(left: i32, right: i32) -> i32 @symbol("native_fixture_add");\n'
+			+ '\textern fn length(text: utf8) -> i32 @symbol("native_fixture_length");\n' + '}\n');
 		var program = (extra:String, use:String) -> "import Fixture;\n"
 			+ extra
-			+ "function main():Int { return Fixture.add(1, 2)"
+			+ "function main():Int { return Fixture.add(1, Fixture.length(\"ab\"))"
 			+ use
 			+ "; }\n";
 		compiler.update("Main.hx", program("", ""));
 		var before = compiler.compile("Main").artifact.hashLink().module;
-		if (natives(before).get("native_invoke_2") == null)
-			throw "The program does not call C through a dispatch native";
+		if (natives(before).get("native_fixture_add") == null || natives(before).get("native_invoke_1") == null)
+			throw "The program does not call C both directly and through a dispatch native";
 		compiler.update("Main.hx", program("function helper():Int { return 39; }\n", " + helper()"));
 		var after = compiler.compile("Main");
 		if (after.requiresReload || after.artifact.hashLink().patchBytes == null)

@@ -1106,12 +1106,12 @@ class HlModuleAssembler {
 			startFresh();
 			runtimeNatives = HlLower.discoverRuntimeNatives(ordered, null, null, nativeUses);
 		}
-		// C dispatch natives sit with the runtime natives, before every function slot. When they change, every function slot
+		// The natives of C calls sit with the runtime natives, before every function slot. When they change, every function slot
 		// moves, so publish a fresh module.
-		var nextDispatch = [for (native in HlLower.discoverCDispatchNatives(ordered)) native.name];
+		var nextDispatch = [for (native in HlLower.discoverCNatives(ordered)) native.name];
 		if (reuseLowered && !sameNames(dispatchNatives, nextDispatch)) {
 			reload = true;
-			layoutReasons.push("dispatch natives");
+			layoutReasons.push("C call natives");
 			reuseLowered = false;
 			startFresh();
 			runtimeNatives = HlLower.discoverRuntimeNatives(ordered, null, null, nativeUses);
