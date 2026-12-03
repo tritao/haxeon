@@ -2,8 +2,9 @@
 /**
  * The UI value-type fixtures on HashLink, Wasm32 and Wasm GC, with and without inlining: `haxeon
  * packages/ui/tools/test-value-snapshot-parity.hx [GROUP...]`. Each group's entry must build and return 42 everywhere, and
- * every other fixture in tests/value-types is one of its implicit raw-value conversions, which must be rejected with its
- * type error on HashLink and on Wasm. This UI graph reaches higher-order closure adapters that the Showcase does not.
+ * every other fixture in tests/value-types is a use of its types they must reject, an implicit raw-value conversion unless
+ * the fixture says otherwise, rejected with its type error on HashLink and on Wasm. A fixture whose first line is
+ * `// Rejected with: ERROR` must fail with that error; the others with the raw-value conversion's. This UI graph reaches higher-order closure adapters that the Showcase does not.
  * Programs run `TEST_JOBS` at a time (4 by default: each compile holds the whole UI).
  */
 import haxe.io.Path;
@@ -17,8 +18,18 @@ class Fixtures {
 	public static final GROUPS = [
 		"local-snapshot", "host-lifecycle", "style-kinds", "cursor-shape", "layout-codes", "layout-policies",
 		"text-codes", "widget-kinds",
-		"presentation-kinds", "native-boundary-kinds", "ui-flags"
+		"presentation-kinds", "native-boundary-kinds", "ui-flags", "typed-ids"
 	];
+
+	/** The error of an implicit raw-value conversion, which a rejected fixture fails with unless it names another. */
+	public static final RAW_VALUE_ERROR = 'E1002: Type mismatch for local "state"';
+
+	static inline final REJECTED_WITH = "// Rejected with: ";
+
+	/** The error `source`, a rejected fixture, must fail with. */
+	public static function expectedError(source:String):String
+		return source.startsWith(REJECTED_WITH) ? source.substring(REJECTED_WITH.length,
+			source.indexOf("\n")) : RAW_VALUE_ERROR;
 
 	public static final MEMORY_CONTRACT =
 		'{"name":"nativekit-haxeon-linear-memory","version":1,"address_model":"wasm32","page_size":65536,"host_base":0,'
@@ -170,14 +181,11 @@ function main() {
 	for (index in 0...checks.length) {
 		var check = checks[index];
 		if (rejections[index] == 0)
-			Script.fail('FAIL: ${check.entry} accepted an implicit raw-value conversion on ${check.target}');
-		var integerProperty = check.entry == "layout-policies-integer-property",
-			expected = integerProperty
-				? 'E1009: Type mismatch for argument 1 to "haxeon.ui.style.ComputedStyle.setInteger"'
-				: 'E1002: Type mismatch for local "state"';
+			Script.fail('FAIL: ${check.entry} compiled on ${check.target}; it must be rejected');
+		var expected = Fixtures.expectedError(File.getContent(Path.join([fixtures, '${check.entry}.hx'])));
 		// The status alone would pass a compiler that failed for any other reason, so the rejection must be this one.
 		if (File.getContent(check.log).indexOf(expected) < 0)
 			Script.fail('FAIL: ${check.entry} was rejected on ${check.target} without "$expected":\n${File.getContent(check.log)}');
-		println('PASS: ${check.entry} rejects ${integerProperty ? "integer writes to an enum property" : "implicit raw-value conversion"} on ${check.target}');
+		println('PASS: ${check.entry} is rejected with "$expected" on ${check.target}');
 	}
 }

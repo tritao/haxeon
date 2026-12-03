@@ -1,3 +1,4 @@
+// Rejected with: E1002: Type mismatch for field "event.phase"
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.WidgetId;
 

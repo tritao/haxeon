@@ -1,3 +1,4 @@
+// Rejected with: E1009: Type mismatch for argument 1 to "haxeon.ui.style.ComputedStyle.setInteger"
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.StyleProperty;
 function main():Int {
