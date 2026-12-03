@@ -2,8 +2,14 @@
  * C functions of every scalar call shape, which a program calls directly (tests/integration/test-direct-c-calls.sh). Narrow
  * results are computed in a full register first, so a caller that does not convert them reads the wrong value.
  */
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 #if defined(_WIN32)
 #define FIXTURE_EXPORT __declspec(dllexport)
@@ -120,4 +126,18 @@ FIXTURE_EXPORT uint32_t direct_span_sum(const uint8_t *data, uint32_t length) {
 	for (uint32_t index = 0; index < length; index++)
 		sum += data[index];
 	return sum;
+}
+
+/*
+ * Whether the calling thread is in the GC's blocking mode, as the VM that runs the program says: 1 or 0, or -1 when the program
+ * does not export `hl_is_blocking`. A plain call is made in blocking mode; a @nonBlocking one's is not.
+ */
+FIXTURE_EXPORT int32_t direct_blocking(void) {
+	typedef bool (*is_blocking_fn)(void);
+#if defined(_WIN32)
+	is_blocking_fn is_blocking = (is_blocking_fn)GetProcAddress(GetModuleHandleA(NULL), "hl_is_blocking");
+#else
+	is_blocking_fn is_blocking = (is_blocking_fn)dlsym(RTLD_DEFAULT, "hl_is_blocking");
+#endif
+	return is_blocking == NULL ? -1 : is_blocking() ? 1 : 0;
 }

@@ -31,7 +31,8 @@ class ExternTyper {
 		if (fn.statements.length != 0 && !allowStubBody && !compiler.syntax.AstFunctions.hasMetadata(fn, "hlNative"))
 			fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, 'Extern function "${fn.name}" cannot have a body', fn.span);
 		var binding:Null<compiler.syntax.Ast.AstMetadata> = null,
-			cBinding:Null<compiler.syntax.Ast.AstMetadata> = null;
+			cBinding:Null<compiler.syntax.Ast.AstMetadata> = null,
+			nonBlocking:Null<compiler.syntax.Ast.AstMetadata> = null;
 		var metadata = fn.metadata;
 		if (metadata != null)
 			for (entry in metadata)
@@ -45,7 +46,8 @@ class ExternTyper {
 						fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 							'Extern function "${fn.name}" has duplicate @:cNative metadata', entry.span);
 					cBinding = entry;
-				}
+				} else if (entry.name == "nonBlocking")
+					nonBlocking = entry;
 		if (binding != null && cBinding != null)
 			fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 				'Extern function "${fn.name}" cannot combine @:hlNative and @:cNative', fn.span);
@@ -69,8 +71,13 @@ class ExternTyper {
 			var values = metadataStrings(cBinding, "@:cNative arguments must be string literals");
 			library = values[0];
 			symbol = values[1];
-			convention = NativeConvention.CNative(values[2]);
+			convention = NativeConvention.CNative(values[2], nonBlocking == null);
 		}
+		// Only a C function's call can leave the GC's blocking mode out: a HashLink native manages its own.
+		if (nonBlocking != null && cBinding == null)
+			fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
+				'Extern function "${fn.name}" has @:nonBlocking without @:cNative',
+				nonBlocking.span);
 		var arguments = argumentTypes(fn);
 		if (receiverType != null)
 			arguments.unshift(receiverType);

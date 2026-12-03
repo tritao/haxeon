@@ -141,6 +141,9 @@ class DirectCallsCheck {
 			ok = ok && DirectCalls.spanSum(span) == 33586;
 		check("span", ok, hl.Gc.totalAllocated() - before);
 
+		// A plain call runs in the GC's blocking mode, as C code may wait on a thread that needs a collection; a @nonBlocking one's does not.
+		check("blocking mode", DirectCalls.blocking() == 1 && DirectCalls.nonBlockingCall() == 0, 0);
+
 		// A library that is not there fails the first call to it, not the program's start.
 		var missing = try {
 			MissingCalls.absent(1);

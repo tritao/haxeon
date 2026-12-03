@@ -95,7 +95,7 @@ enum HxiDeclaration {
 	Structure(name:String, fields:Array<HxiField>, span:SourceSpan);
 	Enumeration(name:String, representation:HxiType, flags:Bool, values:Array<HxiEnumValue>, span:SourceSpan);
 	Callback(name:String, parameters:Array<HxiParameter>, result:HxiType, callConvention:String, span:SourceSpan);
-	Function(name:String, parameters:Array<HxiParameter>, result:HxiType, symbol:Null<String>, leaf:Bool,
+	Function(name:String, parameters:Array<HxiParameter>, result:HxiType, symbol:Null<String>, blocking:Bool,
 		callConvention:String, resultPolicy:HxiResultPolicy,
 		span:SourceSpan);
 }

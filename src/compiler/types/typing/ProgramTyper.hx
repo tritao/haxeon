@@ -291,7 +291,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		for (native in typedNatives)
 			switch native.convention {
-				case CNative(_):
+				case CNative(_, _):
 					session.cNativeFunctions.set(native.name, true);
 				case HashLinkNative:
 			}
@@ -2842,6 +2842,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					BodyTyper.fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
 						'@:${entry.name} binds only an extern function; "$name" has a body, which would run instead',
 						entry.span);
+				else if (entry.name == "nonBlocking")
+					BodyTyper.fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
+						'@:nonBlocking describes only a @:cNative extern function; "$name" has a body', entry.span);
 	}
 }
 

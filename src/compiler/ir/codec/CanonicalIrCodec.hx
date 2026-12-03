@@ -23,7 +23,7 @@ import haxe.io.BytesOutput;
 /** Stable target-neutral container for the complete verified Haxeon IR. */
 @:nullSafety(Strict)
 class CanonicalIrCodec {
-	public static inline final VERSION:Int = 22;
+	public static inline final VERSION:Int = 23;
 	static inline final MAGIC = "HIR";
 	static inline final MAX_ITEMS = 0x100000;
 
@@ -130,6 +130,7 @@ class CanonicalIrCodec {
 			writeNullableString(output, native.pointerRelease);
 			writeNullableString(output, native.pointerLength);
 			output.writeByte(native.pointerNullable ? 1 : 0);
+			output.writeByte(native.blocking ? 1 : 0);
 			if (native.pointerSize != null)
 				writeCount(output, native.pointerSize);
 			else
@@ -192,6 +193,7 @@ class CanonicalIrCodec {
 				pointerRelease = readNullableString(input, limit),
 				pointerLength = readNullableString(input, limit),
 				pointerNullable = input.readByte(),
+				blocking = input.readByte(),
 				pointerSize = readCount(input),
 				fixedResult = readFixedLayout(input),
 				arguments = readTypes(input, limit),
@@ -229,7 +231,8 @@ class CanonicalIrCodec {
 				fixedResult: fixedResult,
 				arguments: arguments,
 				argumentModes: argumentModes,
-				result: IrTypeCodec.readType(input, limit, 0)
+				result: IrTypeCodec.readType(input, limit, 0),
+				blocking: blocking == 1
 			});
 		}
 		return result;

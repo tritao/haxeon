@@ -1041,7 +1041,7 @@ class HlcFunctionLower {
 	/**
 	 * A direct call of an ordinary C function, as `HlLower.lowerDirectCNativeCall` makes it: through the pointer the VM resolved
 	 * for its native, with each narrow integer converted to its C type both ways and a managed Bytes object passed as its data
-	 * pointer, in the GC's blocking mode.
+	 * pointer, in the GC's blocking mode unless it is declared `@nonBlocking`.
 	 */
 	function lowerDirectCNativeCall(row:Int, native:IrCNative,
 			direct:DirectCNative):Void {
@@ -1055,10 +1055,12 @@ class HlcFunctionLower {
 				case _: narrowInteger(v(value), direct.arguments[index]);
 			});
 		}
-		var blocking = module.functionPointer(module.requireSlot(HlLoweringDecisions.BLOCKING_NATIVE)),
+		var blocking = native.blocking
+			? module.functionPointer(module.requireSlot(HlLoweringDecisions.BLOCKING_NATIVE)) : null,
 			call = '${module.functionPointer(slot)}(${arguments.join(",")})',
 			output = body.output(row);
-		line('$blocking(true);');
+		if (blocking != null)
+			line('$blocking(true);');
 		if (direct.result == CValueCode.Void || !output.exists()
 			|| types.isVoid(typeOf(output)))
 			line('$call;');
@@ -1067,7 +1069,8 @@ class HlcFunctionLower {
 				case IrType.Bool: '$call != 0';
 				case _: narrowInteger(call, direct.result);
 			}};');
-		line('$blocking(false);');
+		if (blocking != null)
+			line('$blocking(false);');
 	}
 
 	/** C expression `expression` as narrow C integer `code` reads it, if it is one. */

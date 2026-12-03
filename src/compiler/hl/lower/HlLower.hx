@@ -333,7 +333,8 @@ class HlLower {
 
 	/**
 	 * The natives ordinary C calls need, in first-use order: each function called directly (`HlLoweringDecisions.directCNative`)
-	 * as a plain C native, with the native that puts the thread in the GC's blocking mode around its calls; and the runtime
+	 * as a plain C native, with the native that puts the thread in the GC's blocking mode around the calls of those that are
+	 * blocking (`IrCNative.blocking`); and the runtime
 	 * natives the others dispatch through, one per call shape. A module's layout places them with the other natives, before
 	 * every function, so functions a later build appends never move them.
 	 */
@@ -343,7 +344,7 @@ class HlLower {
 		for (native in program.cNatives) {
 			var direct = HlLoweringDecisions.directCNative(native);
 			if (direct != null) {
-				if (!dispatchArities.exists(HlLoweringDecisions.BLOCKING_NATIVE)) {
+				if (native.blocking && !dispatchArities.exists(HlLoweringDecisions.BLOCKING_NATIVE)) {
 					dispatchArities.set(HlLoweringDecisions.BLOCKING_NATIVE, true);
 					result.push({
 						name: HlLoweringDecisions.BLOCKING_NATIVE,
@@ -2103,8 +2104,9 @@ class HlLower {
 
 	/**
 	 * A direct call of ordinary C function `native` (`HlLoweringDecisions.directCNative`), in the GC's blocking mode as the
-	 * dispatch made it, since C code may block on another thread that needs a collection. A narrow integer is converted to its C
-	 * type both ways, as the dispatch's libffi did, and a `bool32` result is true when it is not zero. A managed Bytes argument
+	 * dispatch made it, since C code may block on another thread that needs a collection; a `@nonBlocking` one (`IrCNative.blocking`) returns
+	 * promptly, and is called outside it. A narrow integer is converted to its C type both ways, as the dispatch's libffi did,
+	 * and a `bool32` result is true when it is not zero. A managed Bytes argument
 	 * is its data pointer, read from the object (`HlLoweringDecisions.BYTES_DATA_OFFSET`), or null for a null one; the object
 	 * stays in its own register across the call, which keeps the data alive.
 	 */
@@ -2151,16 +2153,19 @@ class HlLower {
 				case _: source;
 			});
 		}
-		var blocking = requireFunction(HlLoweringDecisions.BLOCKING_NATIVE),
-			flag = temporaryRegister(IrType.Bool, registerTypes),
-			nothing = temporaryRegister(IrType.Void, registerTypes);
-		instructions.push(HlInstruction.LoadBool(flag, true));
-		instructions.push(HlInstruction.Call1(nothing, blocking, flag));
+		function setBlocking(enabled:Bool):Void {
+			if (!native.blocking)
+				return;
+			var flag = temporaryRegister(IrType.Bool, registerTypes);
+			instructions.push(HlInstruction.LoadBool(flag, enabled));
+			instructions.push(HlInstruction.Call1(temporaryRegister(IrType.Void, registerTypes),
+				requireFunction(HlLoweringDecisions.BLOCKING_NATIVE), flag));
+		}
+		setBlocking(true);
 		var resultType = HlLoweringDecisions.directCType(direct.result),
 			result = temporaryRegister(resultType, registerTypes);
 		instructions.push(HlInstruction.CallN(result, requireFunction(native.name), arguments));
-		instructions.push(HlInstruction.LoadBool(flag, false));
-		instructions.push(HlInstruction.Call1(nothing, blocking, flag));
+		setBlocking(false);
 		if (direct.result == CValueCode.Void) {
 			defineRegister(output, registers, registerTypes);
 			return;

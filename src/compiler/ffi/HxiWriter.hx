@@ -140,7 +140,7 @@ class HxiWriter {
 					line.annotation("@callconv", '"$callConvention"');
 				line.add(";");
 				endLine(1);
-			case Function(name, parameters, result, symbol, leaf, callConvention, resultPolicy, _):
+			case Function(name, parameters, result, symbol, blocking, callConvention, resultPolicy, _):
 				writeDocumentation(value.documentation.get(name));
 				line.add('extern fn $name');
 				line.list("(", [for (parameter in parameters) writeParameter(parameter)], ")");
@@ -148,8 +148,8 @@ class HxiWriter {
 				writeType(line, result);
 				if (symbol != null)
 					line.annotation("@symbol", '"$symbol"');
-				if (leaf)
-					line.add(" @leaf");
+				if (!blocking)
+					line.add(" @nonBlocking");
 				if (resultPolicy.metadata == null)
 					writeFunctionMetadataFallback(line, callConvention, resultPolicy);
 				else

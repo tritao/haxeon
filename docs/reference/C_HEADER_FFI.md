@@ -279,7 +279,7 @@ pointer results with `@borrowed` or `@owned("release_symbol")`, and byte-like
 pointer results with `@length("length_symbol")`. Value handles can name their
 release function on the handle declaration and use bare `@owned` on a returned
 handle or `@out` handle slot. Haxeon parses these policies alongside opaque
-types and `@symbol`/`@leaf` function metadata.
+types and `@symbol`/`@nonBlocking` function metadata.
 
 Functions named by pointer `@owned("release_symbol")`, handle `@destroy`, and
 `@length("length_symbol")` must be declared in the same HXI interface, with
@@ -694,6 +694,18 @@ targets, maps to libffi's stdcall ABI on 32-bit Windows, and uses the unified
 default ABI on 64-bit Windows. Clang `__stdcall` declarations and function-pointer
 typedefs retain this metadata during import. Associated byte-length helper calls
 use the same convention as their pointer-returning function.
+
+### Non-blocking functions
+
+A call to a C function runs in the garbage collector's blocking mode, as C code
+may wait on another thread, and a thread waiting in C must not hold up that
+thread's collection. Mark a function that returns promptly and never waits on
+another thread with `@nonBlocking`, such as a getter or a computation on its
+arguments: its direct calls leave blocking mode out, which saves the two runtime
+calls that enter and leave it. A `@nonBlocking` function that does wait on
+another thread can stall every other thread's next collection until it returns.
+In Haxe source, `@:nonBlocking` beside `@:cNative` marks an extern function the
+same way.
 
 ## Checking an ABI across targets
 

@@ -20,7 +20,7 @@ typedef NativeCallPlan = {
 	final library:Null<String>;
 	final arguments:Array<HxiAbiValue>;
 	final result:HxiAbiValue;
-	final leaf:Bool;
+	final blocking:Bool;
 	final callConvention:String;
 	final resultPolicy:HxiResultPolicy;
 	final semantics:HxiSemanticFunction;

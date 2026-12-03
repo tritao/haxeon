@@ -110,7 +110,7 @@ class IrProgramAssembler {
 		var result:Array<IrCNative> = [];
 		for (native in typed.natives)
 			switch native.convention {
-				case CNative(signature):
+				case CNative(signature, blocking):
 					result.push({
 						name: native.name,
 						library: native.library,
@@ -122,7 +122,8 @@ class IrProgramAssembler {
 						pointerNullable: false,
 						arguments: [for (argument in native.arguments) generator.lowerType(argument)],
 						argumentModes: [for (_ in native.arguments) Value],
-						result: generator.lowerType(native.result)
+						result: generator.lowerType(native.result),
+						blocking: blocking
 					});
 				case HashLinkNative:
 			}

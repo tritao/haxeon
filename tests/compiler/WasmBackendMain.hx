@@ -321,7 +321,8 @@ class WasmBackendMain {
 			pointerNullable: false,
 			arguments: [RawPtr],
 			argumentModes: [Value],
-			result: RawPtr
+			result: RawPtr,
+			blocking: true
 		});
 		File.saveBytes(SuiteOutput.path("wasm-gc-raw-pointer.wasm"), new WasmBackend().compile(rawPointerProgram, {
 			target: WasmGc,

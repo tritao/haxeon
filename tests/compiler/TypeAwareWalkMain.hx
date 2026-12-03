@@ -133,7 +133,8 @@ class TypeAwareWalkMain {
 						pointerNullable: false,
 						arguments: [Obj("Unrelated")],
 						argumentModes: [Value],
-						result: Obj("Base")
+						result: Obj("Base"),
+						blocking: true
 					}
 				];
 			var result = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
@@ -160,7 +161,8 @@ class TypeAwareWalkMain {
 				pointerNullable: false,
 				arguments: native.arguments,
 				argumentModes: native.argumentModes,
-				result: Obj("Derived")
+				result: Obj("Derived"),
+				blocking: native.blocking
 			}];
 			var subclass = IrTypeAwareWalk.run(program, {functions: ["main"], types: []});
 			expect(subclass.createdClasses.exists("Derived"), kind + ": a native's subclass result is created");

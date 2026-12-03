@@ -159,7 +159,8 @@ class InlineEnumInvariantMain {
 								pointerNullable: false,
 								arguments: [Function([Enum("E")], I32)],
 								argumentModes: [Value],
-								result: Void
+								result: Void,
+								blocking: true
 							});
 						case 13:
 							b.argument("callbacks", Iterator(Function([Enum("E")], Void)));

@@ -23,14 +23,14 @@ class HxiNativeSignature {
 		var result:Array<HxiFunctionAbi> = [];
 		for (semantic in semantics.functions) {
 			switch declarations.get(semantic.name) {
-				case Function(name, parameters, returnType, symbol, leaf, callConvention, resultPolicy, _):
+				case Function(name, parameters, returnType, symbol, blocking, callConvention, resultPolicy, _):
 					result.push({
 						name: name,
 						symbol: symbol == null ? name : symbol,
 						library: model.library,
 						arguments: [for (parameter in parameters) abi.classify(parameter.type)],
 						result: abi.classify(returnType, true),
-						leaf: leaf,
+						blocking: blocking,
 						callConvention: callConvention,
 						resultPolicy: resultPolicy,
 						semantics: semantic,

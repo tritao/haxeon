@@ -31,7 +31,7 @@ class HxiParserMain {
 		+ '\t\tflags: u32;\n'
 		+ '\t}\n'
 		+ '\textern fn nk_open(options: ptr<const<nk_options>>) -> nk_handle @symbol("nk_open_v1");\n'
-		+ '\textern fn nk_version() -> u32 @leaf;\n'
+		+ '\textern fn nk_version() -> u32 @nonBlocking;\n'
 		+ '}\n';
 
 	static function newCompiler():Compiler {
@@ -136,7 +136,7 @@ class HxiParserMain {
 				throw "expected parsed structure";
 		}
 		switch parsed.declarations[5] {
-			case Function("nk_open", _, Named("nk_handle"), "nk_open_v1", false, "cdecl", _, _):
+			case Function("nk_open", _, Named("nk_handle"), "nk_open_v1", true, "cdecl", _, _):
 			case _:
 				throw "expected symbol-bound function";
 		}
@@ -922,8 +922,8 @@ class HxiParserMain {
 			"Duplicate HXI declaration");
 		expectError(StringTools.replace(valid, '@target("x86_64-linux-gnu")', "@target(42)"),
 			"requires a string value");
-		expectError(StringTools.replace(valid, "@leaf", "@leaf(1)"), "does not accept values");
-		expectError(StringTools.replace(valid, "@leaf", "@unknown"), "Unsupported @unknown metadata");
+		expectError(StringTools.replace(valid, "@nonBlocking", "@nonBlocking(1)"), "does not accept values");
+		expectError(StringTools.replace(valid, "@nonBlocking", "@unknown"), "Unsupported @unknown metadata");
 		expectError(StringTools.replace(valid, "ptr<const<nk_options>>", "nullable<i32>"),
 			"nullable<> requires a pointer or callback type");
 		var pointerPolicies = parseValidated("pointers.hxi",

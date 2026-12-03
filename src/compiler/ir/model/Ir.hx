@@ -245,6 +245,12 @@ typedef IrCNative = {
 	final arguments:Array<IrType>;
 	final argumentModes:Array<IrCNativeArgumentMode>;
 	final result:IrType;
+
+	/**
+	 * Whether a direct call runs in the GC's blocking mode, as every C function's does unless it is declared `@nonBlocking`:
+	 * one that returns promptly without waiting on another thread. Any other may wait on a thread that needs a collection.
+	 */
+	final blocking:Bool;
 }
 
 /** C-compatible placement metadata for one field in an inferred Flat record. */

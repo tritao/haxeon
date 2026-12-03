@@ -24,4 +24,6 @@ interface DirectCalls @target("portable") @library("direct_call_fixture") {
 	extern fn pairDifference(pair: nullable<ptr<const<direct_pair>>>) -> i32 @symbol("direct_pair_difference");
 	extern fn pairSwap(pair: ptr<direct_pair>) -> void @symbol("direct_pair_swap");
 	extern fn spanSum(data: ptr<const<u8>> @in_array("length"), length: u32) -> u32 @symbol("direct_span_sum");
+	extern fn blocking() -> i32 @symbol("direct_blocking");
+	extern fn nonBlockingCall() -> i32 @symbol("direct_blocking") @nonBlocking;
 }

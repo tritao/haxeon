@@ -383,16 +383,16 @@ class HxiParser {
 		var parameters = parseParameters();
 		expect("->");
 		var result = parseType(),
-			metadata = parseMetadata(["symbol", "leaf", "borrowed", "owned", "length", "span", "callconv"]),
+			metadata = parseMetadata(["symbol", "nonBlocking", "borrowed", "owned", "length", "span", "callconv"]),
 			symbol = metadataValue(metadata, "symbol", false),
-			leaf = metadataFlag(metadata, "leaf"),
+			blocking = !metadataFlag(metadata, "nonBlocking"),
 			borrowed = metadataFlag(metadata, "borrowed"),
 			ownership = metadataOwnership(metadata, "owned"),
 			length = metadataValue(metadata, "length", false),
 			span = metadataValue(metadata, "span", false),
 			callConvention = metadataValue(metadata, "callconv", false),
 			end = expect(";").span;
-		return Function(name, parameters, result, symbol, leaf, callConvention == null ? "cdecl" : callConvention,
+		return Function(name, parameters, result, symbol, blocking, callConvention == null ? "cdecl" : callConvention,
 			{ownership: (switch (ownership) {
 				case Unspecified: false;
 				default: true;

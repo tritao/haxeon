@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Direct C calls (docs/adr/0017-typed-native-calls.md, step 2): tests/ffi/direct-calls.hx calls a C function of every scalar shape
 # through tests/ffi/direct_calls.hxi, on the VM and compiled ahead of time (hlc); each shape must give C's values and allocate
-# nothing. The fixture library is found by its name, as a package's library is; tests/ffi/missing_calls.hxi names one that is not
-# there, which only a call to it may fail on.
+# nothing, and a plain call must run in the GC's blocking mode and a `@nonBlocking` one outside it. The fixture library is found by
+# its name, as a package's library is; tests/ffi/missing_calls.hxi names one that is not there, which only a call to it may fail
+# on.
 set -euo pipefail
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
 haxe_bin="$root_dir/.tools/haxe/haxe"

@@ -430,7 +430,8 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			fixedResult: native.fixedResult,
 			arguments: [for (argument in native.arguments) physical(argument)],
 			argumentModes: native.argumentModes,
-			result: physical(native.result)
+			result: physical(native.result),
+			blocking: native.blocking
 		};
 }
 

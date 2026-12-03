@@ -374,7 +374,8 @@ class HxiHaxeEmitter {
 					pointerLength: resultContract.length,
 					pointerNullable: returnValue.nullable,
 					pointerSize: Std.int(abi.pointerBits / 8),
-					fixedResult: fixedResult
+					fixedResult: fixedResult,
+					blocking: fn.blocking
 				});
 			var spanInputs = supported && returnValue != null ? spanCompanionInputs(fn.semantics) : null;
 			if (spanInputs != null && returnValue != null)
@@ -398,7 +399,8 @@ class HxiHaxeEmitter {
 					pointerLength: null,
 					pointerNullable: false,
 					pointerSize: Std.int(abi.pointerBits / 8),
-					fixedResult: null
+					fixedResult: null,
+					blocking: fn.blocking
 				});
 		}
 		return result;
@@ -1271,7 +1273,7 @@ class HxiHaxeEmitter {
 				for (parameter in parameters)
 					if (parameter.retained)
 						output.add('/** Native retains this callback beyond the call; follow the API-specific detach or release contract. */\n');
-				output.add('@:cNative("${escape(library)}", "${escape(fn.symbol)}", "$signature")\n');
+				emitCNative(output, library, fn.symbol, signature, fn.blocking);
 				output.add('extern function $rawName(');
 				output.add([for (index in 0...argumentTypes.length) 'arg$index:${argumentTypes[index]}'].join(", "));
 				var resultType = result.haxeType,
@@ -1359,7 +1361,8 @@ class HxiHaxeEmitter {
 						projectedFunction.checked, abi, profile);
 				var spanInputs = spanCompanionInputs(fn.semantics);
 				if (spanInputs != null)
-					emitSpanCompanion(output, library, fn.symbol, signature, fn.name, publicName, parameters,
+					emitSpanCompanion(output, library, fn.symbol, signature, fn.blocking, fn.name, publicName,
+						parameters,
 						argumentTypes, resultType, fn.result, spanInputs, abi,
 						profile);
 			}
@@ -1745,7 +1748,14 @@ class HxiHaxeEmitter {
 		NativeSpans, read by native code in place for the call. Each count is the
 		length of its span; spans sharing a count must have equal lengths.
 	**/
-	static function emitSpanCompanion(output:StringBuf, library:String, symbol:String, signature:String,
+	/** The binding of a C function's extern: its library, symbol and signature, and `@:nonBlocking` unless it is `blocking`. */
+	static function emitCNative(output:StringBuf, library:String, symbol:String, signature:String, blocking:Bool):Void {
+		output.add('@:cNative("${escape(library)}", "${escape(symbol)}", "$signature")\n');
+		if (!blocking)
+			output.add('@:nonBlocking\n');
+	}
+
+	static function emitSpanCompanion(output:StringBuf, library:String, symbol:String, signature:String, blocking:Bool,
 			nativeName:String, publicName:String,
 			parameters:Array<HxiParameter>, rawArgumentTypes:Array<String>, resultType:String, resultAbi:HxiAbiValue,
 			spanInputs:Map<Int, String>, abi:HxiAbi,
@@ -1791,7 +1801,7 @@ class HxiHaxeEmitter {
 				callArguments.push(parameter.name);
 			}
 		}
-		output.add('@:cNative("${escape(library)}", "${escape(symbol)}", "$signature")\n');
+		emitCNative(output, library, symbol, signature, blocking);
 		output.add('extern function $rawName(');
 		output.add([
 			for (index in 0...rawArgumentTypes.length)

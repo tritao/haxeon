@@ -101,6 +101,10 @@ interface, where a hand-written `.hxi` meets it too.) By-value records are outsi
 - **HL/C and the C AOT backend.** A direct call of the prototype. `CHeaderEmitter.hx` already writes prototypes for the
   typed HashLink natives; it writes them for plain C natives too.
 - **Wasm.** Typed imports, as today.
+- **Blocking mode.** A call on the VM or HL/C runs in the GC's blocking mode, as the dispatch's did, since C code may wait on a
+  thread that needs a collection. A function declared `@nonBlocking` returns promptly without waiting on another thread, and its calls
+  leave blocking mode out. Blocking is the default because a missing `@nonBlocking` costs two runtime calls, while a wrong one can
+  stall other threads' collections.
 
 ### 4. Conversions live in the generated projection
 

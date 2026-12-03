@@ -724,5 +724,6 @@ typedef TypedNative = {
 
 enum NativeConvention {
 	HashLinkNative;
-	CNative(signature:String);
+	/** A C function, called by the ABI signature; `blocking` unless it is declared `@:nonBlocking`. */
+	CNative(signature:String, blocking:Bool);
 }

@@ -211,6 +211,7 @@ class IrNullableErasure {
 			fixedResult: native.fixedResult,
 			arguments: [for (argument in native.arguments) IrTypeTools.erase(argument)],
 			argumentModes: native.argumentModes,
-			result: IrTypeTools.erase(native.result)
+			result: IrTypeTools.erase(native.result),
+			blocking: native.blocking
 		};
 }

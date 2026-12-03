@@ -81,7 +81,7 @@ class IrDeclarationEquality {
 			return true;
 		if (a.name != b.name || a.library != b.library || a.symbol != b.symbol || a.signature != b.signature
 			|| a.pointerOwnership != b.pointerOwnership || a.pointerRelease != b.pointerRelease
-			|| a.pointerLength != b.pointerLength || a.pointerNullable != b.pointerNullable
+			|| a.pointerLength != b.pointerLength || a.pointerNullable != b.pointerNullable || a.blocking != b.blocking
 			|| (a.pointerSize ?? 0) != (b.pointerSize ?? 0) || !sameFixedLayout(a.fixedResult, b.fixedResult)
 			|| !sameTypes(a.arguments, b.arguments) || !IrTypeIdentity.same(a.result, b.result)
 			|| a.argumentModes.length != b.argumentModes.length)
