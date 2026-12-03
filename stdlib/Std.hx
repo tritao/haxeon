@@ -21,6 +21,7 @@
  */
 
 #if wasm
+import runtime.DecimalToFloat;
 import runtime.Ryu;
 #end
 
@@ -40,33 +41,38 @@ internal function stdParseFloat(value:String):Float {
 		return negative ? Math.NEGATIVE_INFINITY : Math.POSITIVE_INFINITY;
 	if (StringTools.startsWith(rest, "nan"))
 		return Math.NaN;
-	// Up to 19 significant decimal digits accumulate exactly enough for Clinger's fast path.
-	var mantissa = 0.0, significant = 0, exponent = 0, digits = 0;
+	// Digits past the kept ones only matter as nonzero or not: one sticky digit stands for them.
+	var digits:Array<Int> = [], exponent = 0, seen = 0, truncated = false;
 	while (position < value.length && digitValue(value.charCodeAt(position)) < 10) {
 		var digit = digitValue(value.charCodeAt(position++));
-		digits++;
-		if (significant < 19) {
-			mantissa = mantissa * 10 + digit;
-			if (mantissa > 0)
-				significant++;
-		} else
+		seen++;
+		if (digits.length < DecimalToFloat.MAX_DIGITS) {
+			if (digit != 0 || digits.length > 0)
+				digits.push(digit);
+		} else {
 			exponent++;
+			truncated = truncated || digit != 0;
+		}
 	}
 	if (position < value.length && value.charCodeAt(position) == ".".code) {
 		position++;
 		while (position < value.length && digitValue(value.charCodeAt(position)) < 10) {
 			var digit = digitValue(value.charCodeAt(position++));
-			digits++;
-			if (significant < 19) {
-				mantissa = mantissa * 10 + digit;
+			seen++;
+			if (digits.length < DecimalToFloat.MAX_DIGITS) {
+				if (digit != 0 || digits.length > 0)
+					digits.push(digit);
 				exponent--;
-				if (mantissa > 0)
-					significant++;
-			}
+			} else
+				truncated = truncated || digit != 0;
 		}
 	}
-	if (digits == 0)
+	if (seen == 0)
 		return Math.NaN;
+	if (truncated) {
+		digits.push(1);
+		exponent--;
+	}
 	if (position < value.length && (value.charCodeAt(position) == "e".code || value.charCodeAt(position) == "E".code)) {
 		var cursor = position + 1, exponentNegative = false, exponentValue = 0, exponentDigits = 0;
 		if (cursor < value.length && (value.charCodeAt(cursor) == "+".code || value.charCodeAt(cursor) == "-".code))
@@ -80,29 +86,8 @@ internal function stdParseFloat(value:String):Float {
 		if (exponentDigits > 0)
 			exponent += exponentNegative ? -exponentValue : exponentValue;
 	}
-	var result = scaleByPowerOfTen(mantissa, exponent);
+	var result = DecimalToFloat.nearest(digits, exponent);
 	return negative ? -result : result;
-}
-
-/** Exact for |exponent| <= 22 with an exactly representable mantissa, as in Clinger's fast path. */
-function scaleByPowerOfTen(mantissa:Float, exponent:Int):Float {
-	if (mantissa == 0)
-		return 0;
-	var magnitude = exponent < 0 ? -exponent : exponent, power = 1.0, base = 10.0;
-	if (magnitude > 400)
-		return exponent < 0 ? 0.0 : Math.POSITIVE_INFINITY;
-	if (exponent < 0 && magnitude > 22) {
-		// Divide in two steps so tiny results do not underflow before the mantissa applies.
-		mantissa /= 1e22;
-		magnitude -= 22;
-	}
-	while (magnitude > 0) {
-		if ((magnitude & 1) != 0)
-			power *= base;
-		base *= base;
-		magnitude = magnitude >> 1;
-	}
-	return exponent < 0 ? mantissa / power : mantissa * power;
 }
 
 #end

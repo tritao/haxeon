@@ -12,5 +12,17 @@ function main():Int {
 	if (!Math.isNaN(Std.parseFloat("abc")) || !Math.isNaN(Std.parseFloat(""))
 		|| Std.parseFloat("-inf") != Math.NEGATIVE_INFINITY)
 		return 5;
+	// Correctly rounded past the exact fast path: long digit strings, halfway ties, subnormals and the edges of the range.
+	if (Std.parseFloat("99999999999999999999") != 1e20 || Std.parseFloat("9007199254740993") != 9007199254740992.0
+		|| Std.parseFloat("9007199254740993.0000000001") != 9007199254740994.0
+		|| Std.parseFloat("2.2250738585072011e-308") != 2.2250738585072011e-308
+		|| Std.parseFloat("2.4703282292062327e-324") != 0 || Std.parseFloat("2.4703282292062328e-324") != 5e-324
+		|| Std.parseFloat("1.7976931348623158e308") != 1.7976931348623157e308
+		|| Std.parseFloat("1.7976931348623159e308") != Math.POSITIVE_INFINITY || Std.parseFloat("1e23") != 1e23
+		|| Std.parseFloat("1" + [for (_ in 0...900) "9"].join("")) != Math.POSITIVE_INFINITY
+		|| Std.parseFloat("1.00000000000000011102230246251565404236316680908203125" + [for (_ in 0...900) "0"].join("")
+		+ "1")
+		!= 1.0000000000000002)
+		return 6;
 	return 42;
 }
