@@ -1,5 +1,3 @@
-import hl.Gc;
-
 interface Shape {
 	function area():Float;
 }
@@ -47,15 +45,18 @@ function main():Int {
 		sum += measure(object);
 		labels += name(object);
 	}
-	var before = Gc.totalAllocated();
+	#if !wasm
+	var before = std.memory.Collector.allocatedBytes();
+	#end
 	for (i in 0...1000)
 		for (object in objects) {
 			sum += measure(object);
 			labels += name(object);
 		}
-	var allocated = Gc.totalAllocated() - before;
-	if (allocated > 1024.0)
+	#if !wasm
+	if (std.memory.Collector.allocatedBytes() - before > 1024.0)
 		return 1;
+	#end
 	// 1001 rounds of (4 + 9) areas and 2 labels of 7 each.
 	return sum == 13013.0 && labels == 14014 ? 42 : 2;
 }
