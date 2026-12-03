@@ -42,17 +42,7 @@ set(WITH_HEAPS OFF CACHE BOOL "Do not build optional HashLink libraries" FORCE)
 # hl is one self-contained file: libhl (here) and the Haxeon runtime (below) are compiled into it.
 set(HL_LIBHL_IN_VM ON CACHE BOOL "Compile libhl into the hl executable" FORCE)
 
-option(HAXEON_GC_APPLE_SOFTWARE_TEST "Build unvalidated Apple AArch64 software GC test backend" OFF)
-if(HAXEON_GC_APPLE_SOFTWARE_TEST)
-  if(NOT APPLE OR NOT CMAKE_OSX_ARCHITECTURES MATCHES "arm64" OR CMAKE_OSX_ARCHITECTURES MATCHES "x86_64")
-    message(FATAL_ERROR "Apple software GC tests require an Apple AArch64 target")
-  endif()
-endif()
-
 add_subdirectory(vendor/hashlink hashlink EXCLUDE_FROM_ALL)
-if(HAXEON_GC_APPLE_SOFTWARE_TEST)
-  target_compile_definitions(libhl PRIVATE HL_GC_APPLE_SOFTWARE_TEST=1)
-endif()
 # The SDK this build makes (docs/design/SDK_LAYOUT.md). The build of the preset whose VM the checkout runs (out/cmake/release,
 # out/cmake/windows-msvc on Windows; build.HashLinkPath.forPreset) stages the checkout's own, out/sdk; any other stages one in
 # its build directory, so it never replaces it.
