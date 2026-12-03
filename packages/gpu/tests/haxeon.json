@@ -3,12 +3,11 @@
   "package": {
     "name": "gpu-tests"
   },
-  "entry": "Triangle",
   "sourceRoots": [
-    "."
+    "src"
   ],
   "scopeSourceRoots": false,
-  "outputDir": "../../../out/packages/gpu/tests",
+  "outputDir": "build",
   "dependencies": {
     "haxeon-gpu": {
       "path": ".."
@@ -17,7 +16,10 @@
   "shaderVariants": {
     "shaders.Fixture": {
       "default": [],
-      "preview": ["PREVIEW"]
+      "preview": [
+        "PREVIEW"
+      ]
     }
-  }
+  },
+  "target": "host"
 }

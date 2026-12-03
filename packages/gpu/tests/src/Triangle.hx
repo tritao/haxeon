@@ -1,4 +1,6 @@
 import std.bytes.Bytes;
+import std.fs.Files;
+import std.test.Expect;
 import std.time.Clock;
 import std.time.Instant;
 import haxeon.gpu.AttachmentAction;
@@ -362,7 +364,8 @@ class Triangle {
 		return surface.onFrameTick(_ -> {});
 	}
 
-	static function main():Int {
+	/** 42 when the stress scene drew all its frames and batching beat immediate draws; another number names the failure. */
+	public static function check():Int {
 		verifyGeneratedEnumMembers();
 		verifyStructuredErrors();
 		var runtime = Runtime.start();
@@ -638,6 +641,28 @@ class Triangle {
 		println("batched_encode_and_submit_ms_per_frame=" + batchedMs / 12.0);
 		return frames == 24 && immediateMs > batchedMs ? 42 : 4;
 	}
+}
+
+/**
+ * 400 textured quads a frame through immediate and batched paths, frame completion and its recovery, resource and
+ * renderer ownership checks, and an app loop with a frame recorder.
+ */
+@:test function stressScene():Void
+	Expect.equal(Triangle.check(), 42);
+
+/** The fixture shader's generated bindings: its variants, uniform layout, texture bindings and vertex layout. */
+@:test function generatedFixtureBindings():Void {
+	var generated = Files.readText("build/host/generated/shaders/Fixture.hx").unwrap();
+	for (expected in [
+		"enum FixtureVariant {",
+		'@:assertLayout(48, "shift", 0, "weights", 16, "weights_1", 32)',
+		"public var weights_1_c3:Float32;",
+		'textures: [{view: 0, sampler: 0, viewBinding: 0, samplerBinding: 0, stage: ShaderStage.Fragment, type: ImageType.TwoD, name: "tex_smp"}]',
+		"layout: new VertexLayout(16, [",
+		"{slot: 0, bufferIndex: 0, offset: 0, format: VertexFormat.Float2},",
+		"{slot: 1, bufferIndex: 0, offset: 8, format: VertexFormat.Float2}"
+	])
+		Expect.that(generated.indexOf(expected) >= 0, 'the generated fixture lacks: $expected');
 }
 
 private class TriangleLoopApp implements App {

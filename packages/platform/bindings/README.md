@@ -72,10 +72,10 @@ failures to start a request still throw with the NativeKit diagnostic. The pump
 releases each event before invoking request handlers or application listeners;
 `cancel()` only removes local tracking and does not cancel native work.
 
-Run the end-to-end smoke test with:
+Run the end-to-end tests from the Haxeon root with:
 
 ```sh
-../haxeon/packages/platform/tools/test-haxeon.sh
+scripts/haxeon test --project packages/platform
 ```
 
 Compiler invocations using the HXI interface should load the matching

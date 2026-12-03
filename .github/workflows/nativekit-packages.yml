@@ -16,11 +16,20 @@ jobs:
           libffi-dev libfontconfig1-dev libgl1-mesa-dev libgles2-mesa-dev
           libgtk-3-dev libwebkit2gtk-4.1-dev ninja-build python3-fonttools xvfb
       - run: ./scripts/bootstrap-tools.sh
-      - name: Check the package bindings no test script checks
+      - name: Check the package bindings
         run: |
           ./packages/credentials/tools/update-haxeon-hxi.sh --check
           ./packages/animation/native/tools/update-haxeon-hxi.sh --check
-      - run: ./packages/platform/tools/test-haxe-bindings.sh
+          ./packages/platform/tools/update-haxeon-hxi.sh --check
+          ./packages/platform/tools/update-haxeon-net-hxi.sh --check
+          ./packages/platform/tools/update-haxeon-vulkan-hxi.sh --check
+          ./packages/gpu/tools/update-haxeon-hxi.sh --check
+      - name: Build the VM
+        run: ./scripts/build-native.sh
+      - name: Run the platform and GPU tests
+        run: |
+          xvfb-run -a scripts/haxeon test --project packages/platform
+          xvfb-run -a scripts/haxeon test --project packages/gpu
 
   shaders:
     runs-on: ubuntu-latest

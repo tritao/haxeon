@@ -1,4 +1,5 @@
 import haxeon.platform.App;
+import haxeon.platform.FrameLimit;
 import haxeon.platform.FrameTick;
 import haxeon.platform.Runtime;
 import haxeon.platform.SurfaceFrame;
@@ -15,24 +16,16 @@ import std.async.Promise;
 import haxeon.platform.BindingError;
 import haxeon.platform.BindingErrorKind;
 
-import NativeKitEventDecoderTests;
 import NativeKitFileWatchTests;
 import NativeKitHttpEventTests;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
-import std.process.Environment;
+import std.test.Expect;
 
 class Smoke {
-	static function main():Int {
-		if (Environment.arguments().contains("--frames=3")) {
-			var app:FrameLimitApp = null;
-			Runtime.launch(runtime -> app = new FrameLimitApp(runtime));
-			if (app == null || !app.disposed || app.presented != 3)
-				throw "Expected shutdown after exactly three presented frames";
-			return 0;
-		}
-
+	/** The number of the first check that failed, or 42 when all passed. */
+	public static function check():Int {
 		var graphicsApi:GraphicsApi = GraphicsApi.Opengl;
 		if (graphicsApi != GraphicsApi.Opengl)
 			return 17;
@@ -309,8 +302,6 @@ class Smoke {
 			return 22;
 		if (!payloadOk)
 			return 7;
-		if (!NativeKitEventDecoderTests.run())
-			return 8;
 		if (!httpEventOk)
 			return 26;
 		if (!fileWatchOk)
@@ -328,6 +319,25 @@ class Smoke {
 	}
 }
 
+/**
+ * The runtime's lifecycle, counted inputs, binding errors, futures, the clipboard, dialogs, monitors, windows, HTTP over
+ * loopback, file watching and handle lifetimes, through the real ABI. A failure names its check's number.
+ */
+@:test function smoke():Void
+	Expect.equal(Smoke.check(), 42);
+
+/** An app whose frame count is limited presents exactly that many frames, then shuts down. */
+@:test function frameLimit():Void {
+	var app:FrameLimitApp = null;
+	Runtime.launch(runtime -> app = new FrameLimitApp(runtime));
+	Expect.that(app != null && app.disposed && app.presented == 3,
+		"expected shutdown after exactly three presented frames");
+}
+
+/** Events decode from their native snapshots, and malformed ones are refused. */
+@:test function eventDecoders():Void
+	Expect.that(NativeKitEventDecoderTests.run(), "an event decoder check failed; its trace says which");
+
 private class FrameLimitApp implements App {
 	public var presented(default, null) = 0;
 	public var disposed(default, null) = false;
@@ -339,7 +349,7 @@ private class FrameLimitApp implements App {
 		options.api = GraphicsApi.Opengl;
 		var surface = window.createSurface(options);
 		surface.setFrameMode(SurfaceFrameMode.OnDemand);
-		runtime.drive(surface);
+		runtime.drive(surface, null, null, new FrameLimit(3));
 	}
 
 	public function ready():Void {}

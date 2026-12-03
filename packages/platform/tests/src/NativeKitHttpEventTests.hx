@@ -4,7 +4,8 @@ import haxeon.platform.http.HttpExchange;
 import haxeon.platform.http.HttpRequest;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
 import std.bytes.Bytes;
-import std.process.Environment;
+import std.process.Command;
+import std.process.Redirect;
 import std.text.Numbers;
 
 /**
@@ -13,9 +14,26 @@ import std.text.Numbers;
  */
 class NativeKitHttpEventTests {
 	public static function run(events:EventPump):Bool {
-		var fixturePort = Numbers.parseInt(Environment.variable("NATIVEKIT_HTTP_FIXTURE_PORT") ?? "").unwrapOr(0);
-		if (fixturePort <= 0)
-			return true; // The test runner omits the optional loopback fixture when Node is unavailable.
+		// The loopback server is a Node script; without Node there is nothing to answer, and the test has nothing to check.
+		var fixture = switch new Command("node").arg("http-fixture.mjs").stdout(Redirect.Pipe).spawn() {
+			case Ok(child): child;
+			case Err(_): return true;
+		};
+		var port = Bytes.alloc(16),
+			read = fixture.stdout.readWithin(10.0, port).unwrapOr(0),
+			fixturePort = Numbers.parseInt(StringTools.trim(port.getString(0, read))).unwrapOr(0);
+		if (fixturePort <= 0) {
+			fixture.kill();
+			trace("the HTTP fixture did not say its port");
+			return false;
+		}
+		var passed = exchange(events, fixturePort);
+		fixture.kill();
+		fixture.close();
+		return passed;
+	}
+
+	static function exchange(events:EventPump, fixturePort:Int):Bool {
 		var client = switch HttpClient.create(events, true) {
 			case Ok(created): created;
 			case Err(Unsupported(_)): return true;

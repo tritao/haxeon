@@ -2,6 +2,7 @@
   "version": 1,
   "package": {
     "name": "haxeon-platform",
+    "friends": ["platform-tests"],
     "documentation": "required"
   },
   "sourceRoots": [

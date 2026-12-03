@@ -37,5 +37,5 @@ transforms, clipping, layers, retained display lists, resizing, display scale,
 zero-length submission, and stale-resource rejection:
 
 ```sh
-tools/test-haxeon.sh
+scripts/haxeon run --project packages/ui/examples/ui_showcase -- --static-frame --stats
 ```
