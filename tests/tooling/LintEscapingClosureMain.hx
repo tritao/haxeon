@@ -78,7 +78,8 @@ class LintEscapingClosureMain {
 		status = LintCommand.run(["--only", "escaping-closure", mainPath], null, typedRules);
 		if (status != 1 || ran != "escaping-closure")
 			throw '--only escaping-closure did not run the rule (status $status, ran $ran)';
-		expectThrows(() -> LintCommand.run(["--fix", "--only", "escaping-closure", mainPath], null, typedRules), "has no fix");
+		expectThrows(() -> LintCommand.run(["--fix", "--only", "escaping-closure", mainPath], null, typedRules),
+			"has no fix");
 		Sys.println("PASS: haxeon lint --only escaping-closure names each closure parameter its function keeps, captures or passes on");
 	}
 

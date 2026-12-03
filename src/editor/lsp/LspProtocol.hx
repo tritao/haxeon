@@ -436,15 +436,15 @@ class LspProtocol {
 		if (deferDiagnostics)
 			for (target in targets)
 				pendingDiagnosticTargets.set(target, true);
-			else {
-				for (target in targets)
-					try
-						service.analyze(target)
-					catch (_:Dynamic) {}
-				if (generation == analysisGeneration)
-					for (message in diagnosticNotifications(generation))
-						result.push(message);
-			}
+		else {
+			for (target in targets)
+				try
+					service.analyze(target)
+				catch (_:Dynamic) {}
+			if (generation == analysisGeneration)
+				for (message in diagnosticNotifications(generation))
+					result.push(message);
+		}
 		return result;
 	}
 
