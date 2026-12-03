@@ -280,26 +280,3 @@ class SettingOptions {
 		internal = false;
 	}
 }
-
-/**
- * Runtime type checks on parsed JSON values.
- *
- * Kept apart from files that import PropertyValue, whose Bool/Int/Float
- * constructors would shadow the standard types in Std.isOfType.
- */
-internal class SettingsJsonValue {
-	public static function isBool(value:Dynamic):Bool
-		return value != null && (value is Bool);
-
-	public static function isInt(value:Dynamic):Bool
-		return value != null && (value is Int);
-
-	public static function isFloat(value:Dynamic):Bool
-		return value != null && (value is Float);
-
-	public static function isString(value:Dynamic):Bool
-		return value != null && (value is String);
-
-	public static function isArray(value:Dynamic):Bool
-		return value != null && (value is Array);
-}

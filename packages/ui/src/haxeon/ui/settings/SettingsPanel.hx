@@ -1,5 +1,6 @@
 package haxeon.ui.settings;
 import haxeon.ui.core.ViewRoot;
+import std.json.JsonValue;
 
 import haxeon.ui.core.UiEvent;
 
@@ -80,7 +81,8 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		this.key = key;
 		catalog = new SettingsCatalog(store);
 		filter = "";
-		showAdvanced = store.getState(key + ":advanced") == true;
+		var advanced = store.getState(key + ":advanced");
+		showAdvanced = advanced != null && advanced.asBool() == true;
 		selectedCategory = null;
 		this.onChanged = onChanged;
 		treeWidth = 220.0;
@@ -88,8 +90,8 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		inspector = null;
 		inspectorKey = "";
 		refresh();
-		var saved:Dynamic = store.getState(key + ":category");
-		if (saved is String) select(cast saved);
+		var saved = store.getState(key + ":category");
+		if (saved != null && saved.asText() != null) select(saved.asText());
 		unsubscribeStore = store.onChanged("", _ -> refresh());
 		this.labelWidth = labelWidth;
 		this.compact = compact;
@@ -136,7 +138,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	public function setShowAdvanced(value:Bool):Void {
 		if (value == showAdvanced) return;
 		showAdvanced = value;
-		catalog.store.setState(key + ":advanced", value);
+		catalog.store.setState(key + ":advanced", JsonValue.Bool(value));
 		refresh();
 	}
 
@@ -152,7 +154,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		var target = treeModel.categoryFor(key);
 		if (target == null || target == selectedCategory) return;
 		selectedCategory = target;
-		catalog.store.setState(this.key + ":category", target);
+		catalog.store.setState(this.key + ":category", JsonValue.Text(target));
 		changed();
 	}
 

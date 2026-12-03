@@ -514,13 +514,13 @@ committed mutation. Hosts can read `PropertyInspector.errorFor(id)` for diagnost
 
 Register `NumericVectorPropertyEditor`, `ListPropertyEditor` and `RecordPropertyEditor` in the inspector's
 `PropertyEditorRegistry`, using their `TYPE` constants with `PropertyType.Custom`
-and `PropertyValue.Custom`. Payloads are JSON-compatible arrays or named objects. Vectors expose
+and `PropertyValue.Custom`. Payloads are `std.json.JsonValue` lists or objects. Vectors expose
 numeric components; lists expose nested items, add, remove and move-up controls.
 Set `PropertyDescriptorOptions.structure` to a recursive `PropertyStructure`
 when item shapes are known. `Vector` renders compact component rows without
 list actions; `List` supplies item labels and minimum/maximum length affordances.
 `Record` carries `PropertyRecordField` values for named structures, optional
-presence, and detached initial values. Missing fields are added explicitly;
+presence, and initial values. Missing fields are added explicitly;
 optional fields expose Remove. The shared `StructuredPropertyEditor` owns staging
 for lists, records and nested combinations. Required fields have no Remove action.
 The host still validates the submitted value. Add duplicates the last item's

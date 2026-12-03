@@ -14,6 +14,9 @@ import haxeon.ui.settings.SettingsRegistry;
 import haxeon.ui.settings.SettingsStore;
 import haxeon.ui.settings.ShortcutBindings;
 import haxeon.ui.settings.ShortcutsPanel;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import sys.FileSystem;
 import sys.io.File;
 import std.math.Constants;
@@ -357,11 +360,11 @@ class SettingsTests {
 		var withState = new SettingsStore(sampleRegistry(), stateFile);
 		var heard = 0;
 		withState.onChanged("", _ -> heard++);
-		withState.setState("recent", ["/a.scene", "/b.scene"]);
+		withState.setState("recent", JsonValue.List([JsonValue.Text("/a.scene"), JsonValue.Text("/b.scene")]));
 		check(heard == 0, "state changes are not setting changes");
 		var reloaded = new SettingsStore(sampleRegistry(), stateFile);
-		var recent:Array<Dynamic> = reloaded.getState("recent");
-		check(recent != null && recent.length == 2 && recent[1] == "/b.scene", "state survives a restart");
+		var recent = reloaded.getState("recent"), items = recent == null ? null : recent.asList();
+		check(items != null && items.length == 2 && items[1].asText() == "/b.scene", "state survives a restart");
 		check(reloaded.getState("missing") == null, "missing state is null");
 		reloaded.setState("recent", null);
 		check(new SettingsStore(sampleRegistry(), stateFile).getState("recent") == null, "null removes state");
@@ -617,12 +620,11 @@ class SettingsTests {
 
 		// Unreadable saved values are skipped.
 		var store = new SettingsStore(sampleRegistry());
-		var saved:Dynamic = {};
-		Reflect.setField(saved, "editor.save", ["nonsense"]);
-		Reflect.setField(saved, "scene.frame", "ctrl+f");
-		var none:Array<String> = [];
-		Reflect.setField(saved, "editor.palette", none);
-		store.setState(ShortcutBindings.STATE_KEY, saved);
+		store.setState(ShortcutBindings.STATE_KEY, JsonValue.Object(JsonObject.of([
+			new JsonField("editor.save", JsonValue.List([JsonValue.Text("nonsense")])),
+			new JsonField("scene.frame", JsonValue.Text("ctrl+f")),
+			new JsonField("editor.palette", JsonValue.List([]))
+		])));
 		var junk = new ShortcutBindings(sampleCommands(log), store);
 		check(!junk.commands.hasCustomShortcuts("editor.save") && !junk.commands.hasCustomShortcuts("scene.frame"),
 			"unreadable bindings fall back to the registered shortcuts");

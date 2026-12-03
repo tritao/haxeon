@@ -1,9 +1,15 @@
 import haxeon.ui.core.*;
+import std.json.Json;
 import haxeon.ui.editing.EditorDocument;
 import haxeon.ui.properties.*;
 import haxeon.ui.properties.PropertyEditor;
 
-@:access(haxeon.ui.core.ViewRoot) class PropertyTests {
+/** The JSON value `text` holds. */
+function json(text:String):std.json.JsonValue
+	return Json.parse(text).unwrap();
+
+@:access(haxeon.ui.core.ViewRoot)
+class PropertyTests {
 	static function check(value:Bool, message:String):Void {
 		if (!value) throw message;
 	}
@@ -89,14 +95,12 @@ import haxeon.ui.properties.PropertyEditor;
 		var registry = new PropertyEditorRegistry([vector, list]);
 		var vectorDescriptor = new PropertyDescriptor("vector", "Vector",
 			PropertyType.Custom(NumericVectorPropertyEditor.TYPE),
-			() -> Custom(NumericVectorPropertyEditor.TYPE, [
-				1.0,
-				2.0
-			]), (_, _) -> {}, options);
+			() -> Custom(NumericVectorPropertyEditor.TYPE, json("[1.0,2.0]")), (_, _) -> {}, options);
 		var valid = registry.parse(vectorDescriptor.type, "[2,3]");
 		check(valid != null && registry.validate(commands, vectorDescriptor, valid) == null,
 			"Vector JSON import and validation");
-		check(registry.validate(commands, vectorDescriptor, Custom(NumericVectorPropertyEditor.TYPE, [20.0, 2.0]))
+		check(registry.validate(commands, vectorDescriptor,
+			Custom(NumericVectorPropertyEditor.TYPE, json("[20.0,2.0]")))
 			!= null, "Component bounds validated");
 		check(registry.parse(PropertyType.Custom(ListPropertyEditor.TYPE), "[[[0,0],[4,0],[4,3]]]") != null,
 			"Nested lists import without domain dependencies");
@@ -108,10 +112,10 @@ import haxeon.ui.properties.PropertyEditor;
 		options.structure = Record([
 			new PropertyRecordField("enabled", Value(Bool)),
 			new PropertyRecordField("nested", Record([new PropertyRecordField("flag", Value(Bool))])),
-			new PropertyRecordField("extra", Value(Bool), true, false)
+			new PropertyRecordField("extra", Value(Bool), true, json("false"))
 		]);
-		var original:Dynamic = {enabled: true, nested: {flag: true}};
-		var current:Dynamic = original, submissions = 0, reject = true;
+		var original = json('{"enabled":true,"nested":{"flag":true}}');
+		var current = original, submissions = 0, reject = true;
 		var descriptor = new PropertyDescriptor("settings", "Settings", Custom(RecordPropertyEditor.TYPE),
 			() -> Custom(RecordPropertyEditor.TYPE, current), (_, _) -> {}, options);
 		var context = new BuildContext(new StateStore());
@@ -137,34 +141,33 @@ import haxeon.ui.properties.PropertyEditor;
 		action("Settings item extra Add");
 		action("Settings item enabled");
 		action("Settings item nested.flag");
-		check(current == original && submissions == 0 && !Reflect.hasField(original, "extra"),
-			"Record changes stage without mutating omitted fields");
+		check(Json.print(current) == Json.print(original) && submissions == 0,
+			"Record changes stage without submitting");
 		action("Apply Settings");
-		check(submissions == 1 && current == original, "Rejected record remains uncommitted");
+		check(submissions == 1 && Json.print(current) == Json.print(original), "Rejected record remains uncommitted");
 		reject = false;
 		action("Apply Settings");
-		check(submissions == 2 && current.enabled == false && current.nested.flag == false && current.extra == false,
+		check(submissions == 2 && Json.print(current) == '{"enabled":false,"nested":{"flag":false},"extra":false}',
 			"Rejected record draft retains related nested changes for one retry");
-		check(original.enabled == true && original.nested.flag == true && !Reflect.hasField(original, "extra"),
-			"Original nested record stays detached");
+		check(Json.print(original) == '{"enabled":true,"nested":{"flag":true}}', "Original nested record is unchanged");
 		action("Settings item extra Remove");
 		action("Apply Settings");
-		check(!Reflect.hasField(current, "extra"), "Optional record presence can be removed");
+		check(current.field("extra") == null, "Optional record presence can be removed");
 		action("Settings item extra Add");
 		action("Revert record draft");
 		action("Apply Settings");
-		check(!Reflect.hasField(current, "extra"), "Revert restores absent optional field");
+		check(current.field("extra") == null, "Revert restores absent optional field");
 		action("Settings item extra Add", false);
 		action("Apply Settings");
-		check(!Reflect.hasField(current, "extra"), "Disabled record controls cannot stage edits");
+		check(current.field("extra") == null, "Disabled record controls cannot stage edits");
 		check(editor.parse("[]") == null && editor.parse("{}") != null, "Record root type is enforced");
 	}
 
 	public static function checkStructuredControls():Void {
 		var list = new ListPropertyEditor();
 		list.retainDrafts = true;
-		var original:Array<Dynamic> = [true, false, true];
-		var current:Dynamic = original;
+		var original = json("[true,false,true]");
+		var current = original;
 		var descriptor = new PropertyDescriptor("items", "Items", PropertyType.Custom(ListPropertyEditor.TYPE),
 			() -> Custom(ListPropertyEditor.TYPE, current), (_, _) -> {});
 		var context = new BuildContext(new StateStore());
@@ -193,25 +196,25 @@ import haxeon.ui.properties.PropertyEditor;
 		action("Apply Items", true, false);
 		action("Revert list draft", true, false);
 		action("Items Add item");
-		check(current == original, "List changes are staged before application");
+		check(Json.print(current) == "[true,false,true]", "List changes are staged before application");
 		check(list.hasDrafts(), "Staged edits report unsaved changes");
 		context = new BuildContext(new StateStore());
 		action("Apply Items", true, true);
-		check(haxe.Json.stringify(current) == "[true,false,true,true]" && original.length == 3,
-			"Add produces a detached candidate");
+		check(Json.print(current) == "[true,false,true,true]" && Json.print(original) == "[true,false,true]",
+			"Add produces a new candidate");
 		check(!list.hasDrafts(), "Successful Apply clears unsaved changes after rebuilding the inspector");
 		action("Items item 2 Remove");
 		action("Apply Items");
-		check(haxe.Json.stringify(current) == "[true,false,true]", "Remove addresses the selected item");
+		check(Json.print(current) == "[true,false,true]", "Remove addresses the selected item");
 		action("Items item 1 Up");
 		action("Apply Items");
-		check(haxe.Json.stringify(current) == "[false,true,true]", "Reorder moves the selected item");
+		check(Json.print(current) == "[false,true,true]", "Reorder moves the selected item");
 		action("Items Add item");
 		check(list.hasDrafts(), "Adding another item is unsaved");
 		list.discardDrafts();
 		check(!list.hasDrafts(), "Discard clears pending list changes");
 		action("Items Add item", false);
-		check(haxe.Json.stringify(current) == "[false,true,true]", "Disabled controls cannot submit");
+		check(Json.print(current) == "[false,true,true]", "Disabled controls cannot submit");
 		var options = new PropertyDescriptorOptions();
 		options.structure = PropertyStructure.List(PropertyStructure.Value(PropertyType.Bool), 3, 3, "toggle");
 		descriptor = new PropertyDescriptor("items", "Items", PropertyType.Custom(ListPropertyEditor.TYPE),
@@ -219,7 +222,7 @@ import haxeon.ui.properties.PropertyEditor;
 		action("Items Add item");
 		action("Items item 0 Remove");
 		action("Apply Items");
-		check(haxe.Json.stringify(current) == "[false,true,true]",
+		check(Json.print(current) == "[false,true,true]",
 			"Typed list cardinality disables invalid add/remove actions");
 
 	}

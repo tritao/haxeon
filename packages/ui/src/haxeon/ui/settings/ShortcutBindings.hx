@@ -2,8 +2,10 @@ package haxeon.ui.settings;
 
 import haxeon.ui.core.CommandRegistry;
 import haxeon.ui.core.Shortcut;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 
-import haxeon.ui.settings.SettingDefinition;
 /**
  * The user's shortcut choices, kept in a command registry and saved in a
  * settings store's "shortcuts" state as {"command.id": ["ctrl+s", ...]}.
@@ -73,22 +75,22 @@ class ShortcutBindings {
 	}
 
 	function load():Void {
-		var saved:Dynamic = store.getState(STATE_KEY);
-		if (saved == null || !Reflect.isObject(saved) || SettingsJsonValue.isArray(saved))
+		var saved = store.getState(STATE_KEY);
+		if (saved == null || saved.asObject() == null)
 			return;
-		for (id in Reflect.fields(saved)) {
-			var names:Dynamic = Reflect.field(saved, id);
-			if (!SettingsJsonValue.isArray(names))
+		for (field in saved.asObject()) {
+			var names = field.value.asList();
+			if (names == null)
 				continue;
 			var shortcuts:Array<Shortcut> = [];
-			for (name in (names:Array<Dynamic>)) {
-				var shortcut = SettingsJsonValue.isString(name) ? Shortcut.parse(name) : null;
+			for (name in names) {
+				var text = name.asText(), shortcut = text == null ? null : Shortcut.parse(text);
 				if (shortcut != null)
 					shortcuts.push(shortcut);
 			}
 			// An empty list means "unbound"; a list of unreadable names means nothing usable was saved.
-			if (shortcuts.length > 0 || (names:Array<Dynamic>).length == 0)
-				commands.setShortcuts(id, shortcuts);
+			if (shortcuts.length > 0 || names.length == 0)
+				commands.setShortcuts(field.name, shortcuts);
 		}
 	}
 
@@ -98,10 +100,10 @@ class ShortcutBindings {
 			store.setState(STATE_KEY, null);
 			return;
 		}
-		ids.sort((first, second) -> Reflect.compare(first, second));
-		var saved:Dynamic = {};
-		for (id in ids)
-			Reflect.setField(saved, id, [for (shortcut in commands.shortcutsFor(id)) shortcut.serialize()]);
-		store.setState(STATE_KEY, saved);
+		ids.sort((first, second) -> first < second ? -1 : first > second ? 1 : 0);
+		store.setState(STATE_KEY, Object(JsonObject.of([
+			for (id in ids)
+				new JsonField(id, List([for (shortcut in commands.shortcutsFor(id)) Text(shortcut.serialize())]))
+		])));
 	}
 }

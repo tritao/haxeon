@@ -1,7 +1,10 @@
 package haxeon.ui.docking;
 
-import haxe.Json;
 import haxeon.ui.docking.DockNode;
+import std.json.Json;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 
 /** Versioned value snapshot suitable for project or user layout persistence. */
 class DockWorkspaceSnapshot {
@@ -41,106 +44,108 @@ class DockWorkspaceSnapshotCodec {
 		var error = snapshot.root.validate(null);
 		if (error != null)
 			throw error;
-		return Json.stringify({
-			version: snapshot.version,
-			activePanelId: snapshot.activePanelId,
-			root: encodeNode(snapshot.root)
-		});
+		return Json.print(object([
+			new JsonField("version", Integer(snapshot.version)),
+			new JsonField("activePanelId", optionalText(snapshot.activePanelId)),
+			new JsonField("root", encodeNode(snapshot.root))
+		]));
 	}
 
 	/** Returns null for malformed, unsupported, or structurally invalid data. */
 	public static function decode(source:String):Null<DockWorkspaceSnapshot> {
 		if (source == null || source.trim().isEmpty())
 			return null;
-		try {
-			var raw:Dynamic = Json.parse(source);
-			var version = (Reflect.field(raw, "version"):Float).toInt();
-			if (version != DockWorkspaceSnapshot.CurrentVersion)
-				return null;
-			var root = decodeNode(Reflect.field(raw, "root"));
-			if (root == null || root.validate(null) != null)
-				return null;
-			var activeValue:Dynamic = Reflect.field(raw, "activePanelId");
-			var activePanelId:Null<String> = activeValue == null ? null : castString(activeValue);
-			if (activeValue != null && activePanelId == null)
-				return null;
-			return new DockWorkspaceSnapshot(root, activePanelId, version);
-		} catch (_:Dynamic)
+		var raw = switch Json.parse(source) {
+			case Ok(value): value;
+			case Err(_): return null;
+		}
+		var version = raw.field("version");
+		if (version == null || version.asNumber() != DockWorkspaceSnapshot.CurrentVersion)
 			return null;
+		var rootValue = raw.field("root"), root = rootValue == null ? null : decodeNode(rootValue);
+		if (root == null || root.validate(null) != null)
+			return null;
+		var activePanelId:Null<String> = switch raw.field("activePanelId") {
+			case null | Null: null;
+			case Text(id): id;
+			case _: return null;
+		}
+		return new DockWorkspaceSnapshot(root, activePanelId, DockWorkspaceSnapshot.CurrentVersion);
 	}
 
-	static function encodeNode(node:DockNode):Dynamic {
+	static function encodeNode(node:DockNode):JsonValue {
 		return switch (node) {
-			case DockNode.Empty: {kind: "empty"};
-			case DockNode.Panel(panelId): {kind: "panel", id: panelId};
+			case DockNode.Empty: object([kind("empty")]);
+			case DockNode.Panel(panelId): object([kind("panel"), new JsonField("id", Text(panelId))]);
 			case DockNode.Tabs(panelIds, activePanelId):
-				var encodedPanelIds:Array<String> = panelIds == null ? [] : panelIds.copy();
-				{
-					kind:"tabs", panels:encodedPanelIds, active:activePanelId
-				};
+				object([
+					kind("tabs"),
+					new JsonField("panels", List(panelIds == null ? [] : [for (id in panelIds) Text(id)])),
+					new JsonField("active", optionalText(activePanelId))
+				]);
 			case DockNode.Split(axis, ratio, first, second):
-				{
-					kind: "split",
-					axis: axisName(axis),
-					ratio: ratio,
-					first: encodeNode(first),
-					second: encodeNode(second)
-				};
+				object([
+					kind("split"),
+					new JsonField("axis", Text(axisName(axis))),
+					new JsonField("ratio", Number(ratio)),
+					new JsonField("first", encodeNode(first)),
+					new JsonField("second", encodeNode(second))
+				]);
 		};
 	}
 
-	static function decodeNode(raw:Dynamic):Null<DockNode> {
-		if (raw == null)
-			return null;
-		var kind = castString(Reflect.field(raw, "kind"));
-		if (kind == null)
-			return null;
-		return switch (kind) {
+	static function decodeNode(raw:JsonValue):Null<DockNode> {
+		return switch text(raw, "kind") {
 			case "empty": DockNode.Empty;
 			case "panel":
-				var panelId = castString(Reflect.field(raw, "id"));
+				var panelId = text(raw, "id");
 				panelId == null ? null : DockNode.Panel(panelId);
 			case "tabs":
-				var rawPanels:Dynamic = Reflect.field(raw, "panels");
-				var activePanelId = castString(Reflect.field(raw, "active"));
-				if (rawPanels == null || !(rawPanels is Array) || activePanelId == null)
-					null;
-				else {
-					var panelIds:Array<String> = [];
-					var encodedPanels:Array<Dynamic> = cast rawPanels;
-					for (rawPanel in encodedPanels) {
-						var panelId = castString(rawPanel);
-						if (panelId == null)
-							return null;
-						panelIds.push(panelId);
-					}
-					DockNode.Tabs(panelIds, activePanelId);
+				var rawPanels = raw.field("panels"), activePanelId = text(raw, "active");
+				var panels = rawPanels == null ? null : rawPanels.asList();
+				if (panels == null || activePanelId == null)
+					return null;
+				var panelIds:Array<String> = [];
+				for (rawPanel in panels) {
+					var panelId = rawPanel.asText();
+					if (panelId == null)
+						return null;
+					panelIds.push(panelId);
 				}
+				DockNode.Tabs(panelIds, activePanelId);
 			case "split":
-				var axisNameValue = castString(Reflect.field(raw, "axis"));
-				var ratioValue:Dynamic = Reflect.field(raw, "ratio");
-				var first = decodeNode(Reflect.field(raw, "first"));
-				var second = decodeNode(Reflect.field(raw, "second"));
-				if (axisNameValue == null || !isNumber(ratioValue) || first == null || second == null)
-					null;
-				else {
-					var axis = parseAxis(axisNameValue);
-					axis == null ? null : DockNode.Split(axis, cast ratioValue, first, second);
-				}
+				var axis = parseAxis(text(raw, "axis")),
+					ratioValue = raw.field("ratio"),
+					ratio = ratioValue == null ? null : ratioValue.asNumber(),
+					firstValue = raw.field("first"),
+					secondValue = raw.field("second");
+				var first = firstValue == null ? null : decodeNode(firstValue),
+					second = secondValue == null ? null : decodeNode(secondValue);
+				axis == null || ratio == null || first == null || second == null ? null : DockNode.Split(axis, ratio,
+					first, second);
 			default: null;
 		};
 	}
 
-	static function castString(value:Dynamic):Null<String>
-		return value == null || !(value is String) ? null : cast value;
+	static function object(fields:Array<JsonField>):JsonValue
+		return Object(JsonObject.of(fields));
 
-	static function isNumber(value:Dynamic):Bool
-		return (value is Int) || (value is Float);
+	static function kind(name:String):JsonField
+		return new JsonField("kind", Text(name));
+
+	static function optionalText(value:Null<String>):JsonValue
+		return value == null ? Null : Text(value);
+
+	/** The text of the field `name`, or null when it is absent or not text. */
+	static function text(raw:JsonValue, name:String):Null<String> {
+		var value = raw.field(name);
+		return value == null ? null : value.asText();
+	}
 
 	static function axisName(axis:DockSplitAxis):String
 		return axis == DockSplitAxis.Horizontal ? "horizontal" : "vertical";
 
-	static function parseAxis(value:String):Null<DockSplitAxis>
+	static function parseAxis(value:Null<String>):Null<DockSplitAxis>
 		return value == "horizontal" ? DockSplitAxis.Horizontal : value == "vertical" ? DockSplitAxis.Vertical : null;
 }
 

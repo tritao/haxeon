@@ -163,18 +163,19 @@ class PropertyRecordField {
 
 	/** Whether a record may leave it out. */
 	public final optional:Bool;
-	final initialJson:String;
+	final initial:std.json.JsonValue;
 
-	/** A field `name`, starting new records at a copy of `initial`. */
-	public function new(name:String, structure:PropertyStructure, optional:Bool = false, initial:Dynamic = null) {
+	/** A field `name`, starting new records at `initial` (JSON `null` when not given). */
+	public function new(name:String, structure:PropertyStructure, optional:Bool = false,
+			?initial:std.json.JsonValue) {
 		this.name = name;
 		this.structure = structure;
 		this.optional = optional;
-		initialJson = haxe.Json.stringify(initial);
+		this.initial = initial == null ? std.json.JsonValue.Null : initial;
 	}
 
-	/** A fresh copy of the value new records start with. */
-	public function initialValue():Dynamic return haxe.Json.parse(initialJson);
+	/** The value new records start with. */
+	public function initialValue():std.json.JsonValue return initial;
 }
 
 /** Stable option metadata used by enum property editors. */

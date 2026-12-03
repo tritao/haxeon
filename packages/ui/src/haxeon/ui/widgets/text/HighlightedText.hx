@@ -81,7 +81,8 @@ private class SearchTextLayout implements Disposable {
 	var paragraph:ParagraphStyle;
 	var highlight:Color = Color.rgba(0, 0, 0, 0);
 	var ranges:Array<{start:Int, end:Int}> = [];
-	var signature:String = "";
+	var query:String = "";
+	var foreground:Color = Color.rgba(0, 0, 0, 0);
 	public function new(fonts:FontCollection) {
 		text = new TextStyle();
 		paragraph = new ParagraphStyle();
@@ -104,27 +105,11 @@ private class SearchTextLayout implements Disposable {
 				start:Int,
 				end:Int
 			}>, query:String):Void {
-		var next = haxe.Json.stringify([
-			value,
-			query,
-			text.font,
-			text.fontSize,
-			text.letterSpacing,
-			paragraph.wrap,
-			paragraph.alignment,
-			paragraph.lineHeight,
-			paragraph.direction,
-			paragraph.tabWidth,
-			foreground.red,
-			foreground.green,
-			foreground.blue,
-			foreground.alpha,
-			highlight.red,
-			highlight.green,
-			highlight.blue
-		]);
-		if (next == signature) return;
-		signature = next;
+		// The ranges follow from the value and the query.
+		if (value == this.value && query == this.query && text == this.text && paragraph == this.paragraph
+			&& foreground == this.foreground && highlight == this.highlight) return;
+		this.query = query;
+		this.foreground = foreground;
 		this.value = value;
 		this.text = text;
 		this.paragraph = paragraph;

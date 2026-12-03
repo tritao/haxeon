@@ -1,8 +1,11 @@
 package haxeon.ui.settings;
 
-import haxe.Json;
 import haxe.io.Path;
 import haxeon.ui.properties.PropertyValue;
+import std.json.Json;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -18,8 +21,8 @@ import haxeon.ui.settings.SettingDefinition;
  * default. Every change saves at once unless it happens inside batch().
  *
  * The same file also keeps application state that is not a setting, such as
- * recently opened files: JSON-compatible values under a key, never shown in
- * the settings dialog and never validated.
+ * recently opened files: JSON values under a key, never shown in the
+ * settings dialog and never validated.
  */
 class SettingsStore implements Observable {
 	/** The version of the saved file's format. */
@@ -36,8 +39,8 @@ class SettingsStore implements Observable {
 
 	final overrides:Map<String, PropertyValue>;
 	final restartBaseline:Map<String, PropertyValue> = new Map();
-	final unknown:Map<String, Dynamic>;
-	final state:Map<String, Dynamic>;
+	final unknown:Map<String, JsonValue>;
+	final state:Map<String, JsonValue>;
 	final listeners:Array<SettingsListener>;
 	var batchDepth:Int;
 	var dirty:Bool;
@@ -171,14 +174,14 @@ class SettingsStore implements Observable {
 	}
 
 	/** Application state saved under the key, or null. */
-	public function getState(key:String):Dynamic
+	public function getState(key:String):Null<JsonValue>
 		return state.get(key);
 
-	/** Saves JSON-compatible application state under the key; null removes it. Listeners are not told. */
-	public function setState(key:String, value:Dynamic):Void {
+	/** Saves application state under the key; null (or a JSON `Null`) removes it. Listeners are not told. */
+	public function setState(key:String, value:Null<JsonValue>):Void {
 		if (key == null || key.isEmpty())
 			throw "State keys cannot be empty";
-		if (value == null)
+		if (value == null || value.match(JsonValue.Null))
 			state.remove(key);
 		else
 			state.set(key, value);
@@ -213,19 +216,24 @@ class SettingsStore implements Observable {
 		dirty = false;
 		if (file == null)
 			return true;
-		var values:Dynamic = {};
-		for (path in sortedKeys(unknown))
-			Reflect.setField(values, path, unknown.get(path));
-		for (path in sortedKeys(overrides))
-			Reflect.setField(values, path, encode(overrides.get(path)));
-		var saved:Dynamic = {};
-		for (key in sortedKeys(state))
-			Reflect.setField(saved, key, state.get(key));
+		// A path both saved unknown and now set cannot happen: adopting a definition takes its path out of `unknown`.
+		var values = [for (path in sortedKeys(unknown)) new JsonField(path, unknown.get(path))];
+		for (path in sortedKeys(overrides)) {
+			var value = encode(overrides.get(path));
+			if (value != null)
+				values.push(new JsonField(path, value));
+		}
+		values.sort((first, second) -> first.name < second.name ? -1 : first.name > second.name ? 1 : 0);
+		var saved = [for (key in sortedKeys(state)) new JsonField(key, state.get(key))];
+		var document = JsonValue.Object(JsonObject.of([
+			new JsonField("version", JsonValue.Integer(FORMAT_VERSION)),
+			new JsonField("values", JsonValue.Object(JsonObject.of(values))),
+			new JsonField("state", JsonValue.Object(JsonObject.of(saved)))
+		]));
 		var temporary = file + ".tmp";
 		try {
 			createDirectories(Path.directory(file));
-			File.saveContent(temporary,
-				Json.stringify({version: FORMAT_VERSION, values: values, state: saved}, null, "\t"));
+			File.saveContent(temporary, Json.print(document, "\t"));
 			FileSystem.rename(temporary, file);
 			lastError = null;
 			return true;
@@ -242,21 +250,27 @@ class SettingsStore implements Observable {
 	function load():Void {
 		if (!FileSystem.exists(file))
 			return;
-		try {
-			var raw:Dynamic = Json.parse(File.getContent(file));
-			var values:Dynamic = raw == null ? null : Reflect.field(raw, "values");
-			if (values == null || !Reflect.isObject(values) || SettingsJsonValue.isArray(values))
-				throw "missing \"values\" object";
-			for (path in Reflect.fields(values))
-				unknown.set(path, Reflect.field(values, path));
-			var saved:Dynamic = Reflect.field(raw, "state");
-			if (saved != null && Reflect.isObject(saved) && !SettingsJsonValue.isArray(saved))
-				for (key in Reflect.fields(saved))
-					state.set(key, Reflect.field(saved, key));
-		} catch (error:Dynamic) {
-			// A damaged file only resets these conveniences; the next save replaces it.
-			lastError = 'Could not read settings from "$file": $error';
+		// A damaged file only resets these conveniences; the next save replaces it.
+		var raw = switch Json.parse(File.getContent(file)) {
+			case Ok(value): value;
+			case Err(error):
+				lastError = 'Could not read settings from "$file": $error';
+				return;
 		}
+		var values = switch raw.field("values") {
+			case null: null;
+			case value: value.asObject();
+		}
+		if (values == null) {
+			lastError = 'Could not read settings from "$file": missing "values" object';
+			return;
+		}
+		for (field in values)
+			unknown.set(field.name, field.value);
+		var saved = raw.field("state");
+		if (saved != null && saved.asObject() != null)
+			for (field in saved.asObject())
+				state.set(field.name, field.value);
 	}
 
 	/** Decodes a saved value once its setting is defined; a value that no longer fits is dropped. */
@@ -288,29 +302,26 @@ class SettingsStore implements Observable {
 		return definition;
 	}
 
-	static function decode(definition:SettingDefinition, raw:Dynamic):Null<PropertyValue> {
-		if (raw == null)
-			return null;
-		if (SettingsJsonValue.isBool(raw))
-			return PropertyValue.Bool(raw);
-		if (SettingsJsonValue.isInt(raw))
-			return PropertyValue.Int(raw);
-		if (SettingsJsonValue.isFloat(raw))
-			return PropertyValue.Float(raw);
-		if (SettingsJsonValue.isString(raw))
-			return switch (definition.type) {
-				case PropertyType.Enum: PropertyValue.Enum(raw);
-				default: PropertyValue.Text(raw);
-			};
-		return null;
+	static function decode(definition:SettingDefinition, raw:JsonValue):Null<PropertyValue> {
+		return switch raw {
+			case JsonValue.Bool(flag): PropertyValue.Bool(flag);
+			case JsonValue.Integer(integer) if (integer >= -2147483648 && integer <= 2147483647):
+				PropertyValue.Int(integer.toInt());
+			case JsonValue.Integer(integer): PropertyValue.Float(integer.toFloat());
+			case JsonValue.Number(number): PropertyValue.Float(number);
+			case JsonValue.Text(text) if (definition.type == PropertyType.Enum): PropertyValue.Enum(text);
+			case JsonValue.Text(text): PropertyValue.Text(text);
+			case _: null;
+		}
 	}
 
-	static function encode(value:PropertyValue):Dynamic
+	/** The value as saved, or null for a kind of value a setting never saves. */
+	static function encode(value:PropertyValue):Null<JsonValue>
 		return switch (value) {
-			case Bool(data): data;
-			case Int(data): data;
-			case Float(data): data;
-			case Text(data) | Enum(data): data;
+			case Bool(data): JsonValue.Bool(data);
+			case Int(data): JsonValue.Integer(data);
+			case Float(data): JsonValue.Number(data);
+			case Text(data) | Enum(data): JsonValue.Text(data);
 			default: null;
 		};
 

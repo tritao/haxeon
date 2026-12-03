@@ -3,9 +3,10 @@ package haxeon.ui.host;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.PlatformEvent;
 
-import haxe.Json;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import std.json.Json;
+import std.json.JsonValue;
 import std.time.Instant;
 import sys.io.File;
 
@@ -26,7 +27,7 @@ internal class ScriptedInput {
 	static inline var TAP_SECONDS = 0.06;
 	static inline var DRAG_STEP_SECONDS = 0.016;
 
-	final events:Array<Dynamic>;
+	final events:Array<TimedEvent>;
 	var index = 0;
 	var origin = -1.0;
 	public var scheduledAt(default, null) = -1.0;
@@ -35,95 +36,117 @@ internal class ScriptedInput {
 	function get_complete():Bool return index == events.length;
 
 	public function new(path:String) {
-		var script:Dynamic = Json.parse(File.getContent(path));
-		if (script.version != 1 || !(script.events is Array)) throw "Invalid input script version/events";
-		var source:Array<Dynamic> = cast script.events;
+		var script = switch Json.parse(File.getContent(path)) {
+			case Ok(value): value;
+			case Err(error): throw 'Input script is not JSON: $error';
+		}
+		var version = script.field("version"),
+			eventsValue = script.field("events"),
+			source = eventsValue == null ? null : eventsValue.asList();
+		if (version == null || version.asNumber() != 1 || source == null)
+			throw "Invalid input script version/events";
 		if (source.length == 0) throw "Input script cannot be empty";
 		var previous = -1.0;
-		var expanded:Array<{at:Float, order:Int, event:Dynamic}> = [];
-		for (event in source) {
-			var at:Float = event.at;
-			if (event.at == null || !at.isFinite() || at < 0 || at < previous)
+		var expanded:Array<TimedEvent> = [];
+		for (item in source) {
+			var atValue = item.field("at"), at = atValue == null ? null : atValue.asNumber();
+			if (at == null || at < 0 || at < previous)
 				throw "Input script times must be finite, nonnegative and ordered";
 			previous = at;
-			if (event.kind == null && event.type != null) event.kind = event.type;
-			validate(event);
-			for (part in expand(event, at)) expanded.push({at: part.at, order: expanded.length, event: part.event});
+			expand(item, at, expanded);
 		}
 		// A drag's moves can pass the next event's time: deliver in time order, keeping the script's order for ties.
 		expanded.sort((a, b) -> a.at < b.at ? -1 : a.at > b.at ? 1 : a.order - b.order);
-		events = [for (item in expanded) item.event];
+		events = expanded;
 	}
 
-	static function validate(event:Dynamic):Void {
-		switch ('${event.kind}') {
-			case "move", "down", "up":
-				if (event.x == null || event.y == null || !(event.x:Float).isFinite() || !(event.y:Float).isFinite())
-					throw "Pointer events require finite x/y";
+	/** Adds the events `item`, timed `at`, stands for: a tap or drag is the touch events it is made of. */
+	static function expand(item:JsonValue, at:Float, into:Array<TimedEvent>):Void {
+		function add(at:Float, event:ScriptedEvent):Void
+			into.push(new TimedEvent(at, into.length, event));
+		var kindValue = item.field("kind");
+		if (kindValue == null || kindValue.match(Null)) kindValue = item.field("type");
+		var kind = kindValue == null ? null : kindValue.asText();
+		switch kind {
+			case "move":
+				add(at, PointerTo(number(item, "x", kind), number(item, "y", kind)));
+			case "down", "up":
+				add(at, Button(kind == "down", number(item, "x", kind), number(item, "y", kind)));
 			case "scroll":
-				if (event.dx == null || event.dy == null || !(event.dx:Float).isFinite()
-					|| !(event.dy:Float).isFinite())
-					throw "Scroll events require finite dx/dy";
+				add(at, ScrollBy(number(item, "dx", kind), number(item, "dy", kind)));
 			case "key":
-				if (event.key == null || !(event.key is Int)) throw "Key events require an integer key";
-				if (event.modifiers != null
-					&& !(event.modifiers is Int)) throw "Key modifiers must be an integer";
+				add(at, Keystroke(integer(item, "key", kind, null), integer(item, "modifiers", kind, 0)));
 			case "text":
-				if (!(event.text is String) || (event.text:String).isEmpty())
+				var text = item.field("text");
+				if (text == null || text.asText() == null || text.asText().isEmpty())
 					throw "Text events require non-empty text";
+				add(at, TypeText(text.asText()));
 			case "checkpoint":
-				if (event.label == null) throw "Checkpoint requires a label";
+				var label = item.field("label");
+				if (label == null || label.asText() == null) throw "Checkpoint requires a text label";
+				add(at, Checkpoint(label.asText()));
 			case "touch":
-				if (event.x == null || event.y == null || !(event.x:Float).isFinite() || !(event.y:Float).isFinite())
-					throw "Touch events require finite x/y";
-				var action = '${event.action}';
-				if (action != "begin" && action != "move" && action != "end" && action != "cancel")
-					throw "Touch action must be begin, move, end or cancel";
-				if (event.id != null && !(event.id is Int)) throw "Touch id must be an integer";
+				var actionValue = item.field("action");
+				var action = switch actionValue == null ? null : actionValue.asText() {
+					case "begin": NativeKitTypes.TouchAction.Begin;
+					case "move": NativeKitTypes.TouchAction.Move;
+					case "end": NativeKitTypes.TouchAction.End;
+					case "cancel": NativeKitTypes.TouchAction.Cancel;
+					case _: throw "Touch action must be begin, move, end or cancel";
+				}
+				add(at,
+					TouchAt(action, number(item, "x", kind), number(item, "y", kind), integer(item, "id", kind, 0)));
 			case "tap":
-				if (event.x == null || event.y == null || !(event.x:Float).isFinite() || !(event.y:Float).isFinite())
-					throw "Tap events require finite x/y";
+				var x = number(item, "x", kind), y = number(item, "y", kind), id = integer(item, "id", kind, 0);
+				add(at, TouchAt(NativeKitTypes.TouchAction.Begin, x, y, id));
+				add(at + TAP_SECONDS, TouchAt(NativeKitTypes.TouchAction.End, x, y, id));
 			case "drag":
-				if (event.x == null || event.y == null || event.dx == null || event.dy == null
-					|| !(event.x:Float).isFinite() || !(event.y:Float).isFinite() || !(event.dx:Float).isFinite()
-					|| !(event.dy:Float).isFinite())
-					throw "Drag events require finite x/y/dx/dy";
-				if (event.ms != null
-					&& (!(event.ms:Float).isFinite() || event.ms <= 0)) throw "Drag ms must be positive";
-			case "back":
-			case "resize":
-				if (event.width == null || event.height == null || !(event.width:Float).isFinite()
-					|| !(event.height:Float).isFinite()
-					|| event.width <= 0 || event.height <= 0) throw "Resize events require positive width/height";
-			case _: throw "Unsupported scripted input kind: " + event.kind;
-		}
-	}
-
-	static function touch(at:Float, action:String, x:Float, y:Float, id:Int):{at:Float, event:Dynamic} {
-		return {at: at, event: {at: at, kind: "touch", action: action, x: x, y: y, id: id}};
-	}
-
-	/** A tap or drag becomes the touch events it is made of; any other event stays as it is. */
-	static function expand(event:Dynamic, at:Float):Array<{at:Float, event:Dynamic}> {
-		var id:Int = event.id == null ? 0 : event.id;
-		switch ('${event.kind}') {
-			case "tap":
-				return [touch(at, "begin", event.x, event.y, id), touch(at + TAP_SECONDS, "end", event.x, event.y, id)];
-			case "drag":
-				var ms:Float = event.ms == null ? 200.0 : event.ms;
-				var x:Float = event.x, y:Float = event.y, dx:Float = event.dx, dy:Float = event.dy;
-				var result = [touch(at, "begin", x, y, id)];
+				var x = number(item, "x", kind),
+					y = number(item, "y", kind),
+					dx = number(item, "dx", kind),
+					dy = number(item, "dy", kind),
+					id = integer(item, "id", kind, 0);
+				var msValue = item.field("ms"),
+					ms = msValue == null || msValue.match(Null) ? 200.0 : number(item, "ms", kind);
+				if (ms <= 0) throw "Drag ms must be positive";
+				add(at, TouchAt(NativeKitTypes.TouchAction.Begin, x, y, id));
 				var step = 1;
 				while (step * DRAG_STEP_SECONDS * 1000.0 < ms) {
 					var fraction = step * DRAG_STEP_SECONDS * 1000.0 / ms;
-					result.push(touch(at + step * DRAG_STEP_SECONDS, "move", x + dx * fraction, y + dy * fraction, id));
+					add(at + step * DRAG_STEP_SECONDS,
+						TouchAt(NativeKitTypes.TouchAction.Move, x + dx * fraction, y + dy * fraction, id));
 					step++;
 				}
-				result.push(touch(at + ms / 1000.0, "end", x + dx, y + dy, id));
-				return result;
+				add(at + ms / 1000.0, TouchAt(NativeKitTypes.TouchAction.End, x + dx, y + dy, id));
+			case "back":
+				add(at, BackRequest);
+			case "resize":
+				var width = number(item, "width", kind), height = number(item, "height", kind);
+				if (width <= 0 || height <= 0) throw "Resize events require positive width/height";
+				add(at, ResizeTo(width.toInt(), height.toInt()));
 			case _:
-				return [{at: at, event: event}];
+				throw 'Unsupported scripted input kind: $kindValue';
 		}
+	}
+
+	/** The number `item.name` holds, which a `kind` event requires. JSON numbers are finite. */
+	static function number(item:JsonValue, name:String, kind:String):Float {
+		var value = item.field(name), result = value == null ? null : value.asNumber();
+		if (result == null) throw 'Scripted $kind events require a numeric $name';
+		return result;
+	}
+
+	/** The integer `item.name` holds; `fallback` when it is absent or null, or an error when that is null too. */
+	static function integer(item:JsonValue, name:String, kind:String, fallback:Null<Int>):Int {
+		var value = item.field(name);
+		if (value == null || value.match(Null)) {
+			if (fallback == null) throw 'Scripted $kind events require an integer $name';
+			return fallback;
+		}
+		var result = value.asInteger();
+		if (result == null || result < -2147483648 || result > 2147483647)
+			throw 'Scripted $kind event $name must be an integer';
+		return result.toInt();
 	}
 
 	public function start(now:Float):Void {
@@ -135,10 +158,8 @@ internal class ScriptedInput {
 		return origin < 0 || complete ? null : (deadline(index) - now).max(0.0);
 	}
 
-	/** Typed so the scheduling arithmetic is not Dynamic. The script's times were validated as finite when it loaded. */
 	function deadline(position:Int):Float {
-		var at:Float = events[position].at;
-		return origin + at;
+		return origin + events[position].at;
 	}
 
 	/** Dispatch one due event; the host drains overdue input before requesting the next frame. */
@@ -146,56 +167,42 @@ internal class ScriptedInput {
 			checkpoint:String->Void, before:Float->Void, after:Float->Void):Bool {
 		if (origin < 0 || complete || now < deadline(index)) return false;
 		scheduledAt = deadline(index);
-		var event = events[index++];
-		if (event.kind == "checkpoint") {
-			checkpoint(event.label);
-			return true;
-		}
-		if (event.kind == "back") {
-			before(scheduledAt);
-			var backStarted = Instant.now();
-			var handler = backHandler;
-			if (handler != null) handler();
-			after(backStarted.elapsed());
-			delivered++;
-			return true;
-		}
-		if (event.kind == "resize") {
-			before(scheduledAt);
-			var resizeStarted = Instant.now();
-			resize(window, (event.width:Float).toInt(), (event.height:Float).toInt());
-			after(resizeStarted.elapsed());
-			delivered++;
-			return true;
-		}
 		var source = new Handle(window.rawValue);
-		var values:Array<PlatformEvent> = switch ('${event.kind}') {
-			case "move": [PointerMove(source, event.x, event.y)];
-			case "down", "up": [PointerButton(source, NativeKitTypes.PointerButton.Left,
-				event.kind == "down" ? InputAction.Press : InputAction.Release, NativeKitTypes.Modifiers.empty(),
-				event.x, event.y)];
-			case "scroll": [PointerScroll(source, event.dx, event.dy)];
-			case "touch":
-				var action = switch ('${event.action}') {
-					case "begin": NativeKitTypes.TouchAction.Begin;
-					case "move": NativeKitTypes.TouchAction.Move;
-					case "end": NativeKitTypes.TouchAction.End;
-					case _: NativeKitTypes.TouchAction.Cancel;
-				};
-				var id:Int = event.id == null ? 0 : event.id;
-				var pressure:Float = event.action == "end" || event.action == "cancel" ? 0.0 : 1.0;
+		var values:Array<PlatformEvent> = switch events[index++].event {
+			case Checkpoint(label):
+				checkpoint(label);
+				return true;
+			case BackRequest:
+				before(scheduledAt);
+				var backStarted = Instant.now();
+				var handler = backHandler;
+				if (handler != null) handler();
+				after(backStarted.elapsed());
+				delivered++;
+				return true;
+			case ResizeTo(width, height):
+				before(scheduledAt);
+				var resizeStarted = Instant.now();
+				resize(window, width, height);
+				after(resizeStarted.elapsed());
+				delivered++;
+				return true;
+			case PointerTo(x, y): [PointerMove(source, x, y)];
+			case Button(down, x, y): [PointerButton(source, NativeKitTypes.PointerButton.Left,
+				down ? InputAction.Press : InputAction.Release, NativeKitTypes.Modifiers.empty(), x, y)];
+			case ScrollBy(dx, dy): [PointerScroll(source, dx, dy)];
+			case TouchAt(action, x, y, id):
+				var pressure = action == NativeKitTypes.TouchAction.End || action == NativeKitTypes.TouchAction.Cancel
+					? 0.0 : 1.0;
 				[PlatformEvent.Touch(source, id, action, NativeKitTypes.TouchTool.Finger,
-					NativeKitTypes.Modifiers.empty(),
-					event.x, event.y, pressure, 0.0, 0.0)];
-			case "key":
-				var key:Int = event.key, modifiers:Int = event.modifiers == null ? 0 : event.modifiers;
+					NativeKitTypes.Modifiers.empty(), x, y, pressure, 0.0, 0.0)];
+			case Keystroke(key, modifiers):
 				var nativeKey = NativeKitTypes.NativeKitTypesEnumDecoders.decodeKey(key);
 				[
 					Key(source, nativeKey, 0, InputAction.Press, NativeKitTypes.Modifiers.fromRaw(modifiers)),
 					Key(source, nativeKey, 0, InputAction.Release, NativeKitTypes.Modifiers.fromRaw(modifiers))
 				];
-			case "text": [for (codepoint in (event.text:String).codePoints()) TextInput(source, codepoint)];
-			case _: throw "Invalid scripted event";
+			case TypeText(text): [for (codepoint in text.codePoints()) TextInput(source, codepoint)];
 		};
 		before(scheduledAt);
 		var started = Instant.now();
@@ -213,5 +220,31 @@ internal class ScriptedInput {
 		if (NativeKit.nk_window_set_bounds(window, position.out_x, position.out_y, width, height)
 			!= NativeKitTypes.Result.Ok)
 			throw "Scripted resize failed: " + NativeKit.nk_last_error();
+	}
+}
+
+/** One scripted input, checked and typed when the script loads; a tap or drag is already its touch events. */
+private enum ScriptedEvent {
+	PointerTo(x:Float, y:Float);
+	Button(down:Bool, x:Float, y:Float);
+	ScrollBy(dx:Float, dy:Float);
+	Keystroke(key:Int, modifiers:Int);
+	TypeText(text:String);
+	Checkpoint(label:String);
+	TouchAt(action:NativeKitTypes.TouchAction, x:Float, y:Float, id:Int);
+	BackRequest;
+	ResizeTo(width:Int, height:Int);
+}
+
+/** An event with the seconds after the script starts it is due at, and its place in the script for equal times. */
+private class TimedEvent {
+	public final at:Float;
+	public final order:Int;
+	public final event:ScriptedEvent;
+
+	public function new(at:Float, order:Int, event:ScriptedEvent) {
+		this.at = at;
+		this.order = order;
+		this.event = event;
 	}
 }

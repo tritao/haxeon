@@ -12,10 +12,14 @@ import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.properties.PropertyValue;
+import std.json.Json;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.text.Numbers;
 
-/** JSON-compatible structured editor. Nested lists expose individual items; each action
- * stages a detached value. Apply submits the entire value as one transaction.
+/** Structured editor for `JsonValue` payloads. Nested lists expose individual items; each action
+ * stages a new value, leaving the one it started from unchanged. Apply submits the entire value as one transaction.
  * Domain validation, model mutation and undo history remain application-owned.
  */
 class StructuredPropertyEditor implements PropertyEditorExtension {
@@ -48,31 +52,35 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		this.record = record;
 	}
 	public function typeId():String return id;
-	public function same(a:Dynamic, b:Dynamic):Bool return haxe.Json.stringify(a) == haxe.Json.stringify(b);
-	public function display(value:Dynamic):String return haxe.Json.stringify(value);
+	public function same(a:Dynamic, b:Dynamic):Bool {
+		var first = json(a), second = json(b);
+		return first != null && second != null ? Json.print(first) == Json.print(second) : a == b;
+	}
+	public function display(value:Dynamic):String {
+		var tree = json(value);
+		return tree != null ? Json.print(tree) : '$value';
+	}
 	public function editableText(value:Dynamic):String return display(value);
 	public function parse(text:String):Null<Dynamic> {
-		try {
-			var value:Dynamic = haxe.Json.parse(text);
-			return validRoot(value) ? value : null;
-		} catch (_:Dynamic) {
-			return null;
+		return switch Json.parse(text) {
+			case Ok(value) if (validRoot(value)): value;
+			case _: null;
 		}
 	}
 	public function validate(context:CommandContext, descriptor:PropertyDescriptor, value:Dynamic):Null<String> {
-		if (!validRoot(value)) return record ? "A record is required" : "A list is required";
-		var items:Array<Dynamic> = vector ? cast value : [];
-		if (vector) for (item in items) {
-			if (!(item is Int) && !(item is Float)) return "Vector components must be numbers";
-			var number:Float = cast item;
-			if (!number.isFinite()) return "Vector components must be finite";
+		var root = json(value);
+		if (root == null || !validRoot(root)) return record ? "A record is required" : "A list is required";
+		if (vector) for (item in root.asList()) {
+			var number = item.asNumber();
+			if (number == null) return "Vector components must be numbers";
 			if (descriptor.minimum != null && number < descriptor.minimum) return "Component is below the minimum";
 			if (descriptor.maximum != null && number > descriptor.maximum) return "Component is above the maximum";
 		}
 		return null;
 	}
-	function validRoot(value:Dynamic):Bool return record ? value != null && Reflect.isObject(value)
-		&& !(value is Array) && !(value is String) : (value is Array);
+	/** The payload as a JSON tree, or null when it is not one. */
+	static function json(value:Dynamic):Null<JsonValue> return value is JsonValue ? value : null;
+	function validRoot(value:JsonValue):Bool return record ? value.asObject() != null : value.asList() != null;
 	static function style():LayoutStyle {
 		var result = new LayoutStyle();
 		result.width = LayoutAxis.grow();
@@ -86,67 +94,68 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			context:BuildContext,
 			enabled:Bool,
 			apply:PropertyValue->Void):View {
-		var root:Dynamic = switch value {
-			case Custom(_, data):
-				data;
-			default:
-				new Array<Dynamic>();
+		var committed:JsonValue = switch value {
+			case Custom(_, data) if (data is JsonValue): data;
+			default: JsonValue.List([]);
 		};
-		var base = display(root);
+		var base = Json.print(committed), root = committed;
 		var draftRevision:State<Int> = context.lazyState(context.id(key + ":draft-revision"), () -> 0);
 		var _ = draftRevision.value;
 		var draftState:State<StructuredPropertyDrafts> = context.lazyState(context.id(key + ":drafts"),
-			() -> new StructuredPropertyDrafts(base));
+			() -> new StructuredPropertyDrafts(base, committed));
 		var found = retainDrafts ? retainedDrafts.get(descriptor.id) : draftState.value;
 		if (found != null && found.base != base) {
-			found.reset(base);
+			found.reset(base, committed);
 		}
 		// Revert's closure replaces `local`, so it is declared non-null rather than null-checked.
-		var local:StructuredPropertyDrafts = found != null ? found : new StructuredPropertyDrafts(base);
+		var local:StructuredPropertyDrafts = found != null ? found : new StructuredPropertyDrafts(base, committed);
 		if (retainDrafts) retainedDrafts.set(descriptor.id, local);
 		var drafts = local.drafts;
 		if (!vector) root = local.current;
-		function candidate():Dynamic {
-			var copy:Dynamic = haxe.Json.parse(vector ? base : haxe.Json.stringify(local.current));
-			for (address in drafts.keys()) {
-				var path:Array<String> = cast haxe.Json.parse(address);
-				var previous:Dynamic = at(copy, path);
-				var text = drafts.get(address);
-				put(copy, path, (previous is String) ? text : haxe.Json.parse(text));
+		/** The value with every draft in place, or null when a draft is not JSON or its item is gone. */
+		function candidate():Null<JsonValue> {
+			var result:Null<JsonValue> = vector ? committed : local.current;
+			for (draft in drafts) {
+				if (result == null) return null;
+				var previous = at(result, draft.path);
+				var next = if (previous != null
+					&& previous.asText() != null) JsonValue.Text(draft.text) else switch Json.parse(draft.text) {
+						case Ok(parsed): parsed;
+						case Err(_): return null;
+					}
+				result = put(result, draft.path, next);
 			}
-			return copy;
+			return result;
 		}
+		function invalid():Void apply(Custom(id, "Invalid structured value"));
 		function changed():Void {
-			try {
-				local.dirty = display(candidate()) != base;
-			} catch (_:Dynamic) {
-				local.dirty = true;
-			}
+			var next = candidate();
+			local.dirty = next == null || Json.print(next) != base;
 			draftState.update(local);
 			draftRevision.update(draftRevision.value + 1);
 			if (onDraftChanged != null) onDraftChanged();
 		}
 		function commit():Void {
-			try {
-				var next = candidate();
-				apply(Custom(id, next));
-				var saved = descriptor.readValue();
-				if (switch saved {
-					case Custom(_, data):
-						same(data, next);
-					default:
-						false;
-				}) {
-					local.dirty = false;
-					if (retainDrafts) retainedDrafts.remove(descriptor.id);
-					draftRevision.update(draftRevision.value + 1);
-				}
-				if (onDraftChanged != null) onDraftChanged();
-			} catch (_:Dynamic) {
-				apply(Custom(id, "Invalid structured value"));
+			var next = candidate();
+			if (next == null) {
+				invalid();
+				return;
 			}
+			apply(Custom(id, next));
+			var saved = descriptor.readValue();
+			if (switch saved {
+				case Custom(_, data):
+					same(data, next);
+				default:
+					false;
+			}) {
+				local.dirty = false;
+				if (retainDrafts) retainedDrafts.remove(descriptor.id);
+				draftRevision.update(draftRevision.value + 1);
+			}
+			if (onDraftChanged != null) onDraftChanged();
 		}
-		function stage(copy:Dynamic):Void {
+		function stage(copy:JsonValue):Void {
 			if (vector) apply(Custom(id, copy));
 			else {
 				local.current = copy;
@@ -154,31 +163,28 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				changed();
 			}
 		}
-		function send(path:Array<String>, next:Dynamic):Void {
-			try {
-				var copy = candidate();
-				put(copy, path, next);
-				stage(copy);
-			} catch (_:Dynamic) {
-				apply(Custom(id, "Invalid structured value"));
-			}
+		/** Stages `edit` of the current candidate, or reports an invalid value when it has none. */
+		function stageEdit(edit:JsonValue->Null<JsonValue>):Void {
+			var copy = candidate(), next = copy == null ? null : edit(copy);
+			if (next == null) invalid();
+			else stage(next);
 		}
-		function editList(path:Array<String>, edit:Array<Dynamic>->Void):Void {
-			try {
-				var copy = candidate();
-				var items:Array<Dynamic> = cast at(copy, path);
-				edit(items);
-				stage(copy);
-			} catch (_:Dynamic) {
-				apply(Custom(id, "Invalid structured value"));
-			}
-		}
+		function send(path:Array<String>, next:JsonValue):Void
+			stageEdit(copy -> put(copy, path, next));
+		function editList(path:Array<String>, edit:Array<JsonValue>->Void):Void
+			stageEdit(copy -> {
+				var list = at(copy, path), items = list == null ? null : list.asList();
+				if (items == null) return null;
+				var edited = items.copy();
+				edit(edited);
+				return put(copy, path, JsonValue.List(edited));
+			});
 		function leaf(path:Array<String>,
-				item:Dynamic,
+				item:JsonValue,
 				compact:Bool = false,
 				component:String = null,
 				inlineField:Bool = false):View {
-			var address = haxe.Json.stringify(path), draftKey = address;
+			var address = addressOf(path), draftKey = address;
 			var label = component == null ? descriptor.label + " " + (vector
 				&& path.length == 1 ? (Numbers.parseInt(path[0]).unwrapOr(4) < 4 ? [
 					"X",
@@ -188,18 +194,22 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				][Numbers.parseInt(path[0]).unwrap()] : '${path[0]}')
 				: "item " + path.join(".")) : descriptor.label + (path.length == 1 ? "" : " item " + path.slice(0,
 				path.length - 1).join(".")) + " " + component;
-			if (item is Bool) {
-				var box = new Checkbox("item:" + address, label, cast item, next -> send(path, next), enabled:);
-				return box;
+			switch item {
+				case Bool(checked):
+					return new Checkbox("item:" + address, label, checked, next -> send(path, JsonValue.Bool(next)),
+						enabled:);
+				default:
 			}
-			var initial = (item is String) ? (cast item:String) : haxe.Json.stringify(item);
+			var initial = switch item {
+				case Text(text): text;
+				case other: Json.print(other);
+			}
 			var field = new TextField("item:" + address,
-				drafts.exists(draftKey) ? drafts.get(draftKey) : initial, text -> {
-					drafts.set(draftKey,
-						text);
+				drafts.exists(draftKey) ? drafts.get(draftKey).text : initial, text -> {
+					drafts.set(draftKey, new StructuredDraft(path, text));
 					changed();
 				}, compact ? new LayoutStyle() : style(), label, enabled:, onSubmit: text -> {
-				drafts.set(draftKey, text);
+				drafts.set(draftKey, new StructuredDraft(path, text));
 				changed();
 				commit();
 			});
@@ -214,13 +224,11 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				],
 				style());
 		}
-		function tree(path:Array<String>, item:Dynamic, structure:Null<PropertyStructure>):View {
+		function tree(path:Array<String>, item:JsonValue, structure:Null<PropertyStructure>):View {
 			if (path.length >= 8) return leaf(path, item);
 			if (structure != null) switch structure {
 				case Record(fields):
-					if (item == null || !Reflect.isObject(item) || (item is Array)
-						|| (item is String)) return leaf(path,
-						item);
+					if (item.asObject() == null) return leaf(path, item);
 					var children:Array<KeyedView> = [];
 					for (field in fields) {
 						var fieldPath = path.concat([field.name]);
@@ -230,19 +238,13 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 							default:
 								children.push(new KeyedView("label:" + field.name, new Text(field.name)));
 						}
-						if (Reflect.hasField(item, field.name)) {
+						var fieldValue = item.field(field.name);
+						if (fieldValue != null) {
 							children.push(new KeyedView("field:" + field.name,
-								tree(fieldPath, Reflect.field(item, field.name), field.structure)));
+								tree(fieldPath, fieldValue, field.structure)));
 							if (field.optional) {
-								var remove = new Button("Remove " + field.name, null, () -> {
-									try {
-										var copy = candidate();
-										Reflect.deleteField(at(copy, path), field.name);
-										stage(copy);
-									} catch (_:Dynamic) {
-										apply(Custom(id, "Invalid structured value"));
-									}
-								}, "remove:" + field.name,
+								var remove = new Button("Remove " + field.name, null,
+									() -> stageEdit(copy -> without(copy, path, field.name)), "remove:" + field.name,
 									enabled, null, null, null, null, null, null, null, null, null, null,
 									label + " Remove");
 
@@ -269,11 +271,11 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 							children.push(new KeyedView("add:" + field.name, add));
 						}
 					}
-					return new Column("record:" + haxe.Json.stringify(path), children, style());
+					return new Column("record:" + addressOf(path), children, style());
 				default:
 			}
-			if (!(item is Array)) return leaf(path, item);
-			var items:Array<Dynamic> = cast item;
+			var items = item.asList();
+			if (items == null) return leaf(path, item);
 			var itemStructure:Null<PropertyStructure> = null;
 			var minimumLength:Null<Int> = null, maximumLength:Null<Int> = null;
 			var itemLabel = "Item";
@@ -297,8 +299,10 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			var children:Array<KeyedView> = [];
 			for (index in 0...items.length) {
 				var childPath = path.concat(['$index']);
-				var simple = !vector && ((items[index] is String) || (items[index] is Int)
-					|| (items[index] is Float));
+				var simple = !vector && switch items[index] {
+					case Text(_) | Integer(_) | Number(_): true;
+					default: false;
+				}
 				var row:Array<KeyedView> = [];
 				if (simple) {
 					var numberStyle = new LayoutStyle();
@@ -320,7 +324,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					function action(label:String,
 							suffix:String,
 							icon:haxeon.ui.icons.IconName,
-							edit:Array<Dynamic>->Void,
+							edit:Array<JsonValue>->Void,
 							available:Bool):Void {
 						var buttonStyle = new LayoutStyle();
 						buttonStyle.width = LayoutAxis.fixed(28);
@@ -364,8 +368,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			if (!vector) {
 				var add = new Button("Add " + itemLabel.toLowerCase(), null, () -> editList(path, copy -> {
 					// Duplicate the last item; typed empty lists start from presentation metadata.
-					copy.push(copy.length
-						== 0 ? initial(itemStructure) : haxe.Json.parse(haxe.Json.stringify(copy[copy.length - 1])));
+					copy.push(copy.length == 0 ? initial(itemStructure) : copy[copy.length - 1]);
 				}), "add:" + path.join(":"),
 					enabled && (maximumLength == null || items.length < maximumLength), null, null, null, null, null,
 					null,
@@ -395,7 +398,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				null,
 				"Apply " + descriptor.label);
 			var revert = new Button("Revert", null, () -> {
-				local = new StructuredPropertyDrafts(base);
+				local = new StructuredPropertyDrafts(base, committed);
 				if (retainDrafts) retainedDrafts.set(descriptor.id, local);
 				draftState.update(local);
 				draftRevision.update(draftRevision.value + 1);
@@ -414,71 +417,111 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		if (!vector && choose != null) {
 			var browse = new Button("Choose files…", null, () -> choose(paths -> {
 				if (paths.length == 0) return;
-				try {
-					var copy:Array<Dynamic> = cast candidate();
-					for (path in paths) copy.push(path);
-					stage(copy);
-				} catch (_:Dynamic) {
-					apply(Custom(id, "Invalid structured value"));
-				}
+				editList([], copy -> for (path in paths) copy.push(JsonValue.Text(path)));
 			}), "choose-files", enabled);
 			children.push(new KeyedView("choose-files", browse));
 		}
 		return new Column(key, children, style());
 	}
-	static function initial(structure:Null<PropertyStructure>):Dynamic {
-		if (structure == null) return null;
+	static function initial(structure:Null<PropertyStructure>):JsonValue {
+		if (structure == null) return JsonValue.Null;
 		return switch structure {
 			case Value(type):
 				switch type {
-					case Bool:
-						false;
-					case Int, Float:
-						0;
-					case Text:
-						"";
-					default:
-						null;
+					case Bool: JsonValue.Bool(false);
+					case Int, Float: JsonValue.Integer(0);
+					case Text: JsonValue.Text("");
+					default: JsonValue.Null;
 				};
 			case Vector(components):
-				[for (_ in 0...components) 0];
+				JsonValue.List([for (_ in 0...components) JsonValue.Integer(0)]);
 			case List(items, minimum, _, _):
-				[for (_ in 0...(minimum == null ? 0 : minimum)) initial(items)];
+				JsonValue.List([for (_ in 0...(minimum == null ? 0 : minimum)) initial(items)]);
 			case Record(fields):
-				var result:Dynamic = {};
-				for (field in fields) if (!field.optional) Reflect.setField(result, field.name, field.initialValue());
-				result;
+				JsonValue.Object(JsonObject.of([
+					for (field in fields) if (!field.optional) new JsonField(field.name, field.initialValue())
+				]));
 		};
 	}
 
-	static function at(value:Dynamic, path:Array<String>):Dynamic {
-		for (part in path) value = (value is Array)
-			? (cast value:Array<Dynamic>)[Numbers.parseInt(part).unwrap()] : Reflect.field(value,
-			part);
-		return value;
-	}
-	static function put(value:Dynamic, path:Array<String>, next:Dynamic):Void {
-		if (path.length == 0) throw "A list item path is required";
-		var parent = at(value, path.slice(0, path.length - 1));
-		var part = path[path.length - 1];
-		if (parent is Array)(cast parent:Array<Dynamic>)[Numbers.parseInt(part).unwrap()] = next;
-		else Reflect.setField(parent, part, next);
+	/** A key naming `path` that no other path shares. */
+	static function addressOf(path:Array<String>):String
+		return Json.print(JsonValue.List([for (part in path) JsonValue.Text(part)]));
+
+	/** The value at `path` inside `value`, or null when there is none. */
+	static function at(value:JsonValue, path:Array<String>):Null<JsonValue> {
+		var current:Null<JsonValue> = value;
+		for (part in path) {
+			if (current == null) return null;
+			current = switch current {
+				case List(_): current.at(Numbers.parseInt(part).unwrapOr(-1));
+				case Object(fields): fields.field(part);
+				default: null;
+			}
+		}
+		return current;
 	}
 
+	/**
+		`value` with the item at `path` (from `depth` on) replaced by `next`, or a record field added; null when `path`
+		does not lead to an item or a record field.
+	**/
+	static function put(value:JsonValue, path:Array<String>, next:JsonValue, depth:Int = 0):Null<JsonValue> {
+		if (depth == path.length) return next;
+		var part = path[depth];
+		switch value {
+			case List(items):
+				var index = Numbers.parseInt(part).unwrapOr(-1);
+				if (index < 0 || index >= items.length) return null;
+				var child = put(items[index], path, next, depth + 1);
+				if (child == null) return null;
+				var copy = items.copy();
+				copy[index] = child;
+				return JsonValue.List(copy);
+			case Object(fields):
+				var existing = fields.field(part);
+				var child = existing == null ? depth + 1 == path.length ? next : null : put(existing, path, next,
+					depth + 1);
+				if (child == null) return null;
+				var copy = [for (field in fields) field.name == part ? new JsonField(part, child) : field];
+				if (existing == null) copy.push(new JsonField(part, child));
+				return JsonValue.Object(JsonObject.of(copy));
+			default:
+				return null;
+		}
+	}
+
+	/** `value` with the field `name` of the record at `path` left out, or null when there is no record there. */
+	static function without(value:JsonValue, path:Array<String>, name:String):Null<JsonValue> {
+		var record = at(value, path), fields = record == null ? null : record.asObject();
+		return fields == null ? null : put(value, path,
+			JsonValue.Object(JsonObject.of([for (field in fields) if (field.name != name) field])));
+	}
+}
+
+/** A staged edit: the text typed for the item at `path`. */
+private class StructuredDraft {
+	public final path:Array<String>;
+	public final text:String;
+
+	public function new(path:Array<String>, text:String) {
+		this.path = path;
+		this.text = text;
+	}
 }
 
 private class StructuredPropertyDrafts {
 	public var base:String;
-	public var current:Dynamic;
+	public var current:JsonValue;
 	public var dirty:Bool = false;
-	public final drafts:Map<String, String> = new Map();
-	public function new(base:String) {
+	public final drafts:Map<String, StructuredDraft> = new Map();
+	public function new(base:String, current:JsonValue) {
 		this.base = base;
-		current = haxe.Json.parse(base);
+		this.current = current;
 	}
-	public function reset(base:String):Void {
+	public function reset(base:String, current:JsonValue):Void {
 		this.base = base;
-		current = haxe.Json.parse(base);
+		this.current = current;
 		dirty = false;
 		drafts.clear();
 	}
