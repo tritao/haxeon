@@ -38,6 +38,7 @@ import haxeon.platform.FrameRecorder;
 import haxeon.platform.FrameTick;
 import haxeon.platform.GraphicsImageRef;
 import haxeon.platform.Runtime;
+import haxeon.platform.RuntimeOptions;
 import haxeon.platform.Surface;
 import haxeon.platform.SurfaceFrame;
 import haxeon.platform.Window;
@@ -46,6 +47,7 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitGpu;
 import haxeon.platform.NativeKitError;
 import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitTypes.RenderThread;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
 import shaders.Fixture;
 
@@ -368,7 +370,10 @@ class Triangle {
 	public static function check():Int {
 		verifyGeneratedEnumMembers();
 		verifyStructuredErrors();
-		var runtime = Runtime.start();
+		// Immediate draws and batch submissions run here, on the thread that started NativeKit: GTK's UI-thread rendering.
+		var options = new RuntimeOptions();
+		options.renderThread = RenderThread.Ui;
+		var runtime = Runtime.start(options);
 		var windowOptions = new NativeWindowOptions();
 		windowOptions.set_width(800);
 		windowOptions.set_height(600);

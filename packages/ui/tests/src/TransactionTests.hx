@@ -29,7 +29,8 @@ import nativekit.ffi.NativeKitTypes;
 	var init = new InitOptions();
 	init.set_api_version(NativeKitConstants.NK_API_VERSION);
 	init.set_event_queue_capacity(32);
-	var runtime = Runtime.startNative(init);
+	// Scoped, so a failed check leaves NativeKit stopped for the tests after it.
+	scoped var runtime = Runtime.startNative(init);
 
 	var windowOptions = new NativeWindowOptions();
 	windowOptions.set_flags(WindowFlags.Resizable);
@@ -37,10 +38,8 @@ import nativekit.ffi.NativeKitTypes;
 	windowOptions.set_height(192);
 	windowOptions.set_title("Haxeon: NativeKit UI");
 	var createdWindow = NativeKit.nk_window_create(windowOptions);
-	if (createdWindow.status != Result.Ok) {
-		runtime.dispose();
+	if (createdWindow.status != Result.Ok)
 		return Expect.fail("check 11");
-	}
 	var window = createdWindow.out_window.borrow();
 	var surfaceOptions = new NativeSurfaceOptions();
 	surfaceOptions.set_flags(SurfaceFlags.ForwardCompatible | SurfaceFlags.Stencil);
@@ -52,7 +51,6 @@ import nativekit.ffi.NativeKitTypes;
 	var createdSurface = NativeKit.nk_surface_create(new Handle(window.rawValue), surfaceOptions);
 	if (createdSurface.status != Result.Ok) {
 		NativeKit.nk_window_destroy(window);
-		runtime.dispose();
 		return Expect.fail("check 12");
 	}
 	var surface = createdSurface.out_surface.borrow();
@@ -138,8 +136,7 @@ import nativekit.ffi.NativeKitTypes;
 	var submitted:Null<haxe.Int64> = null;
 	var failure:Null<haxeon.platform.NativeKitError> = null;
 	var attempts = 0;
-	var events = runtime.events;
-	var eventSubscription = events.listen(value -> switch value {
+	var eventSubscription = runtime.events.listen(value -> switch value {
 		case SurfaceReady(source) if (source.rawValue == surface.rawValue): ready = true;
 		case SurfaceFrameComplete(source, token, outcome)
 			if (source.rawValue == surface.rawValue && submitted != null && submitted == token):
@@ -150,8 +147,10 @@ import nativekit.ffi.NativeKitTypes;
 			}
 		case _:
 	});
+	// Frames complete on the render thread, so a turn with no event waits for one.
 	while (rendered < 3 && attempts < 120) {
-		events.poll();
+		if (!runtime.events.poll())
+			runtime.events.wait(1.0 / 60.0);
 		if (failure != null)
 			return Expect.fail("check 16");
 		if (ready && rendered < 3 && submitted == null) {
@@ -204,6 +203,5 @@ import nativekit.ffi.NativeKitTypes;
 	eventSubscription.dispose();
 	NativeKit.nk_surface_destroy(surface);
 	NativeKit.nk_window_destroy(window);
-	runtime.dispose();
 }
 #end
