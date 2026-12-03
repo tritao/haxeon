@@ -52,7 +52,7 @@ class IdleApp implements UiApplication {
  */
 class HostIdleFrames {
 	/** The allocations an idle loop iteration may make, until native calls stop allocating their results (ADR 0017). */
-	static inline final BUDGET = 32;
+	static inline final BUDGET = 29;
 
 	/** Frames left out at the start, while the window settles and caches fill. */
 	static inline final WARM_UP = 60;

@@ -945,6 +945,55 @@ HL_PRIM bool HL_NAME(native_callback_close)( haxeon_native_callback *callback ) 
 }
 DEFINE_PRIM(_BOOL,native_callback_close,_ABSTRACT(native_callback));
 
+/*
+ * Callback entry functions (ADR 0017, decision 5). A generated Haxe entry function is what native code calls: its code
+ * pointer follows the C convention for the arguments it takes, and `user_data` carries its closure's id.
+ */
+
+/* The code pointer of the static function `f`, which native code calls as a C function. */
+HL_PRIM vbyte *HL_NAME(nativeFunctionPointer)( vclosure *f ) {
+	if( f == NULL || f->hasValue ) hl_error("A native entry must be a static function");
+	return (vbyte *)f->fun;
+}
+DEFINE_PRIM(_BYTES,nativeFunctionPointer,_DYN);
+
+/* `value` as a pointer-sized word, as `user_data` carries an id. */
+HL_PRIM vbyte *HL_NAME(wordPointer)( int value ) {
+	return (vbyte *)(intptr_t)value;
+}
+DEFINE_PRIM(_BYTES,wordPointer,_I32);
+
+/* The id a `user_data` word carries. */
+HL_PRIM int HL_NAME(pointerWord)( vbyte *pointer ) {
+	return (int)(intptr_t)pointer;
+}
+DEFINE_PRIM(_I32,pointerWord,_BYTES);
+
+/* The calling thread, as a callback entry compares it with the thread that registered the closure. */
+HL_PRIM vbyte *HL_NAME(callbackThread)() {
+	return (vbyte *)hl_get_thread();
+}
+DEFINE_PRIM(_BYTES,callbackThread,_NO_ARG);
+
+/*
+ * Enters a callback on `owner`'s thread: leaves the blocking mode a native call on it is in, and answers how many levels
+ * it left, which `callbackLeave` restores; -1, leaving nothing, on any other thread.
+ */
+HL_PRIM int HL_NAME(callbackEnter)( vbyte *owner ) {
+	hl_thread_info *thread = hl_get_thread();
+	if( thread == NULL || (vbyte *)thread != owner ) return -1;
+	int blocked = thread->gc_blocking;
+	for( int level = 0; level < blocked; level++ ) hl_blocking(false);
+	return blocked;
+}
+DEFINE_PRIM(_I32,callbackEnter,_BYTES);
+
+/* Restores the blocking levels `callbackEnter` left. */
+HL_PRIM void HL_NAME(callbackLeave)( int levels ) {
+	for( int level = 0; level < levels; level++ ) hl_blocking(true);
+}
+DEFINE_PRIM(_VOID,callbackLeave,_I32);
+
 HL_PRIM int HL_NAME(native_callback_error_kind)( haxeon_native_callback *callback ) {
 	if( callback == NULL ) return HAXEON_CALLBACK_ERROR_NONE;
 	while( atomic_flag_test_and_set_explicit(&callback->error_lock,memory_order_acquire) ) {}

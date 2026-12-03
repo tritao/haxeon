@@ -929,6 +929,7 @@ class WasmGcModuleBuilder {
 				"structSetBorrowedBytes", "structUtf8Copy", "structSetUtf8", "structSlice", "structStorage",
 				"structGetRoots", "structSetRoots", "structFromLinear",
 				"structToLinear", "nativePointerFromAddress", "nativeCallbackFromIndex", "nativeCallbackIndex",
+				"nativeCallbackPointer",
 				"structGetPointer", "structGetUtf8",
 				"native_pointer_close", "native_pointer_is_closed", "native_pointer_owned_from_slot", "__string_length",
 				"__string_char_at",

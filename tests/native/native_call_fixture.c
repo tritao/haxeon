@@ -174,6 +174,20 @@ FIXTURE_API int32_t native_fixture_call_surface_event( native_fixture_surface_ev
 	return 42;
 }
 
+typedef int32_t (*native_fixture_narrow_callback)( int8_t, uint16_t, int32_t, double, void * );
+
+/*
+ * Calls a callback with garbage above its narrow arguments, as a C caller may leave the upper bits of a register: an
+ * entry function must read the low bits only. 64 calls, so the callback's collections run between them.
+ */
+FIXTURE_API int32_t native_fixture_call_narrow( native_fixture_narrow_callback callback, void *user_data ) {
+	int32_t (*raw)( int64_t, int64_t, int64_t, double, void * ) = (int32_t (*)( int64_t, int64_t, int64_t, double, void * ))callback;
+	int32_t total = 0;
+	for( int i = 0; i < 64; i++ )
+		total += raw((int64_t)0x5A5A5A5A5A5A5A00LL | 0xFE,(int64_t)0x7F7F7F7F7F7F0000LL | 0xFFFE,(int64_t)0x1234567800000000LL | 40,0.5,user_data);
+	return total;
+}
+
 FIXTURE_API int32_t native_fixture_call_point_callback( native_fixture_point_callback callback ) {
 	native_fixture_point left = {10, 11}, right = {20, 21};
 	native_fixture_point result = callback(left,right);

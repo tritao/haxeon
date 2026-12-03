@@ -1118,7 +1118,7 @@ class HxiValidator {
 			case _: false;
 		};
 
-	static function voidPointer(type:HxiType, declarations:Map<String, HxiDeclaration>):Bool
+	public static function voidPointer(type:HxiType, declarations:Map<String, HxiDeclaration>):Bool
 		return switch type {
 			case Pointer(element): switch element {
 					case Primitive("void") | Const(Primitive("void")): true;

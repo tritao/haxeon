@@ -188,7 +188,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 				0).concat(copyGcBytesToLinear(argumentLocals[0], argumentLocals[1])));
 		}
 		// Wasm GC keeps a callback handle as its i32 table index too.
-		if (name == "nativeCallbackFromIndex" || name == "nativeCallbackIndex") {
+		if (name == "nativeCallbackFromIndex" || name == "nativeCallbackIndex" || name == "nativeCallbackPointer") {
 			if (arguments.length != 1 || argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm GC native callback handle signature");
 			return Handled([LocalGet(argumentLocals[0]), LocalSet(outputLocal)]);

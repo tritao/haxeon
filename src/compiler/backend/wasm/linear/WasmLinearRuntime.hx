@@ -432,8 +432,8 @@ class WasmLinearRuntime {
 			case "structGetPointer": addStructGetPointer(module, name, bytesDataPointer());
 			case "structFromLinear": addStructFromLinear(module, name, allocator);
 			case "structToLinear": addStructToLinear(module, name, bytesDataPointer());
-			// A borrowed native pointer is its address on Wasm32, and a callback handle its table index.
-			case "nativePointerFromAddress", "nativeCallbackFromIndex", "nativeCallbackIndex":
+			// A borrowed native pointer is its address on Wasm32, and a callback handle its table index, the pointer C calls.
+			case "nativePointerFromAddress", "nativeCallbackFromIndex", "nativeCallbackIndex", "nativeCallbackPointer":
 				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]}, [], [
 					LocalGet(0),
 					Return

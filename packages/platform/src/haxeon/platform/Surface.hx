@@ -120,7 +120,7 @@ class Surface implements Disposable {
 		var handlerBridge = new SurfaceFrameHandler(handler);
 		var callback = new SurfaceFrameCallbackCallback(handlerBridge.invoke);
 		try
-			NativeKit.nk_surface_set_frame_callback_checked(value, callback, null)
+			NativeKit.nk_surface_set_frame_callback_checked(value, callback)
 		catch (error:Dynamic) {
 			callback.close();
 			throw error;
@@ -232,7 +232,7 @@ class Surface implements Disposable {
 			subscription.releasedAfterDetach();
 			return;
 		}
-		NativeKit.nk_surface_set_frame_callback_checked(value, null, null);
+		NativeKit.nk_surface_set_frame_callback_checked(value, null);
 		frameSubscription = null;
 		subscription.releasedAfterDetach();
 	}
@@ -253,7 +253,6 @@ private class SurfaceFrameHandler {
 	public function new(handler:Int->Int->Void)
 		this.handler = handler;
 
-	public function invoke(_surface:SurfaceHandle, width:Int, height:Int,
-			_userData:Null<hl.Abstract<"native_pointer">>):Void
+	public function invoke(_surface:SurfaceHandle, width:Int, height:Int):Void
 		handler(width, height);
 }

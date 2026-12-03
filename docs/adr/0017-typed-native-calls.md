@@ -4,8 +4,8 @@ Date: 2026-12-03
 
 ## Status
 
-Accepted. Steps 1 and 2 are implemented; decisions 9 and 10, and their steps, were added once the idle host loop was
-measured. It refines [ADR 0004](0004-runtime-library-and-backends.md) and [ADR 0008](0008-native-layers.md) in how a
+Accepted. Steps 1, 2, 9a and 10 are implemented, and step 5 on the VM and HL/C; decisions 9 and 10, and their steps,
+were added once the idle host loop was measured. It refines [ADR 0004](0004-runtime-library-and-backends.md) and [ADR 0008](0008-native-layers.md) in how a
 Haxeon program reaches native code, and its last step builds on structure values
 ([STRUCTURE_VALUES.md](../design/STRUCTURE_VALUES.md)). The fork change in decision 3 follows ADR 0008's rule for the VM:
 kept small, not sent upstream.
@@ -114,11 +114,35 @@ string to UTF-8 and back, a bytes view to a pointer and a length, an owned point
 record copied to or from memory. It is typed code the optimiser sees, the same on every backend, and a function that
 needs none of it (a clock read) is the call and nothing else.
 
-### 5. Callbacks: one typed trampoline per signature
+### 5. Callbacks: a generated entry function per callback type, called by C directly
 
-For each callback signature a program uses, the compiler emits one trampoline with that C signature. Native code calls
-the trampoline; `user_data` carries the Haxe closure, and the trampoline calls it. No code is generated at run time, so
-libffi closures, and the executable memory they need, go.
+For each callback type, the projection generates one Haxe entry function whose parameters are the callback's C
+parameters. Native code calls it as an ordinary C function; `user_data` carries the closure's id in a typed table the
+projection keeps for that callback type, and the entry looks the closure up and calls it. Nothing is generated at run
+time, nothing is boxed, and no C is compiled for it:
+
+- **HL/C and the C AOT backend.** The entry is a C function already; its address is the function pointer.
+- **Wasm.** The entry is a function-table entry, which C calls with `call_indirect`.
+- **VM.** The JIT's convention for a function's register arguments is the C one, and its stack arguments take one
+  eight-byte slot each, as the System V, Windows x64 and Linux AArch64 ABIs pass them; that is what the `c2hl` stub
+  relies on to enter Haxe from C. So the entry's code pointer is called directly. Apple AArch64 packs stack arguments by
+  size, so there a callback type is accepted only when its arguments fit in registers. Narrow integer arguments are
+  read by their low bits, whatever C leaves above them.
+
+The entry is where the boundary is kept: it checks that native code calls on the thread that registered the closure,
+leaves the collector's blocking mode for the call and re-enters it after, and records an exception for `errorKind` and
+`takeError` instead of letting it unwind through native frames.
+
+**The rule.** A callback type Haxe makes closures for has exactly one `nullable<ptr<void>>` parameter, its `user_data`,
+and a function taking it has exactly one such parameter, which the callback gets back. In the projection both
+disappear: a closure captures what it needs, and the projection passes the entry and the id. A callback type without
+one (`nk_task_step_fn`, which must be native code) is only called from Haxe, as a typed call through a pointer
+(decision 1).
+
+**Considered and not chosen.** A trampoline written in C per callback type, compiled with the bound library and entering
+Haxe through `c2hl`: it adds generated C and an indirection on every backend, the production ones included, to work around
+what only the VM's JIT lacks, and a library would need a C compiler to bind callbacks. A C entry emitted by the JIT for
+marked functions: not needed, since the convention already matches.
 
 ### 6. C++ and C outside the rule get generated shims
 
@@ -230,9 +254,11 @@ Each step stands alone and leaves every suite passing.
    suites on every backend and by NativeKit's package tests, with Wasm parity since the projection is shared.
 4. **NativeKit follows the rule.** The functions the report names are changed in C (the 13 by-value arguments become
    pointers), and the rule becomes an error. Validated by the report being empty and the package suites.
-5. **Typed callback trampolines.** Decision 5 for the four callback types, then for any signature. Validated by the
-   callback tests (`tests/ffi/wasm-callbacks.hx` and its native counterparts) and the platform task and frame-callback
-   suites.
+5. **Callback entry functions.** Decision 5 for callback types with a `user_data`, on the VM and HL/C first, then Wasm moves
+   from host-made table entries to the same entry functions. Callback types outside the rule keep the libffi path until
+   step 7, when they must follow it. Validated by a test calling an entry with garbage above its narrow arguments and a
+   collection inside it, the callback tests (`tests/ffi/wasm-callbacks.hx` and its native counterparts) on x64 and
+   AArch64 (under qemu), the platform frame-callback suites, and a lower budget in `nativekit_ui_host_idle`.
 6. **C++ and third-party C through shims.** Every C++ call goes through a generated `extern "C"` function; the virtual,
    constructor and destructor dispatch kinds stop reaching a backend. Validated by the `tests/ffi/cxx_*` fixtures.
 7. **Delete libffi and the dispatcher.** What goes: the `.tools/libffi-static` builds and their CMake wiring; in
