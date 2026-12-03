@@ -34,6 +34,7 @@ import std.test.Expect;
 ```sh
 haxeon test                          # every test
 haxeon test -- --filter readsANumber # the tests whose module.function holds the text
+haxeon test -- --timeout 600         # let each test run up to ten minutes (0: without limit)
 ```
 
 ## What a test expects
@@ -52,6 +53,19 @@ or it throws; the next test runs either way.
 
 A fixture is a function the test calls, and what must be released is a scoped `Disposable`: there are no setup or
 teardown hooks.
+
+## How tests run
+
+The tests run in one process, one after another on its main thread, in the tests project's directory: a test finds the
+package's files by paths relative to it (`../assets/...`). Nothing else runs while a test does, so a test may measure what
+the process does, such as what it allocates. The process loads the native libraries of the packages the tests project
+depends on, as `haxeon run` does for a program.
+
+A test still running after `--timeout` seconds (120 unless given) ends the run: nothing can stop a test that hangs, so the
+report names it and the process exits with 1.
+
+A test that opens a window needs a display. On a Linux machine without one, run the tests under a virtual X server
+(`xvfb-run -a haxeon test`); a test that does not open a window needs none.
 
 ## The report
 

@@ -108,6 +108,15 @@ function verifyDiscoveredTests(work:String):Void {
 	if (File.getContent(log).indexOf('test "takesOne" takes arguments') < 0)
 		Script.fail('FAIL: a test taking an argument was not reported; its log:\n${File.getContent(log)}');
 	FileSystem.deleteFile(Path.join([work, "tests/src/checks/Arguments.hx"]));
+	// A test that outlives --timeout ends the run, named; it would end on its own, so a missed timeout cannot hang this.
+	write(work, "tests/src/checks/Slow.hx", "package checks;\n\nimport std.time.Instant;\n\n"
+		+ "@:test function spins():Void {\n\tvar start = Instant.now();\n\twhile (start.elapsed() < 20.0) {}\n}\n");
+	log = Path.join([work, "discovered-timeout.log"]);
+	expectStatus(haxeon(["test", "--", "--timeout", "1", "--filter", "spins"], work, log), 1, log,
+		"a test past its time");
+	if (File.getContent(log).indexOf("FAIL checks.Slow.spins\n  timed out after 1 s") < 0)
+		Script.fail('FAIL: a test past --timeout was not reported as timed out; its log:\n${File.getContent(log)}');
+	FileSystem.deleteFile(Path.join([work, "tests/src/checks/Slow.hx"]));
 }
 
 function verifyEmbeddedText(work:String):Void {
