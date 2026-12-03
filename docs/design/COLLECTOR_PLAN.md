@@ -583,6 +583,23 @@ Runs beside phases 3 and 4 (decision 10). The design and annotations are in
   - It runs on the UI soak at its live-data peak, and on the compile server after a cold build and after an edit.
   - Output: a ranked list of the scanned types that make up most of the mark, which is the work list for O2.
   - Gate: the list accounts for the mark time measured with `HL_GC_MEASURE`, on pinned runs.
+  - Results (2026-12-03). The census lists what a mark reads by type (`scan`).
+    - **UI soak:** 2,400 frames, at its largest collection, of 17.3 MB live.
+      - The mark reads 11.4 MB of words in 183k blocks.
+      - Array storage is 8.2 MB of those reads (72%).
+      - 14.1 MB of the live data (81%) hangs off `StyleResolver.cache`, through `StyleResolverCacheEntry.style` to
+        `ComputedStyle`, which owns 8.8 MB with its arrays.
+      - Live data grows at every collection, 7.3 MB to 17.3 MB, as that cache fills. It holds 7,592 entries there, and
+        is bounded at 8,192 and cleared whole when full, which is the UI's sawtooth of live data.
+      - The UI's mark is therefore mostly that cache: about 1.9 KB per entry, mostly arrays of pointers.
+    - **UI live compile server:** after its last edit, 313 MB live.
+      - The mark reads 131 MB of words in 3.95M blocks; 1.35M blocks (181 MB) are not scanned.
+      - Pointer-array storage accounts for 45 MB of those reads.
+      - Raw blocks, scanned conservatively, account for 12 MB.
+      - Array headers account for about 20 MB: a header is read whole although only its storage pointer is a block of
+        the collector's, 11 MB of it for arrays of `Int`.
+      - `IrBody` owns 54 MB and `HlFunction` 16 MB, which are the IR and lowered-function column work's targets
+        (IR_CORE_COLUMNS.md, LOWERED_HL_COLUMNS.md).
 - **O2. Pointer-free live data** in the top types of that list. This is the lever `Bytes` showed: an object graph
   becomes flat arrays of scalars and structs, with indices or handles.
   - Each conversion is its own change, measured on the workload it targets.
