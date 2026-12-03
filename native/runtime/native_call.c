@@ -22,6 +22,11 @@ enum haxeon_native_type {
 	HAXEON_NATIVE_UTF8_NULLABLE = 14
 };
 
+/* A loaded native library, shared by the calls into it while any holds a reference. */
+typedef struct haxeon_native_control {
+	void *handle;
+	int references;
+} haxeon_native_control;
 
 typedef struct haxeon_native_library {
 	void (*finalize)( void * );
@@ -129,7 +134,8 @@ static char *haxeon_native_string( const vbyte *bytes, int length ) {
 }
 
 #ifndef _WIN32
-void *haxeon_native_dlsym( void *handle, const char *name, const char **error ) {
+/* `name` in the library `handle`, or null with the loader's message in `error`. */
+static void *haxeon_native_dlsym( void *handle, const char *name, const char **error ) {
 	dlerror();
 	void *symbol = dlsym(handle,name);
 	const char *loader_error = dlerror();
@@ -566,6 +572,34 @@ static char *haxeon_native_library_path( const char *name ) {
 	return path;
 }
 
+void *haxeon_native_loaded_symbol( const char *library_name, const char *symbol ) {
+	char *path = haxeon_native_library_path(library_name);
+	if( path == NULL ) return NULL;
+	void *found = NULL;
+#ifdef _WIN32
+	int wide_length = MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,NULL,0);
+	wchar_t *wide = wide_length > 0 ? (wchar_t *)malloc((size_t)wide_length * sizeof(wchar_t)) : NULL;
+	if( wide != NULL ) {
+		MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,wide,wide_length);
+		for( int index = 0; wide[index] != 0; index++ )
+			if( wide[index] == L'/' ) wide[index] = L'\\';
+		/* No reference is taken: the loader that opened the library keeps it. */
+		HMODULE module = GetModuleHandleW(wide);
+		if( module != NULL ) found = (void *)GetProcAddress(module,symbol);
+		free(wide);
+	}
+#else
+	void *handle = dlopen(path,RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+	if( handle != NULL ) {
+		found = haxeon_native_dlsym(handle,symbol,NULL);
+		/* Drops only this lookup's reference: the loader that opened the library keeps it. */
+		dlclose(handle);
+	}
+#endif
+	free(path);
+	return found;
+}
+
 HL_PRIM haxeon_native_library *HL_NAME(native_open)( vbyte *path_bytes, int path_length ) {
 	char *name = haxeon_native_string(path_bytes,path_length);
 	if( name == NULL ) {
@@ -751,17 +785,6 @@ static haxeon_native_cached_call *haxeon_native_call_cache_find( const char *lib
 	return found;
 }
 
-haxeon_native_control *haxeon_native_cached_control( const char *library_name ) {
-	haxeon_native_call_cache_acquire();
-	haxeon_native_control *control = NULL;
-	for( haxeon_native_cached_call *entry = haxeon_native_call_cache; entry != NULL; entry = entry->next )
-		if( strcmp(entry->library,library_name) == 0 && entry->function != NULL ) {
-			control = entry->function->control;
-			break;
-		}
-	haxeon_native_call_cache_release();
-	return control;
-}
 
 static bool haxeon_native_calling_convention( const char *name, ffi_abi *abi ) {
 	if( name == NULL || strcmp(name,"cdecl") == 0 ) { *abi = FFI_DEFAULT_ABI; return true; }
@@ -1632,21 +1655,11 @@ HL_PRIM vstring *HL_NAME(native_cxx_last_error)( vstring *library ) {
 	const char *converted = realtime_string_utf8(library);
 	char *library_name = haxeon_native_string((const vbyte *)converted,(int)strlen(converted));
 	if( library_name == NULL ) hl_error("Invalid C++ thunk library name");
-	haxeon_native_control *control = haxeon_native_cached_control(library_name);
-	free(library_name);
-	if( control == NULL || control->handle == NULL ) hl_error("Could not find loaded C++ thunk library");
-	void *handle = control->handle;
 	typedef const char *(*haxeon_cxx_last_error_function)( void );
-	haxeon_cxx_last_error_function get_error;
-#ifdef _WIN32
-	get_error = (haxeon_cxx_last_error_function)GetProcAddress((HMODULE)handle,"haxeon_cxx_thunk_last_error");
-#else
-	get_error = (haxeon_cxx_last_error_function)haxeon_native_dlsym(handle,"haxeon_cxx_thunk_last_error",NULL);
-#endif
-	if( get_error == NULL ) {
-		haxeon_native_unload(handle);
-		hl_error("Could not resolve haxeon_cxx_thunk_last_error");
-	}
+	haxeon_cxx_last_error_function get_error =
+		(haxeon_cxx_last_error_function)haxeon_native_loaded_symbol(library_name,"haxeon_cxx_thunk_last_error");
+	free(library_name);
+	if( get_error == NULL ) hl_error("Could not find haxeon_cxx_thunk_last_error in a loaded C++ thunk library");
 	const char *message = get_error();
 	vstring *result = NULL;
 	if( message != NULL && message[0] != 0 )

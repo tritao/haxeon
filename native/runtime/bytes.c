@@ -1,5 +1,10 @@
 #include "runtime.h"
 
+/* A direct C call reads a Bytes argument's data pointer at this offset (HlLoweringDecisions.BYTES_DATA_OFFSET), as compiled
+   code reads a String's characters. */
+_Static_assert(sizeof(void*) != 8 || offsetof(realtime_bytes, data) == 8,
+	"realtime_bytes.data moved: update HlLoweringDecisions.BYTES_DATA_OFFSET");
+
 // The object, zeroed: no data, no owner, no UTF-8 copies.
 static realtime_bytes *realtime_bytes_alloc( void ) {
 	return (realtime_bytes *)hl_gc_alloc_gen(&hlt_abstract,sizeof(realtime_bytes),MEM_KIND_RAW | MEM_ZERO);

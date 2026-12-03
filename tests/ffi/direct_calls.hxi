@@ -1,4 +1,5 @@
 interface DirectCalls @target("portable") @library("direct_call_fixture") {
+	struct direct_pair { left: i32; right: i32; }
 	extern fn touch() -> void @symbol("direct_touch");
 	extern fn i8(value: i8) -> i8 @symbol("direct_i8");
 	extern fn u8(value: u8) -> u8 @symbol("direct_u8");
@@ -20,4 +21,7 @@ interface DirectCalls @target("portable") @library("direct_call_fixture") {
 		m: f64, n: f64, o: f64, p: f64) -> f64 @symbol("direct_spill_integers");
 	extern fn spillFloats(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: f64, h: f64, i: f64, j: f64, k: f64, l: f64,
 		m: f64, n: f64, o: f64, p: f64) -> f64 @symbol("direct_spill_floats");
+	extern fn pairDifference(pair: nullable<ptr<const<direct_pair>>>) -> i32 @symbol("direct_pair_difference");
+	extern fn pairSwap(pair: ptr<direct_pair>) -> void @symbol("direct_pair_swap");
+	extern fn spanSum(data: ptr<const<u8>> @in_array("length"), length: u32) -> u32 @symbol("direct_span_sum");
 }

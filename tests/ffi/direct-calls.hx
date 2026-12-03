@@ -4,7 +4,8 @@ import haxe.Int64;
 
 /**
  * Every scalar shape of a direct C call (tests/integration/test-direct-c-calls.sh): its values, narrow integers and `bool32`
- * converted to their C types both ways, and that a call allocates nothing.
+ * converted to their C types both ways, and that a call allocates nothing. A Bytes object passes as its data: a record read,
+ * a null record, a record written in place, and a span with its length.
  */
 class DirectCallsCheck {
 	static inline final CALLS = 1000;
@@ -114,6 +115,31 @@ class DirectCallsCheck {
 			ok = ok && integers(1, 2, 3, 4, 5, 6, 7, 8, 9, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0) == 310.0
 				&& floats(one, one, one, one, one, one, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0) == 71.0;
 		check("indirect", ok, hl.Gc.totalAllocated() - before);
+
+		var pair = new direct_pair();
+		pair.left = 7;
+		pair.right = 3;
+		ok = DirectCalls.pairDifference(null) == -1;
+		before = hl.Gc.totalAllocated();
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.pairDifference(pair) == 4;
+		check("record", ok, hl.Gc.totalAllocated() - before);
+
+		before = hl.Gc.totalAllocated();
+		for (_ in 0...CALLS)
+			DirectCalls.pairSwap(pair);
+		check("record in place", pair.left == 7 && pair.right == 3, hl.Gc.totalAllocated() - before);
+		DirectCalls.pairSwap(pair);
+		check("record written", pair.left == 3 && pair.right == 7, 0);
+
+		var span = std.bytes.Bytes.alloc(300);
+		for (index in 0...span.length)
+			span.set(index, index & 0xff);
+		before = hl.Gc.totalAllocated();
+		ok = true;
+		for (_ in 0...CALLS)
+			ok = ok && DirectCalls.spanSum(span) == 33586;
+		check("span", ok, hl.Gc.totalAllocated() - before);
 
 		// A library that is not there fails the first call to it, not the program's start.
 		var missing = try {

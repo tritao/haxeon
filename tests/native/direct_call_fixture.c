@@ -2,6 +2,7 @@
  * C functions of every scalar call shape, which a program calls directly (tests/integration/test-direct-c-calls.sh). Narrow
  * results are computed in a full register first, so a caller that does not convert them reads the wrong value.
  */
+#include <stddef.h>
 #include <stdint.h>
 
 #if defined(_WIN32)
@@ -95,4 +96,28 @@ FIXTURE_EXPORT double direct_spill_integers(int32_t a, int32_t b, int32_t c, int
 FIXTURE_EXPORT double direct_spill_floats(int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f, double g, double h,
 	double i, double j, double k, double l, double m, double n, double o, double p) {
 	return (double)(a + b + c + d + e + f) + g + 2 * h + 3 * i + 4 * j + 5 * k + 6 * l + 7 * m + 8 * n + 9 * o + 10 * p;
+}
+
+/* A record by pointer, as a Bytes object's data: read, null read as -1, and written in place. */
+typedef struct direct_pair {
+	int32_t left;
+	int32_t right;
+} direct_pair;
+
+FIXTURE_EXPORT int32_t direct_pair_difference(const direct_pair *pair) {
+	return pair == NULL ? -1 : pair->left - pair->right;
+}
+
+FIXTURE_EXPORT void direct_pair_swap(direct_pair *pair) {
+	int32_t left = pair->left;
+	pair->left = pair->right;
+	pair->right = left;
+}
+
+/* A span of bytes and its length. */
+FIXTURE_EXPORT uint32_t direct_span_sum(const uint8_t *data, uint32_t length) {
+	uint32_t sum = 0;
+	for (uint32_t index = 0; index < length; index++)
+		sum += data[index];
+	return sum;
 }

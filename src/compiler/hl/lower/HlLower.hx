@@ -2104,7 +2104,9 @@ class HlLower {
 	/**
 	 * A direct call of ordinary C function `native` (`HlLoweringDecisions.directCNative`), in the GC's blocking mode as the
 	 * dispatch made it, since C code may block on another thread that needs a collection. A narrow integer is converted to its C
-	 * type both ways, as the dispatch's libffi did, and a `bool32` result is true when it is not zero.
+	 * type both ways, as the dispatch's libffi did, and a `bool32` result is true when it is not zero. A managed Bytes argument
+	 * is its data pointer, read from the object (`HlLoweringDecisions.BYTES_DATA_OFFSET`), or null for a null one; the object
+	 * stays in its own register across the call, which keeps the data alive.
 	 */
 	function lowerDirectCNativeCall(row:Int, output:IrValueId, native:IrCNative, direct:DirectCNative,
 			registers:Array<Int>,
@@ -2135,6 +2137,17 @@ class HlLower {
 					var converted = temporaryRegister(IrType.I32, registerTypes);
 					narrowInteger(converted, source, code, registerTypes, instructions);
 					converted;
+				case [_, type] if (HlLoweringDecisions.isManagedBytes(type)):
+					var object = temporaryRegister(IrType.Bytes, registerTypes),
+						data = temporaryRegister(IrType.RawPtr, registerTypes),
+						done = freshLabel();
+					instructions.push(HlInstruction.LoadNull(data));
+					instructions.push(HlInstruction.JumpNull(source, done));
+					instructions.push(HlInstruction.UnsafeCast(object, source));
+					instructions.push(HlInstruction.GetMem(data, object,
+						constantRegister(HlLoweringDecisions.BYTES_DATA_OFFSET, instructions, registerTypes)));
+					instructions.push(HlInstruction.Label(done));
+					data;
 				case _: source;
 			});
 		}

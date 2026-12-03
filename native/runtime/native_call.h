@@ -3,17 +3,9 @@
 #define REALTIME_NATIVE_CALL_H
 #include "runtime.h"
 
-/* A loaded native library, shared by the calls into it while any holds a reference. */
-typedef struct haxeon_native_control {
-	void *handle;
-	int references;
-} haxeon_native_control;
-
-/* The library `library_name` as a call already loaded it, or null. */
-REALTIME_INTERNAL haxeon_native_control *haxeon_native_cached_control( const char *library_name );
-
-#ifndef _WIN32
-/* `name` in the library `handle`, or null with the loader's message in `error`. */
-REALTIME_INTERNAL void *haxeon_native_dlsym( void *handle, const char *name, const char **error );
-#endif
+/*
+ * `symbol` in the library `library_name` names, or null when that library is not loaded or has no such symbol. It finds the
+ * library whichever loader opened it, the dispatch's or the VM's for a direct call, and never loads it.
+ */
+REALTIME_INTERNAL void *haxeon_native_loaded_symbol( const char *library_name, const char *symbol );
 #endif

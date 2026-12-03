@@ -2,6 +2,7 @@ package compiler.hl.lower;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrCNative;
+import compiler.ir.model.Ir.IrCNativeArgumentMode;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrScalarStorage;
 import compiler.ir.model.Ir.IrType;
@@ -246,6 +247,12 @@ class HlLoweringDecisions {
 	public static inline final VALUE_ARRAY_VALIDITY_OFFSET = 104;
 	public static inline final ARRAY_DATA_OFFSET = 24;
 
+	/**
+	 * Where a managed Bytes object (`realtime_bytes` in the runtime's `runtime.h`) holds its data pointer: the word after its
+	 * header, as a String holds its characters. A direct C call passes that word for a Bytes argument.
+	 */
+	public static inline final BYTES_DATA_OFFSET = 8;
+
 	/** The type word at the start of an array's storage. */
 	public static inline final LANE_HEADER_BYTES = 8;
 
@@ -343,7 +350,8 @@ class HlLoweringDecisions {
 
 	/**
 	 * How ordinary C function `native` is called directly, or null when the runtime's dispatch calls it: directly when every
-	 * argument and the result is a scalar or a raw pointer passed as it is, so the call needs no conversion and no box.
+	 * argument and the result is a scalar or a raw pointer passed as it is, or a managed Bytes object passed as its data
+	 * pointer (a record, a span or an out-pointer, whatever its mode), so the call needs no conversion and no box.
 	 */
 	public static function directCNative(native:IrCNative):Null<DirectCNative> {
 		var signature = native.signature, separator = signature.indexOf(">");
@@ -362,12 +370,16 @@ class HlLoweringDecisions {
 		if (codes.length != native.arguments.length)
 			return null;
 		for (index in 0...codes.length)
-			if (!native.argumentModes[index].match(Value) || !directValue(codes[index], native.arguments[index]))
+			if (!directMode(native.argumentModes[index], native.arguments[index])
+				|| !directValue(codes[index], native.arguments[index]))
 				return null;
 		var result:Null<Int> = Std.parseInt(signature.substr(separator + 1));
 		if (result == null)
 			return null;
-		if (result == CValueCode.Void ?!native.result.match(IrType.Void):!directValue(result, native.result))
+		// A Bytes result is made from the returned pointer, its length and its ownership: the dispatch's work, until the projection
+		// does it.
+		if (result == CValueCode.Void ?!native.result.match(IrType.Void):isManagedBytes(native.result)
+			|| !directValue(result, native.result))
 			return null;
 		return {arguments: codes, result: result};
 	}
@@ -386,6 +398,27 @@ class HlLoweringDecisions {
 			case IrType.F32: code == CValueCode.F32;
 			case IrType.F64: code == CValueCode.F32 || code == CValueCode.F64;
 			case IrType.RawPtr: code == CValueCode.Pointer;
+			// Its data pointer, or null for a null Bytes (`isManagedBytes`).
+			case IrType.ManagedBytes | IrType.Abstract("realtime_bytes"): code == CValueCode.Pointer;
+			case _: false;
+		};
+
+	/**
+	 * Whether an argument in `mode` passes as it is: any value, and a managed Bytes object in every mode that hands C its data
+	 * (a span, a record or an out-pointer); its checks are the projection's, made before the call. A record by value
+	 * (`FixedValue`) is not a pointer.
+	 */
+	static function directMode(mode:IrCNativeArgumentMode, type:IrType):Bool
+		return switch mode {
+			case Value: true;
+			case FixedValue(_, _, _): false;
+			case _: isManagedBytes(type);
+		};
+
+	/** Whether a direct C call passes a value of IR type `type` as the data pointer of a managed Bytes object. */
+	public static function isManagedBytes(type:IrType):Bool
+		return switch type {
+			case IrType.ManagedBytes | IrType.Abstract("realtime_bytes"): true;
 			case _: false;
 		};
 

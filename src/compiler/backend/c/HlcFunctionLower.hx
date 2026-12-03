@@ -1040,7 +1040,8 @@ class HlcFunctionLower {
 
 	/**
 	 * A direct call of an ordinary C function, as `HlLower.lowerDirectCNativeCall` makes it: through the pointer the VM resolved
-	 * for its native, with each narrow integer converted to its C type both ways, in the GC's blocking mode.
+	 * for its native, with each narrow integer converted to its C type both ways and a managed Bytes object passed as its data
+	 * pointer, in the GC's blocking mode.
 	 */
 	function lowerDirectCNativeCall(row:Int, native:IrCNative,
 			direct:DirectCNative):Void {
@@ -1049,6 +1050,8 @@ class HlcFunctionLower {
 			var value = body.operand(row, index);
 			arguments.push(nullValues[value] ? "NULL" : switch native.arguments[index] {
 				case IrType.Bool: '(${v(value)} ? 1 : 0)';
+				case type if (HlLoweringDecisions.isManagedBytes(type)):
+					'(${v(value)} == NULL ? NULL : ((vbyte **)${v(value)})[${Std.int(HlLoweringDecisions.BYTES_DATA_OFFSET / 8)}])';
 				case _: narrowInteger(v(value), direct.arguments[index]);
 			});
 		}

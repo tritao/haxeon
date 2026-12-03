@@ -56,20 +56,14 @@ static void NK_CALL native_trace_event( void *user_data, nk_trace_event_kind kin
 	hl_prof_event(PROFILE_EVENT_INPUT,payload,sizeof(payload));
 }
 
-/* Installs the sink in `library`, which the FFI must already have loaded (any NativeKit call loads it). Returns false
+/* Installs the sink in `library`, which must already be loaded (any NativeKit call loads it, direct or dispatched). Returns false
    when the library is not loaded or has no trace sink, as in a NativeKit built before nativekit_trace.h. */
 HL_PRIM bool HL_NAME(native_trace_install)( vstring *library ) {
 	const char *name = library == NULL ? NULL : realtime_string_utf8(library);
-	haxeon_native_control *control = name == NULL ? NULL : haxeon_native_cached_control(name);
-	void (NK_CALL *set_sink)( const nk_trace_sink * );
-	if( control == NULL ) return false;
-#ifdef _WIN32
-	set_sink = (void (NK_CALL *)( const nk_trace_sink * ))GetProcAddress((HMODULE)control->handle,"nk_set_trace_sink");
-	native_trace_now_ns = (uint64_t (NK_CALL *)( void ))GetProcAddress((HMODULE)control->handle,"nk_time_now_ns");
-#else
-	set_sink = (void (NK_CALL *)( const nk_trace_sink * ))haxeon_native_dlsym(control->handle,"nk_set_trace_sink",NULL);
-	native_trace_now_ns = (uint64_t (NK_CALL *)( void ))haxeon_native_dlsym(control->handle,"nk_time_now_ns",NULL);
-#endif
+	if( name == NULL ) return false;
+	void (NK_CALL *set_sink)( const nk_trace_sink * ) =
+		(void (NK_CALL *)( const nk_trace_sink * ))haxeon_native_loaded_symbol(name,"nk_set_trace_sink");
+	native_trace_now_ns = (uint64_t (NK_CALL *)( void ))haxeon_native_loaded_symbol(name,"nk_time_now_ns");
 	if( set_sink == NULL || native_trace_now_ns == NULL ) return false;
 	/* hl_prof_on is a libhl export, so its address is set here rather than in a static initializer. */
 	native_trace_sink.struct_size = sizeof(native_trace_sink);
