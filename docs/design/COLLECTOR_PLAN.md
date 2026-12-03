@@ -627,7 +627,7 @@ Runs beside phases 3 and 4 (decision 10). The design and annotations are in
     annotation.
   - Gate: fewer allocations per frame in the UI census and per edit on the server; self-compile byte-identical; the
     check rejects a set of negative tests.
-- **O4. `@:owned` buffers.**
+- **O4. Freeing replaced storage.**
   - Array, map and string-builder storage first; its replacements on growth are the most common garbage that one
     owner could free.
   - Then `Bytes` builders and the standard library's other buffers. Outside the standard library, buffers are
@@ -640,8 +640,17 @@ Runs beside phases 3 and 4 (decision 10). The design and annotations are in
     green.
 - **O5. Re-measure, then the decision point after phase 4.**
 
-Order: O1 first, since it decides where O2 goes. O2 and O3 can proceed together. O4's runtime call is in place; its
-compiler side, `@:owned` fields (ADR 0015 item 2), comes next.
+Order: O1 first, since it decides where O2 goes. O2 and O3 can proceed together. O4's runtime call is in place. O4
+needs no language feature: array and map storage grows in native code (`hl_array_reserve`, the map rebuild), so the
+runtime frees the replaced storage itself, after an audit under `HL_GC_FREE_VERIFY` for aliases the type system never
+sees (iterators, JIT and C temporaries holding the old storage across a growth). The few Haxe-written growers
+(`BytesBuffer`, `Deque`, `StringBuilder`, `HashMap`, `PriorityQueue`) free through item 5's native call where they own
+their storage. Its ceiling, measured as replaced storage over all allocated bytes: 2.6% for an ahead-of-time build,
+4.7% for the self-compile, 10-14% for compile-server builds, 9.2% for the 4,000-frame UI soak (about 140 replaced
+blocks a frame, averaging 130 bytes: small arrays and maps growing through their first sizes). Before freeing, a
+per-site breakdown decides where a better starting capacity avoids the replacement altogether. `@:owned` fields are
+dropped. Most of the UI's garbage is not replaced storage but per-frame work: the inspector, rebuilt nodes and arrays built
+for native code. That work is the UI library's, in ROADMAP.md section F.
 
 ### Phase 5a: opportunistic evacuation under tracing
 

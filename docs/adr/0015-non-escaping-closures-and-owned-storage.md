@@ -67,8 +67,10 @@ standard library. This ADR avoids that cost three ways:
      frame.** On Wasm GC the engine allocates every closure, so only the rule applies there, and programs behave the
      same on every target.
 
-2. **Owned storage inside the standard library: `@:owned` on a private field.** It is not a feature for code outside
-   the standard library, and the compiler rejects it there.
+2. **Owned storage inside the standard library: `@:owned` on a private field.** *Superseded: storage is freed by the
+   runtime, not marked in the language.* Array and map storage grows in native code, where no field exists to mark,
+   so the runtime frees replaced storage itself (COLLECTOR_PLAN O4). The original text follows.
+   It is not a feature for code outside the standard library, and the compiler rejects it there.
    - **What it marks:** a field that holds the only reference to its block, such as array storage, a map's table, or a
      builder's buffer.
    - **The check:** reads of the field may only index it, pass it to native operations declared as borrowing their
@@ -219,8 +221,8 @@ standard library. This ADR avoids that cost three ways:
    - Holes for frame allocation that the check does not close: an enum constructor or memberwise constructor taken as
      a function value stores its argument; a nested function type compares its marks exactly rather than by variance.
    - The API documentation model does not show the mark yet.
-3. **Item 2:** next. COLLECTOR_PLAN phase 3's allocator interface, `hl_gc_free_block` behind it and the verify mode are
-   in the fork. Array, map and string-builder storage first.
+3. **Item 2:** superseded by runtime freeing (COLLECTOR_PLAN O4). The allocator interface, `hl_gc_free_block` and the
+   verify mode are in the fork.
 4. **Item 4:** COLLECTOR_PLAN O2, driven by the census, one conversion at a time.
 
 Not verified while writing:

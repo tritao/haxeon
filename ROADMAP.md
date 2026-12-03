@@ -105,6 +105,21 @@ repository. It is built and tested by the `nativekit-packages` workflow.
 - [ ] `UiContext` and `BuildContext` split by responsibility, and `core` free of dependencies on `debug`, `widgets`,
   `component` and `editing`.
 - [ ] One test harness style, with the framework smoke test split by feature.
+- [ ] Less garbage per frame. The showcase's 4,000-frame soak allocates about 209 KB in 3,350 blocks a frame; it is a
+  worst case, a random walk of one input action a frame, so nearly every frame rebuilds part of the tree. In order:
+  - The showcase's inspector and accessibility audit run only while their panel is open. `UiExplorer` rebuilds the
+    inspector's records and re-runs `auditAccessibility()` over the whole tree on nearly every frame of the soak, about
+    17% of its bytes (`ComputedStyle.entries`, `AccessibilityAudit.inspectNode`, `UiInspector`), so the soak measures
+    the debugger as much as the framework.
+  - Arrays for native code built once and updated: the accessibility tree (`AccessibilityNode.arrayOf`,
+    `toNativeNode`) and path elements are copied into fresh arrays every frame, about 6%.
+  - Nodes reused across rebuilds: a rebuilt widget makes a new `RenderNode` and `LayoutNode`, keys and a style fork even
+    where the result equals the previous frame's node, about 35-40% (`RenderNode.new`, `BuildContext.createNode`,
+    widget constructors, `KeyHash.addString`). The largest item, and a design step first; it continues
+    [RETAINED_SUBTREES.md](packages/ui/docs/RETAINED_SUBTREES.md).
+
+  Each is measured with the soak's allocation census (`--ui-soak-alloc-census`, `scripts/alloc-sites.py`), with the
+  retention checks (`HAXEON_UI_VERIFY_RETENTION=1`) green and no rise in live data at the soak's checkpoints.
 
 The evidence and the order are in [docs/reports/2026-11-architecture-review.md](docs/reports/2026-11-architecture-review.md), phase 4.
 

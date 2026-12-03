@@ -103,6 +103,8 @@ Deterministic release is layered by need rather than solved with one mechanism:
    type implements `Disposable`. Cleanup runs on normal and exceptional exits in reverse registration order, with the
    first exception preserved; nullable values are skipped. The compiler rejects direct escapes and reassignment. The
    syntax, typing and target lowering are in [SCOPED_CLEANUP.md](../reference/SCOPED_CLEANUP.md).
+   Next: a lint for a `Disposable` local that is neither `scoped`, disposed, returned, stored nor passed on. Most
+   release today is a manual `dispose()` call, and the lint finds the missed ones without a type-system change.
 2. **Owner scopes.** UI-held resources (GPU textures and buffers, subscriptions) register cleanup with their reactive
    scope and are released on unmount ([ADR 0002](../adr/0002-reactive-ui-model.md) decision 2). No language feature.
 3. **Move-only types,** below, only where a mistake corrupts memory rather than leaks: native memory and GPU handles
@@ -122,6 +124,24 @@ only at run time. They also give `NativeSpan<T>` and `RawPtr` explicit lifetimes
 
 Open (2026-12-01): robotics device handles and the realtime contexts below are a second reason to take this up, apart
 from bugs in practice. The deferral stands until that is decided.
+
+If taken up, the form is narrow, and a prototype on `FileHandle` and the GPU `Buffer` comes before an ADR. A design
+reviewed in December 2026 (`interface Unique extends Disposable`, a `consume` parameter modifier, container storage as
+unique buffers, generics later) was not adopted:
+
+- **Not an interface.** Every compiler-known marker interface adds a capability; uniqueness removes one, so an upcast
+  to `Disposable` or any other interface the type implements would copy the value. Subclasses would inherit the marker,
+  and `dispose()` would be callable through a borrow.
+- **Structs, declared with a modifier:** no inheritance, identity or interface conversion; a deinitializer only the
+  compiler calls, and consuming methods for release that can fail (`close():Result`).
+- **Generics are not a later step.** `Null<T>`, enum payloads (`Result<FileHandle, FileError>`) and `Array` elements
+  must take unique values from the start, with rules for pattern bindings and indexed access.
+- **A flow-sensitive move checker,** built on `FlowFacts` rather than the flow-insensitive closure-escape check, with
+  an all-paths move rule instead of drop flags, and an exclusivity rule for borrows of fields.
+- **Few candidates.** Most `Disposable` types are shared by design (audio voices in several lists, GPU resources in the
+  renderer's registry, UI resources in reactive scopes). If the prototypes need shared ownership too, generational
+  handles in owner tables are the answer, not move-only types.
+- **Not a route to the collector-free subset:** unique objects in the collected heap do not advance it.
 
 ### `inout` parameters
 
