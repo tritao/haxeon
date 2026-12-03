@@ -4983,7 +4983,10 @@ class FrameworkSmoke {
 		var options = new WindowOptions(320, 192);
 		options.title = "UI overlay smoke";
 		var window = runtime.createWindow(options);
-		var surface = window.createSurface(GpuSurfaceOptions.forGpu(320, 192));
+		// The overlay covers part of the window, and moves (`setBounds`): a surface filling the window sizes itself.
+		var surfaceOptions = GpuSurfaceOptions.forGpu(320, 192);
+		surfaceOptions.flags = surfaceOptions.flags.remove(SurfaceFlags.FillWindow);
+		var surface = window.createSurface(surfaceOptions);
 		var ready = false;
 		surface.onReady(() -> ready = true);
 		var deadline = Instant.now().after(5.0);
