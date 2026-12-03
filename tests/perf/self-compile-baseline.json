@@ -3,10 +3,10 @@
 	"input_revision": "86a97431a35837434d57c94acd9aff2e74d260af",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 2977622984,
+			"value": 3073849360,
 			"tolerance": 0.02,
 			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates.",
-			"raise_reason": "the frozen input moved from 6652fbf72 to 37c0831b6 and now takes the checkout's standard library (a pinned one broke on every compiler-stdlib coupling, as std.bytes.BytesBounds did): about 2k more lines of program and the current stdlib, measured on it"
+			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
 		},
 		"collections": {
 			"value": 2,
@@ -14,22 +14,22 @@
 			"why": "Phase-end collections (CompileOptions.phaseCollections) plus the byte trigger as a safety net; one extra collection can come from crossing a trigger boundary."
 		},
 		"live_bytes_tables": {
-			"value": 301255885,
+			"value": 317928243,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "input re-pinned from 37c0831b6 to e4186d3fe (the old input no longer compiles after a266f74d9's receiver check); the compiler sources grew 1.3% in lines since, and the compiler at bbe15ddb6 measures the same on the new input, so the growth is the input's"
+			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
 		},
 		"live_bytes_ir": {
-			"value": 289197261,
+			"value": 305869619,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "input re-pinned from 37c0831b6 to e4186d3fe (the old input no longer compiles after a266f74d9's receiver check); the compiler sources grew 1.3% in lines since, and the compiler at bbe15ddb6 measures the same on the new input, so the growth is the input's"
+			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
 		},
 		"live_bytes_backend": {
-			"value": 322437120,
+			"value": 338585190,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "input re-pinned from 37c0831b6 to e4186d3fe (the old input no longer compiles after a266f74d9's receiver check); the compiler sources grew 1.3% in lines since, and the compiler at bbe15ddb6 measures the same on the new input, so the growth is the input's"
+			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
 		},
 		"peak_rss_bytes": {
 			"value": 1630388224,

@@ -38,10 +38,10 @@
 			"raise_reason": "the small project uses EReg: std.regex now searches with a lazy DFA and reaches the Unicode tables for \\p and (?i); and toLowerCase/toUpperCase/graphemes reach Unicode case mapping and grapheme breaks, which every build types as builtin methods by name (measured: case mapping ~6%, regex Unicode ~4%, DFA and other std ~6.6% of aot build instructions)"
 		},
 		"aot_build_allocated_bytes": {
-			"value": 69195528,
+			"value": 74647944,
 			"tolerance": 0.02,
 			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project.",
-			"raise_reason": "the small project uses EReg: std.regex now searches with a lazy DFA and reaches the Unicode tables for \\p and (?i); and toLowerCase/toUpperCase/graphemes reach Unicode case mapping and grapheme breaks, which every build types as builtin methods by name (measured: case mapping ~6%, regex Unicode ~4%, DFA and other std ~6.6% of aot build instructions)"
+			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
 		},
 		"aot_check_instructions": {
 			"value": 1517795949,
