@@ -48,11 +48,11 @@ Verified by reading the source on 2026-12-01.
   (`gc_allocator_fast_block_size`, allocator.c:~777).
 - Owner classes (16 plus overflow) give patchable modules and arenas pages of their own (gc.c:92–98). Module
   reclamation (`docs/internals/HASHLINK_MODULE_RECLAMATION.md`) and `gc_arena.c` depend on this.
-- An allocator interface is written down as `GC_EXTERN_API` (gc.c:124–158): `gc_allocator_alloc`,
-  `_fast_block_size`, `_get_block_id`, `_get_block_interior`, `_before_mark`, `_after_mark`, `gc_iter_pages`,
-  `gc_iter_live_blocks`, `gc_get_stats`. It is not in force (review): the define is commented out, `allocator.c` is
-  `#include`d into `gc.c`, about 74 uses of allocator internals sit outside it (gc.c 29, gc_incremental.c 22,
-  gc_arena.c 16, gc_census.c 7), and allocation buffers and incremental marking are compiled out under it.
+- The allocator interface is in force: `allocator.c` is still `#include`d into `gc.c` (the mark loop's block lookups
+  stay inline), but past the include its state (`alloc`, the page lists) is poisoned, so the collector, young
+  collections, cards, measurements and the census reach it only through the `gc_allocator_*` functions and the
+  `GC_EACH_PAGE` walks at the end of `allocator.c`. A page's block count, mark bits and released flag belong to the
+  page header. Allocation buffers stay in `gc.c` and reserve their runs through `gc_allocator_alloc_run`.
 - Small allocations come from a thread-local buffer of reserved runs per size class (`gc_tlab_alloc`, gc.c:1235). The
   JIT and the C backend allocate inline from it through a descriptor (`hl_jit_alloc_prepare`, gc.c:1170;
   `hlc_new`, `native/aot/hlc_prelude.h:70`). The descriptor exposes the slot layout, so both consumers change with it.
@@ -490,11 +490,10 @@ Where this leaves the phase, and the order from here:
 
 Replace the fixed and small variable partitions with Immix-style blocks.
 
-- **First make the allocator interface real** (review): move the ~74 uses of allocator internals in `gc.c`,
-  `gc_incremental.c`, `gc_arena.c` and `gc_census.c` behind functions, with allocation buffers on the interface's
-  side, and no behaviour change. This is its own commit series and its own gate (byte-identical self-compile, the
-  `test-gc-*` scripts). Decision 9 removed the incremental collector and the arena runtime first, and their uses
-  with them.
+- **First make the allocator interface real** (review). Done: decision 9 removed the incremental collector and the
+  arena runtime first, with their uses; the rest of the uses (young collections, cards, measurements, census, the
+  owner censuses) went behind the interface with no behaviour change (byte-identical self-compile, the `test-gc-*`
+  scripts). A line heap replaces what is behind it.
 
 - **Block** = a fixed 64 KB page (line-heap pages do not grow), so the page map, `gc_pheader`, kinds and owner
   classes stay. A block still
