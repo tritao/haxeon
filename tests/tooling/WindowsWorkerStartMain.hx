@@ -18,6 +18,8 @@ import sys.io.Process;
  *   artifact SDK DIRECTORY STAMP   the worker program for the SDK's sources is built, or copied from the one the native build
  *                                  prebuilt, and serves; STAMP, which cmake/haxeon-compiler-server.cmake wrote, is the stamp the
  *                                  CLI expects of a prebuilt worker
+ *   publish DIRECTORY              publishing a program waits while another program holds the staged file open without
+ *                                  sharing its deletion, as Defender does a file just written, and then moves it into place
  */
 @:access(build.execution.CompilerClient)
 class WindowsWorkerStartMain {
@@ -30,8 +32,10 @@ class WindowsWorkerStartMain {
 				cli(arguments[1], arguments[2]);
 			case "artifact" if (arguments.length == 4):
 				artifact(arguments[1], arguments[2], arguments[3]);
+			case "publish" if (arguments.length == 2):
+				publish(arguments[1]);
 			case _:
-				fail("Usage: start SDK DIRECTORY PROGRAM | cli SDK LOG | artifact SDK DIRECTORY STAMP");
+				fail("Usage: start SDK DIRECTORY PROGRAM | cli SDK LOG | artifact SDK DIRECTORY STAMP | publish DIRECTORY");
 		}
 	}
 
@@ -91,6 +95,34 @@ class WindowsWorkerStartMain {
 		connection.socket.close();
 		expect(CompilerClient.requestRetirement(state), "the worker did not retire on request");
 		Sys.println('PASS: $how in $took s, and it served');
+	}
+
+	static function publish(directory:String):Void {
+		var built = Path.join([directory, "staged.hl"]), artifact = Path.join([directory, "published.hl"]),
+			ready = Path.join([directory, "held"]);
+		File.saveContent(built, "program");
+		// PowerShell opens the file sharing only reads, so a rename (which needs delete access) fails until it lets go.
+		var script = "$f = [IO.File]::Open('" + built + "', 'Open', 'Read', 'Read'); [IO.File]::WriteAllText('" + ready
+			+ "', ''); Start-Sleep -Milliseconds 1200; $f.Close()";
+		var holder = new Process("powershell", ["-NoProfile", "-NonInteractive", "-Command", script]);
+		var deadline = Sys.time() + 30;
+		while (!FileSystem.exists(ready) && Sys.time() < deadline)
+			Sys.sleep(0.02);
+		expect(FileSystem.exists(ready), "the helper never opened the staged file");
+		var held = false;
+		try
+			FileSystem.rename(built, artifact)
+		catch (_:Dynamic)
+			held = true;
+		expect(held, "a rename succeeded while the helper held the file, so this test shows nothing");
+		var began = Sys.time();
+		CompilerClient.publishFile(built, artifact);
+		var waited = Sys.time() - began;
+		holder.exitCode();
+		holder.close();
+		expect(FileSystem.exists(artifact) && File.getContent(artifact) == "program", "the program was not published");
+		expect(!FileSystem.exists(built), "the staged file is still there");
+		Sys.println('PASS: publishing waited ${Math.round(waited * 10) / 10} s for the file to be let go, then moved it');
 	}
 
 	static function fileSize(path:String):Float

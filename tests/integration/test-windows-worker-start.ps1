@@ -1,5 +1,6 @@
 # The compiler worker on Windows (tests/tooling/WindowsWorkerStartMain.hx): its start returns while it runs on and leaves the
-# CLI's output pipe alone, and the worker program for these sources (prebuilt by the native build, or built here) serves.
+# CLI's output pipe alone, the worker program for these sources (prebuilt by the native build, or built here) serves, and
+# publishing a program waits while another program briefly holds it open.
 # The main is built with the self-hosted compiler, as the CLI is, and with the pinned Haxe when the checkout has it, whose
 # HashLink build declares the start's natives itself.
 #
@@ -64,6 +65,9 @@ try {
     }
     # One build is enough for the program: both builds run the same CLI code to make it.
     Invoke-Checked "The worker program" $Hl @($SelfHosted, "artifact", $Sdk, (Join-Path $Work "self-hosted"), $Stamp)
+    $Publish = Join-Path $Work "publish"
+    New-Item -ItemType Directory -Path $Publish | Out-Null
+    Invoke-Checked "Publishing a held file" $Hl @($SelfHosted, "publish", $Publish)
     exit 0
 } finally {
     if ($Pushed) { Pop-Location }

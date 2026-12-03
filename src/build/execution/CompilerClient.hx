@@ -321,9 +321,9 @@ class CompilerClient {
 	}
 
 	/**
-	 * Publish complete worker bytecode while holding the session lock. The worker the native build compiled beside the VM is
-	 * copied when it is current (`build.CompilerSources.prebuiltWorker`), so a first build does not compile it again. A caller
-	 * that checked that already passes `prebuiltChecked` and what it found.
+	 * Publish complete bytecode while holding a lock that serializes builds of `artifact`. The worker the native build compiled
+	 * beside the VM is copied when it is current (`build.CompilerSources.prebuiltWorker`), so a first build does not compile it
+	 * again. A caller that checked that already passes `prebuiltChecked` and what it found.
 	 */
 	static function ensureArtifact(compilerSource:Null<String>, artifact:String, home:String, mainClass:String,
 			?digests:ContentDigestCache, prebuiltChecked:Bool = false, ?prebuiltWorker:String):Void {
@@ -361,11 +361,31 @@ class CompilerClient {
 			}
 			if (status != 0 || !FileSystem.exists(built))
 				throw new InternalError("Could not compile " + mainClass);
-			FileSystem.rename(built, artifact);
+			publishFile(built, artifact);
 			removeTree(temporary);
 		} catch (error:haxe.Exception) {
 			removeTree(temporary);
 			throw error;
+		}
+	}
+
+	/**
+	 * Moves `built` to `artifact`, retrying for up to `seconds`. On Windows a rename fails while another program holds the
+	 * file open without sharing its deletion, as Defender does a file just written; a build then fell back to one-shot
+	 * compilation for a rename that would have worked a moment later.
+	 */
+	static function publishFile(built:String, artifact:String, seconds:Float = 5):Void {
+		var deadline = Sys.time() + seconds, pause = 0.02;
+		while (true) {
+			try {
+				FileSystem.rename(built, artifact);
+				return;
+			} catch (error:Dynamic) {
+				if (Sys.time() >= deadline)
+					throw error;
+			}
+			Sys.sleep(pause);
+			pause = Math.min(pause * 2, 0.25);
 		}
 	}
 
@@ -470,9 +490,18 @@ class CompilerClient {
 				directory,
 				ActionFingerprint.compute(identity, buildRoot, Sys.systemName(), []) + ".hl"
 			]);
-			var release = lockSessions(directory);
+			// Built under a lock of its own, not the one every worker start takes: a first build compiles the compiler here
+			// for many seconds, and other builds starting their workers meanwhile must not wait for it.
+			var releaseBuild = lockSessions(directory, Path.withoutExtension(Path.withoutDirectory(artifact)) + "-one-shot");
 			try {
 				ensureArtifact(compilerSource, artifact, home, "compiler.tools.HaxeonCompiler");
+			} catch (error:haxe.Exception) {
+				releaseBuild();
+				throw error;
+			}
+			releaseBuild();
+			var release = lockSessions(directory);
+			try {
 				removeStaleFiles(directory);
 			} catch (error:haxe.Exception) {
 				release();
