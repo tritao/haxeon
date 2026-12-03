@@ -23,15 +23,15 @@ Depend on this package (`audio = "^0.3"`, or a path dependency in this repositor
 NativeKit's audio module on the `nativekit` package's NativeKit, so an application that also uses UI, as Audio Lab does,
 has one NativeKit core.
 
-To run the existing native and managed coverage:
+The package's tests (`tests/`, `@:test` functions) and Audio Lab's run with:
 
 ```sh
-./packages/audio/tools/test-haxeon.sh
+scripts/haxeon test --project packages/audio
+packages/audio/examples/audio-lab/tools/test-audio-lab.sh --test
 ```
 
-Tools accept `NATIVEKIT_DIR`, `HAXEON_DIR`, and `NATIVEKIT_BUILD_DIR` overrides.
-Audio device tests can skip when no device is available; DSP rendering also has
-offline coverage. Browser playback and Windows/macOS devices need separate
+The mixer test needs a playback device; DSP rendering is covered offline. NativeKit's own audio tests are its
+`audio*` ctests (`-DNK_BUILD_AUDIO=ON -DNK_BUILD_TESTS=ON`). Browser playback and Windows/macOS devices need separate
 runtime qualification. The native API guide is in NativeKit `modules/audio/README.md`.
 
 Live synthesis can route through `DspEngine.setBus()` into the mixer graph.

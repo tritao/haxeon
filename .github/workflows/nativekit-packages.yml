@@ -267,4 +267,17 @@ jobs:
           libffi-dev libfontconfig1-dev libgl1-mesa-dev libgles2-mesa-dev
           libgtk-3-dev libwebkit2gtk-4.1-dev ninja-build
       - run: ./scripts/bootstrap-tools.sh
-      - run: ./packages/audio/tools/test-haxeon.sh
+      - name: Run NativeKit's audio tests
+        run: |
+          cmake -S vendor/nativekit -B out/packages/audio/native -GNinja -DCMAKE_BUILD_TYPE=Debug \
+            -DNK_BUILD_AUDIO=ON -DNK_BUILD_TESTS=ON -DNK_BUILD_EXAMPLES=OFF
+          cmake --build out/packages/audio/native
+          ctest --test-dir out/packages/audio/native --output-on-failure -R '^(audio|audio_dsp|audio_dsp_voice|audio_daisy_sources|audio_daisy_boundaries|audio_multi_dsp|audio_effects|audio_routing|audio_sends|miniaudio_splitter|resource_cache)$'
+      - run: ./packages/audio/tools/update-haxeon-hxi.sh --check
+      - name: Build the VM
+        run: ./scripts/build-native.sh
+      - name: Run the audio and animation tests
+        run: |
+          scripts/haxeon test --project packages/audio
+          scripts/haxeon test --project packages/animation
+      - run: ./packages/audio/examples/audio-lab/tools/test-audio-lab.sh --test

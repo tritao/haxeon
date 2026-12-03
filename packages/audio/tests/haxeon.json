@@ -1,12 +1,10 @@
 {
   "version": 1,
   "package": {
-    "name": "haxeon-audio-smoke"
+    "name": "audio-tests"
   },
-  "entry": "AudioSmoke",
   "sourceRoots": [
-    ".",
-    "../../platform/tests"
+    "src"
   ],
   "scopeSourceRoots": false,
   "dependencies": {

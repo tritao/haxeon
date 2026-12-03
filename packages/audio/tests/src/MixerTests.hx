@@ -2,7 +2,6 @@ import haxeon.platform.Runtime;
 import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
 
-import NativeKitEventDecoderTests;
 import haxeon.audio.AudioBank;
 import haxeon.audio.AudioBankEntry;
 import haxeon.audio.AudioCue;
@@ -40,7 +39,7 @@ import nativekit.ffi.NativeKitTypes;
 import std.bytes.Bytes;
 import std.fs.Files;
 
-class AudioSmoke {
+class MixerTests {
 	static function tinyWav():Bytes {
 		var bytes = Bytes.alloc(52);
 		var text = "RIFF";
@@ -100,7 +99,7 @@ class AudioSmoke {
 			throw "Clip.fromFile of a missing file should be NotFound";
 		if (!SoundFont.fromMemory(notAudio).match(Err(InvalidData(_))))
 			throw "SoundFont.fromMemory of bytes that are not a bank should be InvalidData";
-		var directory = "out/audio-smoke-soundfonts";
+		var directory = "build/soundfonts";
 		Files.createDirectory(directory).unwrap();
 		Files.writeText('$directory/not-a-bank.sf2', "not a bank").unwrap();
 		var cache = new SoundFontCache(1, 8);
@@ -122,8 +121,8 @@ class AudioSmoke {
 
 	/** Leases share a bank across spellings of its path and across threads, and a held lease pins the budget. */
 	static function verifySoundFontCache():Void {
-		var fixture = "vendor/nativekit/modules/audio/tests/fixtures/minimal.sf2";
-		var directory = "out/audio-smoke-soundfont-cache";
+		var fixture = "../../../vendor/nativekit/modules/audio/tests/fixtures/minimal.sf2";
+		var directory = "build/soundfont-cache";
 		Files.removeTree(directory).unwrap();
 		Files.createDirectory(directory).unwrap();
 		Files.copy(fixture, '$directory/other.sf2').unwrap();
@@ -166,21 +165,10 @@ class AudioSmoke {
 			throw 'SoundFontCache across threads: $leased leased, $stats';
 	}
 
-	static function main():Void {
-		var argument = false;
-		try new haxeon.audio.DspRenderTarget(0, 2) catch (error:haxeon.platform.BindingError) {
-			argument = error.kind == haxeon.platform.BindingErrorKind.InvalidArgument
-				&& error.operation == "DspRenderTarget.new";
-		}
-		if (!argument) throw "Audio argument errors must use BindingError";
-		if (!NativeKitEventDecoderTests.run())
-			throw "NativeKit audio event decoder tests failed";
+	public static function checkMixer():Void {
 		var init = new InitOptions();
 		init.set_api_version(NativeKit.nk_api_version());
 		var runtime = Runtime.startNative(init);
-		DspEnumBoundary.run();
-		DspSmoke.run();
-		DaisySourceSmoke.run();
 		var bus:Bus = null;
 		var lowPass:BusEffect = null;
 		var highPass:BusEffect = null;
@@ -815,3 +803,21 @@ class AudioSmoke {
 		runtime.dispose();
 	}
 }
+
+/** Audio argument errors are BindingErrors, which name the operation. */
+@:test function argumentErrors():Void {
+	var argument = false;
+	try new haxeon.audio.DspRenderTarget(0, 2) catch (error:haxeon.platform.BindingError) {
+		argument = error.kind == haxeon.platform.BindingErrorKind.InvalidArgument
+			&& error.operation == "DspRenderTarget.new";
+	}
+	if (!argument)
+		throw "Audio argument errors must use BindingError";
+}
+
+/**
+ * Banks, devices, buses and their effects, snapshots, cues, emitters, tracks and voice stealing, on the default playback
+ * device.
+ */
+@:test function mixer():Void
+	MixerTests.checkMixer();
