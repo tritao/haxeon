@@ -789,3 +789,4 @@ enum-unfixed-type-parameter	42
 try-returning-then-dead-code	42
 abstract-declared-iteration	42
 abstract-forward-map	42
+loop-lambda-argument	42

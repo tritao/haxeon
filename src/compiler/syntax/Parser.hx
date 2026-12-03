@@ -2125,15 +2125,8 @@ class Parser {
 			var end = statementEnd(hasElse ? elseBranch : thenBranch);
 			return If(condition, thenBranch, elseBranch, start.merge(end));
 		}
-		if (match(TokenKind.While)) {
-			var start = spanOf(previous());
-			consume(TokenKind.LeftParen);
-			var condition = parseExpression();
-			consume(TokenKind.RightParen);
-			var body = parseStatementOrBlock();
-			var end = statementEnd(body);
-			return While(condition, body, start.merge(end));
-		}
+		if (check(TokenKind.While) || check(TokenKind.For))
+			return parseLoop(parseStatementOrBlock);
 		if (match(TokenKind.Do)) {
 			var start = spanOf(previous()), body = parseDoWhileBody();
 			consume(TokenKind.While);
@@ -2143,8 +2136,21 @@ class Parser {
 			var end = spanOf(consume(TokenKind.Semicolon));
 			return DoWhile(body, condition, start.merge(end));
 		}
-		if (match(TokenKind.For)) {
-			var start = spanOf(previous());
+		var expression = parseExpression(), end = expressionEnd(expression);
+		return Expression(expression, expressionSpan(expression).merge(end));
+	}
+
+	/** A `while` or `for` loop at the current token, its body parsed by `body`. */
+	function parseLoop(body:Void->Array<AstStatement>):AstStatement {
+		var isWhile = check(TokenKind.While), start = spanOf(advance());
+		if (isWhile) {
+			consume(TokenKind.LeftParen);
+			var condition = parseExpression();
+			consume(TokenKind.RightParen);
+			var statements = body();
+			return While(condition, statements, start.merge(statementEnd(statements)));
+		}
+		{
 			consume(TokenKind.LeftParen);
 			match(TokenKind.Var);
 			var keyToken = consume(TokenKind.Identifier),
@@ -2160,11 +2166,36 @@ class Parser {
 			consume(TokenKind.In);
 			var iterable = parseExpression();
 			consume(TokenKind.RightParen);
-			var body = parseStatementOrBlock(), end = statementEnd(body);
-			return ForIn(name, valueName, iterable, body, start.merge(end), spanOf(keyToken), valueSpan);
+			var statements = body();
+			return ForIn(name, valueName, iterable, statements, start.merge(statementEnd(statements)), spanOf(keyToken),
+				valueSpan);
 		}
-		var expression = parseExpression(), end = expressionEnd(expression);
-		return Expression(expression, expressionSpan(expression).merge(end));
+	}
+
+	/**
+	 * A loop where a value is expected, as a function's expression body: a body that is not a block is an expression the
+	 * surrounding expression ends, as in Haxe (`apply(files -> for (path => text in edits) files.set(path, text), next)`).
+	 */
+	function parseVoidLoop():AstStatement {
+		if (!match(TokenKind.Do))
+			return parseLoop(parseVoidBody);
+		var start = spanOf(previous()), body = parseVoidBody();
+		consume(TokenKind.While);
+		consume(TokenKind.LeftParen);
+		var condition = parseExpression();
+		return DoWhile(body, condition, start.merge(spanOf(consume(TokenKind.RightParen))));
+	}
+
+	/** A body where a value is expected: a block, a loop or an `if` without `else` as one, or an expression with no terminator. */
+	function parseVoidBody():Array<AstStatement> {
+		if (check(TokenKind.LeftBrace))
+			return parseStatementOrBlock();
+		if (check(TokenKind.For) || check(TokenKind.While) || check(TokenKind.Do))
+			return [parseVoidLoop()];
+		if (check(TokenKind.If) && !ifHasElseAhead())
+			return [parseVoidIf()];
+		var value = parseExpression();
+		return [Expression(value, expressionSpan(value))];
 	}
 
 	/** The body of a `try` or of one of its `catch`es. */
@@ -2214,7 +2245,7 @@ class Parser {
 		// As for an arrow function, a loop or an `if` without an `else` is a body with no value, which Haxe types
 		// Void: `function(x) if (x > 0) f(x)`.
 		if (check(TokenKind.For) || check(TokenKind.While) || check(TokenKind.Do))
-			return [parseStatement()];
+			return [parseVoidLoop()];
 		if (check(TokenKind.If) && !ifHasElseAhead())
 			return [parseVoidIf()];
 		var start = spanOf(current());
@@ -2245,7 +2276,7 @@ class Parser {
 		}
 		// A loop body is the loop, which has no value, as in Haxe (where a loop is an expression of type Void): `() -> for (x in xs) f(x)`.
 		if (check(TokenKind.For) || check(TokenKind.While) || check(TokenKind.Do))
-			return [parseStatement()];
+			return [parseVoidLoop()];
 		// So is an `if` without an `else`, which Haxe types Void: `x -> if (x > 0) f(x)`.
 		if (check(TokenKind.If) && !ifHasElseAhead())
 			return [parseVoidIf()];
@@ -2264,14 +2295,7 @@ class Parser {
 		consume(TokenKind.LeftParen);
 		var condition = parseExpression();
 		consume(TokenKind.RightParen);
-		var thenBranch = if (check(TokenKind.LeftBrace))
-			parseStatementOrBlock()
-			else if (check(TokenKind.If) && !ifHasElseAhead())
-			[parseVoidIf()]
-			else {
-				var value = parseExpression();
-				[Expression(value, expressionSpan(value))];
-			};
+		var thenBranch = parseVoidBody();
 		return If(condition, thenBranch, [], start.merge(statementEnd(thenBranch)));
 	}
 
