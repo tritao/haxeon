@@ -473,12 +473,15 @@ Where this leaves the phase, and the order from here:
    minimum trigger elsewhere), each one cheaper, instead of every 32 MB. A body edit then runs with no collection, as
    with the default collector, and the server's collection between requests becomes a young one.
 2. **Native barrier coverage** is the standing risk: in young mode a native store missing its barrier frees a live
-   block. Audit every native with two allocations or more (the vendored libraries and Haxeon's own included), and add a
-   program that drives the natives on several threads under `HL_GC_STRESS` with the young verifier.
+   block. Audit every native with two allocations or more (the vendored libraries and Haxeon's own included). The
+   program that drives the natives on several threads exists: `gc-native-threads` stores into maps of each key kind,
+   arrays and anonymous objects from four threads under young collections with their verifier, under stress, and under
+   the card checker with its dropped-barrier control. The audit is still open.
 3. **Mark speed.** The drain marks about 1 MB per millisecond, and the UI's full mark takes 20–29 ms for about 12 MB
    live: profile before more structural work.
-4. **Targets not yet run:** ARM64 (qemu), Windows (the card table commits 16 MB), and the C targets, which take the
-   native barrier.
+4. **Targets not yet run:** Windows (the card table commits 16 MB) and the C targets, which take the native barrier.
+   ARM64 passes under qemu-user: the young verifier, the card checker with its control, and `gc-native-threads`, on one
+   and four mark threads, with and without stress collections.
 5. Young collections stay opt-in until 1 and 2 are done and the gate above is met. Neither the full collection's pause
    (400–800 ms on the server) nor fragmentation changes in this phase: those are phase 3 and an incremental or
    concurrent old-generation mark, which the card table would serve.
@@ -603,12 +606,18 @@ Runs beside phases 3 and 4 (decision 10). The design and annotations are in
 - **O2. Pointer-free live data** in the top types of that list. This is the lever `Bytes` showed: an object graph
   becomes flat arrays of scalars and structs, with indices or handles.
   - Each conversion is its own change, measured on the workload it targets.
+  - Raw blocks are not a target here: on the compile server their 12 MB of reads are mostly arrays of pointers (map
+    values, the values of dynamic objects), so giving them a layout would read about as many words. Their layouts
+    belong to phase 4.
   - Gate: UI pause median (pinned, three runs) and compile-server collection time per edit both lower, and no
     allocation regression in the existing censuses.
 - **O3. Non-escaping closure parameters** (ADR 0015 item 1).
   - First a lint count of function-typed parameters whose closure escapes, and the share of per-frame and per-edit
     allocations that are closures passed to calls that only call them. These decide between the default rule and the
     opt-in fallback.
+  - Measured (ADR 0015, Implementation): 531 function-typed parameters, 151 to 327 of them to mark, which meets the
+    count gate. Closures and their environments are at most 9% of the UI's allocations per frame and 1.2% of a build's.
+    Whether frame-allocated closures are worth the backend work is open.
   - Then the rule: a warning with a migration command adding `@:escaping`, then an error.
   - Then frame-allocated closures in the HashLink JIT, the AOT C backend and Linear32.
   - Escape summaries for direct calls, as ARENAS.md open decision 1 describes, cover objects; there is no object

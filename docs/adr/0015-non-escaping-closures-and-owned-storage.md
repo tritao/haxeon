@@ -4,7 +4,7 @@ Date: 2026-12-03
 
 ## Status
 
-Proposed. Nothing is implemented. Item 1 is gated by a measurement (see Implementation). It narrows two entries of
+Proposed. The lint that measures item 1 is implemented, and its measurement is recorded under Implementation; nothing else is. It narrows two entries of
 [LANGUAGE_ROADMAP.md](../design/LANGUAGE_ROADMAP.md), "Move-only types and parameter ownership" and "A collector-free
 subset", to what can be checked and pays now. It is the compile-time track of
 [COLLECTOR_PLAN.md](../design/COLLECTOR_PLAN.md), decision 10.
@@ -150,6 +150,31 @@ standard library. This ADR avoids that cost three ways:
 
    Item 1 is adopted if the escaping parameters number in the low hundreds or fewer. Otherwise the fallback above is
    used.
+
+   **Measured** (`haxeon lint --only escaping-closure`, which reports every function-typed parameter that is not only
+   called; generic functions through the specializations their users instantiate):
+
+   | Code | Function-typed parameters | Only called | Passed on | Captured | Stored, returned or converted |
+   |---|---|---|---|---|---|
+   | Compiler (the modules the self-build types) | 359 | 175 | 89 | 40 | 55 |
+   | packages/ui | 143 | 17 | 26 | 14 | 86 |
+   | Language server (src/editor) | 11 | 3 | 5 | 1 | 2 |
+   | std (what its files instantiate) | 18 | 9 | 1 | 0 | 8 |
+   | **Total** | **531** | **204** | **121** | **55** | **151** |
+
+   The parameters to mark `@:escaping` are the last column, plus those captured or passed on to an escaping parameter:
+   between 151 and 327. That meets the count gate.
+
+   The allocation side is small:
+   - In the explorer soak (1000 frames, allocation census), every closure and closure environment together is 4.5% + 4.5%
+     of allocations by count and 4.4% of bytes, about 207 a frame.
+   - In a small project's build on the compile server they are 1.2% by count and 0.8% of bytes.
+
+   Those are upper bounds, since the census counts every closure and not only those passed to parameters that only call
+   them. In the UI most function-typed parameters are stored: event handlers, builders and connections, which escape
+   under either rule. So the check is affordable, but frame-allocated closures would remove at most a few percent of
+   allocations. Whether to go on with step 2, or keep only the lint and the checked rule without backend frame storage,
+   is open.
 2. **Item 1:**
    - parser and AST support, and the typer's check, as a warning, with the migration command;
    - then the check as an error;
@@ -161,5 +186,4 @@ standard library. This ADR avoids that cost three ways:
 Not verified while writing:
 
 - where array, map and buffer growth happen on each target;
-- how much of the UI's scanned live data is in types the core libraries own;
-- the counts in step 1.
+- how much of the UI's scanned live data is in types the core libraries own.
