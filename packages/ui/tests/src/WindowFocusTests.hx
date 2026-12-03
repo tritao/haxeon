@@ -103,5 +103,8 @@ import nativekit.ffi.NativeKitTypes.WindowStateFlags;
 	}
 }
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 @:test function windowFocus():Void
 	WindowFocusTests.checkWindowFocus();
+#end

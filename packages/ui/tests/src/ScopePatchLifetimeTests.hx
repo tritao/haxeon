@@ -6,6 +6,8 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.widgets.controls.Button;
 import std.reactive.Signal;
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 /** Replacing child descriptions through independent native updates must retire their ownership records. */
 @:test function scopePatchLifetime():Void {
 	var fonts = FontCollection.create();
@@ -28,3 +30,4 @@ import std.reactive.Signal;
 	session.dispose();
 	fonts.dispose();
 }
+#end

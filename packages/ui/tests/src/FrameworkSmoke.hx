@@ -1,4 +1,5 @@
-import std.test.Expect;
+// The smoke opens windows and native surfaces, which a Wasm test run has none of.
+#if !wasm
 import haxeon.platform.BindingError;
 import haxeon.platform.BindingErrorKind;
 import haxeon.platform.FrameTick;
@@ -15,6 +16,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.host.UiOverlay;
 import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
+import std.test.Expect;
 
 import haxeon.ui.LayoutSession;
 import haxeon.ui.Paint;
@@ -7337,3 +7339,4 @@ private struct UnsettledRoot implements haxeon.ui.core.ValueView {
 	if (failed != 0)
 		Expect.fail('check $failed failed');
 }
+#end

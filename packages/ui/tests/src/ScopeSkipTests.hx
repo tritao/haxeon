@@ -1,4 +1,3 @@
-import std.test.Expect;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
@@ -12,6 +11,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.controls.IconButton;
 import std.reactive.Signal;
+import std.test.Expect;
 
 /** A component that counts how often its body runs. */
 private class Counted implements View {
@@ -142,8 +142,14 @@ class ScopeSkipMain {
 	}
 }
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 @:test function equalInputsSkipTheBody():Void
 	ScopeSkipMain.equalInputsSkipTheBody();
+#end
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 @:test function newCallbackKeepsTheBody():Void
 	ScopeSkipMain.newCallbackKeepsTheBody();
+#end

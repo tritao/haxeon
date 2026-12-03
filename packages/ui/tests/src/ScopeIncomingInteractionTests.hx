@@ -132,8 +132,11 @@ import std.reactive.Signal;
 	}
 }
 
+// Reads NativeKit's clock; a Wasm test run has no native libraries.
+#if !wasm
 @:test function scopeIncomingInteraction():Void
 	ScopeIncomingInteractionMain.scopeIncomingInteraction();
+#end
 @:access(haxeon.ui.core.ViewRoot) private class InteractionLeaf implements View {
 	public static var builds = 0;
 

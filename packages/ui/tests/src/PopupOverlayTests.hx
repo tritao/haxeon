@@ -149,9 +149,12 @@ private class PopupDockScene implements View {
 	}
 }
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 @:test function popupOverlays():Void {
 	var fonts = FontCollection.create();
 	fonts.add(TestFiles.TEXT_FONT);
 	PopupOverlayTests.run(fonts);
 	fonts.dispose();
 }
+#end

@@ -1,4 +1,3 @@
-import std.test.Expect;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
@@ -14,6 +13,7 @@ import haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.Slider;
+import std.test.Expect;
 
 /** A caller that keeps its values in plain fields, as most applications do. */
 private class PlainPanel implements View {
@@ -92,5 +92,8 @@ class ControlScopesMain {
 	}
 }
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 @:test function callerOwnedControlScopes():Void
 	ControlScopesMain.callerOwnedControlScopes();
+#end

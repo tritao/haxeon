@@ -1,4 +1,3 @@
-import std.test.Expect;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
@@ -12,6 +11,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.navigation.BottomSheet;
 import haxeon.ui.widgets.navigation.NavigationController;
 import haxeon.ui.widgets.navigation.NavigationStack;
+import std.test.Expect;
 
 private class Screen implements View {
 	final name:String;
@@ -90,5 +90,8 @@ class NavigationScopesMain {
 	}
 }
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 @:test function navigationScopeMotion():Void
 	NavigationScopesMain.navigationScopeMotion();
+#end

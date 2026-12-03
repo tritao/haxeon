@@ -142,5 +142,8 @@ class ActivationTests {
 	}
 }
 
+// Starts a NativeKit runtime; a Wasm test run has no native libraries.
+#if !wasm
 @:test function activation():Void
 	ActivationTests.checkActivation();
+#end

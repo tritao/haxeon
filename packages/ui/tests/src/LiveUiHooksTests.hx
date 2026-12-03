@@ -106,5 +106,8 @@ import haxeon.ui.widgets.layout.Column;
 	}
 }
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 @:test function liveUiHooks():Void
 	LiveUiHooksTests.checkLiveUiHooks();
+#end

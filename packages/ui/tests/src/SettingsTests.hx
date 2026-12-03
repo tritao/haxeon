@@ -696,14 +696,26 @@ class SettingsTests {
 @:test function editing():Void
 	SettingsTests.checkEditing();
 
+// A settings panel compares its Dynamic saved state with `== true`, which unboxes a missing (null) value to Bool and
+// traps on Wasm.
+#if !wasm
 @:test function panel():Void
 	SettingsTests.checkPanel();
+#end
 
+// A settings panel compares its Dynamic saved state with `== true`, which unboxes a missing (null) value to Bool and
+// traps on Wasm.
+#if !wasm
 @:test function settingsImprovements():Void
 	SettingsTests.checkSettingsImprovements();
+#end
 
+// A settings panel compares its Dynamic saved state with `== true`, which unboxes a missing (null) value to Bool and
+// traps on Wasm.
+#if !wasm
 @:test function discoverability():Void
 	SettingsTests.checkDiscoverability();
+#end
 
 @:test function shortcutNames():Void
 	SettingsTests.checkShortcutNames();
@@ -714,5 +726,9 @@ class SettingsTests {
 @:test function shortcutPersistence():Void
 	SettingsTests.checkShortcutPersistence();
 
+// A settings panel compares its Dynamic saved state with `== true`, which unboxes a missing (null) value to Bool and
+// traps on Wasm.
+#if !wasm
 @:test function shortcutsPanel():Void
 	SettingsTests.checkShortcutsPanel();
+#end

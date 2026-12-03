@@ -1,4 +1,3 @@
-import std.test.Expect;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
@@ -13,7 +12,10 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import std.reactive.Signal;
+import std.test.Expect;
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 /** A cached submission follows a replaced top-level body, with fresh verification on every changed frame. */
 @:test function cachedSubmissionKeepsTheBodyRoot():Void {
 	var session = LayoutSession.create(), ui = new UiContext(session);
@@ -33,6 +35,7 @@ import std.reactive.Signal;
 	ui.dispose();
 	session.dispose();
 }
+#end
 
 private class ScopeSubmissionView implements View {
 	final scope:TrackedScope;

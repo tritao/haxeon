@@ -54,6 +54,8 @@ class ComponentIdleParity {
 	}
 }
 
+// Reads NativeKit's clock; a Wasm test run has no native libraries.
+#if !wasm
 /** A mounted component whose inputs did not change is reused without allocating: a tracked scope, a bound text, and both. */
 @:test function mountedComponentReuseAllocatesNothing():Void
 	for (mode in 0...3) {
@@ -62,3 +64,4 @@ class ComponentIdleParity {
 		Allocations.expectNone('component-reuse-$mode', () -> result = ComponentIdleParity.perform(1024));
 		Expect.equal(result, 1024);
 	}
+#end

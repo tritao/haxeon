@@ -1,4 +1,3 @@
-import std.test.Expect;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
@@ -14,6 +13,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleState;
 import std.reactive.Signal;
+import std.test.Expect;
 
 /** A component the outer scope describes with equal inputs every time, so its body is kept. */
 class FeedbackBody implements View {
@@ -161,9 +161,15 @@ class NativeScopeFeedbackMain {
 	}
 }
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 @:test function scopeGeometryFeedback():Void
 	NativeScopeFeedbackMain.scopeGeometryFeedback();
+#end
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 @:test function liveTextFeedback():Void
 	Expect.that(NativeScopeFeedbackMain.liveText(),
 		"live text edits were not reported, or unrelated edits were not rejected");
+#end

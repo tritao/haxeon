@@ -158,6 +158,24 @@ jobs:
   # The UI's tests project, the showcase's scenarios and the virtual-list bench on each desktop. The tests and the
   # scenarios build and load the native libraries as haxeon does for any program; the bench is a program of the native
   # tree, run against its libraries (packages/ui/native/CMakeLists.txt, nkui_haxeon_program).
+  ui-wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/setup-host
+      - name: Build the VM
+        run: ./scripts/build-native.sh
+      # The native packages are not built for a Wasm test run, and Node runs the module.
+      - name: Run the UI tests on Wasm
+        run: |
+          scripts/haxeon test --project packages/ui --target wasm32
+          scripts/haxeon test --project packages/ui --target wasm32 --no-inline
+          scripts/haxeon test --project packages/ui --target wasm-gc
+          scripts/haxeon test --project packages/ui --target wasm-gc --no-inline
+
   ui-programs:
     strategy:
       fail-fast: false

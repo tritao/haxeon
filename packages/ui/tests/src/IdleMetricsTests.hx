@@ -3,9 +3,11 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.text.Text;
-import std.test.Expect;
 import std.reactive.Signal;
+import std.test.Expect;
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 /** An unobserved idle frame allocates nothing; observed metrics stay independent snapshots. */
 @:test function idleFrameAllocatesNothing():Void {
 	var fonts = FontCollection.create();
@@ -36,3 +38,4 @@ import std.reactive.Signal;
 	ui.dispose();
 	fonts.dispose();
 }
+#end

@@ -5,6 +5,8 @@ import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.widgets.controls.Checkbox;
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 /** A legacy stateful body can reuse a physical root without keeping obsolete component owners alive. */
 @:test function reusedRootDropsObsoleteOwners():Void {
 	var fonts = FontCollection.create();
@@ -22,3 +24,4 @@ import haxeon.ui.widgets.controls.Checkbox;
 	session.dispose();
 	fonts.dispose();
 }
+#end

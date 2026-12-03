@@ -1,9 +1,9 @@
-import std.test.Expect;
 import haxeon.platform.Runtime;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.ui.Paint.SolidPaint;
 import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
+import std.test.Expect;
 
 import haxeon.platform.Surface;
 import haxeon.ui.Canvas;
@@ -23,6 +23,8 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
 
+// Starts a NativeKit runtime; a Wasm test run has no native libraries.
+#if !wasm
 @:test function canvasTransactionThroughGpu():Void {
 	var init = new InitOptions();
 	init.set_api_version(NativeKitConstants.NK_API_VERSION);
@@ -204,3 +206,4 @@ import nativekit.ffi.NativeKitTypes;
 	NativeKit.nk_window_destroy(window);
 	runtime.dispose();
 }
+#end

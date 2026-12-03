@@ -74,5 +74,8 @@ class EditorResizeTests {
 	}
 }
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 @:test function editorResize():Void
 	EditorResizeTests.checkEditorResize();
+#end

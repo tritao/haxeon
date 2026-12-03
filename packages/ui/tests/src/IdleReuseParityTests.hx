@@ -44,6 +44,8 @@ class IdleReuseParity {
 	}
 }
 
+// Reads NativeKit's clock; a Wasm test run has no native libraries.
+#if !wasm
 /** An unchanged root submitted again reuses the frame without allocating. */
 @:test function unchangedReuseAllocatesNothing():Void {
 	IdleReuseParity.prepare();
@@ -51,3 +53,4 @@ class IdleReuseParity {
 	Allocations.expectNone("idle-reuse", () -> result = IdleReuseParity.perform(1024));
 	Expect.equal(result, 1024);
 }
+#end

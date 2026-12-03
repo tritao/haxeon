@@ -56,5 +56,8 @@ class FocusFeedbackTests {
 	}
 }
 
+// Starts a NativeKit runtime; a Wasm test run has no native libraries.
+#if !wasm
 @:test function focusFeedback():Void
 	FocusFeedbackTests.checkFocusFeedback();
+#end

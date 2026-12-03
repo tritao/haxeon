@@ -1,6 +1,8 @@
 import std.fs.Files;
 import std.test.Expect;
 
+// Reads the project's sources from disk; a Wasm test run has no native libraries.
+#if !wasm
 /**
  * Every module in src/ holds tests, and helpers live in support/: a module whose tests were all unmarked or converted
  * away would otherwise stop running with nothing failing.
@@ -18,3 +20,4 @@ import std.test.Expect;
 				'src/${entry.name} has no @:test function; a module of helpers belongs in support/');
 	}
 }
+#end

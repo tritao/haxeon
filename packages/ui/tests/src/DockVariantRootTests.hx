@@ -118,5 +118,8 @@ class DockVariantRootMain {
 
 }
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 @:test function dockVariantRoot():Void
 	DockVariantRootMain.dockVariantRoot();
+#end

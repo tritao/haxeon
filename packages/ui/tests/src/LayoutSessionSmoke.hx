@@ -1,4 +1,3 @@
-import std.test.Expect;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.Image;
@@ -22,6 +21,7 @@ import haxeon.ui.core.StateStore;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.WidgetId;
+import std.test.Expect;
 
 import haxe.io.Bytes;
 import haxeon.ui.TextLayout;
@@ -788,8 +788,11 @@ class LayoutSessionSmoke {
 	}
 }
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 @:test function layoutSession():Void
 	LayoutSessionSmoke.checkLayoutSession();
+#end
 private class ScopeLayoutBody implements View {
 	final mode:Int;
 	public function new(mode:Int) this.mode = mode;

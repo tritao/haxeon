@@ -10,6 +10,10 @@ class Allocations {
 	 * allocated, by type, is written to `build/NAME-census.json`, which the failure names.
 	 */
 	public static function expectNone(name:String, action:Void->Void, ?location:SourceLocation):Void {
+		#if wasm
+		// A Wasm module cannot read its collector's count, so only the host run measures; this one checks the behaviour.
+		action();
+		#else
 		hl.Gc.censusStart(0);
 		var before = hl.Gc.totalAllocated();
 		action();
@@ -21,5 +25,6 @@ class Allocations {
 			Expect.fail('$name allocated $allocated bytes; what it allocated, by type, is in $census', location);
 		}
 		hl.Gc.censusReset();
+		#end
 	}
 }

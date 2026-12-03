@@ -1,4 +1,3 @@
-import std.test.Expect;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.component.BoundText;
@@ -8,6 +7,7 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.theme.Theme;
 import std.reactive.Signal;
+import std.test.Expect;
 
 /** A failed binding must not suppress the next host frame request. */
 @:access(haxeon.ui.LayoutSession) @:access(haxeon.ui.core.UiContext) @:access(haxeon.ui.core
@@ -79,5 +79,8 @@ import std.reactive.Signal;
 	}
 }
 
+// Reads NativeKit's clock; a Wasm test run has no native libraries.
+#if !wasm
 @:test function boundTextFailure():Void
 	BoundTextFailureMain.boundTextFailure();
+#end

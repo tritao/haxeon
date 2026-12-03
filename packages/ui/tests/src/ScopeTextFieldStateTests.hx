@@ -5,6 +5,8 @@ import haxeon.ui.core.StateStore;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.text.TextField;
 
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
 @:test function scopeTextFieldState():Void {
 	var fonts = FontCollection.create();
 	fonts.add(TestFiles.TEXT_FONT);
@@ -20,3 +22,4 @@ import haxeon.ui.widgets.text.TextField;
 	context.stateStore.dispose();
 	fonts.dispose();
 }
+#end

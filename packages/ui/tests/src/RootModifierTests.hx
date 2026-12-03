@@ -1,4 +1,3 @@
-import std.test.Expect;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutNode;
@@ -12,6 +11,7 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import std.reactive.Signal;
+import std.test.Expect;
 
 private class Body implements View {
 	final size:Signal<Int>;
@@ -104,5 +104,8 @@ class RootModifierMain {
 	}
 }
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 @:test function rootModifiersFollowTheBody():Void
 	RootModifierMain.rootModifiersFollowTheBody();
+#end
