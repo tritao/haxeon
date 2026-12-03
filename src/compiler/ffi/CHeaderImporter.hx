@@ -426,7 +426,7 @@ class CHeaderImporter {
 					metadata: resultMetadata
 				};
 				return Function(name, modelParameters, typeFromProjection(borrowedUtf8 ? "utf8" : mapType(result)),
-					null, false, callConvention, policy,
+					null, true, callConvention, policy,
 					sourceSpan(node));
 			case _:
 				return null;

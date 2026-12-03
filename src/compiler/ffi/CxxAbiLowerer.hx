@@ -205,7 +205,7 @@ class CxxAbiLowerer {
 			ownedRelease:Null<String>):HxiDeclaration {
 		return Function(name, parameters(functionModel.parameters, records, enums, aliases, callbackNames),
 			lowerType(functionModel.result, records, enums, aliases, true, callbackNames),
-			functionModel.thunkSymbol == null ? functionModel.symbol : functionModel.thunkSymbol, false, "cdecl",
+			functionModel.thunkSymbol == null ? functionModel.symbol : functionModel.thunkSymbol, true, "cdecl",
 			resultPolicy(functionModel.result, ownedRelease), functionModel.span);
 	}
 
@@ -227,7 +227,7 @@ class CxxAbiLowerer {
 			});
 		}
 		return Function(name, parameters, lowerType(method.result, records, enums, aliases, true, callbackNames),
-			method.thunkSymbol == null ? method.symbol : method.thunkSymbol, false, "cdecl",
+			method.thunkSymbol == null ? method.symbol : method.thunkSymbol, true, "cdecl",
 			resultPolicy(method.result), method.span);
 	}
 
