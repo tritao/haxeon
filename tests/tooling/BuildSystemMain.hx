@@ -549,10 +549,8 @@ class BuildSystemMain {
 		if (Sys.systemName() == "Windows")
 			return;
 		var root = temporaryDirectory("jobserver"),
-			server = JobServer.start(root, 2);
-		expect(server != null, "a job server should start on hosts with FIFOs");
-		expect(Needed.present(Needed.present(server, "server"),
-			"server").makeFlags.indexOf("--jobserver-auth=fifo:" + server.path) >= 0,
+			server = Needed.present(JobServer.start(root, 2), "a job server on a host with FIFOs");
+		expect(server.makeFlags.indexOf("--jobserver-auth=fifo:" + server.path) >= 0,
 			"clients find the pool through MAKEFLAGS");
 		expect(server.acquire() && server.acquire(), "a pool of two tokens hands out two tokens");
 		var third = false, finished = new Lock();
@@ -1888,8 +1886,7 @@ class BuildSystemMain {
 				locked.dependencies) : locked
 		]),
 			kept = resolver.resolve(manifest, released, true).lockfile.get("foo");
-		expect(Needed.present(Needed.present(kept, "kept"), "kept").resolvedRevision == "0.3.7"
-			&& kept.checksum == "released-checksum",
+		expect(kept != null && kept.resolvedRevision == "0.3.7" && kept.checksum == "released-checksum",
 			"a live registry package should keep a lockfile's entry in range as it is");
 		var published = Json.parse(RegistryPublisher.publishedManifest(Path.join([foo, "haxeon.json"]), "foo", "0.3.0",
 			RegistryIndex.load(registry).liveDirectories()));

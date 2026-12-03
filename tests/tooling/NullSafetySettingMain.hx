@@ -108,11 +108,11 @@ class NullSafetySettingMain {
 		// The editor's compiler gets the same rules, so it reports what the build reports.
 		var service = new LanguageService("stdlib"), workspace = new ProjectWorkspace();
 		workspace.initialize({rootUri: "file://" + app}, service);
-		var configuration = workspace.configurationFor(Path.join([app, "src", "Main.hx"]));
-		expect(configuration != null
-			&& [for (rule in configuration.nullSafety) rule.argument()].join(" ") == rules.join(" "),
+		var configuration = Needed.present(workspace.configurationFor(Path.join([app, "src", "Main.hx"])),
+			"the language server's configuration of the build");
+		expect([for (rule in configuration.nullSafety) rule.argument()].join(" ") == rules.join(" "),
 			"the language server's configuration has the build's rules");
-		service.configure(Needed.present(Needed.present(configuration, "configuration"), "configuration").id,
+		service.configure(configuration.id,
 			configuration.scopeId, configuration.defines.copy(), configuration.ffi,
 			configuration.ffiIdentity, configuration.nullSafety.copy());
 		expect(service.compiler.options.nullSafety.length == 5, "the language service's compiler takes them");

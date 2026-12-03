@@ -17,8 +17,9 @@ class GeneratedEqualityProvenanceMain {
 			0));
 		var generatedSpan = compiler.core.Source.SourceSpan.generated("test-helper");
 		var generated = compiler.ir.model.SourceProvenance.user(generatedSpan.merge(generatedSpan));
+		var generatedLocation = generated.location;
 		if (Needed.present(user.location, "user.location").generatedText
-			|| !generated.location.generatedText
+			|| generatedLocation == null || !generatedLocation.generatedText
 			|| !Type.enumEq(generated.origin,
 			compiler.ir.model.SourceProvenance.SourceOrigin.CompilerGenerated("test-helper")))
 			throw "Generated spans must have explicit provenance without pretending to name a user snapshot";

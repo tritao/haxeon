@@ -32,8 +32,7 @@ class LanguageServiceMain {
 		catch (_:compiler.core.Diagnostic.CompileError)
 			rejectedBody = true;
 		if (!rejectedBody || library.isCurrent("Helper.hx")
-			|| Needed.present(library.compiler.modules.get("Helper"),
-			"library.compiler.modules.get(\"Helper\")").diagnostics.length == 0)
+			|| moduleState(library, "Helper").diagnostics.length == 0)
 			throw "library analysis skipped body typing or published invalid source";
 		library.update("Helper.hx", "class Helper { public static function value():Int return 43; }");
 		library.analyze("Helper");
@@ -114,8 +113,7 @@ class LanguageServiceMain {
 			throw "language service did not expose document symbols";
 		if (symbols[0].revision != 1 || symbols[0].stale)
 			throw "language service did not tag the current semantic snapshot";
-		var source = Needed.present(service.compiler.modules.get("Main"),
-			"service.compiler.modules.get(\"Main\")").source.text,
+		var source = moduleState(service, "Main").source.text,
 			completion = service.complete("Main.hx", source.length),
 			hasMain = false,
 			hoverPosition = source.indexOf("main") + 4;
@@ -316,10 +314,7 @@ class LanguageServiceMain {
 			importedDefinition = importService.definition("editor/Main.hx", importedPosition),
 			importedReferences = importService.references("editor/Main.hx", importedPosition),
 			importedEdits = importService.rename("editor/Main.hx", importedPosition, "sum");
-		if (Needed.present(Needed.present(importService.compiler.modules.get("editor.Main"),
-			"importService.compiler.modules.get(\"editor.Main\")").semanticModel,
-			"Needed.present(importService.compiler.modules.get(\"editor.Main\"), \"importService.compiler.modules.get(\\\"editor.Main\\\")\").semanticModel")
-			.index.symbolIdAt(importedPosition) == null
+		if (semanticIndex(importService, "editor.Main").symbolIdAt(importedPosition) == null
 			|| importedDefinition == null
 			|| importedDefinition.path != "editor/util/Math.hx"
 			|| importedReferences.length != 2
@@ -344,11 +339,8 @@ class LanguageServiceMain {
 			enumDefinition = enumService.definition("app/Main.hx", enumLiteralPosition),
 			enumReferences = enumService.references("app/Main.hx", enumLiteralPosition),
 			enumRename = enumService.rename("app/Main.hx", enumConstructorPosition, "Pair");
-		if (Needed.present(Needed.present(enumService.compiler.modules.get("app.Main"),
-			"enumService.compiler.modules.get(\"app.Main\")").semanticModel,
-			"Needed.present(enumService.compiler.modules.get(\"app.Main\"), \"enumService.compiler.modules.get(\\\"app.Main\\\")\").semanticModel")
-			.index.symbolIdAt(enumLiteralPosition) == null
-			|| enumService.compiler.modules.get("app.Main").semanticModel.index.symbolIdAt(enumConstructorPosition)
+		if (semanticIndex(enumService, "app.Main").symbolIdAt(enumLiteralPosition) == null
+			|| semanticIndex(enumService, "app.Main").symbolIdAt(enumConstructorPosition)
 			== null
 			|| enumDefinition == null
 			|| enumDefinition.path != "model/Kind.hx"
@@ -382,11 +374,8 @@ class LanguageServiceMain {
 			inheritedRename = hierarchyService.rename("Hierarchy.hx", inheritedUse, "score"),
 			aliasUse = hierarchySource.indexOf("ParentAlias =") + "ParentAlias = ".length,
 			aliasDefinition = hierarchyService.definition("Hierarchy.hx", aliasUse);
-		if (Needed.present(Needed.present(hierarchyService.compiler.modules.get("Hierarchy"),
-			"hierarchyService.compiler.modules.get(\"Hierarchy\")").semanticModel,
-			"Needed.present(hierarchyService.compiler.modules.get(\"Hierarchy\"), \"hierarchyService.compiler.modules.get(\\\"Hierarchy\\\")\").semanticModel")
-			.index.symbolIdAt(inheritedUse) == null
-			|| hierarchyService.compiler.modules.get("Hierarchy").semanticModel.index.symbolIdAt(aliasUse) == null
+		if (semanticIndex(hierarchyService, "Hierarchy").symbolIdAt(inheritedUse) == null
+			|| semanticIndex(hierarchyService, "Hierarchy").symbolIdAt(aliasUse) == null
 			|| inheritedDefinition == null
 			|| inheritedDefinition.span.start > hierarchySource.indexOf("value")
 			|| inheritedRename.length != 2
@@ -575,10 +564,7 @@ class LanguageServiceMain {
 			primitiveTypeDefinition = typeService.typeDefinition("usecase/Main.hx", typeSource.lastIndexOf("0")),
 			typeReferences = typeService.references("usecase/Main.hx", typePosition),
 			typeRename = typeService.rename("usecase/Main.hx", typePosition, "Record");
-		if (Needed.present(Needed.present(typeService.compiler.modules.get("usecase.Main"),
-			"typeService.compiler.modules.get(\"usecase.Main\")").semanticModel,
-			"Needed.present(typeService.compiler.modules.get(\"usecase.Main\"), \"typeService.compiler.modules.get(\\\"usecase.Main\\\")\").semanticModel")
-			.index.symbolIdAt(typePosition) == null
+		if (semanticIndex(typeService, "usecase.Main").symbolIdAt(typePosition) == null
 			|| typeDefinition == null
 			|| typeDefinition.path != "domain/Entity.hx"
 			|| explicitTypeDefinition == null
@@ -635,29 +621,16 @@ class LanguageServiceMain {
 			"package incapp; import inc.Values; function helper():Int return Values.value(); function main():Int return helper();";
 		incrementalService.update("incapp/Main.hx", incrementalSource);
 		incrementalService.compile("incapp.Main");
-		var valuesIndex = Needed.present(Needed.present(incrementalService.compiler.modules.get("inc.Values"),
-			"incrementalService.compiler.modules.get(\"inc.Values\")").semanticModel,
-			"Needed.present(incrementalService.compiler.modules.get(\"inc.Values\"), \"incrementalService.compiler.modules.get(\\\"inc.Values\\\")\").semanticModel")
-			.index,
-			firstMainIndex = Needed.present(Needed.present(incrementalService.compiler.modules.get("incapp.Main"),
-				"incrementalService.compiler.modules.get(\"incapp.Main\")").semanticModel,
-				"Needed.present(incrementalService.compiler.modules.get(\"incapp.Main\"), \"incrementalService.compiler.modules.get(\\\"incapp.Main\\\")\").semanticModel")
-				.index;
+		var valuesIndex = semanticIndex(incrementalService, "inc.Values"),
+			firstMainIndex = semanticIndex(incrementalService, "incapp.Main");
 		incrementalService.update("incapp/Main.hx",
 			"package incapp; import inc.Values; function helper():Int return Values.value() + 1; function main():Int return helper();");
 		var bodyAnalysis = incrementalService.compile("incapp.Main"),
-			secondMainIndex = Needed.present(Needed.present(incrementalService.compiler.modules.get("incapp.Main"),
-				"incrementalService.compiler.modules.get(\"incapp.Main\")").semanticModel,
-				"Needed.present(incrementalService.compiler.modules.get(\"incapp.Main\"), \"incrementalService.compiler.modules.get(\\\"incapp.Main\\\")\").semanticModel")
-				.index,
-			helperUse = Needed.present(incrementalService.compiler.modules.get("incapp.Main"),
-				"incrementalService.compiler.modules.get(\"incapp.Main\")").source.text.lastIndexOf("helper");
-		if (valuesIndex != Needed.present(Needed.present(incrementalService.compiler.modules.get("inc.Values"),
-			"incrementalService.compiler.modules.get(\"inc.Values\")").semanticModel,
-			"Needed.present(incrementalService.compiler.modules.get(\"inc.Values\"), \"incrementalService.compiler.modules.get(\\\"inc.Values\\\")\").semanticModel")
-			.index
+			secondMainIndex = semanticIndex(incrementalService, "incapp.Main"),
+			helperUse = moduleState(incrementalService, "incapp.Main").source.text.lastIndexOf("helper");
+		if (valuesIndex != semanticIndex(incrementalService, "inc.Values")
 			|| firstMainIndex == secondMainIndex
-			|| secondMainIndex.revision != incrementalService.compiler.modules.get("incapp.Main").revision
+			|| secondMainIndex.revision != moduleState(incrementalService, "incapp.Main").revision
 			|| secondMainIndex.symbolIdAt(helperUse) == null
 			|| bodyAnalysis.retyped.indexOf("incapp.Main.helper") < 0
 			|| bodyAnalysis.retyped.indexOf("main") >= 0)
@@ -673,16 +646,10 @@ class LanguageServiceMain {
 			"package shapeapp; import shape.Choice; function helper(value:Choice):Int return switch value { case Choice.One: 1; default: 0; }; function main():Int return helper(Choice.One);";
 		structuralService.update("shapeapp/Main.hx", structuralSource);
 		structuralService.compile("shapeapp.Main");
-		var originalConsumerIndex = Needed.present(Needed.present(structuralService.compiler.modules
-			.get("shapeapp.Main"), "structuralService.compiler.modules.get(\"shapeapp.Main\")").semanticModel,
-			"Needed.present(structuralService.compiler.modules.get(\"shapeapp.Main\"), \"structuralService.compiler.modules.get(\\\"shapeapp.Main\\\")\").semanticModel")
-			.index;
+		var originalConsumerIndex = semanticIndex(structuralService, "shapeapp.Main");
 		structuralService.update("shape/Choice.hx", "package shape; enum Choice { One; Two; }");
 		var structuralAnalysis = structuralService.compile("shapeapp.Main"),
-			updatedConsumerIndex = Needed.present(Needed.present(structuralService.compiler.modules
-				.get("shapeapp.Main"), "structuralService.compiler.modules.get(\"shapeapp.Main\")").semanticModel,
-				"Needed.present(structuralService.compiler.modules.get(\"shapeapp.Main\"), \"structuralService.compiler.modules.get(\\\"shapeapp.Main\\\")\").semanticModel")
-				.index,
+			updatedConsumerIndex = semanticIndex(structuralService, "shapeapp.Main"),
 			choiceUse = structuralSource.lastIndexOf("Choice.One") + "Choice.".length;
 		if (structuralAnalysis.retyped.indexOf("main") >= 0
 			|| structuralAnalysis.retyped.indexOf("shapeapp.Main.helper") < 0
@@ -707,10 +674,7 @@ class LanguageServiceMain {
 		for (index in 0...firstLargeCompletion.length)
 			if (firstLargeCompletion[index].label != secondLargeCompletion[index].label)
 				throw "bounded completion ordering was not deterministic";
-		var largeIndex = Needed.present(Needed.present(largeService.compiler.modules.get("Large"),
-			"largeService.compiler.modules.get(\"Large\")").semanticModel,
-			"Needed.present(largeService.compiler.modules.get(\"Large\"), \"largeService.compiler.modules.get(\\\"Large\\\")\").semanticModel")
-			.index;
+		var largeIndex = semanticIndex(largeService, "Large");
 		if (largeIndex.indexingMs < 0)
 			throw "semantic indexing timing was not recorded";
 		var cancelled = new CancellationToken();
@@ -729,19 +693,13 @@ class LanguageServiceMain {
 		var configuredService = new LanguageService("stdlib");
 		configuredService.update("Configured.hx", "function main():Int return 42;");
 		configuredService.analyze("Configured");
-		var defaultIndex = Needed.present(Needed.present(configuredService.compiler.modules.get("Configured"),
-			"configuredService.compiler.modules.get(\"Configured\")").semanticModel,
-			"Needed.present(configuredService.compiler.modules.get(\"Configured\"), \"configuredService.compiler.modules.get(\\\"Configured\\\")\").semanticModel")
-			.index;
+		var defaultIndex = semanticIndex(configuredService, "Configured");
 		configuredService.configure("build-a", "scope-a", []);
 		if (configuredService.compiler.configurationIdentity != "build-a"
 			|| configuredService.isCurrent("Configured.hx"))
 			throw "compiler build identity did not invalidate semantic caches";
 		configuredService.analyze("Configured");
-		if (defaultIndex == Needed.present(Needed.present(configuredService.compiler.modules.get("Configured"),
-			"configuredService.compiler.modules.get(\"Configured\")").semanticModel,
-			"Needed.present(configuredService.compiler.modules.get(\"Configured\"), \"configuredService.compiler.modules.get(\\\"Configured\\\")\").semanticModel")
-			.index)
+		if (defaultIndex == semanticIndex(configuredService, "Configured"))
 			throw "semantic index was reused across build configurations";
 		var defineService = new LanguageService("stdlib");
 		defineService.update("Stable.hx", "function stable():Int return 1;");
@@ -749,10 +707,7 @@ class LanguageServiceMain {
 			"import Stable;\n#if feature && version >= 2.5\nfunction featureOnly():Int return Stable.stable();\n#else\nfunction fallbackOnly():Int return Stable.stable();\n#end\nfunction main():Int return Stable.stable();");
 		defineService.configure("without-feature", "shared-scope", []);
 		defineService.analyze("Conditional");
-		var stableIndex = Needed.present(Needed.present(defineService.compiler.modules.get("Stable"),
-			"defineService.compiler.modules.get(\"Stable\")").semanticModel,
-			"Needed.present(defineService.compiler.modules.get(\"Stable\"), \"defineService.compiler.modules.get(\\\"Stable\\\")\").semanticModel")
-			.index,
+		var stableIndex = semanticIndex(defineService, "Stable"),
 			hasFallback = false;
 		for (symbol in defineService.documentSymbols("Conditional.hx"))
 			if (symbol.name == "fallbackOnly")
@@ -766,10 +721,7 @@ class LanguageServiceMain {
 			if (symbol.name == "featureOnly")
 				hasFeature = true;
 		if (!hasFallback || !hasFeature
-			|| stableIndex != Needed.present(Needed.present(defineService.compiler.modules.get("Stable"),
-			"defineService.compiler.modules.get(\"Stable\")").semanticModel,
-			"Needed.present(defineService.compiler.modules.get(\"Stable\"), \"defineService.compiler.modules.get(\\\"Stable\\\")\").semanticModel")
-			.index)
+			|| stableIndex != semanticIndex(defineService, "Stable"))
 			throw "conditional compilation did not switch branches incrementally";
 		var malformedConditional = new LanguageService("stdlib");
 		malformedConditional.update("MalformedConditional.hx", "#if feature\nfunction main():Int return 1;");
@@ -1129,4 +1081,12 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		lib = broken;
 		check("after a failed build");
 	}
+
+	/** The module `name` of `service`'s compiler, which must be loaded. */
+	static function moduleState(service:LanguageService, name:String):compiler.modules.ModuleState
+		return Needed.present(service.compiler.modules.get(name), name);
+
+	/** The semantic index of the module `name`, which must have been analyzed. */
+	static function semanticIndex(service:LanguageService, name:String)
+		return Needed.present(moduleState(service, name).semanticModel, name + " semantic model").index;
 }

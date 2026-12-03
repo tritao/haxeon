@@ -825,8 +825,8 @@ class QueryEngineMain {
 		other.put(database, 0, new Box(2));
 		database.rollBack(taken);
 		expect(state.kept(0) == null, "a value the undone build put is dropped");
-		expect(Needed.present(Needed.present(state.kept(1), "state.kept(1)"), "state.kept(1)") != null
-			&& state.kept(1).value == 5, "one it put equal keeps the one put before");
+		var keptOne = state.kept(1);
+		expect(keptOne != null && keptOne.value == 5, "one it put equal keeps the one put before");
 		expect(other.kept(0) != null, "a kind of values not of the state keeps them when nothing was undone");
 		database.newRevision(false);
 		state.put(database, 0, kept);

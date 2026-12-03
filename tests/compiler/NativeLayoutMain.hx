@@ -244,63 +244,25 @@ class NativeLayoutMain {
 			roundTripLeaf = descriptorField(requireDescriptor(defaultRoundTrip, "model.Root").fields, "leaf");
 		expect(compiler.types.NativeTypeDescriptorCodec.toJson(defaultRoundTrip)
 			== compiler.types.NativeTypeDescriptorCodec.toJson([defaultRoot])
-			&& Needed.present(descriptorField(roundTripLeaf.fields, "zero").defaultValue,
-			"descriptorField(roundTripLeaf.fields, \"zero\").defaultValue").type == "Int"
-			&& Type.enumEq(descriptorField(roundTripLeaf.fields, "zero").defaultValue.value, IntValue(0))
+			&& Needed.present(descriptorField(roundTripLeaf.fields, "zero").defaultValue, "zero").type == "Int"
+			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "zero"), IntValue(0))
 			&& descriptorField(roundTripLeaf.fields, "absent").defaultValue == null
-			&& Type.enumEq(descriptorField(roundTripLeaf.fields, "nullable").defaultValue.value, NullValue)
-			&& Type.enumEq(descriptorField(roundTripLeaf.fields, "ratio").defaultValue.value,
+			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "nullable"), NullValue)
+			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "ratio"),
 			NativeTypeAnnotationValue.FloatValue(haxe.io.FPHelper.i32ToFloat(0x3DCCCCCD)))
-			&& Type.enumEq(descriptorField(roundTripLeaf.fields, "unsignedByte").defaultValue.value, IntValue(250))
-			&& Type.enumEq(descriptorField(roundTripLeaf.fields, "signedByte").defaultValue.value, IntValue(-128))
-			&& Type.enumEq(descriptorField(roundTripLeaf.fields, "unsignedWord").defaultValue.value, IntValue(65535))
-			&& Type.enumEq(descriptorField(roundTripLeaf.fields, "signedWord").defaultValue.value, IntValue(-32768)),
+			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "unsignedByte"), IntValue(250))
+			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "signedByte"), IntValue(-128))
+			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "unsignedWord"), IntValue(65535))
+			&& Type.enumEq(defaultValueOf(roundTripLeaf.fields, "signedWord"), IntValue(-32768)),
 			"nested absent, zero, null, narrow integer, and Float32 defaults must survive binary artifact round-trip");
 		var narrowDescriptor = requireDescriptor(Needed.present(defaultCompiler.lastTypedProgram,
-			"defaultCompiler.lastTypedProgram").nativeTypeDescriptors, "model.Leaf"),
-			malformedNarrowDescriptor:Dynamic = Reflect.copy(narrowDescriptor),
-			malformedNarrowFields = narrowDescriptor.fields.copy();
-		for (index in 0...malformedNarrowFields.length)
-			if (malformedNarrowFields[index].name == "unsignedByte") {
-				var malformedField:Dynamic = Reflect.copy(malformedNarrowFields[index]),
-					malformedDefault:Dynamic = Reflect.copy(malformedField.defaultValue);
-				Reflect.setField(malformedDefault, "value", IntValue(256));
-				Reflect.setField(malformedField, "defaultValue", malformedDefault);
-				malformedNarrowFields[index] = cast malformedField;
-			}
-		Reflect.setField(malformedNarrowDescriptor, "fields", malformedNarrowFields);
-		Reflect.setField(malformedNarrowDescriptor, "hash",
-			compiler.types.NativeTypeDescriptor.contentHash(malformedNarrowDescriptor.type,
-			malformedNarrowDescriptor.name, malformedNarrowDescriptor.type,
-			malformedNarrowDescriptor.sourceKind, malformedNarrowDescriptor.interfaces, malformedNarrowDescriptor.flat,
-			malformedNarrowDescriptor.portable, malformedNarrowDescriptor.size, malformedNarrowDescriptor.alignment,
-			malformedNarrowDescriptor.annotations, malformedNarrowDescriptor.annotationValues,
-			malformedNarrowDescriptor.fields,
-			malformedNarrowDescriptor.arguments));
+			"defaultCompiler.lastTypedProgram").nativeTypeDescriptors, "model.Leaf");
+		// A default whose value does not fit its field's type, with the hash recomputed so only the value is wrong.
 		expectDescriptorCodecError(() -> compiler.types.NativeTypeDescriptorCodec
-			.encode([cast malformedNarrowDescriptor]), "does not match its semantic type");
-		var malformedFloat32Descriptor:Dynamic = Reflect.copy(narrowDescriptor),
-			malformedFloat32Fields = narrowDescriptor.fields.copy();
-		for (index in 0...malformedFloat32Fields.length)
-			if (malformedFloat32Fields[index].name == "ratio") {
-				var malformedField:Dynamic = Reflect.copy(malformedFloat32Fields[index]),
-					malformedDefault:Dynamic = Reflect.copy(malformedField.defaultValue);
-				Reflect.setField(malformedDefault, "value", NativeTypeAnnotationValue.FloatValue(cast 0.1));
-				Reflect.setField(malformedField, "defaultValue", malformedDefault);
-				malformedFloat32Fields[index] = cast malformedField;
-			}
-		Reflect.setField(malformedFloat32Descriptor, "fields", malformedFloat32Fields);
-		Reflect.setField(malformedFloat32Descriptor, "hash",
-			compiler.types.NativeTypeDescriptor.contentHash(malformedFloat32Descriptor.type,
-			malformedFloat32Descriptor.name, malformedFloat32Descriptor.type,
-			malformedFloat32Descriptor.sourceKind, malformedFloat32Descriptor.interfaces,
-			malformedFloat32Descriptor.flat,
-			malformedFloat32Descriptor.portable, malformedFloat32Descriptor.size, malformedFloat32Descriptor.alignment,
-			malformedFloat32Descriptor.annotations, malformedFloat32Descriptor.annotationValues,
-			malformedFloat32Descriptor.fields,
-			malformedFloat32Descriptor.arguments));
+			.encode([withDefaultValue(narrowDescriptor, "unsignedByte", IntValue(256))]),
+			"does not match its semantic type");
 		expectDescriptorCodecError(() -> compiler.types.NativeTypeDescriptorCodec
-			.encode([cast malformedFloat32Descriptor]),
+			.encode([withDefaultValue(narrowDescriptor, "ratio", NativeTypeAnnotationValue.FloatValue(cast 0.1))]),
 			"does not match its semantic type");
 		var originalDefaultHash = defaultRoot.hash;
 		defaultCompiler.update("model/Leaf.hx",
@@ -434,6 +396,53 @@ class NativeLayoutMain {
 			if (layout.target == target)
 				return layout;
 		throw 'Missing native layout for "$target"';
+	}
+
+	/** The value of the default of the field `name` among `fields`, which must have one. */
+	static function defaultValueOf(fields:Array<compiler.types.NativeTypeDescriptor.NativeTypeDescriptorField>,
+			name:String):NativeTypeAnnotationValue
+		return Needed.present(descriptorField(fields, name).defaultValue, name).value;
+
+	/** `descriptor` with the default of its field `fieldName` holding `value`, and its hash computed again. */
+	static function withDefaultValue(descriptor:compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData,
+			fieldName:String,
+			value:NativeTypeAnnotationValue):compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData {
+		var fields = [
+			for (field in descriptor.fields)
+				field.name != fieldName ? field : ({
+					name: field.name,
+					type: field.type,
+					flat: field.flat,
+					portable: field.portable,
+					size: field.size,
+					alignment: field.alignment,
+					offset: field.offset,
+					defaultValue: {type: Needed.present(field.defaultValue, fieldName).type, value: value},
+					annotations: field.annotations,
+					annotationValues: field.annotationValues,
+					fields: field.fields,
+					arguments: field.arguments,
+					recursive: field.recursive
+				}:compiler.types.NativeTypeDescriptor.NativeTypeDescriptorField)
+		];
+		return {
+			version: descriptor.version,
+			name: descriptor.name,
+			type: descriptor.type,
+			sourceKind: descriptor.sourceKind,
+			interfaces: descriptor.interfaces,
+			flat: descriptor.flat,
+			portable: descriptor.portable,
+			size: descriptor.size,
+			alignment: descriptor.alignment,
+			annotations: descriptor.annotations,
+			annotationValues: descriptor.annotationValues,
+			fields: fields,
+			arguments: descriptor.arguments,
+			hash: compiler.types.NativeTypeDescriptor.contentHash(descriptor.type, descriptor.name, descriptor.type,
+				descriptor.sourceKind, descriptor.interfaces, descriptor.flat, descriptor.portable, descriptor.size,
+				descriptor.alignment, descriptor.annotations, descriptor.annotationValues, fields, descriptor.arguments)
+		};
 	}
 
 	static function requireDescriptor(descriptors:Array<compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData>,

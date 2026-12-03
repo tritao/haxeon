@@ -48,6 +48,21 @@ class ConversionResolver {
 		};
 
 	/**
+	 * `value` as the nullable `expected`. A null is wrapped where it is written: a block's value is its result, and a
+	 * conditional's each branch, so a null at the end of either is wrapped there, as one typed against `expected` would be.
+	 */
+	static function wrapNullable(value:TypedExpression, expected:CompilerType):TypedExpression
+		return switch value.expression {
+			case TBlockExpression(statements, result) if (result.type.match(TNull)):
+				new TypedExpression(TBlockExpression(statements, wrapNullable(result, expected)), expected, value.span);
+			case TConditional(condition, yes, no) if (value.type.match(TNull)):
+				new TypedExpression(TConditional(condition, wrapNullable(yes, expected), wrapNullable(no, expected)),
+					expected, value.span);
+			default:
+				new TypedExpression(TNullableWrap(value), expected, value.span);
+		};
+
+	/**
 	 * `value` where Haxe needs a plain Int, Float, Bool or Int64 (an arithmetic, bitwise or ordering operand, a negation, a
 	 * condition): a nullable of one reads as that type, null giving its default, so `total += stack.pop()` and `if (flag)` work
 	 * on nullables as in Haxe. Anything else is returned as it is. Equality keeps the nullable, so `x == null` still sees null.
@@ -329,7 +344,7 @@ class ConversionResolver {
 				};
 				new TypedExpression(TToInterface(converted, name), expected, value.span);
 			case WrapNullable:
-				new TypedExpression(TNullableWrap(value), expected, value.span);
+				wrapNullable(value, expected);
 			case UnwrapNullable:
 				new TypedExpression(TCast(value), expected, value.span);
 			case UnwrapNullableDefault:

@@ -81,7 +81,8 @@ class WarningRulesMain {
 
 		// The language service shows the document's warnings at the same levels.
 		var service = new LanguageService("stdlib");
-		service.configure("default", "default", [], null, "", null, null, [WarningRule.parse("unused-local=error")]);
+		service.configure("default", "default", [], null, "", null, null, null,
+			[WarningRule.parse("unused-local=error")]);
 		service.update("Main.hx", "function main():Int { var unused = 1; return 0; }");
 		service.analyze("Main");
 		var shown = [for (diagnostic in service.diagnostics("Main.hx")) if (diagnostic.code == "W1005") diagnostic];

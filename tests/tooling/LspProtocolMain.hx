@@ -1315,9 +1315,9 @@ class LspProtocolMain {
 		}));
 		if (staleChange.length != 0)
 			throw "LSP accepted an out-of-order document version";
-		var state = service.compiler.modules.get("workspace.Main");
-		if (!Needed.present(state, "state").pendingIrFunctions.exists("main"))
-			throw 'Language analysis did not defer IR: pending=${[for (name in Needed.present(state, "state").pendingIrFunctions.keys()) name]}, typed=${[for (name in state.typedFunctions.keys()) name]}';
+		var state = Needed.present(service.compiler.modules.get("workspace.Main"), "workspace.Main");
+		if (!state.pendingIrFunctions.exists("main"))
+			throw 'Language analysis did not defer IR: pending=${[for (name in state.pendingIrFunctions.keys()) name]}, typed=${[for (name in state.typedFunctions.keys()) name]}';
 		var build = service.compile("workspace.Main");
 		state = service.compiler.modules.get("workspace.Main");
 		if (build.regenerated.indexOf("main") < 0 || Needed.present(state, "state").pendingIrFunctions.exists("main"))
