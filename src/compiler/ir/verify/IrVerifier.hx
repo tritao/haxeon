@@ -466,7 +466,7 @@ class IrVerifier {
 			};
 			for (slot in laneValues.slots(stored))
 				if (!slot.isPresence && IrValueLaneReference.isCarrier(slot.type)
-					&& sameCarrierPath(slot.path, access.path))
+					&& sameCarrierPath(IrInlineValueLayout.sourcePath(slot.path), access.path))
 					fieldFound = true;
 			if (!fieldFound
 				|| fn.arguments.length != (access.write ? 3 : 2)
@@ -474,7 +474,7 @@ class IrVerifier {
 				|| !sameType(fn.arguments[1].type, I32)
 				|| (access.write ? !IrValueLaneReference.isCarrier(fn.arguments[2].type)
 				|| !sameType(fn.result, Void) : !IrValueLaneReference.isCarrier(fn.result)))
-				throw new InternalError("Invalid lane carrier accessor signature");
+				throw new InternalError('Invalid lane carrier accessor signature for "${fn.name}"');
 			carrierSlots.set(fn.name, access.write);
 		}
 		if (signature(program.entryPoint) == null)

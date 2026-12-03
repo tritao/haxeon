@@ -9,6 +9,7 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.model.TypeKey;
+import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 
 private typedef IrValueArraySnapshot = {
@@ -27,13 +28,29 @@ class IrValueArrayBridge {
 	final helpers:IrValueArraySlotHelpers;
 	final name:String;
 
+	/** Whether an element has a Dynamic form; without one the read and write bridges are unreachable. */
+	final dynamicForm:Bool;
+
 	public function new(element:IrType, storage:IrType, objects:IrObjectTable, helpers:IrValueArraySlotHelpers) {
 		this.element = element;
 		this.storage = storage;
 		this.objects = objects;
 		this.helpers = helpers;
 		this.name = "$value-array:bridge:" + haxe.crypto.Base64.encode(IrTypeCodec.encode(element));
+		this.dynamicForm = !holdsPrivateLanes(valueType(element), []);
 	}
+
+	/** The natives the bridge functions call beyond the array runtime's. */
+	public function natives():Array<IrNative>
+		return dynamicForm ? [] : [
+			{
+				name: "__unreachable",
+				library: "haxeon_runtime",
+				symbol: "__unreachable",
+				arguments: [],
+				result: Void
+			}
+		];
 
 	public function readName():String
 		return name + ":read";
@@ -49,6 +66,23 @@ class IrValueArrayBridge {
 			read = new IrBuilder(),
 			readArray = read.argument("array", arrayType),
 			readIndex = read.argument("index", I32);
+		if (!dynamicForm) {
+			// A struct holding an inline enum's packet has no Dynamic form, and the runtime calls these only for an
+			// array seen as Dynamic. Eligibility keeps every enum Dynamic can reach through an array boxed, so an
+			// array whose element holds a packet is never seen that way.
+			read.unreachable();
+			var write = new IrBuilder();
+			write.argument("array", arrayType);
+			write.argument("index", I32);
+			write.argument("value", Dyn);
+			write.argument("insert", Bool);
+			write.unreachable();
+			return [
+				provider(readName(), read, Dyn),
+				provider(writeName(), write, Void),
+				provider(acceptsName(), acceptsFunction(), Bool)
+			];
+		}
 		var loaded = readValue(read, readArray, readIndex, storage, []);
 		read.returnValue(switch valueType(element) {
 			case EnumTag(name): read.intrinsic(EnumTagBox(EnumTag(name)), [loaded], Dyn);
@@ -102,6 +136,19 @@ class IrValueArrayBridge {
 		}
 		write.call("__value_array_mark", [writeArray, position], Void);
 		write.returnValue(write.constVoid());
+		return [
+			provider(readName(), read, Dyn),
+			provider(writeName(), write, Void),
+			provider(acceptsName(), acceptsFunction(), Bool)
+		];
+	}
+
+	function provider(name:String, builder:IrBuilder, result:IrType):IrFunction
+		return new IrFunction(name, builder.arguments, result, builder.blocks,
+			Provider(TypeKey.of(element), ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, name)));
+
+	/** Whether a value is exactly the array's element type, or a null the element admits. */
+	function acceptsFunction():IrBuilder {
 		var accepts = new IrBuilder(),
 			value = accepts.argument("value", Dyn),
 			logical = switch valueType(element) {
@@ -123,18 +170,26 @@ class IrValueArrayBridge {
 			accepts.select(present);
 		}
 		accepts.returnValue(matches);
-		return [
-			new IrFunction(readName(), read.arguments, Dyn, read.blocks,
-				Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, readName()))),
-			new IrFunction(writeName(), write.arguments, Void, write.blocks,
-				Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, writeName()))),
-			new IrFunction(acceptsName(), accepts.arguments, Bool, accepts.blocks,
-				Provider(TypeKey.of(element),
-				ProviderOperations.detailed(ProviderOperation.ValueArrayAccess, acceptsName())))
-		];
+		return accepts;
 	}
+
+	/**
+	 * Whether a value of `type` holds an inline enum's packet or a lane reference, which have no Dynamic form: the types
+	 * the IR verifier gives a logical adapter.
+	 */
+	function holdsPrivateLanes(type:IrType, seen:Array<String>):Bool
+		return switch type {
+			case Obj(name) if (StringTools.startsWith(name, IrInlineEnumLayout.VALUE_PREFIX)): true;
+			case Obj(name):
+				var object = objects.get(name);
+				object != null && object.isValue && !seen.contains(name)
+					&& Lambda.exists(object.fields, field -> holdsPrivateLanes(field.type, seen.concat([name])));
+			case Nullable(inner), Array(inner), Iterator(inner): holdsPrivateLanes(inner, seen);
+			case Function(arguments, result):
+				holdsPrivateLanes(result, seen)
+					|| Lambda.exists(arguments, argument -> holdsPrivateLanes(argument, seen));
+			default: IrValueLaneReference.isCarrier(type);
+		};
 
 	/** Snapshot every leaf before capacity allocation or an insertion can change any array place. */
 	function snapshot(b:IrBuilder, value:IrValue, type:IrType, path:Array<String>):Array<IrValueArraySnapshot> {

@@ -78,7 +78,7 @@ class IrValueArrayFactory {
 			writeType:IrType = Function([arrayType, I32, Dyn, Bool], Void),
 			acceptsType:IrType = Function([Dyn], Bool),
 			layoutTypes:Array<IrType> = [TypeRef, I32, I32, I32, Bool];
-		return [
+		var natives:Array<IrNative> = [
 			{
 				name: allocNative(),
 				library: "haxeon_runtime",
@@ -185,6 +185,7 @@ class IrValueArrayFactory {
 				result: Bool
 			}
 		];
+		return natives.concat(bridge.natives());
 	}
 
 	function layoutArguments(builder:IrBuilder):Array<IrValue> {

@@ -107,4 +107,41 @@ class IrInlineValueLayout {
 			result += ':' + part.length + ':' + part;
 		return result + (slot.isPresence ? ':present' : ':value');
 	}
+
+	/**
+	 * The source path a physical field path stands for: each part that `slotName` built is replaced by its prefix and slot
+	 * path, so a field flattened into its owner reads as the path through the value it came from.
+	 */
+	public static function sourcePath(path:Array<String>):Array<String> {
+		var result:Array<String> = [];
+		for (part in path) {
+			var parts = slotParts(part);
+			result = result.concat(parts == null ? [part] : sourcePath(parts));
+		}
+		return result;
+	}
+
+	/** The prefix and slot path `name` was built from by `slotName`, or null when `slotName` did not build it. */
+	static function slotParts(name:String):Null<Array<String>> {
+		var head = '$' + 'inline:';
+		if (!StringTools.startsWith(name, head))
+			return null;
+		var parts:Array<String> = [], position = head.length;
+		while (true) {
+			var colon = name.indexOf(':', position);
+			if (colon < 0)
+				return null;
+			var length = Std.parseInt(name.substring(position, colon));
+			if (length == null || length < 0 || colon + 1 + length > name.length)
+				return null;
+			parts.push(name.substr(colon + 1, length));
+			position = colon + 1 + length;
+			var rest = name.substr(position);
+			if (rest == ':value' || rest == ':present')
+				return parts;
+			if (name.charAt(position) != ':')
+				return null;
+			position++;
+		}
+	}
 }
