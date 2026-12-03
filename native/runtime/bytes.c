@@ -62,66 +62,6 @@ HL_PRIM realtime_bytes *HL_NAME(__bytes_alloc)( int length ) {
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),__bytes_alloc,_I32);
 
-vstring *realtime_string_from_utf8( const char *utf8 ) {
-	int chars = hl_utf8_length((const vbyte *)utf8, 0);
-	uchar *output;
-	vstring *result = realtime_string_alloc(chars,&output);
-	result->length = hl_from_utf8(output, chars, utf8);
-	return result;
-}
-
-/* Read once per native-library instance; concurrent first calls may cache the same value. */
-static atomic_int realtime_bytes_ascii_mode = -1;
-static bool realtime_bytes_ascii_enabled( void ) {
-	int mode = atomic_load_explicit(&realtime_bytes_ascii_mode,memory_order_relaxed);
-	if( mode < 0 ) {
-		const char *option = getenv("HL_TEXT_ASCII");
-		mode = option == NULL || strcmp(option,"0") != 0;
-		atomic_store_explicit(&realtime_bytes_ascii_mode,mode,memory_order_relaxed);
-	}
-	return mode != 0;
-}
-
-/* Decodes `length` UTF-8 bytes, which must not contain NUL. */
-static vstring *realtime_string_from_utf8_bytes( const vbyte *data, int length ) {
-	if( length > 0 && memchr(data,0,(size_t)length) != NULL )
-		hl_error("HashLink String cannot contain NUL; use Bytes for binary data");
-	if( length <= 128 && realtime_bytes_ascii_enabled() ) {
-		// Snapshot before allocating: GC/finalizers and allocation callbacks may invalidate or mutate the source.
-		vbyte snapshot[128];
-		if( length > 0 ) memcpy(snapshot,data,(size_t)length);
-		unsigned int bits = 0;
-		for( int i = 0; i < length; i++ ) bits |= snapshot[i];
-		if( (bits & 0x80) == 0 ) {
-			uchar *output;
-			vstring *result = realtime_string_alloc(length,&output);
-			for( int i = 0; i < length; i++ ) output[i] = (uchar)snapshot[i];
-			return result;
-		}
-	}
-	char *utf8 = (char *)malloc((size_t)length + 1);
-	if( utf8 == NULL ) hl_error("Could not allocate byte string");
-	if( length > 0 ) memcpy(utf8, data, (size_t)length);
-	utf8[length] = 0;
-	vstring *result = realtime_string_from_utf8(utf8);
-	free(utf8);
-	return result;
-}
-
-/* The UTF-8 size of `value`, encoded as HashLink's hl_utf16_to_utf8 (and so Bytes.ofString) encodes it. */
-static int realtime_string_utf8_size( vstring *value ) {
-	const uchar *c = value->bytes, *end = c + value->length;
-	int size = 0;
-	while( c < end ) {
-		unsigned int v = (unsigned int)*c++;
-		if( v < 0x80 ) size++;
-		else if( v < 0x800 ) size += 2;
-		else if( v >= 0xD800 && v <= 0xDFFF ) { size += 4; c++; }
-		else size += 3;
-	}
-	return size;
-}
-
 HL_PRIM int HL_NAME(__string_utf8_length)( vstring *value ) {
 	return value == NULL ? 0 : realtime_string_utf8_size(value);
 }
@@ -130,28 +70,8 @@ DEFINE_PRIM(_I32,__string_utf8_length,_STRING);
 /* Writes the UTF-8 of `value` into `bytes` at `pos`, with no intermediate copy; __string_utf8_length gives its size. */
 HL_PRIM void HL_NAME(__bytes_set_utf8)( realtime_bytes *bytes, int pos, vstring *value ) {
 	if( value == NULL ) return;
-	int size = realtime_string_utf8_size(value);
-	realtime_bytes_bounds(bytes, pos, size);
-	vbyte *out = bytes->data + pos;
-	const uchar *c = value->bytes, *end = c + value->length;
-	while( c < end ) {
-		unsigned int v = (unsigned int)*c++;
-		if( v < 0x80 ) *out++ = (vbyte)v;
-		else if( v < 0x800 ) {
-			*out++ = (vbyte)(0xC0 | (v >> 6));
-			*out++ = (vbyte)(0x80 | (v & 63));
-		} else if( v >= 0xD800 && v <= 0xDFFF ) {
-			int k = ((((int)v - 0xD800) << 10) | (((int)*c++) - 0xDC00)) + 0x10000;
-			*out++ = (vbyte)(0xF0 | (k >> 18));
-			*out++ = (vbyte)(0x80 | ((k >> 12) & 63));
-			*out++ = (vbyte)(0x80 | ((k >> 6) & 63));
-			*out++ = (vbyte)(0x80 | (k & 63));
-		} else {
-			*out++ = (vbyte)(0xE0 | (v >> 12));
-			*out++ = (vbyte)(0x80 | ((v >> 6) & 63));
-			*out++ = (vbyte)(0x80 | (v & 63));
-		}
-	}
+	realtime_bytes_bounds(bytes, pos, realtime_string_utf8_size(value));
+	realtime_string_write_utf8(value, bytes->data + pos);
 }
 DEFINE_PRIM(_VOID,__bytes_set_utf8,_ABSTRACT(realtime_bytes) _I32 _STRING);
 
@@ -436,13 +356,13 @@ HL_PRIM int HL_NAME(__bytes_compare)( realtime_bytes *left, realtime_bytes *righ
 }
 DEFINE_PRIM(_I32,__bytes_compare,_ABSTRACT(realtime_bytes) _ABSTRACT(realtime_bytes));
 HL_PRIM vstring *HL_NAME(__bytes_to_string)( realtime_bytes *bytes ) {
-	return realtime_string_from_utf8_bytes(bytes->data, bytes->length);
+	return realtime_string_of_utf8(bytes->data, bytes->length);
 }
 DEFINE_PRIM(_STRING,__bytes_to_string,_ABSTRACT(realtime_bytes));
 
 HL_PRIM vstring *HL_NAME(__bytes_get_string)( realtime_bytes *bytes, int position, int length ) {
 	realtime_bytes_bounds(bytes, position, length);
-	return realtime_string_from_utf8_bytes(bytes->data + position, length);
+	return realtime_string_of_utf8(bytes->data + position, length);
 }
 DEFINE_PRIM(_STRING,__bytes_get_string,_ABSTRACT(realtime_bytes) _I32 _I32);
 

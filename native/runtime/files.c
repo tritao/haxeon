@@ -27,7 +27,7 @@ char *realtime_utf8_copy( vstring *value ) {
 vbyte *realtime_platform_argument( vstring *value, char **owned ) {
 #ifdef HL_WIN
 	*owned = NULL;
-	return (vbyte *)realtime_string_data(value);
+	return (vbyte *)realtime_string_ustr(value);
 #else
 	*owned = realtime_utf8_copy(value);
 	return (vbyte *)*owned;
@@ -44,12 +44,12 @@ vstring *realtime_string_from_platform( vbyte *value ) {
 }
 
 HL_PRIM void HL_NAME(__sys_profile_span)( int code, vstring *name ) {
-	hl_sys_profile_span(code,name == NULL ? NULL : name->bytes);
+	hl_sys_profile_span(code,(uchar *)realtime_string_ustr(name));
 }
 DEFINE_PRIM(_VOID,__sys_profile_span,_I32 _STRING);
 
 HL_PRIM void HL_NAME(__sys_profile_counter)( vstring *name, double value ) {
-	hl_sys_profile_counter(name == NULL ? NULL : name->bytes,value);
+	hl_sys_profile_counter((uchar *)realtime_string_ustr(name),value);
 }
 DEFINE_PRIM(_VOID,__sys_profile_counter,_STRING _F64);
 

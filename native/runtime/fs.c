@@ -28,7 +28,7 @@ static realtime_fs_directory *realtime_fs_resolver( realtime_fs_root *root ) {
 }
 
 #ifdef HL_WIN
-#define REALTIME_FS_PATH( name, value ) const realtime_fs_char *name = (const realtime_fs_char *)realtime_string_data(value)
+#define REALTIME_FS_PATH( name, value ) const realtime_fs_char *name = (const realtime_fs_char *)realtime_string_ustr(value)
 #define REALTIME_FS_PATH_END( name )
 #else
 #define REALTIME_FS_PATH( name, value ) char *name = realtime_utf8_copy(value)
@@ -224,7 +224,7 @@ static void realtime_fs_listed( void *context, const void *name, int length, int
 	realtime_fs_listing *listing = (realtime_fs_listing *)context;
 	realtime_directory_entries_reserve(&listing->array,&listing->items,&listing->capacity,listing->count + 2,listing->count);
 #ifdef HL_WIN
-	listing->items[listing->count++] = realtime_string_copy((const uchar *)name,length);
+	listing->items[listing->count++] = realtime_string_of_ustr_units((const uchar *)name,length);
 #else
 	char *text = (char *)malloc((size_t)length + 1);
 	if( text == NULL ) hl_error("Could not allocate a file name");

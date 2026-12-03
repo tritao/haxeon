@@ -1,10 +1,149 @@
 #include "runtime.h"
 
+/* The storage and its conversions. Every other file of the runtime reaches a String's text through these. */
+
+const realtime_unit realtime_null_text[5] = { 'n', 'u', 'l', 'l', 0 };
+
+/* Wraps NUL-terminated storage without copying it. */
+static vstring *realtime_string_wrap( realtime_unit *data, int units ) {
+	vstring *result = hl_alloc_string(data,units);
+	if( result == NULL ) hl_fatal("HashLink String type is not registered");
+	// hl_alloc_string initializes its managed backing pointer outside these helpers.
+	hl_gc_record_write(result,sizeof(vstring));
+	return result;
+}
+
+vstring *realtime_string_alloc( int units, int length, realtime_unit **data ) {
+	(void)length; // UTF-16 storage: the length is the count of units.
+	realtime_unit *output = (realtime_unit *)hl_alloc_bytes((units + 1) * (int)sizeof(realtime_unit));
+	output[units] = 0;
+	if( data != NULL ) *data = output;
+	return realtime_string_wrap(output,units);
+}
+
+void realtime_string_finish( vstring *value ) {
+	(void)value;
+}
+
+static vstring *realtime_string_copy( const realtime_unit *data, int units ) {
+	realtime_unit *output;
+	vstring *result = realtime_string_alloc(units,units,&output);
+	if( units > 0 ) memcpy(output,data,units * sizeof(realtime_unit));
+	return result;
+}
+
+const char *realtime_string_utf8( vstring *value ) {
+	return value == NULL ? NULL : hl_to_utf8(value->bytes);
+}
+
+int realtime_string_utf8_size( vstring *value ) {
+	const uchar *c = value->bytes, *end = c + value->length;
+	int size = 0;
+	while( c < end ) {
+		unsigned int v = (unsigned int)*c++;
+		if( v < 0x80 ) size++;
+		else if( v < 0x800 ) size += 2;
+		else if( v >= 0xD800 && v <= 0xDFFF ) { size += 4; c++; }
+		else size += 3;
+	}
+	return size;
+}
+
+void realtime_string_write_utf8( vstring *value, vbyte *out ) {
+	const uchar *c = value->bytes, *end = c + value->length;
+	while( c < end ) {
+		unsigned int v = (unsigned int)*c++;
+		if( v < 0x80 ) *out++ = (vbyte)v;
+		else if( v < 0x800 ) {
+			*out++ = (vbyte)(0xC0 | (v >> 6));
+			*out++ = (vbyte)(0x80 | (v & 63));
+		} else if( v >= 0xD800 && v <= 0xDFFF ) {
+			int k = ((((int)v - 0xD800) << 10) | (((int)*c++) - 0xDC00)) + 0x10000;
+			*out++ = (vbyte)(0xF0 | (k >> 18));
+			*out++ = (vbyte)(0x80 | ((k >> 12) & 63));
+			*out++ = (vbyte)(0x80 | ((k >> 6) & 63));
+			*out++ = (vbyte)(0x80 | (k & 63));
+		} else {
+			*out++ = (vbyte)(0xE0 | (v >> 12));
+			*out++ = (vbyte)(0x80 | ((v >> 6) & 63));
+			*out++ = (vbyte)(0x80 | (v & 63));
+		}
+	}
+}
+
+vstring *realtime_string_from_utf8( const char *utf8 ) {
+	int chars = hl_utf8_length((const vbyte *)utf8, 0);
+	uchar *output;
+	vstring *result = realtime_string_alloc(chars,chars,&output);
+	result->length = hl_from_utf8(output, chars, utf8);
+	return result;
+}
+
+/* Read once per native-library instance; concurrent first calls may cache the same value. */
+static atomic_int realtime_bytes_ascii_mode = -1;
+static bool realtime_bytes_ascii_enabled( void ) {
+	int mode = atomic_load_explicit(&realtime_bytes_ascii_mode,memory_order_relaxed);
+	if( mode < 0 ) {
+		const char *option = getenv("HL_TEXT_ASCII");
+		mode = option == NULL || strcmp(option,"0") != 0;
+		atomic_store_explicit(&realtime_bytes_ascii_mode,mode,memory_order_relaxed);
+	}
+	return mode != 0;
+}
+
+vstring *realtime_string_of_utf8( const vbyte *data, int length ) {
+	if( length > 0 && memchr(data,0,(size_t)length) != NULL )
+		hl_error("HashLink String cannot contain NUL; use Bytes for binary data");
+	if( length <= 128 && realtime_bytes_ascii_enabled() ) {
+		// Snapshot before allocating: GC/finalizers and allocation callbacks may invalidate or mutate the source.
+		vbyte snapshot[128];
+		if( length > 0 ) memcpy(snapshot,data,(size_t)length);
+		unsigned int bits = 0;
+		for( int i = 0; i < length; i++ ) bits |= snapshot[i];
+		if( (bits & 0x80) == 0 ) {
+			uchar *output;
+			vstring *result = realtime_string_alloc(length,length,&output);
+			for( int i = 0; i < length; i++ ) output[i] = (uchar)snapshot[i];
+			return result;
+		}
+	}
+	char *utf8 = (char *)malloc((size_t)length + 1);
+	if( utf8 == NULL ) hl_error("Could not allocate byte string");
+	if( length > 0 ) memcpy(utf8, data, (size_t)length);
+	utf8[length] = 0;
+	vstring *result = realtime_string_from_utf8(utf8);
+	free(utf8);
+	return result;
+}
+
+const uchar *realtime_string_ustr( vstring *value ) {
+	return value == NULL ? NULL : value->bytes;
+}
+
+vstring *realtime_string_of_ustr_units( const uchar *data, int length ) {
+	return realtime_string_copy(data,length);
+}
+
+vstring *realtime_string_of_ustr( const uchar *data ) {
+	return data == NULL ? NULL : realtime_string_copy(data,(int)ustrlen(data));
+}
+
+varray *realtime_string_array( varray *buffers ) {
+	if( buffers == NULL ) return NULL;
+	varray *result = hl_alloc_array(hl_string_type, buffers->size);
+	uchar **source = hl_aptr(buffers, uchar *);
+	vstring **target = hl_aptr(result, vstring *);
+	for( int i = 0; i < buffers->size; i++ )
+		hl_gc_store_ref(&target[i],realtime_string_of_ustr(source[i]),hl_string_type);
+	return result;
+}
+
 HL_PRIM vstring *HL_NAME(__string_concat)( vstring *left, vstring *right ) {
 	int left_length = realtime_text_length(left);
 	int right_length = realtime_text_length(right);
 	uchar *output;
-	vstring *result = realtime_string_alloc(left_length + right_length,&output);
+	int units = left_length + right_length;
+	vstring *result = realtime_string_alloc(units,units,&output);
 	if( left_length > 0 )
 		memcpy(output, realtime_text_data(left), left_length * sizeof(uchar));
 	if( right_length > 0 )
@@ -19,7 +158,7 @@ static vstring *realtime_string_concat_many( vstring **parts, int count ) {
 	for( int index = 0; index < count; index++ )
 		total += realtime_text_length(parts[index]);
 	uchar *output;
-	vstring *result = realtime_string_alloc(total,&output);
+	vstring *result = realtime_string_alloc(total,total,&output);
 	for( int index = 0; index < count; index++ ) {
 		int length = realtime_text_length(parts[index]);
 		if( length > 0 ) {
@@ -84,7 +223,7 @@ DEFINE_PRIM(_I32,__string_buffer_length,_ABSTRACT(realtime_string_buffer));
 
 HL_PRIM vstring *HL_NAME(__string_buffer_to_string)( realtime_string_buffer *buffer ) {
 	uchar *output;
-	vstring *result = realtime_string_alloc(buffer->length, &output);
+	vstring *result = realtime_string_alloc(buffer->length,buffer->length,&output);
 	if( buffer->length > 0 )
 		memcpy(output, buffer->data, (size_t)buffer->length * sizeof(uchar));
 	return result;
@@ -251,7 +390,7 @@ HL_PRIM vstring *HL_NAME(__string_to_lower_case)( vstring *value ) {
 	const uchar *text = realtime_string_data(value);
 	int length = realtime_string_length(value);
 	uchar *output;
-	vstring *result = realtime_string_alloc(length,&output);
+	vstring *result = realtime_string_alloc(length,length,&output);
 	for( int index = 0; index < length; index++ ) {
 		uchar code = text[index];
 		output[index] = code >= 'A' && code <= 'Z' ? code + ('a' - 'A') : code;
@@ -264,7 +403,7 @@ HL_PRIM vstring *HL_NAME(__string_to_upper_case)( vstring *value ) {
 	const uchar *text = realtime_string_data(value);
 	int length = realtime_string_length(value);
 	uchar *output;
-	vstring *result = realtime_string_alloc(length,&output);
+	vstring *result = realtime_string_alloc(length,length,&output);
 	for( int index = 0; index < length; index++ ) {
 		uchar code = text[index];
 		output[index] = code >= 'a' && code <= 'z' ? code - ('a' - 'A') : code;
@@ -509,7 +648,8 @@ HL_PRIM vstring *HL_NAME(__string_replace)( vstring *value, vstring *sub, vstrin
 		}
 	}
 	uchar *output;
-	vstring *result = realtime_string_alloc(value_length + matches * (by_length - sub_length),&output);
+	int units = value_length + matches * (by_length - sub_length);
+	vstring *result = realtime_string_alloc(units,units,&output);
 	int source_offset = 0, output_offset = 0;
 	while( source_offset < value_length ) {
 		bool matched = sub_length == 0 ? source_offset > 0

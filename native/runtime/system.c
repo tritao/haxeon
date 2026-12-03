@@ -169,6 +169,6 @@ DEFINE_PRIM(_I32,__sys_command,_STRING);
 HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
 	/* Unlike paths and process strings, sys_print always accepts HashLink's
 	   UTF-16 string representation and performs its own console conversion. */
-	hl_sys_print((vbyte *)realtime_string_data(value));
+	hl_sys_print((vbyte *)realtime_string_ustr(value));
 }
 DEFINE_PRIM(_VOID,__sys_print,_STRING);

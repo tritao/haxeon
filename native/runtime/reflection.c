@@ -53,7 +53,7 @@ HL_PRIM vdynamic *HL_NAME(__reflect_copy)(vdynamic *object) {
 DEFINE_PRIM(_DYN,__reflect_copy,_DYN);
 
 HL_PRIM vdynamic *HL_NAME(__reflect_field)(vdynamic *object, vstring *name) {
-	return name ? hl_obj_get_field(object, hl_hash((vbyte *)name->bytes)) : NULL;
+	return name ? hl_obj_get_field(object, hl_hash((vbyte *)realtime_string_ustr(name))) : NULL;
 }
 DEFINE_PRIM(_DYN,__reflect_field,_DYN _STRING);
 
@@ -62,7 +62,7 @@ HL_PRIM void HL_NAME(__reflect_set_field)(vdynamic *object, vstring *name,
 	// As HashLink's own field store (hl_obj_set_field): a null object is a null access.
 	if (!object) hl_null_access();
 	if (!name) hl_error("Null field name");
-	int field = hl_hash((vbyte *)name->bytes);
+	int field = hl_hash((vbyte *)realtime_string_ustr(name));
 	if (!value) {
 		hl_dyn_setp(object, field, &hlt_dyn, NULL);
 		return;
@@ -86,7 +86,7 @@ HL_PRIM void HL_NAME(__reflect_set_field)(vdynamic *object, vstring *name,
 DEFINE_PRIM(_VOID,__reflect_set_field,_DYN _STRING _DYN);
 
 HL_PRIM bool HL_NAME(__reflect_has_field)(vdynamic *object, vstring *name) {
-	return name && hl_obj_has_field(object, hl_hash((vbyte *)name->bytes));
+	return name && hl_obj_has_field(object, hl_hash((vbyte *)realtime_string_ustr(name)));
 }
 DEFINE_PRIM(_BOOL,__reflect_has_field,_DYN _STRING);
 
@@ -110,7 +110,7 @@ static hl_field_lookup *reflect_layout_field(vdynamic *object, int hfield) {
  */
 HL_PRIM bool HL_NAME(__reflect_delete_field)(vdynamic *object, vstring *name) {
 	if (!name) return false;
-	int field = hl_hash((vbyte *)name->bytes);
+	int field = hl_hash((vbyte *)realtime_string_ustr(name));
 	if (hl_obj_delete_field(object, field)) return true;
 	hl_field_lookup *slot = reflect_layout_field(object, field);
 	if (!slot) return false;
@@ -139,7 +139,7 @@ HL_PRIM vstring *HL_NAME(__reflect_field_name)(vdynamic *object, int index) {
 	varray *fields = hl_obj_fields(object);
 	if (!fields || index < 0 || index >= fields->size) return NULL;
 	uchar *name = hl_aptr(fields, uchar *)[index];
-	return name == NULL ? NULL : realtime_string_wrap(name, (int)ustrlen(name));
+	return name == NULL ? NULL : realtime_string_of_ustr(name);
 }
 DEFINE_PRIM(_STRING,__reflect_field_name,_DYN _I32);
 
@@ -149,7 +149,7 @@ HL_PRIM vstring *HL_NAME(__reflect_class_name)(vdynamic *object) {
 	hl_type *type = object->t;
 	if (type->kind == HVIRTUAL && ((vvirtual *)object)->value) type = ((vvirtual *)object)->value->t;
 	if (type->kind != HOBJ || !type->obj || !type->obj->name) return NULL;
-	return realtime_string_wrap((uchar *)type->obj->name, (int)ustrlen(type->obj->name));
+	return realtime_string_of_ustr(type->obj->name);
 }
 DEFINE_PRIM(_STRING,__reflect_class_name,_DYN);
 

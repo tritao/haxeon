@@ -484,7 +484,7 @@ static int64_t realtime_child_now_ms(void) {
 
 /* Whether `directory` names a directory: a missing one is told apart from a missing program before starting. */
 static bool realtime_child_directory_exists(vstring *directory) {
-	if (directory == NULL || directory->length == 0) return true;
+	if (realtime_string_length(directory) == 0) return true;
 #ifdef HL_WIN
 	wchar_t *path = realtime_child_wide(directory);
 	if (path == NULL) return false;
@@ -608,13 +608,13 @@ static bool realtime_child_may_break_away(void) {
 #endif
 
 static void realtime_child_validate(vstring *command, varray *arguments, varray *keys, varray *values) {
-	if (command == NULL || command->length == 0) hl_error("Process command cannot be empty");
+	if (realtime_string_length(command) == 0) hl_error("Process command cannot be empty");
 	if ((keys == NULL ? 0 : keys->size) != (values == NULL ? 0 : values->size))
 		hl_error("Process environment keys/values differ in length");
 	for (int i = 0; keys != NULL && i < keys->size; i++) {
 		vstring *key = hl_aptr(keys, vstring *)[i], *value = hl_aptr(values, vstring *)[i];
-		if (key == NULL || key->length == 0) hl_error("An environment variable needs a name");
-		const uchar *name = (const uchar *)realtime_string_data(key);
+		if (realtime_string_length(key) == 0) hl_error("An environment variable needs a name");
+		const uchar *name = realtime_string_ustr(key);
 #ifdef _WIN32
 		/* Windows' own =C: entries (a drive's working directory) start with '='; it ends any other name. */
 		int first = 1;
@@ -649,9 +649,9 @@ HL_PRIM realtime_child_process *HL_NAME(__child_spawn)(vstring *command, varray 
 	int count = arguments == NULL ? 0 : arguments->size;
 	bool verbatim = (flags & REALTIME_CHILD_VERBATIM) != 0;
 	wchar_t *program = realtime_child_wide(command);
-	wchar_t *directory = cwd == NULL || cwd->length == 0 ? NULL : realtime_child_wide(cwd);
+	wchar_t *directory = realtime_string_length(cwd) == 0 ? NULL : realtime_child_wide(cwd);
 	wchar_t **argv = calloc((size_t)count + 1, sizeof(wchar_t *));
-	if (program == NULL || (cwd != NULL && cwd->length > 0 && directory == NULL) || argv == NULL) {
+	if (program == NULL || (realtime_string_length(cwd) > 0 && directory == NULL) || argv == NULL) {
 		free(program); free(directory); free(argv); hl_error("Could not allocate process launch configuration");
 	}
 	size_t command_size = realtime_child_quote_size(program) + 1;

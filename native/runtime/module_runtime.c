@@ -18,10 +18,10 @@ HL_PRIM hl_runtime_module *HL_NAME(load)( vbyte *bytes, int length, vbyte *ident
 DEFINE_PRIM(_ABSTRACT(realtime_module),load,_BYTES _I32 _BYTES _I32);
 
 /* The stable id of the function named `name` (UTF-8, NUL-terminated), or -1. */
-HL_PRIM int HL_NAME(function_id)( hl_runtime_module *runtime, vbyte *name ) {
-	return hl_runtime_module_function_id(runtime,(const char*)name);
+HL_PRIM int HL_NAME(function_id)( hl_runtime_module *runtime, vstring *name ) {
+	return hl_runtime_module_function_id(runtime,realtime_string_utf8(name));
 }
-DEFINE_PRIM(_I32,function_id,_ABSTRACT(realtime_module) _BYTES);
+DEFINE_PRIM(_I32,function_id,_ABSTRACT(realtime_module) _STRING);
 
 HL_PRIM int HL_NAME(call_i32)( hl_runtime_module *runtime, int stable_id ) {
 	int result = 0;
@@ -41,15 +41,15 @@ HL_PRIM void HL_NAME(call_void)( hl_runtime_module *runtime, int stable_id ) {
 }
 DEFINE_PRIM(_VOID,call_void,_ABSTRACT(realtime_module) _I32);
 
-HL_PRIM vbyte *HL_NAME(call_bytes)( hl_runtime_module *runtime, int stable_id ) {
-	vbyte *result = NULL;
+HL_PRIM vstring *HL_NAME(call_string)( hl_runtime_module *runtime, int stable_id ) {
+	vstring *result = NULL;
 	vdynamic *exception = NULL;
-	hl_runtime_status status = hl_runtime_module_call_bytes(runtime,stable_id,&result,&exception);
+	hl_runtime_status status = hl_runtime_module_call_string(runtime,stable_id,&result,&exception);
 	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception();
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime string function call (status %d)",status);
 	return result;
 }
-DEFINE_PRIM(_BYTES,call_bytes,_ABSTRACT(realtime_module) _I32);
+DEFINE_PRIM(_STRING,call_string,_ABSTRACT(realtime_module) _I32);
 
 HL_PRIM realtime_bytes *HL_NAME(call_managed_bytes)( hl_runtime_module *runtime, int stable_id ) {
 	realtime_bytes *source = NULL;
@@ -64,13 +64,13 @@ HL_PRIM realtime_bytes *HL_NAME(call_managed_bytes)( hl_runtime_module *runtime,
 }
 DEFINE_PRIM(_ABSTRACT(realtime_bytes),call_managed_bytes,_ABSTRACT(realtime_module) _I32);
 
-HL_PRIM void HL_NAME(call_bytes1)( hl_runtime_module *runtime, int stable_id, vbyte *argument ) {
+HL_PRIM void HL_NAME(call_string1)( hl_runtime_module *runtime, int stable_id, vstring *argument ) {
 	vdynamic *exception = NULL;
-	hl_runtime_status status = hl_runtime_module_call_bytes1(runtime,stable_id,argument,&exception);
+	hl_runtime_status status = hl_runtime_module_call_string1(runtime,stable_id,argument,&exception);
 	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception();
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime string argument function call (status %d)",status);
 }
-DEFINE_PRIM(_VOID,call_bytes1,_ABSTRACT(realtime_module) _I32 _BYTES);
+DEFINE_PRIM(_VOID,call_string1,_ABSTRACT(realtime_module) _I32 _STRING);
 
 HL_PRIM vdynamic *HL_NAME(call_closure)( hl_runtime_module *runtime, int stable_id ) {
 	vclosure *result = NULL;
@@ -121,32 +121,20 @@ HL_PRIM int HL_NAME(patch)( hl_runtime_module *runtime, vbyte *bytes, int length
 }
 DEFINE_PRIM(_I32,patch,_ABSTRACT(realtime_module) _BYTES _I32);
 
-/* Why the last patch's migrations failed, as a managed copy, or NULL. */
-HL_PRIM vbyte *HL_NAME(patch_message)( hl_runtime_module *runtime ) {
-	const uchar *message = hl_runtime_module_patch_message(runtime);
-	int length;
-	vbyte *bytes;
-	if( message == NULL ) return NULL;
-	length = ustrlen(message);
-	bytes = (vbyte*)hl_gc_alloc_noptr((length + 1) * sizeof(uchar));
-	memcpy(bytes,message,(length + 1) * sizeof(uchar));
-	return bytes;
+/* Why the last patch's migrations failed, or NULL. */
+HL_PRIM vstring *HL_NAME(patch_message)( hl_runtime_module *runtime ) {
+	return realtime_string_of_ustr(hl_runtime_module_patch_message(runtime));
 }
-DEFINE_PRIM(_BYTES,patch_message,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_STRING,patch_message,_ABSTRACT(realtime_module));
 
-/* What keeps the module from retiring, as a managed copy, or NULL when nothing it allocated is live. */
-HL_PRIM vbyte *HL_NAME(describe_borrowers)( hl_runtime_module *runtime ) {
+/* What keeps the module from retiring, or NULL when nothing it allocated is live. */
+HL_PRIM vstring *HL_NAME(describe_borrowers)( hl_runtime_module *runtime ) {
 	uchar *message = hl_runtime_module_describe_borrowers(runtime);
-	int length;
-	vbyte *bytes;
-	if( message == NULL ) return NULL;
-	length = ustrlen(message);
-	bytes = (vbyte*)hl_gc_alloc_noptr((length + 1) * sizeof(uchar));
-	memcpy(bytes,message,(length + 1) * sizeof(uchar));
+	vstring *result = realtime_string_of_ustr(message);
 	free(message);
-	return bytes;
+	return result;
 }
-DEFINE_PRIM(_BYTES,describe_borrowers,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_STRING,describe_borrowers,_ABSTRACT(realtime_module));
 
 HL_PRIM int HL_NAME(allocation_count)( hl_runtime_module *runtime ) {
 	return hl_runtime_module_allocation_count(runtime);
@@ -158,22 +146,11 @@ HL_PRIM int HL_NAME(patch_jit_count)( hl_runtime_module *runtime ) {
 }
 DEFINE_PRIM(_I32,patch_jit_count,_ABSTRACT(realtime_module));
 
-HL_PRIM vbyte *HL_NAME(jit_location)( hl_runtime_module *runtime, int stable_id ) {
+HL_PRIM vstring *HL_NAME(jit_location)( hl_runtime_module *runtime, int stable_id ) {
 	const char *location = hl_runtime_module_resolve_jit_location(runtime,stable_id);
-	int length;
-	vbyte *bytes;
-	if( location == NULL ) return NULL;
-	length = (int)strlen(location);
-	bytes = (vbyte*)hl_gc_alloc_noptr((length + 1) * 2);
-	for(int i=0;i<length;i++) {
-		bytes[i * 2] = (vbyte)location[i];
-		bytes[i * 2 + 1] = 0;
-	}
-	bytes[length * 2] = 0;
-	bytes[length * 2 + 1] = 0;
-	return bytes;
+	return location == NULL ? NULL : realtime_string_from_utf8(location);
 }
-DEFINE_PRIM(_BYTES,jit_location,_ABSTRACT(realtime_module) _I32);
+DEFINE_PRIM(_STRING,jit_location,_ABSTRACT(realtime_module) _I32);
 
 HL_PRIM int HL_NAME(entry_state)( hl_runtime_module *runtime, int stable_id ) {
 	return hl_runtime_module_entry_state(runtime,stable_id);

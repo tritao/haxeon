@@ -10,7 +10,7 @@ private class RuntimeNative {
 			identityLength:Int):hl.Abstract<"realtime_module">
 		return null;
 
-	public static function function_id(module:hl.Abstract<"realtime_module">, name:hl.Bytes):Int
+	public static function function_id(module:hl.Abstract<"realtime_module">, name:String):Int
 		return 0;
 
 	public static function call_i32(module:hl.Abstract<"realtime_module">, index:Int):Int
@@ -18,14 +18,14 @@ private class RuntimeNative {
 
 	public static function call_void(module:hl.Abstract<"realtime_module">, index:Int):Void {}
 
-	public static function call_bytes(module:hl.Abstract<"realtime_module">, index:Int):hl.Bytes
+	public static function call_string(module:hl.Abstract<"realtime_module">, index:Int):Null<String>
 		return null;
 
 	public static function call_managed_bytes(module:hl.Abstract<"realtime_module">,
 			index:Int):hl.Abstract<"realtime_bytes">
 		return null;
 
-	public static function call_bytes1(module:hl.Abstract<"realtime_module">, index:Int, argument:hl.Bytes):Void {}
+	public static function call_string1(module:hl.Abstract<"realtime_module">, index:Int, argument:Null<String>):Void {}
 
 	public static function call_closure(module:hl.Abstract<"realtime_module">, index:Int):Dynamic
 		return null;
@@ -45,10 +45,10 @@ private class RuntimeNative {
 	public static function patch(module:hl.Abstract<"realtime_module">, bytes:hl.Bytes, length:Int):Int
 		return -1;
 
-	public static function patch_message(module:hl.Abstract<"realtime_module">):hl.Bytes
+	public static function patch_message(module:hl.Abstract<"realtime_module">):Null<String>
 		return null;
 
-	public static function describe_borrowers(module:hl.Abstract<"realtime_module">):hl.Bytes
+	public static function describe_borrowers(module:hl.Abstract<"realtime_module">):Null<String>
 		return null;
 
 	public static function allocation_count(module:hl.Abstract<"realtime_module">):Int
@@ -57,7 +57,7 @@ private class RuntimeNative {
 	public static function patch_jit_count(module:hl.Abstract<"realtime_module">):Int
 		return 0;
 
-	public static function jit_location(module:hl.Abstract<"realtime_module">, index:Int):hl.Bytes
+	public static function jit_location(module:hl.Abstract<"realtime_module">, index:Int):Null<String>
 		return null;
 
 	public static function entry_state(module:hl.Abstract<"realtime_module">, index:Int):Int
@@ -140,10 +140,7 @@ class Runtime {
 
 	/** The stable id of the function named `name` in `module`, as the module names it (its key's member), or null. */
 	public static function functionId(module:LoadedModule, name:String):Null<Int> {
-		var text = Bytes.ofString(name), bytes = Bytes.alloc(text.length + 1);
-		bytes.blit(0, text, 0, text.length);
-		bytes.set(text.length, 0);
-		var id = module.access(handle -> RuntimeNative.function_id(handle, bytes.getData()));
+		var id = module.access(handle -> RuntimeNative.function_id(handle, name));
 		return id < 0 ? null : id;
 	}
 
@@ -163,13 +160,8 @@ class Runtime {
 			RuntimeNative.call_void(handle, stableIndex);
 		});
 
-	public static function callString(module:LoadedModule, stableIndex:Int):String {
-		var bytes = invoke(module, stableIndex, 2,
-			handle -> RuntimeNative.call_bytes(handle, stableIndex));
-		if (bytes == null)
-			return null;
-		return @:privateAccess String.__alloc__(bytes, bytes.ucs2Length(0));
-	}
+	public static function callString(module:LoadedModule, stableIndex:Int):Null<String>
+		return invoke(module, stableIndex, 2, handle -> RuntimeNative.call_string(handle, stableIndex));
 
 	/** Call an isolated function that returns a copy of its packed haxe.io.Bytes value. */
 	public static function callBytes(module:LoadedModule, stableIndex:Int):Bytes
@@ -178,7 +170,7 @@ class Runtime {
 
 	public static function callStringArg(module:LoadedModule, stableIndex:Int, argument:String):Void
 		invoke(module, stableIndex, 3, handle -> {
-			RuntimeNative.call_bytes1(handle, stableIndex, @:privateAccess argument.bytes);
+			RuntimeNative.call_string1(handle, stableIndex, argument);
 		});
 
 	public static function retainClosure(module:LoadedModule, stableIndex:Int):RetainedValue
@@ -204,8 +196,7 @@ class Runtime {
 
 	/** Resolve the currently published JIT target to its function/opcode location. */
 	public static function jitLocation(module:LoadedModule, stableIndex:Int):Null<String> {
-		var bytes = module.access(handle -> RuntimeNative.jit_location(handle, stableIndex));
-		return bytes == null ? null : @:privateAccess String.__alloc__(bytes, bytes.ucs2Length(0));
+		return module.access(handle -> RuntimeNative.jit_location(handle, stableIndex));
 	}
 
 	/**
@@ -313,8 +304,7 @@ class Runtime {
 		try {
 			var descriptions = [for (module in retirementBacklog) {
 				var description = module.describeBorrowers(handle -> {
-					var bytes = RuntimeNative.describe_borrowers(handle);
-					return bytes == null ? null : copiedMessage(bytes);
+					return RuntimeNative.describe_borrowers(handle);
 				});
 				description == null ? "a module with nothing of its own live" : description;
 			}];
@@ -381,20 +371,12 @@ class Runtime {
 			throw failure;
 	}
 
-	/** A copy of the runtime's patch message in GC memory: the runtime frees its own buffer at the next patch. */
-	static function copiedMessage(bytes:hl.Bytes):String {
-		var length:Int = bytes.ucs2Length(0);
-		var borrowed:String = @:privateAccess String.__alloc__(bytes, length);
-		return borrowed.substr(0, length); // substr allocates and copies
-	}
-
 	public static function patchSet(module:LoadedModule, patch:PatchSet):Void {
 		var message:Null<String> = null;
 		var status:RuntimeStatus = module.access(handle -> {
 			var result:RuntimeStatus = RuntimeNative.patch(handle, patch.bytes.getData(), patch.bytes.length);
 			if (result != RuntimeStatus.Ok) {
-				var bytes = RuntimeNative.patch_message(handle);
-				message = bytes == null ? null : copiedMessage(bytes);
+				message = RuntimeNative.patch_message(handle);
 			}
 			return result;
 		});

@@ -66,7 +66,7 @@ static bool realtime_process_image_matches(HANDLE process, vstring *expected) {
 	DWORD actual_length = sizeof(actual) / sizeof(actual[0]);
 	DWORD expected_length, full_actual_length;
 	if (!QueryFullProcessImageNameW(process, 0, actual, &actual_length)) return false;
-	const wchar_t *expected_value = (const wchar_t *)realtime_string_data(expected);
+	const wchar_t *expected_value = (const wchar_t *)realtime_string_ustr(expected);
 	full_actual_length = GetFullPathNameW(actual, sizeof(actual_path) / sizeof(actual_path[0]), actual_path, NULL);
 	if (full_actual_length == 0 || full_actual_length >= sizeof(actual_path) / sizeof(actual_path[0])) return false;
 	expected_length = GetFullPathNameW(expected_value, sizeof(expected_path) / sizeof(expected_path[0]), expected_path, NULL);
@@ -126,7 +126,7 @@ HL_PRIM bool HL_NAME(__host_process_alive)(int pid, vstring *expected_executable
 		DWORD length = sizeof(actual) / sizeof(actual[0]);
 		// Only the file name is compared: another build's runtime may own the state. An image that cannot be read is not evidence of another process.
 		if (QueryFullProcessImageNameW(process, 0, actual, &length)) {
-			const wchar_t *actual_name = wcsrchr(actual, L'\\'), *expected_name = (const wchar_t *)realtime_string_data(expected_executable), *slash;
+			const wchar_t *actual_name = wcsrchr(actual, L'\\'), *expected_name = (const wchar_t *)realtime_string_ustr(expected_executable), *slash;
 			actual_name = actual_name == NULL ? actual : actual_name + 1;
 			while ((slash = wcspbrk(expected_name, L"\\/")) != NULL) expected_name = slash + 1;
 			alive = _wcsicmp(actual_name, expected_name) == 0;
@@ -242,7 +242,7 @@ static bool realtime_host_private_handle(HANDLE file, bool directory) {
 
 static HANDLE realtime_host_open_path(vstring *path, bool directory, DWORD access) {
 	DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT | (directory ? FILE_FLAG_BACKUP_SEMANTICS : 0);
-	return CreateFileW((const wchar_t *)realtime_string_data(path), access,
+	return CreateFileW((const wchar_t *)realtime_string_ustr(path), access,
 		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, flags, NULL);
 }
 
@@ -297,7 +297,7 @@ HL_PRIM bool HL_NAME(__host_prepare_private_directory)(vstring *path) {
 	ACL *acl = NULL;
 	void *sid_storage = NULL;
 	if (!realtime_host_security_attributes(&attributes, &descriptor, &acl, &sid_storage)) return false;
-	const wchar_t *value = (const wchar_t *)realtime_string_data(path);
+	const wchar_t *value = (const wchar_t *)realtime_string_ustr(path);
 	bool created = CreateDirectoryW(value, &attributes) != 0;
 	DWORD error = created ? ERROR_SUCCESS : GetLastError();
 	free(acl); free(sid_storage);
@@ -439,7 +439,7 @@ HL_PRIM realtime_file_lock *HL_NAME(__host_file_lock_acquire)(vstring *path) {
 	void *sid_storage = NULL;
 	if (!realtime_host_security_attributes(&attributes, &descriptor, &acl, &sid_storage))
 		hl_error("Could not describe a private file lock: %d", (int)GetLastError());
-	HANDLE file = CreateFileW((const wchar_t *)realtime_string_data(path),
+	HANDLE file = CreateFileW((const wchar_t *)realtime_string_ustr(path),
 		GENERIC_READ | GENERIC_WRITE | READ_CONTROL | WRITE_DAC | WRITE_OWNER, FILE_SHARE_READ | FILE_SHARE_WRITE,
 		&attributes, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
 	DWORD opened = GetLastError();

@@ -303,8 +303,9 @@ static varray *realtime_array_splice(varray *array, int position, int length) {
 
 static bool realtime_string_equal(vstring *left, vstring *right) {
 	if (left == NULL || right == NULL) return left == right;
-	return left->length == right->length
-		&& (left->length == 0 || memcmp(left->bytes, right->bytes, left->length * (int)sizeof(uchar)) == 0);
+	int units = realtime_string_units(left);
+	return units == realtime_string_units(right)
+		&& (units == 0 || memcmp(realtime_string_data(left), realtime_string_data(right), units * sizeof(realtime_unit)) == 0);
 }
 
 varray *realtime_typed_values(varray *dynamicValues, hl_type *valueType) {
@@ -679,22 +680,25 @@ DEFINE_PRIM(_VOID,__array_resize_any,_ARR _I32);
 
 HL_PRIM vstring *HL_NAME(__array_join_bytes)( varray *array, vstring *separator ) {
 	vstring **values = hl_aptr(array,vstring*);
-	int separator_length = realtime_text_length(separator);
-	int length = separator_length * (array->size > 0 ? array->size - 1 : 0);
-	for( int i = 0; i < array->size; i++ )
+	int separators = array->size > 0 ? array->size - 1 : 0;
+	int separator_units = realtime_text_units(separator);
+	int units = separator_units * separators, length = realtime_text_length(separator) * separators;
+	for( int i = 0; i < array->size; i++ ) {
+		units += realtime_text_units(values[i]);
 		length += realtime_text_length(values[i]);
-	uchar *output;
-	vstring *result = realtime_string_alloc(length,&output);
+	}
+	realtime_unit *output;
+	vstring *result = realtime_string_alloc(units,length,&output);
 	int offset = 0;
 	for( int i = 0; i < array->size; i++ ) {
-		if( i > 0 && separator_length > 0 ) {
-			memcpy(output + offset, realtime_text_data(separator), separator_length * sizeof(uchar));
-			offset += separator_length;
+		if( i > 0 && separator_units > 0 ) {
+			memcpy(output + offset, realtime_text_data(separator), separator_units * sizeof(realtime_unit));
+			offset += separator_units;
 		}
-		int value_length = realtime_text_length(values[i]);
-		if( value_length > 0 ) {
-			memcpy(output + offset, realtime_text_data(values[i]), value_length * sizeof(uchar));
-			offset += value_length;
+		int value_units = realtime_text_units(values[i]);
+		if( value_units > 0 ) {
+			memcpy(output + offset, realtime_text_data(values[i]), value_units * sizeof(realtime_unit));
+			offset += value_units;
 		}
 	}
 	return result;

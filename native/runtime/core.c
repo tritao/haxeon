@@ -1,47 +1,5 @@
 #include "runtime.h"
 
-const uchar realtime_null_text[5] = { 'n', 'u', 'l', 'l', 0 };
-
-/* Wraps already NUL-terminated data without copying it. */
-vstring *realtime_string_wrap( uchar *data, int length ) {
-	vstring *result = hl_alloc_string(data,length);
-	if( result == NULL ) hl_fatal("HashLink String type is not registered");
-	// hl_alloc_string initializes its managed backing pointer outside these helpers.
-	hl_gc_record_write(result,sizeof(vstring));
-	return result;
-}
-
-/* A new String with `length` uninitialized code units, returned through `data`. */
-vstring *realtime_string_alloc( int length, uchar **data ) {
-	uchar *output = (uchar *)hl_alloc_bytes((length + 1) * (int)sizeof(uchar));
-	output[length] = 0;
-	if( data != NULL ) *data = output;
-	return realtime_string_wrap(output,length);
-}
-
-vstring *realtime_string_copy( const uchar *data, int length ) {
-	uchar *output;
-	vstring *result = realtime_string_alloc(length,&output);
-	if( length > 0 ) memcpy(output,data,length * sizeof(uchar));
-	return result;
-}
-
-/* Copies a NUL-terminated UTF-16 buffer; NULL stays NULL. */
-vstring *realtime_string_of_ustr( const uchar *data ) {
-	return data == NULL ? NULL : realtime_string_copy(data,(int)ustrlen(data));
-}
-
-/* Wraps an array of NUL-terminated UTF-16 buffers, as HashLink's own natives return, as Strings. */
-varray *realtime_string_array( varray *buffers ) {
-	if( buffers == NULL ) return NULL;
-	varray *result = hl_alloc_array(hl_string_type, buffers->size);
-	uchar **source = hl_aptr(buffers, uchar *);
-	vstring **target = hl_aptr(result, vstring *);
-	for( int i = 0; i < buffers->size; i++ )
-		hl_gc_store_ref(&target[i],source[i] == NULL ? NULL : realtime_string_wrap(source[i],(int)ustrlen(source[i])),hl_string_type);
-	return result;
-}
-
 HL_PRIM bool HL_NAME(__math_is_nan)( double value ) {
 	return isnan(value);
 }

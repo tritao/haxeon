@@ -34,24 +34,38 @@
 #define REALTIME_INTERNAL __attribute__((visibility("hidden")))
 #endif
 
-/* Strings. A Haxe String is a HashLink String object: UTF-16 data plus its length in code units. The data stays
-   NUL-terminated so C consumers such as hl_to_utf8 can read it directly. */
+/* Strings. A Haxe String is a HashLink String object: its storage, NUL-terminated so C can read it directly, and the
+   count of its storage units. Only strings.c reads or writes the storage as text; the rest of the runtime copies it
+   whole (as join and equality do, through realtime_unit) or converts it through the functions below, which say the
+   encoding they give or take. The storage is UTF-16 today. */
+typedef uchar realtime_unit;
+
+/* The count of `value`'s storage units. */
+static inline int realtime_string_units( vstring *value ) {
+	return value == NULL ? 0 : value->length;
+}
+
+/* `value`'s length in UTF-16 units, which every String holds. */
 static inline int realtime_string_length( vstring *value ) {
 	return value == NULL ? 0 : value->length;
 }
 
-static inline const uchar *realtime_string_data( vstring *value ) {
+static inline const realtime_unit *realtime_string_data( vstring *value ) {
 	return value == NULL ? NULL : value->bytes;
 }
 
 /* A String's text as `+` and join write it: Haxe writes a null String as "null". */
-extern const uchar realtime_null_text[5];
+extern const realtime_unit realtime_null_text[5];
+
+static inline int realtime_text_units( vstring *value ) {
+	return value == NULL ? 4 : value->length;
+}
 
 static inline int realtime_text_length( vstring *value ) {
 	return value == NULL ? 4 : value->length;
 }
 
-static inline const uchar *realtime_text_data( vstring *value ) {
+static inline const realtime_unit *realtime_text_data( vstring *value ) {
 	return value == NULL ? realtime_null_text : value->bytes;
 }
 
@@ -59,26 +73,40 @@ static inline bool realtime_is_string( vdynamic *value ) {
 	return value != NULL && hl_is_string_type(value->t);
 }
 
-static inline const char *realtime_string_utf8( vstring *value ) {
-	return value == NULL ? NULL : hl_to_utf8(value->bytes);
-}
+/* A new String of `units` uninitialized storage units, returned through `data`. `length` is its length in UTF-16
+   units, or -1 when the caller does not know it: realtime_string_finish then counts it once the data is written. */
+REALTIME_INTERNAL vstring *realtime_string_alloc( int units, int length, realtime_unit **data );
 
-/* Wraps already NUL-terminated data without copying it. */
-REALTIME_INTERNAL vstring *realtime_string_wrap( uchar *data, int length );
+/* Completes a String allocated with an unknown length (strings.c). */
+REALTIME_INTERNAL void realtime_string_finish( vstring *value );
 
-/* A new String with `length` uninitialized code units, returned through `data`. */
-REALTIME_INTERNAL vstring *realtime_string_alloc( int length, uchar **data );
+/* `value`'s text as NUL-terminated UTF-8, which the collector owns; NULL for null (strings.c). */
+REALTIME_INTERNAL const char *realtime_string_utf8( vstring *value );
 
-REALTIME_INTERNAL vstring *realtime_string_copy( const uchar *data, int length );
+/* The size in bytes of `value`'s text as UTF-8, a lone surrogate written as Bytes.ofString writes it (strings.c). */
+REALTIME_INTERNAL int realtime_string_utf8_size( vstring *value );
 
-/* Copies a NUL-terminated UTF-16 buffer; NULL stays NULL. */
+/* Writes `value`'s text as UTF-8 to `out`, realtime_string_utf8_size bytes, without a NUL (strings.c). */
+REALTIME_INTERNAL void realtime_string_write_utf8( vstring *value, vbyte *out );
+
+/* A String of NUL-terminated UTF-8 (strings.c). */
+REALTIME_INTERNAL vstring *realtime_string_from_utf8( const char *utf8 );
+
+/* A String of `size` bytes of UTF-8, which must not contain NUL (strings.c). */
+REALTIME_INTERNAL vstring *realtime_string_of_utf8( const vbyte *data, int size );
+
+/* `value`'s text as NUL-terminated UTF-16, as HashLink's own natives and Windows take text; NULL for null (strings.c).
+   The collector owns it, unless it is the String's own storage. */
+REALTIME_INTERNAL const uchar *realtime_string_ustr( vstring *value );
+
+/* A String of `length` UTF-16 units, as HashLink's own natives and Windows give text (strings.c). */
+REALTIME_INTERNAL vstring *realtime_string_of_ustr_units( const uchar *data, int length );
+
+/* A String of NUL-terminated UTF-16; NULL stays NULL (strings.c). */
 REALTIME_INTERNAL vstring *realtime_string_of_ustr( const uchar *data );
 
-/* Wraps an array of NUL-terminated UTF-16 buffers, as HashLink's own natives return, as Strings. */
+/* Strings of an array of NUL-terminated UTF-16 buffers, as HashLink's own natives return them (strings.c). */
 REALTIME_INTERNAL varray *realtime_string_array( varray *buffers );
-
-/* A String of UTF-8 text (bytes.c). */
-REALTIME_INTERNAL vstring *realtime_string_from_utf8( const char *utf8 );
 
 /* Bytes: a Haxe Bytes object. Its data is a block of the collector's without pointers, or views another Bytes' (`owner`),
    or is memory it does not own (an FFI callback's argument). The UTF-8 copies that HXI structure fields point to are blocks
