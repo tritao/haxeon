@@ -1938,6 +1938,11 @@ class ExpressionTyper {
 			default: true;
 		}))
 			resultType = typedDefault.type;
+		// Arms give each other context as a conditional's branches do: a null literal gives none, and makes the others'
+		// context nullable.
+		var armsHoldNull = defaultExpression != null && containsNullLiteral(defaultExpression);
+		for (switchCase in cases)
+			armsHoldNull = armsHoldNull || containsNullLiteral(switchCase.result);
 		var caseTyper = new SwitchCaseTyper(bodyTyper);
 		for (switchCase in cases) {
 			var caseScope = new Scope(scope),
@@ -1952,12 +1957,12 @@ class ExpressionTyper {
 			if (typedGuard != null)
 				caseScope = FlowAnalysis.narrowedScope(caseScope, typedGuard, true, session.isPureCall);
 			caseScopes.push(caseScope);
-			if (expectedType == null && resultType == null && isEmptyArrayLiteral(switchCase.result)) {
+			var armContext = expectedType == null ? siblingContext(resultType, armsHoldNull) : expectedType;
+			if (armContext == null && isEmptyArrayLiteral(switchCase.result)) {
 				deferredCaseResults.set(caseIndex, {expression: switchCase.result, scope: caseScope});
 				typedResult = new TypedExpression(TUnreachable, TNever, switchCase.span);
 			} else
-				typedResult = bodyTyper.typeExpression(switchCase.result, caseScope,
-					expectedType == null ? resultType : expectedType);
+				typedResult = bodyTyper.typeExpression(switchCase.result, caseScope, armContext);
 			if (expectedType == null && (switch (typedResult.type) {
 				case TNever: false;
 				default: true;
@@ -2150,6 +2155,19 @@ class ExpressionTyper {
 		typedFalse = branchResult(typedFalse, resultType, "conditional branch");
 		scope.join(continuingPaths([trueScope, falseScope], [typedTrue.type, typedFalse.type]));
 		return new TypedExpression(TConditional(typedCondition, typedTrue, typedFalse), resultType, span);
+	}
+
+	/**
+	 * The context the other branches' joined `type` gives a branch: none from a null literal, which has no type to give,
+	 * and nullable when a branch holds a null literal.
+	 */
+	static function siblingContext(type:Null<CompilerType>, branchesHoldNull:Bool):Null<CompilerType> {
+		if (type == null)
+			return null;
+		return switch type {
+			case TNull | TNever: null;
+			default: branchesHoldNull && !isNullable(type) ? TNullable(type) : type;
+		};
 	}
 
 	/** A branch in a Void context is evaluated for its effects and its value is discarded. */
