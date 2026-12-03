@@ -165,4 +165,4 @@ hold: stock Haxe parses neither enum methods nor `try` without `catch`. Its fail
 | 4 | `Void` as the unit type | Implemented |
 | 5 | `try` propagation | Implemented |
 | 6 | The migration above, with `Future<Result<T, E>>` for RPC and platform requests | Implemented for wire, RPC, files, platform, audio and GPU |
-| 7 | Inline generic enums (STRUCTS.md E8), so returning a `Result` allocates nothing | |
+| 7 | Inline generic enums (STRUCTS.md E8), so returning a `Result` allocates nothing | Proposed in [ADR 0022](../adr/0022-inline-generic-enums.md) |
