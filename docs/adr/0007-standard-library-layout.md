@@ -117,6 +117,7 @@ rename.
 | `std.reactive` | signals, derived values, effects | `haxeon.reactive` |
 | `std.wire`, `std.rpc` | wire formats, RPC | `haxeon.wire`, `haxeon.rpc` |
 | `std.profile` | profiling spans and counters | `haxeon.Profile*` |
+| `std.memory` | the collector: what it allocated, its census and its controls | `hl.Gc` |
 | `std.wasm` | what a Wasm guest exchanges with its host | `haxeon.wasm` |
 
 What a target lacks, it lacks by module: importing `std.process` for Wasm is a diagnostic that names the target, as an
@@ -126,7 +127,7 @@ unsupported feature is today. No module is half-present, with functions that thr
 
 `runtime.*` and `hl.*` stop being packages a program can import. Their declarations become `internal` to the modules
 that use them, or move to one internal package the compiler keeps out of a program's imports. What a program legitimately
-needs from them (`hl.Gc`'s counters, for one) gets a public home such as `std.profile`.
+needs from them (`hl.Gc`'s counters and controls, for one) gets a public home: `std.memory.Collector`.
 
 ### 6. Errors follow ERROR_MODEL.md everywhere
 

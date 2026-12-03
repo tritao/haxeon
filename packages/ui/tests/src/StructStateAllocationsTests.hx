@@ -43,6 +43,6 @@ class StateAllocationCensus {
 @:test function structStateAllocatesNothing():Void {
 	StateAllocationCensus.prepare();
 	var result = 0;
-	Allocations.expectNone("struct-state", () -> result = StateAllocationCensus.perform(1024));
+	Expect.noAllocations("struct-state", () -> result = StateAllocationCensus.perform(1024));
 	Expect.equal(result, 523776);
 }

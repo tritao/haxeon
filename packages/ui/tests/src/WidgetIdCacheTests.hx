@@ -72,6 +72,6 @@ private class ParityKeep implements WidgetIdKeep {
 	WidgetIdCacheCensus.prepare();
 	Expect.equal(WidgetIdCacheCensus.perform(8), 8);
 	var frames = 0;
-	Allocations.expectNone("widget-id-cache", () -> frames = WidgetIdCacheCensus.perform(1024));
+	Expect.noAllocations("widget-id-cache", () -> frames = WidgetIdCacheCensus.perform(1024));
 	Expect.equal(frames, 1024);
 }

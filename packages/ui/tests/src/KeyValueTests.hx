@@ -36,10 +36,9 @@ class KeyValueMain {
 		}
 		prepare();
 		perform(8);
-		var before = hl.Gc.totalAllocated();
-		var done = perform(1024);
-		var allocated = hl.Gc.totalAllocated() - before;
-		if (done != 1024 || allocated != 0) throw "Scoped keys allocated: " + allocated;
+		var done = 0;
+		Expect.noAllocations("scoped-keys", () -> done = perform(1024));
+		Expect.equal(done, 1024);
 	}
 }
 

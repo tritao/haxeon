@@ -50,7 +50,7 @@ class IdleReuseParity {
 @:test function unchangedReuseAllocatesNothing():Void {
 	IdleReuseParity.prepare();
 	var result = 0;
-	Allocations.expectNone("idle-reuse", () -> result = IdleReuseParity.perform(1024));
+	Expect.noAllocations("idle-reuse", () -> result = IdleReuseParity.perform(1024));
 	Expect.equal(result, 1024);
 }
 #end

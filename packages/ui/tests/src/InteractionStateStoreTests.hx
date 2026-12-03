@@ -61,9 +61,9 @@ class InteractionStateStoreMain {
 		var rejected = false;
 		try store.set(null, StyleState.empty()) catch (_:Dynamic) rejected = true;
 		if (!rejected || perform(8) != 8) return Expect.fail("check 2");
-		var before = hl.Gc.totalAllocated();
-		if (perform(1024) != 1024) return Expect.fail("check 3");
-		if (hl.Gc.totalAllocated() != before) return Expect.fail("check 4");
+		var performed = 0;
+		Expect.noAllocations("interaction-state-store", () -> performed = perform(1024));
+		if (performed != 1024) return Expect.fail("check 3");
 		store.dispose();
 		if (!store.get(first).isEmpty() || store.changes().length != 0) return Expect.fail("check 5");
 	}

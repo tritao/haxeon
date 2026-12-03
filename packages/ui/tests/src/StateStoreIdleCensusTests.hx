@@ -1,5 +1,6 @@
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.WidgetId;
+import std.test.Expect;
 
 /** Unchanged state's cleanup cycles allocate nothing. */
 @:test function unchangedStateCleanupAllocatesNothing():Void {
@@ -11,7 +12,7 @@ import haxeon.ui.core.WidgetId;
 		store.touch(id);
 		store.endFrame();
 	}
-	Allocations.expectNone("state-cleanup", () -> for (_ in 0...100) {
+	Expect.noAllocations("state-cleanup", () -> for (_ in 0...100) {
 		store.beginFrame();
 		store.touch(id);
 		store.endFrame();

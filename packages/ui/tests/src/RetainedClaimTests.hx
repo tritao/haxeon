@@ -33,10 +33,9 @@ import std.test.Expect;
 			rejected = true;
 		}
 		if (!rejected) throw "Duplicate retained IDs were accepted";
-		var before = hl.Gc.totalAllocated();
-		var claimed = perform(1024);
-		var bytes = hl.Gc.totalAllocated() - before;
-		if (claimed != 1024 || bytes != 0) throw "Retained tree claiming allocated: " + bytes;
+		var claimed = 0;
+		Expect.noAllocations("retained-claims", () -> claimed = perform(1024));
+		Expect.equal(claimed, 1024);
 	}
 }
 

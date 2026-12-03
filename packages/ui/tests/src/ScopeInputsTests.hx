@@ -52,9 +52,13 @@ class ScopeInputsMain {
 			|| icon.inputsEqual(left)) return Expect.fail("check 7");
 		if (!icon.inputsEqual(new IconButton("save-icon", IconName.Check, "Save", alternate)))
 			return Expect.fail("check 8");
-		var before = hl.Gc.totalAllocated();
-		for (_ in 0...1024) if (!left.inputsEqual(equal) || !icon.inputsEqual(equalIcon)) return Expect.fail("check 9");
-		if (hl.Gc.totalAllocated() != before) return Expect.fail("check 10");
+		var unequal = false;
+		Expect.noAllocations("scope-inputs", () -> {
+			for (_ in 0...1024)
+				if (!left.inputsEqual(equal) || !icon.inputsEqual(equalIcon))
+					unequal = true;
+		});
+		if (unequal) return Expect.fail("check 9");
 		return invoked == 0 ? 42 : 11;
 	}
 }

@@ -48,9 +48,9 @@ class RetainedWidgetIdMain {
 	public static function retainedWidgetIds():Void {
 		prepare();
 		if (perform(8) != 8) return Expect.fail("check 1");
-		var before = hl.Gc.totalAllocated();
-		if (perform(1024) != 1024) return Expect.fail("check 2");
-		if (hl.Gc.totalAllocated() != before) return Expect.fail("check 3");
+		var performed = 0;
+		Expect.noAllocations("retained-widget-ids", () -> performed = perform(1024));
+		if (performed != 1024) return Expect.fail("check 2");
 		context.beginFrame();
 		context.stateStore.endFrame();
 		context.pruneKeyCaches(mounted, true);

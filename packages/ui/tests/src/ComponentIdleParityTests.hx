@@ -61,7 +61,7 @@ class ComponentIdleParity {
 	for (mode in 0...3) {
 		ComponentIdleParity.prepare(mode);
 		var result = 0;
-		Allocations.expectNone('component-reuse-$mode', () -> result = ComponentIdleParity.perform(1024));
+		Expect.noAllocations('component-reuse-$mode', () -> result = ComponentIdleParity.perform(1024));
 		Expect.equal(result, 1024);
 	}
 #end

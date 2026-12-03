@@ -61,6 +61,6 @@ import std.test.Expect;
 	FocusDispatchCensus.prepare();
 	Expect.equal(FocusDispatchCensus.perform(8), 48);
 	var deliveries = 0;
-	Allocations.expectNone("focus-dispatch", () -> deliveries = FocusDispatchCensus.perform(1024));
+	Expect.noAllocations("focus-dispatch", () -> deliveries = FocusDispatchCensus.perform(1024));
 	Expect.equal(deliveries, 6144);
 }

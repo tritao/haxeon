@@ -253,7 +253,7 @@ internal class AllocationProbe {
 		#if wasm
 		return 0.0;
 		#else
-		return hl.Gc.totalAllocated();
+		return std.memory.Collector.allocatedBytes();
 		#end
 	}
 }

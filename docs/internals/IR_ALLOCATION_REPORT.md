@@ -33,7 +33,7 @@ Blocks that end in a throw are skipped: they build an error and leave.
 - How often a path runs. An allocation behind a flag or a rare branch is reported like any other.
 - Runtime natives are classified by name and signature. The C implementations were not read.
 - A container's amortized growth shows as `alloc` inside its own grow function (`IdSet.grow`), reached from a call that usually does not grow.
-- HashLink lowering may add allocations the IR does not show. Runtime counters (`hl.Gc.totalAllocated`) remain the ground truth.
+- HashLink lowering may add allocations the IR does not show. The collector's count (`std.memory.Collector.allocatedBytes`) remains the ground truth.
 
 ## Checks
 

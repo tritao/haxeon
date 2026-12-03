@@ -18,6 +18,6 @@ class PointerAllocationCensus {
 @:test function pointerMovesAllocateNothing():Void {
 	PointerAllocationCensus.prepare();
 	var result = 0;
-	Allocations.expectNone("pointer-moves", () -> result = PointerAllocationCensus.perform(1024));
+	Expect.noAllocations("pointer-moves", () -> result = PointerAllocationCensus.perform(1024));
 	Expect.equal(result, 1024);
 }

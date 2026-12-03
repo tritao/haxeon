@@ -9,6 +9,7 @@ import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
+import std.memory.Collector;
 import std.reactive.Signal;
 import std.test.Expect;
 
@@ -64,7 +65,7 @@ class FrameAllocations {
 		}
 		var firstNumber = first.frameNumber;
 		ui.submit(root, frame);
-		Allocations.expectNone("idle-frame", () -> ui.submit(root, frame));
+		Expect.noAllocations("idle-frame", () -> ui.submit(root, frame));
 		var idle = ui.frameMetrics;
 		Expect.that(idle != null && idle.reusedSubmission && !idle.nativeLayoutSubmitted && idle.nativeLayoutReused
 			&& idle.frameNumber == firstNumber + 2 && idle.nodeCount == first.nodeCount,
@@ -100,19 +101,19 @@ class FrameAllocations {
 		}
 		pass();
 		if (census)
-			hl.Gc.censusStart(1024);
-		var before = hl.Gc.totalAllocated();
+			Collector.startCensus(1024);
+		var before = Collector.allocatedBytes();
 		pass();
-		var allocated = hl.Gc.totalAllocated() - before;
+		var allocated = Collector.allocatedBytes() - before;
 		if (census)
-			hl.Gc.censusStop();
+			Collector.stopCensus();
 		ui.dispose();
 		return allocated / (2 * rows);
 	}
 
 	public static function dumpCensus():Void {
-		hl.Gc.censusDump(CensusPath);
-		hl.Gc.censusReset();
+		Collector.writeCensus(CensusPath);
+		Collector.resetCensus();
 	}
 }
 
@@ -128,7 +129,7 @@ class FrameAllocations {
 	var withinBudget = small <= FrameAllocations.ActiveFrameBytes && large <= FrameAllocations.ActiveFrameBytes;
 	var flat = large <= small + FrameAllocations.PageSizeSlackBytes;
 	if (withinBudget && flat) {
-		hl.Gc.censusReset();
+		Collector.resetCensus();
 		return;
 	}
 	FrameAllocations.dumpCensus();

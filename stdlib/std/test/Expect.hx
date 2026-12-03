@@ -45,6 +45,29 @@ class Expect {
 		return null;
 	}
 
+	/**
+	 * Expects `action` to allocate nothing. When it does, the census of what it allocated, by type, is written to
+	 * `build/NAME-census.json`, which the failure names. Where the runtime keeps no count (Wasm), `action` runs and
+	 * nothing is measured: the host run checks the allocations, every run the behaviour.
+	 */
+	public static function noAllocations(name:String, action:Void->Void, ?location:SourceLocation):Void {
+		#if wasm
+		action();
+		#else
+		std.memory.Collector.startCensus(0);
+		var before = std.memory.Collector.allocatedBytes();
+		action();
+		var allocated = std.memory.Collector.allocatedBytes() - before;
+		std.memory.Collector.stopCensus();
+		if (allocated != 0) {
+			var census = 'build/$name-census.json';
+			std.memory.Collector.writeCensus(census);
+			TestRun.record('$name allocated $allocated bytes; what it allocated, by type, is in $census', location);
+		}
+		std.memory.Collector.resetCensus();
+		#end
+	}
+
 	/** Records a failure of `message` here, as an expectation that does not hold does. */
 	public static function fail(message:String, ?location:SourceLocation):Void
 		TestRun.record(message, location);

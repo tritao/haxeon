@@ -23,7 +23,7 @@ import std.test.Expect;
 	if (first == null) return Expect.fail("the first frame has no metrics");
 	var firstNumber = first.frameNumber;
 	ui.submit(root, frame);
-	Allocations.expectNone("idle-submit", () -> ui.submit(root, frame));
+	Expect.noAllocations("idle-submit", () -> ui.submit(root, frame));
 	var idleRoot = ui.root;
 	Expect.that(idleRoot != null && idleRoot.layout.text == "one", "the idle frame lost its root's text");
 	var idle = ui.frameMetrics;
