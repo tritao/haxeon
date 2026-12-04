@@ -1,12 +1,12 @@
 {
 	"about": "scripts/perf-guard.py: the compiler, built in release mode from the checkout, compiling the frozen input (its sources at input_revision, the same for every checkout, with the checkout's standard library). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it, and move input_revision only with a re-baseline. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
-	"input_revision": "86a97431a35837434d57c94acd9aff2e74d260af",
+	"input_revision": "3a22eedd7a2cdf095d859ce1e9fc544eedd9cfdd",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 3073849360,
+			"value": 3167881984,
 			"tolerance": 0.02,
 			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates.",
-			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
+			"raise_reason": "frozen inputs moved to 3a22eedd7a2c: E1034 rejects the old compiler sources' unmarked kept closures, and the old UI sources call the incremental collector's controls, which were removed"
 		},
 		"collections": {
 			"value": 2,
@@ -32,10 +32,10 @@
 			"raise_reason": "Bytes data moved from malloc into the collector's heap (Keep Bytes data in the collector's memory), so the collector counts it: not new data. Census A/B on the self-compile: +11.2 MB of pointer-free blocks and raw headers that replace finalizer blocks, no other type grows, malloc in use -10.6 MB. With malloc's free memory returned after each sweep (fork), peak RSS: self-compile +0.4%, small live server 174 -> 88 MB, UI live server 697 -> 720 MB (+3.3%: the trigger's headroom and the empty-page budget now include the Bytes data, and variable-size pages fragment)"
 		},
 		"peak_rss_bytes": {
-			"value": 1630388224,
+			"value": 1927106560,
 			"tolerance": 0.08,
 			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly.",
-			"raise_reason": "the frozen input's move to 86a97431a measured +7.5% (b02b7fe47, within tolerance, not written); the checkout's std, which the input compiles with, adds the regex DFA and Unicode text code on top (about +0.8%)"
+			"raise_reason": "frozen inputs moved to 3a22eedd7a2c: E1034 rejects the old compiler sources' unmarked kept closures, and the old UI sources call the incremental collector's controls, which were removed"
 		},
 		"main_thread_instructions": {
 			"value": 70111508836,
