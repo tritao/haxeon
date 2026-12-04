@@ -86,160 +86,38 @@ private class DynamicOrder {
 @:hlNative("std", "fun_compare")
 internal extern function reflectCompareMethods(left:Dynamic, right:Dynamic):Bool;
 
-#if !wasm
-@:hlNative("haxeon_runtime", "__reflect_field")
-internal extern function reflectField(object:Dynamic, field:String):Dynamic;
-
-internal inline function reflectSetField(object:Dynamic, field:String, value:Dynamic):Void
-	__reflect_set_field(object, field, value);
-
-@:hlNative("haxeon_runtime", "__reflect_has_field")
-internal extern function reflectHasField(object:Dynamic, field:String):Bool;
-
-@:hlNative("haxeon_runtime", "__reflect_delete_field")
-internal extern function reflectDeleteField(object:Dynamic, field:String):Bool;
-
-@:hlNative("haxeon_runtime", "__reflect_field_count")
-internal extern function reflectFieldCount(object:Dynamic):Int;
-
-@:hlNative("haxeon_runtime", "__reflect_field_name")
-internal extern function reflectFieldName(object:Dynamic, index:Int):String;
-#else
-@:hlNative("haxeon_runtime", "__reflect_object_copy")
-internal extern function reflectObjectCopy(object:Dynamic):Dynamic;
-
-// Wasm has no runtime field lookup: dynamic objects are runtime.DynamicObject, and the compiler
-// generates the __reflect_object_* functions from compiled class and anonymous record layouts.
-
-@:hlNative("haxeon_runtime", "__reflect_object_field")
-internal extern function reflectObjectField(object:Dynamic, field:String):Dynamic;
-
-@:hlNative("haxeon_runtime", "__reflect_object_set_field")
-internal extern function reflectObjectSetField(object:Dynamic, field:String, value:Dynamic):Bool;
-
-@:hlNative("haxeon_runtime", "__reflect_object_delete_field")
-internal extern function reflectObjectDeleteField(object:Dynamic, field:String):Bool;
-
-@:hlNative("haxeon_runtime", "__reflect_object_field_count")
-internal extern function reflectObjectFieldCount(object:Dynamic):Int;
-
-@:hlNative("haxeon_runtime", "__reflect_object_field_name")
-internal extern function reflectObjectFieldName(object:Dynamic, index:Int):String;
-
-internal function reflectField(object:Dynamic, field:String):Dynamic {
-	var dynamicObject = runtime.DynamicObject.of(object);
-	return dynamicObject == null ? reflectObjectField(object, field) : dynamicObject.get(field);
-}
-
-internal function reflectSetField(object:Dynamic, field:String, value:Dynamic):Void {
-	var dynamicObject = runtime.DynamicObject.of(object);
-	if (dynamicObject != null)
-		dynamicObject.set(field, value);
-	else if (!reflectObjectSetField(object, field, value))
-		throw 'Reflect.setField cannot add field "$field" to a typed object on Wasm';
-}
-
-internal function reflectHasField(object:Dynamic, field:String):Bool {
-	var dynamicObject = runtime.DynamicObject.of(object);
-	if (dynamicObject != null)
-		return dynamicObject.has(field);
-	for (index in 0...reflectObjectFieldCount(object))
-		if (reflectObjectFieldName(object, index) == field)
-			return true;
-	return false;
-}
-
-/** Compiled class and anonymous record layouts are fixed on Wasm: only dynamic objects lose fields, and a typed object's field is reset. */
-function reflectDeleteField(object:Dynamic, field:String):Bool {
-	var dynamicObject = runtime.DynamicObject.of(object);
-	return dynamicObject == null ? reflectObjectDeleteField(object, field) : dynamicObject.remove(field);
-}
-
-internal function reflectFieldCount(object:Dynamic):Int {
-	var dynamicObject = runtime.DynamicObject.of(object);
-	return dynamicObject == null ? reflectObjectFieldCount(object) : dynamicObject.count();
-}
-
-internal function reflectFieldName(object:Dynamic, index:Int):String {
-	var dynamicObject = runtime.DynamicObject.of(object);
-	return dynamicObject == null ? reflectObjectFieldName(object, index) : dynamicObject.nameAt(index);
-}
-#end
-
-@:hlNative("haxeon_runtime", "__reflect_is_function")
-internal extern function reflectIsFunction(value:Dynamic):Bool;
-
-#if !wasm
-@:hlNative("haxeon_runtime", "__reflect_copy")
-internal extern function reflectCopy(object:Dynamic):Dynamic;
-#end
-
-/** Reading and writing the fields of values by name, and comparing values whose types are not known statically. */
+/** Haxe's `Reflect`, over `runtime.DynamicAccess`, which the compiler itself calls for Dynamic fields. */
 class Reflect {
 	/** A shallow copy of the anonymous object `object`, with the same fields and values; null for null. */
-	public static function copy(object:Dynamic):Dynamic {
-		#if wasm
-		if (object == null)
-			return null;
-		var dynamicObject = runtime.DynamicObject.of(object);
-		if (dynamicObject == null)
-			return reflectObjectCopy(object);
-		var result:Dynamic = {};
-		for (name in fields(object))
-			setField(result, name, field(object, name));
-		return result;
-		#else
-		// The native adapter retains declaration types, including null-valued fields.
-		return reflectCopy(object);
-		#end
-	}
+	public static inline function copy(object:Dynamic):Dynamic
+		return runtime.DynamicAccess.copy(object);
 
 	/**
 	 * The value of the field `field` of `object`, or null when it has none. A string's or an array's `length`, and a
 	 * string's methods, are fields too.
 	 */
-	public static inline function field(object:Dynamic, field:String):Dynamic {
-		if (field == "$haxeonObservableState") return null;
-		if (Std.isOfType(object, String)) {
-			var text:String = object;
-			return runtime.StringMethods.field(text, field);
-		}
-		// An array's length is a field of it in Haxe (`json.items.length`), as a String's is.
-		if (field == "length" && Std.isOfType(object, Array)) {
-			var array:Array<Dynamic> = object;
-			return array.length;
-		}
-		return reflectField(object, field);
-	}
+	public static inline function field(object:Dynamic, field:String):Dynamic
+		return runtime.DynamicAccess.field(object, field);
 
 	/** Sets the field `field` of `object` to `value`, adding it to an anonymous object that lacks it. */
-	public static inline function setField(object:Dynamic, field:String, value:Dynamic):Void {
-		if (field == "$haxeonObservableState") return;
-		reflectSetField(object, field, value);
-	}
+	public static inline function setField(object:Dynamic, field:String, value:Dynamic):Void
+		runtime.DynamicAccess.setField(object, field, value);
 
 	/** Whether `object` has the field `field`. */
 	public static inline function hasField(object:Dynamic, field:String):Bool
-		return field == "$haxeonObservableState" ? false : reflectHasField(object, field);
+		return runtime.DynamicAccess.hasField(object, field);
 
 	/** Removes a field from a dynamic object; returns false when it was absent. */
 	public static inline function deleteField(object:Dynamic, field:String):Bool
-		return field == "$haxeonObservableState" ? false : reflectDeleteField(object, field);
+		return runtime.DynamicAccess.deleteField(object, field);
 
 	/** The names of the fields of `object`: an anonymous object's, or an instance's own variables. */
-	public static function fields(object:Dynamic):Array<String> {
-		var result:Array<String> = [];
-		for (index in 0...reflectFieldCount(object)) {
-			// A field the compiler stores in two slots is listed once: the runtime names one of them null.
-			var name:Null<String> = reflectFieldName(object, index);
-			if (name != null && name != "$haxeonObservableState") result.push(name);
-		}
-		return result;
-	}
+	public static inline function fields(object:Dynamic):Array<String>
+		return runtime.DynamicAccess.fields(object);
 
 	/** Whether `value` is a function. */
 	public static inline function isFunction(value:Dynamic):Bool
-		return reflectIsFunction(value);
+		return runtime.DynamicAccess.isFunction(value);
 
 	/**
 	 * Whether `value` is an object: an anonymous object, a class instance, an array, an enum value or a class; not a string,

@@ -812,9 +812,9 @@ class StatementTyper {
 
 	function dynamicFieldStore(object:TypedExpression, fieldName:String, value:TypedExpression,
 			span:SourceSpan):TypedStatement {
-		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.REFLECT);
+		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_ACCESS);
 		var boxed = bodyTyper.coerce(value, TDynamic, 'field "$fieldName"', DiagnosticCode.ASSIGNMENT_OR_BINDING),
-			call = new TypedExpression(TCall(StdlibNames.REFLECT_SET_FIELD, [
+			call = new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_SET_FIELD, [
 				object,
 				new TypedExpression(TStringLiteral(fieldName), TString, span),
 				boxed

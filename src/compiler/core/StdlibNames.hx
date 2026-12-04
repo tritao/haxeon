@@ -36,13 +36,7 @@ class StdlibNames {
 	public static inline final STD_IS_EXACT_TYPE = "Std.isExactType";
 	public static inline final STD_DOWNCAST = "Std.downcast";
 
-	/** Field access and method calls on a Dynamic value, and its copy into an anonymous structure, call `Reflect`. */
 	public static inline final REFLECT = "Reflect";
-	public static inline final REFLECT_FIELD = "Reflect.field";
-	public static inline final REFLECT_SET_FIELD = "Reflect.setField";
-	public static inline final REFLECT_HAS_FIELD = "Reflect.hasField";
-	public static inline final REFLECT_IS_FUNCTION = "Reflect.isFunction";
-	public static inline final REFLECT_IS_OBJECT = "Reflect.isObject";
 	public static inline final REFLECT_COMPARE = "Reflect.compare";
 
 	public static inline final MATH = "Math";
@@ -173,6 +167,13 @@ class StdlibNames {
 
 	/** Values as text where the static type does not say how: a Float or a Dynamic value (`StringConversion`). */
 	public static inline final VALUE_TEXT = "runtime.ValueText";
+
+	/** Field access and method calls on a Dynamic value, and its copy into an anonymous structure, call these. */
+	public static inline final DYNAMIC_ACCESS = "runtime.DynamicAccess";
+	public static inline final DYNAMIC_ACCESS_FIELD = "runtime.DynamicAccess.field";
+	public static inline final DYNAMIC_ACCESS_SET_FIELD = "runtime.DynamicAccess.setField";
+	public static inline final DYNAMIC_ACCESS_HAS_FIELD = "runtime.DynamicAccess.hasField";
+	public static inline final DYNAMIC_ACCESS_IS_FUNCTION = "runtime.DynamicAccess.isFunction";
 
 	public static inline final VALUE_TEXT_OF = "runtime.ValueText.of";
 
@@ -337,11 +338,6 @@ class StdlibNames {
 		STD_IS_EXACT_TYPE,
 		STD_DOWNCAST,
 		REFLECT,
-		REFLECT_FIELD,
-		REFLECT_SET_FIELD,
-		REFLECT_HAS_FIELD,
-		REFLECT_IS_FUNCTION,
-		REFLECT_IS_OBJECT,
 		REFLECT_COMPARE,
 		MATH,
 		MATH_CEIL,
@@ -403,6 +399,11 @@ class StdlibNames {
 		FLOAT_BITS_FROM_INT64,
 		RYU_FORMAT,
 		VALUE_TEXT,
+		DYNAMIC_ACCESS,
+		DYNAMIC_ACCESS_FIELD,
+		DYNAMIC_ACCESS_SET_FIELD,
+		DYNAMIC_ACCESS_HAS_FIELD,
+		DYNAMIC_ACCESS_IS_FUNCTION,
 		VALUE_TEXT_OF,
 		VALUE_TEXT_OF_ARRAY,
 		RUNTIME_DATA_ADDRESS,

@@ -305,7 +305,7 @@ class IrObjectReflection {
 
 	/**
 	 * Whether the program reflects over object layouts: a reflection native that reached code calls, in every build but a live HashLink one (the
-	 * declared natives of every loaded module there, which walks nothing). A program that merely has `Reflect` loaded, as every
+	 * declared natives of every loaded module there, which walks nothing). A program that merely has `runtime.DynamicAccess` loaded, as every
 	 * program with a stdlib does, does not.
 	 */
 	public static function usedByProgram(program:IrProgram):Bool {

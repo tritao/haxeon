@@ -1,0 +1,158 @@
+package runtime;
+
+/*
+ * Fields of a Dynamic value, by name: the typer calls these for a field read, a field write and a method call on a Dynamic
+ * value, and for the copy of a Dynamic value into an anonymous structure. `Reflect` forwards to them.
+ *
+ * HashLink looks a field up at run time. Wasm has none: a Dynamic object literal is a `runtime.DynamicObject`, and the
+ * compiler generates the `__reflect_object_*` natives from the layouts of compiled classes and anonymous records.
+ */
+
+
+#if !wasm
+@:hlNative("haxeon_runtime", "__reflect_field")
+internal extern function nativeField(object:Dynamic, name:String):Dynamic;
+
+internal inline function nativeSetField(object:Dynamic, name:String, value:Dynamic):Void
+	__reflect_set_field(object, name, value);
+
+@:hlNative("haxeon_runtime", "__reflect_has_field")
+internal extern function nativeHasField(object:Dynamic, name:String):Bool;
+
+@:hlNative("haxeon_runtime", "__reflect_delete_field")
+internal extern function nativeDeleteField(object:Dynamic, name:String):Bool;
+
+@:hlNative("haxeon_runtime", "__reflect_field_count")
+internal extern function nativeFieldCount(object:Dynamic):Int;
+
+@:hlNative("haxeon_runtime", "__reflect_field_name")
+internal extern function nativeFieldName(object:Dynamic, index:Int):String;
+
+@:hlNative("haxeon_runtime", "__reflect_copy")
+internal extern function nativeCopy(object:Dynamic):Dynamic;
+#else
+@:hlNative("haxeon_runtime", "__reflect_object_copy")
+internal extern function objectCopy(object:Dynamic):Dynamic;
+
+@:hlNative("haxeon_runtime", "__reflect_object_field")
+internal extern function objectField(object:Dynamic, name:String):Dynamic;
+
+@:hlNative("haxeon_runtime", "__reflect_object_set_field")
+internal extern function objectSetField(object:Dynamic, name:String, value:Dynamic):Bool;
+
+@:hlNative("haxeon_runtime", "__reflect_object_delete_field")
+internal extern function objectDeleteField(object:Dynamic, name:String):Bool;
+
+@:hlNative("haxeon_runtime", "__reflect_object_field_count")
+internal extern function objectFieldCount(object:Dynamic):Int;
+
+@:hlNative("haxeon_runtime", "__reflect_object_field_name")
+internal extern function objectFieldName(object:Dynamic, index:Int):String;
+
+internal function nativeField(object:Dynamic, name:String):Dynamic {
+	var dynamicObject = DynamicObject.of(object);
+	return dynamicObject == null ? objectField(object, name) : dynamicObject.get(name);
+}
+
+internal function nativeSetField(object:Dynamic, name:String, value:Dynamic):Void {
+	var dynamicObject = DynamicObject.of(object);
+	if (dynamicObject != null)
+		dynamicObject.set(name, value);
+	else if (!objectSetField(object, name, value))
+		throw 'Cannot add field "$name" to a typed object on Wasm';
+}
+
+internal function nativeHasField(object:Dynamic, name:String):Bool {
+	var dynamicObject = DynamicObject.of(object);
+	if (dynamicObject != null)
+		return dynamicObject.has(name);
+	for (index in 0...objectFieldCount(object))
+		if (objectFieldName(object, index) == name)
+			return true;
+	return false;
+}
+
+internal function nativeDeleteField(object:Dynamic, name:String):Bool {
+	var dynamicObject = DynamicObject.of(object);
+	return dynamicObject == null ? objectDeleteField(object, name) : dynamicObject.remove(name);
+}
+
+internal function nativeFieldCount(object:Dynamic):Int {
+	var dynamicObject = DynamicObject.of(object);
+	return dynamicObject == null ? objectFieldCount(object) : dynamicObject.count();
+}
+
+internal function nativeFieldName(object:Dynamic, index:Int):String {
+	var dynamicObject = DynamicObject.of(object);
+	return dynamicObject == null ? objectFieldName(object, index) : dynamicObject.nameAt(index);
+}
+
+internal function nativeCopy(object:Dynamic):Dynamic {
+	if (object == null)
+		return null;
+	var dynamicObject = DynamicObject.of(object);
+	if (dynamicObject == null)
+		return objectCopy(object);
+	var result:Dynamic = {};
+	for (name in fields(object))
+		setField(result, name, field(object, name));
+	return result;
+}
+#end
+
+@:hlNative("haxeon_runtime", "__reflect_is_function")
+internal extern function nativeIsFunction(value:Dynamic):Bool;
+
+/** `object.name`: a string's or an array's `length` and a string's methods too, as they are fields of them in Haxe. */
+inline function field(object:Dynamic, name:String):Dynamic {
+	if (name == Hidden.OBSERVABLE_STATE)
+		return null;
+	if (object is String) {
+		var text:String = object;
+		return StringMethods.field(text, name);
+	}
+	if (name == "length" && object is Array) {
+		var array:Array<Dynamic> = object;
+		return array.length;
+	}
+	return nativeField(object, name);
+}
+
+/** `object.name = value`. */
+inline function setField(object:Dynamic, name:String, value:Dynamic):Void {
+	if (name != Hidden.OBSERVABLE_STATE)
+		nativeSetField(object, name, value);
+}
+
+/** Whether `object` has a field `name`. */
+inline function hasField(object:Dynamic, name:String):Bool
+	return name != Hidden.OBSERVABLE_STATE && nativeHasField(object, name);
+
+/** Removes the field `name` from `object`, telling whether it had one. */
+inline function deleteField(object:Dynamic, name:String):Bool
+	return name != Hidden.OBSERVABLE_STATE && nativeDeleteField(object, name);
+
+/** The names of `object`'s fields. */
+function fields(object:Dynamic):Array<String> {
+	var result:Array<String> = [];
+	for (index in 0...nativeFieldCount(object)) {
+		// A field the compiler stores in two slots is listed once: the runtime names one of them null.
+		var name:Null<String> = nativeFieldName(object, index);
+		if (name != null && name != Hidden.OBSERVABLE_STATE)
+			result.push(name);
+	}
+	return result;
+}
+
+/** A shallow copy of `object`, with the same fields; the native copy keeps the declared field types, null fields included. */
+inline function copy(object:Dynamic):Dynamic
+	return nativeCopy(object);
+
+/** Whether `value` is a function. */
+inline function isFunction(value:Dynamic):Bool
+	return nativeIsFunction(value);
+
+private class Hidden {
+	/** The field the reactive runtime keeps on an observable object, which no program sees. */
+	public static inline final OBSERVABLE_STATE = "$haxeonObservableState";
+}

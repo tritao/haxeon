@@ -2581,8 +2581,8 @@ class BodyTyper implements BodyTyping {
 		// A field of a Dynamic value is looked up when the program runs, and is itself Dynamic. Unlike `Reflect.field`, which
 		// gives null, reading a field of null throws, as reading any other field does.
 		if (sameType(typedObject.type, TDynamic)) {
-			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.REFLECT);
-			return new TypedExpression(TCall(StdlibNames.REFLECT_FIELD, [
+			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_ACCESS);
+			return new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_FIELD, [
 				new TypedExpression(TCall("$receiver.checked", [typedObject]), TDynamic, typedObject.span),
 				new TypedExpression(TStringLiteral(name), TString, span)
 			]), TDynamic, span);

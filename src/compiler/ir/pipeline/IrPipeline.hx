@@ -249,7 +249,7 @@ class IrPipeline {
 
 	/**
 	 * A build that is not live decides whether it reflects over object layouts from the natives reached code calls, so a module that
-	 * is loaded but unused (`Reflect`, which every program with a stdlib has) changes nothing. A pruned build also decides the Dynamic
+	 * is loaded but unused (`runtime.DynamicAccess`, which every program with a stdlib has) changes nothing. A pruned build also decides the Dynamic
 	 * dispatch of enums and structs from what is reached: an enum or struct that no reached code can have, and a helper that only
 	 * unreached code asked for, change nothing (the dispatches rewrite every `__dynamic_equal` site once any type registers). A build
 	 * that keeps what it does not reach (Wasm, whose builders emit only what they reach) rewrites every function.

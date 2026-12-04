@@ -1328,8 +1328,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	 */
 	function resolveDynamicMethodCall(receiver:TypedExpression, name:String, arguments:Array<AstExpression>,
 			span:SourceSpan, scope:Scope):TypedExpression {
-		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.REFLECT);
-		var callee = new TypedExpression(TCall(StdlibNames.REFLECT_FIELD, [
+		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_ACCESS);
+		var callee = new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_FIELD, [
 			receiver,
 			new TypedExpression(TStringLiteral(name), TString, span)
 		]), TDynamic, span),
@@ -3096,14 +3096,6 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			if (sameType(left.type, TString) && sameType(right.type, TString))
 				return new TypedExpression(TCall("__string_compare_full", [left, right]), TInt, span);
 			return null;
-		}
-		if (name == StdlibNames.REFLECT_IS_OBJECT) {
-			if (arguments.length != 1)
-				fail(DiagnosticCode.CALL_FORM,
-					'Function "Reflect.isObject" expects 1 argument, got ${arguments.length}', span);
-			var value = bodyTyper.coerce(typeExpressionValue(arguments[0], scope), TDynamic, "Reflect.isObject value",
-				DiagnosticCode.ASSIGNMENT_OR_BINDING);
-			return new TypedExpression(TCall("__reflect_is_object", [value]), TBool, span);
 		}
 		if (name == StdlibNames.MATH_CEIL) {
 			if (arguments.length != 1)

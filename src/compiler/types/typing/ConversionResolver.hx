@@ -434,7 +434,7 @@ class ConversionResolver {
 				"Recursive Dynamic to anonymous structure conversion is not supported; convert the recursive fields explicitly",
 				value.span);
 		var origin = session.currentContext.name;
-		session.runtimeDependencyTracker.record(origin, StdlibNames.REFLECT);
+		session.runtimeDependencyTracker.record(origin, StdlibNames.DYNAMIC_ACCESS);
 		new AnonymousTypeRegistry(session).register(target);
 		var converted =
 			new TypedExpression(TCall(DynamicStructureGenerator.request(session, target, origin, value.span),
@@ -488,7 +488,8 @@ class ConversionResolver {
 				for (field in fields) {
 					var key = new TypedExpression(TStringLiteral(field.name), TString, span);
 					if (!field.optional) {
-						var present = new TypedExpression(TCall(StdlibNames.REFLECT_HAS_FIELD, [source, key]), TBool,
+						var present = new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_HAS_FIELD, [source, key]),
+							TBool,
 							span);
 						var message =
 							new TypedExpression(TStringLiteral('Missing required field "${field.name}" in dynamic structure conversion'),
@@ -498,7 +499,8 @@ class ConversionResolver {
 					}
 					var fieldLocal = "$field:" + field.name;
 					statements.push(TVar(fieldLocal,
-						new TypedExpression(TCall(StdlibNames.REFLECT_FIELD, [source, key]), TDynamic, span), span));
+						new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_FIELD, [source, key]), TDynamic, span),
+						span));
 					var read = new TypedExpression(TLocal(fieldLocal), TDynamic, span);
 					var matches = dynamicFieldMatches(read, field.type);
 					if (matches != null) {
@@ -556,7 +558,8 @@ class ConversionResolver {
 			case TInt64, TBool, TString: typeTest(type);
 			case TArray(_): typeTest(TArray(TDynamic));
 			case TInstance(_, _, _): typeTest(type);
-			case TFunction(_, _, _): new TypedExpression(TCall(StdlibNames.REFLECT_IS_FUNCTION, [value]), TBool, span);
+			case TFunction(_, _, _): new TypedExpression(TCall(StdlibNames.DYNAMIC_ACCESS_IS_FUNCTION, [value]), TBool,
+				span);
 			default: null;
 		};
 		if (matches != null
