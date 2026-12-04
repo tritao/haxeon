@@ -18,8 +18,9 @@ The current subset includes:
 - Local variables, functions, methods, recursion, and expression statements
 - Classes, interfaces, anonymous structures, enums, and enum abstracts
 - `value is Type`, a type test at run time, as in Haxe 4.2: subclasses and interfaces count, generic arguments are
-  erased, and an abstract cannot be tested (it has no run-time type). It binds as tightly as `==`, so `a is A && b` needs
-  no parentheses. `is` is a word only between a value and a type name, so it stays usable as a name.
+  erased, and an abstract cannot be tested (it has no run-time type). An `Int` is a `Float` (every Int converts to one
+  exactly), so `1 is Float` holds on every target; a Float is never an `Int`, not even a whole one like `2.0`. It binds
+  as tightly as `==`, so `a is A && b` needs no parentheses. `is` is a word only between a value and a type name, so it stays usable as a name.
 - Abstract classes, as Haxe 4.2 has them: an `abstract class` is never constructed itself, only its subclasses are,
   and its `abstract function`s are declared without a body, with their argument and return types written. Every
   concrete subclass writes each abstract method it inherits, without `override`, and `super` cannot call one. An
