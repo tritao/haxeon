@@ -24,6 +24,7 @@ generic-struct-class	owner specialization: a specialized subclass of a generic b
 specialized-struct-map	owner specialization: a constrained owner's method result of a nullable struct
 key-value-iterable-collections	nested generic call: a callee specialized at the body's own parameter (item 4)
 map-key-value-iterator	iteration argument: a specialization's concrete iteration argument meets the body's own element type
-map-to-string	nested generic call: a callee specialized at the body's own parameter (item 4; Std.stringifyMap.K reaches lowering)
+map-to-string	nested generic call: a callee specialized at the body's own parameter (item 4; ValueText.ofEntries.K reaches lowering)
+declared-map-methods	nested generic call: a callee specialized at the body's own parameter (item 4; Map.toString through ValueText.ofEntries)
 call-type-arguments	iteration argument: a specialization's concrete iteration argument meets the body's own element type (Lambda.fold)
 std-channel	enum construction: Channel<T> constructs Result<T, ChannelError> at its own parameter, which keeps that specialization (item 5, as rpc-service-result)
