@@ -23,6 +23,31 @@ import sys.io.File;
 class SettingsTests {
 	static final DIRECTORY = "build/settings-test";
 
+	public static function checkTrackedReads():Void {
+		var registry = new SettingsRegistry();
+		registry.define("editor/fonts/size", PropertyType.Int, PropertyValue.Int(14));
+		registry.define("editor/fonts/family", PropertyType.Text, PropertyValue.Text("Mono"));
+		var store = new SettingsStore(registry);
+		var sizeRuns = 0, defaultRuns = 0;
+		var size = new std.reactive.Derived(() -> {
+			sizeRuns++;
+			return store.getInt("editor/fonts/size");
+		});
+		var atDefault = new std.reactive.Derived(() -> {
+			defaultRuns++;
+			return store.isDefault("editor/fonts/size");
+		});
+		check(size.value == 14 && atDefault.value && sizeRuns == 1 && defaultRuns == 1,
+			"a computation reads a setting");
+		check(store.set("editor/fonts/size", PropertyValue.Int(16)) == null, "the size is set");
+		check(size.value == 16 && !atDefault.value, "a read setting's change reaches what read it");
+		store.reset("editor/fonts/size");
+		check(size.value == 14 && atDefault.value, "a reset reaches what read the setting");
+		var runs = sizeRuns;
+		check(store.set("editor/fonts/family", PropertyValue.Text("Sans")) == null, "the family is set");
+		check(size.value == 14 && sizeRuns == runs, "another setting's change leaves the computation alone");
+	}
+
 	public static function checkSettingsImprovements():Void {
 		var registry = new SettingsRegistry();
 		var options = new SettingOptions {tooltip = "Scale the whole application", restartRequired = true};
@@ -679,6 +704,9 @@ class SettingsTests {
 
 @:test function listeners():Void
 	SettingsTests.checkListeners();
+
+@:test function trackedReads():Void
+	SettingsTests.checkTrackedReads();
 
 @:test function persistence():Void
 	SettingsTests.checkPersistence();
