@@ -495,9 +495,12 @@ Where this leaves the phase, and the order from here:
    `HL_GC_BARRIER_STORES` turns young collections off.
 3. **Mark speed.** The drain marks about 1 MB per millisecond, and the UI's full mark takes 20–29 ms for about 12 MB
    live. Profiled: nearly all of it is two memory stalls, the first word of each block taken off the mark stack and the
-   mark-bit claim of each pointer found; the atomic itself is not the cost (a plain read before it changed nothing).
-   Blocks now pass through a prefetch ring of eight before they are scanned: -12% mark-thread cycles on the
-   self-compile. Next would be prefetching the mark bit too, by queueing found pointers before their claim.
+   mark-bit claim of each pointer found. Blocks now pass through a prefetch ring of eight before they are scanned
+   (-12% mark-thread cycles on the self-compile), and a mark bit already set is seen by a plain read before the atomic
+   (-10%). Measured and not taken: queueing found pointers to prefetch their mark bits (+20%), skipping non-pointer
+   fields by trailing zeros (+2%), and a multiply for the division by block size (-1%, noise). What is left of the
+   atomic, and of the misses, would take mark bytes instead of bits (a plain store, with duplicate pushes allowed) or
+   the line heap's layout.
 4. **Targets not yet run:** Windows (the card table commits 16 MB). Code compiled ahead of time passes the card
    checker, with its own barrier family (`aot`) as the control.
    ARM64 passes under qemu-user: the young verifier, the card checker with its control, and `gc-native-threads`, on one
