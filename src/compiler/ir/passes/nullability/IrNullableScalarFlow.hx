@@ -412,13 +412,14 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	}
 
 	/**
-	 * The specialization of `name`. It keeps the private scalar ABI (`IrScalarArguments.PREFIX`) of a function that has it, and
-	 * takes it when it returns its result through a result area (`area`), which only that ABI may take.
+	 * The specialization of `name`: `SPLIT_PREFIX` and `name` whole, so specializations of different functions never share a
+	 * name, as a function and its private scalar ABI version (`IrScalarArguments.PREFIX`) both may have one. It takes that ABI's
+	 * prefix too when `name` has it or when it returns its result through a result area (`area`), which only that ABI may take.
 	 */
-	public static function specializationName(name:String, area:Bool):String {
-		var scalar = IrScalarArguments.PREFIX, own = StringTools.startsWith(name, scalar);
-		return (own || area ? scalar : "") + SPLIT_PREFIX + (own ? name.substr(scalar.length) : name);
-	}
+	public static function specializationName(name:String, area:Bool):String
+		return (area || StringTools.startsWith(name, IrScalarArguments.PREFIX) ? IrScalarArguments.PREFIX : "")
+			+ SPLIT_PREFIX
+			+ name;
 
 	/** The name of the specialization of candidate `name` whose shape is `shape`. */
 	function specializationOf(name:String, shape:Int):String
