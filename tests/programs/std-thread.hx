@@ -13,6 +13,12 @@ function fail():Int
 function threads():Int {
 	if (Thread.spawn("test.answer", () -> 6 * 7).join() != 42)
 		return 1;
+	// A hint to the scheduler, which changes nothing the thread computes.
+	if (Thread.spawn("test.interactive", () -> {
+		Thread.markCurrentInteractive();
+		return 6 * 7;
+	}).join() != 42)
+		return 1;
 	var ran = false;
 	var quiet = Thread.spawn("test.void", () -> {
 		ran = true;

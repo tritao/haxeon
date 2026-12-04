@@ -2,6 +2,11 @@
 #include "runtime.h"
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
+#include <pthread.h>
+#include <sys/qos.h>
+#elif defined(__linux__) && !defined(__ANDROID__)
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 
 extern vbyte *hl_sys_get_env( vbyte *name );
@@ -65,6 +70,55 @@ HL_PRIM void HL_NAME(__sys_thread_await_exit)( hl_semaphore *exited ) {
 	hl_semaphore_release(exited);
 }
 DEFINE_PRIM(_VOID,__sys_thread_await_exit,_ABSTRACT(hl_semaphore));
+
+#if defined(__linux__) && !defined(__ANDROID__) && defined(SYS_sched_setattr)
+/* sched_setattr's argument (linux/sched/types.h), named apart from the one newer C libraries declare. */
+typedef struct {
+	uint32_t size;
+	uint32_t sched_policy;
+	uint64_t sched_flags;
+	int32_t sched_nice;
+	uint32_t sched_priority;
+	uint64_t sched_runtime;
+	uint64_t sched_deadline;
+	uint64_t sched_period;
+	uint32_t sched_util_min;
+	uint32_t sched_util_max;
+} realtime_sched_attr;
+#define REALTIME_SCHED_FLAG_KEEP_ALL 0x18
+#define REALTIME_SCHED_FLAG_UTIL_CLAMP_MIN 0x20
+#endif
+
+/*
+	Asks the system to run the calling thread as work a person is waiting on: on the fastest cores of a CPU with cores of two
+	kinds, and not slowed to save power. A hint the system may not take; where it has none to give, nothing changes.
+	Linux: the thread's utilization clamp at its top, which a scheduler aware of core capacity places on the biggest cores while
+	letting it run elsewhere when they are busy. Apple: the user-interactive quality of service. Windows: out of the execution
+	speed throttling (EcoQoS) that puts a thread on the efficient cores. Not on Android, whose app sandbox may end a process for a
+	system call bionic does not offer.
+*/
+HL_PRIM void HL_NAME(__sys_thread_mark_interactive)( void ) {
+#if defined(_WIN32)
+#	if defined(THREAD_POWER_THROTTLING_CURRENT_VERSION)
+	THREAD_POWER_THROTTLING_STATE state;
+	memset(&state,0,sizeof(state));
+	state.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
+	state.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+	state.StateMask = 0;
+	SetThreadInformation(GetCurrentThread(),ThreadPowerThrottling,&state,sizeof(state));
+#	endif
+#elif defined(__APPLE__)
+	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE,0);
+#elif defined(__linux__) && !defined(__ANDROID__) && defined(SYS_sched_setattr)
+	realtime_sched_attr attr;
+	memset(&attr,0,sizeof(attr));
+	attr.size = sizeof(attr);
+	attr.sched_flags = REALTIME_SCHED_FLAG_KEEP_ALL | REALTIME_SCHED_FLAG_UTIL_CLAMP_MIN;
+	attr.sched_util_min = 1024;
+	syscall(SYS_sched_setattr,0,&attr,0);
+#endif
+}
+DEFINE_PRIM(_VOID,__sys_thread_mark_interactive,_NO_ARG);
 
 HL_PRIM vstring *HL_NAME(__sys_system_name)( void ) {
 #if defined(_WIN32)

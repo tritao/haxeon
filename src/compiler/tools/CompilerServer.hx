@@ -301,6 +301,10 @@ class CompilerServer {
 			}
 		};
 		function run():Void {
+			// The person who asked for the build waits on it: without this, a loaded machine runs it on efficiency cores.
+			#if haxeon
+			std.thread.Thread.markCurrentInteractive();
+			#end
 			var counting = AllocationCensus.begin();
 			function progress(message:String):Void {
 				cancellation.check();

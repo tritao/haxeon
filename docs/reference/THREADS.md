@@ -18,6 +18,8 @@ function checksums(paths:Array<String>):Array<Int> {
 `Thread.spawn(name, run)` starts a thread running `run`. Every thread has a name, which debuggers, crash dumps and
 profiler captures show ([Profiling](PROFILING.md)): say what it does, and put what tells threads apart first, since
 Linux keeps a name's first 15 bytes. A thread a native library started names itself with `Thread.nameCurrent(name)`.
+A thread whose work someone is waiting on, as a build they started, says so with `Thread.markCurrentInteractive()`: the
+system then prefers the fastest cores of a CPU with two kinds of core for it, and does not slow it to save power. It is a hint.
 
 | Method | Does |
 | --- | --- |

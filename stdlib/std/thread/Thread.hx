@@ -44,6 +44,13 @@ class Thread<T> {
 		nativeThreadName(name);
 
 	/**
+	 * Asks the system to run the calling thread as work a person is waiting on (a build they started): on the fastest cores of a
+	 * CPU with cores of two kinds, not slowed to save power. A hint, which the system may not take; work nobody waits on leaves it.
+	 */
+	public static function markCurrentInteractive():Void
+		nativeThreadMarkInteractive();
+
+	/**
 	 * Waits until the thread has ended, and answers what its function returned; throws what it threw. An ended thread has also
 	 * left the runtime: no collection after `join` scans its stack, where its function left values a collection would keep.
 	 */
@@ -127,3 +134,6 @@ internal extern function nativeAwaitExit(exited:hl.Abstract<"hl_semaphore">):Voi
 
 @:hlNative("haxeon_runtime", "__sys_thread_set_name")
 internal extern function nativeThreadName(name:String):Void;
+
+@:hlNative("haxeon_runtime", "__sys_thread_mark_interactive")
+internal extern function nativeThreadMarkInteractive():Void;
