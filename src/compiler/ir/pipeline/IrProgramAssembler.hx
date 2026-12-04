@@ -79,7 +79,8 @@ class IrProgramAssembler {
 		}
 		return assemble(generator, functions, natives, objects, interfacesFrom(generator, typed),
 			enumsFrom(generator, typed),
-			staticFieldsFrom(generator, typed), staticInitializersFrom(generator, typed, null, functions), null,
+			staticFieldsFrom(generator, typed, functions), staticInitializersFrom(generator, typed, null, functions),
+			null,
 			cNativesFrom(generator, typed),
 			reflectableObjectsFrom(typed), new IrInlineCache());
 	}
@@ -215,6 +216,10 @@ class IrProgramAssembler {
 					fields.push(field);
 					statements.push(assign(classDecl, field));
 				}
+		// The type descriptors the program reads come first: a static initializer can read one.
+		var descriptors = compiler.ir.passes.objects.IrTypeDescriptors.declarations(program, references);
+		if (descriptors.length > 0)
+			functions.unshift(compiler.ir.passes.objects.IrTypeDescriptors.initializer(descriptors));
 		if (statements.length == 0 && inits.length == 0 && functions.length == 0)
 			return [];
 		var bindingCount = functions.length;
@@ -709,8 +714,12 @@ class IrProgramAssembler {
 		return index;
 	}
 
-	public static function staticFieldsFrom(generator:IrGenerator, typed:TypedProgram):Array<IrStaticField> {
-		var result = [];
+	/** The static fields of `typed`'s classes, and of the type descriptors `functions` read (`IrTypeDescriptors`). */
+	public static function staticFieldsFrom(generator:IrGenerator, typed:TypedProgram, functions:Array<IrFunction>,
+			?references:IrFunction->StaticInitializationOrder.IrStaticReferences):Array<IrStaticField> {
+		var result =
+			compiler.ir.passes.objects.IrTypeDescriptors.staticFields(compiler.ir.passes.objects.IrTypeDescriptors
+			.declarations(functions, references));
 		for (classDecl in typed.classes)
 			for (field in classDecl.fields) {
 				if (field.isStatic && !field.isInline)

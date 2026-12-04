@@ -380,6 +380,11 @@ class IrFunctionStateEquality {
 					case GlobalGet(otherOutput, otherName): value(output, otherOutput) && name == otherName;
 					default: false;
 				};
+			case TypeDescriptor(output, declaration): switch b {
+					case TypeDescriptor(otherOutput, otherDeclaration):
+						value(output, otherOutput) && declaration == otherDeclaration;
+					default: false;
+				};
 			case GlobalSet(name, stored): switch b {
 					case GlobalSet(otherName, otherStored): name == otherName && value(stored, otherStored);
 					default: false;

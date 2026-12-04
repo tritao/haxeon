@@ -9,8 +9,8 @@ class TypeDescriptor {
 	/** The declaration's Haxe path, as `Type.getClassName` gives it: `Child`, `haxe.ds.StringMap`. */
 	public final name:String;
 
-	/** The descriptor of the declaration named `name`; the compiler makes one per declaration, never a program. */
-	public function new(name:String) {
+	/** The descriptor of the declaration named `name`: the compiler makes one per declaration, never a program. */
+	function new(name:String) {
 		this.name = name;
 	}
 

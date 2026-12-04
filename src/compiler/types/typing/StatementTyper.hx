@@ -274,7 +274,7 @@ class StatementTyper {
 			value = bodyTyper.coerce(value, declaredType, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				Assignment(span));
 		else {
-			TypeValues.rejectValue(value);
+			TypeValues.rejectValue(session, value);
 			value = ValueCopy.bind(session, value, value.type);
 		}
 		// Its type's empty variables (`var list = []`, `var x = null`) are this local's: one nothing fills is reported by it.

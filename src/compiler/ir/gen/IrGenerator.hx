@@ -2383,7 +2383,8 @@ class IrGenerator {
 						builder.select(builder.createBlock());
 						unreachableValue(lowerType(expression.type), builder);
 				}
-			case TClassRef(_): throw new InternalError("Class references are only valid for static members");
+			// A class reference left after typing is a value: its static members' receivers were typed away.
+			case TClassRef(name): builder.typeDescriptor(name);
 			case TStaticField(name, field): builder.globalGet(name + "." + field, lowerType(expression.type));
 			case TNullableWrap(value):
 				switch value.expression {

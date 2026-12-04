@@ -191,6 +191,7 @@ class StaticInitializationOrder {
 					}
 				case IrStaticReferences.CREATED:
 					place(name);
+				case IrStaticReferences.DESCRIBED:
 				default:
 					reference(name);
 			}
@@ -227,6 +228,9 @@ class IrStaticReferences {
 	public static inline final CREATED = 1;
 	public static inline final CALLED = 2;
 
+	/** A type descriptor read (`TypeDescriptor`), named by its declaration: set before any static initializer runs. */
+	public static inline final DESCRIBED = 3;
+
 	public final kinds:Array<Int> = [];
 	public final names:Array<String> = [];
 
@@ -245,6 +249,8 @@ class IrStaticReferences {
 							references.add(CREATED, body.symbol(row).name);
 						case IrOpcode.Call, IrOpcode.StaticClosure:
 							references.add(CALLED, body.symbol(row).name);
+						case IrOpcode.TypeDescriptor:
+							references.add(DESCRIBED, body.symbol(row).name);
 						default:
 					}
 					row = body.nextRow(row);
@@ -261,6 +267,8 @@ class IrStaticReferences {
 						references.add(CREATED, typeName);
 					case Call(_, callee, _), StaticClosure(_, callee):
 						references.add(CALLED, callee.name);
+					case TypeDescriptor(_, declaration):
+						references.add(DESCRIBED, declaration);
 					case _:
 				}
 		return references;

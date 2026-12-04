@@ -1441,6 +1441,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			case EndTry(catchBlock, preserveExceptionStack): EndTry(block(catchBlock), preserveExceptionStack);
 			case Catch(out): Catch(use(out));
 			case GlobalGet(out, name): GlobalGet(use(out), name);
+			case TypeDescriptor(out, declaration): TypeDescriptor(use(out), declaration);
 			case GlobalSet(name, value): GlobalSet(name, use(value));
 			case Add(out, a, b): Add(use(out), use(a), use(b));
 			case Sub(out, a, b): Sub(use(out), use(a), use(b));

@@ -117,6 +117,12 @@ enum IrInstruction {
 	EndTry(catchBlock:Int, preserveExceptionStack:Bool);
 	Catch(output:IrValue);
 	GlobalGet(output:IrValue, name:String);
+
+	/**
+	 * The runtime descriptor of the class, interface or enum `declaration`, a `Class<T>` or `Enum<T>` value
+	 * (docs/design/TYPE_VALUES.md): one per declaration, an `Obj(runtime.TypeDescriptor)`.
+	 */
+	TypeDescriptor(output:IrValue, declaration:String);
 	GlobalSet(name:String, value:IrValue);
 	Add(output:IrValue, left:IrValue, right:IrValue);
 	Sub(output:IrValue, left:IrValue, right:IrValue);

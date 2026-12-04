@@ -358,8 +358,8 @@ class IrFunctionStateCodec {
 					collectValue(input.value, values);
 			case ConstVoid(output), ConstInt(output, _), ConstFloat(output, _), ConstString(output, _),
 				StaticDataAddress(output, _), ConstBool(output, _),
-				ConstNull(output), TypeValue(output, _), Catch(output), GlobalGet(output, _), StaticClosure(output, _),
-				NewObject(output, _),
+				ConstNull(output), TypeValue(output, _), Catch(output), GlobalGet(output, _), TypeDescriptor(output, _),
+				StaticClosure(output, _), NewObject(output, _),
 				ValueInit(output):
 				collectValue(output, values);
 			case PointerOffset(output, pointer, byteOffset):

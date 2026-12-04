@@ -13,6 +13,7 @@ class IrOperands {
 				MemoryLoad(out, _, _, _), ConstBool(out, _), ConstNull(out), TypeValue(out, _), ToDyn(out, _),
 				IntToFloat(out, _), IntToInt64(out, _), Int64ToInt(out, _), Int64ToFloat(out, _),
 				FloatToInt(out, _), FloatToFloat(out, _), SafeCast(out, _), Catch(out), GlobalGet(out, _),
+				TypeDescriptor(out, _),
 				Add(out, _, _), Sub(out, _, _), Mul(out, _, _),
 				Div(out, _, _), Mod(out, _, _), BitAnd(out, _, _), BitXor(out, _, _), BitOr(out, _, _),
 				ShiftLeft(out, _, _), ShiftRight(out, _, _),
@@ -37,8 +38,8 @@ class IrOperands {
 		return switch instruction {
 			case Phi(_, _), ConstVoid(_), ConstInt(_, _), ConstFloat(_, _), ConstString(_, _), StaticDataAddress(_, _),
 				ConstBool(_, _), ConstNull(_), TypeValue(_, _),
-				BeginTry(_, _, _), EndTry(_, _), Catch(_), GlobalGet(_, _), StaticClosure(_, _), NewObject(_, _),
-				ValueInit(_): noInputs;
+				BeginTry(_, _, _), EndTry(_, _), Catch(_), GlobalGet(_, _), TypeDescriptor(_, _), StaticClosure(_, _),
+				NewObject(_, _), ValueInit(_): noInputs;
 			case ToDyn(_, value), IntToFloat(_, value), IntToInt64(_, value), Int64ToInt(_, value),
 				Int64ToFloat(_, value), FloatToInt(_, value),
 				FloatToFloat(_, value), SafeCast(_, value),
@@ -86,8 +87,8 @@ class IrOperands {
 		return switch instruction {
 			case Phi(_, _), ConstVoid(_), ConstInt(_, _), ConstFloat(_, _), ConstString(_, _), StaticDataAddress(_, _),
 				ConstBool(_, _), ConstNull(_),
-				TypeValue(_, _), BeginTry(_, _, _), EndTry(_, _), Catch(_), GlobalGet(_, _), StaticClosure(_, _),
-				NewObject(_, _), ValueInit(_): 0;
+				TypeValue(_, _), BeginTry(_, _, _), EndTry(_, _), Catch(_), GlobalGet(_, _), TypeDescriptor(_, _),
+				StaticClosure(_, _), NewObject(_, _), ValueInit(_): 0;
 			case ToDyn(_, _), IntToFloat(_, _), IntToInt64(_, _), Int64ToInt(_, _), Int64ToFloat(_, _),
 				FloatToInt(_, _), FloatToFloat(_, _), SafeCast(_, _),
 				GlobalSet(_, _),

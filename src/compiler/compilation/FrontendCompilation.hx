@@ -2317,9 +2317,10 @@ class FrontendCompilation {
 		build.objects = programObjects(build);
 		build.interfaces = IrProgramAssembler.interfacesFrom(generator, typedNew);
 		build.enums = IrProgramAssembler.enumsFrom(generator, typedNew);
-		build.staticFields = IrProgramAssembler.staticFieldsFrom(generator, typedNew);
 		var generationWarnings:Array<compiler.core.Diagnostic> = [];
 		var state = context.state, queries = state.queries, generation = state.irGeneration;
+		build.staticFields = IrProgramAssembler.staticFieldsFrom(generator, typedNew, build.cached,
+			fn -> staticReferencesOf(state, fn));
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
 			build.cached, generationWarnings, fn -> staticReferencesOf(state, fn),
 			(name, from, make) -> bootFunction(state, name, from, make),

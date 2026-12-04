@@ -432,6 +432,8 @@ class IrBodyEdges {
 					var opcode = body.opcode(row);
 					if (opcode == IrOpcode.GlobalGet || opcode == IrOpcode.GlobalSet)
 						global(body.symbol(row).name);
+					else if (opcode == IrOpcode.TypeDescriptor)
+						global(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name));
 					row = body.nextRow(row);
 				}
 			}
@@ -447,6 +449,8 @@ class IrBodyEdges {
 					switch located.value {
 						case GlobalGet(_, name), GlobalSet(name, _):
 							global(name);
+						case TypeDescriptor(_, declaration):
+							global(compiler.ir.passes.objects.IrTypeDescriptors.global(declaration));
 						default:
 					}
 			}

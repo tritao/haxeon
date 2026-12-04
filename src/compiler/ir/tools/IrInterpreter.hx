@@ -244,6 +244,8 @@ class IrInterpreter {
 				var floatValue:Float = value(values, input);
 				output.type == F32 ? haxe.io.FPHelper.i32ToFloat(haxe.io.FPHelper.floatToI32(floatValue)) : floatValue;
 			case GlobalGet(_, name): globals.get(name);
+			case TypeDescriptor(_,
+				declaration): globals.get(compiler.ir.passes.objects.IrTypeDescriptors.global(declaration));
 			case GlobalSet(name, input):
 				globals.set(name, value(values, input));
 				null;
@@ -987,7 +989,8 @@ class IrInterpreter {
 				IntToFloat(output, _), IntToInt64(output, _), Int64ToInt(output, _), Int64ToFloat(output, _),
 				FloatToInt(output, _), FloatToFloat(output, _),
 				SafeCast(output, _), Catch(output),
-				GlobalGet(output, _), Add(output, _, _), Sub(output, _, _), Mul(output, _, _), Div(output, _, _),
+				GlobalGet(output, _), TypeDescriptor(output, _), Add(output, _, _), Sub(output, _, _),
+				Mul(output, _, _), Div(output, _, _),
 				Mod(output, _, _), BitAnd(output, _, _),
 				BitXor(output, _, _), BitOr(output, _, _), ShiftLeft(output, _, _), ShiftRight(output, _, _),
 				UnsignedShiftRight(output, _, _),

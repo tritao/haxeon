@@ -406,6 +406,13 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
+	/** The runtime descriptor of `declaration` (`TypeDescriptor`). */
+	public function typeDescriptor(declaration:String):IrValue {
+		var out = temporary(Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR));
+		emit(TypeDescriptor(out, declaration));
+		return out;
+	}
+
 	public function globalSet(name:String, value:IrValue):Void
 		emit(GlobalSet(name, value));
 

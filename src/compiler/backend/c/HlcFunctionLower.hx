@@ -482,6 +482,10 @@ class HlcFunctionLower {
 			case IrOpcode.GlobalGet:
 				var global = module.symbols.requireGlobalIndex(body.symbol(row).name);
 				assign(row, '*${globalAddress(global)}', module.code.globals[global]);
+			case IrOpcode.TypeDescriptor:
+				var global = module.symbols
+					.requireGlobalIndex(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name));
+				assign(row, '*${globalAddress(global)}', module.code.globals[global]);
 			case IrOpcode.GlobalSet:
 				var global = module.symbols.requireGlobalIndex(body.symbol(row).name);
 				line('*${globalAddress(global)} = ${operandAs(row, 0, module.code.globals[global])};');

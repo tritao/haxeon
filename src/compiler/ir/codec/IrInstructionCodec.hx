@@ -43,6 +43,7 @@ class IrInstructionCodec {
 		"EndCleanupTry" => true,
 		"Catch" => true,
 		"GlobalGet" => true,
+		"TypeDescriptor" => true,
 		"GlobalSet" => true,
 		"Add" => true,
 		"Sub" => true,
@@ -198,6 +199,10 @@ class IrInstructionCodec {
 				begin(output, "GlobalGet", 2);
 				writeValue(output, value);
 				writeName(output, name, erase);
+			case TypeDescriptor(value, declaration):
+				begin(output, "TypeDescriptor", 2);
+				writeValue(output, value);
+				writeName(output, declaration, erase);
 			case GlobalSet(name, value):
 				begin(output, "GlobalSet", 2);
 				writeName(output, name, erase);
@@ -423,6 +428,9 @@ class IrInstructionCodec {
 			case "GlobalGet":
 				arity(2);
 				GlobalGet(readValue(input, values), readText(input, totalLength));
+			case "TypeDescriptor":
+				arity(2);
+				TypeDescriptor(readValue(input, values), readText(input, totalLength));
 			case "GlobalSet":
 				arity(2);
 				GlobalSet(readText(input, totalLength), readValue(input, values));

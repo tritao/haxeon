@@ -516,6 +516,8 @@ class IrBodyBuilder {
 				row(IrOpcode.Catch, value(output), 0, where);
 			case GlobalGet(output, name):
 				row(IrOpcode.GlobalGet, value(output), symbol(name), where);
+			case TypeDescriptor(output, declaration):
+				row(IrOpcode.TypeDescriptor, value(output), symbol(declaration), where);
 			case GlobalSet(name, stored):
 				operand(stored);
 				row(IrOpcode.GlobalSet, -1, symbol(name), where);

@@ -530,7 +530,7 @@ class WasmGcModuleBuilder {
 				for (located in graph.block(blockId).instructions)
 					switch located.value {
 						case Phi(_, _), ConstVoid(_), ConstInt(_, _), ConstFloat(_, _), ConstBool(_, _), ConstNull(_),
-							TypeValue(_, _), GlobalGet(_, _),
+							TypeValue(_, _), GlobalGet(_, _), TypeDescriptor(_, _),
 							GlobalSet(_, _), Add(_, _, _), Sub(_, _, _), Mul(_, _, _), Div(_, _, _), Mod(_, _, _),
 							BitAnd(_, _, _), BitXor(_, _, _),
 							BitOr(_, _, _), ShiftLeft(_, _, _), ShiftRight(_, _, _), UnsignedShiftRight(_, _, _),

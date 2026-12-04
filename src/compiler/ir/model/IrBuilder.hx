@@ -277,6 +277,9 @@ class IrBuilder implements IrInstructionBuilder {
 	public function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void
 		emit(FieldSet(object, fieldName, value));
 
+	public function globalSet(name:String, value:IrValue):Void
+		emit(GlobalSet(name, value));
+
 	public function createBlock():IrBlock {
 		var block = new IrBlock(blocks.length);
 		blocks.push(block);

@@ -1025,6 +1025,7 @@ class IrBody {
 			case IrOpcode.EndTry: EndTry(ints[aux], ints[aux + 1] == 1);
 			case IrOpcode.Catch: Catch(out());
 			case IrOpcode.GlobalGet: GlobalGet(out(), IrSymbol.at(aux).name);
+			case IrOpcode.TypeDescriptor: TypeDescriptor(out(), IrSymbol.at(aux).name);
 			case IrOpcode.GlobalSet: GlobalSet(IrSymbol.at(aux).name, at(0));
 			case IrOpcode.Add: Add(out(), at(0), at(1));
 			case IrOpcode.Sub: Sub(out(), at(0), at(1));

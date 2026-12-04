@@ -1141,6 +1141,9 @@ class IrVerifier {
 				var type = globals.get(name);
 				if (!sameType(out.type, type))
 					throw new InternalError('Mismatched IR static field "$name" (declared=${Std.string(type)}, actual=${Std.string(out.type)})');
+			case TypeDescriptor(out, declaration):
+				if (!sameType(out.type, Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR)))
+					throw new InternalError('IR type descriptor of "$declaration" must be Obj(${compiler.core.StdlibNames.TYPE_DESCRIPTOR})');
 			case GlobalSet(name, value):
 				if (!globals.exists(name))
 					throw new InternalError('Unknown IR static field "$name"');

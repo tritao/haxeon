@@ -27,14 +27,16 @@ class TypeValues {
 			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), []));
 
 	/**
-	 * Fails when `value` is a class used as a value, which needs its declaration's runtime descriptor; until those are built,
-	 * a class name is only a static member's receiver.
+	 * Fails when `value` is an abstract or an enum abstract named as a value: only a class has a runtime descriptor; an
+	 * abstract's name stands for its statics, which a class stores for it.
 	 */
-	public static function rejectValue(value:TypedExpression):Void
+	public static function rejectValue(session:TypingSession, value:TypedExpression):Void
 		switch value.expression {
-			case TClassRef(name):
+			case TClassRef(name) if (session.enumAbstractDecls.exists(name)
+				|| compiler.semantic.TypeStatics.ownerOf(name) != null):
+				var owner = compiler.semantic.TypeStatics.ownerOf(name) ?? name;
 				throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
-					'A class used as a value (Class<$name>) is not supported yet', value.span));
+					'"$owner" is an abstract, which is not a value: only a class or an enum is', value.span));
 			default:
 		}
 

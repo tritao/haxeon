@@ -1196,6 +1196,10 @@ class WasmFunctionLower {
 				var global = globals.get(name);
 				if (global == null) throw new InternalError('Wasm global "$name" is not declared');
 				emit(body, [GlobalGet(global), LocalSet(requiredLocal(values, output.id))]);
+			case TypeDescriptor(output, declaration):
+				var name = compiler.ir.passes.objects.IrTypeDescriptors.global(declaration), global = globals.get(name);
+				if (global == null) throw new InternalError('Wasm global "$name" is not declared');
+				emit(body, [GlobalGet(global), LocalSet(requiredLocal(values, output.id))]);
 			case GlobalSet(name, value):
 				var global = globals.get(name);
 				if (global == null) throw new InternalError('Wasm global "$name" is not declared');
@@ -2851,6 +2855,7 @@ class WasmFunctionLower {
 			_), FloatToFloat(output,
 			_), SafeCast(output,
 			_), Catch(output), GlobalGet(output,
+			_), TypeDescriptor(output,
 			_), Intrinsic(output,
 			_,
 			_), Add(output,

@@ -1726,6 +1726,9 @@ class HlLower {
 			case IrOpcode.GlobalGet:
 				var global = requireGlobal(body.symbol(row).name);
 				instructions.push(HlInstruction.GlobalGet(defineRegister(output, registers, registerTypes), global));
+			case IrOpcode.TypeDescriptor:
+				var global = requireGlobal(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name));
+				instructions.push(HlInstruction.GlobalGet(defineRegister(output, registers, registerTypes), global));
 			case IrOpcode.GlobalSet:
 				var global = requireGlobal(body.symbol(row).name);
 				instructions.push(HlInstruction.GlobalSet(global, requireRegister(body.operand(row, 0), registers)));
