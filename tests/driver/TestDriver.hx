@@ -1,5 +1,6 @@
 package driver;
 
+import driver.TestCatalog;
 import sys.FileSystem;
 
 private typedef DriverOptions = {
@@ -43,6 +44,22 @@ class TestDriver {
 			Sys.exit(status);
 	}
 
+	/** The test mains the selected cases run. */
+	static function selectedMains(options:DriverOptions, namedCases:Array<NamedCase>,
+			executableCases:Array<ExecutableCase>):Array<String> {
+		var mains = [for (entry in namedCases) if (matches(options, entry.suite, entry.name)) entry.name];
+		for (test in executableCases)
+			if (matches(options, test.suite, test.name))
+				switch test.compile {
+					case Generator(main, _) | TestMain(main): mains.push(main);
+					case Hxml(_):
+				}
+		for (test in TestCatalog.customCases())
+			if (matches(options, test.suite, test.name))
+				mains.push(TestRunner.SOURCE_LOCATION_MAIN);
+		return mains;
+	}
+
 	static function run():Int {
 		var options = parseOptions(Sys.args());
 		var runner = new TestRunner(options.root);
@@ -53,7 +70,12 @@ class TestDriver {
 		var selected = 0;
 		var phaseStarted = Sys.time();
 
-		var namedCases = TestCatalog.namedCases();
+		var namedCases = TestCatalog.namedCases(), executableCases = TestCatalog.executableCases();
+		if (!options.listOnly) {
+			runner.buildMains(selectedMains(options, namedCases, executableCases));
+			printTiming("test mains build", phaseStarted);
+			phaseStarted = Sys.time();
+		}
 		for (entry in namedCases) {
 			if (!matches(options, entry.suite, entry.name))
 				continue;
@@ -62,13 +84,12 @@ class TestDriver {
 				Sys.println('${entry.suite}\t${entry.name}');
 		}
 		if (!options.listOnly) {
-			failures += runner.runHaxeMains(namedCases.filter(entry -> matches(options, entry.suite, entry.name)),
+			failures += runner.runNamedMains(namedCases.filter(entry -> matches(options, entry.suite, entry.name)),
 				options.jobs);
 			printTiming("named cases", phaseStarted);
 		}
 
 		phaseStarted = Sys.time();
-		var executableCases = TestCatalog.executableCases();
 		for (test in executableCases) {
 			if (!matches(options, test.suite, test.name))
 				continue;

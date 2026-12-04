@@ -8,11 +8,20 @@ import compiler.hl.HlWriter;
 import compiler.hl.lower.HlLower;
 import compiler.hl.patch.HlSectionPatch;
 import compiler.ir.passes.inlining.IrInliner;
+import compiler.modules.ModuleState;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.types.Type.CompilerType;
 import sys.io.File;
 
 class ModuleMain {
+	/** The state of `compiler`'s module `name`, which the test expects to be there. */
+	static function moduleOf(compiler:Compiler, name:String):ModuleState {
+		var state = compiler.modules.get(name);
+		if (state == null)
+			throw 'Module $name is not in the compilation';
+		return state;
+	}
+
 	static function main():Void {
 		var output = Sys.args()[0], compiler = new Compiler("stdlib");
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Int { return a + b; }");
@@ -56,31 +65,31 @@ class ModuleMain {
 		if (added.artifact.hashLink().module.ints.indexOf(20) != twentyIndex)
 			throw "Adding a constant renumbered an existing constant";
 		var firstBytes = HlWriter.encodeFunction(functionNamed(added.artifact.hashLink().module, "Math.add")),
-			unchangedMain = compiler.modules.get("Main"),
-			addIr = compiler.modules.get("Math").irFunctions.get("Math.add");
+			unchangedMain = moduleOf(compiler, "Main"),
+			addIr = moduleOf(compiler, "Math").irFunctions.get("Math.add");
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Int { var sum = a + b; return sum; }");
 		var result = compiler.compile("Main");
-		if (compiler.modules.get("Main") != unchangedMain)
+		if (moduleOf(compiler, "Main") != unchangedMain)
 			throw "Body edit copied an unchanged dependent module";
 		if (result.retyped.join(",") != "Math.add")
 			throw 'Body edit invalidated callers: ${result.retyped}';
-		if (compiler.modules.get("Main").parseVersion != 1)
+		if (moduleOf(compiler, "Main").parseVersion != 1)
 			throw "Dependent module was reparsed";
-		if (compiler.modules.get("Main").typeVersion != 1)
+		if (moduleOf(compiler, "Main").typeVersion != 1)
 			throw "Body edit retyped dependent module";
-		if (compiler.modules.get("Main").irSourceRevisions.get("main") != 1
-			|| compiler.modules.get("Math").irSourceRevisions.get("Math.add") != 2)
+		if (moduleOf(compiler, "Main").irSourceRevisions.get("main") != 1
+			|| moduleOf(compiler, "Math").irSourceRevisions.get("Math.add") != 2)
 			throw "Cached IR was not tied to its source revision";
-		if (compiler.modules.get("Math").irFunctions.get("Math.add") == addIr)
+		if (moduleOf(compiler, "Math").irFunctions.get("Math.add") == addIr)
 			throw "Edited function IR was not regenerated";
 		// Typing and IR regeneration touch only the edited function, and the caller that inlined it.
 		var expectedChanged = 2;
 		if (result.changedFunctions.join(",") != "Math.add,main")
 			throw 'Wrong changed functions: ${result.changedFunctions}';
-		if (result.artifact.hashLink().patchBytes == null)
+		var patch = result.artifact.hashLink().patchBytes;
+		if (patch == null)
 			throw "Compatible body edit did not emit HLP bytes";
-		if (result.metrics.changedFunctions != expectedChanged
-			|| result.metrics.patchBytes != result.artifact.hashLink().patchBytes.length)
+		if (result.metrics.changedFunctions != expectedChanged || result.metrics.patchBytes != patch.length)
 			throw "Compile metrics did not describe the compatible patch";
 		var replaced = [
 			for (section in HlSectionPatch.decode(result.artifact.hashLink().patchBytes).content.replaced) section.path
@@ -90,14 +99,14 @@ class ModuleMain {
 			throw 'Compiler HLP did not replace exactly the sections of the changed function and its inlining caller: $replaced';
 		if (result.requiresReload)
 			throw "Body edit unexpectedly requires reload";
-		if (compiler.modules.get("Unused").parseVersion != 0 || compiler.modules.get("Unused").typeVersion != 0)
-			throw 'Unreachable module had unexpected work: parse=${compiler.modules.get("Unused").parseVersion}, type=${compiler.modules.get("Unused").typeVersion}';
+		if (moduleOf(compiler, "Unused").parseVersion != 0 || moduleOf(compiler, "Unused").typeVersion != 0)
+			throw 'Unreachable module had unexpected work: parse=${moduleOf(compiler, "Unused").parseVersion}, type=${moduleOf(compiler, "Unused").typeVersion}';
 		var secondBytes = HlWriter.encodeFunction(functionNamed(result.artifact.hashLink().module, "Math.add"));
 		if (firstBytes.compare(secondBytes) != 0)
 			throw "Equivalent incremental builds were not deterministic";
 		var committedIdentity = compiler.exportIdentityState(),
-			committedMathIr = compiler.modules.get("Math").irFunctions.get("Math.add"),
-			committedMathTypeVersion = compiler.modules.get("Math").typeVersion;
+			committedMathIr = moduleOf(compiler, "Math").irFunctions.get("Math.add"),
+			committedMathTypeVersion = moduleOf(compiler, "Math").typeVersion;
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Bool { return a < b; }");
 		try {
 			compiler.compile("Main");
@@ -107,26 +116,26 @@ class ModuleMain {
 				throw error;
 		}
 		if (compiler.exportIdentityState().compare(committedIdentity) != 0
-			|| compiler.modules.get("Math").irFunctions.get("Math.add") != committedMathIr
-			|| compiler.modules.get("Math").typeVersion != committedMathTypeVersion)
+			|| moduleOf(compiler, "Math").irFunctions.get("Math.add") != committedMathIr
+			|| moduleOf(compiler, "Math").typeVersion != committedMathTypeVersion)
 			throw "Failed compilation changed committed compiler state";
 		var failedDiagnosticCount = 0;
 		for (state in compiler.modules)
 			failedDiagnosticCount += state.diagnostics.length;
-		if (compiler.modules.get("Math").source.text.indexOf(":Bool") < 0 || failedDiagnosticCount == 0)
+		if (moduleOf(compiler, "Math").source.text.indexOf(":Bool") < 0 || failedDiagnosticCount == 0)
 			throw "Failed compilation did not retain the current document and diagnostic";
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Int { return a + b; }");
 		var restored = compiler.compile("Main");
 		if (restored.requiresReload || restored.revision != result.revision + 1)
 			throw "Restoring an unpublished invalid signature required reload";
-		var mainIr = compiler.modules.get("Main").irFunctions.get("main");
-		var mathIr = compiler.modules.get("Math").irFunctions.get("Math.add");
+		var mainIr = moduleOf(compiler, "Main").irFunctions.get("main");
+		var mathIr = moduleOf(compiler, "Math").irFunctions.get("Math.add");
 		compiler.update("Unused.hx", "function identity(x:Int):Int { var copy = x; return copy; }");
 		var unrelated = compiler.compile("Main");
 		if (unrelated.regenerated.length != 0)
 			throw 'Unrelated edit regenerated ${unrelated.regenerated}';
-		if (compiler.modules.get("Main").irFunctions.get("main") != mainIr
-			|| compiler.modules.get("Math").irFunctions.get("Math.add") != mathIr)
+		if (moduleOf(compiler, "Main").irFunctions.get("main") != mainIr
+			|| moduleOf(compiler, "Math").irFunctions.get("Math.add") != mathIr)
 			throw "Unrelated edit replaced cached IR objects";
 		compiler.update("Temp.hx", "function oldValue():Int { return 3; }");
 		compiler.update("Main.hx",
@@ -167,14 +176,14 @@ class ModuleMain {
 		} catch (error:CompileError) {
 			if (error.diagnostic.code != "E2001")
 				throw error;
-			if (missing.modules.get("Main").diagnostics.length != 1)
+			if (moduleOf(missing, "Main").diagnostics.length != 1)
 				throw "module did not retain its diagnostic";
 		}
 		var functionValueCompiler = new Compiler("stdlib");
 		functionValueCompiler.update("Main.hx",
 			"function twice(value:Int):Int { return value * 2; } function main():Int { var f = twice; return f(21); }");
 		var functionValueFirst = functionValueCompiler.compile("Main"),
-			functionValueMain = functionValueCompiler.modules.get("Main").irFunctions.get("main");
+			functionValueMain = moduleOf(functionValueCompiler, "Main").irFunctions.get("main");
 		functionValueCompiler.update("Main.hx",
 			"function twice(value:Int):Int { return value + value; } function main():Int { var f = twice; return f(21); }");
 		var functionValueBody = functionValueCompiler.compile("Main");
@@ -261,11 +270,11 @@ class ModuleMain {
 		validationCompiler.registerNative("clock", "std", "sys_time", [], TFloat);
 		validationCompiler.update("Main.hx", "function main():Int { return 42; }");
 		validationCompiler.compile("Main");
-		var previousSource = validationCompiler.modules.get("Main").source.text,
+		var previousSource = moduleOf(validationCompiler, "Main").source.text,
 			invalidEdit = validationCompiler.validate("Main.hx", "function main():Int { return \"bad\"; }", "Main");
 		if (invalidEdit.valid || invalidEdit.diagnostic == null || invalidEdit.diagnostic.code != "E1003")
 			throw "Invalid transactional edit was accepted";
-		if (validationCompiler.modules.get("Main").source.text != previousSource)
+		if (moduleOf(validationCompiler, "Main").source.text != previousSource)
 			throw "Transactional validation mutated the live source snapshot";
 		if (!validationCompiler.validate("Main.hx", previousSource, "Main").valid)
 			throw "Valid transactional edit was rejected";
@@ -280,7 +289,7 @@ class ModuleMain {
 		namedValidation.compile("Run");
 		if (!namedValidation.validate("tools/Run.hx", "function main():Int { return 2; }", "Run").valid
 			|| namedValidation.validate("tools/Run.hx", "function main():Int { return \"bad\"; }", "Run").valid
-			|| namedValidation.modules.get("Run").source.text != "function main():Int { return 1; }")
+			|| moduleOf(namedValidation, "Run").source.text != "function main():Int { return 1; }")
 			throw "Validation lost the explicit module name of the edited file, or changed its live source";
 		var failedCompact = new Compiler("stdlib");
 		failedCompact.update("Main.hx", "function main():Int { return 40; }");

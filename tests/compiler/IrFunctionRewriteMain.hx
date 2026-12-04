@@ -4,6 +4,7 @@ import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.passes.IrFunctionRewrite;
+import compiler.ir.verify.IrVerifier;
 
 /**
  * IrFunctionRewrite is copy-on-write: a rule that replaces nothing gets the same function back and allocates nothing; a rule that
@@ -43,7 +44,7 @@ class IrFunctionRewriteMain {
 		expect(after.count - before.count < 1000, "a rule that replaces nothing must allocate nothing");
 
 		var changed = IrFunctionRewrite.instructions(fn, threeForTwo);
-		expect(changed != fn && changed.name == fn.name && changed.result == fn.result
+		expect(changed != fn && changed.name == fn.name && IrVerifier.sameType(changed.result, fn.result)
 			&& changed.arguments == fn.arguments, "one change makes a new function");
 		expect(changed.blocks.length == fn.blocks.length, "the blocks keep their number");
 		expect(changed.blocks[0] == fn.blocks[0] && changed.blocks[2] == fn.blocks[2],
