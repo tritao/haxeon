@@ -14,10 +14,10 @@ compiling with stock Haxe, so that it can use Haxeon-only language and library f
 
 The compiler's source compiles with both the pinned stock Haxe (`.tools/haxe`) and Haxeon:
 
-- **Stock Haxe builds** the development tools (`haxeon dev tool-path`, `ToolArtifacts`), the test driver, and the seed of
-  the bootstrap (`scripts/bootstrap-compiler.sh`, `HaxeonBuild bootstrap`).
-- **Haxeon builds** the checked-in release bootstrap (`bootstrap/compiler.hl`, ADR 0003 §12) and, in the self-hosting
-  check, itself to a fixed point.
+- **Stock Haxe builds** the development tools (`haxeon dev tool-path`, `ToolArtifacts`) and the seed of the bootstrap
+  (`scripts/bootstrap-compiler.sh`, `HaxeonBuild bootstrap`).
+- **Haxeon builds** the checked-in release bootstrap (`bootstrap/compiler.hl`, ADR 0003 §12), in the self-hosting check
+  itself to a fixed point, and the test driver with the test mains it runs (`HaxeonBuild test`, `TestRunner.buildMains`).
 - **The cost of keeping both:** code forks by build (`#if haxeon` in seven files, among them `HlWriter` and
   `SemanticAssembly`), general-purpose code lives in the portable root (`lib/haxeon-io`), the Haxeon stdlib is out of the
   compiler's reach (ADR 0003 §12), and code is written to the common subset, including where Haxeon is stricter than Haxe

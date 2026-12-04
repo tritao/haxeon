@@ -102,10 +102,11 @@ class CompileWorker {
 		return process.exitCode(false) == null;
 
 	public function shutdown():Void {
-		if (alive() && port != null)
+		var listening = port;
+		if (alive() && listening != null)
 			try {
 				var socket = new Socket();
-				socket.connect(new Host("127.0.0.1"), port);
+				socket.connect(new Host("127.0.0.1"), listening);
 				CompilerServerProtocol.writeRequest(socket.output, token, Shutdown);
 				socket.close();
 			} catch (_:Dynamic) {}

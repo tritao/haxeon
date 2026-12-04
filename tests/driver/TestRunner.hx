@@ -543,7 +543,7 @@ class TestRunner {
 				});
 				next++;
 			}
-			var current = active.shift(),
+			var current = active.shift() ?? throw "no pipeline is active",
 				command = current.command.finish(),
 				failure = current.pipeline.steps[current.step].failure(command.status);
 			current.output += command.output;
@@ -698,7 +698,7 @@ class TestRunner {
 	function runProgramsParallel(runs:Array<ProgramRun>, jobs:Int):Array<ProgramResult> {
 		var results:Array<ProgramResult> = [];
 		var compileOutput:Array<String> = [];
-		var compiled = [];
+		var compiled:Array<Int> = [];
 		var next = 0;
 		var compiling:Array<ActiveCompile> = [];
 		while (next < runs.length || compiling.length > 0) {
@@ -712,7 +712,7 @@ class TestRunner {
 				});
 				next++;
 			}
-			var job = compiling.shift();
+			var job = compiling.shift() ?? throw "no program is compiling";
 			var compilation = job.compile.finish();
 			compileOutput[job.index] = compilation.output;
 			var known = knownWarmFailure(job.run, compilation);
@@ -743,10 +743,11 @@ class TestRunner {
 				}
 				if (position < 0)
 					break;
-				var index = pending.splice(position, 1)[0], run = runs[index];
+				var index = pending[position], run = runs[index];
+				pending.splice(position, 1);
 				active.push({index: index, run: run, command: drain(startProgram(runOutput(root, run)))});
 			}
-			var job = active.shift();
+			var job = active.shift() ?? throw "no program is running";
 			var execution = job.command.finish();
 			var expected = job.run.test.expectedExit;
 			var passed = execution.status == expected;
@@ -817,7 +818,7 @@ class TestRunner {
 		return {finish: () -> {
 			drained.wait();
 			drained.wait();
-			var status = process.exitCode();
+			var status = process.exitCode() ?? throw "a process waited for has an exit code";
 			process.close();
 			{
 				status:status, output:stdout + stderr

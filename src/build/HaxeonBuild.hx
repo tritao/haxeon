@@ -110,9 +110,9 @@ class HaxeonBuild {
 		configureRuntimeLibraryPath();
 		// Program cases compile with the compiler prebuilt to bytecode, as scripts/test-driver.sh gives them: interpreting the
 		// whole compiler with `haxe --run` for every one of them did not finish within the Windows job's hour.
-		var prebuilt = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
+		var tools = new tools.dev.ToolArtifacts(root()), prebuilt = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
 		if (prebuilt == null || prebuilt == "")
-			Sys.putEnv("HAXEON_COMPILER_SERVER_HL", new tools.dev.ToolArtifacts(root()).resolve({
+			Sys.putEnv("HAXEON_COMPILER_SERVER_HL", tools.resolve({
 				main: "compiler.tools.CompilerServer",
 				classPaths: [],
 				defines: []
@@ -129,20 +129,33 @@ class HaxeonBuild {
 		FileSystem.createDirectory(work);
 		var driver = Path.join([work, "test-driver.hl"]), status:Int;
 		try {
-			// `src` for the compile server's wire format (compiler.tools.CompilerServerProtocol), which the driver speaks.
-			status = run(haxe(), [
-				"--cwd", root(), "-cp", "tests", "-cp", "src", "-hl", driver, "-main", "driver.TestDriver"
+			// Haxeon builds the driver, as it builds the test mains; `src` for the compile server's wire format
+			// (compiler.tools.CompilerServerProtocol), which the driver speaks.
+			status = run(hashlink(), [
+				tools.resolve({main: "compiler.tools.HaxeonCompiler", classPaths: [], defines: []}),
+				"--target=hl",
+				"--build-mode=" + TOOL_BUILD_MODE,
+				"--entry=driver.TestDriver",
+				"--root=" + Path.join([root(), "tests"]),
+				"--root=" + Path.join([root(), "src"]),
+				"--output=" + driver,
+				Path.join([root(), "tests", "driver", "TestDriver.hx"])
 			]);
 			if (status == 0)
 				status = run(hashlink(), [driver, "--root", root(), "--jobs", jobs].concat(arguments.slice(1)));
 		} catch (error:haxe.Exception) {
-			if (FileSystem.exists(driver)) FileSystem.deleteFile(driver);
-			FileSystem.deleteDirectory(work);
+			removeFlatDirectory(work);
 			throw error;
 		}
-		if (FileSystem.exists(driver)) FileSystem.deleteFile(driver);
-		FileSystem.deleteDirectory(work);
+		removeFlatDirectory(work);
 		return status;
+	}
+
+	/** Removes `directory` and the files in it: the driver and what its build writes beside it. */
+	static function removeFlatDirectory(directory:String):Void {
+		for (entry in FileSystem.readDirectory(directory))
+			FileSystem.deleteFile(Path.join([directory, entry]));
+		FileSystem.deleteDirectory(directory);
 	}
 
 	static function doctor():Int {
