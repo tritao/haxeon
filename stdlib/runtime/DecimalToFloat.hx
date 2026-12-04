@@ -33,10 +33,24 @@ class DecimalToFloat {
 		if (count <= 15 && scale >= -22 && scale <= 22)
 			return scale < 0 ? mantissa / exactPowerOfTen(-scale) : mantissa * exactPowerOfTen(scale);
 		// Two steps keep the estimate from overflowing or underflowing before the last one.
-		var ten = 10.0;
-		var estimate = scale < -290 ? mantissa * 1e-290 * ten.pow(scale + 290) : scale > 290
-			? mantissa * ten.pow(scale - 290) * 1e290 : mantissa * ten.pow(scale);
+		var estimate = scale < -290 ? mantissa * 1e-290 * powerOfTen(scale + 290) : scale > 290
+			? mantissa * powerOfTen(scale - 290) * 1e290 : mantissa * powerOfTen(scale);
 		return correct(digits, exponent, estimate);
+	}
+
+	/**
+		10^`power` within a few units in the last place, by squaring: `correct` makes the estimate exact, and `Math.pow` would be
+		a host import on Wasm32.
+	**/
+	static function powerOfTen(power:Int):Float {
+		var remaining = power < 0 ? -power : power, factor = 10.0, value = 1.0;
+		while (remaining > 0) {
+			if (remaining & 1 != 0)
+				value *= factor;
+			factor *= factor;
+			remaining >>= 1;
+		}
+		return power < 0 ? 1 / value : value;
 	}
 
 	static function exactPowerOfTen(power:Int):Float {
