@@ -1,11 +1,11 @@
 # Type values: classes and enums as runtime values (design note)
 
-Status: proposal, reviewed by haxeon-e4 (2026-11-19, folded in below); phase 2 is not started. Phase 1
+Status: proposal, reviewed by haxeon-e4 (2026-11-19, folded in below); phase 2 is in progress. Phase 1
 (`Type.enumConstructor`, `Type.enumParameters`, Haxe's `EnumValueTools`) has landed, and so have `Type.createEnum`,
 `Type.createEnumIndex` and `Type.allEnums` on a named enum (5b77054c4), none of which needs runtime type information. So
 have, on a class or enum named where they are called, `getClassName`, `getEnumName`, `getEnumConstructs`,
 `getInstanceFields`, `getClassFields`, `createInstance` with an array literal and `createEmptyInstance` (`TypeReflection`,
-slice 1's folding); the rest of the API is `E1009` until classes and enums are values. The decisions left are the user's
+slice 1's folding); the rest of the API is `E1009` until classes and enums are values. Phase 2's decisions are taken
 (end of the note).
 
 ## Scope
@@ -207,15 +207,24 @@ descriptor's `constructs[index]`, and a per-enum generated helper for the argume
 
 Each slice is differential against Haxe on HashLink and in the Wasm parity corpus.
 
-## Decisions for the user
+## Decisions
 
-1. **Null in results**: keep `Null<Class<...>>` where Haxe can return null (above), or follow Haxe's signatures.
-2. **Printing a class value**: HashLink's `$Child` (what the differential tests compare against) or the plain name.
-3. **Phase 3 retention**: 3a (Haxe's `-dce std`) or 3b.
-4. **`createEmptyInstance`**: not provided, provided only for classes whose fields all accept null or have a default,
+Taken by the user (2026-12-04), for phase 2:
+
+1. **Null in results**: null stays in the type: `Null<Class<...>>` where a call can return null (above).
+2. **Printing a class value**: the plain name (`Child`, `pack.Child`), the same on every target; the differential tests
+   against HashLink's `$Child` take an exception for it.
+3. **Instance fields after pruning**: the declared fields, whatever the walk keeps, so the result does not depend on the
+   build mode.
+
+Left for phase 3:
+
+4. **Phase 3 retention**: 3a (Haxe's `-dce std`) or 3b.
+5. **`createEmptyInstance`**: not provided, provided only for classes whose fields all accept null or have a default,
    or provided as an unsafe escape that leaves non-null fields null.
-5. **Instance fields after pruning**: Haxe lists only the fields DCE kept; this note lists the declared fields whatever
-   the walk keeps, so the result does not depend on the build mode.
+
+Phase 2 also makes `Std.isOfType`, `Std.downcast` and `Std.isExactType` ordinary functions over type values, so the
+typer no longer names them (ADR 0007).
 
 ## Review by haxeon-e4 (IR and HashLink owner, 2026-11-19)
 
