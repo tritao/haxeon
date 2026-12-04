@@ -76,20 +76,29 @@ static NOINLINE int zero_fill(void) {
 	return 1;
 }
 
+/* Once the thread holds a run of blocks, owned allocations come out of it one after another, and each is counted as it
+   is handed out. In a function of its own, so no block stays in main's frame for the final count. */
+static NOINLINE int buffered(void) {
+	hl_gc_alloc_gen_owner(NULL,16,MEM_KIND_NOPTR|MEM_ZERO,&owner); /* registers the owner */
+	unsigned char *previous = hl_gc_alloc_gen_owner(NULL,16,MEM_KIND_NOPTR|MEM_ZERO,&owner); /* reserves the first run */
+	int block = hl_gc_get_memsize(previous), adjacent = 1;
+	unsigned long long before = allocation_count();
+	for(int i=0;i<50;i++) {
+		unsigned char *p = hl_gc_alloc_gen_owner(NULL,16,MEM_KIND_NOPTR|MEM_ZERO,&owner);
+		if(p != previous + block) adjacent = 0;
+		previous = p;
+	}
+	unsigned long long after = allocation_count();
+	return check(adjacent,"owned small allocations are served from the thread's buffer")
+		&& check(after - before == 50,"owned small allocations are counted as they are handed out");
+}
+
 int main(void) {
 	int marker = 0, result = 1;
-	unsigned long long before, after;
 	hl_global_init();
 	hl_register_thread(&marker);
 
-	/* Once the thread holds a run of blocks, owned allocations neither count as separate allocations nor take the lock. */
-	hl_gc_alloc_gen_owner(NULL,16,MEM_KIND_NOPTR|MEM_ZERO,&owner); /* registers the owner */
-	hl_gc_alloc_gen_owner(NULL,16,MEM_KIND_NOPTR|MEM_ZERO,&owner); /* reserves the first run */
-	before = allocation_count();
-	for(int i=0;i<50;i++) hl_gc_alloc_gen_owner(NULL,16,MEM_KIND_NOPTR|MEM_ZERO,&owner);
-	after = allocation_count();
-	if(!check(after == before,"owned small allocations are served from the thread's buffer")) goto done;
-
+	if(!buffered()) goto done;
 	if(!zero_fill()) goto done;
 
 	/* Threads allocate for the owner while another one collects and counts. */
