@@ -583,6 +583,7 @@ class CompilerDriver {
 		var published = request.publishedOutput == null ? request.output : request.publishedOutput;
 		var files = BackendArtifacts.c(result.artifact).files, directory = published + ".c";
 		var changed = writeCSources(files, directory);
+		File.saveContent(published + ".build-id", cBuildId(files));
 		// What the program was compiled from, which a project build reads to know when to compile it again.
 		if (request.inputsOutput != null)
 			File.saveBytes(request.inputsOutput,
@@ -598,6 +599,17 @@ class CompilerDriver {
 		if (request.unitCache != null)
 			session.saveUnitCache(request);
 		return result;
+	}
+
+	/**
+	 * A C build's id, as `.build-id` beside a module holds a module's: the digest of every source's path and text, so two
+	 * builds share it exactly when they compile the same program.
+	 */
+	static function cBuildId(files:Array<HlcFile>):String {
+		var lines =
+			[for (file in files) file.path + " " + portable.ContentDigest.makeHex(Bytes.ofString(file.content))];
+		lines.sort(Reflect.compare);
+		return portable.ContentDigest.makeHex(Bytes.ofString("haxeon-c-build-v1\n" + lines.join("\n")));
 	}
 
 	/**

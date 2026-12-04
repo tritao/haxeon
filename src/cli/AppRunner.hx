@@ -542,6 +542,8 @@ class AppRunner {
 			// One of the two: the bytecode the VM runs, or the program's C, compiled ahead of time.
 			'set(HAXEON_MODULE ${aheadOfTime ? '""' : quote(module)})',
 			'set(HAXEON_MODULE_C ${aheadOfTime ? quote(module + ".c") : '""'})',
+			// The program's build id, which the app keeps beside its program (`ProgramIdentity.current`).
+			'set(HAXEON_BUILD_ID ${quote(module + ".build-id")})',
 			'set(Haxeon_DIR ${quote(Sdk.cmakeDirectory(home))})'
 		];
 		if (platform == "web") {
