@@ -144,17 +144,22 @@ class HaxeonBuild {
 			if (status == 0)
 				status = run(hashlink(), [driver, "--root", root(), "--jobs", jobs].concat(arguments.slice(1)));
 		} catch (error:haxe.Exception) {
-			removeFlatDirectory(work);
+			removeTree(work);
 			throw error;
 		}
-		removeFlatDirectory(work);
+		removeTree(work);
 		return status;
 	}
 
-	/** Removes `directory` and the files in it: the driver and what its build writes beside it. */
-	static function removeFlatDirectory(directory:String):Void {
-		for (entry in FileSystem.readDirectory(directory))
-			FileSystem.deleteFile(Path.join([directory, entry]));
+	/** Removes `directory` and all it holds: the driver and whatever its build writes beside it. */
+	static function removeTree(directory:String):Void {
+		for (entry in FileSystem.readDirectory(directory)) {
+			var path = Path.join([directory, entry]);
+			if (FileSystem.isDirectory(path))
+				removeTree(path);
+			else
+				FileSystem.deleteFile(path);
+		}
 		FileSystem.deleteDirectory(directory);
 	}
 

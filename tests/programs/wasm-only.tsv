@@ -1,38 +1,37 @@
-# The programs only the Wasm suites build and run (tests/wasm, tests/integration), each with the targets it is built for and
-# the roots it needs beside stdlib and tests/programs. The test driver compiles each for its targets and runs none of them; every
-# program in this directory is in this file or in expected-exits.tsv.
-# program	targets	roots
-wasm-arena	wasm-gc
-wasm-flat-object-layout	wasm32
-wasm-gc-arrays	wasm-gc
-wasm-gc-bytes	wasm-gc
-wasm-gc-closures	wasm-gc
-wasm-gc-dynamic	wasm-gc
-wasm-gc-dynamic-equality	wasm-gc
-wasm-gc-enums	wasm-gc
-wasm-gc-exceptions	wasm-gc
-wasm-gc-native-pointer-reflect	wasm-gc
-wasm-gc-objects	wasm-gc
-wasm-gc-std-is-of-type	wasm-gc
-wasm-gc-std-string-dynamic	wasm-gc
-wasm-gc-string-from-char-code	wasm-gc
-wasm-gc-string-operations	wasm-gc
-wasm-gc-strings	wasm-gc
-wasm-generic-struct-reflected-closure	wasm32,wasm-gc
-wasm-host-services	wasm32,wasm-gc
-wasm-host-shared-memory	wasm32,wasm-gc
-wasm-int64-of-int	wasm32
-wasm-memory-filesystem	wasm32
-wasm-messagepack-enum-map	wasm32
-wasm-messagepack-wire	wasm32
-wasm-object-map	wasm32,wasm-gc
-wasm-observable-tracking	wasm32,wasm-gc	packages/ui/src
-wasm-runtime-neutral	wasm32
-wasm-runtime-source-link	wasm32,wasm-gc
-wasm-ryu-benchmark	wasm32
-wasm-ryu-source	wasm32
-wasm-std-string-fields	wasm32
-wasm-string-split	wasm32
-wasm-typed-std-dependency	wasm32
-wasm-value-interface-reflection	wasm32,wasm-gc
-wasm-value-nested-roots	wasm32
+# The programs only the Wasm suites run, with the scripts that run them and the roots they need beside stdlib and
+# tests/programs. The test driver compiles each for wasm32 and Wasm GC and runs none of them, and checks that each script
+# named here names its program; every program in this directory is in this file or in expected-exits.tsv.
+# program	runners	roots
+wasm-arena	tests/wasm/test-wasm-backend.sh,tests/integration/test-wasm-runtime-boundaries.sh
+wasm-flat-object-layout	tests/wasm/test-wasm-parity.sh
+wasm-gc-arrays	tests/wasm/test-wasm-backend.sh,tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-gc-bytes	tests/wasm/test-wasm-backend.sh,tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-gc-closures	tests/wasm/test-wasm-backend.sh,tests/wasm/test-wasm-gc-wasmtime.sh,tests/integration/test-wasm-runtime-boundaries.sh
+wasm-gc-dynamic	tests/wasm/test-wasm-backend.sh,tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-gc-dynamic-equality	tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-gc-enums	tests/wasm/test-wasm-backend.sh,tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-gc-exceptions	tests/wasm/test-wasm-backend.sh,tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-gc-native-pointer-reflect	tests/wasm/test-wasm-backend.sh
+wasm-gc-objects	tests/wasm/test-wasm-backend.sh,tests/wasm/test-wasm-gc-chrome.sh,tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-gc-std-is-of-type	tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-gc-std-string-dynamic	tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-gc-string-from-char-code	tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-gc-string-operations	tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-gc-strings	tests/wasm/test-wasm-backend.sh,tests/wasm/test-wasm-gc-wasmtime.sh
+wasm-generic-struct-reflected-closure	tests/wasm/test-wasm-parity.sh
+wasm-host-services	tests/wasm/test-wasm-backend.sh
+wasm-host-shared-memory	tests/wasm/test-wasm-shared-memory.sh
+wasm-int64-of-int	tests/wasm/test-wasm-backend.sh
+wasm-memory-filesystem	tests/wasm/test-wasm-backend.sh
+wasm-messagepack-enum-map	tests/wasm/test-wasm-backend.sh
+wasm-messagepack-wire	tests/wasm/test-wasm-backend.sh
+wasm-object-map	tests/wasm/test-wasm-backend.sh
+wasm-observable-tracking	tests/wasm/test-wasm-parity.sh	packages/ui/src
+wasm-runtime-neutral	tests/wasm/test-wasm-backend.sh,tests/wasm/test-wasm-parity.sh
+wasm-runtime-source-link	tests/wasm/test-wasm-backend.sh
+wasm-ryu-source	tests/wasm/test-wasm-backend.sh
+wasm-std-string-fields	tests/wasm/test-wasm-backend.sh
+wasm-string-split	tests/wasm/test-wasm-backend.sh
+wasm-typed-std-dependency	tests/wasm/test-wasm-backend.sh
+wasm-value-interface-reflection	tests/wasm/test-wasm-parity.sh
+wasm-value-nested-roots	tests/wasm/test-wasm-parity.sh

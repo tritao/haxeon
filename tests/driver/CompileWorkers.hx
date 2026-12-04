@@ -44,7 +44,7 @@ class CompileWorker {
 		return 0;
 	#else
 	static function driverProcessId():Int
-		throw "The test driver runs on HashLink";
+		throw new haxe.Exception("The test driver runs on HashLink");
 	#end
 
 	/** Waits until the server has published how to reach it, and returns its port. */
@@ -55,12 +55,12 @@ class CompileWorker {
 		var deadline = Sys.time() + 300;
 		while (!FileSystem.exists(rendezvous)) {
 			if (process.exitCode(false) != null || Sys.time() > deadline)
-				throw 'the compile server did not start: ${printed()}';
+				throw new haxe.Exception('the compile server did not start: ${printed()}');
 			Sys.sleep(0.02);
 		}
 		var state = CompilerServerProtocol.decodeState(File.getContent(rendezvous));
 		if (state == null)
-			throw 'the compile server published an unreadable rendezvous file: $rendezvous';
+			throw new haxe.Exception('the compile server published an unreadable rendezvous file: $rendezvous');
 		token = state.token;
 		port = state.port;
 		return state.port;
@@ -202,7 +202,7 @@ class CompileWorkers {
 			var result = use(worker);
 			release(worker);
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			release(worker);
 			throw error;
 		}

@@ -43,6 +43,10 @@ class HaxeonCompiler {
 			// The diagnostics are the whole report: a failed compile is not a crash, so it gets no exception trace.
 			printed(new DiagnosticPrinter(request, session.sourcePlaces).errors(failure.diagnostics));
 			return 1;
+		} catch (error:UsageError) {
+			// The command line names something the compile cannot use, such as a source root that is not a directory.
+			Sys.stderr().writeString("haxeon compiler: " + error.message + "\n");
+			return 2;
 		}
 		return 0;
 	}

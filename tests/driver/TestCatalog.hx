@@ -14,10 +14,9 @@ typedef ProgramCase = {
 	var expectedExit:Int;
 }
 
-/** A program only the Wasm suites run (tests/programs/wasm-only.tsv): the driver compiles it for each of its targets. */
+/** A program only the Wasm suites run (tests/programs/wasm-only.tsv): the driver compiles it for both Wasm targets. */
 typedef WasmOnlyProgram = {
 	var name:String;
-	var targets:Array<String>;
 	var roots:Array<String>;
 }
 
@@ -630,13 +629,13 @@ class TestCatalog {
 				continue;
 			var fields = line.split("\t");
 			if (fields.length != 2)
-				throw 'Invalid program manifest row: $line';
+				throw new haxe.Exception('Invalid program manifest row: $line');
 			var name = fields[0];
 			var expectedExit = Std.parseInt(fields[1]);
 			if (expectedExit == null)
-				throw 'Invalid expected exit code for $name';
+				throw new haxe.Exception('Invalid expected exit code for $name');
 			if (seen.exists(name))
-				throw 'Duplicate program manifest entry: $name';
+				throw new haxe.Exception('Duplicate program manifest entry: $name');
 			seen.set(name, true);
 			result.push({name: name, expectedExit: expectedExit});
 		}
@@ -645,6 +644,7 @@ class TestCatalog {
 		return result;
 	}
 
+	/** The rows of tests/programs/wasm-only.tsv, each checked against the scripts it names as running it. */
 	public static function loadWasmOnlyPrograms(root:String):Array<WasmOnlyProgram> {
 		var result:Array<WasmOnlyProgram> = [];
 		for (line in File.getContent(Path.join([root, "tests", "programs", "wasm-only.tsv"])).split("\n")) {
@@ -653,12 +653,14 @@ class TestCatalog {
 				continue;
 			var fields = line.split("\t");
 			if (fields.length < 2 || fields.length > 3)
-				throw 'Invalid Wasm-only program row: $line';
-			var targets = fields[1].split(",");
-			for (target in targets)
-				if (target != "wasm32" && target != "wasm-gc")
-					throw 'Unknown Wasm target $target for ${fields[0]}';
-			result.push({name: fields[0], targets: targets, roots: fields.length == 3 ? fields[2].split(",") : []});
+				throw new haxe.Exception('Invalid Wasm-only program row: $line');
+			var name = fields[0], mention = new EReg("\\b" + EReg.escape(name) + "\\b", "");
+			for (runner in fields[1].split(",")) {
+				var path = Path.join([root, runner]);
+				if (!FileSystem.exists(path) || !mention.match(File.getContent(path)))
+					throw new haxe.Exception('wasm-only.tsv says $runner runs $name, but it does not name it');
+			}
+			result.push({name: name, roots: fields.length == 3 ? fields[2].split(",") : []});
 		}
 		return result;
 	}
@@ -668,16 +670,16 @@ class TestCatalog {
 		var expected = new Map<String, Bool>();
 		for (name in listed) {
 			if (expected.exists(name + ".hx"))
-				throw 'Program fixture is listed twice: $name';
+				throw new haxe.Exception('Program fixture is listed twice: $name');
 			expected.set(name + ".hx", true);
 		}
 		var directory = Path.join([root, "tests", "programs"]);
 		for (file in FileSystem.readDirectory(directory))
 			if (StringTools.endsWith(file, ".hx") && !expected.exists(file))
-				throw 'Program fixture is in neither expected-exits.tsv nor wasm-only.tsv: $file';
+				throw new haxe.Exception('Program fixture is in neither expected-exits.tsv nor wasm-only.tsv: $file');
 		for (file in expected.keys())
 			if (!FileSystem.exists(Path.join([directory, file])))
-				throw 'Program manifest references missing fixture: $file';
+				throw new haxe.Exception('Program manifest references missing fixture: $file');
 	}
 
 	static function generatorCase(suite:String, name:String, main:String, output:String, expectedExit:Null<Int>,

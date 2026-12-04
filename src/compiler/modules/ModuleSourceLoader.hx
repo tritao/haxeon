@@ -3,6 +3,7 @@ package compiler.modules;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
+import compiler.core.UsageError;
 import sys.FileSystem;
 
 /** Lazily materializes source modules from configured filesystem roots. */
@@ -328,7 +329,7 @@ class ModuleSourceLoader {
 	static function directoryRoot(path:String, what:String):String {
 		// Checked first: the full path of a missing directory is null.
 		if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
-			throw new InternalError('$what "$path" is not a directory');
+			throw new UsageError('$what "$path" is not a directory');
 		var result = FileSystem.fullPath(path);
 		while (result.length > 1 && (StringTools.endsWith(result, "/") || StringTools.endsWith(result, "\\")))
 			result = result.substring(0, result.length - 1);

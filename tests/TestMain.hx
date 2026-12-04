@@ -1813,6 +1813,15 @@ class TestMain {
 		if (documentationComments.length != 2 || widgetDocumentation.raw != "Widget docs."
 			|| mainDocumentation.raw != "Main docs.")
 			throw "Haxe documentation scanning or indexed association lost comments";
+		// A source root that is not a directory is the command line's mistake, a usage error, not a compiler failure.
+		var rejectedRoot = false;
+		try
+			new compiler.modules.ModuleSourceLoader().addRoot("no-such-root")
+		catch (error:compiler.core.UsageError) {
+			rejectedRoot = StringTools.endsWith(error.message, '"no-such-root" is not a directory');
+		}
+		if (!rejectedRoot)
+			throw new haxe.Exception("A missing source root was not a usage error");
 		var rejectedFfiPair = false;
 		try {
 			CompilerArguments.parse(["--ffi-header=out/sample.h", "source/Main.hx"]);

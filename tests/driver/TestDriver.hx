@@ -29,7 +29,7 @@ class TestDriver {
 		var status:Int;
 		try
 			status = run()
-		catch (error:Dynamic) {
+		catch (error:haxe.Exception) {
 			removeTemporaryDirectory(temporary);
 			Sys.putEnv("TMPDIR", previous);
 			throw error;
@@ -147,7 +147,7 @@ class TestDriver {
 			printTiming("custom cases", phaseStarted);
 
 		if (selected == 0)
-			throw "No tests matched the requested suite and filter";
+			throw new haxe.Exception("No tests matched the requested suite and filter");
 		if (options.listOnly)
 			return 0;
 		Sys.println('Test driver: ${selected - failures} passed, $failures failed, $selected total');
@@ -160,7 +160,7 @@ class TestDriver {
 		if (parent == null || parent == "")
 			parent = Sys.systemName() == "Windows" ? Sys.getEnv("TEMP") : "/tmp";
 		if (parent == null || parent == "" || !FileSystem.exists(parent) || !FileSystem.isDirectory(parent))
-			throw "No system temporary directory was found";
+			throw new haxe.Exception("No system temporary directory was found");
 		for (_ in 0...100) {
 			var path = haxe.io.Path.join([parent, 'haxeon-test-${Std.random(1000000000)}-${Std.random(1000000000)}']);
 			// mkdir must claim the name atomically; another driver may choose the same name.
@@ -169,7 +169,7 @@ class TestDriver {
 			if (status == 0)
 				return path;
 		}
-		throw "Cannot create a unique test temporary directory";
+		throw new haxe.Exception("Cannot create a unique test temporary directory");
 	}
 
 	static function removeTemporaryDirectory(path:String):Void {
@@ -181,7 +181,7 @@ class TestDriver {
 				path
 			]);
 		if (status != 0)
-			throw 'Cannot remove test temporary directory "$path"';
+			throw new haxe.Exception('Cannot remove test temporary directory "$path"');
 	}
 
 	static function printTiming(phase:String, started:Float):Void {
@@ -206,15 +206,15 @@ class TestDriver {
 			switch args[index++] {
 				case "--root":
 					if (index == args.length)
-						throw "--root requires a path";
+						throw new haxe.Exception("--root requires a path");
 					root = args[index++];
 				case "--suite":
 					if (index == args.length)
-						throw "--suite requires a name";
+						throw new haxe.Exception("--suite requires a name");
 					suites = args[index++].split(",");
 				case "--test":
 					if (index == args.length)
-						throw "--test requires a regular expression";
+						throw new haxe.Exception("--test requires a regular expression");
 					filter = new EReg(args[index++], "i");
 				case "--list":
 					listOnly = true;
@@ -226,13 +226,13 @@ class TestDriver {
 					release = true;
 				case "--jobs":
 					if (index == args.length)
-						throw "--jobs requires a positive integer";
+						throw new haxe.Exception("--jobs requires a positive integer");
 					var parsed:Null<Int> = Std.parseInt(args[index++]);
 					if (parsed == null || parsed < 1)
-						throw "--jobs requires a positive integer";
+						throw new haxe.Exception("--jobs requires a positive integer");
 					jobs = parsed;
 				case argument:
-					throw 'Unknown test driver argument: $argument';
+					throw new haxe.Exception('Unknown test driver argument: $argument');
 			}
 		}
 		return {

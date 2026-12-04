@@ -440,7 +440,7 @@ class TestRunner {
 			source.add('\t\tswitch Sys.getEnv("$NAMED_MAIN") {\n');
 			for (main in mains)
 				source.add('\t\t\tcase "$main": @:privateAccess $main.main();\n');
-			source.add("\t\t\tcase name: throw 'no named main ' + name;\n\t\t}\n");
+			source.add("\t\t\tcase name: throw new haxe.Exception('no named main ' + name);\n\t\t}\n");
 		}
 		source.add("\t}\n}\n");
 		return source.toString();
@@ -543,7 +543,7 @@ class TestRunner {
 				});
 				next++;
 			}
-			var current = active.shift() ?? throw "no pipeline is active",
+			var current = active.shift() ?? throw new haxe.Exception("no pipeline is active"),
 				command = current.command.finish(),
 				failure = current.pipeline.steps[current.step].failure(command.status);
 			current.output += command.output;
@@ -639,11 +639,12 @@ class TestRunner {
 	}
 
 	/**
-		Compiles each program only the Wasm suites run for each of its targets, `jobs` at a time, and runs none: a language rule
+		Compiles each program only the Wasm suites run for wasm32 and Wasm GC, `jobs` at a time, and runs none: a language rule
 		that rejects one fails here, not first in those suites.
 	**/
 	public function compileWasmOnlyPrograms(programs:Array<WasmOnlyProgram>, jobs:Int):Int {
-		var builds = [for (program in programs) for (target in program.targets) {program: program, target: target}];
+		var builds = [for (program in programs) for (target in ["wasm32", "wasm-gc"]) {program: program,
+			target: target}];
 		if (builds.length == 0)
 			return 0;
 		var directory = Path.join([root, "out", "test-wasm-only"]);
@@ -712,7 +713,7 @@ class TestRunner {
 				});
 				next++;
 			}
-			var job = compiling.shift() ?? throw "no program is compiling";
+			var job = compiling.shift() ?? throw new haxe.Exception("no program is compiling");
 			var compilation = job.compile.finish();
 			compileOutput[job.index] = compilation.output;
 			var known = knownWarmFailure(job.run, compilation);
@@ -747,7 +748,7 @@ class TestRunner {
 				pending.splice(position, 1);
 				active.push({index: index, run: run, command: drain(startProgram(runOutput(root, run)))});
 			}
-			var job = active.shift() ?? throw "no program is running";
+			var job = active.shift() ?? throw new haxe.Exception("no program is running");
 			var execution = job.command.finish();
 			var expected = job.run.test.expectedExit;
 			var passed = execution.status == expected;
@@ -818,7 +819,7 @@ class TestRunner {
 		return {finish: () -> {
 			drained.wait();
 			drained.wait();
-			var status = process.exitCode() ?? throw "a process waited for has an exit code";
+			var status = process.exitCode() ?? throw new haxe.Exception("a process waited for has an exit code");
 			process.close();
 			{
 				status:status, output:stdout + stderr
