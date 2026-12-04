@@ -43,7 +43,8 @@ Three ways to run it:
 | `output(timeout)` | to its end, answering a `ProcessOutput`: the exit status and all it wrote | output and error piped, input empty |
 | `status(timeout)` | to its end, answering the `ExitStatus` | inherited |
 
-An `ExitStatus` is `Exited(code)` or, on POSIX, `Signaled(signal)`; `succeeded()` is `Exited(0)`.
+An `ExitStatus` is `Exited(code)` or, on POSIX, `Signaled(signal)`; `succeeded()` is `Exited(0)`. `describe()` says how it
+ended in a few words, `exit code 1` or `signal 9 (SIGKILL)`, naming the signals whose numbers POSIX fixes.
 A nonzero exit still returns `Ok`: the command started and the wait succeeded. Check the status separately.
 
 ## Children

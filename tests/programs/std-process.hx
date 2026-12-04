@@ -344,6 +344,8 @@ function stopping():Int {
 	var windows = Sys.systemName() == "Windows";
 	if (windows ? ended.succeeded() : !ended.match(Signaled(15)))
 		return 52;
+	if (!windows && ended.describe() != "signal 15 (SIGTERM)")
+		return 58;
 	sleeper.close();
 	sleeper.close();
 	var threw = false;
