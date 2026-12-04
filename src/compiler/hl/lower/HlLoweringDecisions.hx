@@ -55,13 +55,7 @@ enum HlCallKind {
 	/** `IrValueLaneReference`: a reference moved into or out of a value lane, unchanged. */
 	LaneReference;
 
-	/** `IrHlScalarRef`: the address of a scalar, a load through it, and a store through it. */
-	ScalarRefAddress;
-
-	ScalarRefLoad;
-	ScalarRefStore;
-
-	/** `IrHlScalarRef`: a call's result area in the frame, a store of a result into it, and a load back out. */
+	/** `IrHlFrameStorage`: a call's result area in the frame, a store of a result into it, and a load back out. */
 	ResultArea;
 
 	AreaStore;
@@ -183,14 +177,11 @@ class HlLoweringDecisions {
 			case compiler.ir.passes.values.IrValueLaneReference.PACK,
 				compiler.ir.passes.values.IrValueLaneReference.UNPACK:
 				LaneReference;
-			case compiler.ir.passes.scalars.IrHlScalarRef.ADDRESS: ScalarRefAddress;
-			case compiler.ir.passes.scalars.IrHlScalarRef.LOAD: ScalarRefLoad;
-			case compiler.ir.passes.scalars.IrHlScalarRef.STORE: ScalarRefStore;
-			case compiler.ir.passes.scalars.IrHlScalarRef.RESULT_AREA,
-				compiler.ir.passes.scalars.IrHlScalarRef.FRAME_BYTES:
+			case compiler.ir.passes.scalars.IrHlFrameStorage.RESULT_AREA,
+				compiler.ir.passes.scalars.IrHlFrameStorage.FRAME_BYTES:
 				ResultArea;
-			case compiler.ir.passes.scalars.IrHlScalarRef.AREA_STORE: AreaStore;
-			case compiler.ir.passes.scalars.IrHlScalarRef.AREA_LOAD: AreaLoad;
+			case compiler.ir.passes.scalars.IrHlFrameStorage.AREA_STORE: AreaStore;
+			case compiler.ir.passes.scalars.IrHlFrameStorage.AREA_LOAD: AreaLoad;
 			case "__array_push_i32", "__array_push_i64", "__array_push_f64", "__array_push_bool", "__array_push_bytes",
 				"__array_push_ref": ArrayPush;
 			case "__bytes_get": BytesGet;

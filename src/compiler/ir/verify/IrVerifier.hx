@@ -19,7 +19,7 @@ import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.enums.IrInlineEnumStorage;
 import compiler.ir.passes.objects.IrTypedInterfaceDispatch;
-import compiler.ir.passes.scalars.IrHlScalarRef;
+import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrInlineValueLayout;
@@ -607,15 +607,15 @@ class IrVerifier {
 			globals:IrVerifyTable<IrType>,
 			scalarFunctions:IrVerifyTable<Bool>, carrierSlots:IrVerifyTable<Bool>, physicalValues:IrVerifyTable<Bool>,
 			closureCasts:IrVerifyTable<String>):Void {
-		if (IrHlScalarRef.element(fn.result) != null || IrHlScalarRef.isArea(fn.result))
-			throw new InternalError("A scalar stack reference cannot be returned");
+		if (IrHlFrameStorage.isArea(fn.result))
+			throw new InternalError("A result area cannot be returned");
 		if (IrValueLaneReference.isCarrier(fn.result)
 			&& !(carrierSlots.exists(fn.name) && carrierSlots.get(fn.name) == false))
 			throw new InternalError("A value lane reference cannot be returned");
 		for (arg in fn.arguments)
-			if ((IrHlScalarRef.element(arg.type) != null || IrHlScalarRef.isArea(arg.type))
+			if (IrHlFrameStorage.isArea(arg.type)
 				&& !StringTools.startsWith(fn.name, IrScalarArguments.PREFIX))
-				throw new InternalError("A scalar stack reference cannot cross an ordinary function boundary");
+				throw new InternalError("A result area cannot cross an ordinary function boundary");
 			else if (IrValueLaneReference.isCarrier(arg.type)
 				&& !StringTools.startsWith(fn.name, IrScalarArguments.PREFIX)
 				&& !(carrierSlots.exists(fn.name) && carrierSlots.get(fn.name) == true))
@@ -623,13 +623,12 @@ class IrVerifier {
 		var graph = new IrGraph(fn), values = scratchValues;
 		IrReducibility.verify(fn, graph);
 		values.reset();
-		// Lane and scalar stack references are rare. A function whose arguments and outputs have none of those types has no operand of
+		// Lane references and result areas are rare. A function whose arguments and outputs have none of those types has no operand of
 		// those types either (an operand has the type of its definition, checked below), so the operand scans for them are skipped.
-		var lanes = false, scalarRefs = false, made = 0, limit = 0;
+		var lanes = false, areas = false, made = 0, limit = 0;
 		for (argument in fn.arguments) {
 			lanes = lanes || IrValueLaneReference.isCarrier(argument.type);
-			scalarRefs = scalarRefs || IrHlScalarRef.element(argument.type) != null
-				|| IrHlScalarRef.isArea(argument.type);
+			areas = areas || IrHlFrameStorage.isArea(argument.type);
 			made++;
 			if (argument.id >= limit)
 				limit = argument.id + 1;
@@ -639,8 +638,7 @@ class IrVerifier {
 				var produced = IrOperands.output(located.value);
 				if (produced != null) {
 					lanes = lanes || IrValueLaneReference.isCarrier(produced.type);
-					scalarRefs = scalarRefs || IrHlScalarRef.element(produced.type) != null
-						|| IrHlScalarRef.isArea(produced.type);
+					areas = areas || IrHlFrameStorage.isArea(produced.type);
 					made++;
 					if (produced.id >= limit)
 						limit = produced.id + 1;
@@ -663,7 +661,7 @@ class IrVerifier {
 			for (position in 0...block.instructions.length) {
 				var instruction = block.instructions[position].value;
 				verifyScalarReferenceUse(instruction, scalarFunctions, carrierSlots, physicalValues, fn, signatures,
-					closureCasts, lanes, scalarRefs);
+					closureCasts, lanes, areas);
 				switch instruction {
 					case Phi(_, _):
 						if (ordinary)
@@ -880,7 +878,7 @@ class IrVerifier {
 				arguments:Array<IrType>,
 				result:IrType,
 				kind:IrFunctionKind
-			}>, closureCasts:IrVerifyTable<String>, lanes:Bool, scalarRefs:Bool):Void {
+			}>, closureCasts:IrVerifyTable<String>, lanes:Bool, areas:Bool):Void {
 		switch instruction {
 			case ToDyn(output, value)
 				if (sameType(output.type, Dyn)
@@ -918,7 +916,7 @@ class IrVerifier {
 					_) if (name.name == IrValueLaneReference.PACK || name.name == IrValueLaneReference.READ):
 				case ConstNull(_), FieldGet(_, _, _), Phi(_, _):
 				case Call(_, name,
-					_) if (name.name == IrHlScalarRef.LOAD || name.name == IrHlScalarRef.AREA_LOAD
+					_) if (name.name == IrHlFrameStorage.AREA_LOAD
 					|| carrierSlots.exists(name.name) && carrierSlots.get(name.name) == false):
 				default:
 					throw new InternalError("Only a value lane operation can create a lane reference");
@@ -933,9 +931,7 @@ class IrVerifier {
 						case Call(_, name, _) if (scalarFunctions.exists(name.name) || carrierSlots.exists(name.name)
 							&& carrierSlots.get(name.name) == true):
 						case Call(_, name, args)
-							if ((name.name == IrHlScalarRef.STORE && args.length == 2 && args[1].id == input.id)
-							|| (name.name == IrHlScalarRef.AREA_STORE && args.length == 3 && args[2].id == input.id)
-							|| (name.name == IrHlScalarRef.ADDRESS && args.length == 1 && args[0].id == input.id)):
+							if (name.name == IrHlFrameStorage.AREA_STORE && args.length == 3 && args[2].id == input.id):
 						case CallClosure(_, closure, args)
 							if (IrScalarArguments.isPrivateClosureType(closure.type)
 							&& scalarClosureArgument(closure.type, args, input)):
@@ -948,49 +944,32 @@ class IrVerifier {
 							throw new InternalError("A value lane reference cannot escape its operation");
 					}
 			}
-		if (output != null && IrHlScalarRef.element(output.type) != null)
+		if (output != null && IrHlFrameStorage.isArea(output.type))
 			switch instruction {
-				case Call(_, name, _) if (name.name == IrHlScalarRef.ADDRESS):
-				default:
-					throw new InternalError("Only a scalar address operation can create a stack reference");
-			}
-		if (output != null && IrHlScalarRef.isArea(output.type))
-			switch instruction {
-				case Call(_, name, args) if (name.name == IrHlScalarRef.RESULT_AREA && args.length == 1):
+				case Call(_, name, args) if (name.name == IrHlFrameStorage.RESULT_AREA && args.length == 1):
 				default:
 					throw new InternalError("Only a result area operation can create a result area");
 			}
-		if (scalarRefs)
+		if (areas)
 			for (inputIndex in 0...IrOperands.count(instruction)) {
 				var input = IrOperands.at(instruction, inputIndex);
-				if (IrHlScalarRef.element(input.type) != null)
+				if (IrHlFrameStorage.isArea(input.type))
 					switch instruction {
-						case Call(_, name,
-							args) if ((name.name == IrHlScalarRef.LOAD || name.name == IrHlScalarRef.STORE)
-							&& args.length > 0
+						case Call(_, name, args)
+							if ((name.name == IrHlFrameStorage.AREA_LOAD && args.length == 2
+							|| name.name == IrHlFrameStorage.AREA_STORE && args.length == 3)
 							&& args[0].id == input.id):
 						case Call(_, name, _) if (scalarFunctions.exists(name.name)):
 						case CallClosure(_, closure, args) if (scalarClosureArgument(closure.type, args, input)):
 						default:
-							throw new InternalError("A scalar stack reference cannot escape its call");
+							throw new InternalError("A result area cannot escape its call");
 					}
-						else if (IrHlScalarRef.isArea(input.type))
-						switch instruction {
-							case Call(_, name, args)
-								if ((name.name == IrHlScalarRef.AREA_LOAD && args.length == 2
-								|| name.name == IrHlScalarRef.AREA_STORE && args.length == 3)
-								&& args[0].id == input.id):
-							case Call(_, name, _) if (scalarFunctions.exists(name.name)):
-							case CallClosure(_, closure, args) if (scalarClosureArgument(closure.type, args, input)):
-							default:
-								throw new InternalError("A result area cannot escape its call");
-						}
 			}
 		switch instruction {
 			case Phi(_, inputs):
 				for (input in inputs)
-					if (IrHlScalarRef.element(input.value.type) != null || IrHlScalarRef.isArea(input.value.type))
-						throw new InternalError("A scalar stack reference cannot be merged");
+					if (IrHlFrameStorage.isArea(input.value.type))
+						throw new InternalError("A result area cannot be merged");
 			default:
 		}
 	}
@@ -1380,41 +1359,14 @@ class IrVerifier {
 					require(values, args[0]);
 					return;
 				}
-				if (name == IrHlScalarRef.ADDRESS || name == IrHlScalarRef.LOAD || name == IrHlScalarRef.STORE) {
-					switch instruction {
-						case CNativeCall(_, _,
-							_): throw new InternalError("A scalar reference intrinsic is not a C native");
-						default:
-					}
-					var expected = name == IrHlScalarRef.STORE ? 2 : 1;
-					if (args.length != expected)
-						throw new InternalError('Wrong scalar reference intrinsic arity for $name');
-					for (arg in args)
-						require(values, arg);
-					var element = IrHlScalarRef.element(name == IrHlScalarRef.ADDRESS ? out.type : args[0].type);
-					if (element == null
-						|| (switch (element) {
-							case Void: true;
-							default: false;
-						})
-							|| IrHlScalarRef.element(element) != null
-							|| !sameType(name == IrHlScalarRef.ADDRESS ? args[0].type : name == IrHlScalarRef.LOAD
-							? out.type : args[1].type, element)
-							|| (name == IrHlScalarRef.STORE && (switch (out.type) {
-						case Void: false;
-						default: true;
-					})))
-						throw new InternalError('Invalid scalar reference intrinsic type for $name');
-					return;
-				}
-				if (name == IrHlScalarRef.FRAME_BYTES) {
+				if (name == IrHlFrameStorage.FRAME_BYTES) {
 					if (args.length != 1 || !sameType(args[0].type, I32) || !sameType(out.type, RawPtr))
 						throw new InternalError("Invalid frame bytes intrinsic");
 					require(values, args[0]);
 					return;
 				}
-				if (name == IrHlScalarRef.RESULT_AREA || name == IrHlScalarRef.AREA_STORE
-					|| name == IrHlScalarRef.AREA_LOAD) {
+				if (name == IrHlFrameStorage.RESULT_AREA || name == IrHlFrameStorage.AREA_STORE
+					|| name == IrHlFrameStorage.AREA_LOAD) {
 					switch instruction {
 						case CNativeCall(_, _,
 							_): throw new InternalError("A result area intrinsic is not a C native");
@@ -1422,14 +1374,15 @@ class IrVerifier {
 					}
 					for (arg in args)
 						require(values, arg);
-					var expected = name == IrHlScalarRef.RESULT_AREA ? 1 : name == IrHlScalarRef.AREA_STORE ? 3 : 2;
+					var expected = name == IrHlFrameStorage.RESULT_AREA ? 1 : name == IrHlFrameStorage.AREA_STORE
+						? 3 : 2;
 					if (args.length != expected)
 						throw new InternalError('Wrong result area intrinsic arity for $name');
-					var valid = sameType(args[name == IrHlScalarRef.RESULT_AREA ? 0 : 1].type, I32)
-						&& (name == IrHlScalarRef.RESULT_AREA
-						? IrHlScalarRef.isArea(out.type) : IrHlScalarRef.isArea(args[0].type))
-						&& (name != IrHlScalarRef.AREA_STORE || sameType(out.type, Void))
-						&& (name != IrHlScalarRef.AREA_LOAD || !sameType(out.type, Void));
+					var valid = sameType(args[name == IrHlFrameStorage.RESULT_AREA ? 0 : 1].type, I32)
+						&& (name == IrHlFrameStorage.RESULT_AREA
+						? IrHlFrameStorage.isArea(out.type) : IrHlFrameStorage.isArea(args[0].type))
+						&& (name != IrHlFrameStorage.AREA_STORE || sameType(out.type, Void))
+						&& (name != IrHlFrameStorage.AREA_LOAD || !sameType(out.type, Void));
 					if (!valid)
 						throw new InternalError('Invalid result area intrinsic type for $name');
 					return;

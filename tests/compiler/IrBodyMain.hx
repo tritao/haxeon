@@ -451,23 +451,27 @@ class IrBodyMain {
 			block(5, [ConstInt(two, 2)], Return(two))
 		], Ordinary),
 			(body, scratch) -> compiler.ir.passes.cleanup.IrJumpThreading.threadConstantBranchesBody(body, scratch));
-		var reference = value("reference", RawPtr),
+		var area = value("area", compiler.ir.passes.scalars.IrHlFrameStorage.AREA),
+			size = value("size", I32),
+			offset = value("offset", I32),
 			stored = value("stored", Void),
 			loaded = value("loaded", I32),
-			address = IrSymbol.of(compiler.ir.passes.scalars.IrHlScalarRef.ADDRESS),
-			store = IrSymbol.of(compiler.ir.passes.scalars.IrHlScalarRef.STORE),
-			load = IrSymbol.of(compiler.ir.passes.scalars.IrHlScalarRef.LOAD);
-		expect(instructionCount(editsSoundly("scalar reference promotion", new IrFunction("Main.reference", [
+			make = IrSymbol.of(compiler.ir.passes.scalars.IrHlFrameStorage.RESULT_AREA),
+			store = IrSymbol.of(compiler.ir.passes.scalars.IrHlFrameStorage.AREA_STORE),
+			load = IrSymbol.of(compiler.ir.passes.scalars.IrHlFrameStorage.AREA_LOAD);
+		expect(instructionCount(editsSoundly("result area promotion", new IrFunction("Main.area", [
 			condition,
 			x
 		], I32, [
 			block(0, [
-				Call(reference, address, [x]),
-				Call(stored, store, [reference, x]),
-				Call(loaded, load, [reference])
+				ConstInt(size, 8),
+				ConstInt(offset, 0),
+				Call(area, make, [size]),
+				Call(stored, store, [area, offset, x]),
+				Call(loaded, load, [area, offset])
 			], Return(loaded))
-		], Ordinary), (body, scratch) -> compiler.ir.passes.scalars.IrScalarRefPromotion.runBody(body, scratch))) == 0,
-			"a promoted reference leaves no call");
+		], Ordinary), (body, _) -> compiler.ir.passes.scalars.IrResultAreaPromotion.runBody(body))) == 2,
+			"a promoted result area leaves only its constants");
 		var receiver = value("receiver", Obj("Point")),
 			firstCheck = value("firstCheck", Void),
 			secondCheck = value("secondCheck", Void),

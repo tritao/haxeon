@@ -4,7 +4,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.names.IrReferenceIdentity;
-import compiler.ir.passes.scalars.IrHlScalarRef;
+import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 
 /** One operation on a path from a root that creates, or may create, a heap object. */
@@ -87,10 +87,10 @@ class IrAllocationReport {
 
 	/** How a runtime native relates to the heap, or null when it never allocates. */
 	public static function classifyNative(name:String):Null<{kind:String, what:String}> {
-		if (IrScalarWordBits.matches(name) || name == IrHlScalarRef.ADDRESS || name == IrHlScalarRef.LOAD
-			|| name == IrHlScalarRef.STORE || name == IrHlScalarRef.RESULT_AREA || name == IrHlScalarRef.FRAME_BYTES
-			|| name == IrHlScalarRef.AREA_STORE
-			|| name == IrHlScalarRef.AREA_LOAD
+		if (IrScalarWordBits.matches(name) || name == IrHlFrameStorage.RESULT_AREA
+			|| name == IrHlFrameStorage.FRAME_BYTES
+			|| name == IrHlFrameStorage.AREA_STORE
+			|| name == IrHlFrameStorage.AREA_LOAD
 			|| name == IrReceiverCheck.NAME || name == IrReferenceIdentity.NAME)
 			return null;
 		if (!StringTools.startsWith(name, "__"))

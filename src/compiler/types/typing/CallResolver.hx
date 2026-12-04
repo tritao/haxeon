@@ -785,7 +785,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		};
 	}
 
-	/** `RawPtr.frameBytes(N)`: bytes in the caller's frame, on the targets that declare it (`IrHlScalarRef.FRAME_BYTES`). */
+	/** `RawPtr.frameBytes(N)`: bytes in the caller's frame, on the targets that declare it (`IrHlFrameStorage.FRAME_BYTES`). */
 	function typeFrameBytesCall(arguments:Array<AstExpression>, span:SourceSpan,
 			expectedType:Null<CompilerType>):TypedExpression {
 		var leftOut = session.declarations.leftOutDeclaration("runtime.memory.RawPtr", "frameBytes");

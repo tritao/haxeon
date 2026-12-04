@@ -22,8 +22,8 @@ and off. The Wasm32 test also uses stress GC to check that the reference lanes s
 Nullable primitive argument expansion composes with the scalar argument/result ABI. A function such as
 `make(value:Null<Int>):Pair` and a forwarding caller keep their scalar result slots when nullable flow replaces the
 argument with presence/payload components. The specialized function retains the outer scalar-ABI namespace in both its
-definition and call sites; the verifier's stack-reference escape rules are unchanged. Previously the nullable prefix hid
-that ABI and verification failed with `A scalar stack reference cannot escape its call`. The regression fixture checks
+definition and call sites; the verifier's escape rules for the ABI's frame storage are unchanged. Previously the nullable prefix hid
+that ABI and the verifier rejected it as an escape. The regression fixture checks
 both present and absent values, scalar-only and managed-reference results, on HashLink, Wasm32 and Wasm GC, with
 inlining enabled and disabled. Managed-reference cases require an explicitly exported Wasm setup function and reject a
 null owner, so the reference leaves carry a real object. All 8/1,024-call censuses allocate zero objects (HashLink uses

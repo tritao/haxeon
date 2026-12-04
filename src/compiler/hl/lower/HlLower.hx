@@ -2003,15 +2003,6 @@ class HlLower {
 			case LaneReference:
 				instructions.push(HlInstruction.UnsafeCast(defineRegister(output, registers, registerTypes),
 					requireRegister(body.operand(row, 0), registers)));
-			case ScalarRefAddress:
-				instructions.push(HlInstruction.Ref(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers)));
-			case ScalarRefLoad:
-				instructions.push(HlInstruction.Unref(defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers)));
-			case ScalarRefStore:
-				instructions.push(HlInstruction.Setref(requireRegister(body.operand(row, 0), registers),
-					requireRegister(body.operand(row, 1), registers)));
 			case ResultArea:
 				instructions.push(HlInstruction.StackArea(defineRegister(output, registers, registerTypes),
 					HlLoweringDecisions.resultAreaSize(body, row)));

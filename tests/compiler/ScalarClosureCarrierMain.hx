@@ -41,9 +41,9 @@ class ScalarClosureCarrierMain {
 		];
 		compiler.ir.verify.IrVerifier.verify(p);
 		Sys.println("PASS: exact carrier argument through verified scalar closure");
-		for (stack in [false, true]) reject(stack ? "native borrowing scalar prefix with stack reference"
+		for (area in [false, true]) reject(area ? "native borrowing scalar prefix with result area"
 			: "native borrowing scalar prefix with carrier", p -> {
-				var type:IrType = stack ? compiler.ir.passes.scalars.IrHlScalarRef.type(I32) : carrier,
+				var type:IrType = area ? compiler.ir.passes.scalars.IrHlFrameStorage.AREA : carrier,
 					signature:IrType = Function([type], I32);
 				p.natives = [{name: name, library: "test", symbol: "not_verified", arguments: [type], result: I32}];
 				var b = new IrBuilder();
@@ -51,15 +51,16 @@ class ScalarClosureCarrierMain {
 				b.returnValue(b.constInt(42));
 				p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
 			}, "A scalar closure must target a verified scalar function");
-		reject("native prefix cannot consume a scalar stack reference directly", p -> {
-			var type = compiler.ir.passes.scalars.IrHlScalarRef.type(I32);
+		reject("native prefix cannot consume a result area directly", p -> {
+			var type = compiler.ir.passes.scalars.IrHlFrameStorage.AREA;
 			p.natives = [{name: name, library: "test", symbol: "not_verified", arguments: [type], result: Void}];
 			var b = new IrBuilder(),
-				reference = b.call(compiler.ir.passes.scalars.IrHlScalarRef.ADDRESS, [b.constInt(42)], type);
-			b.call(name, [reference], Void);
+				area = b.call(compiler.ir.passes.scalars.IrHlFrameStorage.RESULT_AREA,
+					[b.constInt(compiler.ir.passes.scalars.IrHlFrameStorage.SLOT_BYTES)], type);
+			b.call(name, [area], Void);
 			b.returnValue(b.constInt(42));
 			p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
-		}, "A scalar stack reference cannot escape its call");
+		}, "A result area cannot escape its call");
 		reject("carrier callable Dynamic escape", p -> {
 			var c = new IrBuilder();
 			c.argument("value", carrier);

@@ -81,10 +81,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	public static function isPrivateClosureType(type:IrType):Bool
 		return switch type {
 			case Function(arguments, result):
-				var found = IrHlScalarRef.element(result) != null || IrValueLaneReference.isCarrier(result);
+				var found = IrValueLaneReference.isCarrier(result);
 				for (argument in arguments)
-					if (IrHlScalarRef.element(argument) != null || IrHlScalarRef.isArea(argument)
-						|| IrValueLaneReference.isCarrier(argument))
+					if (IrHlFrameStorage.isArea(argument) || IrValueLaneReference.isCarrier(argument))
 						found = true;
 				found;
 			default: false;
@@ -1006,7 +1005,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		}
 		var resultArea = IrValueId.of(-1);
 		if (returnSlots.length > 0) {
-			resultArea = define("$hl:results", IrHlScalarRef.AREA);
+			resultArea = define("$hl:results", IrHlFrameStorage.AREA);
 			builder.addArgument(resultArea);
 		}
 		for (block in 0...source.blockCount()) {
@@ -1043,11 +1042,11 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				}
 				for (slot in 0...leaves.length) {
 					var offset = define("$hl:result-offset", I32), ignored = define("$hl:result-store", Void);
-					builder.row(IrOpcode.ConstInt, offset, slot * IrHlScalarRef.SLOT_BYTES, where);
+					builder.row(IrOpcode.ConstInt, offset, slot * IrHlFrameStorage.SLOT_BYTES, where);
 					builder.operandId(resultArea);
 					builder.operandId(offset);
 					builder.operandId(leaves[slot]);
-					builder.row(IrOpcode.Call, ignored, IrSymbol.of(IrHlScalarRef.AREA_STORE).id, where);
+					builder.row(IrOpcode.Call, ignored, IrSymbol.of(IrHlFrameStorage.AREA_STORE).id, where);
 				}
 				var done = define("$hl:result-done", Void);
 				builder.row(IrOpcode.ConstVoid, done, 0, where);
@@ -1233,11 +1232,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				returnSlots = isValue(targetResult) ? slots(targetResult) : [],
 				area = IrValueId.of(-1);
 			if (returnSlots.length > 0) {
-				var size = IrHlScalarRef.entryConstant(body, constants, returnSlots.length * IrHlScalarRef.SLOT_BYTES);
-				area = fresh("$hl:result-area", IrHlScalarRef.AREA);
+				var size = IrHlFrameStorage.entryConstant(body, constants,
+					returnSlots.length * IrHlFrameStorage.SLOT_BYTES);
+				area = fresh("$hl:result-area", IrHlFrameStorage.AREA);
 				body.beginRow();
 				body.pushOperand(size);
-				emit(IrOpcode.Call, area, IrSymbol.of(IrHlScalarRef.RESULT_AREA).id);
+				emit(IrOpcode.Call, area, IrSymbol.of(IrHlFrameStorage.RESULT_AREA).id);
 				expanded.push(area);
 			}
 			var targetName = IrSymbol.of(PREFIX + (plan.pinned ? "$receiver:" : "") + plan.name).id;
@@ -1261,14 +1261,14 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				emit(IrOpcode.ValueInit, out, 0);
 				for (index in 0...returnSlots.length) {
 					var slot = returnSlots[index],
-						offset = IrHlScalarRef.entryConstant(body, constants, index * IrHlScalarRef.SLOT_BYTES),
+						offset = IrHlFrameStorage.entryConstant(body, constants, index * IrHlFrameStorage.SLOT_BYTES),
 						leaf = fresh("$hl:result-leaf", slot.type),
 						current = out,
 						currentType = outType;
 					body.beginRow();
 					body.pushOperand(area);
 					body.pushOperand(offset);
-					emit(IrOpcode.Call, leaf, IrSymbol.of(IrHlScalarRef.AREA_LOAD).id);
+					emit(IrOpcode.Call, leaf, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id);
 					for (position in 0...slot.path.length - 1) {
 						var field = fieldOf(currentType, slot.path[position]), child = fresh(field.name, field.type);
 						body.beginRow();

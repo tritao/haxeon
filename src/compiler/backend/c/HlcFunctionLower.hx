@@ -173,8 +173,8 @@ class HlcFunctionLower {
 		// A call's result area: words in this frame, which the collector scans with the rest of the stack.
 		eachRow((block, row) -> {
 			if (body.opcode(row) == IrOpcode.Call
-				&& (body.symbol(row).name == compiler.ir.passes.scalars.IrHlScalarRef.RESULT_AREA
-				|| body.symbol(row).name == compiler.ir.passes.scalars.IrHlScalarRef.FRAME_BYTES)) {
+				&& (body.symbol(row).name == compiler.ir.passes.scalars.IrHlFrameStorage.RESULT_AREA
+				|| body.symbol(row).name == compiler.ir.passes.scalars.IrHlFrameStorage.FRAME_BYTES)) {
 				var words = Std.int((HlLoweringDecisions.resultAreaSize(body, row) + 7) / 8);
 				write('\tint64 ra${body.output(row)}[$words];\n');
 			}
@@ -880,13 +880,6 @@ class HlcFunctionLower {
 				line('${v(output)} = ($object ? ((vdynamic*)$object)->t : &hlt_void) == ${v(body.operand(row, 1))};');
 			case WordBits, LaneReference:
 				line('${v(output)} = (${types.cType(typeOf(output))})${v(body.operand(row, 0))};');
-			case ScalarRefAddress:
-				line('${v(output)} = (${types.cType(typeOf(output))})&${v(body.operand(row, 0))};');
-			case ScalarRefLoad:
-				assign(row, '*${v(body.operand(row, 0))}', types.parameter(typeOf(body.operand(row, 0))));
-			case ScalarRefStore:
-				var reference = body.operand(row, 0), element = types.parameter(typeOf(reference));
-				store('*${v(reference)}', operandAs(row, 1, element), element);
 			case ResultArea:
 				line('${v(output)} = (vbyte*)ra$output;');
 			case AreaStore:

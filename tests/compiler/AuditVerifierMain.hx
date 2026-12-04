@@ -7,7 +7,7 @@ import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.SourceProvenance.Located;
-import compiler.ir.passes.scalars.IrHlScalarRef;
+import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.verify.IrVerifier;
 
 class AuditVerifierMain {
@@ -318,13 +318,13 @@ class AuditVerifierMain {
 		}
 		if (!tagLoweringRejected)
 			throw "Enum tag lowering accepted an invalid typed box";
-		var refBuilder = new IrBuilder(),
-			initialValue = refBuilder.constInt(0),
-			stackRef = refBuilder.call(IrHlScalarRef.ADDRESS, [initialValue], IrHlScalarRef.type(I32));
-		refBuilder.returnValue(stackRef);
-		var refProgram = new IrProgram("main");
-		refProgram.functions.push(new IrFunction("main", [], stackRef.type, refBuilder.blocks, Ordinary));
-		rejected(refProgram, "scalar stack reference cannot be returned");
+		var areaBuilder = new IrBuilder(),
+			area = areaBuilder.call(IrHlFrameStorage.RESULT_AREA, [areaBuilder.constInt(IrHlFrameStorage.SLOT_BYTES)],
+				IrHlFrameStorage.AREA);
+		areaBuilder.returnValue(area);
+		var areaProgram = new IrProgram("main");
+		areaProgram.functions.push(new IrFunction("main", [], area.type, areaBuilder.blocks, Ordinary));
+		rejected(areaProgram, "result area cannot be returned");
 
 		var builder = new IrBuilder(),
 			condition = builder.argument("condition", Bool),

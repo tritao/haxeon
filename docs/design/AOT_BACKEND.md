@@ -42,7 +42,7 @@ after `IrSharedRuntimeCalls`.
 
 Lowering decisions that are semantics, not encoding, must be the same in both backends: which receivers get a null check
 (`IrNonNullFacts`), the pseudo-calls that are not functions (`IrReceiverCheck`, `IrReferenceIdentity`,
-`IrExactTypeFacts.TEST`, `IrHlScalarRef`, `IrScalarWordBits`, `IrValueLaneReference`), string literals as constant
+`IrExactTypeFacts.TEST`, `IrHlFrameStorage`, `IrScalarWordBits`, `IrValueLaneReference`), string literals as constant
 globals, nullary enum constructors cached in globals, enum tags as `index + 1`. While both lowerings are young they
 share these by calling the same helpers; once the C backend covers the IR, the decisions move into one
 `HlLoweringDecisions` that `HlLower` and `HlcFunctionLower` both read, so neither can drift.

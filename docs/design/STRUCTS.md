@@ -1607,8 +1607,8 @@ through an area in the caller's frame: the caller makes it (`OStackArea`, a fork
 in the frame when the function is compiled), passes it as one argument, and loads each leaf back from its word after the
 call (`OGetMem`); the callee stores each leaf there as it returns (`OSetMem`). The stack is scanned conservatively, so leaves
 that are references are kept alive there. HL/C declares the area as a local array. The IR names these
-`IrHlScalarRef.RESULT_AREA`, `AREA_STORE` and `AREA_LOAD`, and once the inliner has put a callee into its caller,
-`IrScalarRefPromotion` turns an area that only moved values from stores to loads back into those values.
+`IrHlFrameStorage.RESULT_AREA`, `AREA_STORE` and `AREA_LOAD`, and once the inliner has put a callee into its caller,
+`IrResultAreaPromotion` turns an area that only moved values from stores to loads back into those values.
 
 It replaced one reference per leaf (`ORef` of a zeroed register before the call, `OUnref` after), which cost four
 instructions a leaf at each call and kept each register on the stack: for `LayoutStyle`, fifty leaves, about two hundred

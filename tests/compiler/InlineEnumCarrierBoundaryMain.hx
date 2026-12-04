@@ -1,7 +1,6 @@
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
-import compiler.ir.passes.scalars.IrHlScalarRef;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.verify.IrVerifier;
@@ -72,13 +71,6 @@ class InlineEnumCarrierBoundaryMain {
 				new IrFunction(name, callee.arguments, Void, callee.blocks, Ordinary)
 			];
 		}, "Wrong IR argument type");
-		reject("wrong scalar load element", p -> {
-			var b = new IrBuilder(),
-				pointer = b.call(IrHlScalarRef.ADDRESS, [b.constInt(42)], IrHlScalarRef.type(I32));
-			b.call(IrHlScalarRef.LOAD, [pointer], IrValueLaneReference.type());
-			b.returnValue(b.constInt(42));
-			p.functions = [new IrFunction("main", b.arguments, I32, b.blocks, Ordinary)];
-		}, "Invalid scalar reference intrinsic");
 		for (array in [false, true])
 			reject(array ? "scalar enum storage array boxed as Dynamic" : "scalar enum storage boxed as Dynamic",
 				p -> {

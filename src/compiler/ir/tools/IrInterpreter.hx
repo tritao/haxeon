@@ -13,7 +13,7 @@ import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.passes.arrays.IrArrayFactory;
-import compiler.ir.passes.scalars.IrHlScalarRef;
+import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.verify.IrVerifier;
@@ -268,22 +268,13 @@ class IrInterpreter {
 				if (cursor.position >= cursor.values.values.length)
 					throw "Iterator has no next value";
 				cursor.values.values[cursor.position++];
-			case Call(_, name, arguments) if (name.name == IrHlScalarRef.ADDRESS):
-				new InterpScalarRef(values, arguments[0].id);
-			case Call(_, name, arguments) if (name.name == IrHlScalarRef.LOAD):
-				var reference:InterpScalarRef = cast value(values, arguments[0]);
-				reference.values.get(reference.id);
-			case Call(_, name, arguments) if (name.name == IrHlScalarRef.STORE):
-				var reference:InterpScalarRef = cast value(values, arguments[0]);
-				reference.values.set(reference.id, value(values, arguments[1]));
-				null;
-			case Call(_, name, _) if (name.name == IrHlScalarRef.RESULT_AREA):
+			case Call(_, name, _) if (name.name == IrHlFrameStorage.RESULT_AREA):
 				new Map<Int, Dynamic>();
-			case Call(_, name, arguments) if (name.name == IrHlScalarRef.AREA_STORE):
+			case Call(_, name, arguments) if (name.name == IrHlFrameStorage.AREA_STORE):
 				var area:Map<Int, Dynamic> = cast value(values, arguments[0]);
 				area.set(value(values, arguments[1]), value(values, arguments[2]));
 				null;
-			case Call(_, name, arguments) if (name.name == IrHlScalarRef.AREA_LOAD):
+			case Call(_, name, arguments) if (name.name == IrHlFrameStorage.AREA_LOAD):
 				var area:Map<Int, Dynamic> = cast value(values, arguments[0]);
 				area.get(value(values, arguments[1]));
 			case Call(_, name, arguments) if (name.name == IrReferenceIdentity.NAME):

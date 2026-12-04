@@ -16,7 +16,7 @@ import compiler.ir.tools.IrOpportunityCensus;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.cleanup.IrReceiverCheckElision;
-import compiler.ir.passes.scalars.IrScalarRefPromotion;
+import compiler.ir.passes.scalars.IrResultAreaPromotion;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.passes.cleanup.IrStrengthReduction;
 import compiler.ir.model.IrSymbol;
@@ -810,7 +810,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var body = working != null ? working : inlined.frozen ? inlined.thaw(passScratch.bodyBuilder) : inlined,
 			before = body.edits;
 		IrJumpThreading.threadConstantBranchesBody(body, passScratch);
-		IrScalarRefPromotion.runBody(body, passScratch);
+		IrResultAreaPromotion.runBody(body);
 		IrDeadPureValues.runBody(body, passScratch);
 		IrReceiverCheckElision.runBody(body, passScratch);
 		IrJumpThreading.runBody(body, passScratch);

@@ -2647,7 +2647,7 @@ class IrGenerator {
 				}, operands = lowerOperands([pointer, count], builder, localTypes);
 				builder.pointerOffset(operands[0], builder.mul(operands[1], builder.constInt(elementSize)));
 			case TCall("$rawptr.frameBytes", [size]):
-				builder.call(compiler.ir.passes.scalars.IrHlScalarRef.FRAME_BYTES,
+				builder.call(compiler.ir.passes.scalars.IrHlFrameStorage.FRAME_BYTES,
 					[lowerExpression(size, builder, localTypes)], RawPtr);
 			case TCall("$rawptr.byteOffset", [pointer, count]):
 				var operands = lowerOperands([pointer, count], builder, localTypes);

@@ -228,10 +228,6 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	static function addFunctionKeys(type:IrType, keys:Array<String>):Void
 		switch type {
-			case Abstract(_):
-				var element = IrHlScalarRef.element(type);
-				if (element != null)
-					addFunctionKeys(element, keys);
 			case Function(arguments, result):
 				var name = key(type);
 				if (keys.indexOf(name) < 0)
@@ -455,9 +451,6 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	function mapType(type:IrType):IrType
 		return switch type {
-			case Abstract(_):
-				var element = IrHlScalarRef.element(type);
-				element == null ? type : IrHlScalarRef.type(mapType(element));
 			case Function(arguments, result) if (candidates.exists(key(type))):
 				var physical:Array<IrType> = [];
 				for (argument in arguments)
@@ -467,7 +460,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 					else
 						physical.push(mapType(argument));
 				if (isValue(result))
-					physical.push(IrHlScalarRef.AREA);
+					physical.push(IrHlFrameStorage.AREA);
 				Function(physical, isValue(result) ? Void : mapType(result));
 			case Function(arguments, result): Function([for (argument in arguments) mapType(argument)],
 				mapType(result));
@@ -480,9 +473,6 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	/** The exact recursive type boundary rewritten by mapType. */
 	function changesType(type:IrType):Bool
 		return switch type {
-			case Abstract(_):
-				var element = IrHlScalarRef.element(type);
-				element != null && changesType(element);
 			case Function(arguments, result): candidates.exists(key(type)) || Lambda.exists(arguments, changesType)
 				|| changesType(result);
 			case Array(element), Iterator(element), Nullable(element): changesType(element);
@@ -617,12 +607,12 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			var size = body.newValue("$scalar-closure:result-size", body.typeId(I32));
 			body.beginRow();
 			body.linkBefore(block, row,
-				body.endRow(IrOpcode.ConstInt, size, resultSlots.length * IrHlScalarRef.SLOT_BYTES, where));
-			area = body.newValue("$scalar-closure:results", body.typeId(IrHlScalarRef.AREA));
+				body.endRow(IrOpcode.ConstInt, size, resultSlots.length * IrHlFrameStorage.SLOT_BYTES, where));
+			area = body.newValue("$scalar-closure:results", body.typeId(IrHlFrameStorage.AREA));
 			body.beginRow();
 			body.pushOperand(size);
 			body.linkBefore(block, row,
-				body.endRow(IrOpcode.Call, area, IrSymbol.of(IrHlScalarRef.RESULT_AREA).id, where));
+				body.endRow(IrOpcode.Call, area, IrSymbol.of(IrHlFrameStorage.RESULT_AREA).id, where));
 			expanded.push(area);
 		}
 		var output = out;
@@ -651,11 +641,11 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				logical = outType;
 			var offset = body.newValue("$scalar-closure:result-offset", body.typeId(I32));
 			body.beginRow();
-			add(body.endRow(IrOpcode.ConstInt, offset, index * IrHlScalarRef.SLOT_BYTES, where));
+			add(body.endRow(IrOpcode.ConstInt, offset, index * IrHlFrameStorage.SLOT_BYTES, where));
 			body.beginRow();
 			body.pushOperand(area);
 			body.pushOperand(offset);
-			add(body.endRow(IrOpcode.Call, leaf, IrSymbol.of(IrHlScalarRef.AREA_LOAD).id, where));
+			add(body.endRow(IrOpcode.Call, leaf, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id, where));
 			for (position in 0...slot.path.length - 1) {
 				var part = slot.path[position],
 					field = fieldOf(logical, part),
@@ -1016,7 +1006,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			arguments.push(record);
 		}
 		var resultSlots = scalarOwn && isValue(logical.result) ? slots(logical.result) : [],
-			resultArea = resultSlots.length > 0 ? call.argument("results", IrHlScalarRef.AREA) : null;
+			resultArea = resultSlots.length > 0 ? call.argument("results", IrHlFrameStorage.AREA) : null;
 		var closure = call.fieldGet(receiver, "closure", erasedType(type)),
 			erasedArguments = [for (index in 0...arguments.length) {
 				var argument = arguments[index], logicalType = logical.arguments[index];
@@ -1053,7 +1043,11 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				var area = resultArea;
 				if (area == null)
 					throw new InternalError("A scalar closure's results have no area");
-				call.call(IrHlScalarRef.AREA_STORE, [area, call.constInt(index * IrHlScalarRef.SLOT_BYTES), current],
+				call.call(IrHlFrameStorage.AREA_STORE, [
+					area,
+					call.constInt(index * IrHlFrameStorage.SLOT_BYTES),
+					current
+				],
 					Void);
 			}
 			call.returnValue(call.constVoid());
