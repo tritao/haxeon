@@ -180,9 +180,9 @@ class SemanticTypeMap<V> {
 		var code = mix(tag(type));
 		return mix(switch type {
 			case TNativeAbstract(name), TNativeScalar(name): code ^ text(name);
-			case TTypeParameter(owner, name): mix(code ^ text(owner)) ^ text(name);
+			case TTypeParameter(owner, name): mix(code ^ text(owner.name)) ^ text(name);
 			case TAbstract(name, arguments, _), TInstance(_, name, arguments):
-				code ^= text(name);
+				code ^= text(name.name);
 				for (argument in arguments)
 					code = mix(code) ^ hash(argument);
 				code;

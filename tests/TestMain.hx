@@ -1962,8 +1962,8 @@ class TestMain {
 			throw "Generic abstract type parameters were not preserved";
 		var genericAbstractTyped = typeSource(genericAbstractProgramFile);
 		switch sourceFunction(genericAbstractTyped, "read").arguments[0].type {
-			case compiler.types.Type.CompilerType.TAbstract("Identity", [compiler.types.Type.CompilerType.TInt],
-				compiler.types.Type.CompilerType.TInt):
+			case compiler.types.Type.CompilerType.TAbstract(declaration, [compiler.types.Type.CompilerType.TInt],
+				compiler.types.Type.CompilerType.TInt) if (declaration.name == "Identity"):
 			default:
 				throw "Applied generic abstract did not preserve its identity and instantiated representation";
 		}
@@ -2229,7 +2229,8 @@ class TestMain {
 		var genericNominalType =
 			genericNominalModel.declarations.resolve(genericNominalProgram.functions[0].arguments[0].type);
 		switch genericNominalType {
-			case compiler.types.Type.CompilerType.TInstance(Class, "Box", [compiler.types.Type.CompilerType.TInt]):
+			case compiler.types.Type.CompilerType.TInstance(Class, declaration, [compiler.types.Type.CompilerType.TInt])
+				if (declaration.name == "Box"):
 			default:
 				throw "Generic nominal arguments were not preserved semantically";
 		}

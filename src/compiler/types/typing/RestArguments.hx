@@ -38,7 +38,7 @@ class RestArguments {
 	/** Whether a function type's argument is a rest parameter's, `haxe.Rest<T>`: a function value is called as its function is. */
 	public static function isRestValue(type:compiler.types.Type.CompilerType):Bool
 		return switch type {
-			case TAbstract(StdlibNames.REST, [_], _): true;
+			case TAbstract(declaration, [_], _) if (declaration.name == StdlibNames.REST): true;
 			default: false;
 		};
 

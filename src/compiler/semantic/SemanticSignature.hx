@@ -83,8 +83,8 @@ class SemanticSignature {
 			case TNever: "Never";
 			case TRange: "Range";
 			case TVoid: "Void";
-			case TTypeParameter(owner, name): 'type-parameter:$owner:$name';
-			case TAbstract(name, arguments, _): 'abstract:$name<${each(arguments)}>';
+			case TTypeParameter(owner, name): 'type-parameter:${owner.name}:$name';
+			case TAbstract(name, arguments, _): 'abstract:${name.name}<${each(arguments)}>';
 			case TInstance(kind, name, arguments):
 				var prefix = switch kind {
 					case NominalKind.Class: "class";
@@ -93,7 +93,7 @@ class SemanticSignature {
 					case NominalKind.NativeValue: "native-value";
 					default: throw new InternalError('Unknown nominal kind $kind');
 				};
-				'$prefix:$name<${each(arguments)}>';
+				'$prefix:${name.name}<${each(arguments)}>';
 			case TNull: "null";
 			case TNullable(element): 'Null<${spell(element, provisional)}>';
 			case TArray(element): 'Array<${spell(element, provisional)}>';
@@ -132,7 +132,7 @@ class SemanticSignature {
 			case TVoid: "Void";
 			case TTypeParameter(_, name): name;
 			case TAbstract(name, arguments, _), TInstance(_, name, arguments):
-				displayApplied(name, arguments);
+				displayApplied(name.name, arguments);
 			case TNull: "null";
 			case TNullable(element): 'Null<${display(element)}>';
 			case TArray(element): 'Array<${display(element)}>';

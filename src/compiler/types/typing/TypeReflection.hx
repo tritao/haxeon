@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -83,7 +84,8 @@ class TypeReflection {
 					fail(DiagnosticCode.VALUE_CONVERSION, '$name of a generic class is not supported yet', span);
 				// The object is made without running its constructor, so its variables hold their type's default, null for a
 				// reference: a field is never-null only where every object of the class is constructed (`IrNonNullFields`).
-				return new TypedExpression(TNew(className, [], false), TInstance(NominalKind.Class, className, []),
+				return new TypedExpression(TNew(className, [], false),
+					TInstance(NominalKind.Class, DeclarationId.of(className), []),
 					span);
 			default:
 				fail(DiagnosticCode.VALUE_CONVERSION,

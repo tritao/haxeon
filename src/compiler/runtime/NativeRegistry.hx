@@ -112,7 +112,7 @@ class NativeRegistry {
 	static function irType(type:CompilerType):IrType
 		return switch type {
 			case TMonomorph(cell): throw new InternalError('Internal error: the type of ${cell.origin} reached a native signature unresolved');
-			case TAbstract(declaration, _, _) if (StringTools.endsWith(Std.string(declaration), "RawPtr")): RawPtr;
+			case TAbstract(declaration, _, _) if (StringTools.endsWith(declaration.name, "RawPtr")): RawPtr;
 			case TAbstract(_, _, representation): irType(representation);
 			case TInt: I32;
 			case TInt64: I64;
@@ -134,9 +134,9 @@ class NativeRegistry {
 			case TVoid: Void;
 			case TInstance(kind, name, _):
 				switch kind {
-					case NominalKind.Class: Obj(name);
-					case NominalKind.Interface: Virtual(name);
-					case NominalKind.Enum: Enum(name);
+					case NominalKind.Class: Obj(name.name);
+					case NominalKind.Interface: Virtual(name.name);
+					case NominalKind.Enum: Enum(name.name);
 					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');
 				}

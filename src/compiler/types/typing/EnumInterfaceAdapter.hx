@@ -3,6 +3,7 @@ package compiler.types.typing;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.core.TextDigest;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedClass;
@@ -55,7 +56,7 @@ class EnumInterfaceAdapter {
 			default: throw new InternalError('Invalid enum interface adapter value "$key"');
 		};
 		// One adapter serves every conversion of the enum to the interface: it carries the enum's declaration span, not the first use's.
-		var ownerType:CompilerType = TInstance(NominalKind.Class, key, []),
+		var ownerType:CompilerType = TInstance(NominalKind.Class, DeclarationId.of(key), []),
 			span = session.helperSpan(request.type, request.span),
 			receiver = new TypedExpression(TLocal("this"), ownerType, span),
 			payload = new TypedExpression(TField(receiver, "value"), request.type, span),
@@ -79,7 +80,7 @@ class EnumInterfaceAdapter {
 				case TInstance(NominalKind.Interface, value, _): value;
 				default: throw new InternalError("Invalid interface base");
 			};
-			var declaration = session.interfaceDecls.get(name);
+			var declaration = session.interfaceDecls.get(name.name);
 			if (declaration == null) throw new InternalError('Missing interface "$name"');
 			var substitutions = session.representation.nominalSubstitutions(interfaceType);
 			for (base in declaration.bases)
@@ -93,7 +94,8 @@ class EnumInterfaceAdapter {
 					case TInstance(_, _, arguments): arguments;
 					default: [];
 				};
-				var enumDeclaration = session.enumDecls.get(enumName), enumSubstitutions:Map<String, CompilerType> = [];
+				var enumDeclaration = session.enumDecls.get(enumName.name),
+					enumSubstitutions:Map<String, CompilerType> = [];
 				if (enumDeclaration == null) throw new InternalError('Missing enum declaration "$enumName"');
 				for (index in 0...enumDeclaration.typeParameters.length)
 					enumSubstitutions.set(enumDeclaration.typeParameters[index],
@@ -153,7 +155,7 @@ class EnumInterfaceAdapter {
 			isNativeValue: false,
 			nativeLayouts: [],
 			base: null,
-			interfaces: [interfaceName],
+			interfaces: [interfaceName.name],
 			fields: [field],
 			methods: methods,
 			span: span

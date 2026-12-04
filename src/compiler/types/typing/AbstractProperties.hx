@@ -25,7 +25,7 @@ class AbstractProperties {
 	public static function find(session:TypingSession, type:CompilerType, name:String):Null<AbstractProperty> {
 		switch type {
 			case TAbstract(abstractName, _, _):
-				var declaration = session.declarations.abstracts.get(abstractName);
+				var declaration = session.declarations.abstracts.get(abstractName.name);
 				if (declaration != null)
 					for (field in declaration.fields)
 						if (field.name == name && !field.isStatic)

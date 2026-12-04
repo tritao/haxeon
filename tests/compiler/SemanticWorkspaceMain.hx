@@ -7,11 +7,13 @@ import compiler.semantic.SemanticWorkspace.WorkspaceResolution;
 import compiler.service.LanguageService;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 
 class SemanticWorkspaceMain {
 	static function main():Void {
-		expect(RuntimeType.mapName(TString, TNullable(TAbstract("Symbol", [], TString))) == "map_string_bytes",
+		expect(RuntimeType.mapName(TString, TNullable(TAbstract(DeclarationId.of("Symbol"), [], TString)))
+			== "map_string_bytes",
 			"nullable reference abstracts should use their representation's map ABI");
 		var base = parsedState("demo.Base", "package demo; class Base { public function value():Int return 1; }");
 		var child = parsedState("demo.Child", "package demo; import demo.Base; class Child extends Base {}");
@@ -35,13 +37,13 @@ class SemanticWorkspaceMain {
 		var global = workspace.global(child, "Base");
 		expect(global != null && global.state == base && global.key == "class:Base",
 			"imports should resolve through the workspace");
-		var inherited = workspace.member(TInstance(Class, "demo.Child", []), "value");
+		var inherited = workspace.member(TInstance(Class, DeclarationId.of("demo.Child"), []), "value");
 		expect(inherited != null && inherited.state == base && inherited.key == "class:Base:method:value",
 			"qualified classes should resolve inherited members across modules");
 
 		publish(base);
 		base.update(new SourceFile("demo/Base.hx", "class Base {"));
-		var stale = new SemanticWorkspace(modules).member(TInstance(Class, "demo.Base", []), "value");
+		var stale = new SemanticWorkspace(modules).member(TInstance(Class, DeclarationId.of("demo.Base"), []), "value");
 		expect(stale != null && stale.state == base, "failed edits should retain last-good workspace lookup");
 
 		var other = parsedState("other.Base", "package other; function Base():Int return 2;");

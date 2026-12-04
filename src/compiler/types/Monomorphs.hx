@@ -267,7 +267,7 @@ class Monomorphs {
 						unifyWithin(a2[index], a1[index], meeting);
 					unifyResults(r1, r2, meeting);
 				}
-			case [TInstance(k1, n1, a1), TInstance(k2, n2, a2)] if (k1 == k2 && (n1:String) == (n2:String)
+			case [TInstance(k1, n1, a1), TInstance(k2, n2, a2)] if (k1 == k2 && n1 == n2
 				&& a1.length == a2.length):
 				for (index in 0...a1.length)
 					unifyWithin(a1[index], a2[index], meeting);

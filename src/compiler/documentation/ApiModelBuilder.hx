@@ -1,5 +1,6 @@
 package compiler.documentation;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.SourcePackages;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
@@ -214,7 +215,7 @@ class ApiModelBuilder {
 		var owner = ownerInfo(decl.name, decl.span, decl.typeParameters, decl.typeConstraints,
 			decl.visibility.isInternal()),
 			scope = parametersIn(decl.name, decl.typeParameters),
-			result = ApiTypeEncoder.encode(TInstance(compiler.types.Type.NominalKind.Enum, decl.name,
+			result = ApiTypeEncoder.encode(TInstance(compiler.types.Type.NominalKind.Enum, DeclarationId.of(decl.name),
 				[for (parameter in decl.typeParameters) scope.get(parameter)])),
 			members:Array<ApiMember> = [for (entry in decl.cases) {source: source(entry.span, entry.metadata),
 				kind: "enumConstructor",
@@ -326,7 +327,8 @@ class ApiModelBuilder {
 			var result:ApiType = {
 				kind: "named",
 				path: decl.name,
-				arguments: [for (name in decl.typeParameters) ApiTypeEncoder.encode(TTypeParameter(decl.name, name))]
+				arguments: [for (name in decl.typeParameters)
+					ApiTypeEncoder.encode(TTypeParameter(DeclarationId.of(decl.name), name))]
 			};
 			for (value in decl.values)
 				if (value.visibility != AstVisibility.Private)
@@ -456,7 +458,7 @@ class ApiModelBuilder {
 			scope:Map<String, CompilerType>, ?overrides:String):ApiMember {
 		var scope = scope.copy();
 		for (parameter in method.typeParameters ?? [])
-			scope.set(parameter, TTypeParameter(qualified, parameter));
+			scope.set(parameter, TTypeParameter(DeclarationId.of(qualified), parameter));
 		var types = semantic.declarations.types,
 			argumentTypes = types.argumentTypes(signature, scope);
 		return {source: source(method.span, method.metadata, method.visibility.isInternal()),
@@ -582,7 +584,7 @@ class ApiModelBuilder {
 		var paths:Array<String> = [];
 		for (type in types)
 			switch tables.resolve(type, span, scope) {
-				case TInstance(_, resolved, _): paths.push(resolved);
+				case TInstance(_, resolved, _): paths.push(resolved.name);
 				case _:
 			}
 		return paths;
@@ -599,8 +601,9 @@ class ApiModelBuilder {
 					case TInstance(_, path, _): path;
 					default: break;
 				};
-			decl = semantic.declarations.classes.get(path);
-			var methods = semantic.signaturesByOwner.get(path), method = methods == null ? null : methods.get(name);
+			decl = semantic.declarations.classes.get(path.name);
+			var methods = semantic.signaturesByOwner.get(path.name),
+				method = methods == null ? null : methods.get(name);
 			if (method != null && (method.visibility != AstVisibility.Unwritten || method.isOverride != true))
 				return method.visibility.reachable(false);
 		}
@@ -616,7 +619,7 @@ class ApiModelBuilder {
 		}];
 
 	static function parametersIn(owner:String, parameters:Array<String>):Map<String, CompilerType>
-		return [for (name in parameters) name => TTypeParameter(owner, name)];
+		return [for (name in parameters) name => TTypeParameter(DeclarationId.of(owner), name)];
 
 	function resolveAll(types:Null<Array<AstType>>, span:SourceSpan, scope:Map<String, CompilerType>):Array<ApiType>
 		return [for (type in types ?? []) resolve(type, span, scope)];

@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.core.DiagnosticCode;
 import compiler.types.typing.NullSafety.NullSafetyUse;
@@ -171,12 +172,12 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			for (operand in operands)
 				switch operand.type {
 					case TAbstract(owner, _, _):
-						var declaration = session.enumAbstractDecls.get(owner);
+						var declaration = session.enumAbstractDecls.get(owner.name);
 						if (declaration != null && FlagsGenerator.conforms(session, declaration)) {
 							if (!sameType(operands[0].type, operand.type) || !sameType(operands[1].type, operand.type))
 								fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
 									"Flags operators require two values of the same flags type", span);
-							return new TypedExpression(TCall(FlagsGenerator.request(session, owner,
+							return new TypedExpression(TCall(FlagsGenerator.request(session, owner.name,
 								symbol == "|" ? "$or" : "$and", span), operands),
 								operand.type, span);
 						}
@@ -193,8 +194,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 					}) || (switch (underlying) {
 						case TFloat: true;
 						default: false;
-					})) && owners.indexOf(name) < 0)
-						owners.push(name);
+					})) && owners.indexOf(name.name) < 0)
+						owners.push(name.name);
 				default:
 			}
 		var selected:Null<{
@@ -352,7 +353,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	function typeStructWith(receiver:TypedExpression, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
 		var typeName = switch receiver.type {
-			case TInstance(_, name, _): name;
+			case TInstance(_, name, _): name.name;
 			default: null;
 		};
 		if (typeName == null || !session.signatures.exists(typeName + ".new"))
@@ -745,7 +746,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		return switch followed {
 			case TAnonymous(_, _): isIteratorStructure(followed);
 			case TInstance(kind, owner, _) if (kind == NominalKind.Class || kind == NominalKind.Interface):
-				findMethod(owner, name) == null
+				findMethod(owner.name, name) == null
 					&& IterationProtocol.element(session.declarations, followed, false) != null;
 			default: false;
 		};
@@ -778,7 +779,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			fail(DiagnosticCode.CALL_FORM, 'RawPtr.nullPtr expects no arguments, got ${arguments.length}', span);
 		return switch expectedType {
 			case TAbstract(declaration, typeArguments,
-				_) if (isRawPointerAbstract(declaration) && typeArguments.length == 1):
+				_) if (isRawPointerAbstract(declaration.name) && typeArguments.length == 1):
 				new TypedExpression(TNullableWrap(new TypedExpression(TNullLiteral, TNull, span)), expectedType, span);
 			case _:
 				fail(DiagnosticCode.VALUE_CONVERSION, "RawPtr.nullPtr needs an expected RawPtr<T> type", span);
@@ -800,7 +801,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			fail(DiagnosticCode.CALL_FORM, "RawPtr.frameBytes expects one positive constant byte count", span);
 		return switch expectedType {
 			case TAbstract(declaration, typeArguments,
-				_) if (isRawPointerAbstract(declaration) && typeArguments.length == 1):
+				_) if (isRawPointerAbstract(declaration.name) && typeArguments.length == 1):
 				new TypedExpression(TCall("$rawptr.frameBytes", [new TypedExpression(TIntLiteral(size), TInt, span)]),
 					expectedType, span);
 			case _:
@@ -820,7 +821,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):Null<TypedExpression> {
 		var typeArguments = switch receiver.type {
-			case TAbstract(declaration, arguments, _) if (isRawPointerAbstract(declaration)): arguments;
+			case TAbstract(declaration, arguments, _) if (isRawPointerAbstract(declaration.name)): arguments;
 			case _: return null;
 		};
 		if (typeArguments.length != 1)
@@ -869,7 +870,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 					fail(DiagnosticCode.CALL_FORM, "RawPtr.castTo expects no arguments", span);
 				return switch expectedType {
 					case TAbstract(declaration, castArguments,
-						_) if (isRawPointerAbstract(declaration) && castArguments.length == 1):
+						_) if (isRawPointerAbstract(declaration.name) && castArguments.length == 1):
 						session.representation.boundaryCast(receiver, expectedType);
 					case _:
 						fail(DiagnosticCode.VALUE_CONVERSION, "RawPtr.castTo needs an expected RawPtr<U> type", span);
@@ -891,7 +892,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				case TInstance(NominalKind.NativeValue, name, _): name;
 				case _: throw new InternalError("Native value type check lost its nominal type");
 			};
-			var layout = session.nativeLayoutsByName.get(name);
+			var layout = session.nativeLayoutsByName.get(name.name);
 			if (layout == null)
 				fail(DiagnosticCode.NATIVE_OR_CATCH,
 					'Native value "$name" has no layout for ABI target "${session.nativeAbiTarget}"', span);
@@ -913,7 +914,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	function flatValueRecordName(type:CompilerType):Null<String>
 		return switch type {
-			case TInstance(NominalKind.Class, name, []) if (session.nativeLayoutsByName.exists(name)): name;
+			case TInstance(NominalKind.Class, name, []) if (session.nativeLayoutsByName.exists(name.name)): name.name;
 			case _: null;
 		};
 
@@ -944,7 +945,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	static function isRawPointerType(type:CompilerType):Bool
 		return switch type {
-			case TAbstract(name, _, _) if (isRawPointerAbstract(name)): true;
+			case TAbstract(name, _, _) if (isRawPointerAbstract(name.name)): true;
 			case _: false;
 		};
 
@@ -1359,7 +1360,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 						fail(DiagnosticCode.NAME_OR_MEMBER,
 							'Static method "$owner.$name" is called on the enum, not a value',
 							span);
-					MemberAccess.enumMethod(session, owner, enumMethod, span);
+					MemberAccess.enumMethod(session, owner.name, enumMethod, span);
 				default:
 			}
 			if (name == "equals") {
@@ -1383,7 +1384,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			var substitutions:Map<String, CompilerType> = [];
 			switch receiver.type {
 				case TInstance(NominalKind.Enum, owner, typeArguments):
-					var declaration = session.enumDecls.get(owner);
+					var declaration = session.enumDecls.get(owner.name);
 					if (declaration == null)
 						throw new InternalError('Missing enum declaration "$owner"');
 					for (index in 0...declaration.typeParameters.length)
@@ -1398,7 +1399,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		}
 		var className = switch receiver.type {
 			case TInstance(Class, value, _), TInstance(Interface, value, _):
-				value;
+				value.name;
 			default:
 				null;
 		};
@@ -1510,15 +1511,16 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			case TAbstract(name, _, _): name;
 			default: return null;
 		};
-		var declaration = session.enumAbstractDecls.get(owner);
+		var declaration = session.enumAbstractDecls.get(owner.name);
 		if (declaration == null)
 			return null;
 		if (RawEnumGenerator.conforms(session, declaration))
-			return new TypedExpression(TCall(RawEnumGenerator.request(session, owner, "rawValue", span), [receiver]),
+			return new TypedExpression(TCall(RawEnumGenerator.request(session, owner.name, "rawValue", span),
+				[receiver]),
 				bodyTyper.lowerType(declaration.underlying, declaration.span), span);
 		if (FlagsGenerator.conforms(session, declaration) && !declaresMethod(declaration, "rawValue", false)) {
-			var info = FlagsGenerator.signature(owner, "rawValue");
-			return new TypedExpression(TCall(FlagsGenerator.request(session, owner, "rawValue", span), [receiver]),
+			var info = FlagsGenerator.signature(owner.name, "rawValue");
+			return new TypedExpression(TCall(FlagsGenerator.request(session, owner.name, "rawValue", span), [receiver]),
 				info.result, span);
 		}
 		return null;
@@ -1530,7 +1532,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var abstractName:String, typeArguments:Array<CompilerType>;
 		switch receiver.type {
 			case TAbstract(name, arguments, _):
-				abstractName = name;
+				abstractName = name.name;
 				typeArguments = arguments;
 			default:
 				return null;
@@ -1599,7 +1601,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var abstractName:String, typeArguments:Array<CompilerType>;
 		switch receiver.type {
 			case TAbstract(name, arguments, _):
-				abstractName = name;
+				abstractName = name.name;
 				typeArguments = arguments;
 			default:
 				throw new InternalError('Accessor "$accessor" is called on a value of no abstract');
@@ -2279,7 +2281,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 						"fromRaw argument");
 				return new TypedExpression(TCall(RawEnumGenerator.request(session, rawOwner, "fromRaw", span),
 					[argument]),
-					TNullable(TAbstract(rawOwner, [], raw)), span);
+					TNullable(TAbstract(DeclarationId.of(rawOwner), [], raw)), span);
 			}
 		}
 		if (StringTools.startsWith(name, "super.") && name.indexOf(".", 6) < 0)
@@ -2347,7 +2349,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 					if (referenced != null) {
 						receiverName = prefix;
 						receiver = new TypedExpression(TClassRef(referenced),
-							TInstance(NominalKind.Class, referenced, []), span);
+							TInstance(NominalKind.Class, DeclarationId.of(referenced), []), span);
 						firstMember = prefixLength;
 					}
 					prefixLength--;
@@ -2446,7 +2448,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	function typeEnumStaticCall(owner:String, method:AstFunction, arguments:Array<AstExpression>, span:SourceSpan,
 			scope:Scope, expectedType:Null<CompilerType>):TypedExpression {
 		MemberAccess.enumMethod(session, owner, method, span);
-		return typeEnumMethodCall(TInstance(NominalKind.Enum, owner, []), method, null, arguments, [],
+		return typeEnumMethodCall(TInstance(NominalKind.Enum, DeclarationId.of(owner), []), method, null, arguments, [],
 			owner + "." + method.name, span, scope, expectedType);
 	}
 
@@ -2498,7 +2500,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var instance = enumCase.aliasType ?? enumInstanceOf(enumCase, expectedType),
 			typedArguments:Array<TypedExpression>;
 		if (instance == null && enumCase.typeParameters.length == 0)
-			instance = TInstance(NominalKind.Enum, enumCase.enumName, []);
+			instance = TInstance(NominalKind.Enum, DeclarationId.of(enumCase.enumName), []);
 		if (NamedArguments.any(arguments))
 			arguments = NamedArguments.bind([
 				for (parameter in enumCase.params)
@@ -2570,7 +2572,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	static function enumInstanceOf(enumCase:EnumConstructorInfo, expectedType:Null<CompilerType>):Null<CompilerType> {
 		var instance = enumInstance(expectedType);
 		return switch instance {
-			case TInstance(Enum, name, arguments) if ((name:String) == enumCase.enumName
+			case TInstance(Enum, name, arguments) if (name.name == enumCase.enumName
 				&& arguments.length == enumCase.typeParameters.length):
 				instance;
 			default: null;
@@ -2669,7 +2671,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 
 	static function enumName(type:Null<CompilerType>):Null<String>
 		return switch enumInstance(type) {
-			case TInstance(Enum, name, _): name;
+			case TInstance(Enum, name, _): name.name;
 			default: null;
 		};
 
@@ -2715,7 +2717,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	/** The error for a member a value of `type` lacks: one `@:only` left out of this build names its targets. */
 	function missingMember(type:CompilerType, name:String, span:SourceSpan):MissingMember {
 		var leftOut = switch compiler.types.Monomorphs.follow(type) {
-			case TInstance(_, owner, _), TAbstract(owner, _, _): session.declarations.leftOutDeclaration(owner, name);
+			case TInstance(_, owner, _),
+				TAbstract(owner, _, _): session.declarations.leftOutDeclaration(owner.name, name);
 			default: null;
 		};
 		return leftOut != null ? MissingMember.leftOut(leftOut,
@@ -2739,12 +2742,12 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var baseInstance = session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions),
 			resolvedBase = switch baseInstance {
 				case TInstance(_, name, _): name;
-				default: "";
+				default: DeclarationId.of("");
 			},
 				substitutions = session.representation.nominalSubstitutions(baseInstance),
-				constructorName = resolvedBase + ".new",
+				constructorName = resolvedBase.name + ".new",
 				hasConstructor = session.signatures.exists(constructorName),
-				expected = PlatformAbi.constructorArguments(resolvedBase),
+				expected = PlatformAbi.constructorArguments(resolvedBase.name),
 				resolvedExpected:Array<CompilerType> = [];
 		if (expected != null)
 			resolvedExpected = expected;
@@ -2752,15 +2755,16 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			fail(DiagnosticCode.CALL_FORM,
 				'Constructor "$resolvedBase" expects ${resolvedExpected.length} arguments, got ${arguments.length}',
 				span);
-		MemberAccess.method(session, resolvedBase, "new", span);
+		MemberAccess.method(session, resolvedBase.name, "new", span);
 		var semanticArguments = hasConstructor ? typeDeclaredCallArguments(arguments,
 			session.signatures.required(constructorName), scope,
 			constructorName, span, substitutions) : typeCallArguments(arguments, resolvedExpected, scope,
 			constructorName, span),
 			method = hasConstructor ? session.signatures.required(constructorName) : null,
-			physicalArguments = session.representation.adaptConstructorArguments(baseInstance, resolvedBase, method,
+			physicalArguments = session.representation.adaptConstructorArguments(baseInstance, resolvedBase.name,
+				method,
 				semanticArguments);
-		return new TypedExpression(TSuperCall(resolvedBase, physicalArguments), TVoid, span);
+		return new TypedExpression(TSuperCall(resolvedBase.name, physicalArguments), TVoid, span);
 	}
 
 	/** `super.name(...)` calls the base-class body directly, bypassing virtual dispatch. */
@@ -2775,7 +2779,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		if (scope.receiverType() == null)
 			fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'super.$name() requires an instance method', span);
 		var baseName = switch session.declarations.resolve(baseType, span, session.currentContext.typeSubstitutions) {
-			case TInstance(_, value, _): value;
+			case TInstance(_, value, _): value.name;
 			default: null;
 		};
 		var methodInfo = baseName == null ? null : findMethod(baseName, name);
@@ -2843,7 +2847,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			named = [for (parameter in parameters) requiredMapValue(written, parameter)];
 		if (name == StdlibNames.RPC_METHOD_WIRE)
 			return typeRpcDescriptor(name, arguments, span, scope,
-				named == null ? expectedType : TInstance(NominalKind.Class, StdlibNames.RPC_METHOD, named), false);
+				named == null ? expectedType : TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.RPC_METHOD),
+				named), false);
 		if (arguments.length != 1)
 			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 1 argument, got ${arguments.length}', span);
 		var format = json ? "JsonWire" : "MessagePack";
@@ -2891,7 +2896,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			span:SourceSpan):Null<CompilerType>
 		return switch expectedType == null ? null : compiler.types.Monomorphs.follow(expectedType) {
 			case null, TNull: null;
-			case TInstance(NominalKind.Enum, result, [value, _]) if (result == StdlibNames.RESULT): value;
+			case TInstance(NominalKind.Enum, result, [value, _]) if (result == DeclarationId.RESULT): value;
 			default: throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
 				'$format.decode gives a Result<T, WireError>; expect one, or take its value with try', span));
 		};
@@ -2904,7 +2909,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				span);
 		var owner = StdlibNames.RPC_METHOD;
 		switch expectedType {
-			case TInstance(NominalKind.Class, methodOwner, [request, response]) if (methodOwner == owner):
+			case TInstance(NominalKind.Class, methodOwner, [request, response]) if (methodOwner.name == owner):
 				var id = bodyTyper.coerceArgument(bodyTyper.typeExpression(arguments[0], scope, TInt), TInt, name,
 					1);
 				var constructorArguments = [id], inner = new Scope(scope), statements:Array<TypedStatement> = [];
@@ -3684,7 +3689,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	function enumAbstractStorage(type:CompilerType):CompilerType
 		return switch type {
 			case TAbstract(owner, _,
-				representation) if (session.enumAbstractDecls.exists(owner)): enumAbstractStorage(representation);
+				representation) if (session.enumAbstractDecls.exists(owner.name)): enumAbstractStorage(representation);
 			default: type;
 		};
 
@@ -3765,14 +3770,15 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		return switch type {
 			case TInstance(Class, className, []):
 				var found = false;
-				if (session.classDecls.exists(className)) {
-					var classDecl = session.classDecls.required(className);
+				if (session.classDecls.exists(className.name)) {
+					var classDecl = session.classDecls.required(className.name);
 					for (field in classDecl.fields)
 						if (field.name == name && !field.isStatic)
 							found = true;
 					var base = classDecl.base;
 					if (!found && base != null)
-						found = hasInstanceField(TInstance(NominalKind.Class, BodyTyper.inheritanceName(base), []),
+						found = hasInstanceField(TInstance(NominalKind.Class,
+							DeclarationId.of(BodyTyper.inheritanceName(base)), []),
 							name);
 				}
 				found;
@@ -3867,7 +3873,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var contextualArguments:Null<Array<CompilerType>> = null;
 		switch constructorExpectation {
 			case TInstance(NominalKind.Class, expectedName, values):
-				if (expectedName == typeName)
+				if (expectedName.name == typeName)
 					contextualArguments = values;
 			default:
 		}
@@ -3947,7 +3953,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				FunctionTypes.ofArguments(constructor.arguments));
 		}
 		var typeArguments = [for (parameter in parameters) requiredMapValue(substitutions, parameter)],
-			valueType = TInstance(NominalKind.Class, typeName, typeArguments),
+			valueType = TInstance(NominalKind.Class, DeclarationId.of(typeName), typeArguments),
 			representationArguments = session.representation.adaptConstructorArguments(valueType, typeName, constructor,
 				typed);
 		return new TypedExpression(TNew(typeName, representationArguments, hasConstructor || implicitConstructor),
@@ -4121,7 +4127,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		}
 		switch expectedType {
 			case TAbstract(expectedName, values, _),
-				TNullable(TAbstract(expectedName, values, _)) if (expectedName == decl.name):
+				TNullable(TAbstract(expectedName, values, _)) if (expectedName.name == decl.name):
 				for (index in 0...parameters.length)
 					if (index < values.length) {
 						var inferred = substitutions.get(parameters[index]);
@@ -4142,7 +4148,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		genericInstantiation.settleNullArguments(substitutions);
 		validateTypeParameterConstraints(decl.name, decl.typeConstraints, substitutions, span);
 		return {
-			type: TAbstract(decl.name, [for (parameter in parameters) requiredMapValue(substitutions, parameter)],
+			type: TAbstract(DeclarationId.of(decl.name),
+				[for (parameter in parameters) requiredMapValue(substitutions, parameter)],
 				session.representation.semanticType(decl.underlying, decl.span, substitutions)),
 			arguments: typed
 		};
@@ -4249,7 +4256,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				// A typedef names what it stands for, as in Haxe; an abstract has no runtime type to test against.
 				if (session.declarations.aliases.exists(targetName))
 					switch session.declarations.resolve(NamedType(targetName), span) {
-						case TInstance(_, path, _): targetName = path;
+						case TInstance(_, path, _): targetName = path.name;
 						case TAbstract(_, _, _):
 							fail(DiagnosticCode.VALUE_CONVERSION, "Cannot use abstract as value", span);
 						case _:
@@ -4263,16 +4270,17 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 						UnresolvedNameKind.WantedType, targetName,
 						span));
 				// Runtime type tests name a declaration, not an instantiation; generic arguments are erased here.
-				if (session.classDecls.exists(targetName)) TInstance(NominalKind.Class, targetName,
+				if (session.classDecls.exists(targetName)) TInstance(NominalKind.Class, DeclarationId.of(targetName),
 					[
 						for (_ in session.classDecls.required(targetName).typeParameters)
 							TDynamic
 					]);
-				else if (session.interfaceDecls.exists(targetName)) TInstance(NominalKind.Interface, targetName, [
-					for (_ in session.interfaceDecls.required(targetName).typeParameters)
-						TDynamic
-				]);
-				else TInstance(NominalKind.Enum, targetName, [
+				else if (session.interfaceDecls.exists(targetName)) TInstance(NominalKind.Interface,
+					DeclarationId.of(targetName), [
+						for (_ in session.interfaceDecls.required(targetName).typeParameters)
+							TDynamic
+					]);
+				else TInstance(NominalKind.Enum, DeclarationId.of(targetName), [
 					for (_ in session.enumDecls.required(targetName).typeParameters)
 						TDynamic
 				]);

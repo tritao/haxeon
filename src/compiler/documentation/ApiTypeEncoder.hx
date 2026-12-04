@@ -27,9 +27,13 @@ class ApiTypeEncoder {
 			case TNull: builtin("null");
 			case TNativeAbstract(name): {kind: "nativeAbstract", name: name};
 			case TNativeScalar(name): {kind: "nativeScalar", name: name};
-			case TTypeParameter(owner, name): {kind: "parameter", owner: owner, name: name};
+			case TTypeParameter(owner, name): {kind: "parameter", owner: owner.name, name: name};
 			case TAbstract(path, arguments, _) | TInstance(_, path, arguments):
-				{kind: "named", path: path, arguments: [for (argument in arguments) encodeWithin(argument, active)]};
+				{
+					kind: "named",
+					path: path.name,
+					arguments: [for (argument in arguments) encodeWithin(argument, active)]
+				};
 			case TNullable(element): builtin("Null", [encodeWithin(element, active)]);
 			case TArray(element): builtin("Array", [encodeWithin(element, active)]);
 			case TIterator(element): builtin("Iterator", [encodeWithin(element, active)]);

@@ -132,7 +132,7 @@ class ValueEqualityGenerator {
 				requests.add(ValueEqualityHelper(name, {type: type, origin: root.origin, span: root.span}));
 			case TInstance(NominalKind.Class, className, _)
 				if (session.relations.isStruct(type) && DeclaredConformance.has(session, type, StdlibNames.EQUATABLE)):
-				var declaration = session.classDecls.get(className);
+				var declaration = session.classDecls.get(className.name);
 				if (declaration == null)
 					throw new InternalError('Missing value type declaration "$className"');
 				requests.add(ValueEqualityHelper(name, {type: type, origin: root.origin, span: root.span}));
@@ -249,7 +249,7 @@ class ValueEqualityGenerator {
 				]), TBool, span), span));
 			case TInstance(NominalKind.Class, name, _) if (session.relations.isStruct(type)
 				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE)):
-				var declaration = session.classDecls.get(name);
+				var declaration = session.classDecls.get(name.name);
 				if (declaration == null)
 					throw new InternalError('Missing value type declaration "$name"');
 				var custom = DiffIntrinsics.conformanceMethod(session, type, "equals");

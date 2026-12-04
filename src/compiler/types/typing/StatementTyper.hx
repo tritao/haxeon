@@ -6,6 +6,7 @@ import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstLocalGenerics;
 import compiler.syntax.Ast.AstVisibility;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.NominalInheritance;
 import compiler.types.analysis.BindingWalker;
 
@@ -598,7 +599,8 @@ class StatementTyper {
 					return methodAssignment(bodyTyper.implicitReceiver(span, scope), name, expression, span, scope,
 						assigned);
 				if (owner != null && DynamicMethods.declaration(session, owner, name, true) != null)
-					return methodAssignment(new TypedExpression(TClassRef(owner), TInstance(Class, owner, []), span),
+					return methodAssignment(new TypedExpression(TClassRef(owner),
+						TInstance(Class, DeclarationId.of(owner), []), span),
 						name, expression, span, scope, assigned);
 				var instanceField = thisType == null ? null : bodyTyper.findFieldType(thisType, name);
 				if (instanceField != null) {
@@ -826,7 +828,7 @@ class StatementTyper {
 	function rejectEnumConstantMutation(type:CompilerType, fieldName:String, span:SourceSpan):Void
 		switch type {
 			case TInstance(NominalKind.Enum, owner, _):
-				var enumDecl = session.enumDecls.header(owner);
+				var enumDecl = session.enumDecls.header(owner.name);
 				if (enumDecl != null && compiler.semantic.EnumConstants.declared(enumDecl, fieldName) != null)
 					fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						'Per-case constant "$owner.$fieldName" cannot be assigned',

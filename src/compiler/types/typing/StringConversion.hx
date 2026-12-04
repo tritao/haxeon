@@ -56,12 +56,12 @@ class StringConversion {
 		var methods = switch abstractType {
 			case TMap(_, _): null;
 			case TAbstract(name, _, _):
-				var declaration = session.declarations.abstractDeclaration(name);
+				var declaration = session.declarations.abstractDeclaration(name.name);
 				if (declaration == null)
 					return null;
 				declaration.methods;
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = session.declarations.enums.get(name);
+				var declaration = session.declarations.enums.get(name.name);
 				if (declaration == null)
 					return null;
 				declaration.methods;

@@ -499,7 +499,7 @@ class SemanticWorkspace {
 	public function enumCases(type:CompilerType, ?token:CancellationToken):Array<IndexedSemanticSymbol> {
 		var enumName = switch type {
 			case TNullable(element): return enumCases(element, token);
-			case TInstance(NominalKind.Enum, name, _): Std.string(name);
+			case TInstance(NominalKind.Enum, name, _): name.name;
 			default: return [];
 		};
 		var result:Array<IndexedSemanticSymbol> = [];
@@ -527,9 +527,9 @@ class SemanticWorkspace {
 			case TNullable(element): memberInner(element, name, visiting);
 			case TInstance(kind, declaration, _):
 				switch kind {
-					case NominalKind.Class: classMember(declaration, name, visiting);
-					case NominalKind.Interface: interfaceMember(declaration, name, visiting);
-					case NominalKind.NativeValue: classMember(declaration, name, visiting);
+					case NominalKind.Class: classMember(declaration.name, name, visiting);
+					case NominalKind.Interface: interfaceMember(declaration.name, name, visiting);
+					case NominalKind.NativeValue: classMember(declaration.name, name, visiting);
 					default: null;
 				}
 			default: null;

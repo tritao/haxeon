@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.semantic.LambdaName;
 import compiler.syntax.Ast.AstArgument;
 import compiler.core.Diagnostic;
@@ -671,7 +672,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return switch type {
 			case TNullable(element): helperSpan(element, fallback);
 			case TInstance(_, name, _), TAbstract(name, _, _):
-				var span = helperSpans.get(name);
+				var span = helperSpans.get(name.name);
 				span == null ? builtinHelperSpan : span;
 			// A structural type (an array, a map, an anonymous structure, a function) belongs to no declaration: its helper carries the
 			// generated span, never the span of whichever caller asked first.
@@ -836,7 +837,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		}
 		return switch initializer {
 			case New(name, _,
-				_) if (classDecls.exists(name)): relations.isValueClass(TInstance(NominalKind.Class, name, []));
+				_) if (classDecls.exists(name)): relations.isValueClass(TInstance(NominalKind.Class,
+				DeclarationId.of(name), []));
 			case ArrayLiteral(_, _), ObjectLiteral(_, _), Lambda(_, _, _, _): false;
 			default: true;
 		};
@@ -845,7 +847,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	function valueStorageType(type:CompilerType):Bool
 		return switch type {
 			case TNullable(element), TAbstract(_, _, element): valueStorageType(element);
-			case TInstance(NominalKind.Class, name, _): !classDecls.exists(name) || relations.isValueClass(type);
+			case TInstance(NominalKind.Class, name, _): !classDecls.exists(name.name) || relations.isValueClass(type);
 			case TDynamic, TTypeParameter(_, _), TInstance(NominalKind.NativeValue, _, _): true;
 			default: false;
 		};
@@ -1092,7 +1094,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	static function enumKeyType(type:CompilerType):Null<{name:String, arguments:Array<CompilerType>}> {
 		return switch type {
 			case TAbstract(_, _, representation): enumKeyType(representation);
-			case TInstance(NominalKind.Enum, name, arguments): {name: name, arguments: arguments};
+			case TInstance(NominalKind.Enum, name, arguments): {name: name.name, arguments: arguments};
 			default: null;
 		};
 	}

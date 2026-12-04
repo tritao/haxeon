@@ -13,10 +13,10 @@ class NominalInheritance {
 	public function substitutions(type:CompilerType):Map<String, CompilerType> {
 		var result:Map<String, CompilerType> = [];
 		switch type {
-			case TInstance(Class, name, arguments) if (declarations.classes.exists(name)):
-				bind(declarations.classes.get(name).typeParameters, arguments, result);
-			case TInstance(Interface, name, arguments) if (declarations.interfaces.exists(name)):
-				bind(declarations.interfaces.get(name).typeParameters, arguments, result);
+			case TInstance(Class, name, arguments) if (declarations.classes.exists(name.name)):
+				bind(declarations.classes.get(name.name).typeParameters, arguments, result);
+			case TInstance(Interface, name, arguments) if (declarations.interfaces.exists(name.name)):
+				bind(declarations.interfaces.get(name.name).typeParameters, arguments, result);
 			default:
 		}
 		return result;
@@ -26,15 +26,15 @@ class NominalInheritance {
 		var result:Array<CompilerType> = [],
 			substitutions = substitutions(type);
 		switch type {
-			case TInstance(Class, name, _) if (declarations.classes.exists(name)):
-				var decl = declarations.classes.get(name);
+			case TInstance(Class, name, _) if (declarations.classes.exists(name.name)):
+				var decl = declarations.classes.get(name.name);
 				var base = decl.base;
 				if (base != null)
 					result.push(declarations.resolve(base, decl.span, substitutions));
 				for (implemented in decl.interfaces)
 					result.push(declarations.resolve(implemented, decl.span, substitutions));
-			case TInstance(Interface, name, _) if (declarations.interfaces.exists(name)):
-				var decl = declarations.interfaces.get(name);
+			case TInstance(Interface, name, _) if (declarations.interfaces.exists(name.name)):
+				var decl = declarations.interfaces.get(name.name);
 				for (base in decl.bases)
 					result.push(declarations.resolve(base, decl.span, substitutions));
 			default:
@@ -81,7 +81,7 @@ class NominalInheritance {
 
 	public static function name(type:CompilerType):Null<String>
 		return switch type {
-			case TInstance(_, name, _): name;
+			case TInstance(_, name, _): name.name;
 			default: null;
 		};
 

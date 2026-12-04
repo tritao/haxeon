@@ -6,6 +6,7 @@ import compiler.ir.model.IrObjectTable;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.typing.EnumEqualityGenerator;
 
 /** Generated equality participates in the ordinary value ABI, including genuine escape round trips. */
@@ -43,7 +44,8 @@ class InlineEnumEqualityAbiMain {
 			table = IrObjectTable.of([for (object in objects) object.name => object]),
 			access = new IrInlineEnumCaseAccess(shape, table),
 			storage:IrType = Obj(Needed.present(shape, "shape").valueObject.name),
-			logical = compiler.types.Type.CompilerType.TInstance(compiler.types.Type.NominalKind.Enum, declaration.name,
+			logical = compiler.types.Type.CompilerType.TInstance(compiler.types.Type.NominalKind.Enum,
+				DeclarationId.of(declaration.name),
 				[]),
 			equality = EnumEqualityGenerator.equalsName(logical),
 			reflective = EnumEqualityGenerator.reflectiveName(logical),

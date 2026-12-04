@@ -1,5 +1,6 @@
 package compiler.ir.pipeline;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
@@ -268,7 +269,7 @@ class IrProgramAssembler {
 					|| publishedField(classDecl.name, publishedName))
 					continue;
 				statements.push(TFieldAssign(new TypedExpression(TLocal("this"),
-					TInstance(NominalKind.Class, classDecl.name, []), field.span), field.name,
+					TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []), field.span), field.name,
 					initializer, field.span));
 			}
 			if (statements.length > 0)
@@ -474,7 +475,8 @@ class IrProgramAssembler {
 		if (generator.facts.observableStateOwner(classDecl.name) == classDecl.name)
 			fields.push({
 				name: "$haxeonObservableState",
-				type: generator.lowerType(TInstance(NominalKind.Class, StdlibNames.OBSERVABLE_SOURCE, []))
+				type: generator.lowerType(TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.OBSERVABLE_SOURCE),
+					[]))
 			});
 		var dynamicSlots:Map<String, Bool> = [];
 		var current = classDecl;
@@ -551,7 +553,7 @@ class IrProgramAssembler {
 				{name: capture.field,
 				type: generator.lowerType(switch capture.source {
 					case CaptureCellLocal(_, cellClass), CaptureCellEnvironmentField(_, cellClass):
-						TInstance(NominalKind.Class, cellClass, []);
+						TInstance(NominalKind.Class, DeclarationId.of(cellClass), []);
 					default: capture.storageType;
 				})}],
 					methods: []});
@@ -624,7 +626,7 @@ class IrProgramAssembler {
 	static function isFlatRecordField(type:CompilerType, classes:Map<String, compiler.types.TypedAst.TypedClass>,
 			target:String):Bool
 		return switch type {
-			case TInstance(NominalKind.Class, name, _): var declaration = classes.get(name);
+			case TInstance(NominalKind.Class, name, _): var declaration = classes.get(name.name);
 				declaration != null && declaration.isFlat && selectedNativeLayout(declaration.nativeLayouts,
 					target) != null;
 			case _: false;

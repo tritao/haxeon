@@ -4,6 +4,7 @@ import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstEnumAbstractValue;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.InlineConstantEvaluator;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
@@ -14,7 +15,7 @@ import compiler.types.analysis.Scope;
 class EnumAbstractValues {
 	public static function switchable(session:TypingSession, type:CompilerType):Bool
 		return switch type {
-			case TAbstract(name, _, representation) if (session.enumAbstractDecls.exists(name)):
+			case TAbstract(name, _, representation) if (session.enumAbstractDecls.exists(name.name)):
 				switch representation {
 					case TInt, TString: true;
 					default: false;
@@ -57,7 +58,7 @@ class EnumAbstractValues {
 	 */
 	public static function nameOf(session:TypingSession, value:TypedExpression, span:SourceSpan):Null<TypedExpression> {
 		var owner = switch value.type {
-			case TAbstract(name, _, _): name;
+			case TAbstract(name, _, _): name.name;
 			default: null;
 		};
 		var declaration = owner == null ? null : session.enumAbstractDecls.get(owner);
@@ -80,6 +81,7 @@ class EnumAbstractValues {
 		return typer.session.constants.enumAbstractConstantOwner == declaration.name
 			? new TypedExpression(expression.expression,
 			expression.type,
-			span) : new TypedExpression(TAbiCast(expression), TAbstract(declaration.name, [], expression.type), span);
+			span) : new TypedExpression(TAbiCast(expression),
+			TAbstract(DeclarationId.of(declaration.name), [], expression.type), span);
 	}
 }

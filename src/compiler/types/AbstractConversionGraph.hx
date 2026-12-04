@@ -1,5 +1,6 @@
 package compiler.types;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -105,11 +106,11 @@ class AbstractConversionGraph {
 	 */
 	public function route(actual:CompilerType, expected:CompilerType):Null<AbstractConversionRoute> {
 		var from = switch expected {
-			case TAbstract(name, arguments, _): routeFrom(actual, name, arguments);
+			case TAbstract(name, arguments, _): routeFrom(actual, name.name, arguments);
 			default: null;
 		};
 		return from != null ? from : switch actual {
-			case TAbstract(name, arguments, _): routeTo(name, arguments, expected);
+			case TAbstract(name, arguments, _): routeTo(name.name, arguments, expected);
 			default: null;
 		};
 	}
@@ -118,7 +119,7 @@ class AbstractConversionGraph {
 	public function expectedRepresentation(expected:CompilerType):Null<CompilerType> {
 		return switch expected {
 			case TAbstract(name, arguments, representation):
-				switch routeFrom(representation, name, arguments) {
+				switch routeFrom(representation, name.name, arguments) {
 					case FromType(declared) if (TypeRelations.equals(declared, representation)): representation;
 					default: null;
 				}
@@ -250,7 +251,7 @@ class AbstractConversionGraph {
 	}
 
 	static function abstractSubstitutions(owner:String, parameters:Array<String>):Map<String, CompilerType>
-		return [for (parameter in parameters) parameter => TTypeParameter(owner, parameter)];
+		return [for (parameter in parameters) parameter => TTypeParameter(DeclarationId.of(owner), parameter)];
 
 	static function appliedSubstitutions(parameters:Array<String>,
 			arguments:Array<CompilerType>):Map<String, CompilerType> {
@@ -262,7 +263,7 @@ class AbstractConversionGraph {
 
 	static function node(type:CompilerType, owner:String, parameters:Array<String>):String
 		return switch type {
-			case TAbstract(name, arguments, _): abstractNode(name,
+			case TAbstract(name, arguments, _): abstractNode(name.name,
 				[for (argument in arguments) normalizedType(argument, owner, parameters)]);
 			default: "type:" + normalizedType(type, owner, parameters);
 		};

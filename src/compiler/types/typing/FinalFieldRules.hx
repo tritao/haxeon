@@ -19,7 +19,7 @@ class FinalFieldRules {
 	/** The class declaring instance field `name` as final, or null when the field is not final or not a class field. */
 	public static function finalInstanceFieldOwner(session:TypingSession, type:CompilerType, name:String):Null<String> {
 		var className:Null<String> = switch type {
-			case TInstance(NominalKind.Class, declared, _): declared;
+			case TInstance(NominalKind.Class, declared, _): declared.name;
 			default: null;
 		};
 		var guard = 0;

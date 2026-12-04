@@ -61,7 +61,7 @@ class ValuePlaceRules {
 			return switch current {
 				case TNullable(element): find(element);
 				case TInstance(NominalKind.Class, className, _):
-					var declaration = session.classDecls.get(className);
+					var declaration = session.classDecls.get(className.name);
 					if (declaration == null) false;
 					else {
 						var found:Null<compiler.syntax.Ast.AstField> = null;

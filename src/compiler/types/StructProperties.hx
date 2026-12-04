@@ -3,6 +3,7 @@ package compiler.types;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstType;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 
@@ -37,7 +38,7 @@ class StructProperties {
 
 	public static function isConstraintType(type:CompilerType):Bool
 		return switch type {
-			case TInstance(NominalKind.Interface, name, _): isConstraintName(name);
+			case TInstance(NominalKind.Interface, name, _): isConstraintName(name.name);
 			default: false;
 		};
 
@@ -59,7 +60,7 @@ class StructProperties {
 	public static function isTagEnum(declarations:DeclarationIndex, type:CompilerType):Bool {
 		return switch type {
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = declarations.enums.get(name);
+				var declaration = declarations.enums.get(name.name);
 				declaration != null && !Lambda.exists(declaration.cases, constructor -> constructor.params.length != 0);
 			case TNullable(inner): isTagEnum(declarations, inner);
 			default: false;
@@ -78,7 +79,7 @@ class StructProperties {
 					flatPath: null,
 					portablePath: null
 				};
-			case TAbstract(name, _, _) if (isRawPointer(name)):
+			case TAbstract(name, _, _) if (isRawPointer(name.name)):
 				{
 					flat: true,
 					portable: false,
@@ -88,11 +89,11 @@ class StructProperties {
 			case TAbstract(_, _, representation):
 				evaluateAt(declarations, representation, path, visiting);
 			case TInstance(NominalKind.Class, name, _):
-				var declaration = declarations.classes.get(name);
+				var declaration = declarations.classes.get(name.name);
 				if (declaration == null || !isValueDeclaration(declaration)) invalid(path)
 				else evaluateDeclaration(declarations, declaration, path, visiting);
 			case TInstance(NominalKind.NativeValue, name, _):
-				var declaration = declarations.classes.get(name);
+				var declaration = declarations.classes.get(name.name);
 				if (declaration == null) invalid(path) else evaluateDeclaration(declarations, declaration, path,
 					visiting);
 			case TNativeScalar(name):
@@ -120,7 +121,7 @@ class StructProperties {
 			// A generic struct's own type parameters, each as itself: a field of one holds a reference, neither flat nor portable.
 			own:Map<String, CompilerType> = [
 				for (parameter in declaration.typeParameters)
-					parameter => TTypeParameter(declaration.name, parameter)
+					parameter => TTypeParameter(DeclarationId.of(declaration.name), parameter)
 			];
 		for (field in declaration.fields)
 			if (!field.isStatic && hasStorage(field)) {

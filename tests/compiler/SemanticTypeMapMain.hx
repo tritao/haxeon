@@ -1,5 +1,6 @@
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.SemanticTypeMap;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.FunctionTypes;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.MonomorphCell;
@@ -13,11 +14,15 @@ class SemanticTypeMapMain {
 		var types:Array<CompilerType> = [
 			TInt, TInt64, TBool, TFloat, TString, TBytes, THlBytes, TDynamic, TNever, TRange, TVoid, TNull,
 			TNativeAbstract("hl_bytes_map"), TNativeAbstract("hl_int_map"), TNativeScalar("f32"),
-			TTypeParameter("Box", "T"), TTypeParameter("Box", "U"), TTypeParameter("Pair", "T"),
-			TInstance(NominalKind.Class, "Box", [TInt]), TInstance(NominalKind.Class, "Box", [TString]),
-			TInstance(NominalKind.Interface, "Box", [TInt]), TInstance(NominalKind.Enum, "Option", []),
-			TInstance(NominalKind.Class, "Box", []),
-			TAbstract("Id", [], TInt), TAbstract("Id", [], TString), TAbstract("Id", [TInt], TInt),
+			TTypeParameter(DeclarationId.of("Box"), "T"), TTypeParameter(DeclarationId.of("Box"), "U"),
+			TTypeParameter(DeclarationId.of("Pair"), "T"),
+			TInstance(NominalKind.Class, DeclarationId.of("Box"), [TInt]),
+			TInstance(NominalKind.Class, DeclarationId.of("Box"), [TString]),
+			TInstance(NominalKind.Interface, DeclarationId.of("Box"), [TInt]),
+			TInstance(NominalKind.Enum, DeclarationId.of("Option"), []),
+			TInstance(NominalKind.Class, DeclarationId.of("Box"), []),
+			TAbstract(DeclarationId.of("Id"), [], TInt), TAbstract(DeclarationId.of("Id"), [], TString),
+			TAbstract(DeclarationId.of("Id"), [TInt], TInt),
 			TNullable(TInt), TArray(TInt), TIterator(TInt), TArray(TArray(TInt)), TMap(TString, TInt),
 			TMap(TInt, TString),
 			TKeyPath(TString, TInt, false), TKeyPath(TString, TInt, true),

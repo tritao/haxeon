@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.core.UnresolvedNameKind;
@@ -223,7 +224,7 @@ class DiffIntrinsics {
 		function collect(current:CompilerType):Void {
 			switch current {
 				case TInstance(NominalKind.Class, name, arguments):
-					var declaration = session.classDecls.get(name);
+					var declaration = session.classDecls.get(name.name);
 					if (declaration == null) throw new InternalError('Missing value type declaration "$name"');
 					var substitutions:Map<String, CompilerType> = [];
 					for (index in 0...declaration.typeParameters.length) {
@@ -238,7 +239,7 @@ class DiffIntrinsics {
 						result.push({
 							declaration: declaration,
 							field: field,
-							type: session.declarations.types.fieldType(name, field, substitutions)
+							type: session.declarations.types.fieldType(name.name, field, substitutions)
 						});
 				default: throw new InternalError('Expected a class in value conformance traversal: $current');
 			}
@@ -252,7 +253,7 @@ class DiffIntrinsics {
 			methodName:String):Null<ConformanceMethod> {
 		return switch type {
 			case TInstance(NominalKind.Class, name, arguments):
-				var declaration = session.classDecls.get(name);
+				var declaration = session.classDecls.get(name.name);
 				if (declaration == null) throw new InternalError('Missing value type declaration "$name"');
 				var found:Null<AstFunction> = null;
 				for (method in declaration.methods) if (method.name == methodName) {
@@ -304,8 +305,9 @@ class DiffIntrinsics {
 
 	static function maskedFields(session:TypingSession, declaration:AstClass, name:String,
 			span:SourceSpan):Array<AstField> {
-		var type = TInstance(NominalKind.Class, declaration.name,
-			[for (parameter in declaration.typeParameters) TTypeParameter(declaration.name, parameter)]),
+		var type = TInstance(NominalKind.Class, DeclarationId.of(declaration.name),
+			[for (parameter in declaration.typeParameters) TTypeParameter(DeclarationId.of(declaration.name),
+			parameter)]),
 			fields = [for (entry in conformanceFields(session, type)) entry.field];
 		if (fields.length > 32)
 			fail(DiagnosticCode.VALUE_CONVERSION,
@@ -321,13 +323,13 @@ class DiffIntrinsics {
 				fail(DiagnosticCode.VALUE_CONVERSION,
 					'$name requires Diffable conformance for "${compiler.semantic.SemanticSignature.display(type)}"',
 					span);
-				"";
+				DeclarationId.of("");
 		};
-		return classNamed(session, className, span);
+		return classNamed(session, className.name, span);
 	}
 
 	static function requireDiffable(session:TypingSession, declaration:AstClass, name:String, span:SourceSpan):Void {
-		var type = TInstance(NominalKind.Class, declaration.name, []);
+		var type = TInstance(NominalKind.Class, DeclarationId.of(declaration.name), []);
 		if (!DeclaredConformance.has(session, type, StdlibNames.DIFFABLE))
 			fail(DiagnosticCode.VALUE_CONVERSION, '$name requires Diffable conformance for "${declaration.name}"',
 				span);

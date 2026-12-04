@@ -6,6 +6,7 @@ import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.tools.IrInterpreter;
 import compiler.ir.verify.IrVerifier;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.typing.EnumRuntimeType;
@@ -116,7 +117,8 @@ class EnumPayloadMetadataMain {
 		Sys.println("PASS: concrete enum payload types and recursive decisions survive cached callers and canonical IR");
 	}
 
-	static function name(argument:CompilerType):String return EnumRuntimeType.name(TInstance(NominalKind.Enum, "Value",
+	static function name(argument:CompilerType):String return EnumRuntimeType.name(TInstance(NominalKind.Enum,
+		DeclarationId.of("Value"),
 		[argument]));
 
 	static function check(program:IrProgram, boxedRecursive = false):Void {

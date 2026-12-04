@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -231,7 +232,8 @@ class TypeRepresentation {
 			for (parameter in parameters)
 				substitutions != null && substitutions.exists(parameter) ? substitutions.get(parameter) : TDynamic
 		];
-		return TInstance(contract != null ? NominalKind.Interface : NominalKind.Class, owner, arguments);
+		return TInstance(contract != null ? NominalKind.Interface : NominalKind.Class, DeclarationId.of(owner),
+			arguments);
 	}
 
 	/**
@@ -274,7 +276,7 @@ class TypeRepresentation {
 	public function genericOwner(type:CompilerType):Null<GenericOwnerRepresentation> {
 		var name:String, arguments:Array<CompilerType>;
 		switch type {
-			case TInstance(NominalKind.Class, owner, values): name = owner;
+			case TInstance(NominalKind.Class, owner, values): name = owner.name;
 				arguments = values;
 			default: return null;
 		}
@@ -325,7 +327,7 @@ class TypeRepresentation {
 		// (`new Table(["a" => {x: 1}])`) is closed now.
 		if (session.monomorphs.mentionsOpen(type)) {
 			arguments = [for (argument in arguments) session.monomorphs.closeReached(argument)];
-			type = TInstance(NominalKind.Class, name, arguments);
+			type = TInstance(NominalKind.Class, DeclarationId.of(name), arguments);
 		}
 		var substitutions:Map<String, CompilerType> = [],
 			policies:Array<String> = [],
@@ -469,9 +471,9 @@ class TypeRepresentation {
 			switch type {
 				case TInstance(kind, name, arguments):
 					var declared = switch kind {
-						case NominalKind.Class: session.classDecls.exists(name);
-						case NominalKind.Enum: session.enumDecls.exists(name);
-						case NominalKind.Interface: session.interfaceDecls.exists(name);
+						case NominalKind.Class: session.classDecls.exists(name.name);
+						case NominalKind.Enum: session.enumDecls.exists(name.name);
+						case NominalKind.Interface: session.interfaceDecls.exists(name.name);
 						default: true;
 					};
 					if (!declared || !typeNamesExist(arguments))
@@ -496,7 +498,7 @@ class TypeRepresentation {
 
 	/** Record the typer's selected map representation under the source Map type as well as its generic owner. */
 	public function specializedMapOwner(className:String, key:CompilerType, value:CompilerType):Void {
-		var owner = genericOwner(TInstance(NominalKind.Class, className, [
+		var owner = genericOwner(TInstance(NominalKind.Class, DeclarationId.of(className), [
 			className == StdlibNames.OBJECT_MAP ? key : session.specializedMapKey(key),
 			value
 		]));
@@ -534,13 +536,13 @@ class TypeRepresentation {
 	function isOwnInstance(type:CompilerType):Bool
 		return switch type {
 			case TInstance(Class, name, arguments) if (arguments.length > 0):
-				var declaration = session.classDecls.get(name);
+				var declaration = session.classDecls.get(name.name);
 				if (declaration == null || declaration.typeParameters.length != arguments.length) false;
 				else {
 					var own = true;
 					for (index in 0...arguments.length)
 						switch arguments[index] {
-							case TTypeParameter(owner, parameter) if ((owner:String) == name
+							case TTypeParameter(owner, parameter) if (owner == name
 								&& parameter == declaration.typeParameters[index]):
 							default: own = false;
 						}
@@ -666,7 +668,7 @@ class TypeRepresentation {
 			if (methodParameters.length > 0) {
 				parameters = [for (name => type in own) name => type];
 				for (name in methodParameters)
-					parameters.set(name, TTypeParameter(owner.name + "." + method.name, name));
+					parameters.set(name, TTypeParameter(DeclarationId.of(owner.name + "." + method.name), name));
 			}
 			for (argument in method.arguments)
 				check(argument.type, method.span, parameters);
@@ -711,7 +713,7 @@ class TypeRepresentation {
 
 	static function isParameter(type:CompilerType, owner:String, parameter:String):Bool
 		return switch type {
-			case TTypeParameter(declaration, name): (declaration:String) == owner && name == parameter;
+			case TTypeParameter(declaration, name): declaration.name == owner && name == parameter;
 			case TNullable(inner): isParameter(inner, owner, parameter);
 			default: false;
 		};
@@ -754,7 +756,7 @@ class TypeRepresentation {
 	static function mentionsParameter(type:CompilerType, owner:String, parameter:String,
 			explored:Array<Array<compiler.types.Type.AnonymousField>>):Bool
 		return switch type {
-			case TTypeParameter(declaration, name): (declaration:String) == owner && name == parameter;
+			case TTypeParameter(declaration, name): declaration.name == owner && name == parameter;
 			case TInstance(_, _, arguments): anyMentionsParameter(arguments, owner, parameter, explored);
 			case TAbstract(_, arguments, representation): anyMentionsParameter(arguments, owner, parameter, explored)
 				|| mentionsParameter(representation, owner, parameter, explored);
@@ -900,7 +902,7 @@ class TypeRepresentation {
 		return switch type {
 			case THlBytes: true; // A raw pointer is a scalar carrier, not a shared managed reference.
 			case TInstance(NominalKind.Class, name,
-				_) if (session.nativeLayoutsByName.exists(name) || session.relations.isValueClass(type)): true;
+				_) if (session.nativeLayoutsByName.exists(name.name) || session.relations.isValueClass(type)): true;
 			case TInstance(NominalKind.Enum, _, _): true;
 			case TAbstract(_, _, representation), TNullable(representation), TArray(representation),
 				TIterator(representation):
@@ -943,7 +945,7 @@ class TypeRepresentation {
 			ownerArguments:Array<CompilerType> = [];
 		switch owner {
 			case TInstance(Class, name, values):
-				ownerParameters = session.classDecls.required(name).typeParameters;
+				ownerParameters = session.classDecls.required(name.name).typeParameters;
 				ownerArguments = localRepresentation == null
 					? values : [for (value in values) localRepresentation(value)];
 				for (index in 0...ownerParameters.length)
@@ -982,7 +984,7 @@ class TypeRepresentation {
 		if (declaration == null || declaration.typeParameters.length == 0)
 			return null;
 		var physical = methodSubstitutions(receiver, owner).physical;
-		return TInstance(Class, owner, [
+		return TInstance(Class, DeclarationId.of(owner), [
 			for (parameter in declaration.typeParameters)
 				physical.get(parameter) ?? TDynamic
 		]);
@@ -1171,7 +1173,7 @@ class TypeRepresentation {
 
 	/** Each of `parameters` of `owner` as itself. */
 	static function ownParameters(owner:String, parameters:Array<String>):Map<String, CompilerType>
-		return [for (parameter in parameters) parameter => TTypeParameter(owner, parameter)];
+		return [for (parameter in parameters) parameter => TTypeParameter(DeclarationId.of(owner), parameter)];
 
 	/** The class that declares the instance field `name` of `receiver`: its class, or the nearest base that has it. */
 	function fieldOwner(receiver:CompilerType, name:String):Null<String> {
@@ -1181,12 +1183,12 @@ class TypeRepresentation {
 				case TInstance(Class, className, _): className;
 				default: return null;
 			};
-			var declaration = session.classDecls.get(className);
+			var declaration = session.classDecls.get(className.name);
 			if (declaration == null)
 				return null;
 			for (field in declaration.fields)
 				if (field.name == name && !field.isStatic)
-					return className;
+					return className.name;
 			if (declaration.base == null)
 				return null;
 			current = session.declarations.resolve(declaration.base, declaration.span, nominalSubstitutions(current));
@@ -1296,12 +1298,13 @@ class TypeRepresentation {
 				throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, 'Unknown anonymous field "$name"',
 					span));
 			case TInstance(Class, className, _):
-				var declaration = session.classDecls.get(className);
+				var declaration = session.classDecls.get(className.name);
 				if (declaration != null) {
 					for (field in declaration.fields)
 						if (field.name == name && !field.isStatic)
-							return session.declarations.types.fieldType(className, field, nominalSubstitutions(type));
-					var leftOut = session.declarations.leftOutDeclaration(className, name);
+							return session.declarations.types.fieldType(className.name, field,
+								nominalSubstitutions(type));
+					var leftOut = session.declarations.leftOutDeclaration(className.name, name);
 					if (leftOut != null)
 						throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER,
 							compiler.semantic.TargetOnly.unavailable(leftOut), span));
@@ -1321,15 +1324,15 @@ class TypeRepresentation {
 		return switch type {
 			// A class's value in its own type parameters stores as each representation of them does: the elaboration pass makes it.
 			case TInstance(Class, _, _) if (isOwnInstance(type)): fieldType(type, name, span);
-			case TInstance(Class, className, _) if (session.classDecls.exists(className)):
-				var declaration = session.classDecls.required(className),
+			case TInstance(Class, className, _) if (session.classDecls.exists(className.name)):
+				var declaration = session.classDecls.required(className.name),
 					specialization = representedOwner(type),
 					substitutions = specialization == null
-						? erasedNominalSubstitutions(className) : specialization.substitutions,
+						? erasedNominalSubstitutions(className.name) : specialization.substitutions,
 					result:Null<CompilerType> = null;
 				for (field in declaration.fields)
 					if (field.name == name && !field.isStatic)
-						result = session.declarations.types.fieldType(className, field, substitutions);
+						result = session.declarations.types.fieldType(className.name, field, substitutions);
 				if (result != null) result;
 				else if (declaration.base != null) physicalFieldType(session.declarations.resolve(declaration.base,
 					declaration.span, substitutions), name, span);
@@ -1348,7 +1351,7 @@ class TypeRepresentation {
 	function isErasedGenericReceiver(type:CompilerType):Bool {
 		switch type {
 			case TInstance(Class, name, arguments):
-				var declaration = session.classDecls.get(name);
+				var declaration = session.classDecls.get(name.name);
 				if (declaration == null || !GenericSpecializationPolicy.isGeneric(declaration))
 					return false;
 				for (argument in arguments)

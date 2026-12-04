@@ -1,6 +1,7 @@
 package compiler.types.typing;
 
 import compiler.core.StdlibNames;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -89,7 +90,7 @@ class TypedProgramAssembler {
 				// Dynamic comparison meets: so its equality is asked for at that erased instantiation, every type
 				// argument Dynamic, even when no source comparison names one.
 				var type = TInstance(NominalKind.Class,
-					classDecl.specializationOrigin == null ? classDecl.name : classDecl.specializationOrigin,
+					DeclarationId.of(classDecl.specializationOrigin ?? classDecl.name),
 					classDecl.specializationArguments ?? [for (_ in classDecl.genericParameters) TDynamic]);
 				if (!session.representation.containsTypeParameter(type, [])
 					&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))

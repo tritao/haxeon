@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 
@@ -95,16 +96,19 @@ class EnumRecursion {
 		if (StringTools.startsWith(key, "enum:")) {
 			var declaration = session.enumDecls.withoutReads().get(key.substr("enum:".length));
 			if (declaration == null) return null;
-			var arguments = [for (parameter in declaration.typeParameters) TTypeParameter(declaration.name, parameter)];
-			var instance = TInstance(NominalKind.Enum, declaration.name, arguments);
+			var arguments = [for (parameter in declaration.typeParameters)
+				TTypeParameter(DeclarationId.of(declaration.name), parameter)];
+			var instance = TInstance(NominalKind.Enum, DeclarationId.of(declaration.name), arguments);
 			return node(key, declaration.name, declaration.typeParameters,
 				[for (constructor in declaration.cases) for (parameter in constructor.params)
 				session.representation.enumParameterType(declaration.typeParameters, parameter, instance)]);
 		}
 		var declaration = session.classDecls.withoutReads().get(key.substr("value:".length));
 		if (declaration == null) return null;
-		var arguments = [for (parameter in declaration.typeParameters) TTypeParameter(declaration.name, parameter)];
-		if (!session.relations.isValueClass(TInstance(NominalKind.Class, declaration.name, arguments))) return null;
+		var arguments = [for (parameter in declaration.typeParameters)
+			TTypeParameter(DeclarationId.of(declaration.name), parameter)];
+		if (!session.relations.isValueClass(TInstance(NominalKind.Class, DeclarationId.of(declaration.name),
+			arguments))) return null;
 		var substitutions = session.representation.typeParameterSubstitutions(declaration.typeParameters,
 			arguments);
 		var payloads = [for (field in declaration.fields) if (!field.isStatic)
@@ -122,7 +126,7 @@ class EnumRecursion {
 	function mentions(type:CompilerType, into:Array<String>):Void switch type {
 		case TInstance(kind, name, arguments):
 			if (kind == NominalKind.Enum || kind == NominalKind.Class)
-				into.push((kind == NominalKind.Enum ? "enum:" : "value:") + name);
+				into.push((kind == NominalKind.Enum ? "enum:" : "value:") + name.name);
 			for (argument in arguments) mentions(argument, into);
 		case TAbstract(_, _, representation), TNullable(representation):
 			mentions(representation, into);
@@ -139,13 +143,13 @@ class EnumRecursion {
 
 	function visit(type:CompilerType, current:PayloadDependencyNode,
 			dependencies:Null<Map<String, Bool>>):Void switch type {
-		case TTypeParameter(owner, parameter) if (owner == current.name):
+		case TTypeParameter(owner, parameter) if (owner.name == current.name):
 			if (!current.used.exists(parameter)) {
 				current.used.set(parameter, true);
 				changed = true;
 			}
 		case TInstance(kind, name, arguments):
-			var key = (kind == NominalKind.Enum ? "enum:" : "value:") + name;
+			var key = (kind == NominalKind.Enum ? "enum:" : "value:") + name.name;
 			var node = kind == NominalKind.Enum || kind == NominalKind.Class ? nodes.get(key) : null;
 			if (node != null) {
 				if (dependencies != null) dependencies.set(key, true);

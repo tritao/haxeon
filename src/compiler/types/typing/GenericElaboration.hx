@@ -90,7 +90,7 @@ private class ParameterSubstitution {
 		return switch type {
 			case TMonomorph(_) if (!compiler.types.Monomorphs.isUnbound(type)):
 				within(compiler.types.Monomorphs.follow(type));
-			case TTypeParameter(owner, name) if (owners.indexOf(owner) >= 0):
+			case TTypeParameter(owner, name) if (owners.indexOf(owner.name) >= 0):
 				var replacement = substitutions.get(name);
 				replacement == null ? type : replacement;
 			case TNullable(element): TNullable(within(element));
@@ -134,7 +134,7 @@ private class ParameterSubstitution {
 	/** Whether `type` mentions a type parameter this substitution replaces; `visiting` holds the structures it is inside. */
 	function mentions(type:CompilerType, visiting:Array<Array<compiler.types.Type.AnonymousField>>):Bool {
 		return switch type {
-			case TTypeParameter(owner, name): owners.indexOf(owner) >= 0 && substitutions.exists(name);
+			case TTypeParameter(owner, name): owners.indexOf(owner.name) >= 0 && substitutions.exists(name);
 			case TNullable(element), TArray(element), TIterator(element): mentions(element, visiting);
 			case TMap(key, value), TKeyPath(key, value, _): mentions(key, visiting) || mentions(value, visiting);
 			case TFunction(arguments, result, _):

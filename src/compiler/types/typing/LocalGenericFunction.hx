@@ -6,6 +6,7 @@ import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.Parser;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.FunctionTypes;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
@@ -111,7 +112,7 @@ class LocalGenericFunction {
 			if (parameters.indexOf(name) == -1) name => type];
 		own = enclosing.copy();
 		for (parameter in parameters) {
-			own.set(parameter, TTypeParameter(owner, parameter));
+			own.set(parameter, TTypeParameter(DeclarationId.of(owner), parameter));
 			erased.set(parameter, TDynamic);
 		}
 		session.declarations.indexLocalTypeParameters(owner, own, signature.typeConstraints ?? []);

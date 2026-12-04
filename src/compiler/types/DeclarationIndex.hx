@@ -35,22 +35,62 @@ enum abstract DeclarationKind(String) {
 	var TypeParameter = "type-parameter";
 }
 
-/** Stable qualified identity assigned independently of declaration objects. */
-abstract DeclarationId(String) from String to String {}
+/**
+ * A declaration's qualified name, interned: one `DeclarationId` per name in the process, so ids compare by identity and a table
+ * about declarations can be an array indexed by `index` (docs/design/INTEGER_IDENTITIES.md, "Declarations in the typer").
+ * Indexes are dense and given in the order names are first seen, so they may index tables but never decide the order of anything
+ * a compile writes. `name` is the text, read where text is the interface: codecs, digests, persisted keys and diagnostics.
+ */
+@:nullSafety(Strict)
+class DeclarationId {
+	@:processWide("interned names: a name always denotes the same id, and the table only grows")
+	static final byName:Map<String, DeclarationId> = [];
 
-/** Indexed declaration identity, category, source name, and location. */
-typedef DeclarationSymbol = {
-	final id:DeclarationId;
-	final kind:DeclarationKind;
-	final name:String;
-	final span:SourceSpan;
+	@:processWide("guards interning, which the compile and census threads may both do")
+	static final lock = new sys.thread.Mutex();
+
+	@:processWide("how many names are interned, written under the lock")
+	static var count = 0;
+
+	/** The library declarations the typer matches on, interned once. */
+	public static final REFERENCE = of(StdlibNames.REFERENCE);
+
+	public static final EQUATABLE = of(StdlibNames.EQUATABLE);
+	public static final HASHABLE = of(StdlibNames.HASHABLE);
+	public static final COMPARABLE = of(StdlibNames.COMPARABLE);
+	public static final RESULT = of(StdlibNames.RESULT);
+	public static final FLAT = of(StructProperties.FLAT_TYPE_NAME);
+	public static final PORTABLE = of(StructProperties.PORTABLE_TYPE_NAME);
+
+	public final name:String;
+	public final index:Int;
+
+	function new(name:String, index:Int) {
+		this.name = name;
+		this.index = index;
+	}
+
+	/** The id of `name`, made the first time the name is seen. */
+	public static function of(name:String):DeclarationId {
+		lock.acquire();
+		var id = byName.get(name);
+		if (id == null) {
+			id = new DeclarationId(name, count++);
+			byName.set(name, id);
+		}
+		lock.release();
+		return id;
+	}
+
+	public function toString():String
+		return name;
 }
 
-/** Reserved semantic representation; parser support for generics is intentionally deferred. */
-typedef TypeParameterSymbol = {
-	final id:DeclarationId;
+/** Indexed declaration, its key (`kind:name`), category, source name, and location. */
+typedef DeclarationSymbol = {
+	final id:String;
+	final kind:DeclarationKind;
 	final name:String;
-	final owner:DeclarationId;
 	final span:SourceSpan;
 }
 
@@ -378,7 +418,7 @@ class DeclarationIndex {
 	/** Resolve a constructor qualifier through typedefs, preserving bound enum arguments. */
 	public function enumQualifierType(name:String):Null<CompilerType> {
 		if (enums.exists(name))
-			return TInstance(NominalKind.Enum, name, []);
+			return TInstance(NominalKind.Enum, DeclarationId.of(name), []);
 		var alias = aliases.get(name);
 		if (alias == null)
 			return null;
@@ -397,7 +437,7 @@ class DeclarationIndex {
 		if (alias == null)
 			return null;
 		return switch resolve(NamedType(name), alias.span) {
-			case TAbstract(target, _, _) if (enumAbstracts.exists(target)): target;
+			case TAbstract(target, _, _) if (enumAbstracts.exists(target.name)): target.name;
 			case _: null;
 		};
 	}
@@ -435,7 +475,7 @@ class DeclarationIndex {
 	function typeParameterSatisfiesWithin(actual:CompilerType, expected:CompilerType, visiting:Array<String>):Bool
 		return switch actual {
 			case TTypeParameter(owner, parameter):
-				var ownerName = Std.string(owner),
+				var ownerName = owner.name,
 					key = '$ownerName:$parameter';
 				if (visiting.indexOf(key) >= 0) false;
 				else {
@@ -472,7 +512,7 @@ class DeclarationIndex {
 	function collectBounds(type:CompilerType, bounds:Array<CompilerType>, visiting:Array<String>):Void
 		switch type {
 			case TTypeParameter(owner, parameter):
-				var ownerName = Std.string(owner), key = '$ownerName:$parameter';
+				var ownerName = owner.name, key = '$ownerName:$parameter';
 				if (visiting.indexOf(key) >= 0)
 					return;
 				visiting.push(key);
@@ -491,7 +531,7 @@ class DeclarationIndex {
 
 	static function isReferenceBound(type:CompilerType):Bool
 		return switch type {
-			case TInstance(NominalKind.Interface, StdlibNames.REFERENCE, _): true;
+			case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.REFERENCE): true;
 			case _: false;
 		};
 
@@ -499,14 +539,14 @@ class DeclarationIndex {
 	function isClassType(type:CompilerType):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, name, _):
-				var header = classes.header(name);
+				var header = classes.header(name.name);
 				header != null && header.isStruct != true;
 			case _: false;
 		};
 
 	static function representationName(type:CompilerType):Null<String>
 		return switch type {
-			case TInstance(NominalKind.Interface, name, _) if (StructProperties.isConstraintName(name)): name;
+			case TInstance(NominalKind.Interface, name, _) if (StructProperties.isConstraintName(name.name)): name.name;
 			case _: null;
 		};
 
@@ -548,7 +588,8 @@ class DeclarationIndex {
 	function indexTypeParameters(owner:String, parameters:Array<String>,
 			constraints:Null<Array<AstTypeConstraint>>):Void {
 		if (constraints != null && constraints.length > 0) {
-			typeParametersByOwner.set(owner, [for (name in parameters) name => TTypeParameter(owner, name)]);
+			typeParametersByOwner.set(owner,
+				[for (name in parameters) name => TTypeParameter(DeclarationId.of(owner), name)]);
 			indexConstraints(owner, constraints);
 		}
 	}
@@ -587,8 +628,8 @@ class DeclarationIndex {
 					case StdlibNames.INT64, "Int64": TInt64;
 					case StdlibNames.BYTES: TBytes;
 					case StdlibNames.HL_BYTES: THlBytes;
-					case "Flat": TInstance(NominalKind.Interface, StructProperties.FLAT_TYPE_NAME, []);
-					case "Portable": TInstance(NominalKind.Interface, StructProperties.PORTABLE_TYPE_NAME, []);
+					case "Flat": TInstance(NominalKind.Interface, DeclarationId.FLAT, []);
+					case "Portable": TInstance(NominalKind.Interface, DeclarationId.PORTABLE, []);
 					default:
 						var scalar = compiler.ffi.NativeLayout.scalarTag(name);
 						scalar != null ? TNativeScalar(scalar) : resolveNamedType(name, span, resolving, substitutions);
@@ -642,7 +683,8 @@ class DeclarationIndex {
 							resolveInner(argument, span, resolving, substitutions)
 					];
 					validateTypeArguments(name, decl.typeConstraints, abstractSubstitutions, span);
-					TAbstract(name, resolvedArguments, resolveAbstract(decl, span, resolving, abstractSubstitutions));
+					TAbstract(DeclarationId.of(name), resolvedArguments,
+						resolveAbstract(decl, span, resolving, abstractSubstitutions));
 				} else if (classes.exists(name) || interfaces.exists(name) || enums.exists(name)) {
 					var declaration:{
 						typeParameters:Array<String>,
@@ -685,7 +727,7 @@ class DeclarationIndex {
 					for (index in 0...parameters.length)
 						applied.set(parameters[index], resolvedArguments[index]);
 					validateTypeArguments(name, constraints, applied, span);
-					TInstance(declaration.kind, name, resolvedArguments);
+					TInstance(declaration.kind, DeclarationId.of(name), resolvedArguments);
 				} else {
 					fail('Type "$name" does not accept type arguments', span);
 					TDynamic;
@@ -770,7 +812,7 @@ class DeclarationIndex {
 		if (decl != null) {
 			if (decl.typeParameters.length != 0)
 				fail('Type "$name" expects ${decl.typeParameters.length} type arguments, got 0', span);
-			return TAbstract(name, [], resolveAbstract(decl, span, resolving, substitutions));
+			return TAbstract(DeclarationId.of(name), [], resolveAbstract(decl, span, resolving, substitutions));
 		}
 		var interfaceDecl = interfaces.get(name);
 		if (interfaceDecl != null)
@@ -812,7 +854,7 @@ class DeclarationIndex {
 			span:SourceSpan):CompilerType {
 		if (arity != 0)
 			fail('Type "$name" expects $arity type arguments, got 0', span);
-		return TInstance(kind, name, []);
+		return TInstance(kind, DeclarationId.of(name), []);
 	}
 
 	/**
@@ -1097,11 +1139,11 @@ class DeclarationIndex {
 			case TNever: "Never";
 			case TRange: "Range";
 			case TVoid: "Void";
-			case TTypeParameter(owner, name): 'type-parameter:$owner:$name';
+			case TTypeParameter(owner, name): 'type-parameter:${owner.name}:$name';
 			case TAbstract(name, arguments, _): arguments.length == 0
-				? name : '$name<${[for (argument in arguments) typeKey(argument)].join(",")}>';
+				? name.name : '${name.name}<${[for (argument in arguments) typeKey(argument)].join(",")}>';
 			case TInstance(_, name, arguments): arguments.length == 0
-				? name : '$name<${[for (argument in arguments) typeKey(argument)].join(",")}>';
+				? name.name : '${name.name}<${[for (argument in arguments) typeKey(argument)].join(",")}>';
 			case TNull: "null";
 			case TNullable(element): 'Null<${typeKey(element)}>';
 			case TArray(element): 'Array<${typeKey(element)}>';
@@ -1125,7 +1167,7 @@ class DeclarationIndex {
 			var alias = aliases.get(name),
 				substitutions:Map<String, CompilerType> = [];
 			for (parameter in alias.typeParameters)
-				substitutions.set(parameter, TTypeParameter(alias.name, parameter));
+				substitutions.set(parameter, TTypeParameter(DeclarationId.of(alias.name), parameter));
 			resolveAlias(alias, [], substitutions);
 		}
 		for (name in classes.withoutReads().keys()) {
@@ -1135,7 +1177,7 @@ class DeclarationIndex {
 			var decl = classes.get(name),
 				substitutions:Map<String, CompilerType> = [];
 			for (parameter in decl.typeParameters)
-				substitutions.set(parameter, TTypeParameter(decl.name, parameter));
+				substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
 			for (interfaceType in decl.interfaces) {
 				var interfaceName = nominalName(resolve(interfaceType, decl.span, substitutions));
 				if (interfaceName == null
@@ -1155,19 +1197,21 @@ class DeclarationIndex {
 			if (!interfaces.exists(name))
 				throw new InternalError('Interface "$name" disappeared during inheritance validation');
 			var decl = interfaces.get(name);
-			validateInterfaceSet(inheritance.inheritedInterfaces(TInstance(NominalKind.Interface, decl.name, [
-				for (parameter in decl.typeParameters)
-					TTypeParameter(decl.name, parameter)
-			])), decl.span);
+			validateInterfaceSet(inheritance.inheritedInterfaces(TInstance(NominalKind.Interface,
+				DeclarationId.of(decl.name), [
+					for (parameter in decl.typeParameters)
+						TTypeParameter(DeclarationId.of(decl.name), parameter)
+				])), decl.span);
 		}
 		for (name in classes.withoutReads().keys()) {
 			if (!classes.exists(name))
 				throw new InternalError('Class "$name" disappeared during inheritance validation');
 			var decl = classes.get(name);
-			validateInterfaceSet(inheritance.inheritedInterfaces(TInstance(NominalKind.Class, decl.name, [
-				for (parameter in decl.typeParameters)
-					TTypeParameter(decl.name, parameter)
-			])), decl.span);
+			validateInterfaceSet(inheritance.inheritedInterfaces(TInstance(NominalKind.Class,
+				DeclarationId.of(decl.name), [
+					for (parameter in decl.typeParameters)
+						TTypeParameter(DeclarationId.of(decl.name), parameter)
+				])), decl.span);
 		}
 	}
 
@@ -1201,7 +1245,7 @@ class DeclarationIndex {
 		for (decl in program.enums) {
 			var substitutions:Map<String, CompilerType> = [];
 			for (parameter in decl.typeParameters)
-				substitutions.set(parameter, TTypeParameter(decl.name, parameter));
+				substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
 			for (caseDecl in decl.cases)
 				for (parameter in caseDecl.params)
 					resolve(parameter.type, parameter.span, substitutions);
@@ -1209,14 +1253,14 @@ class DeclarationIndex {
 		for (decl in program.interfaces) {
 			var substitutions:Map<String, CompilerType> = [];
 			for (parameter in decl.typeParameters)
-				substitutions.set(parameter, TTypeParameter(decl.name, parameter));
+				substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
 			for (method in decl.methods)
 				resolveFunction(method, decl.name + "." + method.name, substitutions);
 		}
 		for (decl in program.classes) {
 			var substitutions:Map<String, CompilerType> = [];
 			for (parameter in decl.typeParameters)
-				substitutions.set(parameter, TTypeParameter(decl.name, parameter));
+				substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
 			// An unannotated field's type is checked when its initializer is typed; without one, nothing in it can give the type.
 			for (field in decl.fields)
 				if (field.type != null)
@@ -1348,12 +1392,12 @@ class DeclarationIndex {
 			var parent = pending.shift();
 			switch parent {
 				case TInstance(_, parentName, _):
-					if (visited.exists(parentName))
+					if (visited.exists(parentName.name))
 						continue;
-					visited.set(parentName, true);
-					var methods = classes.exists(parentName)
-						? classes.get(parentName).methods : interfaces.exists(parentName)
-						? interfaces.get(parentName).methods : null;
+					visited.set(parentName.name, true);
+					var methods = classes.exists(parentName.name)
+						? classes.get(parentName.name).methods : interfaces.exists(parentName.name)
+						? interfaces.get(parentName.name).methods : null;
 					if (methods != null)
 						for (method in methods)
 							if (method.name == name && !method.isStatic && index < method.arguments.length
@@ -1370,9 +1414,9 @@ class DeclarationIndex {
 	/** `name`'s instance type over its own type parameters. */
 	function declaredInstance(name:String):CompilerType {
 		var decl = classes.get(name);
-		return TInstance(NominalKind.Class, name, decl == null ? [] : [
+		return TInstance(NominalKind.Class, DeclarationId.of(name), decl == null ? [] : [
 			for (parameter in decl.typeParameters)
-				TTypeParameter(name, parameter)
+				TTypeParameter(DeclarationId.of(name), parameter)
 		]);
 	}
 
@@ -1415,7 +1459,7 @@ class DeclarationIndex {
 		var left = [for (name => type in own) name => type],
 			right = [for (name => type in inherited) name => type];
 		for (index in 0...parameters.length) {
-			var parameter = TTypeParameter(methodOwner, parameters[index]);
+			var parameter = TTypeParameter(DeclarationId.of(methodOwner), parameters[index]);
 			left.set(parameters[index], parameter);
 			right.set(baseParameters[index], parameter);
 		}
@@ -1491,7 +1535,7 @@ class DeclarationIndex {
 			typeParameters = fn.typeParameters;
 		if (typeParameters != null)
 			for (parameter in typeParameters)
-				substitutions.set(parameter, TTypeParameter(owner, parameter));
+				substitutions.set(parameter, TTypeParameter(DeclarationId.of(owner), parameter));
 		var constraints = fn.typeConstraints;
 		if (constraints != null)
 			for (constraint in constraints)
@@ -1544,13 +1588,13 @@ class DeclarationIndex {
 	static function declarationSubstitutions(owner:String, parameters:Array<String>):Map<String, CompilerType> {
 		var result:Map<String, CompilerType> = [];
 		for (parameter in parameters)
-			result.set(parameter, TTypeParameter(owner, parameter));
+			result.set(parameter, TTypeParameter(DeclarationId.of(owner), parameter));
 		return result;
 	}
 
 	static function nominalName(type:CompilerType):Null<String>
 		return switch type {
-			case TInstance(_, name, _): name;
+			case TInstance(_, name, _): name.name;
 			default: null;
 		};
 

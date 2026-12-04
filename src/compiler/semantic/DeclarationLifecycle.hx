@@ -2,7 +2,6 @@ package compiler.semantic;
 
 import compiler.core.InternalError;
 import compiler.types.DeclarationIndex;
-import compiler.types.DeclarationIndex.DeclarationId;
 
 /** Ordered readiness of a declaration within one candidate semantic snapshot. */
 enum abstract DeclarationStage(Int) from Int to Int {
@@ -49,7 +48,7 @@ class DeclarationLifecycle {
 	public function restarted(initial:DeclarationStage):DeclarationLifecycle
 		return new DeclarationLifecycle(null, initial, this);
 
-	public function stage(id:DeclarationId):DeclarationStage {
+	public function stage(id:String):DeclarationStage {
 		var position = positions.get(id);
 		if (position == null)
 			throw new InternalError('Unknown declaration lifecycle identity "$id"');

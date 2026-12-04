@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -32,7 +33,7 @@ class InterfaceProperties {
 	/** The variable or property `name` of the interface `type` is a value of, its own or a base interface's, or null. */
 	public static function find(session:TypingSession, type:CompilerType, name:String):Null<InterfaceProperty>
 		return switch type {
-			case TInstance(NominalKind.Interface, interfaceName, _): findIn(session, interfaceName, name, []);
+			case TInstance(NominalKind.Interface, interfaceName, _): findIn(session, interfaceName.name, name, []);
 			default: null;
 		};
 
@@ -135,9 +136,9 @@ class InterfaceProperties {
 				fail(DiagnosticCode.DECLARATION_OR_MODIFIER,
 					'Field ${field.name} has different property access than in $interfaceName (${kindOf(found.field)} should be ${kindOf(field)})',
 					at);
-			var classType = TInstance(NominalKind.Class, classDecl.name, [
+			var classType = TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), [
 				for (parameter in classDecl.typeParameters)
-					TTypeParameter(classDecl.name, parameter)
+					TTypeParameter(DeclarationId.of(classDecl.name), parameter)
 			]),
 				actual = bodyTyper.findFieldType(classType, field.name),
 				expected = session.declarations.types.fieldType(interfaceDecl.name, field, interfaceSubstitutions);

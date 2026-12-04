@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.runtime.BuiltinMethods;
 import compiler.core.AllocationMeter;
 import compiler.core.Diagnostic;
@@ -332,9 +333,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			{
 				name: enumDecl.name,
 				isRecursive: session.enumRepresentations.isRecursive(enumDecl.name),
-				equatable: DeclaredConformance.has(session, TInstance(NominalKind.Enum, enumDecl.name, []),
+				equatable: DeclaredConformance.has(session,
+					TInstance(NominalKind.Enum, DeclarationId.of(enumDecl.name), []),
 					StdlibNames.EQUATABLE),
-				hashable: DeclaredConformance.has(session, TInstance(NominalKind.Enum, enumDecl.name, []),
+				hashable: DeclaredConformance.has(session,
+					TInstance(NominalKind.Enum, DeclarationId.of(enumDecl.name), []),
 					StdlibNames.HASHABLE),
 				metadata: enumDecl.metadata,
 				cases: [for (caseDecl in enumDecl.cases)
@@ -344,7 +347,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						params: [
 							for (param in caseDecl.params)
 								session.representation.enumStorageType(enumDecl.typeParameters, param,
-								TInstance(NominalKind.Enum, enumDecl.name, []))
+								TInstance(NominalKind.Enum, DeclarationId.of(enumDecl.name), []))
 						],
 						span: caseDecl.span
 					}],
@@ -367,7 +370,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							arguments: [
 								for (argument in method.arguments)
 									session.representation.resolveMethodArgument(TInstance(NominalKind.Interface,
-									interfaceDecl.name,
+									DeclarationId.of(interfaceDecl.name),
 									[for (_ in interfaceDecl.typeParameters) TDynamic]),
 									interfaceDecl.name, argument)
 									.physical
@@ -819,7 +822,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (cached.specializationArguments != null
 					&& session.classDecls.exists(cached.specializationOrigin)
 					&& session.representation.typeNamesExist(cached.specializationArguments))
-					session.representation.genericOwner(TInstance(NominalKind.Class, cached.specializationOrigin,
+					session.representation.genericOwner(TInstance(NominalKind.Class,
+						DeclarationId.of(cached.specializationOrigin),
 						cached.specializationArguments));
 			} else if (!session.classDecls.exists(cached.name)) {
 				carried.push({
@@ -996,12 +1000,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		validateStructPropertyMetadata(classDecl, isValue, isNativeValue);
 		// Reject value capabilities on reference declarations before typing their fields or initializers.
 		if (!isStruct && (classDecl.interfaces.length > 0 || classDecl.base != null)) {
-			var actual = TInstance(NominalKind.Class, classDecl.name, [
+			var actual = TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), [
 				for (parameter in classDecl.typeParameters)
-					TTypeParameter(classDecl.name, parameter)
+					TTypeParameter(DeclarationId.of(classDecl.name), parameter)
 			]);
 			for (capability in [StdlibNames.COMPARABLE, StdlibNames.HASHABLE, StdlibNames.EQUATABLE])
-				if (session.relations.isAssignable(actual, TInstance(NominalKind.Interface, capability, [])))
+				if (session.relations.isAssignable(actual,
+					TInstance(NominalKind.Interface, DeclarationId.of(capability), [])))
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 						'Class "${classDecl.name}" cannot conform to ${StdlibNames.displayName(capability)}; use a struct for value equality',
 						classDecl.span);
@@ -1135,7 +1140,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (method.isDynamic == true)
 					fields.push(DynamicMethods.field(session, classDecl.name, method, [], abstractOwner));
 		var propertyFacts = StructProperties.evaluate(session.declarations,
-			TInstance(NominalKind.Class, classDecl.name, []));
+			TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []));
 		for (metadata in classDecl.metadata) {
 			if (metadata.name == "flat" && !propertyFacts.flat)
 				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
@@ -1148,7 +1153,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		var classSemanticSubstitutions:Map<String, CompilerType> = [];
 		for (parameter in classDecl.typeParameters)
-			classSemanticSubstitutions.set(parameter, TTypeParameter(classDecl.name, parameter));
+			classSemanticSubstitutions.set(parameter, TTypeParameter(DeclarationId.of(classDecl.name), parameter));
 		for (interfaceType in classDecl.interfaces) {
 			var interfaceInstance = session.declarations.resolve(interfaceType, classDecl.span,
 				classSemanticSubstitutions),
@@ -1159,9 +1164,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					classDecl.span));
 			validateInterfaceImplementation(classDecl, interfaceInstance, classSemanticSubstitutions, classDecl.span);
 		}
-		var declaredType = TInstance(NominalKind.Class, classDecl.name, [
+		var declaredType = TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), [
 			for (parameter in classDecl.typeParameters)
-				TTypeParameter(classDecl.name, parameter)
+				TTypeParameter(DeclarationId.of(classDecl.name), parameter)
 		]);
 		validateObservable(classDecl, declaredType, classSemanticSubstitutions, isValue, isNativeValue);
 		validateDeclaredConformance(classDecl, declaredType, classSemanticSubstitutions);
@@ -1320,10 +1325,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					'Enum "${declaration.name}" must implement an interface', declaration.span);
 				return;
 		};
-		var contract = session.interfaceDecls.get(interfaceName);
+		var contract = session.interfaceDecls.get(interfaceName.name);
 		if (contract == null)
 			throw new CompileError(Diagnostic.unresolved(DiagnosticCode.DECLARATION_OR_MODIFIER,
-				UnresolvedNameKind.WantedInterface, interfaceName,
+				UnresolvedNameKind.WantedInterface, interfaceName.name,
 				declaration.span));
 		var interfaceSubstitutions = session.representation.nominalSubstitutions(interfaceType);
 		for (base in contract.bases)
@@ -1344,7 +1349,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
 					'Method "${declaration.name}.${method.name}" does not match interface "$interfaceName"',
 					implementation.span);
-			failKeptBeyond(declaration.name, implementation, interfaceName, method);
+			failKeptBeyond(declaration.name, implementation, interfaceName.name, method);
 		}
 	}
 
@@ -1370,14 +1375,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	function validateEnumConformance(declaration:compiler.syntax.Ast.AstEnum):Void {
 		var substitutions:Map<String, CompilerType> = [];
 		for (parameter in declaration.typeParameters)
-			substitutions.set(parameter, TTypeParameter(declaration.name, parameter));
+			substitutions.set(parameter, TTypeParameter(DeclarationId.of(declaration.name), parameter));
 		if (declaration.conformances != null)
 			for (conformance in declaration.conformances) {
 				var resolved = session.declarations.resolve(conformance, declaration.span, substitutions);
 				DeclaredConformance.rejectReference(session, "Enum", declaration.name, resolved, declaration.span);
 				validateEnumInterface(declaration, resolved, substitutions);
 			}
-		var type:CompilerType = TInstance(NominalKind.Enum, declaration.name,
+		var type:CompilerType = TInstance(NominalKind.Enum, DeclarationId.of(declaration.name),
 			[for (parameter in declaration.typeParameters) substitutions.get(parameter)]),
 			equatable = DeclaredConformance.has(session, type, StdlibNames.EQUATABLE),
 			hashable = DeclaredConformance.has(session, type, StdlibNames.HASHABLE),
@@ -1543,7 +1548,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			case TInt, TFloat, TBool, TString: true;
 			case TNullable(element): constantType(element);
 			case TInstance(NominalKind.Enum, name, _):
-				var enumDecl = session.enumDecls.get(name);
+				var enumDecl = session.enumDecls.get(name.name);
 				enumDecl != null && !Lambda.exists(enumDecl.cases, constructor -> constructor.params.length > 0);
 			default: false;
 		};
@@ -1612,7 +1617,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				switch type {
 					case TInstance(NominalKind.Enum, enumName, _):
 						var caseName = name.indexOf(".") < 0 ? name : name.substr(name.lastIndexOf(".") + 1),
-							enumDecl = session.enumDecls.get(enumName);
+							enumDecl = session.enumDecls.get(enumName.name);
 						enumDecl != null && Lambda.exists(enumDecl.cases, constructor -> constructor.name == caseName);
 					default: false;
 				}
@@ -1650,7 +1655,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			case TAbstract(_, _, representation):
 				validateFiniteValueField(representation, visiting, complete);
 			case TInstance(NominalKind.Class, name, _) if (session.relations.isValueClass(type)):
-				var nested = session.declarations.classes.get(name);
+				var nested = session.declarations.classes.get(name.name);
 				if (nested != null)
 					validateFiniteValueLayout(nested, visiting, complete);
 			default:
@@ -1857,7 +1862,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// The signature table's abstract method has the abstract's type parameters among its own.
 		var owner = abstractDecl.name,
 			substitutions = BodyTyper.ownSubstitutions(owner, [], key, fn),
-			receiver = fn.isStatic || fn.name == "new" ? null : TAbstract(owner, [
+			receiver = fn.isStatic || fn.name == "new" ? null : TAbstract(DeclarationId.of(owner), [
 				for (parameter in abstractDecl.typeParameters)
 					BodyTyper.requiredMapValue(substitutions, parameter)
 			], session.representation.semanticType(abstractDecl.underlying, abstractDecl.span, substitutions));
@@ -2396,7 +2401,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		for (entry in valueClasses) {
 			var classDecl = entry.declaration,
 				isFlat = StructProperties.evaluate(session.declarations,
-					TInstance(NominalKind.Class, classDecl.name, [])).flat;
+					TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), [])).flat;
 			if (!entry.isNativeValue && !isFlat)
 				continue;
 			records.push({
@@ -2531,12 +2536,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (arguments.length != 0)
 					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 						'Generic native value field "$name" has no fixed layout', span);
-				addNestedNativeDeclaration(name, target, classes, layouts, visiting, result);
+				addNestedNativeDeclaration(name.name, target, classes, layouts, visiting, result);
 			case TInstance(NominalKind.Class, name, arguments):
 				if (arguments.length != 0)
 					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, 'Generic struct field "$name" has no fixed layout',
 						span);
-				addNestedNativeDeclaration(name, target, classes, layouts, visiting, result);
+				addNestedNativeDeclaration(name.name, target, classes, layouts, visiting, result);
 			case _:
 		}
 	}
@@ -2674,7 +2679,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (initializer == null)
 				throw new InternalError('Missing initializer for "$className.${field.name}"');
 			statements.push(TFieldAssign(new TypedExpression(TLocal("this"),
-				receiverType == null ? TInstance(NominalKind.Class, className, []) : receiverType, field.span),
+				receiverType == null ? TInstance(NominalKind.Class, DeclarationId.of(className), []) : receiverType,
+				field.span),
 				field.name, initializer, field.span));
 		}
 		return statements;
@@ -2690,8 +2696,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				return;
 		};
 		if (StructProperties.isConstraintType(interfaceInstance)) {
-			var property = interfaceName == StructProperties.FLAT_TYPE_NAME ? "Flat" : "Portable",
-				actual = TInstance(NominalKind.Class, classDecl.name, []);
+			var property = interfaceName == DeclarationId.FLAT ? "Flat" : "Portable",
+				actual = TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []);
 			if (!session.relations.satisfiesConstraint(actual, interfaceInstance)) {
 				var detail = session.relations.constraintFailure(actual, interfaceInstance);
 				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
@@ -2699,9 +2705,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 			return;
 		}
-		if (!session.interfaceDecls.exists(interfaceName))
+		if (!session.interfaceDecls.exists(interfaceName.name))
 			return;
-		var interfaceDecl = session.interfaceDecls.get(interfaceName),
+		var interfaceDecl = session.interfaceDecls.get(interfaceName.name),
 			interfaceSubstitutions = session.representation.nominalSubstitutions(interfaceInstance);
 		for (baseType in interfaceDecl.bases) {
 			var baseInstance = session.declarations.resolve(baseType, interfaceDecl.span, interfaceSubstitutions),
@@ -2753,7 +2759,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 			var implementationSubstitutions = classSubstitutions;
 			if (method.isDynamic == true && implementation.owner != classDecl.name) {
-				var instance = TInstance(Class, classDecl.name,
+				var instance = TInstance(Class, DeclarationId.of(classDecl.name),
 					[for (parameter in classDecl.typeParameters) classSubstitutions.get(parameter)]),
 					projected = session.declarations.inheritance.project(instance, implementation.owner);
 				if (projected != null)
@@ -2770,7 +2776,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					span);
 			}
 			if (implementationMethod != null)
-				failKeptBeyond(classDecl.name, implementationMethod, interfaceName, method);
+				failKeptBeyond(classDecl.name, implementationMethod, interfaceName.name, method);
 		}
 	}
 
@@ -2797,7 +2803,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				rightSubstitutions = rightSubstitutions == null
 					? [] : [for (name => type in rightSubstitutions) name => type];
 				for (index in 0...leftParameters.length) {
-					var parameter = TTypeParameter(right.name, rightParameters[index]);
+					var parameter = TTypeParameter(DeclarationId.of(right.name), rightParameters[index]);
 					leftSubstitutions.set(leftParameters[index], parameter);
 					rightSubstitutions.set(rightParameters[index], parameter);
 				}

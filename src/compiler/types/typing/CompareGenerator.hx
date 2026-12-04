@@ -123,7 +123,7 @@ class CompareGenerator {
 				statements.push(TReturn(call(element, new TypedExpression(TCast(left), element, span),
 					new TypedExpression(TCast(right), element, span), span), span));
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = session.enumDecls.get(name);
+				var declaration = session.enumDecls.get(name.name);
 				if (declaration == null)
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 						'Cannot synthesize Comparable for "$name": declaration is unavailable', req.span);
@@ -164,7 +164,7 @@ class CompareGenerator {
 					statements.push(TReturn(int(0), span));
 				}
 			case TInstance(NominalKind.Class, name, _) if (session.relations.isStruct(type)):
-				var declaration = session.classDecls.get(name);
+				var declaration = session.classDecls.get(name.name);
 				if (declaration == null)
 					BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 						'Cannot synthesize Comparable for "$name": declaration is unavailable', req.span);

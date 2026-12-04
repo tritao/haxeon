@@ -4,6 +4,7 @@ import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstAbstract;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.InlineConstantEvaluator;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
@@ -138,7 +139,7 @@ class RawEnumGenerator {
 		if (declaration == null || !conforms(session, declaration))
 			throw new InternalError('Missing raw-value enum "${request.owner}"');
 		var raw = typer.lowerType(declaration.underlying, declaration.span),
-			nominal:CompilerType = TAbstract(declaration.name, [], raw),
+			nominal:CompilerType = TAbstract(DeclarationId.of(declaration.name), [], raw),
 			span = declaration.span,
 			inputType = request.method == "fromRaw" ? raw : nominal,
 			input = new TypedExpression(TLocal("value"), inputType, span),

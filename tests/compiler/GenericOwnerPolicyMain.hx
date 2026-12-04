@@ -3,6 +3,7 @@ import compiler.semantic.GenericSpecializationRegistry;
 import compiler.semantic.SemanticProgram;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.typing.TypingSession;
 
@@ -51,7 +52,7 @@ class GenericOwnerPolicyMain {
 			throw "a shared reference owner should not be subject to the specialization nesting limit";
 		if (first.representation.genericOwner(instance("Box", [firstValue, deeplyNested])) != box)
 			throw "an erased reference argument must not count toward the specialized owner's limit";
-		var open:CompilerType = TTypeParameter("generic", "T");
+		var open:CompilerType = TTypeParameter(DeclarationId.of("generic"), "T");
 		for (_ in 0...80) open = TArray(open);
 		if (first.representation.genericOwner(instance("Constrained", [open])) != null)
 			throw "an open owner must not be checked as a concrete specialization";
@@ -82,7 +83,8 @@ class GenericOwnerPolicyMain {
 		if (second.representation.genericOwnerRequestCount() != 2
 			|| second.representation.genericOwnerRequest(1).origin != "Nested")
 			throw "signature type discovery missed a nested generic owner";
-		if (first.representation.genericOwner(instance("Box", [firstValue, TTypeParameter("fn", "T")])) != null)
+		if (first.representation.genericOwner(instance("Box",
+			[firstValue, TTypeParameter(DeclarationId.of("fn"), "T")])) != null)
 			throw "an open generic owner was registered as a concrete layout";
 		Sys.println("PASS: generic value owners have deterministic layout-aware identities");
 	}
@@ -103,7 +105,7 @@ class GenericOwnerPolicyMain {
 	}
 
 	static function instance(name:String, ?arguments:Array<CompilerType>):CompilerType
-		return TInstance(Class, name, arguments == null ? [] : arguments);
+		return TInstance(Class, DeclarationId.of(name), arguments == null ? [] : arguments);
 
 	static function session(semantic:SemanticProgram, names:GenericSpecializationRegistry):TypingSession {
 		var result = new TypingSession(null, names);

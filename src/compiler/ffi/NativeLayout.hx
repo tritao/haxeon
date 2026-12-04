@@ -143,10 +143,10 @@ class NativeLayout {
 			case TFloat: Primitive("f64");
 			case TNativeScalar(name): Primitive(name);
 			case TAbstract(declaration, _,
-				_) if (StringTools.endsWith(Std.string(declaration), "RawPtr")): Pointer(Primitive("void"));
+				_) if (StringTools.endsWith(declaration.name, "RawPtr")): Pointer(Primitive("void"));
 			case TAbstract(_, _, representation): fieldType(representation);
-			case TInstance(NominalKind.NativeValue, name, _): Named(name);
-			case TInstance(NominalKind.Class, name, []): Named(name);
+			case TInstance(NominalKind.NativeValue, name, _): Named(name.name);
+			case TInstance(NominalKind.Class, name, []): Named(name.name);
 			case _: throw new InternalError('Type $type is not an unmanaged native field type');
 		};
 

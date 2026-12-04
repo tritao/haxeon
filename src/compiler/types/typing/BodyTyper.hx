@@ -7,6 +7,7 @@ import compiler.semantic.EnumConstants;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.TypeStatics;
 import compiler.syntax.Ast.AstArgument;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.TypeRelations;
 import compiler.types.typing.MonomorphFrames.MonomorphFrame;
 
@@ -108,7 +109,7 @@ class BodyTyper implements BodyTyping {
 	static function declarationTypeSubstitutions(owner:String, parameters:Array<String>):Map<String, CompilerType> {
 		var result:Map<String, CompilerType> = [];
 		for (parameter in parameters)
-			result.set(parameter, TTypeParameter(owner, parameter));
+			result.set(parameter, TTypeParameter(DeclarationId.of(owner), parameter));
 		return result;
 	}
 
@@ -120,7 +121,7 @@ class BodyTyper implements BodyTyping {
 			fn:AstFunction):Map<String, CompilerType> {
 		var substitutions = declarationTypeSubstitutions(owner, ownerParameters);
 		for (parameter in functionTypeParameters(fn))
-			substitutions.set(parameter, TTypeParameter(key, parameter));
+			substitutions.set(parameter, TTypeParameter(DeclarationId.of(key), parameter));
 		return substitutions;
 	}
 
@@ -182,7 +183,7 @@ class BodyTyper implements BodyTyping {
 
 	public static function enumName(type:Null<CompilerType>):Null<String> {
 		return switch enumInstance(type) {
-			case TInstance(Enum, name, _): name;
+			case TInstance(Enum, name, _): name.name;
 			case _: null;
 		};
 	}
@@ -587,7 +588,7 @@ class BodyTyper implements BodyTyping {
 			var declaration = session.classDecls.get(requiredString(body.owner));
 			callArguments.push(new TypedExpression(TLocal("this"),
 				declaration != null && declaration.typeParameters.length > 0 ? TInstance(NominalKind.Class,
-				receiverOwner, []) : session.representation.receiverType(requiredString(body.owner),
+				DeclarationId.of(receiverOwner), []) : session.representation.receiverType(requiredString(body.owner),
 				context.typeSubstitutions), span));
 		}
 		for (index in 0...fn.arguments.length) {
@@ -784,7 +785,7 @@ class BodyTyper implements BodyTyping {
 	function referenceCapture(type:CompilerType):Bool
 		return switch type {
 			case TNullable(element): referenceCapture(element);
-			case TInstance(NominalKind.Class, name, _): session.classDecls.exists(name)
+			case TInstance(NominalKind.Class, name, _): session.classDecls.exists(name.name)
 				&& !session.relations.isValueClass(type);
 			case TFunction(_, _, _), TAbstract(_, _, _), TDynamic, TNativeAbstract(_): false;
 			default: TypeRelations.isReference(type);
@@ -1156,7 +1157,8 @@ class BodyTyper implements BodyTyping {
 			case New(typeName, _, span):
 				if (session.declarations.abstracts.exists(typeName)) session.declarations.resolve(NamedType(typeName),
 					span);
-				else session.classDecls.exists(typeName) ? TInstance(NominalKind.Class, typeName, []) : null;
+				else session.classDecls.exists(typeName) ? TInstance(NominalKind.Class, DeclarationId.of(typeName),
+					[]) : null;
 			default: null;
 		};
 
@@ -1309,7 +1311,8 @@ class BodyTyper implements BodyTyping {
 				var info = patternConstructor(name, span, expected, scope);
 				if (info == null || info.params.length != 0)
 					return null;
-				var instanceType = enumInstance(expected) ?? TInstance(NominalKind.Enum, info.enumName, []);
+				var instanceType = enumInstance(expected) ?? TInstance(NominalKind.Enum,
+					DeclarationId.of(info.enumName), []);
 				{
 					value:new TypedExpression(TEnumLiteral(info.enumName, info.index), instanceType, span, false, null,
 						null, info.aliasName),
@@ -1322,7 +1325,8 @@ class BodyTyper implements BodyTyping {
 				var info = patternConstructor(name, span, expected, scope);
 				if (info == null)
 					return null;
-				var instanceType = enumInstance(expected) ?? TInstance(NominalKind.Enum, info.enumName, []),
+				var instanceType = enumInstance(expected) ?? TInstance(NominalKind.Enum,
+					DeclarationId.of(info.enumName), []),
 					bindings:Array<TypedSwitchBinding> = [],
 					predicates:Array<TypedSwitchPredicate> = [],
 					payload = constructorPayload(info, name, written, instanceType, span);
@@ -1431,7 +1435,7 @@ class BodyTyper implements BodyTyping {
 				}
 				require(null, -1, info.index);
 				var payload = constructorPayload(info, name, written,
-					enumInstance(type) ?? TInstance(NominalKind.Enum, info.enumName, []), span);
+					enumInstance(type) ?? TInstance(NominalKind.Enum, DeclarationId.of(info.enumName), []), span);
 				for (field in 0...payload.length)
 					part(payload[field].pattern, payload[field].type, payload[field].abstractName,
 						EnumField(type, info.index, field, payload[field].storageType));
@@ -1678,7 +1682,7 @@ class BodyTyper implements BodyTyping {
 		}
 		var info = name.indexOf(".") >= 0 ? enumCaseInfo(name) : fileEnumCaseInfo(name, span);
 		if (info != null && info.enumName != expectedEnum) {
-			var found:CompilerType = TInstance(NominalKind.Enum, info.enumName, []),
+			var found:CompilerType = TInstance(NominalKind.Enum, DeclarationId.of(info.enumName), []),
 				foundName = compiler.semantic.SemanticSignature.display(found),
 				expectedName = compiler.semantic.SemanticSignature.display(expected),
 				constructorName = lastPathSegment(name);
@@ -1712,7 +1716,7 @@ class BodyTyper implements BodyTyping {
 
 	function expectedEnumAbstractDeclaresValue(expected:CompilerType, valueName:String):Bool {
 		var declaration = switch expected {
-			case TAbstract(name, _, _) | TNullable(TAbstract(name, _, _)): session.enumAbstractDecls.get(name);
+			case TAbstract(name, _, _) | TNullable(TAbstract(name, _, _)): session.enumAbstractDecls.get(name.name);
 			default: null;
 		};
 		if (declaration != null)
@@ -2018,13 +2022,15 @@ class BodyTyper implements BodyTyping {
 				new TypedExpression(TFunctionRef(name), TFunction(external.arguments, external.result, []), span);
 			} else if (session.enumAbstractName(name) != null) {
 				var abstractName = session.enumAbstractName(name);
-				new TypedExpression(TClassRef(abstractName), TInstance(NominalKind.Class, abstractName, []), span);
+				new TypedExpression(TClassRef(abstractName),
+					TInstance(NominalKind.Class, DeclarationId.of(abstractName), []), span);
 			} else if (session.classDecls.exists(name) || PlatformAbi.isType(name))
-				new TypedExpression(TClassRef(name), TInstance(NominalKind.Class, name, []), span);
+				new TypedExpression(TClassRef(name), TInstance(NominalKind.Class, DeclarationId.of(name), []), span);
 			else if (session.classDecls.exists(TypeStatics.storageName(name))) {
 				// An abstract's statics, read through it (`Counter.count`), are its storage class's.
 				var storage = TypeStatics.storageName(name);
-				new TypedExpression(TClassRef(storage), TInstance(NominalKind.Class, storage, []), span);
+				new TypedExpression(TClassRef(storage), TInstance(NominalKind.Class, DeclarationId.of(storage), []),
+					span);
 			} else {
 				var owner = context.lexicalOwner,
 					staticField:Null<{owner:String, type:CompilerType}> = null;
@@ -2049,7 +2055,7 @@ class BodyTyper implements BodyTyping {
 						}
 					}
 					var expectedAbstractName = switch expectedType {
-						case TAbstract(declaration, _, _): declaration;
+						case TAbstract(declaration, _, _): declaration.name;
 						default: null;
 					};
 					var expectedAbstract = expectedAbstractName == null
@@ -2154,7 +2160,7 @@ class BodyTyper implements BodyTyping {
 						if (session.classDecls.exists(className) || abstractName != null
 							|| PlatformAbi.isType(className)) {
 							var classObject = new TypedExpression(TClassRef(className),
-								TInstance(NominalKind.Class, className, []), span);
+								TInstance(NominalKind.Class, DeclarationId.of(className), []), span);
 							for (index in classEnd...parts.length)
 								classObject = typedMemberWithFlow(classObject, parts[index],
 									referencePrefixSpan(leadingParts(name, parts, index + 1), span),
@@ -2184,11 +2190,11 @@ class BodyTyper implements BodyTyping {
 	function enumConstantOwner(type:CompilerType, name:String):Null<String> {
 		return switch type {
 			case TInstance(NominalKind.Enum, owner, _):
-				var declaration = session.enumDecls.header(owner);
+				var declaration = session.enumDecls.header(owner.name);
 				if (declaration == null || declaration.constants == null)
 					return null;
-				session.readMember(FactAspect.Signature, owner, EnumConstants.getterName(name));
-				EnumConstants.declared(declaration, name) == null ? null : owner;
+				session.readMember(FactAspect.Signature, owner.name, EnumConstants.getterName(name));
+				EnumConstants.declared(declaration, name) == null ? null : owner.name;
 			default: null;
 		};
 	}
@@ -2527,7 +2533,7 @@ class BodyTyper implements BodyTyping {
 
 	function rawPointerPointeeType(type:CompilerType):Null<CompilerType>
 		return switch type {
-			case TAbstract(name, arguments, _) if (name == "RawPtr" || StringTools.endsWith(name, ".RawPtr")):
+			case TAbstract(name, arguments, _) if (name.name == "RawPtr" || StringTools.endsWith(name.name, ".RawPtr")):
 				arguments.length == 1 ? arguments[0] : null;
 			case _:
 				null;
@@ -2536,7 +2542,7 @@ class BodyTyper implements BodyTyping {
 	function flatRawPointerPointee(type:CompilerType):Null<CompilerType> {
 		var pointee = rawPointerPointeeType(type);
 		return switch pointee {
-			case TInstance(NominalKind.Class, name, []) if (session.nativeLayoutsByName.exists(name)): pointee;
+			case TInstance(NominalKind.Class, name, []) if (session.nativeLayoutsByName.exists(name.name)): pointee;
 			case _: null;
 		};
 	}
@@ -2651,7 +2657,7 @@ class BodyTyper implements BodyTyping {
 			return new TypedExpression(TCall(platformField.get, [typedObject]), platformField.type, span);
 		}
 		var nominalOwner = switch typedObject.type {
-			case TInstance(Class, className, _): className;
+			case TInstance(Class, className, _): className.name;
 			default: null;
 		};
 		// A property is reached by its own visibility, not its accessor's (`get_x` is usually private), and its read side decides.
@@ -2673,7 +2679,7 @@ class BodyTyper implements BodyTyping {
 			return session.representation.memberResultBoundary(call, methodResult, typedObject.type, owner, method);
 		}
 		var owner = switch typedObject.type {
-			case TInstance(Class, className, _), TInstance(Interface, className, _): className;
+			case TInstance(Class, className, _), TInstance(Interface, className, _): className.name;
 			default: null;
 		};
 		if (owner != null) {
@@ -2720,7 +2726,7 @@ class BodyTyper implements BodyTyping {
 	function isFinalInstanceField(type:CompilerType, name:String):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, className, _):
-				var declaration = session.classDecls.get(className);
+				var declaration = session.classDecls.get(className.name);
 				if (declaration == null) false;
 				else {
 					var found = false;
@@ -2913,7 +2919,7 @@ class BodyTyper implements BodyTyping {
 
 	static function nominalName(type:CompilerType):String
 		return switch type {
-			case TInstance(_, name, _): name;
+			case TInstance(_, name, _): name.name;
 			default: "";
 		};
 
@@ -3039,7 +3045,7 @@ class BodyTyper implements BodyTyping {
 				default:
 			}
 		var owner = expected == null ? session.constants.enumAbstractConstantOwner : switch expected {
-			case TAbstract(name, _, _) if (session.enumAbstractDecls.exists(name)): name;
+			case TAbstract(name, _, _) if (session.enumAbstractDecls.exists(name.name)): name.name;
 			default: session.constants.enumAbstractConstantOwner;
 		};
 		var declaration = owner == null ? null : session.enumAbstractDecls.get(owner);
@@ -3161,7 +3167,7 @@ class BodyTyper implements BodyTyping {
 				fail(DiagnosticCode.TYPE_CONSTRAINT,
 					'Cannot infer the type arguments of "$written.${enumCase.name}" used as a function; give it an expected function type or call it',
 					span);
-			var instance = TInstance(NominalKind.Enum, enumName, []);
+			var instance = TInstance(NominalKind.Enum, DeclarationId.of(enumName), []);
 			expected = TFunction([
 				for (parameter in enumCase.params)
 					enumParameterType(declaration.typeParameters, parameter, instance)
@@ -3200,7 +3206,7 @@ class BodyTyper implements BodyTyping {
 			span:SourceSpan):CompilerType {
 		var expected = enumInstance(expectedType);
 		return switch expected {
-			case TInstance(Enum, name, arguments) if ((name:String) == declaration.name
+			case TInstance(Enum, name, arguments) if (name.name == declaration.name
 				&& arguments.length == declaration.typeParameters.length):
 				expected;
 			default: genericInstantiation.constructedEnumType(declaration.name, declaration.typeParameters, null, span);
@@ -3226,7 +3232,7 @@ class BodyTyper implements BodyTyping {
 				scope) : inlineValue;
 		}
 		if (session.classDecls.exists(name))
-			return new TypedExpression(TClassRef(name), TInstance(NominalKind.Class, name, []), span);
+			return new TypedExpression(TClassRef(name), TInstance(NominalKind.Class, DeclarationId.of(name), []), span);
 		return null;
 	}
 
@@ -3240,11 +3246,11 @@ class BodyTyper implements BodyTyping {
 				found;
 			case TInstance(Class, className, _):
 				var found:Null<CompilerType> = null;
-				if (session.classDecls.exists(className)) {
-					var classDecl = session.classDecls.required(className);
+				if (session.classDecls.exists(className.name)) {
+					var classDecl = session.classDecls.required(className.name);
 					for (field in classDecl.fields)
 						if (field.name == name && !field.isStatic)
-							found = session.declarations.types.fieldType(className, field,
+							found = session.declarations.types.fieldType(className.name, field,
 								session.representation.nominalSubstitutions(type));
 					var base = classDecl.base;
 					if (found == null && base != null)
@@ -3463,14 +3469,14 @@ class BodyTyper implements BodyTyping {
 		if (!session.classDecls.exists(StdlibNames.UNMATCHED_VALUE))
 			return message;
 		return new TypedExpression(TNew(StdlibNames.UNMATCHED_VALUE, [message], true),
-			TInstance(NominalKind.Class, StdlibNames.UNMATCHED_VALUE, []), span);
+			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.UNMATCHED_VALUE), []), span);
 	}
 
 	/** What a switch over `type` that leaves out `missing` reports: a raw-value enum's are cases, as any enum's. */
 	public function missingEnumAbstractValues(type:CompilerType, missing:Array<String>):String {
 		var raw = switch type {
 			case TAbstract(name, _, _) | TNullable(TAbstract(name, _, _)):
-				var declaration = session.declarations.abstracts.get(name);
+				var declaration = session.declarations.abstracts.get(name.name);
 				declaration != null && declaration.isRawEnum == true;
 			default: false;
 		};
@@ -3488,7 +3494,7 @@ class BodyTyper implements BodyTyping {
 			default:
 		}
 		var name = switch type {
-			case TAbstract(name, _, _): name;
+			case TAbstract(name, _, _): name.name;
 			default: null;
 		};
 		var declaration = name == null ? null : session.enumAbstractDecls.get(name);

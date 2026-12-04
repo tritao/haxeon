@@ -24,7 +24,7 @@ class RpcServiceTyping {
 			scope:Scope):TypedExpression {
 		var serving = operation == "serve";
 		var owner = switch serviceType {
-			case TInstance(NominalKind.Interface, name, []): name;
+			case TInstance(NominalKind.Interface, name, []): name.name;
 			case null:
 				BodyTyper.fail(DiagnosticCode.CALL_FORM,
 					'RpcConnection.$operation takes the service interface as a type argument: $operation<Service>(...)',

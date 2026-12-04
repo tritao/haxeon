@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.syntax.Ast.AstTypeConstraint;
 import compiler.syntax.Ast.AstArgument;
@@ -324,8 +325,9 @@ class GenericInstantiation {
 			if (!own.exists(name) && ownerParameters.indexOf(name) < 0 && functionTypeParameters(fn).indexOf(name) < 0)
 				own.set(name, type);
 		var ownReceiver = receiver == null ? null : session.declarations.abstracts.exists(requiredString(owner))
-			? abstractReceiverType(requiredString(owner), own) : TInstance(Class, requiredString(owner),
-			[for (parameter in ownerParameters) TTypeParameter(requiredString(owner), parameter)]);
+			? abstractReceiverType(requiredString(owner), own) : TInstance(Class,
+			DeclarationId.of(requiredString(owner)),
+			[for (parameter in ownerParameters) TTypeParameter(DeclarationId.of(requiredString(owner)), parameter)]);
 		return bodyTyper.typeFunction(fn, owner, isStatic, own, name, ownReceiver, null, null, null,
 			new GenericElaboration(owner == null ? [key] : [requiredString(owner), key], substitutions, bodyTyper));
 	}
@@ -367,7 +369,7 @@ class GenericInstantiation {
 	public function constructedEnumType(name:String, typeParameters:Array<String>,
 			inferred:Null<Map<String, CompilerType>>,
 			span:SourceSpan):CompilerType
-		return TInstance(Enum, name, [for (parameter in typeParameters) {
+		return TInstance(Enum, DeclarationId.of(name), [for (parameter in typeParameters) {
 			var type = inferred == null ? null : inferred.get(parameter);
 			switch type {
 				case null | TNull | TVoid | TNever:
@@ -459,7 +461,7 @@ class GenericInstantiation {
 					default:
 				}
 			case TInstance(_, name, patternArguments):
-				var projected = session.declarations.inheritance.project(actual, name);
+				var projected = session.declarations.inheritance.project(actual, name.name);
 				switch projected == null ? actual : projected {
 					case TInstance(_, actualName, actualArguments) if (actualName == name): each(patternArguments,
 						actualArguments);
@@ -592,12 +594,12 @@ class GenericInstantiation {
 						inferTypeParameters(patternArguments[1], value, parameters, substitutions, span);
 					case TIterator(actualElement) if (name == "Iterator" && patternArguments.length == 1):
 						inferTypeParameters(patternArguments[0], actualElement, parameters, substitutions, span);
-					case TInstance(_, actualName, actualArguments) if (actualName == name
+					case TInstance(_, actualName, actualArguments) if (actualName.name == name
 						&& patternArguments.length == actualArguments.length):
 						for (index in 0...patternArguments.length)
 							inferTypeParameters(patternArguments[index], actualArguments[index], parameters,
 								substitutions, span);
-					case TAbstract(actualName, actualArguments, _) if (actualName == name
+					case TAbstract(actualName, actualArguments, _) if (actualName.name == name
 						&& patternArguments.length == actualArguments.length):
 						for (index in 0...patternArguments.length)
 							inferTypeParameters(patternArguments[index], actualArguments[index], parameters,
@@ -644,7 +646,7 @@ class GenericInstantiation {
 					requiredMapValue(substitutions, parameter)
 			],
 			representation = session.representation.semanticType(decl.underlying, decl.span, substitutions);
-		return TAbstract(name, arguments, representation);
+		return TAbstract(DeclarationId.of(name), arguments, representation);
 	}
 
 	static function anonymousField(fields:Null<Array<compiler.types.Type.AnonymousField>>,

@@ -2,6 +2,7 @@ package compiler.types;
 
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.StructProperties;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -119,7 +120,8 @@ class TypeRelations {
 						switch actual {
 							case TInstance(actualKind, _, _):
 								switch actualKind {
-									case NominalKind.Class, NominalKind.Interface, NominalKind.Enum: ToInterface(name);
+									case NominalKind.Class, NominalKind.Interface,
+										NominalKind.Enum: ToInterface(name.name);
 									default: Identity;
 								}
 							default: Identity;
@@ -387,7 +389,7 @@ class TypeRelations {
 					found;
 				}
 			case TInstance(NominalKind.Class, name, arguments) if (isStruct(type)):
-				var declaration = declarations.classes.get(name);
+				var declaration = declarations.classes.get(name.name);
 				var key = "struct:" + name,
 					exactKey = key + ":" + compiler.semantic.SemanticSignature.type(type);
 				if (declaration == null) null;
@@ -407,7 +409,7 @@ class TypeRelations {
 						var parameter = declaration.typeParameters[index],
 							argument = index < arguments.length ? arguments[index] : TTypeParameter(name, parameter);
 						substitutions.set(parameter, argument);
-						substitutions.set(name + "." + parameter, argument);
+						substitutions.set(name.name + "." + parameter, argument);
 					}
 					var found:Null<String> = declaration.base == null
 						? null : recursiveAnonymousField(declarations.resolve(declaration.base,
@@ -415,7 +417,7 @@ class TypeRelations {
 					if (found == null)
 						for (entry in declaration.fields)
 							if (!entry.isStatic && StructProperties.hasStorage(entry)) {
-								var fieldType = declarations.types.fieldType(name, entry, substitutions);
+								var fieldType = declarations.types.fieldType(name.name, entry, substitutions);
 								found = recursiveAnonymousField(fieldType, visiting, entry.name, anonymousDepth,
 									nominalTypes);
 								if (found != null)
@@ -432,8 +434,8 @@ class TypeRelations {
 					found;
 				}
 			case TInstance(NominalKind.Enum, name, arguments):
-				var declaration = declarations.enums.get(name);
-				var key = "enum:" + name,
+				var declaration = declarations.enums.get(name.name);
+				var key = "enum:" + name.name,
 					exactKey = key + ":" + compiler.semantic.SemanticSignature.type(type);
 				if (declaration == null) null;
 				else if (visiting.exists(exactKey)) anonymousDepth > requiredDepth(visiting,
@@ -452,7 +454,7 @@ class TypeRelations {
 						var parameter = declaration.typeParameters[index],
 							argument = index < arguments.length ? arguments[index] : TTypeParameter(name, parameter);
 						substitutions.set(parameter, argument);
-						substitutions.set(name + "." + parameter, argument);
+						substitutions.set(name.name + "." + parameter, argument);
 					}
 					var found:Null<String> = null;
 					for (constructor in declaration.cases) {
@@ -486,7 +488,7 @@ class TypeRelations {
 			case TAnonymous(name, fields):
 				if (visiting.exists(name)) {
 					switch expected {
-						case TInstance(NominalKind.Interface, StdlibNames.HASHABLE, _): false;
+						case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.HASHABLE): false;
 						default: true;
 					}
 				} else {
@@ -502,7 +504,7 @@ class TypeRelations {
 				}
 			case TNullable(element): structuralCapability(element, expected, visiting);
 			case TArray(element): (switch expected {
-					case TInstance(NominalKind.Interface, StdlibNames.EQUATABLE, _): true;
+					case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.EQUATABLE): true;
 					default: false;
 				}) && structuralCapability(element, expected, visiting);
 			default: satisfiesConstraint(actual, expected);
@@ -519,20 +521,20 @@ class TypeRelations {
 			case _:
 		}
 		switch expected {
-			case TInstance(NominalKind.Interface, StdlibNames.REFERENCE, _):
+			case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.REFERENCE):
 				// Dynamic satisfies a bound unchecked, as for every other bound.
 				return actual.match(TDynamic) || hasIdentity(actual);
 			case _:
 		}
 		var valueCapability = switch expected {
 			case TInstance(NominalKind.Interface, name,
-				_) if (name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE
-				|| name == StdlibNames.COMPARABLE): true;
+				_) if (name == DeclarationId.EQUATABLE || name == DeclarationId.HASHABLE
+				|| name == DeclarationId.COMPARABLE): true;
 			default: false;
 		};
 		// An order is declared or written field by field: a structure's fields, an array and a key path have none.
 		var ordered = switch expected {
-			case TInstance(NominalKind.Interface, StdlibNames.COMPARABLE, _): true;
+			case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.COMPARABLE): true;
 			default: false;
 		};
 		if (ordered && (switch actual {
@@ -544,8 +546,8 @@ class TypeRelations {
 		if (valueCapability && actual.match(TVoid))
 			return true;
 		switch actual {
-			case TAbstract(name, _, _) if (!valueCapability && declarations.enumAbstracts.exists(name)):
-				var declaration = declarations.enumAbstracts.get(name);
+			case TAbstract(name, _, _) if (!valueCapability && declarations.enumAbstracts.exists(name.name)):
+				var declaration = declarations.enumAbstracts.get(name.name);
 				if (declaration.conformances != null)
 					for (conformance in declaration.conformances) {
 						var resolved = declarations.resolve(conformance, declaration.span);
@@ -559,7 +561,7 @@ class TypeRelations {
 		if (valueCapability && (switch actual {
 			case TAnonymous(_, _): true;
 			case TInstance(NominalKind.Class, _, _) | TInstance(NominalKind.Enum, _, _): switch expected {
-					case TInstance(NominalKind.Interface, StdlibNames.HASHABLE, _): true;
+					case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.HASHABLE): true;
 					default: false;
 				};
 			default: false;
@@ -573,13 +575,13 @@ class TypeRelations {
 					// An interface that extends Equatable compares its values through their dynamic type (equality
 					// through an interface); none hashes, since hashing has no such dispatch.
 					return (switch expected {
-						case TInstance(NominalKind.Interface, StdlibNames.EQUATABLE, _): true;
+						case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.EQUATABLE): true;
 						default: false;
 					}) && nominalReaches(actual, expected);
 				case TInt, TInt64, TBool, TFloat, TString, TNativeScalar(_), TKeyPath(_, _, _):
 					return true;
 				case TAbstract(name, _, representation):
-					return !declarations.declaresEqualityOperator(name)
+					return !declarations.declaresEqualityOperator(name.name)
 						&& satisfiesConstraint(representation, expected);
 				case TNullable(element):
 					return satisfiesConstraint(element, expected);
@@ -587,11 +589,11 @@ class TypeRelations {
 					return structuralCapability(actual, expected, []);
 				case TArray(element):
 					return (switch expected {
-						case TInstance(NominalKind.Interface, StdlibNames.EQUATABLE, _): true;
+						case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.EQUATABLE): true;
 						default: false;
 					}) && satisfiesConstraint(element, expected);
 				case TInstance(NominalKind.Enum, name, _):
-					var declaration = declarations.enums.get(name);
+					var declaration = declarations.enums.get(name.name);
 					if (declaration == null)
 						return false;
 					var hasPayload = false;
@@ -613,7 +615,7 @@ class TypeRelations {
 			case TInstance(NominalKind.Enum, name, arguments) if ((switch expected {
 				case TInstance(NominalKind.Interface, _, _): true;
 				default: false;
-			})): var declaration = declarations.enums.header(name);
+			})): var declaration = declarations.enums.header(name.name);
 			if (declaration == null || declaration.conformances == null)
 				return false;
 			var substitutions:Map<String, CompilerType> = [];
@@ -640,7 +642,7 @@ class TypeRelations {
 
 	public function constraintFailure(actual:CompilerType, expected:CompilerType):Null<String> {
 		switch expected {
-			case TInstance(NominalKind.Interface, StdlibNames.REFERENCE, _):
+			case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.REFERENCE):
 				return '${compiler.semantic.SemanticSignature.display(actual)} has no identity: only a class, or an interface that extends Reference, does';
 			case _:
 		}
@@ -661,8 +663,8 @@ class TypeRelations {
 	public function recursiveCapabilityFailure(actual:CompilerType, expected:CompilerType):Bool {
 		var capability = switch expected {
 			case TInstance(NominalKind.Interface, name,
-				_) if (name == StdlibNames.EQUATABLE || name == StdlibNames.HASHABLE
-				|| name == StdlibNames.COMPARABLE): true;
+				_) if (name == DeclarationId.EQUATABLE || name == DeclarationId.HASHABLE
+				|| name == DeclarationId.COMPARABLE): true;
 			default: false;
 		};
 		return capability && recursiveAnonymousField(actual, [], null) != null;
@@ -670,7 +672,7 @@ class TypeRelations {
 
 	static function representationConstraintName(type:CompilerType):String
 		return switch type {
-			case TInstance(NominalKind.Interface, name, _): name;
+			case TInstance(NominalKind.Interface, name, _): name.name;
 			case _: throw new InternalError('Not a representation constraint: $type');
 		};
 
@@ -688,7 +690,7 @@ class TypeRelations {
 				switch expected {
 					case TInstance(expectedKind, expectedName, expectedArguments):
 						if (kind != expectedKind
-							|| (name:String) != (expectedName:String) || arguments.length != expectedArguments.length)
+							|| name != expectedName || arguments.length != expectedArguments.length)
 							return false;
 						var sawDynamic = false;
 						for (index in 0...arguments.length) {
@@ -722,12 +724,12 @@ class TypeRelations {
 		return switch left {
 			case TAbstract(name, arguments, _):
 				switch right {
-					case TAbstract(other, otherArguments, _): (name:String) == (other:String)
+					case TAbstract(other, otherArguments, _): name == other
 						&& sameTypes(arguments, otherArguments, visiting);
 					default: false;
 				}
 			case TTypeParameter(owner, name): switch right {
-					case TTypeParameter(otherOwner, otherName): (owner:String) == (otherOwner:String)
+					case TTypeParameter(otherOwner, otherName): owner == otherOwner
 						&& name == otherName;
 					default: false;
 				};
@@ -736,7 +738,7 @@ class TypeRelations {
 					case TNativeScalar(other): name == other;
 					default: false;
 				};
-			case TInstance(kind, name, arguments): sameNominal(right, kind, name, arguments, visiting);
+			case TInstance(kind, name, arguments): sameNominal(right, kind, name.name, arguments, visiting);
 			case TNativeAbstract(name): sameNativeAbstract(right, name);
 			case TNullable(element): sameUnary(right, element, true, visiting);
 			case TArray(element): sameUnary(right, element, false, visiting);
@@ -770,7 +772,7 @@ class TypeRelations {
 			arguments:Array<CompilerType>,
 			visiting:Null<Array<FieldPair>>):Bool
 		return switch type {
-			case TInstance(otherKind, other, otherArguments): kind == otherKind && name == (other:String)
+			case TInstance(otherKind, other, otherArguments): kind == otherKind && name == other.name
 				&& sameTypes(arguments, otherArguments, visiting);
 			default: false;
 		};
@@ -895,7 +897,7 @@ class TypeRelations {
 	public function isValueClass(type:CompilerType):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, name, _):
-				var declaration = declarations.classes.header(name);
+				var declaration = declarations.classes.header(name.name);
 				if (declaration == null) false;
 				else {
 					var found = declaration.isStruct == true;
@@ -909,7 +911,7 @@ class TypeRelations {
 
 	function isStructType(type:CompilerType):Bool
 		return switch type {
-			case TInstance(NominalKind.Class, name, _): var declaration = declarations.classes.header(name);
+			case TInstance(NominalKind.Class, name, _): var declaration = declarations.classes.header(name.name);
 				declaration != null && declaration.isStruct == true;
 			default: false;
 		};
@@ -944,10 +946,10 @@ class TypeRelations {
 	 */
 	public function hasIdentity(type:CompilerType):Bool {
 		type = Monomorphs.follow(type);
-		var reference = TInstance(NominalKind.Interface, StdlibNames.REFERENCE, []);
+		var reference = TInstance(NominalKind.Interface, DeclarationId.of(StdlibNames.REFERENCE), []);
 		return switch type {
 			case TInstance(NominalKind.Class, _, _): !isStruct(type);
-			case TInstance(NominalKind.Interface, name, _): name == StdlibNames.REFERENCE
+			case TInstance(NominalKind.Interface, name, _): name == DeclarationId.REFERENCE
 				|| nominalReaches(type, reference);
 			case TTypeParameter(_, _): declarations.typeParameterSatisfies(type, reference);
 			case _: false;

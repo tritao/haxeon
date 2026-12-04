@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.types.typing.HelperRequests.HelperRequest;
@@ -21,7 +22,8 @@ class FlagsGenerator {
 
 	public static function conforms(session:TypingSession, declaration:AstAbstract):Bool
 		return DeclaredConformance.has(session,
-			TAbstract(declaration.name, [], session.declarations.resolve(declaration.underlying, declaration.span)),
+			TAbstract(DeclarationId.of(declaration.name), [],
+			session.declarations.resolve(declaration.underlying, declaration.span)),
 			StdlibNames.FLAGS);
 
 	public static function isMember(method:String, isStatic:Bool):Bool
@@ -34,7 +36,7 @@ class FlagsGenerator {
 		arguments:Array<CompilerType>,
 		result:CompilerType
 	} {
-		var value:CompilerType = TAbstract(owner, [], TInt);
+		var value:CompilerType = TAbstract(DeclarationId.of(owner), [], TInt);
 		return switch method {
 			case "empty": {arguments: [], result: value};
 			case "fromRaw": {arguments: [TInt], result: value};
@@ -147,10 +149,11 @@ class FlagsGenerator {
 		function not(value:TypedExpression):TypedExpression
 			return boolean(TNot(value));
 		function wrap(value:TypedExpression):TypedExpression
-			return expression(TAbiCast(value), TAbstract(request.owner, [], TInt));
+			return expression(TAbiCast(value), TAbstract(DeclarationId.of(request.owner), [], TInt));
 		var input = method == "empty" ? integer(0) : expression(TLocal("value"), info.arguments[0]),
 			bits = method == "fromRaw" ? input : expression(TAbiCast(input), TInt),
-			flag = expression(TAbiCast(expression(TLocal("flag"), TAbstract(request.owner, [], TInt))), TInt),
+			flag = expression(TAbiCast(expression(TLocal("flag"),
+				TAbstract(DeclarationId.of(request.owner), [], TInt))), TInt),
 			result:Null<TypedExpression> = null;
 		switch method {
 			case "empty":
@@ -209,7 +212,7 @@ class FlagsGenerator {
 			throw new InternalError("Missing Flags helper result");
 		statements.push(TReturn(result, span));
 		var fn:TypedFunction = {
-			name: name, role: ProviderFunction(TAbstract(request.owner, [], TInt),
+			name: name, role: ProviderFunction(TAbstract(DeclarationId.of(request.owner), [], TInt),
 				compiler.core.Provides.ProviderOperations
 				.detailed(compiler.core.Provides.ProviderOperation.Flags,
 				method)),

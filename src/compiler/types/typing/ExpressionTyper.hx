@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.types.typing.NullSafety.NullSafetyUse;
 import compiler.core.InternalError;
@@ -259,8 +260,8 @@ class ExpressionTyper {
 			return typeNativeTypeInfo(resolved, span, new Scope());
 		var size:Int;
 		var recordName:Null<String> = switch resolved {
-			case TInstance(NominalKind.NativeValue, name, _): name;
-			case TInstance(NominalKind.Class, name, _) if (isFlatStruct(name)): name;
+			case TInstance(NominalKind.NativeValue, name, _): name.name;
+			case TInstance(NominalKind.Class, name, _) if (isFlatStruct(name.name)): name.name;
 			case _: null;
 		};
 		if (recordName != null)
@@ -296,7 +297,8 @@ class ExpressionTyper {
 		var declaration = session.classDecls.get(name);
 		return declaration != null
 			&& (declaration.isStruct == true || hasCRepresentation(declaration))
-			&& StructProperties.satisfies(session.declarations, TInstance(NominalKind.Class, name, []),
+			&& StructProperties.satisfies(session.declarations,
+			TInstance(NominalKind.Class, DeclarationId.of(name), []),
 			StructProperties.FLAT_TYPE_NAME);
 	}
 
@@ -605,7 +607,7 @@ class ExpressionTyper {
 		for (name in names) {
 			var declaration = session.classDecls.get(name),
 				kind = hasCRepresentation(declaration) ? NominalKind.NativeValue : NominalKind.Class,
-				descriptor = buildNativeTypeDescriptor(TInstance(kind, name, []));
+				descriptor = buildNativeTypeDescriptor(TInstance(kind, DeclarationId.of(name), []));
 			if (descriptor != null)
 				descriptors.push(descriptor);
 		}
@@ -758,7 +760,7 @@ class ExpressionTyper {
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'Annotation "${annotation.name}" expects one argument, got ${annotation.arguments.length}',
 						annotation.span);
-				var nominal = TAbstract(schema.name, [], expected),
+				var nominal = TAbstract(DeclarationId.of(schema.name), [], expected),
 					typed = bodyTyper.coerce(bodyTyper.typeExpression(annotation.arguments[0], new Scope(), nominal),
 						nominal, 'annotation argument "value"',
 						DiagnosticCode.ANNOTATION_OR_SCHEMA);
@@ -1156,8 +1158,9 @@ class ExpressionTyper {
 
 	function descriptorRecordName(type:CompilerType):Null<String>
 		return switch type {
-			case TInstance(NominalKind.NativeValue, name, _): name;
-			case TInstance(NominalKind.Class, name, _) if (isStructDeclaration(session.classDecls.get(name))): name;
+			case TInstance(NominalKind.NativeValue, name, _): name.name;
+			case TInstance(NominalKind.Class, name,
+				_) if (isStructDeclaration(session.classDecls.get(name.name))): name.name;
 			case TNullable(element): descriptorRecordName(element);
 			case TAbstract(_, _, representation): descriptorRecordName(representation);
 			case _: null;
@@ -2333,7 +2336,7 @@ class ExpressionTyper {
 		var held = bodyTyper.typeExpression(value, scope, propagatedExpectation(expectedType, span)),
 			heldType = compiler.types.Monomorphs.follow(held.type);
 		var error = switch heldType {
-			case TInstance(NominalKind.Enum, name, [_, error]) if (name == StdlibNames.RESULT): error;
+			case TInstance(NominalKind.Enum, name, [_, error]) if (name == DeclarationId.RESULT): error;
 			default:
 				throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
 					'"try" without "catch" takes a Result, got ${MissingMember.haxeType(held.type)}', span));
@@ -2383,12 +2386,15 @@ class ExpressionTyper {
 			return null;
 		var context = session.currentContext, declared = context.expectedReturnType ?? context.inferredResult;
 		var error = declared == null ? null : switch compiler.types.Monomorphs.follow(declared) {
-			case TInstance(NominalKind.Enum, name, [_, error]) if (name == StdlibNames.RESULT): error;
+			case TInstance(NominalKind.Enum, name, [_, error]) if (name == DeclarationId.RESULT): error;
 			default: null;
 		};
 		if (error == null)
 			error = session.monomorphs.create('the error of the Result that "try" takes', span);
-		return error == null ? null : TInstance(NominalKind.Enum, StdlibNames.RESULT, [expectedType, error]);
+		return error == null ? null : TInstance(NominalKind.Enum, DeclarationId.of(StdlibNames.RESULT), [
+			expectedType,
+			error
+		]);
 	}
 
 	/**
@@ -2405,7 +2411,7 @@ class ExpressionTyper {
 			if (value == null)
 				fail(DiagnosticCode.TYPE_CONSTRAINT,
 					'Cannot infer the result of a function that uses "try"; declare it as a Result', span);
-			var result = TInstance(NominalKind.Enum, StdlibNames.RESULT, [value, error]);
+			var result = TInstance(NominalKind.Enum, DeclarationId.of(StdlibNames.RESULT), [value, error]);
 			if (declared == null)
 				context.inferredResult = result;
 			else
@@ -2413,7 +2419,7 @@ class ExpressionTyper {
 			return result;
 		}
 		return switch compiler.types.Monomorphs.follow(declared) {
-			case TInstance(NominalKind.Enum, name, [_, returned]) if (name == StdlibNames.RESULT):
+			case TInstance(NominalKind.Enum, name, [_, returned]) if (name == DeclarationId.RESULT):
 				if (compiler.types.Monomorphs.isUnbound(returned))
 					compiler.types.Monomorphs.unify(returned, error);
 				else if (!TypeRelations.equals(compiler.types.Monomorphs.follow(returned),
@@ -3098,8 +3104,8 @@ class ExpressionTyper {
 	/** The enum a plain or nullable enum type names, or null for any other type (an abstract over an enum included). */
 	static function enumNameOf(type:CompilerType):Null<String>
 		return switch type {
-			case TInstance(NominalKind.Enum, name, _): Std.string(name);
-			case TNullable(TInstance(NominalKind.Enum, name, _)): Std.string(name);
+			case TInstance(NominalKind.Enum, name, _): name.name;
+			case TNullable(TInstance(NominalKind.Enum, name, _)): name.name;
 			default: null;
 		};
 

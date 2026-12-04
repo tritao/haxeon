@@ -80,7 +80,7 @@ class EnumReflection {
 	static function declaration(session:TypingSession, type:CompilerType):compiler.syntax.Ast.AstEnum
 		return switch type {
 			case TInstance(NominalKind.Enum, name, _):
-				var found = session.enumDecls.get(name);
+				var found = session.enumDecls.get(name.name);
 				if (found == null)
 					throw new InternalError('Missing enum declaration "$name"');
 				found;

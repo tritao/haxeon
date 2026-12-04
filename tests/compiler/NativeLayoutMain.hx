@@ -49,7 +49,7 @@ class NativeLayoutMain {
 			throw "C-represented values must be distinct typed declarations with per-ABI layouts";
 		switch compiler.types.DeclarationIndex.validated(program)
 			.resolve(compiler.syntax.Ast.AstType.NamedType("Pair")) {
-			case CompilerType.TInstance(NominalKind.NativeValue, "Pair", []):
+			case CompilerType.TInstance(NominalKind.NativeValue, declaration, []) if (declaration.name == "Pair"):
 			case _:
 				throw "native value declarations resolved as managed classes";
 		}

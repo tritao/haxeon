@@ -76,7 +76,8 @@ class ClassProperties {
 	/** The instance property `name` of a value of `type`, a class instance: the field of its class or nearest base declaring it. */
 	public static function instanceField(session:TypingSession, type:CompilerType, name:String):Null<DeclaredField>
 		return switch type {
-			case TInstance(NominalKind.Class, className, _): MemberAccess.classField(session, className, name, false);
+			case TInstance(NominalKind.Class, className, _): MemberAccess.classField(session, className.name, name,
+				false);
 			default: null;
 		};
 

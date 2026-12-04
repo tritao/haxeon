@@ -1,5 +1,6 @@
 package compiler.service;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.Compiler.CompileResult;
 import compiler.Compiler;
 import compiler.core.CancellationToken;
@@ -1536,7 +1537,7 @@ class LanguageService {
 	static function typeDeclaration(type:Null<CompilerType>):Null<String>
 		return switch type {
 			case TNullable(element): typeDeclaration(element);
-			case TAbstract(declaration, _, _), TInstance(_, declaration, _): cast declaration;
+			case TAbstract(declaration, _, _), TInstance(_, declaration, _): declaration.name;
 			default: null;
 		};
 
@@ -1716,7 +1717,8 @@ class LanguageService {
 		switch type {
 			case TNullable(element):
 				addInstanceMembers(element, prefix, result);
-			case TInstance(Class, name, _):
+			case TInstance(Class, declaration, _):
+				var name = declaration.name;
 				for (state in compiler.modules) {
 					var ast = effectiveAst(state);
 					if (ast != null)
@@ -1726,11 +1728,13 @@ class LanguageService {
 								classDecl.visibility) == name) {
 								addClassMembers(state, ast, classDecl, false, prefix, result);
 								if (classDecl.base != null)
-									addInstanceMembers(TInstance(Class, ModuleCanonicalizer.astTypeName(classDecl.base),
+									addInstanceMembers(TInstance(Class,
+										DeclarationId.of(ModuleCanonicalizer.astTypeName(classDecl.base)),
 										[]), prefix, result);
 							}
 				}
-			case TInstance(Interface, name, []):
+			case TInstance(Interface, declaration, []):
+				var name = declaration.name;
 				for (state in compiler.modules) {
 					var ast = effectiveAst(state);
 					if (ast != null)
@@ -1741,7 +1745,8 @@ class LanguageService {
 										'${method.name}(${[for (argument in method.arguments) typeName(argument.type)].join(",")}):${typeName(method.result)}',
 										prefix, result);
 				}
-			case TInstance(Enum, name, _):
+			case TInstance(Enum, declaration, _):
+				var name = declaration.name;
 				// A value of an enum: its per-case constants and instance methods (docs/design/ENUM_MEMBERS.md).
 				for (state in compiler.modules) {
 					var ast = effectiveAst(state);
@@ -2344,7 +2349,7 @@ class LanguageService {
 			for (fn in owner.methods)
 				if (position >= fn.span.start && position <= fn.span.end) {
 					if (qualifier == "this")
-						return TInstance(compiler.types.Type.NominalKind.Class, owner.name, []);
+						return TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(owner.name), []);
 					var found = recoveredFunctionLocalType(fn, qualifier, position);
 					if (found != null)
 						return found;
@@ -2377,7 +2382,8 @@ class LanguageService {
 			case IntegerLiteral(_, _): TInt;
 			case FloatLiteral(_, _): TFloat;
 			case BoolLiteral(_, _): TBool;
-			case New(name, _, _), NewGeneric(name, _, _, _): TInstance(compiler.types.Type.NominalKind.Class, name, []);
+			case New(name, _, _),
+				NewGeneric(name, _, _, _): TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(name), []);
 			case ArrayLiteral(_, _): TArray(TDynamic);
 			case MapLiteral(_, _): TMap(TDynamic, TDynamic);
 			default: TDynamic;
@@ -2393,7 +2399,8 @@ class LanguageService {
 			case ArrayType(element): TArray(recoveredCompilerType(element));
 			case MapType(key, value): TMap(recoveredCompilerType(key), recoveredCompilerType(value));
 			case NullableType(element): TNullable(recoveredCompilerType(element));
-			case NamedType(name), AppliedType(name, _): TInstance(compiler.types.Type.NominalKind.Class, name, []);
+			case NamedType(name),
+				AppliedType(name, _): TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(name), []);
 			default: TDynamic;
 		};
 
@@ -2526,7 +2533,7 @@ class LanguageService {
 			case TIterator(element): 'Iterator<${compilerTypeName(element)}>';
 			case TMap(key, value): 'Map<${compilerTypeName(key)},${compilerTypeName(value)}>';
 			case TNullable(element): 'Null<${compilerTypeName(element)}>';
-			case TInstance(_, name, arguments): arguments.length == 0 ? name : name
+			case TInstance(_, name, arguments): arguments.length == 0 ? name.name : name
 				+ "<"
 				+ [for (argument in arguments) compilerTypeName(argument)].join(",") + ">";
 			case TFunction(arguments, result,

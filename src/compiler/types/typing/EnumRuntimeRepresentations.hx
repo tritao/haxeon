@@ -3,6 +3,7 @@ package compiler.types.typing;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.syntax.Ast.AstEnumParameter;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedEnum;
@@ -35,7 +36,7 @@ class EnumRuntimeRepresentations {
 				&& retained.exists(declaration.name)
 				&& session.enumDecls.exists(declaration.specializationOrigin)
 				&& session.representation.typeNamesExist(declaration.specializationArguments))
-				discover(TInstance(NominalKind.Enum, declaration.specializationOrigin,
+				discover(TInstance(NominalKind.Enum, DeclarationId.of(declaration.specializationOrigin),
 					declaration.specializationArguments));
 
 	public function declaration(index:Int):TypedEnum {
@@ -43,7 +44,7 @@ class EnumRuntimeRepresentations {
 			case TInstance(_, name, _): name;
 			default: throw new InternalError("Invalid enum request");
 		};
-		var source = session.enumDecls.get(origin);
+		var source = session.enumDecls.get(origin.name);
 		if (source == null) throw new InternalError('Missing enum declaration "$origin"');
 		var arguments = switch type {
 			case TInstance(_, _, arguments): arguments;
@@ -51,9 +52,9 @@ class EnumRuntimeRepresentations {
 		};
 		return {
 			name: EnumRuntimeType.name(type),
-			specializationOrigin: origin,
+			specializationOrigin: origin.name,
 			specializationArguments: arguments,
-			isRecursive: isRecursive(origin),
+			isRecursive: isRecursive(origin.name),
 			equatable: DeclaredConformance.has(session, type, StdlibNames.EQUATABLE),
 			hashable: DeclaredConformance.has(session, type, StdlibNames.HASHABLE),
 			metadata: source.metadata,

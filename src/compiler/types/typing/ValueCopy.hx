@@ -48,7 +48,7 @@ class ValueCopy {
 		var name:String, arguments:Array<CompilerType>;
 		switch type {
 			case TInstance(NominalKind.Class, className, typeArguments):
-				name = className;
+				name = className.name;
 				arguments = typeArguments;
 			default:
 				return null;

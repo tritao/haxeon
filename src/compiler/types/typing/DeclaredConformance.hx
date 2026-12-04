@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.DiagnosticCode;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -28,7 +29,7 @@ class DeclaredConformance {
 	static function customEqualityName(session:TypingSession, type:CompilerType):Null<String>
 		return switch type {
 			case TAbstract(name, _, representation):
-				session.declarations.declaresEqualityOperator(name) ? name : customEqualityName(session,
+				session.declarations.declaresEqualityOperator(name.name) ? name.name : customEqualityName(session,
 					representation);
 			case TNullable(element) | TArray(element):
 				customEqualityName(session, element);
@@ -48,7 +49,8 @@ class DeclaredConformance {
 		};
 
 	public static function has(session:TypingSession, type:CompilerType, name:String):Bool
-		return session.relations.satisfiesConstraint(type, TInstance(NominalKind.Interface, name, []));
+		return session.relations.satisfiesConstraint(type,
+			TInstance(NominalKind.Interface, DeclarationId.of(name), []));
 
 	/**
 	 * An interface that extends `Equatable`: only structs and enums implement one (classes cannot declare equality), and
@@ -64,7 +66,7 @@ class DeclaredConformance {
 		return switch type {
 			case TKeyPath(_, _, _): true;
 			case TInstance(NominalKind.Interface, _, _): isEquatableInterface(session, type);
-			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperator(name)
+			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperator(name.name)
 				&& usesEquality(session, representation);
 			case TArray(element): supportsEquality(session, element);
 			case TAnonymous(_, _): has(session, type, StdlibNames.EQUATABLE);
@@ -79,7 +81,7 @@ class DeclaredConformance {
 		return switch type {
 			case TInt, TInt64, TFloat, TBool, TString, TNativeScalar(_), TKeyPath(_, _, _): true;
 			case TInstance(NominalKind.Interface, _, _): isEquatableInterface(session, type);
-			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperator(name)
+			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperator(name.name)
 				&& supportsEquality(session, representation);
 			case TNullable(element): supportsEquality(session, element);
 			case TArray(element): supportsEquality(session, element);
@@ -105,7 +107,7 @@ class DeclaredConformance {
 			default:
 		}
 		return switch type {
-			case TAbstract(name, _, representation) if (!session.declarations.enumAbstracts.exists(name)):
+			case TAbstract(name, _, representation) if (!session.declarations.enumAbstracts.exists(name.name)):
 				switch representation {
 					case TInt | TInt64 | TFloat | TBool | TString | TNativeScalar(_): null;
 					default: new TypedExpression(TCast(operand), nullable ? TNullable(representation) : representation,
@@ -118,7 +120,7 @@ class DeclaredConformance {
 	public static function supportsHash(session:TypingSession, type:CompilerType):Bool
 		return switch type {
 			case TInt, TInt64, TFloat, TBool, TString, TNativeScalar(_), TKeyPath(_, _, _): true;
-			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperator(name)
+			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperator(name.name)
 				&& supportsHash(session, representation);
 			case TNullable(element): supportsHash(session, element);
 			case TAnonymous(_, _): has(session, type, StdlibNames.HASHABLE);
@@ -132,7 +134,7 @@ class DeclaredConformance {
 	public static function supportsCompare(session:TypingSession, type:CompilerType):Bool
 		return switch type {
 			case TInt, TInt64, TFloat, TBool, TString, TNativeScalar(_): true;
-			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperator(name)
+			case TAbstract(name, _, representation): !session.declarations.declaresEqualityOperator(name.name)
 				&& supportsCompare(session, representation);
 			case TNullable(element): supportsCompare(session, element);
 			case TInstance(NominalKind.Class, _, _): session.relations.isStruct(type)

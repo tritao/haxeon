@@ -1,6 +1,7 @@
 package compiler.runtime;
 
 import compiler.core.StdlibNames;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 
@@ -57,7 +58,7 @@ class PlatformAbi {
 
 	public static function valueType(name:String):CompilerType
 		return switch name {
-			default: CompilerType.TInstance(NominalKind.Class, name, []);
+			default: CompilerType.TInstance(NominalKind.Class, DeclarationId.of(name), []);
 		};
 
 	public static function constructorNative(name:String):Null<String>

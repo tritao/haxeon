@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -38,14 +39,15 @@ class EnumCreation {
 				"";
 		},
 			declaration:AstEnum = session.enumDecls.get(enumName),
-			displayName = compiler.semantic.SemanticSignature.display(TInstance(NominalKind.Enum, enumName, [])),
+			displayName = compiler.semantic.SemanticSignature.display(TInstance(NominalKind.Enum,
+			DeclarationId.of(enumName), [])),
 			cases = declaration.cases;
 		// A generic enum's arguments come from the expected type, as Haxe infers them; with nothing to infer them from, they
 		// are Dynamic.
 		var inferred = switch expectedType {
 			case TInstance(NominalKind.Enum, expectedName, _) | TNullable(TInstance(NominalKind.Enum, expectedName, _)):
-				expectedName == enumName;
-			case TArray(TInstance(NominalKind.Enum, expectedName, _)): allEnums && expectedName == enumName;
+				expectedName.name == enumName;
+			case TArray(TInstance(NominalKind.Enum, expectedName, _)): allEnums && expectedName.name == enumName;
 			default: false;
 		};
 		function typed(value:AstExpression):AstExpression {

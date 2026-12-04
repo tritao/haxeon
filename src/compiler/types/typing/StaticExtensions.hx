@@ -96,7 +96,7 @@ class StaticExtensions {
 		// a typedef names, so it applies to every value of that type.
 		var names = aliasesOf(type);
 		switch type {
-			case TInstance(_, name, _), TAbstract(name, _, _): addTypeName(name, names);
+			case TInstance(_, name, _), TAbstract(name, _, _): addTypeName(name.name, names);
 			case TNullable(element): return typeNames(element);
 			// A value of a type parameter takes its bounds' extensions, in the order they are written, as Haxe does.
 			case TTypeParameter(_, _):

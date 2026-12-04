@@ -25,7 +25,7 @@ class TypeParameterMembers {
 			span:SourceSpan):TypedExpression {
 		var display = switch receiver.type {
 			case TTypeParameter(owner, parameter):
-				var ownerName:String = owner;
+				var ownerName:String = owner.name;
 				ownerName.substr(ownerName.lastIndexOf(".") + 1) + "." + parameter;
 			default:
 				return receiver;
@@ -57,7 +57,8 @@ class TypeParameterMembers {
 		}
 		for (bound in session.declarations.typeParameterBounds(self))
 			switch bound {
-				case TInstance(NominalKind.Interface, StdlibNames.FLAGS, _) if (FlagsGenerator.isMember(name, false)):
+				case TInstance(NominalKind.Interface, nominal,
+					_) if (nominal.name == StdlibNames.FLAGS && FlagsGenerator.isMember(name, false)):
 					var signature = FlagsGenerator.signature(StdlibNames.FLAGS, name);
 					return {arguments: [for (_ in 1...signature.arguments.length) self],
 						result: switch signature.result {
@@ -75,7 +76,7 @@ class TypeParameterMembers {
 			return true;
 		return switch type {
 			case TInstance(NominalKind.Class | NominalKind.Interface, owner, _):
-				MemberAccess.methodInfo(session, owner, name) != null;
+				MemberAccess.methodInfo(session, owner.name, name) != null;
 			case TAbstract(owner, _, _):
 				session.signatures.exists(owner + "." + name);
 			default: false;

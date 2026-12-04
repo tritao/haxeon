@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
@@ -206,7 +207,7 @@ class WireCodecGenerator {
 					case TInstance(NominalKind.Enum, name, _): name;
 					default: throw new InternalError("Enum comparator requires an enum map key");
 				};
-			result.push(enumComparator(enumType, requiredEnum(enumsByName, enumName, shared.span), shared));
+			result.push(enumComparator(enumType, requiredEnum(enumsByName, enumName.name, shared.span), shared));
 		}
 		return result;
 	}
@@ -230,9 +231,9 @@ class WireCodecGenerator {
 				var alias = wireAlias(session, type);
 				alias == null ? null : alias.span;
 			case TInstance(NominalKind.Class, name, _):
-				classes.exists(name) ? classes.get(name).span : null;
+				classes.exists(name.name) ? classes.get(name.name).span : null;
 			case TInstance(NominalKind.Enum, name, _):
-				enums.exists(name) ? enums.get(name).span : null;
+				enums.exists(name.name) ? enums.get(name.name).span : null;
 			case TNullable(element), TArray(element):
 				declarationSpan(session, element, classes, enums);
 			case TMap(key, value):
@@ -277,9 +278,9 @@ class WireCodecGenerator {
 			case TAbstract(_, _, representation): isRequestType(session, representation);
 			case TAnonymous(_, _): true;
 			case TInstance(NominalKind.Class, name, arguments): arguments.length == 0
-				&& session.classDecls.exists(name);
+				&& session.classDecls.exists(name.name);
 			// A generic enum is a wire type for wire-typed arguments, `Void` among them: `Result<Answer, E>`.
-			case TInstance(NominalKind.Enum, name, arguments): session.enumDecls.exists(name)
+			case TInstance(NominalKind.Enum, name, arguments): session.enumDecls.exists(name.name)
 				&& Lambda.foreach(arguments,
 				argument -> VoidArguments.isVoid(argument) || isRequestType(session, argument));
 			default: false;
@@ -289,7 +290,7 @@ class WireCodecGenerator {
 		return switch type {
 			case TString, TInt: true;
 			case TInstance(NominalKind.Enum, name, arguments): arguments.length == 0
-				&& isNullaryWireEnum(session, name);
+				&& isNullaryWireEnum(session, name.name);
 			default: false;
 		};
 
@@ -309,22 +310,22 @@ class WireCodecGenerator {
 			readWireShape(session, reads, child, seen);
 		switch type {
 			case TAbstract(name, _, _):
-				reads.read(WireShape, name);
+				reads.read(WireShape, name.name);
 			case TAnonymous(_, fields):
 				session.declarations.wireAliasCandidates([for (field in fields) field.name]);
 			case TInstance(NominalKind.Class, name, arguments) if (arguments.length == 0):
-				var declaration = session.classDecls.header(name);
-				reads.read(WireShape, name);
+				var declaration = session.classDecls.header(name.name);
+				reads.read(WireShape, name.name);
 				if (declaration != null)
 					for (field in declaration.fields)
 						if (!field.isStatic) {
 							if (field.initializer != null)
-								session.readUnit(compiler.semantic.InitializerUnit.of(name, field.name));
-							visit(session.declarations.types.fieldType(name, field), field.span);
+								session.readUnit(compiler.semantic.InitializerUnit.of(name.name, field.name));
+							visit(session.declarations.types.fieldType(name.name, field), field.span);
 						}
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = session.enumDecls.entry(name);
-				reads.read(WireShape, name);
+				var declaration = session.enumDecls.entry(name.name);
+				reads.read(WireShape, name.name);
 				if (declaration != null)
 					for (enumCase in declaration.cases)
 						for (parameter in enumCase.params) {
@@ -488,7 +489,7 @@ class WireCodecGenerator {
 				for (wireField in anonymousWireFields(session, type, span))
 					visit(wireField.field.type, wireField.field.span);
 			case TInstance(NominalKind.Class, name, _):
-				var declaration = classes.get(name);
+				var declaration = classes.get(name.name);
 				if (declaration == null)
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'MessagePack record "$name" is not available in the typed program', span);
@@ -496,7 +497,7 @@ class WireCodecGenerator {
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'MessagePack record "$name" cannot extend another class yet',
 						declaration.span);
-				validateWireMarker(session.classDecls.get(name).metadata);
+				validateWireMarker(session.classDecls.get(name.name).metadata);
 				if (declaration.isNativeValue)
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Wire record "$name" requires managed storage',
 						span);
@@ -508,15 +509,15 @@ class WireCodecGenerator {
 				for (wireField in fields)
 					visit(wireField.field.type, wireField.field.span);
 			case TInstance(NominalKind.Enum, name, _):
-				validateWireMarker(session.enumDecls.get(name).metadata);
-				var declaration = requiredEnum(enums, name, span),
+				validateWireMarker(session.enumDecls.get(name.name).metadata);
+				var declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span);
 				if (cases.length == 0)
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'MessagePack enum "$name" must declare at least one constructor',
 						declaration.span);
 				for (wireCase in cases)
-					for (field in wirePayload(session, type, name, wireCase.index))
+					for (field in wirePayload(session, type, name.name, wireCase.index))
 						if (field.type != null)
 							visit(field.type, wireCase.caseDecl.span);
 			default:
@@ -574,7 +575,8 @@ class WireCodecGenerator {
 	function recordFields(session:TypingSession, type:CompilerType, classes:Map<String, TypedClass>,
 			span:SourceSpan):Array<WireField>
 		return switch type {
-			case TInstance(NominalKind.Class, name, _): serializableFields(session, requiredClass(classes, name, span));
+			case TInstance(NominalKind.Class, name, _): serializableFields(session,
+				requiredClass(classes, name.name, span));
 			case TAnonymous(_, _): anonymousWireFields(session, type, span);
 			default: throw new InternalError('No wire record fields for "$type"');
 		};
@@ -809,7 +811,7 @@ class WireCodecGenerator {
 						default: false;
 					})
 						for (declaredField in requiredClass(classes, switch type {
-						case TInstance(_, name, _): name;
+						case TInstance(_, name, _): name.name;
 						default: "";
 					}, span).fields)
 						if (declaredField.name == field.name) {
@@ -823,7 +825,7 @@ class WireCodecGenerator {
 				}
 				result;
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = requiredEnum(enums, name, span),
+				var declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span),
 					result:Array<TypedStatement> = [
 						expressionStatement(method(writer, recordHeader(true, cases[0].id == 0), [intLiteral(1, span)],
@@ -834,7 +836,7 @@ class WireCodecGenerator {
 					];
 				for (caseIndex in 0...cases.length) {
 					var wireCase = cases[cases.length - caseIndex - 1],
-						payload = [for (field in wirePayload(session, type, name, wireCase.index)) if (field.type
+						payload = [for (field in wirePayload(session, type, name.name, wireCase.index)) if (field.type
 							!= null) field],
 						branch:Array<TypedStatement> = [
 							writeMemberKey(writer, wireCase.id, wireCase.caseDecl.name, span),
@@ -896,7 +898,7 @@ class WireCodecGenerator {
 			case TInstance(NominalKind.Class, _, _), TAnonymous(_, _):
 				var fields = recordFields(session, type, classes, request.span),
 					name = switch type {
-						case TInstance(_, value, _): value;
+						case TInstance(_, value, _): value.name;
 						case TAnonymous(value, _): value;
 						default: "record";
 					},
@@ -999,7 +1001,7 @@ class WireCodecGenerator {
 					request.span));
 				statements.push(TReturn(local(resultName, resultType, request.span), request.span));
 			case TInstance(NominalKind.Enum, name, _):
-				statements = decodeEnumValueStatements(session, classes, enums, name, type, reader, request.span);
+				statements = decodeEnumValueStatements(session, classes, enums, name.name, type, reader, request.span);
 			default:
 				var methodName = primitiveReadMethod(type);
 				if (methodName == null)
@@ -1305,7 +1307,7 @@ class WireCodecGenerator {
 			span:SourceSpan):Array<TypedStatement>
 		return switch type {
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = requiredEnum(enums, name, span),
+				var declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span);
 				[
 					expressionStatement(method(writer, cases[0].id == 0 ? "writeString" : "writeInt",
@@ -1322,7 +1324,7 @@ class WireCodecGenerator {
 			span:SourceSpan):Array<TypedStatement>
 		return switch type {
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = requiredEnum(enums, name, span),
+				var declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span),
 					fallback:Array<TypedStatement> = [
 						TThrow(stringLiteral('Unknown MessagePack constructor for map key enum "$name"', span), span)
@@ -1331,7 +1333,8 @@ class WireCodecGenerator {
 					var wireCase = cases[cases.length - caseIndex - 1],
 						condition = matchesMemberKey(wireCase.id, wireCase.caseDecl.name, span),
 						branch:Array<TypedStatement> = [
-							TAssign(keyName, new TypedExpression(TEnumConstruct(name, wireCase.index, []), type, span),
+							TAssign(keyName,
+								new TypedExpression(TEnumConstruct(name.name, wireCase.index, []), type, span),
 								span)
 						];
 					fallback = [TIf(condition, branch, fallback, span)];
@@ -1407,7 +1410,7 @@ class WireCodecGenerator {
 	static function typeKey(type:CompilerType):String
 		return switch type {
 			case TAbstract(name, arguments, _):
-				"abstract_" + nominalKey(name) + (arguments.length == 0
+				"abstract_" + nominalKey(name.name) + (arguments.length == 0
 					? "" : "_" + [for (argument in arguments) typeSegment(typeKey(argument))].join("_"));
 			case TAnonymous(name, _) if (compiler.types.Monomorphs.isOpenStructureName(name)):
 				throw new InternalError('An open literal structure ($name) keyed a wire codec before its unit closed it');
@@ -1427,9 +1430,9 @@ class WireCodecGenerator {
 					case TInstance(NominalKind.Enum, _, _): "map_enum_" + typeSegment(typeKey(key));
 					default: throw new InternalError('No MessagePack map key for "$key"');
 				}) + typeSegment(typeKey(value));
-			case TInstance(NominalKind.Class, name, _): "class_" + nominalKey(name);
+			case TInstance(NominalKind.Class, name, _): "class_" + nominalKey(name.name);
 			case TInstance(NominalKind.Enum, name, arguments):
-				"enum_" + nominalKey(name) + (arguments.length == 0
+				"enum_" + nominalKey(name.name) + (arguments.length == 0
 					? "" : "_" + [for (argument in arguments) typeSegment(VoidArguments.isVoid(argument) ? "void"
 					: typeKey(argument))].join("_"));
 			default: throw new InternalError('No MessagePack codec key for "$type"');
@@ -1485,7 +1488,7 @@ class WireCodecGenerator {
 		};
 
 	function classType(name:String):CompilerType
-		return TInstance(NominalKind.Class, name, []);
+		return TInstance(NominalKind.Class, DeclarationId.of(name), []);
 
 	function local(name:String, type:CompilerType, span:SourceSpan):TypedExpression
 		return new TypedExpression(TLocal(name), type, span);
@@ -1503,7 +1506,7 @@ class WireCodecGenerator {
 
 	function receiverTypeName(type:CompilerType):String
 		return switch type {
-			case TInstance(_, name, _): name;
+			case TInstance(_, name, _): name.name;
 			default: throw new InternalError('MessagePack method receiver must be a nominal class, got "$type"');
 		};
 

@@ -1,5 +1,6 @@
 package compiler.ir.gen;
 
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.model.IrFunction;
@@ -158,21 +159,21 @@ class IrGenerator {
 			case TInstance(NominalKind.Class, name, _): name;
 			default: return null;
 		};
-		var fields = facts.observableFieldBits.get(className);
+		var fields = facts.observableFieldBits.get(className.name);
 		return fields == null ? null : fields.get(fieldName);
 	}
 
 	function usesDeclaredEquality(type:CompilerType):Bool
 		return switch type {
 			case TNullable(element): usesDeclaredEquality(element);
-			case TInstance(_, name, _): facts.equatableTypes.exists(name);
+			case TInstance(_, name, _): facts.equatableTypes.exists(name.name);
 			default: false;
 		};
 
 	function isValueClassType(type:CompilerType):Bool
 		return switch type {
 			case TNullable(element): isValueClassType(element);
-			case TInstance(_, name, _): facts.valueClasses.exists(name);
+			case TInstance(_, name, _): facts.valueClasses.exists(name.name);
 			default: false;
 		};
 
@@ -633,7 +634,7 @@ class IrGenerator {
 								case TInstance(NominalKind.Class, className, _): className;
 								default: throw new InternalError("Array value place requires a struct element");
 							},
-								rootObjectType = Obj(rootClass),
+								rootObjectType = Obj(rootClass.name),
 								rootCompilerType = valueType;
 							localTypes.set(arrayName, operands[0].type);
 							localTypes.set(indexName, operands[1].type);
@@ -816,7 +817,8 @@ class IrGenerator {
 								builder.store(caughtLocal,
 									builder.toDyn(builder.call(StdlibNames.EXCEPTION_CAUGHT,
 									[builder.load(exceptionLocal, Dyn)],
-									lowerType(TInstance(NominalKind.Class, StdlibNames.EXCEPTION, [])))));
+									lowerType(TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.EXCEPTION),
+									[])))));
 							case Unwrapped if (!madeUnwrapped):
 								madeUnwrapped = true;
 								localTypes.set(unwrappedLocal, Dyn);
@@ -837,7 +839,7 @@ class IrGenerator {
 						// `catch (e:Dynamic)` and `catch (e:haxe.Exception)` catch every value.
 						var catchesAll = switch catchClause.type {
 							case TDynamic: true;
-							case TInstance(_, name, _): name == StdlibNames.EXCEPTION;
+							case TInstance(_, name, _): name.name == StdlibNames.EXCEPTION;
 							default: false;
 						};
 						if (!catchesAll) {
@@ -1459,7 +1461,7 @@ class IrGenerator {
 		return switch type {
 			case TAbstract(_, _, representation): isHeaderlessValueClass(representation);
 			case TInstance(NominalKind.Class, name, _): profile.headerlessValueClasses
-				&& facts.valueClasses.exists(Std.string(name));
+				&& facts.valueClasses.exists(name.name);
 			default: false;
 		};
 
@@ -1497,7 +1499,7 @@ class IrGenerator {
 	function mapEnumName(type:CompilerType):Null<String>
 		return switch type {
 			case TAbstract(_, _, representation): mapEnumName(representation);
-			case TInstance(NominalKind.Enum, name, _): name;
+			case TInstance(NominalKind.Enum, name, _): name.name;
 			default: null;
 		};
 
@@ -1691,7 +1693,7 @@ class IrGenerator {
 
 	function flatValueObjectName(type:CompilerType):Null<String>
 		return switch type {
-			case TInstance(NominalKind.Class, name, []) if (flatValueObjects.exists(name)): name;
+			case TInstance(NominalKind.Class, name, []) if (flatValueObjects.exists(name.name)): name.name;
 			case TAbstract(_, _, representation): flatValueObjectName(representation);
 			case _: null;
 		};
@@ -1800,7 +1802,7 @@ class IrGenerator {
 	function simpleArrayValuePath(place:ArrayValuePlace):Bool {
 		for (part in place.path) {
 			var valid = switch part.type {
-				case TInstance(NominalKind.Class, name, _): facts.valueClasses.exists(Std.string(name));
+				case TInstance(NominalKind.Class, name, _): facts.valueClasses.exists(name.name);
 				default: false;
 			};
 			if (!valid)
@@ -1808,7 +1810,7 @@ class IrGenerator {
 		}
 		return switch place.elementType {
 			case TNullable(TInstance(NominalKind.Class, name, _)),
-				TInstance(NominalKind.Class, name, _): facts.valueClasses.exists(Std.string(name));
+				TInstance(NominalKind.Class, name, _): facts.valueClasses.exists(name.name);
 			default: false;
 		};
 	}
@@ -1873,13 +1875,13 @@ class IrGenerator {
 			span:compiler.core.Source.SourceSpan):OptionalFieldPlace {
 		var marker = new TypedExpression(TLocal(name), TDynamic, span),
 			owner = new TypedExpression(TCall(captured ? "$optional-cell-captured" : "$optional-cell-local", [marker]),
-				TInstance(NominalKind.Class, cellClass, []), span);
+				TInstance(NominalKind.Class, DeclarationId.of(cellClass), []), span);
 		return {owner: owner, field: "value", path: []};
 	}
 
 	function valueRepresentationName(type:CompilerType):Null<String>
 		return switch TypeRelations.abstractRepresentation(type) {
-			case TInstance(NominalKind.Class, name, _) if (facts.valueClasses.exists(name)): name;
+			case TInstance(NominalKind.Class, name, _) if (facts.valueClasses.exists(name.name)): name.name;
 			default: null;
 		};
 
@@ -1891,7 +1893,7 @@ class IrGenerator {
 
 	function isValueType(type:CompilerType):Bool
 		return switch type {
-			case TInstance(NominalKind.Class, name, _): facts.valueClasses.exists(name);
+			case TInstance(NominalKind.Class, name, _): facts.valueClasses.exists(name.name);
 			default: false;
 		};
 
@@ -2681,12 +2683,13 @@ class IrGenerator {
 					throw new InternalError("Runtime type test requires value and type operands");
 				var input = lowerExpression(args[0], builder, localTypes),
 					origin = switch args[1].type {
-						case TInstance(NominalKind.Class, name, _) if (facts.genericClasses.exists(name)): name;
+						case TInstance(NominalKind.Class, name,
+							_) if (facts.genericClasses.exists(name.name)): name.name;
 						default: null;
 					};
 				if (origin == null) {
 					var target = switch args[1].type {
-						case TInstance(NominalKind.Enum, name, _): Enum(name);
+						case TInstance(NominalKind.Enum, name, _): Enum(name.name);
 						default: lowerType(args[1].type);
 					};
 					builder.call(intrinsic, [input, builder.typeValue(target)], Bool);
@@ -4614,7 +4617,7 @@ class IrGenerator {
 	function typedInterfaceForCall(type:CompilerType, method:String, result:IrType,
 			arguments:Array<IrType>):Null<String> {
 		var name:Null<String> = switch type {
-			case TInstance(NominalKind.Interface, interfaceName, _): interfaceName;
+			case TInstance(NominalKind.Interface, interfaceName, _): interfaceName.name;
 			case TNullable(inner),
 				TAbstract(_, _, inner): return typedInterfaceForCall(inner, method, result, arguments);
 			default: null;
@@ -4653,7 +4656,7 @@ class IrGenerator {
 	function dispatchesVirtually(type:CompilerType):Bool
 		return switch type {
 			case TNullable(inner): dispatchesVirtually(inner);
-			case TInstance(NominalKind.Class, name, _): !facts.valueClasses.exists(name);
+			case TInstance(NominalKind.Class, name, _): !facts.valueClasses.exists(name.name);
 			case TInstance(NominalKind.Interface, _, _): true;
 			default: false;
 		};
@@ -4661,7 +4664,7 @@ class IrGenerator {
 	function isIdentityReference(type:CompilerType):Bool
 		return switch type {
 			case TNullable(inner): isIdentityReference(inner);
-			case TInstance(NominalKind.Class, name, _): !facts.valueClasses.exists(name);
+			case TInstance(NominalKind.Class, name, _): !facts.valueClasses.exists(name.name);
 			case TInstance(NominalKind.Interface, _, _): true;
 			default: false;
 		};
@@ -4697,8 +4700,8 @@ class IrGenerator {
 						var physical = arguments.length == 0
 							? null : facts.genericOwnerAlias(type);
 						physical == null
-							&& isErasedGenericOwner(type) ? Dyn : Obj(physical == null ? name : physical);
-					case NominalKind.Interface: Virtual(name);
+							&& isErasedGenericOwner(type) ? Dyn : Obj(physical == null ? name.name : physical);
+					case NominalKind.Interface: Virtual(name.name);
 					case NominalKind.Enum: Enum(compiler.types.typing.EnumRuntimeType.name(type));
 					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');
@@ -4714,7 +4717,7 @@ class IrGenerator {
 				var representation = TypeRelations.abstractRepresentation(element);
 				switch representation {
 					case TInstance(NominalKind.Class, name,
-						_) if (facts.valueClasses.exists(name)): Nullable(Obj(name));
+						_) if (facts.valueClasses.exists(name.name)): Nullable(Obj(name.name));
 					default: TypeRelations.isReference(element)
 						? lowerType(element) : nullablePrimitive(lowerType(element));
 				}
@@ -4732,8 +4735,8 @@ class IrGenerator {
 	/** Whether `type` reaches its members through the erased owner: a generic class at `Dynamic`; never a generic struct, whose one layout serves every instantiation. */
 	function isErasedGenericOwner(type:CompilerType):Bool
 		return switch type {
-			case TInstance(NominalKind.Class, name, arguments) if (facts.genericClasses.exists(name)
-				&& !facts.valueClasses.exists(name)):
+			case TInstance(NominalKind.Class, name, arguments) if (facts.genericClasses.exists(name.name)
+				&& !facts.valueClasses.exists(name.name)):
 				var erased = false;
 				for (argument in arguments)
 					if ((switch (argument) {
@@ -4747,7 +4750,7 @@ class IrGenerator {
 
 	function erasedOwnerOperation(type:CompilerType, operation:String, member:String):String
 		return switch type {
-			case TInstance(NominalKind.Class, name, _): compiler.semantic.GeneratedNames.erasedOperation(name,
+			case TInstance(NominalKind.Class, name, _): compiler.semantic.GeneratedNames.erasedOperation(name.name,
 				operation, member);
 			default: throw new InternalError("Erased generic operation requires a class owner");
 		};
@@ -4782,7 +4785,7 @@ class IrGenerator {
 		};
 
 	function isRawPointer(declaration:compiler.types.DeclarationIndex.DeclarationId):Bool
-		return StringTools.endsWith(Std.string(declaration), "RawPtr");
+		return StringTools.endsWith(declaration.name, "RawPtr");
 
 	function unreachableValue(type:IrType, builder:IrLocalsBuilder):IrValue
 		return switch type {
@@ -4864,7 +4867,7 @@ class IrGenerator {
 				builder.equal(builder.call("__dynamic_equal", [builder.toDyn(before), builder.toDyn(after)], Bool),
 					builder.constBool(false));
 			case TInstance(NominalKind.Enum, name, _) | TNullable(TInstance(NominalKind.Enum, name, _)):
-				if (facts.enumEquatableTypes.exists(name))
+				if (facts.enumEquatableTypes.exists(name.name))
 					builder.equal(builder.call(compiler.types.typing.EnumEqualityGenerator.equalsName(type),
 						[
 							before,

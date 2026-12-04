@@ -324,7 +324,7 @@ class MonomorphFrames {
 			case [TMap(k1, v1), TMap(k2, v2)]:
 				var key = gainWithin(k1, k2, visiting);
 				gainWithin(v1, v2, visiting) || key;
-			case [TInstance(_, n1, a1), TInstance(_, n2, a2)] if ((n1:String) == (n2:String) && a1.length == a2.length):
+			case [TInstance(_, n1, a1), TInstance(_, n2, a2)] if (n1 == n2 && a1.length == a2.length):
 				var gained = false;
 				for (index in 0...a1.length)
 					if (gainWithin(a1[index], a2[index], visiting))
@@ -365,7 +365,7 @@ class MonomorphFrames {
 			case [TMap(k1, v1), TMap(k2, v2)]:
 				pinWithin(k1, k2, visiting);
 				pinWithin(v1, v2, visiting);
-			case [TInstance(_, n1, a1), TInstance(_, n2, a2)] if ((n1:String) == (n2:String) && a1.length == a2.length):
+			case [TInstance(_, n1, a1), TInstance(_, n2, a2)] if (n1 == n2 && a1.length == a2.length):
 				for (index in 0...a1.length)
 					pinWithin(a1[index], a2[index], visiting);
 			case [TFunction(a1, r1, _), TFunction(a2, r2, _)] if (a1.length == a2.length):

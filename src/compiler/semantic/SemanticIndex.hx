@@ -292,7 +292,7 @@ class SemanticIndex {
 			addCompletionLocal(argument.name, argument.type, fn.span, fn.span, 0);
 		}
 		if (fn.owner != null)
-			functionReceivers.push({span: fn.span, type: TInstance(ownerKind, fn.owner, [])});
+			functionReceivers.push({span: fn.span, type: TInstance(ownerKind, DeclarationId.of(fn.owner), [])});
 		var functionId = resolve(fn.name);
 		if (functionId == null && fn.isConstructor && fn.owner != null)
 			// A constructor the class inherits is not written anywhere in the module, so the class stands for it.
@@ -367,7 +367,10 @@ class SemanticIndex {
 		for (argument in fn.arguments)
 			addRecoveredLocal(functionKey, argument.name, recoveredType(argument.type), argument.span, fn.span, 0);
 		if (owner != null)
-			functionReceivers.push({span: fn.span, type: TInstance(compiler.types.Type.NominalKind.Class, owner, [])});
+			functionReceivers.push({
+				span: fn.span,
+				type: TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(owner), [])
+			});
 		indexRecoveredStatements(functionKey, fn.statements, fn.span, 0);
 		currentCaller = recoveredDeclaredSymbol(functionKey);
 		if (currentCaller != null)
@@ -646,7 +649,8 @@ class SemanticIndex {
 			case Variable(name, span): var id = bindRecoveredLocal(name,
 				span);
 				id == null || !declarationTypes.exists(id) ? TDynamic : declarationTypes.get(id);
-			case New(name, _, _), NewGeneric(name, _, _, _): TInstance(compiler.types.Type.NominalKind.Class, name, []);
+			case New(name, _, _),
+				NewGeneric(name, _, _, _): TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(name), []);
 			default: recoveredExpressionType(expression);
 		};
 
@@ -658,7 +662,8 @@ class SemanticIndex {
 			case BoolLiteral(_, _): TBool;
 			case ArrayLiteral(_, _): TArray(TDynamic);
 			case MapLiteral(_, _): TMap(TDynamic, TDynamic);
-			case New(name, _, _), NewGeneric(name, _, _, _): TInstance(compiler.types.Type.NominalKind.Class, name, []);
+			case New(name, _, _),
+				NewGeneric(name, _, _, _): TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(name), []);
 			default: TDynamic;
 		};
 
@@ -672,7 +677,8 @@ class SemanticIndex {
 			case ArrayType(element): TArray(recoveredType(element));
 			case MapType(key, value): TMap(recoveredType(key), recoveredType(value));
 			case NullableType(element): TNullable(recoveredType(element));
-			case NamedType(name), AppliedType(name, _): TInstance(compiler.types.Type.NominalKind.Class, name, []);
+			case NamedType(name),
+				AppliedType(name, _): TInstance(compiler.types.Type.NominalKind.Class, DeclarationId.of(name), []);
 			default: TDynamic;
 		};
 
@@ -1345,7 +1351,7 @@ class SemanticIndex {
 
 	static function memberOwner(type:CompilerType):Null<String>
 		return switch type {
-			case TInstance(_, name, _): name;
+			case TInstance(_, name, _): name.name;
 			default: null;
 		};
 
@@ -1444,7 +1450,7 @@ class SemanticIndex {
 			case TIterator(element): 'Iterator<${displayType(element)}>';
 			case TMap(key, value): 'Map<${displayType(key)},${displayType(value)}>';
 			case TNullable(element): 'Null<${displayType(element)}>';
-			case TInstance(_, name, arguments): arguments.length == 0 ? name : name
+			case TInstance(_, name, arguments): arguments.length == 0 ? name.name : name
 				+ "<"
 				+ [for (argument in arguments) displayType(argument)].join(",") + ">";
 			case TFunction(arguments, result, _): "(" + [for (argument in arguments) displayType(argument)].join(",")

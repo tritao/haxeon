@@ -147,12 +147,12 @@ class IterationProtocol {
 			case TInstance(kind, owner, _) if (kind == NominalKind.Class || kind == NominalKind.Interface):
 				var methods:Array<compiler.syntax.Ast.AstFunction>;
 				if (kind == NominalKind.Class) {
-					var declaration = declarations.classes.get(owner);
+					var declaration = declarations.classes.get(owner.name);
 					if (declaration == null)
 						return null;
 					methods = declaration.methods;
 				} else {
-					var declaration = declarations.interfaces.get(owner);
+					var declaration = declarations.interfaces.get(owner.name);
 					if (declaration == null)
 						return null;
 					methods = declaration.methods;
@@ -164,16 +164,16 @@ class IterationProtocol {
 						return {
 							type: TFunction(declarations.types.argumentTypes(method, substitutions),
 								declarations.types.resultType(method, substitutions), []),
-							owner: owner
+							owner: owner.name
 						};
 					}
 				if (kind == NominalKind.Class) {
-					var declaration = declarations.classes.get(owner);
+					var declaration = declarations.classes.get(owner.name);
 					if (declaration != null)
 						for (field in declaration.fields)
 							if (field.name == name && !field.isStatic)
 								return {
-									type: declarations.types.fieldType(owner, field,
+									type: declarations.types.fieldType(owner.name, field,
 										declarations.inheritance.substitutions(type)),
 									owner: null
 								};
@@ -292,7 +292,7 @@ class IterationProtocol {
 	 */
 	public static function declaredBy(declarations:DeclarationIndex, type:CompilerType, keyValue:Bool):Null<String> {
 		var declaration = switch type {
-			case TAbstract(name, _, _): declarations.abstracts.get(name);
+			case TAbstract(name, _, _): declarations.abstracts.get(name.name);
 			default: null;
 		}, method = keyValue ? "keyValueIterator" : "iterator";
 		if (declaration != null)

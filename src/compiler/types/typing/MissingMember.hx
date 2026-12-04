@@ -51,7 +51,7 @@ class MissingMember extends CompileError {
 			case TIterator(element): 'Iterator<${haxeType(element)}>';
 			case TMap(key, value): 'haxe.ds.Map<${haxeType(key)}, ${haxeType(value)}>';
 			case TAbstract(name, arguments, _), TInstance(_, name, arguments):
-				var shown = StdlibNames.displayName(name);
+				var shown = StdlibNames.displayName(name.name);
 				arguments.length == 0
 					? shown : '$shown<${[for (argument in arguments) haxeType(argument)].join(", ")}>';
 			case TAnonymous(_, fields) if (fields.length == 0): "{ }";

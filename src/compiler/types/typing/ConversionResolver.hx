@@ -2,6 +2,7 @@ package compiler.types.typing;
 
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Monomorphs;
 
 import compiler.types.TypedAst.TypedFunctionRole;
@@ -340,7 +341,8 @@ class ConversionResolver {
 				var converted = switch value.type {
 					case TInstance(NominalKind.Enum, _, _):
 						var adapter = EnumInterfaceAdapter.request(session, value.type, expected, value.span);
-						new TypedExpression(TNew(adapter, [value], true), TInstance(NominalKind.Class, adapter, []),
+						new TypedExpression(TNew(adapter, [value], true),
+							TInstance(NominalKind.Class, DeclarationId.of(adapter), []),
 							value.span);
 					default: ValueCopy.bind(session, value, value.type);
 				};
@@ -833,7 +835,7 @@ class ConversionResolver {
 		var name = switch [sourceType, targetType] {
 			case [TInstance(NominalKind.Enum, from, fromArguments), TInstance(NominalKind.Enum, to, toArguments)]
 				if (from == to && fromArguments.length > 0 && toArguments.length > 0):
-				from;
+				from.name;
 			default: null;
 		};
 		if (name == null || EnumRuntimeType.name(sourceType) == EnumRuntimeType.name(targetType))
