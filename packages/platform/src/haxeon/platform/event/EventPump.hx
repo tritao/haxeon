@@ -24,10 +24,14 @@ class EventPump {
 	final postedGuard = new std.thread.Mutex();
 
 	/**
-	 * The buffer each poll fills. `NativeEvent.take` releases it, which clears it, before its event is dispatched, so a
-	 * listener that polls again finds it empty.
+	 * The buffer each poll fills, and the event it holds. A poll releases it, which clears it, before its event is
+	 * dispatched, so a listener that polls again finds it empty.
 	 */
 	final event = new Event();
+
+	/** The polled event the buffer holds, read through one object for every poll. */
+	final current:NativeEvent;
+
 	/** The HTTP requests in flight, by request id. */
 	final exchanges:Map<String, HttpExchange> = [];
 	/** The notifications showing, by request id. */
@@ -38,6 +42,7 @@ class EventPump {
 	@:allow(haxeon.platform.Runtime)
 	private function new() {
 		requests = new Requests();
+		current = new NativeEvent(event);
 	}
 
 	/**
@@ -52,7 +57,8 @@ class EventPump {
 		// An empty queue leaves the event without a kind or a payload: nothing to decode or release.
 		if (polled.get_kind() == EventKind.None)
 			return false;
-		return switch new NativeEvent(polled).take() {
+		current.hold();
+		return switch current.take() {
 			case Nothing: false;
 			case Happened(value):
 				dispatch(value);

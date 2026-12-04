@@ -7,21 +7,35 @@ import nativekit.ffi.NativeKitTypes.EventKind;
 import nativekit.ffi.NativeKitTypes.Handle;
 import nativekit.ffi.NativeKitTypes.Result;
 
-/** Owns one polled NativeKit event and releases its native payload exactly once. */
+/**
+ * The event a pump polled into its buffer and has not released yet, and the decoding of events. A pump keeps one and
+ * reads each polled event through it (`hold`), so a poll makes no object for the event itself.
+ */
 internal class NativeEvent {
+	/** The payload of every event without one: it is never written. */
+	static final EMPTY = std.bytes.Bytes.alloc(0);
+
 	final event:Event;
-	public final kind:EventKind;
-	public final source:Handle;
-	public final request:haxe.Int64;
-	public final result:Result;
-	public final flags:Int;
-	public final dataCount:Int;
-	public final dataSize:haxe.Int64;
-	var released:Bool;
+	public var kind(default, null):EventKind = EventKind.None;
+	public var source(default, null):Handle;
+	public var request(default, null):haxe.Int64;
+	public var result(default, null):Result = Result.Ok;
+	public var flags(default, null):Int = 0;
+	public var dataCount(default, null):Int = 0;
+	public var dataSize(default, null):haxe.Int64;
+	var held:Bool = false;
 
 	@:allow(haxeon.platform.event.EventPump)
 	private function new(event:Event) {
 		this.event = event;
+		source = event.get_source();
+		request = event.get_request_id();
+		dataSize = event.get_data_size();
+	}
+
+	/** Reads the event just polled into the buffer, which this then holds until `release`. */
+	@:allow(haxeon.platform.event.EventPump)
+	function hold():Void {
 		kind = event.get_kind();
 		source = event.get_source();
 		request = event.get_request_id();
@@ -29,19 +43,19 @@ internal class NativeEvent {
 		flags = event.get_flags();
 		dataCount = event.get_data_count();
 		dataSize = event.get_data_size();
-		released = false;
+		held = true;
 	}
 
 	/** Copies the native payload. The returned bytes remain valid after release. */
 	public function payload():std.bytes.Bytes {
 		ensureOpen();
-		return event.get_data_bytes();
+		return dataSize == 0 ? EMPTY : event.get_data_bytes();
 	}
 
-	/** Creates a managed decoder snapshot which remains valid after release. */
+	/** The event as a managed snapshot: its fields and a copy of its payload. */
 	public function snapshot():EventSnapshot
 		return new EventSnapshot(kind, source, request, result, flags, dataCount,
-			kind == EventKind.None ? std.bytes.Bytes.alloc(0) : payload());
+			kind == EventKind.None ? EMPTY : payload());
 
 	/** Decodes a managed event snapshot without retaining native memory. */
 	public static function decodeSnapshot(context:EventSnapshot):Delivery {
@@ -58,12 +72,18 @@ internal class NativeEvent {
 			context.result, context.flags, context.dataCount, context.data));
 	}
 
-	/** Decodes known event formats without releasing this event. */
+	/** Decodes the held event, without releasing it. */
 	public function decode():Delivery {
 		if (kind == EventKind.HttpHeaders || kind == EventKind.HttpComplete || kind == EventKind.HttpDataAvailable
 			|| kind == EventKind.HttpProgress)
 			return HttpEventDecoder.decode(this);
 		return decodeSnapshot(snapshot());
+	}
+
+	/** Decodes and releases the held event, including when decoding throws. */
+	public function take():Delivery {
+		defer release();
+		return decode();
 	}
 
 	@:allow(haxeon.platform.event.HttpEventDecoder)
@@ -72,23 +92,17 @@ internal class NativeEvent {
 		return event;
 	}
 
-	/** Decodes and releases the event, including when decoding throws. */
-	public function take():Delivery {
-		defer release();
-		return decode();
-	}
-
-	/** Releases the native payload. Returns false after the first release. */
+	/** Releases the native payload. Returns false when nothing is held. */
 	public function release():Bool {
-		if (released) return false;
+		if (!held) return false;
 		NativeKit.nk_event_release(event);
-		released = true;
+		held = false;
 		return true;
 	}
 
-	public function isReleased():Bool return released;
+	public function isReleased():Bool return !held;
 
 	function ensureOpen():Void
-		if (released) throw BindingError.disposed("NativeEvent.ensureOpen",
+		if (!held) throw BindingError.disposed("NativeEvent.ensureOpen",
 			"NativeKit event has already been released");
 }

@@ -4,9 +4,8 @@ import nativekit.ffi.NativeKitTypes.EventKind;
 import nativekit.ffi.NativeKitTypes.Handle;
 import nativekit.ffi.NativeKitTypes.Result;
 
-/** Managed payload snapshot whose storage remains valid after the native event is released. */
-
-internal class EventSnapshot {
+/** A polled event's fields and payload, as a value whose payload stays valid after the native event is released. */
+internal struct EventSnapshot {
 	public final kind:EventKind;
 	public final source:Handle;
 	public final request:haxe.Int64;
