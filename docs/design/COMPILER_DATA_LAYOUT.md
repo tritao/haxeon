@@ -1,6 +1,6 @@
 # Compiler data layout
 
-Status: proposed 2026-11-18. Two steps done (below); the rest is a plan, revised 2026-11-20 (direct SSA, census).
+Status: proposed 2026-11-18. Steps 1, 2, 6 and 8 done (below); the rest is a plan, revised 2026-11-20 (direct SSA, census) and 2026-12-04 (census of the Haxeon-built compiler, order).
 
 The compiler should run close to what a native compiler written for speed would: little allocation per function compiled,
 few hash lookups, data that is read in order. This note says where its memory goes and the layout that fixes it. It is
@@ -89,6 +89,48 @@ so both builds behave the same and only their layout differs (proposed amendment
 Rejected: per-object structs as the first step (records are 15%, and struct array elements are still boxed), arenas
 released without a liveness check (ADR 0004 §6), and a faster array growth factor (tried; fails the UI memory rule,
 `STRUCTS.md`).
+
+## Census of the Haxeon-built compiler (2026-12-04)
+
+The collector work showed the memory is not the collector's to fix: peak is what survives plus what is allocated until
+the next collection, and the line heap (COLLECTOR_PLAN phase 3) lost to size classes once small objects of mixed
+lifetimes shared lines. So the lever is what the compiler allocates, and this layout is the plan for it. A subset of
+the language without the collector stays not planned as a whole (LANGUAGE_ROADMAP.md, "A collector-free subset");
+its first part, the allocation check, is taken below.
+
+Measure the compiler that ships. The census runs in the compile server, which is the AOT compiler when it is current
+(`haxeon dev aot`) and otherwise a server stock Haxe builds; the two allocate differently. Building the compiler from
+`src` (1,085 files):
+
+| Worker | Allocated | Allocations | Stacks that build a string |
+|---|---:|---:|---:|
+| Stock-built | 5.84 GiB | 134 M | 31.5% |
+| AOT (Haxeon-built) | 3.95 GiB | 79 M | 4.7% |
+
+In the Haxeon build, strings are no longer the lead. By type: arrays 42% of bytes, untyped buffers 23%, `<abstract>` 9%,
+`String` 5%, the compiler's records a few percent each. By compiler file: `IrBody` 12.1% (its constructor copies every
+column out of the builder, 5.2%; `unshare` copies a frozen body's columns at the first edit, 2.7%; rows and values grow
+by `push`, 2.7%), `Parser` 3.9%, `HlLower` 3.6%, `IrLocalsBuilder` 3.4%, `IrGenerator` 2.6%, `CallResolver` 2.4%,
+`BodyTyper` 2.3%, `Scope` 2.2%, then a tail of files under 2% each.
+
+Order from here:
+
+1. **`IrBody` columns without copies**: a builder hands its columns to the body it builds, sized to fit, rather than
+   copying them; an edit that changes a few rows does not copy every column. This is migration work in
+   `IR_CORE_COLUMNS.md`, and the object IR it removes (`IrInstruction`, `IrValue`, `Located`, `SourceLocation`,
+   `IrBlock`) is a further few percent.
+2. **Reusable per-function contexts in typing** (step 2 above, for `Scope`, `FlowFacts`, `BodyResolution`,
+   `CallResolver`).
+3. **The front end after the token table**: the parser's per-node arrays and spans (`Parser` 3.9%,
+   `SourceSpan.reference`, `TokenTable.span`), and each source file's text, read and converted once (`SourceFile`,
+   `FileVersion.unchangedRead`).
+4. **Interned ids where keys are still built** (step 4 above, `INTEGER_IDENTITIES.md`): query reads, member access,
+   request keys, qualified names.
+5. **An allocation check**: a function marked as not allocating is checked by the compiler; stock Haxe ignores the
+   metadata, so the source still builds with it. It keeps hot paths from regressing once they are clean, with ADR
+   0015's non-escaping closures.
+
+Each step is gated on `allocated_bytes` on the frozen input, measured with the AOT worker.
 
 ## How each step is checked
 
