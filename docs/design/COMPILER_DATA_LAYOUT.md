@@ -115,10 +115,13 @@ by `push`, 2.7%), `Parser` 3.9%, `HlLower` 3.6%, `IrLocalsBuilder` 3.4%, `IrGene
 
 Order from here:
 
-1. **`IrBody` columns without copies**: a builder hands its columns to the body it builds, sized to fit, rather than
-   copying them; an edit that changes a few rows does not copy every column. This is migration work in
-   `IR_CORE_COLUMNS.md`, and the object IR it removes (`IrInstruction`, `IrValue`, `Located`, `SourceLocation`,
-   `IrBlock`) is a further few percent.
+1. **Fewer body versions, not cheaper copies.** Most of `IrBody`'s share is the price of a new version of a body: the
+   inliner thaws a frozen body, edits it and freezes it compacted for the caches, two copies of every column per inlined
+   function. Tried and reverted: reserving room before the inliner's and the array factory's appends, so a thaw copies
+   once at the size the edits need (`IrBody.reserve`), saved 0.7% of allocated bytes, since the larger first copy costs
+   most of what the growth did. The lever is fewer versions: a stage that edits a body no cache holds, and no compaction
+   of bodies the session drops (`IR_CORE_COLUMNS.md`, bodies edited in place). The object IR that migration removes
+   (`IrInstruction`, `IrValue`, `Located`, `SourceLocation`, `IrBlock`) is a further few percent.
 2. **Reusable per-function contexts in typing** (step 2 above, for `Scope`, `FlowFacts`, `BodyResolution`,
    `CallResolver`).
 3. **The front end after the token table**: the parser's per-node arrays and spans (`Parser` 3.9%,
