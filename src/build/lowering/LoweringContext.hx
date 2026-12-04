@@ -18,6 +18,7 @@ typedef ApiDescription = {
 /** What a lowering is given beside its environment, each left out for its default (`LoweringContext`). */
 typedef LoweringOptions = {
 	final ?cmakePreset:String;
+	final ?vmOnly:Bool;
 	final ?project:ResolvedProject;
 	final ?output:String;
 	final ?compilerHome:String;
@@ -43,6 +44,10 @@ class LoweringContext {
 	public final environment:BuildEnvironment;
 	public final layout:TargetLayout;
 	public final cmakePreset:String;
+
+	/** Whether the native runtime build makes the VM alone (`haxeon-vm`), not the programs it runs too. */
+	public final vmOnly:Bool;
+
 	public final project:Null<ResolvedProject>;
 	public final output:Null<String>;
 	/** Haxeon's home, the SDK the build uses (`HaxeonSdk`); by default the one the checkout being built stages. */
@@ -98,6 +103,7 @@ class LoweringContext {
 		this.environment = environment;
 		this.layout = new TargetLayout(environment);
 		this.cmakePreset = given.cmakePreset == null ? Std.string(environment.profile) : given.cmakePreset;
+		this.vmOnly = given.vmOnly == true;
 		this.project = given.project;
 		this.output = given.output;
 		this.compilerHome = given.compilerHome == null

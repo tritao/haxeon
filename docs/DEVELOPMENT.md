@@ -343,7 +343,8 @@ The compiler builds itself. Three scripts cover that:
 - `haxeon scripts/check-self-hosting.hx` is the check to run after a compiler change, and CI runs it. Its seed is the compiler stock Haxe
   built from the sources (`haxeon dev tool-path`); it builds stages 1, 2 and 3, each with the one before, and requires stages 2 and
   3 to be identical (stage 1 need not be: stock Haxe compiled the compiler that built it). It does not use the checked-in compiler.
-- `scripts/bootstrap-compiler.sh` refreshes the checked-in compiler, `bootstrap/compiler.hl`. It builds the native runtime, then
+- `scripts/bootstrap-compiler.sh` refreshes the checked-in compiler, `bootstrap/compiler.hl`. It builds the VM alone (the
+  `haxeon-vm` target: the CLI is built by the checked-in compiler, which may be the one too old for the sources), then
   has the checked-in compiler build the sources and each stage build the next until two consecutive stages are byte-identical (at
   most eight), and copies the result over `bootstrap/compiler.hl` and `bootstrap/compiler.hl.functions`; no stock Haxe takes part,
   and it takes about a minute. When the checked-in compiler can no longer do that (it does not load on the runtime, or the standard

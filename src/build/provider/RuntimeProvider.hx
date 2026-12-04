@@ -48,11 +48,9 @@ class RuntimeProvider {
 			// incremental `cmake --build` and duplicates the native build check.
 			new ExecutionAction(buildId, [configureId], [], [hashlink, profiler],
 				'Build HashLink and Haxeon runtime ($preset)',
-				Process("cmake", [
-					"--build",
-					"--preset",
-					preset
-				], root, new Map()), true, true)
+				Process("cmake",
+				["--build", "--preset", preset].concat(context.vmOnly ? ["--target", "haxeon-vm"] : []), root,
+				new Map()), true, true)
 		];
 	}
 }

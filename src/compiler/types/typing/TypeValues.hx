@@ -11,14 +11,30 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedExpression;
 
 /**
- * Classes as values (docs/design/TYPE_VALUES.md): a class name written as an expression is Haxe's `Class<T>`, whether it is
- * then a static member's receiver (`Child.create()`), which the typer reads as the class, or a value (`var type = Child;`),
- * which lowers to the declaration's runtime descriptor.
+ * Classes and enums as values (docs/design/TYPE_VALUES.md): a class name written as an expression is Haxe's `Class<T>`,
+ * whether it is then a static member's receiver (`Child.create()`), which the typer reads as the class, or a value
+ * (`var type = Child;`), which lowers to the declaration's runtime descriptor; an enum name is `Enum<T>`, the same way.
  */
 class TypeValues {
 	/** The class `name` written as an expression. */
 	public static function classReference(name:String, span:SourceSpan):TypedExpression
 		return new TypedExpression(TClassRef(name), classType(TInstance(NominalKind.Class, DeclarationId.of(name), [])),
+			span);
+
+	/** The interface `name` written as an expression: a `Class<T>`, as in Haxe. */
+	public static function interfaceReference(name:String, span:SourceSpan):TypedExpression
+		return new TypedExpression(TClassRef(name),
+			classType(TInstance(NominalKind.Interface, DeclarationId.of(name), [])), span);
+
+	/** `String` written as an expression: `Class<String>`. */
+	public static function stringReference(span:SourceSpan):TypedExpression
+		return new TypedExpression(TClassRef("String"), classType(TString), span);
+
+	/** The enum `name` written as an expression: `Enum<Name>`. */
+	public static function enumReference(name:String, span:SourceSpan):TypedExpression
+		return new TypedExpression(TClassRef(name),
+			TAbstract(DeclarationId.of(StdlibNames.ENUM), [TInstance(NominalKind.Enum, DeclarationId.of(name), [])],
+			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), [])),
 			span);
 
 	/** `Class<instance>`: an abstract over the runtime's type descriptor, whatever the class. */

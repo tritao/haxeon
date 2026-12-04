@@ -2111,11 +2111,11 @@ class TestMain {
 			+ 'var value:Dynamic = 1; return Std.isOfType(value, RoleAlias) ? 1 : 0; }',
 			"Cannot use abstract as value");
 		Sys.println("PASS: Std.isOfType rejects an abstract, and one a typedef names, as Haxe does");
-		// A class named as a value is Haxe's Class<T>, which Haxeon has no runtime value for yet: reported, not a crash in IR
-		// generation, wherever the value goes.
-		for (use in ['trace(Button);', 'var type:Dynamic = Button;', 'var all:Array<Dynamic> = [Button];'])
-			expectCompileError('class Button { public function new() {} } function main():Int { $use return 0; }',
-				"A class used as a value (Class<Button>) is not supported yet", true);
+		// A class named as a value is its descriptor (tests/programs/class-values.hx); an abstract has none, wherever the value
+		// goes.
+		for (use in ['trace(Role);', 'var type:Dynamic = Role;', 'var all:Array<Dynamic> = [Role];'])
+			expectCompileError('enum abstract Role(Int) { var Button = 1; } function main():Int { $use return 0; }',
+				'"Role" is an abstract, which is not a value', true);
 		// An enum's members follow a class's rules (docs/design/ENUM_MEMBERS.md).
 		expectCompileError('enum Kind { A; B; public function A():Int return 1; } function main():Int return 0;',
 			'Enum "Kind" declares both a case and a method named "A"');

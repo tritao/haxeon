@@ -43,20 +43,22 @@ class HaxeonBuild {
 		return buildNative(environment, arguments.length == 0 ? null : arguments[0]);
 
 	/**
-	 * The CMake build of the VM, `preset` or the host's default. The VM is published by rename, never written in place,
-	 * so a process running it, this one included, can rebuild it.
+	 * The CMake build of the VM, `preset` or the host's default, with the programs it runs unless `vmOnly`. The VM is
+	 * published by rename, never written in place, so a process running it, this one included, can rebuild it.
 	 */
-	public static function buildNative(environment:BuildEnvironment, ?preset:String):Int {
+	public static function buildNative(environment:BuildEnvironment, ?preset:String, vmOnly:Bool = false):Int {
 		if (preset == null)
 			preset = Sys.systemName() == "Windows" ? "windows-msvc" : "release";
 		var plan = BuildPlanner.nativeRuntime(environment, preset),
-			execution = PlanLowerer.lower(plan, new LoweringContext(environment, {cmakePreset: preset})),
+			execution = PlanLowerer.lower(plan,
+				new LoweringContext(environment, {cmakePreset: preset, vmOnly: vmOnly})),
 			result = new Executor(environment, 1).execute(execution);
 		return result.exitCode;
 	}
 
 	static function bootstrap(selfOnly:Bool):Int {
-		var nativeStatus = native([]);
+		// The VM alone: the CLI is built with the checked-in compiler, which may be the one too old for the sources.
+		var nativeStatus = buildNative(environment, null, true);
 		if (nativeStatus != 0)
 			return nativeStatus;
 		configureRuntimeLibraryPath();

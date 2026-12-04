@@ -62,6 +62,7 @@ class IrBodyMain {
 			EndTry(2, false),
 			Catch(value("caught", Dyn)),
 			GlobalGet(value("global", I32), "Main.counter"),
+			TypeDescriptor(value("descriptor", Obj("runtime.TypeDescriptor")), "Main"),
 			GlobalSet("Main.counter", a),
 			Add(value("add", I32), a, b),
 			Sub(value("sub", I32), a, b),

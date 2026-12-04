@@ -2319,10 +2319,16 @@ class FrontendCompilation {
 		build.enums = IrProgramAssembler.enumsFrom(generator, typedNew);
 		var generationWarnings:Array<compiler.core.Diagnostic> = [];
 		var state = context.state, queries = state.queries, generation = state.irGeneration;
-		build.staticFields = IrProgramAssembler.staticFieldsFrom(generator, typedNew, build.cached,
-			fn -> staticReferencesOf(state, fn));
+		var semantic = state.semanticProgram;
+		if (semantic == null)
+			throw new compiler.core.InternalError("IR assembly runs after typing, which leaves the semantic program");
+		var declarations = semantic.declarations,
+			descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
+				name -> compiler.types.TypeDescriptorContents.of(declarations, name),
+				fn -> staticReferencesOf(state, fn));
+		build.staticFields = IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
-			build.cached, generationWarnings, fn -> staticReferencesOf(state, fn),
+			build.cached, descriptors, generationWarnings, fn -> staticReferencesOf(state, fn),
 			(name, from, make) -> bootFunction(state, name, from, make),
 			context.options.keepSession ? state.stageMemos.functions : null,
 			context.options.keepSession ? state.stageMemos.staticInitialization : null,

@@ -57,7 +57,9 @@ class IrProgramAssembler {
 	 * The IR of `typed` for `profile`, with none of the IR passes run. `registered` are the natives the compiler was configured
 	 * with (`NativeRegistry.irNatives`), which a build assembles beside the program's own.
 	 */
-	public static function generate(typed:TypedProgram, profile:TargetProfile, ?registered:Array<IrNative>):IrProgram {
+	public static function generate(typed:TypedProgram, declarations:compiler.types.DeclarationIndex,
+			profile:TargetProfile,
+			?registered:Array<IrNative>):IrProgram {
 		var bare = new IrGenerator(ProgramFacts.of(typed), profile),
 			objects = objectsFrom(bare, typed),
 			generator = bare.withObjects(objects);
@@ -70,6 +72,8 @@ class IrProgramAssembler {
 				object.methods.length == 0 ? object : compiler.ir.model.Ir.IrObjectTools.withMethods(object,
 				[for (method in object.methods) if (typedNames.exists(method.functionName.name)) method])
 		];
+		var descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(functions,
+			name -> compiler.types.TypeDescriptorContents.of(declarations, name));
 		var natives = registered == null ? [] : registered.copy();
 		for (native in nativesFrom(generator, typed)) {
 			for (existing in natives)
@@ -79,7 +83,8 @@ class IrProgramAssembler {
 		}
 		return assemble(generator, functions, natives, objects, interfacesFrom(generator, typed),
 			enumsFrom(generator, typed),
-			staticFieldsFrom(generator, typed, functions), staticInitializersFrom(generator, typed, null, functions),
+			staticFieldsFrom(generator, typed, descriptors),
+			staticInitializersFrom(generator, typed, null, functions, descriptors),
 			null,
 			cNativesFrom(generator, typed),
 			reflectableObjectsFrom(typed), new IrInlineCache());
@@ -144,7 +149,8 @@ class IrProgramAssembler {
 	 */
 	public static function staticInitializersFrom(generator:IrGenerator, typed:TypedProgram,
 			classOrder:Null<Array<String>>,
-			program:Array<IrFunction>, ?warnings:Array<compiler.core.Diagnostic>,
+			program:Array<IrFunction>, descriptors:Array<compiler.types.TypeDescriptorContents>,
+			?warnings:Array<compiler.core.Diagnostic>,
 			?references:IrFunction->StaticInitializationOrder.IrStaticReferences,
 			?generated:(String, Array<compiler.types.TypedAst.TypedField>,
 		() -> IrFunction) -> IrFunction,
@@ -217,7 +223,6 @@ class IrProgramAssembler {
 					statements.push(assign(classDecl, field));
 				}
 		// The type descriptors the program reads come first: a static initializer can read one.
-		var descriptors = compiler.ir.passes.objects.IrTypeDescriptors.declarations(program, references);
 		if (descriptors.length > 0)
 			functions.unshift(compiler.ir.passes.objects.IrTypeDescriptors.initializer(descriptors));
 		if (statements.length == 0 && inits.length == 0 && functions.length == 0)
@@ -714,12 +719,10 @@ class IrProgramAssembler {
 		return index;
 	}
 
-	/** The static fields of `typed`'s classes, and of the type descriptors `functions` read (`IrTypeDescriptors`). */
-	public static function staticFieldsFrom(generator:IrGenerator, typed:TypedProgram, functions:Array<IrFunction>,
-			?references:IrFunction->StaticInitializationOrder.IrStaticReferences):Array<IrStaticField> {
-		var result =
-			compiler.ir.passes.objects.IrTypeDescriptors.staticFields(compiler.ir.passes.objects.IrTypeDescriptors
-			.declarations(functions, references));
+	/** The static fields of `typed`'s classes, and of the program's type descriptors (`IrTypeDescriptors.described`). */
+	public static function staticFieldsFrom(generator:IrGenerator, typed:TypedProgram,
+			descriptors:Array<compiler.types.TypeDescriptorContents>):Array<IrStaticField> {
+		var result = compiler.ir.passes.objects.IrTypeDescriptors.staticFields(descriptors);
 		for (classDecl in typed.classes)
 			for (field in classDecl.fields) {
 				if (field.isStatic && !field.isInline)

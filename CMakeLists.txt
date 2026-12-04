@@ -458,6 +458,9 @@ foreach(_program IN LISTS HAXEON_PROGRAMS)
   )
   list(APPEND HAXEON_PUBLISHED_PROGRAMS "${_published}")
 endforeach()
+# The VM without the programs it runs: refreshing the checked-in compiler builds only this, as the CLI is built by that
+# compiler, which may be the one too old for the sources.
+add_custom_target(haxeon-vm DEPENDS ${HAXEON_PUBLISHED_PROGRAMS})
 
 # Instrumented native builds link the function hooks from the SDK's lib/<target>: hlprof_penter.lib for /Gh /GH on Windows,
 # libhlprof_hooks.a for the compiler's -finstrument-functions on Linux.

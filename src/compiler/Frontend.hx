@@ -59,10 +59,13 @@ class Frontend {
 
 	static function build(file:SourceFile, target:String, ?profile:TargetProfile):{program:IrProgram,
 		compiler:Compiler} {
-		var analyzed = analyze(file, target, false, null);
+		var analyzed = analyze(file, target, false, null), semantic = analyzed.compiler.state.semanticProgram;
+		if (semantic == null)
+			throw new compiler.core.InternalError("A typed program leaves its semantic program");
 		// The IR stays portable unless a test names a profile: it runs the passes and the backend it checks on it.
 		return {
-			program: IrProgramAssembler.generate(analyzed.typed, profile ?? TargetProfile.portable,
+			program: IrProgramAssembler.generate(analyzed.typed, semantic.declarations,
+				profile ?? TargetProfile.portable,
 				new NativeRegistry(CompilerIntrinsics.configuration()).irNatives()),
 			compiler: analyzed.compiler
 		};

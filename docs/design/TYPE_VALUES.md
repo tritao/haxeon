@@ -2,11 +2,23 @@
 
 Status: proposal, reviewed by haxeon-e4 (2026-11-19, folded in below); phase 2 is in progress. Phase 1
 (`Type.enumConstructor`, `Type.enumParameters`, Haxe's `EnumValueTools`) has landed, and so have `Type.createEnum`,
-`Type.createEnumIndex` and `Type.allEnums` on a named enum (5b77054c4), none of which needs runtime type information. So
-have, on a class or enum named where they are called, `getClassName`, `getEnumName`, `getEnumConstructs`,
-`getInstanceFields`, `getClassFields`, `createInstance` with an array literal and `createEmptyInstance` (`TypeReflection`,
-slice 1's folding); the rest of the API is `E1009` until classes and enums are values. Phase 2's decisions are taken
-(end of the note).
+`Type.createEnumIndex` and `Type.allEnums` on a named enum (5b77054c4), none of which needs runtime type information.
+Phase 2's slices 1 and 2 have landed: a class, interface, enum or `String` named as a value is its descriptor
+(`Class<T>`, `Enum<T>`), and `getClassName`, `getEnumName`, `getSuperClass`, `getInstanceFields`, `getClassFields` and
+`getEnumConstructs` are ordinary code in `stdlib/Type.hx` over it. `createInstance` with an array literal and
+`createEmptyInstance` are still folded on a class named where they are called (`TypeReflection`); `getClass`, `getEnum`,
+`typeof`, `resolveClass` and `resolveEnum` are `E1009` until slice 3 and phase 3. Phase 2's decisions are taken (end of
+the note).
+
+### As built
+
+- A descriptor is a static field per declaration (`IrTypeDescriptors`), not yet a provider row: `TypeDescriptor(T)`
+  lowers to a read of it on every backend, and one boot function, run before any static initializer, makes the
+  descriptors the program's functions read, with the bases of their classes. Its contents come from the declaration
+  (`TypeDescriptorContents`), so a warm build makes the descriptor a cold one does. Each list is one constant string,
+  split when a program asks, so a descriptor costs one object at boot.
+- A descriptor keeps its own instance fields; `instanceFields()` appends its bases'.
+- Any `Class<T>` (`Enum<T>`) is a `Class<Dynamic>` (`Enum<Dynamic>`): the type argument is the typer's alone.
 
 ## Scope
 

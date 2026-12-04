@@ -170,6 +170,12 @@ class TypeRelations {
 		switch [actual, expected] {
 			case [TKeyPath(root, value, true), TKeyPath(otherRoot, otherValue, false)]:
 				return equals(root, otherRoot) && equals(value, otherValue);
+			// A class or enum value is its declaration's descriptor whatever its type argument, which only the typer knows: any
+			// one is a `Class<Dynamic>` (`Enum<Dynamic>`), as in Haxe.
+			case [TAbstract(name, [_], _), TAbstract(expectedName, [TDynamic], _)]
+				if (name == expectedName
+				&& (name.name == compiler.core.StdlibNames.CLASS || name.name == compiler.core.StdlibNames.ENUM)):
+				return true;
 			default:
 		}
 		if ((switch (actual) {

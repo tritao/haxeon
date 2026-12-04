@@ -708,6 +708,7 @@ array-native-null-access	42
 float-to-int-range	42
 loop-bounds-replaced-array	42
 type-class-reflection	42
+type-values-held	42
 enum-abstract-value-scope	42
 key-value-iteration	42
 generic-structure-member	42
@@ -817,3 +818,4 @@ narrow-integer-arithmetic	42
 sized-scalar-functions	42
 unsigned-integer-arithmetic	42
 unsigned-runtime-values	42
+class-values	42

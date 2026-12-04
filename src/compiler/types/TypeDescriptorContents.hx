@@ -1,0 +1,68 @@
+package compiler.types;
+
+import compiler.syntax.Ast.AstClass;
+
+/**
+ * What the runtime descriptor of a declaration holds (`runtime.TypeDescriptor`, docs/design/TYPE_VALUES.md), read from the
+ * declaration alone, so a warm build makes the descriptor a fresh build makes. The lists are HashLink's and declared, whatever
+ * the build keeps: a class's own instance fields are its methods, then its variables, each in declaration order, an override
+ * listed with the base that declares it and a property without storage not listed; its class fields are its statics in
+ * declaration order; an enum's are its cases.
+ */
+class TypeDescriptorContents {
+	public final name:String;
+
+	/** The declaration's base class, whose descriptor the descriptor names; null for none. */
+	public final base:Null<String>;
+
+	public final ownInstanceFields:Array<String>;
+	public final classFields:Array<String>;
+	public final cases:Array<String>;
+
+	function new(name:String, base:Null<String>, ownInstanceFields:Array<String>, classFields:Array<String>,
+			cases:Array<String>) {
+		this.name = name;
+		this.base = base;
+		this.ownInstanceFields = ownInstanceFields;
+		this.classFields = classFields;
+		this.cases = cases;
+	}
+
+	/** The contents of `name`'s descriptor; a declaration without members to list (an interface, `String`) has its name alone. */
+	public static function of(declarations:DeclarationIndex, name:String):TypeDescriptorContents {
+		if (declarations.classes.exists(name)) {
+			var declaration = declarations.classes.get(name);
+			return new TypeDescriptorContents(name,
+				declaration.base == null ? null : compiler.types.typing.BodyTyper.inheritanceName(declaration.base),
+				ownInstanceFieldsOf(declaration), classFieldsOf(declaration), []);
+		}
+		if (declarations.enums.exists(name))
+			return new TypeDescriptorContents(name, null, [], [],
+				[for (enumCase in declarations.enums.get(name).cases) enumCase.name]);
+		return new TypeDescriptorContents(name, null, [], [], []);
+	}
+
+	/** `declaration`'s instance fields, without its bases'. */
+	static function ownInstanceFieldsOf(declaration:AstClass):Array<String> {
+		var fields:Array<String> = [];
+		for (method in declaration.methods)
+			if (!method.isStatic && method.name != "new" && method.isOverride != true)
+				fields.push(method.name);
+		for (field in declaration.fields)
+			if (!field.isStatic && StructProperties.hasStorage(field))
+				fields.push(field.name);
+		return fields;
+	}
+
+	static function classFieldsOf(declaration:AstClass):Array<String> {
+		var members:Array<{name:String, start:Int}> = [];
+		for (method in declaration.methods)
+			if (method.isStatic)
+				members.push({name: method.name, start: method.span.start});
+		for (field in declaration.fields)
+			if (field.isStatic && (field.isInline || StructProperties.hasStorage(field)))
+				members.push({name: field.name, start: field.span.start});
+		members.sort((left, right) -> left.start - right.start);
+		return [for (member in members) member.name];
+	}
+}

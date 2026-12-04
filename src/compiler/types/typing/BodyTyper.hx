@@ -2025,6 +2025,12 @@ class BodyTyper implements BodyTyping {
 				TypeValues.classReference(abstractName, span);
 			} else if (session.classDecls.exists(name) || PlatformAbi.isType(name))
 				TypeValues.classReference(name, span);
+			else if (session.enumDecls.exists(name))
+				TypeValues.enumReference(name, span);
+			else if (session.interfaceDecls.exists(name))
+				TypeValues.interfaceReference(name, span);
+			else if (name == "String")
+				TypeValues.stringReference(span);
 			else if (session.classDecls.exists(TypeStatics.storageName(name))) {
 				// An abstract's statics, read through it (`Counter.count`), are its storage class's.
 				var storage = TypeStatics.storageName(name);
