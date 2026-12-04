@@ -255,7 +255,7 @@ None of these can come from a correct compiler. The compiler-side linker (see 5)
   the first `:`-separated part of the name, before its type arguments, layout or a lambda's place (`[<{(#@`), whose
   longest dotted prefix names a declared type or a module decides. `pkg.Type.method`, `$lambda:pkg.Type.method:...`,
   `$generic:pkg.Type.method[...]<...>`, `$generic:$owner:pkg.Map[...]<...>.get`, `$dispatch:pkg.Type.method`,
-  `$nullable-scalar:arguments:pkg.Type.method`, `$lambda-env:...` and `$cell:...` types and `pkg.Mod$fields.x` all go with
+  `$nullable-scalar:split:pkg.Type.method`, `$lambda-env:...` and `$cell:...` types and `pkg.Mod$fields.x` all go with
   the module of what they serve. Nothing else is read, so no edit moves an entry from one section to another unless it
   moves a declaration. Types: a class, enum or interface by its name, an enum tag with its enum; globals: a class value or
   enum constant cache with its type, a static by its name; a source snapshot with the module of its file. `$anon:` printers

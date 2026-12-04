@@ -4,7 +4,7 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed. Step 1 (fields) is implemented.
+Proposed. Steps 1 (fields) and 2 (results on HashLink and HL/C) are implemented.
 
 ## Context
 
@@ -27,7 +27,7 @@ Parts of an unboxed form exist, each with its own rule:
 - `IrNullableScalarFlow` keeps a nullable scalar as a presence flag and a payload across joins, on every target, but only
   when no value of its phi group escapes: one return, field store or call to a function that is not specialized
   rejects the whole group, and every value in it is boxed.
-- Its candidates take nullable scalar arguments split (`$nullable-scalar:arguments:` clones), so arguments of direct
+- Its candidates take nullable scalar arguments split (specializations, now `$nullable-scalar:split:`), so arguments of direct
   calls cross unboxed.
 - `IrOptionalFieldStorage` stores a `Null<V>` field of a value class `V` as a flag and the value's slots, so an optional
   struct field allocates nothing. Scalars are not planned.
@@ -78,7 +78,16 @@ else its phi group touches.
    compiler does not resolve keep the boxed result, through the function's dispatch entry, as default arguments do
    today.
 
-5. **Arguments** keep the existing split clones, which become the general rule's argument case.
+   A function's specialization (`IrNullableScalarFlow.SPLIT_PREFIX`) takes the arguments it can split and, when every value it
+   returns is split in it, stores the result's flag and payload into the caller's result area before it returns; one that
+   returns a box it was given or read would make its caller box it again, so it keeps the boxed result. A call that resolves to
+   the function and passes a split value for each argument the specialization splits calls the specialization, and its result
+   is a flag and a payload the flow splits in the caller, or made one value (the make helper of decision 3) where the caller
+   needs the box: there the box is made where the function would have made it. The function itself stays, boxed, for every
+   other call.
+
+5. **Arguments** keep the existing split clones, which become the general rule's argument case: a specialization splits each
+   argument it can, not all or none.
 
 Equality, `??`, `!`, and `if (x != null)` read the flag and the payload; none of them makes a box.
 
@@ -87,7 +96,9 @@ Equality, `??`, `!`, and `if (x != null)` read the flag and the payload; none of
 1. Fields (decision 3), at generation, with reflection in `native/runtime/reflection.c`; a read is a
    `make(present, payload)` and a store a presence test and a `payload or zero`, helpers `IrNullableScalarFlow` splits
    where the value is split (`MAKE_PREFIX`, `PAYLOAD_PREFIX`).
-2. Results on HashLink and HL/C (decision 4), through result areas, which also lets field accessors return the pair.
+2. Results on HashLink and HL/C (decision 4), through result areas, in the specializations of `IrNullableScalarFlow`: a
+   specialization that returns through an area takes the private scalar ABI's name (`IrScalarArguments.PREFIX`), the only
+   one the verifier lets a result area cross.
 3. Results on Wasm32 and Wasm GC.
 
 Each step lands alone, with its row of the measurement at zero.

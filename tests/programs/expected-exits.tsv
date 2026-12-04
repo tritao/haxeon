@@ -806,3 +806,4 @@ int-is-float	42
 int64-conversions	42
 no-return-call-value	42
 nullable-scalar-fields	42
+nullable-scalar-results	42

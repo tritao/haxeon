@@ -27,8 +27,8 @@ class NullableScalarFlowMain {
 		var chooseBoxes = countBoxes(choose), escapeBoxes = countBoxes(escape);
 		if (chooseBoxes != 0 || escapeBoxes != 1)
 			throw 'Expected scalar components for local values and a box at the dynamic escape, got $chooseBoxes and $escapeBoxes';
-		find(program, "$nullable-scalar:arguments:" + Frontend.functionName("forward"));
-		find(program, "$nullable-scalar:arguments:" + Frontend.functionName("identity"));
+		find(program, "$nullable-scalar:split:" + Frontend.functionName("forward"));
+		find(program, "$nullable-scalar:split:" + Frontend.functionName("identity"));
 		Sys.println("PASS: nullable scalar joins stay unboxed and dynamic escapes retain their box");
 	}
 

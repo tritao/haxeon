@@ -650,7 +650,7 @@ class IrPipeline {
 
 	static function nullableScalarFlow(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return new IrNullableScalarFlow(program, context.passScratch, context.stageMemos,
-			context.options.checkReuse);
+			context.options.checkReuse, !context.isWasm());
 
 	/** Also after the retained HashLink assembly's adapters, which can introduce fresh nominal-tag escapes. */
 	static function lateEnumTagEscapes(program:IrProgram, context:IrPipelineContext):IrFunctionPass
