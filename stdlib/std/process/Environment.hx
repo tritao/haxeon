@@ -137,6 +137,28 @@ class Environment {
 		}
 	}
 
+	/**
+	 * The directory where the user's programs keep caches, files they can make again, as the system names it: on Windows
+	 * `LOCALAPPDATA`; on macOS and iOS `Library/Caches` in `HOME`; elsewhere `XDG_CACHE_HOME` when it is an absolute path, else
+	 * `.cache` in `HOME`. A program keeps its own files in a directory of its name beneath it. Null when the variable it needs is
+	 * unset or empty. The directory may not exist.
+	 */
+	public static function cacheDirectory():Null<Path> {
+		switch operatingSystem() {
+			case Windows:
+				return pathVariable("LOCALAPPDATA");
+			case MacOs, Ios:
+				var home = pathVariable("HOME");
+				return home == null ? null : home.join("Library/Caches");
+			case _:
+				var configured = pathVariable("XDG_CACHE_HOME");
+				if (configured != null && configured.isAbsolute())
+					return configured;
+				var home = pathVariable("HOME");
+				return home == null ? null : home.join(".cache");
+		}
+	}
+
 	/** The variable `name` as a path, or null when it is unset or empty. */
 	static function pathVariable(name:String):Null<Path> {
 		var value = nativeVariable(name);

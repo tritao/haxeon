@@ -78,7 +78,9 @@ stopping that group does not stop it. The working directory is `std.fs.Files.wor
 Windows the first of `TMP`, `TEMP` and `USERPROFILE` that is set, elsewhere `TMPDIR`, or `/tmp`.
 `configurationDirectory()` is where the user's programs keep their configuration, each in a directory of its name: `APPDATA`
 on Windows, `Library/Application Support` in `HOME` on macOS and iOS, elsewhere `XDG_CONFIG_HOME` when it is absolute, else
-`.config` in `HOME`; null when that variable is unset or empty. Haxe's
+`.config` in `HOME`; null when that variable is unset or empty. `cacheDirectory()` is the same for caches, files a program
+can make again: `LOCALAPPDATA` on Windows, `Library/Caches` in `HOME` on macOS and iOS, elsewhere `XDG_CACHE_HOME` when it is
+absolute, else `.cache` in `HOME`. Haxe's
 `Sys.systemName()` keeps its coarser names (`"Mac"` for iOS too, `"Linux"` for Android).
 
 ## Haxe's API

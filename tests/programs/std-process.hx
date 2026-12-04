@@ -199,39 +199,92 @@ function environment():Int {
 	return configuration(system);
 }
 
-/** The configuration directory, from the variables the system names it by. */
+/** The configuration and cache directories, from the variables the system names them by. */
 function configuration(system:OperatingSystem):Int {
-	// Each case: the variables to set, the directory expected (null for none), and the status when it differs.
-	var cases:Array<{variables:Map<String, String>, expected:Null<String>, failure:Int}> = switch system {
+	// Each case: the directory asked for, the variables to set, the directory expected (null for none), and the status when it
+	// differs.
+	var configurationDirectory = () -> Environment.configurationDirectory(),
+		cacheDirectory = () -> Environment.cacheDirectory();
+	var cases:Array<{
+		directory:() -> Null<std.fs.Path>,
+		variables:Map<String, String>,
+		expected:Null<String>,
+		failure:Int
+	}> = switch system {
 		case Windows: [
-			{variables: ["APPDATA" => "/elsewhere/appdata"], expected: "/elsewhere/appdata", failure: 29},
-			{variables: ["APPDATA" => ""], expected: null, failure: 33}
+			{
+				directory: configurationDirectory,
+				variables: ["APPDATA" => "/elsewhere/appdata"],
+				expected: "/elsewhere/appdata",
+				failure: 29
+			},
+			{directory: configurationDirectory, variables: ["APPDATA" => ""], expected: null, failure: 33},
+			{
+				directory: cacheDirectory,
+				variables: ["LOCALAPPDATA" => "/elsewhere/local"],
+				expected: "/elsewhere/local",
+				failure: 35
+			},
+			{directory: cacheDirectory, variables: ["LOCALAPPDATA" => ""], expected: null, failure: 36}
 		];
 		case MacOs, Ios: [
 			{
+				directory: configurationDirectory,
 				variables: ["HOME" => "/elsewhere/home"],
 				expected: "/elsewhere/home/Library/Application Support",
 				failure: 29
 			},
-			{variables: ["HOME" => ""], expected: null, failure: 33}
+			{
+				directory: cacheDirectory,
+				variables: ["HOME" => "/elsewhere/home"],
+				expected: "/elsewhere/home/Library/Caches",
+				failure: 35
+			},
+			{directory: configurationDirectory, variables: ["HOME" => ""], expected: null, failure: 33},
+			{directory: cacheDirectory, variables: ["HOME" => ""], expected: null, failure: 36}
 		];
 		case _: [
-			{variables: ["XDG_CONFIG_HOME" => "/elsewhere/config"], expected: "/elsewhere/config", failure: 29},
-			// A relative XDG_CONFIG_HOME is ignored, as the XDG specification says.
 			{
+				directory: configurationDirectory,
+				variables: ["XDG_CONFIG_HOME" => "/elsewhere/config"],
+				expected: "/elsewhere/config",
+				failure: 29
+			},
+			// A relative XDG_CONFIG_HOME or XDG_CACHE_HOME is ignored, as the XDG specification says.
+			{
+				directory: configurationDirectory,
 				variables: ["XDG_CONFIG_HOME" => "relative/config", "HOME" => "/elsewhere/home"],
 				expected: "/elsewhere/home/.config",
 				failure: 33
 			},
-			{variables: ["XDG_CONFIG_HOME" => "", "HOME" => ""], expected: null, failure: 34}
+			{
+				directory: configurationDirectory,
+				variables: ["XDG_CONFIG_HOME" => "", "HOME" => ""],
+				expected: null,
+				failure: 34
+			},
+			{
+				directory: cacheDirectory,
+				variables: ["XDG_CACHE_HOME" => "/elsewhere/cache"],
+				expected: "/elsewhere/cache",
+				failure: 35
+			},
+			{
+				directory: cacheDirectory,
+				variables: ["XDG_CACHE_HOME" => "relative/cache", "HOME" => "/elsewhere/home"],
+				expected: "/elsewhere/home/.cache",
+				failure: 36
+			},
+			{directory: cacheDirectory, variables: ["XDG_CACHE_HOME" => "", "HOME" => ""], expected: null, failure: 37}
 		];
 	};
-	var names = ["APPDATA", "HOME", "XDG_CONFIG_HOME"], held = [for (name in names) Environment.variable(name)];
+	var names = ["APPDATA", "LOCALAPPDATA", "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"],
+		held = [for (name in names) Environment.variable(name)];
 	var status = 0;
 	for (check in cases) {
 		for (name => value in check.variables)
 			Environment.setVariable(name, value);
-		var found = Environment.configurationDirectory();
+		var found = check.directory();
 		if ((found == null ? null : found.toString()) != check.expected) {
 			status = check.failure;
 			break;
