@@ -119,6 +119,8 @@ enum WasmInstruction {
 	F64Store(offset:Int);
 	I32Const(value:Int);
 	I64Const(value:Int);
+	/** A Float32 constant: `value` rounded to 32 bits, as it is stored. */
+	F32Const(value:Float);
 	F64Const(value:Float);
 	I32Add;
 	I32Sub;
@@ -161,6 +163,9 @@ enum WasmInstruction {
 	F64Abs;
 	F64Min;
 	F64Max;
+	F32Eq;
+	F32Lt;
+	F32Le;
 	F64Eq;
 	F64Lt;
 	F64Le;

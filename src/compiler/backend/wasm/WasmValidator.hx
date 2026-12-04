@@ -489,6 +489,9 @@ class WasmValidator {
 				case I64Const(_):
 					if (reachable)
 						stack.push(I64);
+				case F32Const(_):
+					if (reachable)
+						stack.push(F32);
 				case F64Const(_):
 					if (reachable)
 						stack.push(F64);
@@ -505,6 +508,8 @@ class WasmValidator {
 					pop(stack, F64, fn);
 					if (reachable)
 						stack.push(F64);
+				case F32Eq, F32Lt, F32Le:
+					binary(stack, F32, I32, fn);
 				case F64Eq, F64Lt, F64Le:
 					binary(stack, F64, I32, fn);
 				case I32Eqz:

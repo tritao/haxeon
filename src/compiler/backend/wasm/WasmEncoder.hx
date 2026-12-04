@@ -521,6 +521,9 @@ class WasmEncoder {
 				case I64Const(value):
 					output.writeByte(0x42);
 					writeS64(output, value);
+				case F32Const(value):
+					output.writeByte(0x43);
+					writeF32(output, value);
 				case F64Const(value):
 					output.writeByte(0x44);
 					writeF64(output, value);
@@ -606,6 +609,12 @@ class WasmEncoder {
 					output.writeByte(0xa4);
 				case F64Max:
 					output.writeByte(0xa5);
+				case F32Eq:
+					output.writeByte(0x5b);
+				case F32Lt:
+					output.writeByte(0x5d);
+				case F32Le:
+					output.writeByte(0x5f);
 				case F64Eq:
 					output.writeByte(0x61);
 				case F64Lt:
@@ -846,6 +855,12 @@ class WasmEncoder {
 
 	static function writeS64(output:BytesOutput, value:Int):Void
 		writeS32(output, value);
+
+	static function writeF32(output:BytesOutput, value:Float):Void {
+		var bytes = Bytes.alloc(4);
+		bytes.setFloat(0, value);
+		output.writeBytes(bytes, 0, 4);
+	}
 
 	static function writeF64(output:BytesOutput, value:Float):Void {
 		var bytes = Bytes.alloc(8);

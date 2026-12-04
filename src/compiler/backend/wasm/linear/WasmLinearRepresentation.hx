@@ -180,11 +180,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		if ((switch (field.type) {
 			case F32: true;
 			default: false;
-		}) && (native != null || storage != null)) {
-			body.push(F32DemoteF64);
-			body.push(F64PromoteF32);
-			return;
-		}
+		}) && (native != null || storage != null))
+			return; // A Float32 is already at its storage width.
 		var size = native != null ? native.size : storage != null ? storage.size : 0,
 			signed = native != null ? native.signed : storage != null && storage.signed,
 			bits = switch field.type {
@@ -207,7 +204,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public function zeroValue(type:IrType):Array<WasmInstruction>
 		return switch type {
 			case I64: [I64Const(0)];
-			case F32 | F64: [F64Const(0)];
+			case F32: [F32Const(0)];
+			case F64: [F64Const(0)];
 			case Void: [];
 			default: [I32Const(0)];
 		};
@@ -283,7 +281,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				case F32: true;
 				default: false;
 			}) && storage.size == 4)
-				read = [F32Load(field.offset), F64PromoteF32];
+				read = [F32Load(field.offset)];
 			else
 				read = [load(field.type, field.offset)];
 			return [LocalGet(objectLocal)].concat(read).concat([LocalSet(destination)]);
@@ -611,7 +609,6 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				case F32: true;
 				default: false;
 			}) && scalar.size == 4) {
-				body.push(F32DemoteF64);
 				body.push(F32Store(field.offset));
 				return body;
 			}
@@ -679,7 +676,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			case F32: true;
 			default: false;
 		}) && native.size == 4)
-			load = [F32Load(0), F64PromoteF32];
+			load = [F32Load(0)];
 		else if (((switch (field.type) {
 			case I32, EnumTag(_): true;
 			default: false;
@@ -733,7 +730,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			case F32: true;
 			default: false;
 		}) && native.size == 4)
-			body = body.concat([F32DemoteF64, F32Store(0)]);
+			body = body.concat([F32Store(0)]);
 		else if (((switch (field.type) {
 			case I32, EnumTag(_): true;
 			default: false;
@@ -852,7 +849,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			rightLocal:Int):Array<WasmInstruction> {
 		var instruction = switch left.type {
 			case I64: I64Eq;
-			case F32 | F64: F64Eq;
+			case F32: F32Eq;
+			case F64: F64Eq;
 			default: I32Eq;
 		};
 		return [LocalGet(leftLocal), LocalGet(rightLocal), instruction, LocalSet(output)];
@@ -885,19 +883,15 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				throw new InternalError("Invalid Wasm runtime memory.load i32 signature");
 			return [LocalGet(argumentLocals[0]), I32Load(0), LocalSet(outputLocal)];
 		}
-		// Float32 values live in f64 locals, so a Float rounded to 32 bits (FloatBits.toInt32) converts the same way.
+		// A Float32 is an f32 already; a Float (FloatBits.toInt32) is rounded to 32 bits first.
 		if (name == "__f32_to_i32_bits" || name == "__float_to_f32_bits") {
 			if (!compiler.ir.verify.IrVerifier.sameType(output.type, I32)
 				|| arguments.length != 1
 				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, name == "__f32_to_i32_bits" ? F32 : F64)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
-			return [
-				LocalGet(argumentLocals[0]),
-				F32DemoteF64,
-				I32ReinterpretF32,
-				LocalSet(outputLocal)
-			];
+			return [LocalGet(argumentLocals[0])].concat(name == "__float_to_f32_bits" ? [F32DemoteF64] : [])
+				.concat([I32ReinterpretF32, LocalSet(outputLocal)]);
 		}
 		if (name == "__i32_to_f32_bits" || name == "__f32_bits_to_float") {
 			if (!compiler.ir.verify.IrVerifier.sameType(output.type, name == "__i32_to_f32_bits" ? F32 : F64)
@@ -905,12 +899,9 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, I32)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
-			return [
-				LocalGet(argumentLocals[0]),
-				F32ReinterpretI32,
-				F64PromoteF32,
-				LocalSet(outputLocal)
-			];
+			return [LocalGet(argumentLocals[0]),
+				F32ReinterpretI32].concat(name == "__f32_bits_to_float" ? [F64PromoteF32] : [])
+				.concat([LocalSet(outputLocal)]);
 		}
 		if (name == "__f64_to_i64_bits") {
 			if ((switch (output.type) {
@@ -1042,14 +1033,16 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	static function load(type:IrType, offset:Int):WasmInstruction
 		return switch type {
 			case I64: I64Load(offset);
-			case F32 | F64: F64Load(offset);
+			case F32: F32Load(offset);
+			case F64: F64Load(offset);
 			default: I32Load(offset);
 		};
 
 	static function store(type:IrType, offset:Int):WasmInstruction
 		return switch type {
 			case I64: I64Store(offset);
-			case F32 | F64: F64Store(offset);
+			case F32: F32Store(offset);
+			case F64: F64Store(offset);
 			default: I32Store(offset);
 		};
 

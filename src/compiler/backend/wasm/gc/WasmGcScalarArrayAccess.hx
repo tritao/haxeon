@@ -90,7 +90,7 @@ class WasmGcScalarArrayAccess {
 			b.emitAll(switch suffix {
 				case "i32", "bool", "ptr", "type", "callback": [I64ExtendI32U];
 				case "i64": [];
-				case "f32": [F32DemoteF64, I32ReinterpretF32, I64ExtendI32U];
+				case "f32": [I32ReinterpretF32, I64ExtendI32U];
 				case "f64": [I64ReinterpretF64];
 				default: throw new InternalError('Invalid scalar write $suffix');
 			});
@@ -142,7 +142,7 @@ class WasmGcScalarArrayAccess {
 				case "i32", "ptr", "type", "callback": [I32WrapI64];
 				case "bool": [I64Eqz, I32Eqz];
 				case "i64": [];
-				case "f32": [I32WrapI64, F32ReinterpretI32, F64PromoteF32];
+				case "f32": [I32WrapI64, F32ReinterpretI32];
 				case "f64": [F64ReinterpretI64];
 				default: throw new InternalError('Invalid scalar read $suffix');
 			});

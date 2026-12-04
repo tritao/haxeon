@@ -1006,7 +1006,7 @@ class WasmFunctionLower {
 			case MemoryLoad(output, pointer, size, signed):
 				var load:Array<WasmInstruction> = switch output.type {
 					case F32:
-						[F32Load(0), F64PromoteF32];
+						[F32Load(0)];
 					case F64:
 						[F64Load(0)];
 					case I64:
@@ -1029,7 +1029,7 @@ class WasmFunctionLower {
 			case MemoryStore(pointer, value, size):
 				var store:Array<WasmInstruction> = switch value.type {
 					case F32:
-						[F32DemoteF64, F32Store(0)];
+						[F32Store(0)];
 					case F64:
 						[F64Store(0)];
 					case I64:
@@ -1059,7 +1059,10 @@ class WasmFunctionLower {
 			case ConstBool(output, value):
 				emit(body, [I32Const(value ? 1 : 0), LocalSet(requiredLocal(values, output.id))]);
 			case ConstFloat(output, value):
-				emit(body, [F64Const(value), LocalSet(requiredLocal(values, output.id))]);
+				emit(body, [
+					output.type.match(F32) ? F32Const(value) : F64Const(value),
+					LocalSet(requiredLocal(values, output.id))
+				]);
 			case ConstNull(output) if (switch output.type {
 				case EnumTag(_):
 					true;
@@ -1106,10 +1109,9 @@ class WasmFunctionLower {
 					emit(body,
 						dynamicNumber(output.type, requiredLocal(values, value.id), requiredLocal(values, output.id)));
 					case F32 if (value.type.match(Dyn)):
-						// Any boxed number, rounded to Float32 and held widened, as a Float32 local is.
-						var destination = requiredLocal(values, output.id);
-						emit(body, dynamicNumber(F64, requiredLocal(values, value.id), destination)
-							.concat([LocalGet(destination), F32DemoteF64, F64PromoteF32, LocalSet(destination)]));
+						// Any boxed number, rounded to Float32.
+						emit(body,
+							dynamicNumber(F32, requiredLocal(values, value.id), requiredLocal(values, output.id)));
 					case Bool, I64 if ((switch (value.type) {
 						case Dyn:
 							true;
@@ -1604,18 +1606,14 @@ class WasmFunctionLower {
 					]);
 			case FloatToInt(output, value):
 				emit(body,
-					[
-						LocalGet(requiredLocal(values, value.id)),
-						I32FromF64,
-						LocalSet(requiredLocal(values, output.id))
-					]);
+					[LocalGet(requiredLocal(values, value.id))].concat(value.type.match(F32) ? [F64PromoteF32] : [])
+					.concat([I32FromF64, LocalSet(requiredLocal(values, output.id))]));
 			case FloatToFloat(output, value):
-				var conversion:Array<WasmInstruction> = (switch (value.type) {
-					case F64:
-						true;
-					default:
-						false;
-				}) ? [F32DemoteF64, F64PromoteF32] : [];
+				var conversion:Array<WasmInstruction> = switch [value.type, output.type] {
+					case [F64, F32]: [F32DemoteF64];
+					case [F32, F64]: [F64PromoteF32];
+					default: [];
+				};
 				emit(body,
 					[LocalGet(requiredLocal(values, value.id))].concat(conversion)
 					.concat([LocalSet(requiredLocal(values,
@@ -1930,9 +1928,11 @@ class WasmFunctionLower {
 			case UnsignedShiftRight(output, left, right):
 				shift(body, output, left, right, values, arithmeticInstruction(left.type, I32ShrU, I64ShrU, I32ShrU));
 			case Less(output, left, right):
-				binary(body, output, left, right, values, comparisonInstruction(left.type, F64Lt, I64LtS, I32LtS));
+				binary(body, output, left, right, values,
+					comparisonInstruction(left.type, F32Lt, F64Lt, I64LtS, I32LtS));
 			case LessEqual(output, left, right):
-				binary(body, output, left, right, values, comparisonInstruction(left.type, F64Le, I64LeS, I32LeS));
+				binary(body, output, left, right, values,
+					comparisonInstruction(left.type, F32Le, F64Le, I64LeS, I32LeS));
 			case Equal(output, left, right):
 				var nullEquality = (switch left.type {
 					case Dyn:
@@ -2476,8 +2476,9 @@ class WasmFunctionLower {
 
 	/** Linear Dynamic representation of a value: primitives are boxed with their runtime type id. */
 	function boxedValue(type:IrType, source:Int, destination:Int, allocator:Int):Array<WasmInstruction> {
-		// A Float32 is held widened in an f64 local and is a Float once it is Dynamic, as on Wasm GC.
-		if (type.match(F32))
+		// A Float32 is a Float once it is Dynamic (ADR 0024), as on Wasm GC and HashLink.
+		var widen = type.match(F32);
+		if (widen)
 			type = F64;
 		var size = switch type {
 			case I32, Bool, RawPtr, TypeRef, Abstract("native_callback"):
@@ -2496,9 +2497,10 @@ class WasmFunctionLower {
 			I32Const(typeId(type)),
 			I32Store(0),
 			LocalGet(destination),
-			LocalGet(source),
+			LocalGet(source)
+		].concat(widen ? [F64PromoteF32] : []).concat([
 			store(type, WasmLayout.DYN_PAYLOAD_OFFSET)
-		];
+		]);
 		return switch type {
 			case RawPtr, TypeRef, Abstract("native_callback"):
 				[LocalGet(source), I32Eqz, If(null), I32Const(0), LocalSet(destination),
@@ -2724,6 +2726,8 @@ class WasmFunctionLower {
 
 	static function arithmeticInstruction(type:IrType,
 			f64:WasmInstruction, i64:WasmInstruction, i32:WasmInstruction):WasmInstruction return switch type {
+				case F32:
+					throw new InternalError("Float32 arithmetic is not lowered on Wasm yet (ADR 0024 step 3)");
 				case F64:
 					f64;
 				case I64:
@@ -2732,8 +2736,10 @@ class WasmFunctionLower {
 					i32;
 			};
 
-	static function comparisonInstruction(type:IrType,
+	static function comparisonInstruction(type:IrType, f32:WasmInstruction,
 			f64:WasmInstruction, i64:WasmInstruction, i32:WasmInstruction):WasmInstruction return switch type {
+				case F32:
+					f32;
 				case F64:
 					f64;
 				case I64:
@@ -2910,6 +2916,10 @@ class WasmFunctionLower {
 
 	/** Converts a boxed Int, Float, Bool or Int64 at `value` to `target` (I32 or F64); null gives zero. */
 	function dynamicNumber(target:IrType, value:Int, output:Int):Array<WasmInstruction> {
+		// A Float32 reads the number as a Float does, rounded to 32 bits.
+		var single = target.match(F32);
+		if (single)
+			target = F64;
 		var sources:Array<IrType> = (switch (target) {
 			case F64:
 				true;
@@ -2922,7 +2932,7 @@ class WasmFunctionLower {
 				true;
 			default:
 				false;
-		}) ? F64Const(0) : I32Const(0), LocalSet(output), Else];
+		}) ? (single ? F32Const(0) : F64Const(0)) : I32Const(0), LocalSet(output), Else];
 		for (source in sources) {
 			var convert:Array<WasmInstruction> = switch [source, target] {
 				case [F64, F64] | [I32, I32] | [Bool, I32]:
@@ -2948,6 +2958,8 @@ class WasmFunctionLower {
 				load(source, WasmLayout.DYN_PAYLOAD_OFFSET)
 			]);
 			instructions = instructions.concat(convert);
+			if (single)
+				instructions.push(F32DemoteF64);
 			instructions = instructions.concat([LocalSet(output), Else]);
 		}
 		instructions.push(Unreachable);

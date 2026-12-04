@@ -80,7 +80,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		return switch valueType(type) {
 			case I32: [I32Const(0)];
 			case I64: [I64Const(0)];
-			case F32: [F64Const(0)];
+			case F32: [F32Const(0)];
 			case F64: [F64Const(0)];
 			case Ref(ref): [RefNull(ref.heap)];
 		};
@@ -469,14 +469,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	static function appendFieldNarrowing(body:Array<WasmInstruction>, field:IrObjectField):Void {
 		var native = compiler.ir.model.IrFieldStorage.scalar(field);
-		if ((switch (field.type) {
-			case F32: true;
-			default: false;
-		})) {
-			body.push(F32DemoteF64);
-			body.push(F64PromoteF32);
-			return;
-		}
+		if (field.type.match(F32))
+			return; // A Float32 is already at its storage width.
 		if (native != null) {
 			var bits = switch field.type {
 				case I32: 32;
@@ -582,7 +576,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			case F32: true;
 			default: false;
 		}) && native.size == 4)
-			load = loadBytesI32(data, offset, 4, false).concat([F32ReinterpretI32, F64PromoteF32]);
+			load = loadBytesI32(data, offset, 4, false).concat([F32ReinterpretI32]);
 		else if ((switch (field.type) {
 			case F64: true;
 			default: false;
@@ -612,14 +606,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			case F32: true;
 			default: false;
 		}) && native.size == 4)
-			body = [LocalGet(valueLocal), F32DemoteF64, I32ReinterpretF32, LocalSet(bits)];
-		else if (((switch (field.type) {
-			case F32: true;
-			default: false;
-		}) || (switch (field.type) {
-			case F64: true;
-			default: false;
-		})) && native.size == 8)
+			body = [LocalGet(valueLocal), I32ReinterpretF32, LocalSet(bits)];
+		else if (field.type.match(F64) && native.size == 8)
 			body = [LocalGet(valueLocal), I64ReinterpretF64, LocalSet(bits)];
 		else if ((switch (field.type) {
 			case I64: true;
@@ -824,6 +812,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					LocalSet(destination),
 					End
 				];
+			// A Float32 is a Float once it is Dynamic (ADR 0024).
+			case F32: [LocalGet(valueLocal), F64PromoteF32, StructNew(boxed), LocalSet(destination)];
 			default: [LocalGet(valueLocal), StructNew(boxed), LocalSet(destination)];
 		};
 	}
@@ -858,6 +848,11 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			default: false;
 		}))
 			return dynamicFloat(valueLocal, destination);
+		if (boxType != null && output.type.match(F32)) {
+			// Any boxed number, rounded to Float32.
+			var wide = allocateLocal(F64);
+			return dynamicFloat(valueLocal, wide).concat([LocalGet(wide), F32DemoteF64, LocalSet(destination)]);
+		}
 		if (boxType != null) {
 			var unbox:Array<WasmInstruction> = [
 				LocalGet(valueLocal),
@@ -982,7 +977,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				[LocalGet(leftLocal), LocalGet(rightLocal), RefEq, LocalSet(output)];
 			case I64:
 				[LocalGet(leftLocal), LocalGet(rightLocal), I64Eq, LocalSet(output)];
-			case F32 | F64:
+			case F32:
+				[LocalGet(leftLocal), LocalGet(rightLocal), F32Eq, LocalSet(output)];
+			case F64:
 				[LocalGet(leftLocal), LocalGet(rightLocal), F64Eq, LocalSet(output)];
 			case Abstract("native_pointer"):
 				nativePointerRaw(leftLocal).concat(nativePointerRaw(rightLocal)).concat([I32Eq, LocalSet(output)]);
@@ -2528,19 +2525,15 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				throw new InternalError("Invalid Wasm GC runtime memory.load i32 signature");
 			return staticDataLoadI32(argumentLocals[0], outputLocal);
 		}
-		// Float32 values live in f64 locals, so a Float rounded to 32 bits (FloatBits.toInt32) converts the same way.
+		// A Float32 is an f32 already; a Float (FloatBits.toInt32) is rounded to 32 bits first.
 		if (name == "__f32_to_i32_bits" || name == "__float_to_f32_bits") {
 			if (!compiler.ir.verify.IrVerifier.sameType(output.type, I32)
 				|| arguments.length != 1
 				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, name == "__f32_to_i32_bits" ? F32 : F64)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
-			return [
-				LocalGet(argumentLocals[0]),
-				F32DemoteF64,
-				I32ReinterpretF32,
-				LocalSet(outputLocal)
-			];
+			return [LocalGet(argumentLocals[0])].concat(name == "__float_to_f32_bits" ? [F32DemoteF64] : [])
+				.concat([I32ReinterpretF32, LocalSet(outputLocal)]);
 		}
 		if (name == "__i32_to_f32_bits" || name == "__f32_bits_to_float") {
 			if (!compiler.ir.verify.IrVerifier.sameType(output.type, name == "__i32_to_f32_bits" ? F32 : F64)
@@ -2548,12 +2541,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, I32)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
-			return [
-				LocalGet(argumentLocals[0]),
-				F32ReinterpretI32,
-				F64PromoteF32,
-				LocalSet(outputLocal)
-			];
+			return [LocalGet(argumentLocals[0]),
+				F32ReinterpretI32].concat(name == "__f32_bits_to_float" ? [F64PromoteF32] : [])
+				.concat([LocalSet(outputLocal)]);
 		}
 		if (name == "__f64_to_i64_bits") {
 			if ((switch (output.type) {

@@ -1139,7 +1139,7 @@ class WasmGcModuleBuilder {
 		return switch type {
 			case I32, Bool, Bytes, ManagedBytes, RawPtr: I32;
 			case I64: I64;
-			case F32: F64;
+			case F32: F32;
 			case F64: F64;
 			case Abstract("native_pointer"): I32;
 			case Abstract("native_callback"): I32;

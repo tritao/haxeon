@@ -48,7 +48,7 @@ class WasmLinearRuntime {
 		return switch type {
 			case I32 | Ref(_): [I32Const(0)];
 			case I64: [I64Const(0)];
-			case F32: [F64Const(0.0), F32DemoteF64];
+			case F32: [F32Const(0.0)];
 			case F64: [F64Const(0.0)];
 		};
 

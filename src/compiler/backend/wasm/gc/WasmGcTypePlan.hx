@@ -376,7 +376,7 @@ class WasmGcTypePlan {
 			// A native callback is the host's function-table index, like a raw pointer an i32 whose null is 0.
 			case I32, EnumTag(_), Bool, RawPtr, Abstract("native_callback"): I32;
 			case I64: I64;
-			case F32: F64;
+			case F32: F32;
 			case F64: F64;
 			case TypeRef: I32;
 			case Obj(name): Ref(nullableType(objectType(name)));

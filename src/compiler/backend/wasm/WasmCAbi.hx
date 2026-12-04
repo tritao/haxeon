@@ -5,6 +5,7 @@ import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir.IrCNative;
+import compiler.ir.model.Ir.IrType;
 
 /** One scalar of the C signature descriptor, and how it moves between a register and memory. */
 class WasmCScalar {
@@ -38,8 +39,8 @@ class WasmCScalar {
  *
  * A record that holds a single scalar, possibly through nested records or one-element arrays, travels
  * as that scalar in both directions. Any other record argument is passed as a pointer to its bytes, and
- * any other record result is written through a pointer the caller passes before the arguments. C floats
- * are f32 values at the boundary, although both Wasm backends keep Float32 values as f64.
+ * any other record result is written through a pointer the caller passes before the arguments. A C float
+ * is an f32 at the boundary: a Float32 passes as it is, and a Float is rounded to it and widened back.
  */
 class WasmCAbi {
 	/** For each argument, the scalar a by-value record travels as, or null when it is not such a record. */
@@ -78,13 +79,14 @@ class WasmCAbi {
 		var argumentDescriptors = split[0].length == 0 ? [] : topLevel(split[0], ","),
 			plain:Array<Null<WasmCScalar>> = [for (_ in native.arguments) null],
 			unconverted = [for (_ in native.arguments) false],
-			floatResult = split[1] == FLOAT && native.fixedResult == null,
+			floatResult = split[1] == FLOAT && native.fixedResult == null && native.result.match(IrType.F64),
 			adjusted = native.fixedResult != null || floatResult;
 		for (index in 0...native.argumentModes.length)
 			switch native.argumentModes[index] {
 				case FixedValue(_, _, _):
 					adjusted = true;
-				case Value if (index < argumentDescriptors.length && argumentDescriptors[index] == FLOAT):
+				case Value if (index < argumentDescriptors.length && argumentDescriptors[index] == FLOAT
+					&& native.arguments[index].match(IrType.F64)):
 					adjusted = true;
 				case _:
 			}
@@ -102,7 +104,7 @@ class WasmCAbi {
 				(switch (native.argumentModes[index]) {
 			case Value: true;
 			default: false;
-		}) && argumentDescriptors[index] == FLOAT];
+		}) && argumentDescriptors[index] == FLOAT && native.arguments[index].match(IrType.F64)];
 		if (native.fixedResult == null)
 			return new WasmCAbi(directArguments, null, false, floatArguments, floatResult);
 		var directResult = singleScalar(split[1]);

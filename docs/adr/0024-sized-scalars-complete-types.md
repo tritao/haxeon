@@ -5,7 +5,9 @@ Date: 2026-12-04
 ## Status
 
 Proposed. Step 1 (`Float64` and `Int32` are `Float` and `Int`) is implemented: the parser reads either name, unqualified
-in a type, as the type it names, so nothing after it sees a second name.
+in a type, as the type it names, so nothing after it sees a second name. Step 2 is implemented: both Wasm backends
+keep a `Float32` in an f32 local and in 4 bytes of linear memory, and widen it only to box it or to pass it where a
+`Float` is expected.
 
 ## Context
 
