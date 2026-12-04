@@ -130,7 +130,7 @@ ui-showcase                      quick       -- env -u HAXEON_COMPILER_HL bash p
 ui-tests                         wave        -- if [[ -n ${DISPLAY:-} ]]; then scripts/haxeon test --project packages/ui; else xvfb-run -a scripts/haxeon test --project packages/ui; fi
 example-builds                   quick       -- python3 tests/integration/check-example-builds.py
 # The checked-in compiler loads on this VM; a removed runtime native would break `haxeon build --self-hosted` unnoticed.
-bootstrap-loads                  quick       -- bash tests/integration/test-bootstrap-loads.sh
+bootstrap-loads                  quick,ci    -- bash tests/integration/test-bootstrap-loads.sh
 # Adds the warm-edit rebuilds and the reuse comparisons.
 driver-checked                   wave        -- scripts/test-driver.sh {jobs} --check-reuse
 # Builds each program's plain builds in release mode, whose code generation (register sharing, the closed enum tag ABI) differs.

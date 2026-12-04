@@ -6,8 +6,12 @@
 # (tests/integration/test-type-check-all.sh, about twenty seconds): a main that imports what was removed fails there, and
 # otherwise only in the test driver. A push that changes a Haxe file of a package or of the standard library type-checks every
 # module of each, and each example with a web page for wasm32 (tests/integration/test-package-modules.sh, about two minutes): a
-# module nothing else compiles, or desktop-only code in a web example, fails there, and otherwise only in the site's build. Enable it in a checkout with `git config core.hooksPath scripts/hooks`;
-# `git push --no-verify` skips it, SKIP_SELF_BUILD=1 only the self-build check, SKIP_PACKAGE_MODULES=1 only the package one.
+# module nothing else compiles, or desktop-only code in a web example, fails there, and otherwise only in the site's build. A push
+# that changes the compiler, the standard library or the runtime (native/, vendor/hashlink) checks that the checked-in
+# bootstrap/compiler.hl still loads and builds the compiler (tests/integration/test-bootstrap-loads.sh, about twenty seconds), so
+# the change that breaks it refreshes it (`scripts/haxeon dev bootstrap`). Enable it in a checkout with
+# `git config core.hooksPath scripts/hooks`; `git push --no-verify` skips it, SKIP_SELF_BUILD=1 only the self-build check,
+# SKIP_PACKAGE_MODULES=1 only the package one, SKIP_BOOTSTRAP=1 only the bootstrap one.
 #
 # It checks the files the pushed commits change, as they are in this working tree: run it from the tree you push. A push that
 # changes no Haxe file is not checked, nor one from a tree without a native build (a scratch worktree), which CI still checks.
@@ -21,6 +25,7 @@ self_build=0
 package_modules=0
 type_check=0
 bindings=0
+bootstrap=0
 while read -r local_ref local_sha remote_ref remote_sha; do
 	[ "$local_sha" = "$zero" ] && continue
 	if [ "$remote_sha" = "$zero" ]; then
@@ -31,6 +36,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 	[ -n "$(git diff --name-only -M --diff-filter=DR "$base..$local_sha" -- src)" ] && type_check=1
 	[ -n "$(git diff --name-only "$base..$local_sha" -- vendor/nativekit 'packages/*/bindings' 'packages/*/tools/update-haxeon-*' \
 		'packages/*/native/tools/update-haxeon-*' 'packages/*/tools/audit-haxeon-abi.sh')" ] && bindings=1
+	[ -n "$(git diff --name-only "$base..$local_sha" -- src lib/portable stdlib native vendor/hashlink bootstrap)" ] && bootstrap=1
 	[ -n "$(git diff --name-only --diff-filter=d "$base..$local_sha" -- '*.hx')" ] || continue
 	if [ ! -f "$("$root/scripts/hashlink-path.sh" --build-dir)/CMakeCache.txt" ]; then
 		echo "pre-push: no native build in this tree, so the pushed Haxe files are not checked" >&2
@@ -56,5 +62,12 @@ if [ "$self_build" = 1 ] && [ "${SKIP_SELF_BUILD:-}" != 1 ]; then
 fi
 if [ "$package_modules" = 1 ] && [ "${SKIP_PACKAGE_MODULES:-}" != 1 ]; then
 	bash "$root/tests/integration/test-package-modules.sh" || status=1
+fi
+if [ "$bootstrap" = 1 ] && [ "${SKIP_BOOTSTRAP:-}" != 1 ]; then
+	if [ -f "$("$root/scripts/hashlink-path.sh" --build-dir)/CMakeCache.txt" ]; then
+		bash "$root/tests/integration/test-bootstrap-loads.sh" || status=1
+	else
+		echo "pre-push: no native build in this tree, so the bootstrap compiler is not checked" >&2
+	fi
 fi
 exit "$status"

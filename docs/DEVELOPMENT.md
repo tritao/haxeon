@@ -343,9 +343,14 @@ The compiler builds itself. Three scripts cover that:
 - `haxeon scripts/check-self-hosting.hx` is the check to run after a compiler change, and CI runs it. Its seed is the compiler stock Haxe
   built from the sources (`haxeon dev tool-path`); it builds stages 1, 2 and 3, each with the one before, and requires stages 2 and
   3 to be identical (stage 1 need not be: stock Haxe compiled the compiler that built it). It does not use the checked-in compiler.
-- `scripts/bootstrap-compiler.sh` refreshes the checked-in compiler, `bootstrap/compiler.hl`. It builds the native runtime,
-  builds a seed with the pinned Haxe, then has each stage build the next until two consecutive stages are byte-identical (at most
-  eight), and copies the result over `bootstrap/compiler.hl` and `bootstrap/compiler.hl.functions`.
+- `scripts/bootstrap-compiler.sh` refreshes the checked-in compiler, `bootstrap/compiler.hl`. It builds the native runtime, then
+  has the checked-in compiler build the sources and each stage build the next until two consecutive stages are byte-identical (at
+  most eight), and copies the result over `bootstrap/compiler.hl` and `bootstrap/compiler.hl.functions`; no stock Haxe takes part,
+  and it takes about a minute. When the checked-in compiler can no longer do that (it does not load on the runtime, or the standard
+  library needs a newer compiler), it starts again from a seed the pinned Haxe builds, which takes several minutes.
+- `tests/integration/test-bootstrap-loads.sh` (suite `bootstrap-loads`, in CI, and in the pre-push hook for a push that changes
+  `src/`, `lib/portable/`, `stdlib/`, `native/` or `vendor/hashlink`) checks that the checked-in compiler still loads, compiles a
+  program that runs, and builds the compiler from the sources into one that does too. The change that breaks it refreshes it.
 - `scripts/bootstrap-compiler.sh --self` rebuilds the sources with `bootstrap/compiler.hl`, without the reference Haxe compiler,
   and requires the output to be byte-identical to it. It passes only when the checked-in compiler was refreshed from the current
   sources, so it fails after any compiler change until the refresh is committed. CI does not run it.

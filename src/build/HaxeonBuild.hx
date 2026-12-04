@@ -80,20 +80,33 @@ class HaxeonBuild {
 			return 0;
 		}
 
+		// The checked-in compiler builds the next one while it still can, so no stock Haxe takes part. It cannot once it no longer
+		// loads on the runtime, or once the standard library needs a newer compiler; then stock Haxe builds the seed.
+		if (converge(checked, sourcesFile, checked) == 0)
+			return 0;
+		Sys.println("note: the checked-in compiler does not reach a fixed point from these sources; seeding with stock Haxe");
 		var seed = path(["out", "bootstrap", "compiler-seed.hl"]);
 		var status = run(haxe(), ["--cwd", root(), "common.hxml", "--run",
 			"compiler.tools.HaxeonCompiler"].concat(compilerArguments(seed, sourcesFile)));
-		if (status != 0)
-			return status;
+		return status != 0 ? status : converge(seed, sourcesFile, checked);
+	}
+
+	/**
+	 * Builds the compiler's sources with `seed`, then each build with the one before, until two in a row are identical, and
+	 * copies that fixed point to `checked`.
+	 */
+	static function converge(seed:String, sourcesFile:String, checked:String):Int {
 		var compiler = seed;
 		for (stage in 1...9) {
 			var output = path(["out", "bootstrap", 'compiler-stage-$stage.hl']);
-			status = compileWith(compiler, output, sourcesFile);
+			var status = compileWith(compiler, output, sourcesFile);
 			if (status != 0)
 				return status;
 			if (identical(compiler, output) && identical(compiler + ".functions", output + ".functions")) {
-				File.copy(output, checked);
-				File.copy(output + ".functions", checked + ".functions");
+				if (compiler != checked) {
+					File.copy(output, checked);
+					File.copy(output + ".functions", checked + ".functions");
+				}
 				Sys.println('PASS: bootstrap stages converged after $stage self-host stages');
 				return 0;
 			}
