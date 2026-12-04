@@ -42,6 +42,8 @@ class DeclarationReads {
 		this.facts = facts;
 		this.unitsOnly = unitsOnly;
 		database = facts.database;
+		if (unitsOnly)
+			database.recordsPartialReads();
 	}
 
 	/** The stamp of the database's frame on top (`QueryDatabase.frameStamp`). */

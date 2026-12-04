@@ -30,6 +30,17 @@ class QueryDatabase {
 	 */
 	public var checkReuse(default, null) = false;
 
+	/**
+	 * Whether every stage recorded all it read: false once one records only part (`recordsPartialReads`), for good, as the memos it
+	 * made stay. A store is not written from such a database (`save`): a later build would verify those memos against reads they
+	 * do not hold and keep results it should compute again, with nothing to show for it (ADR 0025 decision 5).
+	 */
+	public var readsComplete(default, null) = true;
+
+	/** Says that a stage records only part of what it reads, as a compile that keeps no results does (`DeclarationReads.unitsOnly`). */
+	public function recordsPartialReads():Void
+		readsComplete = false;
+
 	/** How many derived results were computed since the database was made; reuses and check mode do not count. */
 	public var computations(default, null) = 0;
 
@@ -147,16 +158,26 @@ class QueryDatabase {
 		return dropped;
 	}
 
+	/** The revision of the last segment written or loaded (`save`, `load`): a segment holds what changed after it. */
+	public var savedAt(default, null) = 0;
+
 	/**
-	 * Writes the persisted kinds (`QueryKindBase.persists`) to a store (ADR 0025): the revisions, then each kind by name, its keys
-	 * named as the kind's identity names them. Between builds only: a frame still open would leave reads no memo holds.
+	 * Writes a segment of the store (ADR 0025): the revisions, the store's identity (`identity`, what a store is a store of: the
+	 * compiler build and the configuration), then each persisted kind (`QueryKindBase.persists`) by name, with every key it holds
+	 * a memo for and the memos computed or changed since the last segment, or all of them when `whole` (a store made of one
+	 * segment, which replaces the segments before it). Between builds only: a frame still open would leave reads no memo holds.
 	 */
-	public function save():haxe.io.Bytes {
+	public function save(identity:String, whole:Bool):haxe.io.Bytes {
 		if (frames.length > 0)
 			throw new compiler.core.InternalError("a query store is written between builds");
+		if (!readsComplete)
+			throw new compiler.core
+				.InternalError("a query store is not written from a database whose reads are partial");
 		var output = new compiler.query.QueryStore.QueryStoreWriter(),
 			persisted = [for (kind in kinds) if (kind.persists()) kind],
-			names = new Map<String, Bool>();
+			names = new Map<String, Bool>(),
+			since = whole ? 0 : savedAt;
+		output.text(identity);
 		output.int(persisted.length);
 		for (kind in persisted) {
 			if (names.exists(kind.kindName))
@@ -165,56 +186,73 @@ class QueryDatabase {
 			output.text(kind.kindName);
 			output.int(kind.index);
 			var start = output.beginSection();
-			kind.save(output);
+			kind.save(output, since);
 			output.endSection(start);
 		}
+		savedAt = revision;
 		return output.finish([revision, inputRevision]);
 	}
 
 	/**
-	 * Loads a store `save` wrote into this database, which has registered its kinds and computed nothing yet: each persisted kind
-	 * takes the memos the store holds for it, and the revisions go on from the store's. A memo that read a kind this process does
-	 * not persist, or a key it does not have, is dropped, as nothing would say whether what it read changed. Returns false, loading
-	 * nothing, for bytes that are not a store of this version.
+	 * Loads a store's segments, oldest first, into this database, which has registered its kinds and computed nothing yet: each
+	 * persisted kind takes the memos the segments hold for it, a later segment's in place of an earlier one's, and the revisions
+	 * go on from the last segment's. A memo that read a kind this process does not persist, or a key it does not have, is dropped,
+	 * as nothing would say whether what it read changed. Returns false, loading nothing, when a segment is not a store of this
+	 * version or of `identity`, or the segments are not in order.
 	 */
-	public function load(bytes:haxe.io.Bytes):Bool {
+	public function load(identity:String, segments:Array<haxe.io.Bytes>):Bool {
 		if (revision != 1 || computations != 0 || lastCommit != 0)
 			throw new compiler.core.InternalError("a query store is loaded into a new database");
-		var input = compiler.query.QueryStore.QueryStoreReader.open(bytes);
-		if (input == null)
+		var readers = [], last = 0;
+		for (bytes in segments) {
+			var input = compiler.query.QueryStore.QueryStoreReader.open(bytes);
+			if (input == null)
+				return false;
+			var header = input.header;
+			if (header.length != 2 || header[1] < 1 || header[1] > header[0])
+				throw new compiler.core.InternalError("invalid query store header");
+			if (header[0] <= last || input.text() != identity)
+				return false;
+			last = header[0];
+			readers.push(input);
+		}
+		if (readers.length == 0)
 			return false;
-		var header = input.header;
-		if (header.length != 2 || header[0] < 1 || header[1] < 1 || header[1] > header[0])
-			throw new compiler.core.InternalError("invalid query store header");
-		var byName = new Map<String, QueryKindBase>();
+		var byName = new Map<String, QueryKindBase>(), loaded = new Map<String, QueryKindBase>();
 		for (kind in kinds)
 			if (kind.persists())
 				byName.set(kind.kindName, kind);
-		var bySaved:Array<Null<QueryKindBase>> = [], loaded:Array<QueryKindBase> = [], count = input.int();
-		for (_ in 0...count) {
-			var name = input.text(),
-				saved = input.int(),
-				length = input.int(),
-				start = input.tell(),
-				kind = byName.get(name);
-			if (saved < 0 || saved > 0xFF || length < 0)
-				throw new compiler.core.InternalError("invalid query store section");
-			while (bySaved.length <= saved)
-				bySaved.push(null);
-			if (kind != null) {
-				byName.remove(name);
-				bySaved[saved] = kind;
-				kind.loadKeys(input);
-				loaded.push(kind);
+		for (input in readers) {
+			var bySaved:Array<Null<QueryKindBase>> = [], segment:Array<QueryKindBase> = [];
+			for (_ in 0...input.int()) {
+				var name = input.text(),
+					saved = input.int(),
+					length = input.int(),
+					start = input.tell(),
+					kind = byName.get(name);
+				if (saved < 0 || saved > 0xFF || length < 0)
+					throw new compiler.core.InternalError("invalid query store section");
+				while (bySaved.length <= saved)
+					bySaved.push(null);
+				if (kind != null && bySaved.indexOf(kind) < 0) {
+					bySaved[saved] = kind;
+					kind.loadKeys(input);
+					segment.push(kind);
+					loaded.set(name, kind);
+				}
+				input.seek(start + length);
 			}
-			input.seek(start + length);
+			var load = new compiler.query.QueryStore.QueryStoreLoad(bySaved);
+			for (kind in segment)
+				kind.loadMemos(input, load);
+			for (kind in segment)
+				kind.endSegment();
 		}
-		var load = new compiler.query.QueryStore.QueryStoreLoad(bySaved);
-		for (kind in loaded)
-			kind.loadMemos(input, load);
 		for (kind in loaded)
 			kind.finishLoad();
 		// A revision of its own, after every one the store's memos were verified at: nothing loaded is current without verifying it.
+		var header = readers[readers.length - 1].header;
+		savedAt = header[0];
 		revision = header[0] + 1;
 		inputRevision = header[1];
 		buildRevision = revision;

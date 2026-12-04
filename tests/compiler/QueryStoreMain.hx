@@ -5,6 +5,7 @@ import compiler.query.QueryDatabase;
 import compiler.query.QueryKind;
 import compiler.query.QueryStore.QueryKeyIdentity;
 import compiler.query.QueryStore.QueryValueCodec;
+import compiler.tools.QueryStoreFiles;
 
 /** A boxed value: identity tells a value kept by early cutoff from an equal one computed again. */
 private class Total {
@@ -93,6 +94,8 @@ private class Process {
 
 /** The query store on synthetic queries (ADR 0025): a restart reuses what a live session would, and drops what it cannot verify. */
 class QueryStoreMain {
+	static inline final IDENTITY = "compiler 1, configuration 1";
+
 	static function expect(value:Bool, message:String):Void
 		if (!value)
 			throw message;
@@ -102,12 +105,12 @@ class QueryStoreMain {
 		first.build([2, 3, 4]);
 		expect(first.totalAt(0) == 5 && first.totalAt(1) == 7, "first totals");
 		expect(first.viaHidden.get(first.database, 0).value == 4, "first via hidden");
-		var store = first.database.save();
+		var store = first.database.save(IDENTITY, true);
 
 		// A restart with nothing changed computes nothing: the totals' values come from the store, their reads verify against the
 		// magnitudes' and sources' digests, and no magnitude is computed, as no reader needs its value.
 		var restarted = new Process(100, 3, true);
-		expect(restarted.database.load(store), "the store loads");
+		expect(restarted.database.load(IDENTITY, [store]), "the store loads");
 		restarted.build([2, 3, 4]);
 		var computed = restarted.database.computations;
 		expect(restarted.totalAt(0) == 5 && restarted.totalAt(1) == 7, "restarted totals");
@@ -127,7 +130,7 @@ class QueryStoreMain {
 		var live = first.database.computations - liveBefore;
 
 		var edited = new Process(50, 1, false);
-		expect(edited.database.load(store), "the store loads again");
+		expect(edited.database.load(IDENTITY, [store]), "the store loads again");
 		edited.build([-2, 3, 4]);
 		var before = edited.database.computations;
 		expect(edited.totalAt(0) == 5, "restarted total after the edit");
@@ -144,7 +147,7 @@ class QueryStoreMain {
 
 		// A loaded input is read only once this process set it: the store holds its digest, not its value.
 		var unset = new Process(0, 0, false);
-		expect(unset.database.load(store), "the store loads a third time");
+		expect(unset.database.load(IDENTITY, [store]), "the store loads a third time");
 		unset.database.newRevision(false);
 		var refused = false;
 		try
@@ -155,17 +158,77 @@ class QueryStoreMain {
 
 		// Another store, or none, loads nothing.
 		var other = new Process(0, 0, false);
-		expect(!other.database.load(haxe.io.Bytes.ofString("not a query store")),
+		expect(!other.database.load(IDENTITY, [haxe.io.Bytes.ofString("not a query store")]),
 			"bytes that are not a store load nothing");
 
 		// A store written after a restart reads the same: what was loaded is written again.
-		var again = edited.database.save();
+		var again = edited.database.save(IDENTITY, true);
 		var third = new Process(7, 2, true);
-		expect(third.database.load(again), "a store written after a restart loads");
+		expect(third.database.load(IDENTITY, [again]), "a store written after a restart loads");
 		third.build([-2, 3, 9]);
 		var thirdBefore = third.database.computations;
 		expect(third.totalAt(0) == 5 && third.totalAt(1) == 12, "totals after a second restart");
 		expect(third.database.computations == thirdBefore, "a second restart with nothing changed computes nothing");
+
+		// A store of segments: each written after a build holds what changed since the last, and loading them in order gives what
+		// the last build left. A later segment's memo replaces an earlier one's for the same key.
+		var a = new Process(0, 0, false);
+		a.build([1, 2, 3]);
+		a.totalAt(0);
+		a.totalAt(1);
+		var base = a.database.save(IDENTITY, true);
+		var b = new Process(20, 1, true);
+		expect(b.database.load(IDENTITY, [base]), "the base segment loads");
+		b.build([1, 5, 3]);
+		expect(b.totalAt(0) == 6 && b.totalAt(1) == 8, "totals after the second build");
+		var delta = b.database.save(IDENTITY, false);
+		expect(delta.length < base.length, "a segment written after a build holds less than a whole store ("
+			+ delta.length + " against " + base.length + ")");
+		var c = new Process(40, 2, false);
+		expect(c.database.load(IDENTITY, [base, delta]), "both segments load");
+		c.build([1, 5, 3]);
+		var cBefore = c.database.computations;
+		expect(c.totalAt(0) == 6 && c.totalAt(1) == 8, "totals from two segments");
+		expect(c.database.computations == cBefore, "two segments with nothing changed compute nothing");
+		var d = new Process(0, 0, false);
+		expect(!d.database.load(IDENTITY, [delta, base]), "segments out of order load nothing");
+		expect(!d.database.load("compiler 2, configuration 1", [base]), "a store of another compiler loads nothing");
+
+		// On disk: segments in a directory, appended and replaced by a whole one, never written in place.
+		var temp = Sys.getEnv("TMPDIR");
+		if (temp == null)
+			temp = "out";
+		var directory = temp + "/query-store-" + Std.random(0x7fffffff);
+		QueryStoreFiles.append(directory, base);
+		QueryStoreFiles.append(directory, delta);
+		expect(QueryStoreFiles.count(directory) == 2, "two segments on disk");
+		var e = new Process(60, 0, true);
+		expect(e.database.load(IDENTITY, QueryStoreFiles.read(directory)), "the segments on disk load");
+		e.build([1, 5, 3]);
+		var eBefore = e.database.computations;
+		expect(e.totalAt(1) == 8 && e.database.computations == eBefore, "the store on disk holds the last build");
+		QueryStoreFiles.replace(directory, e.database.save(IDENTITY, true));
+		expect(QueryStoreFiles.count(directory) == 1, "a compaction leaves one segment");
+		var f = new Process(80, 0, false);
+		expect(f.database.load(IDENTITY, QueryStoreFiles.read(directory)), "the compacted store loads");
+		f.build([1, 5, 3]);
+		var fBefore = f.database.computations;
+		expect(f.totalAt(0) == 6 && f.database.computations == fBefore, "the compacted store holds the last build");
+		for (name in sys.FileSystem.readDirectory(directory))
+			sys.FileSystem.deleteFile(directory + "/" + name);
+		sys.FileSystem.deleteDirectory(directory);
+
+		// A database where a stage recorded only part of what it read is not written: a later build would trust those reads.
+		var partial = new Process(0, 0, false);
+		partial.build([1, 2]);
+		partial.totalAt(0);
+		partial.database.recordsPartialReads();
+		var refusedPartial = false;
+		try
+			partial.database.save(IDENTITY, true)
+		catch (_:InternalError)
+			refusedPartial = true;
+		expect(refusedPartial, "a database with partial reads writes no store");
 
 		Sys.println("query store: ok");
 	}

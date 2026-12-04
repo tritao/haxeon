@@ -103,11 +103,16 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		return this;
 	}
 
-	override function save(output:compiler.query.QueryStore.QueryStoreWriter):Void {
+	/**
+	 * Writes the key of every slot that holds a memo, so that a read of it in this segment or a later one can be found again, and
+	 * the memos computed after revision `since`, with their values.
+	 */
+	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
 		var identity = keyIdentity, codec = this.codec;
 		if (identity == null || codec == null)
 			return;
 		output.int(given);
+		var written = [];
 		for (slot in 0...given) {
 			var key = keys[slot];
 			if (key < 0 || verifiedAt[slot] == 0)
@@ -115,11 +120,13 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			else {
 				output.int(1);
 				output.key(identity.stable(key));
+				if (computedAt[slot] > since)
+					written.push(slot);
 			}
 		}
-		for (slot in 0...given) {
-			if (keys[slot] < 0 || verifiedAt[slot] == 0)
-				continue;
+		output.int(written.length);
+		for (slot in written) {
+			output.int(slot);
 			output.int(verifiedAt[slot]);
 			output.int(changes[slot]);
 			output.int(computedAt[slot]);
@@ -130,53 +137,57 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		}
 	}
 
-	/** The slots `loadKeys` gave a key, in order: the memos that follow are theirs. */
-	var loadedSlots:Array<Int> = [];
+	/**
+	 * By the slot the segment being loaded held, the slot its key has in this process; -1 for none. A loaded key takes a slot of
+	 * this process (`slotFor`): its readers recorded the segment's slot, which `loadedRead` turns into it.
+	 */
+	var loadedSlotOf:Array<Int> = [];
 
 	override function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void {
 		var identity = keyIdentity;
-		if (identity == null || given != 0)
-			throw new compiler.core.InternalError("query kind " + kindName
-				+ " is not persisted or already holds memos");
+		if (identity == null)
+			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
 		var count = input.int();
 		if (count < 0 || count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid slot count in query store");
-		grow(count);
-		given = count;
-		loadedSlots = [];
-		for (slot in 0...count) {
-			keys[slot] = -1;
-			if (input.int() == 0)
+		loadedSlotOf = [];
+		for (_ in 0...count) {
+			if (input.int() == 0) {
+				loadedSlotOf.push(-1);
 				continue;
+			}
 			var key = identity.key(input.key());
-			loadedSlots.push(slot);
-			if (key < 0 || slotOf(key) >= 0)
-				continue;
-			if (key >= slots.length)
-				QueryRead.extend(slots, key + 1 + (key >> 1));
-			keys[slot] = key;
-			slots[key] = slot + 1;
+			loadedSlotOf.push(key < 0 ? -1 : slotFor(key));
 		}
 		loadedMemosAt = input.tell();
 	}
 
 	override function loadedRead(saved:Int):Int
-		return saved < given && keys[saved] >= 0 ? saved : -1;
+		return saved < loadedSlotOf.length ? loadedSlotOf[saved] : -1;
 
+	/** Takes the segment's memos, in place of what an earlier segment held for the same keys. */
 	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
 			load:compiler.query.QueryStore.QueryStoreLoad):Void {
 		var codec = this.codec;
 		if (codec == null)
 			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
 		input.seek(loadedMemosAt);
-		for (slot in loadedSlots) {
-			var verified = input.int(),
+		for (_ in 0...input.int()) {
+			var slot = loadedRead(input.int()),
+				verified = input.int(),
 				changed = input.int(),
 				computed = input.int(),
 				reads = loadReads(input, load, input.int()),
 				value = codec.read(input);
-			if (keys[slot] < 0 || reads == null)
+			if (slot < 0)
 				continue;
+			forgetReads(slot);
+			if (reads == null) {
+				// What it read is not in this process: an earlier segment's memo for the key is older still, so neither holds.
+				verifiedAt[slot] = 0;
+				values[slot] = null;
+				continue;
+			}
 			verifiedAt[slot] = verified;
 			changes[slot] = changed;
 			computedAt[slot] = computed;
@@ -189,16 +200,22 @@ class ComputedQueryKind<V> extends QueryKindBase {
 				readsAt[slot] = at;
 			}
 		}
-		// A slot whose key is not in this process, or whose memo read what is not, is given back: a reader of it finds it changed.
+	}
+
+	override function endSegment():Void
+		loadedSlotOf = [];
+
+	/**
+	 * Gives back the slots that hold no memo once every segment is loaded: a key whose memo read what is not in this process, or
+	 * whose segment held only its key. Not before: a slot given back is given to the next new key, and a reader loaded from an
+	 * earlier segment would read that key's change as its own.
+	 */
+	override function finishLoad():Void {
 		for (slot in 0...given)
-			if (verifiedAt[slot] == 0) {
-				if (keys[slot] >= 0)
-					slots[keys[slot]] = 0;
-				keys[slot] = -1;
-				values[slot] = null;
-				free.push(slot);
-			}
-		loadedSlots = [];
+			if (keys[slot] >= 0 && verifiedAt[slot] == 0)
+				drop(slot);
+		if (garbage > pool.length >> 1)
+			compact();
 	}
 
 	/** The slot of `key`, or -1 when it has none. */

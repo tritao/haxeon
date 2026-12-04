@@ -133,11 +133,12 @@ class QueryKindBase {
 	var loadedMemosAt = -1;
 
 	/**
-	 * Writes the kind to a store: its keys first, which a load reads before any kind's memos (`loadKeys`), so that a read of any key
-	 * can be found again (`loadedRead`); then its memos, with what each read (`loadMemos`).
+	 * Writes the kind to a store's segment: every key it holds a memo for, which a load reads before any kind's memos (`loadKeys`),
+	 * so that a read of any of them can be found again (`loadedRead`); then the memos computed or changed after revision `since`
+	 * (0 for all), with what each read (`loadMemos`). A memo not written stays as the segment that last wrote it held it.
 	 */
 	@:allow(compiler.query.QueryDatabase)
-	function save(output:compiler.query.QueryStore.QueryStoreWriter):Void {}
+	function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {}
 
 	@:allow(compiler.query.QueryDatabase)
 	function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void {}
@@ -146,7 +147,11 @@ class QueryKindBase {
 	function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
 			load:compiler.query.QueryStore.QueryStoreLoad):Void {}
 
-	/** Forgets what a load kept to find reads of this kind (`loadedRead`), once every kind is loaded. */
+	/** Forgets what a segment's load kept to find reads of this kind (`loadedRead`), once every kind took the segment's memos. */
+	@:allow(compiler.query.QueryDatabase)
+	function endSegment():Void {}
+
+	/** Ends a load, once every segment is loaded. */
 	@:allow(compiler.query.QueryDatabase)
 	function finishLoad():Void {}
 
@@ -252,10 +257,14 @@ class QueryKind<V> extends QueryKindBase {
 		return this;
 	}
 
-	/** By the key a store held, the key loaded for it in this process; -1 for one not loaded. */
+	/** By the key the segment being loaded held, the key it is in this process; -1 for one not loaded. */
 	var loadedKeys:Array<Int> = [];
 
-	override function save(output:compiler.query.QueryStore.QueryStoreWriter):Void {
+	/**
+	 * Writes every memo's key, so that a read of any of them in this segment or a later one can be found again, and the memos
+	 * computed or changed after revision `since`; the others are in an earlier segment, with what they read.
+	 */
+	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
 		var identity = keyIdentity;
 		if (identity == null)
 			return;
@@ -265,10 +274,18 @@ class QueryKind<V> extends QueryKindBase {
 			output.int(key);
 			output.key(identity.stable(key));
 		}
+		var written = [];
 		for (key in kept) {
+			var memo = memos[key];
+			if (memo != null && (memo.changedAt > since || memo.computedAt > since))
+				written.push(key);
+		}
+		output.int(written.length);
+		for (key in written) {
 			var memo = memos[key];
 			if (memo == null)
 				continue;
+			output.int(key);
 			output.int(memo.first);
 			output.int(memo.second);
 			output.int(memo.verifiedAt);
@@ -283,53 +300,51 @@ class QueryKind<V> extends QueryKindBase {
 		var identity = keyIdentity;
 		if (identity == null)
 			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
-		var count = input.int();
 		loadedKeys = [];
-		var order = [];
-		for (_ in 0...count) {
+		for (_ in 0...input.int()) {
 			var saved = input.int(), key = identity.key(input.key());
 			if (saved < 0 || saved > QueryRead.KEY_MASK)
 				throw new compiler.core.InternalError("invalid key in query store");
 			while (loadedKeys.length <= saved)
 				loadedKeys.push(-1);
 			loadedKeys[saved] = key;
-			order.push(key);
 		}
-		loadedOrder = order;
 		loadedMemosAt = input.tell();
 	}
-
-	/** The keys `loadKeys` read, in the order of the memos that follow them. */
-	var loadedOrder:Array<Int> = [];
 
 	override function loadedRead(saved:Int):Int
 		return saved < loadedKeys.length ? loadedKeys[saved] : -1;
 
+	/** Takes the segment's memos, in place of what an earlier segment held for the same keys. */
 	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
 			load:compiler.query.QueryStore.QueryStoreLoad):Void {
 		input.seek(loadedMemosAt);
-		for (key in loadedOrder) {
-			var first = input.int(),
+		for (_ in 0...input.int()) {
+			var key = loadedRead(input.int()),
+				first = input.int(),
 				second = input.int(),
 				verified = input.int(),
 				changed = input.int(),
 				computed = input.int(),
 				reads = loadReads(input, load, input.int());
-			if (key < 0 || reads == null)
+			if (key < 0)
 				continue;
+			while (memos.length <= key)
+				memos.push(null);
+			if (reads == null) {
+				// What it read is not in this process: an earlier segment's memo for the key is older still, so neither holds.
+				memos[key] = null;
+				continue;
+			}
 			var memo = new Memo<V>(cast null, first, second, verified, reads);
 			memo.changedAt = changed;
 			memo.computedAt = computed;
 			memo.loaded = true;
-			while (memos.length <= key)
-				memos.push(null);
 			memos[key] = memo;
 		}
-		// `loadedKeys` stays until the load is over: the kinds loaded after this one find their reads of it there.
-		loadedOrder = [];
 	}
 
-	override function finishLoad():Void
+	override function endSegment():Void
 		loadedKeys = [];
 
 	/** A kind whose values are set from outside: source texts, options, the target profile. */
