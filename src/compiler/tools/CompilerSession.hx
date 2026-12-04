@@ -93,13 +93,15 @@ class CompilerSession {
 	};
 
 	/**
-	 * Stdlib modules a Wasm host calls into, compiled into every guest that shares linear memory with its host
-	 * (haxeon.wasm.HostError reads its message from that memory): wasm32 always, wasm-gc when it imports memory.
+	 * Stdlib modules a Wasm host calls into, compiled into every guest: haxeon.wasm.Uncaught, which reports an exception
+	 * that escapes, and in a guest that shares linear memory with its host haxeon.wasm.HostError, which reads its message
+	 * from that memory (wasm32 always, wasm-gc when it imports memory).
 	 */
 	static function hostModules(request:CompilerRequest):Array<String>
 		return switch BackendTargets.parse(request.target) {
-			case Wasm32: [StdlibNames.WASM_HOST_ERROR];
-			case WasmGc if (request.importMemory == true): [StdlibNames.WASM_HOST_ERROR];
+			case Wasm32: [StdlibNames.WASM_UNCAUGHT, StdlibNames.WASM_HOST_ERROR];
+			case WasmGc if (request.importMemory == true): [StdlibNames.WASM_UNCAUGHT, StdlibNames.WASM_HOST_ERROR];
+			case WasmGc: [StdlibNames.WASM_UNCAUGHT];
 			case _: [];
 		};
 

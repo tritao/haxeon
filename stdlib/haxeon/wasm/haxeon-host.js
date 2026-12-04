@@ -20,6 +20,27 @@ var HaxeonWasmHost = (() => {
     }
   }
 
+  /**
+   * What HashLink prints for an exception that escaped the guest: "Uncaught exception: " and the text of the value thrown
+   * (haxeon.wasm.Uncaught, compiled into every guest), or null when `error` is not the guest's exception.
+   */
+  function uncaughtText(exports, error) {
+    const tag = exports && exports.__haxeon_exception, text = exports && exports["haxeon.wasm.Uncaught.text"];
+    if (!(error instanceof WebAssembly.Exception) || !tag || !error.is(tag) || typeof text !== "function") return null;
+    const value = text(error.getArg(tag, 0));
+    // A null string is 0 from a wasm32 guest and null from a wasm-gc one.
+    if (value === null || value === 0) return "Uncaught exception";
+    const length = exports["haxeon.wasm.Uncaught.byteLength"](value), bytes = new Uint8Array(length);
+    for (let index = 0; index < length; index++) bytes[index] = exports["haxeon.wasm.Uncaught.byteAt"](value, index);
+    return "Uncaught exception: " + new TextDecoder().decode(bytes);
+  }
+
+  /** `error` as a JavaScript Error naming what the guest threw, when it is the guest's exception; else `error` itself. */
+  function reported(exports, error) {
+    const text = uncaughtText(exports, error);
+    return text === null ? error : new Error(text, {cause: error});
+  }
+
   const CONTRACT_FIELDS = ["version", "pageSize", "hostBase", "hostLimit", "guestBase", "guestLimit", "memorySize"];
 
   /**
@@ -268,8 +289,8 @@ var HaxeonWasmHost = (() => {
         requestAnimationFrame(advance);
       } catch (error) {
         announce("failed");
-        if (onError) onError(error);
-        else throw error;
+        if (onError) onError(reported(exports, error));
+        else throw reported(exports, error);
       }
     }
     requestAnimationFrame(advance);
@@ -317,11 +338,15 @@ var HaxeonWasmHost = (() => {
     });
     const contract = emscriptenContract(emscripten, memory);
     const guest = await instantiate(module, {emscripten, memory, contract, args: queryArguments()});
-    guest.exports.main();
+    try {
+      guest.exports.main();
+    } catch (error) {
+      throw reported(guest.exports, error);
+    }
     runApp(guest.exports, callbacks);
     return guest.exports;
   }
 
   return {instantiate, scalarRuntime, memoryContract, emscriptenContract, instantiateEmscripten, runApp, mountApp,
-    queryArguments, HaxeonExit};
+    queryArguments, uncaughtText, HaxeonExit};
 })();

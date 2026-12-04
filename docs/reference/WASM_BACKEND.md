@@ -70,6 +70,13 @@ under `#if wasm`, shared by both targets:
 - `Sys.exit` calls the host's `std.sys_exit`, which must unwind the guest.
   `haxeon-host.js` throws `HaxeonWasmHost.HaxeonExit` carrying the status; the
   guest's own `try`/`catch` never sees it.
+- An exception that escapes the guest reaches the host as the guest's exception
+  tag (`__haxeon_exception`). Every guest exports `haxeon.wasm.Uncaught`'s
+  `text`, `byteLength` and `byteAt`, so a host reads an exception's message or a
+  thrown string without imports; `HaxeonWasmHost.uncaughtText(exports, error)`
+  gives what HashLink prints, `Uncaught exception: <message>`. The test runner
+  prints it, and an app's `main` and frame loop rethrow it as a JavaScript
+  `Error` with that message.
 - `Reflect.deleteField` on a compiled class or record resets the field to null
   (zero for numbers) and reports success, as HashLink does; only dynamic
   objects actually lose the field.

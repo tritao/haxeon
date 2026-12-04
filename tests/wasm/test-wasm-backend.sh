@@ -174,6 +174,10 @@ for target in wasm32 wasm-gc; do
 	haxeon_compile_async \
 		--target=$target --output="$out_dir/wasm-cli-host-streams-$target.wasm" --entry=wasm-host-services \
 		--wasm-import-memory --root=tests/programs tests/programs/wasm-host-services.hx
+	haxeon_compile_async \
+		--target=$target --output="$out_dir/wasm-cli-uncaught-$target.wasm" --entry=wasm-uncaught \
+		--export=wasm-uncaught.throwException --export=wasm-uncaught.throwString --export=wasm-uncaught.throwInt \
+		--root=tests/programs tests/programs/wasm-uncaught.hx
 	for inline in 0 1; do
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) \
 			--target=$target --output="$out_dir/wasm-cli-host-callbacks-inline-$inline-$target.wasm" --entry=wasm-callbacks \
@@ -935,6 +939,22 @@ const cases = [
       throw new Error(`${target}: host stream routing/flush failed: ${JSON.stringify({result, output, errors})}`);
   }
   console.log("PASS: Wasm browser host stdout/stderr and partial-line flush");
+  for (const target of ["wasm32", "wasm-gc"]) {
+    const module = new WebAssembly.Module(fs.readFileSync(path.join(out, `wasm-cli-uncaught-${target}.wasm`)));
+    const {exports} = await context.adapter.instantiate(module, {});
+    for (const [name, expected] of [["throwException", "Uncaught exception: the message, λ"],
+        ["throwString", "Uncaught exception: a thrown string"], ["throwInt", "Uncaught exception"]]) {
+      let text = null;
+      try {
+        exports[`wasm-uncaught.${name}`]();
+      } catch (error) {
+        text = context.adapter.uncaughtText(exports, error);
+      }
+      if (text !== expected)
+        throw new Error(`${target}: ${name} escaped as ${JSON.stringify(text)}, expected ${JSON.stringify(expected)}`);
+    }
+  }
+  console.log("PASS: Wasm hosts report an exception that escapes the guest with its message");
   console.log("PASS: Wasm modules validate and execute");
 })().catch(error => {
   console.error(error);

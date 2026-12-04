@@ -262,6 +262,7 @@ class StdlibNames {
 	public static inline final CODE_IDENTITY_TABLE = "haxeon.build.CodeIdentityTable";
 
 	public static inline final WASM_HOST_ERROR = "haxeon.wasm.HostError";
+	public static inline final WASM_UNCAUGHT = "haxeon.wasm.Uncaught";
 
 	/**
 	 * The functions the compiler expands at each call. The standard library declares each as an `extern` without a body or
@@ -478,7 +479,8 @@ class StdlibNames {
 		RPC_METHOD_WIRE,
 		FUTURE,
 		CODE_IDENTITY_TABLE,
-		WASM_HOST_ERROR
+		WASM_HOST_ERROR,
+		WASM_UNCAUGHT
 	];
 
 }

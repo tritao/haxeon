@@ -20,6 +20,7 @@ wasm-gc-string-operations	tests/wasm/test-wasm-gc-wasmtime.sh
 wasm-gc-strings	tests/wasm/test-wasm-backend.sh,tests/wasm/test-wasm-gc-wasmtime.sh
 wasm-generic-struct-reflected-closure	tests/wasm/test-wasm-parity.sh
 wasm-host-services	tests/wasm/test-wasm-backend.sh
+wasm-uncaught	tests/wasm/test-wasm-backend.sh
 wasm-host-shared-memory	tests/wasm/test-wasm-shared-memory.sh
 wasm-int64-of-int	tests/wasm/test-wasm-backend.sh
 wasm-memory-filesystem	tests/wasm/test-wasm-backend.sh
