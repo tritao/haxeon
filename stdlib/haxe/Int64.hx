@@ -10,7 +10,8 @@ function int64High(value:haxe.Int64):Int
 
 /**
  * A signed 64-bit integer, in two's complement: arithmetic wraps on overflow. The operators work on it as on `Int` (`a + b`,
- * `a << 3`, `a < b`), as do these functions.
+ * `a << 3`, `a < b`), as do these functions. A shift operator takes its count modulo 64, as `Int`'s takes it modulo 32
+ * (`a >>> 64` is `a`); `shl`, `shr` and `ushr` give 0, or -1, for a count outside 0 to 63.
  */
 extern class Int64 {
 	/**
