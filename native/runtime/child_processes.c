@@ -634,7 +634,9 @@ static void realtime_child_validate(vstring *command, varray *arguments, varray 
 /*
  * Starts `command` with `arguments` in `cwd` (empty: this process's). `keys` and `values` change the environment the
  * child inherits, or are its whole environment with REALTIME_CHILD_REPLACE_ENVIRONMENT. `stdio` holds the mode of
- * stdin, stdout and stderr in bits 0-1, 2-3 and 4-5. Answers null after recording why the child could not start.
+ * stdin, stdout and stderr in bits 0-1, 2-3 and 4-5. Answers null after recording why the child could not start. What
+ * this process has written goes out first, so a child that shares its output writes after it, as with HashLink's own
+ * processes.
  */
 HL_PRIM realtime_child_process *HL_NAME(__child_spawn)(vstring *command, varray *arguments, vstring *cwd, varray *keys,
 	varray *values, int stdio, int flags) {
@@ -645,6 +647,8 @@ HL_PRIM realtime_child_process *HL_NAME(__child_spawn)(vstring *command, varray 
 		realtime_child_refuse(REALTIME_CHILD_DIRECTORY_NOT_FOUND, 0);
 		return NULL;
 	}
+	fflush(stdout);
+	fflush(stderr);
 #ifdef HL_WIN
 	int count = arguments == NULL ? 0 : arguments->size;
 	bool verbatim = (flags & REALTIME_CHILD_VERBATIM) != 0;

@@ -18,8 +18,9 @@ internal extern function standardFlush(stream:Int):Bool;
  * The process's standard streams, `stdin`, `stdout` and `stderr`, as the system or the parent process connected them: a
  * terminal, a pipe or a file, each failing as any stream does, with an `IoError` (`Closed` when the other end of a pipe is
  * gone). What the output and error streams are written goes in order with `Sys.print` and `trace`, which write the
- * output too; the output holds bytes back until `flush`, a newline on a terminal, or the program's end. On Wasm the
- * output and error go to the host, which hands them on a line at a time, and reading the input answers `Unsupported`.
+ * output too; the output holds bytes back until `flush`, a newline on a terminal, a read of the input, or the program's
+ * end. On Wasm the output and error go to the host, which hands them on a line at a time, and reading the input answers
+ * `Unsupported`.
  */
 class Stdio {
 	static var inputStream:Null<Reader>;

@@ -412,7 +412,9 @@ static bool realtime_fs_standard_failed( void ) {
 #endif
 }
 
-/* Reads up to `length` bytes of standard input into `buffer` at `offset`: how many, 0 at its end, -1 on failure. */
+/* Reads up to `length` bytes of standard input into `buffer` at `offset`: how many, 0 at its end, -1 on failure. A prompt
+ * written without a newline must show before the program waits for its answer, so standard output is flushed first, as
+ * HashLink's own reads of standard input do. */
 HL_PRIM int HL_NAME(__fs_standard_read)( realtime_bytes *buffer, int offset, int length ) {
 	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("read outside the buffer");
 	if( length == 0 ) return 0;
@@ -423,6 +425,7 @@ HL_PRIM int HL_NAME(__fs_standard_read)( realtime_bytes *buffer, int offset, int
 	input.fd = 0;
 #endif
 	hl_blocking(true);
+	fflush(stdout);
 	int read = realtime_fs_stream_read(&input,buffer->data + offset,length);
 	hl_blocking(false);
 	return read;
