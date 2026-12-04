@@ -280,6 +280,7 @@ class InterfaceFieldAccessors {
 			metadata: [{name: GENERATED, arguments: [], span: span}],
 			// A setter keeps the value it writes: one of function type is escaping (ADR 0015).
 			arguments: read ? [] : [{
+				optional: false,
 				name: "value",
 				type: type,
 				span: span,

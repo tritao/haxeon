@@ -32,7 +32,7 @@ private typedef ModuleDeclaration = {
 	final start:Int;
 	final kind:Null<StaticExtensionOwnerKind>;
 	final statics:Array<AstFunction>;
-	final ?isAlias:Bool;
+	final isAlias:Bool;
 }
 
 /** An owner a `using` resolved to, with the key of the static functions it declares (`keyOfModule`). */
@@ -148,7 +148,7 @@ class StaticExtensionTable {
 					var typeName = ModuleCanonicalizer.typePath(name, ast.packageName, declaration.name,
 						declaration.isPrivate ? AstVisibility.Private : AstVisibility.Public);
 					types.set(typeName, [for (owner in owners) owner.owner]);
-					if (declaration.isAlias == true)
+					if (declaration.isAlias)
 						aliases.push(typeName);
 					typeKeys.push(typeName + "=" + [for (owner in owners) owner.key].join(";"));
 				}
@@ -220,7 +220,7 @@ class StaticExtensionTable {
 	public static function offeredKey(name:String, ast:AstProgram):String {
 		var parts:Array<String> = [];
 		for (declaration in declarationsOf(ast))
-			parts.push((declaration.isPrivate ? "private " : "") + (declaration.isAlias == true ? "typedef " : "")
+			parts.push((declaration.isPrivate ? "private " : "") + (declaration.isAlias ? "typedef " : "")
 				+ Std.string(declaration.kind) + " " + ownerKey(declaration.name, declaration.statics, ast));
 		if (ast.functions.length > 0)
 			parts.push(ownerKey(name, ast.functions, ast));
@@ -271,6 +271,7 @@ class StaticExtensionTable {
 			// The classes ModuleFields and TypeStatics generate (`Mod$fields`, `A$statics`) hold variables, not extensions.
 			if (declaration.name.indexOf("$") < 0)
 				result.push({
+					isAlias: false,
 					name: declaration.name,
 					isPrivate: declaration.visibility == AstVisibility.Private,
 					metadata: declaration.metadata,
@@ -280,6 +281,7 @@ class StaticExtensionTable {
 				});
 		for (declaration in ast.abstracts)
 			result.push({
+				isAlias: false,
 				name: declaration.name,
 				isPrivate: false,
 				metadata: declaration.metadata == null ? [] : declaration.metadata,
@@ -289,6 +291,7 @@ class StaticExtensionTable {
 			});
 		for (declaration in ast.enums)
 			result.push({
+				isAlias: false,
 				name: declaration.name,
 				isPrivate: false,
 				metadata: declaration.metadata,
@@ -309,6 +312,7 @@ class StaticExtensionTable {
 			});
 		for (declaration in ast.interfaces)
 			result.push({
+				isAlias: false,
 				name: declaration.name,
 				isPrivate: false,
 				metadata: [],

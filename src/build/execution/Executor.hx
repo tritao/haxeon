@@ -342,9 +342,11 @@ class Executor implements ExecutionBackend {
 			index--;
 			var key = plan.actions[index].id.key(), longest = 0, list = dependents.get(key);
 			if (list != null)
-				for (dependent in list)
-					if (depthOf(depth, dependent) > longest)
-						longest = depthOf(depth, dependent);
+				for (dependent in list) {
+					var dependentDepth = depthOf(depth, dependent);
+					if (dependentDepth > longest)
+						longest = dependentDepth;
+				}
 			depth.set(key, longest + 1);
 		}
 		return depth;

@@ -170,11 +170,13 @@ class HlStaticLink {
 
 	// ---- errors
 
+	@:noReturn
 	function fail(message:String):Dynamic
 		throw new Exception(message);
 
+	@:noReturn
 	function malformed(what:String):Dynamic
-		return fail(current < 0
+		throw new Exception(current < 0
 			? 'Malformed HLB $VERSION file: $what' : 'Malformed section `${sections[current].path}`: $what');
 
 	static function key(module:String, member:String):String

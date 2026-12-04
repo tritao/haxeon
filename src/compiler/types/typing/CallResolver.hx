@@ -2524,7 +2524,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			var parameters = enumCase.typeParameters;
 			var declared:Array<AstArgument> = [];
 			for (parameter in enumCase.params)
-				declared.push({name: parameter.name ?? "", type: parameter.type, span: parameter.span});
+				declared.push({optional: false, name: parameter.name ?? "", type: parameter.type,
+					span: parameter.span});
 			var prepared = typeGenericArguments(parameters, declared, arguments, scope, span);
 			typedArguments = prepared.arguments;
 			instance = genericInstantiation.constructedEnumType(enumCase.enumName, parameters, prepared.substitutions,
@@ -4202,7 +4203,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	}
 
 	public static function isSourceLocationParameter(argument:AstArgument):Bool
-		return argument.optional == true && switch argument.type {
+		return argument.optional && switch argument.type {
 			case NamedType(StdlibNames.SOURCE_LOCATION): true;
 			default: false;
 		};

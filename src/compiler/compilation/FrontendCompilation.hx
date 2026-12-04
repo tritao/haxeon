@@ -3274,7 +3274,7 @@ class FrontendCompilation {
 		for (argument in signature.arguments) {
 			var value = argument.defaultValue;
 			var literal:Null<compiler.ir.model.Ir.IrDefault> = value == null
-				? (argument.optional == true ? NullDefault : null) : switch value {
+				? (argument.optional ? NullDefault : null) : switch value {
 					case IntegerLiteral(number, _): IntDefault(number);
 					case FloatLiteral(number, _): FloatDefault(number);
 					case BoolLiteral(flag, _): BoolDefault(flag);

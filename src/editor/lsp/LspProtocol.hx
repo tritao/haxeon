@@ -704,7 +704,7 @@ class LspProtocol {
 				name: symbol.name,
 				kind: symbolKind(symbol.kind),
 				containerName: symbol.container,
-				tags: symbol.deprecated == true ? [1] : null,
+				tags: symbol.deprecated ? [1] : null,
 				location: {uri: documents.uri(project.diskPath(symbol.path))},
 				data: {identity: symbol.identity, revision: symbol.revision}
 			}];
@@ -724,7 +724,7 @@ class LspProtocol {
 			uri: documents.uri(project.diskPath(symbol.path)),
 			range: target.range(symbol.span.start, symbol.span.end)
 		});
-		if (symbol.deprecated == true)
+		if (symbol.deprecated)
 			Reflect.setField(item, "tags", [1]);
 		return item;
 	}

@@ -139,5 +139,5 @@ class RpcServiceTyping {
 	}
 
 	static function parameter(local:TemporaryLocal, type:AstType, span:SourceSpan):AstArgument
-		return {name: local.name, type: type, span: span, local: local};
+		return {optional: false, name: local.name, type: type, span: span, local: local};
 }

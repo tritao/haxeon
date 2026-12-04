@@ -60,7 +60,7 @@ class AstPredicates {
 
 	/** Whether a call may omit `argument`: it is written `?x` or has a default value, as Haxe's optional flag. */
 	public static function isOptionalArgument(argument:AstArgument):Bool
-		return argument.optional == true || argument.defaultValue != null;
+		return argument.optional || argument.defaultValue != null;
 
 	/** Whether `argument` is written `@:escaping`: a function-typed argument its function may keep past the call (ADR 0015). */
 	public static function isEscapingArgument(argument:AstArgument):Bool
@@ -83,5 +83,5 @@ class AstPredicates {
 	 * `x:Int = null`; `x:Int = 7` is `Int`.
 	 */
 	public static function isNullableArgument(argument:AstArgument):Bool
-		return argument.optional == true || argument.defaultValue != null && isNullExpression(argument.defaultValue);
+		return argument.optional || argument.defaultValue != null && isNullExpression(argument.defaultValue);
 }

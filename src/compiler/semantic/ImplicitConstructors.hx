@@ -255,6 +255,7 @@ class ImplicitConstructors {
 		for (field in stored) {
 			var type:AstType = field.type == null ? InferredType : field.type;
 			arguments.push({
+				optional: false,
 				name: field.name,
 				type: type,
 				span: field.span,

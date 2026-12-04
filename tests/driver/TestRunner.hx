@@ -819,7 +819,7 @@ class TestRunner {
 		return {finish: () -> {
 			drained.wait();
 			drained.wait();
-			var status = process.exitCode() ?? throw new haxe.Exception("a process waited for has an exit code");
+			var status = build.execution.ProcessStatus.wait(process);
 			process.close();
 			{
 				status:status, output:stdout + stderr

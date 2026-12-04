@@ -54,7 +54,7 @@ typedef AstArgument = {
 	final span:SourceSpan;
 
 	/** Written `?x`. A default value makes the argument optional too: see `AstPredicates.isOptionalArgument`. */
-	final ?optional:Bool;
+	final optional:Bool;
 	final ?defaultValue:AstExpression;
 
 	/** Full source range of a declaration default, including grouping parentheses. */

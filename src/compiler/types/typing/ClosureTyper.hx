@@ -88,7 +88,7 @@ class ClosureTyper {
 			}) && inferDynamicLambdaResult;
 		if (expectedFunction != null)
 			arguments = VoidArguments.fill(arguments, expectedFunction.arguments,
-				({name: "_", type: InferredType, span: span}:AstArgument));
+				({optional: false, name: "_", type: InferredType, span: span}:AstArgument));
 		if (expectedFunction != null && expectedFunction.arguments.length != arguments.length)
 			fail(DiagnosticCode.CALL_FORM,
 				'Lambda expects ${expectedFunction.arguments.length} arguments, got ${arguments.length}',

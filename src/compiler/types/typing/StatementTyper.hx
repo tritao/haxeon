@@ -79,7 +79,7 @@ class StatementTyper {
 			return null;
 		var hasOptional = false;
 		for (argument in signature.arguments)
-			if (argument.optional == true || argument.defaultValue != null)
+			if (argument.optional || argument.defaultValue != null)
 				hasOptional = true;
 		if (!hasOptional)
 			return null;

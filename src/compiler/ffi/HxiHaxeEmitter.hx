@@ -2418,7 +2418,9 @@ class HxiHaxeEmitter {
 
 	static function initialCapacity(parameter:HxiParameter):Int {
 		var values = parameter.metadata == null ? null : parameter.metadata.get("initial_capacity");
-		return values == null || values.length != 1 ? 0 : Std.parseInt(values[0]) ?? 0;
+		// HxiValidator.validateInitialCapacity accepted only one positive integer.
+		return values == null || values.length != 1 ? 0 : Std.parseInt(values[0])
+			?? throw new InternalError('Unvalidated @initial_capacity on "${parameter.name}"');
 	}
 
 	/** @inout counts of queried outputs (buffers and arrays), mapped to their output. */

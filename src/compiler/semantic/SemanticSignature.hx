@@ -190,7 +190,7 @@ class SemanticSignature {
 			+ ":"
 			+ parsedType(argument.type, definitions, []);
 		if (argument.defaultValue == null)
-			return (argument.optional == true ? "?" : "") + type;
+			return (argument.optional ? "?" : "") + type;
 		var span = argument.span;
 		return "?" + type + "=" + span.file.slice(span.start, span.end);
 	}

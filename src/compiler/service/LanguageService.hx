@@ -103,7 +103,7 @@ typedef WorkspaceSymbol = {
 	final span:SourceSpan;
 	final revision:Int;
 	final ?documentation:String;
-	final ?deprecated:Bool;
+	final deprecated:Bool;
 }
 
 typedef WorkspaceCompletionIndex = {

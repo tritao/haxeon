@@ -70,7 +70,7 @@ class LocalInlineFunctions {
 	/** No parameter is optional: a call passes every one, as the expansion needs. */
 	static function plainArguments(arguments:Array<AstArgument>):Bool {
 		for (argument in arguments)
-			if (argument.optional == true || argument.defaultValue != null)
+			if (argument.optional || argument.defaultValue != null)
 				return false;
 		return true;
 	}
