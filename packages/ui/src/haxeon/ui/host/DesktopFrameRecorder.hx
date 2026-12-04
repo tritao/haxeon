@@ -416,6 +416,12 @@ internal class DesktopFrameRecorder {
 					field("pollFrames", Integer(loopTiming.pollFrames)),
 					field("waitFrames", Integer(loopTiming.waitFrames))
 				]))
+			])),
+			// The timeline's times are on the platform clock, which means nothing to another process: one reading of it
+			// with the Unix time beside it places a time another process took on the same clock.
+			field("clock", object([
+				field("platformSeconds", number(PlatformClock.now())),
+				field("unixSeconds", number(std.time.Clock.unixTime()))
 			]))
 		]);
 		File.saveContent(directory + "/frame-metrics.json", Json.print(frameData, "  ") + "\n");

@@ -404,7 +404,10 @@ bindings rather than the size of the glyph buffers.
 Desktop host diagnostic captures include monotonic callback, submission, and
 presentation timestamps in `frame-timeline.jsonl`. The backend frame ID
 correlates the timestamps. The presentation field can be empty when feedback
-is pending or the backend does not provide it.
+is pending or the backend does not provide it. The timestamps are on the
+platform clock (`PlatformClock.now()`); `frame-metrics.json` records one reading
+of it with the Unix time taken beside it (`clock.platformSeconds`,
+`clock.unixSeconds`), so a tool can place a time another process took on it.
 
 ## Custom native window chrome
 
