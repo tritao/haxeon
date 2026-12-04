@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The card barrier's checker (HL_GC_CARDS_VERIFY, vendor/hashlink/src/gc_cards.c) finds no store that went round the
 # write barrier in a program that stores new values into old blocks every way the language can, with collections at
-# their natural points and with one every few hundred allocations; and it does find them when the barrier records
-# nothing, so a pass means something.
+# their natural points and with one every few hundred allocations; and it does find them when the barrier, or one
+# family of it, records nothing, so a pass means something.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-gc-cards.XXXXXX")
@@ -25,11 +25,17 @@ for stress in 0 997 89; do
 		fi
 	done
 done
-# The negative control: with the barrier recording nothing, the checker must report misses.
-status=0
-HL_GC_CARDS_TEST_DROP=1 HL_GC_CARDS_VERIFY=1 HL_GC_CARDS_FILE="$work/dropped" run || status=$?
-if [ "$status" != 0 ] || ! grep -q '^GC-CARDS-MISS' "$work/dropped"; then
-	echo "FAIL: with the barrier dropped the checker reported no miss (exit $status)" >&2
-	exit 1
-fi
-printf '%s\n' 'PASS: every store of a young value into an old block went through the card barrier, with and without stress collections, and dropping the barrier is caught'
+# The negative controls: with the barrier recording nothing, or one family of it (gc_write.h), the checker must report
+# misses, so the program reaches each family. Not in the list: OSetThis and OSetEnumField, which Haxeon does not emit;
+# OSetMem and OSetGlobal, which store no pointer into the heap (flat values hold none); and the natives that store only
+# into a block they just allocated, or that no test reaches yet: std/{buffer,bytes,cast,error,fun,sys,thread,types},
+# runtime/{bytes,iterators,native_call,strings,system} and the C backend's output.
+for family in all OSetField OSetArray OSetRef std/array std/maps std/obj runtime/arrays runtime/value_arrays; do
+	status=0
+	HL_GC_CARDS_TEST_DROP=$family HL_GC_CARDS_VERIFY=1 HL_GC_CARDS_FILE="$work/dropped" HL_GC_STRESS=89 run || status=$?
+	if [ "$status" != 0 ] || ! grep -q '^GC-CARDS-MISS' "$work/dropped"; then
+		echo "FAIL: with the barrier of $family dropped the checker reported no miss (exit $status)" >&2
+		exit 1
+	fi
+done
+printf '%s\n' 'PASS: every store of a young value into an old block went through the card barrier, with and without stress collections, and dropping the barrier, or any one family of it, is caught'

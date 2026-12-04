@@ -38,7 +38,7 @@ if [ "$status" != 0 ] || grep -q '^GC-CARDS-MISS' "$work/cards" || ! grep -q '^G
 	exit 1
 fi
 status=0
-HL_GC_CARDS_TEST_DROP=1 HL_GC_CARDS_VERIFY=1 HL_GC_CARDS_FILE="$work/dropped" HL_GC_STRESS=997 HL_GC_THREADS=4 run || status=$?
+HL_GC_CARDS_TEST_DROP=all HL_GC_CARDS_VERIFY=1 HL_GC_CARDS_FILE="$work/dropped" HL_GC_STRESS=997 HL_GC_THREADS=4 run || status=$?
 if [ "$status" != 0 ] || ! grep -q '^GC-CARDS-MISS' "$work/dropped"; then
 	echo "FAIL: with the barrier dropped the checker reported no miss (exit $status)" >&2
 	exit 1

@@ -1,3 +1,4 @@
+#define HL_GC_WRITE_FAMILY "runtime/native_call"
 #include "runtime.h"
 #include "native_call.h"
 

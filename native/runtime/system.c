@@ -1,3 +1,4 @@
+#define HL_GC_WRITE_FAMILY "runtime/system"
 #include "runtime.h"
 #if defined(__APPLE__)
 #include <TargetConditionals.h>

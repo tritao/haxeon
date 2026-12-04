@@ -1,3 +1,4 @@
+#define HL_GC_WRITE_FAMILY "runtime/value_arrays"
 #include "runtime.h"
 #include "value_arrays.h"
 

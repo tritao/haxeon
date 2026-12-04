@@ -311,10 +311,23 @@ Estimate: 1–2 weeks. Risk: medium; the work is an audit, and the oracle decide
   item list, the five known array-fill loops, `hl_alloc_obj`'s bindings, box-then-allocate natives (errors, regexp,
   `alloc_strbytes`), the arena's evacuation, and pointer stores by `OSetMem` (flat values), which took no barrier in
   the JIT. The young-collection verifier found the AST enum payloads to be blocks born marked (phase 2), not stores.
-  Rerun since: 37 misses, still in raw blocks, array storage and AST enum payloads. Outside young mode a variable
-  block is born marked, which the checker may read as old; not yet separated from real misses.
-- Not done: mutation tests per barrier family (the stores program does not reach `OSetMem`), the audit of natives
-  outside the fork, the unknown-native rule, and macOS/Windows runs.
+  Rerun since: 37 misses, still in raw blocks, array storage and AST enum payloads.
+- **The misses were the checker's own.** It took a block's age from the marks of the last collection, so a block
+  handed out again after a stale word marked it read as old, and so did garbage a stale word kept marked, whose
+  unchanged words pointed into memory handed out since. Which blocks this hit followed the stack's contents, so the
+  count changed between runs of the same program. Old now means marked at the last collection and not handed out
+  since, and the checker looks only at old blocks whose words changed since then (a hash per block). With that, the
+  whole test driver under the checker reports no miss (30,083 collections in 2,827 processes). The young-collection
+  verifier agreed before: on the program with the most card misses it found no lost block.
+- **Mutation tests.** `HL_GC_CARDS_TEST_DROP` names one family of barriers to leave out: a JIT opcode, or a native
+  source (`std/maps`, `runtime/arrays`, ...), which names itself with `HL_GC_WRITE_FAMILY`. `test-gc-cards.sh` requires
+  the checker to catch the loss of each family a Haxeon program stores through into old blocks: `OSetField`,
+  `OSetArray`, `OSetRef`, `std/array`, `std/maps`, `std/obj`, `runtime/arrays` and `runtime/value_arrays`. Haxeon
+  emits no `OSetThis` or `OSetEnumField`, and `OSetMem` and `OSetGlobal` store no pointer into the heap (a flat value
+  holds none).
+- Not done: the natives no test reaches with an old block yet (`std/{buffer,bytes,cast,error,fun,sys,thread,types}`,
+  `runtime/{bytes,iterators,native_call,strings,system}`, the C backend's output), the audit of natives outside the
+  fork and the runtime, the unknown-native rule, and macOS/Windows runs.
 
 ### Phase 2: young collections with sticky mark bits
 

@@ -1,3 +1,4 @@
+#define HL_GC_WRITE_FAMILY "runtime/strings"
 #include "runtime.h"
 
 /* The storage and its conversions. Every other file of the runtime reaches a String's text through these. */

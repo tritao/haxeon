@@ -1,7 +1,9 @@
 // Stores of new values into blocks that a collection already found live, one kind of store per line, for the card
 // barrier's checker and young collections (tests/integration/test-gc-cards.sh, test-gc-young.sh): each store must go
 // through the write barrier, or the checker reports the word at the next collection. Run alone, it only checks the
-// values it stored.
+// values it stored. The test also drops each family of barriers in turn, and the checker must see each.
+import std.thread.ThreadLocal;
+
 enum Shape {
 	Leaf;
 	Pair(left:Shape, right:Shape);
@@ -49,6 +51,9 @@ class Main {
 	static var kept:Array<Box> = [];
 	static var keys:Array<Box> = [];
 	static var slots:Array<Slot> = [];
+	// Set through natives: Reflect.setField on anonymous objects, and a thread-local's value.
+	static var dynamics:Array<Dynamic> = [];
+	static var local = new ThreadLocal<Box>();
 	// Grown past a megabyte, so its storage is a large block, alone on its page.
 	static var large:Array<Box> = [];
 
@@ -88,7 +93,10 @@ class Main {
 			anon.inner = fresh(n + 13);
 			slots[i].box = fresh(n + 14);
 			slots[(i + 1) % slots.length] = new Slot(fresh(n + 15), n);
+			Reflect.setField(dynamics[i], "value", fresh(n + 16));
+			Reflect.setField(dynamics[i], "round" + round, fresh(n + 17));
 		}
+		local.value = fresh(round * 1000 + 999);
 		for (i in 0...64)
 			large[i * 2000] = fresh(round * 1000 + i);
 	}
@@ -114,8 +122,12 @@ class Main {
 			// slot i took a box at step i, then slot 0 a whole value at the last step
 			var expected = i == 0 ? round * 1000 + slots.length - 1 + 15 : n + 14;
 			if (slots[i].box.label != "fresh " + expected) throw "slot " + i;
+			if ((Reflect.field(dynamics[i], "value"):Box).label != "fresh " + (n + 16)) throw "dynamic " + i;
+			if ((Reflect.field(dynamics[i], "round" + round):Box).label != "fresh " + (n + 17)) throw "added " + i;
 			total += old.count();
 		}
+		var held = local.value;
+		if (held == null || held.label != "fresh " + (round * 1000 + 999)) throw "local";
 		for (i in 0...64)
 			if (large[i * 2000].label != "fresh " + (round * 1000 + i)) throw "large " + i;
 		return total;
@@ -132,6 +144,7 @@ class Main {
 			kept.push(box);
 			keys.push(fresh(-i));
 			slots.push(new Slot(fresh(i), i));
+			dynamics.push({seed: i});
 		}
 		var total = 0;
 		for (round in 0...6) {

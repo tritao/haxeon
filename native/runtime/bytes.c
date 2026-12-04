@@ -1,3 +1,4 @@
+#define HL_GC_WRITE_FAMILY "runtime/bytes"
 #include "runtime.h"
 
 /* A direct C call reads a Bytes argument's data pointer at this offset (HlLoweringDecisions.BYTES_DATA_OFFSET), as compiled
