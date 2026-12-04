@@ -7,8 +7,9 @@ Date: 2026-12-04
 Proposed. Step 1 (`Float64` and `Int32` are `Float` and `Int`) is implemented: the parser reads either name, unqualified
 in a type, as the type it names, so nothing after it sees a second name. Step 2 is implemented: both Wasm backends
 keep a `Float32` in an f32 local and in 4 bytes of linear memory, and widen it only to box it or to pass it where a
-`Float` is expected. Step 3 is implemented for `Float32` (arithmetic, comparison, `++`, compound assignment, the
-implicit widening to `Float` and literals); the narrow integers are its second part.
+`Float` is expected. Step 3 is implemented for `Float32` and for `Int8`, `UInt8`, `Int16` and `UInt16` (arithmetic,
+comparison, bitwise operators, `++`, compound assignment, implicit widening, literals that must fit); `UInt32` and
+`UInt64`, which also need unsigned comparison, division and conversion, are its last part.
 
 ## Context
 

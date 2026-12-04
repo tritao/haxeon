@@ -15,6 +15,9 @@ enum ConversionPlan {
 
 	/** A Float32 widened to a Float, which holds every Float32 exactly (ADR 0024). */
 	Float32ToFloat;
+
+	/** An Int8, UInt8, Int16 or UInt16 widened to a number type that holds all its values (ADR 0024). */
+	NarrowIntegerWidening;
 	FromDynamic;
 	AbstractCast;
 	ReferenceCast;
@@ -79,6 +82,8 @@ class TypeRelations {
 			return IntToInt64;
 		if (actual.match(TNativeScalar("f32")) && expected.match(TFloat))
 			return Float32ToFloat;
+		if (narrowIntegerRange(actual) != null && widensNarrowInteger(actual, expected))
+			return NarrowIntegerWidening;
 		if ((switch (actual) {
 			case TDynamic: true;
 			default: false;
@@ -280,7 +285,8 @@ class TypeRelations {
 
 	public function convertsInFunction(actual:CompilerType, expected:CompilerType):Bool
 		return isAssignable(actual, expected)
-			|| conversion(actual, expected).match(IntToFloat | Float32ToFloat | UnwrapNullableDefault);
+			|| conversion(actual,
+			expected).match(IntToFloat | Float32ToFloat | NarrowIntegerWidening | UnwrapNullableDefault);
 
 	/**
 	 * Whether `left` and `right` are a reference type that holds null and its `Null<>`, either way round: one storage, so an array of
@@ -932,6 +938,47 @@ class TypeRelations {
 			case TNullable(element): isValueClass(abstractRepresentation(element));
 			default: false;
 		};
+
+	/**
+	 * The values of a narrow integer type, which computes in an Int and wraps at its width (ADR 0024): `Int8`, `UInt8`,
+	 * `Int16` and `UInt16`. Null for any other type.
+	 */
+	public static function narrowIntegerRange(type:CompilerType):Null<{min:Int, max:Int}>
+		return switch type {
+			case TNativeScalar("i8"): {min: -128, max: 127};
+			case TNativeScalar("u8"): {min: 0, max: 255};
+			case TNativeScalar("i16"): {min: -32768, max: 32767};
+			case TNativeScalar("u16"): {min: 0, max: 65535};
+			default: null;
+		};
+
+	/**
+	 * The type of an operation on two integers that compute in an Int (a narrow integer type or Int): the smallest of
+	 * Int8, UInt8, Int16, UInt16 and Int that holds the values of both.
+	 */
+	public static function integerJoin(left:CompilerType, right:CompilerType):CompilerType {
+		var a = narrowIntegerRange(left), b = narrowIntegerRange(right);
+		if (a == null || b == null)
+			return TInt;
+		var min = a.min < b.min ? a.min : b.min, max = a.max > b.max ? a.max : b.max;
+		return if (min >= -128 && max <= 127) TNativeScalar("i8") else if (min >= 0
+			&& max <= 255) TNativeScalar("u8") else if (min >= -32768
+			&& max <= 32767) TNativeScalar("i16") else if (min >= 0 && max <= 65535) TNativeScalar("u16") else TInt;
+	}
+
+	/** Whether every value of the narrow integer type `narrow` is a value of `wider`, a number type, unchanged. */
+	public static function widensNarrowInteger(narrow:CompilerType, wider:CompilerType):Bool {
+		var range = narrowIntegerRange(narrow);
+		if (range == null)
+			return false;
+		var target = narrowIntegerRange(wider);
+		if (target != null)
+			return target.min <= range.min && range.max <= target.max;
+		return switch wider {
+			case TInt, TInt64, TFloat, TNativeScalar("f32"): true;
+			default: false;
+		};
+	}
 
 	static function isNativeValue(type:CompilerType):Bool
 		return switch type {

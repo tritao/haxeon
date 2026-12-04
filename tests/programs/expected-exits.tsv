@@ -812,3 +812,4 @@ float32-field-reflection	42
 nullable-scalar-split-names	42
 sized-number-aliases	42
 float32-arithmetic	42
+narrow-integer-arithmetic	42

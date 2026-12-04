@@ -2320,7 +2320,7 @@ class IrGenerator {
 			if (!builder.isTerminated())
 				values = [left, rightValue];
 		}
-		return switch node.expression {
+		return wrapNarrow(switch node.expression {
 			case TAdd(_, _): builder.add(values[0], values[1]);
 			case TSub(_, _): builder.sub(values[0], values[1]);
 			case TMul(_, _): builder.mul(values[0], values[1]);
@@ -2333,7 +2333,7 @@ class IrGenerator {
 			case TShiftRight(_, _): builder.shiftRight(values[0], values[1]);
 			case TUnsignedShiftRight(_, _): builder.unsignedShiftRight(values[0], values[1]);
 			default: throw new InternalError('Not an arithmetic operator: ${node.expression}');
-		};
+		}, node.type, builder);
 	}
 
 	function lowerExpressionAt(expression:TypedExpression, builder:IrLocalsBuilder,
@@ -2519,6 +2519,9 @@ class IrGenerator {
 					// `0.0 - x` is +0.0 for x = 0.0, where negation is -0.0: multiplying by -1 flips the sign of every value.
 					case TFloat: builder.mul(typed, builder.constFloat(-1.0));
 					case TNativeScalar("f32"): builder.mul(typed, builder.constFloat(-1.0, F32));
+					case TNativeScalar("i8" | "u8" | "i16" | "u16"): wrapNarrow(builder.sub(builder.constInt(0), typed),
+						value.type,
+						builder);
 					default: throw new InternalError('Cannot lower numeric negation for ${value.type}');
 				}
 			case TLess(a, b):
@@ -2802,6 +2805,14 @@ class IrGenerator {
 				lowerJumpExpression(TBreak(expression.span), expression, builder, localTypes);
 			case TContinueExpression:
 				lowerJumpExpression(TContinue(expression.span), expression, builder, localTypes);
+			// A cast into a narrow integer type converts to an Int and wraps it at the type's width (ADR 0024).
+			case TCast(value) if (TypeRelations.narrowIntegerRange(expression.type) != null
+				&& !TypeRelations.equals(switch value.type {
+					case TNullable(element): element;
+					default: value.type;
+				}, expression.type)): wrapNarrow(lowerExpression(new TypedExpression(TCast(value), TInt,
+					expression.span), builder, localTypes),
+					expression.type, builder);
 			case TCast(value), TAbiCast(value):
 				var source = lowerExpression(value, builder, localTypes),
 					target = lowerType(expression.type);
@@ -3607,26 +3618,26 @@ class IrGenerator {
 				var type = lowerType(expression.type),
 					oldValue = builder.load(name, type),
 					one = incrementOne(expression.type, builder);
-				builder.store(name, delta > 0 ? builder.add(oldValue, one) : builder.sub(oldValue, one));
+				builder.store(name, stepped(expression.type, oldValue, one, delta, builder));
 				oldValue;
 			case TPostfixLocal(name, delta):
 				var cell = builder.load('$' + 'cell:$name', Obj(scratch.cells.get(name) ?? "")),
 					oldValue = builder.fieldGet(cell, "value", lowerType(expression.type)),
 					one = incrementOne(expression.type, builder);
-				builder.fieldSet(cell, "value", delta > 0 ? builder.add(oldValue, one) : builder.sub(oldValue, one));
+				builder.fieldSet(cell, "value", stepped(expression.type, oldValue, one, delta, builder));
 				oldValue;
 			case TPostfixCaptured(name, delta):
 				var owner = environmentType(localTypes, "Captured increment", name);
 				var cell = builder.fieldGet(builder.load("this", owner), name, Obj(captureCell(name))),
 					oldValue = builder.fieldGet(cell, "value", lowerType(expression.type)),
 					one = incrementOne(expression.type, builder);
-				builder.fieldSet(cell, "value", delta > 0 ? builder.add(oldValue, one) : builder.sub(oldValue, one));
+				builder.fieldSet(cell, "value", stepped(expression.type, oldValue, one, delta, builder));
 				oldValue;
 			case TPostfixStaticField(owner, name, delta):
 				var oldValue = builder.globalGet(owner + "." + name, lowerType(expression.type)),
 					one = incrementOne(expression.type, builder);
 				builder.globalSet(owner + "." + name,
-					delta > 0 ? builder.add(oldValue, one) : builder.sub(oldValue, one));
+					stepped(expression.type, oldValue, one, delta, builder));
 				oldValue;
 			case TPostfixField(object, name, delta):
 				var observableBit = observableFieldBit(object.type, name),
@@ -3642,7 +3653,7 @@ class IrGenerator {
 						}) ? builder.call(erasedOwnerOperation(object.type, "get", name), [receiver],
 							type) : builder.fieldGet(receiver, name, type),
 							one = incrementOne(expression.type, builder),
-							after = delta > 0 ? builder.add(oldValue, one) : builder.sub(oldValue, one);
+							after = stepped(expression.type, oldValue, one, delta, builder);
 					if ((switch (receiver.type) {
 						case Dyn: true;
 						default: false;
@@ -3655,7 +3666,7 @@ class IrGenerator {
 					var receiver = lowerExpression(object, builder, localTypes),
 						before = builder.fieldGet(receiver, name, lowerType(expression.type)),
 						one = incrementOne(expression.type, builder),
-						after = delta > 0 ? builder.add(before, one) : builder.sub(before, one);
+						after = stepped(expression.type, before, one, delta, builder);
 					lowerObservableFieldWrite(receiver, name, observableBit, expression.type, before, after, builder,
 						localTypes);
 				} else if (optionalPlace != null) {
@@ -3665,7 +3676,7 @@ class IrGenerator {
 							lowerType(expression.type)),
 						one = incrementOne(expression.type, builder);
 					builder.fieldSet(builder.load(owner.name, owner.type), field,
-						delta > 0 ? builder.add(oldValue, one) : builder.sub(oldValue, one));
+						stepped(expression.type, oldValue, one, delta, builder));
 					oldValue;
 				} else if (projection != null) {
 					var field = flatFieldAtPath(projection.recordName, projection.path.concat([name])),
@@ -3678,7 +3689,7 @@ class IrGenerator {
 						address = flatFieldPointer(pointer, field.offset, builder),
 						oldValue = builder.memoryLoad(address, field.field.type, layout.size, layout.signed),
 						one = incrementOne(expression.type, builder);
-					builder.memoryStore(address, delta > 0 ? builder.add(oldValue, one) : builder.sub(oldValue, one),
+					builder.memoryStore(address, stepped(expression.type, oldValue, one, delta, builder),
 						layout.size);
 					oldValue;
 				} else {
@@ -3688,7 +3699,7 @@ class IrGenerator {
 						oldValue = builder.fieldGet(receiver, name, lowerType(expression.type)),
 						one = incrementOne(expression.type, builder);
 					builder.fieldSet(receiver, name,
-						delta > 0 ? builder.add(oldValue, one) : builder.sub(oldValue, one));
+						stepped(expression.type, oldValue, one, delta, builder));
 					oldValue;
 				}
 			case TPostfixIndex(array, index, delta):
@@ -3698,7 +3709,7 @@ class IrGenerator {
 					oldValue = elementGet(builder, receiver, offset, lowerType(expression.type)),
 					one = incrementOne(expression.type, builder);
 				elementSet(builder, receiver, offset,
-					delta > 0 ? builder.add(oldValue, one) : builder.sub(oldValue, one));
+					stepped(expression.type, oldValue, one, delta, builder));
 				oldValue;
 			case TMapGet(map, key):
 				var mapType = switch map.type {
@@ -4796,9 +4807,28 @@ class IrGenerator {
 			default: builder.constNull(type);
 		};
 
+	/** `value` after an increment (`delta` > 0) or a decrement by `one`, wrapped at the width of a narrow `type`. */
+	function stepped(type:CompilerType, value:IrValue, one:IrValue, delta:Int, builder:IrLocalsBuilder):IrValue
+		return wrapNarrow(delta > 0 ? builder.add(value, one) : builder.sub(value, one), type, builder);
+
+	/**
+	 * `value`, an Int that a narrow integer type's operation computed, wrapped at its width: sign-extended for Int8 and
+	 * Int16, masked for UInt8 and UInt16 (ADR 0024). Any other type's value is returned as it is.
+	 */
+	function wrapNarrow(value:IrValue, type:CompilerType, builder:IrLocalsBuilder):IrValue
+		return switch type {
+			case TNativeScalar("i8"): builder.shiftRight(builder.shiftLeft(value, builder.constInt(24)),
+				builder.constInt(24));
+			case TNativeScalar("i16"): builder.shiftRight(builder.shiftLeft(value, builder.constInt(16)),
+				builder.constInt(16));
+			case TNativeScalar("u8"): builder.bitAnd(value, builder.constInt(0xff));
+			case TNativeScalar("u16"): builder.bitAnd(value, builder.constInt(0xffff));
+			default: value;
+		};
+
 	function incrementOne(type:CompilerType, builder:IrLocalsBuilder):IrValue
 		return switch type {
-			case TInt: builder.constInt(1);
+			case TInt, TNativeScalar("i8" | "u8" | "i16" | "u16"): builder.constInt(1);
 			case TNativeScalar("f32"): builder.constFloat(1.0, F32);
 			default: builder.constFloat(1.0);
 		};

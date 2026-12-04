@@ -821,6 +821,15 @@ class TestMain {
 			'Int64 and Float arithmetic requires an explicit conversion');
 		expectCompileError('function main():Int { var single:Float32 = 0.5; var wide = 2.0; var narrowed:Float32 = single * wide; return 0; }',
 			'Type mismatch for local "narrowed": expected Float32, got Float');
+		// A narrow integer literal must fit its type, and narrowing an Int into one is explicit (ADR 0024).
+		expectCompileError('function main():Int { var byte:UInt8 = 300; return 0; }',
+			'Integer literal 300 is outside the range of UInt8 (0 to 255)');
+		expectCompileError('function main():Int { var small:Int8 = -129; return 0; }',
+			'Integer literal -129 is outside the range of Int8 (-128 to 127)');
+		expectCompileError('function main():Int { var count = 3; var byte:UInt8 = count; return 0; }',
+			'Type mismatch for local "byte": expected UInt8, got Int');
+		expectCompileError('function main():Int { var byte:UInt8 = 1; var count = 3; var sum:UInt8 = byte + count; return 0; }',
+			'Type mismatch for local "sum": expected UInt8, got Int');
 		expectCompileError('class Invalid { static final value:Int = "wrong"; } function main():Int { return 0; }',
 			'Type mismatch for static field "Invalid.value": expected Int, got String');
 		expectCompileError('function main():Int { var value:Int = 1; value = "wrong"; return value; }',

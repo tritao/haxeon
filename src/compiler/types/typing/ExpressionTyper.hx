@@ -2289,6 +2289,14 @@ class ExpressionTyper {
 
 	public function negate(value:AstExpression, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExpression {
+		// A negative literal where a narrow integer is expected is that integer, and must fit it: -128 is an Int8.
+		if (expectedType != null && TypeRelations.narrowIntegerRange(expectedType) != null)
+			switch value {
+				case IntegerLiteral(number, _):
+					requireFits(-number, expectedType, span);
+					return new TypedExpression(TIntLiteral(-number), expectedType, span);
+				default:
+			}
 		var typedValue = bodyTyper.typeExpression(value, scope, (switch (expectedType) {
 			case TInt64, TNativeScalar("f32"): true;
 			default: false;
@@ -2450,7 +2458,8 @@ class ExpressionTyper {
 		if (sameType(typedTarget.type, TDynamic) || isNullableNumber(storedType(target, typedTarget, scope)))
 			return rewrittenPostfixIncrement(target, delta, span, scope);
 		if (!sameType(typedTarget.type, TInt) && !sameType(typedTarget.type, TFloat)
-			&& !typedTarget.type.match(TNativeScalar("f32")))
+			&& !typedTarget.type.match(TNativeScalar("f32"))
+			&& TypeRelations.narrowIntegerRange(typedTarget.type) == null)
 			fail(DiagnosticCode.INCREMENT_TARGET, "Postfix increment requires a numeric target", span);
 		var operation:TypedExpressionKind = switch typedTarget.expression {
 			case TLocal(name): TPostfixLocal(name, delta);
@@ -2706,6 +2715,7 @@ class ExpressionTyper {
 					case TNativeScalar(name) if (name != "f32"): expectedType;
 					case _: TInt;
 				};
+				requireFits(value, type, span);
 				new TypedExpression(TIntLiteral(value), type, span);
 			case Int64Literal(value, span): typeInt64Literal(value, expectedType, span);
 			case FloatLiteral(value, span):
@@ -2883,7 +2893,8 @@ class ExpressionTyper {
 		if (!isNumeric(left.type) || !isNumeric(right.type))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Modulo requires matching numeric operands", span);
 		var promoted = promoteNumericOperands(left, right, span);
-		if (sameType(promoted.type, TInt) || sameType(promoted.type, TInt64))
+		if (sameType(promoted.type, TInt) || sameType(promoted.type, TInt64)
+			|| TypeRelations.narrowIntegerRange(promoted.type) != null)
 			return new TypedExpression(TMod(promoted.left, promoted.right), promoted.type, span);
 		// A Float32 remainder is exact in a Float, so it is taken there and narrowed back.
 		var remainder = new TypedExpression(TCall("__math_fmod", [
@@ -2931,11 +2942,12 @@ class ExpressionTyper {
 			right = bodyTyper.coerce(right, rightNumeric, "bitwise operand",
 				DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
 		if (operation >= 3) {
-			if (!sameType(left.type, TInt) && !sameType(left.type, TInt64))
-				fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Shift operators require an Int or Int64 value",
+			if (!isIntegerOperand(left.type))
+				fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Shift operators require an integer value",
 					span);
-			if (!sameType(right.type, TInt))
+			if (!sameType(right.type, TInt) && TypeRelations.narrowIntegerRange(right.type) == null)
 				fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Shift counts must be Int values", span);
+			right = bodyTyper.coerce(right, TInt, "shift count", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
 			var shift:TypedExpressionKind = switch operation {
 				case 3: TShiftLeft(left, right);
 				case 4: TShiftRight(left, right);
@@ -2944,10 +2956,20 @@ class ExpressionTyper {
 			return new TypedExpression(shift, left.type, span);
 		}
 
-		if ((!sameType(left.type, TInt) && !sameType(left.type, TInt64))
-			|| (!sameType(right.type, TInt) && !sameType(right.type, TInt64)))
+		if (!isIntegerOperand(left.type) || !isIntegerOperand(right.type))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Bitwise operators require integer operands", span);
-		var operandType = sameType(left.type, TInt64) || sameType(right.type, TInt64) ? TInt64 : TInt;
+		var narrowLiteral = TypeRelations.narrowIntegerRange(left.type) != null ? sizedLiteral(right, left.type) : null;
+		if (narrowLiteral != null)
+			right = narrowLiteral;
+		else {
+			narrowLiteral = TypeRelations.narrowIntegerRange(right.type) != null ? sizedLiteral(left,
+				right.type) : null;
+			if (narrowLiteral != null)
+				left = narrowLiteral;
+		}
+		var operandType = sameType(left.type, TInt64)
+			|| sameType(right.type, TInt64) ? TInt64 : TypeRelations.integerJoin(left.type,
+			right.type);
 		left = bodyTyper.coerce(left, operandType, "bitwise operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
 		right = bodyTyper.coerce(right, operandType, "bitwise operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
 		var expression:TypedExpressionKind = switch operation {
@@ -3360,7 +3382,7 @@ class ExpressionTyper {
 
 	function numericRepresentation(type:CompilerType):Null<CompilerType>
 		return switch type {
-			case TInt, TInt64, TFloat, TNativeScalar("f32"): type;
+			case TInt, TInt64, TFloat, TNativeScalar("f32" | "i8" | "u8" | "i16" | "u16"): type;
 			case TAbstract(_, _, representation) if (session.relations.isAssignable(type, representation)):
 				switch representation {
 					case TInt, TInt64, TFloat: representation;
@@ -3382,36 +3404,77 @@ class ExpressionTyper {
 			rightNumeric = numericRepresentation(right.type);
 		if (leftNumeric == null || rightNumeric == null)
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Arithmetic requires numeric operands", span);
-		// A Float32 operation stays a Float32 when the other operand is one too or a literal, which takes its type; with
-		// any other number it is a Float, which holds both (ADR 0024).
-		var single = TNativeScalar("f32");
-		if (sameType(leftNumeric, single) && !sameType(rightNumeric, single)) {
-			var literal = float32Literal(right);
+		// A sized operand gives its type to a literal on the other side that it holds (ADR 0024).
+		if (!sameType(leftNumeric, rightNumeric)) {
+			var literal = sizedLiteral(right, leftNumeric);
 			if (literal != null) {
 				right = literal;
-				rightNumeric = single;
-			}
-		} else if (sameType(rightNumeric, single) && !sameType(leftNumeric, single)) {
-			var literal = float32Literal(left);
-			if (literal != null) {
-				left = literal;
-				leftNumeric = single;
+				rightNumeric = leftNumeric;
+			} else {
+				literal = sizedLiteral(left, rightNumeric);
+				if (literal != null) {
+					left = literal;
+					leftNumeric = rightNumeric;
+				}
 			}
 		}
+		// The operation's type holds both operands: a Float32 operation stays a Float32 with a Float32 or a narrow
+		// integer, which it holds exactly, and is a Float with any other number; two integers that compute in an Int have
+		// the smallest such type that holds both.
+		var single = TNativeScalar("f32");
 		var hasInt64 = sameType(leftNumeric, TInt64) || sameType(rightNumeric, TInt64);
 		var hasFloat32 = sameType(leftNumeric, single) || sameType(rightNumeric, single);
 		var hasFloat = sameType(leftNumeric, TFloat) || sameType(rightNumeric, TFloat);
 		if (hasInt64 && (hasFloat || hasFloat32))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
 				"Int64 and Float arithmetic requires an explicit conversion", span);
-		var type = hasInt64 ? TInt64 : hasFloat32 && sameType(leftNumeric, rightNumeric) ? single : hasFloat32
-			|| forceFloat || hasFloat ? TFloat : TInt;
+		var type = if (hasInt64) TInt64 else if (hasFloat32 && !hasFloat
+			&& (sameType(leftNumeric, rightNumeric)
+			|| TypeRelations.narrowIntegerRange(sameType(leftNumeric, single) ? rightNumeric : leftNumeric) != null))
+			single else if (hasFloat32 || hasFloat || forceFloat) TFloat else TypeRelations.integerJoin(leftNumeric,
+			rightNumeric);
 		return {
 			left: bodyTyper.coerce(left, type, "numeric operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION),
 			right: bodyTyper.coerce(right, type, "numeric operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION),
 			type: type
 		};
 	}
+
+	/**
+	 * A numeric literal (or its negation) as a literal of the sized type `type`: a Float32, or a narrow integer that holds
+	 * its value. Null for any other expression or type.
+	 */
+	static function sizedLiteral(value:TypedExpression, type:CompilerType):Null<TypedExpression> {
+		if (type.match(TNativeScalar("f32")))
+			return float32Literal(value);
+		var range = TypeRelations.narrowIntegerRange(type), number = integerLiteralValue(value);
+		return range == null || number == null || number < range.min
+			|| number > range.max ? null : new TypedExpression(TIntLiteral(number),
+			type, value.span);
+	}
+
+	/** Whether a bitwise operator takes `type`: Int, Int64, or a narrow integer type. */
+	static function isIntegerOperand(type:CompilerType):Bool
+		return sameType(type, TInt) || sameType(type, TInt64) || TypeRelations.narrowIntegerRange(type) != null;
+
+	/** Fails when the integer literal `value` is outside the narrow integer type `type` it is typed as (ADR 0024). */
+	function requireFits(value:Int, type:CompilerType, span:SourceSpan):Void {
+		var range = TypeRelations.narrowIntegerRange(type);
+		if (range != null && (value < range.min || value > range.max))
+			fail(DiagnosticCode.VALUE_CONVERSION,
+				'Integer literal $value is outside the range of ${SemanticSignature.display(type)} (${range.min} to ${range.max})',
+				span);
+	}
+
+	/** The value of an integer literal or its negation, or null for any other expression. */
+	static function integerLiteralValue(value:TypedExpression):Null<Int>
+		return switch value.expression {
+			case TIntLiteral(number): number;
+			case TNegate(inner):
+				var number = integerLiteralValue(inner);
+				number == null ? null : -number;
+			default: null;
+		};
 
 	/** A numeric literal (or its negation) as a Float32 literal, or null for any other expression. */
 	static function float32Literal(value:TypedExpression):Null<TypedExpression>

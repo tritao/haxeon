@@ -315,6 +315,15 @@ class ConversionResolver {
 				new TypedExpression(TIntToInt64(value), TInt64, value.span);
 			case Float32ToFloat:
 				new TypedExpression(TCast(value), TFloat, value.span);
+			case NarrowIntegerWidening:
+				// A narrow integer is an Int already, sign- or zero-extended; it widens from there.
+				var integer = new TypedExpression(TCast(value), TInt, value.span);
+				switch expected {
+					case TInt64: new TypedExpression(TIntToInt64(integer), TInt64, value.span);
+					case TFloat: new TypedExpression(TIntToFloat(integer), TFloat, value.span);
+					case TInt: integer;
+					default: new TypedExpression(TCast(value), expected, value.span);
+				}
 			case FromDynamic:
 				new TypedExpression(TCast(value), expected, value.span);
 			case ReferenceCast:
