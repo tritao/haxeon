@@ -144,6 +144,17 @@ internal class StyleResolver {
 	function get_cachedStyleCount():Int
 		return youngCacheCount + oldCacheCount;
 
+	/**
+	 * What the resolver retains, for a bounded-run check: the computed styles its cache holds, the transition targets and the
+	 * running animations.
+	 */
+	public function diagnosticCounts():{styles:Int, targets:Int, animations:Int} {
+		var targetCount = 0, animationCount = 0;
+		for (_ in targets) targetCount++;
+		for (_ in activeAnimations) animationCount++;
+		return {styles: cachedStyleCount, targets: targetCount, animations: animationCount};
+	}
+
 	/** Drops resolved styles while retaining animation state and counters. */
 	public function clearCache():Void {
 		youngCache.clear();
