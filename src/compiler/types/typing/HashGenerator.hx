@@ -81,7 +81,7 @@ class HashGenerator {
 			value = new TypedExpression(TLocal("value"), type, span),
 			statements:Array<TypedStatement> = [];
 		switch type {
-			case TNativeScalar(name) if (name == "f32" || name == "f64"):
+			case TNativeScalar("f32"):
 				request(session, TFloat, req.origin, req.span);
 				statements.push(TReturn(call(TFloat, new TypedExpression(TCast(value), TFloat, span), span), span));
 			case TInt, TBool, TNativeScalar(_):

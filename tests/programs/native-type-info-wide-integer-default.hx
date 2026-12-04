@@ -10,7 +10,7 @@ function main():Int {
 		unsigned:Dynamic = info.fields[1].defaultValue,
 		highBit:Dynamic = info.fields[2].defaultValue;
 	if (info.size != 12 || info.alignment != 4 || info.fields.length != 3) return 1;
-	if (info.fields[0].type != "native-scalar:i32"
+	if (info.fields[0].type != "Int"
 		|| info.fields[0].offset != 0 || signed == null || signed.type != "Int" || signed.value != 123456789) return 2;
 	if (info.fields[1].type != "native-scalar:u32"
 		|| info.fields[1].offset != 4 || unsigned == null || unsigned.type != "Int" || unsigned.value != 0) return 3;

@@ -637,7 +637,6 @@ class IrProgramAssembler {
 			case TNativeScalar(name):
 				name == "i8"
 					|| name == "i16"
-					|| name == "i32"
 					|| name == "i64"
 					|| name == "c_schar"
 					|| name == "c_short"

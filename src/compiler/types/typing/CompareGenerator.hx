@@ -212,7 +212,7 @@ class CompareGenerator {
 
 	static function isFloating(type:CompilerType):Bool
 		return switch type {
-			case TNativeScalar(name): name == "f32" || name == "f64";
+			case TNativeScalar(name): name == "f32";
 			default: false;
 		};
 

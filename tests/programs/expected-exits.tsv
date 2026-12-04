@@ -810,3 +810,4 @@ nullable-scalar-fields	42
 nullable-scalar-results	42
 float32-field-reflection	42
 nullable-scalar-split-names	42
+sized-number-aliases	42

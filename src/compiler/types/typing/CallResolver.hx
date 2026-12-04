@@ -811,7 +811,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 	static function isFloatingMapKey(type:CompilerType):Bool
 		return switch type {
 			case TAbstract(_, _, representation), TNullable(representation): isFloatingMapKey(representation);
-			case TFloat, TNativeScalar("f32" | "f64"): true;
+			case TFloat, TNativeScalar("f32"): true;
 			default: false;
 		};
 

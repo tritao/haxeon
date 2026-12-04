@@ -3988,7 +3988,12 @@ class Parser {
 			consume(TokenKind.Greater);
 			return AppliedType(name, arguments);
 		}
-		return NamedType(name);
+		// The names of `Int` and `Float` at their width (ADR 0024): the same types, not abstracts over them.
+		return switch name {
+			case "Int32": IntType;
+			case "Float64": FloatType;
+			default: NamedType(name);
+		};
 	}
 
 	function failType(message:String):AstType {

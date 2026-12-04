@@ -4,7 +4,8 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed.
+Proposed. Step 1 (`Float64` and `Int32` are `Float` and `Int`) is implemented: the parser reads either name, unqualified
+in a type, as the type it names, so nothing after it sees a second name.
 
 ## Context
 

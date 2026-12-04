@@ -190,10 +190,10 @@ class NativeTypeDescriptor {
 			case _: null;
 		};
 
-	/** Int32 and UInt32 defaults use the exact signed Int carrier bit pattern. */
+	/** A UInt32 default uses the exact signed Int carrier bit pattern. */
 	public static function integerDefaultFits(type:String, value:Int):Bool
 		return switch type {
-			case "native-scalar:i32" | "native-scalar:u32": true;
+			case "native-scalar:u32": true;
 			case _: var range = narrowIntegerDefaultRange(type);
 				range != null && value >= range.min && value <= range.max;
 		};

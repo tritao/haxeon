@@ -337,7 +337,7 @@ class MessagePackSchema {
 			case "native-scalar:u8": value >= 0 && value <= 255;
 			case "native-scalar:i16": value >= -32768 && value <= 32767;
 			case "native-scalar:u16": value >= 0 && value <= 65535;
-			case "native-scalar:i32" | "native-scalar:u32": true;
+			case "native-scalar:u32": true;
 			case _: false;
 		};
 	}

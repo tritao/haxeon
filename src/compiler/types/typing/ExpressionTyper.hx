@@ -2694,14 +2694,14 @@ class ExpressionTyper {
 			case IntegerLiteral(value, span):
 				var type = switch expectedType {
 					case TInt64: TInt64;
-					case TNativeScalar(name) if (name != "f32" && name != "f64"): expectedType;
+					case TNativeScalar(name) if (name != "f32"): expectedType;
 					case _: TInt;
 				};
 				new TypedExpression(TIntLiteral(value), type, span);
 			case Int64Literal(value, span): typeInt64Literal(value, expectedType, span);
 			case FloatLiteral(value, span):
 				var type = switch expectedType {
-					case TNativeScalar("f32") | TNativeScalar("f64"): expectedType;
+					case TNativeScalar("f32"): expectedType;
 					case _: TFloat;
 				};
 				new TypedExpression(TFloatLiteral(value), type, span);
@@ -2729,7 +2729,7 @@ class ExpressionTyper {
 		switch expected {
 			case TFloat:
 				return new TypedExpression(TFloatLiteral(int64ToFloat(value)), TFloat, span);
-			case TNativeScalar(name) if (name == "f32" || name == "f64"):
+			case TNativeScalar("f32"):
 				return new TypedExpression(TFloatLiteral(int64ToFloat(value)), expected, span);
 			case TInt | TNativeScalar(_):
 				throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,

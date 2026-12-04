@@ -17,11 +17,9 @@ class NativeLayout {
 			case "UInt8": "u8";
 			case "Int16": "i16";
 			case "UInt16": "u16";
-			case "Int32": "i32";
 			case "UInt32": "u32";
 			case "UInt64": "u64";
 			case "Float32": "f32";
-			case "Float64": "f64";
 			case "CChar": "c_char";
 			case "CSignedChar": "c_schar";
 			case "CUChar": "c_uchar";
