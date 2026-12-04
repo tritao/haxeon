@@ -1,7 +1,7 @@
 import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
 import compiler.tools.CompilerSession;
-import haxeon.io.FileTree;
+import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import tools.IdentityPath;

@@ -12,8 +12,8 @@ import compiler.ir.pipeline.StaticInitializationOrder;
 import compiler.semantic.DeclarationOwners;
 import compiler.semantic.DeclarationOwners.DeclarationLineage;
 import haxe.io.Bytes;
-import haxeon.io.ByteSink;
-import haxeon.io.SegmentedBytes;
+import portable.io.ByteSink;
+import portable.io.SegmentedBytes;
 
 /** An HLB 9 module (`HlSectionWriter.write`) and the function indices the loader gives it. */
 typedef HlSectionOutput = {

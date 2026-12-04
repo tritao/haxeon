@@ -90,7 +90,7 @@ builds release builds (`driver-release`), the mode tools ship in.
 The `perf-guard` suite (`scripts/perf-guard.py`) builds the compiler from the checkout in release mode and measures that build
 compiling a frozen input: the compiler's sources at the revision `input_revision` in `tests/perf/self-compile-baseline.json`
 names, extracted with `git archive`, so every checkout is measured on the same program and a change that adds code does not
-grow its own input. Only the program is pinned (`src` and `lib/haxeon-io`): the standard library comes from the checkout,
+grow its own input. Only the program is pinned (`src` and `lib/portable`): the standard library comes from the checkout,
 because it ships with the compiler, which names its declarations; a pinned copy breaks with the first change coupling the two. It measures allocated bytes and collections (from the driver's allocation phases), live data at the
 phase boundaries (from a heap census taken there in a second run), peak RSS (an outcome of the collection schedule, so gated
 loosely), and
@@ -387,7 +387,7 @@ the same builds even if the sources change while it runs.
 
 ## Building the compiler's sources from outside (the contract)
 
-The class paths of the compiler are listed once, in `common.hxml` (`src` and `lib/haxeon-io`). Anything that builds or runs these sources
+The class paths of the compiler are listed once, in `common.hxml` (`src` and `lib/portable`). Anything that builds or runs these sources
 with stock Haxe, in this repository or in another one (the editor's project-module builds do), passes `common.hxml` and adds only its
 own class paths:
 
@@ -396,7 +396,7 @@ own class paths:
 ```
 
 Do not list `src` (or any other directory of this tree) by hand: a source that moves to a directory `common.hxml` does not list breaks
-every external tool, and a hand-written list is exactly what missed `lib/haxeon-io` when `haxeon.io` moved there. A tool that caches its
+every external tool, and a hand-written list is exactly what missed `lib/portable` when `portable.io` moved there. A tool that caches its
 build by hashing sources must hash the directories `common.hxml` names, not a fixed pair. `tests/integration/test-external-tool-build.sh`
 builds and runs a small external tool this way and is part of the wave gate.
 
@@ -476,7 +476,7 @@ release's archive directory is laid out as a checkout's `out/sdk`.
 
 The CLI runs the compiler as `build.AotCompiler.program` says: the executable (docs/design/AOT_BACKEND.md) when its stamp
 matches, else the bytecode on the VM when its stamp matches, else (in a checkout) bytecode it builds from the sources with
-the pinned Haxe. A checkout matches the stamps against the digest of its `src/`, `lib/haxeon-io/` and `stdlib/`. A release
+the pinned Haxe. A checkout matches the stamps against the digest of its `src/`, `lib/portable/` and `stdlib/`. A release
 ships no compiler sources, as its compiler cannot change: it matches them against the digest its manifest records
 (`compiler-sources`), so the pinned Haxe is never needed, and `haxeon doctor` does not ask for it.
 

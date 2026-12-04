@@ -435,7 +435,7 @@ class HashLinkBackendSession implements BackendSession {
 	 * `--check-reuse` of the build id, which digests what precedes the sections only: across this session's builds it changes
 	 * exactly when the module's bytes do, as their SHA-256 would.
 	 */
-	function checkBuildId(bytes:haxeon.io.SegmentedBytes, buildId:String):Void {
+	function checkBuildId(bytes:portable.io.SegmentedBytes, buildId:String):Void {
 		var content = build.execution.ContentDigest.makeHex(bytes.flatten()),
 			knownId = buildIdsByContent.get(content),
 			knownContent = contentsByBuildId.get(buildId);

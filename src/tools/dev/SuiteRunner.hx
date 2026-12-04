@@ -4,7 +4,7 @@ import build.execution.ProcessStatus;
 import compiler.core.InternalError;
 import haxe.io.Bytes;
 import haxe.io.Path;
-import haxeon.io.FileTree;
+import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.FileOutput;

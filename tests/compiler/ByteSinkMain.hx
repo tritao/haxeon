@@ -1,7 +1,7 @@
 import haxe.io.Bytes;
 import haxe.io.BytesOutput;
-import haxeon.io.ByteSink;
-import haxeon.io.SegmentedBytes;
+import portable.io.ByteSink;
+import portable.io.SegmentedBytes;
 
 /** ByteSink writes the bytes a BytesOutput would, copies what it is given unless told it may share it, and finishes into segments. */
 class ByteSinkMain {

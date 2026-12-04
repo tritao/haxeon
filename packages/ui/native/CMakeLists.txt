@@ -612,7 +612,7 @@ if(NK_BUILD_EXAMPLES)
     if(EXISTS "${NKUI_HAXEON_HAXE_BIN}")
         file(GLOB_RECURSE NKUI_HAXEON_DEPS CONFIGURE_DEPENDS
             "${NKUI_HAXEON_DIR}/src/*.hx"
-            "${NKUI_HAXEON_DIR}/lib/haxeon-io/*.hx"
+            "${NKUI_HAXEON_DIR}/lib/portable/*.hx"
             "${NKUI_HAXEON_DIR}/stdlib/*.hx")
 
         if(EMSCRIPTEN)

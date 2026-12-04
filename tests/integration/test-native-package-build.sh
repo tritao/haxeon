@@ -15,7 +15,7 @@ fi
 cp -R "$repo_dir/tests/fixtures/build/native-package/." "$project_dir/"
 
 run_cli() {
-	HAXEON_SDK="$sdk" HAXEON_COMPILER_SOURCE="$repo_dir/src" "$haxe" --cwd "$repo_dir" -cp "$repo_dir/src" -cp "$repo_dir/lib/haxeon-io" --run tools.HaxeonCli "$@"
+	HAXEON_SDK="$sdk" HAXEON_COMPILER_SOURCE="$repo_dir/src" "$haxe" --cwd "$repo_dir" -cp "$repo_dir/src" -cp "$repo_dir/lib/portable" --run tools.HaxeonCli "$@"
 }
 
 # Applies a sed expression to a file in place, in the form GNU and BSD sed both take.

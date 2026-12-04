@@ -7,9 +7,9 @@ import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.Json;
 import haxe.io.Path;
+import portable.toml.TomlParser;
+import portable.toml.TomlPrinter;
 import sys.FileSystem;
-import toml.TomlParser;
-import toml.TomlPrinter;
 
 class NativeManifest {
 	public final sources:Array<String>;

@@ -127,7 +127,7 @@ class Exposure:
     """The short names an import makes visible: types, enum constructors and enum abstract values, read from the sources."""
 
     def __init__(self, root):
-        self.roots = [os.path.join(root, d) for d in ("src", "lib/haxeon-io", "stdlib", ".tools/haxe/std")]
+        self.roots = [os.path.join(root, d) for d in ("src", "lib/portable", "stdlib", ".tools/haxe/std")]
         self.modules = {}
 
     def module(self, parts):

@@ -4,9 +4,9 @@ import compiler.core.InternalError;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import haxe.Json;
 import haxe.io.Path;
+import portable.toml.TomlParser;
 import sys.FileSystem;
 import sys.io.File;
-import toml.TomlParser;
 
 /**
  * The formatting of a source file, from its project: the `format` section of the nearest manifest (haxeon.toml or haxeon.json) above

@@ -13,7 +13,7 @@ work="$haxeon_suite_out/self-build"
 mkdir -p "$work"
 compiler=${HAXEON_COMPILER_HL:-$("$haxeon_root/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)}
 mode=$("$haxeon_root/scripts/haxeon" dev tool-build-mode)
-roots=(src lib/haxeon-io stdlib)
+roots=(src lib/portable stdlib)
 (cd "$haxeon_root" && find "${roots[@]}" -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"
 
 started=$SECONDS

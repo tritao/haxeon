@@ -11,7 +11,7 @@ import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.service.LanguageService;
 import editor.lsp.ProjectWorkspace;
 import haxe.io.Path;
-import haxeon.io.FileTree;
+import portable.io.FileTree;
 import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;

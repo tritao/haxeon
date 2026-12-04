@@ -36,7 +36,7 @@ import build.native.NativeToolchain;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
-import haxeon.io.FileTree;
+import portable.io.FileTree;
 import project.CompilerInputs;
 import project.FfiManifest.FfiImportManifest;
 import project.HaxelibSourceAcquirer;

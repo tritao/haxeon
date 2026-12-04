@@ -199,7 +199,7 @@ export function memberHtml(member, index) {
   }
 }
 
-const standardLibraryFile = /^(stdlib|lib\/haxeon-io)\//;
+const standardLibraryFile = /^(stdlib|lib\/portable)\//;
 
 /**
  * Where a declaration's source is in the repository: in its package's directory, when the build described that package, or,

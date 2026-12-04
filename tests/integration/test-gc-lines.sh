@@ -33,12 +33,12 @@ run stress gc-lines "blocks checked" HL_GC_STRESS=89
 run young gc-card-stores "stores checked" HL_GC_YOUNG=1 HL_GC_YOUNG_VERIFY=2 HL_GC_YOUNG_TRIGGER=262144
 compiler=$("$root/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)
 mode=$("$root/scripts/haxeon" dev tool-build-mode)
-(cd "$root" && find src lib/haxeon-io stdlib -name '*.hx' | LC_ALL=C sort) >"$work/sources.txt"
+(cd "$root" && find src lib/portable stdlib -name '*.hx' | LC_ALL=C sort) >"$work/sources.txt"
 for vm in lines default; do
 	vm_path=$hl
 	[ $vm = default ] && vm_path="$("$root/scripts/hashlink-path.sh")/hl"
 	(cd "$root" && env HL_GC_LINES_VERIFY=1 "$vm_path" "$compiler" "--build-mode=$mode" --entry=tools.CompilerExecutable \
-		--root=src --root=lib/haxeon-io --root=stdlib "--sources-file=$work/sources.txt" "--output=$work/compiler-$vm.hl") \
+		--root=src --root=lib/portable --root=stdlib "--sources-file=$work/sources.txt" "--output=$work/compiler-$vm.hl") \
 		>"$work/self-$vm.log" 2>&1 || { tail -20 "$work/self-$vm.log" >&2; echo "FAIL: the self-compile on the $vm VM" >&2; exit 1; }
 done
 cmp -s "$work/compiler-lines.hl" "$work/compiler-default.hl" ||

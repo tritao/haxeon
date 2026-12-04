@@ -19,7 +19,7 @@ typedef HlArtifact = {
 	final patchBytes:Null<Bytes>;
 
 	/** The module as HLB 9 module sections (`HlSectionWriter`), whose function indices are the ones the loader's link gives. */
-	final sections:haxeon.io.SegmentedBytes;
+	final sections:portable.io.SegmentedBytes;
 
 	/** The id of `sections`' bytes (`HlSectionOutput.buildId`), which the driver writes beside the module as `.build-id`. */
 	final buildId:String;
@@ -61,7 +61,7 @@ class BackendArtifacts {
 		};
 
 	/** The bytes of a HashLink build's module: its sections. */
-	public static function hashLinkBytes(build:HlArtifact):haxeon.io.SegmentedBytes
+	public static function hashLinkBytes(build:HlArtifact):portable.io.SegmentedBytes
 		return build.sections;
 
 	/** The C artifact; a build by another backend is an error. */

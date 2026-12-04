@@ -7,8 +7,8 @@ import compiler.hl.HlCode.HlTypeDef;
 import compiler.hl.HlFunction.HlDebugLocation;
 import compiler.hl.HlFunction.HlInstruction;
 import haxe.io.Bytes as HaxeBytes;
-import haxeon.io.ByteSink;
-import haxeon.io.SegmentedBytes;
+import portable.io.ByteSink;
+import portable.io.SegmentedBytes;
 import sys.io.File;
 
 /** The source locations of one function's opcodes, by the function's index; `locations[i]` belongs to opcode i. */

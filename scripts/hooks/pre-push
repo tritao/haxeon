@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Refuses a push whose commits leave a Haxe file unformatted, with unused imports or with its imports out of order, which
-# CI's format check would fail, or that change the compiler's sources (src/, lib/haxeon-io/, stdlib/) so that the compiler no
+# CI's format check would fail, or that change the compiler's sources (src/, lib/portable/, stdlib/) so that the compiler no
 # longer compiles them (tests/integration/test-self-build.sh, about a minute with the tool compiler rebuilt). A push that deletes
 # or renames a file under src/ also type-checks every module and every tests/compiler main with stock Haxe
 # (tests/integration/test-type-check-all.sh, about twenty seconds): a main that imports what was removed fails there, and
@@ -37,7 +37,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 		continue
 	fi
 	"$root/scripts/haxeon" dev format --check --range "$base..$local_sha" || status=1
-	[ -n "$(git diff --name-only "$base..$local_sha" -- src lib/haxeon-io stdlib)" ] && self_build=1
+	[ -n "$(git diff --name-only "$base..$local_sha" -- src lib/portable stdlib)" ] && self_build=1
 	[ -n "$(git diff --name-only --diff-filter=d "$base..$local_sha" -- 'packages/*.hx' 'stdlib/*.hx')" ] && package_modules=1
 done
 if [ "$status" -ne 0 ]; then

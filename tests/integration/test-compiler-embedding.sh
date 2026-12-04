@@ -20,7 +20,7 @@ PY
 cp "$repo_dir/tests/fixtures/self-hosting/Main.hx" "$project_dir/src/Main.hx"
 task_haxe=${HAXEON_HAXE:-"$repo_dir/.tools/haxe/haxe"}
 HAXEON_SDK="${HAXEON_SDK:-$repo_dir/out/sdk}" HAXEON_COMPILER_SOURCE="$repo_dir/src" \
-    "$task_haxe" --cwd "$repo_dir" -cp "$repo_dir/src" -cp "$repo_dir/lib/haxeon-io" --run tools.HaxeonCli \
+    "$task_haxe" --cwd "$repo_dir" -cp "$repo_dir/src" -cp "$repo_dir/lib/portable" --run tools.HaxeonCli \
     run --project "$project_dir/haxeon.json" "$@"
 
 # The library must not replace the consumer's entry with its own compiler CLI Main.

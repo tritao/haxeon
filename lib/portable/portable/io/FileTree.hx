@@ -1,4 +1,4 @@
-package haxeon.io;
+package portable.io;
 
 import haxe.io.Path;
 import sys.FileSystem;

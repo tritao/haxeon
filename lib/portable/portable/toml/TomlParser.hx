@@ -1,7 +1,7 @@
-package toml;
+package portable.toml;
 
 import haxe.io.Bytes;
-import toml.TomlDateTime.TomlDateTimeKind;
+import portable.toml.TomlDateTime.TomlDateTimeKind;
 
 /**
  * Reads a TOML 1.0 document into the values `haxe.Json.parse` gives for JSON, so code that reads either format reads one shape: a

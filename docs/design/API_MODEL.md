@@ -74,7 +74,7 @@ kind has them (`ApiJsonWriter` writes them field by field, so the output is this
 passes every package of the project), and a `file` is relative to that package's root, so a reader finds the source as
 the package's location joined with it. The standard library belongs to no package: `package` is null and its file is
 relative to the directory `stdlib` is in, the SDK's or the repository's (`stdlib/StringTools.hx`,
-`lib/haxeon-io/toml/TomlParser.hx`). Without a package otherwise (FFI modules generated into a build), the file is
+`lib/portable/portable/toml/TomlParser.hx`). Without a package otherwise (FFI modules generated into a build), the file is
 relative to its source root. No path in the model is this machine's.
 | Tag | `name` (`param`, `return`, `throws`, `see`, `deprecated`, `since`), `parameter` (the name for `param`, otherwise null), `text` |
 | Type parameter | `name`, `constraints` (types) |

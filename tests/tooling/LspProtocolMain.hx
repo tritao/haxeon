@@ -8,7 +8,7 @@ import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import haxe.Json;
 import haxe.io.Path;
-import haxeon.io.FileTree;
+import portable.io.FileTree;
 
 class BlockingLanguageService extends LanguageService {
 	public final entered = new sys.thread.Lock();

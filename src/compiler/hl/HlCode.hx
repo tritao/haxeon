@@ -74,13 +74,13 @@ class HlDebugSection {
 	/** The LZ4 level the writer compresses the payload at (HlLz4.FAST or HC's 1 to 12), or null to store it as it is. */
 	public final compression:Null<Int>;
 
-	public var payload(get, never):haxeon.io.SegmentedBytes;
+	public var payload(get, never):portable.io.SegmentedBytes;
 
-	final stored:Null<haxeon.io.SegmentedBytes>;
-	final produce:Null<Void->haxeon.io.SegmentedBytes>;
+	final stored:Null<portable.io.SegmentedBytes>;
+	final produce:Null<Void->portable.io.SegmentedBytes>;
 
-	function new(kind:Int, version:Int, flags:Int, compression:Null<Int>, stored:Null<haxeon.io.SegmentedBytes>,
-			produce:Null<Void->haxeon.io.SegmentedBytes>) {
+	function new(kind:Int, version:Int, flags:Int, compression:Null<Int>, stored:Null<portable.io.SegmentedBytes>,
+			produce:Null<Void->portable.io.SegmentedBytes>) {
 		this.kind = kind;
 		this.version = version;
 		this.flags = flags;
@@ -90,9 +90,9 @@ class HlDebugSection {
 	}
 
 	public static function of(kind:Int, version:Int, flags:Int, payload:haxe.io.Bytes, ?compression:Int):HlDebugSection
-		return new HlDebugSection(kind, version, flags, compression, haxeon.io.SegmentedBytes.ofBytes(payload), null);
+		return new HlDebugSection(kind, version, flags, compression, portable.io.SegmentedBytes.ofBytes(payload), null);
 
-	public static function lazy(kind:Int, version:Int, flags:Int, @:escaping produce:Void->haxeon.io.SegmentedBytes,
+	public static function lazy(kind:Int, version:Int, flags:Int, @:escaping produce:Void->portable.io.SegmentedBytes,
 			?compression:Int):HlDebugSection
 		return new HlDebugSection(kind, version, flags, compression, null, produce);
 
@@ -100,7 +100,7 @@ class HlDebugSection {
 	public function hasPayload():Bool
 		return stored != null || produce != null;
 
-	function get_payload():haxeon.io.SegmentedBytes {
+	function get_payload():portable.io.SegmentedBytes {
 		if (stored != null)
 			return stored;
 		var encode = produce;

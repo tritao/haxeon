@@ -1,4 +1,4 @@
-package toml;
+package portable.toml;
 
 /**
  * Writes the values `TomlParser` reads (and `haxe.Json.parse` gives) as a TOML document. The top-level object's objects become

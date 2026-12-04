@@ -4,7 +4,7 @@
     tests/integration/test-edit-replay.py [EDITS]     the last EDITS commits that change src/compiler (default 4)
 
 The byte-identical self-compile never builds warm, and the warm-edit tests build small programs with scripted edits. This takes
-real edits: a copy of the compiler's sources (src, lib/haxeon-io, stdlib) as they were before the oldest of those commits, built
+real edits: a copy of the compiler's sources (src, lib/portable, stdlib) as they were before the oldest of those commits, built
 cold in a compile server, then each commit's sources in turn, rebuilt warm in the same session with `--check-reuse`, which
 assembles every reused result again and fails the build on a difference. Each warm build must also write the module and the
 function table a fresh one-shot compile of the same tree writes, byte for byte. A commit whose sources do not build must fail

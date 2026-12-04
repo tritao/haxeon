@@ -34,7 +34,7 @@ import compiler.tools.Verbosity;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
-import haxeon.io.FileTree;
+import portable.io.FileTree;
 import project.PackageLockfile;
 import project.PackageManifest;
 import project.PackageManifest.AppManifest;

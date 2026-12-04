@@ -1,9 +1,9 @@
-import toml.TomlDateTime;
-import toml.TomlError;
-import toml.TomlParser;
-import toml.TomlPrinter;
+import portable.toml.TomlDateTime;
+import portable.toml.TomlError;
+import portable.toml.TomlParser;
+import portable.toml.TomlPrinter;
 
-// TOML 1.0 (lib/haxeon-io/toml): every value type, table forms and their redefinition rules, errors with line and column, and printing back.
+// TOML 1.0 (lib/portable/toml): every value type, table forms and their redefinition rules, errors with line and column, and printing back.
 function main():Int {
 	var document:Dynamic = TomlParser.parse([
 		"# A comment",

@@ -52,7 +52,7 @@ class ApiModelBuilder {
 
 	/**
 	 * The model of `semantic`, whose `described` modules are the API. A source of the standard library is given relative to the
-	 * directory `standardLibrary` is in (`stdlib/StringTools.hx`, `lib/haxeon-io/toml/TomlParser.hx`), so a reader finds it in
+	 * directory `standardLibrary` is in (`stdlib/StringTools.hx`, `lib/portable/portable/toml/TomlParser.hx`), so a reader finds it in
 	 * the SDK or the repository. A source in one of `packages` is given relative to that package's root; any other relative to
 	 * the source root of `roots` that holds it.
 	 */

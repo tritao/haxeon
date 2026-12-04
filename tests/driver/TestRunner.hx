@@ -459,7 +459,7 @@ class TestRunner {
 		var arguments = ["--target=hl", "--entry=" + name, "--output=" + output, "--root=" + directory];
 		for (path in [
 			"src",
-			"lib/haxeon-io",
+			"lib/portable",
 			"tests",
 			"tests/compiler",
 			"tests/runtime",

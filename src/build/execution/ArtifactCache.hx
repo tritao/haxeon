@@ -4,7 +4,7 @@ import compiler.core.InternalError;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
-import haxeon.io.FileTree;
+import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 

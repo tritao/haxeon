@@ -126,6 +126,6 @@ class HaxeonSdk {
 		var path = Path.join([home, MANIFEST]);
 		if (!FileSystem.exists(path))
 			throw new UsageError('There is no Haxeon SDK at $home (no $MANIFEST); in a checkout, build it with scripts/build-native.sh');
-		return toml.TomlParser.parse(File.getContent(path));
+		return portable.toml.TomlParser.parse(File.getContent(path));
 	}
 }

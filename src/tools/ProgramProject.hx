@@ -1,7 +1,7 @@
 package tools;
 
 import haxe.io.Path;
-import haxeon.io.FileTree;
+import portable.io.FileTree;
 import project.PackageManifest;
 import sys.FileSystem;
 import sys.io.File;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds StageCostMain with the checkout's compiler (release, with the checkout's src, stdlib and lib/haxeon-io) and prints
+"""Builds StageCostMain with the checkout's compiler (release, with the checkout's src, stdlib and lib/portable) and prints
 main-thread instructions per function and stage of a warm build, the stage driver (`IrFunctionStages.run`) against the bare
 engine loop it is built on, per case.
 

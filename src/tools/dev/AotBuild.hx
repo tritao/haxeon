@@ -45,7 +45,7 @@ class AotBuild {
 			sourcesFile = Path.join([directory, "sources.txt"]),
 			compilerSource = AotCompiler.sources(sdk);
 		FileSystem.createDirectory(directory);
-		var roots = ["src", "lib/haxeon-io", "stdlib"], sources = [];
+		var roots = ["src", "lib/portable", "stdlib"], sources = [];
 		for (root in roots)
 			collectSources(home, root, sources);
 		sources.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));

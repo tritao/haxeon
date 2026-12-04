@@ -353,7 +353,7 @@ functions first (about a second for the compiler, and over a second for the CLI 
 Built ahead of time, the CLI and the roles are one executable, `haxeon-aot` beside the VM (`HashLinkPath.directory`), whose
 entry point `tools.CompilerExecutable` takes the role from its first argument (`cli ARGUMENTS`, `serve STATE`, `lsp`, `lint`,
 `ffi-import`, `ffi-audit`, else the compiler's own arguments): ahead of time, code a role does not use costs nothing at start-up, and one file is what a release
-ships. One executable rather than a CLI beside a compiler: the CLI's sources are the compiler's (`src` and `lib/haxeon-io`, and
+ships. One executable rather than a CLI beside a compiler: the CLI's sources are the compiler's (`src` and `lib/portable`, and
 the CLI imports much of the compiler), so the two are always current together and one stamp covers both; a second executable
 would double the build (about two minutes) and the size for no case where one is current without the other. `build.AotCompiler`
 says where it is and whether it is current, and each place that would start the CLI or the compiler on the VM asks it:

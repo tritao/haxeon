@@ -37,14 +37,14 @@ class ModuleSourceLoader {
 	}
 
 	/**
-	 * The portable package that ships beside the standard library (`lib/haxeon-io` next to `stdlib`), which both builds of the compiler
+	 * The portable package that ships beside the standard library (`lib/portable` next to `stdlib`), which both builds of the compiler
 	 * compile. It is part of the standard library for every purpose, and absent in a checkout that has not got it.
 	 */
 	public function addPortableLibraryRoot(standardLibraryPath:String):Void {
 		var trimmed = standardLibraryPath;
 		while (trimmed.length > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
 			trimmed = trimmed.substr(0, trimmed.length - 1);
-		var portable = haxe.io.Path.join([haxe.io.Path.directory(trimmed), "lib", "haxeon-io"]);
+		var portable = haxe.io.Path.join([haxe.io.Path.directory(trimmed), "lib", "portable"]);
 		if (FileSystem.exists(portable) && FileSystem.isDirectory(portable))
 			addStandardLibraryRoot(portable);
 	}

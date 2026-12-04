@@ -1,4 +1,4 @@
-package toml;
+package portable.toml;
 
 /** A TOML document that is not valid, with where: `line` and `column` count from 1, the column in characters. */
 class TomlError extends haxe.Exception {

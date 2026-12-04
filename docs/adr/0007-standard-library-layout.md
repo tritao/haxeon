@@ -174,7 +174,7 @@ runtime's own ([ADR 0008](0008-native-layers.md)):
 - **Operations named for what callers want.** `remove` succeeds when nothing is there ("make sure it is gone"), so no
   caller checks `exists` first, a check that races and costs a second call; `delete` returns `NotFound`. `createDirectory`
   makes the parents and succeeds when the directory exists. `removeTree` and `writeAtomic` replace the hand-written
-  copies in the compiler, the build, `lib/haxeon-io` and the tests.
+  copies in the compiler, the build, `lib/portable` and the tests.
 - **Synchronous first.** `Future<Result<T, FileError>>` forms come later, for code on a UI thread.
 
 ### 9. Haxe's API is a package of its own

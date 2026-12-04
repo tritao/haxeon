@@ -3,7 +3,7 @@ import compiler.tools.CompilerArguments;
 import compiler.tools.CompilerDriver;
 import compiler.tools.CompilerSession;
 import haxe.Json;
-import haxeon.io.FileTree;
+import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 

@@ -21,7 +21,7 @@ The compiler's source compiles with both the pinned stock Haxe (`.tools/haxe`) a
   It runs as the compiler stock Haxe builds (`ToolArtifacts.BUILDER`). One tool build takes about as long as with stock Haxe, but
   after an edit that compiler is rebuilt first, so the first tool takes about three times as long; that is gate 4's open part.
 - **The cost of keeping both:** code forks by build (`#if haxeon` in seven files, among them `HlWriter` and
-  `SemanticAssembly`), general-purpose code lives in the portable root (`lib/haxeon-io`), the Haxeon stdlib is out of the
+  `SemanticAssembly`), general-purpose code lives in the portable root (`lib/portable`), the Haxeon stdlib is out of the
   compiler's reach (ADR 0003 §12), and code is written to the common subset, including where Haxeon is stricter than Haxe
   (null narrowing through a `Bool` temporary or a map read).
 
@@ -52,7 +52,7 @@ as an array element, local, parameter or return (`docs/design/STRUCTS.md`).
   already reaches them from the stock-built compiler through `@:hlNative`, and they are built on the fork's owner pages
   (`hl_gc_owner_live_count`, `hl_gc_owner_release`); the per-thread current owner and the stdlib `Region` are not yet
   implemented.
-- **One source:** no `#if haxeon` forks, no common-subset workarounds, no `lib/haxeon-io` for portability's sake.
+- **One source:** no `#if haxeon` forks, no common-subset workarounds, no `lib/portable` for portability's sake.
 - **Dogfooding:** compiler performance work drives the language and runtime features users get.
 
 ## What it would cost

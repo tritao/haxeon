@@ -99,7 +99,7 @@ phases after it could not reuse. `scripts/peak-timeline.py` shows which collecti
 
 ```sh
 H=out/sdk/bin/hl
-ARGS="compiler.hl --entry=compiler.tools.HaxeonCompiler --root=src --root=lib/haxeon-io --root=stdlib --sources-file=srcs.txt --output=/tmp/out.hl"
+ARGS="compiler.hl --entry=compiler.tools.HaxeonCompiler --root=src --root=lib/portable --root=stdlib --sources-file=srcs.txt --output=/tmp/out.hl"
 scripts/peak-timeline.py -- $H $ARGS                          # resident memory at each phase mark and collection, and the peak
 scripts/peak-timeline.py HL_GC_CENSUS_AT=0 -- $H $ARGS        # census inside every collection: what each one keeps
 scripts/peak-timeline.py HAXEON_PEAK_CENSUS=ir-done -- $H $ARGS   # census at a phase mark (collects first)

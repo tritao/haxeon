@@ -51,7 +51,7 @@ function main() {
 	Sys.println("PASS: the compiler builds itself to a fixed point");
 
 	var entrySources = Path.join([work, "entry-sources.txt"]);
-	sys.io.File.saveContent(entrySources, sourceList(root, ["src", "stdlib", "lib/haxeon-io"]));
+	sys.io.File.saveContent(entrySources, sourceList(root, ["src", "stdlib", "lib/portable"]));
 	var gapEntries = [for (entry in entryGaps.keys()) entry], entries = buildingEntries.concat(gapEntries);
 	var statuses = Script.runAll([
 		for (entry in entries)
@@ -59,7 +59,7 @@ function main() {
 				command: hl,
 				arguments: [
 					'$work/stage-1.hl', toolMode, '--entry=$entry', "--root=src", "--root=stdlib",
-					"--root=lib/haxeon-io",
+					"--root=lib/portable",
 					'--sources-file=$entrySources', '--output=$work/entry-$entry.hl'
 				],
 				options: {cwd: root, log: '$work/entry-$entry.log'}

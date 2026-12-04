@@ -176,5 +176,5 @@ one. A dependency's, a workspace member's and a tests project's (`tests/` beside
 found the same way, so a TOML project can depend on a JSON package and the other way round. `haxeon fmt`, `haxeon lint` and the
 language server walk up from a source file to the nearest directory with a manifest.
 
-The TOML reader is the standard library's `toml.TomlParser` (TOML 1.0, errors with line and column), so a manifest error says
+The TOML reader is the standard library's `portable.toml.TomlParser` (TOML 1.0, errors with line and column), so a manifest error says
 where: `Could not parse app/haxeon.toml: line 4, column 9: expected ] after the table name`.

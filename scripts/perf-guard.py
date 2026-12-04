@@ -110,10 +110,10 @@ BASELINE = os.path.join(ROOT, "tests", "perf", "self-compile-baseline.json")
 INCREMENTAL_BASELINE = os.path.join(ROOT, "tests", "perf", "incremental-baseline.json")
 SMALL_PROJECT_BASELINE = os.path.join(ROOT, "tests", "perf", "small-project-baseline.json")
 SMALL_PROJECT = os.path.join(ROOT, "tests", "perf", "small-project")
-SOURCE_ROOTS = ["src", "lib/haxeon-io", "stdlib"]
+SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
 # What the frozen input pins: the program compiled. The standard library ships with the compiler, which names its declarations
 # (the runtime's ABI), so it comes from the checkout; a pinned copy would break with the first change that couples the two.
-PROGRAM_ROOTS = ["src", "lib/haxeon-io"]
+PROGRAM_ROOTS = ["src", "lib/portable"]
 ENTRY = "compiler.tools.HaxeonCompiler"
 SERVER_ENTRY = "compiler.tools.CompilerServer"
 # Where the measured programs and the trees they compile are written (measured_root), set by main. A compile's work follows the
