@@ -1,0 +1,185 @@
+# 25. A persisted query database: one store for the compile server and one-shot builds
+
+Date: 2026-12-04
+
+## Status
+
+Proposed. Nothing here is implemented. It replaces one sentence of ADR 0003 §1, "Persisting it on disk is not part of this
+record". ADR 0005 (compilation units) stays proposed, as a layer above this one.
+
+## Context
+
+Incremental builds exist only in a compile server's memory. A worker keeps one session (`SessionState`): the modules, the
+typed program, the semantic workspace and the query database with the IR and backend memos. It exits after
+`HAXEON_COMPILER_IDLE_SECONDS` (default 90) without a request, and everything it held is lost. `HAXEON_COMPILER_SERVER=0`
+compiles from scratch every time.
+
+What survives a process today:
+
+- the CLI's input fingerprint, which skips a build whose inputs are unchanged, and its digest store;
+- the artifact cache, which restores a whole action's outputs or nothing;
+- `<output>.live.state`, the live-patching history (`hl/persistence`).
+
+Nothing parsed, typed, lowered or encoded survives. The gap is large: on the compiler's own sources a cold compile costs about
+54 G main-thread instructions, a warm body edit about 2 G and a warm no-op 0.76 G (`tests/perf/*-baseline.json`).
+
+Four designs were weighed:
+
+1. **Snapshot `SessionState`.** Needs a codec for every structure in the session (typed programs, the semantic workspace,
+   per-module fingerprint maps), most of which have none and are about to change (M4c). Loading would decode the whole
+   program before the first query, so a restart would cost close to a cold build. Rejected.
+2. **Stage memos keyed by content digest.** A digest of a function costs as much as encoding it: one stage's 8,538 functions
+   take 3.1 s to encode and 0.4 s to hash, while the pass takes 30 ms (`docs/design/QUERY_ENGINE.md`, "Digests"). The engine
+   dropped content digests for IR for this reason. Rejected.
+3. **Compilation units first (ADR 0005).** They make libraries cheap and can be shared between checkouts and CI, but they do
+   not answer a restart: the compiler and most apps are one large unit, and the stdlib is about 26k lines against 267k in
+   `src/`. Kept, as the layer above.
+4. **Persist the query database itself**, as rustc's incremental directory does: the recorded reads and revisions on disk,
+   values loaded on demand. A memo is validated by its recorded reads down to the build inputs, which are already digested by
+   content (`BuildInputs`), so nothing needs a digest of IR. Chosen.
+
+## Decision
+
+### 1. One store, two modes
+
+The store is the database written to disk. A compile server loads it when it starts and writes to it after each build it
+takes, so an idle exit loses nothing. A one-shot build reads the same store and writes it back. There is no second
+persistence path: a running server is the store already in memory.
+
+### 2. Everything a build reuses lives in the database
+
+A value a later build reuses, and the reads it was made from, are database entries. The engine need not compute them: a
+recorded kind (`RecordedQueryKind`, the typer's units) is an entry like any other. The exit test for each migration step is
+"no state a build reuses lives outside the database", not "the engine computes everything", so this does not require a
+demand-driven typer.
+
+Three kinds of state stay outside, deliberately:
+
+- **History.** What was published cannot be derived from sources: the HashLink assembler state and function cache, the
+  published slots, the Wasm patch state, and `TypeRegistry`'s descriptors of the previous build, which classify a class
+  change (`ModuleChangeAnalyzer`). History is an input to the database, keyed to the published module as `.live.state` is
+  today, not to the configuration.
+- **Editor recovery state** (`lastGoodAst`, `recoveredAst` in `ModuleState`). It serves the language server, not builds.
+- **Process interning tables.** Never persisted; see 3.
+
+What the database does not hold today: `objects`, `lastTypedProgram`, `semanticProgram`, `programFacts`, `inlineCache` and
+the per-module fingerprint maps (`SessionState`, `ModuleState`), the frontend prints and canonical forms
+(`QUERY_ENGINE.md`, inventory, "Stays here"), and the backend's caches (`IrVerifyMemo`, `HlLoweredCache`, `HlWriterCache`,
+`PipelineSnapshot`, Wasm module reuse; engine slices 6 and 7).
+
+### 3. Stable keys, enforced by type
+
+Every key written to the store, and every identity inside a written value, is a `StableKey`. The store's writer accepts
+nothing else, so writing a bare process-local id is a compile error rather than a silently wrong build.
+
+Ids handed out in first-seen order within one process are never written: fact ids (`DeclarationFacts`), `IrSymbol` ids,
+`IrTypeIds`, interned names, query keys. Each file carries an identity table (for a fact, its aspect and name), and loading
+remaps the file's indices to the process's ids. A table, not hashes such as rustc's `DefPathHash`: it cannot collide, which
+an absolute byte-for-byte invariant needs.
+
+A `StableKey` renders as the name today ("a name always denotes the same id", `docs/design/INTEGER_IDENTITIES.md`) and as
+the structured identity after M3; that change bumps the format. So M3 does not have to come first, and the type can land
+kind by kind.
+
+### 4. Each kind declares how it persists
+
+At registration a kind declares one policy:
+
+- **Recompute** (the default): only its reads and revisions are written; it is computed again when asked for.
+- **Value**: its values are written with its codec and loaded on demand.
+- **Fingerprint**: a digest of its value is written, which keeps early cutoff for its readers without storing the value.
+
+A kind writes values only where reading one costs less than computing it, measured. Small kinds already digested by content
+(facts, contributions, summaries) are fingerprinted for free. IR is not fingerprinted until its digest is cheap, and then
+once per distinct function object, not once per stage: a stage returns an unchanged function as the same object.
+
+### 5. Reads are recorded in every build whose results are kept
+
+Since `1e04d61b5`, a compile that keeps no session records only `Unit` reads (`DeclarationReads.unitsOnly`), which saves 2.3%
+of a cold build (66.99 → 65.44 G). In disk mode every build is followed by another, so every build records full reads. One
+decision, "this build's results are kept", sets `unitsOnly`, and the writer refuses records made with it set: a missed link
+would otherwise let the next build skip retyping units it should retype, with no visible failure. The 2.3% is then paid by
+every build, which makes cheaper read recording (table entries carrying their fact ids) worth doing.
+
+### 6. The file
+
+- One store per configuration and compiler build. A mismatch is a cold build; there is no compatibility code.
+- Metadata is loaded eagerly: revision columns, the reads pool and the identity table, about 32 bytes per function per stage
+  kind. Values are loaded on demand through an index.
+- Validation reads only revisions (`ComputedQueryKind.changeIfVerified`, `changedAt`), never values, so values can stay on
+  disk until a query asks for one.
+- A whole-program walk reads persisted contributions, not function bodies, so a signature edit does not load every body.
+- Writes are incremental (appended segments, compacted when the dead share grows) and atomic (temporary file and rename). An
+  edit build does not rewrite unchanged values.
+
+### 7. Codecs are fast and come from one declaration
+
+The store writes binary: an instruction's opcode as a byte, strings and identities as indices into the file's tables, into
+one reused buffer. The IR codec does not do this today (see Measurements). Each persisted type's encoder, decoder and equality
+come from one declaration rather than three hand-kept traversals (`IrFunctionStateCodec` and `IrFunctionStateEquality` today,
+plus a hasher if one is added).
+
+Budget for the IR codec, on the compiler's own sources: writing a full stage's functions costs at most 5% of a cold build,
+and reading the final IR costs at most a tenth of the IR stages it replaces.
+
+### 8. Incremental equals fresh, across restarts
+
+ADR 0003 §10 holds across processes:
+
+- the compiler tests' warm-versus-fresh comparisons also run as build, exit, new process, edit, build;
+- after a restart, a no-op build computes no query, and an edit computes as many queries as a live session would;
+- `--check-reuse` runs on a loaded store, and each kind's codec round-trips in check mode;
+- one warm-versus-fresh run over many varied edits is the gate for turning disk mode on. The byte-identical self-compile
+  compares fresh builds only and cannot see a warm build that differs from a fresh one.
+
+## Measurements
+
+Taken 2026-12-04 on Linux x86-64, the compiler on the HashLink VM (JIT), pinned to one performance core, compiling its own
+sources (950 files).
+
+| | |
+|---|---|
+| Cold compile | 24.6 s wall; IR generation 2.0 s, IR stages (`ir-assembly`) 5.9 s, backend lowering 2.6 s |
+| Final IR | 12,896 functions, 145 MB (`--ir-output`), median function 3.8 KB |
+| Same IR compressed with `zstd -1` | 16.8 MB (8.6×); 84 MB of the 145 are printable runs of 6 or more bytes |
+| `IrFunctionStateCodec.encode`, all functions | 5.4–9.0 s (16–27 MB/s), allocating 652 MB |
+| `IrFunctionStateCodec.decode`, all functions | 1.8–2.2 s (65–79 MB/s), allocating 875 MB |
+| Writing the IR dump in the compile | 4.0 s, allocating 2.35 GB |
+
+Why the encoder is slow:
+
+- Every instruction writes its constructor's name as a string (`IrInstructionCodec.begin(output, "ConstInt", 2)`); the
+  commonest strings in the file are `ConstInt`, `FieldGet` and `FieldSet`, about 86k occurrences each.
+- Every string goes through `Bytes.ofString` (`IrTypeCodec.writeString`): a malloc-backed buffer with a finalizer and a GC
+  root, and a UTF-16 to UTF-8 conversion. In the profile, malloc, free, root registration and UTF-8 conversion take about a
+  fifth of the encoding thread, and GC marking a third of all samples.
+
+So today writing one full stage costs about as much as all the IR stages together, and reading the final IR costs a third of
+them. Neither meets the budget in 7; the codec comes first.
+
+`TypeRegistry` was checked as a possible warm-versus-fresh hazard, since it hands out ids from a counter in first-declaration
+order. Its ids reach only the live identity state (`Compiler.exportIdentityState`); the class compatibility classification
+compares names, types and signatures. Plain output does not depend on them.
+
+## Migration
+
+1. **Codec.** Rewrite the IR function codec to 7 and its budget: opcode bytes, string and identity tables, one buffer, the
+   three traversals from one declaration. It stands alone: `.live.state`, check mode and `IrFunctionDigest` use it today.
+2. **Store core and `StableKey`**, built and tested on synthetic kinds and inputs, as engine step 1 was: the file, the
+   identity table, lazy values, incremental writes, the policies of 4, the refusal of 5.
+3. **Kinds join as they are ported.** The frontend (engine step 3, slices 3c and 3d, M4c), then the backend (engine slices 6
+   and 7, after module sections slice 4d deletes most of `hl/persistence`). Each kind gets its policy, its codec and a round
+   trip in check mode when it moves, so there is no half-persisted mode.
+4. **Turn it on**: the compile server's persistence first, then one-shot builds, each behind the gate of 8.
+5. **Units (ADR 0005)** on top, built from the same stable keys and codecs.
+
+Steps 1 and 2 can start now. Steps 3 and 4 are weeks of work and get their own go-ahead.
+
+## Consequences
+
+- An idle server exit, a crash and a one-shot build all start from the last build's results instead of from sources.
+- Every kind carries a persistence policy and, for Value, a codec: more to maintain, offset by deriving codecs from one
+  declaration.
+- Process-local ids cannot leak into the store by construction.
+- Every build pays for full read recording (2.3% today) and for writing the store.
+- The floor of a one-shot build stays at VM start-up, about 1 s of JIT, until lazy JIT or an ahead-of-time compiler.
