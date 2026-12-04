@@ -5,3 +5,6 @@ function main():Int {
 	var total = @:privateAccess (item.secret + item.hidden());
 	return @:keep(1 + 2) + @:keep (3);
 }
+
+// After metadata, `?` marks an optional parameter, not a conditional.
+function keep(@:escaping ?again:Int->Void, @:keep(1) ?third:Int):Void {}

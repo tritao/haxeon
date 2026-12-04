@@ -88,7 +88,8 @@ class TokenRoles {
 					if (opensParameters(step))
 						parameterOpens.set(token.start, true);
 				case TokenKind.Question:
-					if (isTernaryQuestion(index))
+					// After metadata (`@:escaping ?callback:T`) the `?` marks an optional parameter.
+					if (isTernaryQuestion(index) && !(step > 0 && endsMetadata(step - 1)))
 						ternaryQuestions.set(token.start, true);
 				case TokenKind.Plus | TokenKind.Minus:
 					if (isUnary(index))
