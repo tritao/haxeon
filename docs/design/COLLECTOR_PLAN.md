@@ -550,8 +550,26 @@ Gate:
 - All `tests/integration/test-gc-*.sh`, `test-jit-inline-allocation.sh`, `test-jit-boxed-allocation.sh`, the hot
   reload and module reclamation suites, ARM64 under qemu, and Windows/macOS CI.
 
-Estimate: 3–5 weeks. Risk: high; it is the largest diff in the fork and touches the JIT allocation fast path. It is
-done as a second allocator selected at start-up until the gate passes, then the old one is deleted.
+Estimate: 3–5 weeks. Risk: high; it is the largest diff in the fork and touches the JIT allocation fast path.
+
+How it lands (decided 2026-12-04): line pages are a partition of the existing allocator (`allocator_lines.c`), built in
+by the `HL_GC_LINES` build option rather than chosen at start-up, so the hot paths carry no switch; `test-gc-lines.sh`
+builds that variant in CI. A line page's block id is a granule, so the page layer, the mark and the readers keep their
+interface; its block extents are start and end bitmaps, and line liveness is found at the sweep from the marks, so the
+mark loop is unchanged. Slices, each with `HL_GC_LINES_VERIFY` and a byte-identical self-compile:
+
+1. Medium pointer-free blocks (264 B to 8 KB) instead of the variable pages, under the lock as those are. Done: no
+   verify failure on the `test-gc-*` scripts, a UI soak and the self-compile; self-compile cycles and instructions
+   unchanged (+0.07%); medium-block pages about 230 MB against 238 MB at the self-compile's last collection.
+2. The small classes: thread buffers that bump through holes of free lines, one per kind, and the JIT's inline
+   allocation on them. This is where the space is: at the self-compile's last collection the 24 to 40 byte classes map
+   935 MB for 153 MB live.
+3. The other kinds, finalizers last.
+4. Line pages by default; the size classes, their thread-buffer slots and the variable pages deleted.
+
+Measured first, beside slice 2: how much of the space held is page size rather than size classes. Small-class pages
+grow to 512 KB once a class has eight, so one survivor holds that much; a census after the sweep with pages capped at
+64 KB separates the two.
 
 ### Phase 4: layouts and the other prerequisites for counting and moving
 
