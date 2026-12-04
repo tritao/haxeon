@@ -812,6 +812,15 @@ class TestMain {
 			'Type mismatch for local "half": expected Int, got Float');
 		expectCompileError('class Invalid { static final value = Other.S * 2; } class Other { public static final S = "b"; } function main():Int { return 0; }',
 			'Arithmetic requires matching numeric operands');
+		// A Float32 widens to a Float implicitly; narrowing a Float or an Int into one is explicit (ADR 0024).
+		expectCompileError('function main():Int { var wide = 0.5; var single:Float32 = wide; return 0; }',
+			'Type mismatch for local "single": expected Float32, got Float');
+		expectCompileError('function main():Int { var count = 3; var single:Float32 = count; return 0; }',
+			'Type mismatch for local "single": expected Float32, got Int');
+		expectCompileError('function main():Int { var single:Float32 = 0.5; var big:Int64 = 1; var sum = big + single; return 0; }',
+			'Int64 and Float arithmetic requires an explicit conversion');
+		expectCompileError('function main():Int { var single:Float32 = 0.5; var wide = 2.0; var narrowed:Float32 = single * wide; return 0; }',
+			'Type mismatch for local "narrowed": expected Float32, got Float');
 		expectCompileError('class Invalid { static final value:Int = "wrong"; } function main():Int { return 0; }',
 			'Type mismatch for static field "Invalid.value": expected Int, got String');
 		expectCompileError('function main():Int { var value:Int = 1; value = "wrong"; return value; }',

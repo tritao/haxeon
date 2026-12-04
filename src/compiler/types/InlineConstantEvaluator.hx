@@ -33,7 +33,20 @@ class InlineConstantEvaluator {
 		return value == null ? expression : literal(value, span, expression.type);
 	}
 
+	/** The constant `expression` evaluates to; a Float32 one rounded to 32 bits, as it is computed when the program runs. */
 	static function evaluateValue(expression:TypedExpression):Null<InlineConstantValue> {
+		var value = evaluateOperation(expression);
+		if (value == null || !expression.type.match(TNativeScalar("f32")))
+			return value;
+		var rounded = switch value {
+			case InlineConstantValue.Floating(number): NativeTypeDescriptor.float32DefaultValue(number);
+			case InlineConstantValue.Integer(number): NativeTypeDescriptor.float32DefaultValue(number);
+			default: null;
+		};
+		return rounded == null ? null : InlineConstantValue.Floating(rounded);
+	}
+
+	static function evaluateOperation(expression:TypedExpression):Null<InlineConstantValue> {
 		return switch expression.expression {
 			case TIntLiteral(number): InlineConstantValue.Integer(number);
 			case TFloatLiteral(number): InlineConstantValue.Floating(number);
@@ -109,7 +122,8 @@ class InlineConstantEvaluator {
 					case TInt64: true;
 					default: false;
 				}) ? TInt64 : TInt, span);
-			case InlineConstantValue.Floating(number): new TypedExpression(TFloatLiteral(number), TFloat, span);
+			case InlineConstantValue.Floating(number): new TypedExpression(TFloatLiteral(number),
+				type.match(TNativeScalar("f32")) ? type : TFloat, span);
 			case InlineConstantValue.Text(text): new TypedExpression(TStringLiteral(text), TString, span);
 			case InlineConstantValue.Boolean(flag): new TypedExpression(TBoolLiteral(flag), TBool, span);
 			case InlineConstantValue.NullValue: new TypedExpression(TNullLiteral, TNull, span);

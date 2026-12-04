@@ -2727,7 +2727,13 @@ class WasmFunctionLower {
 	static function arithmeticInstruction(type:IrType,
 			f64:WasmInstruction, i64:WasmInstruction, i32:WasmInstruction):WasmInstruction return switch type {
 				case F32:
-					throw new InternalError("Float32 arithmetic is not lowered on Wasm yet (ADR 0024 step 3)");
+					switch f64 {
+						case F64Add: F32Add;
+						case F64Sub: F32Sub;
+						case F64Mul: F32Mul;
+						case F64Div: F32Div;
+						default: throw new InternalError('No Float32 form of ${Std.string(f64)}');
+					};
 				case F64:
 					f64;
 				case I64:

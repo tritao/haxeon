@@ -2516,6 +2516,7 @@ class IrGenerator {
 					case TInt, TInt64: builder.sub(builder.constInt(0, lowerType(value.type)), typed);
 					// `0.0 - x` is +0.0 for x = 0.0, where negation is -0.0: multiplying by -1 flips the sign of every value.
 					case TFloat: builder.mul(typed, builder.constFloat(-1.0));
+					case TNativeScalar("f32"): builder.mul(typed, builder.constFloat(-1.0, F32));
 					default: throw new InternalError('Cannot lower numeric negation for ${value.type}');
 				}
 			case TLess(a, b):
@@ -2867,6 +2868,8 @@ class IrGenerator {
 					case I32: true;
 					default: false;
 				})) builder.floatToInt(source);
+				else if (source.type.match(F32) && target.match(I32))
+					builder.floatToInt(builder.floatToFloat(source, F64));
 				else if ((switch (source.type) {
 					case I32: true;
 					default: false;
@@ -2874,6 +2877,8 @@ class IrGenerator {
 					case F64: true;
 					default: false;
 				})) builder.intToFloat(source);
+				else if (source.type.match(I32) && target.match(F32))
+					builder.floatToFloat(builder.intToFloat(source), F32);
 				else if (((switch (source.type) {
 					case F64: true;
 					default: false;
@@ -4789,10 +4794,11 @@ class IrGenerator {
 		};
 
 	function incrementOne(type:CompilerType, builder:IrLocalsBuilder):IrValue
-		return (switch (type) {
-			case TInt: true;
-			default: false;
-		}) ? builder.constInt(1) : builder.constFloat(1.0);
+		return switch type {
+			case TInt: builder.constInt(1);
+			case TNativeScalar("f32"): builder.constFloat(1.0, F32);
+			default: builder.constFloat(1.0);
+		};
 
 	function lowerObservableFieldRead(object:TypedExpression, field:String, fieldBit:Int, resultType:IrType,
 			builder:IrLocalsBuilder,

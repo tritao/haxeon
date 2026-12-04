@@ -2287,9 +2287,9 @@ class ExpressionTyper {
 	public function negate(value:AstExpression, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExpression {
 		var typedValue = bodyTyper.typeExpression(value, scope, (switch (expectedType) {
-			case TInt64: true;
+			case TInt64, TNativeScalar("f32"): true;
 			default: false;
-		}) ? TInt64 : null);
+		}) ? expectedType : null);
 		var overloaded = callResolver.typeAbstractOperator("u-", [typedValue], span, scope);
 		if (overloaded != null)
 			return overloaded;
@@ -2299,7 +2299,7 @@ class ExpressionTyper {
 			return dynamicResult;
 		if (!isNumeric(typedValue.type))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
-				"Numeric negation requires an Int, Int64, or Float operand", span);
+				"Numeric negation requires an Int, Int64, Float or Float32 operand", span);
 		return new TypedExpression(TNegate(typedValue), typedValue.type, span);
 	}
 
@@ -2443,7 +2443,8 @@ class ExpressionTyper {
 		var typedTarget = bodyTyper.typeExpression(target, scope);
 		if (sameType(typedTarget.type, TDynamic) || isNullableNumber(storedType(target, typedTarget, scope)))
 			return rewrittenPostfixIncrement(target, delta, span, scope);
-		if (!sameType(typedTarget.type, TInt) && !sameType(typedTarget.type, TFloat))
+		if (!sameType(typedTarget.type, TInt) && !sameType(typedTarget.type, TFloat)
+			&& !typedTarget.type.match(TNativeScalar("f32")))
 			fail(DiagnosticCode.INCREMENT_TARGET, "Postfix increment requires a numeric target", span);
 		var operation:TypedExpressionKind = switch typedTarget.expression {
 			case TLocal(name): TPostfixLocal(name, delta);
@@ -2691,6 +2692,8 @@ class ExpressionTyper {
 
 	public function typeLiteral(expression:AstExpression, expectedType:Null<CompilerType>):TypedExpression
 		return switch expression {
+			case IntegerLiteral(value, span) if (expectedType != null && expectedType.match(TNativeScalar("f32"))):
+				new TypedExpression(TFloatLiteral(value), expectedType, span);
 			case IntegerLiteral(value, span):
 				var type = switch expectedType {
 					case TInt64: TInt64;
@@ -2874,13 +2877,14 @@ class ExpressionTyper {
 		if (!isNumeric(left.type) || !isNumeric(right.type))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Modulo requires matching numeric operands", span);
 		var promoted = promoteNumericOperands(left, right, span);
-		return sameType(promoted.type, TInt)
-			|| sameType(promoted.type,
-			TInt64) ? new TypedExpression(TMod(promoted.left, promoted.right), promoted.type,
-			span) : new TypedExpression(TCall("__math_fmod", [
-				promoted.left,
-				promoted.right
-			]), TFloat, span);
+		if (sameType(promoted.type, TInt) || sameType(promoted.type, TInt64))
+			return new TypedExpression(TMod(promoted.left, promoted.right), promoted.type, span);
+		// A Float32 remainder is exact in a Float, so it is taken there and narrowed back.
+		var remainder = new TypedExpression(TCall("__math_fmod", [
+			bodyTyper.coerce(promoted.left, TFloat, "numeric operand"),
+			bodyTyper.coerce(promoted.right, TFloat, "numeric operand")
+		]), TFloat, span);
+		return sameType(promoted.type, TFloat) ? remainder : new TypedExpression(TCast(remainder), promoted.type, span);
 	}
 
 	public function bitwise(a:AstExpression, b:AstExpression, scope:Scope, operation:Int,
@@ -3350,7 +3354,7 @@ class ExpressionTyper {
 
 	function numericRepresentation(type:CompilerType):Null<CompilerType>
 		return switch type {
-			case TInt, TInt64, TFloat: type;
+			case TInt, TInt64, TFloat, TNativeScalar("f32"): type;
 			case TAbstract(_, _, representation) if (session.relations.isAssignable(type, representation)):
 				switch representation {
 					case TInt, TInt64, TFloat: representation;
@@ -3372,18 +3376,47 @@ class ExpressionTyper {
 			rightNumeric = numericRepresentation(right.type);
 		if (leftNumeric == null || rightNumeric == null)
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Arithmetic requires numeric operands", span);
+		// A Float32 operation stays a Float32 when the other operand is one too or a literal, which takes its type; with
+		// any other number it is a Float, which holds both (ADR 0024).
+		var single = TNativeScalar("f32");
+		if (sameType(leftNumeric, single) && !sameType(rightNumeric, single)) {
+			var literal = float32Literal(right);
+			if (literal != null) {
+				right = literal;
+				rightNumeric = single;
+			}
+		} else if (sameType(rightNumeric, single) && !sameType(leftNumeric, single)) {
+			var literal = float32Literal(left);
+			if (literal != null) {
+				left = literal;
+				leftNumeric = single;
+			}
+		}
 		var hasInt64 = sameType(leftNumeric, TInt64) || sameType(rightNumeric, TInt64);
+		var hasFloat32 = sameType(leftNumeric, single) || sameType(rightNumeric, single);
 		var hasFloat = sameType(leftNumeric, TFloat) || sameType(rightNumeric, TFloat);
-		if (hasInt64 && hasFloat)
+		if (hasInt64 && (hasFloat || hasFloat32))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
 				"Int64 and Float arithmetic requires an explicit conversion", span);
-		var type = hasInt64 ? TInt64 : forceFloat || hasFloat ? TFloat : TInt;
+		var type = hasInt64 ? TInt64 : hasFloat32 && sameType(leftNumeric, rightNumeric) ? single : hasFloat32
+			|| forceFloat || hasFloat ? TFloat : TInt;
 		return {
 			left: bodyTyper.coerce(left, type, "numeric operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION),
 			right: bodyTyper.coerce(right, type, "numeric operand", DiagnosticCode.OPERATOR_OR_STRING_CONVERSION),
 			type: type
 		};
 	}
+
+	/** A numeric literal (or its negation) as a Float32 literal, or null for any other expression. */
+	static function float32Literal(value:TypedExpression):Null<TypedExpression>
+		return switch value.expression {
+			case TIntLiteral(number): new TypedExpression(TFloatLiteral(number), TNativeScalar("f32"), value.span);
+			case TFloatLiteral(number): new TypedExpression(TFloatLiteral(number), TNativeScalar("f32"), value.span);
+			case TNegate(inner):
+				var literal = float32Literal(inner);
+				literal == null ? null : new TypedExpression(TNegate(literal), literal.type, value.span);
+			default: null;
+		};
 
 	function isStringConvertible(type:CompilerType):Bool
 		return StringConversion.isStringConvertible(session, type);

@@ -153,6 +153,10 @@ enum WasmInstruction {
 	I64LtS;
 	I64LtU;
 	I64LeS;
+	F32Add;
+	F32Sub;
+	F32Mul;
+	F32Div;
 	F64Add;
 	F64Sub;
 	F64Mul;

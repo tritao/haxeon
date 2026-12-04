@@ -589,6 +589,14 @@ class WasmEncoder {
 					output.writeByte(0x54);
 				case I64LeS:
 					output.writeByte(0x57);
+				case F32Add:
+					output.writeByte(0x92);
+				case F32Sub:
+					output.writeByte(0x93);
+				case F32Mul:
+					output.writeByte(0x94);
+				case F32Div:
+					output.writeByte(0x95);
 				case F64Add:
 					output.writeByte(0xa0);
 				case F64Sub:

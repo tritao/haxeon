@@ -126,7 +126,7 @@ class SemanticSignature {
 			case THlBytes: StdlibNames.HL_BYTES;
 			case TDynamic: "Dynamic";
 			case TNativeAbstract(name): '${StdlibNames.HL_ABSTRACT}<"$name">';
-			case TNativeScalar(name): name;
+			case TNativeScalar(name): compiler.ffi.NativeLayout.scalarName(name);
 			case TNever: "Never";
 			case TRange: "Range";
 			case TVoid: "Void";

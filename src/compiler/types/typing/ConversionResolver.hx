@@ -312,6 +312,8 @@ class ConversionResolver {
 				new TypedExpression(TIntToFloat(value), TFloat, value.span);
 			case IntToInt64:
 				new TypedExpression(TIntToInt64(value), TInt64, value.span);
+			case Float32ToFloat:
+				new TypedExpression(TCast(value), TFloat, value.span);
 			case FromDynamic:
 				new TypedExpression(TCast(value), expected, value.span);
 			case ReferenceCast:

@@ -37,6 +37,34 @@ class NativeLayout {
 			default: null;
 		};
 
+
+	/** The source name of the native scalar tagged `tag` (`"u8"` is `UInt8`): the inverse of `scalarTag`. */
+	public static function scalarName(tag:String):String
+		return switch tag {
+			case "i8": "Int8";
+			case "u8": "UInt8";
+			case "i16": "Int16";
+			case "u16": "UInt16";
+			case "u32": "UInt32";
+			case "u64": "UInt64";
+			case "f32": "Float32";
+			case "c_char": "CChar";
+			case "c_schar": "CSignedChar";
+			case "c_uchar": "CUChar";
+			case "c_bool": "CBool";
+			case "c_short": "CShort";
+			case "c_ushort": "CUShort";
+			case "c_int": "CInt";
+			case "c_uint": "CUInt";
+			case "c_long": "CLong";
+			case "c_ulong": "CULong";
+			case "c_long_long": "CLongLong";
+			case "c_ulong_long": "CULongLong";
+			case "c_size": "CSize";
+			case "c_wchar": "CWChar";
+			default: tag;
+		};
+
 	public static function isNativeValue(type:CompilerType):Bool
 		return switch type {
 			case TInstance(NominalKind.NativeValue, _, _): true;

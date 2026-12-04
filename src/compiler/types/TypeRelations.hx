@@ -11,6 +11,9 @@ enum ConversionPlan {
 	Identity;
 	IntToFloat;
 	IntToInt64;
+
+	/** A Float32 widened to a Float, which holds every Float32 exactly (ADR 0024). */
+	Float32ToFloat;
 	FromDynamic;
 	AbstractCast;
 	ReferenceCast;
@@ -73,6 +76,8 @@ class TypeRelations {
 			default: false;
 		}))
 			return IntToInt64;
+		if (actual.match(TNativeScalar("f32")) && expected.match(TFloat))
+			return Float32ToFloat;
 		if ((switch (actual) {
 			case TDynamic: true;
 			default: false;
@@ -272,7 +277,8 @@ class TypeRelations {
 		return expected.match(TVoid) || convertsInFunction(actual, expected);
 
 	public function convertsInFunction(actual:CompilerType, expected:CompilerType):Bool
-		return isAssignable(actual, expected) || conversion(actual, expected).match(IntToFloat | UnwrapNullableDefault);
+		return isAssignable(actual, expected)
+			|| conversion(actual, expected).match(IntToFloat | Float32ToFloat | UnwrapNullableDefault);
 
 	/**
 	 * Whether `left` and `right` are a reference type that holds null and its `Null<>`, either way round: one storage, so an array of
