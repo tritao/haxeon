@@ -205,13 +205,6 @@ class Memo<V> {
 	/** The reads of the computation that made `value` (`QueryRead`), in order. */
 	public var reads:Array<Int>;
 
-	/**
-	 * Whether `value` is missing: the memo was loaded from a store, which holds its digest but not its value. Its readers verify
-	 * against it as against any memo; a read of its value computes it again (an input's, sets it), and a value of the same
-	 * digest keeps the revision it changed at.
-	 */
-	public var loaded = false;
-
 	public function new(value:V, first:Int, second:Int, revision:Int, reads:Array<Int>) {
 		this.value = value;
 		this.first = first;
@@ -255,6 +248,30 @@ class QueryKind<V> extends QueryKindBase {
 	public function persistAs(identity:compiler.query.QueryStore.QueryKeyIdentity):QueryKind<V> {
 		keyIdentity = identity;
 		return this;
+	}
+
+	/**
+	 * By key, whether the memo lacks its value (`lacksValue`): it was loaded from a store, which holds its digest but not its
+	 * value. Its readers verify against it as against any memo; a read of its value computes it again (an input's, sets it), and
+	 * a value of the same digest keeps the revision it changed at. Null until a load, so a memo pays nothing for it.
+	 */
+	var valueless:Null<Array<Bool>> = null;
+
+	inline function lacksValue(key:Int):Bool {
+		var known = valueless;
+		return known != null && key < known.length && known[key];
+	}
+
+	function markValueless(key:Int, lacking:Bool):Void {
+		var known = valueless;
+		if (known == null) {
+			if (!lacking)
+				return;
+			valueless = known = [];
+		}
+		while (known.length <= key)
+			known.push(false);
+		known[key] = lacking;
 	}
 
 	/** By the key the segment being loaded held, the key it is in this process; -1 for one not loaded. */
@@ -334,13 +351,14 @@ class QueryKind<V> extends QueryKindBase {
 			if (reads == null) {
 				// What it read is not in this process: an earlier segment's memo for the key is older still, so neither holds.
 				memos[key] = null;
+				markValueless(key, false);
 				continue;
 			}
 			var memo = new Memo<V>(cast null, first, second, verified, reads);
 			memo.changedAt = changed;
 			memo.computedAt = computed;
-			memo.loaded = true;
 			memos[key] = memo;
+			markValueless(key, true);
 		}
 	}
 
@@ -367,7 +385,7 @@ class QueryKind<V> extends QueryKindBase {
 	/** The value of input `key` as last set, or null when it is not set; records no read. */
 	public function peek(key:Int):Null<V> {
 		var memo = memoAt(key);
-		return memo == null || memo.loaded ? null : memo.value;
+		return memo == null || lacksValue(key) ? null : memo.value;
 	}
 
 	@:allow(compiler.query.QueryDatabase)
@@ -388,13 +406,13 @@ class QueryKind<V> extends QueryKindBase {
 			throw new compiler.core.InternalError("query " + describe(key) + " is derived, not an input");
 		var memo = memoAt(key);
 		// The same object is the same value: a stage that changes nothing hands back what it was given.
-		if (memo != null && !memo.loaded && memo.value == value)
+		if (memo != null && !lacksValue(key) && memo.value == value)
 			return;
 		scratch.reset();
 		digestValue(value, scratch);
 		if (memo != null && memo.first == scratch.first && memo.second == scratch.second) {
 			memo.value = value;
-			memo.loaded = false;
+			markValueless(key, false);
 			return;
 		}
 		var revision = database.inputChanged();
@@ -402,7 +420,7 @@ class QueryKind<V> extends QueryKindBase {
 			memos[key] = new Memo(value, scratch.first, scratch.second, revision, []);
 		else {
 			memo.value = value;
-			memo.loaded = false;
+			markValueless(key, false);
 			memo.first = scratch.first;
 			memo.second = scratch.second;
 			memo.verifiedAt = revision;
@@ -457,20 +475,20 @@ class QueryKind<V> extends QueryKindBase {
 	 */
 	function ensure(database:QueryDatabase, key:Int, needValue:Bool = true):Memo<V> {
 		var memo = memoAt(key), revision = database.revision;
-		if (memo != null && memo.verifiedAt == revision && !(needValue && memo.loaded))
+		if (memo != null && memo.verifiedAt == revision && !(needValue && lacksValue(key)))
 			return memo;
 		var computeValue = compute;
 		if (computeValue == null) {
-			if (memo == null || needValue && memo.loaded)
+			if (memo == null || needValue && lacksValue(key))
 				throw new compiler.core.InternalError("input " + describe(key) + " is read before it is set");
 			memo.verifiedAt = revision;
 			return memo;
 		}
 		if (memo != null && unchanged(database, key, memo)) {
-			if (memo.loaded && needValue)
+			if (needValue && lacksValue(key))
 				return recompute(database, key, memo, computeValue);
 			memo.verifiedAt = revision;
-			if (database.checkReuse && !memo.loaded)
+			if (database.checkReuse && !lacksValue(key))
 				checkReused(database, key, memo, computeValue);
 			return memo;
 		}
@@ -518,9 +536,9 @@ class QueryKind<V> extends QueryKindBase {
 		memo.reads = reads;
 		memo.verifiedAt = revision;
 		memo.computedAt = revision;
-		if (memo.loaded) {
+		if (lacksValue(key)) {
 			memo.value = value;
-			memo.loaded = false;
+			markValueless(key, false);
 		}
 		// Early cutoff: an equal value keeps the old one and its revision, so readers verify without recomputing.
 		if (memo.first != scratch.first || memo.second != scratch.second) {
