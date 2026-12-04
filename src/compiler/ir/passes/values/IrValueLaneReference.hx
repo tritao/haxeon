@@ -1,7 +1,6 @@
 package compiler.ir.passes.values;
 
 import compiler.ir.model.Ir.IrType;
-import compiler.ir.passes.scalars.IrHlFrameStorage;
 
 /** Opaque carrier for a traced lane slot. It is not a Haxe Dynamic value and must never box its input. */
 @:nullSafety(Strict)
