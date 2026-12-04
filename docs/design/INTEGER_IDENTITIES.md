@@ -123,6 +123,33 @@ changes what it is, not where it travels.
 Each step: the compiler compiling itself writes the same bytes, allocation and main-thread instructions on the AOT
 compiler in the commit, the driver with `--check-reuse`, and Wasm parity for the typer steps.
 
+**Status.** Step 1 landed (a8bb4cdb6): byte-identical, instructions unchanged. Step 2 was then tried on its own, facts of the
+declaration aspects in rows by `DeclarationId.index` with text callers interning their name first: byte-identical, but
+main-thread instructions +3.5%, because each read from a text caller now takes the interner's lock and a lookup, where it
+took one map lookup before. Tables by id pay only once their callers hold ids, so name resolution comes before step 2.
+
+### Name resolution before tables by id
+
+The profile says where the text comes from. The largest callers of `DeclarationFacts.id` hold no id: they hold an identifier
+from the source. A name that is not a local is tried, on every reference, against the signatures, the externals, the
+aliases (`staticReference`), the enum abstracts (`enumAbstractQualifier`), the classes and their statics
+(`typeVariableExpression`, `typeNamedCall`); each try is a table lookup and a recorded read, itself a lookup of the
+fact by name. The same identifier in the same unit repeats the whole chain.
+
+1. **A unit resolves each name once.** Resolution of a non-local name is a function of the name and the unit's
+   context (lexical owner, module, imports): `NameResolution` holds, for the unit being typed, the answer per name text,
+   an enum whose cases carry ids (`Function(id)`, `External(name)`, `Type(kind, id)`, `Static(owner, member)`,
+   `EnumAbstractValue(owner, value)`, `Unknown`). The first resolution records its reads, misses included (a name that
+   is no class reads the class table's presence of that name, so declaring it later re-types the unit); a later
+   resolution of the same name in the same unit records nothing new, because the unit already depends on those facts.
+   It lives and dies with the unit, so it needs no invalidation of its own.
+2. **Resolution makes the ids.** `DeclarationId.of` runs once per resolved name per unit, not per read; the typing code
+   after it holds ids, and steps 2 and 3 of the list above then remove lookups instead of adding a lock.
+3. **Then steps 2 to 4**, with the patch of the measured attempt as the starting point of step 2.
+
+The order of the tries is today's order, written once in `NameResolution` instead of in each caller; a change of order
+would be a language change and is not part of this work.
+
 ## Types
 
 Status: steps 1 to 4 landed 2026-11-24. This settles the "canonical IR types" question: types get ids, not interned values.
