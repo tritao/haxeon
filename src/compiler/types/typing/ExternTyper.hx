@@ -28,8 +28,18 @@ class ExternTyper {
 			?resultOverride:CompilerType,
 			allowStubBody:Bool = false):TypedNative {
 		// A function `@:hlNative` binds keeps its body, which is only checked (`AstFunctions.bindingNative`).
-		if (fn.statements.length != 0 && !allowStubBody && !compiler.syntax.AstFunctions.hasMetadata(fn, "hlNative"))
-			fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, 'Extern function "${fn.name}" cannot have a body', fn.span);
+		if (fn.statements.length != 0 && !compiler.syntax.AstFunctions.hasMetadata(fn, "hlNative")) {
+			if (!allowStubBody)
+				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN, 'Extern function "${fn.name}" cannot have a body',
+					fn.span);
+			// In a class whose `@:hlNative` names a library every static is a native, so its body never runs: it may only be
+			// the stub stock Haxe needs. Code there would be silently replaced by a native of the same name.
+			if (!isStubBody(fn.statements))
+				fail(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
+					'Function "${fn.name}" is a native of its class\'s @:hlNative library, so its body never runs; '
+					+ 'move it out of the class, or leave only a stub (`return null;`, another literal, or nothing)',
+					fn.span);
+		}
 		var binding:Null<compiler.syntax.Ast.AstMetadata> = null,
 			cBinding:Null<compiler.syntax.Ast.AstMetadata> = null,
 			nonBlocking:Null<compiler.syntax.Ast.AstMetadata> = null;
@@ -99,6 +109,22 @@ class ExternTyper {
 			convention: convention
 		};
 	}
+
+	/** A native's stub body: nothing, or the return of a literal, cast or not (`return cast null;` where null is not a value). */
+	static function isStubBody(statements:Array<compiler.syntax.Ast.AstStatement>):Bool
+		return statements.length == 0 || statements.length == 1 && switch statements[0] {
+			case ReturnVoid(_): true;
+			case Return(Cast(value, _, _), _) | Return(value, _): isLiteral(value);
+			default: false;
+		};
+
+	static function isLiteral(expression:compiler.syntax.Ast.AstExpression):Bool
+		return switch expression {
+			case IntegerLiteral(_, _) | Int64Literal(_, _) | FloatLiteral(_, _) | StringLiteral(_, _) | BoolLiteral(_,
+				_)
+				| NullLiteral(_): true;
+			default: false;
+		};
 
 	public function nativeLibrary(owner:String, metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Null<String> {
 		var binding:Null<compiler.syntax.Ast.AstMetadata> = null;

@@ -1835,6 +1835,11 @@ class TestMain {
 				emittedStub = true;
 		if (!nativeStub || emittedStub)
 			throw "Class-level native metadata did not replace Haxe stub bodies";
+		// Every static of such a class is a native, so code in one would be silently replaced: only a stub may stand there.
+		expectCompileError('@:hlNative("sample") private class Native { public static function read():Int return 0; '
+			+ 'public static function helper():Int { var value = read(); return value + 1; } } function main():Int return Native.helper();',
+			'Function "helper" is a native of its class\'s @:hlNative library, so its body never runs; move it out of the class, '
+			+ 'or leave only a stub (`return null;`, another literal, or nothing)');
 		expectCompileError('extern function missing():Int; function main():Int return 42;',
 			'Extern function "Main.missing" requires @:hlNative(library, symbol)');
 		expectCompileError('@:hlNative("std") extern function malformed():Int; function main():Int return 42;',
