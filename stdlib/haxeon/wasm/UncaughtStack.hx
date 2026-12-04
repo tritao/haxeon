@@ -15,7 +15,7 @@ class UncaughtStack {
 		if (!(value is Exception))
 			return "";
 		var lines = new StringBuf();
-		for (item in (value:Exception).stack.asArray()) {
+		for (item in (value:Exception).stack) {
 			lines.add("\n  at ");
 			lines.add(switch item {
 				case Method(className, method): className == null ? method : className + "." + method;

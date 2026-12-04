@@ -4645,13 +4645,25 @@ class IrGenerator {
 		};
 
 	function iteratorArraySource(source:TypedExpression):TypedExpression {
-		var unwrapped = switch source.expression {
-			case TToDynamic(value), TCast(value), TAbiCast(value), TNullableWrap(value): iteratorArraySource(value);
-			default: source;
+		var array = innermostArray(source);
+		if (array == null)
+			throw new InternalError('Iterator source must be an Array, got ${source.type}');
+		return array;
+	}
+
+	/**
+	 * The innermost Array under `source`'s conversions, whose element type is the most precise (an enum array, not its
+	 * erased view), or null when there is none. A conversion stops the search when nothing under it is an Array: inside an
+	 * abstract over an Array, the cast of `this` to its representation is the Array, and `this` itself is the abstract.
+	 */
+	function innermostArray(source:TypedExpression):Null<TypedExpression> {
+		var inner = switch source.expression {
+			case TToDynamic(value), TCast(value), TAbiCast(value), TNullableWrap(value): innermostArray(value);
+			default: null;
 		};
-		return switch unwrapped.type {
-			case TArray(_): unwrapped;
-			default: throw new InternalError('Iterator source must be an Array, got ${unwrapped.type}');
+		return inner != null ? inner : switch source.type {
+			case TArray(_): source;
+			default: null;
 		};
 	}
 
