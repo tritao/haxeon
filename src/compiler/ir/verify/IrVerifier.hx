@@ -710,7 +710,7 @@ class IrVerifier {
 							verifyUse(input.value, input.block, graph.block(input.block).instructions.length, values,
 								graph);
 							if (!sameType(input.value.type, out.type))
-								throw new InternalError('Wrong phi input type for ${out.id}');
+								throw new InternalError('Wrong phi input type for ${out.id}: ${input.value.type} from block ${input.block}, phi ${out.type}');
 						}
 					default:
 				}

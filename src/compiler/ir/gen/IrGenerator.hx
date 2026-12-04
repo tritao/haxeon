@@ -2365,9 +2365,18 @@ class IrGenerator {
 				builder.markUnreachable();
 				placeholder;
 			case TNoReturn(value):
-				// Calls have no no-return marker in IR. Keep their declared result so
-				// surrounding operands can be lowered; statement context seals the CFG.
-				lowerExpression(value, builder, localTypes);
+				var result = lowerExpression(value, builder, localTypes);
+				switch expression.type {
+					// Nothing takes the value: statement context seals the CFG after the call.
+					case TNever: result;
+					// A value of the type the call was given where one is expected (`ConversionResolver.neverAs`), not of its
+					// declared result: as after a throw, the block ends and the expression around the call is lowered on in a
+					// block nothing reaches, with a placeholder of that type.
+					default:
+						builder.markUnreachable();
+						builder.select(builder.createBlock());
+						unreachableValue(lowerType(expression.type), builder);
+				}
 			case TClassRef(_): throw new InternalError("Class references are only valid for static members");
 			case TStaticField(name, field): builder.globalGet(name + "." + field, lowerType(expression.type));
 			case TNullableWrap(value):
