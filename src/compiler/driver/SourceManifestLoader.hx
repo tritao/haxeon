@@ -108,7 +108,7 @@ class SourceManifestLoader {
 						module: ModulePath.fromFile(located),
 						path: located,
 						physical: physical,
-						packageCode: within(physical, dependencies)
+						packageCode: dependencyCode(physical, resolvedRoots, resolvedPackages, dependencies)
 					};
 					if (places != null)
 						places.add(path, place);
@@ -161,29 +161,50 @@ class SourceManifestLoader {
 	static function packagedPath(relative:String, packagePrefix:String):String
 		return StringTools.startsWith(relative, packagePrefix) ? relative : packagePrefix + relative;
 
-	static function within(canonicalFile:String, roots:Array<ResolvedRoot>):Bool {
-		for (root in roots)
-			if (StringTools.startsWith(canonicalFile, root.prefix))
-				return true;
-		return false;
-	}
-
-	static function locate(path:String, canonicalFile:String, roots:Array<ResolvedRoot>,
-			packageRoots:Array<ResolvedRoot>):String {
-		for (root in packageRoots)
-			if (StringTools.startsWith(canonicalFile, root.prefix)) {
-				var packagePrefix = root.packagePrefix;
-				if (packagePrefix == null)
-					throw new InternalError('Package source root "${root.prefix}" is missing a package prefix');
-				return packagedPath(canonicalFile.substring(root.prefix.length, canonicalFile.length),
-					packagePrefix);
-			}
-		var owner:Null<ResolvedRoot> = null;
+	/**
+	 * The innermost of `roots` holding `canonicalFile`, or null. Roots nest (a package whose root is `.` holds a program's `src`
+	 * below it), and the deepest root holding a file names its module, as a file belongs to the package whose root is nearest.
+	 * The first of equally deep roots wins.
+	 */
+	static function innermost(canonicalFile:String, roots:Array<ResolvedRoot>):Null<ResolvedRoot> {
+		var found:Null<ResolvedRoot> = null;
 		for (root in roots)
 			if (StringTools.startsWith(canonicalFile, root.prefix)
-				&& (owner == null || root.prefix.length > owner.prefix.length))
-				owner = root;
-		return owner == null ? normalizePath(path) : canonicalFile.substring(owner.prefix.length, canonicalFile.length);
+				&& (found == null || root.prefix.length > found.prefix.length))
+				found = root;
+		return found;
+	}
+
+	/**
+	 * Whether the innermost root holding the file, among the program's `roots`, its `packageRoots` and the `dependencies`, is
+	 * one of `dependencies`: whether the file is a dependency's code.
+	 */
+	static function dependencyCode(canonicalFile:String, roots:Array<ResolvedRoot>, packageRoots:Array<ResolvedRoot>,
+			dependencies:Array<ResolvedRoot>):Bool {
+		var dependency = innermost(canonicalFile, dependencies);
+		if (dependency == null)
+			return false;
+		var own = innermost(canonicalFile, roots), packaged = innermost(canonicalFile, packageRoots);
+		// A root the program and a dependency share is the dependency's, as a file under any dependency root was before roots
+		// nested.
+		return (own == null || own.prefix.length <= dependency.prefix.length)
+			&& (packaged == null || packaged.prefix.length <= dependency.prefix.length);
+	}
+
+	/** The file's path relative to the innermost root holding it (a package root's under its package's directory). */
+	static function locate(path:String, canonicalFile:String, roots:Array<ResolvedRoot>,
+			packageRoots:Array<ResolvedRoot>):String {
+		var packaged = innermost(canonicalFile, packageRoots), plain = innermost(canonicalFile, roots);
+		// A package root wins over a plain root at the same place.
+		if (packaged != null && (plain == null || packaged.prefix.length >= plain.prefix.length)) {
+			var packagePrefix = packaged.packagePrefix;
+			if (packagePrefix == null)
+				throw new InternalError('Package source root "${packaged.prefix}" is missing a package prefix');
+			return packagedPath(canonicalFile.substring(packaged.prefix.length, canonicalFile.length), packagePrefix);
+		}
+		if (plain != null)
+			return canonicalFile.substring(plain.prefix.length, canonicalFile.length);
+		return normalizePath(path);
 	}
 
 	/** An absolute path with forward slashes and no `.` or `..` segments; a path that does not exist is resolved against the working directory too. */
