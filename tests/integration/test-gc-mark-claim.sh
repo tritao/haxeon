@@ -35,7 +35,7 @@ subprocess.run(args,cwd=build,check=True)
 PYCODE
 # The probe takes the helper from the patched VM that loads it.
 "${CC:-cc}" -shared -fPIC -I"$root/vendor/hashlink/src" "$root/tests/native/gc_mark_claim_probe.c" -o "$work/gcclaim.hdll"
-"$root/.tools/haxe/haxe" -cp "$root/tests/native" -hl "$work/probe.hl" -main GcMarkClaimProbe
+"$root/scripts/haxeon" -cp "$root/tests/native" -main GcMarkClaimProbe --hl "$work/probe.hl"
 for threads in 1 4; do
  for mode in 0 1; do
   HL_GC_THREADS=$threads HL_GC_MARK_SERIAL=$mode LD_LIBRARY_PATH="$work${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$work/hl" "$work/probe.hl"

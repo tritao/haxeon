@@ -6,7 +6,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-jit-box.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 library=$("$root/scripts/hashlink-path.sh" --lib-dir)
 hooks=$(dirname "$(haxeon_native_test jitbox.hdll)")
-"$root/.tools/haxe/haxe" -cp "$root/tests/native" -hl "$work/probe.hl" -main BoxAllocationProbe
+"$root/scripts/haxeon" -cp "$root/tests/native" -main BoxAllocationProbe --hl "$work/probe.hl"
 for mode in 0 1; do
  status=0
  HL_JIT_BOX_CENSUS="$work/census-$mode.json" HL_JIT_ALLOC_BOX=$mode HL_GC_MIN_TRIGGER=65536 PATH="$hooks:$library:$PATH" LD_LIBRARY_PATH="$hooks:$library${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DYLD_LIBRARY_PATH="$hooks:$library${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "${HL_JIT_TEST_VM:-$("$root/scripts/hashlink-path.sh")/hl}" "$work/probe.hl" || status=$?

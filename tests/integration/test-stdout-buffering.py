@@ -28,8 +28,8 @@ def main():
             (project / "src/Main.hx").write_text(
                 extra + '\nclass Main { static function main():Void { ' + body + ' } }\n')
             bytecode = project / "main.hl"
-            subprocess.run([str(ROOT / ".tools/haxe/haxe"), "-cp", str(project / "src"),
-                "-main", "Main", "-hl", str(bytecode)], check=True, capture_output=True, text=True)
+            subprocess.run([str(ROOT / "scripts/haxeon"), "-cp", str(project / "src"),
+                "-main", "Main", "--hl", str(bytecode)], check=True, capture_output=True, text=True)
             return [str(HASHLINK_DIR / "hl"), str(bytecode)]
 
         # A language null access throws and retains the pending stdout tail.

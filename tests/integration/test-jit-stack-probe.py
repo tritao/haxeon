@@ -85,7 +85,7 @@ def main():
                         str(ROOT / "tests/native/stack_probe_hooks.c"), "-o", str(work / "stack_probe.hdll")] + HOST_SYMBOLS,
                        check=True)
         (work / "Main.hx").write_text(program())
-        subprocess.run([str(ROOT / ".tools/haxe/haxe"), "-cp", str(work), "-main", "Main", "-hl", str(work / "probe.hl")],
+        subprocess.run([str(ROOT / "scripts/haxeon"), "-cp", str(work), "-main", "Main", "--hl", str(work / "probe.hl")],
                        check=True, capture_output=True, text=True)
         environment = os.environ.copy()
         for variable in ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"]:

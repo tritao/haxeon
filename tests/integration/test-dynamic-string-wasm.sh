@@ -8,7 +8,7 @@ source "$root_dir/scripts/lib/env.sh"
 out_dir=$haxeon_suite_out # where the test main writes (tests/SuiteOutput.hx) and this script reads
 mkdir -p "$out_dir"
 export out_dir
-"$root_dir/.tools/haxe/haxe" tests/hxml/wasm-dynamic-string-test.hxml -hl "$out_dir/wasm-dynamic-string-test.hl"
+"$root_dir/scripts/haxeon" tests/hxml/wasm-dynamic-string-test.hxml --hl "$out_dir/wasm-dynamic-string-test.hl"
 "$("$root_dir/scripts/hashlink-path.sh")/hl" "$out_dir/wasm-dynamic-string-test.hl"
 node <<'JS'
 const fs = require('fs');
