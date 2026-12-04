@@ -22,7 +22,7 @@ function ofHex(text:String):Bytes {
 	// Hexadecimal is ASCII, so a byte of any other character is no digit.
 	var source = text.utf8Bytes();
 	if ((source.length & 1) != 0)
-		throw new Exception('std.bytes.Bytes.ofHex: "$text" has an odd number of digits');
+		throw new Exception('the hexadecimal "$text" has an odd number of digits');
 	var bytes = Bytes.alloc(source.length >> 1);
 	for (index in 0...bytes.length)
 		bytes.set(index, (digit(source.get(index * 2), text) << 4) | digit(source.get(index * 2 + 1), text));
@@ -36,7 +36,7 @@ internal function digit(code:Int, text:String):Int {
 		return code - "a".code + 10;
 	if (code >= "A".code && code <= "F".code)
 		return code - "A".code + 10;
-	throw new Exception('std.bytes.Bytes.ofHex: "$text" is not hexadecimal');
+	throw new Exception('"$text" is not hexadecimal');
 }
 
 /**

@@ -77,7 +77,7 @@ class IpAddress {
 	static function required(text:String):IpAddress {
 		var parsed = parse(text);
 		if (parsed == null)
-			throw new Exception('std.net.IpAddress: the system does not read "$text"');
+			throw new Exception('the system does not read "$text" as an IP address');
 		return parsed;
 	}
 }

@@ -17,7 +17,7 @@ class Channel<T> {
 	/** A channel holding up to `capacity` values waiting to be received, or any number without one (0). */
 	public function new(capacity:Int = 0) {
 		if (capacity < 0)
-			throw new Exception('std.thread.Channel: capacity $capacity is negative');
+			throw new Exception('the channel capacity $capacity is negative');
 		this.capacity = capacity;
 	}
 

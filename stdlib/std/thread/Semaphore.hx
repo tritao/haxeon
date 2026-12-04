@@ -11,14 +11,14 @@ class Semaphore {
 	/** A semaphore holding `permits` permits. */
 	public function new(permits:Int = 0) {
 		if (permits < 0)
-			throw new Exception("std.thread.Semaphore: a semaphore cannot start with fewer than no permits");
+			throw new Exception("a semaphore cannot start with fewer than no permits");
 		this.permits = permits;
 	}
 
 	/** Takes a permit, which must be there: throws when none is, as no other thread could add it. */
 	public function acquire():Void {
 		if (permits == 0)
-			throw new Exception("std.thread.Semaphore: an acquire with no permit would never end on one thread");
+			throw new Exception("an acquire with no permit would never end on one thread");
 		permits--;
 	}
 
@@ -47,7 +47,7 @@ class Semaphore {
 	/** A semaphore holding `permits` permits. */
 	public function new(permits:Int = 0) {
 		if (permits < 0)
-			throw new Exception("std.thread.Semaphore: a semaphore cannot start with fewer than no permits");
+			throw new Exception("a semaphore cannot start with fewer than no permits");
 		this.permits = permits;
 	}
 

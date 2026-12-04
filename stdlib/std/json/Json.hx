@@ -18,7 +18,7 @@ function parse(text:String, maxDepth:Int = 512):Result<JsonValue, JsonError> {
 	return switch reader.next() {
 		case End if (value != null): Ok(value);
 		case Failed(error): Err(error);
-		case token: throw new Exception('Json.parse: the reader read $token after a value');
+		case token: throw new Exception('the JSON reader read $token after a value');
 	}
 }
 
@@ -68,7 +68,7 @@ private class JsonTree {
 				case Failed(_):
 					return null;
 				case End:
-					throw new Exception('Json.parse: the reader read $token where a value starts');
+					throw new Exception('the JSON reader read $token where a value starts');
 			}
 			if (open.length == 0)
 				return value;
@@ -166,7 +166,7 @@ private class JsonWriter {
 				output.append('$value');
 			case Number(value):
 				if (!value.isFinite())
-					throw new Exception('Json.print: $value is not a number JSON can write');
+					throw new Exception('$value is not a number JSON can write');
 				var text = '$value';
 				output.append(text);
 				if (text.find(".") == null && text.find("e") == null && text.find("E") == null)

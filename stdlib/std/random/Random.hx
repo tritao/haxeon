@@ -55,14 +55,14 @@ class Random {
 	/** An `Int` from 0 to `limit - 1`; `limit` must be positive. */
 	public function int(limit:Int):Int {
 		if (limit <= 0)
-			throw new Exception('std.random.Random.int: limit $limit is not positive');
+			throw new Exception('the limit $limit is not positive');
 		return (float() * limit).toInt();
 	}
 
 	/** An `Int` from `min` to `max`, both included; `min` must not be more than `max`. */
 	public function range(min:Int, max:Int):Int {
 		if (min > max)
-			throw new Exception('std.random.Random.range: $min is more than $max');
+			throw new Exception('the minimum $min is more than the maximum $max');
 		return min + (float() * (max - min + 1.0)).toInt();
 	}
 
@@ -73,7 +73,7 @@ class Random {
 	/** One of `values`, each as likely; `values` must not be empty. */
 	public function pick<T>(values:Array<T>):T {
 		if (values.length == 0)
-			throw new Exception("std.random.Random.pick: no values to pick from");
+			throw new Exception("there are no values to pick from");
 		return values[int(values.length)];
 	}
 

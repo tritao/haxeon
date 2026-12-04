@@ -169,7 +169,7 @@ class Watcher implements Disposable {
 	function live():WatcherHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("std.fs.Watcher is closed");
+			throw new Exception("the file watcher is closed");
 		return held;
 	}
 	#end

@@ -237,7 +237,7 @@ class MessagePackReader {
 	 */
 	public function hasItem():Bool {
 		if (remaining.length == 0)
-			throw new Exception("MessagePackReader.hasItem: no container is open");
+			throw new Exception("no container is open");
 		if (remaining[remaining.length - 1] > 0)
 			return true;
 		remaining.pop();

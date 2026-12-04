@@ -34,14 +34,14 @@ class UdpSocket implements Disposable {
 	/** Sends `length` bytes of `buffer` from `offset` (by default all of it) as one datagram to `to`. */
 	public function sendTo(buffer:Bytes, to:SocketAddress, offset:Int = 0, length:Int = -1):Result<Void, IoError> {
 		var count = length < 0 ? buffer.length - offset : length;
-		NetNatives.checkRange(buffer, offset, count, "std.net.UdpSocket");
+		NetNatives.checkRange(buffer, offset, count);
 		return NetNatives.sendTo(live(), buffer, offset, count, to.encode()) ? Ok() : Err(NetNatives.lastStreamError());
 	}
 
 	/** The next datagram, into `buffer` from `offset` (by default to its end), waiting for one. */
 	public function receiveFrom(buffer:Bytes, offset:Int = 0, length:Int = -1):Result<Datagram, IoError> {
 		var count = length < 0 ? buffer.length - offset : length;
-		NetNatives.checkRange(buffer, offset, count, "std.net.UdpSocket");
+		NetNatives.checkRange(buffer, offset, count);
 		var from = Bytes.alloc(NetNatives.ADDRESS);
 		var got = NetNatives.receiveFrom(live(), buffer, offset, count, from);
 		return got < 0 ? Err(NetNatives.lastStreamError()) : Ok({length: got, from: SocketAddress.decode(from)});
@@ -54,14 +54,14 @@ class UdpSocket implements Disposable {
 	/** Sends one datagram to the peer `connect` fixed. */
 	public function send(buffer:Bytes, offset:Int = 0, length:Int = -1):Result<Void, IoError> {
 		var count = length < 0 ? buffer.length - offset : length;
-		NetNatives.checkRange(buffer, offset, count, "std.net.UdpSocket");
+		NetNatives.checkRange(buffer, offset, count);
 		return NetNatives.send(live(), buffer, offset, count) ? Ok() : Err(NetNatives.lastStreamError());
 	}
 
 	/** The next datagram from the peer `connect` fixed: how many bytes it put in `buffer`. */
 	public function receive(buffer:Bytes, offset:Int = 0, length:Int = -1):Result<Int, IoError> {
 		var count = length < 0 ? buffer.length - offset : length;
-		NetNatives.checkRange(buffer, offset, count, "std.net.UdpSocket");
+		NetNatives.checkRange(buffer, offset, count);
 		var got = NetNatives.receive(live(), buffer, offset, count);
 		return got < 0 ? Err(NetNatives.lastStreamError()) : Ok(got);
 	}
@@ -69,7 +69,7 @@ class UdpSocket implements Disposable {
 	/** How long a receive waits before it fails with `TimedOut`: `seconds`, or with 0 as long as it takes. */
 	public function setReadTimeout(seconds:Float):Result<Void, IoError> {
 		if (seconds < 0)
-			throw new Exception("std.net.UdpSocket: a timeout cannot be negative");
+			throw new Exception("a timeout cannot be negative");
 		return NetNatives.setTimeout(live(), true, NetNatives.milliseconds(seconds))
 			? Ok() : Err(NetNatives.lastStreamError());
 	}
@@ -99,7 +99,7 @@ class UdpSocket implements Disposable {
 	function live():SocketHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("std.net.UdpSocket is closed");
+			throw new Exception("the UDP socket is closed");
 		return held;
 	}
 }

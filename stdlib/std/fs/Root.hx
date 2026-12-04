@@ -129,7 +129,7 @@ class Root implements Disposable {
 	function live():RootHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception('std.fs.Root for "$path" is closed');
+			throw new Exception('the file system root "$path" is closed');
 		return held;
 	}
 }

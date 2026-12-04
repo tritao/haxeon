@@ -168,11 +168,11 @@ class Regex {
 			} else if (code == "{".code) {
 				var close = Storage.find(template, "}", at);
 				if (close < 0)
-					throw new Exception("Regex.replace: a `${` in the replacement is never closed");
+					throw new Exception("a `${` in the replacement is never closed");
 				result.append(match.named(Storage.slice(template, at + 1, close)) ?? "");
 				offset = close + 1;
 			} else
-				throw new Exception("Regex.replace: a `$` in the replacement is followed by neither a group nor `$`");
+				throw new Exception("a `$` in the replacement is followed by neither a group nor `$`");
 			literal = offset;
 		}
 		result.append(Storage.slice(template, literal, end));
@@ -218,7 +218,7 @@ class Regex {
 	static function boundary(text:String, index:TextIndex):Int {
 		var offset = index.offset();
 		if (!Storage.isBoundary(text, offset))
-			throw new Exception("Regex.find: the index is outside the text or inside a code point");
+			throw new Exception("the index is outside the text or inside a code point");
 		return offset;
 	}
 }

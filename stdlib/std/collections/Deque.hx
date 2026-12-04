@@ -72,7 +72,7 @@ class Deque<T> {
 	/** The value `index` places from the front; outside the deque, throws. */
 	public function get(index:Int):T {
 		if (index < 0 || index >= count)
-			throw new Exception('std.collections.Deque: index $index is outside the $count values');
+			throw new Exception('index $index is outside the deque\'s $count values');
 		return cast ring[(head + index) & (ring.length - 1)];
 	}
 

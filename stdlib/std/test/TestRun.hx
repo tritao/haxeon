@@ -26,7 +26,7 @@ class TestRun {
 		var passed = 0, failed = 0;
 		#if wasm
 		if (timeoutSeconds != 0.0)
-			throw new Exception("std.test.TestRun: a Wasm module has one thread, which cannot watch a test's time");
+			throw new Exception("a Wasm module has one thread, which cannot watch a test's time");
 		#else
 		var watchdog = timeoutSeconds > 0.0 ? new Watchdog(timeoutSeconds) : null;
 		#end

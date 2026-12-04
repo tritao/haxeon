@@ -65,7 +65,7 @@ class Child implements Disposable {
 			return known;
 		if (!ChildNatives.exitStatus(live(), scratch)) {
 			if (ChildNatives.nativeError() != 0)
-				throw new Exception("std.process.Child: the exit could not be read: "
+				throw new Exception("the child process's exit could not be read: "
 					+ ChildNatives.lastError().describe());
 			return null;
 		}
@@ -159,7 +159,7 @@ class Child implements Disposable {
 	internal function live():ChildHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("std.process.Child is closed");
+			throw new Exception("the child process is closed");
 		return held;
 	}
 

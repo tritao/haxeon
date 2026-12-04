@@ -20,7 +20,7 @@ class BufferedReader implements Reader {
 	/** Reads ahead from `source`, `capacity` bytes at a time. */
 	public function new(source:Reader, capacity:Int = 16384) {
 		if (capacity <= 0)
-			throw new Exception("std.io.BufferedReader: the capacity must be positive");
+			throw new Exception("a buffer's capacity must be positive");
 		this.source = source;
 		buffer = Bytes.alloc(capacity);
 	}
@@ -54,7 +54,7 @@ class BufferedReader implements Reader {
 	 */
 	public function readUntil(delimiter:Int):Result<Null<Bytes>, IoError> {
 		if (delimiter < 0 || delimiter > 255)
-			throw new Exception("std.io.BufferedReader: the delimiter must be a byte");
+			throw new Exception("the delimiter must be a byte, from 0 to 255");
 		var held:Null<BytesBuffer> = null;
 		while (true) {
 			if (start == end) {

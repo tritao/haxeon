@@ -41,7 +41,7 @@ class JsonReader {
 	/** A reader of `text`, refusing arrays and objects nested more than `maxDepth` deep. */
 	public function new(text:String, maxDepth:Int = 512) {
 		if (maxDepth < 0)
-			throw new Exception("JsonReader: the depth limit is negative");
+			throw new Exception("the JSON depth limit is negative");
 		cursor = new TextCursor(text);
 		this.maxDepth = maxDepth;
 	}
@@ -317,7 +317,7 @@ class JsonReader {
 	function stored():JsonToken {
 		var error = failure;
 		if (error == null)
-			throw new Exception("JsonReader: a read stopped without a failure");
+			throw new Exception("a JSON read stopped without a failure");
 		return Failed(error);
 	}
 

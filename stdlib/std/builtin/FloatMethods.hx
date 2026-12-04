@@ -58,7 +58,7 @@ class FloatMethods {
 	/** `value.clamp(low, high)`: `value` brought within `low` and `high`, NaN staying NaN; `low` above `high` throws. */
 	@:pure public static function clamp(value:Float, low:Float, high:Float):Float {
 		if (low > high)
-			throw new Exception('Float.clamp: the low bound $low is above the high bound $high');
+			throw new Exception('the low bound $low is above the high bound $high');
 		return value < low ? low : value > high ? high : value;
 	}
 

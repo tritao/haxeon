@@ -15,7 +15,7 @@ interface Writer {
 	/** Writes `length` bytes of `buffer` from `offset` (by default all of it), every one of them. A range outside the buffer throws. */
 	function write(buffer:Bytes, offset:Int = 0, length:Int = -1):Result<Void, IoError> {
 		var count = length < 0 ? buffer.length - offset : length;
-		Ranges.check(buffer, offset, count, "std.io.Writer");
+		Ranges.check(buffer, offset, count);
 		return count == 0 ? Ok() : writeRange(buffer, offset, count);
 	}
 

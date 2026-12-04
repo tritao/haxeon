@@ -33,7 +33,8 @@ function main():Int {
 			Bytes.ofHex(bad);
 			return 8;
 		} catch (error:haxe.Exception) {
-			if (error.message.indexOf("std.bytes.Bytes.ofHex") != 0)
+			if (error.message != (bad.length % 2 == 1
+				? 'the hexadecimal "$bad" has an odd number of digits' : '"$bad" is not hexadecimal'))
 				return 9;
 		}
 	var buffer = new std.bytes.BytesBuffer();

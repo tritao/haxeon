@@ -17,7 +17,7 @@ class SocketAddress {
 	/** `ip` and `port`; a port outside 0 to 65535 throws. */
 	public function new(ip:IpAddress, port:Int) {
 		if (port < 0 || port > 65535)
-			throw new Exception('std.net.SocketAddress: the port $port is outside 0 to 65535');
+			throw new Exception('the port $port is outside 0 to 65535');
 		this.ip = ip;
 		this.port = port;
 	}

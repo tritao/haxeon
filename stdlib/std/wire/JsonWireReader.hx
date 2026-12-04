@@ -241,7 +241,7 @@ class JsonWireReader {
 	 */
 	public function hasItem():Bool {
 		if (frames.length == 0)
-			throw new Exception("JsonWireReader.hasItem: no container is open");
+			throw new Exception("no container is open");
 		var frame = frames[frames.length - 1];
 		if (frame.inPair) {
 			if (!take().match(ListEnd))

@@ -104,7 +104,7 @@ class StringMethods {
 	**/
 	public static function replace(text:String, from:String, to:String):String {
 		if (from.length == 0)
-			throw new Exception("String.replace: the text to replace is empty");
+			throw new Exception("the text to replace is empty");
 		var found = text.indexOf(from);
 		if (found < 0)
 			return text;
@@ -138,7 +138,7 @@ class StringMethods {
 	/** `text.repeat(count)`: `count` copies of `text`, joined; a negative count is a misuse: it throws. */
 	public static function repeat(text:String, count:Int):String {
 		if (count < 0)
-			throw new Exception('String.repeat: the count $count is negative');
+			throw new Exception('the repeat count $count is negative');
 		var result = new std.text.StringBuilder();
 		for (_ in 0...count)
 			result.append(text);
@@ -175,7 +175,7 @@ class StringMethods {
 	public static function indexAfter(text:String, index:TextIndex):TextIndex {
 		var offset = boundary(text, index, "indexAfter");
 		if (offset == Storage.end(text))
-			throw new Exception("String.indexAfter: the index is at the end of the text");
+			throw new Exception("no index comes after the end of the text");
 		return new TextIndex(Storage.next(text, offset));
 	}
 
@@ -183,7 +183,7 @@ class StringMethods {
 	public static function indexBefore(text:String, index:TextIndex):TextIndex {
 		var offset = boundary(text, index, "indexBefore");
 		if (offset == 0)
-			throw new Exception("String.indexBefore: the index is at the start of the text");
+			throw new Exception("no index comes before the start of the text");
 		return new TextIndex(Storage.previous(text, offset));
 	}
 
@@ -191,7 +191,7 @@ class StringMethods {
 	public static function codePointAt(text:String, index:TextIndex):Int {
 		var offset = boundary(text, index, "codePointAt");
 		if (offset == Storage.end(text))
-			throw new Exception("String.codePointAt: the index is at the end of the text");
+			throw new Exception("no code point is at the end of the text");
 		return Storage.codePointAt(text, offset);
 	}
 
@@ -224,7 +224,7 @@ class StringMethods {
 			start = boundary(text, from, "slice"),
 			stop = to == null ? end : boundary(text, to, "slice");
 		if (stop < start)
-			throw new Exception("String.slice: the end index comes before the start index");
+			throw new Exception("the end index comes before the start index");
 		return start == 0 && stop == end ? text : Storage.slice(text, start, stop);
 	}
 

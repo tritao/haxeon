@@ -62,7 +62,7 @@ class Match {
 	internal function numberOf(name:String):Int {
 		var number = names.get(name);
 		if (number == null)
-			throw new Exception('Match: the pattern has no group named "$name"');
+			throw new Exception('the pattern has no group named "$name"');
 		return number;
 	}
 
@@ -76,6 +76,6 @@ class Match {
 
 	function checkGroup(number:Int):Void {
 		if (number < 0 || number > groupCount())
-			throw new Exception('Match: the pattern has no group $number');
+			throw new Exception('the pattern has no group $number');
 	}
 }

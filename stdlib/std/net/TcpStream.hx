@@ -90,7 +90,7 @@ class TcpStream implements Reader implements Writer implements Disposable {
 
 	function timeout(receive:Bool, seconds:Float):Result<Void, IoError> {
 		if (seconds < 0)
-			throw new Exception("std.net.TcpStream: a timeout cannot be negative");
+			throw new Exception("a timeout cannot be negative");
 		return NetNatives.setTimeout(live(), receive, NetNatives.milliseconds(seconds))
 			? Ok() : Err(NetNatives.lastStreamError());
 	}
@@ -104,7 +104,7 @@ class TcpStream implements Reader implements Writer implements Disposable {
 	function live():SocketHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("std.net.TcpStream is closed");
+			throw new Exception("the TCP stream is closed");
 		return held;
 	}
 }

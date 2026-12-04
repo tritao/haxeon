@@ -63,8 +63,10 @@ These restate [ERROR_MODEL.md](ERROR_MODEL.md) for an API's author.
   `NetError`, `JsonError`, `WireError`), whose cases name each failure and carry its data (`NotFound(path)`,
   `Invalid(at)`). No function answers a failure with `Bool`, `null`, a sentinel or a thrown string.
 - **A misuse throws `Exception`:** a broken precondition (a negative capacity, an index outside the bytes), a call on a
-  closed handle. The message starts with the operation, as `Type.member: what is wrong` (`"BufferedReader.new: the
-  capacity must be positive"`), so a report names the call without a stack.
+  closed handle. The message says what is wrong, readable on its own (`"a buffer's capacity must be positive"`, `"the TCP
+  stream is closed"`), and names no location: the exception's stack does, on every target that reports one (HashLink;
+  Wasm with `--wasm-host-stacks`, which `haxeon test` and development builds of web apps give). A hand-written
+  `Type.member:` prefix repeats the stack and goes stale when the code moves.
 - **Throwing inside a module to unwind is allowed** when the module turns it into its `Result` before returning (the wire
   readers throw `WireFailure` and settle it at each entry point). No such exception crosses a public function.
 - **A misuse is not part of the signature;** a documented `@throws` names only what a caller could avoid.
@@ -86,6 +88,7 @@ These restate [ERROR_MODEL.md](ERROR_MODEL.md) for an API's author.
 | No compatibility-package names in std and the runtime | to add: a lint rule over `stdlib/std` and `stdlib/runtime` |
 | The compiler names only std and runtime declarations | to add: a compiler test over `StdlibNames` (ADR 0007 phase B) |
 | No class of static functions only | to add: a lint rule over `stdlib/std` |
+| Misuse messages name no location | to add: a lint rule over `stdlib/std` |
 | `T?`, not `Null<T>`, in public signatures | to add with the `T?` syntax |
 
 A rule without a check drifts: new runtime code called `Std.string` the same day std stopped using it.
@@ -103,5 +106,3 @@ A rule without a check drifts: new runtime code called `Std.string` the same day
   what was written, and become `toBytes()` and `toString()`; `bytes.getString(position, length)` keeps Haxe's name
   since `haxe.io.Bytes` is a typedef of `std.bytes.Bytes`, and is renamed when the compatibility package adapts `Bytes`
   instead of aliasing it.
-- **Misuse messages** start with the module path (`std.io.BufferedWriter: ...`), the type and member
-  (`Utf8Bytes.get: ...`) or neither (`std.fs.FileHandle is closed`); they move to `Type.member:` as their modules change.

@@ -31,7 +31,7 @@ class Utf8Bytes {
 	/** The byte at `offset`, from 0 to `length - 1`; throws outside them. */
 	public function get(offset:Int):Int {
 		if (offset < 0 || offset >= length)
-			throw new Exception('Utf8Bytes.get: $offset is outside the $length bytes');
+			throw new Exception('byte $offset is outside the $length bytes');
 		#if wasm
 		return Storage.byteAt(text, offset);
 		#else
@@ -46,7 +46,7 @@ class Utf8Bytes {
 	public function textIndex(offset:Int):TextIndex {
 		#if wasm
 		if (offset < 0 || offset > length || !Storage.isBoundary(text, offset))
-			throw new Exception('Utf8Bytes.textIndex: no code point of the text starts at byte $offset');
+			throw new Exception('no code point of the text starts at byte $offset');
 		return new TextIndex(offset);
 		#else
 		var at = 0, units = 0;
@@ -58,7 +58,7 @@ class Utf8Bytes {
 		}
 		if (at == offset)
 			return new TextIndex(units);
-		throw new Exception('Utf8Bytes.textIndex: no code point of the text starts at byte $offset');
+		throw new Exception('no code point of the text starts at byte $offset');
 		#end
 	}
 }

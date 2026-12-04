@@ -107,7 +107,7 @@ class FilterIterator<T> {
 	/** The next value; call it only after `hasNext()` answered true. */
 	public function next():T {
 		if (!hasNext())
-			throw new Exception("Iterator.next: no value is left");
+			throw new Exception("the iterator has no value left");
 		ready = false;
 		var value:T = cast pending;
 		pending = null;

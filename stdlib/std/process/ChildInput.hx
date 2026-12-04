@@ -22,7 +22,7 @@ class ChildInput implements Writer {
 	 */
 	function writeRange(buffer:Bytes, offset:Int, count:Int):Result<Void, IoError> {
 		if (closed)
-			throw new Exception("std.process.ChildInput is closed");
+			throw new Exception("the child process's input is closed");
 		var at = offset, end = offset + count;
 		while (at < end) {
 			var handle = child.live();

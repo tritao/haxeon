@@ -21,7 +21,7 @@ class IntMethods {
 	/** `value.clamp(low, high)`: `value` brought within `low` and `high`; `low` above `high` is a misuse: it throws. */
 	@:pure public static function clamp(value:Int, low:Int, high:Int):Int {
 		if (low > high)
-			throw new Exception('Int.clamp: the low bound $low is above the high bound $high');
+			throw new Exception('the low bound $low is above the high bound $high');
 		return value < low ? low : value > high ? high : value;
 	}
 

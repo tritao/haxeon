@@ -133,6 +133,6 @@ internal function milliseconds(seconds:Float):Int
 	return seconds < 0 ? -1 : seconds > 2147483 ? 2147483647 : ((seconds * 1000).ceil().toInt());
 
 /** Throws unless the range is inside `buffer`: a misuse. */
-internal function checkRange(buffer:Bytes, offset:Int, length:Int, owner:String):Void
+internal function checkRange(buffer:Bytes, offset:Int, length:Int):Void
 	if (buffer == null || offset < 0 || length < 0 || offset > buffer.length - length)
-		throw new Exception('$owner: the range is outside the buffer');
+		throw new Exception("the range is outside the buffer");

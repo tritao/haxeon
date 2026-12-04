@@ -21,7 +21,7 @@ interface Reader {
 	 */
 	function read(buffer:Bytes, offset:Int = 0, length:Int = -1):Result<Int, IoError> {
 		var count = length < 0 ? buffer.length - offset : length;
-		Ranges.check(buffer, offset, count, "std.io.Reader");
+		Ranges.check(buffer, offset, count);
 		return count == 0 ? Ok(0) : readRange(buffer, offset, count);
 	}
 

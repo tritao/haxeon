@@ -208,14 +208,14 @@ class FileHandle implements Reader implements Writer implements Disposable {
 	function live():String {
 		var held = full;
 		if (held == null)
-			throw new Exception("std.fs.FileHandle is closed");
+			throw new Exception("the file handle is closed");
 		return held;
 	}
 	#else
 	function live():StreamHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("std.fs.FileHandle is closed");
+			throw new Exception("the file handle is closed");
 		return held;
 	}
 	#end

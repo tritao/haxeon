@@ -15,7 +15,7 @@ import std.math.Constants;
  */
 function parseInt(text:String, radix:Int = 10):Result<Int, ParseError> {
 	if (radix < 2 || radix > 36)
-		throw new Exception('std.text.Numbers.parseInt: radix $radix is not from 2 to 36');
+		throw new Exception('the radix $radix is not from 2 to 36');
 	if (text.isEmpty())
 		return Err(Empty);
 	var cursor = new TextCursor(text), negative = cursor.skip("-".code);
@@ -108,7 +108,7 @@ function parseFloat(text:String):Result<Float, ParseError> {
  */
 function fixed(value:Float, digits:Int):String {
 	if (digits < 0 || digits > 20)
-		throw new Exception('std.text.Numbers.fixed: $digits digits is not from 0 to 20');
+		throw new Exception('$digits digits after the point is not from 0 to 20');
 	if (!value.isFinite() || value.abs() >= 1e21)
 		return '$value';
 	// The value is mantissa * 2^exponent exactly, with mantissa below 2^53 and, below 1e21, exponent at most 17.

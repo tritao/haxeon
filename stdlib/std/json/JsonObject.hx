@@ -19,7 +19,7 @@ class JsonObject {
 		var object = new JsonObject(fields.copy());
 		for (position in 0...fields.length)
 			if (object.find(fields[position].name) != position)
-				throw new Exception('JsonObject.of: the field name "${fields[position].name}" repeats');
+				throw new Exception('the JSON field name "${fields[position].name}" repeats');
 		return object;
 	}
 

@@ -20,7 +20,7 @@ class Int64Methods {
 	/** `value.clamp(low, high)`: `value` brought within `low` and `high`; `low` above `high` is a misuse: it throws. */
 	@:pure public static function clamp(value:Int64, low:Int64, high:Int64):Int64 {
 		if (low > high)
-			throw new Exception('Int64.clamp: the low bound $low is above the high bound $high');
+			throw new Exception('the low bound $low is above the high bound $high');
 		return value < low ? low : value > high ? high : value;
 	}
 

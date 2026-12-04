@@ -33,7 +33,7 @@ class ChildOutput implements Reader {
 			length:Int = -1):Result<Int, IoError> {
 		var count = length < 0 ? buffer.length - offset : length;
 		if (buffer == null || offset < 0 || count < 0 || offset > buffer.length - count)
-			throw new Exception("std.process.ChildOutput: the range is outside the buffer");
+			throw new Exception("the range is outside the buffer");
 		if (count == 0)
 			return Ok(0);
 		var deadline = timeoutSeconds < 0 ? -1.0 : now() + timeoutSeconds;

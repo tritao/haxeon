@@ -24,7 +24,7 @@ class Condition {
 	/** Waits for a signal, which no other thread can give: throws without a timeout, and gives up at once with one. */
 	public function wait(timeoutSeconds:Float = -1):Bool {
 		if (timeoutSeconds < 0)
-			throw new Exception("std.thread.Condition: a wait without a timeout would never end on one thread");
+			throw new Exception("a wait without a timeout would never end on one thread");
 		return false;
 	}
 }

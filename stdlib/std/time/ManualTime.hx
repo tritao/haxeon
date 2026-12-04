@@ -14,7 +14,7 @@ class ManualTime implements TimeSource {
 	/** Moves the time `seconds` forward. Time does not go back, so a negative count throws. */
 	public function advance(seconds:Float):Void {
 		if (seconds < 0)
-			throw new std.Exception('ManualTime.advance: $seconds seconds is negative');
+			throw new std.Exception('the time cannot go back: $seconds seconds is negative');
 		current = current.after(seconds);
 	}
 }

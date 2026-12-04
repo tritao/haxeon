@@ -21,7 +21,7 @@ class TcpListener implements Disposable {
 	/** A listener at `address`, holding up to `backlog` connections not yet accepted. */
 	public static function bind(address:SocketAddress, backlog:Int = 128):Result<TcpListener, NetError> {
 		if (backlog < 1)
-			throw new Exception("std.net.TcpListener: the backlog must be positive");
+			throw new Exception("a listener's backlog must be positive");
 		var opened = NetNatives.bind(address.encode(), true, backlog);
 		return opened == null ? Err(NetNatives.lastError()) : Ok(new TcpListener(opened));
 	}
@@ -57,7 +57,7 @@ class TcpListener implements Disposable {
 	function live():SocketHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("std.net.TcpListener is closed");
+			throw new Exception("the TCP listener is closed");
 		return held;
 	}
 }

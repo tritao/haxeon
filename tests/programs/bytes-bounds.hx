@@ -7,7 +7,7 @@ function rejects(action:() -> Void):Bool {
 		action();
 		return false;
 	} catch (error:haxe.Exception) {
-		return error.message == "std.bytes.Bytes: the position or range is outside the bytes";
+		return error.message == "the position or range is outside the bytes";
 	}
 }
 

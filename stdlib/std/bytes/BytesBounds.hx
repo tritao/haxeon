@@ -99,4 +99,4 @@ internal function codeUnit(bytes:Bytes, pos:Int, len:Int, index:Int):Int
  * `setInt32`, `setFloat`, `setDouble`, `blit`), the reads and the other methods here.
  */
 function outsideBounds():Void
-	throw new Exception("std.bytes.Bytes: the position or range is outside the bytes");
+	throw new Exception("the position or range is outside the bytes");

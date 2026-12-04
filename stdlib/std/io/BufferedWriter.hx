@@ -18,7 +18,7 @@ class BufferedWriter implements Writer implements Disposable {
 	/** Holds what it is written for `sink`, up to `capacity` bytes. */
 	public function new(sink:Writer, capacity:Int = 16384) {
 		if (capacity <= 0)
-			throw new Exception("std.io.BufferedWriter: the capacity must be positive");
+			throw new Exception("a buffer's capacity must be positive");
 		this.sink = sink;
 		buffer = Bytes.alloc(capacity);
 	}
