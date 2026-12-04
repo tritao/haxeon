@@ -1,6 +1,7 @@
 package std.collections;
 
 import haxeon.Hashing;
+import std.text.StringBuilder;
 
 /**
  * A map whose keys are compared by value, through their `Hashable` conformance: two equal keys are one key. Entries are
@@ -151,6 +152,20 @@ class HashMap<K:Hashable, V> {
 	public function values():Array<V> {
 		var values = valueSlots;
 		return values == null ? [] : values.copy();
+	}
+
+	/** The entries as a map prints them, `[key => value, ...]`, each key and value as interpolation gives it. */
+	public function toString():String {
+		var keys = keySlots, values = valueSlots, output = new StringBuilder();
+		output.append("[");
+		if (keys != null && values != null)
+			for (index in 0...keys.length) {
+				if (index > 0)
+					output.append(", ");
+				output.append('${keys[index]} => ${values[index]}');
+			}
+		output.append("]");
+		return output.toString();
 	}
 
 	/** A new map with the same keys and values. */
