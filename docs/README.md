@@ -133,6 +133,7 @@ Runtime and tools:
 - [0020](adr/0020-declared-builtin-methods.md): the methods the compiler implements for `Array`, `String` and `Map` are declared as `extern` functions in `std.builtin`: calls typed by the declaration, methods usable as values, completion from the declarations (accepted, implemented).
 - [0021](adr/0021-target-only-declarations.md): `@:only(hl, wasm32)` declares the targets a declaration exists on; elsewhere it is left out, and a use of it says where it is available (accepted).
 - [0022](adr/0022-inline-generic-enums.md): concrete generic enum instances such as `Result<Int, E>` are inline values like non-generic enums, decided per instance, so returning a `Result` or propagating it with `try` allocates nothing; no typed throws, no opt-in value enums (proposed).
+- [0023](adr/0023-nullable-scalars-unboxed.md): a `Null<Float>`, `Null<Int>` or other nullable scalar is a presence flag and a payload in locals, arguments, results and fields, boxed only where it meets `Dynamic`, a generic container, reflection or an unresolved call (proposed).
 
 ## Reports
 
