@@ -15,10 +15,12 @@ import sys.io.File;
  * platform. `--no-publish` leaves it in `out/aot`, so the haxeon command and the CLI keep running the compiler on the VM while a
  * test compiles with the executable. The executable built before (in `out/aot`, else the one published), current or not,
  * compiles `tools.CompilerExecutable` to C in release mode as every tool artifact (`ToolArtifacts.BUILD_MODE`): it starts
- * at once and runs about twice as fast as the bytecode, and needs no bytecode build of the edited sources first. When there
- * is none, or it rejects the new sources (they use what it does not have yet), the checkout's compiler built to bytecode with
- * the pinned Haxe compiles them instead. A compiler built by its previous version is what self-hosting is; the self-compile
- * check keeps the two agreeing. `cmake/aot` builds the C with the SDK's CMake package (`haxeon_add_c_executable`).
+ * at once and runs about twice as fast as the bytecode, and needs no bytecode build of the edited sources first. Its code
+ * generation is its own, though, not the sources', so the executable built from that C compiles them again, and only the C
+ * files that differ are rebuilt: what is published is what the sources make of themselves, whatever was left in `out/aot`.
+ * When there is no executable, or it or the one it built rejects the sources (they use what it does not have, or it
+ * compiled them wrongly), the checkout's compiler built to bytecode compiles them instead. `cmake/aot` builds the C with the
+ * SDK's CMake package (`haxeon_add_c_executable`).
  * `--toolchain` is the C compiler CMake builds with (`CMAKE_C_COMPILER`: `gcc`, `clang`, `clang-cl`, `cl`, or a path); without
  * it CMake chooses, except that an SDK built with MSVC is built with clang-cl, as the Windows release is. The C sources and
  * CMake's build stay in `out/aot`, so a rebuild after an edit compiles only the C files that changed, and a rebuild with the
@@ -59,49 +61,48 @@ class AotBuild {
 				"--target=hlc",
 				'--output=$output'
 			].concat([for (root in roots) '--root=$root']);
-		var status = 0;
+		var environment = CompilerClient.runtimeLibraryEnvironment(sdk),
+			cmake = () -> buildC(home, sdk, directory, output, toolchain),
+			status = 0;
 		if (!FileSystem.exists(generated) || StringTools.trim(File.getContent(generated)) != digest) {
 			if (FileSystem.exists(generated))
 				FileSystem.deleteFile(generated);
-			var environment = CompilerClient.runtimeLibraryEnvironment(sdk), previous:Null<String> = null;
+			var previous:Null<String> = null;
 			for (candidate in [output + suffix, AotCompiler.executable(sdk)])
 				if (previous == null && FileSystem.exists(candidate))
 					previous = candidate;
-			status = previous == null ? -1 : ProcessRunner.run(previous, arguments, home, environment);
-			if (status != 0) {
+			var byPrevious = previous != null && ProcessRunner.run(previous, arguments, home, environment) == 0;
+			if (!byPrevious) {
 				if (previous != null)
 					Sys.stderr()
 						.writeString('note: $previous did not compile these sources; compiling them with the bytecode compiler\n');
-				var compiler = new ToolArtifacts(home).resolve({
-					main: "compiler.tools.HaxeonCompiler",
-					classPaths: [],
-					defines: []
-				});
-				status = ProcessRunner.run(HashLinkPath.executable(sdk), [compiler].concat(arguments), home,
-					environment);
+				status = compileWithBytecode(home, sdk, arguments, environment);
 				if (status != 0)
 					return status;
 			}
+			status = cmake();
+			if (status != 0)
+				return status;
+			// The previous executable generated the C with its own code generation, which need not be what these sources
+			// generate: the executable built from it compiles them again, and only the C files that differ are rebuilt. One
+			// that cannot (its sources compiled wrongly by the older generation) leaves it to the bytecode compiler.
+			if (byPrevious) {
+				if (ProcessRunner.run(output + suffix, arguments, home, environment) != 0) {
+					Sys.stderr()
+						.writeString('note: the executable built by $previous did not compile these sources; compiling them with the bytecode compiler\n');
+					status = compileWithBytecode(home, sdk, arguments, environment);
+					if (status != 0)
+						return status;
+				}
+				status = cmake();
+				if (status != 0)
+					return status;
+			}
+		} else {
+			status = cmake();
+			if (status != 0)
+				return status;
 		}
-		if (toolchain == null && msvcSdk(sdk))
-			toolchain = "clang-cl";
-		var binary = Path.join([directory, "build"]);
-		status = ProcessRunner.run("cmake", [
-			"-S",
-			Path.join([home, "cmake", "aot"]),
-			"-B",
-			binary,
-			"-G",
-			"Ninja",
-			'-DCMAKE_MAKE_PROGRAM=${build.native.NativeCMakeProvider.ninjaExecutable(sdk)}',
-			'-DHaxeon_DIR=${build.HaxeonSdk.cmakeDirectory(sdk)}',
-			'-DC_SOURCES=$output.c',
-			'-DOUTPUT=$output'
-		].concat(toolchain == null ? [] : ['-DCMAKE_C_COMPILER=$toolchain']), home, null);
-		if (status == 0)
-			status = ProcessRunner.run("cmake", ["--build", binary], home, null);
-		if (status != 0)
-			return status;
 		// A source edited while it compiled would leave a stamp that the executable does not match.
 		if (AotCompiler.sourcesDigest(sdk, compilerSource) != digest) {
 			Sys.stderr().writeString("The compiler sources changed during the build; run it again\n");
@@ -135,6 +136,37 @@ class AotBuild {
 		FileSystem.rename(stamp + ".tmp", stamp);
 		Sys.println('Published $published');
 		return 0;
+	}
+
+	/** Compiles with the checkout's compiler built to bytecode, which compiles the sources as they are. */
+	static function compileWithBytecode(home:String, sdk:String, arguments:Array<String>,
+			environment:Map<String, String>):Int {
+		var compiler = new ToolArtifacts(home).resolve({
+			main: "compiler.tools.HaxeonCompiler",
+			classPaths: [],
+			defines: []
+		});
+		return ProcessRunner.run(HashLinkPath.executable(sdk), [compiler].concat(arguments), home, environment);
+	}
+
+	/** Builds the executable `output` from its C with CMake, in `directory`/build; only the C files that changed compile. */
+	static function buildC(home:String, sdk:String, directory:String, output:String, toolchain:Null<String>):Int {
+		if (toolchain == null && msvcSdk(sdk))
+			toolchain = "clang-cl";
+		var binary = Path.join([directory, "build"]);
+		var status = ProcessRunner.run("cmake", [
+			"-S",
+			Path.join([home, "cmake", "aot"]),
+			"-B",
+			binary,
+			"-G",
+			"Ninja",
+			'-DCMAKE_MAKE_PROGRAM=${build.native.NativeCMakeProvider.ninjaExecutable(sdk)}',
+			'-DHaxeon_DIR=${build.HaxeonSdk.cmakeDirectory(sdk)}',
+			'-DC_SOURCES=$output.c',
+			'-DOUTPUT=$output'
+		].concat(toolchain == null ? [] : ['-DCMAKE_C_COMPILER=$toolchain']), home, null);
+		return status == 0 ? ProcessRunner.run("cmake", ["--build", binary], home, null) : status;
 	}
 
 	/** Whether the SDK's libraries are MSVC's (`lib/<target>` with the `msvc` ABI, as `build.Target` spells it). */
