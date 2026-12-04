@@ -3,6 +3,7 @@ import compiler.ffi.HxiModel.HxiDeclaration;
 import compiler.ffi.HxiParser;
 import compiler.ffi.HxiProjection;
 import compiler.ffi.HxiValidator;
+import compiler.ir.model.Ir.IrCNative;
 import haxe.Int64;
 
 class HxiFlagsMain {
@@ -17,6 +18,18 @@ class HxiFlagsMain {
 			+ 'extern fn mutate_word(value: ptr<WordFlags> @inout) -> i32; '
 			+ 'extern fn send_words(values: ptr<const<WordFlags>> @in_array("count"), count: u32) -> void; '
 			+ 'extern fn read_words(values: ptr<WordFlags> @out_array("count"), count: u32) -> void; }';
+		// Each function's raw extern; one with a scalar output also gets one taking it in the caller's frame, one with an
+		// input array one taking a span (ADR 0017).
+		var expectedNatives = [
+			"raw_check_wide",
+			"raw_read_word",
+			"frame_read_word",
+			"raw_mutate_word",
+			"frame_mutate_word",
+			"raw_send_words",
+			"span_send_words",
+			"raw_read_words"
+		].map(name -> "flag_widths.__hxi_" + name).join(",");
 		var model = HxiParser.parse("flag-widths.hxi", source),
 			projection = HxiProjection.source(model),
 			natives = HxiProjection.cNatives(model);
@@ -36,9 +49,9 @@ class HxiFlagsMain {
 			&& projection.indexOf("function high():WideFlags") >= 0
 			&& projection.indexOf("function contains(flag:WideFlags):Bool return haxe.Int64.compare(haxe.Int64.and(this, flag), flag) == 0")
 			>= 0
-			&& natives.length == 6,
+			&& nativeNames(natives) == expectedNatives,
 			"flags should project to nominal bitwise-friendly types without narrowing the ABI; natives="
-			+ [for (native in natives) native.name].join(","));
+			+ nativeNames(natives));
 		var compiler = new Compiler("stdlib");
 		compiler.addFfiInterface("flag-widths.hxi", source);
 		compiler.update("FlagsMain.hx",
@@ -69,6 +82,9 @@ class HxiFlagsMain {
 		if (error.indexOf(message) < 0)
 			throw 'Expected HXI flags error containing "$message", got "$error"';
 	}
+
+	static function nativeNames(natives:Array<IrCNative>):String
+		return [for (native in natives) native.name].join(",");
 
 	static function expect(condition:Bool, message:String):Void {
 		if (!condition)
