@@ -122,6 +122,8 @@ Order from here:
    most of what the growth did. The lever is fewer versions: a stage that edits a body no cache holds, and no compaction
    of bodies the session drops (`IR_CORE_COLUMNS.md`, bodies edited in place). The object IR that migration removes
    (`IrInstruction`, `IrValue`, `Located`, `SourceLocation`, `IrBlock`) is a further few percent.
+   A frozen body's compacted columns are also what the persisted query database maps (ADR 0025, 6), so frozen bodies keep
+   one storage form, on the heap or in a mapping; a second form would put a test on every read.
 2. **Reusable per-function contexts in typing** (step 2 above, for `Scope`, `FlowFacts`, `BodyResolution`,
    `CallResolver`).
 3. **The front end after the token table**: the parser's per-node arrays and spans (`Parser` 3.9%,

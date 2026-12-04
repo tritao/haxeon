@@ -131,7 +131,8 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    A pass that changes how a type is represented edits the value types and the result in place (`setValueType`,
    `setResult`).
 5. The generator and `IrLocalsBuilder` emit bodies, with types given ids where they are lowered: no conversion is left.
-   The codec writes bodies.
+   The codec writes bodies. That codec is also how the persisted query database stores the IR (ADR 0025, 7): its columns
+   are written as they are, and a frozen body is read in place from the store's mapping.
 6. The Wasm lowerings read bodies (until then they decode, off the self-compile's path); `IrInstruction`, `Located`
    instructions, `IrValue`, `IrBlock` and `IrFunctionRewrite` go.
 

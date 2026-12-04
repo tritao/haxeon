@@ -4,8 +4,10 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed. Nothing here is implemented. It replaces one sentence of ADR 0003 §1, "Persisting it on disk is not part of this
-record". ADR 0005 (compilation units) stays proposed, as a layer above this one.
+Proposed. Nothing here is implemented. Amended the same day: the IR is persisted as `IrBody` columns
+(`docs/design/IR_CORE_COLUMNS.md`), so its codec is that plan's step 5, and the store is read through a memory mapping.
+
+It replaces one sentence of ADR 0003 §1, "Persisting it on disk is not part of this record". ADR 0005 (compilation units) stays proposed, as a layer above this one.
 
 ## Context
 
@@ -77,6 +79,12 @@ Ids handed out in first-seen order within one process are never written: fact id
 remaps the file's indices to the process's ids. A table, not hashes such as rustc's `DefPathHash`: it cannot collide, which
 an absolute byte-for-byte invariant needs.
 
+A fresh process seeds its interning tables (`IrTypeIds`, `IrSymbol` and the others) from the store's identity table, in the
+file's order, before it interns anything else. The file's indices are then the process's ids, and values that hold ids
+(`IrBody` columns among them) are used as they are; ids the build adds come after. Only the first store a process loads can
+seed it: a second one (a server that serves another configuration, or ADR 0005's units) is remapped as it loads, and a mapped
+body of it is copied to the heap rather than read in place.
+
 A `StableKey` renders as the name today ("a name always denotes the same id", `docs/design/INTEGER_IDENTITIES.md`) and as
 the structured identity after M3; that change bumps the format. So M3 does not have to come first, and the type can land
 kind by kind.
@@ -104,23 +112,39 @@ every build, which makes cheaper read recording (table entries carrying their fa
 ### 6. The file
 
 - One store per configuration and compiler build. A mismatch is a cold build; there is no compatibility code.
-- Metadata is loaded eagerly: revision columns, the reads pool and the identity table, about 32 bytes per function per stage
-  kind. Values are loaded on demand through an index.
+- The store is mapped into memory read-only. Metadata is laid out as flat columns and read in place: revision columns, the
+  reads pool and the identity table, about 32 bytes per function per stage kind. A build pages in only what it touches, and
+  the operating system's page cache shares it between processes. Values are found through an index.
+- A frozen `IrBody` is read in place from the mapping, through the accessors every pass already uses (`body.opcode(row)`,
+  `body.operand(row, index)`), once every frozen body has one storage form, on the heap or mapped. A second form would put a
+  test on every read, which is what shelved the 16-bit columns; packing frozen bodies into one block
+  (`docs/design/COMPILER_DATA_LAYOUT.md`) serves memory, narrow columns and this store at once. Values that are object
+  graphs are decoded from the mapping when asked for.
 - Validation reads only revisions (`ComputedQueryKind.changeIfVerified`, `changedAt`), never values, so values can stay on
   disk until a query asks for one.
 - A whole-program walk reads persisted contributions, not function bodies, so a signature edit does not load every body.
-- Writes are incremental (appended segments, compacted when the dead share grows) and atomic (temporary file and rename). An
-  edit build does not rewrite unchanged values.
+- Writes are incremental and never touch a mapped file: a build appends a new segment file, and compaction writes a new file
+  and removes the old one once nothing maps it. Windows refuses to rename or delete a mapped file, and a file truncated
+  under a mapping faults the reading process instead of raising an error. An edit build does not rewrite unchanged values.
+- No compression at first. Reading is bound by decoding, not by the disk. Should the store's size matter (many
+  configurations, units shared through CI), compress each block on its own with LZ4 (`HlLz4`), never the whole file, which
+  would defeat loading on demand.
+- Mapping needs a binding in the runtime that gives Haxe a bytes view the collector does not own.
 
 ### 7. Codecs are fast and come from one declaration
 
-The store writes binary: an instruction's opcode as a byte, strings and identities as indices into the file's tables, into
-one reused buffer. The IR codec does not do this today (see Measurements). Each persisted type's encoder, decoder and equality
-come from one declaration rather than three hand-kept traversals (`IrFunctionStateCodec` and `IrFunctionStateEquality` today,
-plus a hasher if one is added).
+The IR is persisted as `IrBody` columns, the representation the passes already edit (`IR_CORE_COLUMNS.md`), not through
+today's object codec. Writing a body is writing its Int columns; reading one is a view or a copy, with no per-instruction
+decoding. That is `IR_CORE_COLUMNS.md` migration step 5 ("the codec writes bodies"), not a second codec; it needs the
+generator to emit bodies, and step 6 removes the object IR and `IrFunctionStateCodec` with it. The final program's columns
+take 42.6 MB live (`IR_CORE_COLUMNS.md`), against 145 MB for the object encoding.
 
-Budget for the IR codec, on the compiler's own sources: writing a full stage's functions costs at most 5% of a cold build,
-and reading the final IR costs at most a tenth of the IR stages it replaces.
+Everything else the store writes is binary too: strings and identities as indices into the file's tables, into one reused
+buffer, never a `Bytes` per string. Each persisted type's encoder, decoder and equality come from one declaration rather than
+hand-kept traversals.
+
+Budget, on the compiler's own sources: writing a full stage's bodies costs at most 5% of a cold build, and reading the final
+IR costs at most a tenth of the IR stages it replaces.
 
 ### 8. Incremental equals fresh, across restarts
 
@@ -154,8 +178,9 @@ Why the encoder is slow:
   root, and a UTF-16 to UTF-8 conversion. In the profile, malloc, free, root registration and UTF-8 conversion take about a
   fifth of the encoding thread, and GC marking a third of all samples.
 
-So today writing one full stage costs about as much as all the IR stages together, and reading the final IR costs a third of
-them. Neither meets the budget in 7; the codec comes first.
+So the object codec cannot meet the budget in 7: writing one full stage costs about as much as all the IR stages together,
+and reading the final IR costs a third of them. These figures are for that codec, which 7 replaces with columns; the columns
+are measured again when the codec writes bodies.
 
 `TypeRegistry` was checked as a possible warm-versus-fresh hazard, since it hands out ids from a counter in first-declaration
 order. Its ids reach only the live identity state (`Compiler.exportIdentityState`); the class compatibility classification
@@ -163,10 +188,13 @@ compares names, types and signatures. Plain output does not depend on them.
 
 ## Migration
 
-1. **Codec.** Rewrite the IR function codec to 7 and its budget: opcode bytes, string and identity tables, one buffer, the
-   three traversals from one declaration. It stands alone: `.live.state`, check mode and `IrFunctionDigest` use it today.
+1. **The codec writes bodies** (`IR_CORE_COLUMNS.md` steps 5 and 6): the generator emits bodies, the codec writes columns,
+   and the object IR goes. It stands alone, since `.live.state`, check mode and `IrFunctionDigest` use the codec today. Exit:
+   writing and reading the self-compile's bodies, measured against the budget in 7. Packing frozen bodies into one storage
+   form (`COMPILER_DATA_LAYOUT.md`) goes with it or right after, as mapped bodies need it.
 2. **Store core and `StableKey`**, built and tested on synthetic kinds and inputs, as engine step 1 was: the file, the
-   identity table, lazy values, incremental writes, the policies of 4, the refusal of 5.
+   identity table and the seeding of 3, the mapping binding, metadata read in place, lazy values, segment files, the
+   policies of 4, the refusal of 5.
 3. **Kinds join as they are ported.** The frontend (engine step 3, slices 3c and 3d, M4c), then the backend (engine slices 6
    and 7, after module sections slice 4d deletes most of `hl/persistence`). Each kind gets its policy, its codec and a round
    trip in check mode when it moves, so there is no half-persisted mode.
