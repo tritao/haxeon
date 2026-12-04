@@ -119,7 +119,7 @@ class NativeMemoryMain {
 			|| !sawFlatMemoryLoad)
 			throw 'Incremental Flat RawPtr lowering must preserve its cached layout and exact specialization: retyped=${incrementalFlatResult.retyped}';
 
-		expectCompileError('class Bad { public var value:Null<UInt32>; } function main():Int return 0;',
+		expectCompileError('class Bad { public var value:Array<UInt64>; } function main():Int return 0;',
 			"Native layout types can only appear in value structs or native value record fields");
 		expectCompileError('class Bad { public var value:Null<Array<Float32>>; } function main():Int return 0;',
 			"Native layout types can only appear in value structs or native value record fields");

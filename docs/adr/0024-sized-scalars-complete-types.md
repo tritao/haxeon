@@ -10,10 +10,11 @@ keep a `Float32` in an f32 local and in 4 bytes of linear memory, and widen it o
 `Float` is expected. Step 3 is implemented (arithmetic, comparison, bitwise operators, `++`, compound assignment,
 implicit widening, literals that must fit). `UInt32` and `UInt64` compare, divide, take remainders and shift right as
 unsigned, through IR operations of their own. A Float cast to one truncates as unsigned. A hexadecimal literal gives
-one its bits. Text prints the unsigned value, and a boxed `UInt32` is the `Int64` that holds it. Step 4 is implemented
-for `Float32`, `Int8`, `UInt8`, `Int16` and `UInt16`: arguments, results, class fields and statics, interface methods,
-function types, captured variables and `Null<T>`; a boxed one compares by value with any other number on HashLink too.
-`UInt64` and `Null<UInt32>` are still locals and native storage only.
+one its bits. Text prints the unsigned value, and a boxed `UInt32`, or `Null<UInt32>`, is the `Int64` that holds it.
+Step 4 is implemented for every sized scalar: arguments, results, class fields and statics, interface methods, function
+types, captured variables and `Null<T>`; a boxed one compares by value with any other number on HashLink too. One gap
+is left: a `UInt32` field read through HashLink's runtime reflection (`Reflect.field`) is boxed as the field is stored,
+a 32-bit Int, so one past 2^31 reads negative.
 
 ## Context
 

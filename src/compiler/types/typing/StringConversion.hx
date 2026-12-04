@@ -126,10 +126,18 @@ class StringConversion {
 			default:
 		}
 		// A UInt64 prints unsigned; the 64 bits of one past 2^63 are a negative Int64.
-		if (value.type.match(TNativeScalar("u64"))) {
+		var unsignedText = switch value.type {
+			case TNativeScalar("u64"): {name: StdlibNames.VALUE_TEXT_OF_UNSIGNED, bits: TInt64};
+			case TNullable(TNativeScalar("u64")): {
+				name: StdlibNames.VALUE_TEXT_OF_NULLABLE_UNSIGNED,
+				bits: TNullable(TInt64)
+			};
+			default: null;
+		};
+		if (unsignedText != null) {
 			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.VALUE_TEXT);
-			return new TypedExpression(TCall(StdlibNames.VALUE_TEXT_OF_UNSIGNED, [
-				new TypedExpression(TCast(value), TInt64, value.span)
+			return new TypedExpression(TCall(unsignedText.name, [
+				new TypedExpression(TCast(value), unsignedText.bits, value.span)
 			]), TString, value.span);
 		}
 		var dynamicValue = bodyTyper.coerce(value, TDynamic, "string conversion",

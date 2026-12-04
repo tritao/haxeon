@@ -299,6 +299,9 @@ class ConversionResolver {
 					code);
 			default:
 		}
+		// A Null<UInt32> boxes as null or the Int64 that holds its value, as a UInt32 does (IR generation makes the box).
+		if (value.type.match(TNullable(TNativeScalar("u32"))) && TypeRelations.equals(expected, TDynamic))
+			return new TypedExpression(TToDynamic(value), expected, value.span);
 		return switch session.relations.conversion(value.type, expected) {
 			// Two instantiations of a generic enum are one type to the relation, two storages to the runtime.
 			case Identity:

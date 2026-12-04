@@ -1617,6 +1617,25 @@ class IrGenerator {
 		};
 	}
 
+	/**
+	 * A Null<UInt32> as a Dynamic: null, or the Int64 that holds its value, as a UInt32 boxes (ADR 0024). Its own box holds
+	 * the 32 bits as an Int, which reads them signed.
+	 */
+	function boxNullableUnsigned(value:IrValue, builder:IrLocalsBuilder, localTypes:Map<String, IrType>):IrValue {
+		var result = builder.internalName('unsigned-box');
+		localTypes.set(result, Dyn);
+		builder.store(result, builder.constNull(Dyn));
+		var present = builder.createBlock(), after = builder.createBlock();
+		builder.branch(builder.equal(value, builder.constNull(value.type)), after, present);
+		builder.select(present);
+		var wide = builder.bitAnd(builder.intToInt64(abiBoundaryCast(builder, value, I32)),
+			builder.unsignedShiftRight(builder.constInt(-1, I64), builder.constInt(32)));
+		builder.store(result, builder.toDyn(wide));
+		builder.jump(after);
+		builder.select(after);
+		return builder.load(result, Dyn);
+	}
+
 	function abiBoundaryCast(builder:IrLocalsBuilder, value:IrValue, target:IrType):IrValue {
 		if (sameIrType(value.type, target))
 			return value;
@@ -2414,7 +2433,10 @@ class IrGenerator {
 			case TFloatToInt(value): builder.floatToInt(lowerExpression(value, builder, localTypes));
 			case TToDynamic(value): switch value.expression {
 					case TNullLiteral: builder.constNull(Dyn);
-					default: builder.toDyn(lowerExpression(value, builder, localTypes));
+					default:
+						var lowered = lowerExpression(value, builder, localTypes);
+						value.type.match(TNullable(TNativeScalar("u32"))) ? boxNullableUnsigned(lowered, builder,
+							localTypes) : builder.toDyn(lowered);
 				}
 			case TEnumDynamicBox(value, enumType):
 				builder.intrinsic(compiler.ir.model.Ir.IrIntrinsic.EnumDynamicBox(lowerType(enumType)),

@@ -34,6 +34,10 @@ function ofUnsigned(value:haxe.Int64):String {
 	return haxe.Int64.toStr(tenth) + haxe.Int64.toStr(value - tenth * 10);
 }
 
+/** A Null<UInt64> in decimal, as `ofUnsigned` prints one, or `"null"`. */
+function ofNullableUnsigned(value:Null<haxe.Int64>):String
+	return value == null ? "null" : ofUnsigned(value);
+
 /**
  * Entries as a map prints them, `[key => value, ...]`, from its keys and its values in the same order. Both are read before
  * any is converted, since an entry's `toString` can change the map.

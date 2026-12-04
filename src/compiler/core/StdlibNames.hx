@@ -187,6 +187,7 @@ class StdlibNames {
 
 	public static inline final VALUE_TEXT_OF = "runtime.ValueText.of";
 	public static inline final VALUE_TEXT_OF_UNSIGNED = "runtime.ValueText.ofUnsigned";
+	public static inline final VALUE_TEXT_OF_NULLABLE_UNSIGNED = "runtime.ValueText.ofNullableUnsigned";
 
 	/** An array as text on Wasm, which the runtime's conversion of a Dynamic value calls. */
 	public static inline final VALUE_TEXT_OF_ARRAY = "runtime.ValueText.ofArray";
@@ -423,6 +424,7 @@ class StdlibNames {
 		DYNAMIC_ACCESS_IS_FUNCTION,
 		VALUE_TEXT_OF,
 		VALUE_TEXT_OF_UNSIGNED,
+		VALUE_TEXT_OF_NULLABLE_UNSIGNED,
 		VALUE_TEXT_OF_ARRAY,
 		RUNTIME_DATA_ADDRESS,
 		RUNTIME_DATA_LOAD_I32,

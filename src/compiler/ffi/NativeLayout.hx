@@ -86,17 +86,17 @@ class NativeLayout {
 	/** Whether the native scalar tagged `tag` computes as a runtime value of its own width (ADR 0024). */
 	public static function isComputingScalar(tag:String):Bool
 		return switch tag {
-			case "f32", "i8", "u8", "i16", "u16": true;
+			case "f32", "i8", "u8", "i16", "u16", "u32", "u64": true;
 			default: false;
 		};
 
 	static function containsUnsupportedRuntimeValueWithin(type:CompilerType,
 			explored:Null<Array<Array<compiler.types.Type.AnonymousField>>>):Bool
 		return switch type {
-			case TNativeScalar("u32"): false;
 			case TNativeScalar(tag) if (isComputingScalar(tag)): false;
 			case TNullable(TNativeScalar(tag)) if (isComputingScalar(tag)): false;
-			case TNullable(TNativeScalar("u32")): true;
+			// Arrays of sized scalars wait for ADR 0024 step 5; an Array<UInt32> already stores its elements as Ints.
+			case TArray(TNativeScalar("u32")): false;
 			case TArray(TNativeScalar(tag)) if (isComputingScalar(tag)): true;
 			case TNullable(TArray(element)): containsUnsupportedRuntimeValueWithin(TArray(element), explored);
 			case TNativeScalar(_) | TInstance(NominalKind.NativeValue, _, _): true;
