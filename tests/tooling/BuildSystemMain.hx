@@ -131,6 +131,7 @@ class BuildSystemMain {
 		testCompilerInputs();
 		testOfflineGitResolution();
 		testPackageSourceModel();
+		testPathDependencyManifestFile();
 		testPackageCompatibility();
 		testHaxelibAdapter();
 		testRegistryAdapter();
@@ -2575,6 +2576,34 @@ class BuildSystemMain {
 			case project.sources.PackageSource.Path(value): value == "../path-dependency";
 			case _: false;
 		}, "path dependency metadata should remain a path source declaration");
+	}
+
+	static function testPathDependencyManifestFile():Void {
+		var root = temporaryDirectory("path-manifest-file"),
+			tools = Path.join([root, "tools"]),
+			app = Path.join([root, "app"]);
+		// One directory, two packages: its default manifest and a named one beside it.
+		writePackage(tools, '{"version":1,"package":{"name":"tools"},"sourceRoots":["src"]}', ["src/Tools.hx"]);
+		File.saveContent(Path.join([tools, "haxeon.preview.json"]),
+			'{"version":1,"package":{"name":"tools-preview"},"sourceRoots":["preview"]}\n');
+		ensureDirectory(Path.join([tools, "preview"]));
+		writePackage(app,
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"tools":{"path":"../tools"},"tools-preview":{"path":"../tools/haxeon.preview.json"}}}',
+			["src/Main.hx"]);
+		var project = ProjectDiscovery.resolve(Path.join([app, "haxeon.json"]));
+		var preview = project.packages.get("tools-preview"), plain = project.packages.get("tools");
+		expect(preview != null && preview.manifestPath == FileSystem.fullPath(Path.join([tools, "haxeon.preview.json"]))
+			&& preview.sourceRoots.length == 1 && StringTools.endsWith(preview.sourceRoots[0], "/preview"),
+			"a path dependency naming a manifest file resolves that manifest");
+		expect(plain != null && preview != null
+			&& plain.manifestPath == FileSystem.fullPath(Path.join([tools, "haxeon.json"]))
+			&& plain.root == preview.root,
+			"the directory's default manifest stays a package of its own");
+		File.saveContent(Path.join([app, "haxeon.json"]),
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"tools-preview":{"path":"../tools/missing.json"}}}\n');
+		expectThrows(() -> ProjectDiscovery.resolve(Path.join([app, "haxeon.json"])),
+			"a path dependency naming a missing manifest file is an error");
+		FileTree.remove(root);
 	}
 
 	static function testPackageCompatibility():Void {

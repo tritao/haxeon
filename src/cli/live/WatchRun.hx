@@ -485,7 +485,9 @@ class WatchRun {
 			instrument:Bool = false):Map<String, String> {
 		var result:Map<String, String> = [];
 		for (item in project.packages.packages) {
-			// Either manifest name, so a migration (one appearing, the other going) is a change too.
+			// The manifest the package was read from, and either default name, so a migration (one appearing, the other going) is
+			// a change too.
+			record(item.manifestPath, result);
 			for (name in [PackageManifest.TOML_NAME, PackageManifest.JSON_NAME])
 				record(Path.join([item.root, name]), result);
 			for (root in item.sourceRoots)
