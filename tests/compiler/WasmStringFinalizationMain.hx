@@ -105,7 +105,7 @@ class WasmStringFinalizationMain {
 			var functions:Map<String, Int> = [
 				"__std_string" => 0,
 				"__haxeon_enum_string_name" => 1,
-				"__haxeon_enum_string_concat" => 2
+				"__dynamic_text_concat" => 2
 			];
 			var context = new compiler.backend.wasm.gc.WasmGcContext(module, plan, functions, [], []);
 			context.enumStringDescriptors = new EnumStringDescriptors(program, selected, program.enums);

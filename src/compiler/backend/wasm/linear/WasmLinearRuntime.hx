@@ -168,7 +168,8 @@ class WasmLinearRuntime {
 			case "__std_int_dynamic": addDynamicInt(module, name);
 			case "__reflect_is_object": addDynamicIsObject(module, name, program);
 			case "__std_string":
-				if (context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload)
+				if (context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload
+					|| programMapNames(program).length > 0)
 					context.runtimeFunction("__string_concat");
 				var index = module.addFunction(dynamicString(module, name, strings, program,
 					context.runtimeFunction("__haxeon_i32_to_string"),
@@ -3805,6 +3806,9 @@ class WasmLinearRuntime {
 				builder.return_();
 			});
 		}
+		if (functions != null)
+			emitMapStrings(builder, value, module, program, strings, functions, integerString, int64String,
+				floatString);
 		// Objects print through their class's toString, or their class name without one, as on HL.
 		// Method indices exist only after user functions are declared (finalizeDynamicString).
 		for (object in program.objects) {
@@ -3846,6 +3850,118 @@ class WasmLinearRuntime {
 		builder.i32Const(objectString);
 		builder.return_();
 		return builder.finish();
+	}
+
+	/** The native map kinds a program uses, each named as its natives are (`map_string_i32`). */
+	public static function programMapNames(program:IrProgram):Array<String> {
+		var names:Array<String> = [];
+		for (native in program.natives) {
+			var parts = WasmModuleSupport.mapNativeParts(native.name);
+			if (parts != null && names.indexOf(parts.mapName) < 0)
+				names.push(parts.mapName);
+		}
+		names.sort(Reflect.compare);
+		return names;
+	}
+
+	/**
+	 * A native map prints as a map does, `[key => value, ...]` (`ValueText.ofEntries`): one loop over its entries for each
+	 * map kind the program uses, reading keys and values as that kind stores them.
+	 */
+	static function emitMapStrings(builder:WasmFunctionBuilder, value:WasmLocalRef, module:WasmModule,
+			program:IrProgram,
+			strings:Map<String, Int>, functions:Map<String, Int>, integerString:Int, int64String:Int,
+			floatString:Null<Int>):Void {
+		var mapNames = programMapNames(program);
+		if (mapNames.length == 0)
+			return;
+		var concat = functions.get("__string_concat"),
+			recursive = functions.get("__std_string");
+		if (concat == null || recursive == null)
+			throw new InternalError("Dynamic map text needs __string_concat and __std_string");
+		var result = builder.local("mapResult", I32),
+			index = builder.local("mapIndex", I32),
+			entry = builder.local("mapEntry", I32);
+		function append(part:WasmFunctionBuilder->Void):Void {
+			builder.localGet(result);
+			part(builder);
+			builder.call(builder.functionRef(concat));
+			builder.localSet(result);
+		}
+		function constant(text:String):WasmFunctionBuilder->Void
+			return builder -> builder.i32Const(requiredStringOffset(strings, text));
+		for (mapName in mapNames) {
+			var keyType = mapKeyType(mapName),
+				valueType = mapValueType(mapName),
+				entrySize = mapEntrySize(valueType),
+				valueOffset = mapValueOffset(valueType);
+			builder.localGet(value);
+			builder.emit(I32Load(0));
+			builder.i32Const(module.runtimeTypeId(Abstract(mapName)));
+			builder.emit(I32Eq);
+			builder.if_(builder -> {
+				builder.i32Const(requiredStringOffset(strings, "["));
+				builder.localSet(result);
+				builder.i32Const(0);
+				builder.localSet(index);
+				builder.block(builder -> {
+					builder.loop(builder -> {
+						builder.localGet(index);
+						builder.localGet(value);
+						builder.emit(I32Load(WasmLayout.MAP_COUNT_OFFSET));
+						builder.emit(I32LtS);
+						builder.emit(I32Eqz);
+						builder.emit(BrIf(1));
+						builder.localGet(index);
+						builder.if_(builder -> append(constant(", ")));
+						builder.localGet(value);
+						builder.emit(I32Load(WasmLayout.MAP_ENTRIES_OFFSET));
+						builder.localGet(index);
+						builder.i32Const(entrySize);
+						builder.emit(I32Mul);
+						builder.i32Add();
+						builder.localSet(entry);
+						append(builder -> {
+							builder.localGet(entry);
+							builder.emit(I32Load(0));
+							switch keyType {
+								case Bytes:
+								default: builder.call(builder.functionRef(integerString));
+							}
+						});
+						append(constant(" => "));
+						append(builder -> {
+							builder.localGet(entry);
+							builder.emit(loadMapValue(valueType, valueOffset));
+							switch valueType {
+								case I64:
+									builder.call(builder.functionRef(int64String));
+								case F64:
+									if (floatString == null)
+										throw new InternalError("Dynamic map text needs the float formatter");
+									builder.call(builder.functionRef(floatString));
+								case Bool:
+									builder.ifElse(builder -> builder.i32Const(requiredStringOffset(strings, "true")),
+										builder -> builder.i32Const(requiredStringOffset(strings, "false")), I32);
+								case Bytes:
+								case Dyn:
+									builder.call(builder.functionRef(recursive));
+								default:
+									builder.call(builder.functionRef(integerString));
+							}
+						});
+						builder.localGet(index);
+						builder.i32Const(1);
+						builder.i32Add();
+						builder.localSet(index);
+						builder.emit(Br(0));
+					});
+				});
+				append(constant("]"));
+				builder.localGet(result);
+				builder.return_();
+			});
+		}
 	}
 
 	/**
@@ -4065,6 +4181,8 @@ class WasmLinearRuntime {
 			result.push(",");
 			result.push(")");
 		}
+		if (programMapNames(program).length > 0)
+			result = result.concat(["[", "]", ", ", " => "]);
 		return result.concat(descriptors.names());
 	}
 

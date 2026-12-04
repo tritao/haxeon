@@ -715,7 +715,8 @@ class WasmGcModuleBuilder {
 				module.addFunction(new WasmFunction("__haxeon_enum_string_name", plan.wasmFunctionType([I32], Bytes),
 				nameLocals, nameBody)));
 		}
-		if ((context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload)) {
+		if ((context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload)
+			|| plan.mapTypes.keys().hasNext()) {
 			var concatLocals:Array<WasmLocal> = [],
 				concatNext = 2,
 				allocateConcat:WasmValueType->Int = type -> {
@@ -730,8 +731,8 @@ class WasmGcModuleBuilder {
 				}).enumStringConcatBody(0, 1, concatResult);
 			concatBody.push(LocalGet(concatResult));
 			concatBody.push(Return);
-			functions.set("__haxeon_enum_string_concat",
-				module.addFunction(new WasmFunction("__haxeon_enum_string_concat", plan.wasmFunctionType([
+			functions.set("__dynamic_text_concat",
+				module.addFunction(new WasmFunction("__dynamic_text_concat", plan.wasmFunctionType([
 					Bytes,
 					Bytes
 				], Bytes), concatLocals, concatBody)));

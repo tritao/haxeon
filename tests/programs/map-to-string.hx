@@ -52,8 +52,6 @@ function main():Int {
 	check(Std.string(structures), "[{id : 3} => 4]");
 	check(Std.string(objects), "[key2 => two, key1 => one]");
 	check(objects.toString(), "[key2 => two, key1 => one]");
-	#if !wasm
-	// Wasm prints a native map through Dynamic as an abstract still.
 	check(dynamicText(strings), "[b => 2, a => 1]");
 	check(dynamicText(ints), "[8 => eight, -2 => minus, 1 => one]");
 	check(dynamicText(enums), "[First => first, Second => second, Number(3) => three]");
@@ -65,7 +63,6 @@ function main():Int {
 	check(dynamicText(["x" => 1.5]), "[x => 1.5]");
 	check(dynamicText([1 => true]), "[1 => true]");
 	check(dynamicText(["list" => [1, 2]]), "[list => [1,2]]");
-	#end
 	check(nested.get("nested").get("a") + "", "1");
 
 	#if !wasm

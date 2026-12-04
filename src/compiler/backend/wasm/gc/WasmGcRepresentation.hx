@@ -1475,8 +1475,96 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				End
 			]);
 		}
+		body = body.concat(dynamicMapString(valueLocal, outputLocal));
 		body = body.concat(dynamicEnumString(valueLocal, outputLocal));
 		body = body.concat([End, End]);
+		return body;
+	}
+
+	/**
+	 * A native map prints as a map does, `[key => value, ...]` (`ValueText.ofEntries`): one loop over its entries for each
+	 * map kind the program uses, each key and value boxed and printed as Dynamic.
+	 */
+	function dynamicMapString(valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
+		var names = [for (name in plan.mapTypes.keys()) name];
+		if (names.length == 0)
+			return [];
+		names.sort(Reflect.compare);
+		var concat = WasmModuleSupport.requiredFunctionIndex(gc.functions, "__dynamic_text_concat"),
+			recursive = WasmModuleSupport.requiredFunctionIndex(gc.functions, "__std_string"),
+			index = allocateLocal(I32),
+			part = allocateLocal(plan.valueType(Bytes)),
+			element = allocateLocal(plan.valueType(Dyn)),
+			body:Array<WasmInstruction> = [];
+		function append():Void
+			for (instruction in [LocalGet(outputLocal), LocalGet(part), Call(concat), LocalSet(outputLocal)])
+				body.push(instruction);
+		function appendLiteral(text:String):Void {
+			for (instruction in stringLiteral(text, part))
+				body.push(instruction);
+			append();
+		}
+		for (name in names) {
+			var mapType = plan.mapType(name),
+				map = plan.mapPlan(name);
+			/** Appends the text of the entry's key (field 2) or value (field 3). */
+			function appendEntryPart(field:Int, type:IrType):Void {
+				var arrayType = plan.arrayType(type),
+					storage = plan.arrayStorageType(type),
+					stored = allocateLocal(plan.valueType(type));
+				for (instruction in [
+					LocalGet(valueLocal),
+					RefCast({nullable: false, heap: Type(mapType)}),
+					StructGet(mapType, field),
+					StructGet(arrayType, WasmGcTypePlan.arrayDataFieldIndex()),
+					RefCast({nullable: false, heap: Type(storage)}),
+					LocalGet(index),
+					ArrayGet(storage),
+					LocalSet(stored)
+				])
+					body.push(instruction);
+				var boxed = switch toDynamic(new IrValue(-1, "map-entry", type), element, stored) {
+					case Handled(instructions): instructions;
+					case UseDefault: throw new InternalError('Wasm GC cannot box a $name entry as Dynamic');
+				};
+				for (instruction in boxed.concat([LocalGet(element), Call(recursive), LocalSet(part)]))
+					body.push(instruction);
+				append();
+			}
+			for (instruction in [
+				LocalGet(valueLocal),
+				RefTest({nullable: false, heap: Type(mapType)}),
+				If(null)
+			])
+				body.push(instruction);
+			for (instruction in stringLiteral("[", outputLocal))
+				body.push(instruction);
+			for (instruction in [
+				I32Const(0),
+				LocalSet(index),
+				Block(null),
+				Loop(null),
+				LocalGet(index),
+				LocalGet(valueLocal),
+				RefCast({nullable: false, heap: Type(mapType)}),
+				StructGet(mapType, 0),
+				I32LtS,
+				I32Eqz,
+				BrIf(1),
+				LocalGet(index),
+				If(null)
+			])
+				body.push(instruction);
+			appendLiteral(", ");
+			body.push(End);
+			appendEntryPart(2, map.keyType);
+			appendLiteral(" => ");
+			appendEntryPart(3, map.valueType);
+			for (instruction in [LocalGet(index), I32Const(1), I32Add, LocalSet(index), Br(0), End, End])
+				body.push(instruction);
+			appendLiteral("]");
+			body.push(End);
+		}
 		return body;
 	}
 
@@ -1595,7 +1683,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalSet(outputLocal)
 		]);
 		if ((gc.enumStringDescriptors != null && gc.enumStringDescriptors.hasPayload)) {
-			var concat = WasmModuleSupport.requiredFunctionIndex(gc.functions, "__haxeon_enum_string_concat"),
+			var concat = WasmModuleSupport.requiredFunctionIndex(gc.functions, "__dynamic_text_concat"),
 				recursive = WasmModuleSupport.requiredFunctionIndex(gc.functions, "__std_string"),
 				accessorType = gc.module.typeIndex(plan.wasmFunctionType([Dyn, I32], Dyn));
 			body = body.concat([
