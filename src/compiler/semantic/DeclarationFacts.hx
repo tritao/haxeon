@@ -112,6 +112,10 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return database.revision;
 
 	var ids:Array<Map<String, Int>> = [for (_ in 0...(FactAspect.WireAliases + 1))[]];
+
+	/** By aspect, owner and member, the ids `ids` gives `owner.member`: the lookups that name a member do not build its name. */
+	var memberIds:Array<Map<String, Map<String, Int>>> = [for (_ in 0...(FactAspect.WireAliases + 1))[]];
+
 	var aspects:Array<Int> = [];
 	var names:Array<String> = [];
 	var printChangedAt:Array<Int> = [];
@@ -139,6 +143,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 */
 	public function clear():Void {
 		ids = [for (_ in 0...(FactAspect.WireAliases + 1))[]];
+		memberIds = [for (_ in 0...(FactAspect.WireAliases + 1))[]];
 		aspects = [];
 		names = [];
 		printChangedAt = [];
@@ -170,6 +175,21 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		printChangedAt.push(0);
 		kindChangedAt.push(0);
 		dependencies.push(null);
+		return made;
+	}
+
+	/** The fact `aspect` of `owner.member`, as `id` gives it, with the name built only the first time the member is named. */
+	public function memberId(aspect:FactAspect, owner:String, member:String):Int {
+		var owners = memberIds[aspect], members = owners.get(owner);
+		if (members == null) {
+			members = [];
+			owners.set(owner, members);
+		}
+		var known = members.get(member);
+		if (known != null)
+			return known;
+		var made = id(aspect, owner + "." + member);
+		members.set(member, made);
 		return made;
 	}
 

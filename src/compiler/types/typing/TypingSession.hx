@@ -104,8 +104,15 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		if (declaration == null)
 			throw new InternalError('Missing enum "$enumName"');
 		if (recorder != null)
-			recorder.read(FactAspect.Case, enumName + "." + caseName);
+			recorder.readMember(FactAspect.Case, enumName, caseName);
 		return declaration;
+	}
+
+	/** Records that the unit being typed read `aspect` of member `member` of `owner`. */
+	public function readMember(aspect:FactAspect, owner:String, member:String):Void {
+		var recorder = reads();
+		if (recorder != null)
+			recorder.readMember(aspect, owner, member);
 	}
 
 	/** Records that the unit being typed read the signature of `name`, as a lookup of the signature table reads it. */
@@ -245,10 +252,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 					recorder.read(FactAspect.Members, owner);
 					for (method in declaration.methods)
 						if (!method.isStatic && method.isDynamic == true)
-							recorder.read(FactAspect.Signature, owner + "." + method.name);
+							recorder.readMember(FactAspect.Signature, owner, method.name);
 					for (field in declaration.fields)
 						if (!field.isStatic && field.initializer != null) {
-							recorder.read(FactAspect.Initializer, owner + "." + field.name);
+							recorder.readMember(FactAspect.Initializer, owner, field.name);
 							recorder.read(FactAspect.Unit, compiler.semantic.InitializerUnit.of(owner, field.name));
 						}
 				}
@@ -337,12 +344,12 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			recorder.read(FactAspect.Members, origin.name);
 			for (method in origin.methods)
 				if (!method.isStatic) {
-					recorder.read(FactAspect.Signature, origin.name + "." + method.name);
-					recorder.read(FactAspect.Body, origin.name + "." + method.name);
+					recorder.readMember(FactAspect.Signature, origin.name, method.name);
+					recorder.readMember(FactAspect.Body, origin.name, method.name);
 				}
 			for (field in origin.fields)
 				if (!field.isStatic && field.initializer != null)
-					recorder.read(FactAspect.Initializer, origin.name + "." + field.name);
+					recorder.readMember(FactAspect.Initializer, origin.name, field.name);
 		}
 		var typed = try type() catch (error:haxe.Exception) {
 			if (recorder != null)

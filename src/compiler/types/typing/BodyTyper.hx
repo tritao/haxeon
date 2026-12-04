@@ -2,6 +2,7 @@ package compiler.types.typing;
 
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
+import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.EnumConstants;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.TypeStatics;
@@ -294,7 +295,7 @@ class BodyTyper implements BodyTyping {
 				specializedName == null ? null : owner == null ? fn.name : owner + "." + fn.name);
 		// A copy is typed again when its default's body changes.
 		if (copied != null)
-			session.readBody(copied.owner + "." + fn.name);
+			session.readMember(FactAspect.Body, copied.owner, fn.name);
 		// Typed with its own type parameters, the body still stands for its specialization (`localTypeRepresentation`).
 		if (elaboration != null)
 			context.localTypeRepresentation = elaboration.type;
@@ -2186,7 +2187,7 @@ class BodyTyper implements BodyTyping {
 				var declaration = session.enumDecls.header(owner);
 				if (declaration == null || declaration.constants == null)
 					return null;
-				session.readSignature(owner + "." + EnumConstants.getterName(name));
+				session.readMember(FactAspect.Signature, owner, EnumConstants.getterName(name));
 				EnumConstants.declared(declaration, name) == null ? null : owner;
 			default: null;
 		};
@@ -2562,7 +2563,7 @@ class BodyTyper implements BodyTyping {
 		inlineConstantResolver.recordDependency(target);
 		var recorder = session.declarations.reads;
 		if (recorder != null)
-			recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Initializer, target);
+			recorder.read(FactAspect.Initializer, target);
 	}
 
 	/** An enum abstract's value substituted at a use: the unit reads the abstract, whose shape holds its values and their lines. */

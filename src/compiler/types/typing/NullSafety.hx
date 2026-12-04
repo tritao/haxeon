@@ -5,6 +5,7 @@ import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
+import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstMetadata;
 import compiler.types.Monomorphs;
@@ -145,7 +146,7 @@ class NullSafety {
 				member: name -> {
 					for (method in classDecl.methods)
 						if (method.name == name) {
-							session.readSignature(owner + "." + name);
+							session.readMember(FactAspect.Signature, owner, name);
 							return method.metadata == null ? [] : method.metadata;
 						}
 					for (field in classDecl.fields)

@@ -6,6 +6,7 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.core.Source.SourceSpan;
 import compiler.core.TextDigest;
+import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.syntax.Ast.AstFunction;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -97,8 +98,8 @@ class EnumConformanceMethods {
 		return switch type {
 			case TInstance(NominalKind.Enum, owner, arguments):
 				// Typed from the enum's method as the program has it.
-				session.readSignature(owner + "." + method.name);
-				session.readBody(owner + "." + method.name);
+				session.readMember(FactAspect.Signature, owner, method.name);
+				session.readMember(FactAspect.Body, owner, method.name);
 				var declaration = session.enumDecls.get(owner), substitutions:Map<String, CompilerType> = [];
 				if (declaration == null) throw new InternalError('Missing enum declaration "$owner"');
 				for (index in 0...declaration.typeParameters.length)

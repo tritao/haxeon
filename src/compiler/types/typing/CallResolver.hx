@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.core.DiagnosticCode;
 import compiler.types.typing.NullSafety.NullSafetyUse;
 import compiler.core.Diagnostic;
@@ -2424,7 +2425,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var declaration = session.enumDecls.header(owner);
 		if (declaration == null)
 			return null;
-		session.readSignature(owner + "." + name);
+		session.readMember(FactAspect.Signature, owner, name);
 		if (declaration.methods == null)
 			return null;
 		for (candidate in declaration.methods)

@@ -54,6 +54,11 @@ class DeclarationReads {
 			record(facts.id(aspect, name));
 	}
 
+	/** Records that the unit being typed read `aspect` of member `member` of `owner`, a fact of its own: a signature, a body. */
+	public function readMember(aspect:FactAspect, owner:String, member:String):Void
+		if (recordingUnits.length > 0)
+			record(facts.memberId(aspect, owner, member));
+
 	/**
 	 * Starts recording the reads of `unit`, typed from here until the matching `end`; `checkOnly` when it is typed for its errors
 	 * alone.

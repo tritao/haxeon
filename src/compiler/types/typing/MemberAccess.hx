@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -80,7 +81,7 @@ class MemberAccess {
 	static function member<V>(session:TypingSession, table:Map<String, Map<String, V>>, owner:String,
 			name:String):Null<V> {
 		// A lookup of one member reads that member: its signature, which says whether it is there.
-		session.readSignature(owner + "." + name);
+		session.readMember(FactAspect.Signature, owner, name);
 		var members = table.get(owner);
 		return members == null ? null : members.get(name);
 	}
