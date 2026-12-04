@@ -39,7 +39,8 @@ haxeon_compile_async \
 	--root=tests/programs tests/programs/wasm-int64-of-int.hx
 haxeon_compile_async \
 	--target=wasm32 --output="$out_dir/wasm-cli-float-text.wasm" --entry=wasm-float-text \
-	--export=wasm-float-text.stringifyFloat --root=tests/programs tests/programs/wasm-float-text.hx
+	--export=wasm-float-text.stringifyFloat --export=wasm-float-text.fixedFloat --root=tests/programs \
+	tests/programs/wasm-float-text.hx
 haxeon_compile_async \
 	--target=wasm-gc --output="$out_dir/wasm-gc-cli-float-text.wasm" --entry=wasm-float-text \
 	--root=tests/programs tests/programs/wasm-float-text.hx
@@ -895,6 +896,24 @@ const cases = [
     const expected = Object.is(value, -0) ? "0" : String(value);
     if (actual !== expected)
       throw new Error(`Std.string(Float bits 0x${floatBits.toString(16)}): expected ${expected}, got ${actual}`);
+  }
+  // JavaScript's toFixed rounds the exact binary value to the nearest, the larger on a tie, as Numbers.fixed does on its
+  // magnitude; a value that rounds to zero has no sign in Numbers.fixed.
+  for (let index = 0; index < 100000; index++) {
+    floatBits ^= floatBits << 13n;
+    floatBits ^= floatBits >> 7n;
+    floatBits ^= floatBits << 17n;
+    floatBits &= floatMask;
+    const scale = Number(floatBits & 0xffn) % 47 - 24, digits = Number((floatBits >> 8n) & 0xffn) % 21;
+    const value = (Number(floatBits >> 11n) / 2 ** 53 - 0.5) * 10 ** scale;
+    const tie = index % 4 === 0 ? Math.round(value * 2 ** 10) / 2 ** 10 : value;
+    const pointer = floatModule.exports["wasm-float-text.fixedFloat"](tie, digits) >>> 0;
+    const view = new DataView(floatModule.exports.memory.buffer);
+    const length = view.getUint32(pointer + 8, true);
+    const actual = new TextDecoder().decode(new Uint8Array(view.buffer, pointer + 16, length));
+    const expected = tie.toFixed(digits).replace(/^-(0(\.0*)?)$/, "$1");
+    if (actual !== expected)
+      throw new Error(`Numbers.fixed(${tie}, ${digits}): expected ${expected}, got ${actual}`);
   }
   // Exercise the shipped browser adapter, including partial-line flush and separated streams.
   const vm = require("vm"), path = require("path");

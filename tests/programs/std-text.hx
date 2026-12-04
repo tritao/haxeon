@@ -58,7 +58,11 @@ function main():Int {
 	if (Numbers.fixed(2.5, 0) != "3" || Numbers.fixed(3.14159, 2) != "3.14" || Numbers.fixed(-1.5, 1) != "-1.5"
 		|| Numbers.fixed(0.5, 3) != "0.500" || Numbers.fixed(-0.001, 2) != "0.00"
 		|| Numbers.fixed(1234567.891, 1) != "1234567.9"
-		|| Numbers.fixed(0.07, 2) != "0.07")
+		|| Numbers.fixed(0.07, 2) != "0.07"
+		|| Numbers.fixed(0.1, 20) != "0.10000000000000000555"
+		|| Numbers.fixed(590295810358705651712.0, 2) != "590295810358705651712.00"
+		|| Numbers.fixed(9.9999999999, 3) != "10.000"
+		|| Numbers.fixed(999999999.5, 0) != "1000000000")
 		return 8;
 	return 42;
 }

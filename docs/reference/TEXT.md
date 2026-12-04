@@ -125,7 +125,8 @@ text starts with, after spaces, and answer null or NaN when there is none.
 
 `Numbers.fixed(value, digits)` writes `value` with exactly `digits` digits after the point (0 to 20), rounded to the
 nearest with halves away from zero: `fixed(2.5, 0)` is `"3"`, `fixed(0.5, 3)` is `"0.500"`. It rounds the binary value,
-so `fixed(1.005, 2)` is `"1.00"`, as 1.005 is stored a little below it. A value that is not finite, or of 1e21 or more,
+so `fixed(1.005, 2)` is `"1.00"`, as 1.005 is stored a little below it, and `fixed(0.1, 20)` is
+`"0.10000000000000000555"`. A value that rounds to zero has no sign. A value that is not finite, or of 1e21 or more,
 is written as `Std.string` writes it. Interpolation (`'$value'`) writes a value's shortest exact form.
 
 ## String methods

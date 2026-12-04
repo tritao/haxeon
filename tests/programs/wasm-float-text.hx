@@ -1,4 +1,5 @@
 import runtime.FloatBits;
+import std.text.Numbers;
 #if wasm
 import runtime.FloatText;
 #end
@@ -9,6 +10,10 @@ function runtimeString(value:Dynamic):String {
 
 function stringifyFloat(value:Float):String {
 	return Std.string(value);
+}
+
+function fixedFloat(value:Float, digits:Int):String {
+	return Numbers.fixed(value, digits);
 }
 
 /** Whether `text` parses to exactly the double with the bits high:low. */
