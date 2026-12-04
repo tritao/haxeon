@@ -171,8 +171,8 @@ class InferredTypeWarmEditMain {
 	 * Builds the program, applies `change` (then `again` and `third`, if given, each as a further warm build) in the same session and
 	 * builds again; each warm module must be the fresh one's bytes.
 	 */
-	static function edit(failures:Array<String>, label:String, change:Map<String, String>->Void,
-			?again:Map<String, String>->Void, ?third:Map<String, String>->Void):Void {
+	static function edit(failures:Array<String>, label:String, @:escaping change:Map<String, String>->Void,
+			@:escaping ?again:Map<String, String>->Void, @:escaping ?third:Map<String, String>->Void):Void {
 		// A command-line build keeps no semantic index, so the readers of a declaration are known only from what typing recorded.
 		for (indexSemantics in [true, false])
 			editBuilds(failures, label + (indexSemantics ? "" : " (no semantic index)"),

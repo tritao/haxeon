@@ -2008,7 +2008,7 @@ class BuildSystemMain {
 	}
 
 	static function action(id:String, dependencies:Array<ActionId>, description:String,
-			invoke:Void->Int):ExecutionAction
+			@:escaping invoke:Void->Int):ExecutionAction
 		return new ExecutionAction(new ActionId(id), dependencies, [], [], description,
 			Compiler("test-compiler", [description], Sys.getCwd(), new Map(), invoke));
 
