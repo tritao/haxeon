@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # `haxeon run --launch-plan --diagnostics-port` plans a launch that holds the program before its entry point until
-# hlprof-live attaches: the VM's options for a console program, the runner's --vm-diagnostics-port for an app.
+# hlprof-live attaches: the VM's options for a console program, the runner's --vm-diagnostics-port for an app. The plan
+# also lists where the program loads its libraries: the library path's directories, then an app's own directory (its
+# rpath).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -44,6 +46,22 @@ check() {
 		"$work/plan.json" "$option"; then
 		cat "$work/plan.json" >&2
 		echo "FAIL: the $kind launch plan does not hold for the profiler with $option" >&2
+		exit 1
+	fi
+	if ! python3 - "$work/plan.json" "$kind" <<'PYTHON'
+import json, os, sys
+plan, kind = json.load(open(sys.argv[1])), sys.argv[2]
+directories = plan["libraryDirectories"]
+searched = set(plan["environment"].get("LD_LIBRARY_PATH", plan["environment"].get("DYLD_LIBRARY_PATH", "")).split(":"))
+if kind == "app":
+    if directories[-1] != os.path.dirname(plan["command"]):
+        sys.exit(1)
+    directories = directories[:-1]
+sys.exit(not directories or any(directory not in searched for directory in directories))
+PYTHON
+	then
+		cat "$work/plan.json" >&2
+		echo "FAIL: the $kind launch plan does not list where the program loads its libraries" >&2
 		exit 1
 	fi
 	launch_plan "$work/$kind.log" &

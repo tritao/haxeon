@@ -1260,6 +1260,12 @@ class Cli {
 				environment.set(libraryPath.name, libraryPath.value);
 			var launchPlan = options.launchPlan;
 			if (launchPlan != null) {
+				// Where the program finds its shared libraries, in the order the loader searches them: the library path,
+				// and an app's own directory, which Windows searches first and other systems after the path (its rpath).
+				var pathDirectories = HashLinkPath.libraryPath(home).concat(nativeDirectories);
+				var libraryDirectories = runner == null ? pathDirectories : Sys.systemName() == "Windows"
+					? [Path.directory(runner)].concat(pathDirectories)
+					: pathDirectories.concat([Path.directory(runner)]);
 				var planEnvironment:Dynamic = {};
 				for (key => value in environment)
 					Reflect.setField(planEnvironment, key, value);
@@ -1270,11 +1276,9 @@ class Cli {
 					program: output,
 					classPaths: [for (resolved in project.packages.packages) for (root in resolved.sourceRoots) root],
 					environment: planEnvironment,
-					// What runs, as one digest: the module, the executable and the libraries the library path names (an app's
-					// beside its executable).
-					identity: LaunchIdentity.of(hashlink, output,
-						HashLinkPath.libraryPath(home).concat(nativeDirectories).concat(runner != null
-						? [Path.directory(runner)] : []))
+					libraryDirectories: libraryDirectories,
+					// What runs, as one digest: the module, the executable and the libraries it loads.
+					identity: LaunchIdentity.of(hashlink, output, libraryDirectories)
 				}));
 				return 0;
 			}
