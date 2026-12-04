@@ -92,6 +92,37 @@ code touched; Wasm parity when a stage touches the typer or a pass the Wasm back
 
 Stages 1 and 2 are independent and can go in either order; 3 comes before 4 and 6.
 
+## Declarations in the typer (steps 3 and 6)
+
+Measured 2026-12-04 (the AOT compiler building `src`, sampled): string-keyed maps and string comparison are 19.3% of
+on-CPU time; the semantic package's share is 5.1%, the typer's 3.9%. The largest single caller is
+`DeclarationFacts.id`, 2.7%: every read a unit records looks its fact up by qualified name, once per aspect, after the
+declaration table looked the same name up. Fixing either lookup alone does not pay: an interner in front of string
+callers still hashes the name, and arrays indexed by a process-wide id grow with every name the process has seen.
+Lookups go away only when the callers already hold an id.
+
+`CompilerType` already carries `DeclarationId` (`TInstance`, `TAbstract`, `TTypeParameter`), but the type is
+`abstract DeclarationId(String) from String to String`: a name with a type, converted implicitly both ways. The design
+changes what it is, not where it travels.
+
+1. **`DeclarationId` becomes an interned object**, as `IrSymbol` is: a final class with `name` and a dense `index`, one per
+   qualified name, made by `DeclarationId.of(name)` under a lock and compared by identity. The implicit conversions go;
+   name resolution makes the id, and text is read (`id.name`) only at the boundaries of rule 2: codecs, digests, type keys
+   that are persisted, diagnostics. Without the conversions, stock Haxe rejects about 245 uses in 37 files on its first pass
+   (`TypeRelations` 44, `DeclarationIndex` 35, `TypeRepresentation` 18, then the typer); each becomes an explicit `of` or
+   `name`. The change is one step, byte-identical, with no table changed yet.
+2. **Session tables by id, with memory bounded by the session.** A table about declarations keeps one `Array<Int>` from
+   `index` to a dense row of its own, and its rows; it costs four bytes per name the process has seen and a row per
+   declaration it holds, not a row per process name. `DeclarationFacts` keeps one row per name with its fact id per
+   aspect, replacing its map per aspect; `DeclarationTable` owns its storage by id instead of wrapping the semantic
+   program's maps, whose `withoutReads()` users move to the table's own iteration (in insertion order, as now).
+3. **Callers ask by id.** `get`, `exists` and the reads take a `DeclarationId`; string entry points remain only where text
+   arrives (a type annotation's name, a codec). A lookup is then array reads, and recording a read is one more.
+4. **Members by index** (step 4) replace `DeclarationFacts.memberId`'s maps by owner and member name.
+
+Each step: the compiler compiling itself writes the same bytes, allocation and main-thread instructions on the AOT
+compiler in the commit, the driver with `--check-reuse`, and Wasm parity for the typer steps.
+
 ## Types
 
 Status: steps 1 to 4 landed 2026-11-24. This settles the "canonical IR types" question: types get ids, not interned values.
