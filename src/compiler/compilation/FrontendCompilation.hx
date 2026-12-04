@@ -698,8 +698,10 @@ class FrontendCompilation {
 			else
 				semantic = SemanticProgram.analyze(canonicalProgram);
 			semantic.staticExtensions = semanticAssembly.staticExtensions;
-			// What each unit typed now reads is recorded while it is typed, and published with it (`publishUnitReads`).
-			var reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts),
+			// What each unit typed now reads is recorded while it is typed, and published with it (`publishUnitReads`); a compile
+			// that keeps no session records only the units it uses, as nothing invalidates by the rest.
+			var reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
+				!context.options.keepSession && !context.options.checkReuse),
 				typeUses:Map<String, compiler.types.typing.ProgramTypeUses> = [];
 			build.reads = reads;
 			semantic.declarations.bindReads(reads);

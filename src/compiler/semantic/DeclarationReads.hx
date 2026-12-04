@@ -31,8 +31,16 @@ class DeclarationReads {
 
 	final database:compiler.query.QueryDatabase;
 
-	public function new(facts:DeclarationFacts) {
+	/**
+	 * Whether only `Unit` reads are recorded: for a compile that keeps no session and checks no reuse, where no later build
+	 * invalidates by the facts a unit read, and the build itself needs only which units a unit used (the specializations it
+	 * asks for, `publishUnitReads`).
+	 */
+	public final unitsOnly:Bool;
+
+	public function new(facts:DeclarationFacts, unitsOnly:Bool) {
 		this.facts = facts;
+		this.unitsOnly = unitsOnly;
 		database = facts.database;
 	}
 
@@ -56,13 +64,13 @@ class DeclarationReads {
 	/** Records that the unit being typed read `aspect` of `name`; a unit's own result is no read of it. */
 	public function read(aspect:FactAspect, name:String):Void {
 		var depth = recordingUnits.length;
-		if (depth > 0 && (aspect != FactAspect.Unit || name != recordingUnits[depth - 1]))
+		if (depth > 0 && (aspect != FactAspect.Unit ? !unitsOnly : name != recordingUnits[depth - 1]))
 			record(facts.id(aspect, name));
 	}
 
 	/** Records that the unit being typed read `aspect` of member `member` of `owner`, a fact of its own: a signature, a body. */
 	public function readMember(aspect:FactAspect, owner:String, member:String):Void
-		if (recordingUnits.length > 0)
+		if (!unitsOnly && recordingUnits.length > 0)
 			record(facts.memberId(aspect, owner, member));
 
 	/**
