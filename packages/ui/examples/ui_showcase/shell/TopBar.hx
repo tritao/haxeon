@@ -54,6 +54,8 @@ class TopBar {
 			if (explorer.state.inspector.picking) {
 				explorer.state.inspector.picking = false;
 				explorer.state.inspector.hoveredNodeId = 0;
+			} else if (explorer.state.inspector.open) {
+				explorer.closeInspector();
 			} else {
 				explorer.state.inspector.open = true;
 				explorer.state.inspector.picking = true;

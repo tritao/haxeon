@@ -9,11 +9,13 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.UiInspector;
+import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.AccessibilityAudit;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
+import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.scroll.ScrollView;
 import inspector.InspectionOverlay;
 import inspector.WidgetDocsRegistry;
@@ -31,7 +33,7 @@ class InspectorPanel {
 		var issues:Array<AccessibilityIssue> = explorer.state.live.issues;
 		var selected = InspectionOverlay.findSnapshot(records, explorer.state.live.inspectedId);
 		var children:Array<KeyedView> = [
-			explorer.keyed("title", explorer.heading("INSPECT")),
+			explorer.keyed("title", titleRow(explorer)),
 			explorer.keyed("subtitle", explorer.caption("Hover to preview · click to pin")),
 			explorer.keyed("tab-row-one",
 				new Row("inspector-tab-row-one",
@@ -73,11 +75,30 @@ class InspectorPanel {
 		return new Column("inspector-drawer", children, style);
 	}
 
-	static function tabButton(explorer:UiExplorer, label:String, tab:String):Button {
-		var style = ShowcaseKit.buttonStyle();
+	/** The drawer's heading, and the button that closes it. */
+	static function titleRow(explorer:UiExplorer):Row {
+		var style = explorer.rowStyle(6.0);
 		style.width = LayoutAxis.grow();
+		return new Row("inspector-title-row", [
+			explorer.keyed("heading", explorer.heading("INSPECT")),
+			explorer.keyed("space", new Spacer("inspector-title-space", LayoutAxis.grow())),
+			explorer.keyed("close",
+				ShowcaseKit.button(explorer, "Close", "inspector-close", explorer.closeInspector, false, true,
+				IconName.Close, compactButtonStyle()))
+		], style);
+	}
+
+	/** The drawer's buttons are shorter than the explorer's, to fit its narrow column. */
+	static function compactButtonStyle():LayoutStyle {
+		var style = new LayoutStyle();
 		style.height = LayoutAxis.fixed(30.0);
 		style.padding = new Insets(7.0, 5.0, 7.0, 5.0);
+		return style;
+	}
+
+	static function tabButton(explorer:UiExplorer, label:String, tab:String):Button {
+		var style = compactButtonStyle();
+		style.width = LayoutAxis.grow();
 		return ShowcaseKit.button(explorer, label, "inspector-tab-" + tab, () -> {
 			explorer.state.inspector.tab = tab;
 		}, explorer.state.inspector.tab == tab, true, null, style);

@@ -255,6 +255,21 @@ class UiExplorer implements Disposable {
 		state.listController.jumpTo(0.0, frame * 24.0);
 	}
 
+	/**
+	 * Closes the inspector: its panel, its picking, and the snapshot it sampled, which is taken again when it opens.
+	 */
+	public function closeInspector():Void {
+		var inspection = state.inspector;
+		inspection.open = false;
+		inspection.picking = false;
+		inspection.hoveredNodeId = 0;
+		inspectedTree = 0;
+		var live = state.live;
+		live.inspectedId = 0;
+		live.records = [];
+		live.issues = [];
+	}
+
 	/** Selects one of the deterministic browser screenshot states, 0-34. */
 	/** Shows catalog page `id`, as its navigation entry does; false when the catalog has no such page. */
 	public function openPage(id:String):Bool {
