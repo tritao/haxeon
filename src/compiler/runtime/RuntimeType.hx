@@ -22,7 +22,7 @@ class RuntimeType {
 	 * source names them, and whether it does is only known once bodies are typed: Dynamic values reach every program (the
 	 * stdlib's own signatures take them), and so do Floats. With these and `companionModules`, the graph has every module typing
 	 * calls before anything is typed (`RuntimeDependencyTracker` records the calls; the frontend checks them). A module is only
-	 * one where what it calls exists: `Std`, and `haxeon.DynamicOps` and `Reflect`, which call it, need the compiler's intrinsics,
+	 * one where what it calls exists: `runtime.ValueText`, `haxeon.DynamicOps` and `Reflect` need the compiler's intrinsics,
 	 * which `hasNative` tells.
 	 */
 	public static function programModules(wasm:Bool, hasNative:String->Bool):Array<String> {
@@ -32,12 +32,12 @@ class RuntimeType {
 				StdlibNames.HASH_MAP,
 				StdlibNames.DYNAMIC_OPS,
 				StdlibNames.REFLECT,
-				StdlibNames.STD,
+				StdlibNames.VALUE_TEXT,
 				StdlibNames.FLOAT_BITS,
 				StdlibNames.INT64
 			])
 				if (intrinsics || (module != StdlibNames.DYNAMIC_OPS && module != StdlibNames.REFLECT
-				&& module != StdlibNames.STD)) module
+				&& module != StdlibNames.VALUE_TEXT)) module
 		];
 		// Only targets without native dynamic objects allocate the stdlib's class for a Dynamic object literal.
 		if (wasm)

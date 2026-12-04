@@ -29,10 +29,14 @@ class StdlibNames {
 	/** The class a regular expression literal constructs. */
 	public static inline final EREG = "EReg";
 
-	/** `Std.string`, which converts a Float or a Dynamic value to a String. */
 	public static inline final STD = "Std";
+
+	/**
+	 * `Std.string(value)`, typed as the interpolation `'$value'`, so it prints by the static type. It becomes an ordinary
+	 * function once a value prints the same through Dynamic: maps from a descriptor of their types, enums through their own
+	 * `toString`.
+	 */
 	public static inline final STD_STRING = "Std.string";
-	public static inline final STD_ARRAY_STRING = "Std.arrayString";
 	public static inline final STD_INT = "Std.int";
 	public static inline final STD_IS_OF_TYPE = "Std.isOfType";
 	public static inline final STD_IS_EXACT_TYPE = "Std.isExactType";
@@ -172,6 +176,14 @@ class StdlibNames {
 	public static inline final FLOAT_BITS_TO_INT64 = "runtime.FloatBits.toInt64";
 	public static inline final FLOAT_BITS_FROM_INT64 = "runtime.FloatBits.fromInt64";
 	public static inline final RYU_FORMAT = "runtime.Ryu.format";
+
+	/** Values as text where the static type does not say how: a Float or a Dynamic value (`StringConversion`). */
+	public static inline final VALUE_TEXT = "runtime.ValueText";
+
+	public static inline final VALUE_TEXT_OF = "runtime.ValueText.of";
+
+	/** An array as text on Wasm, which the runtime's conversion of a Dynamic value calls. */
+	public static inline final VALUE_TEXT_OF_ARRAY = "runtime.ValueText.ofArray";
 	public static inline final RUNTIME_DATA_ADDRESS = "runtime.RuntimeData.address";
 	public static inline final RUNTIME_DATA_LOAD_I32 = "runtime.RuntimeData.loadI32";
 	public static inline final RUNTIME_DATA_STRING_FROM_ASCII = "runtime.RuntimeData.stringFromAscii";
@@ -327,7 +339,6 @@ class StdlibNames {
 		EREG,
 		STD,
 		STD_STRING,
-		STD_ARRAY_STRING,
 		STD_INT,
 		STD_IS_OF_TYPE,
 		STD_IS_EXACT_TYPE,
@@ -398,6 +409,9 @@ class StdlibNames {
 		FLOAT_BITS_TO_INT64,
 		FLOAT_BITS_FROM_INT64,
 		RYU_FORMAT,
+		VALUE_TEXT,
+		VALUE_TEXT_OF,
+		VALUE_TEXT_OF_ARRAY,
 		RUNTIME_DATA_ADDRESS,
 		RUNTIME_DATA_LOAD_I32,
 		RUNTIME_DATA_STRING_FROM_ASCII,

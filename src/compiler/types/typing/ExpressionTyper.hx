@@ -174,6 +174,10 @@ class ExpressionTyper {
 			case CheckType(value, type, span): typeCheckType(value, type, span, scope);
 			case IsType(value, NamedType(name), span): callResolver.typeTypeTest(value, name, false, span, scope);
 			case IsType(_, _, _): throw new InternalError("`is` is parsed with a type name");
+			// Dynamic is the expected type, as for a value of any type, so mixed branches such as `cond ? "a" : 1` still join.
+			case TextOf(value, _): StringConversion.convert(session, bodyTyper.typeExpression(value, scope, TDynamic),
+				bodyTyper,
+				scope);
 			case PostfixIncrement(target, delta, span): postfixIncrement(target, delta, span, scope);
 			case AssignmentValue(store, span): bodyTyper.typeAssignmentValue(store, span, scope);
 			case SwitchExpression(subject, cases, defaultExpression, span): typeSwitchExpression(subject, cases,

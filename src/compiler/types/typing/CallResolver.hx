@@ -3079,7 +3079,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 					"Std.downcast expects a class or interface as its second argument", span);
 			// `value` is evaluated once: test the held copy, then cast it or yield null.
 			var held = new TemporaryLocal('$' + 'downcast:${span.start}'),
-				test = Call(StdlibNames.STD_IS_OF_TYPE, [TemporaryVariable(held, span), arguments[1]], span);
+				test = IsType(TemporaryVariable(held, span), NamedType(targetName), span);
 			return bodyTyper.typeExpression(BlockExpression([TemporaryDeclaration(held, null, arguments[0], span)],
 				Conditional(test, Cast(TemporaryVariable(held, span), NamedType(targetName), span), NullLiteral(span),
 				span),
@@ -3122,6 +3122,8 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				ParameterOf("floor", "v"));
 			return new TypedExpression(TCall("__math_floor", [value]), TInt, span);
 		}
+		if (name == StdlibNames.STD_STRING && arguments.length == 1)
+			return bodyTyper.typeExpression(TextOf(arguments[0], span), scope, expectedType);
 		if (name == StdlibNames.STD_INT) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'Function "Std.int" expects 1 argument, got ${arguments.length}', span);
@@ -3135,11 +3137,6 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 					new TypedExpression(TIntLiteral(0), TInt, span);
 			};
 		}
-		// Std.string, and the string interpolation that lowers to it, convert as concatenation does. Dynamic is the expected
-		// type, as the stdlib signature gives it, so mixed branches such as `cond ? "a" : 1` still join.
-		if (name == StdlibNames.STD_STRING && arguments.length == 1)
-			return StringConversion.convert(session, bodyTyper.typeExpression(arguments[0], scope, TDynamic),
-				bodyTyper, scope);
 		if (name == "String.__alloc__") {
 			if (arguments.length != 2)
 				fail(DiagnosticCode.CALL_FORM,
@@ -3789,14 +3786,6 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				found;
 			default: false;
 		};
-
-	public function stringifyMap(receiver:TypedExpression, span:SourceSpan, scope:Scope):Null<TypedExpression> {
-		// Implicit conversion sites are identified by typing, so use the already seeded Std module.
-		var call = typeLibraryMethod(StdlibNames.STD, "Map", receiver, "stringifyMap", [], span, scope);
-		if (call != null)
-			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.STD);
-		return call;
-	}
 
 	/**
 	 * `receiver.name(arguments)` on a map: as `typeArrayMethod`, by `MAP_INTRINSICS` and `std.builtin.MapMethods`.

@@ -1,5 +1,7 @@
 package std.builtin;
 
+import runtime.ValueText;
+
 /**
 	The methods of `Map`, each taking the map first: `map.name(arguments)` is typed as a call of `MapMethods.name(map,
 	arguments)`, and `map.name` read as a value is that function bound to `map` (ADR 0020). An `extern` one is implemented
@@ -36,9 +38,9 @@ class MapMethods {
 	/** `map.size()`: the number of entries. */
 	public static extern function size<K, V>(map:Map<K, V>):Int;
 
-	/** `map.toString()`: `[key => value, ...]`, each key and value as `Std.string` gives it. */
+	/** `map.toString()`: `[key => value, ...]`, each key and value as interpolation gives it. */
 	public static function toString<K, V>(map:Map<K, V>):String
-		return Std.stringifyMap(map);
+		return ValueText.ofEntries(map.keys(), map.values());
 
 	/**
 		The map's entries as `{key, value}`, as Haxe's `haxe.iterators.MapKeyValueIterator` gives them: the keys as `keys()` lists

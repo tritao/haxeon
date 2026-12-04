@@ -9,13 +9,16 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.analysis.Scope;
 
 /**
- * The one rule for turning a typed value into a String. Concatenation (`"a" + value`), `Std.string(value)` and string
- * interpolation (which lowers to `Std.string`) all use it, so a value prints the same way through each:
+ * The one rule for turning a typed value into a String. Concatenation (`"a" + value`), string interpolation, `print` and
+ * `trace` all use it, so a value prints the same way through each:
  * - an abstract or an enum with a `toString()` method, where its type is known (not through a type parameter), calls it,
  *   private or not, and a nullable one that holds null is `null`, as Haxe does for an abstract;
+ * - a map calls its `toString()`, through a type parameter too, since a native map handle does not keep its key and value
+ *   types for the runtime to print them;
  * - an enum abstract that names its values (a raw-value enum, `Flags`) prints its name, and a nullable one `null`;
  * - a String, or an abstract that converts to one, is itself;
- * - Float and Dynamic values go through `Std.string`, and everything else through the runtime's boxed conversion.
+ * - Float and Dynamic values go through `runtime.ValueText.of`, and everything else through the runtime's boxed
+ *   conversion.
  */
 class StringConversion {
 	/** Whether a value of `type` is a String or converts to one implicitly. */
@@ -36,8 +39,8 @@ class StringConversion {
 	}
 
 	/**
-	 * `value.toString()` for a value of an abstract or an enum that declares an instance `toString` taking no arguments, or
-	 * null. A nullable value is held once and tested for null first. The call is made only where the type is the static
+	 * `value.toString()` for a map, or a value of an abstract or an enum that declares an instance `toString` taking no
+	 * arguments, or null. A nullable value is held once and tested for null first. The call is made only where the type is the static
 	 * one, as Haxe does for an abstract: a value converted through a type parameter or `Dynamic` prints its underlying
 	 * value, and an enum value its case.
 	 */
@@ -45,12 +48,13 @@ class StringConversion {
 			scope:Scope):Null<TypedExpression> {
 		var span = value.span, nullable = false, abstractType = value.type;
 		switch value.type {
-			case TNullable(inner = TAbstract(_, _, _) | TInstance(NominalKind.Enum, _, _)):
+			case TNullable(inner = TAbstract(_, _, _) | TInstance(NominalKind.Enum, _, _) | TMap(_, _)):
 				nullable = true;
 				abstractType = inner;
 			default:
 		}
 		var methods = switch abstractType {
+			case TMap(_, _): null;
 			case TAbstract(name, _, _):
 				var declaration = session.declarations.abstractDeclaration(name);
 				if (declaration == null)
@@ -64,7 +68,8 @@ class StringConversion {
 			default:
 				return null;
 		};
-		if (!Lambda.exists(methods,
+		if (methods != null
+			&& !Lambda.exists(methods,
 			method -> method.name == "toString" && !method.isStatic && method.arguments.length == 0))
 			return null;
 		var inner = new Scope(scope);
@@ -104,12 +109,9 @@ class StringConversion {
 	/** `value`, whose type mentions no type parameter, as a String. */
 	public static function convertValue(session:TypingSession, value:TypedExpression,
 			bodyTyper:BodyTyping):TypedExpression {
-		// A native map handle does not retain its source key and value types.
 		switch value.type {
 			case TMap(_, _) | TNullable(TMap(_, _)):
-				var mapString = bodyTyper.stringifyMap(value);
-				if (mapString != null)
-					return mapString;
+				return declaredToString(session, value, bodyTyper, new Scope());
 			default:
 		}
 		var named = name(session, value);
@@ -126,8 +128,8 @@ class StringConversion {
 		var dynamicValue = bodyTyper.coerce(value, TDynamic, "string conversion",
 			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
 		if (TypeRelations.equals(value.type, TFloat) || TypeRelations.equals(value.type, TDynamic)) {
-			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.STD);
-			return new TypedExpression(TCall(StdlibNames.STD_STRING, [dynamicValue]), TString, value.span);
+			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.VALUE_TEXT);
+			return new TypedExpression(TCall(StdlibNames.VALUE_TEXT_OF, [dynamicValue]), TString, value.span);
 		}
 		return new TypedExpression(TCall("__std_string", [dynamicValue]), TString, value.span);
 	}

@@ -4295,6 +4295,7 @@ class Parser {
 				Or(_, _, span), Conditional(_, _, _, span), BlockExpression(_, _, span),
 				ThrowExpression(_, span), Propagate(_, span), BreakExpression(span), ContinueExpression(span),
 				SwitchExpression(_, _, _, span), Cast(_, _, span), CheckType(_, _, span), IsType(_, _, span),
+				TextOf(_, span),
 				Capture(_, _, span), Extractor(_, _, span), Spread(_, span), NamedArgument(_, _, span),
 				DefaultArgument(span): span;
 			case ObjectLiteral(_, span), ArrayLiteral(_, span), MapLiteral(_, span),
@@ -4477,7 +4478,7 @@ class Parser {
 			}
 			var expression = parseInterpolatedExpression(text.substring(expressionStart, expressionEnd), spanOf(token),
 				haxe.io.Bytes.ofString(text.substring(0, expressionStart)).length);
-			parts.push(Call(StdlibNames.STD_STRING, [expression], expressionSpan(expression)));
+			parts.push(TextOf(expression, expressionSpan(expression)));
 		}
 		appendStringLiteral(parts, literal.toString(), spanOf(token));
 		var result = parts[0];

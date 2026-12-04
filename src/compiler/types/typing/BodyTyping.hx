@@ -86,7 +86,6 @@ interface BodyTyping {
 	function elaborateBoundary(value:TypedExpression, target:CompilerType):TypedExpression;
 	function elaborateCast(value:TypedExpression, target:CompilerType, span:SourceSpan):TypedExpression;
 	function elaborateBinding(value:TypedExpression, target:CompilerType):TypedExpression;
-	function stringifyMap(value:TypedExpression):Null<TypedExpression>;
 	function elaborateOperation(operation:compiler.types.TypedAst.ParameterOperation, arguments:Array<TypedExpression>,
 			span:compiler.core.Source.SourceSpan):TypedExpression;
 	function typeDefaultExpression(argument:AstArgument, expected:CompilerType,

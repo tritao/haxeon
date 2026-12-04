@@ -3793,7 +3793,7 @@ class WasmLinearRuntime {
 			});
 		}
 		// Enum payload recursion must retain Std.string's array behavior too.
-		var arrayString = functions == null ? null : functions.get(StdlibNames.STD_ARRAY_STRING);
+		var arrayString = functions == null ? null : functions.get(StdlibNames.VALUE_TEXT_OF_ARRAY);
 		if (arrayString != null) {
 			builder.localGet(value);
 			builder.emit(I32Load(0));

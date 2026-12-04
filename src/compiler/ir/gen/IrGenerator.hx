@@ -2663,11 +2663,11 @@ class IrGenerator {
 				[iterator]): builder.iteratorHasNext(lowerExpression(iterator, builder, localTypes));
 			case TCall("__iterator_next", [iterator]): builder.iteratorNext(lowerExpression(iterator, builder,
 				localTypes), lowerType(expression.type));
-			case TCall("__std_string" | StdlibNames.STD_STRING,
+			case TCall("__std_string" | StdlibNames.VALUE_TEXT_OF,
 				[argument]) if (profile.nativeStringFastPaths && stringifiedPrimitive(argument) != null):
 				var primitive = stringifiedPrimitive(argument);
 				if (primitive == null)
-					throw new InternalError("The Std.string fast path lost its primitive operand");
+					throw new InternalError("The text conversion fast path lost its primitive operand");
 				builder.call((switch (primitive.type) {
 					case TInt: true;
 					default: false;

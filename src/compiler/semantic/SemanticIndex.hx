@@ -180,12 +180,12 @@ class SemanticIndex {
 			if (field.type == null)
 				for (id in declarationIds(owner + "." + field.name, field.span))
 					inferredFields.set(id, true);
-				else
-					try
-						setDeclarationType(owner + "." + field.name, field.span,
-							declarations.resolve(field.type, field.span))
-					catch (_:Dynamic)
-						setDeclarationType(owner + "." + field.name, field.span, recoveredType(field.type));
+			else
+				try
+					setDeclarationType(owner + "." + field.name, field.span,
+						declarations.resolve(field.type, field.span))
+				catch (_:Dynamic)
+					setDeclarationType(owner + "." + field.name, field.span, recoveredType(field.type));
 		for (method in methods) {
 			declaredFunctions.set(owner + "." + method.name, method);
 			// An unannotated result is the body's: typing gives it (`indexTypedFunction`, `recordInferredSignature`).
@@ -550,7 +550,8 @@ class SemanticIndex {
 				indexRecoveredExpression(left);
 				indexRecoveredExpression(right);
 			case Negate(value, _), Not(value, _), Propagate(value, _), ThrowExpression(value, _), Cast(value, _, _),
-				CheckType(value, _, _), IsType(value, _, _), GenericCall(value, _, _), PostfixIncrement(value, _, _):
+				CheckType(value, _, _), IsType(value, _, _), TextOf(value, _), GenericCall(value, _, _),
+				PostfixIncrement(value, _, _):
 				indexRecoveredExpression(value);
 			case Conditional(predicate, yes, no, _):
 				indexRecoveredExpression(predicate);

@@ -437,7 +437,7 @@ class TestMain {
 			plainResult = Typer.type(compiler.semantic.SemanticProgram.analyze(plainProgram), {selected: selectedMain});
 		if (runtimeDependencyResult.runtimeDependencies.length != 1
 			|| runtimeDependencyResult.runtimeDependencies[0].functionName != "dynamicText"
-			|| runtimeDependencyResult.runtimeDependencies[0].target != "Std"
+			|| runtimeDependencyResult.runtimeDependencies[0].target != "runtime.ValueText"
 			|| plainResult.runtimeDependencies.length != 0)
 			throw "Typing session runtime dependencies were incorrect or leaked between programs";
 		Frontend.compile('function values():Array<Int> { var result = []; result.push(42); return result; } function main():Int { return values()[0]; }');

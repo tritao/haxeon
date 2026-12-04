@@ -26,8 +26,8 @@ class TyperBoundaryMain {
 			typed = measured.program;
 		assertProgramShape(typed);
 		expect(specializations.exportState().length > 0, "generic calls should preserve emitted specialization state");
-		expect(hasRuntimeDependency(measured.runtimeDependencies, "main", "Std"),
-			"Float string conversion should retain the Std runtime dependency");
+		expect(hasRuntimeDependency(measured.runtimeDependencies, "main", "runtime.ValueText"),
+			"Float string conversion should retain the runtime.ValueText dependency");
 		assertDiagnostic("function main():Int { var value:Int; return value; }", "E1023",
 			"may be used before assignment");
 		assertDiagnostic("function identity(value:Int):Int return value; function main():Int return identity(\"wrong\");",

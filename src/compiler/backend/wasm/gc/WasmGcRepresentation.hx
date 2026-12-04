@@ -1460,7 +1460,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		body = body.concat(dynamicFloatString(valueLocal, outputLocal));
 		body = body.concat(dynamicBooleanString(valueLocal, outputLocal));
 		// Std.string handles arrays in shared Haxeon source; use the same path for nested payloads.
-		var arrayString = gc.functions.get(StdlibNames.STD_ARRAY_STRING),
+		var arrayString = gc.functions.get(StdlibNames.VALUE_TEXT_OF_ARRAY),
 			elements = plan.arrayElementTypes();
 		if (arrayString != null && elements.length > 0) {
 			var arrayType = plan.arrayType(elements[0]);

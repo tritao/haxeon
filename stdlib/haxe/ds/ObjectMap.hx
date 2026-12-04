@@ -1,5 +1,7 @@
 package haxe.ds;
 
+import runtime.ValueText;
+
 #if !wasm
 @:hlNative("std", "hoalloc")
 internal extern function objectMapAlloc():hl.Abstract<"hl_obj_map">;
@@ -87,7 +89,7 @@ class ObjectMap<K, V> {
 
 	/** The map as `[key => value, ...]`. */
 	public function toString():String
-		return Std.formatMapEntries(keyStorage.copy().iterator(), valueStorage.copy().iterator());
+		return ValueText.ofEntries(keyStorage.copy().iterator(), valueStorage.copy().iterator());
 
 	/** Removes `key`. Returns whether it mapped to a value. */
 	public function remove(key:K):Bool {
@@ -135,7 +137,7 @@ class ObjectMap<K, V> {
 
 	/** The map as `[key => value, ...]`. */
 	public function toString():String
-		return Std.formatMapEntries(objectMapKeys(handle).iterator(), objectMapValues(handle).iterator());
+		return ValueText.ofEntries(objectMapKeys(handle).iterator(), objectMapValues(handle).iterator());
 
 	/** Removes `key`. Returns whether it mapped to a value. */
 	public function remove(key:K):Bool

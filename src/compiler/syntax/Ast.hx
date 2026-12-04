@@ -451,6 +451,9 @@ enum AstExpression {
 
 	/** `expression is Type`: whether the value is one of the type at run time; the type is a name, never applied. */
 	IsType(expression:AstExpression, type:AstType, span:SourceSpan);
+
+	/** An interpolated `$value` or `${expression}`: the value as text, as concatenation converts it (`StringConversion`). */
+	TextOf(expression:AstExpression, span:SourceSpan);
 	SwitchExpression(expression:AstExpression, cases:Array<AstSwitchExpressionCase>,
 		defaultExpression:Null<AstExpression>, span:SourceSpan);
 	ObjectLiteral(fields:Array<AstObjectField>, span:SourceSpan);

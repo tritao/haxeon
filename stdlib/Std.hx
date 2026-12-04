@@ -20,65 +20,17 @@
  * IN THE SOFTWARE.
  */
 
-#if wasm
-import runtime.Ryu;
-#end
 import runtime.NumberText;
 import runtime.SystemRandom;
 
 /** Conversions between values and strings, numbers, and types, and the random generator. */
 class Std {
 	/**
-	 * `value` as a string: a string itself, `"null"` for null, a number as Haxe prints it, an object through its
-	 * `toString` when it has one.
+	 * `value` as a string, as interpolation gives it: a string itself, `"null"` for null, a number as Haxe prints it, an
+	 * object through its `toString` when it has one.
 	 */
-	public static inline function string(value:Dynamic):String {
-		#if wasm
-		if (Std.isOfType(value, Float))
-			return Ryu.format(cast value);
-		if (Std.isOfType(value, Array))
-			return arrayString(cast value);
-		#end
-		return __std_string(value);
-	}
-
-	/** `map` as `Map.toString` prints it, `[key => value, ...]`, or `"null"`. */
-	public static function stringifyMap<K, V>(map:Null<Map<K, V>>):String
-		return map == null ? "null" : formatMapEntries(map.keys(), map.iterator());
-
-	/** Read both projections before formatting, since an entry's toString can mutate the map. */
-	public static function formatMapEntries<K, V>(keys:Iterator<K>, values:Iterator<V>):String {
-		var output = new StringBuf();
-		output.add("[");
-		var first = true;
-		while (keys.hasNext()) {
-			if (!first)
-				output.add(", ");
-			first = false;
-			var key = Std.string(keys.next());
-			output.add(key == null ? "null" : key);
-			output.add(" => ");
-			var value = Std.string(values.next());
-			output.add(value == null ? "null" : value);
-		}
-		output.add("]");
-		return output.toString();
-	}
-
-	#if wasm
-	/** Arrays print as Haxe's Array.toString does, and as HashLink does here: `[a,b]`. */
-	static function arrayString(values:Array<Dynamic>):String {
-		var output = new StringBuf();
-		output.add("[");
-		for (index in 0...values.length) {
-			if (index > 0)
-				output.add(",");
-			output.add(Std.string(values[index]));
-		}
-		output.add("]");
-		return output.toString();
-	}
-	#end
+	public static function string(value:Dynamic):String
+		return '$value';
 
 	/**
 	 * `value` truncated toward zero to an `Int`. A value outside the `Int` range, or NaN, gives an unspecified result.

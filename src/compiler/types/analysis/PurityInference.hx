@@ -1019,6 +1019,11 @@ private class PurityWalker {
 			case Member(object, "length",
 				_) if (isStringReceiver(object) || isArrayReceiver(object)): expression(object);
 			case Member(object, name, _): readsProperty(name) && expression(object);
+			case TextOf(value, _):
+				// Text of a value that is no number may run its toString.
+				if (!isNumeric(value) && !isStringReceiver(value))
+					dependencies.set(PurityInference.TO_STRING, true);
+				expression(value);
 			case Add(left, right, _):
 				// `+` may convert an object operand through its toString, unless both sides are numbers.
 				if ((!isNumeric(left) || !isNumeric(right))
