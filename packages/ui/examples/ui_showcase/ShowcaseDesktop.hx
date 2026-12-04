@@ -56,7 +56,7 @@ class ShowcaseDesktop {
 		};
 		try {
 			UiHost.run(context -> {
-				var created = new ShowcaseApp(cast context, config);
+				var created = new ShowcaseApp(context, config);
 				app = created;
 				return created;
 			}, options);

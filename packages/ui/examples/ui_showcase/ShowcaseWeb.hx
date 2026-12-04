@@ -53,7 +53,7 @@ class ShowcaseWeb {
 		};
 		try {
 			UiHost.run(context -> {
-				var app = new ShowcaseApp(cast context, config);
+				var app = new ShowcaseApp(context, config);
 				active = app;
 				return app;
 			}, options);
