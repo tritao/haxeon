@@ -1,7 +1,7 @@
 /**
  * Unboxing a dynamic value into a register that a nested try block then assigns. The JIT remembers the last value stored
  * to each register for the code inside try blocks, so the unbox must leave that record naming a value that exists on every
- * path. Compiled by Haxe, not by Haxeon, so it runs the standard bytecode shapes.
+ * path.
  */
 class JitDynamicUnboxMain {
 	static function fail(code:Int, message:String):Void {

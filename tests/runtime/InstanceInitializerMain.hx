@@ -9,7 +9,10 @@ class InstanceInitializerMain {
 		var first = compiler.compile("Main");
 		if (!first.artifact.hashLink().functionIndices.exists("Box.new"))
 			throw "Implicit constructor was not generated for an instance initializer";
-		compiler.modules.get("Main").irFunctions.remove("Box.new");
+		var main = compiler.modules.get("Main");
+		if (main == null)
+			throw "Main is not in the compilation";
+		main.irFunctions.remove("Box.new");
 		compiler.update("Main.hx",
 			"class Box { public var value:Int = 40; } function main():Int { var box = new Box(); return box.value; }");
 		var recovered = compiler.compile("Main");

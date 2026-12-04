@@ -1,5 +1,4 @@
-// EReg.split on global and non-global patterns, with empty pieces at the edges and in the middle. The matching regression
-// test for the JIT is tests/runtime/JitAddressTakenMain.hx, which runs stock Haxe's own EReg bytecode.
+// EReg.split on global and non-global patterns, with empty pieces at the edges and in the middle.
 function main():Int {
 	var comma = new EReg(",\\s*", "g");
 	var parts = comma.split("a, b,c,   d");

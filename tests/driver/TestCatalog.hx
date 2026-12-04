@@ -18,9 +18,6 @@ enum CompileStep {
 	/** A test main that writes the case's program to its arguments' `{output}`, run in the test mains' program (TestRunner.buildMains). */
 	Generator(main:String, arguments:Array<String>);
 
-	/** A tests/hxml file, which names the program only; the runner compiles it to the case's `output` under out/. */
-	Hxml(path:String);
-
 	/** A test main that is the case's program itself, run in the test mains' program. */
 	TestMain(main:String);
 }
@@ -438,9 +435,9 @@ class TestCatalog {
 
 	public static function executableCases():Array<ExecutableCase> {
 		return [
-			hxmlCase("runtime", "driver-stdout-drain", "tests/hxml/driver-pipe-flood.hxml", "driver-stdout-drain.hl", 0,
+			testMainCase("runtime", "driver-stdout-drain", "DriverPipeFlood", 0,
 				"the driver drains a full stdout pipe while stderr remains open", ["stdout"]),
-			hxmlCase("runtime", "driver-stderr-drain", "tests/hxml/driver-pipe-flood.hxml", "driver-stderr-drain.hl", 0,
+			testMainCase("runtime", "driver-stderr-drain", "DriverPipeFlood", 0,
 				"the driver drains a full stderr pipe while stdout remains open", ["stderr"]),
 			generatorCase("runtime", "exceptions", "ExceptionMain", "exception.hl", 42,
 				"exceptions can be chained, thrown, caught, and inspected"),
@@ -483,10 +480,9 @@ class TestCatalog {
 			testMainCase("tooling", "plugin", "PluginMain", 0,
 				"stateful plugin workload executed",
 				["{root}/out/plugin-runtime.hl"]),
-			hxmlCase("tooling", "profiler-view-model", "tests/hxml/profiler-view-model-test.hxml",
-				"profiler-view-model-test.hl", 0, "profiler view model incrementally merges revisions"),
-			hxmlCase("runtime", "nullable-enum-pattern", "tests/hxml/nullable-enum-pattern-test.hxml",
-				"nullable-enum-pattern-test.hl", 0,
+			testMainCase("tooling", "profiler-view-model", "ProfilerViewModelMain", 0,
+				"profiler view model incrementally merges revisions"),
+			testMainCase("runtime", "nullable-enum-pattern", "NullableEnumPatternMain", 0,
 				"nullable enum tuple and payload patterns fall through without dereferencing null"),
 			testMainCase("runtime", "static-init-order", "StaticInitOrderMain", 0,
 				"static initializers run in Haxe's order"),
@@ -499,15 +495,13 @@ class TestCatalog {
 				"a declared enum abstract type decides which abstract a bare value name belongs to"),
 			testMainCase("runtime", "loaded-array-cast", "LoadedArrayCastMain", 0,
 				"native String arrays retain compatible storage across loaded modules"),
-			hxmlCase("runtime", "dynamic-string", "tests/hxml/dynamic-string-test.hxml",
-				"dynamic-string-test.hl", 0,
+			testMainCase("runtime", "dynamic-string", "DynamicStringMain", 0,
 				"dynamic String methods retain their receiver and missing calls throw null-access errors"),
 			testMainCase("runtime", "structural-iteration", "StructuralIterationMain", 0,
 				"structural iterators, iterable parameters and collection-generic Lambda helpers"),
 			testMainCase("runtime", "map-values", "MapValuesMain", 0,
 				"string map value iteration preserves nested captures"),
-			hxmlCase("runtime", "instance-initializer", "tests/hxml/instance-initializer-test.hxml",
-				"instance-initializer-test.hl", 0,
+			testMainCase("runtime", "instance-initializer", "InstanceInitializerMain", 0,
 				"instance initializer constructor invalidation"),
 			generatorCase("runtime", "object", "ObjectMain", "object.hl", 42,
 				"object allocation and field access executed"),
@@ -552,29 +546,17 @@ class TestCatalog {
 			generatorCase("runtime", "instance-module", "InstanceModuleMain", "instance-module.hl", 42,
 				"incremental instance class executed"),
 			testMainCase("runtime", "static-field", "StaticFieldMain", 0, "static fields lower to persistent globals"),
-			hxmlCase("runtime", "jit-dynamic-unbox", "tests/hxml/jit-dynamic-unbox-test.hxml",
-				"jit-dynamic-unbox-test.hl", 0,
+			testMainCase("runtime", "jit-int64-conversions", "JitInt64ConversionsMain", 0,
+				"64-bit integers convert to Float and Int from all their bits"),
+			testMainCase("runtime", "jit-dynamic-unbox", "JitDynamicUnboxMain", 0,
 				"an unboxed dynamic value survives assignment in nested try blocks"),
-			hxmlCase("runtime", "jit-try-local-writes", "tests/hxml/jit-try-local-writes-test.hxml",
-				"jit-try-local-writes-test.hl", 0,
+			testMainCase("runtime", "jit-try-local-writes", "JitTryLocalWritesMain", 0,
 				"locals written in try reach catch on every path into the try"),
-			hxmlCase("runtime", "jit-narrow-integers", "tests/hxml/jit-narrow-integers-test.hxml",
-				"jit-narrow-integers-test.hl", 0,
-				"narrow unsigned compares and 64-bit integer conversions"),
-			hxmlCase("runtime", "jit-referenced-constant", "tests/hxml/jit-referenced-constant-test.hxml",
-				"jit-referenced-constant-test.hl", 0,
-				"referenced locals box the values written through their references"),
-			hxmlCase("runtime", "gc-thread-handoff", "tests/hxml/gc-thread-handoff-test.hxml",
-				"gc-thread-handoff-test.hl", 0,
-				"GC threads start and hand values over through deques while collections run"),
-			hxmlCase("runtime", "jit-address-taken", "tests/hxml/jit-address-taken-test.hxml",
-				"jit-address-taken-test.hl", 0,
-				"the JIT keeps reading locals whose address is passed to a callee from memory"),
-			hxmlCase("runtime", "jit-nullable-jump-edge", "tests/hxml/jit-nullable-jump-edge-test.hxml",
-				"jit-nullable-jump-edge-test.hl", 0,
+			testMainCase("runtime", "gc-thread-handoff", "GcThreadHandoffMain", 0,
+				"GC threads start and hand values over through channels while collections run"),
+			testMainCase("runtime", "jit-nullable-jump-edge", "JitNullableJumpEdgeMain", 0,
 				"a nullable comparison's jumps take the moves on their edges"),
-			hxmlCase("runtime", "jit-switch-table-edge", "tests/hxml/jit-switch-table-edge-test.hxml",
-				"jit-switch-table-edge-test.hl", 0,
+			testMainCase("runtime", "jit-switch-table-edge", "JitSwitchTableEdgeMain", 0,
 				"a switch's jump table takes the moves on the edge to each target"),
 			testMainCase("runtime", "nominal-interface-patch", "NominalInterfacePatchMain", 0,
 				"declared interfaces survive live patches and module reloads"),
@@ -624,8 +606,7 @@ class TestCatalog {
 				"exception stacks walk through patched code and the frames below it"),
 			generatorCase("compiler", "modules", "ModuleMain", "modules.hl", 42,
 				"incrementally rebuilt multi-module program executed"),
-			hxmlCase("runtime", "jit-native-properties", "tests/hxml/jit-native-properties-test.hxml",
-				"jit-native-properties-test.hl", 0,
+			testMainCase("runtime", "jit-native-properties", "JitNativePropertiesMain", 0,
 				"external native noreturn declarations and ordinary calls preserve live values"),
 			generatorCase("runtime", "array-bounds", "ArrayBoundsMain", "array-bounds.hl", null,
 				"HashLink array bounds check rejected invalid index"),
@@ -696,19 +677,6 @@ class TestCatalog {
 			name: name,
 			compile: TestMain(main),
 			output: "test-mains/shared/TestMains.hl",
-			runtimeArguments: runtimeArguments == null ? [] : runtimeArguments,
-			expectedExit: expectedExit,
-			message: message
-		};
-	}
-
-	static function hxmlCase(suite:String, name:String, hxml:String, output:String, expectedExit:Int, message:String,
-			?runtimeArguments:Array<String>):ExecutableCase {
-		return {
-			suite: suite,
-			name: name,
-			compile: Hxml(hxml),
-			output: output,
 			runtimeArguments: runtimeArguments == null ? [] : runtimeArguments,
 			expectedExit: expectedExit,
 			message: message

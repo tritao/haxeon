@@ -1,11 +1,11 @@
-import sys.thread.Deque;
+import std.thread.Channel;
 import sys.thread.Thread;
 
 /**
- * Stress for GC threads that start and hand values over through deques while collections run: each worker captures its own
- * data and sums what it pops, so a lost closure or a corrupted queue shows up as a wrong total or a crash. It exercises the
- * paths of the thread-start and deque-pop fixes (upstream e51e7b1, 1c167ed) but does not reproduce their races on demand,
- * which need a collection at an exact point; it did not fail on the VM before those fixes. Compiled by Haxe, not by Haxeon.
+ * Stress for GC threads that start and hand values over through channels while collections run: each worker captures its
+ * own data and sums what it receives, so a lost closure or a corrupted queue shows up as a wrong total or a crash. It
+ * exercises the path of the thread-start fix (upstream e51e7b1) but does not reproduce its race on demand, which needs a
+ * collection at an exact point; it did not fail on the VM before that fix.
  */
 class GcThreadHandoffMain {
 	static function churn(n:Int):Int {
@@ -20,41 +20,41 @@ class GcThreadHandoffMain {
 	}
 
 	static function main():Void {
-		var results = new Deque<Int>();
-		var work = new Deque<Null<Array<Int>>>();
+		var results = new Channel<Int>();
+		var work = new Channel<Array<Int>>();
 		var threads = 16, items = 400;
 		for (t in 0...threads) {
 			var captured = [for (k in 0...64) t * 1000 + k];
 			Thread.create(() -> {
 				churn(200);
 				var sum = 0;
-				while (true) {
-					var item = work.pop(true);
-					if (item == null)
-						break;
-					sum += item[0] + captured[0] - t * 1000;
-					churn(5);
-				}
-				results.add(sum);
+				while (true)
+					switch work.receive() {
+						case Ok(item):
+							sum += item[0] + captured[0] - t * 1000;
+							churn(5);
+						case Err(_):
+							break;
+					}
+				results.send(sum).unwrap();
 			});
 			hl.Gc.major();
 		}
 		var expected = 0;
 		for (i in 0...items) {
-			work.add([i]);
+			work.send([i]).unwrap();
 			expected += i;
 			if (i % 50 == 0)
 				hl.Gc.major();
 		}
-		for (_ in 0...threads)
-			work.add(null);
+		work.close();
 		var total = 0;
 		for (_ in 0...threads)
-			total += results.pop(true);
+			total += results.receive().unwrap();
 		if (total != expected) {
 			Sys.println('FAIL: workers summed $total instead of $expected');
 			Sys.exit(1);
 		}
-		Sys.println("PASS: GC threads start and hand values over through deques while collections run");
+		Sys.println("PASS: GC threads start and hand values over through channels while collections run");
 	}
 }

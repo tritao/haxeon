@@ -2,8 +2,8 @@
  * A nullable comparison is lowered into several jumps (the same box, then both null tests, then the values). The one
  * that leaves at once when both sides are the same box must still run the moves on the edge it takes: once small Ints
  * shared their boxes, that jump was taken, landed past the moves into the next loop, and the loop read a stale index.
- * `ModulePath.declaredPackage` skipping `//` comments hung on a file of two comment lines that way. Compiled by Haxe,
- * not by Haxeon, so it runs that function's own bytecode. A hang is the failure, so a watchdog ends the run.
+ * `ModulePath.declaredPackage` skipping `//` comments hung on a file of two comment lines that way. A hang is the failure,
+ * so a watchdog ends the run.
  */
 class JitNullableJumpEdgeMain {
 	static function fail(code:Int, message:String):Void {

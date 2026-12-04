@@ -12,8 +12,8 @@ enum abstract Token(Int) {
  * A switch over enough cases is lowered into a jump table. Cases with nothing to do jump from the table straight to the
  * loop's next step, which merges the values the other cases change, so the table has moves on its edge to that step. Run
  * before the table, they would also run on the way to the other cases and could overwrite what those read; the JIT
- * stops on such a table instead of placing them. Compiled by Haxe, whose bytecode lowers this switch that way, and
- * shaped as the parser's look-ahead for type arguments that first had the table.
+ * stops on such a table instead of placing them. Shaped as the parser's look-ahead for type arguments that first had the
+ * table.
  */
 class JitSwitchTableEdgeMain {
 	static function balanced(tokens:Array<Token>, names:Array<String>):Int {

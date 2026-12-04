@@ -1,7 +1,7 @@
 /**
  * A local assigned inside `try` reaches `catch` with its latest value, whatever path reached the `try`: a value merged from
  * two branches, a loop-carried value, or nested trys. The JIT stores such writes to the slot `catch` reads, found from the
- * block that entered each try. Compiled by Haxe, not by Haxeon, so it runs the standard bytecode shapes.
+ * block that entered each try.
  */
 class JitTryLocalWritesMain {
 	static function thrower(fail:Bool):Int {

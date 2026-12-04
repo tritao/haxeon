@@ -52,7 +52,6 @@ class TestDriver {
 			if (matches(options, test.suite, test.name))
 				switch test.compile {
 					case Generator(main, _) | TestMain(main): mains.push(main);
-					case Hxml(_):
 				}
 		for (test in TestCatalog.customCases())
 			if (matches(options, test.suite, test.name))

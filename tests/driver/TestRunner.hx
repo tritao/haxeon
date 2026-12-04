@@ -455,7 +455,15 @@ class TestRunner {
 		FileSystem.createDirectory(directory);
 		File.saveContent(source, mainsSource(name, mains));
 		var arguments = ["--target=hl", "--entry=" + name, "--output=" + output, "--root=" + directory];
-		for (path in ["src", "lib/haxeon-io", "tests", "tests/compiler", "tests/runtime", "tests/tooling"])
+		for (path in [
+			"src",
+			"lib/haxeon-io",
+			"tests",
+			"tests/compiler",
+			"tests/runtime",
+			"tests/tooling",
+			"tests/profiler"
+		])
 			arguments.push("--root=" + Path.join([root, path]));
 		var pending = compileWorkers().start(arguments.concat([source, "--session=fresh"]));
 		return {finish: () -> {
@@ -497,13 +505,6 @@ class TestRunner {
 			steps:Array<PipelineStep> = switch test.compile {
 				case Generator(main, arguments):
 					[{start: () -> startMain(main, resolveArguments(output, arguments)), failure: setupFailure}];
-				case Hxml(path):
-					[
-						{
-							start: () -> new Process(haxe, ["--cwd", root, Path.join([root, path]), "-hl", output]),
-							failure: setupFailure
-						}
-					];
 				case TestMain(_): [];
 			},
 				expected = test.expectedExit,
