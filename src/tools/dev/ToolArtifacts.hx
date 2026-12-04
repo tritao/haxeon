@@ -6,6 +6,7 @@ import build.execution.ContentDigest;
 import compiler.core.InternalError;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import haxeon.io.ProcessStatus;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -247,7 +248,7 @@ class ToolArtifacts {
 		copyTo(process.stdout, Sys.stderr());
 		copyTo(process.stderr, Sys.stderr());
 		#end
-		var status = process.exitCode();
+		var status = ProcessStatus.wait(process);
 		process.close();
 		return status;
 	}

@@ -3386,7 +3386,8 @@ class BodyTyper implements BodyTyping {
 			return patternsCover(open, rest);
 		for (value in values) {
 			var argumentTypes = value.indexOf("enum:") == 0 ? constructorArgumentTypes(types[0],
-				Std.parseInt(value.substr(5))) ?? [] : [],
+				Std.parseInt(value.substr(5)) ?? throw new InternalError('No constructor index in "$value"')) ?? []
+				: [],
 				specialized:Array<Array<CoverageNode>> = [];
 			for (row in rows) {
 				var node = row[0];

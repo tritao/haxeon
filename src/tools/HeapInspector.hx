@@ -3,6 +3,7 @@ package tools;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxe.io.Path;
+import haxeon.io.ProcessStatus;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -107,7 +108,7 @@ class HeapInspector {
 			return compile;
 		var process = new Process(hl, [analyzer, bytecode, dump, "--no-color", "--args", "stats", "types", "quit"]);
 		var output = process.stdout.readAll().toString() + process.stderr.readAll().toString();
-		var status = process.exitCode();
+		var status = ProcessStatus.wait(process);
 		process.close();
 		ensureDirectory(Path.directory(reportPath));
 		File.saveContent(reportPath, output);

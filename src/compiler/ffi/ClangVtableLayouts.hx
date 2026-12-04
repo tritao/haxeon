@@ -34,7 +34,7 @@ class ClangVtableLayouts {
 				continue;
 			var adjustment = ~/this adjustment:\s*(-?[0-9]+)/;
 			if (adjustment.match(line)) {
-				pendingAdjustment = Std.parseInt(adjustment.matched(1));
+				pendingAdjustment = Std.parseInt(adjustment.matched(1)) ?? 0;
 				continue;
 			}
 			var entry = ~/^\s*([0-9]+) \|\s+.*\s+([A-Za-z_][A-Za-z0-9_:~]*)\([^)]*\)/;
@@ -46,7 +46,7 @@ class ClangVtableLayouts {
 				entries.push({
 					owner: owner,
 					method: name,
-					index: Std.parseInt(entry.matched(1)),
+					index: Std.parseInt(entry.matched(1)) ?? 0,
 					thisAdjustment: pendingAdjustment
 				});
 				pendingAdjustment = 0;

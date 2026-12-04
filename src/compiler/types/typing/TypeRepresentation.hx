@@ -256,12 +256,14 @@ class TypeRepresentation {
 	function functionUsesGenericEnum(fn:AstFunction, parameter:String):Bool {
 		var key =
 			fn.span.file.path + ":" + fn.span.start + ":" + fn.name + ":" + parameter;
-		if (!enumBodyUses.exists(key)) {
+		var uses = enumBodyUses.get(key);
+		if (uses == null) {
 			var walk = new EnumUseWalk();
-			enumBodyUses.set(key, new ParameterEnumUsage(this, parameter, walk).uses(fn));
+			uses = new ParameterEnumUsage(this, parameter, walk).uses(fn);
+			enumBodyUses.set(key, uses);
 			readMethods(walk.methods);
 		}
-		return enumBodyUses.get(key);
+		return uses;
 	}
 
 	/**

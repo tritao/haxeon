@@ -6,6 +6,12 @@ import compiler.ir.model.SourceProvenance;
 import compiler.ir.model.Ir;
 import compiler.ir.model.SourceProvenance.Located;
 
+/** The two variables that replace an iterator variable: the array it walks and the position in it. */
+typedef IrIteratorSlots = {
+	final array:Int;
+	final position:Int;
+}
+
 /** A store of an iterator into a local, at `index` among the instructions of `block` when it was made. */
 typedef IrIteratorStore = {
 	final variable:Int;
@@ -139,15 +145,17 @@ class IrIteratorReplacement {
 		if (replaced.length == 0)
 			return [];
 		replaced.sort((a, b) -> a - b);
-		var arrays:Map<Int, Int> = [], positions:Map<Int, Int> = [];
+		var slots:Map<Int, IrIteratorSlots> = [];
 		for (variable in replaced) {
 			var name = variables.variableName(variable), element = candidates.get(variable);
-			arrays.set(variable, variables.variable(name + "$iterator-array", Array(element)));
-			positions.set(variable, variables.variable(name + "$iterator-position", I32));
+			slots.set(variable, {
+				array: variables.variable(name + "$iterator-array", Array(element)),
+				position: variables.variable(name + "$iterator-position", I32)
+			});
 		}
 		var storesAt:Map<Int, Array<IrIteratorStore>> = [];
 		for (store in stores)
-			if (arrays.exists(store.variable)) {
+			if (slots.exists(store.variable)) {
 				var list = storesAt.get(store.block);
 				if (list == null) {
 					list = [];
@@ -156,7 +164,7 @@ class IrIteratorReplacement {
 				list.push(store);
 			}
 		for (block in blocks)
-			rewriteBlock(block, storesAt.get(block.id), owner, arrays, positions, created);
+			rewriteBlock(block, storesAt.get(block.id), owner, slots, created);
 		// Whether a block defines the variable itself is known now, before resolving reads adds what flows through it.
 		var ownDefinition = [for (read in entryReads) variables.definesIn(read.block, read.variable)];
 		for (index in 0...entryReads.length) {
@@ -170,7 +178,7 @@ class IrIteratorReplacement {
 	}
 
 	function rewriteBlock(block:IrBlock, blockStores:Null<Array<IrIteratorStore>>, owner:Map<Int, Int>,
-			arrays:Map<Int, Int>, positions:Map<Int, Int>,
+			slots:Map<Int, IrIteratorSlots>,
 			created:Map<Int, {array:IrValue, provenance:SourceProvenance}>):Void {
 		var instructions = block.instructions,
 			rewritten:Array<Located<IrInstruction>> = [],
@@ -180,39 +188,48 @@ class IrIteratorReplacement {
 			while (blockStores != null && nextStore < blockStores.length && blockStores[nextStore].index <= index) {
 				var store = blockStores[nextStore++],
 					creation = created.get(store.value.id),
+					slot = slots.get(store.variable),
 					zero = variables.newValue(I32);
-				if (creation == null)
-					throw new compiler.core.InternalError("A replaced iterator store has no creation");
-				variables.write(arrays.get(store.variable), block.id, creation.array);
+				if (creation == null || slot == null)
+					throw new compiler.core.InternalError("A replaced iterator store has no creation or no slots");
+				variables.write(slot.array, block.id, creation.array);
 				rewritten.push(new Located(ConstInt(zero, 0), creation.provenance));
-				variables.write(positions.get(store.variable), block.id, zero);
+				variables.write(slot.position, block.id, zero);
 				changed = true;
 			}
 		for (index in 0...instructions.length) {
 			storesBefore(index);
 			var located = instructions[index], provenance = located.provenance;
 			switch located.value {
-				case IteratorNew(output, _) if (owner.exists(output.id) && arrays.exists(owner.get(output.id))):
+				case IteratorNew(output, _) if (owner.exists(output.id) && slots.exists(owner.get(output.id))):
 					changed = true; // the store that follows records the array and a zero position instead
-				case IteratorHasNext(output, iterator) if (replacedOwner(iterator, owner, arrays) >= 0):
-					var variable = replacedOwner(iterator, owner, arrays),
-						array = readHere(arrays.get(variable), block.id),
-						position = readHere(positions.get(variable), block.id),
-						size = variables.newValue(I32);
-					rewritten.push(new Located(ArraySize(size, array), provenance));
-					rewritten.push(new Located(Less(output, position, size), provenance));
-					changed = true;
-				case IteratorNext(output, iterator) if (replacedOwner(iterator, owner, arrays) >= 0):
-					var variable = replacedOwner(iterator, owner, arrays),
-						array = readHere(arrays.get(variable), block.id),
-						position = readHere(positions.get(variable), block.id),
-						one = variables.newValue(I32),
-						following = variables.newValue(I32);
-					rewritten.push(new Located(ArrayGet(output, array, position), provenance));
-					rewritten.push(new Located(ConstInt(one, 1), provenance));
-					rewritten.push(new Located(Add(following, position, one), provenance));
-					variables.write(positions.get(variable), block.id, following);
-					changed = true;
+				case IteratorHasNext(output, iterator):
+					var slot = replacedSlots(iterator, owner, slots);
+					if (slot == null)
+						rewritten.push(located);
+					else {
+						var array = readHere(slot.array, block.id),
+							position = readHere(slot.position, block.id),
+							size = variables.newValue(I32);
+						rewritten.push(new Located(ArraySize(size, array), provenance));
+						rewritten.push(new Located(Less(output, position, size), provenance));
+						changed = true;
+					}
+				case IteratorNext(output, iterator):
+					var slot = replacedSlots(iterator, owner, slots);
+					if (slot == null)
+						rewritten.push(located);
+					else {
+						var array = readHere(slot.array, block.id),
+							position = readHere(slot.position, block.id),
+							one = variables.newValue(I32),
+							following = variables.newValue(I32);
+						rewritten.push(new Located(ArrayGet(output, array, position), provenance));
+						rewritten.push(new Located(ConstInt(one, 1), provenance));
+						rewritten.push(new Located(Add(following, position, one), provenance));
+						variables.write(slot.position, block.id, following);
+						changed = true;
+					}
 				default:
 					rewritten.push(located);
 			}
@@ -225,9 +242,11 @@ class IrIteratorReplacement {
 			instructions.push(located);
 	}
 
-	function replacedOwner(iterator:IrValue, owner:Map<Int, Int>, arrays:Map<Int, Int>):Int {
+	/** The slots of the replaced variable that holds `iterator`, or null when it is not replaced. */
+	function replacedSlots(iterator:IrValue, owner:Map<Int, Int>,
+			slots:Map<Int, IrIteratorSlots>):Null<IrIteratorSlots> {
 		var variable = owner.get(variables.find(iterator).id);
-		return variable != null && arrays.exists(variable) ? variable : -1;
+		return variable == null ? null : slots.get(variable);
 	}
 
 	/** The variable's value at this point of `block`: its own last definition, or the value at its entry. */

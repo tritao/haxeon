@@ -439,7 +439,10 @@ class HlValidator {
 		for (position in 0...fn.opcodes.length)
 			switch fn.opcodes[position] {
 				case Trap(_, target, _):
-					var handler = labels.get(target);
+					function label(target:Int):Int
+						return labels.get(target)
+							?? throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
+					var handler = label(target);
 					if (handler <= position)
 						throw new InternalError('Trap handler $target is not after its trap in function ${fn.functionIndex}');
 					var depthAt:Map<Int, Int> = [], work:Array<Int> = [], depths:Array<Int> = [];
@@ -454,21 +457,21 @@ class HlValidator {
 						}
 					}
 					reach(position + 1, 0);
-					while (work.length > 0) {
-						var at = work.pop(), depth = depths.pop(), instruction = fn.opcodes[at];
+					while (true) {
+						var at = work.pop() ?? break, depth = depths.pop() ?? break, instruction = fn.opcodes[at];
 						switch instruction {
 							case Return(_), Throw(_), Rethrow(_):
 							case Jump(next):
-								reach(labels.get(next), depth);
+								reach(label(next), depth);
 							case Trap(_, inner, _):
-								reach(labels.get(inner), depth);
+								reach(label(inner), depth);
 								reach(at + 1, depth + 1);
 							case EndTrap(_, _):
 								if (depth > 0)
 									reach(at + 1, depth - 1);
 							default:
 								for (next in HlWriter.jumpTargets(instruction))
-									reach(labels.get(next), depth);
+									reach(label(next), depth);
 								reach(at + 1, depth);
 						}
 					}

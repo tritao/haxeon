@@ -162,8 +162,8 @@ class ShaderBuild {
 				continue;
 			}
 			var path = Path.normalize(FileSystem.fullPath(pattern.matched(1))),
-				number = Std.parseInt(pattern.matched(2));
-			var column = Std.parseInt(pattern.matched(3)),
+				number = Std.parseInt(pattern.matched(2)) ?? 0;
+			var column = Std.parseInt(pattern.matched(3)) ?? 0,
 				warning = pattern.matched(4) == "warning",
 				message = pattern.matched(5);
 			var base = Path.addTrailingSlash(Path.normalize(project)),

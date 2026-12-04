@@ -415,7 +415,10 @@ private class DefineExpression {
 				if (code < "0".code || code > "9".code)
 					return null;
 			}
-			result.push(Std.parseInt(part));
+			var number = Std.parseInt(part);
+			if (number == null) // Too large for an Int.
+				return null;
+			result.push(number);
 		}
 		return result;
 	}

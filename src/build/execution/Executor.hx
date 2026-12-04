@@ -248,7 +248,7 @@ class Executor implements ExecutionBackend {
 			}
 			var ready = [for (action in pending) if (dependenciesSucceeded(action, completed)) action];
 			ready.sort((left, right) -> {
-				var difference = depth.get(right.id.key()) - depth.get(left.id.key());
+				var difference = depthOf(depth, right.id.key()) - depthOf(depth, left.id.key());
 				return difference != 0 ? difference : Reflect.compare(left.id.key(), right.id.key());
 			});
 			for (action in ready) {
@@ -343,11 +343,16 @@ class Executor implements ExecutionBackend {
 			var key = plan.actions[index].id.key(), longest = 0, list = dependents.get(key);
 			if (list != null)
 				for (dependent in list)
-					if (depth.get(dependent) > longest)
-						longest = depth.get(dependent);
+					if (depthOf(depth, dependent) > longest)
+						longest = depthOf(depth, dependent);
 			depth.set(key, longest + 1);
 		}
 		return depth;
+	}
+
+	/** The depth of the action `key`, which every action of the plan has. */
+	static function depthOf(depth:Map<String, Int>, key:String):Int {
+		return depth.get(key) ?? throw new InternalError('Action $key has no depth');
 	}
 
 	static function isCompiler(action:ExecutionAction):Bool

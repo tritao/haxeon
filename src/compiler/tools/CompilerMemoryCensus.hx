@@ -29,7 +29,7 @@ class CompilerMemoryCensus {
 		// HAXEON_COMPILER_CENSUS_BUILD=<n> takes the census after the n-th build of the worker (default the first), to see an edited state.
 		builds++;
 		var wanted = Sys.getEnv("HAXEON_COMPILER_CENSUS_BUILD");
-		if (builds < (wanted == null ? 1 : Std.parseInt(wanted)))
+		if (builds < (wanted == null ? 1 : Std.parseInt(wanted) ?? 1))
 			return;
 		done = true;
 		FileSystem.createDirectory(directory);
@@ -140,7 +140,8 @@ class CompilerMemoryCensus {
 				];
 			var report = File.append(directory + "/census.txt");
 			var limit = Sys.getEnv("HAXEON_COMPILER_CENSUS_STEPS");
-			for (index in 0...(limit == null ? steps.length : Std.int(Math.min(steps.length, Std.parseInt(limit))))) {
+			for (index in 0...(limit == null
+				? steps.length : Std.int(Math.min(steps.length, Std.parseInt(limit) ?? steps.length)))) {
 				steps[index].release();
 				hl.Gc.major();
 				var dump = directory + "/step.dump",

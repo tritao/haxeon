@@ -20,7 +20,8 @@ class PositionalName {
 
 	/** The position of `name` among its siblings. */
 	public static function ordinal(name:String):Int
-		return Std.parseInt(name.substring(separator(name) + 1));
+		return Std.parseInt(name.substring(separator(name) + 1))
+			?? throw new compiler.core.InternalError('"$name" has no ordinal');
 
 	/** A function's place in its source, `<path>|<line>|<offset>`, as `place` gives it. */
 	public static function place(path:String, line:Int, offset:Int):String

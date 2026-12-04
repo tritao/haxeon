@@ -571,8 +571,8 @@ class IrSsaVariables {
 			reachable[0] = true;
 			work.push(0);
 		}
-		while (work.length > 0) {
-			var block = work.pop();
+		while (true) {
+			var block = work.pop() ?? break;
 			for (edge in starts[block]...starts[block + 1]) {
 				var target = targets[edge];
 				if (!reachable[target]) {

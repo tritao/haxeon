@@ -255,8 +255,8 @@ class HlcFunctionLower {
 		for (_ in 0...body.blockCount())
 			reachable.push(false);
 		var pending = [0];
-		while (pending.length > 0) {
-			var block = pending.pop();
+		while (true) {
+			var block = pending.pop() ?? break;
 			if (reachable[block])
 				continue;
 			reachable[block] = true;

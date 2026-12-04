@@ -130,15 +130,17 @@ class ToolchainCheck {
 		return null;
 	}
 
-	static function cmakeVersion():Null<Array<Int>> {
+	/** CMake's version as major, minor and patch, or null when there is no CMake. */
+	public static function cmakeVersion():Null<Array<Int>> {
 		var output = HostCommand.text("cmake", ["--version"]), pattern = ~/version ([0-9]+)\.([0-9]+)(\.([0-9]+))?/;
 		if (output == null || !pattern.match(output))
 			return null;
 		var patch = pattern.matched(4);
+		// The pattern matched digits, so every part parses.
 		return [
-			Std.parseInt(pattern.matched(1)),
-			Std.parseInt(pattern.matched(2)),
-			patch == null ? 0 : Std.parseInt(patch)
+			Std.parseInt(pattern.matched(1)) ?? 0,
+			Std.parseInt(pattern.matched(2)) ?? 0,
+			patch == null ? 0 : Std.parseInt(patch) ?? 0
 		];
 	}
 

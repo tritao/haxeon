@@ -2244,10 +2244,13 @@ class LanguageService {
 				line = StringTools.trim(source.substring(offset, end));
 			if (StringTools.startsWith(line, "#if"))
 				stack.push(offset);
-			else if (StringTools.startsWith(line, "#end") && stack.length > 0) {
-				var span = file.span(file.byteOffsetForStringOffset(stack.pop()), file.byteOffsetForStringOffset(end));
-				folds.push({span: span, kind: "region"});
-				containers.push(span);
+			else if (StringTools.startsWith(line, "#end")) {
+				var start = stack.pop();
+				if (start != null) {
+					var span = file.span(file.byteOffsetForStringOffset(start), file.byteOffsetForStringOffset(end));
+					folds.push({span: span, kind: "region"});
+					containers.push(span);
+				}
 			}
 			offset = end;
 		}

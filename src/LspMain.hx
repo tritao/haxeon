@@ -42,7 +42,7 @@ class LspMain {
 					if (header.length == 0)
 						break;
 					if (StringTools.startsWith(header.toLowerCase(), "content-length:"))
-						contentLength = Std.parseInt(StringTools.trim(header.substr(15)));
+						contentLength = Std.parseInt(StringTools.trim(header.substr(15))) ?? -1;
 				}
 			} catch (_:Eof) {
 				break;

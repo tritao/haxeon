@@ -1,6 +1,7 @@
 package tools.dev;
 
 import haxe.io.Path;
+import haxeon.io.ProcessStatus;
 import sys.FileSystem;
 import sys.io.Process;
 
@@ -140,7 +141,7 @@ class FormatCommand {
 		var output = process.stdout.readAll().toString();
 		errors.add(process.stderr.readAll().toString());
 		#end
-		var status = process.exitCode();
+		var status = ProcessStatus.wait(process);
 		process.close();
 		if (status != 0)
 			Sys.stderr().writeString(output + errors.toString());

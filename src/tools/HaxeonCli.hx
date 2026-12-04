@@ -33,6 +33,7 @@ import compiler.tools.Verbosity;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import haxeon.io.ProcessStatus;
 import haxeon.io.FileTree;
 import project.PackageLockfile;
 import project.PackageManifest;
@@ -1593,7 +1594,7 @@ class HaxeonCli {
 		profilerProcess.close();
 		if (profilerStatus != 0)
 			app.kill();
-		var runtimeStatus = app.exitCode();
+		var runtimeStatus = ProcessStatus.wait(app);
 		app.close();
 		for (_ in 0...readers)
 			done.wait();
@@ -1712,7 +1713,7 @@ class HaxeonCli {
 		var process = new sys.io.Process(command, arguments);
 		var stdout = process.stdout.readAll().toString(),
 			stderr = process.stderr.readAll().toString(),
-			status = process.exitCode();
+			status = ProcessStatus.wait(process);
 		process.close();
 		return {status: status, output: stdout + stderr};
 	}

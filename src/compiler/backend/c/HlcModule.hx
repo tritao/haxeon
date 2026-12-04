@@ -403,6 +403,10 @@ class HlcModule {
 			&& types.kind(signature.result) == HlType.I32;
 	}
 
+	/** The slot of the function `name`, which every function being written has. */
+	function slotOf(name:String):Int
+		return slots.get(name) ?? throw new InternalError('Function $name has no slot');
+
 	/** Lowers every function of the program and writes the files. */
 	public function emit():Array<HlcFile> {
 		var lowering = new HlcFunctionLower(this),
@@ -410,14 +414,14 @@ class HlcModule {
 			files:Map<String, StringBuf> = [],
 			fileOrder:Array<String> = [];
 		var functions = [for (fn in program.functions) if (slots.exists(fn.name) && !native[slots.get(fn.name)]) fn];
-		functions.sort((a, b) -> slots.get(a.name) - slots.get(b.name));
+		functions.sort((a, b) -> slotOf(a.name) - slotOf(b.name));
 		var defined:Map<Int, Bool> = [];
 		var bodies = [for (fn in functions) fn.encodedBody(builder)];
 		// Everything the functions use is interned first, in slot order, so the names are settled before any C is written and
 		// lowering only reads the tables.
 		for (index in 0...functions.length)
 			try
-				lowering.collect(bodies[index], slots.get(functions[index].name))
+				lowering.collect(bodies[index], slotOf(functions[index].name))
 			catch (error:HlcFunctionLower.HlcUnsupported)
 				throw error
 			catch (error:InternalError)
@@ -428,7 +432,7 @@ class HlcModule {
 		// time grows with a file's functions, and the largest modules would otherwise be the whole build's time.
 		var parts:Map<String, Int> = [];
 		for (index in 0...functions.length) {
-			var body = bodies[index], slot = slots.get(functions[index].name), module = fileNames[index];
+			var body = bodies[index], slot = slotOf(functions[index].name), module = fileNames[index];
 			var part = parts.exists(module) ? parts.get(module) : 1;
 			var file = part == 1 ? module : haxe.io.Path.withoutExtension(module) + '.part$part.c';
 			var buffer = files.get(file);

@@ -63,10 +63,10 @@ class HlcStableNames {
 	public static function unique(bases:Array<String>, contents:Array<String>):Array<String> {
 		var counts:Map<String, Int> = [];
 		for (base in bases)
-			counts.set(base, (counts.exists(base) ? counts.get(base) : 0) + 1);
+			counts.set(base, (counts.get(base) ?? 0) + 1);
 		var names = [
 			for (index in 0...bases.length)
-				counts.get(bases[index]) > 1 ? bases[index] + "_" + digest(contents[index]) : bases[index]
+				(counts.get(bases[index]) ?? 0) > 1 ? bases[index] + "_" + digest(contents[index]) : bases[index]
 		];
 		var groups:Map<String, Array<Int>> = [];
 		for (index in 0...names.length) {

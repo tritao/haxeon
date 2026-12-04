@@ -246,7 +246,7 @@ class HxiParser {
 				shiftValue = parseWideEnumPrimary();
 			if (Int64.compare(shiftValue, Int64.ofInt(0)) < 0 || Int64.compare(shiftValue, Int64.ofInt(63)) > 0)
 				fail("Flag shift count must be between 0 and 63", previous().span);
-			var shift = Std.parseInt(Int64.toStr(shiftValue));
+			var shift = Int64.toInt(shiftValue);
 			value = operation == "<<" ? Int64.shl(value, shift) : Int64.ushr(value, shift);
 		}
 		return value;
@@ -419,7 +419,8 @@ class HxiParser {
 			expect("<");
 			var element = parseType();
 			expect(",");
-			var length = Std.parseInt(integer());
+			var text = integer(),
+				length = Std.parseInt(text) ?? fail('Array length $text is out of range', previous().span);
 			expect(">");
 			return Array(element, length);
 		}

@@ -42,7 +42,7 @@ class ClangRecordLayouts {
 				if (fieldIndent == null)
 					fieldIndent = indent;
 				if (indent == fieldIndent)
-					offsets.set(fieldLine.matched(3), Std.parseInt(fieldLine.matched(1)));
+					offsets.set(fieldLine.matched(3), Std.parseInt(fieldLine.matched(1)) ?? 0);
 			}
 			var sizeValue = ~/sizeof=([0-9]+)/;
 			if (sizeValue.match(line))

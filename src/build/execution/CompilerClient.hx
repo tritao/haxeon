@@ -79,10 +79,11 @@ class CompilerClient {
 			var statePath:Null<String> = null, received = false;
 			try {
 				var profilePort = ProcessRunner.environmentValue("HAXEON_COMPILER_PROFILE_PORT");
-				if (profilePort != null
-					&& (Std.parseInt(profilePort) == null || Std.parseInt(profilePort) < 1
-					|| Std.parseInt(profilePort) > 65535))
-					throw new InternalError("HAXEON_COMPILER_PROFILE_PORT must be a TCP port from 1 to 65535");
+				if (profilePort != null) {
+					var port = Std.parseInt(profilePort);
+					if (port == null || port < 1 || port > 65535)
+						throw new InternalError("HAXEON_COMPILER_PROFILE_PORT must be a TCP port from 1 to 65535");
+				}
 				var directory = preparedSessionDirectory();
 				// The compiler built ahead of time serves when it is current, else a release's compiler bytecode
 				// (`build.AotCompiler.program`). A profiled worker runs bytecode built here, with the VM's diagnostics port.

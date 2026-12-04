@@ -903,9 +903,7 @@ class HlStaticLink {
 	}
 
 	function readOpcode(s:Section, out:Output):Void {
-		var op = byte(), arity = operandCount(op);
-		if (arity == null)
-			malformed("invalid opcode");
+		var op = byte(), arity:Int = operandCount(op) ?? malformed("invalid opcode");
 		out.byte(op);
 		var p:Array<Int> = [];
 		switch arity {

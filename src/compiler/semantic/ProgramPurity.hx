@@ -836,8 +836,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * published answer as it was.
 	 */
 	function publish(moved:Map<Int, Bool>, before:Null<Map<String, Bool>>):Void {
-		var operatorsPure = nodePure[ids.get(OPERATORS)];
-		var every = before == null || moved.exists(ids.get(OPERATORS));
+		var operators = ids.get(OPERATORS) ?? throw new compiler.core.InternalError("The operators node has no id"),
+			operatorsPure = nodePure[operators];
+		var every = before == null || moved.exists(operators);
 		var nodes = every ? [for (id in 0...names.length) id] : [for (id in moved.keys()) id];
 		for (id in nodes) {
 			var name = names[id],

@@ -183,7 +183,8 @@ class SemanticProgram {
 			var currentAbstracts = [for (decl in current.abstracts) decl.name => decl];
 			abstracts = program.abstracts.copy();
 			for (owner in selectedAbstracts.keys()) {
-				var index = declarationPositions().abstracts.get(owner),
+				var index = declarationPositions().abstracts.get(owner)
+					?? throw new InternalError('Abstract $owner has no position'),
 					decl = program.abstracts[index],
 					replacement = currentAbstracts.get(owner);
 				if (replacement != null) {

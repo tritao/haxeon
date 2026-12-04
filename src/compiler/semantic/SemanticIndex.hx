@@ -703,7 +703,7 @@ class SemanticIndex {
 				? declaration.name : declaration.name + "<" + typeParameters.join(", ") + ">",
 			parameters = [
 				for (argument in declaration.arguments)
-					(argument.optional || argument.defaultValue != null ? "?" : "") + argument.name + ":"
+					(argument.optional == true || argument.defaultValue != null ? "?" : "") + argument.name + ":"
 					+ displayAstType(argument.type)
 			],
 			result = displayAstType(declaration.result);

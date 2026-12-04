@@ -704,7 +704,7 @@ class LspProtocol {
 				name: symbol.name,
 				kind: symbolKind(symbol.kind),
 				containerName: symbol.container,
-				tags: symbol.deprecated ? [1] : null,
+				tags: symbol.deprecated == true ? [1] : null,
 				location: {uri: documents.uri(project.diskPath(symbol.path))},
 				data: {identity: symbol.identity, revision: symbol.revision}
 			}];
@@ -724,7 +724,7 @@ class LspProtocol {
 			uri: documents.uri(project.diskPath(symbol.path)),
 			range: target.range(symbol.span.start, symbol.span.end)
 		});
-		if (symbol.deprecated)
+		if (symbol.deprecated == true)
 			Reflect.setField(item, "tags", [1]);
 		return item;
 	}
@@ -1123,7 +1123,7 @@ class LspProtocol {
 			throw new LspRequestError(-32801,
 				"Definition could not be resolved because analysis failed: " + foregroundAnalysisFailure);
 		return location == null
-			|| location.stale ? null : locationJson(location.path, location.span.start, location.span.end,
+			|| location.stale == true ? null : locationJson(location.path, location.span.start, location.span.end,
 			location.span.file);
 	}
 
@@ -1137,7 +1137,7 @@ class LspProtocol {
 			throw new LspRequestError(-32801,
 				"Type information is unavailable because analysis failed: " + foregroundAnalysisFailure);
 		return location == null
-			|| location.stale ? null : locationJson(location.path, location.span.start, location.span.end,
+			|| location.stale == true ? null : locationJson(location.path, location.span.start, location.span.end,
 			location.span.file);
 	}
 
@@ -1275,7 +1275,7 @@ class LspProtocol {
 			grouped:Map<String, Array<Dynamic>> = [],
 			targets:Map<String, LspDocument> = [];
 		for (edit in edits) {
-			if (edit.stale)
+			if (edit.stale == true)
 				throw new LspRequestError(-32801, "Rename result is based on stale source");
 			var uri = documents.uri(project.diskPath(edit.path)),
 				target = documentForPath(edit.path),

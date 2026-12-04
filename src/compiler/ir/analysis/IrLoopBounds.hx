@@ -374,8 +374,8 @@ class IrLoopBounds {
 		stamp++;
 		pending.resize(0);
 		pending.push(guardBlock);
-		while (pending.length > 0) {
-			var id = pending.pop();
+		while (true) {
+			var id = pending.pop() ?? break;
 			while (seenBlocks.length <= id)
 				seenBlocks.push(0);
 			if (seenBlocks[id] == stamp)

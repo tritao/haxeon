@@ -2418,7 +2418,7 @@ class HxiHaxeEmitter {
 
 	static function initialCapacity(parameter:HxiParameter):Int {
 		var values = parameter.metadata == null ? null : parameter.metadata.get("initial_capacity");
-		return values == null || values.length != 1 ? 0 : Std.parseInt(values[0]);
+		return values == null || values.length != 1 ? 0 : Std.parseInt(values[0]) ?? 0;
 	}
 
 	/** @inout counts of queried outputs (buffers and arrays), mapped to their output. */

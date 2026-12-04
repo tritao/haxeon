@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import haxeon.io.FileTree;
+import haxeon.io.ProcessStatus;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.FileOutput;
@@ -329,7 +330,7 @@ class SuiteRunner {
 			}
 		} catch (_:haxe.io.Eof) {}
 		output.close();
-		var status = process.exitCode();
+		var status = ProcessStatus.wait(process);
 		process.close();
 		return status;
 	}

@@ -955,7 +955,10 @@ class IrProgramAssembler {
 		for (name in fastPathNames)
 			if (!hasNative(natives, name)) {
 				var operands = name == "__string_from_int" ? [I32] : name == "__string_from_f64"
-					? [F64] : [for (_ in 0...Std.parseInt(name.substr("__string_concat".length))) Bytes];
+					? [F64] : [
+						for (_ in 0...(Std.parseInt(name.substr("__string_concat".length))
+							?? throw new InternalError('No arity in $name'))) Bytes
+					];
 				program.natives.push({
 					name: name,
 					library: "haxeon_runtime",

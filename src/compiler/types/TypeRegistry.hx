@@ -165,10 +165,9 @@ class TypeRegistry {
 		output.writeByte(VERSION);
 		output.writeInt32(names.length);
 		for (name in names) {
-			if (!ids.exists(name))
-				throw new InternalError('Missing stable type ID for "$name"');
-			var value = Bytes.ofString(name);
-			output.writeInt32(ids.get(name));
+			var id = ids.get(name) ?? throw new InternalError('Missing stable type ID for "$name"'),
+				value = Bytes.ofString(name);
+			output.writeInt32(id);
 			output.writeInt32(value.length);
 			output.write(value);
 		}

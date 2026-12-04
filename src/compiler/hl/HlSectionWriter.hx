@@ -381,7 +381,7 @@ class HlSectionWriter {
 		var order = cache.orderOf(named);
 		var renumbered = [for (_ in named) -1];
 		for (index in 0...order.length)
-			renumbered[ids.get(order[index])] = index;
+			renumbered[ids.get(order[index]) ?? throw new InternalError('Section ${order[index]} has no id')] = index;
 		paths = order;
 		sectionIds = [for (index in 0...order.length) order[index] => index];
 		functionHomes = [for (home in functionHomes) renumbered[home]];
@@ -555,7 +555,8 @@ class HlSectionWriter {
 					changedFiles = [];
 				changedFiles.set(hash, true);
 				rehashed.push(hash);
-				rehashed.push(now);
+				if (now != null) // Else the module is gone: there is no new hash.
+					rehashed.push(now);
 			}
 		}
 		if (changedFiles != null)

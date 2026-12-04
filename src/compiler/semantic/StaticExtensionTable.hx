@@ -148,7 +148,7 @@ class StaticExtensionTable {
 					var typeName = ModuleCanonicalizer.typePath(name, ast.packageName, declaration.name,
 						declaration.isPrivate ? AstVisibility.Private : AstVisibility.Public);
 					types.set(typeName, [for (owner in owners) owner.owner]);
-					if (declaration.isAlias)
+					if (declaration.isAlias == true)
 						aliases.push(typeName);
 					typeKeys.push(typeName + "=" + [for (owner in owners) owner.key].join(";"));
 				}

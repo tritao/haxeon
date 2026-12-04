@@ -105,15 +105,9 @@ class NativeCache {
 
 	static function cmakeAtLeast():Bool {
 		if (cmakeUsable == null) {
-			var version = HostCommand.text("cmake", ["--version"]), usable = false;
-			if (version != null) {
-				var pattern = new EReg("version ([0-9]+)[.]([0-9]+)", "");
-				if (pattern.match(version)) {
-					var major = Std.parseInt(pattern.matched(1)), minor = Std.parseInt(pattern.matched(2));
-					usable = major > minimumCMake[0] || (major == minimumCMake[0] && minor >= minimumCMake[1]);
-				}
-			}
-			cmakeUsable = usable;
+			var version = ToolchainCheck.cmakeVersion();
+			cmakeUsable = version != null
+				&& (version[0] > minimumCMake[0] || (version[0] == minimumCMake[0] && version[1] >= minimumCMake[1]));
 		}
 		return cmakeUsable;
 	}
