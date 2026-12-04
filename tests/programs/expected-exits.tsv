@@ -803,3 +803,4 @@ declared-map-methods	42
 null-valued-blocks	42
 nullable-string-patterns	42
 int-is-float	42
+int64-conversions	42

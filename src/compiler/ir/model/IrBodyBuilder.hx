@@ -493,6 +493,10 @@ class IrBodyBuilder {
 				unary(IrOpcode.IntToFloat, output, input, where);
 			case IntToInt64(output, input):
 				unary(IrOpcode.IntToInt64, output, input, where);
+			case Int64ToInt(output, input):
+				unary(IrOpcode.Int64ToInt, output, input, where);
+			case Int64ToFloat(output, input):
+				unary(IrOpcode.Int64ToFloat, output, input, where);
 			case FloatToInt(output, input):
 				unary(IrOpcode.FloatToInt, output, input, where);
 			case FloatToFloat(output, input):

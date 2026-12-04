@@ -289,6 +289,18 @@ class IrLocalsBuilder {
 		return out;
 	}
 
+	public function int64ToInt(value:IrValue):IrValue {
+		var out = temporary(I32);
+		emit(Int64ToInt(out, value));
+		return out;
+	}
+
+	public function int64ToFloat(value:IrValue):IrValue {
+		var out = temporary(F64);
+		emit(Int64ToFloat(out, value));
+		return out;
+	}
+
 	public function floatToInt(value:IrValue):IrValue {
 		var out = temporary(I32);
 		emit(FloatToInt(out, value));

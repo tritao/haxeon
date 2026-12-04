@@ -369,7 +369,8 @@ class IrFunctionStateCodec {
 			case MemoryLoad(output, pointer, _, _):
 				collectValue(output, values);
 				collectValue(pointer, values);
-			case ToDyn(output, value), IntToFloat(output, value), IntToInt64(output, value), FloatToInt(output, value),
+			case ToDyn(output, value), IntToFloat(output, value), IntToInt64(output, value), Int64ToInt(output, value),
+				Int64ToFloat(output, value), FloatToInt(output, value),
 				FloatToFloat(output, value),
 				SafeCast(output, value), InstanceClosure(output, _, value), ToVirtual(output, value),
 				Upcast(output, value), ClassId(output, value),

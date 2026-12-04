@@ -539,7 +539,8 @@ class WasmGcModuleBuilder {
 							ArrayGet(_, _, _), ArraySet(_, _, _),
 							ArraySize(_, _), IteratorNew(_, _), IteratorHasNext(_, _), IteratorNext(_, _),
 							MakeEnum(_, _, _, _), EnumIndex(_, _),
-							EnumField(_, _, _, _), IntToFloat(_, _), IntToInt64(_, _), FloatToInt(_, _),
+							EnumField(_, _, _, _), IntToFloat(_, _), IntToInt64(_, _), Int64ToInt(_, _),
+							Int64ToFloat(_, _), FloatToInt(_, _),
 							FloatToFloat(_, _), BeginTry(_, _, _), EndTry(_, _),
 							Catch(_):
 						case ConstString(_, _), StaticDataAddress(_, _), PointerOffset(_, _, _), MemoryLoad(_, _, _, _),

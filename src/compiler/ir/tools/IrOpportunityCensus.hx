@@ -264,7 +264,7 @@ class IrOpportunityCensus {
 						if (bounds.proven(IrValueId.of(array.id), IrValueId.of(index.id), block.id))
 							count(2);
 					case ToDyn(_, _), SafeCast(_, _), ToVirtual(_, _), IntToFloat(_, _), FloatToInt(_, _),
-						FloatToFloat(_, _), IntToInt64(_, _):
+						FloatToFloat(_, _), IntToInt64(_, _), Int64ToInt(_, _), Int64ToFloat(_, _):
 						if (depth > 0)
 							count(4);
 					case NewObject(out, _) | ValueInit(out):

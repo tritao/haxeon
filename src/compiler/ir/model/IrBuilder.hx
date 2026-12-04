@@ -35,6 +35,18 @@ class IrBuilder {
 		return out;
 	}
 
+	public function int64ToInt(value:IrValue):IrValue {
+		var out = temporary(I32);
+		emit(Int64ToInt(out, value));
+		return out;
+	}
+
+	public function int64ToFloat(value:IrValue):IrValue {
+		var out = temporary(F64);
+		emit(Int64ToFloat(out, value));
+		return out;
+	}
+
 	public function constFloat(value:Float, type:IrType = F64):IrValue {
 		var out = temporary(type);
 		emit(ConstFloat(out, value));

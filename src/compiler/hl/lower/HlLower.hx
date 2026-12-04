@@ -1684,10 +1684,10 @@ class HlLower {
 				if (!scratch.unboxedArrays.has(output) || firstBinding[output] >= 0)
 					instructions.push(HlInstruction.ToDyn(defineRegister(output, registers, registerTypes),
 						requireRegister(body.operand(row, 0), registers)));
-			case IrOpcode.IntToFloat, IrOpcode.FloatToFloat:
+			case IrOpcode.IntToFloat, IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat:
 				instructions.push(HlInstruction.ToSFloat(defineRegister(output, registers, registerTypes),
 					requireRegister(body.operand(row, 0), registers)));
-			case IrOpcode.IntToInt64, IrOpcode.FloatToInt:
+			case IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.FloatToInt:
 				instructions.push(HlInstruction.ToInt(defineRegister(output, registers, registerTypes),
 					requireRegister(body.operand(row, 0), registers)));
 			case IrOpcode.SafeCast:

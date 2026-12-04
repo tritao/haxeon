@@ -11,7 +11,7 @@ class IrOperands {
 			case Phi(out, _), ConstVoid(out), ConstInt(out, _), ConstFloat(out, _), ConstString(out, _),
 				StaticDataAddress(out, _), PointerOffset(out, _, _),
 				MemoryLoad(out, _, _, _), ConstBool(out, _), ConstNull(out), TypeValue(out, _), ToDyn(out, _),
-				IntToFloat(out, _), IntToInt64(out, _),
+				IntToFloat(out, _), IntToInt64(out, _), Int64ToInt(out, _), Int64ToFloat(out, _),
 				FloatToInt(out, _), FloatToFloat(out, _), SafeCast(out, _), Catch(out), GlobalGet(out, _),
 				Add(out, _, _), Sub(out, _, _), Mul(out, _, _),
 				Div(out, _, _), Mod(out, _, _), BitAnd(out, _, _), BitXor(out, _, _), BitOr(out, _, _),
@@ -39,7 +39,8 @@ class IrOperands {
 				ConstBool(_, _), ConstNull(_), TypeValue(_, _),
 				BeginTry(_, _, _), EndTry(_, _), Catch(_), GlobalGet(_, _), StaticClosure(_, _), NewObject(_, _),
 				ValueInit(_): noInputs;
-			case ToDyn(_, value), IntToFloat(_, value), IntToInt64(_, value), FloatToInt(_, value),
+			case ToDyn(_, value), IntToFloat(_, value), IntToInt64(_, value), Int64ToInt(_, value),
+				Int64ToFloat(_, value), FloatToInt(_, value),
 				FloatToFloat(_, value), SafeCast(_, value),
 				GlobalSet(_, value), InstanceClosure(_, _, value), ToVirtual(_, value), Upcast(_, value),
 				ClassId(_, value), FieldGet(_, value, _),
@@ -87,7 +88,8 @@ class IrOperands {
 				ConstBool(_, _), ConstNull(_),
 				TypeValue(_, _), BeginTry(_, _, _), EndTry(_, _), Catch(_), GlobalGet(_, _), StaticClosure(_, _),
 				NewObject(_, _), ValueInit(_): 0;
-			case ToDyn(_, _), IntToFloat(_, _), IntToInt64(_, _), FloatToInt(_, _), FloatToFloat(_, _), SafeCast(_, _),
+			case ToDyn(_, _), IntToFloat(_, _), IntToInt64(_, _), Int64ToInt(_, _), Int64ToFloat(_, _),
+				FloatToInt(_, _), FloatToFloat(_, _), SafeCast(_, _),
 				GlobalSet(_, _),
 				InstanceClosure(_, _, _), ToVirtual(_, _), Upcast(_, _), ClassId(_, _), FieldGet(_, _, _),
 				ArraySize(_, _), IteratorNew(_, _),
@@ -108,7 +110,8 @@ class IrOperands {
 	/** The `index`th value of `inputs(instruction)` (0 <= index < count(instruction)), without making the array. */
 	public static function at(instruction:IrInstruction, index:Int):IrValue
 		return switch instruction {
-			case ToDyn(_, value), IntToFloat(_, value), IntToInt64(_, value), FloatToInt(_, value),
+			case ToDyn(_, value), IntToFloat(_, value), IntToInt64(_, value), Int64ToInt(_, value),
+				Int64ToFloat(_, value), FloatToInt(_, value),
 				FloatToFloat(_, value), SafeCast(_, value),
 				GlobalSet(_, value), InstanceClosure(_, _, value), ToVirtual(_, value), Upcast(_, value),
 				ClassId(_, value), FieldGet(_, value, _),

@@ -100,6 +100,13 @@ enum IrInstruction {
 	ToDyn(output:IrValue, value:IrValue);
 	IntToFloat(output:IrValue, value:IrValue);
 	IntToInt64(output:IrValue, value:IrValue);
+
+	/** The low 32 bits of an `I64`, as `Int` arithmetic wraps. */
+	Int64ToInt(output:IrValue, value:IrValue);
+
+	/** An `I64` as the nearest `F64`: exact below 2^53. */
+	Int64ToFloat(output:IrValue, value:IrValue);
+
 	FloatToInt(output:IrValue, value:IrValue);
 	FloatToFloat(output:IrValue, value:IrValue);
 	SafeCast(output:IrValue, value:IrValue);

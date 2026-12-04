@@ -799,7 +799,6 @@ class IrProgramAssembler {
 			needsObjectExactTypeTest = false,
 			needsDynamicEquality = false,
 			needsDynamicObjectTypeId = false,
-			needsInt64ToInt = false,
 			mapRuntimeNames:Map<String, Bool> = [],
 			mapHandleListings:Map<String, Bool> = [];
 		program.prunedFunctions = removedByPrune;
@@ -824,8 +823,6 @@ class IrProgramAssembler {
 		// What a function needs of the runtime surface.
 		function take(needs:IrRuntimeNeeds):Void {
 			var flags = needs.flags;
-			if (flags & IrRuntimeNeeds.INT64_TO_INT != 0)
-				needsInt64ToInt = true;
 			if (flags & IrRuntimeNeeds.EXCEPTION != 0)
 				needsExceptionRuntime = true;
 			if (flags & IrRuntimeNeeds.TYPE_TEST != 0)
@@ -911,14 +908,6 @@ class IrProgramAssembler {
 				library: "haxeon_runtime",
 				symbol: "__dynamic_object_type_id",
 				arguments: [Dyn],
-				result: I32
-			});
-		if (needsInt64ToInt && !hasNative(natives, StdlibNames.INT64_TO_INT))
-			program.natives.push({
-				name: StdlibNames.INT64_TO_INT,
-				library: "haxeon_runtime",
-				symbol: "__int64_to_int",
-				arguments: [I64],
 				result: I32
 			});
 		if (needsExceptionRuntime)
@@ -1420,7 +1409,6 @@ class IrProgramAssembler {
  * the function's body and the program's C natives, so a session keeps it by the function's version (`IrStageMemos.runtimeNeeds`).
  */
 class IrRuntimeNeeds {
-	public static inline final INT64_TO_INT = 1;
 	public static inline final EXCEPTION = 2;
 	public static inline final TYPE_TEST = 4;
 	public static inline final CLOSURE_TYPE_TEST = 8;
@@ -1489,8 +1477,6 @@ class IrRuntimeNeeds {
 						if (cNativeNames.exists(declared))
 							flags |= C_NATIVES;
 						var name = runtimeSymbols.get(declared) ?? declared;
-						if (name == StdlibNames.INT64_TO_INT)
-							flags |= INT64_TO_INT;
 						if (name == "__exception_matches")
 							flags |= EXCEPTION;
 						if (name == "__std_is_of_type")

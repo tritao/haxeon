@@ -59,6 +59,7 @@ class StdlibNames {
 	public static inline final INT64_MAKE = "haxe.Int64.make";
 	public static inline final INT64_OF_INT = "haxe.Int64.ofInt";
 	public static inline final INT64_TO_INT = "haxe.Int64.toInt";
+	public static inline final INT64_TO_FLOAT = "haxe.Int64.toFloat";
 	public static inline final INT64_FROM_FLOAT = "haxe.Int64.fromFloat";
 	public static inline final INT64_HIGH = "haxe.Int64.int64High";
 	public static inline final INT64_LOW = "haxe.Int64.int64Low";
@@ -346,6 +347,7 @@ class StdlibNames {
 		INT64_MAKE,
 		INT64_OF_INT,
 		INT64_TO_INT,
+		INT64_TO_FLOAT,
 		INT64_FROM_FLOAT,
 		INT64_HIGH,
 		INT64_LOW,

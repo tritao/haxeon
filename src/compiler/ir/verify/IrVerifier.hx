@@ -1110,6 +1110,14 @@ class IrVerifier {
 					default: true;
 				}))
 					throw new InternalError("IR Int-to-Int64 conversion requires I32 input and I64 output");
+			case Int64ToInt(out, value):
+				require(values, value);
+				if (!sameType(value.type, I64) || !sameType(out.type, I32))
+					throw new InternalError("IR Int64-to-Int conversion requires I64 input and I32 output");
+			case Int64ToFloat(out, value):
+				require(values, value);
+				if (!sameType(value.type, I64) || !sameType(out.type, F64))
+					throw new InternalError("IR Int64-to-Float conversion requires I64 input and F64 output");
 			case FloatToInt(out, value):
 				require(values, value);
 				if ((switch (value.type) {

@@ -1584,6 +1584,19 @@ class WasmFunctionLower {
 						I64ExtendI32S,
 						LocalSet(requiredLocal(values, output.id))
 					]);
+			case Int64ToInt(output, value):
+				emit(body, [
+					LocalGet(requiredLocal(values, value.id)),
+					I32WrapI64,
+					LocalSet(requiredLocal(values, output.id))
+				]);
+			case Int64ToFloat(output, value):
+				emit(body,
+					[
+						LocalGet(requiredLocal(values, value.id)),
+						F64ConvertI64S,
+						LocalSet(requiredLocal(values, output.id))
+					]);
 			case FloatToInt(output, value):
 				emit(body,
 					[
@@ -2812,6 +2825,8 @@ class WasmFunctionLower {
 			_), ToDyn(output,
 			_), IntToFloat(output,
 			_), IntToInt64(output,
+			_), Int64ToInt(output,
+			_), Int64ToFloat(output,
 			_), FloatToInt(output,
 			_), FloatToFloat(output,
 			_), SafeCast(output,

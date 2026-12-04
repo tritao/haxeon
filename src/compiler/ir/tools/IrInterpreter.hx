@@ -152,6 +152,8 @@ class IrInterpreter {
 			case TypeValue(_, type): new InterpTypeRef(type);
 			case ToDyn(_, input): value(values, input);
 			case IntToInt64(_, input): haxe.Int64.ofInt(value(values, input));
+			case Int64ToInt(_, input): haxe.Int64.toInt(value(values, input));
+			case Int64ToFloat(_, input): haxe.Int64.toFloat(value(values, input));
 			case SafeCast(output, input):
 				var actual:Dynamic = value(values, input);
 				switch output.type {
@@ -988,7 +990,8 @@ class IrInterpreter {
 				StaticDataAddress(output, _),
 				PointerOffset(output, _, _), MemoryLoad(output, _, _, _), ConstBool(output, _), ConstNull(output),
 				TypeValue(output, _), ToDyn(output, _),
-				IntToFloat(output, _), IntToInt64(output, _), FloatToInt(output, _), FloatToFloat(output, _),
+				IntToFloat(output, _), IntToInt64(output, _), Int64ToInt(output, _), Int64ToFloat(output, _),
+				FloatToInt(output, _), FloatToFloat(output, _),
 				SafeCast(output, _), Catch(output),
 				GlobalGet(output, _), Add(output, _, _), Sub(output, _, _), Mul(output, _, _), Div(output, _, _),
 				Mod(output, _, _), BitAnd(output, _, _),

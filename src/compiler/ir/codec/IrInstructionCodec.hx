@@ -32,6 +32,8 @@ class IrInstructionCodec {
 		"ToDyn" => true,
 		"IntToFloat" => true,
 		"IntToInt64" => true,
+		"Int64ToInt" => true,
+		"Int64ToFloat" => true,
 		"FloatToInt" => true,
 		"FloatToFloat" => true,
 		"SafeCast" => true,
@@ -172,6 +174,10 @@ class IrInstructionCodec {
 				writeTwoValues(output, "IntToFloat", outputValue, value);
 			case IntToInt64(outputValue, value):
 				writeTwoValues(output, "IntToInt64", outputValue, value);
+			case Int64ToInt(outputValue, value):
+				writeTwoValues(output, "Int64ToInt", outputValue, value);
+			case Int64ToFloat(outputValue, value):
+				writeTwoValues(output, "Int64ToFloat", outputValue, value);
 			case FloatToInt(outputValue, value):
 				writeTwoValues(output, "FloatToInt", outputValue, value);
 			case FloatToFloat(outputValue, value):
@@ -384,6 +390,12 @@ class IrInstructionCodec {
 			case "IntToInt64":
 				arity(2);
 				IntToInt64(readValue(input, values), readValue(input, values));
+			case "Int64ToInt":
+				arity(2);
+				Int64ToInt(readValue(input, values), readValue(input, values));
+			case "Int64ToFloat":
+				arity(2);
+				Int64ToFloat(readValue(input, values), readValue(input, values));
 			case "FloatToInt":
 				arity(2);
 				FloatToInt(readValue(input, values), readValue(input, values));

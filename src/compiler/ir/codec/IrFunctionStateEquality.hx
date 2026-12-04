@@ -347,6 +347,14 @@ class IrFunctionStateEquality {
 					case IntToInt64(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
 					default: false;
 				};
+			case Int64ToInt(output, input): switch b {
+					case Int64ToInt(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
+					default: false;
+				};
+			case Int64ToFloat(output, input): switch b {
+					case Int64ToFloat(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
+					default: false;
+				};
 			case FloatToInt(output, input): switch b {
 					case FloatToInt(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
 					default: false;

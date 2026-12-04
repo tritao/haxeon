@@ -1016,6 +1016,8 @@ class IrBody {
 			case IrOpcode.ToDyn: ToDyn(out(), at(0));
 			case IrOpcode.IntToFloat: IntToFloat(out(), at(0));
 			case IrOpcode.IntToInt64: IntToInt64(out(), at(0));
+			case IrOpcode.Int64ToInt: Int64ToInt(out(), at(0));
+			case IrOpcode.Int64ToFloat: Int64ToFloat(out(), at(0));
 			case IrOpcode.FloatToInt: FloatToInt(out(), at(0));
 			case IrOpcode.FloatToFloat: FloatToFloat(out(), at(0));
 			case IrOpcode.SafeCast: SafeCast(out(), at(0));

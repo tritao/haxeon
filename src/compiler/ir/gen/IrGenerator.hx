@@ -2652,6 +2652,11 @@ class IrGenerator {
 			case TCall("$rawptr.byteOffset", [pointer, count]):
 				var operands = lowerOperands([pointer, count], builder, localTypes);
 				builder.pointerOffset(operands[0], operands[1]);
+			// The conversions are the target's own instructions, not runtime calls.
+			case TCall(StdlibNames.INT64_TO_INT,
+				[value]): builder.int64ToInt(lowerExpression(value, builder, localTypes));
+			case TCall(StdlibNames.INT64_TO_FLOAT, [value]):
+				builder.int64ToFloat(lowerExpression(value, builder, localTypes));
 			case TCall("__iterator_new",
 				[source]): builder.iteratorNew(lowerExpression(iteratorArraySource(source), builder, localTypes));
 			case TCall("__iterator_has_next",
@@ -2853,7 +2858,7 @@ class IrGenerator {
 				}) && (switch (target) {
 					case I32: true;
 					default: false;
-				})) builder.call(StdlibNames.INT64_TO_INT, [source], I32);
+				})) builder.int64ToInt(source);
 				else if ((switch (source.type) {
 					case I32: true;
 					default: false;

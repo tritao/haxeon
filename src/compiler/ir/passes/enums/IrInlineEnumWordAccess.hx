@@ -1,7 +1,6 @@
 package compiler.ir.passes.enums;
 
 import compiler.core.InternalError;
-import compiler.core.StdlibNames;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.passes.scalars.IrScalarWordBits;
@@ -48,13 +47,6 @@ class IrInlineEnumWordAccess {
 			symbol: "__i64_to_f64_bits",
 			arguments: [I64],
 			result: F64
-		},
-		{
-			name: StdlibNames.INT64_TO_INT,
-			library: "haxeon_runtime",
-			symbol: "__int64_to_int",
-			arguments: [I64],
-			result: I32
 		}
 	];
 
@@ -118,7 +110,7 @@ class IrInlineEnumWordAccess {
 		case I32: bits == 32 ? value : builder.intToInt64(value);
 		case RawPtr, TypeRef, Abstract("native_callback"):
 			var encoded = builder.call(IrScalarWordBits.PACK, [value], I64);
-			bits == 64 ? encoded : builder.call(StdlibNames.INT64_TO_INT, [encoded], I32);
+			bits == 64 ? encoded : builder.int64ToInt(encoded);
 		case I64 if (bits == 64): value;
 		case F64 if (bits == 64): builder.call("__f64_to_i64_bits", [value], I64);
 		case F32: var encoded = builder.call("__f32_to_i32_bits", [value], I32);
@@ -139,14 +131,14 @@ class IrInlineEnumWordAccess {
 
 	function decode(builder:IrBuilder, value:IrValue, type:IrType):IrValue return switch type {
 		case EnumTag(_): builder.call(IrScalarWordBits.UNPACK,
-			[bits == 32 ? value : builder.call(StdlibNames.INT64_TO_INT, [value], I32)], type);
-		case I32: bits == 32 ? value : builder.call(StdlibNames.INT64_TO_INT, [value], I32);
+			[bits == 32 ? value : builder.int64ToInt(value)], type);
+		case I32: bits == 32 ? value : builder.int64ToInt(value);
 		case RawPtr, TypeRef, Abstract("native_callback"):
 			builder.call(IrScalarWordBits.UNPACK, [bits == 64 ? value : builder.intToInt64(value)], type);
 		case I64 if (bits == 64): value;
 		case F64 if (bits == 64): builder.call("__i64_to_f64_bits", [value], F64);
 		case F32: builder.call("__i32_to_f32_bits",
-			[bits == 32 ? value : builder.call(StdlibNames.INT64_TO_INT, [value], I32)], F32);
+			[bits == 32 ? value : builder.int64ToInt(value)], F32);
 		case Bool: builder.equal(builder.equal(value, builder.constInt(0, wordType)), builder.constBool(false));
 		default: throw new InternalError('Unsupported enum scalar payload $type');
 	};
