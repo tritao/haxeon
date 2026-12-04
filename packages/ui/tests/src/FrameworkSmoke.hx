@@ -900,6 +900,7 @@ class FrameworkSmoke {
 		if (!hostRuntimeLifecycleValid(fonts)) return 272;
 		if (!hostFlagsRefineDiagnostics())
 			throw new Exception("the host's flags did not refine the application's diagnostics as they should");
+		if (!detachedHostContextValid(fonts)) return 503;
 		var rtlLayout = TextLayout.create(fonts,
 			"א",
 			80.0,
@@ -4970,6 +4971,19 @@ class FrameworkSmoke {
 		var redirected = app.withArguments(["--capture=elsewhere"]).unwrap().capture;
 		return redirected != null && redirected.directory == "elsewhere" && redirected.trigger.match(Frames(5))
 			&& !redirected.allocations && app.capture == set;
+	}
+
+	static function detachedHostContextValid(fonts:FontCollection):Bool {
+		var requests = 0;
+		var counted = UiHostContext.detached(fonts, new EventPump(), () -> requests++);
+		counted.requestFrame();
+		counted.requestClose();
+		var silent = UiHostContext.detached(fonts, new EventPump());
+		silent.requestFrame();
+		silent.zoom = 2.0;
+		return requests == 1 && counted.fonts == fonts && silent.windowControls == null
+			&& silent.windowPlacement == null
+			&& silent.zoom == 2.0;
 	}
 
 	static function hostRuntimeLifecycleValid(fonts:FontCollection):Bool {
