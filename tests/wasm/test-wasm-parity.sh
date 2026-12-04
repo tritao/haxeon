@@ -172,6 +172,14 @@ for inline in 0 1; do
 			--export=DeferCensus.perform --output="$parity_output_dir/wasm-parity-$target-defer-census-inline-$inline.wasm" \
 			--entry=defer-cleanup --root=tests/programs tests/programs/defer-cleanup.hx
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
+			--export=NullableResultCensus.perform \
+			--output="$parity_output_dir/wasm-parity-$target-nullable-result-census-inline-$inline.wasm" \
+			--entry=nullable-scalar-results --root=tests/programs tests/programs/nullable-scalar-results.hx
+		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
+			--export=NullableFieldCensus.prepare --export=NullableFieldCensus.perform \
+			--output="$parity_output_dir/wasm-parity-$target-nullable-field-census-inline-$inline.wasm" \
+			--entry=nullable-scalar-fields --root=tests/programs tests/programs/nullable-scalar-fields.hx
+		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
 			--export=ScopedCensus.prepare --export=ScopedCensus.perform --export=ScopedCensus.performValue --export=ScopedCensus.performNullableValue \
 			--export=ScopedCensus.performMutableValue --export=ScopedCensus.performNullableMutableValue --export=ScopedCensus.prepareComposite --export=ScopedCensus.performComposite \
 			--output="$parity_output_dir/wasm-parity-$target-scoped-census-inline-$inline.wasm" \
@@ -1088,6 +1096,23 @@ async function run(name, target) {
 	    if (result !== n || allocations !== 0)
 	      failures.push(`defer census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
 	    else console.log(`PASS: defer census on ${target}, inline=${inline}, n=${n}`);
+	  }
+	  // A nullable scalar result tested in a local, and a nullable scalar stored into a class field, allocate nothing (ADR 0023).
+	  for (const [kind, file, prefix, expected] of [
+	    ["result", "nullable-result-census", "NullableResultCensus",
+	      n => { let found = 0; for (let i = 0; i < n; i++) found += (i % 3 !== 0 ? 2 : 0) + (i % 3 !== 0 && i % 2 === 0 ? 1 : 0); return found; }],
+	    ["field", "nullable-field-census", "NullableFieldCensus", n => n * (n - 1) / 2]]) {
+	    const bytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-${file}-inline-${inline}.wasm`));
+	    const census = (await WebAssembly.instantiate(bytes, {haxeon_runtime: runtime, std})).instance;
+	    census.exports.main();
+	    if (census.exports[`${prefix}.prepare`]) census.exports[`${prefix}.prepare`]();
+	    const count = target === "wasm32" ? census.exports["haxeon.memory.allocation_count"] : census.exports.__allocation_count;
+	    for (const n of [8, 1024]) {
+	      const before = count(), result = census.exports[`${prefix}.perform`](n), allocations = count() - before;
+	      if (result !== expected(n) || allocations !== 0)
+	        failures.push(`nullable scalar ${kind} census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
+	      else console.log(`PASS: nullable scalar ${kind} census on ${target}, inline=${inline}, n=${n}`);
+	    }
 	  }
 	  const scopedBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-scoped-census-inline-${inline}.wasm`));
 	  const scoped = (await WebAssembly.instantiate(scopedBytes, {haxeon_runtime: runtime, std})).instance;

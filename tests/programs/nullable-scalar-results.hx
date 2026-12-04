@@ -1,6 +1,6 @@
 // A function returning a nullable scalar that its callers call directly returns a flag and a payload (ADR 0023): results
-// tested in a local allocate nothing (counted on HashLink), and results that reach a box, a virtual call, a closure or a
-// container keep their values.
+// tested in a local allocate nothing (counted here on HashLink, by Wasm parity's census on Wasm), and results that reach a
+// box, a virtual call, a closure or a container keep their values.
 #if hl
 import std.memory.Collector;
 #end
@@ -97,4 +97,20 @@ function main():Int {
 	if (sum != 166333.5 || even != 333 || last != (998:Int64))
 		return 8;
 	return 42;
+}
+
+/** The calls of `main`'s loop, which Wasm parity runs `n` times and counts the allocations of. */
+class NullableResultCensus {
+	public static function perform(n:Int):Int {
+		var found = 0;
+		for (index in 0...n) {
+			if (half(index) != null)
+				found++;
+			if (parity(index) == true)
+				found++;
+			if (wide(index) != null)
+				found++;
+		}
+		return found;
+	}
 }

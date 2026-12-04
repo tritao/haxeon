@@ -747,9 +747,17 @@ class IrProgramAssembler {
 				allFunctions.push(new IrFunction(object.name + ".$haxeonObservableFieldCount", builder.arguments, I32,
 					builder.blocks, Ordinary));
 			}
-		if (objects != null)
+		if (objects != null) {
 			for (helper in IrNullableScalarFlow.fieldHelpers(objects))
 				allFunctions.push(helper);
+			// Wasm returns a split nullable scalar result as a pair value (`IrNullableScalarFlow.ValuePair`), a value without a
+			// native layout: its own canonical layout.
+			if (generator.profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.Wasm) {
+				objects = objects.concat(IrNullableScalarFlow.RESULT_OBJECTS);
+				if (canonicalObjects != null)
+					canonicalObjects = canonicalObjects.concat(IrNullableScalarFlow.RESULT_OBJECTS);
+			}
+		}
 		var context = new IrPipelineContext(generator.profile, valueTarget);
 		if (options != null)
 			context.options = options;

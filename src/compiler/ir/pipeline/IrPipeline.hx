@@ -20,6 +20,7 @@ import compiler.ir.gen.IrMethodReferences;
 import compiler.ir.passes.nullability.IrNullableScalarFields;
 import compiler.ir.passes.nullability.IrNullableScalarFields.IrNullableScalarFieldsPass;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
+import compiler.ir.passes.nullability.IrNullableScalarFlow.NullableScalarResults;
 import compiler.ir.model.IrObjectTable;
 import compiler.ir.passes.nullability.IrOptionalFieldStorage;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
@@ -482,7 +483,10 @@ class IrPipeline {
 		return new IrStaticNullChecks(IrProgramIndex.ofAssembly(assembly), context.passScratch.bodyBuilder,
 			context.stageMemos);
 
-	/** Value objects, interface boxes and anonymous records are reflectable too, besides the classes the typed program lists. */
+	/**
+	 * Value objects, interface boxes and anonymous records are reflectable too, besides the classes the typed program lists; not
+	 * an inline enum's values or a nullable scalar result's pairs, which no program sees as values.
+	 */
 	static function reflectableObjects(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		var reflectable = assembly.reflectableObjects.copy();
 		var known:Map<String, Bool> = [for (name in reflectable) name => true];
@@ -491,6 +495,7 @@ class IrPipeline {
 				|| StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX)
 				|| compiler.semantic.SemanticSignature.isAnonymousName(object.name))
 				&& !StringTools.startsWith(object.name, IrInlineEnumLayout.VALUE_PREFIX)
+				&& !IrNullableScalarFlow.isResultObject(object.name)
 				&& !known.exists(object.name)) {
 				reflectable.push(object.name);
 				known.set(object.name, true);
@@ -650,7 +655,7 @@ class IrPipeline {
 
 	static function nullableScalarFlow(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return new IrNullableScalarFlow(program, context.passScratch, context.stageMemos,
-			context.options.checkReuse, !context.isWasm());
+			context.options.checkReuse, context.isWasm() ? ValuePair : ResultArea);
 
 	/** Also after the retained HashLink assembly's adapters, which can introduce fresh nominal-tag escapes. */
 	static function lateEnumTagEscapes(program:IrProgram, context:IrPipelineContext):IrFunctionPass

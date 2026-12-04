@@ -1,5 +1,6 @@
 // A nullable scalar field of a class is a flag and a payload (ADR 0023): reads, writes, inheritance, captures, Dynamic
-// access and reflection see the field as one nullable value, and storing into it allocates nothing (counted on HashLink).
+// access and reflection see the field as one nullable value, and storing into it allocates nothing (counted here on
+// HashLink, by Wasm parity's census on Wasm).
 #if hl
 import std.memory.Collector;
 #end
@@ -100,4 +101,27 @@ function main():Int {
 	if (reading.time != 499.5 || reading.count != 999 || reading.ready != false || reading.token != (999:Int64))
 		return 13;
 	return 42;
+}
+
+/** Stores into split fields, which Wasm parity runs `n` times and counts the allocations of. */
+class NullableFieldCensus {
+	static var reading:Null<Reading> = null;
+
+	public static function prepare():Void
+		reading = new Reading();
+
+	public static function perform(n:Int):Int {
+		var target = reading;
+		if (target == null)
+			return -1;
+		var total = 0;
+		for (index in 0...n) {
+			target.time = index * 0.5;
+			target.count = index;
+			target.ready = index % 2 == 0;
+			target.token = (index:Int64);
+			total += target.count ?? 0;
+		}
+		return total;
+	}
 }

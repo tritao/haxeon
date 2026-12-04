@@ -34,9 +34,9 @@ import compiler.ir.model.IrFunction;
  * rebuilt into a body this pass owns, so a function nothing changes stays the same object.
  *
  * The candidates are chosen over the whole program: a function some of whose nullable scalar arguments it can take split, or, on
- * HashLink, whose nullable scalar result it can return split (ADR 0023). Each has a specialization (`SPLIT_PREFIX`) that takes
- * those arguments as a flag and a payload and stores that result's flag and payload into its caller's result area
- * (`IrHlFrameStorage.RESULT_AREA`); the function itself stays, boxed, for the calls that do not resolve to it. A result is split
+ * whose nullable scalar result it can return split (ADR 0023). Each has a specialization (`SPLIT_PREFIX`) that takes those
+ * arguments as a flag and a payload and returns that result's flag and payload as the target returns several values
+ * (`NullableScalarResults`); the function itself stays, boxed, for the calls that do not resolve to it. A result is split
  * only when every value the function returns is split in it, so a caller that needs the box makes it where the function would
  * have, and no value is boxed again. The rewrite of a function reads, for each function it calls, whether it is a candidate and
  * what its specialization splits (`CANDIDATE`), and asks for the helpers it calls. A method call whose receiver's class and every subclass run one method
@@ -48,6 +48,18 @@ import compiler.ir.model.IrFunction;
 private typedef NullableScalarChoice = {
 	final candidates:Map<String, Int>;
 	final helpers:Map<String, IrType>;
+}
+
+/** How a specialization returns its result split, the target's own way to return several values from a direct call. */
+enum NullableScalarResults {
+	/** It does not: every result stays boxed. */
+	Boxed;
+
+	/** Through a result area of the caller's frame (`IrHlFrameStorage.RESULT_AREA`), as HashLink returns a struct. */
+	ResultArea;
+
+	/** As a value of the result's pair type (`resultObjectName`), which Wasm returns as one result per field. */
+	ValuePair;
 }
 
 @:nullSafety(Strict)
@@ -114,8 +126,8 @@ class IrNullableScalarFlow extends IrFunctionPass {
 
 	final helpers:Map<String, IrType> = [];
 
-	/** Whether a result can come back split, through a result area: on HashLink. */
-	final results:Bool;
+	/** How a result comes back split, if it does. */
+	final results:NullableScalarResults;
 
 	/** The stage's input by name, given in `prepare`. */
 	var names:Null<IrFunctionIndex> = null;
@@ -126,7 +138,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	final inputs:Map<String, Int> = [];
 
 	public function new(program:IrProgram, scratch:IrPassScratch, stageMemos:Null<IrStageMemos>, checks:Bool,
-			results:Bool) {
+			results:NullableScalarResults) {
 		this.program = program;
 		this.results = results;
 		this.scratch = scratch;
@@ -153,9 +165,10 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	 * Rewrites `program`'s functions, reading them as bodies, without a memo: a function that changes becomes its edited body,
 	 * owned by the next stage (`IrFunction.ofOwnedBody`).
 	 */
-	public static function rewrite(program:IrProgram, ?scratch:IrPassScratch, results:Bool = false):Void {
+	public static function rewrite(program:IrProgram, ?scratch:IrPassScratch, ?results:NullableScalarResults):Void {
 		program.functions = IrFunctionStages.apply(STAGE,
-			new IrNullableScalarFlow(program, scratch == null ? new IrPassScratch() : scratch, null, false, results),
+			new IrNullableScalarFlow(program, scratch == null ? new IrPassScratch() : scratch, null, false,
+			results ?? Boxed),
 			program.functions);
 	}
 
@@ -171,7 +184,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			|| StringTools.startsWith(fn.name, MAKE_PREFIX))
 			return 0;
 		if (inner(fn.result) != null)
-			return results ? MAY_BE_CANDIDATE : 0;
+			return results != Boxed ? MAY_BE_CANDIDATE : 0;
 		for (arg in fn.arguments)
 			if (inner(arg.type) != null)
 				return MAY_BE_CANDIDATE;
@@ -243,7 +256,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			if (memo != null)
 				memo.summary(functions[index]);
 			if (summaries[index] & MAY_BE_CANDIDATE != 0) {
-				var fn = functions[index], shape = results && inner(fn.result) != null ? RESULT : 0;
+				var fn = functions[index], shape = results != Boxed && inner(fn.result) != null ? RESULT : 0;
 				for (argument in 0...fn.arguments.length)
 					if (argument < SHAPE_ARGUMENTS && inner(fn.arguments[argument].type) != null)
 						shape |= 2 << argument;
@@ -330,7 +343,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			if (candidates.exists(fn.name)) {
 				var input = inputs.get(fn.name) ?? 0;
 				result.push(IrFunctionStages.derived(STAGE,
-					specializationName(fn.name, splitsResult(shapes.get(fn.name) ?? 0)), this, input, stageMemos,
+					specializationOf(fn.name, shapes.get(fn.name) ?? 0), this, input, stageMemos,
 					builder, reader -> {
 						flow.reader = reader;
 						var made = rewritten(flow, fn, builder, true);
@@ -400,12 +413,49 @@ class IrNullableScalarFlow extends IrFunctionPass {
 
 	/**
 	 * The specialization of `name`. It keeps the private scalar ABI (`IrScalarArguments.PREFIX`) of a function that has it, and
-	 * takes it when it returns its result through a result area (`result`), which only that ABI may take.
+	 * takes it when it returns its result through a result area (`area`), which only that ABI may take.
 	 */
-	public static function specializationName(name:String, result:Bool):String {
+	public static function specializationName(name:String, area:Bool):String {
 		var scalar = IrScalarArguments.PREFIX, own = StringTools.startsWith(name, scalar);
-		return (own || result ? scalar : "") + SPLIT_PREFIX + (own ? name.substr(scalar.length) : name);
+		return (own || area ? scalar : "") + SPLIT_PREFIX + (own ? name.substr(scalar.length) : name);
 	}
+
+	/** The name of the specialization of candidate `name` whose shape is `shape`. */
+	function specializationOf(name:String, shape:Int):String
+		return specializationName(name, results == ResultArea && splitsResult(shape));
+
+	static inline final RESULT_OBJECT_PREFIX = "$nullable-scalar:result:";
+
+	/** The field of a result pair (`resultObjectName`) that holds its flag. */
+	public static inline final RESULT_PRESENT = "present";
+
+	/** The field of a result pair that holds its payload. */
+	public static inline final RESULT_PAYLOAD = "payload";
+
+	/** Whether `name` is a result pair's (`resultObjectName`). */
+	public static inline function isResultObject(name:String):Bool
+		return StringTools.startsWith(name, RESULT_OBJECT_PREFIX);
+
+	/** The pair a split result of the scalar `scalar` is returned as (`ValuePair`): a value of its flag and its payload. */
+	public static function resultObjectName(scalar:IrType):String
+		return RESULT_OBJECT_PREFIX + IrTypeIdentity.text(scalar);
+
+	/**
+	 * The pairs of every nullable scalar, declared with a program whose results come back as pairs (`ValuePair`). They do not
+	 * depend on the program, so every build declares the same objects.
+	 */
+	@:processWide("immutable declarations every Wasm program shares")
+	public static final RESULT_OBJECTS:Array<IrObject> = [
+		for (scalar in [I32, I64, F32, F64, Bool])
+			{
+				name: resultObjectName(scalar),
+				isValue: true,
+				base: null,
+				interfaces: [],
+				fields: [{name: RESULT_PRESENT, type: Bool}, {name: RESULT_PAYLOAD, type: scalar}],
+				methods: []
+			}
+	];
 
 	/**
 	 * The fields a `Null<S>` field `name` of a class is stored as (ADR 0023): its flag, then its payload, named as an optional
@@ -941,7 +991,7 @@ class IrBodyNullableScalars {
 				} else
 					builder.addArgument(argument);
 			}
-			if (IrNullableScalarFlow.splitsResult(own)) {
+			if (IrNullableScalarFlow.splitsResult(own) && pass.results == ResultArea) {
 				area = IrValueId.of(next++);
 				builder.defineValue(area, "$hl:result-area", body.typeId(IrHlFrameStorage.AREA));
 				builder.addArgument(area);
@@ -964,9 +1014,8 @@ class IrBodyNullableScalars {
 			case ScalarArguments: GeneratedHelper;
 			default: NullableScalarArguments;
 		}) : body.kind;
-		return builder.finishAs(clone ? IrNullableScalarFlow.specializationName(body.name,
-			IrNullableScalarFlow.splitsResult(own)) : body.name, kind,
-			IrNullableScalarFlow.splitsResult(own) ? body.typeId(Void) : body.result, body.inlineHint,
+		return builder.finishAs(clone ? pass.specializationOf(body.name, own) : body.name, kind,
+			IrNullableScalarFlow.splitsResult(own) ? body.typeId(splitResultType(body)) : body.result, body.inlineHint,
 			clone ? IrRetention.Reachable : body.retention);
 	}
 
@@ -979,13 +1028,7 @@ class IrBodyNullableScalars {
 				if (called != null)
 					next = buildCall(body, builder, row, called, next, boolType);
 			case IrOpcode.Return if (IrNullableScalarFlow.splitsResult(own)):
-				var value = body.operand(row, 0);
-				next = storeResult(body, builder, where, present(value), payload(value), next);
-				var done = IrValueId.of(next++);
-				builder.defineValue(done, "$hl:result-done", body.typeId(Void));
-				builder.row(IrOpcode.ConstVoid, done, 0, where);
-				builder.operandId(done);
-				builder.row(IrOpcode.Return, -1, 0, where);
+				next = returnResult(body, builder, row, next);
 			case IrOpcode.Call if (isEqualityOfNullables(body, row) && isCandidate(body.operand(row, 0))
 				&& isCandidate(body.operand(row, 1))):
 				var left = body.operand(row, 0),
@@ -1064,12 +1107,16 @@ class IrBodyNullableScalars {
 
 	/**
 	 * Appends the call `row` of candidate `called` as one of its specialization: the arguments it splits passed as their flags
-	 * and payloads, and, when it returns the result split, a result area the result is read back from, a candidate's flag and
-	 * payload or else made one value (`IrNullableScalarFlow.MAKE_PREFIX`). A method call runs the method directly, so the
-	 * receiver is checked as the method call would have checked it. The next new value's id after it.
+	 * and payloads, and, when it returns the result split, the result read back as the target returns it (`NullableScalarResults`),
+	 * a candidate's flag and payload or else made one value (`IrNullableScalarFlow.MAKE_PREFIX`). A method call runs the method
+	 * directly, so the receiver is checked as the method call would have checked it. The next new value's id after it.
 	 */
 	function buildCall(body:IrBody, builder:IrBodyBuilder, row:Int, called:IrFunction, next:Int, boolType:Int):Int {
-		var where = body.provenance(row), out = body.output(row), shape = shapeOf(called);
+		var where = body.provenance(row),
+			out = body.output(row),
+			shape = shapeOf(called),
+			split = IrNullableScalarFlow.splitsResult(shape),
+			area = split && pass.results == ResultArea;
 		if (body.opcode(row) == IrOpcode.MethodCall) {
 			var checked = IrValueId.of(next++);
 			builder.defineValue(checked, "$nullable-receiver-check", body.typeId(Void));
@@ -1077,7 +1124,7 @@ class IrBodyNullableScalars {
 			builder.row(IrOpcode.Call, checked, IrReceiverCheck.symbol(), where);
 		}
 		var result = IrValueId.of(-1);
-		if (IrNullableScalarFlow.splitsResult(shape)) {
+		if (area) {
 			var size = IrValueId.of(next++);
 			builder.defineValue(size, "$hl:result-size", body.typeId(I32));
 			builder.row(IrOpcode.ConstInt, size, 2 * IrHlFrameStorage.SLOT_BYTES, where);
@@ -1094,19 +1141,28 @@ class IrBodyNullableScalars {
 			} else
 				builder.operandId(substituted(argument));
 		}
-		var name = IrSymbol.of(IrNullableScalarFlow.specializationName(called.name,
-			IrNullableScalarFlow.splitsResult(shape))).id;
-		if (!IrNullableScalarFlow.splitsResult(shape)) {
+		var name = IrSymbol.of(pass.specializationOf(called.name, shape)).id;
+		if (!split) {
 			builder.row(IrOpcode.Call, out, name, where);
 			return next;
 		}
-		builder.operandId(result);
-		var ignored = IrValueId.of(next++);
-		builder.defineValue(ignored, "$hl:result-call", body.typeId(Void));
-		builder.row(IrOpcode.Call, ignored, name, where);
+		var scalar = IrNullableScalarFlow.inner(called.result);
+		if (scalar == null)
+			throw new InternalError('${called.name} returns a split result of no nullable scalar');
+		if (area) {
+			builder.operandId(result);
+			var ignored = IrValueId.of(next++);
+			builder.defineValue(ignored, "$hl:result-call", body.typeId(Void));
+			builder.row(IrOpcode.Call, ignored, name, where);
+		} else {
+			result = IrValueId.of(next++);
+			builder.defineValue(result, "$nullable-result",
+				body.typeId(Obj(IrNullableScalarFlow.resultObjectName(scalar))));
+			builder.row(IrOpcode.Call, result, name, where);
+		}
 		if (!out.exists())
 			return next;
-		var scalar = scalarOf(body, out), flag:IrValueId, value:IrValueId;
+		var flag:IrValueId, value:IrValueId;
 		if (isCandidate(out)) {
 			flag = IrValueId.of(parts[out]);
 			value = IrValueId.of(parts[out] + 1);
@@ -1117,12 +1173,20 @@ class IrBodyNullableScalars {
 			builder.defineValue(value, "$nullable-payload", body.typeId(scalar));
 		}
 		for (slot in 0...2) {
-			var offset = IrValueId.of(next++);
-			builder.defineValue(offset, "$hl:result-offset", body.typeId(I32));
-			builder.row(IrOpcode.ConstInt, offset, slot * IrHlFrameStorage.SLOT_BYTES, where);
-			builder.operandId(result);
-			builder.operandId(offset);
-			builder.row(IrOpcode.Call, slot == 0 ? flag : value, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id, where);
+			var field = slot == 0 ? flag : value;
+			if (area) {
+				var offset = IrValueId.of(next++);
+				builder.defineValue(offset, "$hl:result-offset", body.typeId(I32));
+				builder.row(IrOpcode.ConstInt, offset, slot * IrHlFrameStorage.SLOT_BYTES, where);
+				builder.operandId(result);
+				builder.operandId(offset);
+				builder.row(IrOpcode.Call, field, IrSymbol.of(IrHlFrameStorage.AREA_LOAD).id, where);
+			} else {
+				builder.operandId(result);
+				builder.row(IrOpcode.FieldGet, field,
+					IrSymbol.of(slot == 0
+					? IrNullableScalarFlow.RESULT_PRESENT : IrNullableScalarFlow.RESULT_PAYLOAD).id, where);
+			}
 		}
 		if (!isCandidate(out)) {
 			var make = IrNullableScalarFlow.helperName(IrNullableScalarFlow.MAKE, scalar);
@@ -1134,9 +1198,42 @@ class IrBodyNullableScalars {
 		return next;
 	}
 
-	/** Appends the stores of a split result's flag and payload into the specialization's result area; the next new value's id. */
-	function storeResult(body:IrBody, builder:IrBodyBuilder, where:compiler.ir.model.SourceProvenance, flag:IrValueId,
-			value:IrValueId, next:Int):Int {
+	/** The type the specialization of `body`, which returns its result split, returns: nothing, or the result's pair. */
+	function splitResultType(body:IrBody):IrType {
+		if (pass.results != ValuePair)
+			return Void;
+		var scalar = IrNullableScalarFlow.inner(compiler.ir.model.IrTypeIds.type(body.result));
+		if (scalar == null)
+			throw new InternalError('${body.name} returns a split result of no nullable scalar');
+		return Obj(IrNullableScalarFlow.resultObjectName(scalar));
+	}
+
+	/**
+	 * Appends the return `row` of the specialization being made, which returns its result split: the flag and the payload
+	 * stored into the caller's result area (`ResultArea`), or returned as the result's pair (`ValuePair`). The next new value's id.
+	 */
+	function returnResult(body:IrBody, builder:IrBodyBuilder, row:Int, next:Int):Int {
+		var where = body.provenance(row),
+			returned = body.operand(row, 0),
+			flag = present(returned),
+			value = payload(returned),
+			fields = [
+				IrNullableScalarFlow.RESULT_PRESENT,
+				IrNullableScalarFlow.RESULT_PAYLOAD
+			];
+		if (pass.results == ValuePair) {
+			var pair = IrValueId.of(next++);
+			builder.defineValue(pair, "$nullable-result", body.typeId(splitResultType(body)));
+			builder.row(IrOpcode.ValueInit, pair, 0, where);
+			for (slot in 0...2) {
+				builder.operandId(pair);
+				builder.operandId(slot == 0 ? flag : value);
+				builder.row(IrOpcode.FieldSet, -1, IrSymbol.of(fields[slot]).id, where);
+			}
+			builder.operandId(pair);
+			builder.row(IrOpcode.Return, -1, 0, where);
+			return next;
+		}
 		for (slot in 0...2) {
 			var offset = IrValueId.of(next++), stored = IrValueId.of(next++);
 			builder.defineValue(offset, "$hl:result-offset", body.typeId(I32));
@@ -1147,6 +1244,11 @@ class IrBodyNullableScalars {
 			builder.operandId(slot == 0 ? flag : value);
 			builder.row(IrOpcode.Call, stored, IrSymbol.of(IrHlFrameStorage.AREA_STORE).id, where);
 		}
+		var done = IrValueId.of(next++);
+		builder.defineValue(done, "$hl:result-done", body.typeId(Void));
+		builder.row(IrOpcode.ConstVoid, done, 0, where);
+		builder.operandId(done);
+		builder.row(IrOpcode.Return, -1, 0, where);
 		return next;
 	}
 

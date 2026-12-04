@@ -4,7 +4,7 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed. Steps 1 (fields) and 2 (results on HashLink and HL/C) are implemented.
+Proposed. Steps 1 (fields), 2 (results on HashLink and HL/C) and 3 (results on Wasm) are implemented.
 
 ## Context
 
@@ -74,7 +74,8 @@ else its phi group touches.
    program that whole-program reach covers every class, `AppLoop` included, so it would split nothing.
 
 4. **Results.** A function returning `Null<S>` that its callers call directly returns the flag and the payload: on
-   HashLink and HL/C through the caller's result area, as a struct result does; on Wasm as two results. Calls the
+   HashLink and HL/C through the caller's result area, as a struct result does; on Wasm as a pair value, which Wasm's
+   scalar ABI returns as two results, as it returns a struct. Calls the
    compiler does not resolve keep the boxed result, through the function's dispatch entry, as default arguments do
    today.
 
@@ -99,7 +100,12 @@ Equality, `??`, `!`, and `if (x != null)` read the flag and the payload; none of
 2. Results on HashLink and HL/C (decision 4), through result areas, in the specializations of `IrNullableScalarFlow`: a
    specialization that returns through an area takes the private scalar ABI's name (`IrScalarArguments.PREFIX`), the only
    one the verifier lets a result area cross.
-3. Results on Wasm32 and Wasm GC.
+3. Results on Wasm32 and Wasm GC: a specialization returns a value of its scalar's pair
+   (`IrNullableScalarFlow.RESULT_OBJECTS`, `$nullable-scalar:result:<scalar>`, a flag and a payload), which
+   `WasmScalarAbi` returns as one Wasm result per field and the caller reads back without a box. The pairs are declared
+   with every Wasm program, the same five whatever it returns, so a compile server's object table does not change with
+   what a build splits; reflection leaves them out, since no program sees one as a value. How a split result crosses a
+   call is the target's (`IrNullableScalarFlow.NullableScalarResults`); what is split is decided once for both.
 
 Each step lands alone, with its row of the measurement at zero.
 
