@@ -4,7 +4,7 @@ import compiler.Compiler;
  * The modules typing can make a body call although its source names none of them are in the graph before anything is typed
  * (`RuntimeType.programModules`, `RuntimeType.companionModules`), so the frontend runs once and the program is the one a compile
  * that imports them makes:
- * - arithmetic on a Dynamic calls `haxeon.DynamicOps`, a field of a Dynamic `Reflect`;
+ * - arithmetic on a Dynamic calls `runtime.DynamicOps`, a field of a Dynamic `runtime.DynamicAccess`;
  * - `Bytes.toHex` calls `std.bytes.BytesHex`, which comes with `std.bytes.Bytes`;
  * - a specialized map, met in a field type or only inside a body, needs the map owner's module, which also changes how the
  *   map is represented; without it (no stdlib root) the compiler stops and names the module.
@@ -25,7 +25,7 @@ class TypedRuntimeModulesMain {
 			stagesLine = stages == null ? "" : compiler.compilation.FrontendCompilation.stagesReport(stages);
 		if (stagesLine.indexOf("graph=") != 0 || stagesLine.indexOf("parse-within=") < 0)
 			throw 'The frontend must report its stages and its parsing: $stagesLine';
-		expectSameProgram(compiled, compile("import haxeon.DynamicOps; " + arithmetic), "Dynamic arithmetic");
+		expectSameProgram(compiled, compile("import runtime.DynamicOps; " + arithmetic), "Dynamic arithmetic");
 
 		var field = "class Box { public var count:Int = 42; public function new() {} } "
 			+ "function read(value:Dynamic):Int return value.count; function main():Int return read(new Box());";

@@ -476,7 +476,7 @@ in_background run_compile_failure case-value-expression
 in_background run_compile_failure case-value-object
 # A Dynamic value reads as a Bool in a condition and under `!`, `&&` and `||` (ConversionResolver.boolValue).
 in_background run_case dynamic-conditions 0
-# Indexing a Dynamic value reads and writes the array it holds (haxeon.DynamicOps.index, setIndex).
+# Indexing a Dynamic value reads and writes the array it holds (runtime.DynamicOps.index, setIndex).
 in_background run_case dynamic-index 0
 in_background run_case dynamic-index-storage 0
 in_background run_compile_failure dynamic-index-string-key

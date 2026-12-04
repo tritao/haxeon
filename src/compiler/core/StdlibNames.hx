@@ -192,10 +192,10 @@ class StdlibNames {
 	// haxeon
 
 	/** The operators whose operand is Dynamic, which the typer calls where an operand is Dynamic. */
-	public static inline final DYNAMIC_OPS = "haxeon.DynamicOps";
+	public static inline final DYNAMIC_OPS = "runtime.DynamicOps";
 
-	public static inline final DYNAMIC_OPS_INDEX = "haxeon.DynamicOps.index";
-	public static inline final DYNAMIC_OPS_SET_INDEX = "haxeon.DynamicOps.setIndex";
+	public static inline final DYNAMIC_OPS_INDEX = "runtime.DynamicOps.index";
+	public static inline final DYNAMIC_OPS_SET_INDEX = "runtime.DynamicOps.setIndex";
 	public static inline final ARRAY_METHODS = "std.builtin.ArrayMethods";
 	public static inline final MAP_METHODS = "std.builtin.MapMethods";
 	public static inline final STRING_METHODS = "std.builtin.StringMethods";

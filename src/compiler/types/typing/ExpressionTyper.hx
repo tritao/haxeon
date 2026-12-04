@@ -2265,7 +2265,7 @@ class ExpressionTyper {
 
 	/**
 	 * An operator with a Dynamic operand: what the values are is only known when the program runs, so it calls
-	 * `haxeon.DynamicOps` with every operand boxed. Null unless an operand is Dynamic and the others are numbers or
+	 * `runtime.DynamicOps` with every operand boxed. Null unless an operand is Dynamic and the others are numbers or
 	 * Dynamic as well (or Strings, for the ordering operators).
 	 */
 	function dynamicOperation(name:String, operands:Array<TypedExpression>, result:CompilerType, span:SourceSpan,

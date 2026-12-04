@@ -162,7 +162,7 @@ class DemandedBodies {
 		for (name in exported)
 			reach(name);
 		// What lowering calls without the source naming it: a function the compiler names, and every function of a module of
-		// functions it names (`haxeon.DynamicOps`). A type it names is reached as any is; what typed code then constructs or
+		// functions it names (`runtime.DynamicOps`). A type it names is reached as any is; what typed code then constructs or
 		// calls of it that this walk did not foresee, the typer types (`ProgramTyper.typeReachedBodies`).
 		for (name in StdlibNames.ALL) {
 			reach(name);

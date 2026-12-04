@@ -22,7 +22,7 @@ class RuntimeType {
 	 * source names them, and whether it does is only known once bodies are typed: Dynamic values reach every program (the
 	 * stdlib's own signatures take them), and so do Floats. With these and `companionModules`, the graph has every module typing
 	 * calls before anything is typed (`RuntimeDependencyTracker` records the calls; the frontend checks them). A module is only
-	 * one where what it calls exists: `runtime.ValueText`, `haxeon.DynamicOps` and `runtime.DynamicAccess` need the compiler's intrinsics,
+	 * one where what it calls exists: `runtime.ValueText`, `runtime.DynamicOps` and `runtime.DynamicAccess` need the compiler's intrinsics,
 	 * which `hasNative` tells.
 	 */
 	public static function programModules(wasm:Bool, hasNative:String->Bool):Array<String> {
