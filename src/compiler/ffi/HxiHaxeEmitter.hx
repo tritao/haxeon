@@ -1281,13 +1281,6 @@ class HxiHaxeEmitter {
 						}
 				case _:
 			}
-		if (emitFunctions) {
-			// A float output in the caller's frame is read and seeded through these: RawPtr has no f32-to-Float conversion.
-			output.add('#if !wasm\n');
-			output.add('@:hlNative("haxeon_runtime", "pointerGetF32") extern function __hxi_frame_f32(pointer:runtime.memory.RawPtr<Int>):Float;\n');
-			output.add('@:hlNative("haxeon_runtime", "pointerSetF32") extern function __hxi_frame_set_f32(pointer:runtime.memory.RawPtr<Int>, value:Float):Void;\n');
-			output.add('#end\n');
-		}
 		if (emitFunctions && usesNestedStructures) {
 			output.add('@:hlNative("haxeon_runtime", "__bytes_alloc") extern function __hxi_struct_alloc(length:Int):std.bytes.Bytes;\n');
 			output.add('@:hlNative("haxeon_runtime", "structSlice") extern function __hxi_struct_slice(bytes:std.bytes.Bytes, offset:Int, length:Int):std.bytes.Bytes;\n');
@@ -1730,6 +1723,7 @@ class HxiHaxeEmitter {
 	static function frameView(code:Int):String
 		return switch code {
 			case 7 | 8: "haxe.Int64";
+			case 9: "Float32";
 			case 10: "Float";
 			case _: "Int";
 		};
@@ -1741,7 +1735,7 @@ class HxiHaxeEmitter {
 			case 2: '($local.load() & 0xFF)';
 			case 3: '(($local.load() << 16) >> 16)';
 			case 4: '($local.load() & 0xFFFF)';
-			case 9: '__hxi_frame_f32($local)';
+			case 9: '(cast $local.load():Float)';
 			case 15: '($local.load() != 0)';
 			case _: '$local.load()';
 		};
@@ -2186,14 +2180,15 @@ class HxiHaxeEmitter {
 					else if (inFrame) {
 						// Eight bytes in this frame, zeroed or seeded, of which C writes the output's width.
 						var view = frameView(info.code),
-							zero = view == "haxe.Int64" ? "haxe.Int64.make(0, 0)" : view == "Float" ? "0.0" : "0";
+							zero = view == "haxe.Int64" ? "haxe.Int64.make(0, 0)" : view == "Float"
+								|| view == "Float32" ? "0.0" : "0";
 						setup.push('#if wasm');
 						setup.push('var $local = std.bytes.Bytes.alloc(${info.size});');
 						if (inOut)
 							setup.push('__hxi_struct_set${structAccess(info.code)}($local, 0, $nativeValue);');
 						setup.push('#else');
 						setup.push('var $local:runtime.memory.RawPtr<$view> = runtime.memory.RawPtr.frameBytes(8);');
-						setup.push(inOut ? (info.code == 9 ? '__hxi_frame_set_f32($local, $nativeValue);'
+						setup.push(inOut ? (info.code == 9 ? '$local.store(cast $nativeValue);'
 							: '$local.store(${info.size < 4 ? '($nativeValue) & ${info.size == 1 ? "0xFF" : "0xFFFF"}' : nativeValue});')
 							: '$local.store($zero);');
 						setup.push('#end');

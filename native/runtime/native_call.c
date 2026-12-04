@@ -951,20 +951,6 @@ DEFINE_PRIM(_BOOL,native_callback_close,_ABSTRACT(native_callback));
  */
 
 /* The code pointer of the static function `f`, which native code calls as a C function. */
-/* A float output in the caller's frame, which C wrote as a float. */
-HL_PRIM double HL_NAME(pointerGetF32)(vbyte *pointer) {
-	float value;
-	memcpy(&value, pointer, sizeof(value));
-	return value;
-}
-DEFINE_PRIM(_F64, pointerGetF32, _BYTES);
-
-HL_PRIM void HL_NAME(pointerSetF32)(vbyte *pointer, double value) {
-	float narrowed = (float)value;
-	memcpy(pointer, &narrowed, sizeof(narrowed));
-}
-DEFINE_PRIM(_VOID, pointerSetF32, _BYTES _F64);
-
 HL_PRIM vbyte *HL_NAME(nativeFunctionPointer)( vclosure *f ) {
 	if( f == NULL || f->hasValue ) hl_error("A native entry must be a static function");
 	return (vbyte *)f->fun;
