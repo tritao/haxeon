@@ -22,15 +22,17 @@
 
 import runtime.NumberText;
 import runtime.SystemRandom;
+import runtime.ValueText;
 
 /** Conversions between values and strings, numbers, and types, and the random generator. */
 class Std {
 	/**
 	 * `value` as a string, as interpolation gives it: a string itself, `"null"` for null, a number as Haxe prints it, an
-	 * object through its `toString` when it has one.
+	 * object through its `toString` when it has one. It calls `ValueText.of`, which is what `'$value'` compiles to, rather
+	 * than interpolating: a compiler older than the interpolation node reads `'$value'` as a call to `Std.string`.
 	 */
 	public static function string(value:Dynamic):String
-		return '$value';
+		return ValueText.of(value);
 
 	/**
 	 * `value` truncated toward zero to an `Int`. A value outside the `Int` range, or NaN, gives an unspecified result.
