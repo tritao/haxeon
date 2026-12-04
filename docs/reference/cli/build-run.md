@@ -248,6 +248,11 @@ such as the library path that finds the native packages' libraries) and `identit
 id, the executable and every shared library in the directories the library path names. A tool that keeps what a program made
 can key it on `identity` and reuse it until a build changes any of them.
 
+With `--debug-port PORT` or `--diagnostics-port PORT`, the plan's arguments make the program wait before its entry point,
+for a debugger or for `hlprof-live` on that loopback port: the VM's own options for a console program, the runner's
+`--vm-debug-port=PORT` and `--vm-diagnostics-port=PORT` for an app. A tool that runs the plan itself (to watch the
+process, say) records it as `run --profile` would, without knowing which executable runs the program.
+
 `run --debug-port PORT` builds a host development project and waits for a debugger on a loopback port
 before entering the program. The VS Code extension provides F5 launch and a local attach configuration.
 See [Debug in VS Code](../../guides/00-get-started.md#debug-in-vs-code).

@@ -197,6 +197,7 @@ profiler-min-call-integration    ci          -- tests/integration/test-profiler-
 profiler-excluded-catch-integration ci       -- tests/integration/test-profiler-excluded-catch.sh
 profiler-recording-integration   ci          -- tests/integration/test-profiler-recording.sh
 profiler-wait-integration        ci          -- tests/integration/test-profiler-wait.sh
+launch-plan-diagnostics          ci          -- bash tests/integration/test-launch-plan-diagnostics.sh
 profiler-fork-integration        ci          -- tests/integration/test-profiler-fork.sh
 profiler-nativekit-trace-integration ci      -- tests/integration/test-profiler-nativekit-trace.sh
 profiler-pool-stall-integration  ci          -- tests/integration/test-profiler-pool-stall.sh

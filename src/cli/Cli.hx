@@ -79,6 +79,8 @@ private typedef BuildOptions = {
 
 	final runtimeArguments:Array<String>;
 	final debugPort:Null<Int>;
+	/** Hold the program before its entry point until a profiler (hlprof-live) attaches on this port. */
+	final diagnosticsPort:Null<Int>;
 	final launchPlan:Null<String>;
 	final plan:Bool;
 	final explain:Bool;
@@ -1063,8 +1065,8 @@ class Cli {
 			target = options.target == null ? project.manifest.target : options.target,
 			targetInfo = requestedTarget == null ? Target.parse(target) : requestedTarget;
 		if (command == Check || command == Doc) {
-			if (options.debugPort != null || options.launchPlan != null)
-				throw new UsageError('"--debug-port" and "--launch-plan" require "haxeon run"');
+			if (options.debugPort != null || options.diagnosticsPort != null || options.launchPlan != null)
+				throw new UsageError('"--debug-port", "--diagnostics-port" and "--launch-plan" require "haxeon run"');
 			return check(options, project, targetInfo, resolutionMs, command == Doc);
 		}
 		if (command == Run && targetInfo.isWasm())
@@ -1095,9 +1097,9 @@ class Cli {
 			throw new UsageError('Option "--watch" currently requires a host or Android project');
 		if ((options.restart || options.strictLive) && targetInfo.isAndroid())
 			throw new UsageError('The Android debug host patches every edit; "--restart" and "--strict-live" are for host projects');
-		if ((options.debugPort != null || options.launchPlan != null)
+		if ((options.debugPort != null || options.diagnosticsPort != null || options.launchPlan != null)
 			&& (command != Run || !hostBuild || options.watch || options.profile || options.buildMode != "development"))
-			throw new UsageError('"--debug-port" and "--launch-plan" require a host development "haxeon run" without watching or profiling');
+			throw new UsageError('"--debug-port", "--diagnostics-port" and "--launch-plan" require a host development "haxeon run" without watching or profiling');
 		if (command == Test && !hostBuild && !targetInfo.isWasm())
 			throw new UsageError('"haxeon test" runs a project\'s tests on the host, wasm32 or wasm-gc; "$target" is none');
 		if (command == Test && targetInfo.isWasm() && (options.watch || options.profile || options.debugPort != null))
@@ -1245,6 +1247,10 @@ class Cli {
 					: ['--vm-debug-port=${options.debugPort}'];
 			if (options.gcConcurrentMark && runner == null)
 				arguments.push("--gc-concurrent-mark");
+			if (options.diagnosticsPort != null)
+				arguments = arguments.concat(runner == null
+					? ["--diagnostics", Std.string(options.diagnosticsPort), "--diagnostics-wait"]
+					: ['--vm-diagnostics-port=${options.diagnosticsPort}']);
 			if (runner == null)
 				arguments.push(output);
 			arguments = arguments.concat(options.runtimeArguments);
@@ -2077,6 +2083,7 @@ class Cli {
 			warnings:Array<compiler.WarningRule> = [],
 			runtimeArguments = [],
 			debugPort:Null<Int> = null,
+			diagnosticsPort:Null<Int> = null,
 			launchPlan:Null<String> = null,
 			plan = false,
 			explain = false,
@@ -2193,7 +2200,8 @@ class Cli {
 			else if (argument == "--project" || argument == "--target" || argument == "--build-mode"
 				|| argument == "--output" || argument == "--build-dir" || argument == "--define"
 				|| argument == "--device" || argument == "--jobs" || argument == "--gradle-inputs"
-				|| argument == "--debug-port" || argument == "--compiler-profile-port" || argument == "--launch-plan") {
+				|| argument == "--debug-port" || argument == "--compiler-profile-port"
+				|| argument == "--diagnostics-port" || argument == "--launch-plan") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				var value = arguments[index++];
@@ -2223,6 +2231,11 @@ class Cli {
 						if (!~/^[0-9]+$/.match(value) || compilerProfilePort == null || compilerProfilePort < 1
 							|| compilerProfilePort > 65535)
 							throw new UsageError('Option "--compiler-profile-port" requires a port from 1 to 65535');
+					case "--diagnostics-port":
+						diagnosticsPort = Std.parseInt(value);
+						if (!~/^[0-9]+$/.match(value) || diagnosticsPort == null || diagnosticsPort < 1
+							|| diagnosticsPort > 65535)
+							throw new UsageError('Option "--diagnostics-port" requires a port from 1 to 65535');
 					case "--launch-plan":
 						if (value.length == 0)
 							throw new UsageError('Option "--launch-plan" requires a file path');
@@ -2301,6 +2314,7 @@ class Cli {
 			warnings: warnings,
 			runtimeArguments: runtimeArguments,
 			debugPort: debugPort,
+			diagnosticsPort: diagnosticsPort,
 			launchPlan: launchPlan,
 			plan: plan,
 			explain: explain,
@@ -2354,6 +2368,7 @@ class Cli {
 			warnings: [],
 			runtimeArguments: runtimeArguments,
 			debugPort: null,
+			diagnosticsPort: null,
 			launchPlan: null,
 			plan: false,
 			explain: false,
