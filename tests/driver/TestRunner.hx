@@ -1,11 +1,13 @@
 package driver;
 
+import driver.CompileWorkers.CompileOutcome;
 import driver.CompileWorkers.CompileWorker;
 import driver.TestCatalog;
 import driver.TestCatalog.CompileStep;
 import driver.TestCatalog.ExecutableCase;
 import driver.TestCatalog.NamedCase;
 import driver.TestCatalog.ProgramCase;
+import driver.TestCatalog.WasmOnlyProgram;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
@@ -632,6 +634,53 @@ class TestRunner {
 			}
 		} else
 			failures = reportResults(runProgramsParallel(runs, Std.int(Math.min(jobs, runs.length))));
+		closeCompileWorkers();
+		return failures;
+	}
+
+	/**
+		Compiles each program only the Wasm suites run for each of its targets, `jobs` at a time, and runs none: a language rule
+		that rejects one fails here, not first in those suites.
+	**/
+	public function compileWasmOnlyPrograms(programs:Array<WasmOnlyProgram>, jobs:Int):Int {
+		var builds = [for (program in programs) for (target in program.targets) {program: program, target: target}];
+		if (builds.length == 0)
+			return 0;
+		var directory = Path.join([root, "out", "test-wasm-only"]);
+		FileSystem.createDirectory(directory);
+		var running:Array<{name:String, pending:{finish:Void->CompileOutcome}}> = [], failures = 0;
+		function finishOldest():Void {
+			var oldest = running.shift();
+			if (oldest == null)
+				return;
+			var outcome = oldest.pending.finish();
+			if (outcome.status == 0)
+				Sys.println('PASS: ${oldest.name} compiles');
+			else {
+				Sys.print(outcome.output);
+				Sys.println('FAIL: ${oldest.name} does not compile');
+				failures++;
+			}
+		}
+		for (build in builds) {
+			if (running.length >= jobs)
+				finishOldest();
+			var name = build.program.name, source = Path.join([root, "tests", "programs", name + ".hx"]);
+			var arguments = [
+				"--target=" + build.target,
+				"--entry=" + name,
+				"--output=" + Path.join([directory, '$name-${build.target}.wasm']),
+				"--root=" + Path.join([root, "tests", "programs"])
+			];
+			for (extra in build.program.roots)
+				arguments.push("--root=" + Path.join([root, extra]));
+			running.push({
+				name: '$name (${build.target})',
+				pending: compileWorkers().start(arguments.concat([source, "--session=fresh"]))
+			});
+		}
+		while (running.length > 0)
+			finishOldest();
 		closeCompileWorkers();
 		return failures;
 	}

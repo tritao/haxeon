@@ -119,6 +119,21 @@ class TestDriver {
 		}
 
 		phaseStarted = Sys.time();
+		var wasmOnly = [];
+		for (program in TestCatalog.loadWasmOnlyPrograms(options.root))
+			if (matches(options, "programs", program.name)) {
+				selected++;
+				if (options.listOnly)
+					Sys.println('programs\t${program.name}');
+				else
+					wasmOnly.push(program);
+			}
+		if (!options.listOnly) {
+			failures += runner.compileWasmOnlyPrograms(wasmOnly, options.jobs);
+			printTiming("Wasm-only program compiles", phaseStarted);
+		}
+
+		phaseStarted = Sys.time();
 		for (test in TestCatalog.customCases()) {
 			if (!matches(options, test.suite, test.name))
 				continue;

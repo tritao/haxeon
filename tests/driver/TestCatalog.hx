@@ -14,6 +14,13 @@ typedef ProgramCase = {
 	var expectedExit:Int;
 }
 
+/** A program only the Wasm suites run (tests/programs/wasm-only.tsv): the driver compiles it for each of its targets. */
+typedef WasmOnlyProgram = {
+	var name:String;
+	var targets:Array<String>;
+	var roots:Array<String>;
+}
+
 enum CompileStep {
 	/** A test main that writes the case's program to its arguments' `{output}`, run in the test mains' program (TestRunner.buildMains). */
 	Generator(main:String, arguments:Array<String>);
@@ -633,23 +640,41 @@ class TestCatalog {
 			seen.set(name, true);
 			result.push({name: name, expectedExit: expectedExit});
 		}
-		validateProgramManifest(root, result);
+		validateProgramManifest(root,
+			[for (test in result) test.name].concat([for (test in loadWasmOnlyPrograms(root)) test.name]));
 		return result;
 	}
 
-	static function validateProgramManifest(root:String, programs:Array<ProgramCase>):Void {
-		var expected = new Map<String, Bool>();
-		for (test in programs)
-			expected.set(test.name + ".hx", true);
-		var directory = Path.join([root, "tests", "programs"]);
-		// Unlisted Wasm sources are exercised by backend-specific runtime scripts.
-		for (file in FileSystem.readDirectory(directory)) {
-			if (!StringTools.endsWith(file, ".hx")
-				|| (StringTools.startsWith(file, "wasm-") && !expected.exists(file)))
+	public static function loadWasmOnlyPrograms(root:String):Array<WasmOnlyProgram> {
+		var result:Array<WasmOnlyProgram> = [];
+		for (line in File.getContent(Path.join([root, "tests", "programs", "wasm-only.tsv"])).split("\n")) {
+			line = StringTools.trim(line);
+			if (line == "" || StringTools.startsWith(line, "#"))
 				continue;
-			if (!expected.exists(file))
-				throw 'Program fixture is missing from expected-exits.tsv: $file';
+			var fields = line.split("\t");
+			if (fields.length < 2 || fields.length > 3)
+				throw 'Invalid Wasm-only program row: $line';
+			var targets = fields[1].split(",");
+			for (target in targets)
+				if (target != "wasm32" && target != "wasm-gc")
+					throw 'Unknown Wasm target $target for ${fields[0]}';
+			result.push({name: fields[0], targets: targets, roots: fields.length == 3 ? fields[2].split(",") : []});
 		}
+		return result;
+	}
+
+	/** Every program in tests/programs is in exactly one manifest, and every program a manifest names exists. */
+	static function validateProgramManifest(root:String, listed:Array<String>):Void {
+		var expected = new Map<String, Bool>();
+		for (name in listed) {
+			if (expected.exists(name + ".hx"))
+				throw 'Program fixture is listed twice: $name';
+			expected.set(name + ".hx", true);
+		}
+		var directory = Path.join([root, "tests", "programs"]);
+		for (file in FileSystem.readDirectory(directory))
+			if (StringTools.endsWith(file, ".hx") && !expected.exists(file))
+				throw 'Program fixture is in neither expected-exits.tsv nor wasm-only.tsv: $file';
 		for (file in expected.keys())
 			if (!FileSystem.exists(Path.join([directory, file])))
 				throw 'Program manifest references missing fixture: $file';

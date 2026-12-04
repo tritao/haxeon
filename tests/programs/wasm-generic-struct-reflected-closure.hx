@@ -13,7 +13,7 @@ struct Value {
 
 class Holder {
 	public var callback:Void->Value;
-	public function new(callback:Void->Value) this.callback = callback;
+	public function new(@:escaping callback:Void->Value) this.callback = callback;
 }
 
 class Main {

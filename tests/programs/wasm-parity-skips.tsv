@@ -34,6 +34,5 @@ std-test	gc-linear-memory	the runner prints its report, which hands text to the 
 std-regex-re2	gc-linear-memory	it prints each case std.regex answers differently from RE2, which hands text to the host through linear scratch memory on the GC backend
 text-graphemes	gc-linear-memory	it prints each case that splits differently from Unicode's, which hands text to the host through linear scratch memory on the GC backend
 std-channel	native-only	std.thread starts threads, and a Wasm module runs on one
-gc-incremental	native-only	Slice-at-a-time collection is HashLink's collector's
 gc-collection-pacing	native-only	Reads the bytes allocated, which only HashLink's collector counts
 collector-collect	wasm32-only	Wasm GC has no Collector: the engine collects

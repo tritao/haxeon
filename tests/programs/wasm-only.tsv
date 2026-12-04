@@ -1,0 +1,38 @@
+# The programs only the Wasm suites build and run (tests/wasm, tests/integration), each with the targets it is built for and
+# the roots it needs beside stdlib and tests/programs. The test driver compiles each for its targets and runs none of them; every
+# program in this directory is in this file or in expected-exits.tsv.
+# program	targets	roots
+wasm-arena	wasm-gc
+wasm-flat-object-layout	wasm32
+wasm-gc-arrays	wasm-gc
+wasm-gc-bytes	wasm-gc
+wasm-gc-closures	wasm-gc
+wasm-gc-dynamic	wasm-gc
+wasm-gc-dynamic-equality	wasm-gc
+wasm-gc-enums	wasm-gc
+wasm-gc-exceptions	wasm-gc
+wasm-gc-native-pointer-reflect	wasm-gc
+wasm-gc-objects	wasm-gc
+wasm-gc-std-is-of-type	wasm-gc
+wasm-gc-std-string-dynamic	wasm-gc
+wasm-gc-string-from-char-code	wasm-gc
+wasm-gc-string-operations	wasm-gc
+wasm-gc-strings	wasm-gc
+wasm-generic-struct-reflected-closure	wasm32,wasm-gc
+wasm-host-services	wasm32,wasm-gc
+wasm-host-shared-memory	wasm32,wasm-gc
+wasm-int64-of-int	wasm32
+wasm-memory-filesystem	wasm32
+wasm-messagepack-enum-map	wasm32
+wasm-messagepack-wire	wasm32
+wasm-object-map	wasm32,wasm-gc
+wasm-observable-tracking	wasm32,wasm-gc	packages/ui/src
+wasm-runtime-neutral	wasm32
+wasm-runtime-source-link	wasm32,wasm-gc
+wasm-ryu-benchmark	wasm32
+wasm-ryu-source	wasm32
+wasm-std-string-fields	wasm32
+wasm-string-split	wasm32
+wasm-typed-std-dependency	wasm32
+wasm-value-interface-reflection	wasm32,wasm-gc
+wasm-value-nested-roots	wasm32
