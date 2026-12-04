@@ -1,7 +1,8 @@
 package build;
 
-import compiler.core.InternalError;
 import haxe.io.Path;
+import tools.dev.ToolArtifacts;
+import tools.dev.ToolArtifacts.ToolCompiler;
 import build.BuildEnvironment;
 import build.BuildPlanner;
 import build.execution.ActionId;
@@ -110,57 +111,21 @@ class HaxeonBuild {
 		configureRuntimeLibraryPath();
 		// Program cases compile with the compiler prebuilt to bytecode, as scripts/test-driver.sh gives them: interpreting the
 		// whole compiler with `haxe --run` for every one of them did not finish within the Windows job's hour.
-		var tools = new tools.dev.ToolArtifacts(root()), prebuilt = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
+		var artifacts = new ToolArtifacts(root()), prebuilt = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
 		if (prebuilt == null || prebuilt == "")
-			Sys.putEnv("HAXEON_COMPILER_SERVER_HL", tools.resolve({
+			Sys.putEnv("HAXEON_COMPILER_SERVER_HL", artifacts.resolve({
 				main: "compiler.tools.CompilerServer",
 				classPaths: [],
 				defines: []
 			}));
-		var temp = Sys.getEnv("TMPDIR");
-		if (temp == null || temp == "")
-			temp = Sys.systemName() == "Windows" ? Sys.getEnv("TEMP") : "/tmp";
-		if (temp == null || temp == "")
-			throw new InternalError("No system temporary directory for the test driver");
-		var work:String;
-		do {
-			work = Path.join([temp, 'haxeon-test-driver-${Std.random(0x3fffffff)}-${Std.random(0x3fffffff)}']);
-		} while (FileSystem.exists(work));
-		FileSystem.createDirectory(work);
-		var driver = Path.join([work, "test-driver.hl"]), status:Int;
-		try {
-			// Haxeon builds the driver, as it builds the test mains; `src` for the compile server's wire format
-			// (compiler.tools.CompilerServerProtocol), which the driver speaks.
-			status = run(hashlink(), [
-				tools.resolve({main: "compiler.tools.HaxeonCompiler", classPaths: [], defines: []}),
-				"--target=hl",
-				"--build-mode=" + TOOL_BUILD_MODE,
-				"--entry=driver.TestDriver",
-				"--root=" + Path.join([root(), "tests"]),
-				"--root=" + Path.join([root(), "src"]),
-				"--output=" + driver,
-				Path.join([root(), "tests", "driver", "TestDriver.hx"])
-			]);
-			if (status == 0)
-				status = run(hashlink(), [driver, "--root", root(), "--jobs", jobs].concat(arguments.slice(1)));
-		} catch (error:haxe.Exception) {
-			removeTree(work);
-			throw error;
-		}
-		removeTree(work);
-		return status;
-	}
-
-	/** Removes `directory` and all it holds: the driver and whatever its build writes beside it. */
-	static function removeTree(directory:String):Void {
-		for (entry in FileSystem.readDirectory(directory)) {
-			var path = Path.join([directory, entry]);
-			if (FileSystem.isDirectory(path))
-				removeTree(path);
-			else
-				FileSystem.deleteFile(path);
-		}
-		FileSystem.deleteDirectory(directory);
+		// Haxeon builds the driver, as it builds the test mains; `src` gives it the compile server's wire format
+		// (compiler.tools.CompilerServerProtocol), which it speaks.
+		var driver = new ToolArtifacts(root(), Haxeon).resolve({
+			main: "driver.TestDriver",
+			classPaths: ["tests"],
+			defines: []
+		});
+		return run(hashlink(), [driver, "--root", root(), "--jobs", jobs].concat(arguments.slice(1)));
 	}
 
 	static function doctor():Int {
@@ -181,19 +146,10 @@ class HaxeonBuild {
 		return status;
 	}
 
-	/**
-	 * The build mode of a tool artifact: the checked-in bootstrap compiler now, and the compile server, CLI and language server
-	 * when Haxeon builds them. Tools are release builds (ADR 0003 section 12): smaller and quicker to load, with the function
-	 * identities and line table kept inline so their crash traces still name functions and lines; nothing reads development
-	 * metadata (source snapshots, opcode spans, live patch metadata) from a tool's own bytecode. scripts/check-self-hosting.hx
-	 * reaches its fixed point in the same mode, so what the bootstrap is built with is what the compiler compiling itself tests.
-	 */
-	public static inline final TOOL_BUILD_MODE = "release";
-
 	static function compilerArguments(output:String, sourcesFile:String):Array<String>
 		return [
 			'--output=$output',
-			'--build-mode=$TOOL_BUILD_MODE',
+			'--build-mode=${ToolArtifacts.BUILD_MODE}',
 			"--entry=compiler.tools.HaxeonCompiler",
 			"--root=src",
 			"--root=stdlib",

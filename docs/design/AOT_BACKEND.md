@@ -393,7 +393,7 @@ the programs `AotCompiler.shipped` names, with the live development host), which
 is no current executable, as the launcher then runs the CLI's bytecode
 (`haxeon-cli.hl`): a release has no pinned Haxe to build them from its sources, and the Windows release does not build the
 executable yet. The executable is made by `haxeon dev aot [--toolchain=NAME]` (`tools.dev.AotBuild`): the native build (for the hlc SDK), `--target=hlc` of
-`tools.CompilerExecutable` in release mode (`HaxeonBuild.TOOL_BUILD_MODE`) by the executable published before, current or
+`tools.CompilerExecutable` in release mode (`ToolArtifacts.BUILD_MODE`) by the executable published before, current or
 not, and by the checkout's compiler built to bytecode only when there is none or it rejects the new sources, the C built
 through `cmake/aot` with the C compiler given (`CMAKE_C_COMPILER`), else CMake's, or clang-cl for an SDK built with MSVC, then
 the executable (and its PDB with MSVC) published by rename (`cmake/haxeon-replace.cmake`, so a running worker, or the running

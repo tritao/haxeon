@@ -14,7 +14,7 @@ import sys.io.File;
  * (`build.AotCompiler`), from this checkout and publishes it beside the VM with its stamp, which is what a release ships for its
  * platform. `--no-publish` leaves it in `out/aot`, so the haxeon command and the CLI keep running the compiler on the VM while a
  * test compiles with the executable. The executable built before (in `out/aot`, else the one published), current or not,
- * compiles `tools.CompilerExecutable` to C in release mode as every tool artifact (`HaxeonBuild.TOOL_BUILD_MODE`): it starts
+ * compiles `tools.CompilerExecutable` to C in release mode as every tool artifact (`ToolArtifacts.BUILD_MODE`): it starts
  * at once and runs about twice as fast as the bytecode, and needs no bytecode build of the edited sources first. When there
  * is none, or it rejects the new sources (they use what it does not have yet), the checkout's compiler built to bytecode with
  * the pinned Haxe compiles them instead. A compiler built by its previous version is what self-hosting is; the self-compile
@@ -53,7 +53,7 @@ class AotBuild {
 		var digest = AotCompiler.sourcesDigest(sdk, compilerSource),
 			generated = AotCompiler.stampOf('$output.c'),
 			arguments = [
-				'--build-mode=${build.HaxeonBuild.TOOL_BUILD_MODE}',
+				'--build-mode=${ToolArtifacts.BUILD_MODE}',
 				"--entry=tools.CompilerExecutable",
 				'--sources-file=$sourcesFile',
 				"--target=hlc",

@@ -16,8 +16,10 @@ The compiler's source compiles with both the pinned stock Haxe (`.tools/haxe`) a
 
 - **Stock Haxe builds** the development tools (`haxeon dev tool-path`, `ToolArtifacts`) and the seed of the bootstrap
   (`scripts/bootstrap-compiler.sh`, `HaxeonBuild bootstrap`).
-- **Haxeon builds** the checked-in release bootstrap (`bootstrap/compiler.hl`, ADR 0003 §12), in the self-hosting check
-  itself to a fixed point, and the test driver with the test mains it runs (`HaxeonBuild test`, `TestRunner.buildMains`).
+- **Haxeon builds** the test driver and the test mains it runs, any tool on request (`haxeon dev tool-path --haxeon`), the
+  checked-in release bootstrap (`bootstrap/compiler.hl`, ADR 0003 §12), and, in the self-hosting check, itself to a fixed point.
+  It runs as the compiler stock Haxe builds (`ToolArtifacts.BUILDER`). One tool build takes about as long as with stock Haxe, but
+  after an edit that compiler is rebuilt first, so the first tool takes about three times as long; that is gate 4's open part.
 - **The cost of keeping both:** code forks by build (`#if haxeon` in seven files, among them `HlWriter` and
   `SemanticAssembly`), general-purpose code lives in the portable root (`lib/haxeon-io`), the Haxeon stdlib is out of the
   compiler's reach (ADR 0003 §12), and code is written to the common subset, including where Haxeon is stricter than Haxe

@@ -2,13 +2,15 @@ package tools.dev;
 
 import compiler.core.InternalError;
 import haxe.io.Path;
+import tools.dev.ToolArtifacts.ToolCompiler;
 import tools.dev.ToolArtifacts.ToolRequest;
 
 /**
  * `haxeon dev`: commands for working on this checkout itself, not on a project.
  *
- *   haxeon dev tool-path [--cp DIR]... [--define NAME[=VALUE]]... MAIN
- *       Print the path of a HashLink build of the entry point MAIN, built with the pinned Haxe and cached by content (ToolArtifacts).
+ *   haxeon dev tool-path [--haxeon] [--cp DIR]... [--define NAME[=VALUE]]... MAIN
+ *       Print the path of a HashLink build of the entry point MAIN, built with the pinned Haxe (with Haxeon given --haxeon) and
+ *       cached by content (ToolArtifacts).
  *       Build diagnostics go to stderr; stdout is only the path.
  *
  *   haxeon dev hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]
@@ -16,9 +18,9 @@ import tools.dev.ToolArtifacts.ToolRequest;
  *       (HlStatCommand, reading with compiler.hl.HlModuleReader); a module of sections reads as the loader links it.
  *
  *   haxeon dev tool-build-mode
- *       Print the build mode tool artifacts are built in (build.HaxeonBuild.TOOL_BUILD_MODE), for scripts that build them.
+ *       Print the build mode tool artifacts are built in (ToolArtifacts.BUILD_MODE), for scripts that build them.
  *
- *   haxeon dev run [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]
+ *   haxeon dev run [--haxeon] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]
  *       Run that build of MAIN on this checkout's VM with the arguments and the caller's streams and directory.
  *
  *   haxeon dev format [--check] [--changed]
@@ -61,7 +63,7 @@ class DevCommand {
 		return switch command {
 			case "tool-path": toolPath(arguments, home);
 			case "tool-build-mode":
-				Sys.println(build.HaxeonBuild.TOOL_BUILD_MODE);
+				Sys.println(ToolArtifacts.BUILD_MODE);
 				0;
 			case "run": runEntry(arguments, home);
 			case "test": test(arguments, home);
@@ -80,27 +82,32 @@ class DevCommand {
 	}
 
 	static function toolPath(arguments:Array<String>, home:String):Int {
-		var request = toolRequest(arguments, "tool-path");
-		if (request == null)
+		var tool = toolRequest(arguments, "tool-path");
+		if (tool == null)
 			return usage(2);
 		if (arguments.length != 0)
 			throw new InternalError("tool-path takes one main class");
-		Sys.println(new ToolArtifacts(home).resolve(request));
+		Sys.println(new ToolArtifacts(home, tool.compiler).resolve(tool.request));
 		return 0;
 	}
 
-	/** `haxeon dev run [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]`: run an entry point of this checkout. */
+	/** `haxeon dev run [--haxeon] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]`: run an entry point of this checkout. */
 	static function runEntry(arguments:Array<String>, home:String):Int {
-		var request = toolRequest(arguments, "run");
-		return request == null ? usage(2) : new ToolArtifacts(home).run(request, arguments);
+		var tool = toolRequest(arguments, "run");
+		return tool == null ? usage(2) : new ToolArtifacts(home, tool.compiler).run(tool.request, arguments);
 	}
 
 	/** Reads the options and the main class from the front of `arguments`, leaving what follows the main class in it. */
-	static function toolRequest(arguments:Array<String>, command:String):Null<ToolRequest> {
-		var classPaths:Array<String> = [], defines:Array<String> = [];
+	static function toolRequest(arguments:Array<String>, command:String):Null<{
+		request:ToolRequest,
+		compiler:ToolCompiler
+	}> {
+		var classPaths:Array<String> = [], defines:Array<String> = [], compiler = ToolCompiler.StockHaxe;
 		while (arguments.length > 0) {
 			var argument = arguments.shift();
 			switch argument {
+				case "--haxeon":
+					compiler = Haxeon;
 				case "--cp" | "--define":
 					if (arguments.length == 0)
 						throw new InternalError('Option "$argument" takes a value');
@@ -111,7 +118,7 @@ class DevCommand {
 				case _ if (StringTools.startsWith(argument, "-")):
 					throw new InternalError('Unknown $command option: $argument');
 				case _:
-					return {main: argument, classPaths: classPaths, defines: defines};
+					return {request: {main: argument, classPaths: classPaths, defines: defines}, compiler: compiler};
 			}
 		}
 		return null;
@@ -187,7 +194,7 @@ class DevCommand {
 	/** The overview and each command's help share the same usage and descriptions. */
 	static final HELP = [
 		{
-			usage: "tool-path [--cp DIR]... [--define NAME[=VALUE]]... MAIN",
+			usage: "tool-path [--haxeon] [--cp DIR]... [--define NAME[=VALUE]]... MAIN",
 			summary: "Print the path of a cached HashLink build of the entry point MAIN (built with the pinned Haxe)"
 		},
 		{
@@ -199,7 +206,7 @@ class DevCommand {
 			summary: "Print the build mode tool artifacts are built in (the checked-in bootstrap's)"
 		},
 		{
-			usage: "run [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]",
+			usage: "run [--haxeon] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]",
 			summary: "Run that build of MAIN with the arguments (the benchmarks: run --cp benchmarks BenchmarkMain)"
 		},
 		{
