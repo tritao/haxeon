@@ -25,17 +25,13 @@ class ModuleSourceLoader {
 
 	/** `dependency`: the root holds a dependency's sources, which are package code. */
 	public function addRoot(path:String, dependency = false):Void {
-		var normalized = normalizeRoot(path);
-		if (!FileSystem.exists(normalized) || !FileSystem.isDirectory(normalized))
-			throw new InternalError('Source root "$path" is not a directory');
+		var normalized = directoryRoot(path, "Source root");
 		addRootMapping(normalized, null, false, dependency);
 	}
 
 	/** Register the compiler-owned standard library root; sources loaded from it carry trusted provenance. */
 	public function addStandardLibraryRoot(path:String):Void {
-		var normalized = normalizeRoot(path);
-		if (!FileSystem.exists(normalized) || !FileSystem.isDirectory(normalized))
-			throw new InternalError('Standard library source root "$path" is not a directory');
+		var normalized = directoryRoot(path, "Standard library source root");
 		addRootMapping(normalized, null, true, true);
 	}
 
@@ -55,9 +51,7 @@ class ModuleSourceLoader {
 	public function addPackageRoot(packageName:String, path:String, dependency = false):Void {
 		if (packageName == null || packageName.length == 0)
 			throw new InternalError("Package source root requires a package name");
-		var normalized = normalizeRoot(path);
-		if (!FileSystem.exists(normalized) || !FileSystem.isDirectory(normalized))
-			throw new InternalError('Package source root "$path" is not a directory');
+		var normalized = directoryRoot(path, "Package source root");
 		addRootMapping(normalized, packageName, false, dependency);
 	}
 
@@ -330,7 +324,11 @@ class ModuleSourceLoader {
 		return result;
 	}
 
-	static function normalizeRoot(path:String):String {
+	/** `path` as a root, full and without a trailing separator, or an error naming it as `what` when it is not a directory. */
+	static function directoryRoot(path:String, what:String):String {
+		// Checked first: the full path of a missing directory is null.
+		if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
+			throw new InternalError('$what "$path" is not a directory');
 		var result = FileSystem.fullPath(path);
 		while (result.length > 1 && (StringTools.endsWith(result, "/") || StringTools.endsWith(result, "\\")))
 			result = result.substring(0, result.length - 1);
