@@ -373,10 +373,10 @@ main=$(scripts/haxeon dev tool-path Main)                                # the c
 probe=$(scripts/haxeon dev tool-path --cp tests/runtime GcCensusMain)
 ```
 
-Stock Haxe builds them. `--haxeon` builds one with Haxeon in release mode instead, run as the compiler
-(`compiler.tools.HaxeonCompiler`) that stock Haxe builds from the same sources; the test driver is built that way. It is not the default
-yet because after an edit it rebuilds that compiler before the tool (ADR 0006, gate 4). The checked-in bootstrap cannot be the builder:
-the standard library may already need a newer compiler.
+Haxeon builds them in release mode, run as the checked-in compiler (`bootstrap/compiler.hl`). That compiler is pinned, so an edit
+to the sources rebuilds only the tools, not first the compiler that builds them; the `bootstrap-loads` check keeps it able to build
+the current sources, and `haxeon dev bootstrap` refreshes it. `--stock-haxe` builds one with the pinned stock Haxe instead, to
+compare a tool's behaviour between the two.
 
 Builds live in `out/tools/<main>-<key>.hl`. The key hashes `common.hxml`, every file under its class paths and any `--cp` directories,
 the compiler that builds it with its standard library, and the `--define` values, so an unchanged tree reuses the last build and any

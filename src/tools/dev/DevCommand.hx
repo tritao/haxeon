@@ -8,9 +8,9 @@ import tools.dev.ToolArtifacts.ToolRequest;
 /**
  * `haxeon dev`: commands for working on this checkout itself, not on a project.
  *
- *   haxeon dev tool-path [--haxeon] [--cp DIR]... [--define NAME[=VALUE]]... MAIN
- *       Print the path of a HashLink build of the entry point MAIN, built with the pinned Haxe (with Haxeon given --haxeon) and
- *       cached by content (ToolArtifacts).
+ *   haxeon dev tool-path [--stock-haxe] [--cp DIR]... [--define NAME[=VALUE]]... MAIN
+ *       Print the path of a HashLink build of the entry point MAIN, built with the checked-in compiler (with the pinned stock Haxe
+ *       given --stock-haxe) and cached by content (ToolArtifacts).
  *       Build diagnostics go to stderr; stdout is only the path.
  *
  *   haxeon dev hl-stat MODULE [--ops [N]] [--top N] [--dump NAME [--index I]] [--around OPCODE] [--sections] [--link OUT]
@@ -20,7 +20,7 @@ import tools.dev.ToolArtifacts.ToolRequest;
  *   haxeon dev tool-build-mode
  *       Print the build mode tool artifacts are built in (ToolArtifacts.BUILD_MODE), for scripts that build them.
  *
- *   haxeon dev run [--haxeon] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]
+ *   haxeon dev run [--stock-haxe] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]
  *       Run that build of MAIN on this checkout's VM with the arguments and the caller's streams and directory.
  *
  *   haxeon dev format [--check] [--changed]
@@ -91,7 +91,7 @@ class DevCommand {
 		return 0;
 	}
 
-	/** `haxeon dev run [--haxeon] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]`: run an entry point of this checkout. */
+	/** `haxeon dev run [--stock-haxe] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]`: run an entry point of this checkout. */
 	static function runEntry(arguments:Array<String>, home:String):Int {
 		var tool = toolRequest(arguments, "run");
 		return tool == null ? usage(2) : new ToolArtifacts(home, tool.compiler).run(tool.request, arguments);
@@ -102,12 +102,12 @@ class DevCommand {
 		request:ToolRequest,
 		compiler:ToolCompiler
 	}> {
-		var classPaths:Array<String> = [], defines:Array<String> = [], compiler = ToolCompiler.StockHaxe;
+		var classPaths:Array<String> = [], defines:Array<String> = [], compiler = ToolCompiler.Haxeon;
 		while (arguments.length > 0) {
 			var argument = arguments.shift();
 			switch argument {
-				case "--haxeon":
-					compiler = Haxeon;
+				case "--stock-haxe":
+					compiler = StockHaxe;
 				case "--cp" | "--define":
 					if (arguments.length == 0)
 						throw new InternalError('Option "$argument" takes a value');
@@ -194,7 +194,7 @@ class DevCommand {
 	/** The overview and each command's help share the same usage and descriptions. */
 	static final HELP = [
 		{
-			usage: "tool-path [--haxeon] [--cp DIR]... [--define NAME[=VALUE]]... MAIN",
+			usage: "tool-path [--stock-haxe] [--cp DIR]... [--define NAME[=VALUE]]... MAIN",
 			summary: "Print the path of a cached HashLink build of the entry point MAIN (built with the pinned Haxe)"
 		},
 		{
@@ -206,7 +206,7 @@ class DevCommand {
 			summary: "Print the build mode tool artifacts are built in (the checked-in bootstrap's)"
 		},
 		{
-			usage: "run [--haxeon] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]",
+			usage: "run [--stock-haxe] [--cp DIR]... [--define NAME[=VALUE]]... MAIN [arguments]",
 			summary: "Run that build of MAIN with the arguments (the benchmarks: run --cp benchmarks BenchmarkMain)"
 		},
 		{

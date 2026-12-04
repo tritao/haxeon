@@ -279,7 +279,7 @@ compiler in 24.4 s (21.8 s at a 0.8 GC threshold).
 
 **Tool artifacts build in release mode (decided and implemented 2026-11-17).** What decides the mode is the artifact's role,
 said once in `ToolArtifacts` (`BUILD_MODE`): a tool artifact (the checked-in bootstrap compiler, and any tool Haxeon builds: the test driver,
-and the others with `haxeon dev tool-path --haxeon`) is a release build, so a Haxeon-built worker inherits it. A release module keeps minimal symbols inline,
+and the other `haxeon dev tool-path` builds) is a release build, so a Haxeon-built worker inherits it. A release module keeps minimal symbols inline,
 the function identities (stack-trace and profiler names) and the line table, about 2 MB of the server's 7 MB; development
 mode adds source snapshots, opcode spans and live metadata (the bootstrap is 27 MB). Conditions:
 

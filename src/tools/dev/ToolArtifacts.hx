@@ -13,14 +13,15 @@ import sys.io.Process;
 
 /** Which compiler builds the tools of a checkout. */
 enum ToolCompiler {
-	/** The pinned stock Haxe: the default, until a Haxeon build after an edit is as quick (ADR 0006, gate 4). */
-	StockHaxe;
-
 	/**
-	 * Haxeon (`haxeon dev tool-path --haxeon`), run as the build of the compiler (`ToolArtifacts.BUILDER`) that stock Haxe makes
-	 * from the same sources: every tool but that one, which builds the others.
+	 * Haxeon, the default, run as the checked-in compiler (`bootstrap/compiler.hl`): pinned, so an edit to the sources rebuilds only
+	 * the tools, not first the compiler that builds them. The pre-push hook and CI check that it still builds the compiler from the
+	 * sources (tests/integration/test-bootstrap-loads.sh); `haxeon dev bootstrap` refreshes it.
 	 */
 	Haxeon;
+
+	/** The pinned stock Haxe (`haxeon dev tool-path --stock-haxe`), the reference a Haxeon-built tool can be compared with. */
+	StockHaxe;
 }
 
 /** An entry point of this checkout to build to HashLink bytecode. */
@@ -38,9 +39,7 @@ typedef ToolRequest = {
 /**
  * HashLink builds of this checkout's own entry points (the compiler, the build tool, the CLI, test mains), kept in `out/tools` under a
  * hash of everything the build reads: `common.hxml` and every file under its class paths and the extra ones, the compiler that builds
- * it with its standard library, and the request itself. Stock Haxe builds them, or Haxeon when asked (`ToolCompiler`), run as the
- * compiler stock Haxe builds from these sources; the checked-in bootstrap cannot be that compiler, because the standard library may
- * already need a newer compiler. A script asks for a tool by its main class and gets the same file until one of those
+ * it with its standard library, and the request itself. Haxeon builds them, or stock Haxe when asked (`ToolCompiler`). A script asks for a tool by its main class and gets the same file until one of those
  * inputs changes, so no script builds its own temporary copy or hands a path to its children.
  *
  * Builds go to a temporary file renamed into place, so a reader never sees a partial one. Two callers that miss at once both build and
@@ -49,10 +48,7 @@ typedef ToolRequest = {
  */
 class ToolArtifacts {
 	/** Bump when the key's layout or the build command changes. */
-	static inline final FORMAT = 2;
-
-	/** The tool that builds the others with Haxeon; stock Haxe builds it. */
-	public static inline final BUILDER = "compiler.tools.HaxeonCompiler";
+	static inline final FORMAT = 3;
 
 	/**
 	 * The build mode of a Haxeon-built tool, and of the checked-in bootstrap compiler. Tools are release builds (ADR 0003 section
@@ -70,7 +66,7 @@ class ToolArtifacts {
 	final directory:String;
 	final compiler:ToolCompiler;
 
-	public function new(home:String, compiler = ToolCompiler.StockHaxe) {
+	public function new(home:String, compiler = ToolCompiler.Haxeon) {
 		this.home = Path.normalize(home);
 		this.compiler = compiler;
 		directory = Path.join([this.home, "out", "tools"]);
@@ -86,7 +82,7 @@ class ToolArtifacts {
 	/** The path of an up-to-date build of `request`, building it first when there is none. Throws when the build fails. */
 	public function resolve(request:ToolRequest):String {
 		validateMain(request.main);
-		var builder = compiler == Haxeon && request.main != BUILDER ? resolveBuilder() : null,
+		var builder = compiler == Haxeon ? bootstrapCompiler() : null,
 			key = key(request, builder).substr(0, 16),
 			output = Path.join([directory, '${request.main}-$key.hl']);
 		if (FileSystem.exists(output))
@@ -99,9 +95,13 @@ class ToolArtifacts {
 		return output;
 	}
 
-	/** The compiler that builds the tools with Haxeon, as stock Haxe builds it. */
-	public function resolveBuilder():String
-		return new ToolArtifacts(home, StockHaxe).resolve({main: BUILDER, classPaths: [], defines: []});
+	/** The checked-in compiler, which builds the tools with Haxeon. */
+	function bootstrapCompiler():String {
+		var path = Path.join([home, "bootstrap", "compiler.hl"]);
+		if (!FileSystem.exists(path))
+			throw new InternalError('Missing $path, the compiler that builds the tools with Haxeon');
+		return path;
+	}
 
 	/** The class paths `common.hxml` lists, in its order: the one list every stock-Haxe build of the compiler uses. */
 	public function commonClassPaths():Array<String> {
@@ -129,9 +129,7 @@ class ToolArtifacts {
 		text.add('format $FORMAT\nmain ${request.main}\n');
 		for (define in request.defines)
 			text.add('define $define\n');
-		// The builder's name carries the digest of everything it is built from, the pinned Haxe among them.
-		text.add(builder == null
-			? 'haxe ${digestFile(haxe())}\n' : 'haxeon ${Path.withoutDirectory(builder)} $BUILD_MODE\n');
+		text.add(builder == null ? 'haxe ${digestFile(haxe())}\n' : 'haxeon ${digestFile(builder)} $BUILD_MODE\n');
 		text.add('common.hxml ${digestFile(Path.join([home, "common.hxml"]))}\n');
 		var roots = commonClassPaths().concat(request.classPaths);
 		roots.push(builder == null ? Path.join([".tools", "haxe", "std"]) : "stdlib");

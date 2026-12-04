@@ -131,9 +131,8 @@ class HaxeonBuild {
 				classPaths: [],
 				defines: []
 			}));
-		// Haxeon builds the driver, as it builds the test mains; `src` gives it the compile server's wire format
-		// (compiler.tools.CompilerServerProtocol), which it speaks.
-		var driver = new ToolArtifacts(root(), Haxeon).resolve({
+		// `src` gives the driver the compile server's wire format (compiler.tools.CompilerServerProtocol), which it speaks.
+		var driver = artifacts.resolve({
 			main: "driver.TestDriver",
 			classPaths: ["tests"],
 			defines: []
