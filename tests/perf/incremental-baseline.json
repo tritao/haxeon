@@ -96,9 +96,10 @@
 			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
 		},
 		"body_edit_instructions": {
-			"value": 963419163,
+			"value": 992944248,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed."
+			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed.",
+			"raise_reason": "Mostly drift already on main (+2.8% at e4d2f3684); about +0.25% from string constant patterns on nullable Strings comparing text and the exact scalar test for erased generic writes"
 		},
 		"body_edit_collections": {
 			"value": 0.0,

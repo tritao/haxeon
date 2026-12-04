@@ -1216,7 +1216,10 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		var body:Array<WasmInstruction> = [I32Const(0), LocalSet(outputLocal)];
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, I32, plan.boxedPrimitiveType(I32));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bool, plan.boxedPrimitiveType(Bool));
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, F64, plan.boxedPrimitiveType(F64));
+		if (exact)
+			appendTypeTest(body, valueLocal, typeLocal, outputLocal, F64, plan.boxedPrimitiveType(F64));
+		else
+			appendFloatTypeTest(body, valueLocal, typeLocal, outputLocal);
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, I64, plan.boxedPrimitiveType(I64));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, RawPtr, plan.boxedPrimitiveType(RawPtr));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Abstract("native_callback"),
@@ -2209,6 +2212,21 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		body.push(If(null));
 		body.push(LocalGet(valueLocal));
 		body.push(RefTest({nullable: false, heap: Type(wasmType)}));
+		body.push(LocalSet(outputLocal));
+		body.push(End);
+	}
+
+	/** `value is Float`: a boxed Float, or a boxed Int, which is a Float as in Haxe. */
+	function appendFloatTypeTest(body:Array<WasmInstruction>, valueLocal:Int, typeLocal:Int, outputLocal:Int):Void {
+		body.push(LocalGet(typeLocal));
+		body.push(I32Const(plan.runtimeTypeIds.id(F64)));
+		body.push(I32Eq);
+		body.push(If(null));
+		body.push(LocalGet(valueLocal));
+		body.push(RefTest({nullable: false, heap: Type(plan.boxedPrimitiveType(F64))}));
+		body.push(LocalGet(valueLocal));
+		body.push(RefTest({nullable: false, heap: Type(plan.boxedPrimitiveType(I32))}));
+		body.push(I32Or);
 		body.push(LocalSet(outputLocal));
 		body.push(End);
 	}

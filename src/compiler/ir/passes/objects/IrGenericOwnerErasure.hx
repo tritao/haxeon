@@ -439,8 +439,11 @@ class IrGenericOwnerErasure {
 				builder.select(checkType);
 				for (index in 0...checks.length) {
 					var next = index == checks.length - 1 ? rejected : builder.createBlock();
+					// A scalar's storage is exactly its kind: an Int is a Float to the language's `is`, but an Int stored where a
+					// Float is laid out would not be one.
 					var test = switch checks[index] {
 						case Function(_, _): "__closure_is_of_type";
+						case I32 | F64 | Bool | I64 | RawPtr: "__std_is_exact_type";
 						default: "__std_is_of_type";
 					};
 					builder.branch(builder.call(test, [value, builder.typeValue(checks[index])], Bool), accepted, next);

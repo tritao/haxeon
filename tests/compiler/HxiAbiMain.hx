@@ -64,7 +64,7 @@ class HxiAbiMain {
 		switch ownedFunctions[1].semantics.parameters[0].kind {
 			case OutputHandle("resource", true, "resource_destroy"):
 			case _:
-				throw "owned value handle output was not normalized independently of pointer ownership";
+				throw 'owned value handle output was not normalized independently of pointer ownership: ${ownedFunctions[1].semantics.parameters[0].kind}';
 		}
 		expect(ownedModel.declarations.length == 4, "owned handle fixture should parse all declarations");
 		var semanticModel = HxiParser.parse("semantic.hxi",

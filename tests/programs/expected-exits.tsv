@@ -801,3 +801,5 @@ collector-collect	42
 declared-string-methods	42
 declared-map-methods	42
 null-valued-blocks	42
+nullable-string-patterns	42
+int-is-float	42

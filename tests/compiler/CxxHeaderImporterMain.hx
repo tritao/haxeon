@@ -127,7 +127,7 @@ class CxxHeaderImporterMain {
 			switch resetAbi.arguments {
 				case [PointerValue(64, false, "__cxx_nkui__DisplayList", null)]:
 				case _:
-					throw "C++ this pointer did not classify as a 64-bit opaque pointer";
+					throw 'C++ this pointer did not classify as a 64-bit opaque pointer: ${resetAbi.arguments}';
 			}
 		var projections = CxxProjection.sources(model, imported.hxi),
 			projection = projections.length == 1 ? projections[0].source : "";

@@ -495,6 +495,11 @@ class IrInterpreter {
 				switch reference.type {
 					case Obj(target): Std.isOfType(input, InterpObject) && cast(input, InterpObject).type == target;
 					case Enum(target): Std.isOfType(input, InterpEnum) && cast(input, InterpEnum).type == target;
+					// A boxed scalar is exactly its kind.
+					case I32: input is Int;
+					case F64: input is Float && !(input is Int);
+					case Bool: input is Bool;
+					case I64: isInt64(input);
 					default: false;
 				};
 			case "__std_is_of_type":
@@ -505,7 +510,8 @@ class IrInterpreter {
 					case Enum(target): Std.isOfType(input, InterpEnum) && cast(input, InterpEnum).type == target;
 					case Virtual(target): objectImplements(input, target);
 					case I32: input is Int;
-					case F64: (input is Float && !(input is Int));
+					// As in Haxe, an Int is a Float.
+					case F64: input is Float;
 					case Bool: input is Bool;
 					case I64: isInt64(input);
 					case TypeRef: Std.isOfType(input, InterpTypeRef);

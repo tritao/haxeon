@@ -34,6 +34,12 @@ static bool realtime_is_of_type( vdynamic *value, hl_type *type ) {
 	if( type->kind == HVIRTUAL )
 		return value->t->kind == HOBJ && realtime_implements(value->t, type);
 	if( hl_safe_cast(value->t, type) ) return true;
+	/* As in Haxe, an Int is a Float: every value of the smaller numeric types is one. Int64 is not. */
+	if( type->kind == HF64 )
+		switch( value->t->kind ) {
+		case HUI8: case HUI16: case HI32: case HF32: return true;
+		default: break;
+		}
 	return false;
 }
 
@@ -69,7 +75,14 @@ HL_PRIM bool HL_NAME(__std_is_exact_type)(vdynamic *value, hl_type *type) {
 		vdynamic *concrete = ((vvirtual*)value)->value;
 		return concrete != NULL && concrete->t == type;
 	}
-	return value->t == type;
+	if( value->t == type ) return true;
+	/* A boxed scalar is exactly its kind, whichever type value of that kind names it. */
+	switch( type->kind ) {
+	case HUI8: case HUI16: case HI32: case HI64: case HF32: case HF64: case HBOOL:
+		return value->t->kind == type->kind;
+	default:
+		return false;
+	}
 }
 DEFINE_PRIM(_BOOL,__std_is_exact_type,_DYN _TYPE);
 

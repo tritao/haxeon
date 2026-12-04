@@ -2470,6 +2470,21 @@ class WasmLinearRuntime {
 								}
 							default:
 						}
+			// As in Haxe, an Int is a Float.
+			if (name != "__std_is_exact_type") {
+				builder.localGet(typeId);
+				builder.i32Const(module.runtimeTypeId(F64));
+				builder.emit(I32Eq);
+				builder.localGet(value);
+				builder.emit(I32Load(0));
+				builder.i32Const(module.runtimeTypeId(I32));
+				builder.emit(I32Eq);
+				builder.emit(I32And);
+				builder.if_(builder -> {
+					builder.i32Const(1);
+					builder.localSet(result);
+				});
+			}
 			if (name != "__std_is_exact_type")
 				for (object in program.objects) {
 					var accepted = [module.runtimeTypeId(Obj(object.name))];

@@ -4353,8 +4353,8 @@ class IrGenerator {
 				lowerType(predicate.fieldStorageType)), predicate.path), lowerType(predicate.type));
 			var nestedConstructorIndex = predicate.nestedConstructorIndex,
 				patternValue = predicate.value;
-			// Nested payload constructors and enum constants need the same null rejection.
-			if (isNullableEnumType(predicate.type)
+			// Nested payload constructors, enum constants and string constants need the same null rejection.
+			if ((isNullableEnumType(predicate.type) || isNullableStringType(predicate.type))
 				&& (nestedConstructorIndex != null || (patternValue != null && !isNullExpression(patternValue)))) {
 				var fieldName = '$' + 'enum-pattern-nonnull:${builder.currentBlock().id}:$index',
 					fieldType = field.type,
@@ -4374,7 +4374,7 @@ class IrGenerator {
 				if (predicateValue == null)
 					throw new InternalError("Equality payload predicate has no value");
 				var expected = lowerExpression(predicateValue, builder, localTypes);
-				if (isStringPatternType(predicate.type))
+				if (isStringPatternType(predicate.type) && !isNullExpression(predicateValue))
 					builder.call("__string_equal", [field, expected], Bool);
 				else if (isEnumType(predicate.type) && !isNullExpression(predicateValue))
 					builder.equal(builder.enumIndex(field), builder.enumIndex(expected));
@@ -4434,10 +4434,17 @@ class IrGenerator {
 		return builder.enumField(subject, constructor, stored, type);
 	}
 
+	/** Whether a constant pattern of `type` compares text: a String, an abstract over one, or a nullable of either. */
 	function isStringPatternType(type:CompilerType):Bool
 		return switch type {
 			case TString: true;
-			case TAbstract(_, _, representation): isStringPatternType(representation);
+			case TAbstract(_, _, representation), TNullable(representation): isStringPatternType(representation);
+			default: false;
+		};
+
+	function isNullableStringType(type:CompilerType):Bool
+		return switch type {
+			case TNullable(element): isStringPatternType(element);
 			default: false;
 		};
 

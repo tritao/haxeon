@@ -459,20 +459,28 @@ class TestRunner {
 		var built = hosts;
 		if (built != null)
 			return built.program;
-		var directory = Path.join([root, "out", "test-mains", "hosts"]),
-			source = Path.join([directory, "ModuleHosts.hx"]),
-			output = Path.join([directory, "ModuleHosts.hl"]);
+		var program = namedMainsProgram("hosts", "ModuleHosts", TestCatalog.moduleHostMains);
+		hosts = {program: program};
+		return program;
+	}
+
+	/**
+	 * Builds `mains` with Haxeon as the program `name`, in out/test-mains/`directory`, which runs the one HAXEON_NAMED_MAIN
+	 * names: its path, or null, after saying why, when it does not compile.
+	 */
+	function namedMainsProgram(directory:String, name:String, mains:Array<String>):Null<String> {
+		var directory = Path.join([root, "out", "test-mains", directory]),
+			source = Path.join([directory, name + ".hx"]),
+			output = Path.join([directory, name + ".hl"]);
 		FileSystem.createDirectory(directory);
-		File.saveContent(source, namedMainsSource("ModuleHosts", TestCatalog.moduleHostMains));
-		var arguments = ["--target=hl", "--entry=ModuleHosts", "--output=" + output, "--root=" + directory];
+		File.saveContent(source, namedMainsSource(name, mains));
+		var arguments = ["--target=hl", "--entry=" + name, "--output=" + output, "--root=" + directory];
 		for (path in ["src", "lib/haxeon-io", "tests", "tests/compiler", "tests/runtime", "tests/tooling"])
 			arguments.push("--root=" + Path.join([root, path]));
 		var compiled = compileWorkers().start(arguments.concat([source, "--session=fresh"])).finish();
 		if (compiled.status != 0)
-			Sys.println(compiled.output + "the module hosts do not compile as one program");
-		var program = compiled.status == 0 ? output : null;
-		hosts = {program: program};
-		return program;
+			Sys.println(compiled.output + '$name does not compile as one program');
+		return compiled.status == 0 ? output : null;
 	}
 
 	/** Runs a module host in the hosts' program, or fails at once when that did not compile. */
@@ -485,24 +493,8 @@ class TestRunner {
 	}
 
 	/** Builds `mains` as one program that runs the one HAXEON_NAMED_MAIN names; null, after saying why, when it does not compile. */
-	function compileSharedMains(mains:Array<String>):Null<String> {
-		var directory = Path.join([root, "out", "test-mains", "shared"]),
-			output = Path.join([directory, "NamedMains.hl"]);
-		FileSystem.createDirectory(directory);
-		File.saveContent(Path.join([directory, "NamedMains.hx"]), namedMainsSource("NamedMains", mains));
-		var command = finishCommand(new Process(haxe, testClassPath().concat([
-			"-cp",
-			directory,
-			"-hl",
-			output,
-			"-main",
-			"NamedMains"
-		])));
-		if (command.status == 0)
-			return output;
-		Sys.println(command.output + "the named mains do not compile as one program; compiling each on its own");
-		return null;
-	}
+	function compileSharedMains(mains:Array<String>):Null<String>
+		return namedMainsProgram("shared", "NamedMains", mains);
 
 	public function runExecutables(tests:Array<ExecutableCase>, jobs:Int):Int
 		return runPipelines([for (test in tests) executablePipeline(test)], jobs);

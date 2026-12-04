@@ -137,7 +137,7 @@ class HxiParserMain {
 		switch parsed.declarations[5] {
 			case Function("nk_open", _, Named("nk_handle"), "nk_open_v1", true, "cdecl", _, _):
 			case _:
-				throw "expected symbol-bound function";
+				throw 'expected symbol-bound function, got ${parsed.declarations[5]}';
 		}
 		expectError(StringTools.replace(valid, "ptr<nk_context>", "ptr<missing>"), 'Unknown HXI type "missing"');
 		var enumerations = parseValidated("enums.hxi",
