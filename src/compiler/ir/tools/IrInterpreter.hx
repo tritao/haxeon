@@ -153,7 +153,10 @@ class IrInterpreter {
 			case ToDyn(_, input): value(values, input);
 			case IntToInt64(_, input): haxe.Int64.ofInt(value(values, input));
 			case Int64ToInt(_, input): haxe.Int64.toInt(value(values, input));
-			case Int64ToFloat(_, input): haxe.Int64.toFloat(value(values, input));
+			case Int64ToFloat(_, input):
+				// The high word times 2^32 is exact, so adding the unsigned low word rounds once, as the targets' conversion does.
+				var wide:haxe.Int64 = value(values, input);
+				wide.high * 4294967296.0 + (wide.low < 0 ? wide.low + 4294967296.0 : wide.low);
 			case SafeCast(output, input):
 				var actual:Dynamic = value(values, input);
 				switch output.type {
