@@ -70,7 +70,10 @@ The current subset includes:
   a parameter that does not keep it, and capturing it in a lambda or local function that is only called keep nothing. A
   nullable or optional function parameter, a field and a local always may escape. The mark is part of the function type,
   written there as `(@:escaping f:() -> Void) -> Void`: a function that keeps its argument is not a value of a type that
-  promises not to, and an override or interface implementation may drop the mark but not add it.
+  promises not to, and an override or interface implementation may drop the mark but not add it. The rule is a package's
+  choice: a package whose manifest leaves `closureParameters` at `"escaping"`, a project's default, may keep its parameters
+  without the mark, except where a method stands for a checked package's method, which it is checked against; the standard
+  library and Haxeon's packages check it ([MANIFEST.md](MANIFEST.md#closure-parameters)).
 - The prelude declares `Result<T, E>` (`Ok(value)`, `Err(error)`) for failures a caller is meant to handle, with
   `isOk`, `isErr`, `map`, `mapErr`, `andThen`, `unwrapOr` and `unwrap`, which throws for an `Err`. A failure that is a
   bug throws instead.

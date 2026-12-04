@@ -99,6 +99,7 @@ Paths are relative to the manifest's directory.
 | `defines` | array of strings | `[]` | Conditional compilation defines, `NAME` or `NAME=VALUE`. |
 | `inline` | boolean | inlining on | `false` builds with `--no-inline`. |
 | `nullSafety` | string | `"off"` | `"strict"`, `"loose"`, `"off"` or `"warn"`: the null-safety checker's mode for this package (below). |
+| `closureParameters` | string | `"escaping"` | `"escaping"` or `"borrowed"`: whether the package's function-typed parameters may be kept without `@:escaping` (below). |
 | `warnings` | table | every warning on | A warning's name, or `all`, to `"off"`, `"warn"` or `"error"`: how this package's warnings are reported (below). |
 | `outputDir` | string | `"build"` | Where builds go. |
 | `dependencies.NAME` | string or table | | One dependency. A version range alone (`ui = "^0.3"`) is a release of the `haxeon` registry, the same as `{ registry = "haxeon", version = "^0.3" }`. A table names its source: `path`, `workspace`, `git` + `rev`, `registry` + `version`, or `haxelib` + `version`. |
@@ -148,6 +149,20 @@ holds only the package (`scopeSourceRoots`), and each top-level package and modu
 `@:nullSafety` metadata in the source applies on top of the setting: `@:nullSafety(Off)` turns the checker off for what it marks,
 and `Loose` cannot lower what `Strict` covers. What the checker reports is in
 [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md#null-safety), "Null safety".
+
+### Closure parameters
+
+`closureParameters` says what the package's function-typed parameters may do without a mark (ADR 0015). `"escaping"`, the
+default, lets a body keep each one past the call, storing it or capturing it in a closure that outlives the call, so a
+program's code needs no `@:escaping`. `"borrowed"` is the language's rule as the standard library and Haxeon's own packages
+use it: a parameter is borrowed for the call unless marked `@:escaping`, a body that keeps one fails with `E1034`, and a
+caller may rely on what each declaration says. Any other value is a manifest error.
+
+A package's setting covers the modules its source roots hold, and reads its function types the same way. The types
+stay the ones other packages write: `(Int, Int) -> Int` is one type in every package, the mark counting only on an argument
+that is itself a function. Where an `"escaping"` package's method overrides or implements a method of a `"borrowed"` one, it
+is checked against that method: its callers may pass a closure that lives only as long as the call, so keeping it is an
+`E1034` that names the method. A lambda follows the function type it is typed against, whichever package wrote it.
 
 ### Warnings
 

@@ -1,5 +1,6 @@
 {
 	"version": 1,
+	"closureParameters": "borrowed",
 	"package": { "name": "haxeon-editor", "documentation": "required" },
 	"sourceRoots": ["src"],
 	"scopeSourceRoots": false,

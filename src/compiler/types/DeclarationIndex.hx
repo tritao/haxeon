@@ -1323,14 +1323,57 @@ class DeclarationIndex {
 	/**
 	 * The first argument `method` is declared to keep past the call (`@:escaping`, ADR 0015) where `contract`, the method it
 	 * overrides or implements, is not; null when there is none. A caller of `contract` may pass a closure that only lives as long
-	 * as the call, so whatever runs for it must not keep it. An override may drop the mark, as it then keeps less.
+	 * as the call, so whatever runs for it must not keep it. An override may drop the mark, as it then keeps less. An argument
+	 * that escapes only by its package's default is no such declaration: its body is checked against the contract instead
+	 * (`contractBorrowed`).
 	 */
 	public static function keptBeyond(method:AstFunction, contract:AstFunction):Null<String> {
 		for (index in 0...Std.int(Math.min(method.arguments.length, contract.arguments.length)))
-			if (compiler.syntax.AstPredicates.isEscapingArgument(method.arguments[index])
+			if (compiler.syntax.AstPredicates.isMarkedEscaping(method.arguments[index])
 				&& !compiler.syntax.AstPredicates.isEscapingArgument(contract.arguments[index]))
 				return method.arguments[index].name;
 		return null;
+	}
+
+	/**
+	 * The method that a method of `owner` named `name` overrides or implements and that does not let it keep its argument
+	 * `index`, which it may keep only by its package's default (`AstArgument.escapesByDefault`); null when there is none. Its
+	 * callers may pass a closure that lives only as long as the call, so the body must not keep that argument whatever its own
+	 * package allows: the body is checked as if the argument were not escaping (`BodyTyper`). Found by walking every class and
+	 * interface `owner` inherits from, so it does not depend on what was validated first.
+	 */
+	public function contractBorrowed(owner:String, name:String, index:Int):Null<String> {
+		var visited:Map<String, Bool> = [], pending = inheritance.parents(declaredInstance(owner));
+		while (pending.length > 0) {
+			var parent = pending.shift();
+			switch parent {
+				case TInstance(_, parentName, _):
+					if (visited.exists(parentName))
+						continue;
+					visited.set(parentName, true);
+					var methods = classes.exists(parentName)
+						? classes.get(parentName).methods : interfaces.exists(parentName)
+						? interfaces.get(parentName).methods : null;
+					if (methods != null)
+						for (method in methods)
+							if (method.name == name && !method.isStatic && index < method.arguments.length
+								&& !compiler.syntax.AstPredicates.isEscapingArgument(method.arguments[index]))
+								return parentName + "." + name;
+					for (next in inheritance.parents(parent))
+						pending.push(next);
+				default:
+			}
+		}
+		return null;
+	}
+
+	/** `name`'s instance type over its own type parameters. */
+	function declaredInstance(name:String):CompilerType {
+		var decl = classes.get(name);
+		return TInstance(NominalKind.Class, name, decl == null ? [] : [
+			for (parameter in decl.typeParameters)
+				TTypeParameter(name, parameter)
+		]);
 	}
 
 	static function inferredPair(method:AstFunction, original:AstFunction):Bool

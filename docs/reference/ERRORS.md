@@ -313,7 +313,9 @@ compare it with null, pass it to another parameter that does not keep it, or cap
 passed and only does those things. This one is kept: stored, returned, thrown, bound to a local, converted, passed where it
 may be kept, or captured by a lambda that may outlive the call. Mark the parameter `@:escaping` (the error's fix), or stop
 keeping it. One error names every such parameter of the function. A nullable or optional function parameter is always
-escaping and is never reported.
+escaping and is never reported. A package whose `closureParameters` is `"escaping"` (a project's default) reports it only where
+its method overrides or implements a checked package's method, whose callers may pass a closure that does not outlive the call:
+the error then names that method, and marking the parameter does not help.
 
 ## E2001: Missing module or type
 

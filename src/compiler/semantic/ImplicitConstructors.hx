@@ -353,7 +353,8 @@ class ImplicitConstructors {
 				optional: argument.optional,
 				defaultValueSpan: argument.defaultValueSpan,
 				defaultValue: argument.defaultValue,
-				metadata: argument.metadata
+				metadata: argument.metadata,
+				escapesByDefault: argument.escapesByDefault
 			});
 			forwarded.push(Variable(argument.name, span));
 		}

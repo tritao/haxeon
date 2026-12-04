@@ -4,6 +4,7 @@ import build.Target;
 import build.TargetLayout;
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
+import project.PackageManifest.ClosureParameters;
 import haxe.io.Path;
 
 /** A source root whose files belong to a package: `X.hx` directly under it is the module `<packageName>.X`. */
@@ -83,12 +84,19 @@ class CompilerInputs {
 	/** Each package and its directory, which owns its sources (`CompileOptions.sourcePackages`). */
 	public final sourcePackages:Array<compiler.SourcePackages.SourcePackage>;
 
+	/**
+	 * The source roots whose modules' function-typed parameters escape by default: those of each package whose manifest
+	 * leaves `closureParameters` at `"escaping"` (`CompileOptions.escapingClosures`, ADR 0015).
+	 */
+	public final escapingClosures:Array<String>;
+
 	function new(target:String, entry:Null<String>, roots:Array<String>, packageRoots:Array<PackageSourceRoot>,
 			dependencyRoots:Array<String>, sources:Array<String>, ffiInterfaces:Array<String>,
 			ffiProjections:Array<String>,
 			generatedFfi:Array<GeneratedFfiInputs>, defines:Array<String>, inlineEnabled:Bool,
 			nullSafety:Array<NullSafetyRule>, localWarnings:Array<compiler.WarningRule>,
-			fetchedWarnings:Array<compiler.WarningRule>, sourcePackages:Array<compiler.SourcePackages.SourcePackage>) {
+			fetchedWarnings:Array<compiler.WarningRule>, sourcePackages:Array<compiler.SourcePackages.SourcePackage>,
+			escapingClosures:Array<String>) {
 		this.target = target;
 		this.entry = entry;
 		this.roots = roots;
@@ -104,6 +112,7 @@ class CompilerInputs {
 		this.localWarnings = localWarnings;
 		this.fetchedWarnings = fetchedWarnings;
 		this.sourcePackages = sourcePackages;
+		this.escapingClosures = escapingClosures;
 	}
 
 	/** The compiler inputs of `project` built for `layout`'s target, with generated files at `layout`'s paths. */
@@ -119,7 +128,8 @@ class CompilerInputs {
 			generatedFfi:Array<GeneratedFfiInputs> = [],
 			nullSafety:Array<NullSafetyRule> = [],
 			localWarnings:Array<compiler.WarningRule> = [],
-			fetchedWarnings:Array<compiler.WarningRule> = [];
+			fetchedWarnings:Array<compiler.WarningRule> = [],
+			escapingClosures:Array<String> = [];
 		for (resolvedPackage in project.packages.packages) {
 			for (sourceRoot in resolvedPackage.sourceRoots)
 				roots.push(sourceRoot);
@@ -143,6 +153,9 @@ class CompilerInputs {
 			if (mode != NullSafetyMode.Off)
 				for (path in paths)
 					nullSafety.push(new NullSafetyRule(path, mode));
+			if (resolvedPackage.manifest.closureParameters == ClosureParameters.Escaping)
+				for (sourceRoot in resolvedPackage.sourceRoots)
+					escapingClosures.push(sourceRoot);
 			switch resolvedPackage.source {
 				case Path(_), Workspace(_):
 					for (path in paths)
@@ -184,7 +197,7 @@ class CompilerInputs {
 				for (resolvedPackage in project.packages.packages)
 					new compiler.SourcePackages.SourcePackage(resolvedPackage.name, resolvedPackage.root,
 					resolvedPackage.manifest.friends)
-			]);
+			], escapingClosures);
 	}
 
 	/**

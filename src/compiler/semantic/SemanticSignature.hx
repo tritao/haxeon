@@ -141,7 +141,7 @@ class SemanticSignature {
 			case TKeyPath(root, value,
 				writable): (writable ? "WritableKeyPath<" : "KeyPath<") + display(root) + "," + display(value) + ">";
 			case TFunction(arguments, result,
-				flags): '(${[for (index in 0...arguments.length) flagMark(flags, index) + display(arguments[index])].join(",")})->${display(result)}';
+				flags): '(${[for (index in 0...arguments.length) flagMark(compiler.types.FunctionTypes.escapingOnFunctions(arguments, flags), index) + display(arguments[index])].join(",")})->${display(result)}';
 			// A structure's name is a digest; a recursive one is shown by the typedef that declares it, since its fields contain it.
 			case TAnonymous(name,
 				_) if (isRecursiveAnonymousName(name)): name.substr(RECURSIVE_ANONYMOUS_PREFIX.length);

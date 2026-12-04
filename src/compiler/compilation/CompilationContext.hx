@@ -92,7 +92,7 @@ class CompilationContext {
 		// A copy: the loader remembers the names no root holds, and each build probes again for those.
 		moduleAnalyzer = new ModuleAnalyzer(state.modules, state.types, natives, state.compiledOnce, defines,
 			owner.backendTarget, owner.sourceLoader.copy(), buildSemanticModels,
-			state.declarationOwners, options.keepSession, options.scriptModule);
+			state.declarationOwners, options.keepSession, options.scriptModule, options);
 	}
 
 	/** A context with this one's configuration over `state`. */

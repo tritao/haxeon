@@ -62,9 +62,23 @@ class AstPredicates {
 	public static function isOptionalArgument(argument:AstArgument):Bool
 		return argument.optional || argument.defaultValue != null;
 
-	/** Whether `argument` is written `@:escaping`: a function-typed argument its function may keep past the call (ADR 0015). */
+	/**
+	 * Whether `argument` may be kept past the call (ADR 0015): it is written `@:escaping`, or its package lets function-typed
+	 * parameters escape by default (`AstArgument.escapesByDefault`). The mark means nothing on an argument that is not a function.
+	 */
 	public static function isEscapingArgument(argument:AstArgument):Bool
+		return marksEscaping(argument.metadata) || argument.escapesByDefault == true;
+
+	/** Whether `argument` is written `@:escaping`, not only escaping by its package's default. */
+	public static function isMarkedEscaping(argument:AstArgument):Bool
 		return marksEscaping(argument.metadata);
+
+	/**
+	 * Whether `argument` escapes only by its package's default: an override or implementation then takes what the method it
+	 * stands for allows (`DeclarationIndex.contractBorrowed`).
+	 */
+	public static function escapesOnlyByDefault(argument:AstArgument):Bool
+		return argument.escapesByDefault == true && !marksEscaping(argument.metadata);
 
 	/** Whether the metadata written before an argument, in a declaration or a function type, holds `@:escaping`. */
 	public static function marksEscaping(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool {

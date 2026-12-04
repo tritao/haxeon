@@ -243,7 +243,8 @@ class TypeRelations {
 						// A function whose argument is required cannot stand for one a call may omit it from (Haxe's `Cant_force_optional`),
 						// nor one that keeps an argument for one that does not.
 						if (actualArguments.length != expectedArguments.length
-							|| !FunctionTypes.accepts(actualFlags, expectedFlags)
+							|| !FunctionTypes.accepts(FunctionTypes.escapingOnFunctions(actualArguments, actualFlags),
+							FunctionTypes.escapingOnFunctions(expectedArguments, expectedFlags))
 							|| !resultConverts(actualResult, expectedResult)) false;
 						else {
 							var compatible = true;
@@ -842,7 +843,8 @@ class TypeRelations {
 					otherFlags = otherKept.flags;
 				}
 				if (arguments.length != otherArguments.length
-					|| !FunctionTypes.sameFlags(flags, otherFlags)) false;
+					|| !FunctionTypes.sameFlags(FunctionTypes.escapingOnFunctions(arguments, flags),
+					FunctionTypes.escapingOnFunctions(otherArguments, otherFlags))) false;
 				else {
 					var same = true;
 					for (index in 0...arguments.length)

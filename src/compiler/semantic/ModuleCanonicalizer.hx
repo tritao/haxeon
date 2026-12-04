@@ -40,7 +40,8 @@ class ModuleCanonicalizer {
 					defaultValueSpan: argument.defaultValueSpan,
 					defaultValue: canonicalOptionalExpression(argument.defaultValue, module, entry, locals,
 						functionAliases),
-					metadata: argument.metadata
+					metadata: argument.metadata,
+					escapesByDefault: argument.escapesByDefault
 				}],
 			result = canonicalType(fn.result, functionAliases, fn.typeParameters),
 			statements = canonicalBlock(fn.statements, module, entry, locals, functionAliases,
@@ -364,7 +365,8 @@ class ModuleCanonicalizer {
 					defaultValueSpan: argument.defaultValueSpan,
 					defaultValue: canonicalOptionalExpression(argument.defaultValue, module, entry, locals,
 						methodAliases),
-					metadata: argument.metadata
+					metadata: argument.metadata,
+					escapesByDefault: argument.escapesByDefault
 				}],
 			result = canonicalType(method.result, methodAliases, parameters),
 			statements = canonicalBlock(method.statements, module, entry, locals, methodAliases,
@@ -430,7 +432,8 @@ class ModuleCanonicalizer {
 					optional: argument.optional,
 					defaultValueSpan: argument.defaultValueSpan,
 					defaultValue: canonicalOptionalExpression(argument.defaultValue, module, entry, locals, aliases),
-					metadata: argument.metadata
+					metadata: argument.metadata,
+					escapesByDefault: argument.escapesByDefault
 				}];
 		// A default's body (`InterfaceDefaults`) is canonicalized as a method's is, with the type parameters in scope.
 		var statements:Array<AstStatement> = [];
@@ -882,7 +885,8 @@ class ModuleCanonicalizer {
 						optional: argument.optional,
 						defaultValue: canonicalOptionalExpression(argument.defaultValue, module, entry, locals,
 							aliases),
-						metadata: argument.metadata
+						metadata: argument.metadata,
+						escapesByDefault: argument.escapesByDefault
 					}],
 					canonicalBlock(body, module, entry, locals, aliases,
 					[for (argument in arguments) argument.name]), identity, s, isInline, isNamed,

@@ -44,6 +44,9 @@ class ModuleAnalyzer {
 
 	final scriptModule:Null<String>;
 
+	/** Which modules' function-typed parameters escape by default (`CompileOptions.escapesByDefault`); none without options. */
+	final options:Null<compiler.CompileOptions>;
+
 	/**
 	 * What the dependency resolution in progress read of the set of modules besides the modules it found
 	 * (`resolveSourceDependencies`, `addTypeDependencies`), or null.
@@ -53,8 +56,9 @@ class ModuleAnalyzer {
 	public function new(modules:Map<String, ModuleState>, types:TypeRegistry, natives:NativeRegistry, compiledOnce:Bool,
 			defines:Map<String, String>, target:compiler.backend.Backend.BackendTarget,
 			sourceLoader:ModuleSourceLoader, ?buildSemanticModels = true, ?declarationOwners:DeclarationOwners,
-			?keepsTokens = true, ?scriptModule:String) {
+			?keepsTokens = true, ?scriptModule:String, ?options:compiler.CompileOptions) {
 		this.scriptModule = scriptModule;
+		this.options = options;
 		this.modules = modules;
 		this.types = types;
 		this.natives = natives;
@@ -630,8 +634,10 @@ class ModuleAnalyzer {
 		var conditional = ConditionalCompilation.process(state.source, defines),
 			tokens = new Lexer(state.source, conditional.text).tokenizeTable(),
 			embedded = new compiler.core.EmbeddedText(),
-			parser = new Parser(tokens, embedded, conditional.inactive),
-			program = state.name == scriptModule ? parser.parseScriptProgram() : parser.parseProgram();
+			parser = new Parser(tokens, embedded, conditional.inactive);
+		parser.escapingByDefault = options != null
+			&& options.escapesByDefault(state.source.physicalPath, state.source.isStandardLibrarySource);
+		var program = state.name == scriptModule ? parser.parseScriptProgram() : parser.parseProgram();
 		if (!state.source.isStandardLibrarySource)
 			compiler.types.analysis.PrivateDeclarationChecker.check(program, state.source, parser.warnings);
 		if (program.packageName == null) {

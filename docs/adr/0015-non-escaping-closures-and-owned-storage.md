@@ -63,6 +63,19 @@ standard library. This ADR avoids that cost three ways:
      origin, as for any other parameter use.
    - **The error names the fix.** The compiler offers adding `@:escaping` to the parameter, and a migration command
      applies that across a codebase where a body stores the closure.
+   - **The rule is checked where callers rely on it, and a package's choice elsewhere** (amended 2026-12-04). The
+     standard library and Haxeon's own packages check it. Other code (a program, an application, its kits) mostly stores
+     the callbacks it is given, and the closures that would be allocated in a frame are those it passes to the standard
+     library's parameters, which stay checked. So a package says which rule its parameters follow
+     (`closureParameters`), and a project's default is that they may escape:
+     - in an `"escaping"` package an unmarked function-typed parameter is escaping, in its declarations, its lambdas typed
+       against no function type, and the function types it writes. The bit is really set, so what callers rely on stays
+       true, and frame allocation never takes such a parameter for borrowed;
+     - the mark counts only on an argument that is a function, so the function types such a package writes are the types
+       every other package writes;
+     - where such a method overrides or implements a checked package's method, the method's callers may pass a borrowed
+       closure: the body is checked against that method, and keeping the parameter is `E1034`;
+     - a lambda typed against a function type takes that type's marks, whichever package wrote it.
    - **Backends allocate a closure passed only to non-escaping parameters, and its captured variables, in the caller's
      frame.** On Wasm GC the engine allocates every closure, so only the rule applies there, and programs behave the
      same on every target.
@@ -121,7 +134,8 @@ standard library. This ADR avoids that cost three ways:
 - **Source:**
   - Every function-typed parameter that is stored gets `@:escaping`: signal and event connections, timers, futures and
     their continuations, reactive scopes, and callback registries. The marking documents what the API does.
-  - Haxe code brought in fails where it stores a callback, until the migration command marks it.
+  - Haxe code brought in compiles as it is: a project's packages default to `"escaping"`. Only a package that asks for the
+    checked rule (`closureParameters = "borrowed"`) marks what it keeps.
 - **Compiler:**
   - The parser and `AstArgument` gain metadata on arguments; today the parser expects an identifier there.
   - The typer carries the escaping bit in function types and checks the uses above.
@@ -213,6 +227,15 @@ standard library. This ADR avoids that cost three ways:
    **Done: the check as an error.** `E1034` names every parameter a function keeps without the mark, each with its fix,
    in one error. It has no level and no `@:noWarning`, being a rule of the language. The migration command went with the
    warning; the error's fix marks a parameter in an editor.
+
+   **Done: the rule per package** (the amendment to item 1). `closureParameters` in a manifest, `"escaping"` by default and
+   `"borrowed"` in Haxeon's packages, becomes `--escaping-closures=DIRECTORY` for each source root of a defaulting package. The module analyzer
+   tells the parser, which marks every argument and function-type argument of such a module as escaping by default
+   (`AstArgument.escapesByDefault`); the standard library never is. Function-type equality, assignability, the semantic hash
+   and type spelling compare the mark only on function-typed arguments. `DeclarationIndex.contractBorrowed` finds the checked
+   method a default-escaping parameter stands for, walking the class's ancestors and interfaces, and `BodyTyper` checks the
+   body against it. Materia, the first project to build on it, needed no marks where the checked rule gave it about 140
+   errors in its application alone. `EscapingByDefaultMain` covers each case.
 
    **Open:**
    - An object made in a call and never let out of it cannot hold a borrowed closure: storing one in its field counts as

@@ -418,6 +418,11 @@ null-safety mode `MODE` (`off`, `loose`, `strict`, `strict-threaded` or `warn`),
 package's `nullSafety` setting ([MANIFEST.md](../MANIFEST.md#null-safety)) and one per `--macro nullSafety(...)` of a Haxe command
 line.
 
+`--escaping-closures=DIRECTORY` lets the function-typed parameters of the modules under the source root `DIRECTORY` be kept
+past the call without `@:escaping`; left empty, it reaches every module but the standard library's. The flag may repeat. A
+build passes one for each source root of each package whose `closureParameters` is `"escaping"`, the default
+([MANIFEST.md](../MANIFEST.md#closure-parameters)). Without it a compile checks ADR 0015's rule everywhere.
+
 ## workspace
 
 `haxeon workspace plan|build|test` merges many projects into one build graph, so shared native code is built

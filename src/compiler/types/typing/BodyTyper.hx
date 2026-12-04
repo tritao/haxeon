@@ -340,6 +340,19 @@ class BodyTyper implements BodyTyping {
 			var parameter = scope.define(argument.name, type, argument.span);
 			if (ClosureEscapes.isBorrowedParameter(type, FunctionTypes.ofArgument(argument)))
 				closureParameters.push({id: parameter.id, name: argument.name, span: argument.span});
+			else if (owner != null && !isStatic && compiler.syntax.AstPredicates.escapesOnlyByDefault(argument)
+				&& ClosureEscapes.isBorrowedParameter(type, FunctionTypes.NONE)) {
+				// Kept by its package's default, but standing for a method whose callers may pass a closure that lives only as long
+				// as the call (ADR 0015).
+				var contract = session.declarations.contractBorrowed(owner, fn.name, index);
+				if (contract != null)
+					closureParameters.push({
+						id: parameter.id,
+						name: argument.name,
+						span: argument.span,
+						contract: contract
+					});
+			}
 			var constants = session.keyPaths.constantsOf(functionName);
 			if (constants != null && constants.exists(argument.name)) {
 				parameter.keyPathConstant = constants.get(argument.name);

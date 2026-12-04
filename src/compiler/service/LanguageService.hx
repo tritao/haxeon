@@ -293,7 +293,7 @@ class LanguageService {
 			?ffi:compiler.ffi.FfiRegistry.FfiConfiguration,
 			ffiIdentity:String = "", ?nullSafety:Array<compiler.NullSafetyRule>,
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
-			?warnings:Array<compiler.WarningRule>):Void {
+			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>):Void {
 		this.documentedPackage = documentedPackage;
 		var key = haxe.Json.stringify({scope: scopeIdentity, ffi: ffiIdentity});
 		if (activeConfiguration != key) {
@@ -322,7 +322,8 @@ class LanguageService {
 		compiler.options = compiler.options.withNullSafety(nullSafety == null ? [] : nullSafety)
 			.withSourcePackages(sourcePackages == null ? [] : sourcePackages)
 			.withLambdaTrailingValues(recordsLambdaTrailingValues)
-			.withWarnings(warnings == null ? [] : warnings);
+			.withWarnings(warnings == null ? [] : warnings)
+			.withEscapingClosures(escapingClosures == null ? [] : escapingClosures);
 	}
 
 	public function compile(entryModule:String, ?token:CancellationToken):CompileResult

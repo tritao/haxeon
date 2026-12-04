@@ -270,6 +270,7 @@ class TestCatalog {
 		"ImplicitConstructorMain",
 		"ClosureEffectsMain",
 		"EscapingClosuresMain",
+		"EscapingByDefaultMain",
 		"TypingWarningsMain",
 		"CheckBuildParityMain",
 		"LostStructChangeMain",

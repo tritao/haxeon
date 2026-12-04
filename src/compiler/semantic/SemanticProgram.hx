@@ -350,7 +350,8 @@ class SemanticProgram {
 					defaultValueSpan:current.defaultValueSpan,
 					defaultValue:current.defaultValue,
 					span:current.span,
-					metadata:argument.metadata
+					metadata:argument.metadata,
+					escapesByDefault:argument.escapesByDefault
 			};
 		}];
 		return AstFunctions.copy(signature, signature.name, signature.isStatic, body.metadata, signature.typeParameters,

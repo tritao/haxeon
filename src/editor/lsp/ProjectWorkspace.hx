@@ -44,12 +44,16 @@ class HaxeProjectConfiguration {
 	/** The project's own package when its manifest requires its documentation (`package.documentation`), else null. */
 	public final documentedPackage:Null<String>;
 
+	/** The source roots whose function-typed parameters escape by default, as its build passes them (`CompilerInputs.escapingClosures`). */
+	public final escapingClosures:ReadOnlyArray<String>;
+
 	public function new(file:String, classPaths:Array<String>, entries:Array<String>, defines:Array<String>,
 			libraries:Array<String>,
 			?ffi:compiler.ffi.FfiRegistry.FfiConfiguration, ?nullSafety:Array<compiler.NullSafetyRule>,
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
-			?warnings:Array<compiler.WarningRule>) {
+			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>) {
 		this.documentedPackage = documentedPackage;
+		this.escapingClosures = escapingClosures == null ? [] : escapingClosures.copy();
 		this.ffi = ffi == null ? new compiler.ffi.FfiRegistry.FfiConfiguration() : ffi;
 		ffiIdentity = TextDigest.sha256(haxe.Json.stringify({
 			interfaces: this.ffi.interfaceSources(),
@@ -74,7 +78,8 @@ class HaxeProjectConfiguration {
 			+ [for (rule in this.nullSafety) rule.argument()].join("|") + "\n"
 			+ [for (entry in this.sourcePackages) entry.argument() + ":" + entry.friends.join(",")].join("|") + "\n"
 			+ (documentedPackage ?? "") + "\n"
-			+ [for (rule in this.warnings) rule.argument()].join("|"));
+			+ [for (rule in this.warnings) rule.argument()].join("|") + "\n"
+			+ this.escapingClosures.join("|"));
 	}
 
 	public function owns(path:String):Bool {
@@ -595,7 +600,8 @@ class ProjectWorkspace {
 			var defines = inputs.defines.concat(compiler.backend.BackendTargets.defines(inputs.target));
 			return new HaxeProjectConfiguration(file, roots, inputs.entry == null ? [] : [inputs.entry], defines, [],
 				ffi, inputs.nullSafety, inputs.sourcePackages,
-				resolved.manifest.documentationRequired ? resolved.rootPackage.name : null, inputs.warnings([]));
+				resolved.manifest.documentationRequired ? resolved.rootPackage.name : null, inputs.warnings([]),
+				inputs.escapingClosures);
 		}
 		var value:Dynamic = Json.parse(File.getContent(file)),
 			base = Path.directory(file),

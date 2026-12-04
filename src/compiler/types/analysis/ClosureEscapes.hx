@@ -15,11 +15,16 @@ typedef ClosureEscape = {
 	final span:SourceSpan;
 }
 
-/** A parameter `ClosureEscapes` checks: its local's id, its name as written, and where it is declared. */
+/**
+ * A parameter `ClosureEscapes` checks: its local's id, its name as written, and where it is declared. `contract` names the
+ * method it stands for when only that method forbids keeping it, its own package letting it escape by default
+ * (`DeclarationIndex.contractBorrowed`).
+ */
 typedef CheckedParameter = {
 	final id:String;
 	final name:String;
 	final span:SourceSpan;
+	final ?contract:String;
 }
 
 /**
@@ -149,7 +154,15 @@ class ClosureEscapes {
 			var escape = found.get(parameter.id);
 			if (escape == null)
 				continue;
-			var at = new SourceSpan(parameter.span.file, parameter.span.start, parameter.span.start);
+			var at = new SourceSpan(parameter.span.file, parameter.span.start, parameter.span.start),
+				contract = parameter.contract;
+			if (contract != null) {
+				// Marking it would not help: the method it stands for does not let it keep the argument.
+				kept.push(new Diagnostic(DiagnosticCode.ESCAPING_CLOSURE,
+					'Closure parameter "${parameter.name}" ${escape.how}, but "$contract", which this method stands for, does not let it keep it',
+					escape.span, Error));
+				continue;
+			}
 			kept.push(new Diagnostic(DiagnosticCode.ESCAPING_CLOSURE,
 				'Closure parameter "${parameter.name}" ${escape.how}, but it is not marked @:escaping', escape.span,
 				Error,

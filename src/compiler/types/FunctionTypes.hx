@@ -43,6 +43,24 @@ class FunctionTypes {
 		return {arguments: kept, flags: keptFlags};
 	}
 
+	/**
+	 * `flags` with `ESCAPING` only on the arguments it means something on, those of function type, so function types compare by
+	 * what their marks say: a package whose parameters escape by default (`AstArgument.escapesByDefault`) marks each argument, and
+	 * `(Int) -> Void` must stay one type in every package. A type parameter or an unresolved type is no function here, as for
+	 * `ClosureEscapes.isBorrowedParameter`.
+	 */
+	public static function escapingOnFunctions(arguments:Array<CompilerType>, flags:Array<Int>):Array<Int> {
+		var cleared:Null<Array<Int>> = null;
+		for (index in 0...flags.length)
+			if ((flags[index] & ESCAPING) != 0
+				&& (index >= arguments.length || !Monomorphs.follow(arguments[index]).match(TFunction(_, _, _)))) {
+				if (cleared == null)
+					cleared = flags.copy();
+				cleared[index] &= ~ESCAPING;
+			}
+		return cleared == null ? flags : canonical(cleared);
+	}
+
 	/** The flags of a function declared with `arguments`. */
 	public static function ofArguments(arguments:Array<compiler.syntax.Ast.AstArgument>):Array<Int>
 		return canonical([for (argument in arguments) ofArgument(argument)]);

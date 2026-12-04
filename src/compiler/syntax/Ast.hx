@@ -65,6 +65,12 @@ typedef AstArgument = {
 
 	/** Written before the argument's name, as `@:escaping`; null when there is none. */
 	final ?metadata:Array<AstMetadata>;
+
+	/**
+	 * Declared in a module whose package lets function-typed parameters escape unless it says otherwise
+	 * (`CompileOptions.escapingClosures`, ADR 0015): the argument may be kept without `@:escaping`. Null elsewhere.
+	 */
+	final ?escapesByDefault:Bool;
 }
 
 /** Source spelling of a field's read or write accessor policy. */

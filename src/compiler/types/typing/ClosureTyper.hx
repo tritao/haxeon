@@ -8,6 +8,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstArgument;
+import compiler.syntax.AstPredicates;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
@@ -426,15 +427,19 @@ class ClosureTyper {
 
 	/**
 	 * A lambda's argument flags: those its arguments are written with, and `@:escaping` where the function type it is typed
-	 * against has it, so `(f) -> kept = f` may keep `f` where that type says its callers expect it kept (ADR 0015).
+	 * against has it, so `(f) -> kept = f` may keep `f` where that type says its callers expect it kept (ADR 0015). A package's
+	 * default (`AstArgument.escapesByDefault`) applies only to a lambda typed against no function type: one that is passes the
+	 * closures its callers made under that type's rule, so the lambda follows it.
 	 */
 	static function lambdaFlags(arguments:Array<AstArgument>, expected:Null<Array<Int>>):Array<Int>
-		return FunctionTypes.canonical([
-			for (index in 0...arguments.length)
-				FunctionTypes.ofArgument(arguments[index])
-				| (expected != null
-				&& FunctionTypes.isEscaping(expected, index) ? FunctionTypes.ESCAPING : FunctionTypes.NONE)
-		]);
+		return FunctionTypes.canonical([for (index in 0...arguments.length) {
+			var argument = arguments[index],
+				own = FunctionTypes.ofArgument(argument);
+			if (expected != null && AstPredicates.escapesOnlyByDefault(argument))
+				own &= ~FunctionTypes.ESCAPING;
+			own | (expected != null
+				&& FunctionTypes.isEscaping(expected, index) ? FunctionTypes.ESCAPING : FunctionTypes.NONE);
+		}]);
 
 	static function expectedFunctionType(type:Null<CompilerType>):Null<{
 		arguments:Array<CompilerType>,

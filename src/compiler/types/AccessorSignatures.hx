@@ -89,7 +89,8 @@ class AccessorSignatures {
 					optional: argument.optional,
 					defaultValueSpan: argument.defaultValueSpan,
 					defaultValue: argument.defaultValue,
-					metadata: argument.metadata
+					metadata: argument.metadata,
+					escapesByDefault: argument.escapesByDefault
 				}
 			];
 		}

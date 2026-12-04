@@ -190,8 +190,10 @@ class SemanticTypeMap<V> {
 			case TMap(key, value), TKeyPath(key, value, _): mix(code ^ hash(key)) ^ hash(value);
 			case TFunction(arguments, result, flags):
 				code ^= hash(result);
+				// As the types compare (`TypeRelations`): an escaping mark on an argument that is no function means nothing.
+				var compared = FunctionTypes.escapingOnFunctions(arguments, flags);
 				for (index in 0...arguments.length)
-					code = mix(code + FunctionTypes.flag(flags, index)) ^ hash(arguments[index]);
+					code = mix(code + FunctionTypes.flag(compared, index)) ^ hash(arguments[index]);
 				code;
 			case TAnonymous(name, _): code ^ text(closedName(name));
 			case TMonomorph(cell): code ^ text(cell.origin);

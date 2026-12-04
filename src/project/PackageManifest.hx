@@ -217,6 +217,13 @@ class PackageManifest {
 	public final nullSafetyRules:Array<NullSafetyRule>;
 
 	/**
+	 * Whether the package's function-typed parameters may be kept past the call unless marked (`closureParameters`, ADR 0015):
+	 * `Escaping` when the manifest says nothing, so a program's code needs no `@:escaping`; `Borrowed` checks the rule, as the
+	 * standard library always does, which lets callers rely on what a parameter's declaration says.
+	 */
+	public final closureParameters:ClosureParameters;
+
+	/**
 	 * The package's warning levels (`warnings`), as rules on every path: the build moves them onto the package's own paths
 	 * (`CompilerInputs.warnings`). Empty when the manifest says nothing, so every warning is reported.
 	 */
@@ -257,8 +264,10 @@ class PackageManifest {
 			nullSafety:NullSafetyMode, nullSafetyRules:Array<NullSafetyRule>, ?instrument:InstrumentManifest,
 			?app:AppManifest, ?packageVersion:String, ?publish:PublishManifest,
 			?patches:Map<String, Map<String, String>>, ?shaderVariants:Map<String, Map<String, Array<String>>>,
-			?friends:Array<String>, documentationRequired:Bool = false, ?warnings:Array<compiler.WarningRule>) {
+			?friends:Array<String>, documentationRequired:Bool = false, ?warnings:Array<compiler.WarningRule>,
+			?closureParameters:ClosureParameters) {
 		this.version = version;
+		this.closureParameters = closureParameters ?? ClosureParameters.Escaping;
 		this.warnings = warnings == null ? [] : warnings.copy();
 		this.packageName = packageName;
 		this.friends = friends == null ? [] : friends.copy();
@@ -298,14 +307,14 @@ class PackageManifest {
 			native, ffi,
 			compatibility, inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish,
 			patches,
-			shaderVariants, friends, documentationRequired, warnings);
+			shaderVariants, friends, documentationRequired, warnings, closureParameters);
 
 	/** This manifest with inlining on or off, as `inline` sets it. */
 	public function withInlining(enabled:Bool):PackageManifest
 		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
 			scopeSourceRoots, workspace, target, defines, outputDir, dependencies, native, ffi, compatibility, enabled,
 			nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches, shaderVariants, friends,
-			documentationRequired, warnings);
+			documentationRequired, warnings, closureParameters);
 
 	/** The manifest `haxeon create` writes and every lookup prefers. */
 	public static inline final TOML_NAME = "haxeon.toml";
@@ -357,7 +366,8 @@ class PackageManifest {
 	static final FIELD_ORDER = [
 		"version", "name", "entry", "sources", "sourceRoots", "unscopedSourceRoots", "scopeSourceRoots", "workspace",
 		"target",
-		"defines", "inline", "nullSafety", "warnings", "outputDir", "package", "app", "dependencies", "patch", "native",
+		"defines", "inline", "nullSafety", "closureParameters", "warnings", "outputDir", "package", "app",
+		"dependencies", "patch", "native",
 		"ffi",
 		"format", "compatibility", "publish", "instrument", "shaderVariants"
 	];
@@ -523,7 +533,8 @@ class PackageManifest {
 			packageData == null ? null : optionalNullableString(packageData, "version", '$path package'),
 			parsePublish(raw, path), parsePatches(raw, path), parseShaderVariants(raw, path),
 			packageData == null ? [] : stringArray(packageData, "friends", '$path package', []),
-			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path));
+			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path),
+			parseClosureParameters(raw, path));
 	}
 
 	/** `package.documentation`: "required", or left out. */
@@ -687,6 +698,17 @@ class PackageManifest {
 		return mode;
 	}
 
+	/** `closureParameters`: "escaping", the default, or "borrowed". */
+	static function parseClosureParameters(raw:Dynamic, path:String):ClosureParameters {
+		var value:Dynamic = Reflect.field(raw, "closureParameters");
+		if (value == null)
+			return ClosureParameters.Escaping;
+		var parsed = Std.isOfType(value, String) ? ClosureParameters.parse(value) : null;
+		if (parsed == null)
+			throw new InternalError('$path "closureParameters" must be "escaping" or "borrowed"');
+		return parsed;
+	}
+
 	static function parseInstrument(raw:Dynamic, path:String):Null<InstrumentManifest> {
 		var data:Dynamic = Reflect.field(raw, "instrument");
 		if (data == null)
@@ -825,4 +847,21 @@ class PackageManifest {
 			result.push(requiredValueString(item, field, '$path "$field"'));
 		return result;
 	}
+}
+
+/** What a package's function-typed parameters may do without a mark (`closureParameters`, ADR 0015). */
+enum abstract ClosureParameters(String) to String {
+	/** Each may be kept past the call unless the package says otherwise: no `@:escaping` is needed. The default. */
+	var Escaping = "escaping";
+
+	/** Each is borrowed for the call unless marked `@:escaping`, and a body that keeps one is an error (E1034). */
+	var Borrowed = "borrowed";
+
+	/** The value a manifest spells `text`, or null. */
+	public static function parse(text:String):Null<ClosureParameters>
+		return switch text {
+			case "escaping": Escaping;
+			case "borrowed": Borrowed;
+			default: null;
+		};
 }

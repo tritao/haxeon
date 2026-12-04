@@ -23,6 +23,7 @@ typedef CompileOptionsInit = {
 	final ?lambdaTrailingValues:Bool;
 	final ?nullSafety:Array<NullSafetyRule>;
 	final ?warnings:Array<WarningRule>;
+	final ?escapingClosures:Array<String>;
 	final ?sourcePackages:Array<SourcePackage>;
 	final ?scriptModule:String;
 }
@@ -135,6 +136,21 @@ class CompileOptions {
 	public final warnings:Array<WarningRule>;
 
 	/**
+	 * The source roots whose modules' function-typed parameters may be kept past the call unless they say otherwise
+	 * (`--escaping-closures=DIRECTORY`, ADR 0015), and the empty directory for every module. A build passes the roots of each
+	 * package whose `closureParameters` is `"escaping"`, a project's default. Elsewhere, and always in the standard library, a
+	 * function-typed parameter is borrowed unless marked `@:escaping`. They change how declarations are read, so `key` keeps
+	 * them.
+	 */
+	public final escapingClosures:Array<String>;
+
+	/**
+	 * `escapingClosures` absolute, each with a trailing slash. Made once, and only read, since modules may be parsed on several
+	 * threads (`parseThreads`).
+	 */
+	final escapingRoots:Array<String>;
+
+	/**
 	 * The packages the sources belong to (`--source-package=NAME=DIRECTORY`), which decide where an `internal` declaration may
 	 * be used and how the API model gives each source. A build states every package of its project. They change what a compile
 	 * reports, so `key` keeps them.
@@ -163,6 +179,11 @@ class CompileOptions {
 		lambdaTrailingValues = init != null && init.lambdaTrailingValues == true;
 		nullSafety = init == null || init.nullSafety == null ? [] : init.nullSafety;
 		warnings = init == null || init.warnings == null ? [] : init.warnings;
+		escapingClosures = init == null || init.escapingClosures == null ? [] : init.escapingClosures;
+		escapingRoots = [
+			for (directory in escapingClosures)
+				if (directory != "") haxe.io.Path.addTrailingSlash(SourcePackages.absolute(directory))
+		];
 		sourcePackages = init == null || init.sourcePackages == null ? [] : init.sourcePackages;
 	}
 
@@ -178,6 +199,27 @@ class CompileOptions {
 	public function withWarnings(rules:Array<WarningRule>):CompileOptions
 		return copy(inlining, nullSafety, rules, sourcePackages, lambdaTrailingValues);
 
+	/** These options with the escaping-closure roots `directories`, the others kept: what a language server takes from the project. */
+	public function withEscapingClosures(directories:Array<String>):CompileOptions
+		return copy(inlining, nullSafety, warnings, sourcePackages, lambdaTrailingValues, directories);
+
+	/**
+	 * Whether the module read from `sourcePath` lets its function-typed parameters escape unless it says otherwise
+	 * (`escapingClosures`): one of them holds it. A standard library module never does: its callers rely on its parameters
+	 * not being kept.
+	 */
+	public function escapesByDefault(sourcePath:String, standardLibrary:Bool):Bool {
+		if (standardLibrary || escapingClosures.length == 0)
+			return false;
+		if (escapingClosures.indexOf("") >= 0)
+			return true;
+		var full = SourcePackages.absolute(sourcePath);
+		for (root in escapingRoots)
+			if (StringTools.startsWith(full, root))
+				return true;
+		return false;
+	}
+
 	/** These options with the packages `packages`, the others kept: what a language server takes from the project. */
 	public function withSourcePackages(packages:Array<SourcePackage>):CompileOptions
 		return copy(inlining, nullSafety, warnings, packages, lambdaTrailingValues);
@@ -187,7 +229,8 @@ class CompileOptions {
 		return copy(inlining, nullSafety, warnings, sourcePackages, value);
 
 	function copy(inlining:Bool, nullSafety:Array<NullSafetyRule>, warnings:Array<WarningRule>,
-			sourcePackages:Array<SourcePackage>, lambdaTrailingValues:Bool):CompileOptions
+			sourcePackages:Array<SourcePackage>, lambdaTrailingValues:Bool,
+			?escapingClosures:Array<String>):CompileOptions
 		return new CompileOptions({
 			inlining: inlining,
 			loadStoreForwarding: loadStoreForwarding,
@@ -206,6 +249,7 @@ class CompileOptions {
 			lambdaTrailingValues: lambdaTrailingValues,
 			nullSafety: nullSafety,
 			warnings: warnings,
+			escapingClosures: escapingClosures ?? this.escapingClosures,
 			sourcePackages: sourcePackages,
 			scriptModule: scriptModule
 		});
@@ -251,6 +295,8 @@ class CompileOptions {
 			flags.push(NULL_SAFETY + rule.argument());
 		for (rule in warnings)
 			flags.push(WARNING + rule.argument());
+		for (directory in escapingClosures)
+			flags.push(ESCAPING_CLOSURES + directory);
 		for (entry in sourcePackages) {
 			flags.push(SOURCE_PACKAGE + entry.argument());
 			for (friend in entry.friends)
@@ -277,6 +323,9 @@ class CompileOptions {
 
 	/** One warning rule (`warnings`). */
 	public static inline final WARNING = "--warning=";
+
+	/** One source root whose modules' function-typed parameters escape by default (`escapingClosures`). */
+	public static inline final ESCAPING_CLOSURES = "--escaping-closures=";
 
 	/** One package and its directory (`sourcePackages`). */
 	public static inline final SOURCE_PACKAGE = "--source-package=";
@@ -321,6 +370,7 @@ class CompileOptions {
 			default: StringTools.startsWith(argument, PARSE_THREADS) || StringTools.startsWith(argument, NULL_SAFETY)
 				|| StringTools.startsWith(argument, WARNING) || StringTools.startsWith(argument, SOURCE_PACKAGE)
 				|| StringTools.startsWith(argument, PACKAGE_FRIEND)
+				|| StringTools.startsWith(argument, ESCAPING_CLOSURES)
 				|| StringTools.startsWith(argument, SCRIPT_MODULE);
 		};
 
@@ -345,6 +395,7 @@ class CompileOptions {
 			lambdaTrailingValues: arguments.indexOf(LAMBDA_TRAILING_VALUES) >= 0,
 			nullSafety: nullSafetyFrom(arguments),
 			warnings: warningsFrom(arguments),
+			escapingClosures: escapingClosuresFrom(arguments),
 			sourcePackages: sourcePackagesFrom(arguments),
 			scriptModule: scriptModuleFrom(arguments)
 		});
@@ -411,6 +462,13 @@ class CompileOptions {
 			}
 		return rules;
 	}
+
+	/** The directories of the `--escaping-closures=` flags among `arguments`, in order. */
+	static function escapingClosuresFrom(arguments:Array<String>):Array<String>
+		return [
+			for (argument in arguments)
+				if (StringTools.startsWith(argument, ESCAPING_CLOSURES)) argument.substr(ESCAPING_CLOSURES.length)
+		];
 
 	/** The value of the last `--parse-threads=N` among `arguments`, or 1. */
 	static function threadsFrom(arguments:Array<String>):Int {

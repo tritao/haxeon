@@ -212,6 +212,13 @@ class Parser {
 
 	var recovering:Bool = false;
 
+	/**
+	 * Whether the module's package lets function-typed parameters escape unless it says otherwise (`CompileOptions.escapingClosures`,
+	 * ADR 0015): its arguments and function types are read as if each were marked `@:escaping` (`AstArgument.escapesByDefault`).
+	 * The module analyzer sets it before the parse; an interpolation's parser takes it from the one around it.
+	 */
+	public var escapingByDefault:Bool = false;
+
 	/** Case patterns being parsed: inside one, `name = pattern` is a capture rather than an assignment. */
 	var patternDepth:Int = 0;
 
@@ -1194,7 +1201,8 @@ class Parser {
 					optional: optional,
 					defaultValue: defaultValue,
 					defaultValueSpan: hasDefault ? spanBetween(defaultStart, previous()) : null,
-					metadata: metadata
+					metadata: metadata,
+					escapesByDefault: escapingByDefault ? true : null
 				});
 			} while (match(TokenKind.Comma));
 			rejectEarlyRest(arguments);
@@ -1801,7 +1809,8 @@ class Parser {
 						optional: optional,
 						defaultValue: defaultValue,
 						defaultValueSpan: hasDefault ? spanBetween(defaultStart, previous()) : null,
-						metadata: metadata
+						metadata: metadata,
+						escapesByDefault: escapingByDefault ? true : null
 					});
 				} while (match(TokenKind.Comma));
 			rejectEarlyRest(arguments);
@@ -1923,7 +1932,8 @@ class Parser {
 						span: spanBetween(argument, previous()),
 						optional: optional,
 						defaultValue: defaultValue,
-						metadata: metadata
+						metadata: metadata,
+						escapesByDefault: escapingByDefault ? true : null
 					});
 				} while (match(TokenKind.Comma));
 			rejectEarlyRest(arguments);
@@ -2769,7 +2779,8 @@ class Parser {
 						span: spanBetween(argument, previous()),
 						optional: optional,
 						defaultValue: defaultValue,
-						metadata: metadata
+						metadata: metadata,
+						escapesByDefault: escapingByDefault ? true : null
 					});
 				} while (match(TokenKind.Comma));
 			rejectEarlyRest(arguments);
@@ -2799,7 +2810,8 @@ class Parser {
 					type: InferredType,
 					span: spanOf(argument),
 					optional: false,
-					defaultValue: null
+					defaultValue: null,
+					escapesByDefault: escapingByDefault ? true : null
 				}
 			],
 				body = parseArrowFunctionBody();
@@ -3034,7 +3046,8 @@ class Parser {
 						type: argumentType,
 						span: spanTo(argumentStart, previous()),
 						optional: optional,
-						defaultValue: defaultValue
+						defaultValue: defaultValue,
+						escapesByDefault: escapingByDefault ? true : null
 					});
 				} while (match(TokenKind.Comma));
 			}
@@ -3828,7 +3841,9 @@ class Parser {
 					var argument = restType(rest, parseType());
 					arguments.push(optional ? NullableType(argument) : argument);
 					flags.push((optional ? compiler.types.FunctionTypes.OPTIONAL : compiler.types.FunctionTypes.NONE)
-						| (escaping ? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE));
+						| (escaping
+						|| escapingByDefault
+						? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE));
 				} while (match(TokenKind.Comma));
 			}
 			consume(TokenKind.RightParen);
@@ -3857,7 +3872,8 @@ class Parser {
 				var argument = parseType();
 				arguments.push(optional ? NullableType(argument) : argument);
 				flags.push((optional ? compiler.types.FunctionTypes.OPTIONAL : compiler.types.FunctionTypes.NONE)
-					| (escaping ? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE));
+					| (escaping
+					|| escapingByDefault ? compiler.types.FunctionTypes.ESCAPING : compiler.types.FunctionTypes.NONE));
 			} while (match(TokenKind.Comma));
 		consume(TokenKind.RightParen);
 		consume(TokenKind.Colon);
@@ -4529,6 +4545,7 @@ class Parser {
 		parser.lambdaCounts = lambdaCounts;
 		parser.lambdaUndo = lambdaUndo;
 		parser.lambdaPath = lambdaPath.copy();
+		parser.escapingByDefault = escapingByDefault;
 		var expression = parser.parseExpression();
 		parser.consume(TokenKind.Eof);
 		lambdaCounts = parser.lambdaCounts;
