@@ -48,6 +48,58 @@ extern bool hl_his_remove( realtime_int_map *map, int key );
 extern void hl_his_clear( realtime_int_map *map );
 extern realtime_int_map *hl_his_copy( realtime_int_map *map );
 
+/* A native map boxed as Dynamic prints as a map does, `[key => value, ...]` (`ValueText.ofEntries`), not as the VM prints
+   an abstract. Its abstract's name says how it keeps its keys and values; every value is a Dynamic or a scalar. */
+typedef struct {
+	const char *name;
+	bool stringKeys;
+	hl_type *scalarValues; /* NULL for a map of Dynamic values */
+} realtime_map_kind;
+
+static realtime_map_kind realtime_map_kinds[] = {
+	{"map_string_i32", true, &hlt_i32}, {"map_string_i64", true, &hlt_i64}, {"map_string_bool", true, &hlt_bool},
+	{"map_string_f64", true, &hlt_f64}, {"map_string_bytes", true, NULL}, {"map_string_ref", true, NULL},
+	{"map_int_i32", false, &hlt_i32}, {"map_int_i64", false, &hlt_i64}, {"map_int_bool", false, &hlt_bool},
+	{"map_int_f64", false, &hlt_f64}, {"map_int_bytes", false, NULL}, {"map_int_ref", false, NULL},
+};
+
+static bool realtime_name_is( const uchar *name, const char *expected ) {
+	while( *expected && *name == (uchar)*expected ) { name++; expected++; }
+	return *expected == 0 && *name == 0;
+}
+
+static bool realtime_map_text( hl_buffer *b, vdynamic *v ) {
+	if( v->t->kind != HABSTRACT || v->v.ptr == NULL ) return false;
+	realtime_map_kind *kind = NULL;
+	for( int i = 0; i < (int)(sizeof(realtime_map_kinds) / sizeof(realtime_map_kinds[0])); i++ )
+		if( realtime_name_is(v->t->abs_name, realtime_map_kinds[i].name) ) { kind = &realtime_map_kinds[i]; break; }
+	if( kind == NULL ) return false;
+	varray *keys, *values;
+	if( kind->stringKeys ) {
+		realtime_string_map *map = (realtime_string_map *)v->v.ptr;
+		keys = kind->scalarValues ? hl_hss_keys(map) : hl_hskeys(map);
+		values = kind->scalarValues ? hl_hss_values(map, kind->scalarValues) : hl_hsvalues(map);
+	} else {
+		realtime_int_map *map = (realtime_int_map *)v->v.ptr;
+		keys = kind->scalarValues ? hl_his_keys(map) : hl_hikeys(map);
+		values = kind->scalarValues ? hl_his_values(map, kind->scalarValues) : hl_hivalues(map);
+	}
+	hl_buffer_char(b, '[');
+	for( int i = 0; i < keys->size; i++ ) {
+		if( i > 0 ) hl_buffer_cstr(b, ", ");
+		hl_buffer_val(b, realtime_any_read(keys, i));
+		hl_buffer_cstr(b, " => ");
+		hl_buffer_val(b, realtime_any_read(values, i));
+	}
+	hl_buffer_char(b, ']');
+	return true;
+}
+
+/* Installs the map printer when the first map is made: no map can be printed before one exists. */
+static void realtime_map_text_ready( void ) {
+	if( hl_setup.value_text == NULL ) hl_setup.value_text = realtime_map_text;
+}
+
 /* Scalar values (Int, Int64, Bool, Float) are kept unboxed in the VM's scalar-valued maps (hl_hss_, hl_his_), 64 bits
    each: an Int or a Bool widened, a Float by its bits. Compiled code looks a key up with `index`, then reads the value of
    the entry found with `value`, so no lookup boxes. `get` boxes the value it finds, for bytecode built before `index`.
@@ -75,7 +127,7 @@ static double realtime_map_f64_value( int64 bits ) {
 #define REALTIME_MAP_F64_LOAD(bits) realtime_map_f64_value(bits)
 
 #define DEFINE_STRING_SCALAR_MAP(SUFFIX, VALUE_TYPE, CODEC, VALUE_HLTYPE) \
-HL_PRIM realtime_string_map *HL_NAME(__map_string_##SUFFIX##_alloc)( void ) { return hl_hss_alloc(); } \
+HL_PRIM realtime_string_map *HL_NAME(__map_string_##SUFFIX##_alloc)( void ) { realtime_map_text_ready(); return hl_hss_alloc(); } \
 HL_PRIM void HL_NAME(__map_string_##SUFFIX##_set)( realtime_string_map *map, vstring *key, VALUE_TYPE value ) { \
 	hl_hss_set(map, key, REALTIME_MAP_##CODEC##_STORE(value)); \
 } \
@@ -104,7 +156,7 @@ DEFINE_STRING_SCALAR_MAP(f64, double, F64, hlt_f64)
 
 #undef DEFINE_STRING_SCALAR_MAP
 
-HL_PRIM realtime_string_map *HL_NAME(__map_string_bytes_alloc)( void ) { return hl_hsalloc(); }
+HL_PRIM realtime_string_map *HL_NAME(__map_string_bytes_alloc)( void ) { realtime_map_text_ready(); return hl_hsalloc(); }
 DEFINE_PRIM(_ABSTRACT(map_string_bytes),__map_string_bytes_alloc,_NO_ARG);
 HL_PRIM void HL_NAME(__map_string_bytes_set)( realtime_string_map *map, vstring *key, vstring *value ) {
 	hl_hsset(map, key, (vdynamic *)value);
@@ -127,15 +179,8 @@ DEFINE_PRIM(_ABSTRACT(map_string_bytes),__map_string_bytes_copy,_ABSTRACT(map_st
 HL_PRIM int HL_NAME(__map_string_bytes_size)( realtime_string_map *map ) { return hl_hssize(map); }
 DEFINE_PRIM(_I32,__map_string_bytes_size,_ABSTRACT(map_string_bytes));
 
-/* A reference map holding native handles of `type` (a map in a map) holds each as it is, not boxed: the listing of its
-   values already has the representation of an array of `type`, which it is retyped to. */
-static varray *realtime_map_handles( varray *values, hl_type *type ) {
-	values->at = type;
-	return values;
-}
-
 #define DEFINE_STRING_REF_MAP() \
-HL_PRIM realtime_string_map *HL_NAME(__map_string_ref_alloc)( void ) { return hl_hsalloc(); } \
+HL_PRIM realtime_string_map *HL_NAME(__map_string_ref_alloc)( void ) { realtime_map_text_ready(); return hl_hsalloc(); } \
 DEFINE_PRIM(_ABSTRACT(map_string_ref),__map_string_ref_alloc,_NO_ARG);
 HL_PRIM void HL_NAME(__map_string_ref_set)( realtime_string_map *map, vstring *key, void *value ) { \
 	hl_hsset(map, key, (vdynamic *)value); \
@@ -152,8 +197,6 @@ HL_PRIM varray *HL_NAME(__map_string_ref_keys)( realtime_string_map *map ) { ret
 DEFINE_PRIM(_ARR,__map_string_ref_keys,_ABSTRACT(map_string_ref));
 HL_PRIM varray *HL_NAME(__map_string_ref_values)( realtime_string_map *map ) { return hl_hsvalues(map); } \
 DEFINE_PRIM(_ARR,__map_string_ref_values,_ABSTRACT(map_string_ref));
-HL_PRIM varray *HL_NAME(__map_string_ref_handles)( realtime_string_map *map, hl_type *type ) { return realtime_map_handles(hl_hsvalues(map), type); } \
-DEFINE_PRIM(_ARR,__map_string_ref_handles,_ABSTRACT(map_string_ref) _TYPE);
 HL_PRIM bool HL_NAME(__map_string_ref_remove)( realtime_string_map *map, vstring *key ) { return hl_hsremove(map, key); } \
 DEFINE_PRIM(_BOOL,__map_string_ref_remove,_ABSTRACT(map_string_ref) _STRING);
 HL_PRIM void HL_NAME(__map_string_ref_clear)( realtime_string_map *map ) { hl_hsclear(map); } \
@@ -168,7 +211,7 @@ DEFINE_STRING_REF_MAP()
 #undef DEFINE_STRING_REF_MAP
 
 #define DEFINE_INT_SCALAR_MAP(SUFFIX, VALUE_TYPE, CODEC, VALUE_HLTYPE) \
-HL_PRIM realtime_int_map *HL_NAME(__map_int_##SUFFIX##_alloc)( void ) { return hl_his_alloc(); } \
+HL_PRIM realtime_int_map *HL_NAME(__map_int_##SUFFIX##_alloc)( void ) { realtime_map_text_ready(); return hl_his_alloc(); } \
 HL_PRIM void HL_NAME(__map_int_##SUFFIX##_set)( realtime_int_map *map, int key, VALUE_TYPE value ) { \
 	hl_his_set(map, key, REALTIME_MAP_##CODEC##_STORE(value)); \
 } \
@@ -197,7 +240,7 @@ DEFINE_INT_SCALAR_MAP(f64, double, F64, hlt_f64)
 
 #undef DEFINE_INT_SCALAR_MAP
 
-HL_PRIM realtime_int_map *HL_NAME(__map_int_bytes_alloc)( void ) { return hl_hialloc(); }
+HL_PRIM realtime_int_map *HL_NAME(__map_int_bytes_alloc)( void ) { realtime_map_text_ready(); return hl_hialloc(); }
 DEFINE_PRIM(_ABSTRACT(map_int_bytes),__map_int_bytes_alloc,_NO_ARG);
 HL_PRIM void HL_NAME(__map_int_bytes_set)( realtime_int_map *map, int key, vstring *value ) { hl_hiset(map, key, (vdynamic *)value); }
 DEFINE_PRIM(_VOID,__map_int_bytes_set,_ABSTRACT(map_int_bytes) _I32 _STRING);
@@ -219,7 +262,7 @@ HL_PRIM int HL_NAME(__map_int_bytes_size)( realtime_int_map *map ) { return hl_h
 DEFINE_PRIM(_I32,__map_int_bytes_size,_ABSTRACT(map_int_bytes));
 
 #define DEFINE_INT_REF_MAP() \
-HL_PRIM realtime_int_map *HL_NAME(__map_int_ref_alloc)( void ) { return hl_hialloc(); } \
+HL_PRIM realtime_int_map *HL_NAME(__map_int_ref_alloc)( void ) { realtime_map_text_ready(); return hl_hialloc(); } \
 DEFINE_PRIM(_ABSTRACT(map_int_ref),__map_int_ref_alloc,_NO_ARG);
 HL_PRIM void HL_NAME(__map_int_ref_set)( realtime_int_map *map, int key, void *value ) { \
 	hl_hiset(map, key, (vdynamic *)value); \
@@ -236,8 +279,6 @@ HL_PRIM varray *HL_NAME(__map_int_ref_keys)( realtime_int_map *map ) { return hl
 DEFINE_PRIM(_ARR,__map_int_ref_keys,_ABSTRACT(map_int_ref));
 HL_PRIM varray *HL_NAME(__map_int_ref_values)( realtime_int_map *map ) { return hl_hivalues(map); } \
 DEFINE_PRIM(_ARR,__map_int_ref_values,_ABSTRACT(map_int_ref));
-HL_PRIM varray *HL_NAME(__map_int_ref_handles)( realtime_int_map *map, hl_type *type ) { return realtime_map_handles(hl_hivalues(map), type); } \
-DEFINE_PRIM(_ARR,__map_int_ref_handles,_ABSTRACT(map_int_ref) _TYPE);
 HL_PRIM bool HL_NAME(__map_int_ref_remove)( realtime_int_map *map, int key ) { return hl_hiremove(map, key); } \
 DEFINE_PRIM(_BOOL,__map_int_ref_remove,_ABSTRACT(map_int_ref) _I32);
 HL_PRIM void HL_NAME(__map_int_ref_clear)( realtime_int_map *map ) { hl_hiclear(map); } \

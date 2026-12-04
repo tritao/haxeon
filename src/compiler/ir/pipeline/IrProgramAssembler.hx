@@ -799,8 +799,7 @@ class IrProgramAssembler {
 			needsObjectExactTypeTest = false,
 			needsDynamicEquality = false,
 			needsDynamicObjectTypeId = false,
-			mapRuntimeNames:Map<String, Bool> = [],
-			mapHandleListings:Map<String, Bool> = [];
+			mapRuntimeNames:Map<String, Bool> = [];
 		program.prunedFunctions = removedByPrune;
 		program.stubbedFunctions = context.stubbed;
 		program.reachedNatives = reachedNativesAfterPrune;
@@ -853,8 +852,6 @@ class IrProgramAssembler {
 				stringFastPathNames.set(name, true);
 			for (name in needs.maps)
 				mapRuntimeNames.set(name, true);
-			for (name in needs.mapHandles)
-				mapHandleListings.set(name, true);
 		}
 		for (index in 0...allFunctions.length) {
 			var fn = allFunctions[index],
@@ -1051,15 +1048,6 @@ class IrProgramAssembler {
 				arguments: [mapType],
 				result: Array(valueIrType)
 			});
-			// Only a target whose reference maps hold native handles lists them (`IrGenerator.mapHoldsHandle`).
-			if (mapHandleListings.exists(mapName))
-				program.natives.push({
-					name: '__${mapName}_handles',
-					library: "haxeon_runtime",
-					symbol: '__${mapName}_handles',
-					arguments: [mapType, TypeRef],
-					result: Array(Dyn)
-				});
 			program.natives.push({
 				name: '__${mapName}_remove',
 				library: "haxeon_runtime",
@@ -1427,7 +1415,6 @@ class IrRuntimeNeeds {
 	public var flags(default, null) = 0;
 	public final fastPaths:Array<String> = [];
 	public final maps:Array<String> = [];
-	public final mapHandles:Array<String> = [];
 
 	/**
 		The C natives and the natives' symbols (by the names they were declared as) the program had when this was read: what
@@ -1455,7 +1442,7 @@ class IrRuntimeNeeds {
 		} else if (stageMemos.checks) {
 			var now = read(fn.encodedBody(builder), cNativeNames, runtimeSymbols, key);
 			if (now.flags != known.flags || now.fastPaths.join(",") != known.fastPaths.join(",")
-				|| now.maps.join(",") != known.maps.join(",") || now.mapHandles.join(",") != known.mapHandles.join(","))
+				|| now.maps.join(",") != known.maps.join(","))
 				throw new InternalError('--check-reuse: the runtime needs reused for ${fn.name} differ from its body');
 		}
 		return known;
@@ -1510,11 +1497,8 @@ class IrRuntimeNeeds {
 							once(needs.fastPaths, name);
 						if (StringTools.startsWith(name, "__map_")) {
 							var operationStart = IrProgramAssembler.lastUnderscore(name);
-							if (operationStart > 0) {
+							if (operationStart > 0)
 								once(needs.maps, name.substring(2, operationStart));
-								if (name.substring(operationStart + 1) == "handles")
-									once(needs.mapHandles, name.substring(2, operationStart));
-							}
 						}
 					// Dynamic iterators read through the storage element type, like Array<Dynamic> reads.
 					case IrOpcode.IteratorNext if (IrTypeTools.isDynamic(body.valueType(body.output(row)))):
