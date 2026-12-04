@@ -111,9 +111,10 @@ INCREMENTAL_BASELINE = os.path.join(ROOT, "tests", "perf", "incremental-baseline
 SMALL_PROJECT_BASELINE = os.path.join(ROOT, "tests", "perf", "small-project-baseline.json")
 SMALL_PROJECT = os.path.join(ROOT, "tests", "perf", "small-project")
 SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
-# What the frozen input pins: the program compiled. The standard library ships with the compiler, which names its declarations
-# (the runtime's ABI), so it comes from the checkout; a pinned copy would break with the first change that couples the two.
-PROGRAM_ROOTS = ["src", "lib/portable"]
+# What the frozen input pins: the program compiled, `src` and the libraries under `lib`. The standard library ships with the compiler,
+# which names its declarations (the runtime's ABI), so it comes from the checkout; a pinned copy would break with the first change
+# that couples the two.
+PROGRAM_DIRECTORIES = ["src", "lib"]
 ENTRY = "compiler.tools.HaxeonCompiler"
 SERVER_ENTRY = "compiler.tools.CompilerServer"
 # Where the measured programs and the trees they compile are written (measured_root), set by main. A compile's work follows the
@@ -196,10 +197,18 @@ def measured_stdlib():
     return os.path.join(MEASURED, "stdlib")
 
 
+def program_roots(tree):
+    """The source roots of the frozen input at `tree`: `src` and each library under `lib`, as the input's revision lays them out,
+    which the checkout's own layout (SOURCE_ROOTS) may have moved on from."""
+    libraries = os.path.join(tree, "lib")
+    return [os.path.join(tree, "src")] + [os.path.join(libraries, name) for name in sorted(os.listdir(libraries))
+                                          if os.path.isdir(os.path.join(libraries, name))]
+
+
 def frozen_request(tree):
     """The request for the frozen input at `tree` (a copy of it): the compiler's program as one package, in release mode, the
     mode its baselines are taken in."""
-    return cli_request(tree, "compiler", ENTRY, [os.path.join(tree, root) for root in PROGRAM_ROOTS],
+    return cli_request(tree, "compiler", ENTRY, program_roots(tree),
                        measured_stdlib(), "release", verbosity=REPORTS)
 
 
@@ -222,7 +231,7 @@ def frozen_input(out):
     if not os.path.exists(os.path.join(tree, ".extracted")):
         shutil.rmtree(tree, ignore_errors=True)
         os.makedirs(tree)
-        extract(ROOT, revision, PROGRAM_ROOTS, tree)
+        extract(ROOT, revision, PROGRAM_DIRECTORIES, tree)
         open(os.path.join(tree, ".extracted"), "w").close()
     shutil.rmtree(measured_stdlib(), ignore_errors=True)
     shutil.copytree(os.path.join(ROOT, "stdlib"), measured_stdlib())
@@ -539,8 +548,8 @@ def copy_frozen(frozen, tree):
     """A fresh copy of the frozen input at `tree`, for a compile server to edit."""
     shutil.rmtree(tree, ignore_errors=True)
     os.makedirs(tree)
-    for root in PROGRAM_ROOTS:
-        shutil.copytree(os.path.join(frozen, root), os.path.join(tree, root))
+    for directory in PROGRAM_DIRECTORIES:
+        shutil.copytree(os.path.join(frozen, directory), os.path.join(tree, directory))
     return tree
 
 
