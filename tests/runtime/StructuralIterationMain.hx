@@ -7,18 +7,27 @@ import sys.io.File;
 
 class StructuralIterationMain {
 	static function main():Void {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Lambda.hx", File.getContent("stdlib/Lambda.hx"));
 		var source = File.getContent("tests/programs/structural-iteration.hx");
 		var collectionStart = source.indexOf("class Collection"),
 			functionsStart = source.indexOf("function sum");
 		var counter = source.substring(0, collectionStart);
-		compiler.update("Counter.hx", counter);
-		compiler.update("Collection.hx", source.substring(collectionStart, functionsStart));
-		compiler.update("Main.hx", "import Counter; import Collection;\n" + source.substr(functionsStart));
+		// Lowering is per target, so each Wasm target has a session of its own, edited as the HashLink one is.
+		function session(target:Null<String>):Compiler {
+			var compiler = new Compiler("stdlib");
+			if (target != null)
+				compiler.configure('structural-iteration-$target', "structural-iteration", ["wasm", 'target=$target']);
+			compiler.update("Lambda.hx", File.getContent("stdlib/Lambda.hx"));
+			compiler.update("Counter.hx", counter);
+			compiler.update("Collection.hx", source.substring(collectionStart, functionsStart));
+			compiler.update("Main.hx", "import Counter; import Collection;\n" + source.substr(functionsStart));
+			return compiler;
+		}
+		var compiler = session(null);
+		var wasmSessions = [Wasm32 => session("wasm32"), WasmGc => session("wasm-gc")];
 		for (incremental in [false, true]) {
 			if (incremental)
-				compiler.update("Counter.hx", StringTools.replace(counter, "return 4;", "return 5;"));
+				for (each in [compiler, wasmSessions[Wasm32], wasmSessions[WasmGc]])
+					each.update("Counter.hx", StringTools.replace(counter, "return 4;", "return 5;"));
 			var result = compiler.compile("Main");
 			var checked = 0;
 			for (fn in result.ir.functions)
@@ -38,7 +47,7 @@ class StructuralIterationMain {
 			for (target in [Wasm32, WasmGc]) {
 				File.saveBytes(SuiteOutput.path('structural-iteration-$target-'
 					+ (incremental ? "incremental" : "clean") + ".wasm"),
-					new WasmBackend().compile(result.ir, {
+					new WasmBackend().compile(wasmSessions[target].compile("Main").ir, {
 						target: target,
 						debugNames: true
 					}).bytes);
