@@ -1692,13 +1692,11 @@ DEFINE_PRIM(_DYN,native_invoke_15,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN 
 HL_PRIM vdynamic *HL_NAME(native_invoke_16)( vbyte *l, vbyte *s, vbyte *g, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13, vdynamic *a14, vdynamic *a15 ) { vdynamic *a[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15}; return haxeon_native_invoke(l,s,g,a,16); }
 DEFINE_PRIM(_DYN,native_invoke_16,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
 
-HL_PRIM int HL_NAME(native_last_error)( vbyte *output, int capacity ) {
-	int length = (int)strlen(haxeon_native_error);
-	if( output == NULL || capacity < length ) return -length;
-	if( length > 0 ) memcpy(output,haxeon_native_error,(size_t)length);
-	return length;
+/* Why the bridge's last call on this thread failed. */
+HL_PRIM vstring *HL_NAME(native_last_error)( void ) {
+	return haxeon_native_utf8_size(haxeon_native_error) < 0 ? realtime_string_from_utf8("Native call failed with an invalid diagnostic") : realtime_string_from_utf8(haxeon_native_error);
 }
-DEFINE_PRIM(_I32,native_last_error,_BYTES _I32);
+DEFINE_PRIM(_STRING,native_last_error,_NO_ARG);
 
 HL_PRIM vstring *HL_NAME(native_cxx_last_error)( vstring *library ) {
 	if( library == NULL ) hl_error("C++ thunk error lookup requires a library");

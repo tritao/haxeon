@@ -25,7 +25,7 @@ class NativeFunction {
 			status = NativeCallApi.native_call(handle, argumentSlots.getData(), argumentSlots.length, output.getData(),
 				output.length);
 		if (status != 0)
-			throw new NativeCallError(NativeCallApi.lastError());
+			throw NativeCallError.last();
 		return output;
 	}
 

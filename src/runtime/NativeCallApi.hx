@@ -1,6 +1,6 @@
 package runtime;
 
-/** Private-by-convention HashLink entry points backing the ordinary C ABI bridge. */
+/** Private-by-convention HashLink entry points backing the ordinary C ABI bridge. Every static here binds to a runtime native. */
 @:noCompletion
 @:hlNative("haxeon_runtime")
 class NativeCallApi {
@@ -19,8 +19,8 @@ class NativeCallApi {
 			output:hl.Bytes, outputLength:Int):Int
 		return -1;
 
-	public static function native_last_error(output:hl.Bytes, capacity:Int):Int
-		return 0;
+	public static function native_last_error():String
+		return null;
 
 	public static function native_cxx_last_error(library:String):String
 		return null;
@@ -33,12 +33,4 @@ class NativeCallApi {
 
 	public static function native_pointer_is_closed(pointer:hl.Abstract<"native_pointer">):Bool
 		return true;
-
-	public static function lastError():String {
-		var output = new hl.Bytes(512),
-			length = native_last_error(output, 512);
-		if (length < 0)
-			return "Native call failed and its diagnostic exceeded 512 bytes";
-		return haxe.io.Bytes.ofData(new haxe.io.BytesData(output, length)).toString();
-	}
 }

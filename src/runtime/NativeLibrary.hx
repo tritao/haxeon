@@ -12,7 +12,7 @@ class NativeLibrary {
 		var encoded = Bytes.ofString(path),
 			handle = NativeCallApi.native_open(encoded.getData(), encoded.length);
 		if (handle == null)
-			throw new NativeCallError(NativeCallApi.lastError());
+			throw NativeCallError.last();
 		return new NativeLibrary(handle);
 	}
 
@@ -31,7 +31,7 @@ class NativeLibrary {
 		var resolved = NativeCallApi.native_resolve(handle, encodedSymbol.getData(), encodedSymbol.length,
 			encodedTypes.getData(), encodedTypes.length, result);
 		if (resolved == null)
-			throw new NativeCallError(NativeCallApi.lastError());
+			throw NativeCallError.last();
 		return new NativeFunction(resolved, arguments, result);
 	}
 
