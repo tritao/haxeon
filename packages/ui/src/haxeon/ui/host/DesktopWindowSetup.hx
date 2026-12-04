@@ -1,0 +1,261 @@
+package haxeon.ui.host;
+
+#if !wasm
+import haxe.Json;
+import haxeon.platform.event.EventPump;
+import haxeon.platform.event.EventSubscription;
+import haxeon.ui.host.UiHostContext;
+import haxeon.ui.host.UiHostOptions;
+import nativekit.ffi.NativeKit;
+import nativekit.ffi.NativeKitTypes;
+import std.bytes.Bytes;
+import std.fs.Files;
+import std.process.Environment;
+import std.process.OperatingSystem;
+
+/**
+ * What `DesktopUiHostOptions` asks of the desktop window beyond its size and title: a minimum size, a custom title bar,
+ * icons, a saved placement and activation, and the context's hooks for reading the window's state back.
+ */
+internal class DesktopWindowSetup {
+	final options:DesktopUiHostOptions;
+	final customChrome:Bool;
+	final deferShow:Bool;
+	var window:WindowHandle = WindowHandle.invalid();
+	/** The bounds a maximized window restores to: the last ones read while it was not maximized. */
+	var restoredPlacement:Null<WindowPlacement> = null;
+
+	public function new(options:DesktopUiHostOptions) {
+		this.options = options;
+		customChrome = options.customTitlebar
+			&& haxe.Int64.compare(haxe.Int64.and(NativeKit.nk_get_capabilities(),
+			Capabilities.windowCustomDecorations()), haxe.Int64.ofInt(0)) != 0;
+		// Windows creates the taskbar button when the window shows, so the icons are set before that.
+		deferShow = options.icons != null && Environment.operatingSystem() == OperatingSystem.Windows;
+	}
+
+	/** The window's opening width: at least the minimum. */
+	public function width():Int
+		return options.width.max(options.minimumWidth);
+
+	/** The window's opening height: at least the minimum. */
+	public function height():Int
+		return options.height.max(options.minimumHeight);
+
+	/** The flags the window is created with. */
+	public function flags():WindowFlags
+		return WindowFlags.Resizable | (customChrome ? WindowFlags.Borderless : WindowFlags.empty())
+			| (deferShow ? WindowFlags.Hidden : WindowFlags.empty());
+
+	/** Applies the size limits, icons and placement to the new `window`, shows it and gives `context` its hooks. */
+	public function apply(window:WindowHandle, context:DesktopUiHostContext):Void {
+		this.window = window;
+		applySizeLimits(1.0);
+		var icons = options.icons;
+		if (icons != null) {
+			var pixels = Bytes.alloc(icons.byteCount);
+			var images:Array<IconImage> = [];
+			var offset = 0;
+			for (icon in icons.imageList()) {
+				pixels.blit(offset, icon.pixels, 0, icon.pixels.length);
+				var image = new IconImage();
+				image.offset = offset;
+				image.width = icon.width;
+				image.height = icon.height;
+				image.stride = icon.stride;
+				images.push(image);
+				offset += icon.pixels.length;
+			}
+			if (NativeKit.nk_window_set_icons(window, pixels, images) != Result.Ok)
+				throw "Window icons failed: " + NativeKit.nk_last_error();
+		}
+		// A saved placement is applied while the window is still hidden (Windows), so it opens there without a jump.
+		// One that cannot be applied, or lies on no monitor, is ignored. It was saved at the scale of the monitor the
+		// window was on; moving there can change the scale, so the bounds are set once more at the new one.
+		var placement = options.placement;
+		if (placement != null && placement.width > 0 && placement.height > 0 && onSomeMonitor(placement)) {
+			var scale = NativeKit.nk_window_get_scale(window);
+			NativeKit.nk_window_set_bounds(window, placement.x, placement.y, placement.width, placement.height);
+			var moved = NativeKit.nk_window_get_scale(window);
+			if (scale.status == Result.Ok && moved.status == Result.Ok && moved.out_scale != scale.out_scale)
+				NativeKit.nk_window_set_bounds(window, placement.x, placement.y, placement.width, placement.height);
+		}
+		// A window maximized from the start still has the bounds it opened with to save.
+		restoredPlacement = readPlacement();
+		if (deferShow && NativeKit.nk_window_show(window, true) != Result.Ok)
+			throw "Window show failed: " + NativeKit.nk_last_error();
+		if (placement != null && placement.maximized)
+			NativeKit.nk_window_maximize(window);
+		// Windows does not bring a new window forward by itself; without this a reopened window lands behind.
+		if (options.activate)
+			NativeKit.nk_window_activate(window);
+		if (customChrome)
+			context.windowControls = new WindowControls(window, context);
+		context.windowActive = () -> {
+			var state = NativeKit.nk_window_get_state(window);
+			return state.status == Result.Ok && state.out_state.flags.contains(WindowStateFlags.Active);
+		};
+		context.windowPlacement = currentPlacement;
+	}
+
+	/** Keeps the minimum size and custom title bar current: call it with each event the host receives. */
+	public function observe(event:haxeon.platform.event.PlatformEvent, context:DesktopUiHostContext):Void {
+		switch event {
+			case WindowScaleChanged(source, scale) if (source.rawValue == window.rawValue):
+				applySizeLimits(scale);
+			case WindowStateChanged(source, flags) if (source.rawValue == window.rawValue):
+				var controls = context.windowControls;
+				if (controls != null) controls.observe(flags);
+			case _:
+		}
+	}
+
+	/** Where the window is now, for the application to save; null while minimized or fullscreen. */
+	function currentPlacement():Null<WindowPlacement> {
+		var state = NativeKit.nk_window_get_state(window);
+		if (state.status != Result.Ok) return null;
+		var flags = state.out_state.flags;
+		if (flags.contains(WindowStateFlags.Minimized) || flags.contains(WindowStateFlags.Fullscreen)) return null;
+		var last = restoredPlacement;
+		if (flags.contains(WindowStateFlags.Maximized))
+			return last == null ? null : new WindowPlacement(last.x, last.y, last.width, last.height, true);
+		var current = readPlacement();
+		if (current != null) restoredPlacement = current;
+		return current;
+	}
+
+	/** The minimum size in logical pixels, as physical ones at `zoom`, growing the window if it is smaller. */
+	function applySizeLimits(zoom:Float):Void {
+		if (options.minimumWidth == 0 && options.minimumHeight == 0) return;
+		var minimumWidth = (options.minimumWidth * zoom).ceil().toInt(),
+			minimumHeight = (options.minimumHeight * zoom).ceil().toInt();
+		var limits = new WindowSizeLimits();
+		limits.min_width = minimumWidth;
+		limits.min_height = minimumHeight;
+		if (NativeKit.nk_window_set_size_limits(window, limits) != Result.Ok)
+			throw "Window size limits failed: " + NativeKit.nk_last_error();
+		// New limits alone need not resize a window that is already smaller.
+		var size = NativeKit.nk_window_get_size(window);
+		if (size.status != Result.Ok) throw "Window size query failed: " + NativeKit.nk_last_error();
+		var width = size.out_width.max(minimumWidth), height = size.out_height.max(minimumHeight);
+		if (width != size.out_width || height != size.out_height) {
+			var position = NativeKit.nk_window_get_position(window);
+			if (position.status != Result.Ok) throw "Window position query failed: " + NativeKit.nk_last_error();
+			if (NativeKit.nk_window_set_bounds(window, position.out_x, position.out_y, width, height) != Result.Ok)
+				throw "Window minimum resize failed: " + NativeKit.nk_last_error();
+		}
+	}
+
+	/** The outer bounds in logical pixels, which a later run can pass back as the placement. */
+	function readPlacement():Null<WindowPlacement> {
+		var position = NativeKit.nk_window_get_position(window);
+		var size = NativeKit.nk_window_get_size(window);
+		if (position.status != Result.Ok || size.status != Result.Ok) return null;
+		// The size is the client area's; the bounds set on the next run are the outer frame's.
+		var width = size.out_width, height = size.out_height;
+		var frame = NativeKit.nk_window_get_frame_extents(window);
+		if (frame.status == Result.Ok) {
+			width += frame.out_extents.left + frame.out_extents.right;
+			height += frame.out_extents.top + frame.out_extents.bottom;
+		}
+		return new WindowPlacement(position.out_x, position.out_y, width, height, false);
+	}
+
+	/** Whether `bounds`, set on this window, would overlap a connected monitor; yes when they cannot be listed. */
+	function onSomeMonitor(bounds:WindowPlacement):Bool {
+		var scale = NativeKit.nk_window_get_scale(window);
+		var monitors = Bytes.alloc(16 * 4);
+		var count = Bytes.alloc(4);
+		count.setInt32(0, 16);
+		if (scale.status != Result.Ok || NativeKit.nk_monitor_list(monitors, count) != Result.Ok) return true;
+		for (index in 0...count.getInt32(0)) {
+			var geometry = NativeKit.nk_monitor_get_geometry(new MonitorHandle(monitors.getInt32(index * 4)));
+			if (geometry.status != Result.Ok) continue;
+			var monitor = geometry.out_geometry;
+			// Windows reports monitors at the system scale and a window's bounds at the window's own scale.
+			var toWindow = Environment.operatingSystem() == OperatingSystem.Windows
+				? monitor.scale_x / scale.out_scale : 1.0;
+			if (bounds.x < (monitor.x + monitor.width) * toWindow && monitor.x * toWindow < bounds.x + bounds.width
+				&& bounds.y < (monitor.y + monitor.height) * toWindow
+				&& monitor.y * toWindow < bounds.y + bounds.height)
+				return true;
+		}
+		return false;
+	}
+}
+
+/**
+ * `DesktopUiHostOptions.recordPath`'s trace: one JSON object a line, a start with the window size and the app's
+ * metadata, every native event, a failure with the app's diagnostic state, and a stop with the exit code.
+ */
+internal class EventRecording {
+	final path:String;
+	final subscription:EventSubscription;
+	var failed = false;
+	var stopped = false;
+
+	function new(path:String, subscription:EventSubscription) {
+		this.path = path;
+		this.subscription = subscription;
+	}
+
+	/** Starts the trace `options` asks for, or null. */
+	public static function start(options:DesktopUiHostOptions, events:EventPump):Null<EventRecording> {
+		var path = options.recordPath;
+		if (path == null) return null;
+		var directory = haxe.io.Path.directory(path);
+		if (directory != "") switch Files.createDirectory(directory) {
+			case Ok(_):
+			case Err(error): throw 'Event recording directory failed: $error';
+		}
+		println("recording events in " + path);
+		switch Files.write(path, Bytes.ofString(Json.stringify({
+			kind: "start",
+			at: now(),
+			width: options.width,
+			height: options.height,
+			metadata: options.recordMetadata
+		}) + "\n")) {
+			case Ok(_):
+			case Err(error): throw 'Event recording failed: $error';
+		}
+		var recording:Null<EventRecording> = null;
+		var subscription = events.listen(value -> {
+			var current = recording;
+			if (current != null) current.line({kind: "event", at: now(), event: '$value'});
+		});
+		recording = new EventRecording(path, subscription);
+		return recording;
+	}
+
+	/** Notes the first failure, with where it happened and the application's diagnostic state. */
+	public function failure(stage:String, error:haxe.Exception, application:Null<UiApplication>):Void {
+		if (failed || stopped) return;
+		failed = true;
+		var appState:Dynamic = null;
+		try appState = DesktopFrameRecorder.diagnosticState(application) catch (_:haxe.Exception) {}
+		line({
+			kind: "failure",
+			at: now(),
+			stage: stage,
+			message: error.message,
+			stack: haxe.CallStack.toString(error.stack),
+			appState: appState
+		});
+	}
+
+	/** Ends the trace with `exitCode`. */
+	public function stop(exitCode:Int):Void {
+		if (stopped) return;
+		stopped = true;
+		subscription.dispose();
+		line({kind: "stop", at: now(), exitCode: exitCode});
+	}
+
+	function line(value:Dynamic):Void
+		_ = Files.append(path, Bytes.ofString(Json.stringify(value) + "\n"));
+
+	static function now():Float
+		return Date.now().getTime() / 1000.0;
+}
+#end

@@ -84,7 +84,29 @@ class DesktopUiHostOptions extends UiHostOptions {
 	 */
 	public var frameCollection:Bool = true;
 
-	public function new(?source:UiHostOptions) super(source);
+	/** Options copied from `source`, with its desktop settings when it has them. */
+	public function new(?source:UiHostOptions) {
+		super(source);
+		if (!(source is DesktopUiHostOptions)) return;
+		var desktop:DesktopUiHostOptions = cast source;
+		customTitlebar = desktop.customTitlebar;
+		placement = desktop.placement;
+		activate = desktop.activate;
+		minimumWidth = desktop.minimumWidth;
+		minimumHeight = desktop.minimumHeight;
+		inputScriptPath = desktop.inputScriptPath;
+		targetFps = desktop.targetFps;
+		captureDirectory = desktop.captureDirectory;
+		recordPath = desktop.recordPath;
+		recordMetadata = desktop.recordMetadata;
+		captureSeconds = desktop.captureSeconds;
+		captureReady = desktop.captureReady;
+		continuousFrames = desktop.continuousFrames;
+		eventHistoryLimit = desktop.eventHistoryLimit;
+		icons = desktop.icons;
+		captureAllocations = desktop.captureAllocations;
+		frameCollection = desktop.frameCollection;
+	}
 
 	/**
 	 * Applies the host's capture and scripted input flags and returns the options.

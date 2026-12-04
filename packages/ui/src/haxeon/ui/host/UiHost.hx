@@ -92,6 +92,10 @@ class HostedUiApp implements App {
 	var traceSubscription:EventSubscription;
 	var frameGc:FrameGcScheduler;
 	final diagnostics = UiDiagnostics.parse(Environment.variable);
+	var desktop:DesktopUiHostOptions;
+	var windowSetup:DesktopWindowSetup;
+	var windowEvents:Null<EventSubscription>;
+	var recording:Null<EventRecording>;
 	#end
 
 	public function new(runtime:Runtime, options:UiHostOptions, @:escaping create:UiHostContext->UiApplication) {
@@ -102,8 +106,18 @@ class HostedUiApp implements App {
 		var windowOptions = new WindowOptions(options.width, options.height);
 		windowOptions.title = options.title;
 		windowOptions.flags = WindowFlags.Resizable;
+		#if !wasm
+		desktop = new DesktopUiHostOptions(options).withArguments(runtime.arguments);
+		desktop.validate();
+		windowSetup = new DesktopWindowSetup(desktop);
+		logicalWidth = windowSetup.width();
+		logicalHeight = windowSetup.height();
+		windowOptions = new WindowOptions(logicalWidth, logicalHeight);
+		windowOptions.title = options.title;
+		windowOptions.flags = windowSetup.flags();
+		#end
 		var window = runtime.createWindow(windowOptions);
-		surface = window.createSurface(SurfaceOptions.forGpu(options.width, options.height));
+		surface = window.createSurface(SurfaceOptions.forGpu(logicalWidth, logicalHeight));
 		surface.setFrameMode(SurfaceFrameMode.OnDemand);
 		fonts = FontCollection.create();
 		var initialized = false;
@@ -127,8 +141,9 @@ class HostedUiApp implements App {
 		#end
 
 		#if !wasm
-		var desktop = new DesktopUiHostOptions(options).withArguments(runtime.arguments);
-		desktop.validate();
+		windowSetup.apply(context.window, context);
+		windowEvents = runtime.events.listen(event -> windowSetup.observe(event, context));
+		recording = EventRecording.start(desktop, runtime.events);
 		frameGc = FrameGcScheduler.fromSettings(desktop.frameCollection, Environment.variable);
 		recorder = new DesktopFrameRecorder(desktop);
 		var frames = desktop.captureFrameLimit(runtime.frameLimit);
@@ -216,6 +231,13 @@ class HostedUiApp implements App {
 			captureToken = acquired.token();
 		#end
 		if (appContext.needsAnimationFrame) surface.requestFrame();
+		#if !wasm
+		// The application's own clock, such as a running simulation, changes what it shows without input.
+		else {
+			var continuous = desktop.continuousFrames;
+			if (continuous != null && continuous()) surface.requestFrame();
+		}
+		#end
 	}
 
 	public function afterFrame():Void {}
@@ -248,7 +270,11 @@ class HostedUiApp implements App {
 			surface.requestFrame();
 		var nextFrame = animationAt >= 0.0 && caretAt >= 0.0 ? animationAt.min(caretAt)
 			: animationAt.max(caretAt);
+		#if !wasm
+		var wake = onPoll != null ? 1.0 / desktop.targetFps : 0.1;
+		#else
 		var wake = onPoll != null ? 1.0 / 60.0 : 0.1;
+		#end
 		if (nextInput != null) wake = wake.min(nextInput);
 		if (nextFrame >= 0.0) wake = wake.min((nextFrame - now).max(0.0));
 		#if !wasm
@@ -260,6 +286,10 @@ class HostedUiApp implements App {
 	public function shouldQuit():Bool {
 		var error = session.error;
 		if (error != null) {
+			#if !wasm
+			var trace = recording;
+			if (trace != null) trace.failure("session", error, ui.app());
+			#end
 			var notify = options.onError;
 			defer if (notify != null) notify(error);
 			throw error;
@@ -301,6 +331,8 @@ class HostedUiApp implements App {
 		#if !wasm
 		defer if (captureSubscription != null) captureSubscription.dispose();
 		defer if (traceSubscription != null) traceSubscription.dispose();
+		defer if (windowEvents != null) windowEvents.dispose();
+		defer if (recording != null) recording.stop(session != null && session.error != null ? 1 : 0);
 		if (recorder != null) {
 			defer recorder.stopCensus();
 			if (recorder.enabled && frameLimit != null && frameLimit.reached) recorder.write(context.window, ui);
