@@ -3579,7 +3579,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var value = call.arguments[0];
 		if (name == "indexOf")
 			switch enumAbstractStorage(element) {
-				case TInt, TFloat, TBool, TString, TNativeScalar("u32"):
+				case TInt, TFloat, TBool, TString, TNativeScalar("u32" | "f32"):
 				default:
 					if (RuntimeType.arrayName(element) != "ref")
 						fail(DiagnosticCode.RUNTIME_SUPPORT,

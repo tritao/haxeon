@@ -26,6 +26,7 @@ class IrSharedRuntimeCalls {
 		"__array_push_i32" => true,
 		"__array_push_i64" => true,
 		"__array_push_f64" => true,
+		"__array_push_f32" => true,
 		"__array_push_bool" => true,
 		"__array_push_bytes" => true,
 		"__array_push_ref" => true,

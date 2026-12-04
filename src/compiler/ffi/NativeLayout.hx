@@ -95,8 +95,9 @@ class NativeLayout {
 		return switch type {
 			case TNativeScalar(tag) if (isComputingScalar(tag)): false;
 			case TNullable(TNativeScalar(tag)) if (isComputingScalar(tag)): false;
-			// Arrays of sized scalars wait for ADR 0024 step 5; an Array<UInt32> already stores its elements as Ints.
-			case TArray(TNativeScalar("u32")): false;
+			// An Array<UInt32> stores its elements as Ints and an Array<Float32> has its own runtime kind; the other sized
+			// scalars have none yet (ADR 0024 step 5).
+			case TArray(TNativeScalar("u32" | "f32")): false;
 			case TArray(TNativeScalar(tag)) if (isComputingScalar(tag)): true;
 			case TNullable(TArray(element)): containsUnsupportedRuntimeValueWithin(TArray(element), explored);
 			case TNativeScalar(_) | TInstance(NominalKind.NativeValue, _, _): true;

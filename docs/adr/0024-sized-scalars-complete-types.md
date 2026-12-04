@@ -14,7 +14,8 @@ one its bits. Text prints the unsigned value, and a boxed `UInt32`, or `Null<UIn
 Step 4 is implemented for every sized scalar: arguments, results, class fields and statics, interface methods, function
 types, captured variables and `Null<T>`; a boxed one compares by value with any other number on HashLink too. One gap
 is left: a `UInt32` field read through HashLink's runtime reflection (`Reflect.field`) is boxed as the field is stored,
-a 32-bit Int, so one past 2^31 reads negative.
+a 32-bit Int, so one past 2^31 reads negative. Step 5 is implemented for `Array<Float32>`; `Array<UInt32>` stores
+`Int` elements, and the other sized scalars have no array kind yet.
 
 ## Context
 
@@ -72,8 +73,11 @@ the design.
    they mix with no conversion and none of decisions 1 to 5 applies to them separately. Code writes `Float` and `Int`,
    and `Float64` or `Int32` where the width is the point (a vertex layout, a wire format). `haxe.Int32` moves to the
    compatibility package of [ADR 0007](0007-standard-library-layout.md) as a name of `Int`. There is no `Double`.
-7. **Arrays.** An `Array<Float32>` stores 4-byte elements. Whether that comes from generic specialization or from the
-   value-array lanes is decided with step 5.
+7. **Arrays.** An array of a sized scalar stores elements of its width: each width is a runtime array kind, as `Int`,
+   `Float` and `Bool` are, with the same operations (`push`, `insert`, `splice` and the rest). HashLink allocates the
+   array with the width's element type, Wasm GC uses a packed or `f32` array, and wasm32 a byte stride per kind. A read
+   gives the compute type of decision 4, and a read through `Dynamic` boxes it as decision 5 does. The value-array
+   lanes were considered and rejected: they lay out structs, and pad every element that is not a C record to a word.
 
 ## Order
 

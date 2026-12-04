@@ -100,6 +100,7 @@ class RuntimeType {
 			case TNativeScalar("u32"): "i32";
 			case TInt64: "i64";
 			case TFloat: "f64";
+			case TNativeScalar("f32"): "f32";
 			case TBool: "bool";
 			case TString: "bytes";
 			// IrGenerator lowers a nullable reference to the reference itself, so Array<Null<String>> holds strings.

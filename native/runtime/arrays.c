@@ -130,6 +130,11 @@ HL_PRIM varray *HL_NAME(__array_alloc_f64)( int length ) {
 }
 DEFINE_PRIM(_ARR,__array_alloc_f64,_I32);
 
+HL_PRIM varray *HL_NAME(__array_alloc_f32)( int length ) {
+	return hl_alloc_array(&hlt_f32, length);
+}
+DEFINE_PRIM(_ARR,__array_alloc_f32,_I32);
+
 HL_PRIM varray *HL_NAME(__array_alloc_bytes)( int length ) {
 	return hl_alloc_array(hl_string_type, length);
 }
@@ -158,7 +163,7 @@ static const uchar *realtime_array_type_name(hl_type *type) {
 	case HI32: return USTR("Int");
 	case HI64: return USTR("Int64");
 	case HF64: return USTR("Float");
-	case HF32: return USTR("Single");
+	case HF32: return USTR("Float32");
 	case HBOOL: return USTR("Bool");
 	case HBYTES: return USTR("hl.Bytes");
 	case HDYN: return USTR("Dynamic");
@@ -342,6 +347,7 @@ HL_PRIM varray *HL_NAME(__array_splice_##SUFFIX)( varray *array, int position, i
 DEFINE_ARRAY_COPY(i32)
 DEFINE_ARRAY_COPY(i64)
 DEFINE_ARRAY_COPY(f64)
+DEFINE_ARRAY_COPY(f32)
 DEFINE_ARRAY_COPY(bytes)
 DEFINE_ARRAY_COPY(bool)
 DEFINE_ARRAY_COPY(ref)
@@ -358,6 +364,7 @@ HL_PRIM int HL_NAME(__array_index_of_##SUFFIX)( varray *array, VALUE_TYPE value 
 DEFINE_ARRAY_INDEX_OF(i32, int, values[i] == value)
 DEFINE_ARRAY_INDEX_OF(i64, int64_t, values[i] == value)
 DEFINE_ARRAY_INDEX_OF(f64, double, values[i] == value)
+DEFINE_ARRAY_INDEX_OF(f32, float, values[i] == value)
 DEFINE_ARRAY_INDEX_OF(bool, bool, values[i] == value)
 DEFINE_ARRAY_INDEX_OF(bytes, vstring *, realtime_string_equal(values[i], value))
 DEFINE_ARRAY_INDEX_OF(ref, void *, values[i] == value)
@@ -383,6 +390,7 @@ HL_PRIM bool HL_NAME(__array_remove_##SUFFIX)( varray *array, VALUE_TYPE value )
 DEFINE_ARRAY_REMOVE(i32, int, values[index] == value)
 DEFINE_ARRAY_REMOVE(i64, int64_t, values[index] == value)
 DEFINE_ARRAY_REMOVE(f64, double, values[index] == value)
+DEFINE_ARRAY_REMOVE(f32, float, values[index] == value)
 DEFINE_ARRAY_REMOVE(bool, bool, values[index] == value)
 DEFINE_ARRAY_REMOVE(bytes, vstring *, realtime_string_equal(values[index], value))
 DEFINE_ARRAY_REMOVE(ref, vdynamic *, values[index] == value)
@@ -402,6 +410,7 @@ HL_PRIM void HL_NAME(__array_reverse_##SUFFIX)( varray *array ) { realtime_array
 DEFINE_ARRAY_REVERSE(i32)
 DEFINE_ARRAY_REVERSE(i64)
 DEFINE_ARRAY_REVERSE(f64)
+DEFINE_ARRAY_REVERSE(f32)
 DEFINE_ARRAY_REVERSE(bytes)
 DEFINE_ARRAY_REVERSE(bool)
 DEFINE_ARRAY_REVERSE(ref)
@@ -476,6 +485,7 @@ HL_PRIM void HL_NAME(__array_resize_##SUFFIX)( varray *array, int length ) { \
 DEFINE_ARRAY_MUTATION(i32, int, REALTIME_ARRAY_VALUE)
 DEFINE_ARRAY_MUTATION(i64, int64_t, REALTIME_ARRAY_VALUE)
 DEFINE_ARRAY_MUTATION(f64, double, REALTIME_ARRAY_VALUE)
+DEFINE_ARRAY_MUTATION(f32, float, REALTIME_ARRAY_VALUE)
 DEFINE_ARRAY_MUTATION(bytes, vstring *, REALTIME_ARRAY_VALUE)
 DEFINE_ARRAY_MUTATION(bool, bool, REALTIME_ARRAY_VALUE)
 DEFINE_ARRAY_MUTATION(ref, vdynamic *, REALTIME_ARRAY_DYNAMIC)
@@ -505,6 +515,11 @@ vdynamic *realtime_any_read(varray *array, int index) {
 		hl_gc_store_ref(&boxed->v.ptr, copy, array->at);
 		hl_gc_copy_packed(copy, source, layout->size, array->at);
 		return boxed;
+	}
+	/* A Float32 boxes as the Float that holds it, as compiled code boxes one. */
+	if (array->at->kind == HF32) {
+		double wide = *(float *)realtime_any_slot(array, index);
+		return hl_make_dyn(&wide, &hlt_f64);
 	}
 	return hl_make_dyn(realtime_any_slot(array, index), array->at);
 }
@@ -753,42 +768,49 @@ DEFINE_PRIM(_I32,array_int_length,_OBJ(_BYTES _I32));
 DEFINE_PRIM(_ARR,__array_copy_i32,_ARR);
 DEFINE_PRIM(_ARR,__array_copy_i64,_ARR);
 DEFINE_PRIM(_ARR,__array_copy_f64,_ARR);
+DEFINE_PRIM(_ARR,__array_copy_f32,_ARR);
 DEFINE_PRIM(_ARR,__array_copy_bytes,_ARR);
 DEFINE_PRIM(_ARR,__array_copy_bool,_ARR);
 DEFINE_PRIM(_ARR,__array_copy_ref,_ARR);
 DEFINE_PRIM(_ARR,__array_concat_i32,_ARR _ARR);
 DEFINE_PRIM(_ARR,__array_concat_i64,_ARR _ARR);
 DEFINE_PRIM(_ARR,__array_concat_f64,_ARR _ARR);
+DEFINE_PRIM(_ARR,__array_concat_f32,_ARR _ARR);
 DEFINE_PRIM(_ARR,__array_concat_bytes,_ARR _ARR);
 DEFINE_PRIM(_ARR,__array_concat_bool,_ARR _ARR);
 DEFINE_PRIM(_ARR,__array_concat_ref,_ARR _ARR);
 DEFINE_PRIM(_ARR,__array_slice_i32,_ARR _I32 _I32);
 DEFINE_PRIM(_ARR,__array_slice_i64,_ARR _I32 _I32);
 DEFINE_PRIM(_ARR,__array_slice_f64,_ARR _I32 _I32);
+DEFINE_PRIM(_ARR,__array_slice_f32,_ARR _I32 _I32);
 DEFINE_PRIM(_ARR,__array_slice_bytes,_ARR _I32 _I32);
 DEFINE_PRIM(_ARR,__array_slice_bool,_ARR _I32 _I32);
 DEFINE_PRIM(_ARR,__array_slice_ref,_ARR _I32 _I32);
 DEFINE_PRIM(_ARR,__array_splice_i32,_ARR _I32 _I32);
 DEFINE_PRIM(_ARR,__array_splice_i64,_ARR _I32 _I32);
 DEFINE_PRIM(_ARR,__array_splice_f64,_ARR _I32 _I32);
+DEFINE_PRIM(_ARR,__array_splice_f32,_ARR _I32 _I32);
 DEFINE_PRIM(_ARR,__array_splice_bytes,_ARR _I32 _I32);
 DEFINE_PRIM(_ARR,__array_splice_bool,_ARR _I32 _I32);
 DEFINE_PRIM(_ARR,__array_splice_ref,_ARR _I32 _I32);
 DEFINE_PRIM(_I32,__array_index_of_i32,_ARR _I32);
 DEFINE_PRIM(_I32,__array_index_of_i64,_ARR _I64);
 DEFINE_PRIM(_I32,__array_index_of_f64,_ARR _F64);
+DEFINE_PRIM(_I32,__array_index_of_f32,_ARR _F32);
 DEFINE_PRIM(_I32,__array_index_of_bytes,_ARR _STRING);
 DEFINE_PRIM(_I32,__array_index_of_bool,_ARR _BOOL);
 DEFINE_PRIM(_I32,__array_index_of_ref,_ARR _DYN);
 DEFINE_PRIM(_BOOL,__array_remove_i32,_ARR _I32);
 DEFINE_PRIM(_BOOL,__array_remove_i64,_ARR _I64);
 DEFINE_PRIM(_BOOL,__array_remove_f64,_ARR _F64);
+DEFINE_PRIM(_BOOL,__array_remove_f32,_ARR _F32);
 DEFINE_PRIM(_BOOL,__array_remove_bytes,_ARR _STRING);
 DEFINE_PRIM(_BOOL,__array_remove_bool,_ARR _BOOL);
 DEFINE_PRIM(_BOOL,__array_remove_ref,_ARR _DYN);
 DEFINE_PRIM(_VOID,__array_reverse_i32,_ARR);
 DEFINE_PRIM(_VOID,__array_reverse_i64,_ARR);
 DEFINE_PRIM(_VOID,__array_reverse_f64,_ARR);
+DEFINE_PRIM(_VOID,__array_reverse_f32,_ARR);
 DEFINE_PRIM(_VOID,__array_reverse_bytes,_ARR);
 DEFINE_PRIM(_VOID,__array_reverse_bool,_ARR);
 DEFINE_PRIM(_VOID,__array_reverse_ref,_ARR);
@@ -803,10 +825,15 @@ DEFINE_PRIM(_VOID,__array_insert_i64,_ARR _I32 _I64);
 DEFINE_PRIM(_I64,__array_pop_i64,_ARR);
 DEFINE_PRIM(_I64,__array_shift_i64,_ARR);
 DEFINE_PRIM(_I32,__array_push_f64,_ARR _F64);
+DEFINE_PRIM(_I32,__array_push_f32,_ARR _F32);
 DEFINE_PRIM(_I32,__array_unshift_f64,_ARR _F64);
+DEFINE_PRIM(_I32,__array_unshift_f32,_ARR _F32);
 DEFINE_PRIM(_VOID,__array_insert_f64,_ARR _I32 _F64);
+DEFINE_PRIM(_VOID,__array_insert_f32,_ARR _I32 _F32);
 DEFINE_PRIM(_F64,__array_pop_f64,_ARR);
+DEFINE_PRIM(_F32,__array_pop_f32,_ARR);
 DEFINE_PRIM(_F64,__array_shift_f64,_ARR);
+DEFINE_PRIM(_F32,__array_shift_f32,_ARR);
 DEFINE_PRIM(_I32,__array_push_bytes,_ARR _STRING);
 DEFINE_PRIM(_I32,__array_unshift_bytes,_ARR _STRING);
 DEFINE_PRIM(_VOID,__array_insert_bytes,_ARR _I32 _STRING);
@@ -825,6 +852,7 @@ DEFINE_PRIM(_DYN,__array_shift_ref,_ARR);
 DEFINE_PRIM(_VOID,__array_resize_i32,_ARR _I32);
 DEFINE_PRIM(_VOID,__array_resize_i64,_ARR _I32);
 DEFINE_PRIM(_VOID,__array_resize_f64,_ARR _I32);
+DEFINE_PRIM(_VOID,__array_resize_f32,_ARR _I32);
 DEFINE_PRIM(_VOID,__array_resize_bytes,_ARR _I32);
 DEFINE_PRIM(_VOID,__array_resize_bool,_ARR _I32);
 DEFINE_PRIM(_VOID,__array_resize_ref,_ARR _I32);

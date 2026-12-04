@@ -13,6 +13,7 @@ class WasmLinearArrays {
 	static function arrayLoad(elementType:WasmValueType, offset:Int):WasmInstruction
 		return switch elementType {
 			case F64: F64Load(offset);
+			case F32: F32Load(offset);
 			case I64: I64Load(offset);
 			default: I32Load(offset);
 		};
@@ -20,6 +21,7 @@ class WasmLinearArrays {
 	static function arrayStore(elementType:WasmValueType, offset:Int):WasmInstruction
 		return switch elementType {
 			case F64: F64Store(offset);
+			case F32: F32Store(offset);
 			case I64: I64Store(offset);
 			default: I32Store(offset);
 		};
@@ -27,6 +29,7 @@ class WasmLinearArrays {
 	static function arrayEqual(elementType:WasmValueType):WasmInstruction
 		return switch elementType {
 			case F64: F64Eq;
+			case F32: F32Eq;
 			case I64: I64Eq;
 			default: I32Eq;
 		};
@@ -34,6 +37,7 @@ class WasmLinearArrays {
 	static function arrayZero(elementType:WasmValueType):WasmInstruction
 		return switch elementType {
 			case F64: F64Const(0.0);
+			case F32: F32Const(0.0);
 			case I64: I64Const(0);
 			default: I32Const(0);
 		};
@@ -1240,7 +1244,8 @@ class WasmLinearArrays {
 		if (name == "__array_alloc_i32"
 			|| name == "__array_alloc_i64"
 			|| name == "__array_alloc_bool"
-			|| name == "__array_alloc_f64")
+			|| name == "__array_alloc_f64"
+			|| name == "__array_alloc_f32")
 			body = body.concat([
 				LocalGet(3),
 				I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE),
@@ -1276,6 +1281,7 @@ class WasmLinearArrays {
 			case "__array_alloc_i32": I32;
 			case "__array_alloc_i64": I64;
 			case "__array_alloc_f64": F64;
+			case "__array_alloc_f32": F32;
 			case "__array_alloc_bool": Bool;
 			case "__array_alloc_bytes": Bytes;
 			default: Dyn;
@@ -1284,7 +1290,7 @@ class WasmLinearArrays {
 	/** Element type recorded for storage holding `type` values; references start as dynamic storage. */
 	public static function storageElementType(type:IrType):IrType
 		return switch type {
-			case I32, I64, F64, Bool, Bytes: type;
+			case I32, I64, F64, F32, Bool, Bytes: type;
 			default: Dyn;
 		};
 
@@ -1298,7 +1304,8 @@ class WasmLinearArrays {
 	public static function arrayStrideForNative(name:String):Null<Int>
 		return switch name {
 			case "__array_alloc_f64", "__array_alloc_i64": 8;
-			case "__array_alloc_i32", "__array_alloc_bool", "__array_alloc_ref", "__array_alloc_bytes": 4;
+			case "__array_alloc_i32", "__array_alloc_f32", "__array_alloc_bool", "__array_alloc_ref",
+				"__array_alloc_bytes": 4;
 			default: null;
 		};
 }

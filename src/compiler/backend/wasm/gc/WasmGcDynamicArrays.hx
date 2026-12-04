@@ -380,6 +380,7 @@ class WasmGcDynamicArrays {
 			case I32: "Int";
 			case I64: "Int64";
 			case F64: "Float";
+			case F32: "Float32";
 			case Bool: "Bool";
 			case Bytes: "String";
 			case Dyn: "Dynamic";
@@ -500,6 +501,9 @@ class WasmGcDynamicArrays {
 			case [I32, F64]: [F64ConvertI32S];
 			case [I64, F64]: [F64ConvertI64S];
 			case [F64, F64]: [];
+			case [I32, F32]: [F64ConvertI32S, F32DemoteF64];
+			case [I64, F32]: [F64ConvertI64S, F32DemoteF64];
+			case [F64, F32]: [F32DemoteF64];
 			default: throw new InternalError('Unsupported Wasm GC dynamic array conversion from $box to $element');
 		};
 		return load.concat(convert);

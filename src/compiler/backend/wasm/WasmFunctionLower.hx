@@ -2486,6 +2486,8 @@ class WasmFunctionLower {
 	static function load(type:IrType, offset:Int):WasmInstruction return switch type {
 		case I64:
 			I64Load(offset);
+		case F32:
+			F32Load(offset);
 		case F64:
 			F64Load(offset);
 		default:
@@ -2610,6 +2612,8 @@ class WasmFunctionLower {
 	static function store(type:IrType, offset:Int):WasmInstruction return switch type {
 		case I64:
 			I64Store(offset);
+		case F32:
+			F32Store(offset);
 		case F64:
 			F64Store(offset);
 		default:

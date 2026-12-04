@@ -1262,6 +1262,13 @@ class IrProgramAssembler {
 			result: Array(F64)
 		});
 		program.natives.push({
+			name: "__array_alloc_f32",
+			library: "haxeon_runtime",
+			symbol: "__array_alloc_f32",
+			arguments: [I32],
+			result: Array(F32)
+		});
+		program.natives.push({
 			name: "__array_alloc_bytes",
 			library: "haxeon_runtime",
 			symbol: "__array_alloc_bytes",
@@ -1302,6 +1309,7 @@ class IrProgramAssembler {
 			{name: "i32", type: I32},
 			{name: "i64", type: I64},
 			{name: "f64", type: F64},
+			{name: "f32", type: F32},
 			{name: "bytes", type: Bytes},
 			{name: "bool", type: Bool},
 			{name: "ref", type: Dyn}

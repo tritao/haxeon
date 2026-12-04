@@ -216,7 +216,7 @@ class WasmLinearRuntime {
 				}, [], body));
 			case "__std_is_of_type", "__std_is_exact_type", "__exception_matches": addTypeTest(module, name, program);
 			case "__dynamic_equal": addDynamicEqual(module, name, context.runtimeFunction("__string_equal"), program);
-			case "__array_copy_i32", "__array_copy_bool", "__array_copy_ref", "__array_copy_bytes":
+			case "__array_copy_i32", "__array_copy_f32", "__array_copy_bool", "__array_copy_ref", "__array_copy_bytes":
 				WasmLinearArrays.addArrayCopy(module, name, 4, allocator);
 			case "__array_copy_f64", "__array_copy_i64":
 				WasmLinearArrays.addArrayCopy(module, name, 8, allocator);
@@ -224,55 +224,76 @@ class WasmLinearRuntime {
 				WasmLinearArrays.addArrayIndexOf(module, name, 4, I32, null);
 			case "__array_index_of_bytes":
 				WasmLinearArrays.addArrayIndexOf(module, name, 4, I32, context.runtimeFunction("__string_equal"));
+			case "__array_index_of_f32":
+				WasmLinearArrays.addArrayIndexOf(module, name, 4, F32, null);
 			case "__array_index_of_f64":
 				WasmLinearArrays.addArrayIndexOf(module, name, 8, F64, null);
 			case "__array_index_of_i64":
 				WasmLinearArrays.addArrayIndexOf(module, name, 8, I64, null);
-			case "__array_slice_i32", "__array_slice_bool", "__array_slice_ref", "__array_slice_bytes":
+			case "__array_slice_i32", "__array_slice_f32", "__array_slice_bool", "__array_slice_ref",
+				"__array_slice_bytes":
 				WasmLinearArrays.addArraySlice(module, name, 4, allocator);
 			case "__array_slice_f64", "__array_slice_i64":
 				WasmLinearArrays.addArraySlice(module, name, 8, allocator);
 			case "__array_join_bytes":
 				WasmLinearArrays.addArrayJoinBytes(module, name, allocator, context.runtimeFunction("__string_concat"));
-			case "__array_concat_i32", "__array_concat_bool", "__array_concat_ref", "__array_concat_bytes":
+			case "__array_concat_i32", "__array_concat_f32", "__array_concat_bool", "__array_concat_ref",
+				"__array_concat_bytes":
 				WasmLinearArrays.addArrayConcat(module, name, 4, allocator);
 			case "__array_concat_f64", "__array_concat_i64":
 				WasmLinearArrays.addArrayConcat(module, name, 8, allocator);
 			case "__array_push_i32", "__array_push_bool", "__array_push_ref", "__array_push_bytes":
 				WasmLinearArrays.addArrayPush(module, name, 4, I32, allocator);
+			case "__array_push_f32":
+				WasmLinearArrays.addArrayPush(module, name, 4, F32, allocator);
 			case "__array_push_f64", "__array_push_i64":
 				WasmLinearArrays.addArrayPush(module, name, 8, name == "__array_push_i64" ? I64 : F64, allocator);
 			case "__array_pop_i32", "__array_pop_bool", "__array_pop_ref", "__array_pop_bytes":
 				WasmLinearArrays.addArrayPop(module, name, 4, I32);
+			case "__array_pop_f32":
+				WasmLinearArrays.addArrayPop(module, name, 4, F32);
 			case "__array_pop_f64", "__array_pop_i64":
 				WasmLinearArrays.addArrayPop(module, name, 8, name == "__array_pop_i64" ? I64 : F64);
 			case "__array_unshift_i32", "__array_unshift_bool", "__array_unshift_ref", "__array_unshift_bytes":
 				WasmLinearArrays.addArrayUnshift(module, name, 4, I32, allocator);
+			case "__array_unshift_f32":
+				WasmLinearArrays.addArrayUnshift(module, name, 4, F32, allocator);
 			case "__array_unshift_f64", "__array_unshift_i64":
 				WasmLinearArrays.addArrayUnshift(module, name, 8, name == "__array_unshift_i64" ? I64 : F64, allocator);
 			case "__array_insert_i32", "__array_insert_bool", "__array_insert_ref", "__array_insert_bytes":
 				WasmLinearArrays.addArrayInsert(module, name, 4, I32, allocator);
+			case "__array_insert_f32":
+				WasmLinearArrays.addArrayInsert(module, name, 4, F32, allocator);
 			case "__array_insert_f64", "__array_insert_i64":
 				WasmLinearArrays.addArrayInsert(module, name, 8, name == "__array_insert_i64" ? I64 : F64, allocator);
 			case "__array_shift_i32", "__array_shift_bool", "__array_shift_ref", "__array_shift_bytes":
 				WasmLinearArrays.addArrayShift(module, name, 4, I32);
+			case "__array_shift_f32":
+				WasmLinearArrays.addArrayShift(module, name, 4, F32);
 			case "__array_shift_f64", "__array_shift_i64":
 				WasmLinearArrays.addArrayShift(module, name, 8, name == "__array_shift_i64" ? I64 : F64);
 			case "__array_resize_i32", "__array_resize_bool", "__array_resize_ref", "__array_resize_bytes":
 				WasmLinearArrays.addArrayResize(module, name, 4, I32, allocator);
+			case "__array_resize_f32":
+				WasmLinearArrays.addArrayResize(module, name, 4, F32, allocator);
 			case "__array_resize_f64", "__array_resize_i64":
 				WasmLinearArrays.addArrayResize(module, name, 8, name == "__array_resize_i64" ? I64 : F64, allocator);
 			case "__array_remove_i32", "__array_remove_bool", "__array_remove_ref":
 				WasmLinearArrays.addArrayRemove(module, name, 4, I32, null);
 			case "__array_remove_bytes":
 				WasmLinearArrays.addArrayRemove(module, name, 4, I32, context.runtimeFunction("__string_equal"));
+			case "__array_remove_f32":
+				WasmLinearArrays.addArrayRemove(module, name, 4, F32, null);
 			case "__array_remove_f64", "__array_remove_i64":
 				WasmLinearArrays.addArrayRemove(module, name, 8, name == "__array_remove_i64" ? I64 : F64, null);
 			case "__array_reverse_i32", "__array_reverse_bool", "__array_reverse_ref", "__array_reverse_bytes":
 				WasmLinearArrays.addArrayReverse(module, name, 4, I32);
+			case "__array_reverse_f32":
+				WasmLinearArrays.addArrayReverse(module, name, 4, F32);
 			case "__array_reverse_f64", "__array_reverse_i64":
 				WasmLinearArrays.addArrayReverse(module, name, 8, name == "__array_reverse_i64" ? I64 : F64);
-			case "__array_splice_i32", "__array_splice_bool", "__array_splice_ref", "__array_splice_bytes":
+			case "__array_splice_i32", "__array_splice_f32", "__array_splice_bool", "__array_splice_ref",
+				"__array_splice_bytes":
 				WasmLinearArrays.addArraySplice(module, name, 4, allocator);
 			case "__array_splice_f64", "__array_splice_i64":
 				WasmLinearArrays.addArraySplice(module, name, 8, allocator);

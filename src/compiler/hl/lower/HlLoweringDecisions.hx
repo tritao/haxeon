@@ -182,7 +182,8 @@ class HlLoweringDecisions {
 				ResultArea;
 			case compiler.ir.passes.scalars.IrHlFrameStorage.AREA_STORE: AreaStore;
 			case compiler.ir.passes.scalars.IrHlFrameStorage.AREA_LOAD: AreaLoad;
-			case "__array_push_i32", "__array_push_i64", "__array_push_f64", "__array_push_bool", "__array_push_bytes",
+			case "__array_push_i32", "__array_push_i64", "__array_push_f64", "__array_push_f32", "__array_push_bool",
+				"__array_push_bytes",
 				"__array_push_ref": ArrayPush;
 			case "__bytes_get": BytesGet;
 			case "__bytes_try_set": BytesSet;

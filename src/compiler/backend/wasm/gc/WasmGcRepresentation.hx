@@ -4310,6 +4310,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			return body;
 		}
 		return switch valueType(element) {
+			case F32: [LocalGet(left), LocalGet(right), F32Eq, LocalSet(destination)];
 			case F64: [LocalGet(left), LocalGet(right), F64Eq, LocalSet(destination)];
 			case I64: [LocalGet(left), LocalGet(right), I64Eq, LocalSet(destination)];
 			case Ref({heap: Any}): [
@@ -7143,7 +7144,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			case I64: "i64";
 			case Bool: "bool";
 			case RawPtr, Abstract("native_callback"): "i32";
-			case F32: "f64";
+			case F32: "f32";
 			case F64: "f64";
 			case Bytes: "bytes";
 			case ManagedBytes: "ref";
