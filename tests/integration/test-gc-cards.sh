@@ -31,8 +31,7 @@ done
 # older value into a block they just allocated (boxing, closures); those that fill a block they allocated while
 # allocating what goes in it (environment, directory listings, enum parameters, stack frames, call arguments), which only
 # a collection inside the native would show; and those no Haxeon program reaches but through them:
-# std/{buffer,bytes,cast,error,fun,sys,thread,types}, runtime/{bytes,iterators,native_call,strings,system}, and the C
-# backend's output.
+# std/{buffer,bytes,cast,error,fun,sys,thread,types}, runtime/{bytes,iterators,native_call,strings,system}.
 for family in all OSetField OSetArray OSetRef std/array std/maps std/obj runtime/arrays runtime/value_arrays; do
 	status=0
 	HL_GC_CARDS_TEST_DROP=$family HL_GC_CARDS_VERIFY=1 HL_GC_CARDS_FILE="$work/dropped" HL_GC_STRESS=89 run || status=$?
@@ -41,4 +40,32 @@ for family in all OSetField OSetArray OSetRef std/array std/maps std/obj runtime
 		exit 1
 	fi
 done
-printf '%s\n' 'PASS: every store of a young value into an old block went through the card barrier, with and without stress collections, and dropping the barrier, or any one family of it, is caught'
+# Compiled ahead of time, the program's stores take the barrier too, as the family `aot`.
+root_dir=$root
+source "$root/scripts/lib/env.sh"
+source "$root/scripts/lib/haxeon-compiler.sh"
+ninja=ninja
+[[ -x $root/.tools/ninja/ninja ]] && ninja=$root/.tools/ninja/ninja
+(cd "$root" && haxeon_compile --target=hlc --build-mode=release --output="$work/aot/main" --entry=Main \
+	--root=tests/fixtures/gc-card-stores --root=stdlib tests/fixtures/gc-card-stores/Main.hx) >"$work/aot.log" 2>&1 &&
+	cmake -S "$root/cmake/aot" -B "$work/aot/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" \
+		-DHaxeon_DIR="${HAXEON_SDK:-$root/out/sdk}/cmake" -DC_SOURCES="$work/aot/main.c" -DOUTPUT="$work/aot/main" \
+		-DDEVELOPMENT=OFF >>"$work/aot.log" 2>&1 && cmake --build "$work/aot/build" >>"$work/aot.log" 2>&1 ||
+	{ cat "$work/aot.log" >&2; exit 1; }
+for family in none aot; do
+	status=0
+	HL_GC_CARDS_TEST_DROP=$family HL_GC_CARDS_VERIFY=1 HL_GC_CARDS_FILE="$work/aot-cards" HL_GC_STRESS=89 \
+		"$work/aot/main" >"$work/out" 2>"$work/err" || status=$?
+	if [ "$status" != 0 ] || ! grep -q '^stores checked ' "$work/out"; then
+		echo "FAIL: the program compiled ahead of time (dropping $family) exit $status" >&2
+		cat "$work/out" "$work/err" >&2
+		exit 1
+	fi
+	missed=$(grep -c '^GC-CARDS-MISS' "$work/aot-cards" || true)
+	if { [ $family = none ] && [ "$missed" != 0 ]; } || { [ $family = aot ] && [ "$missed" = 0 ]; }; then
+		echo "FAIL: compiled ahead of time, dropping $family gave $missed misses" >&2
+		grep '^GC-CARDS-MISS' "$work/aot-cards" >&2 || true
+		exit 1
+	fi
+done
+printf '%s\n' 'PASS: every store of a young value into an old block went through the card barrier, with and without stress collections, and dropping the barrier, or any one family of it, is caught, compiled ahead of time too'

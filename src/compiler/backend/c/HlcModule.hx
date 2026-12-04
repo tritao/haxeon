@@ -524,6 +524,8 @@ class HlcModule {
 		buffer.add("#ifndef HLC_GENERATED_H\n#define HLC_GENERATED_H\n");
 		if (inlineAllocation)
 			buffer.add("#define HLC_INLINE_ALLOCATION\n");
+		// the generated code's stores are a family of write barriers of their own (gc_write.h)
+		buffer.add('#define HL_GC_WRITE_FAMILY "aot"\n');
 		buffer.add("#include <hlc_prelude.h>\n\n");
 		if (readsValueArrays) {
 			var helper = new StringBuf();
