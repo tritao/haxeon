@@ -15,6 +15,9 @@ class Thread<T> {
 	/** The name it was started with. */
 	public final name:String;
 
+	/** How soon it asked the system to run its work, or null for the system's default. */
+	public final urgency:Null<ThreadUrgency>;
+
 	final finished = new Condition();
 	/** The function the thread runs, until it starts running it. */
 	var run:Null<Void->T>;
@@ -25,16 +28,20 @@ class Thread<T> {
 	/** Posted once the thread has left the runtime, after its function returned (nativeThreadSpawn). */
 	var exited:Null<hl.Abstract<"hl_semaphore">> = null;
 
-	function new(name:String, @:escaping run:Void->T) {
+	function new(name:String, @:escaping run:Void->T, urgency:Null<ThreadUrgency>) {
 		this.name = name;
 		this.run = run;
+		this.urgency = urgency;
 	}
 
-	/** Starts a thread named `name` running `run`; it ends when `run` returns. */
-	public static function spawn<T>(name:String, @:escaping run:Void->T):Thread<T> {
+	/**
+	 * Starts a thread named `name` running `run`; it ends when `run` returns. `urgency` says how soon the system should run its
+	 * work (`ThreadUrgency`); without it, the system schedules it as it does any thread.
+	 */
+	public static function spawn<T>(name:String, @:escaping run:Void->T, ?urgency:ThreadUrgency):Thread<T> {
 		if (name == null || name.length == 0 || run == null)
 			throw new Exception("std.thread.Thread.spawn takes a name and a function");
-		var thread = new Thread<T>(name, run);
+		var thread = new Thread<T>(name, run, urgency);
 		thread.exited = nativeThreadSpawn(thread.body);
 		return thread;
 	}
@@ -43,12 +50,15 @@ class Thread<T> {
 	public static function nameCurrent(name:String):Void
 		nativeThreadName(name);
 
-	/**
-	 * Asks the system to run the calling thread as work a person is waiting on (a build they started): on the fastest cores of a
-	 * CPU with cores of two kinds, not slowed to save power. A hint, which the system may not take; work nobody waits on leaves it.
-	 */
-	public static function markCurrentInteractive():Void
-		nativeThreadMarkInteractive();
+	/** Says how soon the system should run the calling thread's work, for a thread this program did not start with `spawn`. */
+	public static function setCurrentUrgency(urgency:ThreadUrgency):Void
+		nativeThreadUrgency(urgencyLevel(urgency));
+
+	static function urgencyLevel(urgency:ThreadUrgency):Int
+		return switch urgency {
+			case Normal: 0;
+			case Interactive: 1;
+		}
 
 	/**
 	 * Waits until the thread has ended, and answers what its function returned; throws what it threw. An ended thread has also
@@ -99,6 +109,9 @@ class Thread<T> {
 
 	function body():Void {
 		nativeThreadName(name);
+		var asked = urgency;
+		if (asked != null)
+			nativeThreadUrgency(urgencyLevel(asked));
 		var call = run;
 		run = null;
 		if (call == null)
@@ -135,5 +148,17 @@ internal extern function nativeAwaitExit(exited:hl.Abstract<"hl_semaphore">):Voi
 @:hlNative("haxeon_runtime", "__sys_thread_set_name")
 internal extern function nativeThreadName(name:String):Void;
 
-@:hlNative("haxeon_runtime", "__sys_thread_mark_interactive")
-internal extern function nativeThreadMarkInteractive():Void;
+/**
+ * How soon the system should run a thread's work: a hint each platform maps to its own scheduling (Linux: the utilization clamp,
+ * Apple: the quality of service class, Windows: power throttling), which it may not take.
+ */
+enum ThreadUrgency {
+	/** Someone is waiting on it now (a build they started, an editor request, a frame): the fastest cores, not slowed to save power. */
+	Interactive;
+
+	/** As the system schedules any thread. */
+	Normal;
+}
+
+@:hlNative("haxeon_runtime", "__sys_thread_set_urgency")
+internal extern function nativeThreadUrgency(level:Int):Void;

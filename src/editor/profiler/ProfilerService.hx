@@ -217,7 +217,7 @@ class ProfilerService {
 			return;
 		workerStarted = true;
 		Thread.create(() -> {
-			runtime.ThreadName.setCurrent("haxeon.profiler");
+			runtime.CurrentThread.setName("haxeon.profiler");
 			run();
 		});
 	}

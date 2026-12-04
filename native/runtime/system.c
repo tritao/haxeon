@@ -90,35 +90,41 @@ typedef struct {
 #endif
 
 /*
-	Asks the system to run the calling thread as work a person is waiting on: on the fastest cores of a CPU with cores of two
-	kinds, and not slowed to save power. A hint the system may not take; where it has none to give, nothing changes.
-	Linux: the thread's utilization clamp at its top, which a scheduler aware of core capacity places on the biggest cores while
-	letting it run elsewhere when they are busy. Apple: the user-interactive quality of service. Windows: out of the execution
-	speed throttling (EcoQoS) that puts a thread on the efficient cores. Not on Android, whose app sandbox may end a process for a
-	system call bionic does not offer.
+	How soon the system should run the calling thread's work (std.thread.ThreadUrgency): 1, someone is waiting on it, so the
+	fastest cores of a CPU with cores of two kinds and no slowing to save power; 0, as any thread. A hint the system may not take;
+	where it has none to give, nothing changes. Linux: the thread's minimum utilization clamp, at its top or back to none, which a
+	scheduler aware of core capacity follows by preferring the biggest cores while still running the thread elsewhere when they are
+	busy. Apple: the user-interactive or the default quality of service. Windows: out of the execution speed throttling (EcoQoS)
+	that puts a thread on the efficient cores, or back to the system's choice. Not on Android, whose app sandbox may end a process
+	for a system call bionic does not offer.
 */
-HL_PRIM void HL_NAME(__sys_thread_mark_interactive)( void ) {
+HL_PRIM void HL_NAME(__sys_thread_set_urgency)( int level ) {
+	bool interactive = level == 1;
 #if defined(_WIN32)
 #	if defined(THREAD_POWER_THROTTLING_CURRENT_VERSION)
 	THREAD_POWER_THROTTLING_STATE state;
 	memset(&state,0,sizeof(state));
 	state.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
-	state.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+	state.ControlMask = interactive ? THREAD_POWER_THROTTLING_EXECUTION_SPEED : 0;
 	state.StateMask = 0;
 	SetThreadInformation(GetCurrentThread(),ThreadPowerThrottling,&state,sizeof(state));
+#	else
+	(void)interactive;
 #	endif
 #elif defined(__APPLE__)
-	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE,0);
+	pthread_set_qos_class_self_np(interactive ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_DEFAULT,0);
 #elif defined(__linux__) && !defined(__ANDROID__) && defined(SYS_sched_setattr)
 	realtime_sched_attr attr;
 	memset(&attr,0,sizeof(attr));
 	attr.size = sizeof(attr);
 	attr.sched_flags = REALTIME_SCHED_FLAG_KEEP_ALL | REALTIME_SCHED_FLAG_UTIL_CLAMP_MIN;
-	attr.sched_util_min = 1024;
+	attr.sched_util_min = interactive ? 1024 : 0;
 	syscall(SYS_sched_setattr,0,&attr,0);
+#else
+	(void)interactive;
 #endif
 }
-DEFINE_PRIM(_VOID,__sys_thread_mark_interactive,_NO_ARG);
+DEFINE_PRIM(_VOID,__sys_thread_set_urgency,_I32);
 
 HL_PRIM vstring *HL_NAME(__sys_system_name)( void ) {
 #if defined(_WIN32)

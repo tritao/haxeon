@@ -13,11 +13,13 @@ function fail():Int
 function threads():Int {
 	if (Thread.spawn("test.answer", () -> 6 * 7).join() != 42)
 		return 1;
-	// A hint to the scheduler, which changes nothing the thread computes.
-	if (Thread.spawn("test.interactive", () -> {
-		Thread.markCurrentInteractive();
+	// Urgency is a hint to the scheduler, which changes nothing the thread computes, and can be set back.
+	var urgent = Thread.spawn("test.interactive", () -> {
+		Thread.setCurrentUrgency(Normal);
+		Thread.setCurrentUrgency(Interactive);
 		return 6 * 7;
-	}).join() != 42)
+	}, Interactive);
+	if (urgent.join() != 42 || urgent.urgency != Interactive || Thread.spawn("test.normal", () -> 0).urgency != null)
 		return 1;
 	var ran = false;
 	var quiet = Thread.spawn("test.void", () -> {

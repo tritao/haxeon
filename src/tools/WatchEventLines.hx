@@ -34,7 +34,7 @@ class WatchEventLines {
 		#if (target.threaded && !eval)
 		if (path != null)
 			sys.thread.Thread.create(function() {
-				runtime.ThreadName.setCurrent("haxeon.watch.events");
+				runtime.CurrentThread.setName("haxeon.watch.events");
 				while (!flush(false))
 					Sys.sleep(FLUSH_SECONDS);
 			});

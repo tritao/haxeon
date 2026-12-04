@@ -301,10 +301,6 @@ class CompilerServer {
 			}
 		};
 		function run():Void {
-			// The person who asked for the build waits on it: without this, a loaded machine runs it on efficiency cores.
-			#if haxeon
-			std.thread.Thread.markCurrentInteractive();
-			#end
 			var counting = AllocationCensus.begin();
 			function progress(message:String):Void {
 				cancellation.check();
@@ -335,7 +331,8 @@ class CompilerServer {
 			return running == null || running.wait(REQUESTER_POLL_SECONDS);
 		}
 		try {
-			compile = std.thread.Thread.spawn("haxeon.compile", run);
+			// The person who asked for the build waits on it: else a loaded machine may run it on efficiency cores.
+			compile = std.thread.Thread.spawn("haxeon.compile", run, std.thread.Thread.ThreadUrgency.Interactive);
 			watchRequester(client, finished, cancellation);
 		} catch (_:Dynamic)
 			cancellation.cancel();
@@ -354,7 +351,8 @@ class CompilerServer {
 		}
 		try {
 			Thread.create(() -> {
-				runtime.ThreadName.setCurrent("haxeon.compile");
+				runtime.CurrentThread.setName("haxeon.compile");
+				runtime.CurrentThread.setInteractive();
 				run();
 				done.release();
 			});

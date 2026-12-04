@@ -75,12 +75,12 @@ class ProcessRunner {
 			keptError = new haxe.io.BytesOutput();
 		var readers = new Lock();
 		Thread.create(function() {
-			runtime.ThreadName.setCurrent("haxeon.process.stdout");
+			runtime.CurrentThread.setName("haxeon.process.stdout");
 			copyOutput(process.stdout, keep ? keptOutput : forwardOutput ? Sys.stdout() : null, !keep);
 			readers.release();
 		});
 		Thread.create(function() {
-			runtime.ThreadName.setCurrent("haxeon.process.stderr");
+			runtime.CurrentThread.setName("haxeon.process.stderr");
 			copyOutput(process.stderr, keep ? keptError : forwardOutput ? Sys.stderr() : null, !keep);
 			readers.release();
 		});

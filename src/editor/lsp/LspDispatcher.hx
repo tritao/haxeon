@@ -44,11 +44,13 @@ class LspDispatcher {
 		protocol.enableDeferredDiagnostics();
 		protocol.enableProfilerNotifications(emit);
 		Thread.create(() -> {
-			runtime.ThreadName.setCurrent("haxeon.lsp.dispatch");
+			runtime.CurrentThread.setName("haxeon.lsp.dispatch");
+			// Requests and diagnostics as the person types: else a loaded machine may answer them from efficiency cores.
+			runtime.CurrentThread.setInteractive();
 			run();
 		});
 		Thread.create(() -> {
-			runtime.ThreadName.setCurrent("haxeon.lsp.debounce");
+			runtime.CurrentThread.setName("haxeon.lsp.debounce");
 			runDebounce();
 		});
 	}

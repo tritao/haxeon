@@ -18,8 +18,11 @@ function checksums(paths:Array<String>):Array<Int> {
 `Thread.spawn(name, run)` starts a thread running `run`. Every thread has a name, which debuggers, crash dumps and
 profiler captures show ([Profiling](PROFILING.md)): say what it does, and put what tells threads apart first, since
 Linux keeps a name's first 15 bytes. A thread a native library started names itself with `Thread.nameCurrent(name)`.
-A thread whose work someone is waiting on, as a build they started, says so with `Thread.markCurrentInteractive()`: the
-system then prefers the fastest cores of a CPU with two kinds of core for it, and does not slow it to save power. It is a hint.
+
+`Thread.spawn(name, run, urgency)` also says how soon the system should run the thread's work (`ThreadUrgency`): `Interactive`
+when someone is waiting on it now, as a build they started or an editor request, which a CPU with two kinds of core runs on its
+fastest ones and does not slow to save power; `Normal`, or no urgency, as any thread. It is a hint the system may not take. A
+thread `spawn` did not start says it with `Thread.setCurrentUrgency(urgency)`.
 
 | Method | Does |
 | --- | --- |
@@ -27,6 +30,7 @@ system then prefers the fastest cores of a CPU with two kinds of core for it, an
 | `wait(timeoutSeconds)` | waits up to the timeout (negative: without limit): whether the thread has finished |
 | `isFinished()` | whether it has finished, without waiting |
 | `name` | the name it was started with |
+| `urgency` | the urgency it was started with, or null |
 
 A `run` that throws is a bug, and is treated as one where it happens: the thread ends with the exception printed, as an
 uncaught exception is, and `join` throws it again for the thread that needed the result. A thread nobody joins simply
