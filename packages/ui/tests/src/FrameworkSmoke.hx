@@ -1050,6 +1050,19 @@ class FrameworkSmoke {
 		if (provisionalEditor.layout.measure().height < unconstrained.height * 3.0
 			|| provisionalEditor.selectionFocus != 22) return 502;
 		provisionalEditor.dispose();
+		// Layout measures content at widths it may not keep; a wide probe fits the text in fewer lines, but only the
+		// resolved width decides where a scrolled viewport can be.
+		var tailEditor = new TextEditorState(fonts, "a log line that wraps into several rows when the field is narrow");
+		tailEditor.updateLayout(60.0);
+		tailEditor.setViewportHeight(30.0);
+		tailEditor.scrollToEnd();
+		var tailOffset = tailEditor.scrollOffsetY;
+		if (tailOffset <= 0.0) return 506;
+		var wideProbe = @:privateAccess new haxeon.ui.LayoutContent.LayoutMeasureConstraints(0.0, 4000.0, 0.0, 1.0e30);
+		tailEditor.renderMeasurement.measure(wideProbe);
+		tailEditor.updateLayout(60.0);
+		if (tailEditor.scrollOffsetY != tailOffset) return 507;
+		tailEditor.dispose();
 		var blinkEditor = new TextEditorState(fonts, "caret");
 		blinkEditor.focused = true;
 		blinkEditor.resetCaretBlink(10.0);
