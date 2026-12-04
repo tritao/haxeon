@@ -15,10 +15,10 @@ compiling with stock Haxe, so that it can use Haxeon-only language and library f
 The compiler's source compiles with both the pinned stock Haxe (`.tools/haxe`) and Haxeon:
 
 - **Stock Haxe builds** the bootstrap's seed only when the checked-in compiler can no longer build the sources (`haxeon dev
-  bootstrap` falls back to it), any tool on request (`haxeon dev tool-path --stock-haxe`), and the CLI that CMake builds.
-- **Haxeon builds** the development tools (`haxeon dev tool-path`, `ToolArtifacts`), among them the test driver and the test
-  mains it runs, the checked-in release bootstrap (`bootstrap/compiler.hl`, ADR 0003 §12) from the one before it, and, in the
-  self-hosting check, itself to a fixed point. The tools build with the checked-in compiler, which is pinned, so an edit does not
+  bootstrap` falls back to it), and any tool on request (`haxeon dev tool-path --stock-haxe`).
+- **Haxeon builds** the CLI the native build publishes, the development tools (`haxeon dev tool-path`, `ToolArtifacts`), among
+  them the test driver and the test mains it runs, the checked-in release bootstrap (`bootstrap/compiler.hl`, ADR 0003 §12)
+  from the one before it, and, in the self-hosting check, itself to a fixed point. The tools build with the checked-in compiler, which is pinned, so an edit does not
   rebuild the builder first; a tool build costs fewer instructions than with stock Haxe (gate 4). The pre-push hook and CI check
   that the checked-in compiler still builds the sources (`bootstrap-loads`), so the change that breaks it refreshes it (gate 2).
 - **The cost of keeping both:** code forks by build (`#if haxeon` in seven files, among them `HlWriter` and

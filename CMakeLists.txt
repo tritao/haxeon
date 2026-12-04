@@ -386,55 +386,58 @@ add_subdirectory(tests/native)
 include(cmake/haxeon-wasm-runtime.cmake)
 
 # The haxeon command: the VM with an entry point that runs the Haxeon CLI's bytecode (native/haxeon_main.c), which is
-# compiled here with the pinned Haxe from the CLI's sources. It needs the pinned Haxe; without it only hl is built.
-set(HAXEON_PINNED_HAXE "${CMAKE_SOURCE_DIR}/.tools/haxe/haxe${CMAKE_EXECUTABLE_SUFFIX}")
+# compiled here from the CLI's sources by the checked-in compiler (bootstrap/compiler.hl) on the hl built here, as
+# tools.dev.ToolArtifacts builds the other tools.
+set(HAXEON_BOOTSTRAP_COMPILER "${CMAKE_SOURCE_DIR}/bootstrap/compiler.hl")
 set(HAXEON_PROGRAM_STAGING_DIR "${CMAKE_BINARY_DIR}/hashlink-staging")
 set(HAXEON_PROGRAMS hl hlprof-live)
-if(EXISTS "${HAXEON_PINNED_HAXE}")
-  set(HAXEON_CLI_BYTECODE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli.hl")
-  add_executable(haxeon native/haxeon_main.c native/haxeon_vm_main.c)
-  target_include_directories(haxeon PRIVATE vendor/hashlink/src)
-  target_link_libraries(haxeon PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,hlvm>")
-  set_target_properties(haxeon PROPERTIES ENABLE_EXPORTS ON C_STANDARD 11 C_STANDARD_REQUIRED ON)
-  haxeon_use_unix_main_stack(haxeon)
-  # HashLink's main.c is compiled as hl compiles it.
-  foreach(_property IN ITEMS COMPILE_DEFINITIONS COMPILE_OPTIONS)
-    get_target_property(_value hl ${_property})
-    if(_value)
-      set_property(TARGET haxeon APPEND PROPERTY ${_property} "${_value}")
-    endif()
-  endforeach()
-  # On Apple Silicon a JIT needs the allow-jit entitlement, as the HashLink build signs hl (the same condition as its
-  # HL_JIT_AARCH64, which is not visible here).
-  if(APPLE AND ((CMAKE_OSX_ARCHITECTURES MATCHES "arm64" AND NOT CMAKE_OSX_ARCHITECTURES MATCHES "x86_64")
-      OR (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")))
-    add_custom_command(TARGET haxeon POST_BUILD
-      COMMAND codesign --force --sign - --entitlements
-        "${CMAKE_SOURCE_DIR}/vendor/hashlink/other/osx/hl_jit.entitlements" "$<TARGET_FILE:haxeon>"
-      COMMENT "Signing haxeon with allow-jit entitlement"
-    )
+set(HAXEON_CLI_BYTECODE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli.hl")
+add_executable(haxeon native/haxeon_main.c native/haxeon_vm_main.c)
+target_include_directories(haxeon PRIVATE vendor/hashlink/src)
+target_link_libraries(haxeon PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,hlvm>")
+set_target_properties(haxeon PROPERTIES ENABLE_EXPORTS ON C_STANDARD 11 C_STANDARD_REQUIRED ON)
+haxeon_use_unix_main_stack(haxeon)
+# HashLink's main.c is compiled as hl compiles it.
+foreach(_property IN ITEMS COMPILE_DEFINITIONS COMPILE_OPTIONS)
+  get_target_property(_value hl ${_property})
+  if(_value)
+    set_property(TARGET haxeon APPEND PROPERTY ${_property} "${_value}")
   endif()
-  list(APPEND HAXEON_PROGRAMS haxeon)
-
-  # The CLI's bytecode, rebuilt when a source of the compiler's class paths or the pinned Haxe changes.
-  file(GLOB_RECURSE _haxeon_cli_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.hx" "${CMAKE_SOURCE_DIR}/lib/*.hx")
-  set(_haxeon_cli_staged "${HAXEON_PROGRAM_STAGING_DIR}/haxeon-cli.hl")
-  add_custom_command(OUTPUT "${_haxeon_cli_staged}"
-    COMMAND "${HAXEON_PINNED_HAXE}" --cwd "${CMAKE_SOURCE_DIR}" common.hxml -main tools.HaxeonCli -hl "${_haxeon_cli_staged}"
-    DEPENDS ${_haxeon_cli_sources} "${CMAKE_SOURCE_DIR}/common.hxml" "${HAXEON_PINNED_HAXE}"
-    COMMENT "Compiling the Haxeon CLI"
-    VERBATIM
+endforeach()
+# On Apple Silicon a JIT needs the allow-jit entitlement, as the HashLink build signs hl (the same condition as its
+# HL_JIT_AARCH64, which is not visible here).
+if(APPLE AND ((CMAKE_OSX_ARCHITECTURES MATCHES "arm64" AND NOT CMAKE_OSX_ARCHITECTURES MATCHES "x86_64")
+    OR (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")))
+  add_custom_command(TARGET haxeon POST_BUILD
+    COMMAND codesign --force --sign - --entitlements
+      "${CMAKE_SOURCE_DIR}/vendor/hashlink/other/osx/hl_jit.entitlements" "$<TARGET_FILE:haxeon>"
+    COMMENT "Signing haxeon with allow-jit entitlement"
   )
-  add_custom_command(OUTPUT "${HAXEON_CLI_BYTECODE}"
-    COMMAND "${CMAKE_COMMAND}" "-DFROM=${_haxeon_cli_staged}" "-DTO=${HAXEON_CLI_BYTECODE}"
-      -P "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
-    DEPENDS "${_haxeon_cli_staged}" "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
-    COMMENT "Publishing the Haxeon CLI"
-    VERBATIM
-  )
-else()
-  message(STATUS "No pinned Haxe at ${HAXEON_PINNED_HAXE}: building hl without the haxeon command (scripts/bootstrap-tools.sh installs it)")
 endif()
+list(APPEND HAXEON_PROGRAMS haxeon)
+
+# The CLI's bytecode, a release build (ToolArtifacts.BUILD_MODE) rebuilt when a source of the compiler's class paths, the
+# standard library, the checked-in compiler or the VM changes. The compiler writes files of its own beside the output;
+# only the bytecode is published.
+file(GLOB_RECURSE _haxeon_cli_sources CONFIGURE_DEPENDS
+  "${CMAKE_SOURCE_DIR}/src/*.hx" "${CMAKE_SOURCE_DIR}/lib/*.hx" "${CMAKE_SOURCE_DIR}/stdlib/*.hx")
+set(_haxeon_cli_staged "${HAXEON_PROGRAM_STAGING_DIR}/haxeon-cli/haxeon-cli.hl")
+add_custom_command(OUTPUT "${_haxeon_cli_staged}"
+  COMMAND "$<TARGET_FILE:hl>" "${HAXEON_BOOTSTRAP_COMPILER}" --build-mode=release --verbosity=quiet
+    --entry=tools.HaxeonCli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib" "--output=${_haxeon_cli_staged}"
+    "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/lib/portable" "${CMAKE_SOURCE_DIR}/src/tools/HaxeonCli.hx"
+  DEPENDS ${_haxeon_cli_sources} "${HAXEON_BOOTSTRAP_COMPILER}" hl
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+  COMMENT "Compiling the Haxeon CLI"
+  VERBATIM
+)
+add_custom_command(OUTPUT "${HAXEON_CLI_BYTECODE}"
+  COMMAND "${CMAKE_COMMAND}" "-DFROM=${_haxeon_cli_staged}" "-DTO=${HAXEON_CLI_BYTECODE}"
+    -P "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
+  DEPENDS "${_haxeon_cli_staged}" "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
+  COMMENT "Publishing the Haxeon CLI"
+  VERBATIM
+)
 
 # The programs link in a staging directory and are published to the HashLink directory by rename, never overwritten
 # in place: a running VM (the CLI, the test driver, a compiler worker) keeps the file it started from while the native
@@ -475,10 +478,8 @@ add_custom_target(haxeon-native DEPENDS ${HAXEON_PUBLISHED_PROGRAMS} ${HAXEON_CL
   haxeon-sdk
   haxeon-native-tests)
 # What the haxeon launchers bring up to date before running it: the command and the CLI's bytecode.
-if(TARGET haxeon)
-  add_custom_target(haxeon-command DEPENDS "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon${CMAKE_EXECUTABLE_SUFFIX}" "${HAXEON_CLI_BYTECODE}"
-    ${_sdk_native_scripts} ${_shader_tool})
-endif()
+add_custom_target(haxeon-command DEPENDS "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon${CMAKE_EXECUTABLE_SUFFIX}" "${HAXEON_CLI_BYTECODE}"
+  ${_sdk_native_scripts} ${_shader_tool})
 foreach(_hooks IN ITEMS hlprof_penter hlprof_hooks)
   if(TARGET ${_hooks})
     add_dependencies(haxeon-native ${_hooks}-sdk)

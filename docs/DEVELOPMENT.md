@@ -265,7 +265,7 @@ raised.
 
 Setup is two CMake invocations, wrapped by a script per shell. Everything after that is the `haxeon` command, spelled the
 same everywhere. It is a native executable the build puts beside `hl`: the same VM, running the CLI's bytecode, which the
-build compiles with the pinned Haxe and publishes next to it (`native/haxeon_main.c`). It belongs to the SDK the build stages in
+build compiles with the checked-in compiler (`bootstrap/compiler.hl`) and publishes next to it (`native/haxeon_main.c`). It belongs to the SDK the build stages in
 `out/sdk`, which it names in `HAXEON_SDK` and whose manifest names the checkout as its `source` (`build.HaxeonSdk`), and needs
 no library path, so its directory can go on `PATH`.
 
@@ -300,7 +300,7 @@ A command of this tree is a `haxeon` command (`haxeon dev ...`, `haxeon lsp`, `h
 none of those can be, and no alias for any of them:
 
 - what runs before `haxeon` exists: `bootstrap-tools.sh`/`setup.ps1`, `build-native.sh`/`.ps1`, `bootstrap-compiler.sh`
-  (the checked-in compiler, with the pinned Haxe only); the pinned libffi is built by `cmake/libffi.cmake`, which
+  (the checked-in compiler, refreshed from itself, with the pinned Haxe only as its fallback seed); the pinned libffi is built by `cmake/libffi.cmake`, which
   `cmake/Bootstrap.cmake` includes;
 - the launchers of the checkout's builds: `haxeon` (`haxeon.cmd`, `haxeon.ps1`), `hl`, `hlprof-live`, with
   `hashlink-launch.sh` and `hashlink-path.sh` under them; `android-env.sh`, sourced to put the Android tools on `PATH`;
