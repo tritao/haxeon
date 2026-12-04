@@ -901,6 +901,7 @@ class FrameworkSmoke {
 		if (!hostFlagsRefineDiagnostics())
 			throw new Exception("the host's flags did not refine the application's diagnostics as they should");
 		if (!detachedHostContextValid(fonts)) return 503;
+		if (!revealAfterExpansionValid(fonts)) return 504;
 		var rtlLayout = TextLayout.create(fonts,
 			"א",
 			80.0,
@@ -4973,6 +4974,39 @@ class FrameworkSmoke {
 			&& !redirected.allocations && app.capture == set;
 	}
 
+	/**
+	 * A reveal of a row the same synchronization expands into view lands in one submit, although the last layout measured
+	 * the tree collapsed, when its content fit the viewport.
+	 */
+	static function revealAfterExpansionValid(fonts:FontCollection):Bool {
+		var built:Array<String> = [];
+		var model = new RevealTreeModel(built);
+		var controller = new ScrollController();
+		var style = new LayoutStyle();
+		style.width = LayoutAxis.fixed(256.0);
+		style.height = LayoutAxis.fixed(120.0);
+		var context = new UiContext(null, fonts);
+		var expansion = new TreeController();
+		var tree = new TreeView(model, style, controller, 120.0, treeController: expansion);
+		context.submit(tree, new LayoutFrame(256.0, 120.0));
+		expansion.setExpanded("branch", true);
+		context.submit(tree, new LayoutFrame(256.0, 120.0));
+		expansion.setExpanded("branch", false);
+		context.submit(tree, new LayoutFrame(256.0, 120.0));
+		if (controller.offsetY != 0.0) {
+			context.dispose();
+			return false;
+		}
+		built.truncate(0);
+		context.submit(new TreeView(model, style, controller, 120.0, onStateReady: tree -> {
+			tree.setExpanded("branch", true);
+			tree.scrollIntoView("branch:child:30");
+		}, treeController: expansion), new LayoutFrame(256.0, 120.0));
+		var revealed = controller.offsetY > 0.0 && built.indexOf("branch:child:30") >= 0;
+		context.dispose();
+		return revealed;
+	}
+
 	static function detachedHostContextValid(fonts:FontCollection):Bool {
 		var requests = 0;
 		var counted = UiHostContext.detached(fonts, new EventPump(), () -> requests++);
@@ -7197,6 +7231,39 @@ private class SmokeTreeModel implements TreeViewModel {
 		extentCalls++;
 		return key.indexOf(":child:") >= 0 ? 28.0 : 24.0;
 	}
+
+	public function buildItem(key:String):View {
+		builtKeys.push(key);
+		return new Text(key);
+	}
+
+	public function revision():Int return 1;
+}
+
+/** One collapsed branch of forty rows: collapsed, the tree fits its viewport. */
+private class RevealTreeModel implements TreeViewModel {
+	final builtKeys:Array<String>;
+
+	public function new(builtKeys:Array<String>) this.builtKeys = builtKeys;
+
+	public function rootCount():Int return 1;
+
+	public function rootRange(start:Int, count:Int):Array<TreeRootMetadata>
+		return [for (index in start...(start + count)) new TreeRootMetadata("branch", true)];
+
+	public function rootKeyAt(index:Int):String return "branch";
+
+	public function childCount(parentKey:String):Int return parentKey == "branch" ? 40 : 0;
+
+	public function childKeyAt(parentKey:String, index:Int):String return '$parentKey:child:$index';
+
+	public function initiallyExpanded(key:String):Bool return false;
+
+	public function estimatedExtent():Float return 24.0;
+
+	public function extentIsUniform():Bool return true;
+
+	public function extentAt(key:String):Float return 24.0;
 
 	public function buildItem(key:String):View {
 		builtKeys.push(key);
