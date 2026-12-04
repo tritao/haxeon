@@ -1105,6 +1105,11 @@ class WasmFunctionLower {
 					// Any boxed number converts to Int or Float, as on HashLink: JSON gives an Int box for a whole number.
 					emit(body,
 						dynamicNumber(output.type, requiredLocal(values, value.id), requiredLocal(values, output.id)));
+					case F32 if (value.type.match(Dyn)):
+						// Any boxed number, rounded to Float32 and held widened, as a Float32 local is.
+						var destination = requiredLocal(values, output.id);
+						emit(body, dynamicNumber(F64, requiredLocal(values, value.id), destination)
+							.concat([LocalGet(destination), F32DemoteF64, F64PromoteF32, LocalSet(destination)]));
 					case Bool, I64 if ((switch (value.type) {
 						case Dyn:
 							true;
@@ -2471,6 +2476,9 @@ class WasmFunctionLower {
 
 	/** Linear Dynamic representation of a value: primitives are boxed with their runtime type id. */
 	function boxedValue(type:IrType, source:Int, destination:Int, allocator:Int):Array<WasmInstruction> {
+		// A Float32 is held widened in an f64 local and is a Float once it is Dynamic, as on Wasm GC.
+		if (type.match(F32))
+			type = F64;
 		var size = switch type {
 			case I32, Bool, RawPtr, TypeRef, Abstract("native_callback"):
 				WasmLayout.DYN_I32_SIZE;
