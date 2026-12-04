@@ -35,6 +35,23 @@ set_target_properties(jit_native_properties PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${HAXEON_RUNTIME_OUTPUT_DIR}"
 )
 
+# A library that declares its stores go through the write barrier and one that does not (test-gc-young.sh).
+foreach(variant marked plain)
+  add_library(gc_library_${variant} SHARED gc_native_library.c)
+  target_include_directories(gc_library_${variant} PRIVATE "${CMAKE_SOURCE_DIR}/vendor/hashlink/src")
+  target_link_libraries(gc_library_${variant} PRIVATE hl)
+  if(APPLE)
+    target_link_options(gc_library_${variant} PRIVATE "-Wl,-undefined,dynamic_lookup")
+  endif()
+  set_target_properties(gc_library_${variant} PROPERTIES
+    PREFIX ""
+    SUFFIX ".hdll"
+    RUNTIME_OUTPUT_DIRECTORY "${HAXEON_RUNTIME_OUTPUT_DIR}"
+    LIBRARY_OUTPUT_DIRECTORY "${HAXEON_RUNTIME_OUTPUT_DIR}"
+  )
+endforeach()
+target_compile_definitions(gc_library_marked PRIVATE GC_LIBRARY_MARKED)
+
 # The C programs and HashLink libraries the GC, JIT and loader integration tests run (tests/integration/test-gc-*.sh,
 # test-jit-*-allocation.sh and test-code-link.sh), built with the VM so they take its compile settings: its C runtime with
 # MSVC, its headers, its optimization. A program hosts the VM itself and links the static core; a library is loaded into hl

@@ -27,4 +27,29 @@ for stress in 0 997 89; do
 		fi
 	done
 done
-printf '%s\n' 'PASS: young collections kept every block a full mark reaches, with and without stress collections, on one and four mark threads'
+# A native library that does not declare its stores go through the write barrier turns young collections off, saying so
+# once; one that declares it keeps them on.
+for variant in Plain Marked; do
+	"$root/scripts/haxeon" -cp "$root/tests/fixtures/gc-native-library" -main $variant -hl "$work/$variant.hl" >"$work/compile.log" 2>&1 ||
+		{ cat "$work/compile.log" >&2; exit 1; }
+	status=0
+	LD_LIBRARY_PATH="$root/out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" HL_GC_YOUNG=1 HL_GC_YOUNG_TRIGGER=262144 \
+		HL_GC_YOUNG_LOG="$work/log" "$root/scripts/hl" "$work/$variant.hl" >"$work/out" 2>"$work/err" || status=$?
+	if [ "$status" != 0 ] || ! grep -q '^calls checked ' "$work/out"; then
+		echo "FAIL: the program calling a native library ($variant) exit $status" >&2
+		cat "$work/out" "$work/err" >&2
+		exit 1
+	fi
+	notices=$(grep -c 'young collections are off: the native library gc_library_plain' "$work/err" || true)
+	young=$(grep -c '^GC-YOUNG,.*full=0' "$work/log" || true)
+	if [ $variant = Plain ] && { [ "$notices" != 1 ] || [ "$young" != 0 ]; }; then
+		echo "FAIL: a library that does not declare its stores left young collections on ($young young, $notices notices)" >&2
+		exit 1
+	fi
+	if [ $variant = Marked ] && { [ -s "$work/err" ] || [ "$young" -lt 3 ]; }; then
+		echo "FAIL: a library that declares its stores turned young collections off ($young young)" >&2
+		cat "$work/err" >&2
+		exit 1
+	fi
+done
+printf '%s\n' 'PASS: young collections kept every block a full mark reaches, with and without stress collections, on one and four mark threads, and a native library that does not declare its stores turns them off'

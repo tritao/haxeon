@@ -997,6 +997,15 @@ for MinGW) into the generated thunk library. The CMake target should therefore
 produce the package's declared `<package>.hdll` output and its matching import
 archive in the same native output directory.
 
+A `.hdll` whose primitives store collector pointers into collector blocks must
+make each such store through the write barrier (the helpers of `gc_write.h`, such
+as `hl_gc_store_ref`, or `hl_gc_write_barrier`), and says so by writing
+`HL_GC_BARRIER_STORES` at file scope in one of its sources; a library that stores
+none can say so too. With young collections on (`HL_GC_YOUNG=1`), loading a
+library that does not turns them off for the rest of the process, and the VM says
+which library did once. Calls through `@:cNative` see no collector blocks and need
+nothing.
+
 Use NativeKit's public C ABI for bindings to its shipped libraries. The UI library
 hides the C++ symbols for its internal `nkui::DisplayList` class.
 

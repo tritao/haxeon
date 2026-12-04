@@ -27,9 +27,12 @@ for stress in 0 997 89; do
 done
 # The negative controls: with the barrier recording nothing, or one family of it (gc_write.h), the checker must report
 # misses, so the program reaches each family. Not in the list: OSetThis and OSetEnumField, which Haxeon does not emit;
-# OSetMem and OSetGlobal, which store no pointer into the heap (flat values hold none); and the natives that store only
-# into a block they just allocated, or that no test reaches yet: std/{buffer,bytes,cast,error,fun,sys,thread,types},
-# runtime/{bytes,iterators,native_call,strings,system} and the C backend's output.
+# OSetMem and OSetGlobal, which store no pointer into the heap (flat values hold none); the natives that store only an
+# older value into a block they just allocated (boxing, closures); those that fill a block they allocated while
+# allocating what goes in it (environment, directory listings, enum parameters, stack frames, call arguments), which only
+# a collection inside the native would show; and those no Haxeon program reaches but through them:
+# std/{buffer,bytes,cast,error,fun,sys,thread,types}, runtime/{bytes,iterators,native_call,strings,system}, and the C
+# backend's output.
 for family in all OSetField OSetArray OSetRef std/array std/maps std/obj runtime/arrays runtime/value_arrays; do
 	status=0
 	HL_GC_CARDS_TEST_DROP=$family HL_GC_CARDS_VERIFY=1 HL_GC_CARDS_FILE="$work/dropped" HL_GC_STRESS=89 run || status=$?

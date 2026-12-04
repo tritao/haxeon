@@ -325,9 +325,15 @@ Estimate: 1–2 weeks. Risk: medium; the work is an audit, and the oracle decide
   `OSetArray`, `OSetRef`, `std/array`, `std/maps`, `std/obj`, `runtime/arrays` and `runtime/value_arrays`. Haxeon
   emits no `OSetThis` or `OSetEnumField`, and `OSetMem` and `OSetGlobal` store no pointer into the heap (a flat value
   holds none).
-- Not done: the natives no test reaches with an old block yet (`std/{buffer,bytes,cast,error,fun,sys,thread,types}`,
-  `runtime/{bytes,iterators,native_call,strings,system}`, the C backend's output), the audit of natives outside the
-  fork and the runtime, the unknown-native rule, and macOS/Windows runs.
+- **The oracle elsewhere.** Under the checker the self-compile, the UI library's tests (93) and a 4,000-frame UI soak
+  report no miss. The natives no test reaches with an old block (`std/{buffer,bytes,cast,error,fun,sys,thread,types}`,
+  `runtime/{bytes,iterators,native_call,strings,system}`) either store an older value into a block they just
+  allocated or fill a block they allocated while allocating its contents; their barriers stay, as the typed mutation
+  boundary `gc_write.h` defines. Packages' natives reach no collector block: they are `@:cNative` calls.
+- **Unknown natives.** A `.hdll` declares with `HL_GC_BARRIER_STORES` that its stores go through the barrier. With
+  young collections on, loading one that does not turns them off for the rest of the process (every collection is then
+  a full one, at the default collector's points) and says so once; `test-gc-young.sh` checks both ways.
+- Not done: macOS and Windows runs, and the C backend's output as a family of its own.
 
 ### Phase 2: young collections with sticky mark bits
 
