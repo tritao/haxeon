@@ -31,12 +31,6 @@ class StdlibNames {
 
 	public static inline final STD = "Std";
 
-	/**
-	 * `Std.string(value)`, typed as the interpolation `'$value'`, so it prints by the static type. It becomes an ordinary
-	 * function once a value prints the same through Dynamic: maps from a descriptor of their types, enums through their own
-	 * `toString`.
-	 */
-	public static inline final STD_STRING = "Std.string";
 	public static inline final STD_INT = "Std.int";
 	public static inline final STD_IS_OF_TYPE = "Std.isOfType";
 	public static inline final STD_IS_EXACT_TYPE = "Std.isExactType";
@@ -338,7 +332,6 @@ class StdlibNames {
 		RESULT,
 		EREG,
 		STD,
-		STD_STRING,
 		STD_INT,
 		STD_IS_OF_TYPE,
 		STD_IS_EXACT_TYPE,

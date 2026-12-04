@@ -987,7 +987,6 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		for (key in dependencies)
 			// Typing a string conversion clears no facts either, so neither does depending on one.
 			if (key != compiler.types.analysis.PurityInference.TO_STRING
-				&& key != StdlibNames.STD_STRING
 				&& !(isPureCall(key) || isNoReturnCall(key)))
 				return false;
 		return true;

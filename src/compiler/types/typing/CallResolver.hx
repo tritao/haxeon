@@ -3123,8 +3123,6 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				ParameterOf("floor", "v"));
 			return new TypedExpression(TCall("__math_floor", [value]), TInt, span);
 		}
-		if (name == StdlibNames.STD_STRING && arguments.length == 1)
-			return bodyTyper.typeExpression(TextOf(arguments[0], span), scope, expectedType);
 		if (name == StdlibNames.STD_INT) {
 			if (arguments.length != 1)
 				fail(DiagnosticCode.CALL_FORM, 'Function "Std.int" expects 1 argument, got ${arguments.length}', span);

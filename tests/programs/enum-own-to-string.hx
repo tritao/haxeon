@@ -1,5 +1,5 @@
 // An enum that declares toString() is converted to text through it where its type is the static one: interpolation,
-// concatenation and Std.string, and a nullable one holding null is "null". Through Dynamic it prints its case.
+// and concatenation, and a nullable one holding null is "null". Through Dynamic (Std.string too) it prints its case.
 enum Shape {
 	Circle(radius:Int);
 	Square;
@@ -13,7 +13,7 @@ enum Shape {
 
 function main():Int {
 	var circle = Shape.Circle(2), absent:Null<Shape> = null, present:Null<Shape> = Square;
-	if ('$circle' != "circle of 2" || "a " + circle != "a circle of 2" || Std.string(Shape.Square) != "square")
+	if ('$circle' != "circle of 2" || "a " + circle != "a circle of 2" || '${Shape.Square}' != "square")
 		return 1;
 	if ('$absent' != "null" || '$present' != "square")
 		return 2;
