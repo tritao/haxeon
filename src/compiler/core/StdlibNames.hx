@@ -266,6 +266,7 @@ class StdlibNames {
 
 	public static inline final WASM_HOST_ERROR = "haxeon.wasm.HostError";
 	public static inline final WASM_UNCAUGHT = "haxeon.wasm.Uncaught";
+	public static inline final WASM_UNCAUGHT_STACK = "haxeon.wasm.UncaughtStack";
 
 	/**
 	 * The functions the compiler expands at each call. The standard library declares each as an `extern` without a body or
@@ -486,7 +487,8 @@ class StdlibNames {
 		FUTURE,
 		CODE_IDENTITY_TABLE,
 		WASM_HOST_ERROR,
-		WASM_UNCAUGHT
+		WASM_UNCAUGHT,
+		WASM_UNCAUGHT_STACK
 	];
 
 }

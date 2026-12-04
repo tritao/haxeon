@@ -21,6 +21,26 @@ var HaxeonWasmHost = (() => {
   }
 
   /**
+   * The Wasm frames of the stack now running, innermost first, each the function's name from the module's name section
+   * (`wasm-function[N]` for one without): the guest's stack, for a guest compiled with `--wasm-host-stacks`. Engines write
+   * a frame as V8's `at NAME (wasm://...:wasm-function[N]:0x...)` or Firefox's `NAME@...:wasm-function[N]:0x...`.
+   */
+  function wasmFrames() {
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 1000;
+    const stack = String(new Error().stack);
+    Error.stackTraceLimit = limit;
+    const frames = [];
+    for (const line of stack.split("\n")) {
+      const index = /wasm-function\[\d+\]/.exec(line);
+      if (!index) continue;
+      const named = /^\s*at (.+?) \(/.exec(line) ?? /^([^@\s]+)@/.exec(line);
+      frames.push(named ? named[1] : index[0]);
+    }
+    return frames;
+  }
+
+  /**
    * What HashLink prints for an exception that escaped the guest: "Uncaught exception: " and the text of the value thrown
    * (haxeon.wasm.Uncaught, compiled into every guest), or null when `error` is not the guest's exception.
    */
@@ -30,9 +50,14 @@ var HaxeonWasmHost = (() => {
     const value = text(error.getArg(tag, 0));
     // A null string is 0 from a wasm32 guest and null from a wasm-gc one.
     if (value === null || value === 0) return "Uncaught exception";
-    const length = exports["haxeon.wasm.Uncaught.byteLength"](value), bytes = new Uint8Array(length);
-    for (let index = 0; index < length; index++) bytes[index] = exports["haxeon.wasm.Uncaught.byteAt"](value, index);
-    return "Uncaught exception: " + new TextDecoder().decode(bytes);
+    const read = text => {
+      const length = exports["haxeon.wasm.Uncaught.byteLength"](text), bytes = new Uint8Array(length);
+      for (let index = 0; index < length; index++) bytes[index] = exports["haxeon.wasm.Uncaught.byteAt"](text, index);
+      return new TextDecoder().decode(bytes);
+    };
+    // A guest with host stacks (--wasm-host-stacks) also gives the stack's lines, "\n  at <frame>" each.
+    const stack = exports["haxeon.wasm.UncaughtStack.text"];
+    return "Uncaught exception: " + read(value) + (typeof stack === "function" ? read(stack(error.getArg(tag, 0))) : "");
   }
 
   /** `error` as a JavaScript Error naming what the guest threw, when it is the guest's exception; else `error` itself. */
@@ -142,7 +167,13 @@ var HaxeonWasmHost = (() => {
             throw new Error(`the guest does not export callback entry ${cString(entry)}`);
           return emscripten.addFunction((...args) => target(id, ...args), cString(signature));
         },
-        callback_close: index => emscripten.removeFunction(index)
+        callback_close: index => emscripten.removeFunction(index),
+        // The guest's stack, named, for a guest compiled with --wasm-host-stacks: the guest reads it a byte at a time.
+        stack_capture: () => {
+          stackBytes = encoder.encode(wasmFrames().join("\n"));
+          return stackBytes.length;
+        },
+        stack_byte: index => stackBytes[index] ?? 0
       },
       std: {
         sys_time: () => Date.now() / 1000,
@@ -170,6 +201,7 @@ var HaxeonWasmHost = (() => {
       })
     };
     const encoder = new TextEncoder();
+    let stackBytes = new Uint8Array(0);
     // Each argument is written once, NUL-terminated, where it stays while the guest runs.
     const argumentAddresses = [];
     const argumentAddress = index => {

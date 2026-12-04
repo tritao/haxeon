@@ -26,6 +26,14 @@ typedef WasmClosureTypes = {
 }
 
 class WasmModuleSupport {
+	/**
+	 * The host natives that name an exception's stack (haxe.CallStack on Wasm): imports from "haxeon_host" with
+	 * `CompileOptions.wasmHostStacks`, functions giving 0 bytes without it.
+	 */
+	public static inline final HOST_STACK_CAPTURE = "stack_capture";
+
+	public static inline final HOST_STACK_BYTE = "stack_byte";
+
 	public static function enumCaseKey(name:String, constructor:Int):String
 		return "$enum-case:" + name.length + ":" + name + ":" + constructor;
 

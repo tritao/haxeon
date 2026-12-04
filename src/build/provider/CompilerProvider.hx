@@ -63,6 +63,10 @@ class CompilerProvider {
 			arguments.push("--wasm-memory-contract=" + contract);
 			inputs.push(contract);
 		}
+		// A Wasm module run under the shipped host (`haxeon test`, a web app) names its exceptions' stacks through it, in a
+		// development build: a release build imports nothing for them.
+		if (context.environment.target.isWasm() && context.nativesFromHost && (live || context.developmentMetadata))
+			arguments.push(compiler.CompileOptions.WASM_HOST_STACKS);
 		if (context.environment.target.isWasm() && project.manifest.app != null) {
 			var exports = haxe.io.Path.join([project.root, "web", "exports.txt"]);
 			if (sys.FileSystem.exists(exports)) {

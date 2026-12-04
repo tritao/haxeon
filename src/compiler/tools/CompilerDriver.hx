@@ -64,6 +64,7 @@ class CompilerDriver {
 			wasmGcStress: request.wasmGcStress,
 			wasmRuntimeNeutral: request.wasmRuntimeNeutral,
 			wasmLegacyExceptions: request.options.wasmLegacyExceptions,
+			wasmHostStacks: request.options.wasmHostStacks,
 			checkReuse: request.options.checkReuse,
 			exports: request.exports,
 			standardLibrary: request.stdlib

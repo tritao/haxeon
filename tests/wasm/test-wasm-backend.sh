@@ -178,6 +178,10 @@ for target in wasm32 wasm-gc; do
 		--target=$target --output="$out_dir/wasm-cli-uncaught-$target.wasm" --entry=wasm-uncaught \
 		--export=wasm-uncaught.throwException --export=wasm-uncaught.throwString --export=wasm-uncaught.throwInt \
 		--root=tests/programs tests/programs/wasm-uncaught.hx
+	haxeon_compile_async \
+		--target=$target --output="$out_dir/wasm-cli-uncaught-stacks-$target.wasm" --entry=wasm-uncaught --wasm-host-stacks \
+		--export=wasm-uncaught.throwException --export=wasm-uncaught.throwString --export=wasm-uncaught.throwInt \
+		--root=tests/programs tests/programs/wasm-uncaught.hx
 	for inline in 0 1; do
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) \
 			--target=$target --output="$out_dir/wasm-cli-host-callbacks-inline-$inline-$target.wasm" --entry=wasm-callbacks \
@@ -953,6 +957,26 @@ const cases = [
       if (text !== expected)
         throw new Error(`${target}: ${name} escaped as ${JSON.stringify(text)}, expected ${JSON.stringify(expected)}`);
     }
+  }
+  // With --wasm-host-stacks the host names the stack when the exception is made, and the report gives its frames; without
+  // it the module imports nothing for stacks.
+  for (const target of ["wasm32", "wasm-gc"]) {
+    const plain = new WebAssembly.Module(fs.readFileSync(path.join(out, `wasm-cli-uncaught-${target}.wasm`)));
+    if (WebAssembly.Module.imports(plain).some(entry => entry.name.startsWith("stack_")))
+      throw new Error(`${target}: a module without host stacks imports a stack function`);
+    const module = new WebAssembly.Module(fs.readFileSync(path.join(out, `wasm-cli-uncaught-stacks-${target}.wasm`)));
+    const {exports} = await context.adapter.instantiate(module, {});
+    const reports = {};
+    for (const name of ["throwException", "throwString"]) {
+      try {
+        exports[`wasm-uncaught.${name}`]();
+      } catch (error) {
+        reports[name] = context.adapter.uncaughtText(exports, error);
+      }
+    }
+    if (reports.throwException !== "Uncaught exception: the message, λ\n  at wasm-uncaught.throwException"
+        || reports.throwString !== "Uncaught exception: a thrown string")
+      throw new Error(`${target}: host stacks reported ${JSON.stringify(reports)}`);
   }
   console.log("PASS: Wasm hosts report an exception that escapes the guest with its message");
   console.log("PASS: Wasm modules validate and execute");

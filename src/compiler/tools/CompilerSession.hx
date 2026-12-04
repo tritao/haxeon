@@ -93,17 +93,21 @@ class CompilerSession {
 	};
 
 	/**
-	 * Stdlib modules a Wasm host calls into, compiled into every guest: haxeon.wasm.Uncaught, which reports an exception
-	 * that escapes, and in a guest that shares linear memory with its host haxeon.wasm.HostError, which reads its message
-	 * from that memory (wasm32 always, wasm-gc when it imports memory).
+	 * Stdlib modules a Wasm host calls into: haxeon.wasm.Uncaught in every guest, which reports an exception that escapes;
+	 * with host stacks haxeon.wasm.UncaughtStack, which gives its stack; and in a guest that shares linear memory with its
+	 * host haxeon.wasm.HostError, which reads its message from that memory (wasm32 always, wasm-gc when it imports memory).
 	 */
-	static function hostModules(request:CompilerRequest):Array<String>
-		return switch BackendTargets.parse(request.target) {
+	static function hostModules(request:CompilerRequest):Array<String> {
+		var modules = switch BackendTargets.parse(request.target) {
 			case Wasm32: [StdlibNames.WASM_UNCAUGHT, StdlibNames.WASM_HOST_ERROR];
 			case WasmGc if (request.importMemory == true): [StdlibNames.WASM_UNCAUGHT, StdlibNames.WASM_HOST_ERROR];
 			case WasmGc: [StdlibNames.WASM_UNCAUGHT];
-			case _: [];
+			case _: return [];
 		};
+		if (request.options.wasmHostStacks)
+			modules.push(StdlibNames.WASM_UNCAUGHT_STACK);
+		return modules;
+	}
 
 	public function prepare(request:CompilerRequest, report:String->Void):Compiler {
 		// A fresh request owes nothing to the requests before it.

@@ -135,6 +135,7 @@ class WasmBackend implements Backend {
 			memoryContract: options.memoryContract, wasmMemoryStats: options.wasmMemoryStats,
 			wasmGcAllocationCount: options.wasmGcAllocationCount, wasmGcStress: options.wasmGcStress,
 			wasmRuntimeNeutral: options.wasmRuntimeNeutral, wasmLegacyExceptions: options.wasmLegacyExceptions,
+			wasmHostStacks: options.wasmHostStacks,
 			checkReuse: options.checkReuse,
 			exports: options.exports,
 			wasmLinearRuntime: options.wasmLinearRuntime,

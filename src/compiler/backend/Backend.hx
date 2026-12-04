@@ -33,6 +33,9 @@ typedef BackendOptions = {
 	/** Wasm GC exception handling in the legacy try/catch encoding (`CompileOptions.wasmLegacyExceptions`). */
 	final ?wasmLegacyExceptions:Bool;
 
+	/** Exceptions name their stacks through the host (`CompileOptions.wasmHostStacks`). */
+	final ?wasmHostStacks:Bool;
+
 	/** The backend's own passes check what they reuse and prune, as the compile does (`CompileOptions.checkReuse`). */
 	final ?checkReuse:Bool;
 	final ?exports:Array<String>;

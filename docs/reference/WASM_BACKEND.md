@@ -77,6 +77,15 @@ under `#if wasm`, shared by both targets:
   gives what HashLink prints, `Uncaught exception: <message>`. The test runner
   prints it, and an app's `main` and frame loop rethrow it as a JavaScript
   `Error` with that message.
+- Wasm has no way for a guest to read its own stack, so `Exception.stack` and
+  `CallStack` are empty unless the module is compiled with `--wasm-host-stacks`.
+  The module then imports `haxeon_host.stack_capture` and `stack_byte`: the
+  host names the stack when an exception is made, from the module's name
+  section, and the guest reads it a byte at a time. Frames are `Class.method`
+  without file or line, and the uncaught report lists them as HashLink does.
+  `haxeon-host.js` implements both; `haxeon test` and development builds of
+  web apps turn the option on. A bare engine such as the Wasmtime CLI cannot
+  supply the imports, so leave the option off for it.
 - `Reflect.deleteField` on a compiled class or record resets the field to null
   (zero for numbers) and reports success, as HashLink does; only dynamic
   objects actually lose the field.

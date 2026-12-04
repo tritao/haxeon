@@ -30,6 +30,9 @@ class WasmLinearRuntime {
 						"sys_thread_cpu_time", "sys_process_memory",
 						"sys_getpid", "sys_sleep", "sys_get_char", "sys_exit", "native_alloc", "native_free":
 						runtimeImport(module, native);
+					case WasmModuleSupport.HOST_STACK_CAPTURE,
+						WasmModuleSupport.HOST_STACK_BYTE if (context.options.wasmHostStacks == true):
+						runtimeImport(module, native);
 					default:
 				}
 	}
@@ -373,6 +376,20 @@ class WasmLinearRuntime {
 				"sys_get_char", "sys_exit",
 				"native_alloc", "native_free":
 				native == null ? null : runtimeImportIndex(module, native);
+			// Without CompileOptions.wasmHostStacks a stack has no bytes, and the module imports nothing for it.
+			case WasmModuleSupport.HOST_STACK_CAPTURE, WasmModuleSupport.HOST_STACK_BYTE:
+				if (native == null)
+					null;
+				else if (context.options.wasmHostStacks == true)
+					runtimeImportIndex(module, native);
+				else
+					module.addFunction(WasmFunctionBuilder.fromRaw(name, {
+						parameters: [for (_ in native.arguments) I32],
+						results: [I32]
+					}, [], [
+						I32Const(0),
+						Return
+					]));
 			case "__bytes_alloc": addBytesAlloc(module, name, allocator);
 			case "__int64_to_string": addInt64ToString(module, name, allocator);
 			case "__int64_parse": addInt64Parse(module, name, failure);

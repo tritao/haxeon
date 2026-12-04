@@ -183,7 +183,8 @@ class WasmGcModuleBuilder {
 			module.globals.push({type: I32, mutable: true, init: [I32Const(memoryEnd)]});
 		}
 		addGcCNativeImports(module, functions, program, usedCNatives);
-		addGcRuntimeNativeFunctions(module, functions, plan, gcRepresentation, program, usedNatives);
+		addGcRuntimeNativeFunctions(module, functions, plan, gcRepresentation, program, usedNatives,
+			options.wasmHostStacks == true);
 		for (native in program.natives)
 			if (usedNatives.exists(native.name)) {
 				var reflection = WasmGcReflection.define(module, functions, globals, plan, gcRepresentation, program,
@@ -765,12 +766,13 @@ class WasmGcModuleBuilder {
 
 	static function addGcRuntimeNativeFunctions(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
 			representation:WasmGcRepresentation,
-			program:IrProgram, used:Map<String, Bool>):Void {
+			program:IrProgram, used:Map<String, Bool>, hostStacks:Bool):Void {
 		// Imports first: they take the function indices before every defined function, so adding one after a defined
 		// function would leave that function's recorded index pointing at its neighbour.
 		for (native in program.natives)
 			if (used.exists(native.name)
-				&& (isGcRuntimeMathImport(native.symbol) || isGcRuntimeSystemImport(native.symbol))) {
+				&& (isGcRuntimeMathImport(native.symbol) || isGcRuntimeSystemImport(native.symbol)
+				|| (hostStacks && isHostStackNative(native.symbol)))) {
 				var parameters = [for (argument in native.arguments) WasmModuleSupport.requireValueType(argument)],
 					results = switch native.result {
 						case Void: [];
@@ -783,6 +785,13 @@ class WasmGcModuleBuilder {
 					results: results
 				}));
 			}
+		// Without CompileOptions.wasmHostStacks a stack has no bytes, and the module imports nothing for it.
+		for (native in program.natives)
+			if (used.exists(native.name) && !hostStacks && isHostStackNative(native.symbol))
+				functions.set(native.name,
+					module.addFunction(new WasmFunction(native.name,
+					plan.wasmFunctionType(native.arguments, native.result),
+					[], [I32Const(0), Return])));
 		for (native in program.natives)
 			if (used.exists(native.name) && native.symbol == "__math_fmod")
 				functions.set(native.name,
@@ -859,6 +868,9 @@ class WasmGcModuleBuilder {
 			default: false;
 		};
 	}
+
+	static function isHostStackNative(symbol:Null<String>):Bool
+		return symbol == WasmModuleSupport.HOST_STACK_CAPTURE || symbol == WasmModuleSupport.HOST_STACK_BYTE;
 
 	static function isGcRuntimeSystemImport(symbol:Null<String>):Bool {
 		return switch symbol {
@@ -943,6 +955,7 @@ class WasmGcModuleBuilder {
 				"__string_last_index_of_from", "__string_to_lower_case", "__string_to_upper_case", "__string_split",
 				"__string_substring",
 				"__string_from_char_code", "__wasm_memory_load_i32", "__runtime_ascii_string", "__runtime_set_ascii",
+				WasmModuleSupport.HOST_STACK_CAPTURE, WasmModuleSupport.HOST_STACK_BYTE,
 				"sys_time",
 				"__sys_monotonic_time",
 				"sys_cpu_time", "sys_thread_cpu_time",

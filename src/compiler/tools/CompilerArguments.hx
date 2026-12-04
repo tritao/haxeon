@@ -226,6 +226,8 @@ class CompilerArguments {
 			throw new UsageError("--wasm-gc-allocation-count requires --target=wasm-gc");
 		if (wasmRuntimeNeutral && backend != Wasm32)
 			throw new UsageError("--wasm-runtime-neutral requires --target=wasm32");
+		if (optionFlags.indexOf(compiler.CompileOptions.WASM_HOST_STACKS) >= 0 && !wasm)
+			throw new UsageError("--wasm-host-stacks requires a Wasm target");
 		// A live module's host calls its exports by name, as a Wasm host does.
 		if (exports.length != 0 && !wasm && !live)
 			throw new UsageError("Function exports require a Wasm32 or Wasm GC target, or --live");

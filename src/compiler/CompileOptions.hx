@@ -11,6 +11,7 @@ typedef CompileOptionsInit = {
 	final ?strengthReduction:Bool;
 	final ?checkReuse:Bool;
 	final ?wasmLegacyExceptions:Bool;
+	final ?wasmHostStacks:Bool;
 	final ?reverseTypingOrder:Bool;
 	final ?parseThreads:Int;
 	final ?keepSession:Bool;
@@ -51,6 +52,13 @@ class CompileOptions {
 
 	/** Emit Wasm GC exception handling in the legacy try/catch encoding, for hosts without the standard one. */
 	public final wasmLegacyExceptions:Bool;
+
+	/**
+	 * Name the call stack of each exception a Wasm guest makes through its host (`haxeon_host.stack_capture`), so
+	 * `Exception.stack` has frames and an uncaught exception is reported with them. Without it the module imports nothing
+	 * for stacks, and they are empty.
+	 */
+	public final wasmHostStacks:Bool;
 
 	/**
 	 * Type the program's function bodies and field initializers in reverse declaration order. Output must not change: a body's
@@ -167,6 +175,7 @@ class CompileOptions {
 		strengthReduction = init == null || init.strengthReduction != false;
 		checkReuse = init != null && init.checkReuse == true;
 		wasmLegacyExceptions = init != null && init.wasmLegacyExceptions == true;
+		wasmHostStacks = init != null && init.wasmHostStacks == true;
 		reverseTypingOrder = init != null && init.reverseTypingOrder == true;
 		parseThreads = init == null || init.parseThreads == null || init.parseThreads < 1 ? 1 : init.parseThreads;
 		keepSession = init == null || init.keepSession != false;
@@ -237,6 +246,7 @@ class CompileOptions {
 			strengthReduction: strengthReduction,
 			checkReuse: checkReuse,
 			wasmLegacyExceptions: wasmLegacyExceptions,
+			wasmHostStacks: wasmHostStacks,
 			reverseTypingOrder: reverseTypingOrder,
 			parseThreads: parseThreads,
 			keepSession: keepSession,
@@ -267,6 +277,8 @@ class CompileOptions {
 			flags.push("--check-reuse");
 		if (wasmLegacyExceptions)
 			flags.push("--wasm-legacy-exceptions");
+		if (wasmHostStacks)
+			flags.push(WASM_HOST_STACKS);
 		if (reverseTypingOrder)
 			flags.push("--reverse-typing-order");
 		if (parseThreads > 1)
@@ -311,6 +323,9 @@ class CompileOptions {
 
 	/** Allocates objects inline in a `--target=hlc` build (`inlineAllocation`). */
 	public static inline final INLINE_ALLOCATION = "--inline-allocation";
+
+	/** `wasmHostStacks`. */
+	public static inline final WASM_HOST_STACKS = "--wasm-host-stacks";
 
 	/** Fails a check on an undocumented public declaration (`requireDocumentation`). */
 	public static inline final REQUIRE_DOCS = "--require-docs";
@@ -366,7 +381,7 @@ class CompileOptions {
 				"--check-reuse",
 				"--wasm-legacy-exceptions", "--reverse-typing-order", "--elaborate-generics": true;
 			case NO_KEEP_SESSION, NO_VERIFY_IR, VERIFY_IR, CHECK_IR_BODY, PHASE_COLLECTIONS, NO_PHASE_COLLECTIONS,
-				INLINE_ALLOCATION, REQUIRE_DOCS, LAMBDA_TRAILING_VALUES: true;
+				INLINE_ALLOCATION, REQUIRE_DOCS, LAMBDA_TRAILING_VALUES, WASM_HOST_STACKS: true;
 			default: StringTools.startsWith(argument, PARSE_THREADS) || StringTools.startsWith(argument, NULL_SAFETY)
 				|| StringTools.startsWith(argument, WARNING) || StringTools.startsWith(argument, SOURCE_PACKAGE)
 				|| StringTools.startsWith(argument, PACKAGE_FRIEND)
@@ -382,6 +397,7 @@ class CompileOptions {
 			strengthReduction: arguments.indexOf("--no-strength-reduction") < 0,
 			checkReuse: arguments.indexOf("--check-reuse") >= 0,
 			wasmLegacyExceptions: arguments.indexOf("--wasm-legacy-exceptions") >= 0,
+			wasmHostStacks: arguments.indexOf(WASM_HOST_STACKS) >= 0,
 			reverseTypingOrder: arguments.indexOf("--reverse-typing-order") >= 0,
 			parseThreads: threadsFrom(arguments),
 			keepSession: arguments.indexOf(NO_KEEP_SESSION) < 0,
