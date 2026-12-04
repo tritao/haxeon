@@ -72,6 +72,15 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * under `name` itself, as a module function beside the typedef, keeps the name.
 	 */
 	public function staticReference(name:String):String {
+		var resolution = names(), known = resolution.staticReference(name);
+		if (known != null)
+			return known;
+		var resolved = resolveStaticReference(name);
+		resolution.setStaticReference(name, resolved);
+		return resolved;
+	}
+
+	function resolveStaticReference(name:String):String {
 		var dot = name.lastIndexOf(".");
 		if (dot <= 0 || signatures.exists(name) || externals.exists(name))
 			return name;
@@ -149,8 +158,22 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * name written in source goes through this, so `typedef K = E;` reaches E's values, statics and conversions as E does.
 	 */
 	public function enumAbstractName(name:String):Null<String> {
-		var resolved = declarations.enumAbstractQualifier(name);
-		return resolved != null && enumAbstractDecls.exists(resolved) ? resolved : null;
+		var resolution = names();
+		if (resolution.knowsEnumAbstract(name))
+			return resolution.enumAbstract(name);
+		var qualified = declarations.enumAbstractQualifier(name),
+			resolved = qualified != null && enumAbstractDecls.exists(qualified) ? qualified : null;
+		resolution.setEnumAbstract(name, resolved);
+		return resolved;
+	}
+
+	/** Answers to name lookups found in the frame recording now (`NameResolution`). */
+	final resolvedNames = new NameResolution();
+
+	function names():NameResolution {
+		var recorder = reads();
+		resolvedNames.enter(recorder == null ? 0 : recorder.frameStamp);
+		return resolvedNames;
 	}
 	public var declarations:DeclarationIndex;
 
@@ -684,6 +707,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			?defaultValueType:compiler.syntax.Ast.AstExpression->Null<CompilerType>,
 			?typing:DeclarationTypeTable.DeclarationTyping, ?moduleKeys:Array<DeclarationKeys.ModuleDeclarationKeys>,
 			checkKeys:Bool = false):Void {
+		resolvedNames.clear();
 		constants.clearEnumAbstractValues();
 		flagsMasks.clear();
 		for (declaration in semantic.program.enums)
@@ -779,6 +803,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}> = [];
 
 	public function bindNominalDeclarations():Void {
+		resolvedNames.clear();
 		interfaceDecls = declarations.interfaces;
 		classDecls = declarations.classes;
 	}

@@ -36,6 +36,12 @@ class DeclarationReads {
 		database = facts.database;
 	}
 
+	/** The stamp of the database's frame on top (`QueryDatabase.frameStamp`). */
+	public var frameStamp(get, never):Int;
+
+	inline function get_frameStamp():Int
+		return database.frameStamp;
+
 	/** Whether a unit is being typed, so that a read is recorded. */
 	public var recording(get, never):Bool;
 

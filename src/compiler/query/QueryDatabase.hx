@@ -165,6 +165,12 @@ class QueryDatabase {
 	inline function get_recording():Bool
 		return frames.length > 0 && frames[frames.length - FRAME + 2] >= 0;
 
+	/** The stamp of the frame on top, unique to it, or 0 with no frame: what a reader keeping answers per frame compares. */
+	public var frameStamp(get, never):Int;
+
+	inline function get_frameStamp():Int
+		return frames.length == 0 ? 0 : frames[frames.length - FRAME + 3];
+
 	/** How many frames are on the stack. */
 	public var depth(get, never):Int;
 
