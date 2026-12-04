@@ -75,7 +75,10 @@ stopping that group does not stop it. The working directory is `std.fs.Files.wor
 
 `operatingSystem()` is the system the program runs on, an `OperatingSystem`: `Windows`, `MacOs`, `Ios`, `Linux`,
 `Android`, `Bsd` or `Unknown`. `temporaryDirectory()` is the directory for temporary files as the system names it: on
-Windows the first of `TMP`, `TEMP` and `USERPROFILE` that is set, elsewhere `TMPDIR`, or `/tmp`. Haxe's
+Windows the first of `TMP`, `TEMP` and `USERPROFILE` that is set, elsewhere `TMPDIR`, or `/tmp`.
+`configurationDirectory()` is where the user's programs keep their configuration, each in a directory of its name: `APPDATA`
+on Windows, `Library/Application Support` in `HOME` on macOS and iOS, elsewhere `XDG_CONFIG_HOME` when it is absolute, else
+`.config` in `HOME`; null when that variable is unset or empty. Haxe's
 `Sys.systemName()` keeps its coarser names (`"Mac"` for iOS too, `"Linux"` for Android).
 
 ## Haxe's API

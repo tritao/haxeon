@@ -115,6 +115,34 @@ class Environment {
 		return Path.of(operatingSystem() == Windows ? "C:/Windows/Temp" : "/tmp");
 	}
 
+	/**
+	 * The directory where the user's programs keep their configuration, as the system names it: on Windows `APPDATA`; on macOS
+	 * and iOS `Library/Application Support` in `HOME`; elsewhere `XDG_CONFIG_HOME` when it is an absolute path, else `.config`
+	 * in `HOME`. A program keeps its own files in a directory of its name beneath it. Null when the variable it needs is unset or
+	 * empty. The directory may not exist.
+	 */
+	public static function configurationDirectory():Null<Path> {
+		switch operatingSystem() {
+			case Windows:
+				return pathVariable("APPDATA");
+			case MacOs, Ios:
+				var home = pathVariable("HOME");
+				return home == null ? null : home.join("Library/Application Support");
+			case _:
+				var configured = pathVariable("XDG_CONFIG_HOME");
+				if (configured != null && configured.isAbsolute())
+					return configured;
+				var home = pathVariable("HOME");
+				return home == null ? null : home.join(".config");
+		}
+	}
+
+	/** The variable `name` as a path, or null when it is unset or empty. */
+	static function pathVariable(name:String):Null<Path> {
+		var value = nativeVariable(name);
+		return value == null || value.isEmpty() ? null : Path.of(value);
+	}
+
 	/** The process's id. */
 	public static function id():Int
 		return nativeId();

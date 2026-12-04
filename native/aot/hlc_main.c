@@ -6,6 +6,8 @@
 #include <hlmodule.h>
 #include <hlc_prelude.h>
 
+HL_API vbyte *hl_sys_exe_path( void );
+
 extern const unsigned long long hlc_image[]; // the image's bytes as little-endian words
 extern const int hlc_image_size;
 extern void *hlc_functions[];
@@ -136,6 +138,16 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	hl_setup.sys_nargs = argc - 1;
 	hl_sys_init();
 	hl_register_thread(&ret);
+	// The program is the executable itself, which programPath() names, as it names the module the JIT runs. A copy outside
+	// the collector's memory, as the JIT's file path is.
+	pchar *program = (pchar*)hl_sys_exe_path();
+	if( program != NULL ) {
+#ifdef HL_WIN
+		hl_setup.file_path = _wcsdup(program);
+#else
+		hl_setup.file_path = strdup(program);
+#endif
+	}
 	hl_code *code = hl_code_read((const unsigned char*)hlc_image, hlc_image_size, &error);
 	if( code == NULL ) {
 		fprintf(stderr, "hlc: invalid module image: %s\n", error ? error : "?");

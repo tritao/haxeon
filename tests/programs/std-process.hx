@@ -4,6 +4,7 @@ import std.process.Child;
 import std.process.Command;
 import std.process.Environment;
 import std.process.ExitStatus;
+import std.process.OperatingSystem;
 import std.process.ProcessError;
 
 // This build's own directory: the test driver runs a program's builds at once, and on Windows in one directory.
@@ -195,7 +196,55 @@ function environment():Int {
 			else Environment.setVariable(variable, held);
 	if (named != "/elsewhere/tmp")
 		return 28;
-	return 0;
+	return configuration(system);
+}
+
+/** The configuration directory, from the variables the system names it by. */
+function configuration(system:OperatingSystem):Int {
+	// Each case: the variables to set, the directory expected (null for none), and the status when it differs.
+	var cases:Array<{variables:Map<String, String>, expected:Null<String>, failure:Int}> = switch system {
+		case Windows: [
+			{variables: ["APPDATA" => "/elsewhere/appdata"], expected: "/elsewhere/appdata", failure: 29},
+			{variables: ["APPDATA" => ""], expected: null, failure: 33}
+		];
+		case MacOs, Ios: [
+			{
+				variables: ["HOME" => "/elsewhere/home"],
+				expected: "/elsewhere/home/Library/Application Support",
+				failure: 29
+			},
+			{variables: ["HOME" => ""], expected: null, failure: 33}
+		];
+		case _: [
+			{variables: ["XDG_CONFIG_HOME" => "/elsewhere/config"], expected: "/elsewhere/config", failure: 29},
+			// A relative XDG_CONFIG_HOME is ignored, as the XDG specification says.
+			{
+				variables: ["XDG_CONFIG_HOME" => "relative/config", "HOME" => "/elsewhere/home"],
+				expected: "/elsewhere/home/.config",
+				failure: 33
+			},
+			{variables: ["XDG_CONFIG_HOME" => "", "HOME" => ""], expected: null, failure: 34}
+		];
+	};
+	var names = ["APPDATA", "HOME", "XDG_CONFIG_HOME"], held = [for (name in names) Environment.variable(name)];
+	var status = 0;
+	for (check in cases) {
+		for (name => value in check.variables)
+			Environment.setVariable(name, value);
+		var found = Environment.configurationDirectory();
+		if ((found == null ? null : found.toString()) != check.expected) {
+			status = check.failure;
+			break;
+		}
+	}
+	for (index in 0...names.length) {
+		var value = held[index];
+		if (value == null)
+			Environment.removeVariable(names[index]);
+		else
+			Environment.setVariable(names[index], value);
+	}
+	return status;
 }
 
 function directories():Int {
