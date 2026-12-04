@@ -268,6 +268,64 @@ class IrObjectReflection {
 			"__reflect_object_delete_field"
 		];
 
+	/**
+	 * The helpers that join (`readSplit`) or part (`writeSplit`) the split fields of the class `className` in the helper that
+	 * replaces the native with `symbol`: a read joins, a write parts, and a copy does both.
+	 */
+	static function splitFieldHelpers(objects:Map<String, IrObject>, className:String, symbol:String):Array<String> {
+		var reads = false, writes = false;
+		switch symbol {
+			case "__reflect_field", "__reflect_object_field":
+				reads = true;
+			case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field",
+				"__reflect_object_delete_field":
+				writes = true;
+			case "__reflect_copy", "__reflect_object_copy":
+				reads = writes = true;
+			default:
+		}
+		var object = objects.get(className);
+		if (object == null || !(reads || writes))
+			return [];
+		var split:Map<String, IrType> = [];
+		for (owner in fieldOwnersOf(objects, object))
+			IrNullableScalarFlow.declaredFields(owner.fields, split);
+		var helpers:Map<String, Bool> = [];
+		for (scalar in split)
+			for (make in (reads && writes ? [true, false] : [reads]))
+				helpers.set(IrNullableScalarFlow.fieldHelperName(make, scalar), true);
+		var names = [for (name in helpers.keys()) name];
+		names.sort(Reflect.compare);
+		return names;
+	}
+
+	/** The payload a value-interface box holds, or null for an object that is not one. */
+	static function boxPayload(object:IrObject):Null<String>
+		return StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX)
+			? object.name.substr(IrValueInterfaceBoxes.BOX_PREFIX.length) : null;
+
+	/** `object` and the classes it extends, the root first. */
+	static function baseChain(objects:Map<String, IrObject>, object:IrObject):Array<IrObject> {
+		var chain:Array<IrObject> = [object], base = object.base;
+		while (base != null) {
+			var owner = objects.get(base);
+			if (owner == null)
+				break;
+			chain.unshift(owner);
+			base = owner.base;
+		}
+		return chain;
+	}
+
+	/** The objects whose fields reflection on `object` sees: its class chain, or a box's payload. */
+	static function fieldOwnersOf(objects:Map<String, IrObject>, object:IrObject):Array<IrObject> {
+		var payload = boxPayload(object);
+		if (payload == null)
+			return baseChain(objects, object);
+		var boxed = objects.get(payload);
+		return boxed == null ? [] : [boxed];
+	}
+
 	/** Whether the class, or one it extends, has the observable-state field that makes its layout observable. */
 	public static function isObservableClass(objects:Map<String, IrObject>, className:String):Bool {
 		var current = objects.get(className);
@@ -288,15 +346,15 @@ class IrObjectReflection {
 	public static function dependencies(objects:Map<String, IrObject>, observableBits:Map<String, Map<String, Int>>,
 			className:String, symbol:String,
 			hasFunction:String->Bool):Array<String> {
-		if (!isObservableClass(objects, className))
-			return [];
-		var needed = switch symbol {
-			case "__reflect_copy", "__reflect_object_copy": [StdlibNames.RECORD_OBSERVABLE_CREATION];
-			case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field",
-				"__reflect_object_delete_field":
-				observableBits.exists(className) ? [StdlibNames.OBSERVABLE_WRITE_STATUS] : [];
-			default: [];
-		};
+		var needed = splitFieldHelpers(objects, className, symbol);
+		if (isObservableClass(objects, className))
+			needed = needed.concat(switch symbol {
+				case "__reflect_copy", "__reflect_object_copy": [StdlibNames.RECORD_OBSERVABLE_CREATION];
+				case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field",
+					"__reflect_object_delete_field":
+					observableBits.exists(className) ? [StdlibNames.OBSERVABLE_WRITE_STATUS] : [];
+				default: [];
+			});
 		for (name in needed)
 			if (!hasFunction(name))
 				throw new InternalError('internal error: the "$symbol" helper of observable class "$className" needs $name, which is not in the program');
@@ -438,22 +496,11 @@ class IrObjectReflection {
 			var object = byName.get(name);
 			if (object == null)
 				continue;
-			var payload:Null<String> = null;
-			if (StringTools.startsWith(object.name, IrValueInterfaceBoxes.BOX_PREFIX))
-				payload = object.name.substr(IrValueInterfaceBoxes.BOX_PREFIX.length);
-			var chain:Array<IrObject> = [object], base = object.base;
-			while (base != null) {
-				var owner = byName.get(base);
-				if (owner == null)
-					break;
-				chain.unshift(owner);
-				base = owner.base;
-			}
+			var payload = boxPayload(object), chain = baseChain(byName, object);
 			var fields:Array<IrObjectField> = [];
 			// Observable by the one definition the walk uses too (`isObservableClass`): the class or one it extends, or a box's payload.
 			var observable = isObservableClass(byName, payload == null ? name : payload);
-			var boxed = payload == null ? null : byName.get(payload),
-				fieldOwners = payload == null ? chain : boxed == null ? [] : [boxed];
+			var fieldOwners = fieldOwnersOf(byName, object);
 			var split:Map<String, IrType> = [];
 			for (owner in fieldOwners)
 				for (field in IrNullableScalarFlow.declaredFields(owner.fields, split))
