@@ -119,6 +119,55 @@ class QueryKindBase {
 	@:allow(compiler.query.QueryDatabase)
 	function forgetUndo(through:Int):Void {}
 
+	/**
+	 * How the kind's keys are named in a store (ADR 0025 decision 3); null for a kind that is not persisted, which a new process
+	 * starts empty, and whose readers a load drops (`QueryStoreLoad.read`).
+	 */
+	var keyIdentity:Null<compiler.query.QueryStore.QueryKeyIdentity> = null;
+
+	/** Whether the kind is written to a store (`QueryDatabase.save`). */
+	public inline function persists():Bool
+		return keyIdentity != null;
+
+	/** Where in a store being loaded this kind's memos start, after its keys (`loadKeys`). */
+	var loadedMemosAt = -1;
+
+	/**
+	 * Writes the kind to a store: its keys first, which a load reads before any kind's memos (`loadKeys`), so that a read of any key
+	 * can be found again (`loadedRead`); then its memos, with what each read (`loadMemos`).
+	 */
+	@:allow(compiler.query.QueryDatabase)
+	function save(output:compiler.query.QueryStore.QueryStoreWriter):Void {}
+
+	@:allow(compiler.query.QueryDatabase)
+	function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void {}
+
+	@:allow(compiler.query.QueryDatabase)
+	function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
+			load:compiler.query.QueryStore.QueryStoreLoad):Void {}
+
+	/** Forgets what a load kept to find reads of this kind (`loadedRead`), once every kind is loaded. */
+	@:allow(compiler.query.QueryDatabase)
+	function finishLoad():Void {}
+
+	/** What a read of key `saved`, as the store holds it, reads in this process (`readOf`); -1 when that key is not loaded. */
+	@:allow(compiler.query)
+	function loadedRead(saved:Int):Int
+		return -1;
+
+	/** The reads of a loaded memo, `count` of them, each as this process records it; null when one of them is not loaded. */
+	function loadReads(input:compiler.query.QueryStore.QueryStoreReader, load:compiler.query.QueryStore.QueryStoreLoad,
+			count:Int):Null<Array<Int>> {
+		var reads = [], complete = true;
+		for (_ in 0...count) {
+			var read = load.read(input.int());
+			if (read < 0)
+				complete = false;
+			reads.push(read);
+		}
+		return complete ? reads : null;
+	}
+
 	public function describe(key:Int):String
 		return kindName + "(" + key + ")";
 
@@ -150,6 +199,13 @@ class Memo<V> {
 
 	/** The reads of the computation that made `value` (`QueryRead`), in order. */
 	public var reads:Array<Int>;
+
+	/**
+	 * Whether `value` is missing: the memo was loaded from a store, which holds its digest but not its value. Its readers verify
+	 * against it as against any memo; a read of its value computes it again (an input's, sets it), and a value of the same
+	 * digest keeps the revision it changed at.
+	 */
+	public var loaded = false;
 
 	public function new(value:V, first:Int, second:Int, revision:Int, reads:Array<Int>) {
 		this.value = value;
@@ -187,6 +243,95 @@ class QueryKind<V> extends QueryKindBase {
 		this.keyName = keyName;
 	}
 
+	/**
+	 * Writes the kind to a store, its keys named by `identity`: each memo's digest, revisions and reads, not its value (ADR 0025
+	 * decision 4, a fingerprint), as the digest is what an input's setting and a recomputation compare.
+	 */
+	public function persistAs(identity:compiler.query.QueryStore.QueryKeyIdentity):QueryKind<V> {
+		keyIdentity = identity;
+		return this;
+	}
+
+	/** By the key a store held, the key loaded for it in this process; -1 for one not loaded. */
+	var loadedKeys:Array<Int> = [];
+
+	override function save(output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var identity = keyIdentity;
+		if (identity == null)
+			return;
+		var kept = [for (key in 0...memos.length) if (memos[key] != null) key];
+		output.int(kept.length);
+		for (key in kept) {
+			output.int(key);
+			output.key(identity.stable(key));
+		}
+		for (key in kept) {
+			var memo = memos[key];
+			if (memo == null)
+				continue;
+			output.int(memo.first);
+			output.int(memo.second);
+			output.int(memo.verifiedAt);
+			output.int(memo.changedAt);
+			output.int(memo.computedAt);
+			output.int(memo.reads.length);
+			output.ints(memo.reads, 0, memo.reads.length);
+		}
+	}
+
+	override function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void {
+		var identity = keyIdentity;
+		if (identity == null)
+			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
+		var count = input.int();
+		loadedKeys = [];
+		var order = [];
+		for (_ in 0...count) {
+			var saved = input.int(), key = identity.key(input.key());
+			if (saved < 0 || saved > QueryRead.KEY_MASK)
+				throw new compiler.core.InternalError("invalid key in query store");
+			while (loadedKeys.length <= saved)
+				loadedKeys.push(-1);
+			loadedKeys[saved] = key;
+			order.push(key);
+		}
+		loadedOrder = order;
+		loadedMemosAt = input.tell();
+	}
+
+	/** The keys `loadKeys` read, in the order of the memos that follow them. */
+	var loadedOrder:Array<Int> = [];
+
+	override function loadedRead(saved:Int):Int
+		return saved < loadedKeys.length ? loadedKeys[saved] : -1;
+
+	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
+			load:compiler.query.QueryStore.QueryStoreLoad):Void {
+		input.seek(loadedMemosAt);
+		for (key in loadedOrder) {
+			var first = input.int(),
+				second = input.int(),
+				verified = input.int(),
+				changed = input.int(),
+				computed = input.int(),
+				reads = loadReads(input, load, input.int());
+			if (key < 0 || reads == null)
+				continue;
+			var memo = new Memo<V>(cast null, first, second, verified, reads);
+			memo.changedAt = changed;
+			memo.computedAt = computed;
+			memo.loaded = true;
+			while (memos.length <= key)
+				memos.push(null);
+			memos[key] = memo;
+		}
+		// `loadedKeys` stays until the load is over: the kinds loaded after this one find their reads of it there.
+		loadedOrder = [];
+	}
+
+	override function finishLoad():Void
+		loadedKeys = [];
+
 	/** A kind whose values are set from outside: source texts, options, the target profile. */
 	public static function input<V>(name:String, @:escaping digest:(V, Digest) -> Void, @:escaping same:(V, V) -> Bool,
 			?keyName:Int->String):QueryKind<V>
@@ -207,7 +352,7 @@ class QueryKind<V> extends QueryKindBase {
 	/** The value of input `key` as last set, or null when it is not set; records no read. */
 	public function peek(key:Int):Null<V> {
 		var memo = memoAt(key);
-		return memo == null ? null : memo.value;
+		return memo == null || memo.loaded ? null : memo.value;
 	}
 
 	@:allow(compiler.query.QueryDatabase)
@@ -228,12 +373,13 @@ class QueryKind<V> extends QueryKindBase {
 			throw new compiler.core.InternalError("query " + describe(key) + " is derived, not an input");
 		var memo = memoAt(key);
 		// The same object is the same value: a stage that changes nothing hands back what it was given.
-		if (memo != null && memo.value == value)
+		if (memo != null && !memo.loaded && memo.value == value)
 			return;
 		scratch.reset();
 		digestValue(value, scratch);
 		if (memo != null && memo.first == scratch.first && memo.second == scratch.second) {
 			memo.value = value;
+			memo.loaded = false;
 			return;
 		}
 		var revision = database.inputChanged();
@@ -241,6 +387,7 @@ class QueryKind<V> extends QueryKindBase {
 			memos[key] = new Memo(value, scratch.first, scratch.second, revision, []);
 		else {
 			memo.value = value;
+			memo.loaded = false;
 			memo.first = scratch.first;
 			memo.second = scratch.second;
 			memo.verifiedAt = revision;
@@ -263,7 +410,7 @@ class QueryKind<V> extends QueryKindBase {
 		// A read of a query on the stack is a cycle the reader's recomputation will meet: count it as changed.
 		if (isActive(key))
 			return database.revision;
-		return ensure(database, key).changedAt;
+		return ensure(database, key, false).changedAt;
 	}
 
 	override public function sweep(since:Int):Int {
@@ -289,21 +436,26 @@ class QueryKind<V> extends QueryKindBase {
 			}
 	}
 
-	/** The memo of `key`, current at the database's revision. */
-	function ensure(database:QueryDatabase, key:Int):Memo<V> {
+	/**
+	 * The memo of `key`, current at the database's revision. Without `needValue` (a reader verifying what it read), a memo loaded
+	 * without its value is current when nothing it read changed; a read of the value computes it.
+	 */
+	function ensure(database:QueryDatabase, key:Int, needValue:Bool = true):Memo<V> {
 		var memo = memoAt(key), revision = database.revision;
-		if (memo != null && memo.verifiedAt == revision)
+		if (memo != null && memo.verifiedAt == revision && !(needValue && memo.loaded))
 			return memo;
 		var computeValue = compute;
 		if (computeValue == null) {
-			if (memo == null)
+			if (memo == null || needValue && memo.loaded)
 				throw new compiler.core.InternalError("input " + describe(key) + " is read before it is set");
 			memo.verifiedAt = revision;
 			return memo;
 		}
 		if (memo != null && unchanged(database, key, memo)) {
+			if (memo.loaded && needValue)
+				return recompute(database, key, memo, computeValue);
 			memo.verifiedAt = revision;
-			if (database.checkReuse)
+			if (database.checkReuse && !memo.loaded)
 				checkReused(database, key, memo, computeValue);
 			return memo;
 		}
@@ -351,6 +503,10 @@ class QueryKind<V> extends QueryKindBase {
 		memo.reads = reads;
 		memo.verifiedAt = revision;
 		memo.computedAt = revision;
+		if (memo.loaded) {
+			memo.value = value;
+			memo.loaded = false;
+		}
 		// Early cutoff: an equal value keeps the old one and its revision, so readers verify without recomputing.
 		if (memo.first != scratch.first || memo.second != scratch.second) {
 			memo.value = value;

@@ -147,6 +147,81 @@ class QueryDatabase {
 		return dropped;
 	}
 
+	/**
+	 * Writes the persisted kinds (`QueryKindBase.persists`) to a store (ADR 0025): the revisions, then each kind by name, its keys
+	 * named as the kind's identity names them. Between builds only: a frame still open would leave reads no memo holds.
+	 */
+	public function save():haxe.io.Bytes {
+		if (frames.length > 0)
+			throw new compiler.core.InternalError("a query store is written between builds");
+		var output = new compiler.query.QueryStore.QueryStoreWriter(),
+			persisted = [for (kind in kinds) if (kind.persists()) kind],
+			names = new Map<String, Bool>();
+		output.int(persisted.length);
+		for (kind in persisted) {
+			if (names.exists(kind.kindName))
+				throw new compiler.core.InternalError("two persisted query kinds are named " + kind.kindName);
+			names.set(kind.kindName, true);
+			output.text(kind.kindName);
+			output.int(kind.index);
+			var start = output.beginSection();
+			kind.save(output);
+			output.endSection(start);
+		}
+		return output.finish([revision, inputRevision]);
+	}
+
+	/**
+	 * Loads a store `save` wrote into this database, which has registered its kinds and computed nothing yet: each persisted kind
+	 * takes the memos the store holds for it, and the revisions go on from the store's. A memo that read a kind this process does
+	 * not persist, or a key it does not have, is dropped, as nothing would say whether what it read changed. Returns false, loading
+	 * nothing, for bytes that are not a store of this version.
+	 */
+	public function load(bytes:haxe.io.Bytes):Bool {
+		if (revision != 1 || computations != 0 || lastCommit != 0)
+			throw new compiler.core.InternalError("a query store is loaded into a new database");
+		var input = compiler.query.QueryStore.QueryStoreReader.open(bytes);
+		if (input == null)
+			return false;
+		var header = input.header;
+		if (header.length != 2 || header[0] < 1 || header[1] < 1 || header[1] > header[0])
+			throw new compiler.core.InternalError("invalid query store header");
+		var byName = new Map<String, QueryKindBase>();
+		for (kind in kinds)
+			if (kind.persists())
+				byName.set(kind.kindName, kind);
+		var bySaved:Array<Null<QueryKindBase>> = [], loaded:Array<QueryKindBase> = [], count = input.int();
+		for (_ in 0...count) {
+			var name = input.text(),
+				saved = input.int(),
+				length = input.int(),
+				start = input.tell(),
+				kind = byName.get(name);
+			if (saved < 0 || saved > 0xFF || length < 0)
+				throw new compiler.core.InternalError("invalid query store section");
+			while (bySaved.length <= saved)
+				bySaved.push(null);
+			if (kind != null) {
+				byName.remove(name);
+				bySaved[saved] = kind;
+				kind.loadKeys(input);
+				loaded.push(kind);
+			}
+			input.seek(start + length);
+		}
+		var load = new compiler.query.QueryStore.QueryStoreLoad(bySaved);
+		for (kind in loaded)
+			kind.loadMemos(input, load);
+		for (kind in loaded)
+			kind.finishLoad();
+		// A revision of its own, after every one the store's memos were verified at: nothing loaded is current without verifying it.
+		revision = header[0] + 1;
+		inputRevision = header[1];
+		buildRevision = revision;
+		commitRevisions[0] = revision;
+		return true;
+	}
+
 	/** Starts a frame recording what a stage computing outside the database reads, until the matching `endRecording`. */
 	public function beginRecording():Void
 		enter(-1, -1, true);

@@ -113,6 +113,7 @@ class TestCatalog {
 		"AllocationReportMain",
 		"TypeAwareWalkMain",
 		"QueryEngineMain",
+		"QueryStoreMain",
 		"IrFunctionDigestMain",
 		"WholeNumberMain",
 		"GenericDynamicArgumentMain",

@@ -4,7 +4,11 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed. Nothing here is implemented. Amended the same day: the IR is persisted as `IrBody` columns
+Proposed. Migration step 2 has started: the store's format, `StableKey` and the key identity, the Fingerprint policy for
+`QueryKind` and the Value policy for `ComputedQueryKind`, and `QueryDatabase.save` and `load`, which drops a memo that read
+what the process does not persist, are in `compiler.query` (`QueryStore`), checked on synthetic queries
+(`tests/compiler/QueryStoreMain.hx`); no kind of the compiler persists yet, and the mapping, segment files and the `unitsOnly`
+refusal are still to come. Amended the same day: the IR is persisted as `IrBody` columns
 (`docs/design/IR_CORE_COLUMNS.md`), so its codec is that plan's step 5, and the store is read through a memory mapping.
 
 It replaces one sentence of ADR 0003 §1, "Persisting it on disk is not part of this record". ADR 0005 (compilation units) stays proposed, as a layer above this one.

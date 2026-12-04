@@ -88,6 +88,119 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		this.ofState = ofState;
 	}
 
+	/** How the values are written to a store; null for a kind that is not persisted (`persistAs`). */
+	var codec:Null<compiler.query.QueryStore.QueryValueCodec<V>> = null;
+
+	/**
+	 * Writes the kind to a store, its keys named by `identity` and its values written by `codec` (ADR 0025 decision 4, the Value
+	 * policy): a stage reads a memo's value as soon as it finds it holds (`current`, `value`), so a memo cannot be loaded without it.
+	 * A loaded memo keeps its slot, which is what its readers recorded.
+	 */
+	public function persistAs(identity:compiler.query.QueryStore.QueryKeyIdentity,
+			codec:compiler.query.QueryStore.QueryValueCodec<V>):ComputedQueryKind<V> {
+		keyIdentity = identity;
+		this.codec = codec;
+		return this;
+	}
+
+	override function save(output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var identity = keyIdentity, codec = this.codec;
+		if (identity == null || codec == null)
+			return;
+		output.int(given);
+		for (slot in 0...given) {
+			var key = keys[slot];
+			if (key < 0 || verifiedAt[slot] == 0)
+				output.int(0);
+			else {
+				output.int(1);
+				output.key(identity.stable(key));
+			}
+		}
+		for (slot in 0...given) {
+			if (keys[slot] < 0 || verifiedAt[slot] == 0)
+				continue;
+			output.int(verifiedAt[slot]);
+			output.int(changes[slot]);
+			output.int(computedAt[slot]);
+			var at = readsAt[slot], count = pool[at];
+			output.int(count);
+			output.ints(pool, at + 1, count);
+			codec.write(values[slot], output);
+		}
+	}
+
+	/** The slots `loadKeys` gave a key, in order: the memos that follow are theirs. */
+	var loadedSlots:Array<Int> = [];
+
+	override function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void {
+		var identity = keyIdentity;
+		if (identity == null || given != 0)
+			throw new compiler.core.InternalError("query kind " + kindName
+				+ " is not persisted or already holds memos");
+		var count = input.int();
+		if (count < 0 || count > QueryRead.KEY_MASK + 1)
+			throw new compiler.core.InternalError("invalid slot count in query store");
+		grow(count);
+		given = count;
+		loadedSlots = [];
+		for (slot in 0...count) {
+			keys[slot] = -1;
+			if (input.int() == 0)
+				continue;
+			var key = identity.key(input.key());
+			loadedSlots.push(slot);
+			if (key < 0 || slotOf(key) >= 0)
+				continue;
+			if (key >= slots.length)
+				QueryRead.extend(slots, key + 1 + (key >> 1));
+			keys[slot] = key;
+			slots[key] = slot + 1;
+		}
+		loadedMemosAt = input.tell();
+	}
+
+	override function loadedRead(saved:Int):Int
+		return saved < given && keys[saved] >= 0 ? saved : -1;
+
+	override function loadMemos(input:compiler.query.QueryStore.QueryStoreReader,
+			load:compiler.query.QueryStore.QueryStoreLoad):Void {
+		var codec = this.codec;
+		if (codec == null)
+			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
+		input.seek(loadedMemosAt);
+		for (slot in loadedSlots) {
+			var verified = input.int(),
+				changed = input.int(),
+				computed = input.int(),
+				reads = loadReads(input, load, input.int()),
+				value = codec.read(input);
+			if (keys[slot] < 0 || reads == null)
+				continue;
+			verifiedAt[slot] = verified;
+			changes[slot] = changed;
+			computedAt[slot] = computed;
+			values[slot] = value;
+			if (reads.length > 0) {
+				var at = pool.length;
+				pool.push(reads.length);
+				for (read in reads)
+					pool.push(read);
+				readsAt[slot] = at;
+			}
+		}
+		// A slot whose key is not in this process, or whose memo read what is not, is given back: a reader of it finds it changed.
+		for (slot in 0...given)
+			if (verifiedAt[slot] == 0) {
+				if (keys[slot] >= 0)
+					slots[keys[slot]] = 0;
+				keys[slot] = -1;
+				values[slot] = null;
+				free.push(slot);
+			}
+		loadedSlots = [];
+	}
+
 	/** The slot of `key`, or -1 when it has none. */
 	public inline function slotOf(key:Int):Int
 		return key < slots.length ? slots[key] - 1 : -1;
