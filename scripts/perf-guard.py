@@ -6,6 +6,9 @@ compile server, and building a small project from a cold start.
     scripts/perf-guard.py --update                 also write into the baselines the metrics that improved beyond their tolerance
     scripts/perf-guard.py --raise=METRIC=REASON    also write METRIC's measured value though it is higher, with REASON beside it in
                                                    the baseline (`raise_reason`); repeat it for each metric raised
+    scripts/perf-guard.py --repin=REV=REASON       move both frozen inputs (input_revision, ui_input_revision) to REV, a commit
+                                                   origin/main holds, and write the metrics measured on them that moved beyond
+                                                   their tolerance either way, the higher ones with the move and REASON beside them
     scripts/perf-guard.py --only=incremental       only one part (self-compile, incremental, small-project or live)
     scripts/perf-guard.py --quick                  only the edit-cost session, without its signature edit, and the edit-scaling
                                                    session (see below): a few minutes, for a change to the IR, the backends or
@@ -1516,11 +1519,26 @@ def machine_dependent(name):
     return name.endswith("_instructions") or name.endswith("_ms")
 
 
-def compare(path, metrics, update, raises, compared, machine_independent=False):
+def measures_frozen_input(path, name):
+    """Whether metric `name` of the baseline at `path` is measured on a frozen input, the compiler's sources (input_revision) or
+    the UI library's (ui_input_revision), so a move of that input moves it: the self-compile part, the incremental part but its
+    generated programs, and the live part's ui app."""
+    if path == BASELINE:
+        return True
+    if path == INCREMENTAL_BASELINE:
+        return not name.startswith("generated_")
+    if path == LIVE_BASELINE:
+        return name.startswith("ui_") or name.startswith("aot_ui_")
+    return False
+
+
+def compare(path, metrics, update, raises, compared, machine_independent=False, repin=None):
     """Compares `metrics` with the baseline at `path` and writes each compared value and its change into `compared`, by (path,
     name). On `update` it writes into the baseline the metrics that improved beyond their tolerance; it writes a metric named in
     `raises` (name to reason) that is higher with its reason. With `machine_independent`, a machine-dependent metric beyond its
-    tolerance either way is printed and neither fails nor asks for an update. Returns (failures, improvements, raised, excused),
+    tolerance either way is printed and neither fails nor asks for an update. With `repin` (the reason the frozen inputs moved),
+    a metric measured on them (measures_frozen_input) beyond its tolerance either way is written, a higher one with `repin` as
+    its reason; one within it stays, so a move cannot ratchet the baseline. Returns (failures, improvements, raised, excused),
     a raised metric not counted as a failure and an excused one a machine-dependent regression that did not fail."""
     with open(path) as source:
         baseline = json.load(source)
@@ -1537,6 +1555,14 @@ def compare(path, metrics, update, raises, compared, machine_independent=False):
             verdict = "raised: " + raises[name]
             raised.append(name)
             entry["value"], entry["raise_reason"] = value, raises[name]
+        elif repin and measures_frozen_input(path, name) and abs(value - expected) > slack:
+            verdict = "re-pinned: written"
+            raised.append(name)
+            entry["value"] = value
+            if value > expected:
+                entry["raise_reason"] = repin
+            else:
+                entry.pop("raise_reason", None)
         elif machine_independent and machine_dependent(name) and abs(value - expected) > slack:
             verdict = "beyond tolerance, machine-dependent: not failed"
             if value > expected:
@@ -1581,6 +1607,7 @@ def main(arguments):
     owners = "--live-owners" in arguments
     parts = ["self-compile", "incremental", "small-project", "live"]
     raises = {}
+    repin = None
     for argument in arguments:
         if argument.startswith("--only=") and argument[len("--only="):] in parts:
             parts = [argument[len("--only="):]]
@@ -1591,11 +1618,20 @@ def main(arguments):
             if not reason.strip():
                 raise SystemExit(f"perf-guard: --raise={name} needs a reason: --raise={name}=REASON")
             raises[name] = reason.strip()
+        elif argument.startswith("--repin="):
+            revision, _, reason = argument[len("--repin="):].partition("=")
+            if not reason.strip():
+                raise SystemExit("perf-guard: --repin=REV needs a reason: --repin=REV=REASON")
+            repin = (revision, reason.strip())
         elif argument not in ("--update", "--quick", "--machine-independent", "--live-owners"):
             raise SystemExit(__doc__)
-    if machine_independent and (update or raises):
+    if machine_independent and (update or raises or repin):
         raise SystemExit("perf-guard: --machine-independent measures on a machine other than the baselines'; "
-                         "--update and --raise write them from theirs")
+                         "--update, --raise and --repin write them from theirs")
+    if repin and (quick or len(parts) < 4):
+        raise SystemExit("perf-guard: --repin moves the inputs every part measures, so it runs them all: drop --only and --quick")
+    if repin:
+        repin = move_frozen_inputs(*repin)
     if quick:
         parts = ["edit-cost"]
     if platform.system() != "Linux" or platform.machine() != "x86_64":
@@ -1613,13 +1649,33 @@ def main(arguments):
     try:
         if "incremental" in parts or "small-project" in parts or "live" in parts:
             built_aot = build_aot(hl, out)
-        return measure_parts(hl, out, parts, update, raises, machine_independent, owners)
+        return measure_parts(hl, out, parts, update, raises, machine_independent, owners, repin)
     finally:
         if built_aot:
             remove_aot(hl)
 
 
-def measure_parts(hl, out, parts, update, raises, machine_independent, owners=False):
+def move_frozen_inputs(revision, reason):
+    """Moves both frozen inputs to `revision`, which must be on origin/main (a commit a rebase cannot change), and returns the
+    reason a metric the move raises is written with."""
+    full = subprocess.run(["git", "rev-parse", "--verify", revision + "^{commit}"], cwd=ROOT, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True).stdout.strip()
+    if not full:
+        raise SystemExit(f"perf-guard: --repin names {revision!r}, which is no commit here")
+    if subprocess.run(["git", "merge-base", "--is-ancestor", full, "origin/main"], cwd=ROOT).returncode != 0:
+        raise SystemExit(f"perf-guard: --repin names {full[:12]}, which origin/main does not hold (fetch, or push it first)")
+    for path, field in ((BASELINE, "input_revision"), (LIVE_BASELINE, "ui_input_revision")):
+        with open(path) as source:
+            baseline = json.load(source)
+        baseline[field] = full
+        with open(path, "w") as target:
+            json.dump(baseline, target, indent="\t")
+            target.write("\n")
+    print(f"perf-guard: frozen inputs moved to {full[:12]}")
+    return f"frozen inputs moved to {full[:12]}: {reason}"
+
+
+def measure_parts(hl, out, parts, update, raises, machine_independent, owners=False, repin=None):
     """Measures `parts` and compares them with the baselines (compare); returns the exit status."""
     failures, improvements, raised, excused, compared = [], [], [], [], {}
 
@@ -1645,25 +1701,25 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
               + (f", main-thread cycles {cycles / 1e9:.2f}G" if cycles else "") + " (not compared)")
         if skip:
             print(f"perf-guard: instructions skipped: {skip}")
-        gather(compare(BASELINE, metrics, update, raises, compared, machine_independent))
+        gather(compare(BASELINE, metrics, update, raises, compared, machine_independent, repin))
     if "incremental" in parts:
         started = time.monotonic()
         metrics, reported = measure_incremental(hl, compiler, out, frozen)
         print(f"perf-guard: incremental builds wall {time.monotonic() - started:.1f} s (not compared)")
         print("perf-guard: edit wall ahead of time (not compared): "
               + ", ".join(f"{name} {value:.2f} s" for name, value in reported.items()))
-        gather(compare(INCREMENTAL_BASELINE, metrics, update, raises, compared, machine_independent))
+        gather(compare(INCREMENTAL_BASELINE, metrics, update, raises, compared, machine_independent, repin))
     if "edit-cost" in parts:
         started = time.monotonic()
         server = build_server(hl, compiler, out)
         metrics = measure_edit_cost(hl, server, frozen, out, signature_edit=False)
         metrics.update(measure_edit_scaling(hl, server, out))
         print(f"perf-guard: edit-cost builds wall {time.monotonic() - started:.1f} s (not compared)")
-        gather(compare(INCREMENTAL_BASELINE, metrics, update, raises, compared, machine_independent))
+        gather(compare(INCREMENTAL_BASELINE, metrics, update, raises, compared, machine_independent, repin))
     if "small-project" in parts:
-        gather(compare(SMALL_PROJECT_BASELINE, measure_small_project(hl, out), update, raises, compared, machine_independent))
+        gather(compare(SMALL_PROJECT_BASELINE, measure_small_project(hl, out), update, raises, compared, machine_independent, repin))
     if "live" in parts:
-        gather(compare(LIVE_BASELINE, measure_live_edits(out, owners), update, raises, compared, machine_independent))
+        gather(compare(LIVE_BASELINE, measure_live_edits(out, owners), update, raises, compared, machine_independent, repin))
     summary("primary", PRIMARY, compared)
     summary("regression guards", REGRESSION_GUARDS, compared)
     unmeasured = sorted(set(raises) - {name for _, name in compared})

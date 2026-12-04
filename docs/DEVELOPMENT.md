@@ -176,9 +176,8 @@ git submodule update --init --recursive vendor/nativekit packages/ui
 ```
 
 Move `ui_input_revision` deliberately, to measure a newer UI library (or when the frozen one no longer builds with the compiler),
-in a commit of its own that re-records the ui metrics measured on it: set the revision, run `--only=live --update`, and
-`--raise` each ui metric that went up, with the move as its reason. The first run after the move extracts the new input and
-rebuilds the native libraries.
+with `--repin` (below), in a commit of its own. The first run after the move extracts the new input and rebuilds the native
+libraries.
 `--only=self-compile`, `--only=incremental`, `--only=small-project` or `--only=live` runs one part. The `edit-replay-short` suite (`wave`)
 replays the last two commits that change `src/compiler` as warm builds in one server, each checked against a fresh build;
 `edit-replay` (`ci`) replays four. In a shallow clone each fetches the history it needs.
@@ -195,9 +194,12 @@ value and tolerance and why the tolerance is what it is. Above the tolerance the
 for the baseline to be updated, so a gain is locked in. A baseline never moves up by itself: `--update` writes only the
 metrics that improved beyond their tolerance, so a metric that got worse within it stays where it was and a series of updates
 cannot ratchet it up. A cost taken on purpose (a feature that costs memory) is raised by name, with its reason, which the
-baseline keeps beside the value (`raise_reason`) until the metric improves again. Moving `input_revision` (when the old sources
-no longer compile, or to follow the compiler's growth) re-baselines in the same commit: `--update`, and `--raise` for each metric
-that went up, with the move as its reason. A build's instructions and memory follow the length of the paths it
+baseline keeps beside the value (`raise_reason`) until the metric improves again. The frozen inputs move together, when a
+language rule rejects their old sources or to follow the compiler's growth: `scripts/perf-guard.py --repin=REV=REASON` sets both
+`input_revision` and `ui_input_revision` to REV, which must be on origin/main (an unpushed commit changes on a rebase), runs every
+part, and writes each metric measured on the inputs that moved beyond its tolerance either way, a higher one with the move and
+REASON as its `raise_reason`; one that moved within its tolerance stays, so a move cannot ratchet the baseline. The other metrics
+compare as on any run. Commit the baselines on their own. A build's instructions and memory follow the length of the paths it
 sees, so the guard writes the programs it measures and the trees they compile under `/tmp/haxeon-perf-guard/` and a digest of its
 output directory, whose path has the same length from every checkout; its logs stay in the output directory. The live part's
 trees are still in the output directory: compare it across checkouts with `HAXEON_SUITE_OUT` set to directories whose paths are
