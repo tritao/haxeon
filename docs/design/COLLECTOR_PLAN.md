@@ -488,20 +488,21 @@ test driver passes.
 
 Where this leaves the phase, and the order from here:
 
-1. **Trigger.** Young collections should come at the default collector's points (live x ratio on the server, the
-   minimum trigger elsewhere), each one cheaper, instead of every 32 MB. A body edit then runs with no collection, as
-   with the default collector, and the server's collection between requests becomes a young one.
-2. **Native barrier coverage** is the standing risk: in young mode a native store missing its barrier frees a live
-   block. Audit every native with two allocations or more (the vendored libraries and Haxeon's own included). The
-   program that drives the natives on several threads exists: `gc-native-threads` stores into maps of each key kind,
-   arrays and anonymous objects from four threads under young collections with their verifier, under stress, and under
-   the card checker with its dropped-barrier control. The audit is still open.
+1. **Trigger.** Done: young collections come at the default collector's points, so a body edit on the compile server
+   runs none. In young mode the server still costs +5.6% (no-op) to +8.3% (body edit) main-thread instructions: the
+   inline barrier and the marks cleared on hand-out.
+2. **Native barrier coverage.** Done: phase 1's mutation tests and audit, and a `.hdll` that does not declare
+   `HL_GC_BARRIER_STORES` turns young collections off.
 3. **Mark speed.** The drain marks about 1 MB per millisecond, and the UI's full mark takes 20–29 ms for about 12 MB
-   live: profile before more structural work.
-4. **Targets not yet run:** Windows (the card table commits 16 MB) and the C targets, which take the native barrier.
+   live. Profiled: nearly all of it is two memory stalls, the first word of each block taken off the mark stack and the
+   mark-bit claim of each pointer found; the atomic itself is not the cost (a plain read before it changed nothing).
+   Blocks now pass through a prefetch ring of eight before they are scanned: -12% mark-thread cycles on the
+   self-compile. Next would be prefetching the mark bit too, by queueing found pointers before their claim.
+4. **Targets not yet run:** Windows (the card table commits 16 MB). Code compiled ahead of time passes the card
+   checker, with its own barrier family (`aot`) as the control.
    ARM64 passes under qemu-user: the young verifier, the card checker with its control, and `gc-native-threads`, on one
    and four mark threads, with and without stress collections.
-5. Young collections stay opt-in until 1 and 2 are done and the gate above is met. Neither the full collection's pause
+5. Young collections stay opt-in until the gate above is met on every target. Neither the full collection's pause
    (400–800 ms on the server) nor fragmentation changes in this phase: those are phase 3 and an incremental or
    concurrent old-generation mark, which the card table would serve.
 
