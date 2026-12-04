@@ -1681,9 +1681,12 @@ class HlLower {
 				instructions.push(HlInstruction.LoadType(defineRegister(output, registers, registerTypes),
 					internType(body.typeOperand(row))));
 			case IrOpcode.ToDyn:
-				if (!scratch.unboxedArrays.has(output) || firstBinding[output] >= 0)
-					instructions.push(HlInstruction.ToDyn(defineRegister(output, registers, registerTypes),
-						requireRegister(body.operand(row, 0), registers)));
+				if (!scratch.unboxedArrays.has(output) || firstBinding[output] >= 0) {
+					var boxedValue = body.operand(row, 0),
+						source = boxable(boxedValue, body.valueType(boxedValue), registers, registerTypes,
+							instructions);
+					instructions.push(HlInstruction.ToDyn(defineRegister(output, registers, registerTypes), source));
+				}
 			case IrOpcode.IntToFloat, IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat:
 				instructions.push(HlInstruction.ToSFloat(defineRegister(output, registers, registerTypes),
 					requireRegister(body.operand(row, 0), registers)));
@@ -2116,7 +2119,8 @@ class HlLower {
 			if (scratch.nullValues[argument])
 				instructions.push(HlInstruction.LoadNull(boxed));
 			else
-				instructions.push(HlInstruction.ToDyn(boxed, requireRegister(argument, registers)));
+				instructions.push(HlInstruction.ToDyn(boxed,
+					boxable(argument, body.valueType(argument), registers, registerTypes, instructions)));
 			callArguments.push(boxed);
 		}
 		var dynamicResult = temporaryRegister(invocation.result, registerTypes);
@@ -2992,6 +2996,20 @@ class HlLower {
 		else
 			instructions.push(HlInstruction.CallN(destination, requireFunction(name), args));
 		instructions.push(HlInstruction.Label(done));
+	}
+
+	/**
+	 * The register to box for `value`: its own, or for a Float32 one widened to a Float, as a boxed Float32 is a Float on
+	 * every target (ADR 0024). HashLink would otherwise box an f32, which the runtime's mixed comparisons do not read as one.
+	 */
+	function boxable(value:IrValueId, type:IrType, registers:Array<Int>, registerTypes:Array<Int>,
+			instructions:Array<HlInstruction>):Int {
+		var source = requireRegister(value, registers);
+		if (!type.match(F32))
+			return source;
+		var widened = temporaryRegister(IrType.F64, registerTypes);
+		instructions.push(HlInstruction.ToSFloat(widened, source));
+		return widened;
 	}
 
 	function temporaryRegister(type:IrType, types:Array<Int>):Int {

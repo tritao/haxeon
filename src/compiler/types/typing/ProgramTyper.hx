@@ -410,11 +410,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					var method = interfaceDecl.methods[methodIndex],
 						parsedMethod = parsedMethods[methodIndex];
 					for (argument in method.arguments)
-						if (NativeLayout.containsNativeLayoutType(argument))
+						if (NativeLayout.containsUnsupportedRuntimeValueType(argument))
 							BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 								'Native layout types cannot be passed by value in an interface yet',
 								parsedMethod.span);
-					if (NativeLayout.containsNativeLayoutType(method.result))
+					if (NativeLayout.containsUnsupportedRuntimeValueType(method.result))
 						BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 							'Native layout types cannot be returned by value in an interface yet',
 							parsedMethod.span);

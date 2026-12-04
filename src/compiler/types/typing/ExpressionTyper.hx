@@ -45,6 +45,7 @@ import compiler.types.TypedAst.TypedObjectField;
 import compiler.types.TypedAst.TypedSwitchExpressionCase;
 import compiler.types.TypedAst.TypedSwitchCoverageCase;
 import compiler.types.Type.CompilerType;
+import compiler.types.TypeRelations.ConversionPlan;
 import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
 import compiler.types.StructProperties;
@@ -2290,6 +2291,10 @@ class ExpressionTyper {
 	public function negate(value:AstExpression, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExpression {
 		// A negative literal where a narrow integer is expected is that integer, and must fit it: -128 is an Int8.
+		switch expectedType {
+			case TNullable(element = TNativeScalar(_)): expectedType = element;
+			default:
+		}
 		if (expectedType != null && TypeRelations.narrowIntegerRange(expectedType) != null)
 			switch value {
 				case IntegerLiteral(number, _):
@@ -2705,7 +2710,12 @@ class ExpressionTyper {
 		return null;
 	}
 
-	public function typeLiteral(expression:AstExpression, expectedType:Null<CompilerType>):TypedExpression
+	public function typeLiteral(expression:AstExpression, expectedType:Null<CompilerType>):TypedExpression {
+		// A literal where a Null<T> is expected is a T: a sized T gives it its type.
+		switch expectedType {
+			case TNullable(element = TNativeScalar(_)): expectedType = element;
+			default:
+		}
 		return switch expression {
 			case IntegerLiteral(value, span) if (expectedType != null && expectedType.match(TNativeScalar("f32"))):
 				new TypedExpression(TFloatLiteral(value), expectedType, span);
@@ -2732,6 +2742,7 @@ class ExpressionTyper {
 			case ErrorExpression(span): new TypedExpression(TNullLiteral, TDynamic, span);
 			default: throw new InternalError("ExpressionTyper.typeLiteral requires a literal expression");
 		};
+	}
 
 	/**
 	 * A literal beyond the 32-bit range (ADR 0019): a `Float` where one is expected, an error where an `Int` or a narrower
@@ -3356,8 +3367,13 @@ class ExpressionTyper {
 			case TNullable(element): element;
 			default: return null;
 		};
-		// Only widenings that lose nothing: an Int into a Float or an Int64. Int64 and Float stay an explicit conversion.
-		if (!sameType(value.type, TInt) || !(sameType(inner, TFloat) || sameType(inner, TInt64)))
+		// Only widenings that lose nothing (an Int into a Float or an Int64, a sized scalar into a type that holds it), or a
+		// literal the sized type holds. Int64 and Float stay an explicit conversion.
+		var literal = sizedLiteral(value, inner);
+		if (literal != null)
+			value = literal;
+		else if (!session.relations.conversion(value.type, inner)
+			.match(IntToFloat | IntToInt64 | Float32ToFloat | NarrowIntegerWidening))
 			return null;
 		return bodyTyper.coerce(bodyTyper.coerce(value, inner, "numeric operand",
 			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION), other,

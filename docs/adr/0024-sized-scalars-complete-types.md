@@ -9,7 +9,9 @@ in a type, as the type it names, so nothing after it sees a second name. Step 2 
 keep a `Float32` in an f32 local and in 4 bytes of linear memory, and widen it only to box it or to pass it where a
 `Float` is expected. Step 3 is implemented for `Float32` and for `Int8`, `UInt8`, `Int16` and `UInt16` (arithmetic,
 comparison, bitwise operators, `++`, compound assignment, implicit widening, literals that must fit); `UInt32` and
-`UInt64`, which also need unsigned comparison, division and conversion, are its last part.
+`UInt64`, which also need unsigned comparison, division and conversion, are its last part. Step 4 is implemented for
+the same scalars: arguments, results, class fields and statics, interface methods, function types, captured variables
+and `Null<T>`; a boxed one compares by value with any other number on HashLink too.
 
 ## Context
 

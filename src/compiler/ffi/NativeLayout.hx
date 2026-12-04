@@ -75,26 +75,40 @@ class NativeLayout {
 		return containsNativeLayoutWithin(type, null);
 
 	/**
-	 * Whether a type still needs native-memory-only handling to be represented
-	 * as an ordinary Haxe runtime value. UInt32 is the one fixed-width scalar
-	 * with a lossless i32 carrier on both supported runtime backends. Its
-	 * supported containers are limited to Array. This is a bit-preserving
-	 * storage and call boundary only; it does not enable unsigned arithmetic,
-	 * nullable UInt32, map values, enum payloads, or foreign by-value calls.
+	 * Whether a type still needs native-memory-only handling to be represented as an ordinary runtime value. The sized
+	 * scalars that compute (ADR 0024: Float32, Int8, UInt8, Int16, UInt16) and UInt32 are runtime values in arguments,
+	 * results, locals, fields, function types and, apart from UInt32, `Null<T>`. Arrays hold only UInt32 so far; the
+	 * other scalars in arrays, maps and iterators, the C types, UInt64 and native records stay native-memory-only.
 	 */
 	public static function containsUnsupportedRuntimeValueType(type:CompilerType):Bool
 		return containsUnsupportedRuntimeValueWithin(type, null);
+
+	/** Whether the native scalar tagged `tag` computes as a runtime value of its own width (ADR 0024). */
+	public static function isComputingScalar(tag:String):Bool
+		return switch tag {
+			case "f32", "i8", "u8", "i16", "u16": true;
+			default: false;
+		};
 
 	static function containsUnsupportedRuntimeValueWithin(type:CompilerType,
 			explored:Null<Array<Array<compiler.types.Type.AnonymousField>>>):Bool
 		return switch type {
 			case TNativeScalar("u32"): false;
+			case TNativeScalar(tag) if (isComputingScalar(tag)): false;
+			case TNullable(TNativeScalar(tag)) if (isComputingScalar(tag)): false;
 			case TNullable(TNativeScalar("u32")): true;
-			case TNullable(TArray(element)): containsUnsupportedRuntimeValueWithin(element, explored);
+			case TArray(TNativeScalar(tag)) if (isComputingScalar(tag)): true;
+			case TNullable(TArray(element)): containsUnsupportedRuntimeValueWithin(TArray(element), explored);
 			case TNativeScalar(_) | TInstance(NominalKind.NativeValue, _, _): true;
 			case TAbstract(_, _, representation), TArray(representation):
 				containsUnsupportedRuntimeValueWithin(representation, explored);
-			case TNullable(_) | TIterator(_) | TMap(_, _) | TFunction(_, _, _): containsNativeLayoutType(type);
+			case TFunction(arguments, result, _):
+				var found = containsUnsupportedRuntimeValueWithin(result, explored);
+				for (argument in arguments)
+					if (containsUnsupportedRuntimeValueWithin(argument, explored))
+						found = true;
+				found;
+			case TNullable(_) | TIterator(_) | TMap(_, _): containsNativeLayoutType(type);
 			case TAnonymous(_, fields):
 				var walked = explored == null ? [] : explored, found = false;
 				if (walked.indexOf(fields) < 0) {
