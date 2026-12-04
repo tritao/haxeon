@@ -1263,7 +1263,12 @@ class Cli {
 					cwd: cwd,
 					program: output,
 					classPaths: [for (resolved in project.packages.packages) for (root in resolved.sourceRoots) root],
-					environment: planEnvironment
+					environment: planEnvironment,
+					// What runs, as one digest: the module, the executable and the libraries the library path names (an app's
+					// beside its executable).
+					identity: LaunchIdentity.of(hashlink, output,
+						HashLinkPath.libraryPath(home).concat(nativeDirectories).concat(runner != null
+						? [Path.directory(runner)] : []))
 				}));
 				return 0;
 			}

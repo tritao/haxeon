@@ -242,6 +242,12 @@ print (`haxeon script.hx` sets it, so a script's lines appear as they are printe
 
 ### Debugging
 
+`run --launch-plan PATH` builds a host development project and, instead of launching it, writes how to: a JSON object with
+`command`, `arguments`, `cwd`, `program` (the module), `classPaths`, `environment` (the variables to set over the caller's,
+such as the library path that finds the native packages' libraries) and `identity`, the SHA-256 of what runs: the module's build
+id, the executable and every shared library in the directories the library path names. A tool that keeps what a program made
+can key it on `identity` and reuse it until a build changes any of them.
+
 `run --debug-port PORT` builds a host development project and waits for a debugger on a loopback port
 before entering the program. The VS Code extension provides F5 launch and a local attach configuration.
 See [Debug in VS Code](../../guides/00-get-started.md#debug-in-vs-code).

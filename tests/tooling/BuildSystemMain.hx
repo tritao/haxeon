@@ -132,6 +132,7 @@ class BuildSystemMain {
 		testOfflineGitResolution();
 		testPackageSourceModel();
 		testPathDependencyManifestFile();
+		testLaunchIdentity();
 		testPackageCompatibility();
 		testHaxelibAdapter();
 		testRegistryAdapter();
@@ -2603,6 +2604,37 @@ class BuildSystemMain {
 			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"tools-preview":{"path":"../tools/missing.json"}}}\n');
 		expectThrows(() -> ProjectDiscovery.resolve(Path.join([app, "haxeon.json"])),
 			"a path dependency naming a missing manifest file is an error");
+		FileTree.remove(root);
+	}
+
+	static function testLaunchIdentity():Void {
+		var root = temporaryDirectory("launch-identity"),
+			command = Path.join([root, "hl"]),
+			module = Path.join([root, "main.hl"]),
+			libraries = Path.join([root, "native"]);
+		ensureDirectory(libraries);
+		File.saveContent(command, "vm");
+		File.saveContent(module, "module");
+		File.saveContent(module + ".build-id", "first-build\n");
+		File.saveContent(Path.join([libraries, "libkit.so.1"]), "kit");
+		File.saveContent(Path.join([libraries, "notes.txt"]), "notes");
+		function identity():String
+			return cli.LaunchIdentity.of(command, module, [libraries, Path.join([root, "missing"])]);
+		var first = identity();
+		expect(identity() == first, "an unchanged launch keeps its identity");
+		File.saveContent(Path.join([libraries, "notes.txt"]), "other notes");
+		expect(identity() == first, "a file that is not a library does not change the identity");
+		File.saveContent(Path.join([libraries, "libkit.so.1"]), "kit rebuilt");
+		var library = identity();
+		expect(library != first, "a library's content changes the identity");
+		File.saveContent(Path.join([libraries, "libextra.dylib"]), "extra");
+		var added = identity();
+		expect(added != library, "an added library changes the identity");
+		File.saveContent(module + ".build-id", "second-build\n");
+		var rebuilt = identity();
+		expect(rebuilt != added, "a module with another build id changes the identity");
+		File.saveContent(command, "another vm");
+		expect(identity() != rebuilt, "another executable changes the identity");
 		FileTree.remove(root);
 	}
 
