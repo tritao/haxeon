@@ -136,8 +136,11 @@ every build, which makes cheaper read recording (table entries carrying their fa
 The IR is persisted as `IrBody` columns, the representation the passes already edit (`IR_CORE_COLUMNS.md`), not through
 today's object codec. Writing a body is writing its Int columns; reading one is a view or a copy, with no per-instruction
 decoding. That is `IR_CORE_COLUMNS.md` migration step 5 ("the codec writes bodies"), not a second codec; it needs the
-generator to emit bodies, and step 6 removes the object IR and `IrFunctionStateCodec` with it. The final program's columns
-take 42.6 MB live (`IR_CORE_COLUMNS.md`), against 145 MB for the object encoding.
+generator to emit bodies, and step 6 removes the object IR and `IrFunctionStateCodec` with it.
+
+A body's provenance is columns too (anchor, start, end, line, column, origin), each row's relative to the row before it,
+not a pool of `SourceProvenance` objects: the pool holds about one object per row, so it is the largest part of a written
+body and most of the cost of reading one (Measurements).
 
 Everything else the store writes is binary too: strings and identities as indices into the file's tables, into one reused
 buffer, never a `Bytes` per string. Each persisted type's encoder, decoder and equality come from one declaration rather than
@@ -179,8 +182,32 @@ Why the encoder is slow:
   fifth of the encoding thread, and GC marking a third of all samples.
 
 So the object codec cannot meet the budget in 7: writing one full stage costs about as much as all the IR stages together,
-and reading the final IR costs a third of them. These figures are for that codec, which 7 replaces with columns; the columns
-are measured again when the codec writes bodies.
+and reading the final IR costs a third of them.
+
+The columns were measured the same day with a prototype writer and reader over the `IrBody` of every function of the final
+IR (origin 5b1e42047: 14,457 functions, 934k rows; cold compile about 20 s wall, IR stages 4.1 s; same machine and pinning).
+Int columns were written as 32-bit integers into one buffer, strings and the provenance pool as they are held; the opcode
+columns read back identical.
+
+| | Object codec | `IrBody` columns |
+|---|---|---|
+| Write every function | 5.4–9.0 s | 0.3 s (0.7 s on a cold first round), about 290 MB/s, 31 MB allocated |
+| File tables (60k strings, 4.3k types, 24k symbols) | — | 0.06 s, 3.4 MB |
+| Read every function into arrays | 1.8–2.2 s | 0.43–0.72 s, 193 MB allocated |
+| Size | 145 MB | 86 MB; 15 MB with `zstd -1` |
+
+Writing meets the budget in 7. Reading into arrays does not yet (0.41 s is a tenth of the IR stages), and reading in place
+from a mapping costs only the index. What the file is made of:
+
+- **Provenance, 39%.** `provenancePool` holds 925k entries for 934k rows, so reading builds as many `SourceLocation` and
+  `SourceProvenance` objects. Provenance as columns (7) removes most of the size and most of the reading cost.
+- **Every other column fits 16 bits** (opcodes 8) but for `auxes`, which holds a 2^31 marker. Narrow storage stays a later
+  choice: size is not what limits the store.
+- **Row links, 9%.** `previousRows` and `nextRows` follow from row order in a compacted frozen body, so they need not be
+  written.
+
+With those, the final IR comes to an estimated 25–30 MB uncompressed. Bodies were converted from objects for the measurement
+(`IrBodyBuilder.encode`, 1.6 s, the conversion step 5 removes); the columns are the same as the pipeline's.
 
 `TypeRegistry` was checked as a possible warm-versus-fresh hazard, since it hands out ids from a counter in first-declaration
 order. Its ids reach only the live identity state (`Compiler.exportIdentityState`); the class compatibility classification
@@ -189,7 +216,8 @@ compares names, types and signatures. Plain output does not depend on them.
 ## Migration
 
 1. **The codec writes bodies** (`IR_CORE_COLUMNS.md` steps 5 and 6): the generator emits bodies, the codec writes columns,
-   and the object IR goes. It stands alone, since `.live.state`, check mode and `IrFunctionDigest` use the codec today. Exit:
+   and the object IR goes. Provenance becomes columns (7) and compacted bodies drop their row links. It stands alone, since
+   `.live.state`, check mode and `IrFunctionDigest` use the codec today. Exit:
    writing and reading the self-compile's bodies, measured against the budget in 7. Packing frozen bodies into one storage
    form (`COMPILER_DATA_LAYOUT.md`) goes with it or right after, as mapped bodies need it.
 2. **Store core and `StableKey`**, built and tested on synthetic kinds and inputs, as engine step 1 was: the file, the
