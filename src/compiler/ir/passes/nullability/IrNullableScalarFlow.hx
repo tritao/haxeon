@@ -4,6 +4,7 @@ import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrInstructionBuilder;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 import compiler.ir.model.IrSymbol;
@@ -12,6 +13,7 @@ import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.scalars.IrScalarArguments;
+import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -48,6 +50,15 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	public static inline final PREFIX = "$nullable-scalar:require:";
 	public static inline final EQUAL_PREFIX = "$nullable-scalar:equal:";
 	public static inline final CALL_PREFIX = "$nullable-scalar:arguments:";
+
+	/**
+	 * A nullable scalar made of a flag and a payload, read from a field stored split (`splitFields`): a value this flow splits
+	 * back into its operands, else a call that boxes.
+	 */
+	public static inline final MAKE_PREFIX = "$nullable-scalar:make:";
+
+	/** The payload of a nullable scalar, or zero when it is null, stored into a split field: its payload when split. */
+	public static inline final PAYLOAD_PREFIX = "$nullable-scalar:payload:";
 
 	static inline final STAGE = "nullable-scalar-flow";
 
@@ -122,7 +133,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	}
 
 	override public function summarize(fn:IrFunction):Int {
-		if (inner(fn.result) != null || isSpecialization(fn.name))
+		if (inner(fn.result) != null || isSpecialization(fn.name) || StringTools.startsWith(fn.name, PAYLOAD_PREFIX))
 			return 0;
 		for (arg in fn.arguments)
 			if (inner(arg.type) != null)
@@ -323,6 +334,138 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			? scalar + CALL_PREFIX + name.substr(scalar.length) : CALL_PREFIX + name;
 	}
 
+	/**
+	 * The fields a `Null<S>` field `name` of a class is stored as (ADR 0023): its flag, then its payload, named as an optional
+	 * value's slots are (`IrInlineValueLayout.slotName`). The native reflection of HashLink finds them by those names.
+	 */
+	public static function splitFields(name:String, scalar:IrType, storage:Null<IrScalarStorage>):Array<IrObjectField>
+		return [
+			{name: IrInlineValueLayout.fieldSlot(name, true), type: Bool},
+			{name: IrInlineValueLayout.fieldSlot(name, false), type: scalar, scalarStorage: storage}
+		];
+
+	/** The scalar the field `field` of `owner` or of one of its bases holds when it is stored split, or null. */
+	public static function splitScalar(objects:Map<String, IrObject>, owner:String, field:String):Null<IrType> {
+		var name:Null<String> = owner, payload = IrInlineValueLayout.fieldSlot(field, false);
+		while (name != null) {
+			var object = objects.get(name);
+			if (object == null)
+				return null;
+			for (declared in object.fields) {
+				if (declared.name == field)
+					return null;
+				if (declared.name == payload)
+					return declared.type;
+			}
+			name = object.base;
+		}
+		return null;
+	}
+
+	/**
+	 * The fields of a class as it declares them: a split field once, by its name and nullable type, where its payload is; its flag
+	 * dropped. `split` receives the scalar of each split field.
+	 */
+	public static function declaredFields(fields:Array<IrObjectField>, split:Map<String, IrType>):Array<IrObjectField> {
+		if (!Lambda.exists(fields, field -> IrInlineValueLayout.fieldOfSlot(field.name) != ""))
+			return fields;
+		var payloads:Map<String, IrObjectField> = [];
+		for (field in fields)
+			payloads.set(field.name, field);
+		var result:Array<IrObjectField> = [];
+		for (field in fields) {
+			var name = IrInlineValueLayout.fieldOfSlot(field.name);
+			if (name == "")
+				result.push(field);
+			else {
+				var payload = payloads.get(IrInlineValueLayout.fieldSlot(name, false)),
+					flag = payloads.get(IrInlineValueLayout.fieldSlot(name, true));
+				if (payload == null || flag == null)
+					result.push(field);
+				else if (field == payload) {
+					split.set(name, payload.type);
+					result.push({name: name, type: Nullable(payload.type)});
+				}
+			}
+		}
+		return result;
+	}
+
+	/** A read of the split field `field` of `object`: its flag and payload, made one value (`MAKE_PREFIX`). */
+	public static function readSplit(builder:IrInstructionBuilder, object:IrValue, field:String, scalar:IrType):IrValue
+		return builder.call(fieldHelperName(true, scalar), [
+			builder.fieldGet(object, IrInlineValueLayout.fieldSlot(field, true), Bool),
+			builder.fieldGet(object, IrInlineValueLayout.fieldSlot(field, false), scalar)
+		], Nullable(scalar));
+
+	/** A store of `value` into the split field `field` of `object`: whether it is null, and its payload (`PAYLOAD_PREFIX`). */
+	public static function writeSplit(builder:IrInstructionBuilder, object:IrValue, field:String, scalar:IrType,
+			value:IrValue):Void {
+		var absent = builder.equal(value, builder.constNull(Nullable(scalar)));
+		builder.fieldSet(object, IrInlineValueLayout.fieldSlot(field, true),
+			builder.equal(absent, builder.constBool(false)));
+		builder.fieldSet(object, IrInlineValueLayout.fieldSlot(field, false),
+			builder.call(fieldHelperName(false, scalar), [value], scalar));
+	}
+
+	/** The make and payload helpers of each scalar a split field of `objects` holds, by the scalar's name. */
+	public static function fieldHelpers(objects:Array<IrObject>):Array<IrFunction> {
+		var scalars:Map<String, IrType> = [];
+		for (object in objects) {
+			var split:Map<String, IrType> = [];
+			declaredFields(object.fields, split);
+			for (scalar in split)
+				scalars.set(IrTypeIdentity.text(scalar), scalar);
+		}
+		var names = [for (name in scalars.keys()) name];
+		names.sort(Reflect.compare);
+		var helpers:Array<IrFunction> = [];
+		for (name in names) {
+			var scalar = scalars.get(name);
+			if (scalar != null)
+				for (make in [true, false])
+					helpers.push(fieldHelper(make, scalar));
+		}
+		return helpers;
+	}
+
+	/** The make (`MAKE_PREFIX`) or payload (`PAYLOAD_PREFIX`) helper of a split field of the scalar `type`. */
+	public static function fieldHelperName(make:Bool, type:IrType):String
+		return (make ? MAKE_PREFIX : PAYLOAD_PREFIX) + IrTypeIdentity.text(type);
+
+	/** The helper `fieldHelperName` names, for the scalar `type`. */
+	public static function fieldHelper(make:Bool, type:IrType):IrFunction {
+		var builder = new IrBuilder(), name = fieldHelperName(make, type), nullable = Nullable(type);
+		if (make) {
+			var present = builder.argument("present", Bool),
+				payload = builder.argument("payload", type),
+				yes = builder.createBlock(),
+				no = builder.createBlock();
+			builder.branch(present, yes, no);
+			builder.select(yes);
+			builder.returnValue(builder.toDyn(payload, nullable));
+			builder.select(no);
+			builder.returnValue(builder.constNull(nullable));
+			return new IrFunction(name, builder.arguments, nullable, builder.blocks,
+				Provider(TypeKey.of(type),
+				ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "make")));
+		}
+		var value = builder.argument("value", nullable),
+			absent = builder.createBlock(),
+			present = builder.createBlock();
+		builder.branch(builder.equal(value, builder.constNull(nullable)), absent, present);
+		builder.select(absent);
+		builder.returnValue(switch type {
+			case Bool: builder.constBool(false);
+			case F32, F64: builder.constFloat(0, type);
+			default: builder.constInt(0, type);
+		});
+		builder.select(present);
+		builder.returnValue(builder.safeCast(value, type));
+		return new IrFunction(name, builder.arguments, type, builder.blocks,
+			Provider(TypeKey.of(type), ProviderOperations.detailed(ProviderOperation.NullableScalarHelper, "payload")));
+	}
+
 	static function isSpecialization(name:String):Bool
 		return StringTools.startsWith(name, CALL_PREFIX)
 			|| StringTools.startsWith(name, IrScalarArguments.PREFIX + CALL_PREFIX);
@@ -424,6 +567,8 @@ class IrBodyNullableScalars {
 							case IrOpcode.ConstNull:
 								found(out, CANDIDATE | NULL);
 							case IrOpcode.ToDyn if (Type.enumEq(body.valueType(body.operand(row, 0)), type)):
+								found(out, CANDIDATE);
+							case IrOpcode.Call if (isFieldHelperCall(body, row, true)):
 								found(out, CANDIDATE);
 							case IrOpcode.Phi:
 								found(out, CANDIDATE);
@@ -573,9 +718,16 @@ class IrBodyNullableScalars {
 			case IrOpcode.Equal:
 				var left = body.operand(row, 0), right = body.operand(row, 1);
 				(left == value && isNull(right)) || (right == value && isNull(left));
+			case IrOpcode.Call:
+				isFieldHelperCall(body, row, false);
 			default:
 				false;
 		};
+
+	/** Whether `row` calls a split field's make helper (`make`) or payload helper. */
+	static function isFieldHelperCall(body:IrBody, row:Int, make:Bool):Bool
+		return StringTools.startsWith(body.symbol(row).name,
+			make ? IrNullableScalarFlow.MAKE_PREFIX : IrNullableScalarFlow.PAYLOAD_PREFIX);
 
 	/** The scalar that `value`, a candidate, holds when present. */
 	static function scalarOf(body:IrBody, value:IrValueId):IrType {
@@ -585,12 +737,17 @@ class IrBodyNullableScalars {
 		return scalar;
 	}
 
+	/** The presence flag of candidate `value`, or what replaces it. */
 	inline function present(value:IrValueId):IrValueId
-		return IrValueId.of(parts[value]);
+		return substituted(parts[value]);
 
 	/** The payload of candidate `value`, or what replaces it. */
-	function payload(value:IrValueId):IrValueId {
-		var id = parts[value] + 1, replacement = id < substitutions.length ? substitutions[id] : -1;
+	inline function payload(value:IrValueId):IrValueId
+		return substituted(parts[value] + 1);
+
+	/** The value `id` stands for: itself, or what replaces it. */
+	function substituted(id:Int):IrValueId {
+		var replacement = id < substitutions.length ? substitutions[id] : -1;
 		return IrValueId.of(replacement >= 0 ? replacement : id);
 	}
 
@@ -612,14 +769,39 @@ class IrBodyNullableScalars {
 			builder.defineValue(IrValueId.of(next++), "$nullable-payload",
 				body.typeId(scalarOf(body, id)));
 		}
+		// A boxed scalar's payload is the scalar, a split field's flag and payload are its two reads, and the payload stored
+		// into a split field is the candidate's payload: each replaced by what it is.
 		IrPassScratch.filledInts(substitutions, next, -1);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.ToDyn && isCandidate(body.output(row)))
-					substitutions[parts[body.output(row)] + 1] = body.operand(row, 0);
+				var out = body.output(row);
+				if (out.exists())
+					switch body.opcode(row) {
+						case IrOpcode.ToDyn if (isCandidate(out)):
+							substitutions[parts[out] + 1] = body.operand(row, 0);
+						case IrOpcode.Call if (isCandidate(out) && isFieldHelperCall(body, row, true)):
+							substitutions[parts[out]] = body.operand(row, 0);
+							substitutions[parts[out] + 1] = body.operand(row, 1);
+						default:
+					}
 				row = body.nextRow(row);
 			}
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (storesPayload(body, row))
+					substitutions[body.output(row)] = parts[body.operand(row, 0)] + 1;
+				row = body.nextRow(row);
+			}
+		}
+		// SSA has no cycles, so following each chain to its end leaves every substitution one step long, as `copyRow` applies it.
+		for (id in 0...next) {
+			var target = substitutions[id];
+			while (target >= 0 && substitutions[target] >= 0)
+				target = substitutions[target];
+			substitutions[id] = target;
 		}
 		if (clone) {
 			builder.clearArguments();
@@ -643,7 +825,7 @@ class IrBodyNullableScalars {
 		for (index in 0...body.bindingCount()) {
 			var value = body.bindingValue(index);
 			if (!isCandidate(value))
-				builder.copyBinding(body, index, value);
+				builder.copyBinding(body, index, substituted(value));
 		}
 		var kind = clone ? (switch body.kind {
 			case ScalarArguments: GeneratedHelper;
@@ -660,13 +842,13 @@ class IrBodyNullableScalars {
 			case IrOpcode.MethodCall if (methodCandidate(body, row) != null):
 				var called = methodCandidate(body, row);
 				if (called == null || !expands(body, row, called)) {
-					builder.copyRow(body, row);
+					builder.copyRow(body, row, substitutions);
 					return next;
 				}
 				// The method runs directly, so the receiver is checked as the method call would have checked it.
 				var checked = IrValueId.of(next++);
 				builder.defineValue(checked, "$nullable-receiver-check", body.typeId(Void));
-				builder.operandId(body.operand(row, 0));
+				builder.operandId(substituted(body.operand(row, 0)));
 				builder.row(IrOpcode.Call, checked, IrReceiverCheck.symbol(), where);
 				for (index in 0...body.operandCount(row)) {
 					var argument = body.operand(row, index);
@@ -674,14 +856,14 @@ class IrBodyNullableScalars {
 						builder.operandId(present(argument));
 						builder.operandId(payload(argument));
 					} else
-						builder.operandId(argument);
+						builder.operandId(substituted(argument));
 				}
 				builder.row(IrOpcode.Call, out, IrSymbol.of(IrNullableScalarFlow.specializationName(called.name)).id,
 					where);
 			case IrOpcode.Call if (candidate(body.symbol(row).name) != null):
 				var called = calledCandidate(body, row), name = body.symbol(row).name;
 				if (called == null || !expands(body, row, called)) {
-					builder.copyRow(body, row);
+					builder.copyRow(body, row, substitutions);
 					return next;
 				}
 				for (index in 0...body.operandCount(row)) {
@@ -690,7 +872,7 @@ class IrBodyNullableScalars {
 						builder.operandId(present(argument));
 						builder.operandId(payload(argument));
 					} else
-						builder.operandId(argument);
+						builder.operandId(substituted(argument));
 				}
 				builder.row(IrOpcode.Call, out, IrSymbol.of(IrNullableScalarFlow.specializationName(name)).id, where);
 			case IrOpcode.Call if (isEqualityOfNullables(body, row) && isCandidate(body.operand(row, 0))
@@ -720,6 +902,8 @@ class IrBodyNullableScalars {
 				}
 			case IrOpcode.ToDyn if (isCandidate(out)):
 				builder.row(IrOpcode.ConstBool, present(out), 1, where);
+			case IrOpcode.Call if (out.exists() && isCandidate(out) && isFieldHelperCall(body, row, true)):
+			case IrOpcode.Call if (storesPayload(body, row)):
 			case IrOpcode.Phi if (isCandidate(out)):
 				var count = body.operandCount(row);
 				for (index in 0...count)
@@ -753,7 +937,7 @@ class IrBodyNullableScalars {
 				builder.operandId(no);
 				builder.row(IrOpcode.Equal, out, 0, where);
 			default:
-				builder.copyRow(body, row);
+				builder.copyRow(body, row, substitutions);
 		}
 		return next;
 	}
@@ -766,6 +950,11 @@ class IrBodyNullableScalars {
 				return false;
 		return true;
 	}
+
+	/** Whether `row` takes the payload of a candidate to store it into a split field, which the candidate's payload replaces. */
+	function storesPayload(body:IrBody, row:Int):Bool
+		return body.opcode(row) == IrOpcode.Call && body.output(row).exists() && body.operandCount(row) == 1
+			&& isCandidate(body.operand(row, 0)) && isFieldHelperCall(body, row, false);
 
 	function nullComparison(body:IrBody, row:Int):Bool {
 		var left = body.operand(row, 0), right = body.operand(row, 1);

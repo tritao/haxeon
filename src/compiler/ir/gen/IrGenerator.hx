@@ -114,7 +114,10 @@ class IrGenerator {
 	/** Working storage of the SSA construction, reused from one function to the next. */
 	final ssaScratch = new IrSsaScratch();
 
-	/** The program's objects by name, and those with a selected native layout (flat records copied as RawPtr aggregates); see `withObjects`. */
+	/**
+	 * The program's objects by name, and those with a selected native layout (flat records copied as RawPtr aggregates); see
+	 * `withObjects`. A function's field accesses read its classes' layouts from them (`IrLocalsBuilder.fieldGet`).
+	 */
 	final inlineValueObjects:Map<String, IrObject> = [];
 
 	final flatValueObjects:Map<String, IrObject> = [];
@@ -344,7 +347,8 @@ class IrGenerator {
 	}
 
 	function generateFunctionBody(fn:TypedFunction):GeneratedBody {
-		var localTypes:Map<String, IrType> = [], builder = new IrLocalsBuilder(ssaScratch, localTypes);
+		var localTypes:Map<String, IrType> = [],
+			builder = new IrLocalsBuilder(ssaScratch, localTypes, inlineValueObjects);
 		for (name => cellClass in fn.cells) {
 			var cellType:IrType = Obj(cellClass);
 			localTypes.set('__cell:$name', cellType);

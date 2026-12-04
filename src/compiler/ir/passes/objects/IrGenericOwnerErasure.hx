@@ -12,6 +12,7 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.IrTypeTools;
 import compiler.ir.model.TypeKey;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.ProgramFacts;
@@ -269,9 +270,16 @@ class IrGenericOwnerErasure {
 		var field = arm.field, method = arm.method;
 		switch plan.operation {
 			case "get" if (field != null):
-				b.returnValue(convert(b, b.fieldGet(target, plan.member, field.type), plan.result, byName));
+				var scalar = IrNullableScalarFlow.splitScalar(byName, arm.object, plan.member);
+				b.returnValue(convert(b, scalar == null ? b.fieldGet(target, plan.member,
+					field.type) : IrNullableScalarFlow.readSplit(b, target, plan.member, scalar), plan.result, byName));
 			case "set" if (field != null && values.length == 1):
-				b.fieldSet(target, plan.member, convert(b, values[0], field.type, byName));
+				var scalar = IrNullableScalarFlow.splitScalar(byName, arm.object, plan.member),
+					value = convert(b, values[0], field.type, byName);
+				if (scalar == null)
+					b.fieldSet(target, plan.member, value);
+				else
+					IrNullableScalarFlow.writeSplit(b, target, plan.member, scalar, value);
 				b.returnValue(b.constVoid());
 			case "call" if (method != null):
 				if (method.arguments.length != values.length + 1)
@@ -500,13 +508,15 @@ class IrGenericOwnerErasure {
 		return result;
 	}
 
+	/** The field `name` of `object` or of a base, as declared: a field stored split (ADR 0023) by its nullable type. */
 	static function findField(object:IrObject, name:String, objects:Map<String, IrObject>):Null<IrObjectField> {
 		var current:Null<IrObject> = object;
 		while (current != null) {
 			for (field in current.fields) if (field.name == name) return field;
 			current = current.base == null ? null : objects.get(current.base);
 		}
-		return null;
+		var scalar = IrNullableScalarFlow.splitScalar(objects, object.name, name);
+		return scalar == null ? null : {name: name, type: Nullable(scalar)};
 	}
 
 	public static function findMethod(object:IrObject, name:String, objects:Map<String, IrObject>,

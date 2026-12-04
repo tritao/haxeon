@@ -6,6 +6,7 @@ import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -14,7 +15,12 @@ import compiler.ir.pipeline.ProgramFacts;
 private typedef ReflectedLayout = {
 	final name:String;
 	final isValue:Bool;
+	/** The fields as the class declares them (`IrNullableScalarFlow.declaredFields`). */
 	final fields:Array<IrObjectField>;
+
+	/** The scalar of each field stored as a flag and a payload, by its name. */
+	final split:Map<String, IrType>;
+
 	final methods:Array<{name:String, functionName:String, type:IrType}>;
 	final payload:Null<String>;
 	final observable:Bool;
@@ -163,7 +169,7 @@ class IrObjectReflection {
 			layout.observable ? "observable" : ""
 		];
 		for (field in layout.fields)
-			parts.push('field ${field.name} ${IrTypeIdentity.text(field.type)}');
+			parts.push('field ${field.name} ${IrTypeIdentity.text(field.type)}${layout.split.exists(field.name) ? " split" : ""}');
 		for (method in layout.methods)
 			parts.push('method ${method.name} ${method.functionName} ${IrTypeIdentity.text(method.type)}');
 		var bits = layout.observableBits;
@@ -382,7 +388,7 @@ class IrObjectReflection {
 								inner.fieldGet(source, IrValueInterfaceBoxes.PAYLOAD, Obj(entry.payload)));
 						else
 							for (field in entry.fields)
-								inner.fieldSet(result, field.name, inner.fieldGet(source, field.name, field.type));
+								writeField(inner, entry, result, field, readField(inner, entry, source, field));
 						inner.returnValue(inner.toDyn(result));
 					};
 				case "__reflect_has_field": (inner, entry, _, args) -> {
@@ -392,7 +398,7 @@ class IrObjectReflection {
 				case "__reflect_set_field": (inner, entry, target, args) -> {
 						forEachField(inner, args[0], entry, field -> {
 							guardObservableWrite(inner, entry, target, field.name);
-							inner.fieldSet(logicalObject(inner, entry, target), field.name, (switch (field.type) {
+							writeField(inner, entry, logicalObject(inner, entry, target), field, (switch (field.type) {
 								case Dyn: true;
 								default: false;
 							}) ? args[1] : inner.safeCast(args[1], field.type));
@@ -448,8 +454,9 @@ class IrObjectReflection {
 			var observable = isObservableClass(byName, payload == null ? name : payload);
 			var boxed = payload == null ? null : byName.get(payload),
 				fieldOwners = payload == null ? chain : boxed == null ? [] : [boxed];
+			var split:Map<String, IrType> = [];
 			for (owner in fieldOwners)
-				for (field in owner.fields)
+				for (field in IrNullableScalarFlow.declaredFields(owner.fields, split))
 					if (field.name != "$haxeonObservableState")
 						fields.push(field);
 			var methods:Map<String, {name:String, functionName:String, type:IrType}> = [];
@@ -473,6 +480,7 @@ class IrObjectReflection {
 					name: name,
 					isValue: object.isValue,
 					fields: fields,
+					split: split,
 					methods: sortedMethods,
 					payload: payload,
 					observable: observable,
@@ -498,7 +506,7 @@ class IrObjectReflection {
 					builder.fieldGet(typed, IrValueInterfaceBoxes.PAYLOAD, Obj(layout.payload)));
 			else
 				for (field in layout.fields)
-					builder.fieldSet(result, field.name, builder.fieldGet(typed, field.name, field.type));
+					writeField(builder, layout, result, field, readField(builder, layout, typed, field));
 			builder.returnValue(builder.toDyn(result));
 		}, builder -> builder.constNull(Dyn));
 
@@ -512,8 +520,8 @@ class IrObjectReflection {
 
 	static function fieldBody(builder:IrBuilder, layout:ReflectedLayout, typed:IrValue, arguments:Array<IrValue>):Void {
 		forEachField(builder, arguments[0], layout,
-			field -> builder.returnValue(builder.toDyn(builder.fieldGet(logicalObject(builder, layout, typed),
-			field.name, field.type))));
+			field -> builder.returnValue(builder.toDyn(readField(builder, layout, logicalObject(builder, layout, typed),
+			field))));
 		for (method in layout.methods) {
 			var matched = builder.createBlock(), next = builder.createBlock();
 			builder.branch(builder.call("__string_equal", [arguments[0], builder.constString(method.name)], Bool),
@@ -539,7 +547,7 @@ class IrObjectReflection {
 		var value = arguments[1];
 		forEachField(builder, arguments[0], layout, field -> {
 			guardObservableWrite(builder, layout, typed, field.name);
-			builder.fieldSet(logicalObject(builder, layout, typed), field.name, (switch (field.type) {
+			writeField(builder, layout, logicalObject(builder, layout, typed), field, (switch (field.type) {
 				case Dyn: true;
 				default: false;
 			}) ? value : builder.safeCast(value, field.type));
@@ -572,7 +580,7 @@ class IrObjectReflection {
 			arguments:Array<IrValue>):Void {
 		forEachField(builder, arguments[0], layout, field -> {
 			guardObservableWrite(builder, layout, typed, field.name);
-			builder.fieldSet(logicalObject(builder, layout, typed), field.name, zeroValue(builder, field.type));
+			writeField(builder, layout, logicalObject(builder, layout, typed), field, zeroValue(builder, field.type));
 			builder.returnValue(builder.constBool(true));
 		});
 		builder.returnValue(builder.constBool(false));
@@ -595,6 +603,24 @@ class IrObjectReflection {
 		builder.select(denied);
 		builder.throwValue(builder.toDyn(builder.constString('Cannot write Observable field $field during tracking or from a non-owner thread')));
 		builder.select(allowed);
+	}
+
+	/** A read of the declared field `field` of `object`, from its flag and payload when it is stored split. */
+	static function readField(builder:IrBuilder, layout:ReflectedLayout, object:IrValue, field:IrObjectField):IrValue {
+		var scalar = layout.split.get(field.name);
+		if (scalar == null)
+			return builder.fieldGet(object, field.name, field.type);
+		return IrNullableScalarFlow.readSplit(builder, object, field.name, scalar);
+	}
+
+	/** A store into the declared field `field` of `object`, into its flag and payload when it is stored split. */
+	static function writeField(builder:IrBuilder, layout:ReflectedLayout, object:IrValue, field:IrObjectField,
+			value:IrValue):Void {
+		var scalar = layout.split.get(field.name);
+		if (scalar == null)
+			builder.fieldSet(object, field.name, value);
+		else
+			IrNullableScalarFlow.writeSplit(builder, object, field.name, scalar, value);
 	}
 
 	static function logicalObject(builder:IrBuilder, layout:ReflectedLayout, typed:IrValue):IrValue

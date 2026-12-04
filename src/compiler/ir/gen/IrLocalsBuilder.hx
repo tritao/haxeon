@@ -1,6 +1,8 @@
 package compiler.ir.gen;
 
+import compiler.ir.model.IrInstructionBuilder;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction.IrDebugBinding;
@@ -25,7 +27,7 @@ private typedef IrDebugLocal = {
  * is sealed when it is selected, so every edge into it must exist by then; a block that gets edges later, such as a loop
  * header, is made with `createOpenBlock` and sealed by `seal` or when the function is finished.
  */
-class IrLocalsBuilder {
+class IrLocalsBuilder implements IrInstructionBuilder {
 	/** Expressions and statements share the lexical loop targets of this function. */
 	@:allow(compiler.ir.gen.IrGenerator)
 	final loopContexts:Array<IrLoopContext> = [];
@@ -60,8 +62,12 @@ class IrLocalsBuilder {
 		return '$' + kind + ':' + internalNames++;
 	var provenance:SourceProvenance = SourceProvenance.generated("cfg-builder");
 
-	public function new(scratch:IrSsaScratch, ?localTypes:Map<String, IrType>) {
+	/** The program's objects: a nullable scalar field they store split is read and written as its flag and payload. */
+	final objects:Null<Map<String, IrObject>>;
+
+	public function new(scratch:IrSsaScratch, ?localTypes:Map<String, IrType>, ?objects:Map<String, IrObject>) {
 		this.scratch = scratch;
+		this.objects = objects;
 		variables = new IrSsaVariables(scratch, localTypes);
 		current = createBlock();
 		select(current);
@@ -508,7 +514,7 @@ class IrLocalsBuilder {
 	public function lessEqual(a, b):IrValue
 		return binary(a, b, 5, Bool);
 
-	public function equal(a, b):IrValue
+	public function equal(a:IrValue, b:IrValue):IrValue
 		return binary(a, b, 6, Bool);
 
 	public function call(name:String, args:Array<IrValue>, result:IrType):IrValue {
@@ -587,13 +593,35 @@ class IrLocalsBuilder {
 	}
 
 	public function fieldGet(object:IrValue, fieldName:String, type:IrType):IrValue {
+		var scalar = splitScalar(object, fieldName, type);
+		if (scalar != null)
+			return IrNullableScalarFlow.readSplit(this, object, fieldName, scalar);
 		var out = temporary(type);
 		emit(FieldGet(out, object, fieldName));
 		return out;
 	}
 
-	public function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void
-		emit(FieldSet(object, fieldName, value));
+	public function fieldSet(object:IrValue, fieldName:String, value:IrValue):Void {
+		var scalar = splitScalar(object, fieldName, value.type);
+		if (scalar == null)
+			emit(FieldSet(object, fieldName, value));
+		else
+			IrNullableScalarFlow.writeSplit(this, object, fieldName, scalar, value);
+	}
+
+	/**
+	 * The scalar of the field `fieldName` of `object` when its class stores it split (ADR 0023), or null. An access carries its
+	 * field's declared type (the verifier holds it to it), so only one of a nullable scalar type is looked up.
+	 */
+	function splitScalar(object:IrValue, fieldName:String, type:IrType):Null<IrType> {
+		var known = objects;
+		if (known == null || IrNullableScalarFlow.inner(type) == null)
+			return null;
+		return switch object.type {
+			case Obj(owner): IrNullableScalarFlow.splitScalar(known, owner, fieldName);
+			default: null;
+		};
+	}
 
 	public function arrayGet(array:IrValue, index:IrValue, type:IrType):IrValue {
 		var out = temporary(type);

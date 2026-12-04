@@ -108,6 +108,21 @@ class IrInlineValueLayout {
 		return result + (slot.isPresence ? ':present' : ':value');
 	}
 
+	/** The flag's (`presence`) or the payload's slot of a field `name` stored as an optional scalar: its own slots, no path. */
+	public static function fieldSlot(name:String, presence:Bool):String
+		return slotName(name, {
+			path: [],
+			type: Bool,
+			isPresence: presence,
+			nativeLayout: null
+		});
+
+	/** The field a slot `fieldSlot` named stands for, or "" for any other name. */
+	public static function fieldOfSlot(name:String):String {
+		var parts = slotParts(name);
+		return parts != null && parts.length == 1 ? parts[0] : "";
+	}
+
 	/**
 	 * The source path a physical field path stands for: each part that `slotName` built is replaced by its prefix and slot
 	 * path, so a field flattened into its owner reads as the path through the value it came from.

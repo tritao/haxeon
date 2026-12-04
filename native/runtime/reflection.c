@@ -52,21 +52,49 @@ HL_PRIM vdynamic *HL_NAME(__reflect_copy)(vdynamic *object) {
 }
 DEFINE_PRIM(_DYN,__reflect_copy,_DYN);
 
-HL_PRIM vdynamic *HL_NAME(__reflect_field)(vdynamic *object, vstring *name) {
-	return name ? hl_obj_get_field(object, hl_hash((vbyte *)realtime_string_ustr(name))) : NULL;
-}
-DEFINE_PRIM(_DYN,__reflect_field,_DYN _STRING);
+static hl_field_lookup *reflect_layout_field(vdynamic *object, int hfield);
 
-HL_PRIM void HL_NAME(__reflect_set_field)(vdynamic *object, vstring *name,
-		vdynamic *value) {
-	// As HashLink's own field store (hl_obj_set_field): a null object is a null access.
-	if (!object) hl_null_access();
-	if (!name) hl_error("Null field name");
-	int field = hl_hash((vbyte *)realtime_string_ustr(name));
-	if (!value) {
-		hl_dyn_setp(object, field, &hlt_dyn, NULL);
-		return;
-	}
+/* The class instance `object` is or a virtual views, or NULL. */
+static vdynamic *reflect_instance(vdynamic *object) {
+	if (object && object->t->kind == HVIRTUAL) object = ((vvirtual *)object)->value;
+	return object && object->t->kind == HOBJ ? object : NULL;
+}
+
+/* The hash of `$inline:<length>:<name>:<suffix>`, a slot's name as IrInlineValueLayout.slotName writes it. */
+static int reflect_slot_hash(const uchar *name, int length, const char *suffix) {
+	char digits[16];
+	int count = snprintf(digits, sizeof(digits), "%d", length), suffix_length = (int)strlen(suffix);
+	int total = 8 + count + 1 + length + 1 + suffix_length;
+	uchar stack[128];
+	uchar *text = total < 128 ? stack : (uchar *)malloc(sizeof(uchar) * (total + 1));
+	int at = 0;
+	for (const char *part = "$inline:"; *part; part++) text[at++] = (uchar)*part;
+	for (int index = 0; index < count; index++) text[at++] = (uchar)digits[index];
+	text[at++] = ':';
+	for (int index = 0; index < length; index++) text[at++] = name[index];
+	text[at++] = ':';
+	for (int index = 0; index < suffix_length; index++) text[at++] = (uchar)suffix[index];
+	text[at] = 0;
+	int hash = hl_hash((vbyte *)text);
+	if (text != stack) free(text);
+	return hash;
+}
+
+/*
+ * A nullable scalar field the compiler stores as a flag and a payload (ADR 0023), found by the field's name on the instance
+ * `object` when it has no field of that name: the hashes of the flag and of the payload, and the payload's slot.
+ */
+static hl_field_lookup *reflect_split_field(vdynamic *object, const uchar *name, int length, int *present, int *payload) {
+	if (!object) return NULL;
+	*payload = reflect_slot_hash(name, length, "value");
+	hl_field_lookup *slot = reflect_layout_field(object, *payload);
+	if (!slot) return NULL;
+	*present = reflect_slot_hash(name, length, "present");
+	return reflect_layout_field(object, *present) ? slot : NULL;
+}
+
+/* Stores `value`, not null, into the field `field` of `object`, converted to the field's type. */
+static void reflect_store(vdynamic *object, int field, vdynamic *value) {
 	switch (value->t->kind) {
 	case HUI8:
 	case HUI16:
@@ -83,10 +111,66 @@ HL_PRIM void HL_NAME(__reflect_set_field)(vdynamic *object, vstring *name,
 	default: hl_dyn_setp(object, field, value->t, value); break;
 	}
 }
+
+/* Resets the field `field` of `object`, whose slot is `slot`, to what a read of a deleted field gives: null, or zero for numbers. */
+static void reflect_clear(vdynamic *object, int field, hl_field_lookup *slot) {
+	switch (slot->t->kind) {
+	case HUI8:
+	case HUI16:
+	case HENUMTAG:
+	case HI32:
+	case HBOOL: hl_dyn_seti(object, field, slot->t, 0); break;
+	case HI64: hl_dyn_seti64(object, field, 0); break;
+	case HF32: hl_dyn_setf(object, field, 0); break;
+	case HF64: hl_dyn_setd(object, field, 0); break;
+	default: hl_dyn_setp(object, field, slot->t, NULL); break;
+	}
+}
+
+HL_PRIM vdynamic *HL_NAME(__reflect_field)(vdynamic *object, vstring *name) {
+	if (!name) return NULL;
+	const uchar *text = realtime_string_ustr(name);
+	int field = hl_hash((vbyte *)text);
+	vdynamic *value = hl_obj_get_field(object, field);
+	vdynamic *instance = reflect_instance(object);
+	int present, payload;
+	if (value || !instance || reflect_layout_field(instance, field)) return value;
+	if (!reflect_split_field(instance, text, ustrlen(text), &present, &payload)) return NULL;
+	return hl_dyn_geti(instance, present, &hlt_bool) ? hl_obj_get_field(instance, payload) : NULL;
+}
+DEFINE_PRIM(_DYN,__reflect_field,_DYN _STRING);
+
+HL_PRIM void HL_NAME(__reflect_set_field)(vdynamic *object, vstring *name,
+		vdynamic *value) {
+	// As HashLink's own field store (hl_obj_set_field): a null object is a null access.
+	if (!object) hl_null_access();
+	if (!name) hl_error("Null field name");
+	const uchar *text = realtime_string_ustr(name);
+	int field = hl_hash((vbyte *)text);
+	vdynamic *instance = reflect_instance(object);
+	int present, payload;
+	hl_field_lookup *slot;
+	if (instance && !reflect_layout_field(instance, field)
+		&& (slot = reflect_split_field(instance, text, ustrlen(text), &present, &payload)) != NULL) {
+		hl_dyn_seti(instance, present, &hlt_bool, value != NULL);
+		if (value) reflect_store(instance, payload, value);
+		else reflect_clear(instance, payload, slot);
+		return;
+	}
+	if (!value) {
+		hl_dyn_setp(object, field, &hlt_dyn, NULL);
+		return;
+	}
+	reflect_store(object, field, value);
+}
 DEFINE_PRIM(_VOID,__reflect_set_field,_DYN _STRING _DYN);
 
 HL_PRIM bool HL_NAME(__reflect_has_field)(vdynamic *object, vstring *name) {
-	return name && hl_obj_has_field(object, hl_hash((vbyte *)realtime_string_ustr(name)));
+	if (!name) return false;
+	const uchar *text = realtime_string_ustr(name);
+	if (hl_obj_has_field(object, hl_hash((vbyte *)text))) return true;
+	int present, payload;
+	return reflect_split_field(reflect_instance(object), text, ustrlen(text), &present, &payload) != NULL;
 }
 DEFINE_PRIM(_BOOL,__reflect_has_field,_DYN _STRING);
 
@@ -110,21 +194,20 @@ static hl_field_lookup *reflect_layout_field(vdynamic *object, int hfield) {
  */
 HL_PRIM bool HL_NAME(__reflect_delete_field)(vdynamic *object, vstring *name) {
 	if (!name) return false;
-	int field = hl_hash((vbyte *)realtime_string_ustr(name));
+	const uchar *text = realtime_string_ustr(name);
+	int field = hl_hash((vbyte *)text);
 	if (hl_obj_delete_field(object, field)) return true;
 	hl_field_lookup *slot = reflect_layout_field(object, field);
-	if (!slot) return false;
-	switch (slot->t->kind) {
-	case HUI8:
-	case HUI16:
-	case HENUMTAG:
-	case HI32:
-	case HBOOL: hl_dyn_seti(object, field, slot->t, 0); break;
-	case HI64: hl_dyn_seti64(object, field, 0); break;
-	case HF32: hl_dyn_setf(object, field, 0); break;
-	case HF64: hl_dyn_setd(object, field, 0); break;
-	default: hl_dyn_setp(object, field, slot->t, NULL); break;
+	if (slot) {
+		reflect_clear(object, field, slot);
+		return true;
 	}
+	vdynamic *instance = reflect_instance(object);
+	int present, payload;
+	slot = reflect_split_field(instance, text, ustrlen(text), &present, &payload);
+	if (!slot) return false;
+	hl_dyn_seti(instance, present, &hlt_bool, 0);
+	reflect_clear(instance, payload, slot);
 	return true;
 }
 DEFINE_PRIM(_BOOL,__reflect_delete_field,_DYN _STRING);
@@ -139,7 +222,22 @@ HL_PRIM vstring *HL_NAME(__reflect_field_name)(vdynamic *object, int index) {
 	varray *fields = hl_obj_fields(object);
 	if (!fields || index < 0 || index >= fields->size) return NULL;
 	uchar *name = hl_aptr(fields, uchar *)[index];
-	return name == NULL ? NULL : realtime_string_of_ustr(name);
+	if (name == NULL) return NULL;
+	// A split nullable scalar field (ADR 0023) is listed once, by its own name: its payload slot names it, its flag is not listed.
+	const uchar *prefix = USTR("$inline:");
+	int at = 0;
+	while (prefix[at] && name[at] == prefix[at]) at++;
+	if (prefix[at]) return realtime_string_of_ustr(name);
+	int length = 0;
+	while (name[at] >= '0' && name[at] <= '9') length = length * 10 + (name[at++] - '0');
+	if (name[at] != ':' || ustrlen(name + at + 1) < length + 1 || name[at + 1 + length] != ':')
+		return realtime_string_of_ustr(name);
+	const uchar *source = name + at + 1, *suffix = source + length + 1;
+	int present, payload;
+	vdynamic *instance = reflect_instance(object);
+	if (!reflect_split_field(instance, source, length, &present, &payload)) return realtime_string_of_ustr(name);
+	if (ucmp(suffix, USTR("value")) == 0) return realtime_string_of_ustr_units(source, length);
+	return ucmp(suffix, USTR("present")) == 0 ? NULL : realtime_string_of_ustr(name);
 }
 DEFINE_PRIM(_STRING,__reflect_field_name,_DYN _I32);
 

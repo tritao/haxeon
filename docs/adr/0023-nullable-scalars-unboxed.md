@@ -4,7 +4,7 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed.
+Proposed. Step 1 (fields) is implemented.
 
 ## Context
 
@@ -44,8 +44,7 @@ else its phi group touches.
    variables. It is a box only at a **boundary**, where the value's type is not known as `Null<S>`:
    - conversion to `Dynamic`, `Any`, or a type parameter whose code is shared across instances;
    - an element of an `Array<Null<S>>` or another generic container;
-   - a field of a class whose instances reach `Dynamic` anywhere in the program (decision 3), or of an anonymous
-     structure;
+   - a field of a value, of a native layout or of an anonymous structure (decision 3);
    - an argument or result of a call the compiler does not resolve to one function: a virtual method with more than one
      implementation, a closure value, an interface method, an extern.
 
@@ -53,16 +52,26 @@ else its phi group touches.
 
 2. **Never more boxes than today.** A value that reaches a boundary keeps its box where it is made, as now: boxing at
    the boundary instead would box once per use, and a value made before a loop and stored in it would box on every
-   iteration. What changes is what counts as a boundary: a field of a class that is not reflectable (decision 3) and the
-   result of a direct call (decision 4) no longer do, so `IrNullableScalarFlow` splits the groups that only reach them,
+   iteration. What changes is what counts as a boundary: a field of a class (decision 3) and the result of a direct call
+   (decision 4) no longer do, so `IrNullableScalarFlow` splits the groups that only reach them,
    and a field read and a direct call's result become values it can split.
 
-3. **Fields.** A `Null<S>` field is two physical fields, the flag and the payload, planned as `IrOptionalFieldStorage`
-   plans a value class (`IrInlineValueLayout` slots), when no instance of its class or a subclass reaches `Dynamic`
-   (converted to it, to `Any`, or to an interface or type parameter that is): HashLink reads a field by name through its
-   runtime type, which would see the two physical fields, and every class is listed as reflectable, so that list cannot
-   decide. Whether instances reach `Dynamic` is a whole-program fact, as inline enum eligibility's is. A store writes
-   both fields; a read gives the pair.
+3. **Fields.** A `Null<S>` field of a class is two physical fields, the flag and the payload, named as
+   `IrInlineValueLayout` names an optional value's slots (`$inline:<length>:<name>:present` and `:value`). The layout is
+   decided where the class's object is made (`IrProgramAssembler.classObject`) and the accesses where they are generated
+   (`IrLocalsBuilder`): a store writes both, a read gives the pair. No later stage rewrites bodies or declarations for it,
+   so a compile server keeps one body per function and one table of objects per build. Reflection keeps seeing one field
+   by its declared name: on Wasm the generated reflection reads the declared fields back from the slots, and on HashLink
+   every dynamic field access goes through the runtime's reflection natives, which look for the two slots when an instance
+   has no field of the name, and list the field once. Interface fields are reached through generated accessors, and a
+   structure is a record of its own (a cast from `Dynamic` copies), so neither sees the physical fields.
+
+   A late stage that rewrote the declarations and every access (in `IrOptionalFieldStorage`'s plan, as optional value
+   fields are) was built first: it kept a second body of each function that touches such a field and made the program's
+   object table again on every build, which a compile server pays on every edit.
+
+   A rule that kept a field boxed unless no instance of its class reaches `Dynamic` was measured first: in the idle UI
+   program that whole-program reach covers every class, `AppLoop` included, so it would split nothing.
 
 4. **Results.** A function returning `Null<S>` that its callers call directly returns the flag and the payload: on
    HashLink and HL/C through the caller's result area, as a struct result does; on Wasm as two results. Calls the
@@ -75,9 +84,9 @@ Equality, `??`, `!`, and `if (x != null)` read the flag and the payload; none of
 
 ## Order
 
-1. Fields (decision 3), in `IrOptionalFieldStorage`'s plan, for classes whose instances never reach `Dynamic`; a read is
-   a `make(present, payload)` and a store a `payload or zero`, two operations `IrNullableScalarFlow` splits and
-   otherwise turns into helpers, as it does its `require` and `equal` ones.
+1. Fields (decision 3), at generation, with reflection in `native/runtime/reflection.c`; a read is a
+   `make(present, payload)` and a store a presence test and a `payload or zero`, helpers `IrNullableScalarFlow` splits
+   where the value is split (`MAKE_PREFIX`, `PAYLOAD_PREFIX`).
 2. Results on HashLink and HL/C (decision 4), through result areas, which also lets field accessors return the pair.
 3. Results on Wasm32 and Wasm GC.
 

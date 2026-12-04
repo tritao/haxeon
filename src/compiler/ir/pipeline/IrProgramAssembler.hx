@@ -40,6 +40,7 @@ import compiler.ir.model.Ir.IrInterface;
 import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrStaticField;
 import compiler.core.StdlibNames;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
 
 /** Builds complete IR programs and selects their required runtime surface. */
 class IrProgramAssembler {
@@ -258,6 +259,9 @@ class IrProgramAssembler {
 							isPresence: true,
 							nativeLayout: null
 						});
+					case type if (IrNullableScalarFlow.inner(type) != null
+						&& selectedNativeLayout(classDecl.nativeLayouts, typed.nativeAbiTarget) == null):
+						IrInlineValueLayout.fieldSlot(field.name, true);
 					default: field.name;
 				};
 				if (field.isStatic || initializer == null || !hasPhysicalStorage(field)
@@ -451,13 +455,21 @@ class IrProgramAssembler {
 						signed: isSignedField(field.type, abiTarget),
 						inlineRecord: isFlatRecordField(field.type, classesByName, abiTarget)
 					};
-				fields.push({
-					name: field.name,
-					type: generator.lowerType(field.type),
-					nativeLayout: fieldLayout,
-					scalarStorage: fieldLayout == null ? narrowScalarStorage(field.type, abiTarget) : null,
-					nullableScalarStorage: nullableScalarStorage(field.type, abiTarget)
-				});
+				var type = generator.lowerType(field.type),
+					scalar = IrNullableScalarFlow.inner(type);
+				// A nullable scalar field of a class is a flag and a payload (ADR 0023); a value's or a native layout's keeps one field.
+				if (scalar != null && !classDecl.isValue && nativeLayout == null)
+					for (slot in IrNullableScalarFlow.splitFields(field.name, scalar,
+						nullableScalarStorage(field.type, abiTarget)))
+						fields.push(slot);
+				else
+					fields.push({
+						name: field.name,
+						type: type,
+						nativeLayout: fieldLayout,
+						scalarStorage: fieldLayout == null ? narrowScalarStorage(field.type, abiTarget) : null,
+						nullableScalarStorage: nullableScalarStorage(field.type, abiTarget)
+					});
 			}
 		if (generator.facts.observableStateOwner(classDecl.name) == classDecl.name)
 			fields.push({
@@ -735,6 +747,9 @@ class IrProgramAssembler {
 				allFunctions.push(new IrFunction(object.name + ".$haxeonObservableFieldCount", builder.arguments, I32,
 					builder.blocks, Ordinary));
 			}
+		if (objects != null)
+			for (helper in IrNullableScalarFlow.fieldHelpers(objects))
+				allFunctions.push(helper);
 		var context = new IrPipelineContext(generator.profile, valueTarget);
 		if (options != null)
 			context.options = options;

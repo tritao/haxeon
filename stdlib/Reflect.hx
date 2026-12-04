@@ -230,8 +230,9 @@ class Reflect {
 	public static function fields(object:Dynamic):Array<String> {
 		var result:Array<String> = [];
 		for (index in 0...reflectFieldCount(object)) {
-			var name = reflectFieldName(object, index);
-			if (name != "$haxeonObservableState") result.push(name);
+			// A field the compiler stores in two slots is listed once: the runtime names one of them null.
+			var name:Null<String> = reflectFieldName(object, index);
+			if (name != null && name != "$haxeonObservableState") result.push(name);
 		}
 		return result;
 	}
