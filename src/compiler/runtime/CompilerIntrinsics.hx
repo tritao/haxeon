@@ -38,7 +38,7 @@ class CompilerIntrinsics {
 		definitions.push(pureNative("__std_int_f64", "haxeon_runtime", "__std_int_f64", [TFloat], TInt));
 		definitions.push(native("__std_int_dynamic", "haxeon_runtime", "__std_int_dynamic", [TDynamic], TInt));
 		definitions.push(native("__std_string", "haxeon_runtime", "__std_string", [TDynamic], TString, [
-			StdlibNames.RYU_FORMAT,
+			StdlibNames.FLOAT_TEXT_FORMAT,
 			StdlibNames.VALUE_TEXT_OF_ARRAY
 		]));
 		definitions.push(native("__dynamic_equal", "haxeon_runtime", "__dynamic_equal", [TDynamic, TDynamic], TBool));

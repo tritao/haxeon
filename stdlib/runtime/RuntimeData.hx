@@ -21,7 +21,14 @@ extern class RuntimeData {
 	@:hlNative("haxeon_runtime", "__wasm_memory_load_i32")
 	public static function loadI32(address:Int):Int;
 
-	/** Create a managed string by copying an ASCII range from an integer array. */
-	@:hlNative("haxeon_runtime", "__runtime_string_from_ascii")
-	public static function stringFromAscii(chars:Array<Int>, offset:Int, length:Int):String;
+	/**
+	 * A new string of `length` bytes for the runtime to fill, every byte, with `setAscii` before anything else sees it: the
+	 * string is the only allocation.
+	 */
+	@:hlNative("haxeon_runtime", "__runtime_ascii_string")
+	public static function asciiString(length:Int):String;
+
+	/** Writes the ASCII code `code` at byte `index` of a string from `asciiString` that nothing else has seen yet. */
+	@:hlNative("haxeon_runtime", "__runtime_set_ascii")
+	public static function setAscii(text:String, index:Int, code:Int):Void;
 }

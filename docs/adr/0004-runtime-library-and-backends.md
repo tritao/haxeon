@@ -52,7 +52,7 @@ The definitions drift. HL/Wasm parity failures account for 6 to 10 of the gate's
 
 The stdlib already has the shape this record generalizes:
 
-- `stdlib/runtime` holds Haxeon-source runtime code: `Ryu` float formatting, `Regex`, `StringMethods`, `DynamicObject`.
+- `stdlib/runtime` holds Haxeon-source runtime code: `FloatText` float formatting and parsing (Wasm; HashLink has the same in C), `Regex`, `StringMethods`, `DynamicObject`.
 - `haxeon/collections/HashMap.hx` is shared source.
 
 ## Decision

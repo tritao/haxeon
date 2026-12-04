@@ -46,6 +46,7 @@ gc-young                         ci          -- bash tests/integration/test-gc-y
 gc-native-threads                ci          -- bash tests/integration/test-gc-native-threads.sh
 gc-lines                         ci          -- bash tests/integration/test-gc-lines.sh
 string-map-hash                  ci          -- bash tests/integration/test-string-map-hash.sh
+float-text                       ci          -- bash tests/integration/test-float-text.sh
 code-link                        ci          -- bash tests/integration/test-code-link.sh
 # A plain build writes module sections: the VM's link of a program's and of the compiler's own sections equals the compiler's
 # static link (HlStaticLink), and both run.

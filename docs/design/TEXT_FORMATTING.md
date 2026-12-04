@@ -56,7 +56,7 @@ interface Display {
 - **Written by hand.** A type has text for users only when its author says what it is.
 - **What interpolation and concatenation require.** `'$x'` and `"total: " + x` compile when `x` is `Display`; otherwise
   they are a diagnostic that names the type and offers `${x:?}` (below).
-- **The core types implement it:** `String` (as it is), `Int`, `Float` (shortest round-trip, Ryu as now), `Bool`,
+- **The core types implement it:** `String` (as it is), `Int`, `Float` (shortest round-trip, as now), `Bool`,
   `Int64`, and `T?` (its value, or `null`).
 - **Generated** for a payload-free enum, a raw-value enum and a `Flags` enum abstract, which print their case names as now.
 - **`toString()` is derived from it,** writing into a fresh formatter, for code that needs a `String`.

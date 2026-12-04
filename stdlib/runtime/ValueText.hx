@@ -1,5 +1,9 @@
 package runtime;
 
+#if wasm
+import runtime.FloatText;
+#end
+
 /*
  * Values as text, where the static type does not say how: string interpolation and `+` on a Float or a Dynamic value call
  * `ValueText.of` (`StringConversion`), and a map's `toString` formats its entries with `ValueText.ofEntries`.
@@ -12,7 +16,7 @@ package runtime;
 function of(value:Dynamic):String {
 	#if wasm
 	if (value is Float)
-		return Ryu.format(cast value);
+		return FloatText.format(cast value);
 	if (value is Array)
 		return ofArray(cast value);
 	#end

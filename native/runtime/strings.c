@@ -532,12 +532,17 @@ HL_PRIM vbyte *HL_NAME(__string_bytes)( vstring *value ) {
 }
 DEFINE_PRIM(_BYTES,__string_bytes,_STRING);
 
+extern double hl_parse_double( const uchar *text, int length, int *consumed );
+
+/* Std.parseFloat: leading whitespace, then the longest number hl_parse_double reads, else NaN. Allocates nothing. */
 HL_PRIM double HL_NAME(__std_parse_float)( vstring *value ) {
+	int position = 0, consumed;
+	double result;
 	if( value == NULL ) return NAN;
-	const char *text = realtime_string_utf8(value);
-	char *end = NULL;
-	double result = strtod(text, &end);
-	return end == text ? NAN : result;
+	while( position < value->length && (value->bytes[position] == ' ' || (value->bytes[position] >= 9 && value->bytes[position] <= 13)) )
+		position++;
+	result = hl_parse_double(value->bytes + position,value->length - position,&consumed);
+	return consumed == 0 ? NAN : result;
 }
 DEFINE_PRIM(_F64,__std_parse_float,_STRING);
 

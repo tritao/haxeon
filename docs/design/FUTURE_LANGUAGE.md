@@ -529,7 +529,7 @@ Haxe left some behaviour unspecified so that each target could use its native fo
 integer overflow on JavaScript, `Map` iteration order, float formatting, `Std.int` at the edges and static
 initialization order. Haxeon aims for identical results on every backend, enforced by parity tests, and owns every
 runtime, so the new language specifies them: strict left-to-right evaluation, wrapping integers, `Map` iteration in
-insertion order (or explicitly unordered but deterministic), shortest round-trip float formatting (Ryu is already in
+insertion order (or explicitly unordered but deterministic), shortest round-trip float formatting (already in
 the standard library), and a defined initialization order.
 
 ### If JavaScript output is kept

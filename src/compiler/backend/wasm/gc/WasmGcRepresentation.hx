@@ -2253,7 +2253,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	function dynamicFloatString(valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
 		var boxType = plan.boxedPrimitiveType(F64),
-			formatter = gc.functions.get(StdlibNames.RYU_FORMAT);
+			formatter = gc.functions.get(StdlibNames.FLOAT_TEXT_FORMAT);
 		if (formatter == null)
 			return [];
 		return [
@@ -2495,24 +2495,34 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	public function lowerRuntimeCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {
-		if (name == "__runtime_string_from_ascii" || name == StdlibNames.RUNTIME_DATA_STRING_FROM_ASCII) {
-			if ((switch (output.type) {
-				case Bytes: false;
-				default: true;
-			})
+		if (name == "__runtime_ascii_string" || name == StdlibNames.RUNTIME_DATA_ASCII_STRING) {
+			if (!compiler.ir.verify.IrVerifier.sameType(output.type, Bytes)
+				|| arguments.length != 1
+				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, I32)
+				|| argumentLocals.length != 1)
+				throw new InternalError("Invalid Wasm GC runtime asciiString signature");
+			return asciiString(argumentLocals[0], outputLocal);
+		}
+		if (name == "__runtime_set_ascii" || name == StdlibNames.RUNTIME_DATA_SET_ASCII) {
+			if (!compiler.ir.verify.IrVerifier.sameType(output.type, Void)
 				|| arguments.length != 3
-				|| !Type.enumEq(arguments[0].type, Array(I32))
-				|| (switch (arguments[1].type) {
-				case I32: false;
-				default: true;
-			})
-				|| (switch (arguments[2].type) {
-				case I32: false;
-				default: true;
-			})
+				|| !compiler.ir.verify.IrVerifier.sameType(arguments[0].type, Bytes)
+				|| !compiler.ir.verify.IrVerifier.sameType(arguments[1].type, I32)
+				|| !compiler.ir.verify.IrVerifier.sameType(arguments[2].type, I32)
 				|| argumentLocals.length != 3)
-				throw new InternalError("Invalid Wasm GC runtime string.fromAscii signature");
-			return stringFromAscii(argumentLocals[0], argumentLocals[1], argumentLocals[2], outputLocal);
+				throw new InternalError("Invalid Wasm GC runtime setAscii signature");
+			var text = argumentLocals[0];
+			// The byte array traps an index outside it.
+			return [
+				LocalGet(text),
+				StructGet(plan.bytesTypeIndex, 0),
+				LocalGet(text),
+				StructGet(plan.bytesTypeIndex, 1),
+				LocalGet(argumentLocals[1]),
+				I32Add,
+				LocalGet(argumentLocals[2]),
+				ArraySet(plan.byteArrayTypeIndex)
+			];
 		}
 		if (name == "__wasm_memory_load_i32" || name == StdlibNames.RUNTIME_DATA_LOAD_I32) {
 			if ((switch (output.type) {
@@ -5980,79 +5990,20 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		].concat(countUnits(destination));
 	}
 
-	function stringFromAscii(charsLocal:Int, offsetLocal:Int, lengthLocal:Int, destination:Int):Array<WasmInstruction> {
-		var arrayType = plan.arrayType(I32),
-			storageType = plan.arrayStorageType(I32),
-			arrayLength = allocateLocal(I32),
-			chars = allocateLocal(Ref({nullable: false, heap: Type(storageType)})),
-			storage = allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)})),
-			index = allocateLocal(I32),
-			body:Array<WasmInstruction> = [LocalGet(offsetLocal), I32Const(0), I32LtS, If(null)];
+	/** A string of `length` zero bytes; an ASCII string counts as many UTF-16 units as bytes. */
+	function asciiString(lengthLocal:Int, destination:Int):Array<WasmInstruction> {
+		var body:Array<WasmInstruction> = [LocalGet(lengthLocal), I32Const(0), I32LtS, If(null)];
 		body = body.concat(trapInstructions());
-		body = body.concat([End, LocalGet(lengthLocal), I32Const(0), I32LtS, If(null)]);
-		body = body.concat(trapInstructions());
-		body = body.concat([
+		return body.concat([
 			End,
-			LocalGet(charsLocal),
-			StructGet(arrayType, WasmGcTypePlan.arrayLengthFieldIndex()),
-			LocalSet(arrayLength),
-			LocalGet(arrayLength),
-			LocalGet(lengthLocal),
-			I32LtS,
-			If(null)
-		]);
-		body = body.concat(trapInstructions());
-		body = body.concat([
-			End,
-			LocalGet(arrayLength),
-			LocalGet(lengthLocal),
-			I32Sub,
-			LocalGet(offsetLocal),
-			I32LtS,
-			If(null)
-		]);
-		body = body.concat(trapInstructions());
-		body = body.concat([
-			End,
-			LocalGet(charsLocal),
-			StructGet(arrayType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({nullable: false, heap: Type(storageType)}),
-			LocalSet(chars),
 			LocalGet(lengthLocal),
 			ArrayNewDefault(plan.byteArrayTypeIndex),
-			LocalSet(storage),
-			I32Const(0),
-			LocalSet(index),
-			Loop(null),
-			LocalGet(index),
-			LocalGet(lengthLocal),
-			I32LtS,
-			If(null),
-			LocalGet(storage),
-			LocalGet(index),
-			LocalGet(chars),
-			LocalGet(offsetLocal),
-			LocalGet(index),
-			I32Add,
-			ArrayGet(storageType),
-			I32Const(255),
-			I32And,
-			ArraySet(plan.byteArrayTypeIndex),
-			LocalGet(index),
-			I32Const(1),
-			I32Add,
-			LocalSet(index),
-			Br(1),
-			End,
-			End,
-			LocalGet(storage),
 			I32Const(0),
 			LocalGet(lengthLocal),
 			LocalGet(lengthLocal),
 			StructNew(plan.bytesTypeIndex),
 			LocalSet(destination)
 		]);
-		return body;
 	}
 
 	function managedBytesGetString(bytesLocal:Int, offsetLocal:Int, lengthLocal:Int,

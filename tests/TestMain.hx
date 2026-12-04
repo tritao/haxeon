@@ -1748,10 +1748,10 @@ class TestMain {
 			throw "Compiler CLI accepted Wasm allocator statistics for a non-Wasm target";
 		var gcExportRequest = CompilerArguments.parse([
 			"--target=wasm-gc",
-			"--export=wasm-ryu-benchmark.formatLength",
+			"--export=wasm-float-text.stringifyFloat",
 			"source/Main.hx"
 		]);
-		if (gcExportRequest.exports.join(",") != "wasm-ryu-benchmark.formatLength")
+		if (gcExportRequest.exports.join(",") != "wasm-float-text.stringifyFloat")
 			throw "Compiler CLI rejected a Wasm GC function export";
 		var exportsRejectedForHashLink = false;
 		try {

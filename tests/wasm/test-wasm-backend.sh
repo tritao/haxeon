@@ -38,11 +38,11 @@ haxeon_compile_async \
 	--target=wasm-gc --output="$out_dir/wasm-gc-cli-int64-of-int.wasm" --entry=wasm-int64-of-int \
 	--root=tests/programs tests/programs/wasm-int64-of-int.hx
 haxeon_compile_async \
-	--target=wasm32 --output="$out_dir/wasm-cli-ryu-source.wasm" --entry=wasm-ryu-source \
-	--export=wasm-ryu-source.stringifyFloat --root=tests/programs tests/programs/wasm-ryu-source.hx
+	--target=wasm32 --output="$out_dir/wasm-cli-float-text.wasm" --entry=wasm-float-text \
+	--export=wasm-float-text.stringifyFloat --root=tests/programs tests/programs/wasm-float-text.hx
 haxeon_compile_async \
-	--target=wasm-gc --output="$out_dir/wasm-gc-cli-ryu-source.wasm" --entry=wasm-ryu-source \
-	--root=tests/programs tests/programs/wasm-ryu-source.hx
+	--target=wasm-gc --output="$out_dir/wasm-gc-cli-float-text.wasm" --entry=wasm-float-text \
+	--root=tests/programs tests/programs/wasm-float-text.hx
 haxeon_compile_async \
 	--target=wasm32 --output="$out_dir/wasm-cli-std-string-fields.wasm" --entry=wasm-std-string-fields \
 	--root=tests/programs tests/programs/wasm-std-string-fields.hx
@@ -295,8 +295,8 @@ const cases = [
   ["wasm-cli-typed-std-dependency.wasm", 42],
   ["wasm-cli-int64-of-int.wasm", 42],
   ["wasm-gc-cli-int64-of-int.wasm", 42],
-  ["wasm-cli-ryu-source.wasm", 42],
-  ["wasm-gc-cli-ryu-source.wasm", 42],
+  ["wasm-cli-float-text.wasm", 42],
+  ["wasm-gc-cli-float-text.wasm", 42],
   ["wasm-cli-dynamic.wasm", 42],
   ["wasm-cli-function-wrapper.wasm", 42],
   ["wasm-cli-type-test.wasm", 42],
@@ -861,7 +861,7 @@ const cases = [
       throw new Error(`Std.string(Int64(${high}, ${low})): expected ${expected}, got ${actual}`);
   }
   const floatModule = (await WebAssembly.instantiate(
-    fs.readFileSync(`${out}/wasm-cli-ryu-source.wasm`))).instance;
+    fs.readFileSync(`${out}/wasm-cli-float-text.wasm`))).instance;
   const floatCases = [
     [0, "0"], [40.5, "40.5"], [-42.25, "-42.25"], [0.1, "0.1"], [-0, "0"],
     [1e-6, "0.000001"], [1e-7, "1e-7"], [1e20, "100000000000000000000"], [1e21, "1e+21"],
@@ -869,7 +869,7 @@ const cases = [
     [Infinity, "Infinity"], [-Infinity, "-Infinity"], [NaN, "NaN"]
   ];
   for (const [value, expected] of floatCases) {
-    const pointer = floatModule.exports["wasm-ryu-source.stringifyFloat"](value) >>> 0;
+    const pointer = floatModule.exports["wasm-float-text.stringifyFloat"](value) >>> 0;
     const view = new DataView(floatModule.exports.memory.buffer);
     const length = view.getUint32(pointer + 8, true);
     const actual = new TextDecoder().decode(new Uint8Array(view.buffer, pointer + 16, length));
@@ -880,22 +880,21 @@ const cases = [
   const floatMask = (1n << 64n) - 1n;
   const floatRaw = new ArrayBuffer(8);
   const floatBitView = new DataView(floatRaw);
-  const significantDigits = value => value.split(/[eE]/, 1)[0].replace(/[^0-9]/g, "").replace(/^0+/, "").length;
-  for (let index = 0; index < 10000; index++) {
+  // JavaScript prints a number as Haxe does: the closest of the shortest digits that read back, with the same layout.
+  for (let index = 0; index < 200000; index++) {
     floatBits ^= floatBits << 13n;
     floatBits ^= floatBits >> 7n;
     floatBits ^= floatBits << 17n;
     floatBits &= floatMask;
     floatBitView.setBigUint64(0, floatBits, true);
     const value = floatBitView.getFloat64(0, true);
-    const pointer = floatModule.exports["wasm-ryu-source.stringifyFloat"](value) >>> 0;
+    const pointer = floatModule.exports["wasm-float-text.stringifyFloat"](value) >>> 0;
     const view = new DataView(floatModule.exports.memory.buffer);
     const length = view.getUint32(pointer + 8, true);
     const actual = new TextDecoder().decode(new Uint8Array(view.buffer, pointer + 16, length));
-    const expected = String(value);
-    const roundTrips = Number.isNaN(value) ? Number.isNaN(Number(actual)) : Number(actual) === value;
-    if (!roundTrips || significantDigits(actual) !== significantDigits(expected))
-      throw new Error(`Std.string(Float bits 0x${floatBits.toString(16)}): expected shortest round-trip ${expected}, got ${actual}`);
+    const expected = Object.is(value, -0) ? "0" : String(value);
+    if (actual !== expected)
+      throw new Error(`Std.string(Float bits 0x${floatBits.toString(16)}): expected ${expected}, got ${actual}`);
   }
   // Exercise the shipped browser adapter, including partial-line flush and separated streams.
   const vm = require("vm"), path = require("path");

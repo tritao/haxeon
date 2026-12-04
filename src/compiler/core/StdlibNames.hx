@@ -163,7 +163,7 @@ class StdlibNames {
 
 	public static inline final FLOAT_BITS_TO_INT64 = "runtime.FloatBits.toInt64";
 	public static inline final FLOAT_BITS_FROM_INT64 = "runtime.FloatBits.fromInt64";
-	public static inline final RYU_FORMAT = "runtime.Ryu.format";
+	public static inline final FLOAT_TEXT_FORMAT = "runtime.FloatText.format";
 
 	/** Values as text where the static type does not say how: a Float or a Dynamic value (`StringConversion`). */
 	public static inline final VALUE_TEXT = "runtime.ValueText";
@@ -181,7 +181,8 @@ class StdlibNames {
 	public static inline final VALUE_TEXT_OF_ARRAY = "runtime.ValueText.ofArray";
 	public static inline final RUNTIME_DATA_ADDRESS = "runtime.RuntimeData.address";
 	public static inline final RUNTIME_DATA_LOAD_I32 = "runtime.RuntimeData.loadI32";
-	public static inline final RUNTIME_DATA_STRING_FROM_ASCII = "runtime.RuntimeData.stringFromAscii";
+	public static inline final RUNTIME_DATA_ASCII_STRING = "runtime.RuntimeData.asciiString";
+	public static inline final RUNTIME_DATA_SET_ASCII = "runtime.RuntimeData.setAscii";
 
 	/** The class implementing `{...}` literals typed as Dynamic where the runtime has no dynamic objects. */
 	public static inline final DYNAMIC_OBJECT = "runtime.DynamicObject";
@@ -397,7 +398,7 @@ class StdlibNames {
 		FLOAT_BITS,
 		FLOAT_BITS_TO_INT64,
 		FLOAT_BITS_FROM_INT64,
-		RYU_FORMAT,
+		FLOAT_TEXT_FORMAT,
 		VALUE_TEXT,
 		DYNAMIC_ACCESS,
 		DYNAMIC_ACCESS_FIELD,
@@ -408,7 +409,8 @@ class StdlibNames {
 		VALUE_TEXT_OF_ARRAY,
 		RUNTIME_DATA_ADDRESS,
 		RUNTIME_DATA_LOAD_I32,
-		RUNTIME_DATA_STRING_FROM_ASCII,
+		RUNTIME_DATA_ASCII_STRING,
+		RUNTIME_DATA_SET_ASCII,
 		DYNAMIC_OBJECT,
 		NATIVE_SPAN,
 		RAW_PTR,

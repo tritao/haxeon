@@ -1,82 +1,28 @@
 package runtime;
 
+#if wasm
+import runtime.FloatText;
+#end
+
 /*
  * Text to numbers as the runtime reads them, for `std.text.Numbers` and the compatibility package's `Std`.
  */
 
-import std.math.Constants;
-
 #if !wasm
 /**
- * The number `value` starts with, after leading whitespace, as C's `strtod` reads it (`"2.5px"` gives 2.5), or NaN when
- * it does not start with one.
+ * The number `value` starts with, after leading whitespace, rounded correctly to the nearest double (`"2.5px"` gives 2.5),
+ * or NaN when it does not start with one: [sign] (digits [. digits] | . digits) [e [sign] digits], or `inf`, `infinity`
+ * or `nan` in any case. HashLink's runtime reads it in C (float_text.c), Wasm in Haxe (`runtime.FloatText`).
  */
 @:hlNative("haxeon_runtime", "__std_parse_float")
 extern function parseFloat(value:String):Float;
 #else
 /**
- * The number `value` starts with, after leading whitespace, as C's `strtod` reads it (`"2.5px"` gives 2.5), or NaN when
- * it does not start with one. Wasm parses it in Haxe, correctly rounded as `strtod` is.
+ * The number `value` starts with, after leading whitespace, rounded correctly to the nearest double (`"2.5px"` gives 2.5),
+ * or NaN when it does not start with one; `runtime.FloatText.parse` describes the forms read.
  */
-function parseFloat(value:String):Float {
-	if (value == null)
-		return Constants.NaN;
-	var position = skipSpace(value, 0), negative = false;
-	if (position < value.length && (value.charCodeAt(position) == "+".code || value.charCodeAt(position) == "-".code))
-		negative = value.charCodeAt(position++) == "-".code;
-	var rest = value.substr(position).toLowerCase();
-	if (rest.startsWith("inf"))
-		return negative ? Constants.NEGATIVE_INFINITY : Constants.POSITIVE_INFINITY;
-	if (rest.startsWith("nan"))
-		return Constants.NaN;
-	// Digits past the kept ones only matter as nonzero or not: one sticky digit stands for them.
-	var digits:Array<Int> = [], exponent = 0, seen = 0, truncated = false;
-	while (position < value.length && digitValue(value.charCodeAt(position)) < 10) {
-		var digit = digitValue(value.charCodeAt(position++));
-		seen++;
-		if (digits.length < DecimalToFloat.MAX_DIGITS) {
-			if (digit != 0 || digits.length > 0)
-				digits.push(digit);
-		} else {
-			exponent++;
-			truncated = truncated || digit != 0;
-		}
-	}
-	if (position < value.length && value.charCodeAt(position) == ".".code) {
-		position++;
-		while (position < value.length && digitValue(value.charCodeAt(position)) < 10) {
-			var digit = digitValue(value.charCodeAt(position++));
-			seen++;
-			if (digits.length < DecimalToFloat.MAX_DIGITS) {
-				if (digit != 0 || digits.length > 0)
-					digits.push(digit);
-				exponent--;
-			} else
-				truncated = truncated || digit != 0;
-		}
-	}
-	if (seen == 0)
-		return Constants.NaN;
-	if (truncated) {
-		digits.push(1);
-		exponent--;
-	}
-	if (position < value.length && (value.charCodeAt(position) == "e".code || value.charCodeAt(position) == "E".code)) {
-		var cursor = position + 1, exponentNegative = false, exponentValue = 0, exponentDigits = 0;
-		if (cursor < value.length && (value.charCodeAt(cursor) == "+".code || value.charCodeAt(cursor) == "-".code))
-			exponentNegative = value.charCodeAt(cursor++) == "-".code;
-		while (cursor < value.length && digitValue(value.charCodeAt(cursor)) < 10) {
-			if (exponentValue < 100000)
-				exponentValue = exponentValue * 10 + digitValue(value.charCodeAt(cursor));
-			cursor++;
-			exponentDigits++;
-		}
-		if (exponentDigits > 0)
-			exponent += exponentNegative ? -exponentValue : exponentValue;
-	}
-	var result = DecimalToFloat.nearest(digits, exponent);
-	return negative ? -result : result;
-}
+inline function parseFloat(value:String):Float
+	return FloatText.parse(value);
 
 #end
 

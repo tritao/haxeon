@@ -47,8 +47,8 @@ class Std {
 	}
 
 	/**
-	 * The number `value` starts with, after leading whitespace, as `strtod` reads it (`"2.5px"` gives 2.5), or NaN when
-	 * it does not start with one.
+	 * The number `value` starts with, after leading whitespace, rounded correctly to the nearest double (`"2.5px"` gives
+	 * 2.5), or NaN when it does not start with one. Hexadecimal is not read: `"0x10"` gives 0.
 	 */
 	public static inline function parseFloat(value:String):Float {
 		return NumberText.parseFloat(value);

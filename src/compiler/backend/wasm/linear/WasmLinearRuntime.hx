@@ -378,7 +378,8 @@ class WasmLinearRuntime {
 			case "__int64_parse": addInt64Parse(module, name, failure);
 			case "__string_starts_with": addStringAffix(module, name, false, failure);
 			case "__string_ends_with": addStringAffix(module, name, true, failure);
-			case "__runtime_string_from_ascii": addStringFromAscii(module, name, allocator);
+			case "__runtime_ascii_string": addAsciiString(module, name, allocator);
+			case "__runtime_set_ascii": addSetAscii(module, name);
 			case "__bytes_of_string": addBytesFromString(module, name, allocator);
 			case "__bytes_view": addBytesView(module, name, allocator);
 			case "__bytes_sub", "structSlice": addBytesSlice(module, name, allocator, bytesDataPointer(), false);
@@ -619,33 +620,15 @@ class WasmLinearRuntime {
 			]));
 	}
 
-	static function addStringFromAscii(module:WasmModule, name:String, allocator:Int):Int {
-		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32, I32], results: [I32]}),
-			chars = builder.parameter("chars", 0),
-			offset = builder.parameter("offset", 1),
-			length = builder.parameter("length", 2),
-			arrayLength = builder.local("arrayLength", I32),
-			data = builder.local("data", I32),
-			result = builder.local("result", I32),
-			index = builder.local("index", I32);
-		builder.localGet(chars);
-		builder.emit(I32Load(WasmLayout.ARRAY_LENGTH_OFFSET));
-		builder.localSet(arrayLength);
-		for (value in [offset, length]) {
-			builder.localGet(value);
-			builder.i32Const(0);
-			builder.emit(I32LtS);
-			builder.ifElse(builder -> builder.emit(Unreachable), _ -> {});
-		}
-		builder.localGet(arrayLength);
+	/** RuntimeData.asciiString: a string of `length` bytes, laid out as `__runtime_set_ascii` then fills it. */
+	static function addAsciiString(module:WasmModule, name:String, allocator:Int):Int {
+		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: [I32]}),
+			length = builder.parameter("length", 0),
+			result = builder.local("result", I32);
 		builder.localGet(length);
-		builder.i32Sub();
-		builder.localGet(offset);
+		builder.i32Const(0);
 		builder.emit(I32LtS);
 		builder.ifElse(builder -> builder.emit(Unreachable), _ -> {});
-		builder.localGet(chars);
-		builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
-		builder.localSet(data);
 		builder.localGet(length);
 		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
 		builder.i32Add();
@@ -659,40 +642,34 @@ class WasmLinearRuntime {
 		builder.emit(I32Store(WasmLayout.STRING_LENGTH_OFFSET));
 		builder.localGet(result);
 		builder.localGet(length);
-		builder.emit(I32Store(WasmLayout.STRING_UNITS_OFFSET));
-		builder.i32Const(0);
-		builder.localSet(index);
-		builder.block(builder -> {
-			builder.loop(builder -> {
-				builder.localGet(index);
-				builder.localGet(length);
-				builder.emit(I32LtS);
-				builder.ifElse(builder -> {
-					builder.localGet(result);
-					builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
-					builder.i32Add();
-					builder.localGet(index);
-					builder.i32Add();
-					builder.localGet(data);
-					builder.localGet(offset);
-					builder.localGet(index);
-					builder.i32Add();
-					builder.i32Const(4);
-					builder.emit(I32Mul);
-					builder.i32Add();
-					builder.emit(I32Load(0));
-					builder.emit(I32Store8(0));
-					builder.localGet(index);
-					builder.i32Const(1);
-					builder.i32Add();
-					builder.localSet(index);
-					builder.emit(Br(1));
-				}, builder -> builder.emit(Br(0)));
-			});
-		});
+		builder.emit(I32Store(WasmLayout.ARRAY_CAPACITY_OFFSET));
 		builder.localGet(result);
 		builder.return_();
 		return module.addFunction(builder.finish());
+	}
+
+	/** RuntimeData.setAscii: one byte of a string `__runtime_ascii_string` made; an index outside it traps. */
+	static function addSetAscii(module:WasmModule, name:String):Int {
+		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32, I32], results: []}, [],
+			[
+				LocalGet(1),
+				I32Const(0),
+				I32LtS,
+				LocalGet(0),
+				I32Load(WasmLayout.STRING_LENGTH_OFFSET),
+				LocalGet(1),
+				I32LeS,
+				I32Or,
+				If(null),
+				Unreachable,
+				End,
+				LocalGet(0),
+				LocalGet(1),
+				I32Add,
+				LocalGet(2),
+				I32Store8(WasmLayout.STRING_DATA_OFFSET),
+				Return
+			]));
 	}
 
 	static function addBytesFromString(module:WasmModule, name:String, allocator:Int):Int {
@@ -3966,7 +3943,7 @@ class WasmLinearRuntime {
 
 	/**
 	 * Complete dynamic stringification after user functions have been assigned
-	 * Wasm indices, allowing the runtime helper to call the shared Ryu formatter.
+	 * Wasm indices, allowing the runtime helper to call the shared float formatter.
 	 */
 	/** Scan static constructor and field descriptors using one formatter for every enum. */
 	static function emitEnumString(builder:WasmFunctionBuilder, value:WasmLocalRef, table:Int, rows:Int,
@@ -4188,7 +4165,7 @@ class WasmLinearRuntime {
 
 	public static function finalizeDynamicString(context:WasmLinearContext):Void {
 		var dynamicString = context.functions.get("__std_string"),
-			floatString = context.functions.get(StdlibNames.RYU_FORMAT);
+			floatString = context.functions.get(StdlibNames.FLOAT_TEXT_FORMAT);
 		if (dynamicString == null)
 			return;
 		var integerString = context.functions.get("__haxeon_i32_to_string"),

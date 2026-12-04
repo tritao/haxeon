@@ -16,7 +16,7 @@ The standard library (`stdlib/`) grew from a vendored subset of Haxe's, and its 
 | `haxe.*` | 38 | bytes and streams (`haxe.io`), `Json`, `Int64`, `Exception`, `ds.Option`, `crypto`, `xml`, `Timer`, `PosInfos` |
 | `sys.*` | 17 | `FileSystem`, `io.File`, `io.Process`, `net.Socket`, `thread.*` |
 | `haxeon.*` | 67 | `async`, `reactive`, `rpc`, `wire`, `collections.HashMap`, profiling, `wasm` host bindings |
-| `runtime.*`, `hl.*` | 17 | the implementation: `MemoryFileSystem`, `Ryu`, `NativeSpan`, `hl.Gc` |
+| `runtime.*`, `hl.*` | 17 | the implementation: `MemoryFileSystem`, `FloatText`, `NativeSpan`, `hl.Gc` |
 | `utest.*` | 7 | a test framework ported from Haxe's ecosystem |
 
 What that costs:

@@ -29,7 +29,7 @@ wasm-object-map	tests/wasm/test-wasm-backend.sh
 wasm-observable-tracking	tests/wasm/test-wasm-parity.sh	packages/ui/src
 wasm-runtime-neutral	tests/wasm/test-wasm-backend.sh,tests/wasm/test-wasm-parity.sh
 wasm-runtime-source-link	tests/wasm/test-wasm-backend.sh
-wasm-ryu-source	tests/wasm/test-wasm-backend.sh
+wasm-float-text	tests/wasm/test-wasm-backend.sh
 wasm-std-string-fields	tests/wasm/test-wasm-backend.sh
 wasm-string-split	tests/wasm/test-wasm-backend.sh
 wasm-typed-std-dependency	tests/wasm/test-wasm-backend.sh

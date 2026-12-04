@@ -82,8 +82,9 @@ The four benchmark programs used below (nbody, spectral-norm, binarytrees, lru) 
   46–55 KB each, about 300 KB of the 446 KB code section. Each is emitted inline Wasm for UTF-16 coordinates over UTF-8
   storage. Moving them into the C linear runtime ([WASM_LINEAR_RUNTIME.md](WASM_LINEAR_RUNTIME.md)) or sharing one
   decoder loop would bring wasm32 close to wasm-gc. Until then, wasm32 is the fallback target.
-- In wasm-gc the largest functions are the float formatter `runtime.Ryu` (6.4 + 3.5 KB) and `__std_string` (1.5 KB).
-  A script that never formats a `Float` would drop Ryu; it is pulled in by `'$n'` interpolation of numbers.
+- In wasm-gc the float formatter `runtime.FloatText.format` and the functions it calls take about 5 KB (Ryu, which it
+  replaced, took 9.9 KB), with an 11 KB power-of-ten table shared with parsing. A script that never formats a `Float`
+  drops them; they are pulled in by `'$n'` interpolation of numbers.
 
 Compile time and memory for this script, one cold compile per process:
 
