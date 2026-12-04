@@ -1,0 +1,50 @@
+package compiler.types.typing;
+
+import compiler.core.Diagnostic;
+import compiler.core.Diagnostic.CompileError;
+import compiler.core.DiagnosticCode;
+import compiler.core.Source.SourceSpan;
+import compiler.core.StdlibNames;
+import compiler.types.DeclarationIndex.DeclarationId;
+import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
+import compiler.types.TypedAst.TypedExpression;
+
+/**
+ * Classes as values (docs/design/TYPE_VALUES.md): a class name written as an expression is Haxe's `Class<T>`, whether it is
+ * then a static member's receiver (`Child.create()`), which the typer reads as the class, or a value (`var type = Child;`),
+ * which lowers to the declaration's runtime descriptor.
+ */
+class TypeValues {
+	/** The class `name` written as an expression. */
+	public static function classReference(name:String, span:SourceSpan):TypedExpression
+		return new TypedExpression(TClassRef(name), classType(TInstance(NominalKind.Class, DeclarationId.of(name), [])),
+			span);
+
+	/** `Class<instance>`: an abstract over the runtime's type descriptor, whatever the class. */
+	public static function classType(instance:CompilerType):CompilerType
+		return TAbstract(DeclarationId.of(StdlibNames.CLASS), [instance],
+			TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.TYPE_DESCRIPTOR), []));
+
+	/**
+	 * Fails when `value` is a class used as a value, which needs its declaration's runtime descriptor; until those are built,
+	 * a class name is only a static member's receiver.
+	 */
+	public static function rejectValue(value:TypedExpression):Void
+		switch value.expression {
+			case TClassRef(name):
+				throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
+					'A class used as a value (Class<$name>) is not supported yet', value.span));
+			default:
+		}
+
+	/**
+	 * The owner of `receiver`'s members: the class it names when it is a class named as a receiver (its statics'), else the
+	 * nominal type of its value.
+	 */
+	public static function memberOwner(receiver:TypedExpression):Null<String>
+		return switch receiver.expression {
+			case TClassRef(name): name;
+			default: compiler.types.NominalInheritance.name(receiver.type);
+		};
+}

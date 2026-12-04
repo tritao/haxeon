@@ -26,6 +26,10 @@ class StdlibNames {
 	public static inline final FLAGS = "std.Flags";
 	public static inline final RESULT = "std.Result";
 
+	/** A class and an enum as values (docs/design/TYPE_VALUES.md): abstracts over the runtime's type descriptor. */
+	public static inline final CLASS = "std.Class";
+	public static inline final ENUM = "std.Enum";
+
 	/** The class a regular expression literal constructs. */
 	public static inline final EREG = "EReg";
 
@@ -115,6 +119,8 @@ class StdlibNames {
 	 */
 	public static final PRELUDE:Array<String> = [
 		RESULT,
+		CLASS,
+		ENUM,
 		MUST_USE,
 		EQUATABLE,
 		HASHABLE,
@@ -170,6 +176,9 @@ class StdlibNames {
 
 	/** Field access and method calls on a Dynamic value, and its copy into an anonymous structure, call these. */
 	public static inline final DYNAMIC_ACCESS = "runtime.DynamicAccess";
+
+	/** The runtime value of a class, interface or enum declaration, which `Class<T>` and `Enum<T>` hold. */
+	public static inline final TYPE_DESCRIPTOR = "runtime.TypeDescriptor";
 	public static inline final DYNAMIC_ACCESS_FIELD = "runtime.DynamicAccess.field";
 	public static inline final DYNAMIC_ACCESS_SET_FIELD = "runtime.DynamicAccess.setField";
 	public static inline final DYNAMIC_ACCESS_HAS_FIELD = "runtime.DynamicAccess.hasField";
@@ -332,6 +341,8 @@ class StdlibNames {
 		MUST_USE,
 		FLAGS,
 		RESULT,
+		CLASS,
+		ENUM,
 		EREG,
 		STD,
 		STD_INT,
@@ -401,6 +412,7 @@ class StdlibNames {
 		FLOAT_TEXT_FORMAT,
 		VALUE_TEXT,
 		DYNAMIC_ACCESS,
+		TYPE_DESCRIPTOR,
 		DYNAMIC_ACCESS_FIELD,
 		DYNAMIC_ACCESS_SET_FIELD,
 		DYNAMIC_ACCESS_HAS_FIELD,

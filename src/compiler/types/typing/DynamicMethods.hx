@@ -7,7 +7,6 @@ import compiler.semantic.TypeStatics;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstFunction;
 import compiler.types.FunctionTypes;
-import compiler.types.NominalInheritance;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
@@ -117,7 +116,7 @@ class DynamicMethods {
 				substitutions:Map<String, CompilerType>,
 				?setter:String
 			}> {
-		var owner = NominalInheritance.name(receiver.type);
+		var owner = TypeValues.memberOwner(receiver);
 		if (owner == null)
 			return null;
 		var isStatic = receiver.expression.match(TClassRef(_)),

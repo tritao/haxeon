@@ -1397,14 +1397,19 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			return typeEnumMethodCall(receiver.type, enumMethod, receiver, arguments, substitutions, name, span, scope,
 				expectedType);
 		}
-		var className = switch receiver.type {
-			case TInstance(Class, value, _), TInstance(Interface, value, _):
-				value.name;
+		// A class named as a receiver is its static members' owner; its type is the class value's, `Class<T>`.
+		var className = switch receiver.expression {
+			case TClassRef(referenced): referenced;
 			default:
-				null;
+				switch receiver.type {
+					case TInstance(Class, value, _), TInstance(Interface, value, _):
+						value.name;
+					default:
+						null;
+				}
 		};
 		if (className == null)
-			throw missingMember(receiver.type, name, span);
+			throw missingOn(receiver, name, span);
 		var methodInfo = findMethod(className, name);
 		var classReference = switch receiver.expression {
 			case TClassRef(_):
@@ -1530,6 +1535,9 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			span:SourceSpan,
 			scope:Scope):Null<TypedExpression> {
 		var abstractName:String, typeArguments:Array<CompilerType>;
+		// A class named as a receiver has its statics as members, though its type is the abstract `Class<T>`.
+		if (receiver.expression.match(TClassRef(_)))
+			return null;
 		switch receiver.type {
 			case TAbstract(name, arguments, _):
 				abstractName = name.name;
@@ -1566,7 +1574,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			if (candidate.name == name && !candidate.isStatic && candidate.name != "new")
 				method = candidate;
 		if (method == null)
-			throw missingMember(receiver.type, name, span);
+			throw missingOn(receiver, name, span);
 		MemberAccess.method(session, abstractName, name, span);
 		var methodKey = abstractName + "." + name,
 			signature = session.signatures.required(methodKey),
@@ -2348,8 +2356,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 					var referenced = typeReference(prefix);
 					if (referenced != null) {
 						receiverName = prefix;
-						receiver = new TypedExpression(TClassRef(referenced),
-							TInstance(NominalKind.Class, DeclarationId.of(referenced), []), span);
+						receiver = TypeValues.classReference(referenced, span);
 						firstMember = prefixLength;
 					}
 					prefixLength--;
@@ -2713,6 +2720,13 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		return leftOut != null ? MissingMember.leftOut(leftOut, span) : MissingMember.field(staticOwner(owner), name,
 			span);
 	}
+
+	/** The error for a member `receiver` lacks: a static one when the receiver is a class named as such. */
+	function missingOn(receiver:TypedExpression, name:String, span:SourceSpan):MissingMember
+		return switch receiver.expression {
+			case TClassRef(owner): missingStatic(owner, name, span);
+			default: missingMember(receiver.type, name, span);
+		};
 
 	/** The error for a member a value of `type` lacks: one `@:only` left out of this build names its targets. */
 	function missingMember(type:CompilerType, name:String, span:SourceSpan):MissingMember {
@@ -3599,7 +3613,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var library = typeBuiltinMethod(StdlibNames.ARRAY_METHODS, "Array", receiver, name, arguments, span, scope);
 		if (library != null)
 			return library;
-		throw missingMember(receiver.type, name, span);
+		throw missingOn(receiver, name, span);
 	}
 
 	/**
@@ -3750,7 +3764,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 				scope);
 			if (library != null)
 				return library;
-			throw missingMember(receiver.type, name, span);
+			throw missingOn(receiver, name, span);
 		}
 		if (arguments.length != 0)
 			fail(DiagnosticCode.CALL_FORM, 'Iterator.$name expects no arguments', span);
@@ -3803,7 +3817,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 		var library = typeBuiltinMethod(StdlibNames.MAP_METHODS, "Map", receiver, name, arguments, span, scope);
 		if (library != null)
 			return library;
-		throw missingMember(receiver.type, name, span);
+		throw missingOn(receiver, name, span);
 	}
 
 	/**

@@ -2022,15 +2022,13 @@ class BodyTyper implements BodyTyping {
 				new TypedExpression(TFunctionRef(name), TFunction(external.arguments, external.result, []), span);
 			} else if (session.enumAbstractName(name) != null) {
 				var abstractName = session.enumAbstractName(name);
-				new TypedExpression(TClassRef(abstractName),
-					TInstance(NominalKind.Class, DeclarationId.of(abstractName), []), span);
+				TypeValues.classReference(abstractName, span);
 			} else if (session.classDecls.exists(name) || PlatformAbi.isType(name))
-				new TypedExpression(TClassRef(name), TInstance(NominalKind.Class, DeclarationId.of(name), []), span);
+				TypeValues.classReference(name, span);
 			else if (session.classDecls.exists(TypeStatics.storageName(name))) {
 				// An abstract's statics, read through it (`Counter.count`), are its storage class's.
 				var storage = TypeStatics.storageName(name);
-				new TypedExpression(TClassRef(storage), TInstance(NominalKind.Class, DeclarationId.of(storage), []),
-					span);
+				TypeValues.classReference(storage, span);
 			} else {
 				var owner = context.lexicalOwner,
 					staticField:Null<{owner:String, type:CompilerType}> = null;
@@ -2159,8 +2157,7 @@ class BodyTyper implements BodyTyping {
 							className = TypeStatics.storageName(className);
 						if (session.classDecls.exists(className) || abstractName != null
 							|| PlatformAbi.isType(className)) {
-							var classObject = new TypedExpression(TClassRef(className),
-								TInstance(NominalKind.Class, DeclarationId.of(className), []), span);
+							var classObject = TypeValues.classReference(className, span);
 							for (index in classEnd...parts.length)
 								classObject = typedMemberWithFlow(classObject, parts[index],
 									referencePrefixSpan(leadingParts(name, parts, index + 1), span),
@@ -3232,7 +3229,7 @@ class BodyTyper implements BodyTyping {
 				scope) : inlineValue;
 		}
 		if (session.classDecls.exists(name))
-			return new TypedExpression(TClassRef(name), TInstance(NominalKind.Class, DeclarationId.of(name), []), span);
+			return TypeValues.classReference(name, span);
 		return null;
 	}
 

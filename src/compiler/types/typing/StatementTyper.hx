@@ -273,8 +273,10 @@ class StatementTyper {
 		if (declaredType != null)
 			value = bodyTyper.coerce(value, declaredType, 'local "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				Assignment(span));
-		else
+		else {
+			TypeValues.rejectValue(value);
 			value = ValueCopy.bind(session, value, value.type);
+		}
 		// Its type's empty variables (`var list = []`, `var x = null`) are this local's: one nothing fills is reported by it.
 		if (declared == null)
 			compiler.types.Monomorphs.nameLocal(declaredType != null ? declaredType : value.type, name, span);
@@ -599,8 +601,7 @@ class StatementTyper {
 					return methodAssignment(bodyTyper.implicitReceiver(span, scope), name, expression, span, scope,
 						assigned);
 				if (owner != null && DynamicMethods.declaration(session, owner, name, true) != null)
-					return methodAssignment(new TypedExpression(TClassRef(owner),
-						TInstance(Class, DeclarationId.of(owner), []), span),
+					return methodAssignment(TypeValues.classReference(owner, span),
 						name, expression, span, scope, assigned);
 				var instanceField = thisType == null ? null : bodyTyper.findFieldType(thisType, name);
 				if (instanceField != null) {
@@ -907,7 +908,7 @@ class StatementTyper {
 
 	function methodAssignment(object:TypedExpression, name:String, expression:AstExpression, span:SourceSpan,
 			scope:Scope, assigned:Null<AssignedValue>):Null<TypedStatement> {
-		var owner = NominalInheritance.name(object.type),
+		var owner = TypeValues.memberOwner(object),
 			isStatic = object.expression.match(TClassRef(_));
 		if (owner == null || DynamicMethods.declaration(session, owner, name, isStatic) == null)
 			return null;

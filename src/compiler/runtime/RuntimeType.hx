@@ -20,7 +20,7 @@ class RuntimeType {
 	/**
 	 * The modules every program that has them includes from the start, because typing can make a body call them although no
 	 * source names them, and whether it does is only known once bodies are typed: Dynamic values reach every program (the
-	 * stdlib's own signatures take them), and so do Floats. With these and `companionModules`, the graph has every module typing
+	 * stdlib's own signatures take them), and so do Floats, and every class named as a value or a receiver is a `Class<T>`. With these and `companionModules`, the graph has every module typing
 	 * calls before anything is typed (`RuntimeDependencyTracker` records the calls; the frontend checks them). A module is only
 	 * one where what it calls exists: `runtime.ValueText`, `runtime.DynamicOps` and `runtime.DynamicAccess` need the compiler's intrinsics,
 	 * which `hasNative` tells.
@@ -34,7 +34,10 @@ class RuntimeType {
 				StdlibNames.DYNAMIC_ACCESS,
 				StdlibNames.VALUE_TEXT,
 				StdlibNames.FLOAT_BITS,
-				StdlibNames.INT64
+				StdlibNames.INT64,
+				StdlibNames.CLASS,
+				StdlibNames.ENUM,
+				StdlibNames.TYPE_DESCRIPTOR
 			])
 				if (intrinsics || (module != StdlibNames.DYNAMIC_OPS && module != StdlibNames.DYNAMIC_ACCESS
 				&& module != StdlibNames.VALUE_TEXT)) module
