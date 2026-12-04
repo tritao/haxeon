@@ -141,6 +141,15 @@ enum HlInstruction {
 	ShiftLeft(destination:Int, left:Int, right:Int);
 	ShiftRight(destination:Int, left:Int, right:Int);
 	UnsignedShiftRight(destination:Int, left:Int, right:Int);
+
+	/** Division and remainder of two integers read as unsigned; the VM gives 0 for a zero divisor. */
+	UnsignedDiv(destination:Int, left:Int, right:Int);
+
+	UnsignedMod(destination:Int, left:Int, right:Int);
+
+	/** An `I32` read as unsigned, as a float; the JIT reads an `I64` source as signed, so it takes `I32`s only. */
+	ToUFloat(destination:Int, source:Int);
+
 	Call0(destination:Int, functionIndex:Int);
 	Call1(destination:Int, functionIndex:Int, argument:Int);
 	Call2(destination:Int, functionIndex:Int, argument1:Int, argument2:Int);

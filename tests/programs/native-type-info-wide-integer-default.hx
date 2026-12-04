@@ -1,7 +1,7 @@
 struct NativeIntegerWidthDefaultProbe {
 	public var signed:Int32 = 123456789;
 	public var unsigned:UInt32 = 0;
-	public var highBit:UInt32 = -1;
+	public var highBit:UInt32 = 0xFFFFFFFF;
 }
 
 function main():Int {

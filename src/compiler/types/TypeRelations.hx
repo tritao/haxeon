@@ -17,7 +17,7 @@ enum ConversionPlan {
 	Float32ToFloat;
 
 	/** An Int8, UInt8, Int16 or UInt16 widened to a number type that holds all its values (ADR 0024). */
-	NarrowIntegerWidening;
+	IntegerWidening;
 	FromDynamic;
 	AbstractCast;
 	ReferenceCast;
@@ -82,8 +82,8 @@ class TypeRelations {
 			return IntToInt64;
 		if (actual.match(TNativeScalar("f32")) && expected.match(TFloat))
 			return Float32ToFloat;
-		if (narrowIntegerRange(actual) != null && widensNarrowInteger(actual, expected))
-			return NarrowIntegerWidening;
+		if (widensInteger(actual, expected))
+			return IntegerWidening;
 		if ((switch (actual) {
 			case TDynamic: true;
 			default: false;
@@ -286,7 +286,7 @@ class TypeRelations {
 	public function convertsInFunction(actual:CompilerType, expected:CompilerType):Bool
 		return isAssignable(actual, expected)
 			|| conversion(actual,
-			expected).match(IntToFloat | Float32ToFloat | NarrowIntegerWidening | UnwrapNullableDefault);
+			expected).match(IntToFloat | Float32ToFloat | IntegerWidening | UnwrapNullableDefault);
 
 	/**
 	 * Whether `left` and `right` are a reference type that holds null and its `Null<>`, either way round: one storage, so an array of
@@ -952,30 +952,73 @@ class TypeRelations {
 			default: null;
 		};
 
-	/**
-	 * The type of an operation on two integers that compute in an Int (a narrow integer type or Int): the smallest of
-	 * Int8, UInt8, Int16, UInt16 and Int that holds the values of both.
-	 */
-	public static function integerJoin(left:CompilerType, right:CompilerType):CompilerType {
-		var a = narrowIntegerRange(left), b = narrowIntegerRange(right);
-		if (a == null || b == null)
-			return TInt;
-		var min = a.min < b.min ? a.min : b.min, max = a.max > b.max ? a.max : b.max;
-		return if (min >= -128 && max <= 127) TNativeScalar("i8") else if (min >= 0
-			&& max <= 255) TNativeScalar("u8") else if (min >= -32768
-			&& max <= 32767) TNativeScalar("i16") else if (min >= 0 && max <= 65535) TNativeScalar("u16") else TInt;
+	/** The width and signedness of an integer type: Int, Int64 or a sized integer (ADR 0024). Null for any other type. */
+	public static function integerKind(type:CompilerType):Null<{bits:Int, signed:Bool}>
+		return switch type {
+			case TNativeScalar("i8"): {bits: 8, signed: true};
+			case TNativeScalar("u8"): {bits: 8, signed: false};
+			case TNativeScalar("i16"): {bits: 16, signed: true};
+			case TNativeScalar("u16"): {bits: 16, signed: false};
+			case TInt: {bits: 32, signed: true};
+			case TNativeScalar("u32"): {bits: 32, signed: false};
+			case TInt64: {bits: 64, signed: true};
+			case TNativeScalar("u64"): {bits: 64, signed: false};
+			default: null;
+		};
+
+	/** UInt32 and UInt64: the integer types that compare, divide and shift right as unsigned. */
+	public static function isUnsignedInteger(type:CompilerType):Bool {
+		var kind = integerKind(type);
+		return kind != null && !kind.signed && kind.bits >= 32;
 	}
 
-	/** Whether every value of the narrow integer type `narrow` is a value of `wider`, a number type, unchanged. */
-	public static function widensNarrowInteger(narrow:CompilerType, wider:CompilerType):Bool {
-		var range = narrowIntegerRange(narrow);
-		if (range == null)
+	/** The integer type of `bits` bits and that signedness. */
+	static function integerType(bits:Int, signed:Bool):CompilerType
+		return switch bits {
+			case 8: TNativeScalar(signed ? "i8" : "u8");
+			case 16: TNativeScalar(signed ? "i16" : "u16");
+			case 32: signed ? TInt : TNativeScalar("u32");
+			default: signed ? TInt64 : TNativeScalar("u64");
+		};
+
+	/** Whether every value of the integer kind `narrow` is one of `wide`. */
+	static function holdsInteger(wide:{bits:Int, signed:Bool}, narrow:{bits:Int, signed:Bool}):Bool
+		return wide.signed == narrow.signed ? wide.bits >= narrow.bits : wide.signed && wide.bits > narrow.bits;
+
+	/**
+	 * The type of an operation on two integers: the smallest of Int8, UInt8, Int16, UInt16, Int, UInt32, Int64 and UInt64
+	 * that holds the values of both, so `Int + UInt32` is an Int64. Null when none does (Int64 with UInt64).
+	 */
+	public static function integerJoin(left:CompilerType, right:CompilerType):Null<CompilerType> {
+		var a = integerKind(left), b = integerKind(right);
+		if (a == null || b == null)
+			return null;
+		var bits = 8;
+		while (bits <= 64) {
+			for (signed in [true, false]) {
+				var candidate = {bits: bits, signed: signed};
+				if (holdsInteger(candidate, a) && holdsInteger(candidate, b))
+					return integerType(bits, signed);
+			}
+			bits *= 2;
+		}
+		return null;
+	}
+
+	/**
+	 * Whether every value of the integer type `narrow`, other than Int, is a value of the number type `wider` unchanged:
+	 * an integer type that holds it, a Float for up to 32 bits and a Float32 for up to 16. Int keeps its own conversions.
+	 */
+	public static function widensInteger(narrow:CompilerType, wider:CompilerType):Bool {
+		var kind = integerKind(narrow);
+		if (kind == null || narrow.match(TInt) || equals(narrow, wider))
 			return false;
-		var target = narrowIntegerRange(wider);
+		var target = integerKind(wider);
 		if (target != null)
-			return target.min <= range.min && range.max <= target.max;
+			return holdsInteger(target, kind);
 		return switch wider {
-			case TInt, TInt64, TFloat, TNativeScalar("f32"): true;
+			case TFloat: kind.bits <= 32;
+			case TNativeScalar("f32"): kind.bits <= 16;
 			default: false;
 		};
 	}

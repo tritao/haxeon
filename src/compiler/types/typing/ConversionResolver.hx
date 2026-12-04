@@ -310,7 +310,7 @@ class ConversionResolver {
 				new TypedExpression(TIntToInt64(value), TInt64, value.span);
 			case Float32ToFloat:
 				new TypedExpression(TCast(value), TFloat, value.span);
-			case NarrowIntegerWidening:
+			case IntegerWidening if (TypeRelations.narrowIntegerRange(value.type) != null):
 				// A narrow integer is an Int already, sign- or zero-extended; it widens from there.
 				var integer = new TypedExpression(TCast(value), TInt, value.span);
 				switch expected {
@@ -319,12 +319,19 @@ class ConversionResolver {
 					case TInt: integer;
 					default: new TypedExpression(TCast(value), expected, value.span);
 				}
+			// A UInt32 or UInt64 widens as unsigned: zero-extended, or converted to a Float as unsigned.
+			case IntegerWidening:
+				new TypedExpression(TCast(value), expected, value.span);
 			case FromDynamic:
 				new TypedExpression(TCast(value), expected, value.span);
 			case ReferenceCast:
 				adaptFunction(value, expected, value.span);
 			case AbstractCast:
 				abstractCast(value, expected, context, position, code);
+			// A boxed UInt32 is the Int64 that holds its value, as Dynamic holds a sized integer's compute type (ADR 0024).
+			case ToDynamic if (value.type.match(TNativeScalar("u32"))):
+				new TypedExpression(TToDynamic(new TypedExpression(TCast(value), TInt64, value.span)), expected,
+					value.span);
 			case ToDynamic:
 				// A dynamic box stores a pointer, not an inline copy. Own a value-class payload before boxing it.
 				var owned = ValueCopy.bind(session, value, value.type), enumType = EnumDynamicBox.enumType(value.type);

@@ -496,11 +496,12 @@ class WasmValidator {
 					if (reachable)
 						stack.push(F64);
 				case I32Add, I32Sub, I32Mul, I32DivS, I32RemS, I32And, I32Xor, I32Or, I32Shl, I32ShrS, I32ShrU, I32Eq,
-					I32LtS, I32LeS:
+					I32LtS, I32LeS, I32DivU, I32RemU, I32LtU, I32LeU:
 					binary(stack, I32, I32, fn);
-				case I64Add, I64Sub, I64Mul, I64DivS, I64RemS, I64And, I64Xor, I64Or, I64Shl, I64ShrS, I64ShrU:
+				case I64Add, I64Sub, I64Mul, I64DivS, I64RemS, I64And, I64Xor, I64Or, I64Shl, I64ShrS, I64ShrU, I64DivU,
+					I64RemU:
 					binary(stack, I64, I64, fn);
-				case I64Eq, I64LtS, I64LtU, I64LeS:
+				case I64Eq, I64LtS, I64LtU, I64LeS, I64LeU:
 					binary(stack, I64, I32, fn);
 				case F32Add, F32Sub, F32Mul, F32Div:
 					binary(stack, F32, F32, fn);
@@ -522,11 +523,11 @@ class WasmValidator {
 					pop(stack, I64, fn);
 					if (reachable)
 						stack.push(I32);
-				case F64ConvertI32S:
+				case F64ConvertI32S, F64ConvertI32U:
 					pop(stack, I32, fn);
 					if (reachable)
 						stack.push(F64);
-				case F64ConvertI64S:
+				case F64ConvertI64S, F64ConvertI64U:
 					pop(stack, I64, fn);
 					if (reachable)
 						stack.push(F64);

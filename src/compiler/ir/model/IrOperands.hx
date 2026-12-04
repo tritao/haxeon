@@ -18,6 +18,8 @@ class IrOperands {
 				Div(out, _, _), Mod(out, _, _), BitAnd(out, _, _), BitXor(out, _, _), BitOr(out, _, _),
 				ShiftLeft(out, _, _), ShiftRight(out, _, _),
 				UnsignedShiftRight(out, _, _), Less(out, _, _), LessEqual(out, _, _), Equal(out, _, _), Call(out, _, _),
+				UnsignedLess(out, _, _), UnsignedLessEqual(out, _, _),
+				UnsignedDiv(out, _, _), UnsignedMod(out, _, _), UnsignedToFloat(out, _),
 				CNativeCall(out, _, _),
 				StaticClosure(out, _), InstanceClosure(out, _, _), CallClosure(out, _, _), ToVirtual(out, _),
 				Upcast(out, _), ClassId(out, _),
@@ -41,7 +43,7 @@ class IrOperands {
 				BeginTry(_, _, _), EndTry(_, _), Catch(_), GlobalGet(_, _), TypeDescriptor(_, _), StaticClosure(_, _),
 				NewObject(_, _), ValueInit(_): noInputs;
 			case ToDyn(_, value), IntToFloat(_, value), IntToInt64(_, value), Int64ToInt(_, value),
-				Int64ToFloat(_, value), FloatToInt(_, value),
+				Int64ToFloat(_, value), FloatToInt(_, value), UnsignedToFloat(_, value),
 				FloatToFloat(_, value), SafeCast(_, value),
 				GlobalSet(_, value), InstanceClosure(_, _, value), ToVirtual(_, value), Upcast(_, value),
 				ClassId(_, value), FieldGet(_, value, _),
@@ -52,6 +54,7 @@ class IrOperands {
 			case Add(_, a, b), Sub(_, a, b), Mul(_, a, b), Div(_, a, b), Mod(_, a, b), BitAnd(_, a, b), BitXor(_, a, b),
 				BitOr(_, a, b), ShiftLeft(_, a, b),
 				ShiftRight(_, a, b), UnsignedShiftRight(_, a, b), Less(_, a, b), LessEqual(_, a, b), Equal(_, a, b),
+				UnsignedLess(_, a, b), UnsignedLessEqual(_, a, b), UnsignedDiv(_, a, b), UnsignedMod(_, a, b),
 				FieldSet(a, _, b), ArrayGet(_, a, b),
 				PointerOffset(_, a, b), MemoryStore(a, b, _):
 				[a, b];
@@ -90,6 +93,7 @@ class IrOperands {
 				TypeValue(_, _), BeginTry(_, _, _), EndTry(_, _), Catch(_), GlobalGet(_, _), TypeDescriptor(_, _),
 				StaticClosure(_, _), NewObject(_, _), ValueInit(_): 0;
 			case ToDyn(_, _), IntToFloat(_, _), IntToInt64(_, _), Int64ToInt(_, _), Int64ToFloat(_, _),
+				UnsignedToFloat(_, _),
 				FloatToInt(_, _), FloatToFloat(_, _), SafeCast(_, _),
 				GlobalSet(_, _),
 				InstanceClosure(_, _, _), ToVirtual(_, _), Upcast(_, _), ClassId(_, _), FieldGet(_, _, _),
@@ -99,6 +103,7 @@ class IrOperands {
 			case Add(_, _, _), Sub(_, _, _), Mul(_, _, _), Div(_, _, _), Mod(_, _, _), BitAnd(_, _, _), BitXor(_, _, _),
 				BitOr(_, _, _), ShiftLeft(_, _, _),
 				ShiftRight(_, _, _), UnsignedShiftRight(_, _, _), Less(_, _, _), LessEqual(_, _, _), Equal(_, _, _),
+				UnsignedLess(_, _, _), UnsignedLessEqual(_, _, _), UnsignedDiv(_, _, _), UnsignedMod(_, _, _),
 				FieldSet(_, _, _), ArrayGet(_, _, _),
 				PointerOffset(_, _, _): 2;
 			case ArraySet(_, _, _): 3;
@@ -112,7 +117,7 @@ class IrOperands {
 	public static function at(instruction:IrInstruction, index:Int):IrValue
 		return switch instruction {
 			case ToDyn(_, value), IntToFloat(_, value), IntToInt64(_, value), Int64ToInt(_, value),
-				Int64ToFloat(_, value), FloatToInt(_, value),
+				Int64ToFloat(_, value), FloatToInt(_, value), UnsignedToFloat(_, value),
 				FloatToFloat(_, value), SafeCast(_, value),
 				GlobalSet(_, value), InstanceClosure(_, _, value), ToVirtual(_, value), Upcast(_, value),
 				ClassId(_, value), FieldGet(_, value, _),
@@ -122,6 +127,7 @@ class IrOperands {
 			case Add(_, a, b), Sub(_, a, b), Mul(_, a, b), Div(_, a, b), Mod(_, a, b), BitAnd(_, a, b), BitXor(_, a, b),
 				BitOr(_, a, b), ShiftLeft(_, a, b),
 				ShiftRight(_, a, b), UnsignedShiftRight(_, a, b), Less(_, a, b), LessEqual(_, a, b), Equal(_, a, b),
+				UnsignedLess(_, a, b), UnsignedLessEqual(_, a, b), UnsignedDiv(_, a, b), UnsignedMod(_, a, b),
 				FieldSet(a, _, b), ArrayGet(_, a, b),
 				PointerOffset(_, a, b): index == 0 ? a : b;
 			case ArraySet(array, position, value): index == 0 ? array : index == 1 ? position : value;

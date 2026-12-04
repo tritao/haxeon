@@ -1213,6 +1213,22 @@ class IrVerifier {
 					throw new InternalError('IR ordered comparison requires matching numeric values');
 				require(values, a);
 				require(values, b);
+			case UnsignedLess(out, a, b), UnsignedLessEqual(out, a, b):
+				expect(out, Bool);
+				if (!sameType(a.type, b.type) || (!sameType(a.type, I32) && !sameType(a.type, I64)))
+					throw new InternalError("IR unsigned comparison requires matching integer values");
+				require(values, a);
+				require(values, b);
+			case UnsignedDiv(out, a, b), UnsignedMod(out, a, b):
+				if (!sameType(out.type, a.type) || !sameType(a.type, b.type)
+					|| (!sameType(a.type, I32) && !sameType(a.type, I64)))
+					throw new InternalError("IR unsigned division requires matching integer values");
+				require(values, a);
+				require(values, b);
+			case UnsignedToFloat(out, value):
+				require(values, value);
+				if ((!sameType(value.type, I32) && !sameType(value.type, I64)) || !sameType(out.type, F64))
+					throw new InternalError("IR unsigned-to-Float conversion requires an integer input and F64 output");
 			case Equal(out, a, b):
 				expect(out, Bool);
 				require(values, a);

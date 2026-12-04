@@ -24,14 +24,14 @@ class HlOpcodeSchema {
 				HlOpcode.EndTrap, HlOpcode.EndCleanupTrap, HlOpcode.New: 1;
 			case HlOpcode.Mov, HlOpcode.Int, HlOpcode.Float, HlOpcode.Bool, HlOpcode.String, HlOpcode.StaticClosure,
 				HlOpcode.GetGlobal, HlOpcode.SetGlobal,
-				HlOpcode.ToDyn, HlOpcode.ToSFloat, HlOpcode.ToInt, HlOpcode.SafeCast, HlOpcode.UnsafeCast, HlOpcode.Ref,
-				HlOpcode.Unref, HlOpcode.Setref,
+				HlOpcode.ToDyn, HlOpcode.ToSFloat, HlOpcode.ToUFloat, HlOpcode.ToInt, HlOpcode.SafeCast,
+				HlOpcode.UnsafeCast, HlOpcode.Ref, HlOpcode.Unref, HlOpcode.Setref,
 				HlOpcode.ToVirtual, HlOpcode.Trap, HlOpcode.CleanupTrap, HlOpcode.ArraySize, HlOpcode.RefData,
 				HlOpcode.Type, HlOpcode.GetType, HlOpcode.JTrue, HlOpcode.JNull, HlOpcode.JFalse, HlOpcode.JNotNull,
 				HlOpcode.Call0,
 				HlOpcode.EnumAlloc, HlOpcode.EnumIndex, HlOpcode.StackArea: 2;
-			case HlOpcode.Add, HlOpcode.Sub, HlOpcode.Mul, HlOpcode.SDiv, HlOpcode.SMod, HlOpcode.Shl, HlOpcode.SShr,
-				HlOpcode.UShr, HlOpcode.And,
+			case HlOpcode.Add, HlOpcode.Sub, HlOpcode.Mul, HlOpcode.SDiv, HlOpcode.SMod, HlOpcode.UDiv, HlOpcode.UMod,
+				HlOpcode.Shl, HlOpcode.SShr, HlOpcode.UShr, HlOpcode.And,
 				HlOpcode.Or, HlOpcode.Xor, HlOpcode.Call1, HlOpcode.InstanceClosure, HlOpcode.Field, HlOpcode.SetField,
 				HlOpcode.GetArray, HlOpcode.SetArray,
 				HlOpcode.GetI8, HlOpcode.GetI16, HlOpcode.GetMem, HlOpcode.SetI8, HlOpcode.SetI16, HlOpcode.SetMem,

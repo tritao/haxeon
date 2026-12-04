@@ -59,6 +59,7 @@ class StdlibNames {
 	public static inline final INT64_FROM_FLOAT = "haxe.Int64.fromFloat";
 	public static inline final INT64_HIGH = "haxe.Int64.int64High";
 	public static inline final INT64_LOW = "haxe.Int64.int64Low";
+	public static inline final INT64_FROM_UNSIGNED_FLOAT = "haxe.Int64.int64FromUnsignedFloat";
 	public static inline final INT64_ADD = "haxe.Int64.add";
 	public static inline final INT64_SUB = "haxe.Int64.sub";
 	public static inline final INT64_MUL = "haxe.Int64.mul";
@@ -185,6 +186,7 @@ class StdlibNames {
 	public static inline final DYNAMIC_ACCESS_IS_FUNCTION = "runtime.DynamicAccess.isFunction";
 
 	public static inline final VALUE_TEXT_OF = "runtime.ValueText.of";
+	public static inline final VALUE_TEXT_OF_UNSIGNED = "runtime.ValueText.ofUnsigned";
 
 	/** An array as text on Wasm, which the runtime's conversion of a Dynamic value calls. */
 	public static inline final VALUE_TEXT_OF_ARRAY = "runtime.ValueText.ofArray";
@@ -364,6 +366,7 @@ class StdlibNames {
 		INT64_FROM_FLOAT,
 		INT64_HIGH,
 		INT64_LOW,
+		INT64_FROM_UNSIGNED_FLOAT,
 		INT64_ADD,
 		INT64_SUB,
 		INT64_MUL,
@@ -419,6 +422,7 @@ class StdlibNames {
 		DYNAMIC_ACCESS_HAS_FIELD,
 		DYNAMIC_ACCESS_IS_FUNCTION,
 		VALUE_TEXT_OF,
+		VALUE_TEXT_OF_UNSIGNED,
 		VALUE_TEXT_OF_ARRAY,
 		RUNTIME_DATA_ADDRESS,
 		RUNTIME_DATA_LOAD_I32,

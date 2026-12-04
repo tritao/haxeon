@@ -830,6 +830,15 @@ class TestMain {
 			'Type mismatch for local "byte": expected UInt8, got Int');
 		expectCompileError('function main():Int { var byte:UInt8 = 1; var count = 3; var sum:UInt8 = byte + count; return 0; }',
 			'Type mismatch for local "sum": expected UInt8, got Int');
+		// An unsigned integer holds no negative literal, and no integer type holds both an Int64 and a UInt64 (ADR 0024).
+		expectCompileError('function main():Int { var count:UInt32 = -1; return 0; }',
+			'Integer literal -1 is outside the range of UInt32 (0 to 4294967295)');
+		expectCompileError('function main():Int { var count:UInt32 = 1; var narrowed:Int = count; return 0; }',
+			'Type mismatch for local "narrowed": expected Int, got UInt32');
+		expectCompileError('function main():Int { var big:UInt64 = 1; var signed:Int64 = 1; var sum = big + signed; return 0; }',
+			'UInt64 and Int64 have no integer type that holds both: convert one explicitly');
+		expectCompileError('function main():Int { var big:UInt64 = 1; var half = big * 0.5; return 0; }',
+			'UInt64 and Float arithmetic requires an explicit conversion');
 		expectCompileError('class Invalid { static final value:Int = "wrong"; } function main():Int { return 0; }',
 			'Type mismatch for static field "Invalid.value": expected Int, got String');
 		expectCompileError('function main():Int { var value:Int = 1; value = "wrong"; return value; }',

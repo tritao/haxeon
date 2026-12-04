@@ -1457,6 +1457,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			case Less(out, a, b): Less(use(out), use(a), use(b));
 			case LessEqual(out, a, b): LessEqual(use(out), use(a), use(b));
 			case Equal(out, a, b): Equal(use(out), use(a), use(b));
+			case UnsignedLess(out, a, b): UnsignedLess(use(out), use(a), use(b));
+			case UnsignedLessEqual(out, a, b): UnsignedLessEqual(use(out), use(a), use(b));
+			case UnsignedDiv(out, a, b): UnsignedDiv(use(out), use(a), use(b));
+			case UnsignedMod(out, a, b): UnsignedMod(use(out), use(a), use(b));
+			case UnsignedToFloat(out, value): UnsignedToFloat(use(out), use(value));
 			case Call(out, name, arguments): Call(use(out), name, [for (argument in arguments) use(argument)]);
 			case Intrinsic(out, operation, arguments): Intrinsic(use(out), operation,
 				[for (argument in arguments) use(argument)]);

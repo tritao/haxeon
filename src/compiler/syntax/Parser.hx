@@ -4231,7 +4231,8 @@ class Parser {
 
 	/**
 	 * The literal `token` (after a `-` when `negative`) is: an `Int` within the 32-bit range, which a hexadecimal literal
-	 * reads unsigned, and an `Int64` beyond it (ADR 0019).
+	 * reads unsigned, and an `Int64` beyond it (ADR 0019). A hexadecimal literal of up to 64 bits is those bits, as a
+	 * `UInt64` takes them.
 	 */
 	function integerLiteral(token:TokenId, negative:Bool, span:SourceSpan):AstExpression {
 		var hexadecimal = isHexIntegerToken(token),
@@ -4239,6 +4240,11 @@ class Parser {
 				: Int64.parseString(negative ? "2147483648" : "2147483647"),
 			magnitude = parseIntegerMagnitude(token),
 			signed = negative ? Int64.sub(Int64.ofInt(0), magnitude) : magnitude;
+		if (Int64.compare(magnitude, Int64.ofInt(0)) < 0) {
+			if (negative)
+				fail(token, 'Integer literal "-${textOf(token)}" is outside the supported range');
+			return Int64Literal(magnitude, span);
+		}
 		if (Int64.compare(magnitude, limit) > 0)
 			return Int64Literal(signed, span);
 		if (hexadecimal && !negative && Int64.compare(signed, Int64.parseString("2147483647")) > 0)
@@ -4262,8 +4268,6 @@ class Parser {
 						&& code <= "F".code ? code - "A".code + 10 : code - "a".code + 10;
 				value = Int64.or(Int64.shl(value, 4), Int64.ofInt(digit));
 			}
-			if (Int64.compare(value, Int64.ofInt(0)) < 0)
-				fail(token, 'Integer literal "${textOf(token)}" is outside the supported range');
 			return value;
 		}
 		try {

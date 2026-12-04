@@ -459,6 +459,31 @@ class IrFunctionStateEquality {
 						&& value(right, otherRight);
 					default: false;
 				};
+			case UnsignedLess(output, left, right): switch b {
+					case UnsignedLess(otherOutput, otherLeft, otherRight): value(output, otherOutput)
+						&& value(left, otherLeft) && value(right, otherRight);
+					default: false;
+				};
+			case UnsignedLessEqual(output, left, right): switch b {
+					case UnsignedLessEqual(otherOutput, otherLeft, otherRight): value(output, otherOutput)
+						&& value(left, otherLeft) && value(right, otherRight);
+					default: false;
+				};
+			case UnsignedDiv(output, left, right): switch b {
+					case UnsignedDiv(otherOutput, otherLeft, otherRight): value(output, otherOutput)
+						&& value(left, otherLeft) && value(right, otherRight);
+					default: false;
+				};
+			case UnsignedMod(output, left, right): switch b {
+					case UnsignedMod(otherOutput, otherLeft, otherRight): value(output, otherOutput)
+						&& value(left, otherLeft) && value(right, otherRight);
+					default: false;
+				};
+			case UnsignedToFloat(output, input): switch b {
+					case UnsignedToFloat(otherOutput, otherInput): value(output, otherOutput)
+						&& value(input, otherInput);
+					default: false;
+				};
 			case Call(output, name, arguments): switch b {
 					case Call(otherOutput, otherName, otherArguments): value(output, otherOutput) && name == otherName
 						&& values(arguments, otherArguments);

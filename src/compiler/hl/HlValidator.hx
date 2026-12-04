@@ -250,7 +250,7 @@ class HlValidator {
 				case ToDyn(destination, source), GetType(destination, source):
 					requireRegister(fn, destination);
 					requireRegister(fn, source);
-				case ToSFloat(destination, source):
+				case ToSFloat(destination, source), ToUFloat(destination, source):
 					requireRegister(fn, destination);
 					requireRegister(fn, source);
 				case ToInt(destination, source):
@@ -296,7 +296,8 @@ class HlValidator {
 				case Mod(destination, left, right), BitAnd(destination, left, right), BitXor(destination, left, right),
 					BitOr(destination, left, right),
 					ShiftLeft(destination, left, right), ShiftRight(destination, left, right),
-					UnsignedShiftRight(destination, left, right):
+					UnsignedShiftRight(destination, left, right), UnsignedDiv(destination, left, right),
+					UnsignedMod(destination, left, right):
 					requireRegister(fn, destination);
 					requireRegister(fn, left);
 					requireRegister(fn, right);

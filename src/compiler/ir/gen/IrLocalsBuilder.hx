@@ -301,6 +301,12 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 		return out;
 	}
 
+	public function unsignedToFloat(value:IrValue):IrValue {
+		var out = temporary(F64);
+		emit(UnsignedToFloat(out, value));
+		return out;
+	}
+
 	public function int64ToFloat(value:IrValue):IrValue {
 		var out = temporary(F64);
 		emit(Int64ToFloat(out, value));
@@ -524,6 +530,18 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 	public function equal(a:IrValue, b:IrValue):IrValue
 		return binary(a, b, 6, Bool);
 
+	public function unsignedLess(a, b):IrValue
+		return binary(a, b, 14, Bool);
+
+	public function unsignedLessEqual(a, b):IrValue
+		return binary(a, b, 15, Bool);
+
+	public function unsignedDiv(a, b):IrValue
+		return binary(a, b, 16);
+
+	public function unsignedMod(a, b):IrValue
+		return binary(a, b, 17);
+
 	public function call(name:String, args:Array<IrValue>, result:IrType):IrValue {
 		var out = temporary(result);
 		emit(Call(out, IrSymbol.of(name), withoutUnits(args)));
@@ -699,6 +717,10 @@ class IrLocalsBuilder implements IrInstructionBuilder {
 			case 11: ShiftLeft(out, a, b);
 			case 12: ShiftRight(out, a, b);
 			case 13: UnsignedShiftRight(out, a, b);
+			case 14: UnsignedLess(out, a, b);
+			case 15: UnsignedLessEqual(out, a, b);
+			case 16: UnsignedDiv(out, a, b);
+			case 17: UnsignedMod(out, a, b);
 			case 4: Less(out, a, b);
 			case 5: LessEqual(out, a, b);
 			default: Equal(out, a, b);

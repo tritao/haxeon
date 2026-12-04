@@ -537,6 +537,24 @@ class WasmEncoder {
 					output.writeByte(0x6d);
 				case I32RemS:
 					output.writeByte(0x6f);
+				case I32DivU:
+					output.writeByte(0x6e);
+				case I32RemU:
+					output.writeByte(0x70);
+				case I32LtU:
+					output.writeByte(0x49);
+				case I32LeU:
+					output.writeByte(0x4d);
+				case I64DivU:
+					output.writeByte(0x80);
+				case I64RemU:
+					output.writeByte(0x82);
+				case I64LeU:
+					output.writeByte(0x58);
+				case F64ConvertI32U:
+					output.writeByte(0xb8);
+				case F64ConvertI64U:
+					output.writeByte(0xba);
 				case I32And:
 					output.writeByte(0x71);
 				case I32Xor:

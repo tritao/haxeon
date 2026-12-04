@@ -353,12 +353,14 @@ private class IrBodyLoadStoreForwarding {
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue, IrOpcode.StaticDataAddress,
 				IrOpcode.PointerOffset,
 				IrOpcode.MemoryLoad, IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.IntToFloat, IrOpcode.IntToInt64,
-				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
+				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat,
 				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.ArraySize, IrOpcode.EnumIndex,
 				IrOpcode.EnumField: false;
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitOr,
 				IrOpcode.BitXor, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.Equal: !primitiveOperand(body, row, 0, resolved)
+				IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+				IrOpcode.UnsignedDiv,
+				IrOpcode.UnsignedMod: !primitiveOperand(body, row, 0, resolved)
 				|| !primitiveOperand(body, row, 1, resolved);
 			// A terminator ends the block's facts' walk; it writes nothing the walk could still see.
 			case opcode if (opcode.isTerminator()): false;

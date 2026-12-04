@@ -674,7 +674,8 @@ class WasmScalarAbi {
 						Sub(_, _, _), Mul(_, _, _), BitAnd(_, _, _), BitXor(_, _, _), BitOr(_, _, _),
 						ShiftLeft(_, _, _), ShiftRight(_, _, _),
 						UnsignedShiftRight(_, _, _), Less(_, _, _), LessEqual(_, _, _), Equal(_, _, _),
-						IntToFloat(_, _), IntToInt64(_, _), Int64ToInt(_, _), Int64ToFloat(_, _), FloatToFloat(_, _):
+						IntToFloat(_, _), IntToInt64(_, _), Int64ToInt(_, _), Int64ToFloat(_, _), FloatToFloat(_, _),
+						UnsignedLess(_, _, _), UnsignedLessEqual(_, _, _), UnsignedToFloat(_, _):
 						for (input in IrOperands.inputs(located.value))
 							if (aliases.exists(input.id))
 								return false;

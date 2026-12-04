@@ -1016,6 +1016,18 @@ class HlWriter {
 				put3(destination, left, right);
 				HlOpcode.UShr;
 			}
+			case UnsignedDiv(destination, left, right): {
+				put3(destination, left, right);
+				HlOpcode.UDiv;
+			}
+			case UnsignedMod(destination, left, right): {
+				put3(destination, left, right);
+				HlOpcode.UMod;
+			}
+			case ToUFloat(destination, source): {
+				put2(destination, source);
+				HlOpcode.ToUFloat;
+			}
 			case Call0(destination, functionIndex):
 				{
 					put2(destination, local == null ? functionIndex : local.functions[functionIndex]);

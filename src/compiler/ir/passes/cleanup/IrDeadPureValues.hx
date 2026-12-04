@@ -15,7 +15,8 @@ class IrDeadPureValues {
 			case IrOpcode.ValueInit, IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstFloat,
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd,
 				IrOpcode.BitOr, IrOpcode.BitXor, IrOpcode.ShiftLeft, IrOpcode.ShiftRight,
-				IrOpcode.UnsignedShiftRight: true;
+				IrOpcode.UnsignedShiftRight, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+				IrOpcode.UnsignedToFloat: true;
 			default: false;
 		};
 

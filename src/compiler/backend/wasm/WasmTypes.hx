@@ -127,6 +127,8 @@ enum WasmInstruction {
 	I32Mul;
 	I32DivS;
 	I32RemS;
+	I32DivU;
+	I32RemU;
 	I32And;
 	I32Xor;
 	I32Or;
@@ -137,11 +139,15 @@ enum WasmInstruction {
 	I32Eq;
 	I32LtS;
 	I32LeS;
+	I32LtU;
+	I32LeU;
 	I64Add;
 	I64Sub;
 	I64Mul;
 	I64DivS;
 	I64RemS;
+	I64DivU;
+	I64RemU;
 	I64And;
 	I64Xor;
 	I64Or;
@@ -153,6 +159,7 @@ enum WasmInstruction {
 	I64LtS;
 	I64LtU;
 	I64LeS;
+	I64LeU;
 	F32Add;
 	F32Sub;
 	F32Mul;
@@ -175,6 +182,8 @@ enum WasmInstruction {
 	F64Le;
 	F64ConvertI32S;
 	F64ConvertI64S;
+	F64ConvertI32U;
+	F64ConvertI64U;
 	I64ExtendI32S;
 	I64ExtendI32U;
 	F64PromoteF32;

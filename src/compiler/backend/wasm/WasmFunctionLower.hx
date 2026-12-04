@@ -1608,6 +1608,12 @@ class WasmFunctionLower {
 						F64ConvertI64S,
 						LocalSet(requiredLocal(values, output.id))
 					]);
+			case UnsignedToFloat(output, value):
+				emit(body, [
+					LocalGet(requiredLocal(values, value.id)),
+					value.type.match(I64) ? F64ConvertI64U : F64ConvertI32U,
+					LocalSet(requiredLocal(values, output.id))
+				]);
 			case FloatToInt(output, value):
 				emit(body,
 					[LocalGet(requiredLocal(values, value.id))].concat(value.type.match(F32) ? [F64PromoteF32] : [])
@@ -1937,6 +1943,14 @@ class WasmFunctionLower {
 			case LessEqual(output, left, right):
 				binary(body, output, left, right, values,
 					comparisonInstruction(left.type, F32Le, F64Le, I64LeS, I32LeS));
+			case UnsignedLess(output, left, right):
+				binary(body, output, left, right, values, left.type.match(I64) ? I64LtU : I32LtU);
+			case UnsignedLessEqual(output, left, right):
+				binary(body, output, left, right, values, left.type.match(I64) ? I64LeU : I32LeU);
+			case UnsignedDiv(output, left, right):
+				binary(body, output, left, right, values, left.type.match(I64) ? I64DivU : I32DivU);
+			case UnsignedMod(output, left, right):
+				binary(body, output, left, right, values, left.type.match(I64) ? I64RemU : I32RemU);
 			case Equal(output, left, right):
 				var nullEquality = (switch left.type {
 					case Dyn:
@@ -2851,7 +2865,8 @@ class WasmFunctionLower {
 			_), IntToInt64(output,
 			_), Int64ToInt(output,
 			_), Int64ToFloat(output,
-			_), FloatToInt(output,
+			_), UnsignedToFloat(output, _), UnsignedLess(output, _, _), UnsignedLessEqual(output, _, _),
+			UnsignedDiv(output, _, _), UnsignedMod(output, _, _), FloatToInt(output,
 			_), FloatToFloat(output,
 			_), SafeCast(output,
 			_), Catch(output), GlobalGet(output,

@@ -237,6 +237,24 @@ class HlFunctionEquality {
 						&& left == otherLeft && right == otherRight;
 					default: false;
 				}
+			case UnsignedDiv(destination, left, right):
+				switch b {
+					case UnsignedDiv(otherDestination, otherLeft, otherRight): destination == otherDestination
+						&& left == otherLeft && right == otherRight;
+					default: false;
+				}
+			case UnsignedMod(destination, left, right):
+				switch b {
+					case UnsignedMod(otherDestination, otherLeft, otherRight): destination == otherDestination
+						&& left == otherLeft && right == otherRight;
+					default: false;
+				}
+			case ToUFloat(destination, source):
+				switch b {
+					case ToUFloat(otherDestination, otherSource): destination == otherDestination
+						&& source == otherSource;
+					default: false;
+				}
 			case UnsignedShiftRight(destination, left, right):
 				switch b {
 					case UnsignedShiftRight(otherDestination, otherLeft, otherRight): destination == otherDestination

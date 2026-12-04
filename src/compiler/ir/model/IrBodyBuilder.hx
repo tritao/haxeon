@@ -549,6 +549,16 @@ class IrBodyBuilder {
 				binary(IrOpcode.LessEqual, output, left, right, where);
 			case Equal(output, left, right):
 				binary(IrOpcode.Equal, output, left, right, where);
+			case UnsignedLess(output, left, right):
+				binary(IrOpcode.UnsignedLess, output, left, right, where);
+			case UnsignedLessEqual(output, left, right):
+				binary(IrOpcode.UnsignedLessEqual, output, left, right, where);
+			case UnsignedDiv(output, left, right):
+				binary(IrOpcode.UnsignedDiv, output, left, right, where);
+			case UnsignedMod(output, left, right):
+				binary(IrOpcode.UnsignedMod, output, left, right, where);
+			case UnsignedToFloat(output, input):
+				unary(IrOpcode.UnsignedToFloat, output, input, where);
 			case Call(output, target, arguments):
 				operandList(arguments);
 				row(IrOpcode.Call, value(output), target.id, where);

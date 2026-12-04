@@ -7,11 +7,13 @@ Date: 2026-12-04
 Proposed. Step 1 (`Float64` and `Int32` are `Float` and `Int`) is implemented: the parser reads either name, unqualified
 in a type, as the type it names, so nothing after it sees a second name. Step 2 is implemented: both Wasm backends
 keep a `Float32` in an f32 local and in 4 bytes of linear memory, and widen it only to box it or to pass it where a
-`Float` is expected. Step 3 is implemented for `Float32` and for `Int8`, `UInt8`, `Int16` and `UInt16` (arithmetic,
-comparison, bitwise operators, `++`, compound assignment, implicit widening, literals that must fit); `UInt32` and
-`UInt64`, which also need unsigned comparison, division and conversion, are its last part. Step 4 is implemented for
-the same scalars: arguments, results, class fields and statics, interface methods, function types, captured variables
-and `Null<T>`; a boxed one compares by value with any other number on HashLink too.
+`Float` is expected. Step 3 is implemented (arithmetic, comparison, bitwise operators, `++`, compound assignment,
+implicit widening, literals that must fit). `UInt32` and `UInt64` compare, divide, take remainders and shift right as
+unsigned, through IR operations of their own. A Float cast to one truncates as unsigned. A hexadecimal literal gives
+one its bits. Text prints the unsigned value, and a boxed `UInt32` is the `Int64` that holds it. Step 4 is implemented
+for `Float32`, `Int8`, `UInt8`, `Int16` and `UInt16`: arguments, results, class fields and statics, interface methods,
+function types, captured variables and `Null<T>`; a boxed one compares by value with any other number on HashLink too.
+`UInt64` and `Null<UInt32>` are still locals and native storage only.
 
 ## Context
 
@@ -48,7 +50,9 @@ the design.
    and must fit it: `var x:Float32 = 0.1` rounds once, when it is compiled, and `var b:UInt8 = 300` is an error; a
    literal operand takes the other operand's type, so `x * 2.0` on a `Float32` is a `Float32`. An operation on two
    different number types has the type that holds both: `Float32 + Float` is a `Float`, and so is `Float32 + Int`, as a
-   `Float32` cannot hold every `Int`. A constant folded when the program is compiled rounds as the operation would.
+   `Float32` cannot hold every `Int`; `Int + UInt32` is an `Int64`, and `Int64 + UInt64`, which no type holds, needs an
+   explicit conversion, as does a `Float` with either 64-bit integer. A 64-bit integer divides as an integer, as `Int64`
+   does; the others divide into a `Float`. A constant folded when the program is compiled rounds as the operation would.
 3. **Everywhere a scalar goes:** arguments, results, locals, class fields, captured variables, generic arguments and
    `Null<T>` ([ADR 0023](0023-nullable-scalars-unboxed.md) splits a `Null<Float32>` as it does a `Null<Float>`). E1022's
    restrictions on functions and class fields are lifted. The C types (`CInt`, `CLong`, ...) stay what they are: their
@@ -59,7 +63,8 @@ the design.
    on one wraps its result to the width where the IR makes it, as a store into narrow storage narrows it now; no target
    needs registers narrower than 32 bits.
 5. **`Dynamic` holds the compute type.** A sized scalar boxed to `Dynamic` is a `Float` (`Float32`) or an `Int` or
-   `Int64` (the integers): `is Float` is true for a boxed `Float32`, on every target, as it already is. A cast from
+   `Int64` (the integers; a `UInt32` is the `Int64` that holds its value, a `UInt64` the `Int64` of its bits): `is Float`
+   is true for a boxed `Float32`, on every target, as it already is. A cast from
    `Dynamic` to a sized scalar converts as decision 2's explicit narrowing does. The width is a property of where a
    value is kept, not of the value, so no target needs a box kind per width.
 6. **`Float64` is `Float`, and `Int32` is `Int`:** the same types under a second name, not abstracts or wrappers, so

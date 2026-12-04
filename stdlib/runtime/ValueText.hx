@@ -24,6 +24,17 @@ function of(value:Dynamic):String {
 }
 
 /**
+ * The UInt64 whose 64 bits are `value`, in decimal. One at or above 2^63, a negative Int64, prints as its tenth, an unsigned
+ * division as a signed one, and its last digit.
+ */
+function ofUnsigned(value:haxe.Int64):String {
+	if (value >= 0)
+		return haxe.Int64.toStr(value);
+	var tenth = (value >>> 1) / 5;
+	return haxe.Int64.toStr(tenth) + haxe.Int64.toStr(value - tenth * 10);
+}
+
+/**
  * Entries as a map prints them, `[key => value, ...]`, from its keys and its values in the same order. Both are read before
  * any is converted, since an entry's `toString` can change the map.
  */

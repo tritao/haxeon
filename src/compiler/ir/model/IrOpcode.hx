@@ -74,16 +74,21 @@ enum abstract IrOpcode(Int) from Int to Int {
 	var InlineEnumBox = 65;
 	var InlineEnumUnbox = 66;
 	var TypeDescriptor = 67;
-	var Unreachable = 68;
-	var Return = 69;
-	var Throw = 70;
-	var Rethrow = 71;
-	var Jump = 72;
-	var Branch = 73;
-	var Switch = 74;
+	var UnsignedLess = 68;
+	var UnsignedLessEqual = 69;
+	var UnsignedDiv = 70;
+	var UnsignedMod = 71;
+	var UnsignedToFloat = 72;
+	var Unreachable = 73;
+	var Return = 74;
+	var Throw = 75;
+	var Rethrow = 76;
+	var Jump = 77;
+	var Branch = 78;
+	var Switch = 79;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 75;
+	public static inline final COUNT = 80;
 
 	public inline function isTerminator():Bool
 		return this >= (Unreachable:Int);

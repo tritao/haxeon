@@ -4,7 +4,7 @@ struct NarrowLeaf {
 
 struct NarrowRoot {
 	public var count:Int32 = 3;
-	public var high:UInt32 = -1;
+	public var high:UInt32 = 0xFFFFFFFF;
 	public var nested:NarrowLeaf;
 }
 

@@ -494,6 +494,11 @@ class HlcFunctionLower {
 				lowerArithmetic(row, opcode);
 			case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal:
 				line('${v(output)} = ${comparison(row, opcode)};');
+			case IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
+				lowerUnsigned(row, opcode);
+			case IrOpcode.UnsignedToFloat:
+				var value = body.operand(row, 0);
+				line('${v(output)} = (double)(${unsignedCType(typeOf(value))})${v(value)};');
 			case IrOpcode.Call:
 				lowerCall(row);
 			case IrOpcode.StaticClosure:
@@ -792,6 +797,26 @@ class HlcFunctionLower {
 			case IrOpcode.ShiftLeft: '$left << ($right & $bits)';
 			case IrOpcode.ShiftRight: '$left >> ($right & $bits)';
 			default: '(${wide ? "int64" : "int"})((${wide ? "uint64" : "unsigned"})$left >> ($right & $bits))';
+		};
+		line('${v(output)} = $expression;');
+	}
+
+	/** The unsigned C type an `I32` or `I64` is read as by the unsigned operations. */
+	function unsignedCType(type:Int):String
+		return types.kind(type) == HlType.I64 ? "uint64" : "unsigned";
+
+	/** An unsigned comparison, division or remainder; as the JIT's OUDiv and OUMod, a zero divisor gives 0. */
+	function lowerUnsigned(row:Int, opcode:IrOpcode):Void {
+		var output = body.output(row),
+			operand = body.operand(row, 0),
+			reading = '(${unsignedCType(typeOf(operand))})',
+			left = '$reading${v(operand)}',
+			right = '$reading${v(body.operand(row, 1))}';
+		var expression = switch opcode {
+			case IrOpcode.UnsignedLess: '$left < $right';
+			case IrOpcode.UnsignedLessEqual: '$left <= $right';
+			case IrOpcode.UnsignedDiv: '($right == 0) ? 0 : (${types.cType(typeOf(output))})($left / $right)';
+			default: '($right == 0) ? 0 : (${types.cType(typeOf(output))})($left % $right)';
 		};
 		line('${v(output)} = $expression;');
 	}

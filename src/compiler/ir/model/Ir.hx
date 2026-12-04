@@ -138,6 +138,20 @@ enum IrInstruction {
 	Less(output:IrValue, left:IrValue, right:IrValue);
 	LessEqual(output:IrValue, left:IrValue, right:IrValue);
 	Equal(output:IrValue, left:IrValue, right:IrValue);
+
+	/**
+	 * The unsigned forms of `Less`, `LessEqual`, `Div` and `Mod`, on two `I32`s or two `I64`s read as `UInt32` or `UInt64`
+	 * (ADR 0024). A zero divisor does what it does for `Div` and `Mod` on the target: 0 on HashLink, a trap on Wasm.
+	 */
+	UnsignedLess(output:IrValue, left:IrValue, right:IrValue);
+
+	UnsignedLessEqual(output:IrValue, left:IrValue, right:IrValue);
+	UnsignedDiv(output:IrValue, left:IrValue, right:IrValue);
+	UnsignedMod(output:IrValue, left:IrValue, right:IrValue);
+
+	/** An `I32` or `I64` read as unsigned, as the nearest `F64`: exact for every `UInt32`. */
+	UnsignedToFloat(output:IrValue, value:IrValue);
+
 	Call(output:IrValue, target:IrSymbol, arguments:Array<IrValue>);
 	CNativeCall(output:IrValue, functionName:String, arguments:Array<IrValue>);
 	StaticClosure(output:IrValue, target:IrSymbol);

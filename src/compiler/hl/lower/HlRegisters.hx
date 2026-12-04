@@ -26,7 +26,7 @@ class HlRegisters {
 			case ToDyn(destination, source), GetType(destination, source):
 				use(source, false);
 				use(destination, true);
-			case ToSFloat(destination, source):
+			case ToSFloat(destination, source), ToUFloat(destination, source):
 				use(source, false);
 				use(destination, true);
 			case ToInt(destination, source):
@@ -101,7 +101,8 @@ class HlRegisters {
 				use(left, false);
 				use(right, false);
 				use(destination, true);
-			case UnsignedShiftRight(destination, left, right):
+			case UnsignedShiftRight(destination, left, right), UnsignedDiv(destination, left, right),
+				UnsignedMod(destination, left, right):
 				use(left, false);
 				use(right, false);
 				use(destination, true);
@@ -251,6 +252,9 @@ class HlRegisters {
 			case ToDyn(destination, source): ToDyn(rename(destination), rename(source));
 			case GetType(destination, source): GetType(rename(destination), rename(source));
 			case ToSFloat(destination, source): ToSFloat(rename(destination), rename(source));
+			case ToUFloat(destination, source): ToUFloat(rename(destination), rename(source));
+			case UnsignedDiv(destination, left, right): UnsignedDiv(rename(destination), rename(left), rename(right));
+			case UnsignedMod(destination, left, right): UnsignedMod(rename(destination), rename(left), rename(right));
 			case ToInt(destination, source): ToInt(rename(destination), rename(source));
 			case SafeCast(destination, source): SafeCast(rename(destination), rename(source));
 			case UnsafeCast(destination, source): UnsafeCast(rename(destination), rename(source));

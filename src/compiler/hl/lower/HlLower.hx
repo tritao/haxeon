@@ -1750,6 +1750,28 @@ class HlLower {
 					case IrOpcode.ShiftRight: HlInstruction.ShiftRight(destination, left, right);
 					default: HlInstruction.UnsignedShiftRight(destination, left, right);
 				});
+			case IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual:
+				// a <= b unsigned is b >= a, the jump the VM has.
+				var left = requireRegister(body.operand(row, 0), registers),
+					right = requireRegister(body.operand(row, 1), registers),
+					destination = defineRegister(output, registers, registerTypes),
+					trueLabel = freshLabel(),
+					endLabel = freshLabel();
+				instructions.push(opcode == IrOpcode.UnsignedLess ? HlInstruction.JumpUnsignedLess(left, right,
+					trueLabel) : HlInstruction.JumpUnsignedGreaterOrEqual(right, left, trueLabel));
+				instructions.push(HlInstruction.LoadBool(destination, false));
+				instructions.push(HlInstruction.Jump(endLabel));
+				instructions.push(HlInstruction.Label(trueLabel));
+				instructions.push(HlInstruction.LoadBool(destination, true));
+				instructions.push(HlInstruction.Label(endLabel));
+			case IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
+				var destination = defineRegister(output, registers, registerTypes),
+					left = requireRegister(body.operand(row, 0), registers),
+					right = requireRegister(body.operand(row, 1), registers);
+				instructions.push(opcode == IrOpcode.UnsignedDiv ? HlInstruction.UnsignedDiv(destination, left,
+					right) : HlInstruction.UnsignedMod(destination, left, right));
+			case IrOpcode.UnsignedToFloat:
+				lowerUnsignedToFloat(output, body.operand(row, 0), registers, registerTypes, instructions);
 			case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal:
 				var left = body.operand(row, 0),
 					right = body.operand(row, 1),
@@ -2749,6 +2771,35 @@ class HlLower {
 		instructions.push(HlInstruction.Label(trueLabel));
 		instructions.push(HlInstruction.LoadBool(destination, true));
 		instructions.push(HlInstruction.Label(endLabel));
+	}
+
+	/**
+	 * An `I32` or `I64` read as unsigned, as a Float. The VM's unsigned conversion reads only an `I32` as unsigned, so an `I64`
+	 * converts its two halves, each exactly, and adds them: one rounding, as a native unsigned conversion makes.
+	 */
+	function lowerUnsignedToFloat(output:IrValueId, value:IrValueId, registers:Array<Int>, registerTypes:Array<Int>,
+			instructions:Array<HlInstruction>):Void {
+		var body = requireBody(), source = requireRegister(value, registers);
+		if (!body.valueType(value).match(I64)) {
+			instructions.push(HlInstruction.ToUFloat(defineRegister(output, registers, registerTypes), source));
+			return;
+		}
+		var count = temporaryRegister(IrType.I64, registerTypes),
+			highWide = temporaryRegister(IrType.I64, registerTypes),
+			high = temporaryRegister(IrType.I32, registerTypes),
+			low = temporaryRegister(IrType.I32, registerTypes),
+			highFloat = temporaryRegister(IrType.F64, registerTypes),
+			lowFloat = temporaryRegister(IrType.F64, registerTypes),
+			scale = temporaryRegister(IrType.F64, registerTypes);
+		instructions.push(HlInstruction.LoadInt(count, internInt(32)));
+		instructions.push(HlInstruction.UnsignedShiftRight(highWide, source, count));
+		instructions.push(HlInstruction.ToInt(high, highWide));
+		instructions.push(HlInstruction.ToInt(low, source));
+		instructions.push(HlInstruction.ToUFloat(highFloat, high));
+		instructions.push(HlInstruction.ToUFloat(lowFloat, low));
+		instructions.push(HlInstruction.LoadFloat(scale, internFloat(4294967296.0)));
+		instructions.push(HlInstruction.Mul(highFloat, highFloat, scale));
+		instructions.push(HlInstruction.Add(defineRegister(output, registers, registerTypes), highFloat, lowFloat));
 	}
 
 	/** A label of the function being lowered that no block has: block `b` is label `b`. */

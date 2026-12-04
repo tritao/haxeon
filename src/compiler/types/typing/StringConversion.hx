@@ -125,6 +125,13 @@ class StringConversion {
 				return new TypedExpression(TCast(value), TString, value.span);
 			default:
 		}
+		// A UInt64 prints unsigned; the 64 bits of one past 2^63 are a negative Int64.
+		if (value.type.match(TNativeScalar("u64"))) {
+			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.VALUE_TEXT);
+			return new TypedExpression(TCall(StdlibNames.VALUE_TEXT_OF_UNSIGNED, [
+				new TypedExpression(TCast(value), TInt64, value.span)
+			]), TString, value.span);
+		}
 		var dynamicValue = bodyTyper.coerce(value, TDynamic, "string conversion",
 			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
 		if (TypeRelations.equals(value.type, TFloat) || TypeRelations.equals(value.type, TDynamic)) {

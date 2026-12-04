@@ -59,6 +59,11 @@ class IrInstructionCodec {
 		"Less" => true,
 		"LessEqual" => true,
 		"Equal" => true,
+		"UnsignedLess" => true,
+		"UnsignedLessEqual" => true,
+		"UnsignedDiv" => true,
+		"UnsignedMod" => true,
+		"UnsignedToFloat" => true,
 		"Call" => true,
 		"Intrinsic" => true,
 		"CNativeCall" => true,
@@ -235,6 +240,16 @@ class IrInstructionCodec {
 				writeThreeValues(output, "LessEqual", value, left, right);
 			case Equal(value, left, right):
 				writeThreeValues(output, "Equal", value, left, right);
+			case UnsignedLess(value, left, right):
+				writeThreeValues(output, "UnsignedLess", value, left, right);
+			case UnsignedLessEqual(value, left, right):
+				writeThreeValues(output, "UnsignedLessEqual", value, left, right);
+			case UnsignedDiv(value, left, right):
+				writeThreeValues(output, "UnsignedDiv", value, left, right);
+			case UnsignedMod(value, left, right):
+				writeThreeValues(output, "UnsignedMod", value, left, right);
+			case UnsignedToFloat(outputValue, value):
+				writeTwoValues(output, "UnsignedToFloat", outputValue, value);
 			case Call(value, name, arguments):
 				begin(output, "Call", 3);
 				writeValue(output, value);
@@ -476,6 +491,21 @@ class IrInstructionCodec {
 			case "Equal":
 				arity(3);
 				Equal(readValue(input, values), readValue(input, values), readValue(input, values));
+			case "UnsignedLess":
+				arity(3);
+				UnsignedLess(readValue(input, values), readValue(input, values), readValue(input, values));
+			case "UnsignedLessEqual":
+				arity(3);
+				UnsignedLessEqual(readValue(input, values), readValue(input, values), readValue(input, values));
+			case "UnsignedDiv":
+				arity(3);
+				UnsignedDiv(readValue(input, values), readValue(input, values), readValue(input, values));
+			case "UnsignedMod":
+				arity(3);
+				UnsignedMod(readValue(input, values), readValue(input, values), readValue(input, values));
+			case "UnsignedToFloat":
+				arity(2);
+				UnsignedToFloat(readValue(input, values), readValue(input, values));
 			case "Call":
 				arity(3);
 				Call(readValue(input, values), IrSymbol.of(readText(input, totalLength)), readValues(input, values));

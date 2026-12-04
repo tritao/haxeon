@@ -370,7 +370,7 @@ class IrFunctionStateCodec {
 				collectValue(output, values);
 				collectValue(pointer, values);
 			case ToDyn(output, value), IntToFloat(output, value), IntToInt64(output, value), Int64ToInt(output, value),
-				Int64ToFloat(output, value), FloatToInt(output, value),
+				Int64ToFloat(output, value), FloatToInt(output, value), UnsignedToFloat(output, value),
 				FloatToFloat(output, value),
 				SafeCast(output, value), InstanceClosure(output, _, value), ToVirtual(output, value),
 				Upcast(output, value), ClassId(output, value),
@@ -385,7 +385,9 @@ class IrFunctionStateCodec {
 				ShiftLeft(output, left, right),
 				ShiftRight(output, left, right), UnsignedShiftRight(output, left, right), Less(output, left, right),
 				LessEqual(output, left, right),
-				Equal(output, left, right), ArrayGet(output, left, right):
+				Equal(output, left, right), ArrayGet(output, left, right), UnsignedLess(output, left, right),
+				UnsignedLessEqual(output, left, right), UnsignedDiv(output, left, right),
+				UnsignedMod(output, left, right):
 				collectValue(output, values);
 				collectValue(left, values);
 				collectValue(right, values);

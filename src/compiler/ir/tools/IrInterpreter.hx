@@ -208,6 +208,19 @@ class IrInterpreter {
 				cast value(values, right)) <= 0;
 			case Equal(_, left, right) if (left.type == I64 && right.type == I64):
 				haxe.Int64.compare(cast value(values, left), cast value(values, right)) == 0;
+			case UnsignedLess(_, left, right), UnsignedLessEqual(_, left, right):
+				var order = haxe.Int64.ucompare(unsignedWide(value(values, left), left.type),
+					unsignedWide(value(values, right), right.type));
+				instruction.match(UnsignedLess(_, _, _)) ? order < 0 : order <= 0;
+			case UnsignedDiv(output, left, right), UnsignedMod(output, left, right):
+				var division = unsignedDivision(unsignedWide(value(values, left), left.type),
+					unsignedWide(value(values, right), right.type)),
+					result = instruction.match(UnsignedDiv(_, _, _)) ? division.quotient : division.remainder;
+				output.type == I32 ? haxe.Int64.toInt(result) : result;
+			case UnsignedToFloat(_, input):
+				var wide = unsignedWide(value(values, input), input.type);
+				(wide.high < 0 ? wide.high + 4294967296.0 : wide.high) * 4294967296.0
+					+ (wide.low < 0 ? wide.low + 4294967296.0 : wide.low);
 			case Add(output, left, right), Sub(output, left, right), Mul(output, left, right) if (output.type == I32):
 				var a:Int = value(values, left), b:Int = value(values, right);
 				switch instruction {
@@ -747,6 +760,23 @@ class IrInterpreter {
 	static function isBytes(input:Dynamic):Bool
 		return #if haxeon input is std.bytes.Bytes #else Std.isOfType(input, haxe.io.Bytes) #end;
 
+	/** An `I32` read as unsigned, zero-extended, or an `I64` as it is. */
+	static function unsignedWide(input:Dynamic, type:IrType):haxe.Int64
+		return type == I32 ? haxe.Int64.make(0, (input:Int)) : (cast input:haxe.Int64);
+
+	/** Unsigned 64-bit division from the signed one; a zero divisor gives 0, as the targets do. */
+	static function unsignedDivision(a:haxe.Int64, b:haxe.Int64):{quotient:haxe.Int64, remainder:haxe.Int64} {
+		if (b == 0)
+			return {quotient: 0, remainder: 0};
+		var quotient:haxe.Int64 = if (b < 0)(haxe.Int64.ucompare(a, b) >= 0 ? 1 : 0) else ((a >>> 1) / b) << 1;
+		var remainder = a - quotient * b;
+		if (haxe.Int64.ucompare(remainder, b) >= 0) {
+			quotient += 1;
+			remainder -= b;
+		}
+		return {quotient: quotient, remainder: remainder};
+	}
+
 	static function numericValue(input:Dynamic):Bool
 		return input is Int || input is Float;
 
@@ -995,6 +1025,8 @@ class IrInterpreter {
 				BitXor(output, _, _), BitOr(output, _, _), ShiftLeft(output, _, _), ShiftRight(output, _, _),
 				UnsignedShiftRight(output, _, _),
 				Less(output, _, _), LessEqual(output, _, _), Equal(output, _, _), Call(output, _, _),
+				UnsignedLess(output, _, _), UnsignedLessEqual(output, _, _), UnsignedDiv(output, _, _),
+				UnsignedMod(output, _, _), UnsignedToFloat(output, _),
 				Intrinsic(output, _, _), CNativeCall(output, _, _),
 				StaticClosure(output, _), InstanceClosure(output, _, _), CallClosure(output, _, _),
 				ToVirtual(output, _), Upcast(output, _),

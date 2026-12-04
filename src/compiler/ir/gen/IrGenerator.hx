@@ -2320,7 +2320,12 @@ class IrGenerator {
 			if (!builder.isTerminated())
 				values = [left, rightValue];
 		}
+		// UInt32 and UInt64 divide, take the remainder and shift right as unsigned (ADR 0024).
+		var unsigned = TypeRelations.isUnsignedInteger(node.type);
 		return wrapNarrow(switch node.expression {
+			case TDiv(_, _) if (unsigned): builder.unsignedDiv(values[0], values[1]);
+			case TMod(_, _) if (unsigned): builder.unsignedMod(values[0], values[1]);
+			case TShiftRight(_, _) if (unsigned): builder.unsignedShiftRight(values[0], values[1]);
 			case TAdd(_, _): builder.add(values[0], values[1]);
 			case TSub(_, _): builder.sub(values[0], values[1]);
 			case TMul(_, _): builder.mul(values[0], values[1]);
@@ -2516,7 +2521,8 @@ class IrGenerator {
 			case TNegate(value):
 				var typed = lowerExpression(value, builder, localTypes);
 				switch value.type {
-					case TInt, TInt64: builder.sub(builder.constInt(0, lowerType(value.type)), typed);
+					case TInt, TInt64, TNativeScalar("u32" | "u64"): builder.sub(builder.constInt(0,
+						lowerType(value.type)), typed);
 					// `0.0 - x` is +0.0 for x = 0.0, where negation is -0.0: multiplying by -1 flips the sign of every value.
 					case TFloat: builder.mul(typed, builder.constFloat(-1.0));
 					case TNativeScalar("f32"): builder.mul(typed, builder.constFloat(-1.0, F32));
@@ -2527,10 +2533,12 @@ class IrGenerator {
 				}
 			case TLess(a, b):
 				var values = lowerOperands([a, b], builder, localTypes);
-				builder.less(values[0], values[1]);
+				TypeRelations.isUnsignedInteger(a.type) ? builder.unsignedLess(values[0],
+					values[1]) : builder.less(values[0], values[1]);
 			case TLessEqual(a, b):
 				var values = lowerOperands([a, b], builder, localTypes);
-				builder.lessEqual(values[0], values[1]);
+				TypeRelations.isUnsignedInteger(a.type) ? builder.unsignedLessEqual(values[0],
+					values[1]) : builder.lessEqual(values[0], values[1]);
 			case TNot(value): builder.equal(lowerExpression(value, builder, localTypes), builder.constBool(false));
 			case TAnd(left, right): lowerLogical(left, right, true, builder, localTypes);
 			case TOr(left, right): lowerLogical(left, right, false, builder, localTypes);
@@ -2891,13 +2899,20 @@ class IrGenerator {
 				}) && (switch (target) {
 					case F64: true;
 					default: false;
-				})) builder.intToFloat(source);
+				})) isUnsigned32(value.type) ? builder.unsignedToFloat(source) : builder.intToFloat(source);
 				else if (source.type.match(I32) && target.match(F32))
-					builder.floatToFloat(builder.intToFloat(source), F32);
-				else if (((switch (source.type) {
-					case F64: true;
-					default: false;
-				}) && (switch (target) {
+					builder.floatToFloat(isUnsigned32(value.type)
+						? builder.unsignedToFloat(source) : builder.intToFloat(source),
+						F32);
+				else if (source.type.match(I64) && (target.match(F64) || target.match(F32))) {
+					var wide = TypeRelations.isUnsignedInteger(value.type)
+						? builder.unsignedToFloat(source) : builder.int64ToFloat(source);
+					target.match(F32) ? builder.floatToFloat(wide, F32) : wide;
+				}
+					else if (((switch (source.type) {
+						case F64: true;
+						default: false;
+					}) && (switch (target) {
 					case F32: true;
 					default: false;
 				})) || ((switch (source.type) {
@@ -4829,7 +4844,8 @@ class IrGenerator {
 
 	function incrementOne(type:CompilerType, builder:IrLocalsBuilder):IrValue
 		return switch type {
-			case TInt, TNativeScalar("i8" | "u8" | "i16" | "u16"): builder.constInt(1);
+			case TInt, TNativeScalar("i8" | "u8" | "i16" | "u16" | "u32"): builder.constInt(1);
+			case TInt64, TNativeScalar("u64"): builder.constInt(1, I64);
 			case TNativeScalar("f32"): builder.constFloat(1.0, F32);
 			default: builder.constFloat(1.0);
 		};

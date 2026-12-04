@@ -419,7 +419,7 @@ class IrLoopBounds {
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue, IrOpcode.StaticDataAddress,
 				IrOpcode.PointerOffset,
 				IrOpcode.MemoryLoad, IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt,
-				IrOpcode.Int64ToFloat, IrOpcode.FloatToInt,
+				IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt,
 				IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ClassId, IrOpcode.GlobalGet, IrOpcode.TypeDescriptor,
 				IrOpcode.GlobalSet,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
@@ -433,7 +433,9 @@ class IrLoopBounds {
 				true;
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.Equal:
+				IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+				IrOpcode.UnsignedDiv,
+				IrOpcode.UnsignedMod:
 				isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)));
 			case IrOpcode.FieldSet:
 				switch body.valueType(body.operand(row, 0)) {

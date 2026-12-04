@@ -1041,6 +1041,11 @@ class IrBody {
 			case IrOpcode.Less: Less(out(), at(0), at(1));
 			case IrOpcode.LessEqual: LessEqual(out(), at(0), at(1));
 			case IrOpcode.Equal: Equal(out(), at(0), at(1));
+			case IrOpcode.UnsignedLess: UnsignedLess(out(), at(0), at(1));
+			case IrOpcode.UnsignedLessEqual: UnsignedLessEqual(out(), at(0), at(1));
+			case IrOpcode.UnsignedDiv: UnsignedDiv(out(), at(0), at(1));
+			case IrOpcode.UnsignedMod: UnsignedMod(out(), at(0), at(1));
+			case IrOpcode.UnsignedToFloat: UnsignedToFloat(out(), at(0));
 			case IrOpcode.Call: Call(out(), IrSymbol.at(aux), operandValues(row, 0, values));
 			case IrOpcode.CNativeCall: CNativeCall(out(), IrSymbol.at(aux).name, operandValues(row, 0, values));
 			case IrOpcode.StaticClosure: StaticClosure(out(), IrSymbol.at(aux));
