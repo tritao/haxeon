@@ -1,0 +1,1 @@
+{"version":1,"package":{"name":"ui-node-costs-bench"},"entry":"NodeCostBenchmark","sourceRoots":["."],"dependencies":{"haxeon-ui":{"path":".."}},"target":"host","outputDir":"build/node-costs"}
