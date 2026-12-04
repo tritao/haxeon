@@ -2,9 +2,44 @@
  * Haxe's `Type` API, for code written for Haxe: each function reads the class's or enum's descriptor (`Class<T>`,
  * `Enum<T>`). The compiler still provides the functions that need more than a descriptor: `createInstance`,
  * `createEmptyInstance`, `createEnum`, `createEnumIndex`, `allEnums`, `enumIndex`, `enumConstructor`, `enumParameters` and
- * `enumEq`; `getClass`, `getEnum`, `typeof`, `resolveClass` and `resolveEnum` are not supported yet.
+ * `enumEq`; `resolveClass` and `resolveEnum` are not supported yet.
  */
 class Type {
+	/** The class `o` is an object of, `String` for a string; null for null and for a value of no class. */
+	public static function getClass<T>(o:T):Null<Class<T>> {
+		var value:Dynamic = o;
+		if (value is String)
+			return cast String;
+		return cast runtime.ClassOf.classOf(value);
+	}
+
+	/** The enum `o` is a value of; null for null and for a value of no enum. */
+	public static function getEnum(o:Dynamic):Null<Enum<Dynamic>>
+		return cast runtime.EnumOf.enumOf(o);
+
+	/** What kind of value `v` is, with its class or enum when it has one. */
+	public static function typeof(v:Dynamic):ValueType {
+		if (v == null)
+			return TNull;
+		if (v is Bool)
+			return TBool;
+		if (v is Int)
+			return TInt;
+		if (v is Float)
+			return TFloat;
+		if (Reflect.isFunction(v))
+			return TFunction;
+		if (v is String)
+			return TClass(cast String);
+		var enumDescriptor = runtime.EnumOf.enumOf(v);
+		if (enumDescriptor != null)
+			return TEnum(cast enumDescriptor);
+		var classDescriptor = runtime.ClassOf.classOf(v);
+		if (classDescriptor != null)
+			return TClass(cast classDescriptor);
+		return TObject;
+	}
+
 	/** The class's path: `Child`, `haxe.ds.StringMap`. */
 	public static inline function getClassName(c:Class<Dynamic>):String
 		return c.name;
@@ -28,4 +63,34 @@ class Type {
 	/** The enum's cases, in declaration order. */
 	public static inline function getEnumConstructs(e:Enum<Dynamic>):Array<String>
 		return e.cases();
+}
+
+/** What kind of value a value is (`Type.typeof`). */
+enum ValueType {
+	/** Null. */
+	TNull;
+
+	/** An Int. */
+	TInt;
+
+	/** A Float that is not an Int. */
+	TFloat;
+
+	/** A Bool. */
+	TBool;
+
+	/** A structure, a class or enum value, or any other object of no class. */
+	TObject;
+
+	/** A function. */
+	TFunction;
+
+	/** An object of class `c`, or a string (`String`). */
+	TClass(c:Class<Dynamic>);
+
+	/** A value of enum `e`. */
+	TEnum(e:Enum<Dynamic>);
+
+	/** A value of no other kind. */
+	TUnknown;
 }

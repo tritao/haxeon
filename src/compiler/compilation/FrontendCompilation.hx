@@ -2322,10 +2322,19 @@ class FrontendCompilation {
 		var semantic = state.semanticProgram;
 		if (semantic == null)
 			throw new compiler.core.InternalError("IR assembly runs after typing, which leaves the semantic program");
+		// `Type.getClass`'s and `Type.getEnum`'s natives, when the program loads them: made every build.
+		var classOf = compiler.ir.passes.objects.IrTypeDescriptors.ofValues(build.irNatives, build.objects,
+			() -> IrProgramAssembler.classDeclarations(typedNew), () -> IrProgramAssembler.enumDeclarations(typedNew));
+		if (classOf != null) {
+			build.irNatives = classOf.natives;
+			// Made every build from the program's classes and enums: one made the same is last build's, so its stage memos hold.
+			for (fn in classOf.functions)
+				build.cached.push(generation.put(queries, fn.symbol.id, fn));
+		}
 		var declarations = semantic.declarations,
 			descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(build.cached,
 				name -> compiler.types.TypeDescriptorContents.of(declarations, name),
-				fn -> staticReferencesOf(state, fn));
+				fn -> staticReferencesOf(state, fn), classOf == null ? null : classOf.declarations);
 		build.staticFields = IrProgramAssembler.staticFieldsFrom(generator, typedNew, descriptors);
 		var initializers = IrProgramAssembler.staticInitializersFrom(generator, typedNew, build.initializationClasses,
 			build.cached, descriptors, generationWarnings, fn -> staticReferencesOf(state, fn),

@@ -2772,17 +2772,35 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			];
 		}
 		if (name == "__std_is_of_type" || name == "__std_is_exact_type" || name == "__exception_matches") {
-			// A constant leaf struct has no subtypes. Test its actual Wasm heap
-			// type directly, including when two runtime type IDs collide.
+			// An exact test against a known class needs no walk of the program's types.
 			if (name == "__std_is_exact_type" && arguments.length == 2 && argumentLocals.length == 2) {
 				var known = functionState().functionTypeConstants.get(arguments[1].id);
 				switch known {
 					case Obj(objectName):
+						// A leaf struct has no subtypes: its own Wasm heap type answers, whatever the ids.
 						if (plan.isLeafValueObject(objectName))
 							return [
 								LocalGet(argumentLocals[0]),
 								RefTest({nullable: false, heap: Type(plan.objectType(objectName))}),
 								LocalSet(outputLocal)
+							];
+						// Every other object is under the root, whose first field is the class's runtime type id, unique
+						// in the module: one compare tells the class from its subclasses too.
+						var root = plan.objectRootTypeIndex;
+						if (root >= 0)
+							return [
+								I32Const(0),
+								LocalSet(outputLocal),
+								LocalGet(argumentLocals[0]),
+								RefTest({nullable: false, heap: Type(root)}),
+								If(null),
+								LocalGet(argumentLocals[0]),
+								RefCast({nullable: false, heap: Type(root)}),
+								StructGet(root, 0),
+								I32Const(plan.runtimeTypeIds.id(Obj(objectName))),
+								I32Eq,
+								LocalSet(outputLocal),
+								End
 							];
 					default:
 				}

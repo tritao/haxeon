@@ -12,17 +12,14 @@ import compiler.types.TypedAst.TypedExpression;
 
 /**
  * The part of Haxe's `Type` API that needs more than a type descriptor (the rest is ordinary code in `Type`, over `Class<T>`
- * and `Enum<T>`): `createInstance` and `createEmptyInstance` construct a class named where they are called. `getClass`,
- * `getEnum`, `typeof`, `resolveClass` and `resolveEnum` need an object's descriptor or a descriptor by name
- * (`docs/design/TYPE_VALUES.md`, slice 3 and phase 3), so they are a compile error, as a call with a class held in a
- * variable is.
+ * and `Enum<T>`): `createInstance` and `createEmptyInstance` construct a class named where they are called.
+ * `resolveClass` and `resolveEnum` need a descriptor by name (`docs/design/TYPE_VALUES.md`, phase 3), so they are a
+ * compile error.
  */
 class TypeReflection {
 	public static function handles(name:String):Bool
 		return switch name {
-			case "Type.createInstance", "Type.createEmptyInstance", "Type.getClass", "Type.getEnum",
-				"Type.resolveClass",
-				"Type.resolveEnum", "Type.typeof": true;
+			case "Type.createInstance", "Type.createEmptyInstance", "Type.resolveClass", "Type.resolveEnum": true;
 			default: false;
 		};
 

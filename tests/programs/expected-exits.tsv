@@ -820,3 +820,5 @@ sized-scalar-functions	42
 unsigned-integer-arithmetic	42
 unsigned-runtime-values	42
 class-values	42
+type-get-class	42
+type-get-enum	42

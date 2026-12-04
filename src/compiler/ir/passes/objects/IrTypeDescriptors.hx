@@ -1,10 +1,13 @@
 package compiler.ir.passes.objects;
 
 import compiler.core.StdlibNames;
+import compiler.ir.model.Ir.IrNative;
+import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrStaticField;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences;
 import compiler.types.TypeDescriptorContents;
 
@@ -24,13 +27,122 @@ class IrTypeDescriptors {
 	/** What separates the names of a list the descriptor holds as one string: no name contains it. */
 	static inline final SEPARATOR = ",";
 
+	/** The native `Type.getClass` reads a value's class through (`runtime.ClassOf.classOf`), made here per program. */
+	public static inline final CLASS_OF = "__type_class_of";
+
+	/** The native `Type.getEnum` reads a value's enum through (`runtime.EnumOf.enumOf`), made here per program. */
+	public static inline final ENUM_OF = "__type_enum_of";
+
+	/**
+	 * The runtime function that answers an object's stable type hash (`IrTypeIdentity.id`): 0 for null and, on HashLink and Wasm
+	 * GC, for a value of no object; wasm32 answers the hash of any boxed value's header, so only the exact test that confirms a
+	 * match tells an object.
+	 */
+	static inline final OBJECT_TYPE_HASH = "__dynamic_object_type_id";
+
+	/**
+	 * The functions that implement `CLASS_OF` and `ENUM_OF` when `natives` declare them (`classOf`, `enumOf`), with what they
+	 * need; `classes` and `enums` give each object's or enum's declaration (a specialization's is its generic's), asked for only
+	 * then. Null when no code reads a value's class or enum.
+	 */
+	public static function ofValues(natives:Array<IrNative>, objects:Array<IrObject>, classes:Void->Map<String, String>,
+			enums:Void->Map<String, String>):Null<ClassOf> {
+		var classNative = nativeOf(natives, CLASS_OF), enumNative = nativeOf(natives, ENUM_OF);
+		if (classNative == null && enumNative == null)
+			return null;
+		var functions:Array<IrFunction> = [], declared:Map<String, Bool> = [];
+		if (classNative != null)
+			functions.push(classOf(classNative, objects, classes(), declared));
+		if (enumNative != null)
+			functions.push(enumOf(enumNative, enums(), declared));
+		var declarations = [for (declaration in declared.keys()) declaration];
+		declarations.sort(Reflect.compare);
+		return {
+			natives: [for (native in natives) if (native != classNative && native != enumNative) native],
+			functions: functions,
+			declarations: declarations
+		};
+	}
+
+	static function nativeOf(natives:Array<IrNative>, symbol:String):Null<IrNative> {
+		for (native in natives)
+			if (native.symbol == symbol)
+				return native;
+		return null;
+	}
+
+	/**
+	 * The function that implements `native` (`ENUM_OF`): the descriptor of the enum `value` is a value of, tested against each
+	 * enum in turn (the enum Dynamic dispatch lowers each test), null for any other value. Adds the enums' declarations to
+	 * `declarations`.
+	 */
+	static function enumOf(native:IrNative, enums:Map<String, String>, declarations:Map<String, Bool>):IrFunction {
+		var builder = new IrBuilder(),
+			value = builder.argument("value", Dyn),
+			names = [for (name in enums.keys()) name];
+		names.sort(Reflect.compare);
+		for (name in names) {
+			var declaration = enums.get(name), matched = builder.createBlock(), next = builder.createBlock();
+			declarations.set(declaration, true);
+			builder.branch(builder.call("__std_is_of_type", [value, builder.typeValue(Enum(name))], Bool), matched,
+				next);
+			builder.select(matched);
+			builder.returnValue(builder.typeDescriptor(declaration));
+			builder.select(next);
+		}
+		builder.returnValue(builder.constNull(native.result));
+		return new IrFunction(native.name, builder.arguments, native.result, builder.blocks, Ordinary);
+	}
+
+	/**
+	 * The function that implements `native` (`CLASS_OF`): the descriptor of the class `value` is an object of, null for a value
+	 * of no class of `classes` (an object's name to its declaration's, a specialization's to its generic's). It reads the
+	 * object's stable type hash (`OBJECT_TYPE_HASH`), finds it by binary search, and confirms the class by an exact type test,
+	 * as hashes may collide. So the lookup grows with the logarithm of the classes, and a class needs nothing of its own to be
+	 * found. A value class (`isValue`) is no class here: its values have no identity, so `getClass` of one is null. Adds the
+	 * classes' declarations to `declarations`.
+	 */
+	static function classOf(native:IrNative, objects:Array<IrObject>, classes:Map<String, String>,
+			declarations:Map<String, Bool>):IrFunction {
+		var byHash:Map<Int, Array<String>> = [];
+		for (object in objects)
+			if (!object.isValue && classes.exists(object.name)) {
+				var hash = IrTypeIdentity.id(Obj(object.name)), group = byHash.get(hash);
+				if (group == null)
+					byHash.set(hash, group = []);
+				group.push(object.name);
+				declarations.set(classes.get(object.name), true);
+			}
+		var builder = new IrBuilder(),
+			value = builder.argument("value", Dyn),
+			missing = builder.createBlock(),
+			hash = builder.call(OBJECT_TYPE_HASH, [value], I32);
+		IrTypeHashDispatch.emit(builder, hash, [for (key in byHash.keys()) key], key -> {
+			var group = byHash.get(key) ?? [];
+			group.sort(Reflect.compare);
+			for (name in group) {
+				var matched = builder.createBlock(), next = builder.createBlock();
+				builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Obj(name))], Bool),
+					matched,
+					next);
+				builder.select(matched);
+				builder.returnValue(builder.typeDescriptor(classes.get(name)));
+				builder.select(next);
+			}
+			builder.jump(missing);
+		}, missing);
+		builder.select(missing);
+		builder.returnValue(builder.constNull(native.result));
+		return new IrFunction(native.name, builder.arguments, native.result, builder.blocks, Ordinary);
+	}
+
 	/** The static field that holds `declaration`'s descriptor; the dots of its path would read as an owner, so they are colons. */
 	public static function global(declaration:String):String
 		return StdlibNames.TYPE_DESCRIPTOR + "." + FIELD_PREFIX + declaration.split(".").join(":");
 
-	/** The descriptors `functions` read and the bases they name, sorted by declaration. */
+	/** The descriptors `functions` read, and `also`, with the bases they name, sorted by declaration. */
 	public static function described(functions:Array<IrFunction>, contentsOf:String->TypeDescriptorContents,
-			?references:IrFunction->IrStaticReferences):Array<TypeDescriptorContents> {
+			?references:IrFunction->IrStaticReferences, ?also:Array<String>):Array<TypeDescriptorContents> {
 		var referencesOf = references ?? IrStaticReferences.of,
 			seen:Map<String, Bool> = [],
 			result:Array<TypeDescriptorContents> = [];
@@ -41,6 +153,9 @@ class IrTypeDescriptors {
 				result.push(contents);
 				declaration = contents.base;
 			}
+		if (also != null)
+			for (declaration in also)
+				add(declaration);
 		for (fn in functions) {
 			var made = referencesOf(fn);
 			for (index in 0...made.kinds.length)
@@ -80,4 +195,13 @@ class IrTypeDescriptors {
 		builder.returnValue(builder.constVoid());
 		return new IrFunction(INITIALIZER, [], Void, builder.blocks, Ordinary);
 	}
+}
+
+/** What `IrTypeDescriptors.ofValues` made: the program's natives without the ones it implements, and the functions that do. */
+typedef ClassOf = {
+	final natives:Array<IrNative>;
+	final functions:Array<IrFunction>;
+
+	/** The declarations it reads the descriptors of. */
+	final declarations:Array<String>;
 }

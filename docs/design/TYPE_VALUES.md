@@ -3,12 +3,12 @@
 Status: proposal, reviewed by haxeon-e4 (2026-11-19, folded in below); phase 2 is in progress. Phase 1
 (`Type.enumConstructor`, `Type.enumParameters`, Haxe's `EnumValueTools`) has landed, and so have `Type.createEnum`,
 `Type.createEnumIndex` and `Type.allEnums` on a named enum (5b77054c4), none of which needs runtime type information.
-Phase 2's slices 1 and 2 have landed: a class, interface, enum or `String` named as a value is its descriptor
-(`Class<T>`, `Enum<T>`), and `getClassName`, `getEnumName`, `getSuperClass`, `getInstanceFields`, `getClassFields` and
-`getEnumConstructs` are ordinary code in `stdlib/Type.hx` over it. `createInstance` with an array literal and
-`createEmptyInstance` are still folded on a class named where they are called (`TypeReflection`); `getClass`, `getEnum`,
-`typeof`, `resolveClass` and `resolveEnum` are `E1009` until slice 3 and phase 3. Phase 2's decisions are taken (end of
-the note).
+Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named as a value is its descriptor
+(`Class<T>`, `Enum<T>`), and `getClassName`, `getEnumName`, `getSuperClass`, `getInstanceFields`, `getClassFields`,
+`getEnumConstructs`, `getClass`, `getEnum` and `typeof` (with `ValueType`) are ordinary code in `stdlib/Type.hx`.
+`createInstance` with an array literal and `createEmptyInstance` are still folded on a class named where they are called
+(`TypeReflection`); `resolveClass` and `resolveEnum` are `E1009` until phase 3. Left of slice 3: `enumConstructor` and
+`enumParameters` on `Dynamic`, and `haxe.EnumTools` as stdlib code. Phase 2's decisions are taken (end of the note).
 
 ### As built
 
@@ -18,7 +18,21 @@ the note).
   (`TypeDescriptorContents`), so a warm build makes the descriptor a cold one does. Each list is one constant string,
   split when a program asks, so a descriptor costs one object at boot.
 - A descriptor keeps its own instance fields; `instanceFields()` appends its bases'.
-- Any `Class<T>` (`Enum<T>`) is a `Class<Dynamic>` (`Enum<Dynamic>`): the type argument is the typer's alone.
+- Any `Class<T>` (`Enum<T>`) is a `Class<Dynamic>` (`Enum<Dynamic>`): the type argument is the typer's alone, and two class
+  values compare whatever their type arguments.
+- `getClass` (slice 3) is ordinary code over `runtime.ClassOf.classOf`, whose native (`__type_class_of`) the compiler
+  makes per program that loads `runtime.ClassOf` (`IrTypeDescriptors.ofValues`), a module only `Type`'s functions name.
+  It reads the object's stable type hash (`__dynamic_object_type_id`), finds it by binary search (`IrTypeHashDispatch`),
+  and confirms the class with an exact type test, since hashes may collide (option 2d below).
+  - A class of the `runtime` package (a structure on Wasm, a class value) is a representation, never a value's class.
+  - A value class's value has no identity, so it has no class: `getClass` is null and `typeof` is `TObject`.
+  - On HashLink, an object made before a live patch replaced its class has the old `hl_type`, which no exact test of the
+    patched program matches: `getClass` of it is null.
+- `getEnum` reads the same way through `runtime.EnumOf.enumOf` and `__type_enum_of`, whose function tests the value
+  against each enum in turn, the `EnumDescriptorOf` chain of section 2: the enum Dynamic dispatch lowers each test.
+  `typeof` tests the value's kind first, then its enum, then its class, and is `TObject` for anything else.
+- The two natives are in two modules, so a program that only asks for enums makes no class search and no descriptor of
+  every class, and a program that asks for neither has none of it.
 
 ## Scope
 
@@ -125,18 +139,27 @@ One primitive per question:
 
 - **`exactType(v) == C`** (is the object exactly of class `C`) stays `OGetType` and an `OType` compare on HashLink, the
   header or field id on Wasm, for `IrShapeDispatch`.
-- **`getClass(o)` is `ClassId(o)` indexing a descriptor table (option 2a, chosen).** The table is a generated global
-  array indexed by `IrClassIds`, one entry per class id (`null` for a class without a descriptor, the declaration's
-  descriptor for each specialization). `ClassId` is the shared primitive: on HashLink it is the `cid()` method of
-  `INTERFACE_VALUES.md`, on Wasm it reads the header or field id, as the interface dispatch does.
+- **`getClass(o)` is a binary search on the object's stable type hash (option 2d, chosen when slice 3 was built).** The
+  hash is `IrTypeIdentity.id(Obj(name))`, which every backend already answers for an object (the Wasm header or root
+  field id, which is collision-free, mapped back to its hash; HashLink hashes the type's name on each call), and which
+  the structure and enum dispatchers already search (`IrTypeHashDispatch`). Each arm confirms the class with an exact
+  type test, as two hashes may collide; for a known class that test is a pointer compare on HashLink, a header compare on
+  wasm32, and a root `ref.test` with a compare of the id field on Wasm GC. On Wasm the hash is a round trip (the exact id
+  mapped to a hash and confirmed); it is the shared primitive, and HashLink has nothing nearer. The lookup grows with the
+  logarithm of the classes, a class needs nothing of its own to be found, and the ids are stable across a live session
+  without state.
 
 Rejected:
+
+- **2a: `ClassId(o)` indexing a descriptor table** (chosen first). It needs `ClassId` lowered on every backend, which on
+  HashLink is a `$classId` method per class: code and a method-table slot in every class of a program that calls
+  `getClass` once, and a live patch that adds the first call reloads every class. When the interface dispatch lowers
+  `ClassId` for its own tables (`INTERFACE_VALUES.md`), `getClass` can index by it instead at no extra cost per class.
 
 - **2b: HashLink's `global_value`.** HashLink reserves a global per `HObj` (Haxeon leaves it unused); set to the
   descriptor, `getClass` would be `OGetType` and the type's global, as genhl does. It ties the model to a VM-specific
   slot, and a live patch replaces `hl_type`s, so the identity would follow the physical type, not the declaration.
-- **2c: a `$descriptor()` method per class.** It is only how HashLink implements `ClassId` (`cid()`); a second method
-  would duplicate it.
+- **2c: a `$descriptor()` method per class.** A method per class, as 2a, for one question.
 
 On a `Dynamic` value, `getClass` first tests the value's kind (null, number, bool, string, array, function, enum box,
 object), as `Std.isOfType` does today, and only reads the class of an object. A structure-typed value is the object
@@ -185,8 +208,8 @@ descriptor's `constructs[index]`, and a per-enum generated helper for the argume
 - A descriptor names fields and constructors but holds no function, so it keeps no code alive. `allEnums` reaches the
   enum's constructors without arguments (they are constants).
 - Live patching: descriptor globals are kept across a patch like static fields, and replaced only when the
-  declaration's digest changes. The class-id table is regenerated by each patch (`IrClassIds` keeps the ids) and points
-  at the kept globals. A changed declaration gets a new descriptor, so a class value held from before the patch
+  declaration's digest changes. The `getClass` search is regenerated by each patch (the type hashes do not change) and
+  reads the kept globals. A changed declaration gets a new descriptor, so a class value held from before the patch
   compares unequal to the new one: that is the patch semantics, as for any value of a replaced type.
 
 ### 5. Phase 3: names and construction
@@ -212,9 +235,8 @@ descriptor's `constructs[index]`, and a per-enum generated helper for the argume
    No runtime change; anything that needs a descriptor is `E1007` with a pointer to slice 2.
 2. Descriptors: the stdlib class, the provider rows, `TypeDescriptor(T)` in IR and its lowering (a global read) on the
    three backends, `getClassName`/`getEnumName`/fields/constructs on values, `allEnums`, printing.
-3. Object to descriptor (`ClassId` and the table), `EnumDescriptorOf`, `getClass`, `getEnum` and `typeof` on
+3. Object to descriptor (the type-hash search, option 2d), `EnumDescriptorOf`, `getClass`, `getEnum` and `typeof` on
    `Dynamic`, `enumConstructor` and `enumParameters` on `Dynamic` and `EnumValue`; `haxe.EnumTools` as stdlib code.
-   Needs `ClassId` lowered on every backend (`INTERFACE_VALUES.md`).
 4. Phase 3, when a port needs it.
 
 Each slice is differential against Haxe on HashLink and in the Wasm parity corpus.
@@ -243,8 +265,8 @@ typer no longer names them (ADR 0007).
 haxeon-e4 agrees with the model: one descriptor per declaration, declared lists independent of pruning, ordinary IR on
 every backend, a provider row keyed by the declaration. Its answers, folded in above:
 
-1. Object to descriptor: option 2a. `ClassId` is lowered on HashLink as the `cid()` method; `exactType` stays `OGetType`
-   for `IrShapeDispatch`. Not 2b (VM-specific, and the identity would follow the patched `hl_type`).
+1. Object to descriptor: option 2a (since replaced by 2d, for the cost per class). `ClassId` is lowered on HashLink as
+   the `cid()` method; `exactType` stays `OGetType` for `IrShapeDispatch`. Not 2b (VM-specific, and the identity would follow the patched `hl_type`).
 2. A typed instruction, `TypeDescriptor(declaration)`, not a named `GlobalGet`.
 3. Enums: the `IrEnumDynamicDispatch` chain for slice 3, behind `EnumDescriptorOf(value)`; no `HEnum` global.
 4. Patches: descriptor globals kept like statics, replaced on a declaration digest change; the table regenerated per

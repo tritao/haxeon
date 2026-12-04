@@ -280,6 +280,13 @@ class IrBuilder implements IrInstructionBuilder {
 	public function globalSet(name:String, value:IrValue):Void
 		emit(GlobalSet(name, value));
 
+	/** The runtime descriptor of `declaration` (`TypeDescriptor`). */
+	public function typeDescriptor(declaration:String):IrValue {
+		var out = temporary(Obj(compiler.core.StdlibNames.TYPE_DESCRIPTOR));
+		emit(TypeDescriptor(out, declaration));
+		return out;
+	}
+
 	public function createBlock():IrBlock {
 		var block = new IrBlock(blocks.length);
 		blocks.push(block);

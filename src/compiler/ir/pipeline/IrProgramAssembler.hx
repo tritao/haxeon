@@ -72,8 +72,6 @@ class IrProgramAssembler {
 				object.methods.length == 0 ? object : compiler.ir.model.Ir.IrObjectTools.withMethods(object,
 				[for (method in object.methods) if (typedNames.exists(method.functionName.name)) method])
 		];
-		var descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(functions,
-			name -> compiler.types.TypeDescriptorContents.of(declarations, name));
 		var natives = registered == null ? [] : registered.copy();
 		for (native in nativesFrom(generator, typed)) {
 			for (existing in natives)
@@ -81,6 +79,15 @@ class IrProgramAssembler {
 					throw new InternalError('Native "${native.name}" is declared more than once');
 			natives.push(native);
 		}
+		var classOf = compiler.ir.passes.objects.IrTypeDescriptors.ofValues(natives, objects,
+			() -> classDeclarations(typed), () -> enumDeclarations(typed));
+		if (classOf != null) {
+			natives = classOf.natives;
+			functions = functions.concat(classOf.functions);
+		}
+		var descriptors = compiler.ir.passes.objects.IrTypeDescriptors.described(functions,
+			name -> compiler.types.TypeDescriptorContents.of(declarations, name), null,
+			classOf == null ? null : classOf.declarations);
 		return assemble(generator, functions, natives, objects, interfacesFrom(generator, typed),
 			enumsFrom(generator, typed),
 			staticFieldsFrom(generator, typed, descriptors),
@@ -89,6 +96,22 @@ class IrProgramAssembler {
 			cNativesFrom(generator, typed),
 			reflectableObjectsFrom(typed), new IrInlineCache());
 	}
+
+	/**
+	 * The objects of `typed`'s classes, by name, each to its declaration's name: a specialization's is its generic's. A class of
+	 * the `runtime` package is how a value is represented (a structure on Wasm, a class value), never the class of a value.
+	 */
+	public static function classDeclarations(typed:TypedProgram):Map<String, String>
+		return [
+			for (classDecl in typed.classes)
+				if (!classDecl.isNativeValue && !classDecl.isValue
+				&& !StringTools.startsWith(classDecl.specializationOrigin ?? classDecl.name, "runtime."))
+				classDecl.name => classDecl.specializationOrigin ?? classDecl.name
+		];
+
+	/** `typed`'s enums, by name, each to its declaration's name: a specialization's is its generic's. */
+	public static function enumDeclarations(typed:TypedProgram):Map<String, String>
+		return [for (enumDecl in typed.enums) enumDecl.name => enumDecl.specializationOrigin ?? enumDecl.name];
 
 	/** Objects `Reflect` may inspect by field name: classes and anonymous records, not closure storage. */
 	public static function reflectableObjectsFrom(typed:TypedProgram):Array<String> {

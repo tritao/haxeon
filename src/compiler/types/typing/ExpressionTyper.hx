@@ -3363,6 +3363,10 @@ class ExpressionTyper {
 			if (nullableComparison)
 				return new TypedExpression(TEqual(left, right), TBool, span);
 		}
+		// Two class (enum) values are equal when they are one declaration's descriptor, whatever their type arguments.
+		if (operation == 2 && TypeValues.descriptorKind(left.type) != null
+			&& TypeValues.descriptorKind(left.type) == TypeValues.descriptorKind(right.type))
+			return new TypedExpression(TEqual(left, right), TBool, span);
 		if (operation == 2 && sameType(left.type, right.type))
 			switch left.type {
 				case TDynamic, TNativeAbstract(_), TAbstract(_, _, _), TInstance(Class, _, []),
