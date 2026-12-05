@@ -246,8 +246,14 @@ class IrStageMemos {
 		return kind == null ? null : kind.kept(compiler.ir.model.IrSymbol.of(name).functionKey());
 	}
 
-	/** Keeps `fn` for the next build (`helper`). */
-	public function keepHelper(fn:IrFunction):Void {
+	/**
+	 * Keeps `fn` for the next build (`helper`), with its body frozen: the next build is handed this object, so no stage of this
+	 * one may edit its body in place.
+	 */
+	public function keepHelper(fn:IrFunction, ?builder:compiler.ir.model.IrBodyBuilder):Void {
+		fn.encodedBody(builder);
+		fn.freezeBody(builder);
+		fn.releaseDecoded();
 		var kind = helpers;
 		if (kind == null)
 			// A helper made again is kept as made: whether it is the same is the stage's to settle, not the memo's.

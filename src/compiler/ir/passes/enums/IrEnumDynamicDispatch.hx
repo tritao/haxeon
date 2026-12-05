@@ -3,12 +3,13 @@ package compiler.ir.passes.enums;
 import compiler.core.InternalError;
 import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.SourceProvenance.Located;
-import compiler.ir.passes.IrFunctionRewrite;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -34,7 +35,6 @@ private typedef EnumDynamicRequest = {
 @:nullSafety(Strict)
 class IrEnumDynamicDispatch extends IrFunctionPass {
 	/** Read-only: no type values in a function. */
-	static final noTypeValues:compiler.core.ReadOnlyMap<Int, IrType> = new Map();
 
 	/** The escape reach of the reflection decision, a session's step (`IrEnumEscapeReach.collectStores`). */
 	static inline final OBSERVED = "enum-dispatch-reach";
@@ -128,8 +128,11 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		return IrTypeIdentity.text(type);
 
 	/** With `unreached` (the functions a plain build's walk did not reach), only the others register what they need and are rewritten; otherwise every function does. */
+	final builder:Null<IrBodyBuilder>;
+
 	public function new(?reflectionProgram:IrProgram, ?reflectableObjects:Array<String>, ?unreached:Map<String, Bool>,
-			?stageMemos:compiler.ir.reuse.IrStageMemos) {
+			?stageMemos:compiler.ir.reuse.IrStageMemos, ?builder:IrBodyBuilder) {
+		this.builder = builder;
 		this.reflectionProgram = reflectionProgram;
 		this.reflectableObjects = reflectableObjects;
 		this.unreached = unreached;
@@ -147,26 +150,38 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	}
 
 	override public function summarize(fn:IrFunction):Int {
-		var flags = 0;
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case Intrinsic(_, EnumDynamicBox(_) | EnumDynamicView(_), _):
+		var flags = 0, body = fn.encodedBody(builder);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.EnumDynamicBox | IrOpcode.EnumDynamicView:
 						flags |= BOXES;
-					case Call(_, callTarget, arguments):
-						if (callTarget.name == "__dynamic_equal")
+					case IrOpcode.Call:
+						var callTarget = body.symbol(row).name;
+						if (callTarget == "__dynamic_equal")
 							flags |= CALLS_EQUAL;
-						else if (callTarget.name == REFLECT)
+						else if (callTarget == REFLECT)
 							flags |= CALLS_REFLECT;
-						else if ((callTarget.name == "__std_is_of_type" || callTarget.name == "__std_is_exact_type")
-							&& arguments.length == 2)
+						else if (isTypeTest(callTarget) && body.operandCount(row) == 2)
 							flags |= CASTS;
-					case SafeCast(output, input) if (IrVerifier.sameType(input.type, Dyn) && isEnum(output.type)):
+					case IrOpcode.SafeCast if (castsToEnum(body, row)):
 						flags |= CASTS;
 					default:
 				}
+				row = body.nextRow(row);
+			}
+		}
 		return flags;
 	}
+
+	static inline function isTypeTest(name:String):Bool
+		return name == "__std_is_of_type" || name == "__std_is_exact_type";
+
+	/** Whether `SafeCast` row `row` takes a `Dyn` to an enum, which its unbox helper does. */
+	static function castsToEnum(body:IrBody, row:Int):Bool
+		return IrVerifier.sameType(body.valueType(body.operand(row, 0)), Dyn)
+			&& isEnum(body.valueType(body.output(row)));
 
 	function register(type:IrType):String {
 		var id = key(type);
@@ -190,24 +205,28 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				needsEqual = true;
 			if (flags & CALLS_REFLECT != 0)
 				needsReflect = true;
-			if (flags & BOXES != 0)
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case Intrinsic(output, EnumDynamicBox(type), arguments):
-								if (!isEnum(type) || arguments.length != 1
-									|| !IrVerifier.sameType(arguments[0].type, type)
-									|| !IrVerifier.sameType(output.type, Dyn))
-									throw new InternalError("Invalid enum Dynamic box signature");
-								boxes.set(register(type), true);
-							case Intrinsic(output, EnumDynamicView(type), arguments):
-								if (!isEnum(type) || arguments.length != 1
-									|| !IrVerifier.sameType(arguments[0].type, Array(Dyn))
-									|| !IrVerifier.sameType(output.type, Array(Dyn)))
-									throw new InternalError("Invalid enum Dynamic view signature");
-								views.set(register(type), true);
-							default:
+			if (flags & BOXES != 0) {
+				var body = fn.encodedBody(builder);
+				for (block in 0...body.blockCount()) {
+					var row = body.firstRow(block);
+					while (row >= 0) {
+						var opcode = body.opcode(row);
+						if (opcode == IrOpcode.EnumDynamicBox || opcode == IrOpcode.EnumDynamicView) {
+							var type = body.typeOperand(row),
+								box = opcode == IrOpcode.EnumDynamicBox,
+								carried = box ? type : Array(Dyn),
+								result = box ? Dyn : Array(Dyn);
+							if (!isEnum(type) || body.operandCount(row) != 1
+								|| !IrVerifier.sameType(body.valueType(body.operand(row, 0)), carried)
+								|| !IrVerifier.sameType(body.valueType(body.output(row)), result))
+								throw new InternalError(box
+									? "Invalid enum Dynamic box signature" : "Invalid enum Dynamic view signature");
+							(box ? boxes : views).set(register(type), true);
 						}
+						row = body.nextRow(row);
+					}
+				}
+			}
 		}
 		// Only observable enum descriptors need reflective dispatch. Preserve the upstream
 		// reachability decision while identifying equality helpers by their declared role.
@@ -328,52 +347,94 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary & REWRITES == 0 || reader.read(UNREACHED, fn.name) == 1)
 			return fn;
-		var typeValues:Null<Map<Int, IrType>> = null;
-		for (block in fn.blocks) for (located in block.instructions) switch located.value {
-			case TypeValue(output, type):
-				if (typeValues == null) typeValues = [];
-				typeValues.set(output.id, type);
-			default:
+		var source = fn.encodedBody(builder), found = false;
+		for (block in 0...source.blockCount()) {
+			var row = source.firstRow(block);
+			while (row >= 0) {
+				if (change(source, row, reader) != KEEP)
+					found = true;
+				row = source.nextRow(row);
+			}
 		}
-		var types:compiler.core.ReadOnlyMap<Int, IrType> = typeValues == null ? noTypeValues : typeValues;
-		function named(name:Null<String>):String {
-			if (name == null)
-				throw new InternalError("An enum Dynamic operation of a reached function has no registered helper");
-			reader.read(RENAMED, name);
-			return name;
-		}
-		inline function registered():Bool
-			return reader.read(REGISTERED, "") == 1;
-		// Only the blocks with an instruction to replace are copied; a function without one comes back as it is.
-		return IrFunctionRewrite.instructions(fn, located -> {
-			return switch located.value {
-				case Intrinsic(output, EnumDynamicBox(type), arguments):
-					[new Located(Call(output, IrSymbol.of(named(boxNames.get(key(type)))), arguments),
-						located.provenance)];
-				case Intrinsic(output, EnumDynamicView(type), arguments):
-					[new Located(Call(output, IrSymbol.of(named(viewNames.get(key(type)))), arguments),
-						located.provenance)];
-				case Call(output, callTarget, arguments) if (callTarget.name == "__dynamic_equal" && registered()):
-					[new Located(Call(output, IrSymbol.of(EQUAL), arguments), located.provenance)];
-				case SafeCast(output, input) if (IrVerifier.sameType(input.type, Dyn) && isEnum(output.type)):
-					var helper = named(unboxNameOf(output.type));
-					reader.request(UNBOX, output.type);
-					[new Located(Call(output, IrSymbol.of(helper), [input]), located.provenance)];
-				case Call(output, name,
-					arguments) if ((name.name == "__std_is_of_type" || name.name == "__std_is_exact_type")
-					&& arguments.length == 2):
-					var type = types.get(arguments[1].id);
-					if (type == null || !isEnum(type) || !registered())
-						null;
-					else {
-						var exact = name.name == "__std_is_exact_type";
+		if (!found)
+			return fn;
+		var body = source.forEditing(builder);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row);
+				switch change(body, row, reader) {
+					case BOX:
+						body.setOperation(row, IrOpcode.Call, helper(boxNames.get(key(body.typeOperand(row))), reader));
+					case VIEW:
+						body.setOperation(row, IrOpcode.Call,
+							helper(viewNames.get(key(body.typeOperand(row))), reader));
+					case EQUAL_CALL:
+						body.setOperation(row, IrOpcode.Call, IrSymbol.of(EQUAL).id);
+					case UNBOX_CAST:
+						var type = body.valueType(body.output(row)), name = helper(unboxNameOf(type), reader);
+						reader.request(UNBOX, type);
+						body.setOperation(row, IrOpcode.Call, name);
+					case TEST_ROW | EXACT_TEST_ROW:
+						// The test takes the value alone: its helper is the tested type's.
+						var exact = body.symbol(row).name == "__std_is_exact_type", type = testedType(body, row);
+						if (type == null)
+							throw new InternalError("An enum type test lost its type");
 						reader.request(exact ? TEST_EXACT : TEST_INSTANCE, type);
-						[new Located(Call(output, IrSymbol.of(typeTestName(type, exact)), [arguments[0]]),
-							located.provenance)];
-					}
-				default: null;
-			};
-		});
+						body.beginRow();
+						body.pushOperand(body.operand(row, 0));
+						var made = body.endRow(IrOpcode.Call, body.output(row),
+							IrSymbol.of(typeTestName(type, exact)).id,
+							body.position(row));
+						body.linkAfter(block, row, made);
+						body.removeRow(block, row);
+					default:
+				}
+				row = next;
+			}
+		}
+		return IrFunction.ofOwnedBody(body);
+	}
+
+	static inline final KEEP = 0;
+	static inline final BOX = 1;
+	static inline final VIEW = 2;
+	static inline final EQUAL_CALL = 3;
+	static inline final UNBOX_CAST = 4;
+	static inline final TEST_ROW = 5;
+	static inline final EXACT_TEST_ROW = 6;
+
+	/** What the rewrite makes of row `row`: one of the row kinds above. */
+	function change(body:IrBody, row:Int, reader:IrFactReader):Int
+		return switch body.opcode(row) {
+			case IrOpcode.EnumDynamicBox: BOX;
+			case IrOpcode.EnumDynamicView: VIEW;
+			case IrOpcode.SafeCast if (castsToEnum(body, row)): UNBOX_CAST;
+			case IrOpcode.Call:
+				var name = body.symbol(row).name;
+				if (name == "__dynamic_equal")
+					reader.read(REGISTERED, "") == 1 ? EQUAL_CALL : KEEP;
+				else if (isTypeTest(name) && body.operandCount(row) == 2) {
+					var type = testedType(body, row);
+					type == null || !isEnum(type) || reader.read(REGISTERED, "") != 1 ? KEEP : name
+						== "__std_is_exact_type" ? EXACT_TEST_ROW : TEST_ROW;
+				} else
+					KEEP;
+			default: KEEP;
+		};
+
+	/** The type a type test row tests, when its second operand is a type value of the function. */
+	static function testedType(body:IrBody, row:Int):Null<IrType> {
+		var defining = body.definingRow(body.operand(row, 1));
+		return defining >= 0 && body.opcode(defining) == IrOpcode.TypeValue ? body.typeOperand(defining) : null;
+	}
+
+	/** The symbol id of helper `name`, which a reached enum Dynamic operation must have. */
+	function helper(name:Null<String>, reader:IrFactReader):Int {
+		if (name == null)
+			throw new InternalError("An enum Dynamic operation of a reached function has no registered helper");
+		reader.read(RENAMED, name);
+		return IrSymbol.of(name).id;
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
@@ -419,7 +480,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		if (needsReflect) rewritten.push(dispatcher(REFLECT, requested, reflectiveEqualities));
 		if (session != null)
 			for (helper in kept)
-				session.keepHelper(helper);
+				session.keepHelper(helper, builder);
 		return rewritten;
 	}
 

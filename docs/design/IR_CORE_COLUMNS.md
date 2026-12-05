@@ -142,7 +142,10 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    declaration stubs are made from the signature; encoding the functions it then drops costs the small project 0.2% more
    allocation, until the generator writes bodies (step 5). *Override bridges read bodies*: a virtual call made with other
    types than its slot's calls its adapter in place. *Struct Dynamic equality reads bodies*: a `__dynamic_equal` call
-   calls the struct dispatcher in place.
+   calls the struct dispatcher in place. *Enum Dynamic dispatch reads bodies*: boxes, views, equality calls and unboxing
+   casts become helper calls in place, and an enum type test is a new row that drops the type operand. A helper the
+   session memo keeps is frozen when kept (`IrStageMemos.keepHelper`): the next build gets the same object, and a stage
+   past the encode point would otherwise edit its body in place.
    The reflection helpers (`object-reflection`) are built as functions and encoded where they are made; in a session each is
    derived (`IrDerivedHelpers`), last build's while the prints of the native and layouts it reads are unchanged. *The static
    null checks read bodies*, per function (`IrStaticNullChecks`), as does each function's summary for the walk of what

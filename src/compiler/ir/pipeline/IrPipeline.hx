@@ -74,10 +74,10 @@ class IrPipeline {
 		// Expose those targets before the walk filters typed enum/value conversions.
 		new IrAssemblyStage("generic-owner-erasure", genericOwnerErasure).when(hasObjects),
 		new IrAssemblyStage("dispatch-walk", dispatchWalk).when(walking),
+		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
 		new IrAssemblyStage("enum-dynamic-dispatch-input", enumDynamicDispatchInput).when(hasObjects),
 		IrFunctionStages.stage("enum-dynamic-dispatch", enumDynamicDispatch).when(hasObjects),
 		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability),
-		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
 		IrFunctionStages.stage("value-dynamic-dispatch", valueDynamicDispatch).when(hasObjects),
 		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects).when(hasObjects),
 		new IrAssemblyStage("entry-prune", entryPrune).when(pruning).prunes(),
@@ -295,7 +295,7 @@ class IrPipeline {
 
 	static function enumDynamicDispatch(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
 		return new IrEnumDynamicDispatch(assembly.reflectionInput, assembly.reflectableObjects, assembly.unreached,
-			context.stageMemos);
+			context.stageMemos, context.passScratch.bodyBuilder);
 
 	static function reachabilityReport(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		var reflectionInput = assembly.reflectionInput;
