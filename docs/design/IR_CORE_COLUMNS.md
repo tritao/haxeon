@@ -132,7 +132,11 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    *The reflection helpers' checked casts read bodies* (`IrCheckedDynamicCasts.rewriteBodies`, each helper's casts derived from its
    version). *The checked-dynamic-casts stage reads bodies* too, and the pass has no object version left: the Wasm module
    builders encode the few helpers they run it on. *Exported functions are bodies with their retention changed*
-   (`IrBody.withRetention`, sharing every column of a frozen body).
+   (`IrBody.withRetention`, sharing every column of a frozen body). *The interface stages read bodies*: value interface
+   boxes rewrite rows in place (a box made before its conversion, a test or cast made a call of its helper), typed interface
+   calls redirect calls and method values that carry a value object (`IrTypedInterfaceDispatch.rewriteBodyValueCalls`,
+   which inline enum lowering shares), and the dispatchers are generated and boxed in one stage (`typed-interface-dispatch`).
+   The dispatchers are still built as functions each build; deriving them from what they read is next.
    The reflection helpers (`object-reflection`) are built as functions and encoded where they are made; in a session each is
    derived (`IrDerivedHelpers`), last build's while the prints of the native and layouts it reads are unchanged. *The static
    null checks read bodies*, per function (`IrStaticNullChecks`), as does each function's summary for the walk of what

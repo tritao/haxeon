@@ -2,6 +2,7 @@ package compiler.ir.passes.objects;
 
 import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
@@ -9,7 +10,6 @@ import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.TypeKey;
-import compiler.ir.passes.IrFunctionRewrite;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
@@ -23,7 +23,6 @@ import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
-import compiler.ir.model.SourceProvenance.Located;
 
 /** A typed interface dispatcher a function calls: its name and the signature of the call. */
 typedef IrTypedInterfaceRequest = {
@@ -68,15 +67,13 @@ class IrTypedInterfaceDispatch {
 			functions);
 
 	/**
-	 * `rewriteValueCalls` on one body, in place: an interface call or method value that carries a value object (`values`, by
-	 * name) calls its typed dispatcher. A method value is rewritten only for an interface in `contracts`.
+	 * `rewriteValueCalls` on one body: an interface call or method value that carries a value object (`isValue`) calls its typed
+	 * dispatcher. A method value is rewritten only for an interface that is a contract (`isContract`, by name). Whether any row
+	 * changes; the rows change in place only when `edit`.
 	 */
-	public static function rewriteBodyValueCalls(body:IrBody, values:Map<String, Bool>,
-			contracts:Map<String, Bool>):Void {
-		function isValue(type:IrType):Bool return switch type {
-			case Obj(name): values.exists(name);
-			default: false;
-		};
+	public static function rewriteBodyValueCalls(body:IrBody, isValue:IrType->Bool, isContract:String->Bool,
+			edit:Bool):Bool {
+		var changed = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -88,23 +85,28 @@ class IrTypedInterfaceDispatch {
 								for (index in 1...body.operandCount(row))
 									if (isValue(body.valueType(body.operand(row, index))))
 										carriesValue = true;
-								if (carriesValue)
-									body.setOperation(row, IrOpcode.Call,
-										IrSymbol.of(callName(name, body.symbol(row).name,
-										[for (index in 1...body.operandCount(row)) body.valueType(body.operand(row,
-										index))],
-										output)).id);
+								if (carriesValue) {
+									changed = true;
+									if (edit)
+										body.setOperation(row, IrOpcode.Call,
+											IrSymbol.of(callName(name, body.symbol(row).name,
+											[for (index in 1...body.operandCount(row)) body.valueType(body.operand(row,
+											index))],
+											output)).id);
+								}
 							default:
 						}
 					case IrOpcode.InstanceClosure:
 						var name = body.symbol(row).name, separator = name.lastIndexOf(".");
 						if (!StringTools.startsWith(name, PREFIX) && separator >= 0
-							&& contracts.exists(name.substr(0, separator)))
+							&& isContract(name.substr(0, separator)))
 							switch [body.valueType(body.operand(row, 0)), body.valueType(body.output(row))] {
 								case [Virtual(owner), Function(arguments, result)]
 									if (isValue(result) || Lambda.exists(arguments, isValue)):
-									body.setAux(row,
-										IrSymbol.of(callName(owner, name.substr(separator + 1), arguments, result)).id);
+									changed = true;
+									if (edit)
+										body.setAux(row, IrSymbol.of(callName(owner, name.substr(separator + 1),
+											arguments, result)).id);
 								default:
 							}
 					default:
@@ -112,6 +114,7 @@ class IrTypedInterfaceDispatch {
 				row = body.nextRow(row);
 			}
 		}
+		return changed;
 	}
 
 	public static function callName(interfaceName:String, method:String, arguments:Array<IrType>,
@@ -379,9 +382,12 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 
 	final contracts:Map<String, IrInterface>;
 
-	public function new(declarations:IrProgramIndex) {
+	final builder:Null<IrBodyBuilder>;
+
+	public function new(declarations:IrProgramIndex, ?builder:IrBodyBuilder) {
 		objects = declarations.objectsByName();
 		contracts = declarations.interfacesByName();
+		this.builder = builder;
 	}
 
 	override public function summarize(fn:IrFunction):Int
@@ -397,41 +403,19 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		function isValue(type:IrType):Bool return switch type {
-			case Obj(name): reader.read(VALUE, name) == 1;
-			default: false;
-		};
-		function valueSignature(arguments:Array<IrType>, result:IrType):Bool
-			return isValue(result) || Lambda.exists(arguments, isValue);
-		function replacement(located:Located<IrInstruction>):Null<Array<Located<IrInstruction>>>
-			return switch located.value {
-				case MethodCall(output, receiver, method, arguments, _):
-					switch receiver.type {
-						case Virtual(name):
-							var carriesValue = isValue(output.type);
-							for (argument in arguments) if (isValue(argument.type)) carriesValue = true;
-							if (!carriesValue) null;
-							else [new Located(Call(output,
-								IrSymbol.of(IrTypedInterfaceDispatch.callName(name, method,
-								[for (argument in arguments) argument.type], output.type)),
-								[receiver].concat(arguments)),
-								located.provenance)];
-						default: null;
-					}
-				case InstanceClosure(output, target, receiver)
-					if (!StringTools.startsWith(target.name, IrTypedInterfaceDispatch.PREFIX)):
-					var name = target.name, separator = name.lastIndexOf(".");
-					if (separator < 0 || reader.read(CONTRACT, name.substr(0, separator)) == 0) null;
-					else switch [receiver.type, output.type] {
-						case [Virtual(owner), Function(arguments, result)] if (valueSignature(arguments, result)):
-							[new Located(InstanceClosure(output,
-								IrSymbol.of(IrTypedInterfaceDispatch.callName(owner, name.substr(separator + 1),
-								arguments, result)), receiver), located.provenance)];
-						default: null;
-					}
-				default: null;
+		function isValue(type:IrType):Bool
+			return switch type {
+				case Obj(name): reader.read(VALUE, name) == 1;
+				default: false;
 			};
-		return IrFunctionRewrite.instructions(fn, replacement);
+		function isContract(name:String):Bool
+			return reader.read(CONTRACT, name) == 1;
+		var source = fn.encodedBody(builder);
+		if (!IrTypedInterfaceDispatch.rewriteBodyValueCalls(source, isValue, isContract, false))
+			return fn;
+		var body = source.forEditing(builder);
+		IrTypedInterfaceDispatch.rewriteBodyValueCalls(body, isValue, isContract, true);
+		return IrFunction.ofOwnedBody(body);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}

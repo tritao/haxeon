@@ -4,14 +4,15 @@ import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBody;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.SourceProvenance.Located;
+import compiler.ir.model.IrValueId;
 import compiler.ir.model.TypeKey;
-import compiler.ir.passes.IrFunctionRewrite;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.ir.passes.objects.IrTypeHashDispatch;
 import compiler.ir.pipeline.IrDerivedHelpers;
@@ -203,97 +204,133 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		// The function's type values and next free value id are only worked out when an instruction needs them.
-		var typesOfCurrent:Null<Map<Int, IrType>> = null, next = -1;
-		function types():Map<Int, IrType> {
-			var known = typesOfCurrent;
-			if (known == null) {
-				known = [];
-				for (block in fn.blocks) for (located in block.instructions) switch located.value {
-					case TypeValue(out, type): known.set(out.id, type);
+		var source = fn.encodedBody(derived.builder);
+		if (!changesAny(source, reader))
+			return fn;
+		var body = source.forEditing(derived.builder);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row);
+				rewriteRow(body, block, row, reader);
+				row = next;
+			}
+		}
+		return IrFunction.ofOwnedBody(body);
+	}
+
+	// What a row becomes (`change`).
+	static inline final KEEP = 0;
+	static inline final TYPE_ID_CALL = 1;
+	static inline final TYPE_TEST = 2;
+	static inline final BOXED_CONVERSION = 3;
+	static inline final INTERFACE_CAST = 4;
+	static inline final UNBOXED_CAST = 5;
+
+	function changesAny(body:IrBody, reader:IrFactReader):Bool {
+		var found = false;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (change(body, row, reader) != KEEP)
+					found = true;
+				row = body.nextRow(row);
+			}
+		}
+		return found;
+	}
+
+	/** What `row` becomes, reading what decides it: one of the kinds above. */
+	function change(body:IrBody, row:Int, reader:IrFactReader):Int
+		return switch body.opcode(row) {
+			case IrOpcode.Call:
+				var name = body.symbol(row).name;
+				if (name == "__dynamic_object_type_id" && body.name != TYPE_ID) TYPE_ID_CALL;
+				else if ((name == "__std_is_of_type" || name == "__std_is_exact_type") && body.operandCount(row) == 2) {
+					var type = testedType(body, row);
+					type != null && objectKind(type, reader) == 2 ? TYPE_TEST : KEEP;
+				} else KEEP;
+			case IrOpcode.ToVirtual:
+				objectKind(body.valueType(body.operand(row, 0)), reader) != 0 ? BOXED_CONVERSION : KEEP;
+			case IrOpcode.SafeCast:
+				switch [body.valueType(body.output(row)), body.valueType(body.operand(row, 0))] {
+					case [Virtual(name), Dyn] if (reader.read(INTERFACE, name) == 1): INTERFACE_CAST;
+					case [out = Obj(_), Virtual(_) | Dyn] if (objectKind(out, reader) == 2): UNBOXED_CAST;
+					default: KEEP;
+				}
+			default: KEEP;
+		};
+
+	/** The type a type test's second operand names, when a type value defines it. */
+	static function testedType(body:IrBody, row:Int):Null<IrType> {
+		var defining = body.definingRow(body.operand(row, 1));
+		return defining >= 0 && body.opcode(defining) == IrOpcode.TypeValue ? body.typeOperand(defining) : null;
+	}
+
+	function objectKind(type:IrType, reader:IrFactReader):Int
+		return switch type {
+			case Obj(name): reader.read(OBJECT, name);
+			default: 0;
+		};
+
+	static function valueName(type:IrType):String
+		return switch type {
+			case Obj(name): name;
+			default: throw new InternalError("A value interface conversion names no object");
+		};
+
+	/** Rewrites `row` of `block` as `change` says, asking for the helpers it calls. */
+	function rewriteRow(body:IrBody, block:Int, row:Int, reader:IrFactReader):Void
+		switch change(body, row, reader) {
+			case TYPE_ID_CALL:
+				reader.request(OBJECT_TYPE_ID, Void);
+				body.setOperation(row, IrOpcode.Call, IrSymbol.of(TYPE_ID).id);
+			case TYPE_TEST:
+				var type = testedType(body, row);
+				if (type == null)
+					throw new InternalError("A value type test lost its type");
+				var exact = body.symbol(row).name == "__std_is_exact_type";
+				reader.request(exact ? TEST_EXACT : TEST_INSTANCE, type);
+				body.beginRow();
+				body.pushOperand(body.operand(row, 0));
+				body.linkBefore(block, row,
+					body.endRow(IrOpcode.Call, body.output(row), IrSymbol.of(typeTestName(valueName(type), exact)).id,
+					body.position(row)));
+				body.removeRow(block, row);
+			case BOXED_CONVERSION:
+				var input = body.operand(row, 0), type = body.valueType(input), where = body.position(row);
+				reader.request(BOX, type);
+				var name = BOX_PREFIX + valueName(type), box = body.newValue("$interface-box", body.typeId(Obj(name)));
+				body.beginRow();
+				body.linkBefore(block, row, body.endRow(IrOpcode.NewObject, box, IrSymbol.of(name).id, where));
+				body.beginRow();
+				body.pushOperand(box);
+				body.pushOperand(input);
+				body.linkBefore(block, row,
+					body.endRow(IrOpcode.FieldSet, IrValueId.of(-1), IrSymbol.of(PAYLOAD).id, where));
+				body.setOperand(row, 0, box);
+			case INTERFACE_CAST:
+				var out = body.valueType(body.output(row));
+				reader.request(CAST, out);
+				switch out {
+					case Virtual(name): body.setOperation(row, IrOpcode.Call, IrSymbol.of(CAST_PREFIX + name).id);
 					default:
 				}
-				typesOfCurrent = known;
-			}
-			return known;
+			case UNBOXED_CAST:
+				var out = body.valueType(body.output(row)), input = body.operand(row, 0);
+				switch body.valueType(input) {
+					case Dyn:
+					default:
+						var erased = body.newValue("$interface-erased", body.typeId(Dyn));
+						body.beginRow();
+						body.pushOperand(input);
+						body.linkBefore(block, row, body.endRow(IrOpcode.ToDyn, erased, 0, body.position(row)));
+						body.setOperand(row, 0, erased);
+				}
+				reader.request(UNBOX, out);
+				body.setOperation(row, IrOpcode.Call, IrSymbol.of(UNBOX_PREFIX + valueName(out)).id);
+			default:
 		}
-		function freshId():Int {
-			if (next < 0)
-				next = fn.nextValueId();
-			return next++;
-		}
-		function objectKind(type:IrType):Int
-			return switch type {
-				case Obj(name): reader.read(OBJECT, name);
-				default: 0;
-			};
-		function valueName(type:IrType):String
-			return switch type {
-				case Obj(name): name;
-				default: throw new InternalError("A value interface conversion names no object");
-			};
-		function replacement(located:Located<IrInstruction>):Null<Array<Located<IrInstruction>>>
-			return switch located.value {
-				case Call(out, callTarget,
-					arguments) if (callTarget.name == "__dynamic_object_type_id" && (fn.name != TYPE_ID)):
-					reader.request(OBJECT_TYPE_ID, Void);
-					[new Located(Call(out, IrSymbol.of(TYPE_ID), arguments), located.provenance)];
-				case Call(out, intrinsic,
-					arguments) if ((intrinsic.name == "__std_is_of_type" || intrinsic.name == "__std_is_exact_type")
-					&& arguments.length == 2 && types().exists(arguments[1].id)):
-					var type = types().get(arguments[1].id);
-					if (type == null || objectKind(type) != 2) null;
-					else {
-						var exact = intrinsic.name == "__std_is_exact_type", name = valueName(type);
-						reader.request(exact ? TEST_EXACT : TEST_INSTANCE, type);
-						[new Located(Call(out, IrSymbol.of(typeTestName(name, exact)), [arguments[0]]),
-							located.provenance)];
-					}
-				case ToVirtual(out, input):
-					if (objectKind(input.type) == 0) null;
-					else {
-						reader.request(BOX, input.type);
-						var name = BOX_PREFIX + valueName(input.type),
-							box = new IrValue(freshId(), "$interface-box", Obj(name));
-						[
-							new Located(NewObject(box, name), located.provenance),
-							new Located(FieldSet(box, PAYLOAD, input), located.provenance),
-							new Located(ToVirtual(out, box), located.provenance)
-						];
-					}
-				case SafeCast(out, input):
-					var interfaceName = switch [out.type, input.type] {
-						case [Virtual(name), Dyn]: name;
-						default: null;
-					};
-					if (interfaceName != null && reader.read(INTERFACE, interfaceName) == 1) {
-						reader.request(CAST, out.type);
-						[new Located(Call(out, IrSymbol.of(CAST_PREFIX + interfaceName), [input]), located.provenance)];
-					} else {
-						var kind = switch [out.type, input.type] {
-							case [Obj(_), Virtual(_) | Dyn]: objectKind(out.type);
-							default: 0;
-						};
-						if (kind != 2) null;
-						else {
-							var erased = input, instructions:Array<Located<IrInstruction>> = [];
-							if ((switch (input.type) {
-								case Dyn: false;
-								default: true;
-							})) {
-								erased = new IrValue(freshId(), "$interface-erased", Dyn);
-								instructions.push(new Located(ToDyn(erased, input), located.provenance));
-							}
-							reader.request(UNBOX, out.type);
-							instructions.push(new Located(Call(out, IrSymbol.of(UNBOX_PREFIX + valueName(out.type)),
-								[erased]), located.provenance));
-							instructions;
-						}
-					}
-				default: null;
-			};
-		return IrFunctionRewrite.instructions(fn, replacement);
-	}
 
 	static inline final CAST_PREFIX = "$value-interface-cast:";
 

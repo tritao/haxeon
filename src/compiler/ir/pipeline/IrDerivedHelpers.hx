@@ -17,7 +17,7 @@ import compiler.ir.reuse.IrStageMemos;
 class IrDerivedHelpers extends IrFunctionPass {
 	final stage:String;
 	final stageMemos:Null<IrStageMemos>;
-	final builder:Null<IrBodyBuilder>;
+	public final builder:Null<IrBodyBuilder>;
 
 	/** The text of the declaration of `kind` (the stage's numbering) and `key`, which the stage sets before it makes a helper. */
 	public var print:(kind:Int, key:String) -> String = (_, _) -> "";

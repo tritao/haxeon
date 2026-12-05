@@ -542,7 +542,10 @@ class IrInlineEnumLowering {
 		}
 		if (mappedId(body.result) != body.result)
 			body.setResult(mappedId(body.result));
-		IrTypedInterfaceDispatch.rewriteBodyValueCalls(body, values, contracts);
+		IrTypedInterfaceDispatch.rewriteBodyValueCalls(body, type -> switch type {
+			case Obj(name): values.exists(name);
+			default: false;
+		}, name -> contracts.exists(name), true);
 	}
 
 	/** The Dynamic and checked boundaries eligibility let through, which never carry a selected enum unadapted. */

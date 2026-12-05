@@ -80,12 +80,11 @@ class IrPipeline {
 		IrFunctionStages.stage("value-dynamic-dispatch", valueDynamicDispatch).when(hasObjects),
 		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects).when(hasObjects),
 		new IrAssemblyStage("entry-prune", entryPrune).when(pruning).prunes(),
+		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
 		IrFunctionStages.stage("value-interface-boxes", valueInterfaceBoxes,
 			addBoxObjects).when(hasInterfaces).checksPrune(),
-		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls, generatedFromHere).when(hasInterfaces),
-		new IrAssemblyStage("typed-interface-generate", typedInterfaceGenerate).when(hasInterfaces),
-		new IrAssemblyStage("typed-interface-boxes", typedInterfaceBoxes).when(hasInterfaces),
-		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
+		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls).when(hasInterfaces),
+		new IrAssemblyStage("typed-interface-dispatch", typedInterfaceDispatch).when(hasInterfaces),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).when(hasObjects).checksPrune(),
 		new IrAssemblyStage("exported-functions", exportedFunctions).when(exportsFunctions),
 		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums),
@@ -378,26 +377,22 @@ class IrPipeline {
 	}
 
 	static function typedInterfaceCalls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrTypedInterfaceCalls(IrProgramIndex.ofAssembly(assembly));
+		return new IrTypedInterfaceCalls(IrProgramIndex.ofAssembly(assembly), context.passScratch.bodyBuilder);
 
-	/** The functions a later stage generates start after the program as it stands. */
-	static function generatedFromHere(assembly:IrAssembly, pass:IrFunctionPass):Void
-		assembly.generatedStart = assembly.functions.length;
-
-	static function typedInterfaceGenerate(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
-		IrTypedInterfaceDispatch.generate(assembly.functions, IrProgramIndex.ofAssembly(assembly),
-			"typed-interface-generate",
-			context.stageMemos);
-		return assembly;
-	}
-
-	static function typedInterfaceBoxes(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
-		var functions = assembly.functions, start = assembly.generatedStart;
+	/**
+	 * The typed dispatchers the calls ask for, each with an entry per implementing object, generated with their value
+	 * conversions boxed (`IrValueInterfaceBoxes`), as the program's own functions were before them.
+	 */
+	static function typedInterfaceDispatch(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+		var functions = assembly.functions,
+			start = functions.length,
+			declarations = IrProgramIndex.ofAssembly(assembly);
+		IrTypedInterfaceDispatch.generate(functions, declarations, "typed-interface-dispatch", context.stageMemos);
 		if (functions.length > start) {
-			var existing = functions.slice(0, start);
-			var walk = assembly.dispatchWalk;
-			assembly.functions = existing.concat(IrValueInterfaceBoxes.rewrite(functions.slice(start), assembly.objects,
-				assembly.interfaces, walk == null ? null : walk.createdClasses, existing));
+			var existing = functions.slice(0, start), walk = assembly.dispatchWalk;
+			assembly.functions = existing.concat(IrValueInterfaceBoxes.rewriteDerived("typed-interface-dispatch",
+				functions.slice(start), declarations, existing, context.stageMemos, context.passScratch.bodyBuilder,
+				walk == null ? null : walk.createdClasses));
 		}
 		return assembly;
 	}
