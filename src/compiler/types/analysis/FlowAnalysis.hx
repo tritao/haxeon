@@ -114,6 +114,9 @@ class FlowAnalysis {
 				// Narrowing to Dynamic arguments would permit incompatible typed reads and writes.
 				switch target.type {
 					case TArray(_): null;
+					// A number test passes every number that widens to it without loss (an Int is a Float): narrowing would
+					// convert the value where it is read and box it again at the tested type, so it is no longer what it was.
+					case TInt | TFloat | TInt64: null;
 					case TInstance(_, _, arguments) if (arguments.length > 0): null;
 					default:
 						var path = accessPath(value);
