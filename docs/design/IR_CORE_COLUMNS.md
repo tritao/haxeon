@@ -136,7 +136,9 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    boxes rewrite rows in place (a box made before its conversion, a test or cast made a call of its helper), typed interface
    calls redirect calls and method values that carry a value object (`IrTypedInterfaceDispatch.rewriteBodyValueCalls`,
    which inline enum lowering shares), and the dispatchers are generated and boxed in one stage (`typed-interface-dispatch`).
-   The dispatchers are still built as functions each build; deriving them from what they read is next.
+   Each dispatcher and entry is a derived helper (`IrDerivedHelpers`) that reads a print of what it is made of: the
+   signature, each implementing object with the method it calls and that method's signature, and which objects those types
+   name are values.
    The reflection helpers (`object-reflection`) are built as functions and encoded where they are made; in a session each is
    derived (`IrDerivedHelpers`), last build's while the prints of the native and layouts it reads are unchanged. *The static
    null checks read bodies*, per function (`IrStaticNullChecks`), as does each function's summary for the walk of what

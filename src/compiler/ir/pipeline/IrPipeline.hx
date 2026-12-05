@@ -387,10 +387,11 @@ class IrPipeline {
 		var functions = assembly.functions,
 			start = functions.length,
 			declarations = IrProgramIndex.ofAssembly(assembly);
-		IrTypedInterfaceDispatch.generate(functions, declarations, "typed-interface-dispatch", context.stageMemos);
+		IrTypedInterfaceDispatch.generate(functions, declarations, "typed-interface-dispatch", context.stageMemos,
+			context.passScratch.bodyBuilder);
 		if (functions.length > start) {
 			var existing = functions.slice(0, start), walk = assembly.dispatchWalk;
-			assembly.functions = existing.concat(IrValueInterfaceBoxes.rewriteDerived("typed-interface-dispatch",
+			assembly.functions = existing.concat(IrValueInterfaceBoxes.rewriteDerived("typed-interface-boxes",
 				functions.slice(start), declarations, existing, context.stageMemos, context.passScratch.bodyBuilder,
 				walk == null ? null : walk.createdClasses));
 		}

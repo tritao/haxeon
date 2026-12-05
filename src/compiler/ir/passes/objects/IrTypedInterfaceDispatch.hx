@@ -191,9 +191,11 @@ class IrTypedInterfaceDispatch {
 		return found == null ? NO_REQUESTS : found;
 	}
 
-	/** The dispatchers `functions` ask for; `site` names the place in the pipeline it runs at (`requests`). */
+	/** The dispatchers `functions` ask for, and their entries; `site` names the place in the pipeline it runs at (`requests`). */
 	public static function generate(functions:Array<IrFunction>, declarations:IrProgramIndex, site:String,
-			?stageMemos:compiler.ir.reuse.IrStageMemos):Void {
+			?stageMemos:compiler.ir.reuse.IrStageMemos, ?builder:IrBodyBuilder):Void {
+		// In a session each dispatcher and entry is last build's while what it is made of prints the same.
+		var helpers = new compiler.ir.pipeline.IrDerivedHelpers(site, stageMemos, builder);
 		var objects = declarations.objects();
 		var requests:Map<String, {arguments:Array<IrType>, result:IrType}> = [];
 		function request(name:String, signature:{arguments:Array<IrType>, result:IrType}):Void {
@@ -267,6 +269,17 @@ class IrTypedInterfaceDispatch {
 			name: name, signature: signature
 		}];
 		sorted.sort((a, b) -> Reflect.compare(a.name, b.name));
+		// What each dispatcher is made of, by its name: what its helpers read (`DISPATCH`).
+		var plans:Map<String, String> = [];
+		helpers.print = (_, key) -> plans.get(key) ?? "";
+		function add(made:IrFunction):Void {
+			var key = made.symbol.functionKey(), index = positionOf(positions, key);
+			if (index < 0) {
+				place(positions, key, functions.length);
+				functions.push(made);
+			} else
+				functions[index] = made;
+		}
 		for (entry in sorted) {
 			var name = entry.name, signature = entry.signature, parts = name.substr(PREFIX.length).split(":");
 			if (parts.length != 3
@@ -289,64 +302,76 @@ class IrTypedInterfaceDispatch {
 				var order = depth(b) - depth(a);
 				return order == 0 ? Reflect.compare(a.name, b.name) : order;
 			});
-			var builder = new IrBuilder(),
-				receiver = builder.argument("receiver", receiverType),
-				arguments = [for (index in 1...signature.arguments.length) builder.argument('argument$index',
-					signature.arguments[index])],
-				dynamicReceiver = builder.toDyn(receiver);
+			// The candidates with a method that takes the call's arguments, each with what its entry calls.
+			var targets:Array<{candidate:IrObject, valueName:Null<String>, implementation:IrFunction}> = [];
 			for (candidate in candidates) {
 				var valueName = StringTools.startsWith(candidate.name, IrValueInterfaceBoxes.BOX_PREFIX)
 					? candidate.name.substr(IrValueInterfaceBoxes.BOX_PREFIX.length) : null;
 				var owner = valueName == null ? candidate : byName.get(valueName);
 				var implementation = owner == null ? null : findMethod(owner, method);
-				if (implementation == null || implementation.arguments.length != arguments.length + 1) continue;
-				var entryName = adapterName(name, candidate.name),
-					entry = new IrBuilder(),
-					dynamicValue = entry.argument("receiver", Dyn),
-					entryArgs = [for (index in 0...arguments.length) entry.argument('argument$index',
-						arguments[index].type)];
-				var compatible = true;
-				for (index in 0...entryArgs.length)
-					if (!carriersCompatible(entryArgs[index].type, implementation.arguments[index + 1].type))
-						compatible = false;
-				if (!carriersCompatible(signature.result, implementation.result)) compatible = false;
-				if (!compatible)
-					entry.throwValue(entry.toDyn(entry.constString('Invalid implementation for $interfaceName.$method')));
-				else {
-					var concrete = entry.safeCast(dynamicValue, Obj(candidate.name)),
-						target = valueName == null ? concrete : entry.fieldGet(concrete, IrValueInterfaceBoxes.PAYLOAD,
-							Obj(valueName)),
-						adapted = [for (index in 0...entryArgs.length)
-							IrGenericOwnerErasure.convert(entry, entryArgs[index],
-							implementation.arguments[index + 1].type, byName)],
-						result = entry.call(implementation.name, [target].concat(adapted), implementation.result);
-					entry.returnValue((switch signature.result {
-						case Void: true;
-						default: false;
-					}) ? result : IrGenericOwnerErasure.convert(entry, result, signature.result, byName));
-				}
-				var entryFunction = new IrFunction(entryName, entry.arguments, signature.result, entry.blocks,
-					Provider(TypeKey.of(Obj(candidate.name)),
-					ProviderOperations.detailed(ProviderOperation.TypedInterfaceEntry, entryName))),
-					entryKey = IrSymbol.of(entryName).functionKey(),
-					entryIndex = positionOf(positions, entryKey);
-				if (entryIndex < 0) {
-					place(positions, entryKey, functions.length);
-					functions.push(entryFunction);
-				} else functions[entryIndex] = entryFunction;
-				var matched = builder.createBlock(), next = builder.createBlock();
-				builder.branch(builder.call("__std_is_of_type", [
-					dynamicReceiver,
-					builder.typeValue(Obj(candidate.name))
-				], Bool), matched, next);
-				builder.select(matched);
-				builder.returnValue(builder.call(entryName, [dynamicReceiver].concat(arguments), signature.result));
-				builder.select(next);
+				if (implementation != null && implementation.arguments.length == signature.arguments.length)
+					targets.push({candidate: candidate, valueName: valueName, implementation: implementation});
 			}
-			builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $interfaceName.$method')));
-			var generated = new IrFunction(name, builder.arguments, signature.result, builder.blocks,
-				Provider(TypeKey.of(Virtual(interfaceName)),
-				ProviderOperations.detailed(ProviderOperation.DynamicDispatch, name)));
+			plans.set(name, planText(signature, targets, byName));
+			for (target in targets) {
+				var candidate = target.candidate, valueName = target.valueName, implementation = target.implementation;
+				var entryName = adapterName(name, candidate.name);
+				add(helpers.make(entryName, reader -> {
+					reader.read(DISPATCH, name);
+					var entry = new IrBuilder(),
+						dynamicValue = entry.argument("receiver", Dyn),
+						entryArgs =
+							[for (index in 1...signature.arguments.length) entry.argument('argument${index - 1}',
+							signature.arguments[index])];
+					var compatible = true;
+					for (index in 0...entryArgs.length)
+						if (!carriersCompatible(entryArgs[index].type, implementation.arguments[index + 1].type))
+							compatible = false;
+					if (!carriersCompatible(signature.result, implementation.result)) compatible = false;
+					if (!compatible)
+						entry.throwValue(entry.toDyn(entry.constString('Invalid implementation for $interfaceName.$method')));
+					else {
+						var concrete = entry.safeCast(dynamicValue, Obj(candidate.name)),
+							receiver = valueName == null ? concrete : entry.fieldGet(concrete,
+								IrValueInterfaceBoxes.PAYLOAD,
+								Obj(valueName)),
+							adapted = [for (index in 0...entryArgs.length)
+								IrGenericOwnerErasure.convert(entry, entryArgs[index],
+								implementation.arguments[index + 1].type, byName)],
+							result = entry.call(implementation.name, [receiver].concat(adapted), implementation.result);
+						entry.returnValue((switch signature.result {
+							case Void: true;
+							default: false;
+						}) ? result : IrGenericOwnerErasure.convert(entry, result, signature.result, byName));
+					}
+					new IrFunction(entryName, entry.arguments, signature.result, entry.blocks,
+						Provider(TypeKey.of(Obj(candidate.name)),
+						ProviderOperations.detailed(ProviderOperation.TypedInterfaceEntry, entryName)));
+				}));
+			}
+			var generated = helpers.make(name, reader -> {
+				reader.read(DISPATCH, name);
+				var builder = new IrBuilder(),
+					receiver = builder.argument("receiver", receiverType),
+					arguments = [for (index in 1...signature.arguments.length) builder.argument('argument$index',
+						signature.arguments[index])],
+					dynamicReceiver = builder.toDyn(receiver);
+				for (target in targets) {
+					var matched = builder.createBlock(), next = builder.createBlock();
+					builder.branch(builder.call("__std_is_of_type", [
+						dynamicReceiver,
+						builder.typeValue(Obj(target.candidate.name))
+					], Bool), matched, next);
+					builder.select(matched);
+					builder.returnValue(builder.call(adapterName(name, target.candidate.name),
+						[dynamicReceiver].concat(arguments), signature.result));
+					builder.select(next);
+				}
+				builder.throwValue(builder.toDyn(builder.constString('Invalid receiver for $interfaceName.$method')));
+				new IrFunction(name, builder.arguments, signature.result, builder.blocks,
+					Provider(TypeKey.of(Virtual(interfaceName)),
+					ProviderOperations.detailed(ProviderOperation.DynamicDispatch, name)));
+			});
 			if (existing == null) functions.push(generated);
 			else {
 				var index = positionOf(positions, IrSymbol.of(name).functionKey());
@@ -354,6 +379,43 @@ class IrTypedInterfaceDispatch {
 				functions[index] = generated;
 			}
 		}
+	}
+
+	/** The fact of a dispatcher's name: the text of what it and its entries are made of (`planText`). */
+	static inline final DISPATCH = 0;
+
+	/**
+	 * What a dispatcher of `signature` and its entries are made of: each target in order, with the method its entry calls and
+	 * that method's signature, and whether each object those types name is a value, which their conversions read.
+	 */
+	static function planText(signature:{arguments:Array<IrType>, result:IrType},
+			targets:Array<{candidate:IrObject, valueName:Null<String>, implementation:IrFunction}>,
+			objects:Map<String, IrObject>):String {
+		var lines = [IrTypeIdentity.listText(signature.arguments) + ":" + IrTypeIdentity.text(signature.result)],
+			named:Map<String, Bool> = [];
+		function note(type:IrType):Void
+			switch type {
+				case Obj(name): named.set(name, true);
+				case Nullable(inner): note(inner);
+				default:
+			}
+		for (type in signature.arguments) note(type);
+		note(signature.result);
+		for (target in targets) {
+			var implementation = target.implementation;
+			lines.push(target.candidate.name + " " + (target.valueName ?? "") + " " + implementation.name + " "
+				+ IrTypeIdentity.listText([for (argument in implementation.arguments) argument.type]) + ":"
+				+ IrTypeIdentity.text(implementation.result));
+			for (argument in implementation.arguments) note(argument.type);
+			note(implementation.result);
+		}
+		var names = [for (name in named.keys()) name];
+		names.sort(Reflect.compare);
+		for (name in names) {
+			var object = objects.get(name);
+			lines.push(name + (object == null ? " undeclared" : object.isValue ? " value" : " reference"));
+		}
+		return lines.join("\n");
 	}
 
 	/** Records that the function whose name's number is `key` is at `position` (`generate`'s positions). */
