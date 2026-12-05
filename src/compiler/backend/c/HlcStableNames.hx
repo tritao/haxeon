@@ -2,6 +2,7 @@ package compiler.backend.c;
 
 import compiler.core.TextDigest;
 import compiler.hl.HlCode;
+import compiler.hl.HlType.HlValueKind;
 
 /**
  * The C names of a module's types, globals and natives, derived from what each one is rather than from its table position
@@ -114,6 +115,8 @@ class HlcStableNames {
 	function typeBase(index:Int):String
 		return switch code.types[index] {
 			case Simple(kind): Std.string(kind).toLowerCase();
+			case Flavored(kind,
+				value): Std.string(kind).toLowerCase() + (value == HlValueKind.Signed ? "_signed" : "_unsigned");
 			case EnumTag(boxed, _): part("tag_" + typeBase(boxed));
 			case Parameterized(kind, parameter): part(Std.string(kind).toLowerCase() + "_" + typeBase(parameter));
 			case Abstract(name): part("abstract_" + text(name));
@@ -136,6 +139,7 @@ class HlcStableNames {
 		visiting.set(index, true);
 		var result = switch code.types[index] {
 			case Simple(kind): Std.string(kind);
+			case Flavored(kind, value): Std.string(kind) + (value == HlValueKind.Signed ? " signed" : " unsigned");
 			case EnumTag(boxed, _): "tag<" + reference(boxed) + ">";
 			case Parameterized(kind, parameter): Std.string(kind) + "<" + reference(parameter) + ">";
 			case Abstract(name): "abstract " + text(name);

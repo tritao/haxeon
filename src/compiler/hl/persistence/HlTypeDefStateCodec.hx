@@ -52,6 +52,10 @@ class HlTypeDefStateCodec {
 				case Simple(kind):
 					output.writeByte(0);
 					output.writeByte(kind);
+				case Flavored(kind, value):
+					output.writeByte(10);
+					output.writeByte(kind);
+					output.writeByte(value);
 				case Parameterized(kind, parameter):
 					output.writeByte(6);
 					output.writeByte(kind);
@@ -174,6 +178,9 @@ class HlTypeDefStateCodec {
 				case 6: Parameterized(cast input.readByte(), input.readInt32());
 				case 8: EnumTag(input.readInt32(), readInts(input));
 				case 9: Method(readInts(input), input.readInt32());
+				case 10:
+					var kind:HlType = input.readByte();
+					Flavored(kind, input.readByte());
 				default: throw new InternalError("Unknown HashLink type state tag");
 			});
 		return result;
@@ -199,6 +206,9 @@ class HlTypeDefStateCodec {
 				case Simple(kind):
 					if (kind == HlType.Ref || kind == HlType.Null || kind == HlType.Packed)
 						throw new InternalError("Parameterized HashLink type stored without its parameter");
+				case Flavored(kind, _):
+					if (kind != HlType.Ui8 && kind != HlType.Ui16 && kind != HlType.I32)
+						throw new InternalError("Invalid flavored HashLink type");
 				case Parameterized(kind, parameter):
 					if (kind != HlType.Ref && kind != HlType.Null && kind != HlType.Packed)
 						throw new InternalError("Invalid parameterized HashLink type");

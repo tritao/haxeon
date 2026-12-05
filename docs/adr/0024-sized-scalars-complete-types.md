@@ -12,10 +12,11 @@ implicit widening, literals that must fit). `UInt32` and `UInt64` compare, divid
 unsigned, through IR operations of their own. A Float cast to one truncates as unsigned. A hexadecimal literal gives
 one its bits. Text prints the unsigned value, and a boxed `UInt32`, or `Null<UInt32>`, is the `Int64` that holds it.
 Step 4 is implemented for every sized scalar: arguments, results, class fields and statics, interface methods, function
-types, captured variables and `Null<T>`; a boxed one compares by value with any other number on HashLink too. One gap
-is left: HashLink's runtime reflection (`Reflect.field`, a field read through `Dynamic`, a method's result through a
-dynamic call, an anonymous structure's field) boxes a value as HashLink stores it, so a `UInt32` past 2^31 reads
-negative, and an `Int8` or `Int16`, stored unsigned as HashLink has no signed type of that width, reads without its sign. Step 5 is implemented: every sized scalar is an array kind of its own width on every
+types, captured variables and `Null<T>`; a boxed one compares by value with any other number on HashLink too. A class's
+sized field reads and writes as its value through reflection and `Dynamic` on every target: on HashLink its declared type
+is a flavored scalar (a signed `ui8` or `ui16`, an unsigned `i32`), which the runtime boxes, converts and prints as the
+value its bits hold. One gap is left on HashLink: a method's result through a dynamic call and an anonymous structure's
+field box as HashLink stores them, so a `UInt32` past 2^31 reads negative there. Step 5 is implemented: every sized scalar is an array kind of its own width on every
 target (decision 7), and an element reads back with its sign; a type parameter, a generic class's field and the
 standard library's generic methods hold one at its width; a map's keys and values may be sized scalars; and an array of
 them nests in arrays and maps and comes back from `Dynamic` checked against its own element type. An

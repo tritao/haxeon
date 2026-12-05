@@ -2,6 +2,7 @@ package compiler.hl;
 
 import compiler.core.InternalError;
 import compiler.hl.HlCode.HlTypeDef;
+import compiler.hl.HlType.HlValueKind;
 import haxe.io.BytesInput;
 
 /**
@@ -111,6 +112,9 @@ class HlBytecodeInput {
 				EnumTag(boxed, [for (_ in 0...unsigned(input, format)) unsigned(input, format)]);
 			case HlType.Ref, HlType.Null, HlType.Packed:
 				Parameterized(cast tag, index(input));
+			case HlValueKind.MARKER:
+				var kind:HlType = input.readByte();
+				Flavored(kind, input.readByte());
 			default:
 				Simple(cast tag);
 		}

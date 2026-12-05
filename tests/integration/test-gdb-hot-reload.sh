@@ -32,8 +32,9 @@ commands
   printf "JIT_EVENT=%u\n", $action
   continue
 end
-run hot-reload-test.hl
 GDB
+# The test runs from out/, so it takes the standard library's root as an argument.
+printf 'run hot-reload-test.hl %s\n' "$repo_dir/stdlib" >> "$gdb_commands"
 
 (
   cd "$repo_dir/out"

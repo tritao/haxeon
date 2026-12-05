@@ -3,6 +3,7 @@ package compiler.hl;
 import compiler.core.InternalError;
 import compiler.hl.HlCode.HlTypeDef;
 import compiler.hl.HlFunction.HlInstruction;
+import compiler.hl.HlType.HlValueKind;
 
 /**
  * What of a module is new since one already validated whose tables it extends, with its functions in the same places
@@ -39,6 +40,10 @@ class HlValidator {
 							}
 						default: throw new InternalError("Enum tag requires a boxed enum descriptor");
 					}
+				case Flavored(kind, value):
+					if (!((kind == HlType.Ui8 || kind == HlType.Ui16) && value == HlValueKind.Signed)
+						&& !(kind == HlType.I32 && value == HlValueKind.Unsigned))
+						throw new InternalError('Invalid flavored HashLink type $kind ($value)');
 				case Simple(kind):
 					if (kind == HlType.Ref || kind == HlType.Null || kind == HlType.Packed || kind == HlType.EnumTag)
 						throw new InternalError('HashLink type $kind requires a parameter');

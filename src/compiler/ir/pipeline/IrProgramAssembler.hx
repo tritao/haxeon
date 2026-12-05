@@ -696,6 +696,8 @@ class IrProgramAssembler {
 			case TNativeScalar("u8" | "c_uchar" | "c_char"): {size: 1, signed: false};
 			case TNativeScalar("i16" | "c_short"): {size: 2, signed: true};
 			case TNativeScalar("u16" | "c_ushort"): {size: 2, signed: false};
+			// Its own width, so the field records that its bits hold an unsigned value (HashLink's reflection reads it so).
+			case TNativeScalar("u32"): {size: 4, signed: false};
 			case TNativeScalar("c_long" | "c_ulong" | "c_size" | "c_wchar"):
 				var abi = compiler.ffi.HxiAbi.forTarget(target);
 				var name = switch type {

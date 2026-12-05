@@ -6,6 +6,7 @@ import compiler.hl.HlCode.HlDebugSection;
 import compiler.hl.HlCode.HlTypeDef;
 import compiler.hl.HlFunction.HlDebugLocation;
 import compiler.hl.HlFunction.HlInstruction;
+import compiler.hl.HlType.HlValueKind;
 import haxe.io.Bytes as HaxeBytes;
 import portable.io.ByteSink;
 import portable.io.SegmentedBytes;
@@ -543,6 +544,10 @@ class HlWriter {
 					writeUnsignedIndex(global);
 			case Simple(kind):
 				output.writeByte(kind);
+			case Flavored(kind, value):
+				output.writeByte(HlValueKind.MARKER);
+				output.writeByte(kind);
+				output.writeByte(value);
 			case Parameterized(kind, parameter):
 				if (kind != HlType.Ref && kind != HlType.Null && kind != HlType.Packed)
 					throw new InternalError('Unsupported parameterized HashLink type $kind');

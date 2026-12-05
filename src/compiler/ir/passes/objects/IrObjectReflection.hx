@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBuilder;
+import compiler.ir.model.IrFieldStorage;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
@@ -570,8 +571,8 @@ class IrObjectReflection {
 
 	static function fieldBody(builder:IrBuilder, layout:ReflectedLayout, typed:IrValue, arguments:Array<IrValue>):Void {
 		forEachField(builder, arguments[0], layout,
-			field -> builder.returnValue(builder.toDyn(readField(builder, layout, logicalObject(builder, layout, typed),
-			field))));
+			field -> builder.returnValue(boxField(builder, field, readField(builder, layout, logicalObject(builder,
+			layout, typed), field))));
 		for (method in layout.methods) {
 			var matched = builder.createBlock(), next = builder.createBlock();
 			builder.branch(builder.call("__string_equal", [arguments[0], builder.constString(method.name)], Bool),
@@ -661,6 +662,18 @@ class IrObjectReflection {
 		if (scalar == null)
 			return builder.fieldGet(object, field.name, field.type);
 		return IrNullableScalarFlow.readSplit(builder, object, field.name, scalar);
+	}
+
+	/**
+	 * `value`, read from `field`, as a Dynamic: a UInt32 field (an Int stored unsigned at its own width) boxes as the Int64
+	 * that holds its value (ADR 0024, decision 5), as HashLink's runtime boxes one.
+	 */
+	static function boxField(builder:IrBuilder, field:IrObjectField, value:IrValue):IrValue {
+		var storage = IrFieldStorage.scalar(field);
+		if (storage == null || storage.size != 4 || storage.signed || !field.type.match(I32))
+			return builder.toDyn(value);
+		return builder.toDyn(builder.bitAnd(builder.intToInt64(value),
+			builder.unsignedShiftRight(builder.constInt(-1, I64), builder.constInt(32))));
 	}
 
 	/** A store into the declared field `field` of `object`, into its flag and payload when it is stored split. */

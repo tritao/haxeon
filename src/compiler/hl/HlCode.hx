@@ -1,6 +1,7 @@
 package compiler.hl;
 
 import compiler.core.InternalError;
+import compiler.hl.HlType.HlValueKind;
 
 /** In-memory representation of one complete HashLink bytecode module. */
 class HlCode {
@@ -132,6 +133,9 @@ typedef HlFunctionIdentity = {
 /** HashLink type-table entry whose references are indices into {@link HlCode.types}. */
 enum HlTypeDef {
 	Simple(kind:HlType);
+
+	/** A scalar storage kind whose bits hold a value of another sign (`HlValueKind`), as a sized integer's field stores it. */
+	Flavored(kind:HlType, value:HlValueKind);
 	/** Four-byte nominal enum tag; cache globals are ordinary GC roots. */
 	EnumTag(boxedType:Int, cacheGlobals:Array<Int>);
 	Parameterized(kind:HlType, parameter:Int);

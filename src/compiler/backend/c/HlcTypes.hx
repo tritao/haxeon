@@ -47,7 +47,7 @@ class HlcTypes {
 
 	public function kind(index:Int):HlType
 		return switch code.types[index] {
-			case Simple(kind): kind;
+			case Simple(kind) | Flavored(kind, _): kind;
 			case EnumTag(_, _): HlType.EnumTag;
 			case Parameterized(kind, _): kind;
 			case Abstract(_): HlType.Abstract;

@@ -11,6 +11,7 @@ import compiler.hl.HlCode.HlObjectMethod;
 import compiler.hl.HlCode.HlObjectField;
 import compiler.hl.HlCode.HlEnumConstructor;
 import compiler.hl.HlType;
+import compiler.hl.HlType.HlValueKind;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrInterface;
@@ -1056,21 +1057,28 @@ class HlSymbolTable {
 			nativeLayout:Null<compiler.ir.model.Ir.IrScalarStorage>):Null<Int> {
 		if (nativeLayout == null)
 			return null;
+		// A signed byte or short, or an unsigned 32-bit value, is flavored so reflection reads the value its bits hold.
 		return switch type {
-			case I32 if (nativeLayout.size == 1): internStorageType("ui8", HlType.Ui8);
-			case I32 if (nativeLayout.size == 2): internStorageType("ui16", HlType.Ui16);
-			case I64 if (nativeLayout.size == 4): internStorageType("i32", HlType.I32);
+			case I32 if (nativeLayout.size == 1 && nativeLayout.signed): internStorageType("i8",
+				HlTypeDef.Flavored(HlType.Ui8, HlValueKind.Signed));
+			case I32 if (nativeLayout.size == 1): internStorageType("ui8", HlTypeDef.Simple(HlType.Ui8));
+			case I32 if (nativeLayout.size == 2 && nativeLayout.signed): internStorageType("i16",
+				HlTypeDef.Flavored(HlType.Ui16, HlValueKind.Signed));
+			case I32 if (nativeLayout.size == 2): internStorageType("ui16", HlTypeDef.Simple(HlType.Ui16));
+			case I32 | I64 if (nativeLayout.size == 4 && !nativeLayout.signed): internStorageType("u32",
+				HlTypeDef.Flavored(HlType.I32, HlValueKind.Unsigned));
+			case I64 if (nativeLayout.size == 4): internStorageType("i32", HlTypeDef.Simple(HlType.I32));
 			default: null;
 		};
 	}
 
-	function internStorageType(key:String, type:HlType):Int {
+	function internStorageType(key:String, type:HlTypeDef):Int {
 		var typeKey = 'native-storage:$key';
 		if (typeIndices.exists(typeKey))
 			return typeIndices.get(typeKey);
 		writable(TYPES);
 		var index = types.length;
-		types.push(HlTypeDef.Simple(type));
+		types.push(type);
 		typeIndices.set(typeKey, index);
 		return index;
 	}

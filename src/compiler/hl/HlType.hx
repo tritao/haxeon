@@ -28,3 +28,15 @@ enum abstract HlType(Int) from Int to Int {
 	var Guid = 23;
 	var EnumTag = 24;
 }
+
+/**
+ * How a flavored scalar's bits hold its value: an 8- or 16-bit storage type read signed, a 32-bit one read unsigned. HashLink
+ * has no such kinds; a field declared with one boxes, converts and prints as the value it holds (`hl.h`'s `HL_VALUE_*`).
+ */
+enum abstract HlValueKind(Int) from Int to Int {
+	var Signed = 1;
+	var Unsigned = 2;
+
+	/** The byte the bytecode writes before a flavored scalar's storage kind and value kind (`hl.h`'s `HFLAVORED`). */
+	public static inline final MARKER = 0x7F;
+}

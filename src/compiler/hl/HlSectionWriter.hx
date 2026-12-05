@@ -667,7 +667,7 @@ class HlSectionWriter {
 
 	static function kindOf(type:HlTypeDef):Int
 		return switch type {
-			case Simple(kind) | Parameterized(kind, _): kind;
+			case Simple(kind) | Flavored(kind, _) | Parameterized(kind, _): kind;
 			case Abstract(_): HlType.Abstract;
 			case Function(_, _): HlType.Fun;
 			case Method(_, _): HlType.Method;
@@ -1571,7 +1571,7 @@ class HlSectionWriter {
 		inline function bindings(list:Array<Int>):Array<Int>
 			return [for (index in 0...list.length) index % 2 == 1 ? local.functions[list[index]] : list[index]];
 		return switch type {
-			case Simple(_): type;
+			case Simple(_) | Flavored(_, _): type;
 			case EnumTag(boxed, cacheGlobals): EnumTag(types[boxed],
 				[for (value in cacheGlobals) local.globals[value]]);
 			case Parameterized(kind, parameter): Parameterized(kind, types[parameter]);
