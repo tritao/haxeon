@@ -134,6 +134,7 @@ Runtime and tools:
 - [0021](adr/0021-target-only-declarations.md): `@:only(hl, wasm32)` declares the targets a declaration exists on; elsewhere it is left out, and a use of it says where it is available (accepted).
 - [0022](adr/0022-inline-generic-enums.md): concrete generic enum instances such as `Result<Int, E>` are inline values like non-generic enums, decided per instance, so returning a `Result` or propagating it with `try` allocates nothing; no typed throws, no opt-in value enums (proposed).
 - [0023](adr/0023-nullable-scalars-unboxed.md): a `Null<Float>`, `Null<Int>` or other nullable scalar is a presence flag and a payload in locals, arguments, results and fields, boxed only where it meets `Dynamic`, a generic container, reflection or an unresolved call (proposed).
+- [0026](adr/0026-debugging-optimized-and-aot-builds.md): an AOT build is where Haxe and native code are debugged together; the C compiler writes the debug information from named C locals, scopes and fields, inlining that only saves a call is left to it while inlining that enables IR rewrites records its frames in Haxeon's debug sections, and the SDK ships debugger scripts for Haxe values (proposed).
 
 ## Reports
 
