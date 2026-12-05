@@ -69,12 +69,12 @@ import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 class IrPipeline {
 	/** From the generated functions to the finished program (`IrProgramAssembler.assemble`). */
 	public static final assembly:IrAssemblyStageList = new IrAssemblyStageList("assembly", [
+		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
 		IrFunctionStages.stage("constant-branches", constantBranches),
 		// Erased dispatch can reach a specialized body that the original callers do not name.
 		// Expose those targets before the walk filters typed enum/value conversions.
 		new IrAssemblyStage("generic-owner-erasure", genericOwnerErasure).when(hasObjects),
 		new IrAssemblyStage("dispatch-walk", dispatchWalk).when(walking),
-		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
 		new IrAssemblyStage("enum-dynamic-dispatch-input", enumDynamicDispatchInput).when(hasObjects),
 		IrFunctionStages.stage("enum-dynamic-dispatch", enumDynamicDispatch).when(hasObjects),
 		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability),
@@ -193,7 +193,7 @@ class IrPipeline {
 
 	/** Before anything walks the program, so a branch that cannot be taken links nothing it calls. */
 	static function constantBranches(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrConstantBranches();
+		return new IrConstantBranches(context.passScratch);
 
 	/** What the prune walks: the program as it stands, with `functions`. */
 	static function pruneInputOf(assembly:IrAssembly, context:IrPipelineContext,

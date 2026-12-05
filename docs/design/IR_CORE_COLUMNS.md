@@ -145,7 +145,10 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    calls the struct dispatcher in place. *Enum Dynamic dispatch reads bodies*: boxes, views, equality calls and unboxing
    casts become helper calls in place, and an enum type test is a new row that drops the type operand. A helper the
    session memo keeps is frozen when kept (`IrStageMemos.keepHelper`): the next build gets the same object, and a stage
-   past the encode point would otherwise edit its body in place.
+   past the encode point would otherwise edit its body in place. *Constant branches read bodies*: a folded branch becomes
+   a jump row and the unreachable blocks go through `IrUnreachableBlocks.removeBody`, whose object version is gone. With
+   this the encode point is the first assembly stage: the dispatch walk and the generic owner erasure already read
+   bodies, so every stage after the generator does.
    The reflection helpers (`object-reflection`) are built as functions and encoded where they are made; in a session each is
    derived (`IrDerivedHelpers`), last build's while the prints of the native and layouts it reads are unchanged. *The static
    null checks read bodies*, per function (`IrStaticNullChecks`), as does each function's summary for the walk of what
