@@ -471,6 +471,44 @@ class WarmEditCatalogueMain {
 				edit: ["Dog.hx" => swap(dog, "class Dog", "class Dog implements Named")]
 			},
 			{
+				kind: "read the arguments of a Dynamic enum value first, of an enum an unchanged module boxes",
+				files: [
+					"Light.hx" => "enum Light { Off; Lit(level:Int, name:String); }",
+					"Hold.hx" => "class Hold { public static function held():Dynamic return Light.Lit(3, \"lamp\"); }",
+					"Main.hx" => "class Main { static function main():Int return Hold.held() == null ? 1 : 0; }"
+				],
+				edit: [
+					"Main.hx" => "class Main { static function main():Int return Type.enumParameters(Hold.held())[0]; }"
+				]
+			},
+			{
+				kind: "give a first argument to an enum whose Dynamic values an unchanged module reads",
+				files: [
+					"Light.hx" => "enum Light { Off; Lit; }",
+					"Hold.hx" => "class Hold { public static function held():Dynamic return Light.Lit; }",
+					"Main.hx"
+						=> "class Main { static function main():Int return Type.enumParameters(Hold.held()).length; }"
+				],
+				edit: [
+					"Light.hx" => "enum Light { Off; Lit(level:Int); }",
+					"Hold.hx" => "class Hold { public static function held():Dynamic return Light.Lit(3); }"
+				]
+			},
+			{
+				kind: "add an argument to an enum whose Dynamic values an unchanged module reads",
+				files: [
+					"Light.hx" => "enum Light { Off; Lit(level:Int, name:String); }",
+					"Hold.hx" => "class Hold { public static function held():Dynamic return Light.Lit(3, \"lamp\"); }",
+					"Main.hx"
+						=> "class Main { static function main():Int return Type.enumParameters(Hold.held()).length; }"
+				],
+				edit: [
+					"Light.hx" => "enum Light { Off; Lit(level:Int, name:String, warm:Bool); }",
+					"Hold.hx"
+						=> "class Hold { public static function held():Dynamic return Light.Lit(3, \"lamp\", true); }"
+				]
+			},
+			{
 				kind: "implement an interface only an unchanged module's type test names",
 				files: [
 					"Named.hx" => named,

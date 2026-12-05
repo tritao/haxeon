@@ -11,13 +11,18 @@ import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.TypedAst.TypedStatement;
+import compiler.types.analysis.Scope;
 import compiler.types.typing.HelperRequests.EqualityRequest;
 import compiler.types.typing.HelperRequests.HelperRequest;
 
-/** Generates declared enum equality and the separate structural Type.enumEq operation. */
+/**
+ * Generates declared enum equality and the separate structural Type.enumEq operation, and, beside the latter, the reader of
+ * a value's arguments that `Type.enumParameters` calls on a value whose enum is known only at run time.
+ */
 class EnumEqualityGenerator {
 	public static inline final EQUALS_PREFIX = "$enum-equals:";
 	public static inline final REFLECTIVE_PREFIX = "$enum-reflect-equals:";
+	public static inline final PARAMETERS_PREFIX = "$enum-parameters:";
 
 	/** Both generated operations keep a semantic value signature when eligible enums become inline values. */
 	public static function equalsName(type:CompilerType):String
@@ -34,10 +39,20 @@ class EnumEqualityGenerator {
 		return type;
 	}
 
+	/**
+	 * Requests the structural comparison of values of `type` and, of an enum with arguments, the reader of its values' arguments
+	 * (one without has `[]` for every value, which `runtime.EnumOf` gives with no helper): what the
+	 * operations on a value known only at run time to be of the enum call (`IrEnumDynamicDispatch`, `runtime.EnumOf`). The
+	 * code asking for them is what puts the enum's values in `Dynamic`, so a warm build asks again exactly when it should; one
+	 * no such operation reaches is dropped from the program.
+	 */
 	public static function requestReflective(session:TypingSession, type:CompilerType, origin:String,
 			span:SourceSpan):CompilerType {
 		type = session.monomorphs.closeReached(type);
-		requestNamed(session, session.helperNames.named(REFLECTIVE_PREFIX, type), type, origin, span);
+		// Asked for with the comparison, by the code that first asks for that: each build's program-wide requests repeat it.
+		if (requestNamed(session, session.helperNames.named(REFLECTIVE_PREFIX, type), type, origin, span)
+			&& hasArguments(session, type))
+			requestNamed(session, session.helperNames.named(PARAMETERS_PREFIX, type), type, origin, span);
 		return type;
 	}
 
@@ -55,10 +70,10 @@ class EnumEqualityGenerator {
 		return session.monomorphs.knownName(type,
 			known -> session.helperNames.named(REFLECTIVE_PREFIX, requestReflective(session, known, origin, span)));
 
+	/** Requests helper `name`; returns whether this unit had not asked for it yet (`TypingSession.requestHelper`). */
 	static function requestNamed(session:TypingSession, name:String, type:CompilerType, origin:String,
-			span:SourceSpan):Void {
-		session.requestHelper(EnumEqualityHelper(name, {type: type, origin: origin, span: span}));
-	}
+			span:SourceSpan):Bool
+		return session.requestHelper(EnumEqualityHelper(name, {type: type, origin: origin, span: span}));
 
 	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
 		var generated:Map<String, TypedFunction> = [];
@@ -75,8 +90,9 @@ class EnumEqualityGenerator {
 				if (request == null)
 					throw new InternalError('Missing enum equality request "$name"');
 				// One that calls the enum's own `equals` makes that method too, which a kept helper would not.
-				var kept = session.keptHelper(name, request.origin, session.helperSpan(request.type, request.span));
-				if (kept != null && (name == session.helperNames.named(REFLECTIVE_PREFIX, request.type)
+				var kept = session.keptHelper(name, request.origin, session.helperSpan(request.type, request.span)),
+					parameters = name == session.helperNames.named(PARAMETERS_PREFIX, request.type);
+				if (kept != null && (parameters || name == session.helperNames.named(REFLECTIVE_PREFIX, request.type)
 					|| EnumConformanceMethods.method(session, request.type, "equals") == null)) {
 					generated.set(name, kept);
 					continue;
@@ -84,8 +100,11 @@ class EnumEqualityGenerator {
 				var context = session.enterHelperBody(name, request.origin, "$enum-equality");
 				try {
 					var reflective = name == session.helperNames.named(REFLECTIVE_PREFIX, request.type),
-						custom = reflective ? null : EnumConformanceMethods.method(session, request.type, "equals");
-					generated.set(name, equalityFunction(session, request, reflective));
+						custom = reflective || parameters ? null : EnumConformanceMethods.method(session, request.type,
+							"equals");
+					generated.set(name,
+						parameters ? parametersFunction(session, typer, request) : equalityFunction(session,
+						request, reflective));
 					if (custom != null) {
 						var customName = EnumConformanceMethods.name(request.type, "equals");
 						if (!generated.exists(customName))
@@ -102,6 +121,39 @@ class EnumEqualityGenerator {
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
 		return [for (name in names) generated.get(name)];
+	}
+
+	/** Whether a case of the enum `type` has an argument. */
+	static function hasArguments(session:TypingSession, type:CompilerType):Bool
+		return switch type {
+			case TInstance(NominalKind.Enum, name, _):
+				var declaration = session.enumDecls.get(name.name);
+				declaration != null && Lambda.exists(declaration.cases, constructor -> constructor.params.length != 0);
+			default: false;
+		};
+
+	/** `Type.enumParameters` of a value of the enum `req.type`, as the call reads it where the enum is known (`EnumReflection`). */
+	static function parametersFunction(session:TypingSession, typer:BodyTyper, req:EqualityRequest):TypedFunction {
+		var type = req.type,
+			span = session.helperSpan(type, req.span),
+			result = TArray(TDynamic),
+			value = new TypedExpression(TLocal("value"), type, span);
+		return {
+			name: session.helperNames.named(PARAMETERS_PREFIX, type),
+			role: ProviderFunction(type, ReflectParameters),
+			origin: req.origin,
+			originKind: Helper,
+			typeArguments: null,
+			owner: null,
+			isStatic: true,
+			isConstructor: false,
+			arguments: [{name: "value", type: type}],
+			result: result,
+			statements: [TReturn(EnumReflection.parameters(session, typer, value, new Scope(), span), span)],
+			cells: [],
+			cellCaptures: [],
+			span: span
+		};
 	}
 
 	static function equalityFunction(session:TypingSession, req:EqualityRequest, reflective:Bool):TypedFunction {

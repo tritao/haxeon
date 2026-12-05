@@ -1,12 +1,15 @@
 package compiler.ir.passes.objects;
 
+import compiler.core.Provides.ProviderOperation;
 import compiler.core.StdlibNames;
+import compiler.ir.model.Ir.IrEnum;
 import compiler.ir.model.Ir.IrNative;
 import compiler.ir.model.Ir.IrObject;
 import compiler.ir.model.Ir.IrStaticField;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.names.IrReferenceIdentity;
 import compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences;
@@ -43,12 +46,15 @@ class IrTypeDescriptors {
 	/** The native `Type.enumIndex` reads an enum value's case through when its enum is known only at run time (`runtime.EnumOf`). */
 	public static inline final ENUM_INDEX = "__type_enum_index";
 
+	/** The native `Type.enumParameters` reads them through when the enum is known only at run time (`runtime.EnumOf`). */
+	public static inline final ENUM_PARAMETERS = "__type_enum_parameters";
+
 	/** The native a test against a held type value runs (`runtime.TypeTest`), made here per program. */
 	public static inline final IS_INSTANCE = "__type_is_instance";
 
 	/** The natives std declares that the compiler makes per program, before any backend sees them. */
 	public static function generatedSymbols():Array<String>
-		return [CLASS_OF, ENUM_OF, ENUM_INDEX, IS_INSTANCE];
+		return [CLASS_OF, ENUM_OF, ENUM_INDEX, ENUM_PARAMETERS, IS_INSTANCE];
 
 	/**
 	 * The function that implements `IS_INSTANCE` when `natives` declare it, with the natives left; null when no code tests
@@ -104,30 +110,52 @@ class IrTypeDescriptors {
 	static inline final OBJECT_TYPE_HASH = "__dynamic_object_type_id";
 
 	/**
-	 * The functions that implement `CLASS_OF` and `ENUM_OF` when `natives` declare them (`classOf`, `enumOf`), with what they
-	 * need; `classes` and `enums` give each object's or enum's declaration (a specialization's is its generic's), asked for only
-	 * then. Null when no code reads a value's class or enum.
+	 * The functions that implement `CLASS_OF`, `ENUM_OF`, `ENUM_INDEX` and `ENUM_PARAMETERS` when `natives` declare them, with
+	 * what they need; `classes` and `enums` give each object's or enum's declaration (a specialization's is its generic's),
+	 * asked for only then; `programFunctions` are the program's, whose enum parameters helpers the last calls, and `layouts` its
+	 * enums' layouts, which say the enums with no argument to read. Null when no code reads a value's class or enum.
 	 */
 	public static function ofValues(natives:Array<IrNative>, objects:Array<IrObject>, classes:Void->Map<String, String>,
-			enums:Void->Map<String, String>):Null<ClassOf> {
+			enums:Void->Map<String, String>, programFunctions:Array<IrFunction>,
+			layouts:Void->Array<IrEnum>):Null<ClassOf> {
 		var classNative = nativeOf(natives, CLASS_OF),
 			enumNative = nativeOf(natives, ENUM_OF),
-			indexNative = nativeOf(natives, ENUM_INDEX);
-		if (classNative == null && enumNative == null && indexNative == null)
+			indexNative = nativeOf(natives, ENUM_INDEX),
+			parametersNative = nativeOf(natives, ENUM_PARAMETERS);
+		if (classNative == null && enumNative == null && indexNative == null && parametersNative == null)
 			return null;
 		var functions:Array<IrFunction> = [], declared:Map<String, Bool> = [];
 		if (classNative != null)
 			functions.push(classOf(classNative, objects, classes(), declared));
 		if (enumNative != null)
 			functions.push(enumOf(enumNative, enums(), declared));
-		if (indexNative != null)
-			functions.push(enumIndexOf(indexNative, enums()));
+		if (indexNative != null) {
+			var arms:Map<String, (IrBuilder, IrValue) -> IrValue> = [];
+			for (name in enums().keys())
+				arms.set(name, (builder, value) -> builder.enumIndex(value));
+			functions.push(byEnum(indexNative, enums(), arms));
+		}
+		if (parametersNative != null) {
+			// An enum with no argument has none to read: null, which `runtime.EnumOf` gives as `[]`.
+			var arms:Map<String, (IrBuilder, IrValue) -> IrValue> = [], result = parametersNative.result;
+			for (layout in layouts())
+				if (!Lambda.exists(layout.cases, constructor -> constructor.params.length != 0))
+					arms.set(layout.name, (builder, value) -> builder.constNull(result));
+			for (fn in programFunctions)
+				switch [fn.provides, fn.arguments.length == 1 ? fn.arguments[0].type : null] {
+					case [Serves(_, operation), Enum(name)] if (IrProviders.base(operation) == ReflectParameters):
+						var helper = fn.name, result = fn.result;
+						arms.set(name, (builder, value) -> builder.call(helper, [value], result));
+					default:
+				}
+			functions.push(byEnum(parametersNative, enums(), arms));
+		}
 		var declarations = [for (declaration in declared.keys()) declaration];
 		declarations.sort(Reflect.compare);
 		return {
 			natives: [
-				for (native in natives) if (native != classNative && native != enumNative
-					&& native != indexNative) native
+				for (native in natives) if (native != classNative && native != enumNative && native != indexNative
+					&& native != parametersNative) native
 			],
 			functions: functions,
 			declarations: declarations
@@ -135,17 +163,18 @@ class IrTypeDescriptors {
 	}
 
 	/**
-	 * The function that implements `native` (`ENUM_INDEX`): the case index of the enum value `value`, found by an exact test
-	 * against each enum the program has, then read as `TEnumIndex` reads it. A specialization has a layout of its own, and the
-	 * test against its generic declaration accepts it too, so the specializations are tested first. A value of no enum, null
-	 * included, throws.
+	 * The function that implements `native` (`ENUM_INDEX`, `ENUM_PARAMETERS`) on the enum value `value`: an exact test against
+	 * each enum of `enums` in turn, and that enum's arm on the value as one of it. A specialization has a layout of its own, and
+	 * the test against its generic declaration accepts it too, so the specializations are tested first. A value of no enum, null
+	 * included, throws; so does one of an enum without an arm, naming it, as the typer missed a reader it should have requested.
 	 */
-	static function enumIndexOf(native:IrNative, enums:Map<String, String>):IrFunction {
+	static function byEnum(native:IrNative, enums:Map<String, String>,
+			arms:Map<String, (IrBuilder, IrValue) -> IrValue>):IrFunction {
 		var builder = new IrBuilder(),
 			value = builder.argument("value", Dyn),
 			names = [for (name in enums.keys()) name];
 		names.sort((left, right) -> {
-			var leftGeneric = enums.get(left) == left, rightGeneric = enums.get(right) == right;
+			var leftGeneric = (enums.get(left) ?? left) == left, rightGeneric = (enums.get(right) ?? right) == right;
 			return leftGeneric == rightGeneric ? Reflect.compare(left, right) : leftGeneric ? 1 : -1;
 		});
 		for (name in names) {
@@ -153,11 +182,31 @@ class IrTypeDescriptors {
 			builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Enum(name))], Bool), matched,
 				next);
 			builder.select(matched);
-			builder.returnValue(builder.enumIndex(builder.safeCast(value, Enum(name))));
+			var arm = arms.get(name);
+			if (arm == null)
+				builder.throwValue(builder.toDyn(builder.constString('No reader of the enum "${enums.get(name) ?? name}"')));
+			else
+				builder.returnValue(arm(builder, builder.safeCast(value, Enum(name))));
 			builder.select(next);
 		}
 		builder.throwValue(builder.toDyn(builder.constString("Not an enum value")));
 		return builder.finish(native.name, native.result, Ordinary);
+	}
+
+	/**
+	 * `functions` without the readers of enum arguments when `natives` do not declare `ENUM_PARAMETERS`, whose function alone
+	 * calls them: typed for every enum with arguments whose values reach `Dynamic`, they are part of a program that reads
+	 * them, and of no other.
+	 */
+	public static function withoutUnreadParameters(natives:Array<IrNative>,
+			functions:Array<IrFunction>):Array<IrFunction> {
+		if (nativeOf(natives, ENUM_PARAMETERS) != null)
+			return functions;
+		return [for (fn in functions)
+			switch fn.provides {
+				case Serves(_, operation) if (IrProviders.base(operation) == ReflectParameters): continue;
+				default: fn;
+			}];
 	}
 
 	static function nativeOf(natives:Array<IrNative>, symbol:String):Null<IrNative> {

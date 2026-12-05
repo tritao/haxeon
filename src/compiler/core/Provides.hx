@@ -4,6 +4,7 @@ package compiler.core;
 enum abstract ProviderOperation(String) to String {
 	var Equals = "equals";
 	var ReflectEquals = "reflect-equals";
+	var ReflectParameters = "reflect-parameters";
 	var Hash = "hash";
 	var Compare = "compare";
 	var CustomMethod = "custom-method";
@@ -57,6 +58,7 @@ class ProviderOperations {
 			base = colon < 0 ? operation : operation.substr(0, colon);
 		return base == ProviderOperation.Equals
 			|| base == ProviderOperation.ReflectEquals
+			|| base == ProviderOperation.ReflectParameters
 			|| base == ProviderOperation.CustomMethod
 			|| base == ProviderOperation.Hash
 			|| base == ProviderOperation.Compare

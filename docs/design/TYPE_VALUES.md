@@ -7,10 +7,14 @@ Phase 2's slices 1 to 3 have landed: a class, interface, enum or `String` named 
 (`Class<T>`, `Enum<T>`), and `getClassName`, `getEnumName`, `getSuperClass`, `getInstanceFields`, `getClassFields`,
 `getEnumConstructs`, `getClass`, `getEnum` and `typeof` (with `ValueType`) are ordinary code in `stdlib/Type.hx`.
 `createInstance` with an array literal and `createEmptyInstance` are still folded on a class named where they are called
-(`TypeReflection`); `resolveClass` and `resolveEnum` are `E1009` until phase 3. `enumIndex` and `enumConstructor` on
-`Dynamic` are ordinary code over `runtime.EnumOf.enumIndex`, whose native the compiler makes per program beside
-`__type_enum_of`, an exact test against each enum (specializations first) and then the case index. Left of slice 3:
-`enumParameters` on `Dynamic`, `EnumValue` as a type, and `haxe.EnumTools` as stdlib code. Phase 2's decisions are taken (end of the note).
+(`TypeReflection`); `resolveClass` and `resolveEnum` are `E1009` until phase 3. `enumIndex`, `enumConstructor` and
+`enumParameters` on `Dynamic` are ordinary code over `runtime.EnumOf`, whose natives the compiler makes per program beside
+`__type_enum_of`: an exact test against each enum (specializations first), then the case index, or a call of the enum's
+argument reader. The reader is typed from the same code as the static `enumParameters` (`EnumReflection.parameters`), so
+both answer alike; it is asked for with the enum's reflective equality, by the code that puts its values in `Dynamic`, as a
+gate on "some code reads arguments dynamically" would leave warm builds unlike fresh ones. A program whose code never
+reads them has the readers left out at assembly. Left of slice 3: `EnumValue` as a type, and `haxe.EnumTools` as stdlib
+code. Phase 2's decisions are taken (end of the note).
 
 ### As built
 
@@ -185,8 +189,8 @@ itself (`STRUCTURE_VALUES.md`), so `getClass` of a structure that holds a class 
 `getEnum(v)` on a value of a known enum type is a constant. On `Dynamic` or `EnumValue` it is its own IR operation,
 `EnumDescriptorOf(value)`, lowered for now as the existing test chain of `IrEnumDynamicDispatch` (one arm per boxed enum,
 linear in their number), so the lowering can later move to enum ids in the same table without changing its users.
-`HEnum` gets no global. The same operation serves `Type.enumConstructor` and `Type.enumParameters` on `Dynamic` (the
-descriptor's `constructs[index]`, and a per-enum generated helper for the arguments, as phase 1 writes them out inline).
+`HEnum` gets no global. The same test chain serves `Type.enumConstructor` and `Type.enumParameters` on `Dynamic` (the
+descriptor's `cases()[index]`, and a per-enum generated reader for the arguments, as phase 1 writes them out inline).
 
 ### 3. Typing
 

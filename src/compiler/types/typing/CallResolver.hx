@@ -558,10 +558,14 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			return typeEnumEq(value, others[0], scope, span);
 		var type = EnumReflection.enumType(value.type);
 		// An enum known only at run time is read there, by the function `Type` declares.
-		if (type == null && (name == "Type.enumIndex" || name == "Type.enumConstructor"))
+		if (type == null && name != "Type.enumEq")
 			return new TypedExpression(TCall(name, [
 				bodyTyper.coerce(value, TDynamic, '$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING)
-			]), name == "Type.enumIndex" ? TInt : TString, span);
+			]), switch name {
+				case "Type.enumIndex": TInt;
+				case "Type.enumConstructor": TString;
+				default: TArray(TDynamic);
+			}, span);
 		if (type == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION, '$name requires an enum value',
 				span));

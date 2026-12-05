@@ -1,8 +1,8 @@
 /**
  * Haxe's `Type` API, for code written for Haxe: each function reads the class's or enum's descriptor (`Class<T>`,
  * `Enum<T>`). The compiler still provides the functions that need more than a descriptor: `createInstance`,
- * `createEmptyInstance`, `createEnum`, `createEnumIndex`, `allEnums`, `enumParameters` and `enumEq`, and `enumIndex` and
- * `enumConstructor` of a value whose enum it knows; `resolveClass` and `resolveEnum` are not supported yet.
+ * `createEmptyInstance`, `createEnum`, `createEnumIndex`, `allEnums` and `enumEq`, and `enumIndex`, `enumConstructor` and
+ * `enumParameters` of a value whose enum it knows; `resolveClass` and `resolveEnum` are not supported yet.
  */
 class Type {
 	/** The class `o` is an object of, `String` for a string; null for null and for a value of no class. */
@@ -31,6 +31,13 @@ class Type {
 			throw "Not an enum value";
 		return descriptor.cases()[runtime.EnumOf.enumIndex(e)];
 	}
+
+	/**
+	 * The arguments `e` was made with, as a new array, as `enumIndex` finds its case. Each enum whose values reach `Dynamic`
+	 * can be read, which is every enum a value of this function can be.
+	 */
+	public static function enumParameters(e:Dynamic):Array<Dynamic>
+		return runtime.EnumOf.enumParameters(e);
 
 	/** What kind of value `v` is, with its class or enum when it has one. */
 	public static function typeof(v:Dynamic):ValueType {
