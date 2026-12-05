@@ -38,6 +38,7 @@ import compiler.types.TypedAst.TypedSwitchArrayPattern;
 import compiler.types.TypedAst.TypedCaptureSource;
 import compiler.ir.gen.IrSsaVariables.IrSsaScratch;
 import compiler.ir.model.Ir.IrBlock;
+import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.model.Ir.IrValue;
 import compiler.ir.model.Ir.IrType;
 import compiler.ir.model.Ir.IrObject;
@@ -1708,7 +1709,7 @@ class IrGenerator {
 						}
 					default: false;
 				};
-			default: Type.enumEq(left, right);
+			default: IrTypeIdentity.same(left, right);
 		};
 
 	function flatValueObjectName(type:CompilerType):Null<String>
@@ -5251,7 +5252,7 @@ class IrGenerator {
 		if (isNullExpression(left) || isNullExpression(right))
 			return false;
 		var leftType = lowerType(left.type), rightType = lowerType(right.type);
-		if (!Type.enumEq(leftType, rightType))
+		if (!IrTypeIdentity.same(leftType, rightType))
 			return false;
 		return isNullableScalar(leftType);
 	}

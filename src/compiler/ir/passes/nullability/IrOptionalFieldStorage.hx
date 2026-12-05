@@ -718,7 +718,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 							source = planFor(fields[2], fields[3]);
 						if (target == null || source == null)
 							throw new InternalError('Incompatible optional field copy "$name"');
-						if (!Type.enumEq(target.type, source.type)
+						if (!IrTypeIdentity.same(target.type, source.type)
 							|| target.slots.length != source.slots.length)
 							throw new InternalError('Incompatible optional field copy "$name"');
 						var destination = body.operand(row, 0),

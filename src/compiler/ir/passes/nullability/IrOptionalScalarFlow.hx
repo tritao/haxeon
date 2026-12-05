@@ -17,6 +17,7 @@ import compiler.ir.model.TypeKey;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.passes.values.IrInlineValueLayout.IrInlineValueSlot;
 import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.passes.nullability.IrOptionalValueFlow.IrOptionalHelpers;
@@ -699,7 +700,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 
 	function inlineOptionalField(owner:IrValue, field:String, type:IrType):Bool {
 		var declared = declaredField(owner.type, field);
-		return declared != null && optional(declared.type) != null && Type.enumEq(declared.type, type);
+		return declared != null && optional(declared.type) != null && IrTypeIdentity.same(declared.type, type);
 	}
 
 	function hasAlias(arguments:Array<IrValue>, aliases:Map<Int, OptionalAlias>):Bool {
@@ -778,7 +779,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			if (aliases.exists(arguments[index].id)) {
 				var formal = called.arguments[index];
 				if ((formal.name == "this" && !snapshotOnlyReceiver(called, terminalReceiver))
-					|| !Type.enumEq(formal.type, arguments[index].type))
+					|| !IrTypeIdentity.same(formal.type, arguments[index].type))
 					return false;
 			}
 		return true;
@@ -826,7 +827,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					case ConstNull(out) if (values.exists(out.id)):
 					case Phi(out, inputs) if (values.exists(out.id)):
 						for (input in inputs)
-							if (!values.exists(input.value.id) || !Type.enumEq(input.value.type, out.type))
+							if (!values.exists(input.value.id) || !IrTypeIdentity.same(input.value.type, out.type))
 								return false;
 					case Phi(_, inputs):
 						for (input in inputs)

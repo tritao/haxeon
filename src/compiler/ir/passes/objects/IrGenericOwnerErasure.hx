@@ -407,7 +407,7 @@ class IrGenericOwnerErasure {
 
 	public static function convert(builder:IrBuilder, value:IrValue, type:IrType,
 			objects:Map<String, IrObject>):IrValue {
-		if (Type.enumEq(value.type, type)) return value;
+		if (IrTypeIdentity.same(value.type, type)) return value;
 		if ((switch (type) {
 			case Dyn: true;
 			default: false;
