@@ -4,6 +4,10 @@ import UiExplorer;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Shared;
+import haxeon.ui.core.ValueView;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.layout.AppShell;
@@ -16,6 +20,10 @@ import shell.TopBar;
 
 /** Persistent resizable catalog/content/inspector shell around Explorer pages. */
 class ExplorerShell {
+	/** The selected page's content. */
+	public static function page(explorer:UiExplorer):View
+		return explorer.buildPage();
+
 	public static function build(explorer:UiExplorer):View {
 		var mainStyle = new LayoutStyle();
 		mainStyle.width = LayoutAxis.grow();
@@ -27,7 +35,7 @@ class ExplorerShell {
 		scrollStyle.width = LayoutAxis.grow();
 		scrollStyle.height = LayoutAxis.grow();
 		scrollStyle.clipVertical = true;
-		var pageScroll = new ScrollView("page-scroll", explorer.buildPage(), scrollStyle,
+		var pageScroll = new ScrollView("page-scroll", new PageView(explorer), scrollStyle,
 			ScrollAxis.Vertical);
 		var main:View = new Column("main-content", [explorer.keyed("page", pageScroll)], mainStyle);
 		if (explorer.state.inspector.open && explorer.width >= 880.0) {
@@ -45,7 +53,7 @@ class ExplorerShell {
 		catalogDividerStyle.background = explorer.state.lightTheme
 			? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24);
 		var shellContent:View = new SplitView("catalog-content",
-			CatalogSidebar.build(explorer), main, resizableSide: SplitSide.Leading,
+			new CatalogSidebar(explorer), main, resizableSide: SplitSide.Leading,
 			extent: explorer.state.catalogWidth > 0.0
 			? explorer.state.catalogWidth : (explorer.width < 760.0 ? 176.0 : 212.0),
 			minimumExtent: explorer.width < 760.0 ? 160.0 : 176.0, maximumExtent: 300.0, dividerExtent: 8.0,
@@ -61,4 +69,21 @@ class ExplorerShell {
 			null, null, shellStyle);
 		return new DefaultTextStyle(shell, TextStyleOverride.text(15.0));
 	}
+}
+
+/**
+ * The selected page as a component of its own: it reads the selected page, so opening one builds the page again and not
+ * the shell around it.
+ */
+struct PageView implements ValueView {
+	final explorer:Shared<UiExplorer>;
+
+	public function new(explorer:UiExplorer)
+		this.explorer = new Shared(explorer);
+
+	public function scopeKey():Null<String>
+		return "page";
+
+	public function body(context:BuildContext):ViewRoot
+		return ExplorerShell.page(explorer.value).build(context);
 }

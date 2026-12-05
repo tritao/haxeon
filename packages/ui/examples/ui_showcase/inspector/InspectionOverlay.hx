@@ -7,30 +7,40 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.Point;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
+import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.HitTest;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiInspector;
+import haxeon.ui.core.ValueView;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.WidgetId;
 import haxeon.ui.widgets.CanvasView;
 import haxeon.ui.widgets.layout.Stack;
 
 /** Pointer selection, focus tracking, and clipped render-node highlighting. */
 class InspectionOverlay {
+	/** Adds the highlight layer while the inspector is open: the root reads only that, the layer the node it shows. */
 	public static function addHighlight(explorer:UiExplorer, layers:Array<StackChild>):Void {
+		if (!explorer.state.inspector.open) return;
+		layers.push(new StackChild("inspector-highlight-layer", new InspectionHighlight(explorer), 0.0, 0.0, 32767));
+	}
+
+	/** The highlight of the hovered node, else the selected one; it draws nothing when there is neither. */
+	public static function highlight(explorer:UiExplorer):CanvasView {
 		var highlightId = explorer.state.inspector.hoveredNodeId
 			!= 0 ? explorer.state.inspector.hoveredNodeId : explorer.state.inspector.selectedNodeId;
-		if (!explorer.state.inspector.open || highlightId == 0) return;
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.grow();
-		var highlight = new CanvasView("inspector-highlight", (canvas, overlayGeometry) -> {
+		return new CanvasView("inspector-highlight", (canvas, overlayGeometry) -> {
+			if (highlightId == 0) return;
 			var root = explorer.context.root;
 			var node = root == null ? null : root.find(new WidgetId(highlightId));
 			drawHighlight(canvas, node == null ? null : node.resolved, overlayGeometry);
 		}, style, null, false);
-		layers.push(new StackChild("inspector-highlight-layer", highlight, 0.0, 0.0, 32767));
 	}
 
 	/**
@@ -142,4 +152,18 @@ class InspectionOverlay {
 		for (record in records) if (record.id == id) return record;
 		return null;
 	}
+}
+
+/** The inspector's highlight as a component of its own: hovering builds it again, not the explorer's root. */
+struct InspectionHighlight implements ValueView {
+	final explorer:Shared<UiExplorer>;
+
+	public function new(explorer:UiExplorer)
+		this.explorer = new Shared(explorer);
+
+	public function scopeKey():Null<String>
+		return "inspector-highlight";
+
+	public function body(context:BuildContext):ViewRoot
+		return InspectionOverlay.highlight(explorer.value).build(context);
 }
