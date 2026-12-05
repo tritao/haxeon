@@ -297,6 +297,10 @@ class IrBody {
 			default: throw new InternalError('IR body row $row has no successors');
 		};
 
+	/** The rows, block by block in layout order, each block's terminator last: for a pass that reads them all and edits none. */
+	public inline function rows():IrBodyRows
+		return new IrBodyRows(this);
+
 	/** The row after `row` in its block, or -1 after the last. */
 	public inline function nextRow(row:Int):Int
 		return nextRows[row];
@@ -1181,6 +1185,34 @@ class IrBody {
 				ints[aux]);
 			default: throw new InternalError('IR body row $row is not a terminator');
 		};
+	}
+}
+
+/** The rows of a body in layout order, block by block, each block's terminator last (`IrBody.rows`). */
+@:nullSafety(Strict)
+class IrBodyRows {
+	final body:IrBody;
+	var block = 0;
+	var row:Int;
+
+	public function new(body:IrBody) {
+		this.body = body;
+		row = body.blockCount() > 0 ? body.firstRow(0) : -1;
+		skipEmpty();
+	}
+
+	function skipEmpty():Void
+		while (row < 0 && ++block < body.blockCount())
+			row = body.firstRow(block);
+
+	public inline function hasNext():Bool
+		return row >= 0;
+
+	public function next():Int {
+		var current = row;
+		row = body.nextRow(row);
+		skipEmpty();
+		return current;
 	}
 }
 

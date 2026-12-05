@@ -1,5 +1,9 @@
 package compiler.backend.wasm;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrSymbol;
+import compiler.ir.model.IrValueId;
 
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmValueLayout;
@@ -7,10 +11,8 @@ import compiler.core.InternalError;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOperands;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.SourceProvenance.Located;
 import compiler.ir.verify.IrVerifier;
 
 /** Source signature retained while a direct function uses scalar Wasm parameters and results. */
@@ -157,7 +159,7 @@ class WasmScalarAbi {
 			for (name in methodNames)
 				if (candidates.exists(name)) {
 					var fn = originals.get(name);
-					if (fn == null || !receiverDoesNotEscape(fn, candidates)) {
+					if (fn == null || !receiverDoesNotEscape(fn.encodedBody(), candidates)) {
 						candidates.remove(name);
 						changed = true;
 					}
@@ -170,7 +172,7 @@ class WasmScalarAbi {
 			for (name in methodNames)
 				if (safeCandidates.exists(name)) {
 					var fn = originals.get(name);
-					if (fn == null || !safeReceiver(fn, safeCandidates)) {
+					if (fn == null || !safeReceiver(fn.encodedBody(), safeCandidates)) {
 						safeCandidates.remove(name);
 						changed = true;
 					}
@@ -183,7 +185,7 @@ class WasmScalarAbi {
 		for (name in methodNames)
 			if (candidates.exists(name)) {
 				var fn = originals.get(name);
-				if (!safeCandidates.exists(name) || (fn != null && directlyThrows(fn)))
+				if (!safeCandidates.exists(name) || (fn != null && directlyThrows(fn.encodedBody())))
 					throwing.set(name, true);
 			}
 		changed = true;
@@ -192,7 +194,7 @@ class WasmScalarAbi {
 			for (name in methodNames)
 				if (candidates.exists(name) && !throwing.exists(name)) {
 					var fn = originals.get(name);
-					if (fn != null && callsThrowingMethod(fn, throwing)) {
+					if (fn != null && callsThrowingMethod(fn.encodedBody(), throwing)) {
 						throwing.set(name, true);
 						changed = true;
 					}
@@ -233,70 +235,73 @@ class WasmScalarAbi {
 
 	function planScalarVirtuals():Void {
 		var index = IrProgramIndex.of(program), seen:Map<String, Bool> = [];
-		for (fn in program.functions)
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case MethodCall(out, receiver, method, _, _) if (!values.isValue(receiver.type)):
-							var key = virtualKey(receiver.type, method);
-							if (seen.exists(key))
-								continue;
-							seen.set(key, true);
-							var possible:Array<IrObject> = switch receiver.type {
-								case Obj(name): index.subtypesOf(name);
-								case Virtual(name): index.implementorsOf(name);
-								default: [];
-							};
-							var targets:Array<WasmScalarVirtualTarget> = [],
-								arguments:Null<Array<IrType>> = null,
-								result:IrType = out.type,
-								valid = possible.length > 0,
-								hasValue = values.isValue(result);
-							for (object in possible) {
-								if (object.isValue) {
-									valid = false;
-									break;
-								}
-								var original = index.findMethod(object.name, method),
-									clone = original == null ? null : directClones.get(original),
-									target = original == null ? null : originals.get(original);
-								if (clone == null
-									|| target == null
-									|| target.arguments.length == 0
-									|| !IrVerifier.sameType(target.result, result)) {
-									valid = false;
-									break;
-								}
-								var params = [for (argument in target.arguments.slice(1)) argument.type];
-								if (arguments == null)
-									arguments = params;
-								else if (arguments.length != params.length) {
-									valid = false;
-									break;
-								} else
-									for (position in 0...params.length)
-										if (!IrVerifier.sameType(arguments[position], params[position]))
-											valid = false;
-								for (type in params)
-									if (values.isValue(type))
-										hasValue = true;
-								targets.push({typeName: object.name, clone: clone});
-							}
-							if (valid && hasValue && arguments != null) {
-								targets.sort((left, right) -> depth(right.typeName) - depth(left.typeName));
-								scalarVirtuals.set(key, {
-									signature: {
-										arguments: arguments,
-										result: result,
-										mutatesReceiver: false,
-										throwsReceiver: false,
-										receiverId: -1
-									},
-									targets: targets
-								});
-							}
-						default:
+		for (fn in program.functions) {
+			var body = fn.encodedBody();
+			for (row in body.rows()) {
+				if (body.opcode(row) != IrOpcode.MethodCall)
+					continue;
+				var receiver = body.valueType(body.operand(row, 0));
+				if (values.isValue(receiver))
+					continue;
+				var method = body.symbol(row).name, key = virtualKey(receiver, method);
+				if (seen.exists(key))
+					continue;
+				seen.set(key, true);
+				var possible:Array<IrObject> = switch receiver {
+					case Obj(name): index.subtypesOf(name);
+					case Virtual(name): index.implementorsOf(name);
+					default: [];
+				};
+				var targets:Array<WasmScalarVirtualTarget> = [],
+					arguments:Null<Array<IrType>> = null,
+					result:IrType = body.valueType(body.output(row)),
+					valid = possible.length > 0,
+					hasValue = values.isValue(result);
+				for (object in possible) {
+					if (object.isValue) {
+						valid = false;
+						break;
 					}
+					var original = index.findMethod(object.name, method),
+						clone = original == null ? null : directClones.get(original),
+						target = original == null ? null : originals.get(original);
+					if (clone == null
+						|| target == null
+						|| target.arguments.length == 0
+						|| !IrVerifier.sameType(target.result, result)) {
+						valid = false;
+						break;
+					}
+					var params = [for (argument in target.arguments.slice(1)) argument.type];
+					if (arguments == null)
+						arguments = params;
+					else if (arguments.length != params.length) {
+						valid = false;
+						break;
+					} else
+						for (position in 0...params.length)
+							if (!IrVerifier.sameType(arguments[position], params[position]))
+								valid = false;
+					for (type in params)
+						if (values.isValue(type))
+							hasValue = true;
+					targets.push({typeName: object.name, clone: clone});
+				}
+				if (valid && hasValue && arguments != null) {
+					targets.sort((left, right) -> depth(right.typeName) - depth(left.typeName));
+					scalarVirtuals.set(key, {
+						signature: {
+							arguments: arguments,
+							result: result,
+							mutatesReceiver: false,
+							throwsReceiver: false,
+							receiverId: -1
+						},
+						targets: targets
+					});
+				}
+			}
+		}
 	}
 
 	function depth(name:String):Int {
@@ -342,78 +347,83 @@ class WasmScalarAbi {
 				excluded.set(closureKey(native.result), true);
 		}
 		for (fn in program.functions)
-			if (reachable.exists(fn.name))
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case StaticClosure(out, name):
-								if (noteClosure(out.type, candidates) && !directClones.exists(name.name))
-									excluded.set(closureKey(out.type), true);
-							case InstanceClosure(out, name, receiver):
-								if (noteClosure(out.type, candidates)
-									&& (values.isValue(receiver.type) || !directClones.exists(name.name)))
-									excluded.set(closureKey(out.type), true);
-							case CallClosure(_, closure, arguments):
-								if ((switch (closure.type) {
-									case Dyn: true;
-									default: false;
-								})) {
-									if (!planningBoundaries && !boundariesAdapted)
-										castArities.set(arguments.length, true);
-								} else
-									noteClosure(closure.type, candidates);
-							case SafeCast(out, input):
-								var targetArity = closureArity(out.type),
-									sourceArity = closureArity(input.type);
-								if (planningBoundaries || boundariesAdapted) {
-									if (targetArity >= 0) {
-										if (planningBoundaries && (switch (input.type) {
-											case Dyn: true;
-											default: false;
-										}))
-											noteClosure(out.type, candidates);
-										else
-											excluded.set(closureKey(out.type), true);
-									}
-									if (sourceArity >= 0)
-										excluded.set(closureKey(input.type), true);
-								} else {
-									if (targetArity >= 0)
-										castArities.set(targetArity, true);
-									if (sourceArity >= 0)
-										castArities.set(sourceArity, true);
+			if (reachable.exists(fn.name)) {
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					switch body.opcode(row) {
+						case IrOpcode.StaticClosure:
+							var type = body.valueType(body.output(row));
+							if (noteClosure(type, candidates) && !directClones.exists(body.symbol(row).name))
+								excluded.set(closureKey(type), true);
+						case IrOpcode.InstanceClosure:
+							var type = body.valueType(body.output(row));
+							if (noteClosure(type, candidates)
+								&& (values.isValue(body.valueType(body.operand(row, 0)))
+								|| !directClones.exists(body.symbol(row).name)))
+								excluded.set(closureKey(type), true);
+						case IrOpcode.CallClosure:
+							var closure = body.valueType(body.operand(row, 0));
+							if (closure.match(Dyn)) {
+								if (!planningBoundaries && !boundariesAdapted)
+									castArities.set(body.operandCount(row) - 1, true);
+							} else
+								noteClosure(closure, candidates);
+						case IrOpcode.SafeCast:
+							var output = body.valueType(body.output(row)),
+								input = body.valueType(body.operand(row, 0)),
+								targetArity = closureArity(output),
+								sourceArity = closureArity(input);
+							if (planningBoundaries || boundariesAdapted) {
+								if (targetArity >= 0) {
+									if (planningBoundaries && input.match(Dyn))
+										noteClosure(output, candidates);
+									else
+										excluded.set(closureKey(output), true);
 								}
-							case ToDyn(_, input):
-								if (!planningBoundaries && closureArity(input.type) >= 0)
-									excluded.set(closureKey(input.type), true);
-							default:
-						}
-		for (fn in program.functions)
-			if (reachable.exists(fn.name))
-				for (block in fn.blocks) {
-					for (located in block.instructions) {
-						for (input in IrOperands.inputs(located.value))
-							if (closureArity(input.type) >= 0 && !safeClosureUse(located.value, input))
-								excluded.set(closureKey(input.type), true);
-						switch located.value {
-							case Phi(out, inputs):
-								for (input in inputs)
-									if (closureArity(input.value.type) >= 0
-										&& !IrVerifier.sameType(input.value.type, out.type))
-										excluded.set(closureKey(input.value.type), true);
-							default:
-						}
+								if (sourceArity >= 0)
+									excluded.set(closureKey(input), true);
+							} else {
+								if (targetArity >= 0)
+									castArities.set(targetArity, true);
+								if (sourceArity >= 0)
+									castArities.set(sourceArity, true);
+							}
+						case IrOpcode.ToDyn:
+							if (!planningBoundaries && closureArity(body.valueType(body.operand(row, 0))) >= 0)
+								excluded.set(closureKey(body.valueType(body.operand(row, 0))), true);
+						default:
 					}
-					if (block.terminator != null)
-						switch block.terminator.value {
-							case Return(value) if (closureArity(value.type) >= 0
-								&& !IrVerifier.sameType(value.type, fn.result)):
-								excluded.set(closureKey(value.type), true);
-							case Throw(value), Rethrow(value) if (closureArity(value.type) >= 0):
-								excluded.set(closureKey(value.type), true);
-							default:
-						}
-				}
+			}
+		for (fn in program.functions)
+			if (reachable.exists(fn.name)) {
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					switch body.opcode(row) {
+						// A phi's inputs are checked against its own type, and a terminator's operand against what it leaves to.
+						case IrOpcode.Phi:
+							var output = body.valueType(body.output(row));
+							for (index in 0...body.operandCount(row)) {
+								var input = body.valueType(body.operand(row, index));
+								if (closureArity(input) >= 0 && !IrVerifier.sameType(input, output))
+									excluded.set(closureKey(input), true);
+							}
+						case IrOpcode.Return:
+							var value = body.valueType(body.operand(row, 0));
+							if (closureArity(value) >= 0 && !IrVerifier.sameType(value, fn.result))
+								excluded.set(closureKey(value), true);
+						case IrOpcode.Throw, IrOpcode.Rethrow:
+							var value = body.valueType(body.operand(row, 0));
+							if (closureArity(value) >= 0)
+								excluded.set(closureKey(value), true);
+						case IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch, IrOpcode.Unreachable:
+						default:
+							for (index in 0...body.operandCount(row)) {
+								var input = body.operand(row, index);
+								if (closureArity(body.valueType(input)) >= 0 && !safeClosureUse(body, row, input))
+									excluded.set(closureKey(body.valueType(input)), true);
+							}
+					}
+			}
 		for (key in candidates.keys())
 			if (!excluded.exists(key))
 				scalarClosures.set(key, true);
@@ -421,92 +431,100 @@ class WasmScalarAbi {
 			// Cast adapters can receive any created signature of the same arity.
 			var remove:Array<String> = [];
 			for (fn in program.functions)
-				if (reachable.exists(fn.name))
-					for (block in fn.blocks)
-						for (located in block.instructions)
-							switch located.value {
-								case StaticClosure(out, _), InstanceClosure(out, _, _):
-									if (castArities.exists(closureArity(out.type)))
-										remove.push(closureKey(out.type));
-								case CallClosure(_, closure, _):
-									if (castArities.exists(closureArity(closure.type)))
-										remove.push(closureKey(closure.type));
-								default:
-							}
+				if (reachable.exists(fn.name)) {
+					var body = fn.encodedBody();
+					for (row in body.rows())
+						switch body.opcode(row) {
+							case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
+								var type = body.valueType(body.output(row));
+								if (castArities.exists(closureArity(type)))
+									remove.push(closureKey(type));
+							case IrOpcode.CallClosure:
+								var type = body.valueType(body.operand(row, 0));
+								if (castArities.exists(closureArity(type)))
+									remove.push(closureKey(type));
+							default:
+						}
+				}
 			for (key in remove)
 				scalarClosures.remove(key);
 		}
 	}
 
-	function safeClosureUse(instruction:IrInstruction, value:IrValue):Bool {
-		return switch instruction {
-			case ToDyn(_, input) if (planningBoundaries && input.id == value.id): true;
-			case Call(_, name, arguments):
-				var target = originals.get(name.name),
+	/** Whether row `row` of `body` reads the closure `value` where the scalar callable ABI keeps its meaning. */
+	function safeClosureUse(body:IrBody, row:Int, value:IrValueId):Bool {
+		var type = body.valueType(value), id:Int = value;
+		return switch body.opcode(row) {
+			case IrOpcode.ToDyn if (planningBoundaries && (body.operand(row, 0):Int) == id): true;
+			case IrOpcode.Call:
+				var name = body.symbol(row).name,
+					target = originals.get(name),
 					expected:Null<Array<IrType>> = target == null ? null : [for (arg in target.arguments) arg.type];
 				if (expected == null)
 					for (native in program.natives)
-						if (native.name == name.name)
+						if (native.name == name)
 							expected = native.arguments;
 				if (expected == null) false;
 				else {
-					var safe = arguments.length == expected.length;
+					var count = body.operandCount(row), safe = count == expected.length;
 					if (safe)
-						for (index in 0...arguments.length)
-							if (arguments[index].id == value.id && !IrVerifier.sameType(value.type, expected[index]))
+						for (index in 0...count)
+							if ((body.operand(row, index):Int) == id && !IrVerifier.sameType(type, expected[index]))
 								safe = false;
 					safe;
 				}
-			case MethodCall(_, receiver, method, arguments, _):
+			case IrOpcode.MethodCall:
 				// A typed virtual call transports the same closure reference. Its scalar callable ABI is safe
 				// only when every possible implementation accepts the exact declared signature at that position.
 				var index = IrProgramIndex.of(program),
-					targets = switch receiver.type {
+					targets = switch body.valueType(body.operand(row, 0)) {
 						case Obj(name): index.subtypesOf(name);
 						case Virtual(name): index.implementorsOf(name);
 						default: [];
 					},
+						method = body.symbol(row).name,
+						count = body.operandCount(row) - 1,
 						safe = targets.length > 0;
 				for (object in targets) {
 					var name = index.findMethod(object.name, method),
 						target = name == null ? null : originals.get(name);
-					if (target == null || target.arguments.length != arguments.length + 1) {
+					if (target == null || target.arguments.length != count + 1) {
 						safe = false;
 						break;
 					}
-					for (position in 0...arguments.length)
-						if (arguments[position].id == value.id
-							&& !IrVerifier.sameType(value.type, target.arguments[position + 1].type))
+					for (position in 0...count)
+						if ((body.operand(row, position + 1):Int) == id
+							&& !IrVerifier.sameType(type, target.arguments[position + 1].type))
 							safe = false;
 				}
 				safe;
-			case CallClosure(_, closure, arguments):
-				switch closureFunction(closure.type) {
+			case IrOpcode.CallClosure:
+				switch closureFunction(body.valueType(body.operand(row, 0))) {
 					case Function(expected, _):
-						var safe = expected.length == arguments.length;
+						var count = body.operandCount(row) - 1, safe = expected.length == count;
 						if (safe)
-							for (index in 0...arguments.length)
-								if (arguments[index].id == value.id
-									&& !IrVerifier.sameType(value.type, expected[index]))
+							for (index in 0...count)
+								if ((body.operand(row, index + 1):Int) == id
+									&& !IrVerifier.sameType(type, expected[index]))
 									safe = false;
 						safe;
 					default: false;
 				}
-			case FieldSet(owner, name, stored) if (stored.id == value.id): var field = lookupField(owner.type,
-				name);
-				field != null && IrVerifier.sameType(value.type, field.type);
-			case ArraySet(array, _, stored) if (stored.id == value.id):
-				switch array.type {
-					case Array(element): IrVerifier.sameType(value.type, element);
+			case IrOpcode.FieldSet if ((body.operand(row, 1):Int) == id):
+				var field = lookupField(body.valueType(body.operand(row, 0)), body.symbol(row).name);
+				field != null && IrVerifier.sameType(type, field.type);
+			case IrOpcode.ArraySet if ((body.operand(row, 2):Int) == id):
+				switch body.valueType(body.operand(row, 0)) {
+					case Array(element): IrVerifier.sameType(type, element);
 					default: false;
 				}
-			case GlobalSet(name, stored) if (stored.id == value.id):
-				var safe = false;
+			case IrOpcode.GlobalSet if ((body.operand(row, 0):Int) == id):
+				var name = body.symbol(row).name, safe = false;
 				for (field in program.staticFields)
 					if (field.name == name)
-						safe = IrVerifier.sameType(value.type, field.type);
+						safe = IrVerifier.sameType(type, field.type);
 				safe;
-			case Equal(_, _, _): true;
+			case IrOpcode.Equal: true;
 			default: false;
 		};
 	}
@@ -568,127 +586,48 @@ class WasmScalarAbi {
 		};
 
 	/** The receiver may be scalarized when no reference to its place escapes the method. */
-	function receiverDoesNotEscape(fn:IrFunction, candidates:Map<String, Bool>):Bool {
-		var aliases:Map<Int, Bool> = [fn.arguments[0].id => true], changed = true;
+	function receiverDoesNotEscape(body:IrBody, candidates:Map<String, Bool>):Bool {
+		var aliases:Map<Int, Bool> = [(body.argument(0):Int) => true], changed = true;
 		while (changed) {
 			changed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case FieldGet(out, owner,
-							_) if (aliases.exists(owner.id) && values.isValue(out.type) && !aliases.exists(out.id)):
-							aliases.set(out.id, true);
-							changed = true;
-						default:
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.FieldGet) {
+					var out:Int = body.output(row);
+					if (aliases.exists(body.operand(row, 0)) && values.isValue(body.valueType(body.output(row)))
+						&& !aliases.exists(out)) {
+						aliases.set(out, true);
+						changed = true;
 					}
-		}
-		for (block in fn.blocks) {
-			for (located in block.instructions) {
-				switch located.value {
-					case Phi(_, inputs):
-						for (input in inputs)
-							if (aliases.exists(input.value.id))
-								return false;
-					default:
 				}
-				var touches = false;
-				for (input in IrOperands.inputs(located.value))
-					if (aliases.exists(input.id))
-						touches = true;
-				if (!touches)
-					continue;
-				switch located.value {
-					case FieldGet(_, owner, _) if (aliases.exists(owner.id)):
-					case FieldSet(owner, field, value) if (aliases.exists(owner.id)):
-						if (aliases.exists(value.id)) {
-							var declared = lookupField(owner.type, field);
-							if (declared == null || !values.isValue(declared.type))
-								return false;
-						}
-					case Call(_, name, arguments) if (candidates.exists(name.name) && arguments.length > 0
-						&& aliases.exists(arguments[0].id)):
-						for (argument in arguments.slice(1))
-							if (aliases.exists(argument.id))
-								return false;
-					case MethodCall(_, owner, method, arguments, _) if (aliases.exists(owner.id)):
-						var target = resolveMethod(owner.type, method);
-						if (target == null || !candidates.exists(target))
+		}
+		for (row in body.rows()) {
+			var opcode = body.opcode(row), touches = false;
+			for (index in 0...body.operandCount(row))
+				if (aliases.exists(body.operand(row, index)))
+					touches = true;
+			if (!touches)
+				continue;
+			switch opcode {
+				case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))):
+				case IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))):
+					if (aliases.exists(body.operand(row, 1))) {
+						var declared = lookupField(body.valueType(body.operand(row, 0)), body.symbol(row).name);
+						if (declared == null || !values.isValue(declared.type))
 							return false;
-						for (argument in arguments)
-							if (aliases.exists(argument.id))
-								return false;
-					default:
-						return false;
-				}
-			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Return(value), Throw(value), Rethrow(value), Branch(value, _, _),
-						Switch(value, _, _) if (aliases.exists(value.id)):
-						return false;
-					default:
-				}
-		}
-		return true;
-	}
-
-	/** A receiver can be written back at return when no callback can observe its intermediate state. */
-	function safeReceiver(fn:IrFunction, candidates:Map<String, Bool>):Bool {
-		var aliases:Map<Int, Bool> = [
-			for (argument in fn.arguments)
-				if (values.isValue(argument.type)) argument.id => true
-		],
-			changed = true;
-		while (changed) {
-			changed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case ValueInit(out) if (values.isValue(out.type) && !aliases.exists(out.id)):
-							aliases.set(out.id, true);
-							changed = true;
-						case FieldGet(out, owner,
-							_) if (aliases.exists(owner.id) && values.isValue(out.type) && !aliases.exists(out.id)):
-							aliases.set(out.id, true);
-							changed = true;
-						default:
 					}
-		}
-		for (block in fn.blocks) {
-			for (located in block.instructions)
-				switch located.value {
-					case Phi(_, inputs):
-						for (input in inputs)
-							if (aliases.exists(input.value.id))
-								return false;
-					case FieldGet(_, owner, _), FieldSet(owner, _, _) if (aliases.exists(owner.id)):
-					case ValueInit(out) if (values.isValue(out.type)):
-					case Call(_, name,
-						args) if (candidates.exists(name.name) && args.length > 0 && aliases.exists(args[0].id)):
-					case MethodCall(_, owner, method, _, _) if (aliases.exists(owner.id)):
-						var target = resolveMethod(owner.type, method);
-						if (target == null || !candidates.exists(target))
+				case IrOpcode.Call if (candidates.exists(body.symbol(row).name)
+					&& aliases.exists(body.operand(row, 0))):
+					for (index in 1...body.operandCount(row))
+						if (aliases.exists(body.operand(row, index)))
 							return false;
-					case ConstVoid(_), ConstInt(_, _), ConstFloat(_, _), ConstString(_, _), ConstBool(_, _),
-						ConstNull(_), ToDyn(_, _), Add(_, _, _),
-						Sub(_, _, _), Mul(_, _, _), BitAnd(_, _, _), BitXor(_, _, _), BitOr(_, _, _),
-						ShiftLeft(_, _, _), ShiftRight(_, _, _),
-						UnsignedShiftRight(_, _, _), Less(_, _, _), LessEqual(_, _, _), Equal(_, _, _),
-						IntToFloat(_, _), IntToInt64(_, _), Int64ToInt(_, _), Int64ToFloat(_, _), FloatToFloat(_, _),
-						UnsignedLess(_, _, _), UnsignedLessEqual(_, _, _), UnsignedToFloat(_, _):
-						for (input in IrOperands.inputs(located.value))
-							if (aliases.exists(input.id))
-								return false;
-					case BeginTry(_, _, _), EndTry(_, _), Catch(_):
-					default:
+				case IrOpcode.MethodCall if (aliases.exists(body.operand(row, 0))):
+					var target = resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
+					if (target == null || !candidates.exists(target))
 						return false;
-				}
-			if (block.terminator == null)
-				return false;
-			switch block.terminator.value {
-				case Branch(value, _, _), Switch(value, _, _) if (aliases.exists(value.id)):
-					return false;
-				case Return(_), Throw(_), Rethrow(_), Branch(_, _, _), Switch(_, _, _), Jump(_):
+					for (index in 1...body.operandCount(row))
+						if (aliases.exists(body.operand(row, index)))
+							return false;
+				// A phi, a terminator or any other row that reads the receiver publishes it.
 				default:
 					return false;
 			}
@@ -696,106 +635,166 @@ class WasmScalarAbi {
 		return true;
 	}
 
-	static function directlyThrows(fn:IrFunction):Bool {
-		for (block in fn.blocks)
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Throw(_), Rethrow(_):
-						return true;
-					default:
+	/** A receiver can be written back at return when no callback can observe its intermediate state. */
+	function safeReceiver(body:IrBody, candidates:Map<String, Bool>):Bool {
+		var aliases:Map<Int, Bool> = [], changed = true;
+		for (index in 0...body.argumentCount())
+			if (values.isValue(body.valueType(body.argument(index))))
+				aliases.set(body.argument(index), true);
+		while (changed) {
+			changed = false;
+			for (row in body.rows()) {
+				var out:Int = body.output(row);
+				var grows = switch body.opcode(row) {
+					case IrOpcode.ValueInit: true;
+					case IrOpcode.FieldGet: aliases.exists(body.operand(row, 0));
+					default: false;
+				};
+				if (grows && values.isValue(body.valueType(body.output(row))) && !aliases.exists(out)) {
+					aliases.set(out, true);
+					changed = true;
 				}
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			if (body.terminatorRow(block) < 0)
+				return false;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (!safeReceiverRow(body, row, aliases, candidates))
+					return false;
+				row = body.nextRow(row);
+			}
+		}
+		return true;
+	}
+
+	function safeReceiverRow(body:IrBody, row:Int, aliases:Map<Int, Bool>, candidates:Map<String, Bool>):Bool {
+		switch body.opcode(row) {
+			case IrOpcode.Phi:
+				for (index in 0...body.operandCount(row))
+					if (aliases.exists(body.operand(row, index)))
+						return false;
+			case IrOpcode.FieldGet, IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))):
+			case IrOpcode.ValueInit if (values.isValue(body.valueType(body.output(row)))):
+			case IrOpcode.Call if (candidates.exists(body.symbol(row).name) && body.operandCount(row) > 0
+				&& aliases.exists(body.operand(row, 0))):
+			case IrOpcode.MethodCall if (aliases.exists(body.operand(row, 0))):
+				var target = resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
+				if (target == null || !candidates.exists(target))
+					return false;
+			case IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstFloat, IrOpcode.ConstString, IrOpcode.ConstBool,
+				IrOpcode.ConstNull, IrOpcode.ToDyn, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd,
+				IrOpcode.BitXor, IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight,
+				IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.IntToFloat, IrOpcode.IntToInt64,
+				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat, IrOpcode.UnsignedLess,
+				IrOpcode.UnsignedLessEqual, IrOpcode.UnsignedToFloat:
+				for (index in 0...body.operandCount(row))
+					if (aliases.exists(body.operand(row, index)))
+						return false;
+			case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch:
+			case IrOpcode.Branch, IrOpcode.Switch if (aliases.exists(body.operand(row, 0))):
+				return false;
+			case IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Branch, IrOpcode.Switch, IrOpcode.Jump:
+			default:
+				return false;
+		}
+		return true;
+	}
+
+	static function directlyThrows(body:IrBody):Bool {
+		for (row in body.rows())
+			if (body.opcode(row) == IrOpcode.Throw || body.opcode(row) == IrOpcode.Rethrow)
+				return true;
 		return false;
 	}
 
-	function callsThrowingMethod(fn:IrFunction, throwing:Map<String, Bool>):Bool {
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case Call(_, name, _) if (throwing.exists(name.name)):
+	function callsThrowingMethod(body:IrBody, throwing:Map<String, Bool>):Bool {
+		for (row in body.rows())
+			switch body.opcode(row) {
+				case IrOpcode.Call if (throwing.exists(body.symbol(row).name)):
+					return true;
+				case IrOpcode.MethodCall:
+					var receiver = body.valueType(body.operand(row, 0)),
+						target = values.isValue(receiver) ? resolveMethod(receiver, body.symbol(row).name) : null;
+					if (target != null && throwing.exists(target))
 						return true;
-					case MethodCall(_, receiver, method, _, _):
-						var target = values.isValue(receiver.type) ? resolveMethod(receiver.type, method) : null;
-						if (target != null && throwing.exists(target))
-							return true;
-					default:
-				}
+				default:
+			}
 		return false;
 	}
 
 	/** Values without an exposed place can defer receiver writes across a reentrant method call. */
-	function isolatedValues(fn:IrFunction):Map<Int, Bool> {
+	function isolatedValues(body:IrBody):Map<Int, Bool> {
 		var roots:Map<Int, Int> = [], valid:Map<Int, Bool> = [], changed = true;
-		for (argument in fn.arguments)
-			if (values.isValue(argument.type) && !(argument.name == "this" && valueMethods.exists(fn.name))) {
-				roots.set(argument.id, argument.id);
-				valid.set(argument.id, true);
+		for (index in 0...body.argumentCount()) {
+			var argument = body.argument(index), id:Int = argument;
+			if (values.isValue(body.valueType(argument))
+				&& !(body.valueName(argument) == "this" && valueMethods.exists(body.name))) {
+				roots.set(id, id);
+				valid.set(id, true);
 			}
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case ValueInit(out) if (values.isValue(out.type)):
-						roots.set(out.id, out.id);
-						valid.set(out.id, true);
-					default:
-				}
+		}
+		for (row in body.rows())
+			if (body.opcode(row) == IrOpcode.ValueInit && values.isValue(body.valueType(body.output(row)))) {
+				var out:Int = body.output(row);
+				roots.set(out, out);
+				valid.set(out, true);
+			}
 		while (changed) {
 			changed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case FieldGet(out, owner,
-							_) if (roots.exists(owner.id) && values.isValue(out.type) && !roots.exists(out.id)):
-							roots.set(out.id, roots.get(owner.id));
-							changed = true;
-						default:
+			for (row in body.rows())
+				if (body.opcode(row) == IrOpcode.FieldGet) {
+					var root = roots.get(body.operand(row, 0)), out:Int = body.output(row);
+					if (root != null && values.isValue(body.valueType(body.output(row))) && !roots.exists(out)) {
+						roots.set(out, root);
+						changed = true;
 					}
+				}
 		}
-		for (block in fn.blocks) {
-			for (located in block.instructions) {
-				switch located.value {
-					case Phi(_, inputs):
-						for (input in inputs)
-							if (roots.exists(input.value.id))
-								valid.set(roots.get(input.value.id), false);
-					default:
-				}
-				for (input in IrOperands.inputs(located.value))
-					if (roots.exists(input.id)) {
-						var allowed = switch located.value {
-							case FieldGet(_, owner, _) if (roots.exists(owner.id)): true;
-							case FieldSet(owner, field, value) if (roots.exists(owner.id)):
-								if (value.id != input.id) true;
-								else {
-									var declared = lookupField(owner.type, field);
-									declared != null && values.isValue(declared.type);
-								}
-							case Call(_, name, arguments) if (methodClones.exists(name.name) && arguments.length > 0
-								&& arguments[0].id == input.id):
-								var unique = true;
-								for (argument in arguments.slice(1))
-									if (roots.exists(argument.id) && roots.get(argument.id) == roots.get(input.id))
-										unique = false;
-								unique;
-							case MethodCall(_, owner, method, arguments, _) if (owner.id == input.id):
-								var target = resolveMethod(owner.type, method),
-									unique = target != null && methodClones.exists(target);
-								for (argument in arguments)
-									if (roots.exists(argument.id) && roots.get(argument.id) == roots.get(input.id))
-										unique = false;
-								unique;
-							default: false;
-						};
-						if (!allowed)
-							valid.set(roots.get(input.id), false);
+		for (row in body.rows()) {
+			var opcode = body.opcode(row);
+			switch opcode {
+				case IrOpcode.Phi:
+					for (index in 0...body.operandCount(row)) {
+						var input:Int = body.operand(row, index);
+						if (roots.exists(input))
+							valid.set(roots.get(input), false);
 					}
+					continue;
+				// A value returned whole is written back by its caller; one thrown or branched on is published.
+				case IrOpcode.Return, IrOpcode.Jump, IrOpcode.Unreachable:
+					continue;
+				case IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Branch, IrOpcode.Switch:
+					var value:Int = body.operand(row, 0);
+					if (roots.exists(value))
+						valid.set(roots.get(value), false);
+					continue;
+				default:
 			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Throw(value), Rethrow(value), Branch(value, _, _),
-						Switch(value, _, _) if (roots.exists(value.id)):
-						valid.set(roots.get(value.id), false);
-					default:
-				}
+			for (index in 0...body.operandCount(row)) {
+				var input:Int = body.operand(row, index), root = roots.get(input);
+				if (root == null)
+					continue;
+				var owner:Int = body.operand(row, 0);
+				var allowed = switch opcode {
+					case IrOpcode.FieldGet if (roots.exists(owner)): true;
+					case IrOpcode.FieldSet if (roots.exists(owner)):
+						if ((body.operand(row, 1):Int) != input) true;
+						else {
+							var declared = lookupField(body.valueType(body.operand(row, 0)), body.symbol(row).name);
+							declared != null && values.isValue(declared.type);
+						}
+					case IrOpcode.Call if (methodClones.exists(body.symbol(row).name) && owner == input):
+						uniqueRoot(body, row, input, roots);
+					case IrOpcode.MethodCall if (owner == input):
+						var target = resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
+						target != null && methodClones.exists(target) && uniqueRoot(body, row, input, roots);
+					default: false;
+				};
+				if (!allowed)
+					valid.set(root, false);
+			}
 		}
 		var result:Map<Int, Bool> = [];
 		for (id => root in roots)
@@ -804,22 +803,28 @@ class WasmScalarAbi {
 		return result;
 	}
 
+	/** Whether no operand of `row` after the first shares the root of `input`, its first. */
+	static function uniqueRoot(body:IrBody, row:Int, input:Int, roots:Map<Int, Int>):Bool {
+		for (index in 1...body.operandCount(row)) {
+			var argument:Int = body.operand(row, index);
+			if (roots.exists(argument) && roots.get(argument) == roots.get(input))
+				return false;
+		}
+		return true;
+	}
+
 	public function rewrite():IrProgram {
-		var result = new IrProgram(program.entryPoint);
+		var result = new IrProgram(program.entryPoint), builder = new IrBodyBuilder();
 		result.natives = program.natives;
 		result.cNatives = program.cNatives;
-		result.functions = [for (fn in program.functions) rewriteFunction(fn)];
+		result.functions = [for (fn in program.functions) rewriteFunction(fn, builder)];
 		for (fn in program.functions) {
 			var direct = directClones.get(fn.name);
 			if (direct != null)
-				result.functions.push(rewriteFunction(new IrFunction(direct, fn.arguments, fn.result, fn.blocks,
-					GeneratedHelper, fn.debugBindings,
-					fn.inlineHint)));
+				result.functions.push(rewriteClone(fn, direct, builder));
 			var clone = methodClones.get(fn.name);
 			if (clone != null)
-				result.functions.push(rewriteFunction(new IrFunction(clone, fn.arguments, fn.result, fn.blocks,
-					GeneratedHelper, fn.debugBindings,
-					fn.inlineHint)));
+				result.functions.push(rewriteClone(fn, clone, builder));
 		}
 		result.objects = program.objects;
 		result.interfaces = program.interfaces;
@@ -827,6 +832,32 @@ class WasmScalarAbi {
 		result.staticFields = program.staticFields;
 		result.keepFacts(program);
 		return result;
+	}
+
+	/** `fn` with its calls on the scalar ABI: itself when nothing changes, else a copy, so the program planned from stays as it is. */
+	function rewriteFunction(fn:IrFunction, builder:IrBodyBuilder):IrFunction {
+		var source = fn.encodedBody(), isolated = isolatedValues(source);
+		if (!signatures.exists(fn.name)) {
+			var changes = false;
+			for (row in source.rows())
+				if (change(source, row, isolated) != KEEP) {
+					changes = true;
+					break;
+				}
+			if (!changes)
+				return fn;
+		}
+		var body = source.thaw(builder);
+		rewriteBody(body, isolated);
+		return IrFunction.ofOwnedBody(body);
+	}
+
+	/** The scalar clone `name` of `fn`. */
+	function rewriteClone(fn:IrFunction, name:String, builder:IrBodyBuilder):IrFunction {
+		var source = fn.encodedBody(),
+			body = source.thawAs(name, GeneratedHelper, source.result, fn.inlineHint, Reachable, builder);
+		rewriteBody(body, isolatedValues(body));
+		return IrFunction.ofOwnedBody(body);
 	}
 
 	/** Keep the source ABI entry alongside a reachable scalar clone for closures and patch publication. */
@@ -850,20 +881,20 @@ class WasmScalarAbi {
 	public function retainVirtualTargets(lowered:IrProgram, reachable:Map<String, Bool>, roots:Array<String>):Bool {
 		var added = false;
 		for (fn in lowered.functions)
-			if (reachable.exists(fn.name))
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case MethodCall(_, receiver, method, _, _):
-								var virtual = scalarVirtuals.get(virtualKey(receiver.type, method));
-								if (virtual != null)
-									for (target in virtual.targets)
-										if (roots.indexOf(target.clone) < 0) {
-											roots.push(target.clone);
-											added = true;
-										}
-							default:
-						}
+			if (reachable.exists(fn.name)) {
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					if (body.opcode(row) == IrOpcode.MethodCall) {
+						var virtual = scalarVirtuals.get(virtualKey(body.valueType(body.operand(row, 0)),
+							body.symbol(row).name));
+						if (virtual != null)
+							for (target in virtual.targets)
+								if (roots.indexOf(target.clone) < 0) {
+									roots.push(target.clone);
+									added = true;
+								}
+					}
+			}
 		return added;
 	}
 
@@ -881,97 +912,112 @@ class WasmScalarAbi {
 					if (!IrVerifier.sameType(expected[index], fn.arguments[index].type))
 						throw new InternalError('Wrong scalar parameter type in ${fn.name}');
 			}
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Call(out, name, arguments) if (name.name == RETHROW_MARKER):
-							if ((switch (out.type) {
-								case Void: false;
-								default: true;
-							}) || arguments.length != 2 || (switch (arguments[0].type) {
-								case Dyn: false;
-								default: true;
-							}) || (switch (arguments[1].type) {
-								case Bool: false;
-								default: true;
-							}))
-								throw new InternalError('Invalid scalar rethrow in ${fn.name}');
-						case MethodCall(out, receiver, method, arguments,
-							_) if (scalarVirtuals.exists(virtualKey(receiver.type, method))):
-							var virtual = scalarVirtuals.get(virtualKey(receiver.type, method));
-							if (virtual == null)
-								throw new InternalError('Missing scalar virtual method "$method"');
-							var expected = expandedTypes(virtual.signature.arguments);
-							if (arguments.length != expected.length)
-								throw new InternalError('Wrong scalar virtual arity in ${fn.name}');
-							for (index in 0...expected.length)
-								if (!IrVerifier.compatibleType(arguments[index].type, expected[index], objects,
-									interfaces))
-									throw new InternalError('Wrong scalar virtual argument $index in ${fn.name}');
-							if (values.isValue(virtual.signature.result))
-								handles.set(out.id, resultTypes(virtual.signature));
-						case CallClosure(out, closure,
-							arguments) if (scalarClosures.exists(IrTypeIdentity.text(closure.type))):
-							var signature:WasmScalarSignature = switch closure.type {
-								case Function(args, result): {
-									arguments: args,
-									result: result,
-									mutatesReceiver: false,
-									throwsReceiver: false,
-									receiverId: -1
-								};
-								default: throw new InternalError("Invalid scalar closure type");
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.Call if (body.symbol(row).name == RETHROW_MARKER):
+						var out = body.value(body.output(row)), arguments = body.operandValues(row, 0);
+						if ((switch (out.type) {
+							case Void: false;
+							default: true;
+						}) || arguments.length != 2 || (switch (arguments[0].type) {
+							case Dyn: false;
+							default: true;
+						}) || (switch (arguments[1].type) {
+							case Bool: false;
+							default: true;
+						}))
+							throw new InternalError('Invalid scalar rethrow in ${fn.name}');
+					case IrOpcode.MethodCall
+						if (scalarVirtuals.exists(virtualKey(body.valueType(body.operand(row, 0)),
+						body.symbol(row).name))):
+						var out = body.value(body.output(row)),
+							receiver = body.value(body.operand(row, 0)),
+							method = body.symbol(row).name,
+							arguments = body.operandValues(row, 1);
+						var virtual = scalarVirtuals.get(virtualKey(receiver.type, method));
+						if (virtual == null)
+							throw new InternalError('Missing scalar virtual method "$method"');
+						var expected = expandedTypes(virtual.signature.arguments);
+						if (arguments.length != expected.length)
+							throw new InternalError('Wrong scalar virtual arity in ${fn.name}');
+						for (index in 0...expected.length)
+							if (!IrVerifier.compatibleType(arguments[index].type, expected[index], objects,
+								interfaces))
+								throw new InternalError('Wrong scalar virtual argument $index in ${fn.name}');
+						if (values.isValue(virtual.signature.result))
+							handles.set(out.id, resultTypes(virtual.signature));
+					case IrOpcode.CallClosure
+						if (scalarClosures.exists(IrTypeIdentity.text(body.valueType(body.operand(row, 0))))):
+						var out = body.value(body.output(row)),
+							closure = body.value(body.operand(row, 0)),
+							arguments = body.operandValues(row, 1);
+						var signature:WasmScalarSignature = switch closure.type {
+							case Function(args, result): {
+								arguments: args,
+								result: result,
+								mutatesReceiver: false,
+								throwsReceiver: false,
+								receiverId: -1
 							};
-							var expected = expandedTypes(signature.arguments);
-							if (arguments.length != expected.length)
-								throw new InternalError('Wrong scalar closure arity in ${fn.name}');
-							for (index in 0...expected.length)
-								if (!IrVerifier.compatibleType(arguments[index].type, expected[index], objects,
-									interfaces))
-									throw new InternalError('Wrong scalar closure argument $index in ${fn.name}');
-							if (values.isValue(signature.result))
-								handles.set(out.id, resultTypes(signature));
-						case Call(out, name, arguments) if (signatures.exists(name.name)):
-							var signature = signatures.get(name.name);
-							if (signature == null)
-								throw new InternalError('Missing scalar function "$name"');
-							var expected = expandedTypes(signature.arguments);
-							if (arguments.length != expected.length)
-								throw new InternalError('Wrong scalar call arity for "$name"');
-							for (index in 0...expected.length)
-								if (!IrVerifier.compatibleType(arguments[index].type, expected[index], objects,
-									interfaces))
-									throw new InternalError('Wrong scalar call argument $index for "$name": got ${arguments[index].type}, expected ${expected[index]}');
-							if (signature.mutatesReceiver || values.isValue(signature.result))
-								handles.set(out.id, resultTypes(signature));
-						case Call(out, name, arguments) if (name.name == RETURN_MARKER):
-							if (own == null || (switch (out.type) {
-								case Void: false;
-								default: true;
-							}))
-								throw new InternalError('Unexpected scalar return in ${fn.name}');
-							var expected = resultTypes(own);
-							if (arguments.length != expected.length)
-								throw new InternalError('Wrong scalar result count in ${fn.name}');
-							for (index in 0...expected.length)
-								if (!IrVerifier.sameType(arguments[index].type, expected[index]))
-									throw new InternalError('Wrong scalar result type in ${fn.name}');
-						default:
-					}
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case FieldGet(out, owner, name) if (StringTools.startsWith(name, RESULT_FIELD_PREFIX)):
-							var fields = handles.get(owner.id),
-								index = Std.parseInt(name.substr(RESULT_FIELD_PREFIX.length));
-							if (fields == null
-								|| index == null
-								|| index < 0
-								|| index >= fields.length
-								|| !IrVerifier.sameType(out.type, fields[index]))
-								throw new InternalError('Invalid scalar call result "$name" in ${fn.name}');
-						default:
-					}
+							default: throw new InternalError("Invalid scalar closure type");
+						};
+						var expected = expandedTypes(signature.arguments);
+						if (arguments.length != expected.length)
+							throw new InternalError('Wrong scalar closure arity in ${fn.name}');
+						for (index in 0...expected.length)
+							if (!IrVerifier.compatibleType(arguments[index].type, expected[index], objects,
+								interfaces))
+								throw new InternalError('Wrong scalar closure argument $index in ${fn.name}');
+						if (values.isValue(signature.result))
+							handles.set(out.id, resultTypes(signature));
+					case IrOpcode.Call if (signatures.exists(body.symbol(row).name)):
+						var out = body.value(body.output(row)),
+							name = body.symbol(row).name,
+							arguments = body.operandValues(row, 0);
+						var signature = signatures.get(name);
+						if (signature == null)
+							throw new InternalError('Missing scalar function "$name"');
+						var expected = expandedTypes(signature.arguments);
+						if (arguments.length != expected.length)
+							throw new InternalError('Wrong scalar call arity for "$name"');
+						for (index in 0...expected.length)
+							if (!IrVerifier.compatibleType(arguments[index].type, expected[index], objects,
+								interfaces))
+								throw new InternalError('Wrong scalar call argument $index for "$name": got ${arguments[index].type}, expected ${expected[index]}');
+						if (signature.mutatesReceiver || values.isValue(signature.result))
+							handles.set(out.id, resultTypes(signature));
+					case IrOpcode.Call if (body.symbol(row).name == RETURN_MARKER):
+						var out = body.value(body.output(row)), arguments = body.operandValues(row, 0);
+						if (own == null || (switch (out.type) {
+							case Void: false;
+							default: true;
+						}))
+							throw new InternalError('Unexpected scalar return in ${fn.name}');
+						var expected = resultTypes(own);
+						if (arguments.length != expected.length)
+							throw new InternalError('Wrong scalar result count in ${fn.name}');
+						for (index in 0...expected.length)
+							if (!IrVerifier.sameType(arguments[index].type, expected[index]))
+								throw new InternalError('Wrong scalar result type in ${fn.name}');
+					default:
+				}
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.FieldGet if (StringTools.startsWith(body.symbol(row).name, RESULT_FIELD_PREFIX)):
+						var out = body.value(body.output(row)),
+							owner = body.operand(row, 0),
+							name = body.symbol(row).name;
+						var fields = handles.get(owner),
+							index = Std.parseInt(name.substr(RESULT_FIELD_PREFIX.length));
+						if (fields == null
+							|| index == null
+							|| index < 0
+							|| index >= fields.length
+							|| !IrVerifier.sameType(out.type, fields[index]))
+							throw new InternalError('Invalid scalar call result "$name" in ${fn.name}');
+					default:
+				}
 		}
 	}
 
@@ -1014,254 +1060,217 @@ class WasmScalarAbi {
 	public function valueTypes(type:IrType):Array<IrType>
 		return values.isValue(type) ? [for (slot in values.leaves(type)) slot.type] : [type];
 
-	function rewriteFunction(fn:IrFunction):IrFunction {
-		var signature = signatures.get(fn.name),
-			next = fn.nextValueId(),
-			args:Array<IrValue> = [],
-			prefix:Array<Located<IrInstruction>> = [];
-		var isolated = isolatedValues(fn);
-		var first = fn.blocks[0], end = first.terminator;
-		if (end == null)
-			throw new InternalError('Missing entry terminator in ${fn.name}');
-		var provenance = first.instructions.length == 0 ? end.provenance : first.instructions[0].provenance;
-		for (argument in fn.arguments) {
-			if (signature == null || !values.isValue(argument.type)) {
-				args.push(argument);
-				continue;
-			}
-			prefix.push(new Located(ValueInit(argument), provenance));
-			for (slot in values.leaves(argument.type)) {
-				var scalar = new IrValue(next++, argument.name + ".$field", slot.type);
-				args.push(scalar);
-				next = writeLeaf(prefix, argument, slot.path, scalar, provenance, next);
-			}
+	// What `rewriteBody` does with a row (`change`).
+	static inline final KEEP = 0;
+	static inline final CLOSURE_TARGET = 1;
+	static inline final CLOSURE_CALL = 2;
+	static inline final CALL = 3;
+	static inline final VIRTUAL_CALL = 4;
+	static inline final METHOD_CALL = 5;
+
+	function change(body:IrBody, row:Int, isolated:Map<Int, Bool>):Int
+		return switch body.opcode(row) {
+			case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
+				scalarClosures.exists(IrTypeIdentity.text(body.valueType(body.output(row)))) ? CLOSURE_TARGET : KEEP;
+			case IrOpcode.CallClosure:
+				scalarClosures.exists(IrTypeIdentity.text(body.valueType(body.operand(row, 0)))) ? CLOSURE_CALL : KEEP;
+			case IrOpcode.Call:
+				scalarCallee(body, row, isolated) != null ? CALL : KEEP;
+			case IrOpcode.MethodCall:
+				var receiver = body.valueType(body.operand(row, 0));
+				if (scalarVirtuals.exists(virtualKey(receiver, body.symbol(row).name))) VIRTUAL_CALL;
+				else if (values.isValue(receiver) && scalarCallee(body, row, isolated) != null) METHOD_CALL;
+				else KEEP;
+			default: KEEP;
+		};
+
+	/** The scalar function a direct call or a value method call goes to, or null when it keeps the reference ABI. */
+	function scalarCallee(body:IrBody, row:Int, isolated:Map<Int, Bool>):Null<String> {
+		if (body.opcode(row) == IrOpcode.MethodCall) {
+			var receiver = body.operand(row, 0),
+				original = resolveMethod(body.valueType(receiver), body.symbol(row).name),
+				clone = original == null ? null : methodClones.get(original);
+			return clone == null || (!receiverSafe.exists(original) && !isolated.exists(receiver)) ? null : clone;
 		}
-		var blocks:Array<IrBlock> = [];
-		for (blockIndex in 0...fn.blocks.length) {
-			var block = fn.blocks[blockIndex],
-				replacement = new IrBlock(block.id);
-			if (blockIndex == 0)
-				for (instruction in prefix)
-					replacement.instructions.push(instruction);
-			for (located in block.instructions)
-				switch located.value {
-					case StaticClosure(out, name) if (scalarClosures.exists(IrTypeIdentity.text(out.type))):
-						replacement.instructions
-							.push(new Located(StaticClosure(out, IrSymbol.of(directClones.get(name.name))),
-							located.provenance));
-					case InstanceClosure(out, name, receiver) if (scalarClosures.exists(IrTypeIdentity.text(out.type))):
-						replacement.instructions
-							.push(new Located(InstanceClosure(out, IrSymbol.of(directClones.get(name.name)),
-							receiver), located.provenance));
-					case CallClosure(out, closure,
-						originalArgs) if (scalarClosures.exists(IrTypeIdentity.text(closure.type))):
-						next = expandClosureCall(replacement, located, out, closure, originalArgs, next);
-					case Call(out, name, originalArgs) if (directClones.exists(name.name)):
-						next = expandCall(replacement, located, out, directClones.get(name.name), originalArgs, next);
-					case Call(out, name, originalArgs) if (methodClones.exists(name.name)):
-						if (receiverSafe.exists(name.name)
-							|| (originalArgs.length > 0 && isolated.exists(originalArgs[0].id)))
-							next = expandCall(replacement, located, out, methodClones.get(name.name), originalArgs,
-								next);
-						else
-							replacement.instructions.push(located);
-					case Call(out, name, originalArgs) if (signatures.exists(name.name)):
-						next = expandCall(replacement, located, out, name.name, originalArgs, next);
-					case MethodCall(out, receiver, method, originalArgs,
-						_) if (scalarVirtuals.exists(virtualKey(receiver.type, method))):
-						next = expandVirtualCall(replacement, located, out, receiver, method, originalArgs, next);
-					case MethodCall(out, receiver, method, originalArgs, _) if (values.isValue(receiver.type)):
-						var original = resolveMethod(receiver.type, method),
-							clone = original == null ? null : methodClones.get(original);
-						if (clone == null || (!receiverSafe.exists(original) && !isolated.exists(receiver.id)))
-							replacement.instructions.push(located);
-						else
-							next = expandCall(replacement, located, out, clone, [receiver].concat(originalArgs), next);
-					default:
-						replacement.instructions.push(located);
-				}
-			var terminator = block.terminator;
-			if (signature != null && (signature.mutatesReceiver || values.isValue(signature.result))
-				&& terminator != null)
-				switch terminator.value {
-					case Return(value):
-						var parts:Array<IrValue> = [];
-						if (signature.mutatesReceiver)
-							for (slot in values.leaves(signature.arguments[0])) {
-								var read = readLeaf(replacement.instructions, fn.arguments[0], slot.path,
-									terminator.provenance, next);
-								next = read.next;
-								parts.push(read.value);
-							}
-						if (values.isValue(signature.result))
-							for (slot in values.leaves(signature.result)) {
-								var read = readLeaf(replacement.instructions, value, slot.path, terminator.provenance,
-									next);
-								next = read.next;
-								parts.push(read.value);
-							}
-								else if ((switch (signature.result) {
-									case Void: false;
-									default: true;
-								}))
-									parts.push(value);
-						if (signature.throwsReceiver) {
-							var exception = new IrValue(next++, "$wasm-gc-no-exception", Dyn),
-								thrown = new IrValue(next++, "$wasm-gc-not-thrown", Bool);
-							replacement.instructions.push(new Located(ConstNull(exception), terminator.provenance));
-							replacement.instructions.push(new Located(ConstBool(thrown, false), terminator.provenance));
-							parts.push(exception);
-							parts.push(thrown);
-						}
-						var marker = new IrValue(next++, "$wasm-gc-return", Void);
-						replacement.instructions.push(new Located(Call(marker, IrSymbol.of(RETURN_MARKER), parts),
-							terminator.provenance));
-						terminator = new Located(Return(marker), terminator.provenance);
-					default:
-				}
-			replacement.terminator = terminator;
-			blocks.push(replacement);
-		}
-		return fn.withBlocks(blocks, null, args);
+		var name = body.symbol(row).name;
+		if (directClones.exists(name))
+			return directClones.get(name);
+		if (methodClones.exists(name))
+			return receiverSafe.exists(name) || (body.operandCount(row) > 0 && isolated.exists(body.operand(row, 0)))
+				? methodClones.get(name) : null;
+		return signatures.exists(name) ? name : null;
 	}
 
-	function expandVirtualCall(block:IrBlock, origin:Located<IrInstruction>, out:IrValue, receiver:IrValue,
-			method:String, originalArgs:Array<IrValue>,
-			next:Int):Int {
-		var virtual = scalarVirtuals.get(virtualKey(receiver.type, method));
+	/** Puts `body`'s calls on the scalar ABI, and its own parameters and results when it has a scalar signature. */
+	function rewriteBody(body:IrBody, isolated:Map<Int, Bool>):Void {
+		var signature = signatures.get(body.name), cursor = new WasmScalarRowCursor(body);
+		if (body.terminatorRow(0) < 0)
+			throw new InternalError('Missing entry terminator in ${body.name}');
+		var receiver = body.argumentCount() > 0 ? body.argument(0) : IrValueId.of(-1);
+		if (signature != null) {
+			var arguments:Array<IrValueId> = [];
+			cursor.at(0, body.firstRow(0));
+			for (index in 0...body.argumentCount()) {
+				var argument = body.argument(index), type = body.valueType(argument);
+				if (!values.isValue(type)) {
+					arguments.push(argument);
+					continue;
+				}
+				cursor.emit(IrOpcode.ValueInit, argument, 0, []);
+				for (slot in values.leaves(type)) {
+					var scalar = cursor.value(body.valueName(argument) + ".$field", slot.type);
+					arguments.push(scalar);
+					writeLeaf(cursor, argument, slot.path, scalar);
+				}
+			}
+			body.setArguments(arguments);
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row), action = change(body, row, isolated);
+				if (action == CLOSURE_TARGET)
+					body.setAux(row, IrSymbol.of(directClones.get(body.symbol(row).name)).id);
+				else if (action != KEEP) {
+					cursor.at(block, row);
+					var arguments = [for (index in 0...body.operandCount(row)) body.operand(row, index)];
+					if (action == CLOSURE_CALL)
+						expandClosureCall(cursor, row);
+					else if (action == VIRTUAL_CALL)
+						expandVirtualCall(cursor, row);
+					else
+						expandCall(cursor, body.output(row), scalarCallee(body, row, isolated), arguments);
+					body.removeRow(block, row);
+				}
+				row = next;
+			}
+			var terminator = body.terminatorRow(block);
+			if (signature != null && (signature.mutatesReceiver || values.isValue(signature.result))
+				&& terminator >= 0 && body.opcode(terminator) == IrOpcode.Return) {
+				cursor.at(block, terminator);
+				var parts:Array<IrValueId> = [], value = body.operand(terminator, 0);
+				if (signature.mutatesReceiver)
+					for (slot in values.leaves(signature.arguments[0]))
+						parts.push(readLeaf(cursor, receiver, slot.path));
+				if (values.isValue(signature.result))
+					for (slot in values.leaves(signature.result))
+						parts.push(readLeaf(cursor, value, slot.path));
+				else if (!signature.result.match(Void))
+					parts.push(value);
+				if (signature.throwsReceiver) {
+					var exception = cursor.value("$wasm-gc-no-exception", Dyn),
+						thrown = cursor.value("$wasm-gc-not-thrown", Bool);
+					cursor.emit(IrOpcode.ConstNull, exception, 0, []);
+					cursor.emit(IrOpcode.ConstBool, thrown, 0, []);
+					parts.push(exception);
+					parts.push(thrown);
+				}
+				var marker = cursor.value("$wasm-gc-return", Void);
+				cursor.emit(IrOpcode.Call, marker, IrSymbol.of(RETURN_MARKER).id, parts);
+				body.setOperand(terminator, 0, marker);
+			}
+		}
+	}
+
+	/** `arguments`, each value one declared as a value type read out leaf by leaf. */
+	function expandArguments(cursor:WasmScalarRowCursor, arguments:Array<IrValueId>,
+			declared:Array<IrType>):Array<IrValueId> {
+		var expanded:Array<IrValueId> = [];
+		for (index in 0...arguments.length) {
+			if (!values.isValue(declared[index])) {
+				expanded.push(arguments[index]);
+				continue;
+			}
+			for (slot in values.leaves(declared[index]))
+				expanded.push(readLeaf(cursor, arguments[index], slot.path));
+		}
+		return expanded;
+	}
+
+	/** Writes each field of the value `out` from the result fields of `handle`, from field `index` on. */
+	function unpackResult(cursor:WasmScalarRowCursor, handle:IrValueId, out:IrValueId, index:Int, name:String):Int {
+		cursor.emit(IrOpcode.ValueInit, out, 0, []);
+		for (slot in values.leaves(cursor.body.valueType(out))) {
+			var scalar = cursor.value(name, slot.type);
+			cursor.emit(IrOpcode.FieldGet, scalar, resultField(index++), [handle]);
+			writeLeaf(cursor, out, slot.path, scalar);
+		}
+		return index;
+	}
+
+	static inline function resultField(index:Int):Int
+		return IrSymbol.of(RESULT_FIELD_PREFIX + index).id;
+
+	function expandVirtualCall(cursor:WasmScalarRowCursor, row:Int):Void {
+		var body = cursor.body, out = body.output(row), receiver = body.operand(row, 0), method = body.symbol(row).name;
+		var virtual = scalarVirtuals.get(virtualKey(body.valueType(receiver), method));
 		if (virtual == null)
 			throw new InternalError('Missing scalar virtual method "$method"');
-		var expanded:Array<IrValue> = [];
-		for (index in 0...originalArgs.length) {
-			var argument = originalArgs[index],
-				declared = virtual.signature.arguments[index];
-			if (!values.isValue(declared)) {
-				expanded.push(argument);
-				continue;
-			}
-			for (slot in values.leaves(declared)) {
-				var read = readLeaf(block.instructions, argument, slot.path, origin.provenance, next);
-				next = read.next;
-				expanded.push(read.value);
-			}
-		}
+		var expanded = [receiver].concat(expandArguments(cursor,
+			[for (index in 1...body.operandCount(row)) body.operand(row, index)], virtual.signature.arguments)),
+			call = IrSymbol.of(method).id << 1;
 		if (!values.isValue(virtual.signature.result)) {
-			block.instructions.push(new Located(MethodCall(out, receiver, method, expanded, false), origin.provenance));
-			return next;
+			cursor.emit(IrOpcode.MethodCall, out, call, expanded);
+			return;
 		}
-		var handle = new IrValue(next++, "$wasm-gc-virtual-result", out.type), index = 0;
-		block.instructions.push(new Located(MethodCall(handle, receiver, method, expanded, false), origin.provenance));
-		block.instructions.push(new Located(ValueInit(out), origin.provenance));
-		for (slot in values.leaves(out.type)) {
-			var scalar = new IrValue(next++, "$wasm-gc-virtual-result-field", slot.type);
-			block.instructions.push(new Located(FieldGet(scalar, handle, RESULT_FIELD_PREFIX + index++),
-				origin.provenance));
-			next = writeLeaf(block.instructions, out, slot.path, scalar, origin.provenance, next);
-		}
-		return next;
+		var handle = cursor.value("$wasm-gc-virtual-result", body.valueType(out));
+		cursor.emit(IrOpcode.MethodCall, handle, call, expanded);
+		unpackResult(cursor, handle, out, 0, "$wasm-gc-virtual-result-field");
 	}
 
-	function expandClosureCall(block:IrBlock, origin:Located<IrInstruction>, out:IrValue, closure:IrValue,
-			originalArgs:Array<IrValue>, next:Int):Int {
-		var signature = switch closure.type {
+	function expandClosureCall(cursor:WasmScalarRowCursor, row:Int):Void {
+		var body = cursor.body, out = body.output(row), closure = body.operand(row, 0);
+		var declared = switch body.valueType(closure) {
 			case Function(arguments, result): {arguments: arguments, result: result};
 			default: throw new InternalError("Scalar closure has no function type");
 		};
-		var expanded:Array<IrValue> = [];
-		for (index in 0...originalArgs.length) {
-			var argument = originalArgs[index],
-				declared = signature.arguments[index];
-			if (!values.isValue(declared)) {
-				expanded.push(argument);
-				continue;
-			}
-			for (slot in values.leaves(declared)) {
-				var read = readLeaf(block.instructions, argument, slot.path, origin.provenance, next);
-				next = read.next;
-				expanded.push(read.value);
-			}
+		var expanded = [closure].concat(expandArguments(cursor,
+			[for (index in 1...body.operandCount(row)) body.operand(row, index)], declared.arguments));
+		if (!values.isValue(declared.result)) {
+			cursor.emit(IrOpcode.CallClosure, out, 0, expanded);
+			return;
 		}
-		if (!values.isValue(signature.result)) {
-			block.instructions.push(new Located(CallClosure(out, closure, expanded), origin.provenance));
-			return next;
-		}
-		var handle = new IrValue(next++, "$wasm-gc-closure-result", out.type), index = 0;
-		block.instructions.push(new Located(CallClosure(handle, closure, expanded), origin.provenance));
-		block.instructions.push(new Located(ValueInit(out), origin.provenance));
-		for (slot in values.leaves(out.type)) {
-			var scalar = new IrValue(next++, "$wasm-gc-closure-result-field", slot.type);
-			block.instructions.push(new Located(FieldGet(scalar, handle, RESULT_FIELD_PREFIX + index++),
-				origin.provenance));
-			next = writeLeaf(block.instructions, out, slot.path, scalar, origin.provenance, next);
-		}
-		return next;
+		var handle = cursor.value("$wasm-gc-closure-result", body.valueType(out));
+		cursor.emit(IrOpcode.CallClosure, handle, 0, expanded);
+		unpackResult(cursor, handle, out, 0, "$wasm-gc-closure-result-field");
 	}
 
-	function expandCall(block:IrBlock, origin:Located<IrInstruction>, out:IrValue, name:String,
-			originalArgs:Array<IrValue>, next:Int):Int {
-		var callee = signatures.get(name);
+	function expandCall(cursor:WasmScalarRowCursor, out:IrValueId, name:String, arguments:Array<IrValueId>):Void {
+		var callee = signatures.get(name), body = cursor.body;
 		if (callee == null)
 			throw new InternalError('Missing scalar Wasm GC signature "$name"');
-		var expanded:Array<IrValue> = [];
-		for (index in 0...originalArgs.length) {
-			var argument = originalArgs[index],
-				declared = callee.arguments[index];
-			if (!values.isValue(declared)) {
-				expanded.push(argument);
-				continue;
-			}
-			for (slot in values.leaves(declared)) {
-				var read = readLeaf(block.instructions, argument, slot.path, origin.provenance, next);
-				next = read.next;
-				expanded.push(read.value);
-			}
-		}
+		var expanded = expandArguments(cursor, arguments, callee.arguments), target = IrSymbol.of(name).id;
 		if (!callee.mutatesReceiver && !values.isValue(callee.result)) {
-			block.instructions.push(new Located(Call(out, IrSymbol.of(name), expanded), origin.provenance));
-			return next;
+			cursor.emit(IrOpcode.Call, out, target, expanded);
+			return;
 		}
-		var handleType = callee.mutatesReceiver ? callee.arguments[0] : out.type,
-			handle = new IrValue(next++, "$wasm-gc-result", handleType),
+		var handle = cursor.value("$wasm-gc-result",
+			callee.mutatesReceiver ? callee.arguments[0] : body.valueType(out)),
 			index = 0;
-		block.instructions.push(new Located(Call(handle, IrSymbol.of(name), expanded), origin.provenance));
+		cursor.emit(IrOpcode.Call, handle, target, expanded);
 		if (callee.mutatesReceiver)
 			for (slot in values.leaves(callee.arguments[0])) {
-				var scalar = new IrValue(next++, "$wasm-gc-receiver-field", slot.type);
-				block.instructions.push(new Located(FieldGet(scalar, handle, RESULT_FIELD_PREFIX + index++),
-					origin.provenance));
-				next = writeLeaf(block.instructions, originalArgs[0], slot.path, scalar, origin.provenance, next);
+				var scalar = cursor.value("$wasm-gc-receiver-field", slot.type);
+				cursor.emit(IrOpcode.FieldGet, scalar, resultField(index++), [handle]);
+				writeLeaf(cursor, arguments[0], slot.path, scalar);
 			}
 		if (callee.throwsReceiver) {
-			var resultCount = (switch (callee.result) {
-				case Void: true;
-				default: false;
-			}) ? 0 : values.isValue(callee.result) ? values.leaves(callee.result)
-				.length : 1, exception = new IrValue(next++, "$wasm-gc-exception",
-				Dyn), thrown = new IrValue(next++, "$wasm-gc-thrown", Bool),
-				check = new IrValue(next++, "$wasm-gc-rethrow", Void);
-			block.instructions.push(new Located(FieldGet(exception, handle,
-				RESULT_FIELD_PREFIX + (index + resultCount)), origin.provenance));
-			block.instructions.push(new Located(FieldGet(thrown, handle,
-				RESULT_FIELD_PREFIX + (index + resultCount + 1)), origin.provenance));
-			block.instructions.push(new Located(Call(check, IrSymbol.of(RETHROW_MARKER), [exception, thrown]),
-				origin.provenance));
+			var resultCount = callee.result.match(Void) ? 0 : values.isValue(callee.result)
+				? values.leaves(callee.result)
+				.length : 1,
+				exception = cursor.value("$wasm-gc-exception", Dyn),
+				thrown = cursor.value("$wasm-gc-thrown", Bool),
+				check = cursor.value("$wasm-gc-rethrow", Void);
+			cursor.emit(IrOpcode.FieldGet, exception, resultField(index + resultCount), [handle]);
+			cursor.emit(IrOpcode.FieldGet, thrown, resultField(index + resultCount + 1), [handle]);
+			cursor.emit(IrOpcode.Call, check, IrSymbol.of(RETHROW_MARKER).id, [exception, thrown]);
 		}
-		if (values.isValue(callee.result)) {
-			block.instructions.push(new Located(ValueInit(out), origin.provenance));
-			for (slot in values.leaves(out.type)) {
-				var scalar = new IrValue(next++, "$wasm-gc-result-field", slot.type);
-				block.instructions.push(new Located(FieldGet(scalar, handle, RESULT_FIELD_PREFIX + index++),
-					origin.provenance));
-				next = writeLeaf(block.instructions, out, slot.path, scalar, origin.provenance, next);
-			}
-		} else if ((switch (out.type) {
-			case Void: true;
-			default: false;
-		}))
-			block.instructions.push(new Located(ConstVoid(out), origin.provenance));
+		if (values.isValue(callee.result))
+			unpackResult(cursor, handle, out, index, "$wasm-gc-result-field");
+		else if (body.valueType(out).match(Void))
+			cursor.emit(IrOpcode.ConstVoid, out, 0, []);
 		else
-			block.instructions.push(new Located(FieldGet(out, handle, RESULT_FIELD_PREFIX + index), origin.provenance));
-		return next;
+			cursor.emit(IrOpcode.FieldGet, out, resultField(index), [handle]);
 	}
 
 	function resolveMethod(type:IrType, name:String):Null<String> {
@@ -1274,38 +1283,30 @@ class WasmScalarAbi {
 		return null;
 	}
 
-	function readLeaf(instructions:Array<Located<IrInstruction>>, root:IrValue, path:Array<String>,
-			provenance:compiler.ir.model.SourceProvenance,
-			next:Int):{
-				value:IrValue,
-				next:Int
-			} {
+	function readLeaf(cursor:WasmScalarRowCursor, root:IrValueId, path:Array<String>):IrValueId {
 		var current = root;
 		for (field in path) {
-			var declared = findField(current.type, field),
-				output = new IrValue(next++, "$wasm-gc-arg-field", declared.type);
-			instructions.push(new Located(FieldGet(output, current, field), provenance));
+			var declared = findField(cursor.body.valueType(current), field),
+				output = cursor.value("$wasm-gc-arg-field", declared.type);
+			cursor.emit(IrOpcode.FieldGet, output, IrSymbol.of(field).id, [current]);
 			current = output;
 		}
-		return {value: current, next: next};
+		return current;
 	}
 
-	function writeLeaf(instructions:Array<Located<IrInstruction>>, root:IrValue, path:Array<String>, value:IrValue,
-			provenance:compiler.ir.model.SourceProvenance,
-			next:Int):Int {
+	function writeLeaf(cursor:WasmScalarRowCursor, root:IrValueId, path:Array<String>, value:IrValueId):Void {
 		var current = root;
 		for (index in 0...path.length) {
 			var field = path[index];
 			if (index == path.length - 1)
-				instructions.push(new Located(FieldSet(current, field, value), provenance));
+				cursor.emit(IrOpcode.FieldSet, IrValueId.of(-1), IrSymbol.of(field).id, [current, value]);
 			else {
-				var declared = findField(current.type, field),
-					child = new IrValue(next++, "$wasm-gc-arg-place", declared.type);
-				instructions.push(new Located(FieldGet(child, current, field), provenance));
+				var declared = findField(cursor.body.valueType(current), field),
+					child = cursor.value("$wasm-gc-arg-place", declared.type);
+				cursor.emit(IrOpcode.FieldGet, child, IrSymbol.of(field).id, [current]);
 				current = child;
 			}
 		}
-		return next;
 	}
 
 	function findField(type:IrType, name:String):IrObjectField {
@@ -1324,4 +1325,30 @@ class WasmScalarAbi {
 			default: throw new InternalError('Expected a value object, got $type');
 		};
 
+}
+
+/** Where the scalar ABI puts the rows it makes: in `body`, block `block` (an index), before row `before`, at its position. */
+class WasmScalarRowCursor {
+	public final body:IrBody;
+
+	var block = 0;
+	var before = -1;
+
+	public function new(body:IrBody)
+		this.body = body;
+
+	public function at(block:Int, row:Int):Void {
+		this.block = block;
+		before = row;
+	}
+
+	public function emit(opcode:IrOpcode, output:IrValueId, aux:Int, operands:Array<IrValueId>):Void {
+		body.beginRow();
+		for (operand in operands)
+			body.pushOperand(operand);
+		body.linkBefore(block, before, body.endRow(opcode, output, aux, body.position(before)));
+	}
+
+	public function value(name:String, type:IrType):IrValueId
+		return body.newValue(name, body.typeId(type));
 }

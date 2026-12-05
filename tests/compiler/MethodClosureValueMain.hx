@@ -21,12 +21,13 @@ class MethodClosureValueMain {
 		var changed = false;
 		altered.functions = [for (fn in program.functions) {
 			if (fn.name == "OverridingRelay.records") {
-				var args = fn.arguments.copy(), arg = args[1];
-				args[1] = new compiler.ir.model.Ir.IrValue(arg.id, arg.name,
-					compiler.ir.model.Ir.IrType.Function([compiler.ir.model.Ir.IrType.Dyn],
-					compiler.ir.model.Ir.IrType.I32));
+				// The override takes its callback as `Dynamic -> Int`, which the base method's callers do not pass.
+				var body = fn.encodedBody().thaw();
+				body.setValueType(body.argument(1),
+					body.typeId(compiler.ir.model.Ir.IrType.Function([compiler.ir.model.Ir.IrType.Dyn],
+					compiler.ir.model.Ir.IrType.I32)));
 				changed = true;
-				fn.withBlocks(fn.blocks, null, args);
+				compiler.ir.model.IrFunction.ofOwnedBody(body);
 			} else fn;
 		}];
 		if (!changed)
