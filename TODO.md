@@ -251,10 +251,6 @@ regular recursive generic enums are in the next section.
   The next edit is correct but cold. A refusal that reports the device's
   revision, as `LiveRefusal` does for the desktop host, would let the session
   take the edit back ([ANDROID_BUILD.md](docs/design/ANDROID_BUILD.md)).
-- **`test-dap-hot-reload.sh` cannot run here.** It is rewritten
-  (`tests/integration/test-dap-hot-reload.sh`) but needs haxelib and neko, and
-  the vendor Makefile no longer links, so it stays in `tests/unregistered.txt`.
-  It relies on dap-cli 0.3.0's undocumented `__dapCliInitialBreakpoints`.
 - **A shared helper's owning module is its first requester's.** `ff7e29aac`
   gave a helper its subject's span, but its origin is still the first unit
   that asked for it. Fixing it needs the invalidation work in

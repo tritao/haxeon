@@ -1,4 +1,0 @@
--cp tests
--cp tests/dap
--main DapCliProbe
--debug

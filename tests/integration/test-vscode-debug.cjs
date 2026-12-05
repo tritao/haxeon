@@ -1,22 +1,22 @@
 const assert = require("node:assert/strict");
 const {execFile, spawn} = require("node:child_process");
 const {once} = require("node:events");
-const {appendFile, cp, mkdtemp, readFile, rename, rm} = require("node:fs/promises");
+const {appendFile, copyFile, cp, mkdir, mkdtemp, readFile, rename, rm, writeFile} = require("node:fs/promises");
 const {createServer} = require("node:net");
 const {tmpdir} = require("node:os");
-const {join, resolve} = require("node:path");
+const {basename, join, resolve} = require("node:path");
 const {promisify} = require("node:util");
 
 const root = resolve(__dirname, "../..");
 const cli = join(root, "scripts/haxeon");
 const adapter = join(root, "extensions/vscode/dist/adapter.js");
+const probes = join(root, "tests/dap");
 
-async function debug(cwd, attach = false, overrideModule = false) {
+/** A debug adapter session over stdio: requests, the events it sends, and its end. */
+function open() {
   const session = spawn(process.execPath, [adapter], {stdio: ["pipe", "pipe", "inherit"]});
   const exited = once(session, "exit");
   const messages = [];
-  let target;
-  let targetExited;
   let sequence = 0;
   let buffer = Buffer.alloc(0);
   session.stdout.on("data", chunk => {
@@ -54,11 +54,101 @@ async function debug(cwd, attach = false, overrideModule = false) {
     assert.equal(answer.success, true, JSON.stringify([answer, ...messages]));
     return answer.body;
   }
-  const event = name => take(message => message.event === name);
-  const source = join(cwd, "src/Probe.hx");
 
+  const debug = {
+    messages,
+    session,
+    take,
+    request,
+    event: name => take(message => message.event === name),
+    /** The output the program and the adapter printed so far. */
+    output: () => messages.filter(message => message.event === "output").map(message => message.body.output).join(""),
+    async close() {
+      session.stdin.end();
+      await exited;
+    }
+  };
+
+  /** Waits for the next stop, asserting its file, line, function and reason where given; its thread and frames. */
+  debug.stop = async ({file, line, name, reason} = {}) => {
+    const stopped = await debug.event("stopped");
+    if (reason) assert.equal(stopped.body.reason, reason, JSON.stringify(stopped));
+    const {threadId} = stopped.body;
+    const {stackFrames} = await request("stackTrace", {threadId});
+    const frame = stackFrames[0];
+    if (file) assert.equal(frame.source?.name, file, JSON.stringify(stackFrames));
+    if (line) assert.equal(frame.line, line, JSON.stringify(stackFrames));
+    if (name) assert.equal(frame.name, name, JSON.stringify(stackFrames));
+    return {threadId, frame, frames: stackFrames};
+  };
+
+  /** The frame's `Locals` scope: its reference, its variables, and the value of one by name. */
+  debug.locals = async frame => {
+    const {scopes} = await request("scopes", {frameId: frame.id});
+    const locals = scopes.find(scope => scope.name === "Locals");
+    assert.ok(locals, JSON.stringify(scopes));
+    const {variables} = await request("variables", {variablesReference: locals.variablesReference});
+    return {
+      reference: locals.variablesReference,
+      variables,
+      value: name => variables.find(variable => variable.name === name)?.value
+    };
+  };
+
+  let terminated = null;
+  /** Waits for the program to end, once however often asked. */
+  debug.terminated = () => terminated ??= debug.event("terminated");
+  debug.evaluate = (frame, expression) => request("evaluate", {frameId: frame.id, context: "watch", expression});
+  debug.setBreakpoints = async (path, breakpoints) =>
+    (await request("setBreakpoints", {source: {path}, breakpoints})).breakpoints;
+  return debug;
+}
+
+/** Launches the project in `cwd` with `args`, runs `body`, then waits for the program to end and disconnects. */
+async function scenario(cwd, args, body) {
+  const debug = open();
   try {
-    await request("initialize", {adapterID: "haxeon", linesStartAt1: true, columnsStartAt1: true, pathFormat: "path"});
+    await debug.request("initialize", {adapterID: "haxeon", linesStartAt1: true, columnsStartAt1: true, pathFormat: "path"});
+    await debug.request("launch", {cwd, cli, args});
+    await debug.event("initialized");
+    await body(debug);
+    await debug.terminated();
+    await debug.request("disconnect");
+  } catch (error) {
+    console.error(debug.messages);
+    throw error;
+  } finally {
+    await debug.close();
+  }
+}
+
+/** A project whose entry is `entry`, with probe `files` copied into `src` and further `sourceRoots`. */
+async function project(entry, files, sourceRoots = []) {
+  const directory = await mkdtemp(join(tmpdir(), "debug-scenario-"));
+  await mkdir(join(directory, "src"));
+  for (const file of files) await copyFile(join(probes, file), join(directory, "src", basename(file)));
+  const roots = ["src", ...sourceRoots].map(path => JSON.stringify(path)).join(", ");
+  await writeFile(join(directory, "haxeon.toml"),
+    `version = 1\nentry = "${entry}"\nsourceRoots = [${roots}]\n\n[package]\nname = "debug_scenario"\n`);
+  return directory;
+}
+
+/** The one line of probe `file` that contains `text`. */
+async function lineOf(file, text) {
+  const lines = (await readFile(join(probes, file), "utf8")).split("\n");
+  const found = lines.flatMap((line, index) => line.includes(text) ? [index + 1] : []);
+  assert.equal(found.length, 1, `${file} has ${found.length} lines with ${text}`);
+  return found[0];
+}
+
+/** The project in `tests/fixtures/debug-project`, launched or attached: breakpoint, locals, step and termination. */
+async function run(cwd, attach = false, overrideModule = false) {
+  const debug = open();
+  let target;
+  let targetExited;
+  const source = join(cwd, "src/Probe.hx");
+  try {
+    await debug.request("initialize", {adapterID: "haxeon", linesStartAt1: true, columnsStartAt1: true, pathFormat: "path"});
     if (attach) {
       const listener = createServer().listen(0, "127.0.0.1");
       await once(listener, "listening");
@@ -83,70 +173,417 @@ PR_SET_PTRACER = 0x59616d61
 if ctypes.CDLL(None).prctl(PR_SET_PTRACER, int(sys.argv[1]), 0, 0, 0):
     sys.exit("Could not permit the test adapter to trace the target")
 os.execv(sys.argv[2], sys.argv[2:])
-`, String(session.pid), plan.command, ...plan.arguments], {
+`, String(debug.session.pid), plan.command, ...plan.arguments], {
         cwd: plan.cwd, env: {...process.env, ...plan.environment}, stdio: ["ignore", "ignore", "inherit"]
       });
       targetExited = once(target, "exit");
-      await request("attach", {cwd, port, program});
+      await debug.request("attach", {cwd, port, program});
     } else {
-      await request("launch", {cwd, cli, args: ["41"]});
+      await debug.request("launch", {cwd, cli, args: ["41"]});
     }
-    await event("initialized");
-    const {breakpoints} = await request("setBreakpoints", {source: {path: source}, breakpoints: [{line: 5}]});
+    await debug.event("initialized");
+    const breakpoints = await debug.setBreakpoints(source, [{line: 5}]);
     assert.equal(breakpoints[0].verified, true, JSON.stringify(breakpoints));
-    await request("configurationDone");
-    const stopped = await event("stopped");
-    assert.equal(stopped.body.reason, "breakpoint");
-    const {threadId} = stopped.body;
-    async function frameAt(line) {
-      const {stackFrames} = await request("stackTrace", {threadId});
-      assert.equal(stackFrames[0].source.path, source, JSON.stringify(stackFrames));
-      assert.equal(stackFrames[0].line, line, JSON.stringify(stackFrames));
-      return stackFrames[0];
-    }
-    const frame = await frameAt(5);
-    const {scopes} = await request("scopes", {frameId: frame.id});
-    const locals = scopes.find(scope => scope.name === "Locals");
-    assert.ok(locals, JSON.stringify(scopes));
-    const {variables} = await request("variables", {variablesReference: locals.variablesReference});
-    assert.equal(variables.find(variable => variable.name === "count")?.value, "41", JSON.stringify(variables));
-    await request("next", {threadId});
-    await event("stopped");
-    await frameAt(6);
-    await request("continue", {threadId});
-    await event("terminated");
+    await debug.request("configurationDone");
+    const {threadId, frame} = await debug.stop({file: "Probe.hx", line: 5, reason: "breakpoint"});
+    assert.equal(frame.source.path, source);
+    assert.equal((await debug.locals(frame)).value("count"), "41");
+    await debug.request("next", {threadId});
+    await debug.stop({file: "Probe.hx", line: 6});
+    await debug.request("continue", {threadId});
+    await debug.event("terminated");
     if (targetExited) assert.deepEqual(await targetExited, [0, null]);
-    else assert.equal((await event("exited")).body.exitCode, 0);
-    await request("disconnect");
+    else assert.equal((await debug.event("exited")).body.exitCode, 0);
+    await debug.request("disconnect");
   } catch (error) {
-    console.error(messages);
+    console.error(debug.messages);
     throw error;
   } finally {
-    session.stdin.end();
     target?.kill();
-    await Promise.all([exited, targetExited]);
+    await Promise.all([debug.close(), targetExited]);
   }
 }
 
-async function main() {
-  const project = await mkdtemp(join(tmpdir(), "debug-project-"));
+async function basics() {
+  const cwd = await mkdtemp(join(tmpdir(), "debug-project-"));
   try {
-    await cp(join(root, "tests/fixtures/debug-project"), project, {recursive: true});
-    await debug(project);
+    await cp(join(root, "tests/fixtures/debug-project"), cwd, {recursive: true});
+    await run(cwd);
     console.log("PASS: console project launch, breakpoint, variables, step and termination");
-    await debug(project, true);
+    await run(cwd, true);
     console.log("PASS: attach by port to a build of module sections, breakpoint, variables, step and termination");
-    await appendFile(join(project, "haxeon.toml"), '\n[app]\nname = "debug-probe"\nid = "org.example.debugprobe"\nversion = "1.0.0"\nplatforms = ["linux"]\n');
-    await debug(project);
+    await appendFile(join(cwd, "haxeon.toml"), '\n[app]\nname = "debug-probe"\nid = "org.example.debugprobe"\nversion = "1.0.0"\nplatforms = ["linux"]\n');
+    await run(cwd);
     console.log("PASS: embedded desktop runner launch, breakpoint, variables, step and termination");
-    await debug(project, true, true);
+    await run(cwd, true, true);
     console.log("PASS: embedded desktop runner attaches with both the debug port and explicit module");
   } finally {
-    await rm(project, {recursive: true, force: true});
+    await rm(cwd, {recursive: true, force: true});
   }
 }
 
-main().catch(error => {
-  console.error(error);
-  process.exitCode = 1;
-});
+/** A conditional breakpoint, evaluation in the frame, and a setVariable whose value the program goes on with. */
+async function interaction(cwd) {
+  const file = "DapInteractionProbe.hx", path = join(cwd, "src", file);
+  const line = await lineOf(file, "total = total + candidate;");
+  await scenario(cwd, [], async debug => {
+    const [point] = await debug.setBreakpoints(path, [{line, condition: "index == 2"}]);
+    assert.ok(point.verified && point.line === line, JSON.stringify(point));
+    await debug.request("configurationDone");
+    const {threadId, frame} = await debug.stop({file, line});
+    const locals = await debug.locals(frame);
+    assert.equal(locals.value("index"), "2");
+    assert.equal(locals.value("candidate"), "6");
+    const sum = await debug.evaluate(frame, "candidate + 1");
+    assert.ok(sum.result === "7" && sum.type === "Int", JSON.stringify(sum));
+    const set = await debug.request("setVariable", {variablesReference: locals.reference, name: "candidate", value: "40"});
+    assert.ok(set.value === "40" && set.type === "Int", JSON.stringify(set));
+    assert.equal((await debug.evaluate(frame, "candidate")).result, "40");
+    await debug.setBreakpoints(path, []);
+    await debug.request("next", {threadId});
+    const next = await debug.stop({file});
+    // 0 + 3 from the iterations before, and the 40 set in place of 6.
+    assert.equal((await debug.evaluate(next.frame, "total")).result, "43");
+    await debug.request("continue", {threadId});
+  });
+  return "conditional breakpoints, evaluation, and setVariable preserve frame values";
+}
+
+/** Shadowed, loop and catch locals are listed only within their lexical scopes. */
+async function scopes(cwd) {
+  const file = "DapScopeProbe.hx";
+  const at = async text => lineOf(file, `Sys.println("${text}");`);
+  const stops = [
+    [await at("inside"), named => {
+      assert.ok(named("value").length === 1 && named("value")[0].value === "20");
+      assert.equal(named("inside")[0]?.value, "21");
+    }],
+    [await at("after"), named => {
+      assert.ok(named("value").length === 1 && named("value")[0].value === "10");
+      assert.equal(named("inside").length, 0);
+      assert.equal(named("after")[0]?.value, "11");
+    }],
+    [await at("loop"), named => {
+      assert.equal(named("index")[0]?.value, "0");
+      assert.equal(named("loopOnly")[0]?.value, "30");
+    }],
+    [await at("post-loop"), named => assert.ok(!named("index").length && !named("loopOnly").length)],
+    [await at("catch"), named => assert.ok(named("error").length && named("catchOnly").length)],
+    [await at("post-catch"), named => assert.ok(!named("error").length && !named("catchOnly").length)]
+  ];
+  await scenario(cwd, [], async debug => {
+    const points = await debug.setBreakpoints(join(cwd, "src", file), stops.map(([line]) => ({line})));
+    assert.ok(points.length === stops.length && points.every(point => point.verified), JSON.stringify(points));
+    await debug.request("configurationDone");
+    for (const [line, check] of stops) {
+      const {threadId, frame} = await debug.stop({file, line});
+      const {variables} = await debug.locals(frame);
+      try {
+        check(name => variables.filter(variable => variable.name === name));
+      } catch (error) {
+        throw new Error(`line ${line}: ${JSON.stringify(variables)}`, {cause: error});
+      }
+      await debug.request("continue", {threadId});
+    }
+  });
+  return "shadowed, loop, and catch locals are reported only within their lexical scopes";
+}
+
+/**
+ * Column breakpoints; a source edited after the build, whose compiled snapshot the debugger serves and whose text takes no
+ * breakpoint; targeted stepIn, next and stepOut through calls, a branch and a loop.
+ */
+async function stepping(cwd) {
+  const file = "DapSteppingProbe.hx", path = join(cwd, "src", file), original = await readFile(path, "utf8");
+  const seed = await lineOf(file, "var seed = 20;");
+  const call = await lineOf(file, "var answer = other(seed) + callee(seed);");
+  const branch = await lineOf(file, "if (answer == 41) {");
+  const loop = await lineOf(file, "for (index in 0...3) {");
+  const loopBody = await lineOf(file, "answer = answer + index;");
+  const doubled = await lineOf(file, "var doubled = input * 2;");
+  const column = original.split("\n")[seed - 1].indexOf("20") + 1;
+  await scenario(cwd, [], async debug => {
+    const range = {source: {path}, line: seed, column, endLine: seed, endColumn: column};
+    const {breakpoints: locations} = await debug.request("breakpointLocations", range);
+    assert.ok(locations.length && locations.every(point => point.line === seed && point.column === column),
+      JSON.stringify(locations));
+    const [point] = await debug.setBreakpoints(path, [{line: seed, column}]);
+    assert.ok(point.verified && point.column === column, JSON.stringify(point));
+    await debug.request("configurationDone");
+    let {threadId, frame, frames} = await debug.stop({file, line: seed, name: "main"});
+    assert.ok(frame.column > 1, JSON.stringify(frame));
+
+    await writeFile(path, "// edited after the build\n" + original);
+    const {stackFrames: [stale]} = await debug.request("stackTrace", {threadId});
+    assert.ok(stale.source.presentationHint === "deemphasize"
+      && stale.source.origin?.includes("differs from the compiled snapshot"), JSON.stringify(stale));
+    const snapshot = await debug.request("source", {sourceReference: stale.source.sourceReference});
+    assert.ok(snapshot.content === original && snapshot.mimeType === "text/x-haxe", JSON.stringify(snapshot));
+    const {sources} = await debug.request("loadedSources");
+    assert.ok(sources.some(source => source.name === file && source.sourceReference > 0), JSON.stringify(sources));
+    assert.deepEqual((await debug.request("breakpointLocations", range)).breakpoints, []);
+    const [refused] = await debug.setBreakpoints(path, [{line: call}]);
+    assert.ok(!refused.verified && refused.message?.includes("differs from the compiled snapshot"), JSON.stringify(refused));
+    await writeFile(path, original);
+    await debug.setBreakpoints(path, []);
+
+    await debug.request("next", {threadId});
+    ({frame} = await debug.stop({file, line: call}));
+    assert.equal((await debug.locals(frame)).value("seed"), "20");
+    const {targets} = await debug.request("stepInTargets", {frameId: frame.id});
+    const callee = targets.find(target => target.label.includes("callee"));
+    assert.ok(callee && targets.some(target => target.label.includes("other")), JSON.stringify(targets));
+    await debug.request("stepIn", {threadId, targetId: callee.id});
+    ({frame, frames} = await debug.stop({file, line: doubled, name: "DapSteppingProbe.callee"}));
+    assert.ok(frames[1]?.source?.name === file && frames[1].line === call, JSON.stringify(frames));
+    assert.equal((await debug.locals(frame)).value("input"), "20");
+    for (const [offset, name, value] of [[1, "doubled", "40"], [2, "result", "41"]]) {
+      await debug.request("next", {threadId});
+      ({frame} = await debug.stop({file, line: doubled + offset}));
+      assert.equal((await debug.locals(frame)).value(name), value);
+    }
+    await debug.request("stepOut", {threadId});
+    await debug.stop({file, line: call, name: "main"});
+    await debug.request("next", {threadId});
+    ({frame} = await debug.stop({file, line: branch}));
+    assert.equal((await debug.locals(frame)).value("answer"), "41");
+    await debug.request("next", {threadId});
+    await debug.stop({file, line: branch + 1});
+    await debug.request("next", {threadId});
+    ({frame} = await debug.stop({file, line: loop}));
+    assert.equal((await debug.locals(frame)).value("answer"), "42");
+    await debug.request("next", {threadId});
+    ({frame} = await debug.stop({file, line: loopBody}));
+    assert.equal((await debug.locals(frame)).value("index"), "0");
+    await debug.request("continue", {threadId});
+  });
+  return "column breakpoints, compiled snapshots of edited sources, targeted stepIn, next, and stepOut";
+}
+
+/** A write watchpoint on a local stops after each write, survives stepping, and refuses a stale data id once cleared. */
+async function watchpoints(cwd) {
+  const file = "DapWatchpointProbe.hx", path = join(cwd, "src", file);
+  const write = await lineOf(file, "watched = index * 10;");
+  await scenario(cwd, [], async debug => {
+    const [point] = await debug.setBreakpoints(path, [{line: write}]);
+    assert.ok(point.verified && point.line === write, JSON.stringify(point));
+    await debug.request("configurationDone");
+    let {threadId, frame} = await debug.stop({file, line: write});
+    const locals = await debug.locals(frame);
+    assert.equal(locals.value("watched"), "0");
+    const info = await debug.request("dataBreakpointInfo", {variablesReference: locals.reference, name: "watched"});
+    assert.ok(info.dataId?.includes(":") && JSON.stringify(info.accessTypes) === '["write"]', JSON.stringify(info));
+    const installed = await debug.request("setDataBreakpoints", {breakpoints: [{dataId: info.dataId, accessType: "write"}]});
+    assert.ok(installed.breakpoints.length === 1 && installed.breakpoints[0].verified, JSON.stringify(installed));
+    await debug.setBreakpoints(path, []);
+    await debug.request("continue", {threadId});
+    for (const expected of ["10", "20", "30"]) {
+      ({threadId, frame} = await debug.stop({file, line: write + 1}));
+      assert.equal((await debug.locals(frame)).value("watched"), expected);
+      if (expected === "10") {
+        await debug.request("next", {threadId});
+        await debug.stop({file});
+      }
+      if (expected !== "30") await debug.request("continue", {threadId});
+    }
+    assert.deepEqual((await debug.request("setDataBreakpoints", {breakpoints: []})).breakpoints, []);
+    const stale = await debug.request("setDataBreakpoints", {breakpoints: [{dataId: "999999", accessType: "write"}]});
+    assert.ok(!stale.breakpoints[0].verified && stale.breakpoints[0].message.includes("no longer valid"), JSON.stringify(stale));
+    await debug.request("continue", {threadId});
+  });
+  return "a local write watchpoint reports repeated mutations and survives stepping";
+}
+
+/** Logpoints interpolate expressions, report evaluation errors, and never stop. */
+async function logpoints(cwd) {
+  const file = "DapLogpointProbe.hx";
+  const line = await lineOf(file, "total = total + doubled;");
+  await scenario(cwd, [], async debug => {
+    const [point] = await debug.setBreakpoints(join(cwd, "src", file),
+      [{line, logMessage: "iteration {index}: doubled={{ {doubled} }}, missing={missingValue}"}]);
+    assert.ok(point.verified && point.line === line, JSON.stringify(point));
+    await debug.request("configurationDone");
+    await debug.terminated();
+    assert.ok(!debug.messages.some(message => message.event === "stopped"), JSON.stringify(debug.messages));
+    const output = debug.output();
+    for (const index of [0, 1, 2])
+      assert.ok(output.includes(`iteration ${index}: doubled={ ${index * 2} }, missing=<error:`), output);
+  });
+  return "logpoints interpolate expressions, report evaluation errors, and continue without stopping";
+}
+
+/** Caught and uncaught exceptions stop with their value, type and stack; a caught one resumes into its handler. */
+async function exceptions(cwd) {
+  const file = "DapExceptionProbe.hx";
+  const caught = await lineOf(file, "throw \"caught-probe\";");
+  const uncaught = await lineOf(file, "throw \"uncaught-probe\";");
+  const marker = await lineOf(file, "if (marker != 12)");
+  await scenario(cwd, [], async debug => {
+    await debug.request("setExceptionBreakpoints", {filters: ["all"]});
+    const [point] = await debug.setBreakpoints(join(cwd, "src", file), [{line: marker}]);
+    assert.ok(point.verified, JSON.stringify(point));
+    await debug.request("configurationDone");
+    let {threadId, frame, frames} = await debug.stop({file, line: caught});
+    const first = await debug.request("exceptionInfo", {threadId});
+    assert.ok(first.exceptionId === "String" && first.description === "caught-probe" && first.breakMode === "always"
+      && first.details.typeName === "String" && first.details.stackTrace.includes(`${file}:${caught}`), JSON.stringify(first));
+    assert.ok(frames.length >= 2 && frames[1].source?.name === file, JSON.stringify(frames));
+    await debug.request("continue", {threadId});
+    ({threadId, frame} = await debug.stop({file, line: marker}));
+    assert.equal((await debug.locals(frame)).value("marker"), "12");
+    await debug.request("continue", {threadId});
+    ({threadId} = await debug.stop({file, line: uncaught}));
+    const second = await debug.request("exceptionInfo", {threadId});
+    assert.ok(second.exceptionId === "String" && second.description === "uncaught-probe"
+      && second.details.message === "uncaught-probe" && second.details.stackTrace.includes(`${file}:${uncaught}`),
+      JSON.stringify(second));
+    await debug.request("continue", {threadId});
+  });
+  return "caught and uncaught exception values, types, and stacks, and caught exceptions resume";
+}
+
+/** Function breakpoints resolve methods, honour conditions, and refuse ambiguous and unknown names. */
+async function functionBreakpoints(cwd) {
+  await scenario(cwd, [], async debug => {
+    const {breakpoints} = await debug.request("setFunctionBreakpoints", {breakpoints: [
+      {name: "DapFunctionWorker.tick", condition: "value == 2"}, {name: "tick"}, {name: "Missing.worker"}
+    ]});
+    assert.ok(breakpoints[0].verified, JSON.stringify(breakpoints));
+    assert.ok(!breakpoints[1].verified && breakpoints[1].message.includes("ambiguous"), JSON.stringify(breakpoints));
+    assert.ok(!breakpoints[2].verified && breakpoints[2].message.includes("not found"), JSON.stringify(breakpoints));
+    await debug.request("configurationDone");
+    const {threadId, frame} = await debug.stop({name: "DapFunctionWorker.tick"});
+    assert.equal((await debug.evaluate(frame, "value")).result, "2");
+    await debug.request("continue", {threadId});
+  });
+  return "function breakpoints resolve methods, refuse ambiguous and unknown names, and honour conditions";
+}
+
+/** A function breakpoint on a top-level function by its short name. */
+async function topLevelFunctionBreakpoints(cwd) {
+  await scenario(cwd, [], async debug => {
+    const {breakpoints} = await debug.request("setFunctionBreakpoints", {breakpoints: [{name: "worker"}]});
+    assert.ok(breakpoints[0].verified, JSON.stringify(breakpoints));
+    await debug.request("configurationDone");
+    const {threadId, frame} = await debug.stop({file: "DapTopLevelFunctionProbe.hx"});
+    assert.ok(frame.name.endsWith("DapTopLevelFunctionProbe.worker"), JSON.stringify(frame));
+    await debug.request("continue", {threadId});
+  });
+  return "function breakpoints resolve top-level functions";
+}
+
+/** A build for a debugger keeps an `inline` function a function, which a function breakpoint stops in. */
+async function inlineFunctions(cwd) {
+  await scenario(cwd, [], async debug => {
+    const {breakpoints} = await debug.request("setFunctionBreakpoints", {breakpoints: [{name: "DapInlineProbe.helper"}]});
+    assert.ok(breakpoints[0].verified, JSON.stringify(breakpoints));
+    await debug.request("configurationDone");
+    const {threadId} = await debug.stop({name: "DapInlineProbe.helper"});
+    await debug.request("continue", {threadId});
+  });
+  return "a build for a debugger stops at a function breakpoint on an inline function";
+}
+
+/**
+ * A program that compiles, loads, patches twice and retires a module of its own: the debugger announces each change of the
+ * module, shows its locals, and forgets it once retired. The probe stops at a checkpoint after each step, which the adapter
+ * has acknowledged by then.
+ */
+async function hotReload(cwd) {
+  const file = "DapHotReloadProbe.hx", value = join(cwd, "src/Value.hx");
+  const source = join(probes, "Value.hx"), text = await readFile(source, "utf8");
+  // The text the probe compiles first (DapHotReloadProbe.main): indented by two spaces, and 42.
+  await writeFile(value, text.replace("var result = 43;", "var result = 42;").replaceAll("\t", "  "));
+  const checkpoint = stage => lineOf(file, `checkpoint("${stage}");`);
+  const stages = {
+    loaded: await checkpoint("loaded"),
+    patched: await checkpoint("patched"),
+    patchedAgain: await checkpoint("patchedAgain"),
+    retired: await checkpoint("retired")
+  };
+  const scoped = await lineOf("Value.hx", "scoped = scoped + 0;");
+  await scenario(cwd, [join(root, "stdlib"), source], async debug => {
+    await debug.setBreakpoints(join(cwd, "src", file), Object.values(stages).map(line => ({line})));
+    await debug.request("configurationDone");
+    let {threadId} = await debug.stop({file, line: stages.loaded});
+    const [point] = await debug.setBreakpoints(value, [{line: scoped}]);
+    assert.ok(point.verified, JSON.stringify(point));
+    await debug.request("continue", {threadId});
+    let frame;
+    ({threadId, frame} = await debug.stop({file: "Value.hx", line: scoped}));
+    const loaded = await debug.request("modules", {});
+    // The program's module and the one the probe loaded at run time, which has no file.
+    const atRunTime = loaded.modules.filter(module => module.path === undefined);
+    assert.ok(loaded.totalModules === 2 && loaded.modules.length === 2 && atRunTime.length === 1, JSON.stringify(loaded));
+    const [module] = atRunTime;
+    assert.ok(module.sourceSnapshots >= 1, JSON.stringify(module));
+    assert.ok(module.version === "1" && module.revision === 1 && module.activeRegions === 0 && module.retiredRegions === 0,
+      JSON.stringify(module));
+    const same = candidate => String(candidate.id) === String(module.id);
+    const moduleEvent = reason => debug.take(message => message.event === "module" && message.body.reason === reason
+      && same(message.body.module));
+    assert.equal((await moduleEvent("new")).body.module.version, "1");
+    const page = await debug.request("modules", {startModule: 0, moduleCount: 1});
+    assert.ok(page.totalModules >= 1 && page.modules.length === 1, JSON.stringify(page));
+    const locals = await debug.locals(frame);
+    assert.equal(locals.value("result"), "43");
+    assert.equal(locals.value("scoped"), "142");
+    await writeFile(value, text);
+    await debug.setBreakpoints(value, []);
+    await debug.request("continue", {threadId});
+    for (const [stage, version] of [["patched", 2], ["patchedAgain", 3]]) {
+      ({threadId} = await debug.stop({file, line: stages[stage]}));
+      assert.equal((await moduleEvent("changed")).body.module.version, String(version));
+      const current = (await debug.request("modules", {})).modules.filter(same);
+      assert.ok(current.length === 1 && current[0].version === String(version) && current[0].revision === version
+        && current[0].activeRegions >= 1 && current[0].sourceSnapshots >= 1, JSON.stringify(current));
+      if (stage === "patched") await writeFile(value, text.replace("var result = 43;", "var result = 44;"));
+      await debug.request("continue", {threadId});
+    }
+    ({threadId} = await debug.stop({file, line: stages.retired}));
+    await moduleEvent("removed");
+    assert.ok((await debug.request("modules", {})).modules.every(candidate => !same(candidate)));
+    await debug.request("continue", {threadId});
+  });
+  return "the debugger records a module's lifecycle through hot reload and retirement";
+}
+
+/** Each scenario's project: its entry, its probes, and source roots besides `src`. */
+const scenarios = {
+  interaction: ["DapInteractionProbe"],
+  scopes: ["DapScopeProbe"],
+  stepping: ["DapSteppingProbe"],
+  watchpoints: ["DapWatchpointProbe"],
+  logpoints: ["DapLogpointProbe"],
+  exceptions: ["DapExceptionProbe"],
+  functionBreakpoints: ["DapFunctionProbe"],
+  topLevelFunctionBreakpoints: ["DapTopLevelFunctionProbe"],
+  inlineFunctions: ["DapInlineProbe"],
+  hotReload: ["DapHotReloadProbe", [join(root, "src"), join(root, "lib/portable")]]
+};
+const runs = {interaction, scopes, stepping, watchpoints, logpoints, exceptions, functionBreakpoints,
+  topLevelFunctionBreakpoints, inlineFunctions, hotReload};
+
+/** Runs every scenario, or those named on the command line (`basics` is the debug-project fixture's). */
+async function main() {
+  const only = process.argv.slice(2);
+  const chosen = name => only.length === 0 || only.includes(name);
+  if (chosen("basics")) await basics();
+  for (const [name, [entry, sourceRoots]] of Object.entries(scenarios)) {
+    if (!chosen(name)) continue;
+    const cwd = await project(entry, [entry + ".hx"], sourceRoots);
+    try {
+      console.log("PASS: " + await runs[name](cwd));
+    } finally {
+      await rm(cwd, {recursive: true, force: true});
+    }
+  }
+}
+
+if (require.main === module)
+  main().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+
+module.exports = {open, scenario, project, lineOf};

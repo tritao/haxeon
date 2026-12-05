@@ -1,5 +1,5 @@
 import compiler.compilation.BackendArtifact.BackendArtifacts;
-import compiler.Compiler; // @formatter:off: the DAP tests address this file by line
+import compiler.Compiler; // @formatter:off: the debugger test addresses this file by line
 import runtime.PatchSet;
 import runtime.Runtime;
 
@@ -11,10 +11,11 @@ class DapHotReloadProbe {
 	// pause: loading, patching and retiring a module each wait for the attached debugger to acknowledge the change.
 	static function checkpoint(stage:String):Void {}
 
+	// The test's revisions of Value.hx (its path is the second argument), as the test writes them: first indented by spaces
+	// and returning 42 (when loaded), then as written (43), then returning 44.
 	static function main() {
-		var compiler = new Compiler("stdlib");
-		compiler.update("Value.hx",
-			"function value():Int {\n  var result = 42;\n  if (true) {\n    var scoped = result + 100;\n    result = scoped - 99;\n    scoped = scoped + 0;\n  }\n  result = result - 1;\n  try {\n    throw \"patched-probe\";\n  } catch (error:Int) {\n    result = 0;\n  } catch (error:String) {\n    result = result + 0;\n  }\n  return result;\n}");
+		var compiler = new Compiler(Sys.args()[0]), source = sys.io.File.getContent(Sys.args()[1]);
+		compiler.update("Value.hx", StringTools.replace(StringTools.replace(source, "var result = 43;", "var result = 42;"), "\t", "  "));
 		compiler.update("Main.hx", "function main():Int { return Value.value(); }");
 		var initial = compiler.compile("Main");
 		var loaded = Runtime.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(initial.artifact)).flatten(), BackendArtifacts.hashLink(initial.artifact).runtimeIdentity);
@@ -22,13 +23,9 @@ class DapHotReloadProbe {
 		checkpoint("loaded");
 		var initialValue = Runtime.callInt(loaded, functionIndex);
 
-		compiler.update("Value.hx",
-			StringTools.replace("function value():Int {\n  var result = 43;\n  if (true) {\n    var scoped = result + 100;\n    result = scoped - 99;\n    scoped = scoped + 0;\n  }\n  result = result - 1;\n  try {\n    throw \"patched-probe\";\n  } catch (error:Int) {\n    result = 0;\n  } catch (error:String) {\n    result = result + 0;\n  }\n  return result;\n}",
-				"\n  ", "\n    "));
+		compiler.update("Value.hx", source);
 		var changed = compiler.compile("Main");
-		compiler.update("Value.hx",
-			StringTools.replace("function value():Int {\n  var result = 44;\n  if (true) {\n    var scoped = result + 100;\n    result = scoped - 99;\n    scoped = scoped + 0;\n  }\n  result = result - 1;\n  try {\n    throw \"patched-probe\";\n  } catch (error:Int) {\n    result = 0;\n  } catch (error:String) {\n    result = result + 0;\n  }\n  return result;\n}",
-				"\n  ", "\n    "));
+		compiler.update("Value.hx", StringTools.replace(source, "var result = 43;", "var result = 44;"));
 		var changedAgain = compiler.compile("Main");
 		Runtime.patchSet(loaded, new PatchSet(initial.revision, changed.revision, BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions));
 		checkpoint("patched");

@@ -1,9 +1,8 @@
-class DapFunctionProbe { // @formatter:off: the DAP tests address this file by line
+class DapFunctionProbe { // @formatter:off: the debugger test addresses this file by line
 	static function main() {
-		Sys.sleep(1.0);
-		var worker = new DapFunctionWorker();
+		var worker = new DapFunctionWorker(), other = new OtherFunctionWorker();
 		for (value in 0...4)
-			worker.tick(value);
+			worker.tick(other.tick(value) - 1);
 	}
 }
 

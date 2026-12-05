@@ -8,25 +8,10 @@
 # once it passes. A file that only a listed file runs is listed too, as its helper.
 
 # Helpers: run only by a test listed below.
-tests/hxml/dap-cli-probe.hxml                        debuggee of test-dap-cli.sh
-tests/hxml/dap-exception-probe.hxml                  debuggee of test-dap-exceptions.sh
-tests/hxml/dap-function-probe.hxml                   debuggee of test-dap-function-breakpoints.sh
 tests/runtime/NativeKitCxxMain.hx                    generator that test-nativekit-cxx-profile.sh runs
 
 # Manual tools.
 tests/tooling/UtestUpstreamProbeMain.hx              prints the upstream utest blocker table: haxeon dev run --cp tests/tooling UtestUpstreamProbeMain
-
-# Not run: needs network (npm ci, npx @roblourens/dap-cli) and a built vendor/hashlink-debugger adapter; most write .tools/dap-cli-home.
-tests/integration/test-dap-cli.sh                    not run: DAP CLI and adapter (see group)
-tests/integration/test-dap-exceptions.sh             not run: DAP CLI and adapter (see group)
-tests/integration/test-dap-function-breakpoints.sh   not run: DAP CLI and adapter (see group)
-tests/integration/test-dap-hot-reload.sh             not run: DAP CLI and adapter (see group)
-tests/integration/test-dap-inline-config.sh          not run: DAP CLI and adapter (see group)
-tests/integration/test-dap-interaction.sh            not run: DAP CLI and adapter (see group)
-tests/integration/test-dap-logpoints.sh              not run: DAP CLI and adapter (see group)
-tests/integration/test-dap-scopes.sh                 not run: DAP CLI and adapter; known failure: the local `after` is visible too early
-tests/integration/test-dap-stepping.sh               not run: DAP CLI and adapter (see group)
-tests/integration/test-dap-watchpoints.sh            not run: DAP CLI and adapter (see group)
 
 # Not run: needs a NativeKit checkout or build (NATIVEKIT_ROOT, NATIVEKIT_BUILD, or a prepared UI Web CMake build directory).
 tests/integration/test-nativekit-cxx-profile.sh      not run: needs NATIVEKIT_ROOT (skips without it)

@@ -1,4 +1,4 @@
-function value():Int { // @formatter:off: the DAP tests address this file by line
+function value():Int { // @formatter:off: the debugger test addresses this file by line
 	var result = 43;
 	if (true) {
 		var scoped = result + 100;

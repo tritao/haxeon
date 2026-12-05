@@ -1,4 +1,4 @@
-function caughtThrow():Int { // @formatter:off: the DAP tests address this file by line
+function caughtThrow():Int { // @formatter:off: the debugger test addresses this file by line
 	try {
 		throw "caught-probe";
 	} catch (error:Int) {
@@ -13,7 +13,6 @@ function uncaughtThrow():Int {
 }
 
 function main():Void {
-	Sys.sleep(1.0);
 	var marker = caughtThrow();
 	if (marker != 12)
 		throw "bad-catch";

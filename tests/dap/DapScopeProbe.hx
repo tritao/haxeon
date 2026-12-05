@@ -1,5 +1,4 @@
-function main():Int { // @formatter:off: the DAP tests address this file by line
-	Sys.sleep(1.0);
+function main():Int { // @formatter:off: the debugger test addresses this file by line
 	var value = 10;
 	if (true) {
 		var value = 20;
