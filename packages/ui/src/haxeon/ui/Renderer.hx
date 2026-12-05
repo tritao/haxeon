@@ -78,7 +78,9 @@ class Renderer implements Disposable {
 			stats.get_path_vertices_generated(), stats.get_path_geometry_bytes_allocated(),
 			stats.get_path_tessellation_nanoseconds(),
 			stats.get_path_geometry_bytes_retained(), stats.get_raster_cache_hits(), stats.get_raster_cache_misses(),
-			stats.get_raster_cache_entries(), stats.get_raster_cache_bytes());
+			stats.get_raster_cache_entries(), stats.get_raster_cache_bytes(), stats.get_resource_creations(),
+			stats.get_resource_destructions(), stats.get_cache_resources(), stats.get_surface_targets_live(),
+			stats.get_image_bytes(), stats.get_render_target_bytes());
 	}
 
 	/** How often layout-session frames compiled a render plan or reused the last one, and why each compile was needed.
@@ -184,7 +186,7 @@ internal class RenderPlanReuse {
 	}
 }
 
-/** Immutable renderer preparation counters. */
+/** Immutable renderer counters: path preparation, the raster cache, and the GPU resources it holds. */
 class RendererStats {
 	/** How many paths were prepared for drawing. */
 	public final pathPreparations:haxe.Int64;
@@ -219,13 +221,35 @@ class RendererStats {
 	/** How many bytes they take. */
 	public final rasterCacheBytes:haxe.Int64;
 
-	/** A snapshot of the counts. */
-	public function new(pathPreparations:haxe.Int64, pathCacheHits:haxe.Int64, pathCacheMisses:haxe.Int64,
+	/** How many GPU resources it has created. */
+	public final resourceCreations:haxe.Int64;
+
+	/** How many it has destroyed: live resources are the creations less these. */
+	public final resourceDestructions:haxe.Int64;
+
+	/**
+	 * How many of the live resources its bounded caches hold (cached and pooled targets, depth images, glyph atlas pages,
+	 * uploaded images); each keeps itself within its limits, so live resources beyond these are what a leak would grow.
+	 */
+	public final cacheResources:haxe.Int64;
+
+	/** How many targets it keeps for surface producers, each released with its surface resource. */
+	public final surfaceTargetsLive:haxe.Int64;
+
+	/** The estimated bytes of its live GPU images, render targets apart. */
+	public final imageBytes:haxe.Int64;
+
+	/** The estimated bytes of its render targets' color and depth storage. */
+	public final renderTargetBytes:haxe.Int64;
+
+	internal function new(pathPreparations:haxe.Int64, pathCacheHits:haxe.Int64, pathCacheMisses:haxe.Int64,
 			pathVerticesGenerated:haxe.Int64,
 			pathGeometryBytesAllocated:haxe.Int64, pathTessellationNanoseconds:haxe.Int64,
 			pathGeometryBytesRetained:haxe.Int64,
 			rasterCacheHits:haxe.Int64, rasterCacheMisses:haxe.Int64, rasterCacheEntries:haxe.Int64,
-			rasterCacheBytes:haxe.Int64) {
+			rasterCacheBytes:haxe.Int64, resourceCreations:haxe.Int64, resourceDestructions:haxe.Int64,
+			cacheResources:haxe.Int64, surfaceTargetsLive:haxe.Int64, imageBytes:haxe.Int64,
+			renderTargetBytes:haxe.Int64) {
 		this.pathPreparations = pathPreparations;
 		this.pathCacheHits = pathCacheHits;
 		this.pathCacheMisses = pathCacheMisses;
@@ -237,5 +261,11 @@ class RendererStats {
 		this.rasterCacheMisses = rasterCacheMisses;
 		this.rasterCacheEntries = rasterCacheEntries;
 		this.rasterCacheBytes = rasterCacheBytes;
+		this.resourceCreations = resourceCreations;
+		this.resourceDestructions = resourceDestructions;
+		this.cacheResources = cacheResources;
+		this.surfaceTargetsLive = surfaceTargetsLive;
+		this.imageBytes = imageBytes;
+		this.renderTargetBytes = renderTargetBytes;
 	}
 }

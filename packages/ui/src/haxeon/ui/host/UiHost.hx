@@ -135,7 +135,7 @@ internal class HostedUiApp implements App {
 		var initialized = false;
 		defer if (!initialized) dispose();
 		fonts.addDefaultFonts();
-		context = new DesktopUiHostContext(fonts, runtime.events, window, surface.nativeHandle(),
+		context = new DesktopUiHostContext(runtime, fonts, window, surface.nativeHandle(),
 			() -> ui.stop(), surface.requestFrame);
 		ui = new UiHostRuntime(context, window.nativeHandle(), surface.nativeHandle(), options.width,
 			options.height);

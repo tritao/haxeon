@@ -2,9 +2,12 @@ package haxeon.ui.host;
 
 import haxe.Int64;
 import haxeon.platform.NativeKitStatus;
+import haxeon.platform.Runtime;
 import haxeon.platform.Window;
 import haxeon.platform.event.EventPump;
 import haxeon.ui.FontCollection;
+import haxeon.ui.Renderer;
+import haxeon.ui.Renderer.RendererStats;
 import haxeon.ui.host.UiHostOptions;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
@@ -108,6 +111,18 @@ class UiHostContext {
 	/** Requests another frame without prescribing how the host schedules it. */
 	public function requestFrame():Void scheduleFrame();
 
+	var renderer:Null<Renderer> = null;
+
+	/** The counters of the renderer that draws the application, through its last frame; null before it starts. */
+	public function rendererStats():Null<RendererStats> {
+		var current = renderer;
+		return current == null ? null : current.stats();
+	}
+
+	@:allow(haxeon.ui.host.UiHostRuntime)
+	function setRenderer(value:Null<Renderer>):Void
+		renderer = value;
+
 	@:allow(haxeon.ui.host.UiHostRuntime)
 	function setGpuRenderer(value:Int):Void gpuRendererId = value;
 
@@ -126,11 +141,17 @@ class DesktopUiHostContext extends UiHostContext {
 	public final platformWindow:Window;
 	/** Borrowed main graphics surface used to create compatible auxiliary renderers. */
 	public final surface:SurfaceHandle;
-	/** An application may defer closing while it asks to save a document. */
+	/**
+	 * The platform runtime the host runs on, for what the application drives itself beside the host's window, such as a
+	 * second window with its own surface and frames.
+	 */
+	public final runtime:Runtime;
+
 	@:allow(haxeon.ui.host.HostedUiApp)
-	private function new(fonts:FontCollection, events:EventPump, platformWindow:Window, surface:SurfaceHandle,
+	private function new(runtime:Runtime, fonts:FontCollection, platformWindow:Window, surface:SurfaceHandle,
 			@:escaping close:Void->Void, @:escaping scheduleFrame:Void->Void) {
-		super(fonts, events, close, scheduleFrame);
+		super(fonts, runtime.events, close, scheduleFrame);
+		this.runtime = runtime;
 		this.platformWindow = platformWindow;
 		this.window = platformWindow.nativeHandle();
 		this.surface = surface;

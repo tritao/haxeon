@@ -102,7 +102,9 @@ internal class UiHostRuntime implements Disposable {
 					error);
 			} else {
 				application = created;
-				renderer = Renderer.create();
+				var made = Renderer.create();
+				renderer = made;
+				context.setRenderer(made);
 				var target = Surface.borrowNativeHandle(surface);
 				nativeSurface = target;
 				frame = new UiSurfaceFrame(target, frameState.framebufferWidth, frameState.framebufferHeight);
@@ -299,6 +301,7 @@ internal class UiHostRuntime implements Disposable {
 				error);
 		var ownedRenderer = renderer;
 		renderer = null;
+		context.setRenderer(null);
 		if (ownedRenderer != null)
 			try ownedRenderer.dispose() catch (error:Exception) cleanupFailed(UiHostStage.RendererDispose,
 				error);

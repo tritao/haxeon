@@ -186,6 +186,12 @@ class HostDiagnostics {
 		return Ok(result);
 	}
 
+	/** Whether `argument` is one of the flags `withArguments` reads, so a program that checks its own leaves it alone. */
+	public static function ownsArgument(argument:String):Bool
+		return argument == "--capture-allocations" || argument.startsWith("--capture=")
+			|| argument.startsWith("--capture-seconds=") || argument.startsWith("--input-script=")
+			|| argument.startsWith("--frame-gc=");
+
 	/** Throws a `BindingError` for an empty recording path or input script path, or a negative event history. */
 	public function validate():Void {
 		if ((recordPath != null && recordPath.isEmpty()) || (inputScriptPath != null && inputScriptPath.isEmpty())
