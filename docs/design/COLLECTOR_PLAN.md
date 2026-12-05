@@ -661,9 +661,10 @@ Runs beside phases 3 and 4 (decision 10). The design and annotations are in
     opt-in fallback.
   - Measured (ADR 0015, Implementation): 531 function-typed parameters, 151 to 327 of them to mark, which meets the
     count gate. Closures and their environments are at most 9% of the UI's allocations per frame and 1.2% of a build's.
-    Whether frame-allocated closures are worth the backend work is open.
-  - Then the rule: a warning with a migration command adding `@:escaping`, then an error.
-  - Then frame-allocated closures in the HashLink JIT, the AOT C backend and Linear32.
+  - Then the rule: a warning with a migration command adding `@:escaping`, then an error (done).
+  - Frame-allocated closures are not pursued (ADR 0015, Implementation step 2): most of the UI's borrowed closures are
+    lambdas a small function calls once, which inlining removes with no runtime storage once the IR inliner inlines a
+    call of a closure made in the same body.
   - Escape summaries for direct calls, as ARENAS.md open decision 1 describes, cover objects; there is no object
     annotation.
   - Gate: fewer allocations per frame in the UI census and per edit on the server; self-compile byte-identical; the

@@ -4,8 +4,9 @@ Date: 2026-12-03
 
 ## Status
 
-Proposed. Item 1's rule is implemented as an error, after its migration across the repository (Implementation, step 2);
-the frame-allocated closures are not. It narrows two entries of
+Proposed. Item 1's rule is implemented as an error, after its migration across the repository (Implementation, step 2).
+Frame-allocated closures are not pursued: the closures they would cover are better removed by inlining (Implementation,
+step 2, "Not pursued"). It narrows two entries of
 [LANGUAGE_ROADMAP.md](../design/LANGUAGE_ROADMAP.md), "Move-only types and parameter ownership" and "A collector-free
 subset", to what can be checked and pays now. It is the compile-time track of
 [COLLECTOR_PLAN.md](../design/COLLECTOR_PLAN.md), decision 10.
@@ -191,12 +192,11 @@ standard library. This ADR avoids that cost three ways:
    Those are upper bounds, since the census counts every closure and not only those passed to parameters that only call
    them. In the UI most function-typed parameters are stored: event handlers, builders and connections, which escape
    under either rule. So the check is affordable, but frame-allocated closures would remove at most a few percent of
-   allocations. Whether to go on with step 2, or keep only the lint and the checked rule without backend frame storage,
-   is open.
+   allocations. The checked rule went ahead (step 2); backend frame storage did not ("Not pursued" below).
 2. **Item 1:**
    - parser and AST support, and the typer's check, as a warning, with the migration command;
    - then the check as an error;
-   - then frame-allocated closures in the backends, measured with the existing allocation censuses.
+   - then frame-allocated closures in the backends, measured with the existing allocation censuses (not pursued).
 
    **Done: the rule as a warning.**
    - Arguments take metadata in declarations and in function types (`(@:escaping f:() -> Void) -> Void`). The escaping
@@ -237,12 +237,27 @@ standard library. This ADR avoids that cost three ways:
    body against it. Materia, the first project to build on it, needed no marks where the checked rule gave it about 140
    errors in its application alone. `EscapingByDefaultMain` covers each case.
 
+   **Not pursued: frame-allocated closures** (decided 2026-12-05). Measured again in the explorer soak, after the showcase
+   moved onto the UI host (frames 400 to 999 of 1000, allocation census):
+   - closures and their environments are 10.7% of allocations by count (5.4% closures, 5.3% environments) and 4.7% of
+     bytes, about 214 a frame;
+   - 56% of the environments are lambdas passed to `BuildContext.withScope` and `withStyleParent`, which set a field,
+     call the lambda once and restore the field; most of the rest are handlers and builders that are kept, and escape
+     under either rule.
+
+   The lambdas that frame storage would cover are those called once by a small function that only calls them, and for
+   those inlining does better: inline the function, then inline the call of the lambda it now sees, and neither the
+   closure nor its environment is made, with no runtime storage, no rule for what a frame may hold, and no backend work
+   per target. That is inlining that enables a rewrite, as ADR 0026 decision 3 keeps in the IR. The IR inliner does not
+   yet inline a call of a closure made in the same body, so an `inline` function taking a lambda still allocates both;
+   that capability is the follow-up, not frame storage.
+
    **Open:**
    - An object made in a call and never let out of it cannot hold a borrowed closure: storing one in its field counts as
      keeping it. The interfaces above work around that. Accepting such fields would need the object's own escape to be
-     inferred within the body (item 6), and is not planned until frame-allocated closures show it pays.
-   - Holes for frame allocation that the check does not close: an enum constructor or memberwise constructor taken as
-     a function value stores its argument; a nested function type compares its marks exactly rather than by variance.
+     inferred within the body (item 6), and is not planned, frame-allocated closures being given up.
+   - Holes in the check: an enum constructor or memberwise constructor taken as a function value stores its argument;
+     a nested function type compares its marks exactly rather than by variance.
    - The API documentation model does not show the mark yet.
 3. **Item 2:** superseded by runtime freeing (COLLECTOR_PLAN O4). The allocator interface, `hl_gc_free_block` and the
    verify mode are in the fork.
