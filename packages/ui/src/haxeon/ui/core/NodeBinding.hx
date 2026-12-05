@@ -62,6 +62,13 @@ internal class NodeBinding extends ReactiveDependencySet implements Disposable {
 		}
 	}
 
+	/** Whether a read changed since it last ran and its node is in the tree under `root`, so a flush would apply it. */
+	public function isPendingUnder(root:RenderNode):Bool {
+		if (!pending || disposed) return false;
+		var node = boundNode();
+		return node != null && context.attachedToRoot(node, root);
+	}
+
 	public function retryAfterFailedFrame():Void {
 		// The parent can throw before this phase runs. Keep later source writes able to wake the host.
 		if (pending && !disposed) markFailed();

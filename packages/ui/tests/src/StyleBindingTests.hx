@@ -130,3 +130,35 @@ function shadedScenario(verify:Bool):Void {
 
 /** The frames a style binding edits in place equal full ones. */
 @:test function styleBindingFramesMatchFullOnes():Void shadedScenario(true);
+
+/** A component that, once built, writes what its binding reads from `afterBuild`, as a widget syncing its state does. */
+@:access(haxeon.ui.core.ViewRoot) class SyncedBox implements View {
+	public static var box:Null<RenderNode> = null;
+
+	final shade:Signal<Float>;
+
+	public function new(shade:Signal<Float>) this.shade = shade;
+
+	public function scopeKey():Null<String> return "synced";
+
+	public function inputsEqual(previous:View):Bool return previous is SyncedBox;
+
+	public function body(context:BuildContext):ViewRoot {
+		var node = context.createNode(context.rootId("synced-box"), LayoutVisualKind.Box);
+		context.bindStyle(node, bound -> bound.value.background = Color.rgba(shade.value, 0.0, 0.0, 1.0));
+		context.afterBuild(() -> shade.value = 0.9);
+		box = node;
+		return node;
+	}
+}
+
+/** A write to what a binding reads, made once the build is laid out, shows in the frame being submitted. */
+@:test function bindingWrittenAfterBuildShowsInTheSameFrame():Void {
+	var fonts = FontCollection.create();
+	fonts.addDefaultFonts();
+	var ui = new UiContext(null, fonts);
+	var shade = new Signal(0.1);
+	ui.submit(new ShadedHost(new SyncedBox(shade)), new LayoutFrame(400.0, 300.0));
+	Expect.equal(shadeOf(SyncedBox.box), 0.9);
+	ui.dispose();
+}

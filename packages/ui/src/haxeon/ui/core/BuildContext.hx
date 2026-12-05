@@ -1093,6 +1093,15 @@ class BuildContext implements Disposable {
 			&& mounted.get(owner.root.id.value) == owner.root) stateStore.touchScope(owner.resourceId);
 	}
 
+	/**
+	 * Whether a binding of a node in the tree under `root` has a changed read not yet applied: the frame settles it before
+	 * publishing. A hidden node's binding waits for it to come back, so it does not count.
+	 */
+	internal function hasPendingBindings(root:RenderNode):Bool {
+		if (bindings != null) for (binding in bindings) if (binding.isPendingUnder(root)) return true;
+		return false;
+	}
+
 	/** Runs scheduled structural computations before submitting their changed trees. */
 	public function hasPendingRenderScopes():Bool {
 		for (owner in renderScopes) if (owner.mounted && !owner.disposed && owner.pending) return true;

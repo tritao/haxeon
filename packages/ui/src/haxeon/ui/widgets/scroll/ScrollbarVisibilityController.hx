@@ -42,22 +42,18 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 
 	/**
 	 * What the scroll view's build gives its scrollbar: the clock, the scroll source, the policy, whether the pane is
-	 * hovered, and its context's `BuildContext.afterBuild`. A change this makes needs no signal: the same build goes on to
-	 * build the scrollbar from it.
+	 * hovered, and its context's `BuildContext.afterBuild`. A change this makes is signalled once the build is laid out,
+	 * like one made during any other build: the scrollbar may be kept, and its style bindings follow the signal.
 	 */
 	public function syncWithBuild(clock:AnimationScheduler, source:ScrollController, policy:ScrollbarVisibility,
 			reduceMotion:Bool, viewportHovered:Bool,
 			@:escaping afterBuild:(@:escaping callback:Void->Void) -> Void):Void {
 		this.afterBuild = afterBuild;
-		ownerBuilding = true;
 		attach(clock);
 		bindSource(source);
 		configure(policy, reduceMotion);
 		setViewportHovered(viewportHovered);
-		ownerBuilding = false;
 	}
-
-	var ownerBuilding = false;
 
 	/** Where a change made inside another scope's build is signalled from: once that build is laid out. */
 	var afterBuild:Null < (@:escaping callback:Void->Void) -> Void > = null;
@@ -75,11 +71,11 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 			signal();
 			return;
 		}
-		// Inside the scroll view's own build the scrollbar is built next, from this state. Inside any other scope's build,
-		// such as one that moves focus off the thumb, writing the signal would invalidate that build: it is written once the
-		// build is laid out, before the frame is published, and the scrollbar is built again in the same frame.
+		// Inside a build, its own scroll view's or another scope's (one that moves focus off the thumb), writing the signal
+		// would invalidate that build: it is written once the build is laid out, before the frame is published, and the
+		// scrollbar's bindings apply it in the same frame.
 		var queue = afterBuild;
-		if (ownerBuilding || notifyQueued || queue == null)
+		if (notifyQueued || queue == null)
 			return;
 		notifyQueued = true;
 		queue(() -> {
@@ -97,8 +93,8 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	public function bindSource(value:ScrollController):Void {
 		if (source == value) return;
 		source = value;
-		// While building, not from layout: a new source starts with nothing known to scroll, and the scrollbar is built
-		// again in this same pass, so it shows the change without waiting for a tick.
+		// While building, not from layout: a new source starts with nothing known to scroll, and the change is signalled once
+		// this build is laid out, so the scrollbar shows it in the same frame without waiting for a tick.
 		applyAvailable(false);
 	}
 
@@ -122,7 +118,8 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 
 	/**
 	 * Whether there is anything to scroll, which layout finds as it settles the scroll metrics. What it changes on screen
-	 * shows in the frame being laid out: the scrollbar is built again before the frame is published.
+	 * shows in the frame being laid out: the scrollbar is restyled, or built again if it shows or hides, before the frame
+	 * is published.
 	 */
 	public function setAvailable(value:Bool):Void {
 		if (available == value) return;

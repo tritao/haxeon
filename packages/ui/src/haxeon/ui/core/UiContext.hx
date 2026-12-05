@@ -731,9 +731,10 @@ class UiContext implements Disposable {
 		if (checkCallbacks) checkCallbackEdits();
 		// Views then bring their state in line with what they built; a write rebuilds before publishing.
 		buildContext.runAfterBuild();
-		// Signal writes and explicit callback requests rebuild before another layout pass consumes stale view geometry.
+		// Signal writes and explicit callback requests rebuild before another layout pass consumes stale view geometry; a
+		// write a binding read is applied before publishing too.
 		var resolvedBuildFeedback = buildContext.rootDependenciesDirty() || buildContext.hasPendingRenderScopes()
-			|| buildContext.consumeBuildFeedbackBeforeLayout();
+			|| buildContext.hasPendingBindings(next) || buildContext.consumeBuildFeedbackBeforeLayout();
 		var nativeLayoutEndedAt = PlatformClock.now();
 		var nativeLayoutEndAllocatedAt = AllocationProbe.now();
 		// Geometry callbacks run after the tracked build. If one updates a signal read by that tree, rebuild before
