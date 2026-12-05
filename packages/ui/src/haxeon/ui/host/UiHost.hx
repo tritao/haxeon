@@ -20,6 +20,7 @@ import haxeon.platform.event.EventSubscription;
 import haxeon.platform.resource.Resource;
 import haxeon.ui.FontCollection;
 import haxeon.ui.host.UiHostContext;
+import haxeon.ui.host.UiHostError.UiHostStage;
 import haxeon.ui.host.UiHostOptions;
 import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
 import haxeon.ui.host.UiHostRuntime;
@@ -42,8 +43,8 @@ class UiHost {
 	/**
 	 * Opens a window with `options`, makes the application with `create` once the window and its fonts are ready, and
 	 * renders it until it quits. On the desktop it returns when the application has quit; in a browser, once the page
-	 * drives it. A desktop host also reads its flags from the command line
-	 * (`DesktopUiHostOptions.withArguments`) and throws for a value one does not take. A failure of the application is a
+	 * drives it. A desktop host also reads its flags from the command line (`HostDiagnostics.withArguments`) and
+	 * throws for one it cannot apply. A failure of the application is a
 	 * `UiHostError`, given to `options.onError` and then thrown.
 	 */
 	public static function run(@:escaping create:UiHostContext->UiApplication, options:UiHostOptions):Void {
@@ -92,14 +93,14 @@ internal class HostedUiApp implements App {
 	var recorder:DesktopFrameRecorder;
 	var script:ScriptedInput;
 	var capturePending = false;
-	var captureReady = false;
+	var contentReady = false;
 	var frameLimit:Null<FrameLimit>;
 	var captureToken:Null<haxe.Int64>;
 	var captureSubscription:EventSubscription;
 	var traceSubscription:EventSubscription;
 	var frameGc:FrameGcScheduler;
 	final diagnostics = UiDiagnostics.parse(Environment.variable);
-	var desktop:DesktopUiHostOptions;
+	var hostDiagnostics:HostDiagnostics;
 	var windowSetup:DesktopWindowSetup;
 	var windowEvents:Null<EventSubscription>;
 	var recording:Null<EventRecording>;
@@ -114,14 +115,14 @@ internal class HostedUiApp implements App {
 		windowOptions.title = options.title;
 		windowOptions.flags = WindowFlags.Resizable;
 		#if !wasm
-		desktop = switch new DesktopUiHostOptions(options).withArguments(runtime.arguments) {
-			case Ok(desktop): desktop;
+		hostDiagnostics = switch options.diagnostics.withArguments(runtime.arguments) {
+			case Ok(applied): applied;
 			case Err(InvalidValue(option, value, expected)):
 				throw new Exception('$option takes $expected, not "$value"');
+			case Err(Requires(option, required)): throw new Exception('$option needs $required');
 			case Err(error): throw new Exception('Invalid host argument: $error');
 		};
-		desktop.validate();
-		windowSetup = new DesktopWindowSetup(desktop);
+		windowSetup = new DesktopWindowSetup(options);
 		logicalWidth = windowSetup.width();
 		logicalHeight = windowSetup.height();
 		windowOptions = new WindowOptions(logicalWidth, logicalHeight);
@@ -155,15 +156,16 @@ internal class HostedUiApp implements App {
 		#if !wasm
 		windowSetup.apply(context.window, context);
 		windowEvents = runtime.events.listen(event -> windowSetup.observe(event, context));
-		recording = EventRecording.start(desktop, runtime.events);
-		frameGc = FrameGcScheduler.fromSettings(desktop.frameCollection, Environment.variable);
-		recorder = new DesktopFrameRecorder(desktop);
-		var frames = desktop.captureFrameLimit(runtime.frameLimit);
+		recording = EventRecording.start(hostDiagnostics, options.width, options.height, runtime.events);
+		frameGc = FrameGcScheduler.fromSettings(hostDiagnostics.frameCollection, Environment.variable);
+		recorder = new DesktopFrameRecorder(hostDiagnostics);
 		// A capture counts only the frames the recorder can write.
-		frameLimit = new FrameLimit(frames, recorder.enabled ? () -> captureReady : null);
+		frameLimit = new FrameLimit(frameCount(hostDiagnostics.capture, runtime.frameLimit),
+			recorder.enabled ? () -> contentReady : null);
 		traceSubscription = recorder.attach(runtime.events, context.window);
-		if (desktop.inputScriptPath != null)
-			script = new ScriptedInput(desktop.inputScriptPath);
+		var inputScript = hostDiagnostics.inputScriptPath;
+		if (inputScript != null)
+			script = new ScriptedInput(inputScript);
 		captureSubscription = surface.onFrameComplete((token, outcome) -> {
 			if (captureToken == token) {
 				captureToken = null;
@@ -236,20 +238,22 @@ internal class HostedUiApp implements App {
 		animationAt = animationWait < 0 ? -1.0 : now + animationWait;
 		caretAt = appContext.textInput.takeCaretFrameAt();
 		#if !wasm
-		captureReady = recorder.ready();
-		if (captureReady && script != null) script.start(now);
+		var ready = options.contentReady;
+		contentReady = ready == null || ready();
+		if (contentReady) {
+			recorder.contentReady();
+			if (script != null) script.start(now);
+		}
 		recorder.finishFrame(ui, false, recorder.finishedAt());
 		if (recorder.elapsed() && (script == null || script.complete))
 			captureToken = acquired.token();
 		#end
 		if (appContext.needsAnimationFrame) surface.requestFrame();
-		#if !wasm
 		// The application's own clock, such as a running simulation, changes what it shows without input.
 		else {
-			var continuous = desktop.continuousFrames;
+			var continuous = options.continuousFrames;
 			if (continuous != null && continuous()) surface.requestFrame();
 		}
-		#end
 	}
 
 	public function afterFrame():Void {}
@@ -282,11 +286,7 @@ internal class HostedUiApp implements App {
 			surface.requestFrame();
 		var nextFrame = animationAt >= 0.0 && caretAt >= 0.0 ? animationAt.min(caretAt)
 			: animationAt.max(caretAt);
-		#if !wasm
-		var wake = onPoll != null ? 1.0 / desktop.targetFps : 0.1;
-		#else
-		var wake = onPoll != null ? 1.0 / 60.0 : 0.1;
-		#end
+		var wake = onPoll != null ? 1.0 / options.targetFps : 0.1;
 		if (nextInput != null) wake = wake.min(nextInput);
 		if (nextFrame >= 0.0) wake = wake.min((nextFrame - now).max(0.0));
 		#if !wasm
@@ -295,12 +295,24 @@ internal class HostedUiApp implements App {
 		return wake;
 	}
 
+	#if !wasm
+	/** The frames the runner renders: `--frames` (`frames`, 0 for no limit), or a capture's own count. */
+	static function frameCount(capture:Null<Capture>, frames:Int):Int {
+		if (capture == null) return frames;
+		return switch capture.trigger {
+			case Frames(count): frames > 0 ? frames : count;
+			case After(_) if (frames > 0): throw new Exception("A timed capture cannot also use --frames");
+			case After(_): 0;
+		}
+	}
+	#end
+
 	public function shouldQuit():Bool {
 		var error = session.error;
 		if (error != null) {
 			#if !wasm
 			var trace = recording;
-			if (trace != null) trace.failure("session", error, ui.app());
+			if (trace != null) trace.failure(error, ui.app());
 			#end
 			var notify = options.onError;
 			defer if (notify != null) notify(error);
@@ -325,10 +337,10 @@ internal class HostedUiApp implements App {
 					startApplication();
 				}
 			case Success(Ok(_)):
-				ui.fail("font-load",
+				ui.fail(UiHostStage.FontLoad,
 					new NativeKitException(InvalidData('${asset.uri} is empty'), "UiHost.loadFont", 0));
 			case Success(Err(error)):
-				ui.fail("font-load", new NativeKitException(error, "UiHost.loadFont", 0));
+				ui.fail(UiHostStage.FontLoad, new NativeKitException(error, "UiHost.loadFont", 0));
 			case Cancelled | Stopped:
 		});
 	}

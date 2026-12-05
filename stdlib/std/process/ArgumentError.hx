@@ -25,4 +25,7 @@ enum ArgumentError {
 	 * value; a program that checks one itself answers this.
 	 */
 	InvalidValue(option:String, value:String, expected:String);
+
+	/** An option given without another it needs (`--capture-seconds` without `--capture`). `parse` does not answer it. */
+	Requires(option:String, required:String);
 }

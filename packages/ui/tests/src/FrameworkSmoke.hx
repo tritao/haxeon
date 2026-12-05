@@ -172,6 +172,9 @@ import haxeon.ui.semantics.AccessibilityAudit;
 import AccessibilityContract;
 import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
 import haxeon.ui.host.UiHostContext;
+import haxeon.ui.host.UiHostError.UiHostStage;
+import haxeon.ui.host.UiHostOptions.Capture;
+import haxeon.ui.host.UiHostOptions.HostDiagnostics;
 import haxeon.ui.host.UiHostRuntime;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.host.UiApplication;
@@ -867,6 +870,8 @@ class FrameworkSmoke {
 		if (!foregroundRangesValid(fonts)) return 308;
 		if (!decorationRangesValid(fonts)) return 309;
 		if (!hostRuntimeLifecycleValid(fonts)) return 272;
+		if (!hostFlagsRefineDiagnostics())
+			throw "the host's flags did not refine the application's diagnostics as they should";
 		var rtlLayout = TextLayout.create(fonts,
 			"א",
 			80.0,
@@ -4847,6 +4852,32 @@ class FrameworkSmoke {
 		return node.retainedPaintKey() != null;
 	}
 
+	static function hostFlagsRefineDiagnostics():Bool {
+		var app = new HostDiagnostics();
+		var plain = app.withArguments(["--app-flag", "--frame-gc=off", "--input-script=input.txt"]).unwrap();
+		if (plain.capture != null || plain.frameCollection || plain.inputScriptPath != "input.txt"
+			|| !app.frameCollection || app.inputScriptPath != null) return false;
+		var captured = app.withArguments(["--capture-seconds=2", "--capture=out", "--capture-allocations"]).unwrap();
+		var capture = captured.capture;
+		if (capture == null || capture.directory != "out" || !capture.trigger.match(After(2.0)) || !capture.allocations)
+			return false;
+		if (!app.withArguments(["--capture-seconds=2"]).match(Err(Requires("--capture-seconds", "--capture")))
+			|| !app.withArguments(["--capture-allocations"]).match(Err(Requires("--capture-allocations", "--capture")))
+			|| !app.withArguments(["--capture-seconds=soon", "--capture=out"])
+			.match(Err(InvalidValue("--capture-seconds", "soon", _)))
+			|| !app.withArguments(["--frame-gc=maybe"]).match(Err(InvalidValue("--frame-gc", "maybe", _))))
+			return false;
+		// A flag refines the capture the application set, keeping what it does not name.
+		var set = new Capture("app", Frames(5));
+		app.capture = set;
+		var refined = app.withArguments(["--capture-allocations"]).unwrap().capture;
+		if (refined == null || refined.directory != "app" || !refined.trigger.match(Frames(5)) || !refined.allocations)
+			return false;
+		var redirected = app.withArguments(["--capture=elsewhere"]).unwrap().capture;
+		return redirected != null && redirected.directory == "elsewhere" && redirected.trigger.match(Frames(5))
+			&& !redirected.allocations && app.capture == set;
+	}
+
 	static function hostRuntimeLifecycleValid(fonts:FontCollection):Bool {
 		var failedSession = new UiHostSession(() -> {});
 		var failedRuntime = testHostRuntime(failedSession, fonts);
@@ -4858,6 +4889,8 @@ class FrameworkSmoke {
 		if (failedSession.state != UiHostLifecycle.Failed || failedSession.error == null
 			|| factoryCalls != 1) return false;
 		var originalError:haxeon.ui.host.UiHostError = cast failedSession.error;
+		if (originalError.stage != UiHostStage.ApplicationStart || originalError.previous == null
+			|| originalError.message != "factory failure") return false;
 		var originalFailure = originalError.message;
 		failedRuntime.start(_ -> {
 			factoryCalls++;

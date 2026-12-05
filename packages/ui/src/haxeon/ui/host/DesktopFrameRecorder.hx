@@ -30,7 +30,8 @@ import sys.io.File;
 /** Records desktop UI frame timing and writes capture artifacts. */
 internal class DesktopFrameRecorder {
 
-	final options:DesktopUiHostOptions;
+	final capture:Null<Capture>;
+	final eventHistoryLimit:Int;
 	public final enabled:Bool;
 	final eventHistory:Array<String> = [];
 	final frameHistory:Array<FrameRecord> = [];
@@ -97,9 +98,10 @@ internal class DesktopFrameRecorder {
 	var frameRequestReason = "none";
 	var frameRequestSerial = 0;
 
-	public function new(options:DesktopUiHostOptions) {
-		this.options = options;
-		enabled = options.captureDirectory != null;
+	public function new(diagnostics:HostDiagnostics) {
+		capture = diagnostics.capture;
+		eventHistoryLimit = diagnostics.eventHistoryLimit;
+		enabled = capture != null;
 	}
 
 	public function attach(pump:EventPump, window:WindowHandle):Null<EventSubscription> {
@@ -124,9 +126,9 @@ internal class DesktopFrameRecorder {
 		if (name == "TextInput" && lastInputDeliveredAt >= 0.0)
 			inputDispatchSeconds += PlatformClock.now() - lastInputDeliveredAt;
 		increment(eventCounts, name);
-		if (options.eventHistoryLimit > 0) {
+		if (eventHistoryLimit > 0) {
 			eventHistory.push('$value');
-			while (eventHistory.length > options.eventHistoryLimit) eventHistory.shift();
+			while (eventHistory.length > eventHistoryLimit) eventHistory.shift();
 		}
 	}
 
@@ -188,19 +190,18 @@ internal class DesktopFrameRecorder {
 
 	public function finishedAt():Float return enabled ? PlatformClock.now() : 0.0;
 
-	public function ready():Bool {
-		var check = options.captureReady;
-		if (check != null && !check()) return false;
+	/** Notes a frame with the content ready (`UiHostOptions.contentReady`). */
+	public function contentReady():Void {
 		// The first frame the capture is ready for starts its clock, whichever limit ends the run: the allocation census and the
 		// loop timing measure from it.
 		if (enabled && startedAt < 0.0) startedAt = frameStartedAt;
-		return true;
 	}
 
 	public function finishFrame(liveRuntime:UiHostRuntime, repaintOnly:Bool, frameFinishedAt:Float):Void {
 		if (!enabled) return;
+		var current = capture;
 		if (!allocationCensusStarted && startedAt >= 0.0 && frameStartedAt - startedAt >= 4.0
-			&& options.captureAllocations) {
+			&& current != null && current.allocations) {
 			allocationCensusStarted = true;
 			Collector.resetCensus();
 			Collector.startCensus(65536);
@@ -283,9 +284,14 @@ internal class DesktopFrameRecorder {
 		allocationsAfterFrame = haxe.Int64.toFloat(Collector.allocations());
 	}
 
-	public function elapsed():Bool
-		return startedAt >= 0.0 && options.captureSeconds > 0.0
-			&& PlatformClock.now() - startedAt >= options.captureSeconds;
+	/** Whether a timed capture's time has passed. */
+	public function elapsed():Bool {
+		if (capture == null || startedAt < 0.0) return false;
+		return switch capture.trigger {
+			case After(seconds): PlatformClock.now() - startedAt >= seconds;
+			case Frames(_): false;
+		}
+	}
 
 	public function beginPoll(frames:Int):Void {
 		measuring = startedAt >= 0.0;
@@ -343,9 +349,11 @@ internal class DesktopFrameRecorder {
 	public function write(window:WindowHandle, state:UiHostRuntime):Void {
 		var application = state.app();
 		var renderer:Renderer = cast state.frameRenderer();
-		var directory:String = cast options.captureDirectory;
+		var current = capture;
+		if (current == null) return;
+		var directory = current.directory;
 		Files.createDirectory(directory).unwrap();
-		if (options.captureAllocations) {
+		if (current.allocations) {
 			stopCensus();
 			Collector.writeCensus(directory + "/allocations.json");
 		}

@@ -3,13 +3,14 @@ package haxeon.ui.host;
 import haxeon.platform.BindingError;
 import haxeon.ui.FontCollection;
 import std.bytes.Bytes;
+import std.json.JsonValue;
 import std.process.ArgumentError;
 import std.text.Numbers;
 
 /**
- * What `UiHost.run` opens an application with, on the desktop and in a browser: the window's title and size, the
- * application's identity, and hooks for its frames and failures. `DesktopUiHostOptions` adds what only a desktop window
- * has.
+ * What `UiHost.run` opens an application with: the window's title and size, the application's identity, and hooks for
+ * its frames, its content and its failures. `window` holds what only a desktop window has, and `diagnostics` what a
+ * developer or a test turns on, which the host's command-line flags add to.
  */
 class UiHostOptions {
 	/** The window's title, and the application's name where the platform shows one. Not empty. */
@@ -36,120 +37,118 @@ class UiHostOptions {
 	/** Observes a host failure before `UiHost` throws it to the runner. */
 	public var onError:Null<UiHostError->Void> = null;
 
-	/** Options copied from `source`, or the defaults. */
-	public function new(?source:UiHostOptions) {
-		if (source == null) return;
-		title = source.title;
-		applicationId = source.applicationId;
-		width = source.width;
-		height = source.height;
-		eventQueueCapacity = source.eventQueueCapacity;
-		fonts = source.fonts;
-		onFrameRendered = source.onFrameRendered;
-		onError = source.onError;
-	}
+	/**
+	 * Whether the application's content has loaded, such as a document it opens in the background. A capture and an
+	 * input script wait for it: frames rendered while it returns false do not count toward the capture, start its timer
+	 * or play input, so a capture shows the content, not its loading state. Null means from the first frame.
+	 */
+	public var contentReady:Null<Void->Bool> = null;
 
-	/** Throws a `BindingError` for options no host can open: an empty title, a size or capacity under one, a nameless font. */
+	/** True while application state changes without input events, such as a running simulation: each frame asks for the next. */
+	public var continuousFrames:Null<Void->Bool> = null;
+
+	/** How often the host polls while the application has a poll callback, in times a second. */
+	public var targetFps:Float = 60.0;
+
+	/** The desktop window's settings; a browser host has no window of its own and ignores them. */
+	public var window:DesktopWindowOptions = new DesktopWindowOptions();
+
+	/** Captures, recordings and scripted input, for development and tests; desktop only. */
+	public var diagnostics:HostDiagnostics = new HostDiagnostics();
+
+	/** The defaults: a 1280 by 800 window, nothing captured. */
+	public function new() {}
+
+	/** Throws a `BindingError` for options no host can open: an empty title, a size, capacity or rate under one, a nameless font. */
 	public function validate():Void {
-		if (title == null || title.isEmpty() || width <= 0 || height <= 0 || eventQueueCapacity <= 0)
+		if (title == null || title.isEmpty() || width <= 0 || height <= 0 || eventQueueCapacity <= 0
+			|| !(targetFps > 0.0) || window == null || diagnostics == null)
 			throw BindingError.invalidArgument("UiHostOptions", "UI host options are invalid");
 		if (fonts != null)
 			for (font in fonts)
 				if (font == null || font.name == null || font.name.isEmpty() || font.uri == null
 					|| font.uri.isEmpty())
 					throw BindingError.invalidArgument("UiHostOptions", "UI font asset is invalid");
+		window.validate();
+		diagnostics.validate();
 	}
 }
 
-/** Window, pacing, and deterministic-capture policy for the desktop UI host. */
-class DesktopUiHostOptions extends UiHostOptions {
+/** What a desktop window can have beyond its title and size. */
+class DesktopWindowOptions {
 	/** Draws the title bar in the application, where the platform lets it; otherwise the window keeps the system's. */
 	public var customTitlebar:Bool = false;
 
 	/** Where to put the window before it is first shown, such as where it was on the last run; null lets the system choose. */
 	public var placement:Null<WindowPlacement> = null;
+
 	/** Brings the window to the front once shown, as when it replaces a window the user was working in. */
 	public var activate:Bool = false;
-	/** Minimum application layout size, scaled by application zoom for native limits.
-	 * Zero leaves an axis unconstrained. */
+
+	/**
+	 * Minimum application layout width, scaled by application zoom for native limits. Zero leaves the axis
+	 * unconstrained.
+	 */
 	public var minimumWidth:Int = 0;
 
 	/** Minimum application layout height, as `minimumWidth`. */
 	public var minimumHeight:Int = 0;
 
-	/** A file of timed input to play into the window (`ScriptedInput`), for tests and captures. */
-	public var inputScriptPath:Null<String> = null;
-
-	/** How often the host polls while the application asks for frames continuously, in frames a second. */
-	public var targetFps:Float = 60.0;
-
-	/** Where a capture writes its diagnostics and, on X11, a window image; null takes no capture. */
-	public var captureDirectory:Null<String> = null;
-
-	/** Append-only JSONL trace of native events and host failures. */
-	public var recordPath:Null<String> = null;
-	/** Capture after this wall-clock interval while preserving normal frame scheduling. */
-	public var captureSeconds:Float = 0.0;
-	/**
-	 * Holds capture until the application says its content is loaded. Frames rendered while this
-	 * returns false do not count toward the capture frame limit or start the `captureSeconds` timer, so a capture of
-	 * an application that opens its document in the background shows the document, not its loading state.
-	 */
-	public var captureReady:Null<Void->Bool> = null;
-	/** True while application state changes without input events, such as live simulation. */
-	public var continuousFrames:Null<Void->Bool> = null;
-	/** How many of the latest events a capture's diagnostics list; zero lists none. */
-	public var eventHistoryLimit:Int = 100;
-
 	/** The window's and the taskbar's icons; null keeps the platform's. */
 	public var icons:Null<ApplicationIconSet> = null;
 
-	/**
-	 * With a capture, counts allocations by type and samples their call stacks from four seconds into it, and writes
-	 * them to `allocations.json` in the capture directory, for `scripts/alloc-sites.py`. Counting sends every allocation
-	 * through the ordinary allocator, so the capture's frame times are not measurements.
-	 */
-	public var captureAllocations:Bool = false;
+	/** The system's title bar, no minimum, no icons. */
+	public function new() {}
+
+	/** Throws a `BindingError` for a negative minimum size. */
+	public function validate():Void {
+		if (minimumWidth < 0 || minimumHeight < 0)
+			throw BindingError.invalidArgument("DesktopWindowOptions", "A minimum window size cannot be negative");
+	}
+}
+
+/**
+ * What a desktop host records and plays for development and tests: a capture of the window, a trace of its events, timed
+ * input, and how it collects. An application may set them, as from its own flags; `withArguments` adds the host's.
+ */
+class HostDiagnostics {
+	/** A capture to take, or null. */
+	public var capture:Null<Capture> = null;
+
+	/** Where to append a JSONL trace of native events and host failures, or null for none. */
+	public var recordPath:Null<String> = null;
+
+	/** What the trace's start line says about the run, such as its arguments. */
+	public var recordMetadata:JsonValue = JsonValue.Null;
+
+	/** A file of timed input to play into the window (`ScriptedInput`), or null. */
+	public var inputScriptPath:Null<String> = null;
+
+	/** How many of the latest events a capture's diagnostics list; zero lists none. */
+	public var eventHistoryLimit:Int = 100;
+
 	/**
 	 * Collects at frame boundaries, holding collection off while a frame renders (`FrameGcScheduler`). Off, the collector
 	 * runs whenever its trigger is reached, for comparing the two.
 	 */
 	public var frameCollection:Bool = true;
 
-	/** Options copied from `source`, with its desktop settings when it has them. */
-	public function new(?source:UiHostOptions) {
-		super(source);
-		if (!(source is DesktopUiHostOptions)) return;
-		var desktop:DesktopUiHostOptions = cast source;
-		customTitlebar = desktop.customTitlebar;
-		placement = desktop.placement;
-		activate = desktop.activate;
-		minimumWidth = desktop.minimumWidth;
-		minimumHeight = desktop.minimumHeight;
-		inputScriptPath = desktop.inputScriptPath;
-		targetFps = desktop.targetFps;
-		captureDirectory = desktop.captureDirectory;
-		recordPath = desktop.recordPath;
-		captureSeconds = desktop.captureSeconds;
-		captureReady = desktop.captureReady;
-		continuousFrames = desktop.continuousFrames;
-		eventHistoryLimit = desktop.eventHistoryLimit;
-		icons = desktop.icons;
-		captureAllocations = desktop.captureAllocations;
-		frameCollection = desktop.frameCollection;
-	}
+	/** Nothing captured, recorded or played; collection at frame boundaries. */
+	public function new() {}
 
 	/**
-	 * Applies the host's capture and scripted input flags and returns the options.
-	 * `--capture=DIR` (`captureDirectory`), `--capture-seconds=S` (capture after S seconds instead),
-	 * `--capture-allocations` (`captureAllocations`), `--frame-gc=on|off` (`frameCollection`) and `--input-script=PATH`
-	 * (`inputScriptPath`). Other arguments are the app's and are left alone. A value a flag does not take is an
-	 * `InvalidValue`.
+	 * These settings with the host's flags among `arguments` applied: `--capture=DIR` (a capture into DIR),
+	 * `--capture-seconds=S` (taken S seconds after the content is ready), `--capture-allocations` (with an allocation
+	 * count), `--frame-gc=on|off` (`frameCollection`) and `--input-script=PATH` (`inputScriptPath`). Flags refine a capture
+	 * the application set. Other arguments are the application's and are left alone. A value a flag does not take is an
+	 * `InvalidValue`, and a capture flag with no capture to refine `Requires` `--capture`.
 	 */
-	public function withArguments(arguments:Array<String>):Result<DesktopUiHostOptions, ArgumentError> {
+	public function withArguments(arguments:Array<String>):Result<HostDiagnostics, ArgumentError> {
+		var directory:Null<String> = null, seconds:Null<Float> = null, allocations = false;
+		var result = copy();
 		for (argument in arguments) {
 			if (argument == "--capture-allocations") {
-				captureAllocations = true;
+				allocations = true;
 				continue;
 			}
 			var separator = argument.find("=");
@@ -158,16 +157,17 @@ class DesktopUiHostOptions extends UiHostOptions {
 			var value = argument.slice(argument.indexAfter(separator));
 			switch argument.slice(argument.startIndex(), separator) {
 				case "--capture":
-					captureDirectory = value;
+					if (value.isEmpty()) return Err(InvalidValue("--capture", value, "a directory"));
+					directory = value;
 				case "--capture-seconds":
-					captureSeconds = switch Numbers.parseFloat(value) {
-						case Ok(seconds) if (seconds.isFinite() && seconds >= 0): seconds;
+					seconds = switch Numbers.parseFloat(value) {
+						case Ok(parsed) if (parsed.isFinite() && parsed >= 0): parsed;
 						case _: return Err(InvalidValue("--capture-seconds", value, "a number of seconds, 0 or more"));
 					}
 				case "--input-script":
-					inputScriptPath = value;
+					result.inputScriptPath = value;
 				case "--frame-gc":
-					frameCollection = switch value {
+					result.frameCollection = switch value {
 						case "on": true;
 						case "off": false;
 						case _: return Err(InvalidValue("--frame-gc", value, "on or off"));
@@ -175,36 +175,83 @@ class DesktopUiHostOptions extends UiHostOptions {
 				case _:
 			}
 		}
-		return Ok(this);
+		if (directory == null && seconds == null && !allocations) return Ok(result);
+		var base = capture;
+		var into = directory ?? (base == null ? null : base.directory);
+		if (into == null)
+			return Err(Requires(seconds != null ? "--capture-seconds" : "--capture-allocations", "--capture"));
+		result.capture = new Capture(into,
+			seconds != null ? CaptureTrigger.After(seconds) : base == null ? null : base.trigger,
+			allocations || (base != null && base.allocations));
+		return Ok(result);
 	}
+
+	/** Throws a `BindingError` for an empty recording path or input script path, or a negative event history. */
+	public function validate():Void {
+		if ((recordPath != null && recordPath.isEmpty()) || (inputScriptPath != null && inputScriptPath.isEmpty())
+			|| eventHistoryLimit < 0)
+			throw BindingError.invalidArgument("HostDiagnostics", "Host diagnostics are invalid");
+	}
+
+	function copy():HostDiagnostics {
+		var result = new HostDiagnostics();
+		result.capture = capture;
+		result.recordPath = recordPath;
+		result.recordMetadata = recordMetadata;
+		result.inputScriptPath = inputScriptPath;
+		result.eventHistoryLimit = eventHistoryLimit;
+		result.frameCollection = frameCollection;
+		return result;
+	}
+}
+
+/**
+ * A capture of a desktop window once the content is ready (`UiHostOptions.contentReady`): diagnostics written to
+ * `directory` (the UI tree, the app's state, frame metrics, the latest events and, on X11, a window image), after which
+ * the host stops.
+ */
+class Capture {
+	/** The frames a capture takes when it names no trigger and no `--frames` limit is given. */
+	public static inline final DefaultFrames = 3;
+
+	/** Where the diagnostics are written. */
+	public final directory:String;
+
+	/** When it is taken. */
+	public final trigger:CaptureTrigger;
 
 	/**
-	 * Throws a `BindingError` for options a desktop host cannot open, as `UiHostOptions.validate` does, or for settings that
-	 * contradict each other: a timed capture or an allocation count without a capture directory.
+	 * Counts allocations by type and samples their call stacks from four seconds into the capture, and writes them to
+	 * `allocations.json`, for `scripts/alloc-sites.py`. Counting sends every allocation through the ordinary allocator,
+	 * so the capture's frame times are not measurements.
 	 */
-	override public function validate():Void {
-		super.validate();
-		if (minimumWidth < 0 || minimumHeight < 0 || targetFps <= 0.0 || captureSeconds < 0.0
-			|| !captureSeconds.isFinite() || eventHistoryLimit < 0)
-			throw BindingError.invalidArgument("DesktopUiHostOptions", "Desktop UI host options are invalid");
-		if (captureDirectory != null && captureDirectory.isEmpty())
-			throw BindingError.invalidArgument("DesktopUiHostOptions", "Desktop UI capture directory cannot be empty");
-		if (recordPath != null && recordPath.isEmpty())
-			throw BindingError.invalidArgument("DesktopUiHostOptions", "Desktop UI recording path cannot be empty");
-		if (captureSeconds > 0.0 && captureDirectory == null)
-			throw BindingError.invalidArgument("DesktopUiHostOptions", "Timed desktop captures require a directory");
-		if (captureAllocations && captureDirectory == null)
-			throw BindingError.invalidArgument("DesktopUiHostOptions",
-				"Capturing allocations requires a capture directory");
-	}
+	public final allocations:Bool;
 
-	@:allow(haxeon.ui.host.DesktopUiHost)
-	@:allow(haxeon.ui.host.HostedUiApp)
-	function captureFrameLimit(frames:Int):Int {
-		if (captureSeconds > 0.0 && frames > 0)
-			throw "Timed desktop captures cannot also use --frames";
-		return captureDirectory != null && captureSeconds == 0.0 && frames == 0 ? 3 : frames;
+	/** A capture into `directory`, after `DefaultFrames` frames unless `trigger` says otherwise; throws for an empty directory or a negative trigger. */
+	public function new(directory:String, ?trigger:CaptureTrigger, allocations:Bool = false) {
+		if (directory == null || directory.isEmpty())
+			throw BindingError.invalidArgument("Capture", "A capture needs a directory");
+		var chosen = trigger ?? CaptureTrigger.Frames(DefaultFrames);
+		switch chosen {
+			case Frames(count) if (count < 1):
+				throw BindingError.invalidArgument("Capture", "A capture takes at least one frame");
+			case After(seconds) if (!seconds.isFinite() || seconds < 0.0):
+				throw BindingError.invalidArgument("Capture", "A capture's delay must be finite and not negative");
+			case _:
+		}
+		this.directory = directory;
+		this.trigger = chosen;
+		this.allocations = allocations;
 	}
+}
+
+/** When a capture is taken, counted from the first frame the content is ready. */
+enum CaptureTrigger {
+	/** After that many frames; the runner's `--frames` sets another count. */
+	Frames(count:Int);
+
+	/** After that many seconds, the frames rendering as they would without a capture. */
+	After(seconds:Float);
 }
 
 /** An additional browser font fetched by URL. */

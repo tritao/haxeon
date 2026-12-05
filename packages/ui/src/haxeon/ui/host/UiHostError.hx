@@ -6,16 +6,40 @@ package haxeon.ui.host;
  * whose `stack` is where it was thrown.
  */
 class UiHostError extends Exception {
-	/** When it failed: `"font-load"`, `"application-start"` or `"frame"`, or for a cleanup, what was being released. */
-	public final stage:String;
+	/** When it failed. */
+	public final stage:UiHostStage;
 
 	/** An error for `cause`, thrown during `stage`. */
-	public function new(stage:String, cause:Exception) {
+	public function new(stage:UiHostStage, cause:Exception) {
 		super(cause.message, cause);
 		this.stage = stage;
 	}
 
 	/** The stage and the message, as `stage: message`. */
 	override public function toString():String
-		return stage + ": " + message;
+		return '$stage: $message';
+}
+
+/** What the host was doing when an application failed. */
+enum UiHostStage {
+	/** Loading a font the options name (`UiHostOptions.fonts`). */
+	FontLoad;
+
+	/** Making and attaching the application. */
+	ApplicationStart;
+
+	/** Building, laying out or rendering a frame. */
+	Frame;
+
+	/** Releasing the application's input during disposal. */
+	InputDetach;
+
+	/** Disposing of the application. */
+	ApplicationDispose;
+
+	/** Disposing of the renderer. */
+	RendererDispose;
+
+	/** Releasing the window's surface. */
+	SurfaceRelease;
 }

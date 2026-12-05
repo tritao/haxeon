@@ -1,7 +1,6 @@
 package haxeon.ui.host;
 
 #if !wasm
-import haxe.Json;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
 import haxeon.ui.host.UiHostContext;
@@ -10,23 +9,32 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 import std.bytes.Bytes;
 import std.fs.Files;
+import std.json.Json;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.process.Environment;
 import std.process.OperatingSystem;
+import std.time.Clock;
 
 /**
- * What `DesktopUiHostOptions` asks of the desktop window beyond its size and title: a minimum size, a custom title bar,
+ * What `UiHostOptions.window` asks of the desktop window beyond its size and title: a minimum size, a custom title bar,
  * icons, a saved placement and activation, and the context's hooks for reading the window's state back.
  */
 internal class DesktopWindowSetup {
-	final options:DesktopUiHostOptions;
+	final options:DesktopWindowOptions;
+	final openWidth:Int;
+	final openHeight:Int;
 	final customChrome:Bool;
 	final deferShow:Bool;
 	var window:WindowHandle = WindowHandle.invalid();
 	/** The bounds a maximized window restores to: the last ones read while it was not maximized. */
 	var restoredPlacement:Null<WindowPlacement> = null;
 
-	public function new(options:DesktopUiHostOptions) {
-		this.options = options;
+	public function new(host:UiHostOptions) {
+		options = host.window;
+		openWidth = host.width;
+		openHeight = host.height;
 		customChrome = options.customTitlebar
 			&& haxe.Int64.compare(haxe.Int64.and(NativeKit.nk_get_capabilities(),
 			Capabilities.windowCustomDecorations()), haxe.Int64.ofInt(0)) != 0;
@@ -36,11 +44,11 @@ internal class DesktopWindowSetup {
 
 	/** The window's opening width: at least the minimum. */
 	public function width():Int
-		return options.width.max(options.minimumWidth);
+		return openWidth.max(options.minimumWidth);
 
 	/** The window's opening height: at least the minimum. */
 	public function height():Int
-		return options.height.max(options.minimumHeight);
+		return openHeight.max(options.minimumHeight);
 
 	/** The flags the window is created with. */
 	public function flags():WindowFlags
@@ -185,7 +193,7 @@ internal class DesktopWindowSetup {
 }
 
 /**
- * `DesktopUiHostOptions.recordPath`'s trace: one JSON object a line, a start with the window size and the app's
+ * `HostDiagnostics.recordPath`'s trace: one JSON object a line, a start with the window size and the app's
  * metadata, every native event, a failure with the app's diagnostic state, and a stop with the exit code.
  */
 internal class EventRecording {
@@ -199,9 +207,10 @@ internal class EventRecording {
 		this.subscription = subscription;
 	}
 
-	/** Starts the trace `options` asks for, or null. */
-	public static function start(options:DesktopUiHostOptions, events:EventPump):Null<EventRecording> {
-		var path = options.recordPath;
+	/** Starts the trace `diagnostics` asks for, of a window opened at `width` by `height`, or null. */
+	public static function start(diagnostics:HostDiagnostics, width:Int, height:Int,
+			events:EventPump):Null<EventRecording> {
+		var path = diagnostics.recordPath;
 		if (path == null) return null;
 		var directory = haxe.io.Path.directory(path);
 		if (directory != "") switch Files.createDirectory(directory) {
@@ -209,38 +218,35 @@ internal class EventRecording {
 			case Err(error): throw 'Event recording directory failed: $error';
 		}
 		println("recording events in " + path);
-		switch Files.write(path, Bytes.ofString(Json.stringify({
-			kind: "start",
-			at: now(),
-			width: options.width,
-			height: options.height
-		}) + "\n")) {
+		switch Files.write(path, Bytes.ofString(Json.print(record("start", [
+			new JsonField("width", Integer(width)),
+			new JsonField("height", Integer(height)),
+			new JsonField("metadata", diagnostics.recordMetadata)
+		])) + "\n")) {
 			case Ok(_):
 			case Err(error): throw 'Event recording failed: $error';
 		}
 		var recording:Null<EventRecording> = null;
 		var subscription = events.listen(value -> {
 			var current = recording;
-			if (current != null) current.line({kind: "event", at: now(), event: '$value'});
+			if (current != null) current.line(record("event", [new JsonField("event", Text('$value'))]));
 		});
 		recording = new EventRecording(path, subscription);
 		return recording;
 	}
 
 	/** Notes the first failure, with where it happened and the application's diagnostic state. */
-	public function failure(stage:String, error:Exception, application:Null<UiApplication>):Void {
+	public function failure(error:UiHostError, application:Null<UiApplication>):Void {
 		if (failed || stopped) return;
 		failed = true;
-		var appState:Dynamic = null;
-		try appState = DesktopFrameRecorder.diagnosticState(application) catch (_:haxe.Exception) {}
-		line({
-			kind: "failure",
-			at: now(),
-			stage: stage,
-			message: error.message,
-			stack: haxe.CallStack.toString((error.previous ?? error).stack),
-			appState: appState
-		});
+		var appState = JsonValue.Null;
+		try appState = DesktopFrameRecorder.diagnosticState(application) catch (_:Exception) {}
+		line(record("failure", [
+			new JsonField("stage", Text('${error.stage}')),
+			new JsonField("message", Text(error.message)),
+			new JsonField("stack", Text(haxe.CallStack.toString((error.previous ?? error).stack))),
+			new JsonField("appState", appState)
+		]));
 	}
 
 	/** Ends the trace with `exitCode`. */
@@ -248,13 +254,18 @@ internal class EventRecording {
 		if (stopped) return;
 		stopped = true;
 		subscription.dispose();
-		line({kind: "stop", at: now(), exitCode: exitCode});
+		line(record("stop", [new JsonField("exitCode", Integer(exitCode))]));
 	}
 
-	function line(value:Dynamic):Void
-		_ = Files.append(path, Bytes.ofString(Json.stringify(value) + "\n"));
+	function line(value:JsonValue):Void
+		_ = Files.append(path, Bytes.ofString(Json.print(value) + "\n"));
+
+	/** A line of `kind`, stamped with the time, then `fields`. */
+	static function record(kind:String, fields:Array<JsonField>):JsonValue
+		return Object(JsonObject.of([new JsonField("kind", Text(kind)),
+			new JsonField("at", Number(now()))].concat(fields)));
 
 	static function now():Float
-		return Date.now().getTime() / 1000.0;
+		return Clock.unixTime();
 }
 #end

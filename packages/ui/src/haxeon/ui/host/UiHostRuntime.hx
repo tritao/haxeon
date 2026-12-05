@@ -11,6 +11,7 @@ import haxeon.ui.Renderer;
 import haxeon.ui.UiResult.UiException;
 import haxeon.ui.core.UiFrameMetrics;
 import haxeon.ui.host.UiApplication;
+import haxeon.ui.host.UiHostError.UiHostStage;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.style.Density;
 import nativekit.ffi.NativeKitTypes;
@@ -77,7 +78,7 @@ internal class UiHostRuntime implements Disposable {
 	public function start(create:UiHostContext->UiApplication, redrawOnInput:Bool = false):Void {
 		if (started || disposed || session.state == UiHostLifecycle.Failed || session.state == UiHostLifecycle.Stopping
 			|| session.state == UiHostLifecycle.Stopped) {
-			fail("application-start",
+			fail(UiHostStage.ApplicationStart,
 				new Exception("UI host runtime cannot be started more than once or after termination"));
 			return;
 		}
@@ -88,7 +89,8 @@ internal class UiHostRuntime implements Disposable {
 			if (created == null) throw new Exception("UI application factory returned null");
 			if (disposeRequested || session.state != UiHostLifecycle.Starting
 				&& session.state != UiHostLifecycle.LoadingResources) {
-				try created.dispose() catch (error:Exception) session.cleanupFailed("application-dispose", error);
+				try created.dispose() catch (error:Exception) session.cleanupFailed(UiHostStage.ApplicationDispose,
+					error);
 			} else {
 				application = created;
 				renderer = Renderer.create();
@@ -102,7 +104,7 @@ internal class UiHostRuntime implements Disposable {
 				session.transition(UiHostLifecycle.Running);
 			}
 		} catch (error:Exception) {
-			fail("application-start", error);
+			fail(UiHostStage.ApplicationStart, error);
 		}
 		callbackDepth--;
 		if (callbackDepth == 0 && disposeRequested) disposeNow();
@@ -219,7 +221,7 @@ internal class UiHostRuntime implements Disposable {
 					return false;
 				}
 			}
-			fail("frame", error);
+			fail(UiHostStage.Frame, error);
 			if (callbackDepth == 0 && disposeRequested) disposeNow();
 			return false;
 		}
@@ -228,7 +230,7 @@ internal class UiHostRuntime implements Disposable {
 	public function app():Null<UiApplication> return application;
 	public function frameRenderer():Null<Renderer> return renderer;
 
-	public function fail(stage:String, error:Exception):Void {
+	public function fail(stage:UiHostStage, error:Exception):Void {
 		session.fail(stage, error);
 		dispose();
 	}
@@ -249,20 +251,23 @@ internal class UiHostRuntime implements Disposable {
 		var ownedBinding = binding;
 		binding = null;
 		if (ownedBinding != null)
-			try ownedBinding.dispose() catch (error:Exception) session.cleanupFailed("input-detach", error);
+			try ownedBinding.dispose() catch (error:Exception) session.cleanupFailed(UiHostStage.InputDetach, error);
 		var ownedApplication = application;
 		application = null;
 		if (ownedApplication != null)
-			try ownedApplication.dispose() catch (error:Exception) session.cleanupFailed("application-dispose", error);
+			try ownedApplication.dispose() catch (error:Exception) session.cleanupFailed(UiHostStage.ApplicationDispose,
+				error);
 		var ownedRenderer = renderer;
 		renderer = null;
 		if (ownedRenderer != null)
-			try ownedRenderer.dispose() catch (error:Exception) session.cleanupFailed("renderer-dispose", error);
+			try ownedRenderer.dispose() catch (error:Exception) session.cleanupFailed(UiHostStage.RendererDispose,
+				error);
 		var ownedSurface = nativeSurface;
 		nativeSurface = null;
 		frame = null;
 		if (ownedSurface != null)
-			try ownedSurface.releaseBorrowed() catch (error:Exception) session.cleanupFailed("surface-release", error);
+			try ownedSurface.releaseBorrowed() catch (error:Exception) session.cleanupFailed(UiHostStage.SurfaceRelease,
+				error);
 	}
 }
 
@@ -362,13 +367,13 @@ internal class UiHostSession implements Disposable {
 	}
 
 	@:allow(haxeon.ui.host.UiHostRuntime)
-	function fail(stage:String, cause:Exception):Void {
+	function fail(stage:UiHostStage, cause:Exception):Void {
 		if (error == null) error = new UiHostError(stage, cause);
 		if (state != UiHostLifecycle.Stopped) state = UiHostLifecycle.Failed;
 	}
 
 	@:allow(haxeon.ui.host.UiHostRuntime)
-	function cleanupFailed(stage:String, cause:Exception):Void
+	function cleanupFailed(stage:UiHostStage, cause:Exception):Void
 		cleanupErrors.push(new UiHostError(stage, cause));
 
 	public function isActive():Bool return state == UiHostLifecycle.Starting

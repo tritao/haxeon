@@ -200,11 +200,12 @@ haxeon run -- --verbose
 
 Every desktop app launched with `Runtime.launch` takes `--frames=N` after `--`, so a test or a script can run it
 without code of its own: the runtime requests redraws while idle and shuts down after the driven surface presents N
-frames. UI apps also take the UI host's flags: `--capture=DIR` writes diagnostics to DIR and on X11 saves an image of
-the app window as `frame.png`.
-`--capture-seconds=S` captures after S seconds instead, `--capture-allocations` also writes where the app allocates
-(`allocations.json`, read with `scripts/alloc-sites.py`), `--frame-gc=off` lets the collector run inside frames, and
-`--input-script=PATH` plays timed input (`haxeon.ui.host.DesktopUiHostOptions.withArguments`):
+frames. UI apps also take the UI host's flags (`haxeon.ui.host.HostDiagnostics.withArguments`), which refine a
+capture the app sets itself: `--capture=DIR` writes diagnostics to DIR after 3 frames, or `--frames`, and on X11 saves
+an image of the app window as `frame.png`. `--capture-seconds=S` captures S seconds after the app's content is ready
+instead, `--capture-allocations` also writes where the app allocates (`allocations.json`, read with
+`scripts/alloc-sites.py`), `--frame-gc=off` lets the collector run inside frames, and `--input-script=PATH` plays timed
+input. A timed capture cannot also take `--frames`:
 
 ```sh
 haxeon run -- --frames=10 --capture=out/capture
