@@ -1,9 +1,13 @@
 package compiler.ir.tools;
 
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyCursor;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrPosition;
 import compiler.ir.model.IrSymbol;
-import compiler.ir.model.SourceProvenance;
+import compiler.ir.model.IrValueId;
 
 /**
  * The functions an instrumented build probes: glob patterns over qualified function names (`*` matches any run of
@@ -133,106 +137,91 @@ class IrInstrumentation {
 	public static function strip(program:IrProgram):IrProgram {
 		if (![for (native in program.natives) native.name].contains(Enter))
 			return program;
-		var functions:Array<IrFunction> = [];
-		for (fn in program.functions) {
-			var probed = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Call(_, name, _) if (isProbe(name.name)):
-							probed = true;
-						case _:
-					}
-			if (!probed) {
-				functions.push(fn);
-				continue;
-			}
-			var blocks:Array<IrBlock> = [];
-			for (block in fn.blocks) {
-				var copy = new IrBlock(block.id);
-				for (located in block.instructions)
-					switch located.value {
-						case Call(output, callTarget, _) if (callTarget.name == Depth):
-							copy.instructions.push(new Located(ConstInt(output, 0), located.provenance));
-						case Call(_, name, _) if (isProbe(name.name)):
-						case _:
-							copy.instructions.push(located);
-					}
-				copy.terminator = block.terminator;
-				blocks.push(copy);
-			}
-			functions.push(fn.withBlocks(blocks));
-		}
-		program.functions = functions;
+		program.functions = [for (fn in program.functions) stripped(fn)];
 		program.natives = [for (native in program.natives) if (!isProbe(native.name)) native];
 		return program;
 	}
 
-	/** The function with probes, or the function itself when the scope leaves it out and it has no try. */
-	public static function apply(fn:IrFunction, scope:IrInstrumentationScope):IrFunction {
-		if (fn.blocks.length == 0)
+	/** `fn` without probes, or `fn` when it has none. */
+	static function stripped(fn:IrFunction):IrFunction {
+		var source = fn.encodedBody();
+		if (!probed(source))
 			return fn;
-		var covered = scope.covers(fn.name);
-		if (!covered && !hasTry(fn))
-			return fn;
-		var nextValue = fn.nextValueId();
-		inline function value(type:IrType):IrValue
-			return new IrValue(nextValue++, "$prof", type);
-		var provenance = SourceProvenance.generated("profiler probe");
-		inline function op(instruction:IrInstruction):Located<IrInstruction>
-			return new Located(instruction, provenance);
-
-		// The depth each try saved, by its catch block.
-		var savedDepth:Map<Int, IrValue> = [];
-		var blocks:Array<IrBlock> = [];
-		for (block in fn.blocks) {
-			var copy = new IrBlock(block.id);
-			for (located in block.instructions) {
-				switch located.value {
-					case BeginTry(catchBlock, _, _):
-						var depth = value(I32);
-						savedDepth.set(catchBlock, depth);
-						copy.instructions.push(op(Call(depth, IrSymbol.of(Depth), [])));
-					case _:
+		var body = source.thaw(), depth = IrSymbol.of(Depth).id;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row);
+				if (body.opcode(row) == IrOpcode.Call && isProbe(body.symbol(row).name)) {
+					if (body.aux(row) == depth)
+						body.setOperation(row, IrOpcode.ConstInt, 0);
+					else
+						body.removeRow(block, row);
 				}
-				copy.instructions.push(located);
+				row = next;
 			}
-			copy.terminator = block.terminator;
-			blocks.push(copy);
 		}
-		for (block in blocks) {
-			// A catch block starts with its Catch (after any phis); the unwind follows it.
-			for (index in 0...block.instructions.length)
-				switch block.instructions[index].value {
-					case Catch(_):
-						var depth = savedDepth.get(block.id);
-						if (depth != null)
-							block.instructions.insert(index + 1, op(Call(value(Void), IrSymbol.of(Unwind), [depth])));
-						break;
-					case _:
-				}
-			if (covered && block.terminator != null)
-				switch block.terminator.value {
-					case Return(_):
-						block.instructions.push(op(Call(value(Void), IrSymbol.of(Exit), [])));
-					case _:
-				}
-		}
-		if (covered) {
-			var entry = blocks[0], firstOrdinary = 0;
-			while (firstOrdinary < entry.instructions.length
-				&& entry.instructions[firstOrdinary].value.match(Phi(_, _)))
-				firstOrdinary++;
-			entry.instructions.insert(firstOrdinary, op(Call(value(Void), IrSymbol.of(Enter), [])));
-		}
-		return fn.withBlocks(blocks);
+		return IrFunction.ofOwnedBody(body);
 	}
 
-	static function hasTry(fn:IrFunction):Bool {
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				if (located.value.match(BeginTry(_, _, _)))
-					return true;
+	static function probed(body:IrBody):Bool {
+		for (row in body.rows())
+			if (body.opcode(row) == IrOpcode.Call && isProbe(body.symbol(row).name))
+				return true;
+		return false;
+	}
+
+	/** The function with probes, or the function itself when the scope leaves it out and it has no try. */
+	public static function apply(fn:IrFunction, scope:IrInstrumentationScope):IrFunction {
+		var source = fn.encodedBody();
+		if (source.blockCount() == 0)
+			return fn;
+		var covered = scope.covers(fn.name);
+		if (!covered && !hasTry(source))
+			return fn;
+		var body = source.thaw(), cursor = new IrBodyCursor(body), position = IrPosition.generated("profiler probe");
+		function probe(block:Int, before:Int, name:String, type:IrType, operands:Array<IrValueId>):IrValueId {
+			var output = cursor.value("$prof", type);
+			cursor.atPosition(block, before, position);
+			cursor.emit(IrOpcode.Call, output, IrSymbol.of(name).id, operands);
+			return output;
+		}
+
+		// The depth each try saved, by its catch block's id.
+		var savedDepth:Map<Int, IrValueId> = [];
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.BeginTry)
+					savedDepth.set(body.auxInt(row, 0), probe(block, row, Depth, I32, []));
+				row = body.nextRow(row);
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			// A catch block starts with its Catch (after any phis); the unwind follows it.
+			var row = body.firstRow(block);
+			while (row >= 0 && body.opcode(row) != IrOpcode.Catch)
+				row = body.nextRow(row);
+			var depth = savedDepth.get(body.blockId(block));
+			if (row >= 0 && depth != null)
+				probe(block, body.nextRow(row), Unwind, Void, [depth]);
+			var terminator = body.terminatorRow(block);
+			if (covered && terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
+				probe(block, terminator, Exit, Void, []);
+		}
+		if (covered) {
+			var first = body.firstRow(0);
+			while (first >= 0 && body.opcode(first) == IrOpcode.Phi)
+				first = body.nextRow(first);
+			probe(0, first, Enter, Void, []);
+		}
+		return IrFunction.ofBody(body.freeze(true));
+	}
+
+	static function hasTry(body:IrBody):Bool {
+		for (row in body.rows())
+			if (body.opcode(row) == IrOpcode.BeginTry)
+				return true;
 		return false;
 	}
 }

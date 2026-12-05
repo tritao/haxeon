@@ -68,7 +68,7 @@ class IrValueArrayPlaceRewrite {
 			methods:IrValueArrayPlaceMethods, roots:Map<Int, Bool>):IrFunction {
 		var body = IrValueArrayRows.standaloneBody(fn);
 		rewriteBody(body, element, objects, helpers, methods, roots);
-		return body.toFunction();
+		return IrFunction.ofOwnedBody(body);
 	}
 
 	/** Rewrites `body` in place; it always changes. */

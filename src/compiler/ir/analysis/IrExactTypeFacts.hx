@@ -8,7 +8,6 @@ import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrValueId;
 
 import compiler.ir.model.Ir;
-import compiler.ir.model.SourceProvenance.Located;
 
 /**
  * Where a value is known to be an object of exactly one class: in every block that the true side of a branch on
@@ -112,37 +111,8 @@ class IrExactTypeFacts {
 	public static function asStdExactTest(program:IrProgram):IrProgram {
 		if (![for (native in program.natives) native.name].contains(TEST))
 			return program;
-		var functions:Array<IrFunction> = [];
-		for (fn in program.functions) {
-			var tests = false;
-			for (block in fn.blocks)
-				for (located in block.instructions)
-					switch located.value {
-						case Call(_, name, _) if (name.name == TEST):
-							tests = true;
-						default:
-					}
-			if (!tests) {
-				functions.push(fn);
-				continue;
-			}
-			var blocks:Array<IrBlock> = [];
-			for (block in fn.blocks) {
-				var copy = new IrBlock(block.id);
-				for (located in block.instructions)
-					switch located.value {
-						case Call(output, name, arguments) if (name.name == TEST):
-							copy.instructions
-								.push(new Located(Call(output, IrSymbol.of("__std_is_exact_type"), arguments),
-								located.provenance));
-						default:
-							copy.instructions.push(located);
-					}
-				copy.terminator = block.terminator;
-				blocks.push(copy);
-			}
-			functions.push(fn.withBlocks(blocks));
-		}
+		var test = IrSymbol.of(TEST).id, std = IrSymbol.of("__std_is_exact_type").id;
+		program.functions = [for (fn in program.functions) asStdTest(fn, test, std)];
 		var natives = [for (native in program.natives) if (native.name != TEST) native];
 		if (![for (native in natives) native.name].contains("__std_is_exact_type"))
 			natives.push({
@@ -152,9 +122,27 @@ class IrExactTypeFacts {
 				arguments: [Dyn, TypeRef],
 				result: Bool
 			});
-		program.functions = functions;
 		program.natives = natives;
 		return program;
+	}
+
+	/** `fn` with its calls of the symbol `test` calling `std`, or `fn` when it has none. */
+	static function asStdTest(fn:IrFunction, test:Int, std:Int):IrFunction {
+		var source = fn.encodedBody();
+		if (!calls(source, test))
+			return fn;
+		var body = source.thaw();
+		for (row in body.rows())
+			if (body.opcode(row) == IrOpcode.Call && body.aux(row) == test)
+				body.setAux(row, std);
+		return IrFunction.ofOwnedBody(body);
+	}
+
+	static function calls(body:IrBody, symbol:Int):Bool {
+		for (row in body.rows())
+			if (body.opcode(row) == IrOpcode.Call && body.aux(row) == symbol)
+				return true;
+		return false;
 	}
 
 	/** The class `value` is known to have exactly in `block`, or null. */

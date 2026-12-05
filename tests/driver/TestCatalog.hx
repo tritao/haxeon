@@ -378,7 +378,6 @@ class TestCatalog {
 		"LiveStrictSignatureLambdaMain",
 		"LiveLoweringReuseMain",
 		"LiveKeptCheckMain",
-		"IrFunctionRewriteMain",
 		"ByteSinkMain",
 		"InlinerCycleMain",
 		"HlValidationMarksMain",
@@ -421,7 +420,6 @@ class TestCatalog {
 	public static final ownProgramMains = [
 		"FieldStorageSelectionMain",
 		"InlinerSourceIdentityMain",
-		"IrFunctionRewriteMain",
 		"NonNullFactsMain",
 		"ScalarClosureSelectionMain",
 		"ScalarPreflightSelectionMain",

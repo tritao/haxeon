@@ -169,7 +169,7 @@ class HlFunctionCache {
 			}
 			var body = bodies.get(entry.from);
 			if (body != null)
-				functions.set(entry.to, body.withBlocks(body.blocks, null, null, null, entry.to));
+				functions.set(entry.to, body.renamed(entry.to));
 		}
 	}
 

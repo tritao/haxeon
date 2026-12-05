@@ -31,7 +31,7 @@ class IrValueArrayOptionalRewrite {
 	public static function rewrite(fn:IrFunction, element:IrType,
 			components:IrValueArrayOptionalComponents):IrFunction {
 		var body = IrValueArrayRows.standaloneBody(fn);
-		return rewriteBody(body, element, components, []) ? body.toFunction() : fn;
+		return rewriteBody(body, element, components, []) ? IrFunction.ofOwnedBody(body) : fn;
 	}
 
 	public static function rewriteBody(body:IrBody, element:IrType, components:IrValueArrayOptionalComponents,

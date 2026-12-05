@@ -18,7 +18,7 @@ class IrValueArrayElementRewrite {
 	public static function rewrite(fn:IrFunction, element:IrType, helpers:IrValueArrayElements,
 			tagUnboxes:Map<String, IrType>):IrFunction {
 		var body = IrValueArrayRows.standaloneBody(fn);
-		return rewriteBody(body, element, helpers, tagUnboxes, []) ? body.toFunction() : fn;
+		return rewriteBody(body, element, helpers, tagUnboxes, []) ? IrFunction.ofOwnedBody(body) : fn;
 	}
 
 	/** Whether `body` changed; `uses` is a table this reuses. */

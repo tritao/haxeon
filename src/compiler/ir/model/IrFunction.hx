@@ -330,6 +330,12 @@ class IrFunction {
 			default: None;
 		};
 
+	/** This function under the name `name`, sharing its body's columns until either is edited. */
+	public function renamed(name:String):IrFunction {
+		var source = encodedBody();
+		return ofBody(source.thawAs(name, kind, source.result, inlineHint, retention).freeze(true));
+	}
+
 	/**
 	 * This function with other blocks, keeping everything else it declares, its kind included. `arguments`, `result` and
 	 * `name` replace the function's own when given; `kind` replaces its kind, which a copy under another name must do when the original
