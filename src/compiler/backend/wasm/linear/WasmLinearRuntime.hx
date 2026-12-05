@@ -1,6 +1,7 @@
 package compiler.backend.wasm.linear;
 
 import compiler.core.InternalError;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.model.Ir.IrProgram;
@@ -2381,33 +2382,33 @@ class WasmLinearRuntime {
 			builder.emit(I32Eq);
 			builder.localSet(result);
 			var iteratorTypes:Map<String, Bool> = [];
-			for (fn in program.functions)
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case TypeValue(_, type):
-								switch type {
-									case Iterator(_) if (!iteratorTypes.exists(IrTypeIdentity.text(type))):
-										iteratorTypes.set(IrTypeIdentity.text(type), true);
-										builder.localGet(typeId);
-										builder.i32Const(module.runtimeTypeId(type));
-										builder.emit(I32Eq);
-										builder.if_(builder -> {
-											builder.localGet(value);
-											builder.emit(I32Load(0));
-											builder.i32Const(module.runtimeTypeId(Abstract("realtime_iterator")));
-											builder.emit(I32Eq);
-											builder.localGet(value);
-											builder.emit(I32Load(WasmLayout.ITERATOR_TYPE_OFFSET));
-											builder.localGet(typeId);
-											builder.emit(I32Eq);
-											builder.emit(I32And);
-											builder.localSet(result);
-										});
-									default:
-								}
+			for (fn in program.functions) {
+				var ir = fn.encodedBody();
+				for (row in ir.rows())
+					if (ir.opcode(row) == IrOpcode.TypeValue) {
+						var type = ir.typeOperand(row);
+						switch type {
+							case Iterator(_) if (!iteratorTypes.exists(IrTypeIdentity.text(type))):
+								iteratorTypes.set(IrTypeIdentity.text(type), true);
+								builder.localGet(typeId);
+								builder.i32Const(module.runtimeTypeId(type));
+								builder.emit(I32Eq);
+								builder.if_(builder -> {
+									builder.localGet(value);
+									builder.emit(I32Load(0));
+									builder.i32Const(module.runtimeTypeId(Abstract("realtime_iterator")));
+									builder.emit(I32Eq);
+									builder.localGet(value);
+									builder.emit(I32Load(WasmLayout.ITERATOR_TYPE_OFFSET));
+									builder.localGet(typeId);
+									builder.emit(I32Eq);
+									builder.emit(I32And);
+									builder.localSet(result);
+								});
 							default:
 						}
+					}
+			}
 			// As in Haxe, an Int is a Float.
 			if (name != "__std_is_exact_type") {
 				builder.localGet(typeId);

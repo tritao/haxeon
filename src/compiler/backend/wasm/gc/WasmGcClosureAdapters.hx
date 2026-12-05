@@ -1,6 +1,7 @@
 package compiler.backend.wasm.gc;
 
 import compiler.core.InternalError;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
 
 import compiler.ir.model.Ir.IrProgram;
@@ -95,24 +96,25 @@ class WasmGcClosureAdapters {
 			castTo.set(key, true);
 		}
 		for (fn in program.functions)
-			if (reachable.exists(fn.name))
-				for (block in fn.blocks)
-					for (located in block.instructions)
-						switch located.value {
-							case InstanceClosure(output, name, _) if (name.name == WasmDynamicCalls.VARARGS_TARGET):
-								adapters.types.set(-1, output.type);
-								created.set(-1, true);
-							case StaticClosure(output, _) | InstanceClosure(output, _, _):
-								// Scalar closures reach Dynamic through a generated erased wrapper, not this boxed adapter ABI.
-								if (!plan.scalarClosures.exists(IrTypeIdentity.text(output.type))) note(output.type,
-									created);
-							case SafeCast(output, _):
-								switch output.type {
-									case Function(_, _): noteTarget(output.type);
-									default:
-								}
-							default:
-						}
+			if (reachable.exists(fn.name)) {
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					switch body.opcode(row) {
+						case IrOpcode.InstanceClosure if (body.symbol(row).name == WasmDynamicCalls.VARARGS_TARGET):
+							adapters.types.set(-1, body.valueType(body.output(row)));
+							created.set(-1, true);
+						case IrOpcode.StaticClosure | IrOpcode.InstanceClosure:
+							var type = body.valueType(body.output(row));
+							// Scalar closures reach Dynamic through a generated erased wrapper, not this boxed adapter ABI.
+							if (!plan.scalarClosures.exists(IrTypeIdentity.text(type)))
+								note(type, created);
+						case IrOpcode.SafeCast:
+							var type = body.valueType(body.output(row));
+							if (type.match(Function(_, _)))
+								noteTarget(type);
+						default:
+					}
+			}
 		// An adapted closure has its target's signature and may be cast again.
 		for (key in castTo.keys())
 			note(adapters.targetTypes.get(key), created);

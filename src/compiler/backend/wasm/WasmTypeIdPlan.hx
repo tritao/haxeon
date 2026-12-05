@@ -2,8 +2,9 @@ package compiler.backend.wasm;
 
 import compiler.core.InternalError;
 import compiler.ir.model.Ir;
-import compiler.ir.model.IrOperands;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrTypeIdentity;
+import compiler.ir.model.IrTypeIds;
 
 /** Module-owned, collision-free identifiers for runtime types. */
 class WasmTypeIdPlan {
@@ -115,16 +116,18 @@ class WasmTypeIdPlan {
 			types.push(native.result);
 		}
 		for (fn in program.functions) {
-			for (argument in fn.arguments) types.push(argument.type);
-			types.push(fn.result);
-			for (block in fn.blocks) for (located in block.instructions) {
-				var instruction = located.value, output = IrOperands.output(instruction);
-				if (output != null) types.push(output.type);
-				for (input in IrOperands.inputs(instruction)) types.push(input.type);
-				switch instruction {
-					case TypeValue(_, type): types.push(type);
-					default:
-				}
+			var body = fn.encodedBody();
+			for (index in 0...body.argumentCount())
+				types.push(body.valueType(body.argument(index)));
+			types.push(IrTypeIds.type(body.result));
+			for (row in body.rows()) {
+				var output = body.output(row);
+				if (output.exists())
+					types.push(body.valueType(output));
+				for (index in 0...body.operandCount(row))
+					types.push(body.valueType(body.operand(row, index)));
+				if (body.opcode(row) == IrOpcode.TypeValue)
+					types.push(body.typeOperand(row));
 			}
 		}
 		return new WasmTypeIdPlan(types);
