@@ -1,8 +1,12 @@
 /* Exercise shift/division block lookup through exact roots, and heap edges that
  * point inside a block, which keep nothing. Sizes cover fixed/variable classes and
  * dedicated large allocations. */
-#include <hl.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <pthread.h>
+#endif
+#include <hl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -39,8 +43,13 @@ static void *verify(void *unused) {
  hl_unregister_thread(); return NULL;
 }
 static void worker(void *(*fn)(void*)) {
+#ifdef _WIN32
+ HANDLE t=CreateThread(NULL,0,(LPTHREAD_START_ROUTINE)fn,NULL,0,NULL); if(!t) hl_fatal("worker");
+ hl_blocking(true); WaitForSingleObject(t,INFINITE); CloseHandle(t); hl_blocking(false);
+#else
  pthread_t t; if(pthread_create(&t,NULL,fn,NULL)) hl_fatal("worker");
  hl_blocking(true); pthread_join(t,NULL); hl_blocking(false);
+#endif
 }
 int main(void) {
  int marker; hl_global_init(); hl_register_thread(&marker); hl_gc_enable(false);
