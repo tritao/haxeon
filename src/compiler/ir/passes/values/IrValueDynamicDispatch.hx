@@ -4,18 +4,18 @@ import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.StdlibNames;
 import compiler.ir.model.Ir;
+import compiler.ir.model.IrBody;
+import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrBuilder;
 import compiler.ir.model.IrFunction;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrProgramIndex;
 import compiler.ir.model.IrProviders;
 import compiler.ir.model.IrSymbol;
 import compiler.ir.model.IrTypeIdentity;
-import compiler.ir.model.SourceProvenance.Located;
-import compiler.ir.passes.IrFunctionRewrite;
 import compiler.ir.passes.objects.IrTypeHashDispatch;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
-import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.verify.IrVerifier;
 
@@ -53,29 +53,32 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	/** With `unreached` (the functions a plain build's walk did not reach) and `createdClasses`, only reached equality helpers and structs that can exist register; otherwise every one does. */
 	final declarations:IrProgramIndex;
 
-	public function new(declarations:IrProgramIndex, ?unreached:Map<String, Bool>, ?createdClasses:Map<String, Bool>) {
+	final builder:Null<IrBodyBuilder>;
+
+	public function new(declarations:IrProgramIndex, ?unreached:Map<String, Bool>, ?createdClasses:Map<String, Bool>,
+			?builder:IrBodyBuilder) {
 		this.declarations = declarations;
+		this.builder = builder;
 		objects = declarations.objects();
 		this.unreached = unreached;
 		this.createdClasses = createdClasses;
 	}
 
-	public static function rewrite(functions:Array<IrFunction>, objects:Array<IrObject>, ?unreached:Map<String, Bool>,
-			?createdClasses:Map<String, Bool>):Array<IrFunction>
-		return IrFunctionStages.apply("value-dynamic-dispatch",
-			new IrValueDynamicDispatch(IrProgramIndex.ofTables(objects), unreached,
-			createdClasses), functions);
-
 	override public function summarize(fn:IrFunction):Int {
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case Call(_, callTarget, _) if (callTarget.name == "__dynamic_equal"):
-						return CALLS_EQUAL;
-					default:
-				}
+		var body = fn.encodedBody(builder);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (callsEqual(body, row))
+					return CALLS_EQUAL;
+				row = body.nextRow(row);
+			}
+		}
 		return 0;
 	}
+
+	static inline function callsEqual(body:IrBody, row:Int):Bool
+		return body.opcode(row) == IrOpcode.Call && body.symbol(row).name == "__dynamic_equal";
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
@@ -129,15 +132,17 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary != CALLS_EQUAL || reader.read(REGISTERED, "") == 0)
 			return fn;
-		return IrFunctionRewrite.instructions(fn, dispatched);
+		var body = fn.encodedBody(builder).forEditing(builder);
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (callsEqual(body, row))
+					body.setOperation(row, IrOpcode.Call, IrSymbol.of(EQUAL).id);
+				row = body.nextRow(row);
+			}
+		}
+		return IrFunction.ofOwnedBody(body);
 	}
-
-	static function dispatched(located:Located<IrInstruction>):Null<Array<Located<IrInstruction>>>
-		return switch located.value {
-			case Call(output, target, arguments) if (target.name == "__dynamic_equal"):
-				[new Located(Call(output, IrSymbol.of(EQUAL), arguments), located.provenance)];
-			default: null;
-		};
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}
 

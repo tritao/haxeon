@@ -77,8 +77,8 @@ class IrPipeline {
 		new IrAssemblyStage("enum-dynamic-dispatch-input", enumDynamicDispatchInput).when(hasObjects),
 		IrFunctionStages.stage("enum-dynamic-dispatch", enumDynamicDispatch).when(hasObjects),
 		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability),
-		IrFunctionStages.stage("value-dynamic-dispatch", valueDynamicDispatch).when(hasObjects),
 		new IrAssemblyStage("encode-bodies", encodeBodies).encodes(),
+		IrFunctionStages.stage("value-dynamic-dispatch", valueDynamicDispatch).when(hasObjects),
 		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects).when(hasObjects),
 		new IrAssemblyStage("entry-prune", entryPrune).when(pruning).prunes(),
 		IrFunctionStages.stage("value-interface-boxes", valueInterfaceBoxes,
@@ -310,7 +310,7 @@ class IrPipeline {
 		var walk = assembly.dispatchWalk;
 		// The created set holds whenever the build walked from its entry, as for the interface boxes (IrProgram.createdClasses).
 		return new IrValueDynamicDispatch(IrProgramIndex.ofAssembly(assembly), assembly.unreached,
-			walk == null ? null : walk.createdClasses);
+			walk == null ? null : walk.createdClasses, context.passScratch.bodyBuilder);
 	}
 
 	static function genericOwnerErasure(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
