@@ -1279,8 +1279,10 @@ class ExpressionTyper {
 			for (field in expectedFields)
 				if (!field.optional && !seen.exists(field.name))
 					fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Missing object field "${field.name}"', span);
+		// A literal is an open dynamic object where its fields are dynamic: passed as Dynamic, or empty with no structure
+		// expected, where it has no field to lay out and gains its fields through reflection.
 		var resolvedResult:CompilerType,
-			isDynamic = objectExpected == null && isDynamicExpectation(expectedType);
+			isDynamic = objectExpected == null && (isDynamicExpectation(expectedType) || typedFields.length == 0);
 		if (objectExpected == null) {
 			var inferred:Array<AnonymousField> = [for (field in typedFields)
 				{

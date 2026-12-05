@@ -593,6 +593,9 @@ annotation instead (`E1002`):
   (`function c() return d() + 1; function d() return c();`), or a field and a function. Haxe types them as `Dynamic` or,
   when one of them fixes the type, as that type. The error is on the first of them in declaration order and names the
   others; annotating one of them is enough. A function that calls itself is typed as in Haxe.
+- An empty object literal with no structure expected, `var rows = {};`, is a dynamic object: `Reflect.setField` adds
+  fields to it, as on HashLink, and its type is `Dynamic`, where Haxe types it `{}`. Passed where a structure with optional
+  fields is expected, it is converted to a new record rather than gaining the fields in place.
 - An object literal's structure gains optional fields only while the function or initializer that wrote it is typed.
   A literal held by an unannotated field and used elsewhere as a structure
   with more optional fields, `static var config = {name: "x"};` read as `{name:String, ?debug:Bool}`, is an error:

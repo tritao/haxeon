@@ -824,3 +824,4 @@ type-get-class	42
 type-get-enum	42
 float32-arrays	42
 sized-integer-arrays	42
+empty-object-literal-open	42
