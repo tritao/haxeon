@@ -174,7 +174,7 @@ class InspectorPanel {
 					'type=${record.styleType == null ? "(none)" : record.styleType}\nparent=${record.parentId}',
 					explorer.paletteMuted()));
 			case "style":
-				// The tree's records leave style details out; only this node's are needed.
+				// Only the inspected node's record has its style details.
 				var styled = record;
 				children.push(explorer.keyed("style-heading", explorer.text("COMPUTED STYLE", explorer.paletteText())));
 				children.push(PropertyRow.build("style-summary",

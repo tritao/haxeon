@@ -1435,12 +1435,15 @@ class UiContext implements Disposable {
 		return UiInspector.snapshot(root, focus.focusedId, events.hoveredId(), events.pressedId(), styleDetails);
 	}
 
-	/** The node `id` of the most recently submitted tree with its style details, as `inspect` records it, or null. */
-	public function inspectNode(id:WidgetId):Null<UiNodeSnapshot> {
+	/**
+	 * The node `id` of the most recently submitted tree, as `inspect` records it, or null. Its style details are left
+	 * empty unless asked for with `styleDetails`, as in `inspect`.
+	 */
+	public function inspectNode(id:WidgetId, styleDetails:Bool = false):Null<UiNodeSnapshot> {
 		ensureLive();
 		var node = submitted.nodesById.get(id.value);
 		return node == null || root == null ? null : UiInspector.nodeSnapshot(root, node, focus.focusedId,
-			events.hoveredId(), events.pressedId());
+			events.hoveredId(), events.pressedId(), styleDetails);
 	}
 
 	/** Timing and style-cache counters captured during the latest submit/render. */

@@ -21,14 +21,14 @@ class UiInspector {
 	static final NoEntries:Array<StyleInspectionEntry> = [];
 	static final NoRules:Array<StyleSource> = [];
 	/**
-	 * One node of the tree under `root`, with its style details, without its descendants; `focused`, `hovered` and
-	 * `pressed` mark interaction state as in `snapshot`. Its depth is 0.
+	 * One node of the tree under `root`, without its descendants; `focused`, `hovered` and `pressed` mark interaction
+	 * state, and `styleDetails` asks for its style entries and matching rules, as in `snapshot`. Its depth is 0.
 	 */
 	public static function nodeSnapshot(root:RenderNode, node:RenderNode, focused:Null<WidgetId>,
-			hovered:Null<WidgetId> = null, pressed:Null<WidgetId> = null):UiNodeSnapshot {
+			hovered:Null<WidgetId> = null, pressed:Null<WidgetId> = null, styleDetails:Bool = true):UiNodeSnapshot {
 		var result:Array<UiNodeSnapshot> = [];
 		append(node, node.parent == null ? 0 : node.parent.id.value, 0, focused, interactionOwner(root, hovered),
-			interactionOwner(root, pressed), result, false);
+			interactionOwner(root, pressed), result, false, styleDetails);
 		return result[0];
 	}
 

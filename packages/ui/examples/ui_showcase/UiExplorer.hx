@@ -601,9 +601,9 @@ class UiExplorer implements Disposable {
 		var root = context.root, chosen = root == null ? null : chooseInspectedNode(root, focusTarget);
 		var records:Array<haxeon.ui.core.UiInspector.UiNodeSnapshot> = [];
 		if (chosen != null) {
-			// What the panel shows of the tree: the node, its ancestry and its first children.
+			// What the panel shows of the tree: the node, its ancestry and its first children; style details for the node.
 			function add(node:haxeon.ui.core.RenderNode):Void {
-				var record = context.inspectNode(node.id);
+				var record = context.inspectNode(node.id, node == chosen);
 				if (record != null)
 					records.push(record);
 			}
