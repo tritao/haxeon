@@ -468,6 +468,7 @@ class BuildContext implements Disposable {
 			?style:LayoutStyle):RenderNode {
 		var owner = rootOwner(id);
 		var node = owner != null ? new ScopeRootNode(id, kind, style, owner) : new RenderNode(id, kind, style);
+		nodesCreated++;
 		if (owner != null) buildingRoot = node;
 		node.builtBy = this;
 		return node;
@@ -487,6 +488,7 @@ class BuildContext implements Disposable {
 		var node:LiveTextNode = owner == null ? new LiveTextNode(id, style, value) : new ScopeTextRootNode(id, style,
 			value,
 			owner);
+		nodesCreated++;
 		if (owner != null) buildingRoot = node;
 		node.builtBy = this;
 		return node;
@@ -923,6 +925,18 @@ class BuildContext implements Disposable {
 	/** `scopeBodiesRebuilt` by scope key, which names a component's kind: which ones to convert to value descriptions next. */
 	public final rebuiltByComponent:Map<String, Int> = [];
 
+	/** Since this context was made: mounted component bodies run again on their own, because something they read changed. */
+	public var scopeBodiesRerun(default, null):Int = 0;
+
+	/** `scopeBodiesRerun` by scope key. */
+	public final rerunByComponent:Map<String, Int> = [];
+
+	/** Since this context was made: the render nodes built. Every body run builds its nodes afresh; a kept body builds none. */
+	public var nodesCreated(default, null):Int = 0;
+
+	/** `nodesCreated` by the scope key of the component whose body built them, with the components it mounted. */
+	public final nodesByComponent:Map<String, Int> = [];
+
 	function canReuseScope(previous:RenderScope, component:View, rootId:WidgetId,
 			text:Array<ResolvedTextStyle>):Bool {
 		var root = previous.root;
@@ -995,7 +1009,12 @@ class BuildContext implements Disposable {
 		var previousBuilding = buildingRenderScope;
 		// A direct owner.refresh is an independent update too; its mounted IDs are claimed by
 		// the enclosing retained tree, while an initial mount must still enforce duplicate IDs.
-		if (owner.root != null) buildingRenderScope = true;
+		if (owner.root != null) {
+			buildingRenderScope = true;
+			scopeBodiesRerun++;
+			var key = owner.component.scopeKey() ?? "";
+			rerunByComponent.set(key, (rerunByComponent.get(key) ?? 0) + 1);
+		}
 		var marker = stateStore.beginUsage();
 		var previous = activeRenderScope;
 		var previousObserved = activeObserved;
@@ -1031,7 +1050,10 @@ class BuildContext implements Disposable {
 			buildingRoot = previousBuildingRoot;
 			buildingRenderScope = previousBuilding;
 		}
+		var nodesBefore = nodesCreated;
 		var result = readComponentBody(owner.component, capture);
+		var key = owner.component.scopeKey() ?? "";
+		nodesByComponent.set(key, (nodesByComponent.get(key) ?? 0) + nodesCreated - nodesBefore);
 		owner.builtStyleRevision = styleRevision;
 		owner.builtWidth = viewportWidth;
 		owner.builtHeight = viewportHeight;

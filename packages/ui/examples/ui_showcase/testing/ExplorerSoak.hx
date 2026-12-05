@@ -157,6 +157,10 @@ class ExplorerSoak {
 		return null;
 	}
 
+	/** What the explorer's build context has done so far, for a checkpoint. */
+	public static function build(explorer:UiExplorer):SoakBuild
+		return new SoakBuild(explorer.context.buildContext);
+
 	/**
 	 * What the walk allocated per frame between two checkpoints `frames` apart, in bytes and allocations, from the
 	 * collector's own counts: comparable between runs of any length, unlike a sampled profile's window.
@@ -220,6 +224,50 @@ class ExplorerSoak {
 
 	function unit():Float
 		return below(1 << 20) / (1 << 20);
+}
+
+/**
+ * What the build context had done by a soak checkpoint: nodes built, and component bodies kept, built again for unequal
+ * inputs, built again because they were stale, and run again on their own; by component, the bodies built again or run
+ * again, and the nodes each component's body runs built, those of the components they mounted included.
+ */
+class SoakBuild {
+	final nodes:Int;
+	final kept:Int;
+	final rebuilt:Int;
+	final stale:Int;
+	final rerun:Int;
+	final rebuiltBy:Map<String, Int>;
+	final rerunBy:Map<String, Int>;
+	final nodesBy:Map<String, Int>;
+
+	public function new(context:haxeon.ui.core.BuildContext) {
+		nodes = context.nodesCreated;
+		kept = context.scopeBodiesKept;
+		rebuilt = context.scopeBodiesRebuilt;
+		stale = context.scopeBodiesStale;
+		rerun = context.scopeBodiesRerun;
+		rebuiltBy = context.rebuiltByComponent.copy();
+		rerunBy = context.rerunByComponent.copy();
+		nodesBy = context.nodesByComponent.copy();
+	}
+
+	/** What happened per frame between this checkpoint and `after`, `frames` later, with the components doing most. */
+	public function perFrame(after:SoakBuild, frames:Int):String {
+		inline function rate(count:Int):String return '${(count * 10 / frames).round() / 10}';
+		return 'build_per_frame nodes=${rate(after.nodes - nodes)} bodies_kept=${rate(after.kept - kept)}'
+			+ ' bodies_rebuilt=${rate(after.rebuilt - rebuilt)} bodies_stale=${rate(after.stale - stale)}'
+			+ ' bodies_rerun=${rate(after.rerun - rerun)} rebuilt_by=${top(rebuiltBy, after.rebuiltBy)}'
+			+ ' rerun_by=${top(rerunBy, after.rerunBy)} nodes_by=${top(nodesBy, after.nodesBy)}';
+	}
+
+	/** The eight components whose count grew most from `before` to `after`, as `name:count,...`. */
+	static function top(before:Map<String, Int>, after:Map<String, Int>):String {
+		var grown = [for (name => count in after) if (count > (before.get(name) ?? 0)) name];
+		inline function growth(name:String):Int return (after.get(name) ?? 0) - (before.get(name) ?? 0);
+		grown.sort((a, b) -> growth(b) - growth(a));
+		return [for (name in grown.slice(0, 8)) '$name:${growth(name)}'].join(",");
+	}
 }
 
 /** What the renderer held at a soak checkpoint, by its own counts. */

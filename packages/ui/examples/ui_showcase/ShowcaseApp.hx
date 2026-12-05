@@ -118,6 +118,7 @@ class ShowcaseApp implements UiFrameApplication {
 	var chromeTestResult = -1;
 	var soak:Null<ExplorerSoak>;
 	var soakBefore:Null<testing.ExplorerSoak.SoakMemory>;
+	var soakBuildBefore:Null<testing.ExplorerSoak.SoakBuild>;
 	var soakFailure:Null<String>;
 	var releaseCheckPending = false;
 	/** The frame of the soak's first checkpoint: after the tour, and at least two fifths of the run in. */
@@ -280,13 +281,18 @@ class ShowcaseApp implements UiFrameApplication {
 		if (stats == null) throw new Exception("The soak's checkpoint found no renderer");
 		var reading = ExplorerSoak.measure(stats, 'soak-$rendered');
 		println('nativekit_ui_showcase soak frame=$rendered $reading');
+		var build = ExplorerSoak.build(explorer);
+		var buildBefore = soakBuildBefore;
 		if (before == null) {
 			soakBefore = reading;
+			soakBuildBefore = build;
 			if (census != null) ExplorerSoak.beginAllocationCensus();
 		} else {
 			soakFailure = ExplorerSoak.growth(before, reading);
 			println('nativekit_ui_showcase soak ' + ExplorerSoak.allocation(before, reading,
 				rendered - soakWarmUpFrame));
+			if (buildBefore != null)
+				println('nativekit_ui_showcase soak ' + buildBefore.perFrame(build, rendered - soakWarmUpFrame));
 		}
 	}
 
