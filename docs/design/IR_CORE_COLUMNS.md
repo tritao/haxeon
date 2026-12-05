@@ -92,7 +92,23 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    types, scalar value locals and phi moves on rows). The loop proofs of inline value-array reads (`IrLoopBounds`) still read
    objects, decoding the few functions that have such reads.
 4. The program-level passes, from the last back to the first, each moving the conversion before it; `IrBuilder` emits
-   rows.
+   rows. *Order from here* (decided 2026-12-05): positions become columns first (4a), so every later step writes and keeps
+   the final form; the stages still before the encode point are then ported as redesigns (4b); steps 5 and 6 follow at
+   once, so the two forms do not live side by side for long.
+   - **4a. Positions as columns.** A body's provenance pool is integer columns (anchor, start, end, line, column, end
+     line, end column, and the generated reason as an interned id with the generated-text flag), consecutive rows naming
+     one entry as now. Readers take the fields from the body; a `SourceProvenance` is made only where an object reader
+     needs one (decoding, until step 6). Bodies then hold no objects, which is what reading a frozen body in place from the
+     store needs. A row view over a body, a value type where the target has them and inlined away where it does not, may
+     come with it, if it reads better than the index calls without costing an allocation on either build.
+   - **4b. The remaining stages are redesigned, not translated.** Those before the encode point are mostly program-level
+     passes that exist because lowering runs over the whole program: the dispatch walk and dispatch rewrites, the interface
+     boxes, calls and generated dispatchers, the override bridges, the checked casts, generic owner erasure. Each is split
+     into what the program decides (facts: which method a dispatch reaches, which interface a value is boxed to) and a
+     per-function rewrite of bodies that reads those facts through the fact reader, so in a session a function is redone
+     exactly when a fact it read changed. Stages that only make sense together are merged rather than ported one by one;
+     the dispatch stages are the likely case. The helpers a stage generates are bodies, derived in a session from the
+     prints of what they read (`IrDerivedHelpers`), the native wrappers and tag adapters of enum tag lowering included.
    *Scalar replacement, nullable-scalar-flow and enum-tag-escapes read bodies*: the encode is at scalar replacement's entry
    (`encodedBody`), and the inliner takes each function's body as it has it. A function a stage
    changes is its frozen body (`IrFunction.ofBody`), made in place on a thawed copy or rebuilt into a body the stage owns; one
@@ -137,10 +153,19 @@ encode and a decode per call. Each step leaves the output byte-identical, so the
    A pass that changes how a type is represented edits the value types and the result in place (`setValueType`,
    `setResult`).
 5. The generator and `IrLocalsBuilder` emit bodies, with types given ids where they are lowered: no conversion is left.
+   Done right after 4b.
    The codec writes bodies. That codec is also how the persisted query database stores the IR (ADR 0025, 7): its columns
    are written as they are, and a frozen body is read in place from the store's mapping.
 6. The Wasm lowerings read bodies (until then they decode, off the self-compile's path); `IrInstruction`, `Located`
-   instructions, `IrValue`, `IrBlock` and `IrFunctionRewrite` go.
+   instructions, `IrValue`, `IrBlock` and `IrFunctionRewrite` go. Done right after 5: the object form is kept for no
+   single backend, and the object escape rewrite (`IrEnumTagLowering.escapes`, which Wasm's module builders still call)
+   goes with it.
+
+Value types are not a way to keep the object form: an instruction's operands vary in number, so a struct per
+instruction still needs an operand pool, and types and symbols must be ids to be stored or compared, at which point a
+row of structs is these columns laid out by row, and on stock Haxe structs fall back to objects. Columns are kept
+because passes scan one or two columns across all rows and whole columns write and map as they are; value types serve
+the API over them (a row view, a position, a fact).
 
 ## Session caching model
 
@@ -250,8 +275,8 @@ block ids (phi inputs, try blocks, branch targets) and two int arrays (`StaticDa
 - **Compaction** rebuilds a body without unlinked rows or garbage runs, its rows in block order. It runs when a body is
   frozen and when the garbage passes half of its rows, never per edit.
 - **Provenance** is an id into a per-body pool of `SourceProvenance` objects, consecutive rows with the same object
-  sharing one entry; inlined rows keep their callee's provenance, its pool entries appended to the caller's. Making
-  locations program-wide ids is a later step, once the backends read bodies.
+  sharing one entry; inlined rows keep their callee's provenance, its pool entries appended to the caller's. The pool
+  becomes columns (migration, step 4a): the pool is the largest part of a body that is still objects.
 - **Debug bindings** are columns of their own (identity, name, path, scope start and end, value id); only debug output
   reads them. A binding whose value a pass dropped keeps its id, which no new value may take, so one id never names two
   values.
