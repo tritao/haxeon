@@ -12,7 +12,7 @@ class PositionalName {
 	static inline final ADAPTER_PREFIX = "$function-adapter:";
 
 	public static function is(name:String):Bool
-		return LambdaName.is(name) || StringTools.startsWith(name, ADAPTER_PREFIX);
+		return LambdaName.isPositional(name) || StringTools.startsWith(name, ADAPTER_PREFIX);
 
 	/** The siblings of `name` share everything in their names but the ordinal. */
 	public static function group(name:String):String

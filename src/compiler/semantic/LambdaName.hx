@@ -12,7 +12,8 @@ import compiler.core.TextDigest;
  * as a patch; only adding or removing an earlier lambda at the same anchor renames it. The member keeps lambdas from different
  * declarations apart when they compile into one function (field initializers into the class initializer or constructor).
  *
- * A lambda that captures variables carries a hash of its captures before the ordinal (`withCaptures`), so it is a different
+ * A lambda that captures variables carries a hash of its captures before the ordinal, or at the end of a declared identity
+ * (`withCaptures`), so it is a different
  * function, with a different environment type, once its captures change.
  *
  * A lambda is a function of its own, but it is typed, cached and invalidated with the function it is written in, and the
@@ -21,6 +22,18 @@ import compiler.core.TextDigest;
  * The enclosing name can contain colons itself (a generic specialization, another lambda), so it is everything between the
  * prefix and the last colon. An identity contains no colon.
  */
+/** What a lambda the compiler generates stands for (`LambdaName.declared`). */
+enum abstract DeclaredLambda(String) to String {
+	/** A method read as a value, bound to its receiver. */
+	var Bound = "bound";
+
+	/** An enum case with a payload used as a function. */
+	var Case = "case";
+
+	/** A method of an RPC service, as its client stub or its handler. */
+	var Rpc = "rpc";
+}
+
 class LambdaName {
 	public static inline final PREFIX:String = "$lambda:";
 
@@ -29,6 +42,14 @@ class LambdaName {
 
 	public static function of(enclosing:String, identity:String):String
 		return PREFIX + enclosing + ":" + identity;
+
+	/**
+	 * The identity of a lambda the compiler generates for a declaration, not one written in the source: `<kind>.<subject>@<start>`,
+	 * or `@<start>-<end>` given an end, where `subject` is the declaration (a method or enum case name, dotted) and the offsets
+	 * where it is used. It has no ordinal, since lambdas written elsewhere do not move it (`isPositional`).
+	 */
+	public static function declared(kind:DeclaredLambda, subject:String, start:Int, ?end:Int):String
+		return '$kind.$subject@$start' + (end == null ? "" : '-$end');
 
 	/**
 	 * `identity` for a lambda that captures `captures` (each `<name>:<storage type>`, in environment order): a hash of them goes
@@ -40,9 +61,8 @@ class LambdaName {
 		var hash:Int = cast 0x811C9DC5, key = captures.join(",");
 		for (index in 0...key.length)
 			hash = (hash ^ key.charCodeAt(index)) * 16777619;
-		var ordinal = identity.lastIndexOf("#");
-		return identity.substring(0, ordinal) + "@" + StringTools.hex(hash & 0x7FFFFFFF,
-			8) + identity.substring(ordinal);
+		var ordinal = identity.lastIndexOf("#"), tag = "@" + StringTools.hex(hash & 0x7FFFFFFF, 8);
+		return ordinal < 0 ? identity + tag : identity.substring(0, ordinal) + tag + identity.substring(ordinal);
 	}
 
 	/**
@@ -67,6 +87,14 @@ class LambdaName {
 
 	public static inline function is(name:String):Bool
 		return StringTools.startsWith(name, PREFIX);
+
+	/**
+	 * Whether `name` is a lambda named by its position among its siblings: its identity ends in `#<ordinal>`. A lambda the
+	 * compiler generates for a declaration (a bound method, an enum case or an RPC stub as a function value) is named by that
+	 * declaration instead, and no edit elsewhere renames it.
+	 */
+	public static function isPositional(name:String):Bool
+		return is(name) && name.lastIndexOf("#") > name.lastIndexOf(":");
 
 	/** The function or lambda `name` is written in, or null when `name` is not a lambda. */
 	public static function enclosing(name:String):Null<String> {

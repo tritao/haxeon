@@ -4,6 +4,8 @@ import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.semantic.ImplicitConstructors;
+import compiler.semantic.LambdaName;
+import compiler.semantic.LambdaName.DeclaredLambda;
 import compiler.syntax.Ast.AstArgument;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
@@ -90,7 +92,7 @@ class RpcServiceTyping {
 			var descriptorValue = TemporaryVariable(descriptor, at),
 				request = new TemporaryLocal("$rpc:request"),
 				requestValue = TemporaryVariable(request, at),
-				identity = 'rpc:$name@${span.start}:${span.end}';
+				identity = LambdaName.declared(DeclaredLambda.Rpc, name, span.start, span.end);
 			if (serving) {
 				var context = new TemporaryLocal("$rpc:context"),
 					response = MethodCall(argumentValue, method.name, [requestValue], at),

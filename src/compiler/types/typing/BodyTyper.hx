@@ -4,6 +4,8 @@ import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.EnumConstants;
+import compiler.semantic.LambdaName;
+import compiler.semantic.LambdaName.DeclaredLambda;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.TypeStatics;
 import compiler.syntax.Ast.AstArgument;
@@ -3177,8 +3179,8 @@ class BodyTyper implements BodyTyping {
 			], instance, FunctionTypes.ofArguments(arguments));
 		}
 		var call = Call(written + "." + enumCase.name, passed, span);
-		return typeExpression(Lambda(arguments, [Return(call, span)], 'case:$enumName.${enumCase.name}@${span.start}',
-			span), scope, expected);
+		return typeExpression(Lambda(arguments, [Return(call, span)],
+			LambdaName.declared(DeclaredLambda.Case, '$enumName.${enumCase.name}', span.start), span), scope, expected);
 	}
 
 	function uniqueEnumLiteral(name:String, span:SourceSpan):Null<TypedExpression> {

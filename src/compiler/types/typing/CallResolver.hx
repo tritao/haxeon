@@ -1,5 +1,7 @@
 package compiler.types.typing;
 
+import compiler.semantic.LambdaName.DeclaredLambda;
+import compiler.semantic.LambdaName;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.core.DiagnosticCode;
@@ -535,7 +537,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			bound = bodyTyper.typeExpression(Lambda(arguments, [switch result {
 				case TVoid: Expression(call, span);
 				default: Return(call, span);
-			}], 'bound:$name@${span.start}', span), inner, expected);
+			}], LambdaName.declared(DeclaredLambda.Bound, name, span.start), span), inner, expected);
 		return new TypedExpression(TBlockExpression([TVar(heldBinding.id, value, span)], bound), bound.type,
 			span);
 	}
@@ -611,7 +613,7 @@ class CallResolver implements compiler.types.analysis.ClosureEffects.ClosureName
 			default: TBool;
 		},
 			bound = bodyTyper.typeExpression(Lambda(arguments, [Return(Call(typeFunction, passed, span), span)],
-			'bound:$name@${span.start}', span), inner,
+			LambdaName.declared(DeclaredLambda.Bound, name, span.start), span), inner,
 			TFunction(argumentTypes, result, FunctionTypes.ofArguments(arguments)));
 		return new TypedExpression(TBlockExpression([TVar(heldBinding.id, value, span)], bound), bound.type,
 			span);
