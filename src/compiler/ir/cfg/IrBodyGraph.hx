@@ -6,10 +6,12 @@ import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrPassScratch;
 
 /**
- * `IrGraph` over an `IrBody`: reachable normal and trap-entry edges and immediate dominators, by block id. Its tables are arrays
- * indexed by block id that `reset` refills for another body without giving their storage back, so one graph
- * (`IrPassScratch.bodyGraph`) serves every function of a pass. The walk, and so the order of `order` and of each block's
- * predecessors, is `IrGraph`'s.
+ * Reachable normal and trap-entry edges of one body, with immediate dominators, by block id.
+ *
+ * Block ids are small within a function (the IR hands them out from one past the largest), so every table here is an array
+ * indexed by id: lookups neither hash nor box. The edges of all blocks are in two flat arrays, one of successors and one of
+ * predecessors, each block's a run of them (`successorCount`, `successor`). `reset` refills the tables for another body without
+ * giving their storage back, so one graph (`IrPassScratch.bodyGraph`) serves every function of a pass.
  */
 @:nullSafety(Strict)
 class IrBodyGraph {
@@ -130,7 +132,7 @@ class IrBodyGraph {
 		return true;
 	}
 
-	/** As `IrGraph.computeDominators`. */
+	/** Immediate dominators by the iterative algorithm of Cooper, Harvey and Kennedy, over reverse postorder ranks. */
 	function computeDominators():Void {
 		var size = indices.length,
 			table = IrPassScratch.filledInts(dominators, size, -1),
@@ -207,7 +209,7 @@ class IrBodyGraph {
 		}
 	}
 
-	/** As `IrGraph.prepareVisit`: the terminator's distinct targets, then the handler of each try region begun in the block. */
+	/** Marks the block reachable and appends its successors, each once, as its run: the terminator's distinct targets, then the handler of each try region begun in the block. */
 	function prepareVisit(id:Int):Void {
 		var body = this.body, block = indexOf(id);
 		if (body == null)

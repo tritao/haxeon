@@ -3,9 +3,9 @@ package compiler.ir.tools;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.model.Ir;
-import compiler.ir.model.IrBodyBuilder;
+import compiler.ir.model.IrBody;
 import compiler.ir.model.IrFunction;
-import compiler.ir.model.IrOperands;
+import compiler.ir.model.IrOpcode;
 import compiler.ir.model.IrValueId;
 import compiler.ir.names.IrReceiverCheck;
 import compiler.ir.passes.inlining.IrInliner;
@@ -113,19 +113,19 @@ class IrOpportunityCensus {
 		var smallFunctions:Map<String, Bool> = [];
 		for (fn in program.functions) {
 			var budget = fn.inlineHint ? IrInliner.HintBudget : IrInliner.SmallBudget;
-			if (fn.blocks.length == 1
-				&& fn.blocks[0].instructions.length <= budget
+			var body = fn.encodedBody();
+			if (body.blockCount() == 1
+				&& instructionCount(body, 0) <= budget
 				&& fn.name != program.entryPoint
 				&& !StringTools.startsWith(fn.name, "__")) {
 				var recursive = false;
-				for (located in fn.blocks[0].instructions)
-					switch located.value {
-						case Call(_, name, _) if (name.name == fn.name):
-							recursive = true;
-						case BeginTry(_, _, _), EndTry(_, _), Catch(_):
-							recursive = true;
-						default:
-					}
+				forEachInstruction(body, 0, row -> switch body.opcode(row) {
+					case IrOpcode.Call if (body.symbol(row).name == fn.name):
+						recursive = true;
+					case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch:
+						recursive = true;
+					default:
+				});
 				if (!recursive)
 					smallFunctions.set(fn.name, true);
 			}
@@ -149,47 +149,35 @@ class IrOpportunityCensus {
 
 	static function inspect(fn:IrFunction, pureCalls:Map<String, Bool>, objects:Map<String, IrObject>, allowInline:Bool,
 			?smallFunctions:Map<String, Bool>):CensusRow {
-		var body = IrBodyBuilder.encode(fn),
+		var body = fn.encodedBody(),
 			bounds = new IrLoopBounds(pureCalls).reset(body, new IrBodyGraph().reset(body)),
-			definitions:Map<Int, IrInstruction> = [],
+			definitions:Map<Int, Int> = [],
 			allocations:Array<CensusAllocation> = [];
-		for (block in fn.blocks)
-			for (located in block.instructions) {
-				var output = IrOperands.output(located.value);
-				if (output != null)
-					definitions.set(output.id, located.value);
-			}
+		for (block in 0...body.blockCount())
+			forEachInstruction(body, block, row -> {
+				var output = body.output(row);
+				if (output.exists())
+					definitions.set(output, row);
+			});
+		inline function definedBy(value:IrValueId):Null<IrOpcode> {
+			var row = definitions.get(value);
+			return row == null ? null : body.opcode(row);
+		}
 		var counts:Array<Int> = [for (_ in labels) 0],
 			weighted:Array<Float> = [for (_ in labels) 0.0],
 			opcodes:Map<String, Int> = [],
 			used:Map<Int, Bool> = [],
 			fresh:Map<Int, Bool> = [];
-		var blocks:Map<Int, IrBlock> = [for (block in fn.blocks) block.id => block];
-		for (block in fn.blocks) {
-			for (located in block.instructions) {
-				for (input in IrOperands.inputs(located.value))
-					used.set(input.id, true);
-				switch located.value {
-					case NewObject(output, _):
-						fresh.set(output.id, true);
-					default:
-				}
-				switch located.value {
-					case Phi(_, inputs):
-						for (input in inputs)
-							used.set(input.value.id, true);
-					default:
-				}
-			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Return(v), Throw(v), Rethrow(v), Branch(v, _, _), Switch(v, _, _):
-						used.set(v.id, true);
-					default:
-				}
+		var blocks:Map<Int, Int> = [for (block in 0...body.blockCount()) body.blockId(block) => block];
+		for (row in body.rows()) {
+			for (index in 0...body.operandCount(row))
+				used.set(body.operand(row, index), true);
+			if (body.opcode(row) == IrOpcode.NewObject)
+				fresh.set(body.output(row), true);
 		}
-		for (block in fn.blocks) {
-			var depth = bounds.depth(block.id),
+		for (block in 0...body.blockCount()) {
+			var id = body.blockId(block),
+				depth = bounds.depth(id),
 				weight = Math.pow(8, depth),
 				seen:Map<String, Bool> = [],
 				lastStore:Null<String> = null;
@@ -197,96 +185,95 @@ class IrOpportunityCensus {
 				counts[category]++;
 				weighted[category] += weight;
 			};
-			for (located in block.instructions) {
-				var instruction = located.value;
-				switch instruction {
-					case FieldGet(_, object, _):
-						switch receiverKind(object) {
+			forEachInstruction(body, block, row -> {
+				var opcode = body.opcode(row), output = body.output(row);
+				inline function operand(index:Int):IrValueId
+					return body.operand(row, index);
+				switch opcode {
+					case IrOpcode.FieldGet:
+						switch receiverKind(body.valueType(operand(0))) {
 							case 1: count(18);
 							case 2: count(21);
 							default:
 						}
-					case FieldSet(object, _, _):
-						switch receiverKind(object) {
-							case 1: count(fresh.exists(object.id) ? 20 : 19);
+					case IrOpcode.FieldSet:
+						switch receiverKind(body.valueType(operand(0))) {
+							case 1: count(fresh.exists(operand(0)) ? 20 : 19);
 							case 2: count(22);
 							default:
 						}
-					case Call(_, name, _) if (IrGenericOwnerErasure.isOperation(name.name)):
+					case IrOpcode.Call if (IrGenericOwnerErasure.isOperation(body.symbol(row).name)):
 						count(23);
 					default:
 				}
-				switch instruction {
-					case FieldSet(object, field, _):
-						var key = object.id + ":" + field;
+				switch opcode {
+					case IrOpcode.FieldSet:
+						var key = operand(0) + ":" + body.symbol(row).name;
 						if (key == lastStore)
 							count(16);
 						lastStore = key;
-					case Call(_, name,
-						_) if (smallFunctions != null && name.name != fn.name && smallFunctions.exists(name.name)):
+					case IrOpcode.Call if (smallFunctions != null && body.symbol(row).name != fn.name
+						&& smallFunctions.exists(body.symbol(row).name)):
 						count(17);
 						lastStore = null;
 					default:
-						if (!pureUnusedResult(instruction))
+						if (!pureUnusedResult(opcode))
 							lastStore = null;
 				}
-				var opcode = constructorName(Std.string(instruction));
-				addOpcode(opcodes, opcode);
-				var output = IrOperands.output(instruction);
-				if (output != null && !used.exists(output.id)) {
+				addOpcode(opcodes, opcode.name());
+				if (output.exists() && !used.exists(output)) {
 					count(9);
-					if (pureUnusedResult(instruction))
+					if (pureUnusedResult(opcode))
 						count(13);
 				}
-				if (depth > 0)
-					switch instruction {
-						case NewObject(_, _), InstanceClosure(_, _, _):
-							count(10);
-						default:
-					}
-				switch instruction {
-					case Call(_, name, arguments) if (name.name == IrReceiverCheck.NAME && arguments.length == 1):
-						switch definitions.get(arguments[0].id) {
-							case NewObject(_, _), ValueInit(_), StaticClosure(_, _),
-								InstanceClosure(_, _, _): count(14);
+				if (depth > 0 && (opcode == IrOpcode.NewObject || opcode == IrOpcode.InstanceClosure))
+					count(10);
+				switch opcode {
+					case IrOpcode.Call if (body.symbol(row).name == IrReceiverCheck.NAME
+						&& body.operandCount(row) == 1):
+						switch definedBy(operand(0)) {
+							case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure,
+								IrOpcode.InstanceClosure:
+								count(14);
 							default:
 						}
-					case SafeCast(out, source) if (Std.string(out.type) == Std.string(source.type)):
+					case IrOpcode.SafeCast if (Std.string(body.valueType(output))
+						== Std.string(body.valueType(operand(0)))):
 						count(15);
 					default:
 				}
-				switch instruction {
-					case ArrayGet(_, array, index), ArraySet(array, index, _):
-						count(switch instruction {
-							case ArrayGet(_, _, _): 0;
-							default: 1;
-						});
-						if (bounds.proven(IrValueId.of(array.id), IrValueId.of(index.id), block.id))
+				switch opcode {
+					case IrOpcode.ArrayGet, IrOpcode.ArraySet:
+						count(opcode == IrOpcode.ArrayGet ? 0 : 1);
+						if (bounds.proven(operand(0), operand(1), id))
 							count(2);
-					case ToDyn(_, _), SafeCast(_, _), ToVirtual(_, _), IntToFloat(_, _), FloatToInt(_, _),
-						FloatToFloat(_, _), IntToInt64(_, _), Int64ToInt(_, _), Int64ToFloat(_, _):
+					case IrOpcode.ToDyn, IrOpcode.SafeCast, IrOpcode.ToVirtual, IrOpcode.IntToFloat,
+						IrOpcode.FloatToInt,
+						IrOpcode.FloatToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat:
 						if (depth > 0)
 							count(4);
-					case NewObject(out, _) | ValueInit(out):
+					case IrOpcode.NewObject, IrOpcode.ValueInit:
 						count(5);
-						if (localUses(fn, out))
+						if (localUses(body, output))
 							count(6);
-						allocations.push(allocationInfo(fn, out, objects, allowInline));
-					case Call(out, name, _) if (StringTools.startsWith(name.name, "__array_alloc_")):
+						allocations.push(allocationInfo(body, output, objects, allowInline));
+					case IrOpcode.Call if (StringTools.startsWith(body.symbol(row).name, "__array_alloc_")):
 						count(5);
-						if (localUses(fn, out))
+						if (localUses(body, output))
 							count(6);
-						allocations.push(allocationInfo(fn, out, objects, allowInline));
+						allocations.push(allocationInfo(body, output, objects, allowInline));
 					default:
 				}
-				if ((pureArithmetic(instruction) && bounds.invariantInputs(inputIds(instruction), block.id))
-					|| constantField(fn, bounds, definitions, instruction, block.id, pureCalls))
+				if ((pureArithmetic(opcode)
+					&& bounds.invariantInputs([for (index in 0...body.operandCount(row)) operand(index)], id))
+					|| constantField(body, bounds, definitions, row, id, pureCalls))
 					count(7);
-				switch instruction {
-					case Div(_, _, divisor), Mod(_, _, divisor):
-						var value:Null<Float> = switch definitions.get(divisor.id) {
-							case ConstInt(_, n): n;
-							case ConstFloat(_, n): n;
+				switch opcode {
+					case IrOpcode.Div, IrOpcode.Mod:
+						var divisor = definitions.get(operand(1));
+						var value:Null<Float> = divisor == null ? null : switch body.opcode(divisor) {
+							case IrOpcode.ConstInt: body.aux(divisor);
+							case IrOpcode.ConstFloat: body.float(divisor);
 							default: null;
 						};
 						if (value != null && value != 0 && !isPowerOfTwo(value))
@@ -294,9 +281,9 @@ class IrOpportunityCensus {
 					default:
 				}
 				// Conservative block-local duplicate scan: any store or code-running operation clears all facts.
-				var key:Null<String> = switch instruction {
-					case FieldGet(_, object, field): "f:" + object.id + ":" + field;
-					case ArrayGet(_, array, index): "a:" + array.id + ":" + index.id;
+				var key:Null<String> = switch opcode {
+					case IrOpcode.FieldGet: "f:" + operand(0) + ":" + body.symbol(row).name;
+					case IrOpcode.ArrayGet: "a:" + operand(0) + ":" + operand(1);
 					default: null;
 				};
 				if (key != null) {
@@ -304,30 +291,28 @@ class IrOpportunityCensus {
 						count(3);
 					seen.set(key, true);
 				}
-				switch instruction {
-					case Call(_, _, _), CNativeCall(_, _, _), CallClosure(_, _, _), MethodCall(_, _, _, _, _),
-						FieldSet(_, _, _), ArraySet(_, _, _),
-						MemoryStore(_, _, _), GlobalSet(_, _), BeginTry(_, _, _), EndTry(_, _), Catch(_),
-						SafeCast(_, _), ToDyn(_, _), ToVirtual(_, _):
+				switch opcode {
+					case IrOpcode.Call, IrOpcode.CNativeCall, IrOpcode.CallClosure, IrOpcode.MethodCall,
+						IrOpcode.FieldSet,
+						IrOpcode.ArraySet, IrOpcode.MemoryStore, IrOpcode.GlobalSet, IrOpcode.BeginTry, IrOpcode.EndTry,
+						IrOpcode.Catch, IrOpcode.SafeCast, IrOpcode.ToDyn, IrOpcode.ToVirtual:
 						seen = [];
 					default:
 				}
-			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Branch(condition, _, _), Switch(condition, _, _):
-						switch definitions.get(condition.id) {
-							case ConstBool(_, _): count(11);
-							default:
+			});
+			var terminator = body.terminatorRow(block);
+			if (terminator >= 0)
+				switch body.opcode(terminator) {
+					case IrOpcode.Branch, IrOpcode.Switch:
+						if (definedBy(body.operand(terminator, 0)) == IrOpcode.ConstBool)
+							count(11);
+					case IrOpcode.Jump:
+						var next = blocks.get(body.aux(terminator));
+						if (next != null && next != block) {
+							var first = body.firstRow(next), last = body.terminatorRow(next);
+							if (last >= 0 && first == last && body.opcode(last) == IrOpcode.Jump)
+								count(12);
 						}
-					case Jump(target):
-						var next = blocks.get(target);
-						if (next != null && next.id != block.id && next.instructions.length == 0
-							&& next.terminator != null)
-							switch next.terminator.value {
-								case Jump(_): count(12);
-								default:
-							}
 					default:
 				}
 		}
@@ -340,34 +325,46 @@ class IrOpportunityCensus {
 		};
 	}
 
+	/** Calls `visit` on each row of `block` but its terminator. */
+	static inline function forEachInstruction(body:IrBody, block:Int, visit:Int->Void):Void {
+		var terminator = body.terminatorRow(block), row = body.firstRow(block);
+		while (row >= 0 && row != terminator) {
+			visit(row);
+			row = body.nextRow(row);
+		}
+	}
+
+	/** How many rows of `block` are not its terminator. */
+	static function instructionCount(body:IrBody, block:Int):Int {
+		var count = 0;
+		forEachInstruction(body, block, _ -> count++);
+		return count;
+	}
+
 	/** 1 for a structure's record, 2 for a class instance, 0 for any other receiver. */
-	static function receiverKind(object:IrValue):Int
-		return switch object.type {
+	static function receiverKind(type:IrType):Int
+		return switch type {
 			case Obj(name): compiler.semantic.SemanticSignature.isAnonymousName(name) ? 1 : 2;
 			case Nullable(Obj(name)): compiler.semantic.SemanticSignature.isAnonymousName(name) ? 1 : 2;
 			default: 0;
 		};
 
-	static function inputIds(instruction:IrInstruction):Array<IrValueId>
-		return [for (input in IrOperands.inputs(instruction)) IrValueId.of(input.id)];
-
-	static function pureArithmetic(instruction:IrInstruction):Bool {
-		return switch instruction {
-			case Add(_, _, _), Sub(_, _, _), Mul(_, _, _), Div(_, _, _), Mod(_, _, _), BitAnd(_, _, _), BitOr(_, _, _),
-				BitXor(_, _, _), ShiftLeft(_, _, _),
-				ShiftRight(_, _, _), UnsignedShiftRight(_, _, _), Less(_, _, _), LessEqual(_, _, _),
-				Equal(_, _, _): true;
+	static function pureArithmetic(opcode:IrOpcode):Bool
+		return switch opcode {
+			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitOr,
+				IrOpcode.BitXor, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
+				IrOpcode.LessEqual, IrOpcode.Equal: true;
 			default: false;
 		};
-	}
 
 	/** Conservative diagnostic subset: no memory, allocation, calls, comparisons or division. */
-	static function pureUnusedResult(instruction:IrInstruction):Bool
-		return switch instruction {
-			case ValueInit(_), Phi(_, _), ConstVoid(_), ConstInt(_, _), ConstFloat(_, _), ConstBool(_, _), ConstNull(_),
-				Add(_, _, _), Sub(_, _, _), Mul(_, _, _),
-				BitAnd(_, _, _), BitOr(_, _, _), BitXor(_, _, _), ShiftLeft(_, _, _), ShiftRight(_, _, _),
-				UnsignedShiftRight(_, _, _): true;
+	static function pureUnusedResult(opcode:IrOpcode):Bool
+		return switch opcode {
+			case IrOpcode.ValueInit, IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstFloat,
+				IrOpcode.ConstBool,
+				IrOpcode.ConstNull, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitOr,
+				IrOpcode.BitXor,
+				IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight: true;
 			default: false;
 		};
 
@@ -385,55 +382,52 @@ class IrOpportunityCensus {
 	}
 
 	/** Count only a constant scalar field of a fresh, unpublished object, initialized outside every loop. */
-	static function constantField(fn:IrFunction, bounds:IrLoopBounds, definitions:Map<Int, IrInstruction>,
-			instruction:IrInstruction, at:Int, pureCalls:Map<String, Bool>):Bool {
-		if (bounds.depth(at) == 0)
+	static function constantField(body:IrBody, bounds:IrLoopBounds, definitions:Map<Int, Int>, row:Int, at:Int,
+			pureCalls:Map<String, Bool>):Bool {
+		if (bounds.depth(at) == 0 || body.opcode(row) != IrOpcode.FieldGet)
 			return false;
-		var receiver:IrValue, field:String;
-		switch instruction {
-			case FieldGet(output, object, name):
-				switch output.type {
-					case I32, F64, Bool:
-					default: return false;
-				}
-				receiver = object;
-				field = name;
-			default:
-				return false;
+		switch body.valueType(body.output(row)) {
+			case I32, F64, Bool:
+			default: return false;
 		}
-		switch definitions.get(receiver.id) {
-			case NewObject(_, _) | ValueInit(_):
-			default:
-				return false;
-		}
-		if (!localUses(fn, receiver))
+		var receiver = body.operand(row, 0), field = body.symbol(row).name, definition = definitions.get(receiver);
+		if (definition == null
+			|| (body.opcode(definition) != IrOpcode.NewObject && body.opcode(definition) != IrOpcode.ValueInit))
+			return false;
+		if (!localUses(body, receiver))
 			return false;
 		var writes = 0, initialized:Null<Int> = null;
-		for (block in fn.blocks)
-			for (located in block.instructions)
-				switch located.value {
-					case FieldSet(object, name, value) if (object.id == receiver.id && name == field):
+		for (block in 0...body.blockCount()) {
+			var terminator = body.terminatorRow(block), current = body.firstRow(block);
+			while (current >= 0 && current != terminator) {
+				switch body.opcode(current) {
+					case IrOpcode.FieldSet if (body.operand(current, 0) == receiver
+						&& body.symbol(current).name == field):
 						writes++;
-						switch definitions.get(value.id) {
-							case ConstInt(_, _), ConstFloat(_, _), ConstBool(_, _),
-								ConstString(_, _): initialized = block.id;
+						var stored = definitions.get(body.operand(current, 1));
+						switch stored == null ? null : body.opcode(stored) {
+							case IrOpcode.ConstInt, IrOpcode.ConstFloat, IrOpcode.ConstBool, IrOpcode.ConstString:
+								initialized = body.blockId(block);
 							default: return false;
 						}
-					case Call(_, name, _) if (pureCalls.exists(name.name)):
-					case Call(_, _, _), CNativeCall(_, _, _), MethodCall(_, _, _, _, _), CallClosure(_, _, _),
-						MemoryStore(_, _, _), BeginTry(_, _, _),
-						EndTry(_, _), Catch(_):
+					case IrOpcode.Call if (pureCalls.exists(body.symbol(current).name)):
+					case IrOpcode.Call, IrOpcode.CNativeCall, IrOpcode.MethodCall, IrOpcode.CallClosure,
+						IrOpcode.MemoryStore,
+						IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch:
 						return false;
 					default:
 				}
+				current = body.nextRow(current);
+			}
+		}
 		return writes == 1 && initialized != null && bounds.depth(initialized) == 0
 			&& bounds.dominates(initialized, at);
 	}
 
-	static function allocationInfo(fn:IrFunction, value:IrValue, objects:Map<String, IrObject>,
+	static function allocationInfo(body:IrBody, value:IrValueId, objects:Map<String, IrObject>,
 			allowInline:Bool):CensusAllocation {
-		var escape = localUseFailure(fn, value), local = escape == null;
-		var kind = switch value.type {
+		var escape = localUseFailure(body, value), local = escape == null, type = body.valueType(value);
+		var kind = switch type {
 			case Array(_): "arrays are not scalar-replacement candidates";
 			case Obj(name):
 				var object = objects.get(name);
@@ -447,12 +441,11 @@ class IrOpportunityCensus {
 							case Obj(child) if (objects.exists(child) && objects.get(child).isValue): nested = true;
 							default:
 						}
-					for (block in fn.blocks)
-						for (located in block.instructions)
-							switch located.value {
-								case BeginTry(_, _, _), EndTry(_, _), Catch(_): handlers = true;
-								default:
-							}
+					for (row in body.rows())
+						switch body.opcode(row) {
+							case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch: handlers = true;
+							default:
+						}
 					if (nested)
 						"inline value-class fields prevent scalar replacement";
 					else if (!local)
@@ -465,8 +458,8 @@ class IrOpportunityCensus {
 			default: "unsupported allocation type";
 		};
 		return {
-			value: value.id,
-			type: Std.string(value.type),
+			value: value,
+			type: Std.string(type),
 			local: local,
 			reason: kind + (escape == null ? "" : "; locality not proven: " + escape)
 		};
@@ -477,38 +470,31 @@ class IrOpportunityCensus {
 		return end < 0 ? value : value.substr(0, end);
 	}
 
-	static function localUses(fn:IrFunction, value:IrValue):Bool
-		return localUseFailure(fn, value) == null;
+	static function localUses(body:IrBody, value:IrValueId):Bool
+		return localUseFailure(body, value) == null;
 
-	/** Direct field/element uses remain local; report the first unsupported use in instruction order. */
-	static function localUseFailure(fn:IrFunction, value:IrValue):Null<String> {
-		for (block in fn.blocks) {
-			for (located in block.instructions) {
-				switch located.value {
-					case Phi(_, inputs):
-						for (input in inputs)
-							if (input.value.id == value.id)
-								return "phi alias";
-					default:
-				}
-				for (input in IrOperands.inputs(located.value))
-					if (input.id == value.id)
-						switch located.value {
-							case FieldGet(_, object, _) if (object.id == value.id):
-							case FieldSet(object, _, stored) if (object.id == value.id && stored.id != value.id):
-							case ArrayGet(_, array, index) if (array.id == value.id && index.id != value.id):
-							case ArraySet(array, index,
-								stored) if (array.id == value.id && index.id != value.id && stored.id != value.id):
-							case ArraySize(_, array) if (array.id == value.id):
-							default:
-								return constructorName(Std.string(located.value));
-						}
+	/** Direct field/element uses remain local; report the first unsupported use in row order. */
+	static function localUseFailure(body:IrBody, value:IrValueId):Null<String> {
+		for (row in body.rows()) {
+			var opcode = body.opcode(row), count = body.operandCount(row);
+			if (opcode == IrOpcode.Phi) {
+				for (index in 0...count)
+					if (body.operand(row, index) == value)
+						return "phi alias";
+				continue;
 			}
-			if (block.terminator != null)
-				switch block.terminator.value {
-					case Return(v), Throw(v), Rethrow(v), Branch(v, _, _), Switch(v, _, _) if (v.id == value.id):
-						return constructorName(Std.string(block.terminator.value));
-					default:
+			for (index in 0...count)
+				if (body.operand(row, index) == value) {
+					inline function at(i:Int):IrValueId
+						return body.operand(row, i);
+					var local = switch opcode {
+						case IrOpcode.FieldGet, IrOpcode.ArraySize: at(0) == value;
+						case IrOpcode.FieldSet, IrOpcode.ArrayGet: at(0) == value && at(1) != value;
+						case IrOpcode.ArraySet: at(0) == value && at(1) != value && at(2) != value;
+						default: false;
+					};
+					if (!local)
+						return opcode.name();
 				}
 		}
 		return null;

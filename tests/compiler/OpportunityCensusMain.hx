@@ -37,7 +37,7 @@ class OpportunityCensusMain {
 		expect(row.allocations[0].reason.indexOf("ordinary heap objects") >= 0, "explain scalar replacement exclusion");
 		expect(row.counts[7] >= 1, "count a constant field in a loop");
 		var instructions = 0, histogramTotal = 0, previous = "";
-		for (block in fn.blocks) instructions += block.instructions.length;
+		instructions = fn.encodedBody().instructionCount();
 		for (entry in row.histogram) {
 			expect(previous < entry.opcode, "histogram is sorted and has unique opcodes");
 			previous = entry.opcode;

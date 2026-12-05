@@ -26,7 +26,7 @@ import compiler.hl.persistence.HlAssemblerStateCodec;
 import compiler.hl.persistence.HlFunctionCacheStateCodec;
 import compiler.hl.persistence.HlSymbolStateCodec;
 import compiler.hl.persistence.HlTypeDefStateCodec;
-import compiler.ir.cfg.IrGraph;
+import compiler.ir.cfg.IrBodyGraph;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.gen.IrGenerator;
@@ -939,8 +939,8 @@ class TestMain {
 		}
 		deepBuilder.returnValue(deepBuilder.load("value", I32));
 		var deepSsa = deepBuilder.finish("deep-chain", I32, Ordinary);
-		var deepGraph = new IrGraph(deepSsa);
-		if (deepSsa.blocks.length != deepBlockCount || deepGraph.order.length != deepBlockCount)
+		var deepGraph = new IrBodyGraph().reset(deepSsa.encodedBody());
+		if (deepSsa.encodedBody().blockCount() != deepBlockCount || deepGraph.order.length != deepBlockCount)
 			throw "Deep CFG traversal lost blocks";
 		var deepProgram = new IrProgram("deep-chain");
 		deepProgram.functions = [deepSsa];

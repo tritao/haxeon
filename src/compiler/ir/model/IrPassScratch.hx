@@ -1,7 +1,6 @@
 package compiler.ir.model;
 
 import compiler.ir.cfg.IrBodyGraph;
-import compiler.ir.cfg.IrGraph;
 import compiler.ir.model.Ir;
 import compiler.ir.passes.cleanup.IrCopyElision.IrBodyCopyElision;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding.IrBodyLoadStoreScratch;
@@ -29,9 +28,6 @@ class IrPassScratch {
 	public final firstInts:Array<Int> = [];
 
 	public final secondInts:Array<Int> = [];
-
-	/** The graph of the function a pass reads, refilled for each (`IrGraph.reset`) and released when the pass is done. */
-	public final graph = new IrGraph();
 
 	/** The tables of `IrBodyLoadStoreForwarding`. */
 	public final bodyLoadStore = new IrBodyLoadStoreScratch();
