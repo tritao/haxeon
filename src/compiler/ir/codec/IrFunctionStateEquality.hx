@@ -2,80 +2,23 @@ package compiler.ir.codec;
 
 import compiler.ir.model.Ir;
 import compiler.ir.model.IrBody;
-import compiler.ir.model.IrBodyBuilder;
 import compiler.ir.model.IrFunction;
 import compiler.ir.model.IrFunction.IrValueArraySlotOperation;
 import compiler.ir.model.IrOpcode;
+import compiler.ir.model.IrTypeIds;
 import compiler.ir.model.IrValueId;
 import compiler.ir.verify.IrVerifier;
-import compiler.ir.model.SourceProvenance;
-import compiler.ir.model.SourceProvenance.SourceOrigin;
 
 /**
- * Conservative, allocation-light equality of all state encoded by IrBodyCodec, locations included: they count from
- * their declarations (`SourceLocation`), so a function only moved in its file is the same. It decodes no body: a function
- * compared with a body is encoded instead.
+ * Conservative, allocation-light equality of all state encoded by IrBodyCodec, positions included: they count from their
+ * declarations (`IrPosition`), so a function only moved in its file is the same. It reads rows, never decoding a body.
  */
 @:nullSafety(Strict)
 class IrFunctionStateEquality {
-	public static function same(left:IrFunction, right:IrFunction):Bool {
-		if (left == right)
-			return true;
-		var leftBody = left.body, rightBody = right.body;
-		if (leftBody != null && rightBody != null)
-			return compareBodies(leftBody, rightBody);
-		// One that is its body alone (a session releases the objects of what it keeps frozen, `IrFunction.releaseDecoded`) is not
-		// decoded: the other is encoded and the bodies compared, after the header shows they could be the same.
-		if (leftBody != null || rightBody != null) {
-			if (left.name != right.name || left.arguments.length != right.arguments.length
-				|| !IrVerifier.sameType(left.result, right.result))
-				return false;
-			if (leftBody != null)
-				return compareBodies(leftBody, IrBodyBuilder.encode(right));
-			if (rightBody != null)
-				return compareBodies(IrBodyBuilder.encode(left), rightBody);
-		}
-		if (left.name != right.name
-			|| !sameKind(left.kind, right.kind)
-			|| left.inlineHint != right.inlineHint
-			|| left.retention != right.retention
-			|| !IrVerifier.sameType(left.result, right.result)
-			|| left.arguments.length != right.arguments.length
-			|| left.blocks.length != right.blocks.length
-			|| left.debugBindings.length != right.debugBindings.length)
-			return false;
-		for (i in 0...left.arguments.length)
-			if (!value(left.arguments[i], right.arguments[i]))
-				return false;
-		for (i in 0...left.debugBindings.length) {
-			var a = left.debugBindings[i], b = right.debugBindings[i];
-			if (a.identity != b.identity || a.name != b.name || a.anchor != b.anchor || a.scopeStart != b.scopeStart
-				|| a.scopeEnd != b.scopeEnd || !value(a.value, b.value))
-				return false;
-		}
-		for (i in 0...left.blocks.length) {
-			var a = left.blocks[i], b = right.blocks[i];
-			if (a == b)
-				continue;
-			if (a.id != b.id || a.instructions.length != b.instructions.length)
-				return false;
-			for (j in 0...a.instructions.length) {
-				var x = a.instructions[j], y = b.instructions[j];
-				if (x != y && (!provenance(x.provenance, y.provenance) || !instruction(x.value, y.value)))
-					return false;
-			}
-			var x = a.terminator, y = b.terminator;
-			if (x != y) {
-				if (x == null || y == null)
-					return false;
-				if (!provenance(x.provenance, y.provenance) || !terminator(x.value, y.value))
-					return false;
-			}
-		}
-		return true;
-	}
+	public static function same(left:IrFunction, right:IrFunction):Bool
+		return left == right || compareBodies(left.encodedBody(), right.encodedBody());
 
-	/** `same` on two functions that are bodies (`IrFunction.ofBody`), read as rows, so neither is decoded. */
+	/** `same` on two bodies. */
 	public static inline function sameBodies(left:IrBody, right:IrBody):Bool
 		return compareBodies(left, right);
 
@@ -156,57 +99,54 @@ class IrFunctionStateEquality {
 	public static function difference(left:IrFunction, right:IrFunction):Null<String> {
 		if (same(left, right))
 			return null;
-		if (left.name != right.name)
-			return 'name ${left.name} / ${right.name}';
-		if (!sameKind(left.kind, right.kind))
-			return 'kind ${left.kind} / ${right.kind}';
-		if (left.inlineHint != right.inlineHint || left.retention != right.retention)
+		var a = left.encodedBody(), b = right.encodedBody();
+		if (a.name != b.name)
+			return 'name ${a.name} / ${b.name}';
+		if (!sameKind(a.kind, b.kind))
+			return 'kind ${a.kind} / ${b.kind}';
+		if (a.inlineHint != b.inlineHint || a.retention != b.retention)
 			return "inline hint or retention";
-		if (!IrVerifier.sameType(left.result, right.result))
-			return 'result ${left.result} / ${right.result}';
-		if (left.arguments.length != right.arguments.length)
-			return 'argument count ${left.arguments.length} / ${right.arguments.length}';
-		for (i in 0...left.arguments.length)
-			if (!value(left.arguments[i], right.arguments[i]))
-				return 'argument $i: ${describe(left.arguments[i])} / ${describe(right.arguments[i])}';
-		if (left.debugBindings.length != right.debugBindings.length)
-			return 'debug binding count ${left.debugBindings.length} / ${right.debugBindings.length}';
-		for (i in 0...left.debugBindings.length) {
-			var a = left.debugBindings[i], b = right.debugBindings[i];
-			if (a.identity != b.identity || a.name != b.name || a.anchor != b.anchor || a.scopeStart != b.scopeStart
-				|| a.scopeEnd != b.scopeEnd
-				|| !value(a.value, b.value))
-				return 'debug binding $i: ${a.name} ${describe(a.value)} / ${b.name} ${describe(b.value)}';
-		}
-		if (left.blocks.length != right.blocks.length)
-			return 'block count ${left.blocks.length} / ${right.blocks.length}';
-		for (i in 0...left.blocks.length) {
-			var a = left.blocks[i], b = right.blocks[i];
-			if (a.id != b.id)
-				return 'block $i id ${a.id} / ${b.id}';
-			if (a.instructions.length != b.instructions.length)
-				return 'block ${a.id} instruction count ${a.instructions.length} / ${b.instructions.length}';
-			for (j in 0...a.instructions.length) {
-				var x = a.instructions[j], y = b.instructions[j];
-				if (!instruction(x.value, y.value))
-					return 'block ${a.id} instruction $j: ${x.value} / ${y.value}';
-				if (!provenance(x.provenance, y.provenance))
-					return 'block ${a.id} instruction $j provenance';
+		if (a.result != b.result)
+			return 'result ${IrTypeIds.type(a.result)} / ${IrTypeIds.type(b.result)}';
+		if (a.argumentCount() != b.argumentCount())
+			return 'argument count ${a.argumentCount()} / ${b.argumentCount()}';
+		for (i in 0...a.argumentCount())
+			if (!bodyValue(a, a.argument(i), b, b.argument(i)))
+				return 'argument $i: ${describe(a, a.argument(i))} / ${describe(b, b.argument(i))}';
+		if (a.bindingCount() != b.bindingCount())
+			return 'debug binding count ${a.bindingCount()} / ${b.bindingCount()}';
+		for (i in 0...a.bindingCount())
+			if (a.bindingIdentity(i) != b.bindingIdentity(i) || a.bindingName(i) != b.bindingName(i)
+				|| a.bindingAnchor(i) != b.bindingAnchor(i) || a.bindingScopeStart(i) != b.bindingScopeStart(i)
+				|| a.bindingScopeEnd(i) != b.bindingScopeEnd(i)
+				|| !bodyValue(a, a.bindingValue(i), b, b.bindingValue(i)))
+				return 'debug binding $i: ${a.bindingName(i)} ${describe(a, a.bindingValue(i))} / ${b.bindingName(i)} ${describe(b, b.bindingValue(i))}';
+		if (a.blockCount() != b.blockCount())
+			return 'block count ${a.blockCount()} / ${b.blockCount()}';
+		for (block in 0...a.blockCount()) {
+			var id = a.blockId(block);
+			if (id != b.blockId(block))
+				return 'block $block id $id / ${b.blockId(block)}';
+			var x = a.firstRow(block), y = b.firstRow(block), index = 0;
+			while (x >= 0 || y >= 0) {
+				if (x < 0 || y < 0)
+					return 'block $id row count';
+				if (a.opcode(x) != b.opcode(y))
+					return 'block $id row $index: ${a.opcode(x).name()} / ${b.opcode(y).name()}';
+				if (a.position(x) != b.position(y))
+					return 'block $id row $index provenance';
+				if (!sameRow(a, x, b, y))
+					return 'block $id row $index (${a.opcode(x).name()}): values or auxiliary fields';
+				x = a.nextRow(x);
+				y = b.nextRow(y);
+				index++;
 			}
-			var x = a.terminator, y = b.terminator;
-			if (x == null || y == null) {
-				if (x != y)
-					return 'block ${a.id} terminator presence';
-			} else if (!terminator(x.value, y.value))
-				return 'block ${a.id} terminator: ${x.value} / ${y.value}';
-			else if (!provenance(x.provenance, y.provenance))
-				return 'block ${a.id} terminator provenance';
 		}
 		return "unlocated";
 	}
 
-	static function describe(value:IrValue):String
-		return 'value ${value.id} "${value.name}" ${value.type}';
+	static function describe(body:IrBody, value:IrValueId):String
+		return 'value $value "${body.valueName(value)}" ${body.valueType(value)}';
 
 	public static function sameKind(a:compiler.ir.model.IrFunction.IrFunctionKind,
 			b:compiler.ir.model.IrFunction.IrFunctionKind):Bool
@@ -255,436 +195,6 @@ class IrFunctionStateEquality {
 			case [RequireScalar(at), RequireScalar(bt)]: IrVerifier.sameType(at, bt);
 			default: false;
 		};
-
-	static function value(a:IrValue, b:IrValue):Bool
-		return a == b || (a.id == b.id && a.name == b.name && IrVerifier.sameType(a.type, b.type));
-
-	static function provenance(a:SourceProvenance, b:SourceProvenance):Bool {
-		if (a == b)
-			return true;
-		if (!origin(a.origin, b.origin))
-			return false;
-		var x = a.location, y = b.location;
-		return x == y
-			|| (x != null && y != null && x.anchor == y.anchor && x.start == y.start && x.end == y.end
-			&& x.line == y.line && x.column == y.column && x.endLine == y.endLine && x.endColumn == y.endColumn
-			&& x.generatedText == y.generatedText);
-	}
-
-	static function origin(a:SourceOrigin, b:SourceOrigin):Bool
-		return switch [a, b] {
-			case [UserSource, UserSource]: true;
-			case [CompilerGenerated(x), CompilerGenerated(y)]: x == y;
-			default: false;
-		};
-
-	static function instruction(a:IrInstruction, b:IrInstruction):Bool
-		return switch a {
-			case Phi(output, inputs): switch b {
-					case Phi(other, otherInputs): value(output, other) && phiInputs(inputs, otherInputs);
-					default: false;
-				};
-			case ConstVoid(output): switch b {
-					case ConstVoid(other): value(output, other);
-					default: false;
-				};
-			case ConstNull(output): switch b {
-					case ConstNull(other): value(output, other);
-					default: false;
-				};
-			case Catch(output): switch b {
-					case Catch(other): value(output, other);
-					default: false;
-				};
-			case ConstInt(output, number): switch b {
-					case ConstInt(other, otherNumber): value(output, other) && number == otherNumber;
-					default: false;
-				};
-			case ConstFloat(output, number): switch b {
-					case ConstFloat(other, otherNumber): value(output, other) && sameFloat(number, otherNumber);
-					default: false;
-				};
-			case ConstString(output, text): switch b {
-					case ConstString(other, otherText): value(output, other) && text == otherText;
-					default: false;
-				};
-			case StaticDataAddress(output, bytes): switch b {
-					case StaticDataAddress(other, otherBytes): value(output, other) && integers(bytes, otherBytes);
-					default: false;
-				};
-			case PointerOffset(output, pointer, offset): switch b {
-					case PointerOffset(otherOutput, otherPointer, otherOffset): value(output,
-						otherOutput) && value(pointer, otherPointer) && value(offset, otherOffset);
-					default: false;
-				};
-			case MemoryLoad(output, pointer, size, signed): switch b {
-					case MemoryLoad(otherOutput, otherPointer, otherSize, otherSigned): value(output,
-						otherOutput) && value(pointer, otherPointer) && size == otherSize && signed == otherSigned;
-					default: false;
-				};
-			case MemoryStore(pointer, stored, size): switch b {
-					case MemoryStore(otherPointer, otherStored, otherSize): value(pointer, otherPointer)
-						&& value(stored, otherStored) && size == otherSize;
-					default: false;
-				};
-			case ConstBool(output, state): switch b {
-					case ConstBool(other, otherState): value(output, other) && state == otherState;
-					default: false;
-				};
-			case TypeValue(output, type): switch b {
-					case TypeValue(other, otherType): value(output, other) && IrVerifier.sameType(type, otherType);
-					default: false;
-				};
-			case ToDyn(output, input): switch b {
-					case ToDyn(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case IntToFloat(output, input): switch b {
-					case IntToFloat(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case IntToInt64(output, input): switch b {
-					case IntToInt64(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case Int64ToInt(output, input): switch b {
-					case Int64ToInt(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case Int64ToFloat(output, input): switch b {
-					case Int64ToFloat(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case FloatToInt(output, input): switch b {
-					case FloatToInt(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case FloatToFloat(output, input): switch b {
-					case FloatToFloat(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case SafeCast(output, input): switch b {
-					case SafeCast(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case BeginTry(catchBlock, afterBlock, preserve): switch b {
-					case BeginTry(otherCatch, otherAfter, otherPreserve): catchBlock == otherCatch
-						&& afterBlock == otherAfter && preserve == otherPreserve;
-					default: false;
-				};
-			case EndTry(catchBlock, preserve): switch b {
-					case EndTry(otherCatch, otherPreserve): catchBlock == otherCatch && preserve == otherPreserve;
-					default: false;
-				};
-			case GlobalGet(output, name): switch b {
-					case GlobalGet(otherOutput, otherName): value(output, otherOutput) && name == otherName;
-					default: false;
-				};
-			case TypeDescriptor(output, declaration): switch b {
-					case TypeDescriptor(otherOutput, otherDeclaration):
-						value(output, otherOutput) && declaration == otherDeclaration;
-					default: false;
-				};
-			case GlobalSet(name, stored): switch b {
-					case GlobalSet(otherName, otherStored): name == otherName && value(stored, otherStored);
-					default: false;
-				};
-			case Add(output, left, right): switch b {
-					case Add(otherOutput, otherLeft, otherRight): value(output, otherOutput) && value(left, otherLeft)
-						&& value(right, otherRight);
-					default: false;
-				};
-			case Sub(output, left, right): switch b {
-					case Sub(otherOutput, otherLeft, otherRight): value(output, otherOutput) && value(left, otherLeft)
-						&& value(right, otherRight);
-					default: false;
-				};
-			case Mul(output, left, right): switch b {
-					case Mul(otherOutput, otherLeft, otherRight): value(output, otherOutput) && value(left, otherLeft)
-						&& value(right, otherRight);
-					default: false;
-				};
-			case Div(output, left, right): switch b {
-					case Div(otherOutput, otherLeft, otherRight): value(output, otherOutput) && value(left, otherLeft)
-						&& value(right, otherRight);
-					default: false;
-				};
-			case Mod(output, left, right): switch b {
-					case Mod(otherOutput, otherLeft, otherRight): value(output, otherOutput) && value(left, otherLeft)
-						&& value(right, otherRight);
-					default: false;
-				};
-			case BitAnd(output, left, right): switch b {
-					case BitAnd(otherOutput, otherLeft, otherRight): value(output, otherOutput)
-						&& value(left, otherLeft) && value(right, otherRight);
-					default: false;
-				};
-			case BitXor(output, left, right): switch b {
-					case BitXor(otherOutput, otherLeft, otherRight): value(output, otherOutput)
-						&& value(left, otherLeft) && value(right, otherRight);
-					default: false;
-				};
-			case BitOr(output, left, right): switch b {
-					case BitOr(otherOutput, otherLeft, otherRight): value(output, otherOutput) && value(left, otherLeft)
-						&& value(right, otherRight);
-					default: false;
-				};
-			case ShiftLeft(output, left, right): switch b {
-					case ShiftLeft(otherOutput, otherLeft, otherRight): value(output, otherOutput)
-						&& value(left, otherLeft) && value(right, otherRight);
-					default: false;
-				};
-			case ShiftRight(output, left, right): switch b {
-					case ShiftRight(otherOutput, otherLeft, otherRight): value(output, otherOutput)
-						&& value(left, otherLeft) && value(right, otherRight);
-					default: false;
-				};
-			case UnsignedShiftRight(output, left, right): switch b {
-					case UnsignedShiftRight(otherOutput, otherLeft, otherRight): value(output,
-						otherOutput) && value(left, otherLeft) && value(right, otherRight);
-					default: false;
-				};
-			case Less(output, left, right): switch b {
-					case Less(otherOutput, otherLeft, otherRight): value(output, otherOutput) && value(left, otherLeft)
-						&& value(right, otherRight);
-					default: false;
-				};
-			case LessEqual(output, left, right): switch b {
-					case LessEqual(otherOutput, otherLeft, otherRight): value(output, otherOutput)
-						&& value(left, otherLeft) && value(right, otherRight);
-					default: false;
-				};
-			case Equal(output, left, right): switch b {
-					case Equal(otherOutput, otherLeft, otherRight): value(output, otherOutput) && value(left, otherLeft)
-						&& value(right, otherRight);
-					default: false;
-				};
-			case UnsignedLess(output, left, right): switch b {
-					case UnsignedLess(otherOutput, otherLeft, otherRight): value(output, otherOutput)
-						&& value(left, otherLeft) && value(right, otherRight);
-					default: false;
-				};
-			case UnsignedLessEqual(output, left, right): switch b {
-					case UnsignedLessEqual(otherOutput, otherLeft, otherRight): value(output, otherOutput)
-						&& value(left, otherLeft) && value(right, otherRight);
-					default: false;
-				};
-			case UnsignedDiv(output, left, right): switch b {
-					case UnsignedDiv(otherOutput, otherLeft, otherRight): value(output, otherOutput)
-						&& value(left, otherLeft) && value(right, otherRight);
-					default: false;
-				};
-			case UnsignedMod(output, left, right): switch b {
-					case UnsignedMod(otherOutput, otherLeft, otherRight): value(output, otherOutput)
-						&& value(left, otherLeft) && value(right, otherRight);
-					default: false;
-				};
-			case UnsignedToFloat(output, input): switch b {
-					case UnsignedToFloat(otherOutput, otherInput): value(output, otherOutput)
-						&& value(input, otherInput);
-					default: false;
-				};
-			case Call(output, name, arguments): switch b {
-					case Call(otherOutput, otherName, otherArguments): value(output, otherOutput) && name == otherName
-						&& values(arguments, otherArguments);
-					default: false;
-				};
-			case Intrinsic(output, operation, arguments): switch b {
-					case Intrinsic(otherOutput, otherOperation, otherArguments): value(output,
-						otherOutput) && values(arguments, otherArguments) && switch [
-							operation,
-							otherOperation
-						] {
-							case [EnumDynamicBox(aType), EnumDynamicBox(bType)], [
-								EnumDynamicView(aType),
-								EnumDynamicView(bType)
-							],
-								[
-									EnumTagBox(aType),
-									EnumTagBox(bType)
-								], [
-									EnumTagUnbox(aType),
-									EnumTagUnbox(bType)
-								],
-								[
-									InlineEnumBox(aType),
-									InlineEnumBox(bType)
-								], [
-									InlineEnumUnbox(aType),
-									InlineEnumUnbox(bType)
-								]:
-								IrVerifier.sameType(aType, bType);
-							default: false;
-						};
-					default: false;
-				};
-			case CNativeCall(output, name, arguments): switch b {
-					case CNativeCall(otherOutput, otherName, otherArguments): value(output,
-						otherOutput) && name == otherName && values(arguments, otherArguments);
-					default: false;
-				};
-			case StaticClosure(output, name): switch b {
-					case StaticClosure(otherOutput, otherName): value(output, otherOutput) && name == otherName;
-					default: false;
-				};
-			case InstanceClosure(output, name, receiver): switch b {
-					case InstanceClosure(otherOutput, otherName, otherReceiver): value(output,
-						otherOutput) && name == otherName && value(receiver, otherReceiver);
-					default: false;
-				};
-			case CallClosure(output, closure, arguments): switch b {
-					case CallClosure(otherOutput, otherClosure, otherArguments): value(output,
-						otherOutput) && value(closure, otherClosure) && values(arguments, otherArguments);
-					default: false;
-				};
-			case ToVirtual(output, input): switch b {
-					case ToVirtual(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case ClassId(output, input): switch b {
-					case ClassId(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case Upcast(output, input): switch b {
-					case Upcast(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case MethodCall(output, object, name, arguments, terminal): switch b {
-					case MethodCall(otherOutput, otherObject, otherName, otherArguments, otherTerminal):
-						value(output, otherOutput)
-							&& value(object, otherObject)
-							&& name == otherName
-							&& values(arguments, otherArguments)
-							&& terminal == otherTerminal;
-					default: false;
-				};
-			case NewObject(output, name): switch b {
-					case NewObject(otherOutput, otherName): value(output, otherOutput) && name == otherName;
-					default: false;
-				};
-			case ValueInit(output): switch b {
-					case ValueInit(otherOutput): value(output, otherOutput);
-					default: false;
-				};
-			case FieldGet(output, object, name): switch b {
-					case FieldGet(otherOutput, otherObject, otherName): value(output, otherOutput)
-						&& value(object, otherObject) && name == otherName;
-					default: false;
-				};
-			case FieldSet(object, name, stored): switch b {
-					case FieldSet(otherObject, otherName, otherStored): value(object, otherObject) && name == otherName
-						&& value(stored, otherStored);
-					default: false;
-				};
-			case ArrayGet(output, array, index): switch b {
-					case ArrayGet(otherOutput, otherArray, otherIndex): value(output, otherOutput)
-						&& value(array, otherArray) && value(index, otherIndex);
-					default: false;
-				};
-			case ArraySet(array, index, stored): switch b {
-					case ArraySet(otherArray, otherIndex, otherStored): value(array, otherArray)
-						&& value(index, otherIndex) && value(stored, otherStored);
-					default: false;
-				};
-			case ArraySize(output, array): switch b {
-					case ArraySize(otherOutput, otherArray): value(output, otherOutput) && value(array, otherArray);
-					default: false;
-				};
-			case IteratorNew(output, array): switch b {
-					case IteratorNew(otherOutput, otherArray): value(output, otherOutput) && value(array, otherArray);
-					default: false;
-				};
-			case IteratorHasNext(output, iterator): switch b {
-					case IteratorHasNext(otherOutput, otherIterator): value(output, otherOutput)
-						&& value(iterator, otherIterator);
-					default: false;
-				};
-			case IteratorNext(output, iterator): switch b {
-					case IteratorNext(otherOutput, otherIterator): value(output, otherOutput)
-						&& value(iterator, otherIterator);
-					default: false;
-				};
-			case MakeEnum(output, name, constructor, arguments): switch b {
-					case MakeEnum(otherOutput, otherName, otherConstructor, otherArguments): value(output,
-						otherOutput) && name == otherName && constructor == otherConstructor
-						&& values(arguments, otherArguments);
-					default: false;
-				};
-			case EnumIndex(output, input): switch b {
-					case EnumIndex(otherOutput, otherInput): value(output, otherOutput) && value(input, otherInput);
-					default: false;
-				};
-			case EnumField(output, input, constructor, field): switch b {
-					case EnumField(otherOutput, otherInput, otherConstructor, otherField): value(output,
-						otherOutput) && value(input, otherInput) && constructor == otherConstructor
-						&& field == otherField;
-					default: false;
-				};
-		};
-
-	static function terminator(a:IrTerminator, b:IrTerminator):Bool
-		return switch a {
-			case Unreachable: switch b {
-					case Unreachable: true;
-					default: false;
-				};
-			case Return(input): switch b {
-					case Return(other): value(input, other);
-					default: false;
-				};
-			case Throw(input): switch b {
-					case Throw(other): value(input, other);
-					default: false;
-				};
-			case Rethrow(input): switch b {
-					case Rethrow(other): value(input, other);
-					default: false;
-				};
-			case Jump(target): switch b {
-					case Jump(other): target == other;
-					default: false;
-				};
-			case Branch(condition, whenTrue, whenFalse): switch b {
-					case Branch(otherCondition, otherTrue, otherFalse): value(condition, otherCondition)
-						&& whenTrue == otherTrue && whenFalse == otherFalse;
-					default: false;
-				};
-			case Switch(input, targets, otherwise): switch b {
-					case Switch(other, otherTargets, otherOtherwise): value(input, other) && otherwise == otherOtherwise
-						&& targets.length == otherTargets.length && [for (index in 0...targets.length)
-						if (targets[index] != otherTargets[index]) index].length == 0;
-					default: false;
-				};
-		};
-
-	static function values(a:Array<IrValue>, b:Array<IrValue>):Bool {
-		if (a.length != b.length)
-			return false;
-		for (i in 0...a.length)
-			if (!value(a[i], b[i]))
-				return false;
-		return true;
-	}
-
-	static function phiInputs(a:Array<IrPhiInput>, b:Array<IrPhiInput>):Bool {
-		if (a.length != b.length)
-			return false;
-		for (i in 0...a.length) {
-			var x = a[i], y = b[i];
-			if (x.block != y.block || !value(x.value, y.value))
-				return false;
-		}
-		return true;
-	}
-
-	static function integers(a:Array<Int>, b:Array<Int>):Bool {
-		if (a.length != b.length)
-			return false;
-		for (i in 0...a.length)
-			if (a[i] != b[i])
-				return false;
-		return true;
-	}
 
 	static function sameFloat(a:Float, b:Float):Bool {
 		// IEEE equality equates -0 with +0 and cannot distinguish NaN payloads; the state codec preserves their bits.
